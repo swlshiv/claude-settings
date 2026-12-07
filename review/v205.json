@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L1405",
+  "verdict": "delete-obsolete",
+  "evidence": "page.html: `stands` is inert (itemFields comment, line 1100); answerLine (2839) reads savedOf/eff only, never stands or lastAnswer. Problem gone."
+ },
+ {
+  "id": "L1490",
+  "verdict": "unsure",
+  "evidence": "ci_wake.py now uses defines_job (checkout reads rollup job); the note's 'listed workflow maps runs' mechanism is gone. Core checkout-not-head still true; text needs rewrite."
+ },
+ {
+  "id": "L532",
+  "verdict": "keep",
+  "evidence": "guard_stream.py waiter_verdict: loop flag spans segments; ran 'for..done; sleep 5' -> refused. ForEach/Start-Sleep now seen (LOOP_WORDS), so only first half true."
+ },
+ {
+  "id": "L529",
+  "verdict": "keep",
+  "evidence": "docs/decisions/agents-wait-with-monitor.md on main still says Monitor failures unmeasured and cites this note."
+ },
+ {
+  "id": "L531",
+  "verdict": "keep",
+  "evidence": "Ran waiter_verdict from main's hooks/guard_stream.py on 'sleep 20 20': returns '' (passes); sleep_seconds returns first duration."
+ },
+ {
+  "id": "L530",
+  "verdict": "keep",
+  "evidence": "Ran waiter_verdict on main: 'bash -c \"sleep 30\"' and 'echo $(sleep 30)' pass unparsed. '(sleep 30)' is now refused, so that example is stale; rest holds."
+ },
+ {
+  "id": "L533",
+  "verdict": "keep",
+  "evidence": "Ran waiter_verdict on main: 'echo {sleep}' and 'gh pr checks 5 -R --watch' still refused; --watch=false now passes (watch_flag). Partly fixed, rest holds."
+ },
+ {
+  "id": "L652",
+  "verdict": "keep",
+  "evidence": "page.html 3527 capFit runs only via fitFrame callback and a ResizeObserver on dTitle (3499); a font swap with no box change triggers neither."
+ },
+ {
+  "id": "L653",
+  "verdict": "unsure",
+  "evidence": "page.html .dcap (471) now stretches and shows only when the title is clipped (capFit); the 1440 left-at-x=20 look needs a render to confirm. Not rendered."
+ },
+ {
+  "id": "waiting-copy-lags-live-page",
+  "verdict": "keep",
+  "evidence": "docs/decisions/owner-feedback-inbox.md ~213: guard reads the waiting copy on origin as of last fetch; a read-back route exists because the copy can lag."
+ },
+ {
+  "id": "L647",
+  "verdict": "keep",
+  "evidence": "page.html 1761 designsOf: an item with `designs` is read as written, options' design slugs ignored; comment at 1760 confirms the warning. Behaviour unchanged."
+ },
+ {
+  "id": "L654",
+  "verdict": "keep",
+  "evidence": "page.html 3534 sets #dPos only in showDesign; the only resize listener (4280) handles plan rows and never touches dPos."
+ }
+]

@@ -1,0 +1,14 @@
+[
+{"id":"extensionless-script-exit-2","verdict":"delete-obsolete","evidence":"lint/check_comment_narration.py:278 skips a scanned path that no longer exists (os.path.exists), so a deleted script no longer sets exit 2; note only records the pre-merge fix pick."},
+{"id":"facts-fact-word-false-alarm","verdict":"keep","evidence":"lint/compliance_probes.py:120 still treats `Fact:` as a Facts-line lookalike; probe_facts (line 1794) unchanged, no fix landed."},
+{"id":"facts-live-read-unproven","verdict":"keep","evidence":"lint/compliance_probes.py:1709 urlopen live read; lint/test_compliance_probes.py:4665 only patches urllib.request.urlopen with a stub, no real GitHub test."},
+{"id":"family-hit-lift-skips-rest","verdict":"keep","evidence":"hooks/guard.py:25 states a lift allows the call and no later rule runs; never_lifted (guard.py:2689 area) covers the never-lifted acts. Behavior still current."},
+{"id":"fan-code-decisions-notes","verdict":"unsure","evidence":"Many parts (stall-watch OSError wording, ruling-skip escapes, ci-job unshallow window); only SIM_LEASE_MAX is gone from code on main. Not every part checked."},
+{"id":"fan-code-guard-2-notes","verdict":"unsure","evidence":"No grep hit for lint-slot or slug-rule-substring in hooks/lint; lint/compliance_probes.py:1282 uses check_record_slugs. Could not confirm the slug-rule substring claim either way."},
+{"id":"fan-code-guard-3-report","verdict":"unsure","evidence":"Debt lane-model-row-lift-pin absent from docs/debts on main (lane-model-recheck.md exists, maybe renamed); PR close-after-merge list not checkable from the tree."},
+{"id":"fan-code-unmapped-notes","verdict":"unsure","evidence":"Five PR-keyed nit sets (#2687,#2704,#2711,#2725); only unclosed-quote wording hits in lint/check_comment_narration.py:788. Per-claim checks not completed."},
+{"id":"fan-code-workflows-nits","verdict":"unsure","evidence":"docs/decisions/no-merge-onto-red-main.md has no GITHUB_STEP_SUMMARY or Retire line now (nit 2 likely gone); #2875 Cost text nit has no locatable file."},
+{"id":"fan-prose-page","verdict":"unsure","evidence":"Status report plus checkout-theirs-guard and past-ruling-debt-is-ruling notes; no docs/notes file for either slug on main, so the pointers are dangling but intent not checked."},
+{"id":"fan-prose-unmapped-1-split","verdict":"unsure","evidence":"PR/step status at runner 10; step ids close-replaced-at-open, cloud-branch-delete and shivpedia count not checked on main."},
+{"id":"fan-prose-unmapped-3-asks","verdict":"unsure","evidence":"Owner asks (Keep: GLOSSARY row, item 165 scope, streak-line-repeats-every-stop); git grep found no streak note or hook text on main; unresolved status unproven."}
+]

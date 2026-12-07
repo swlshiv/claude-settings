@@ -1,0 +1,18 @@
+[
+ {
+  "id": "doc-cites-of-literal-unpinned",
+  "src": "note",
+  "text": "- doc-cites-of-literal-unpinned: No check pins the five doc cites of the literal 'Fix check'.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "fix-verifier-cites-unpinned",
+  "src": "note",
+  "text": "- fix-verifier-cites-unpinned: no check pins the five doc cites of the literal \"Fix check\".",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

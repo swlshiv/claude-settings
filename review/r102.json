@@ -1,0 +1,128 @@
+[
+ {
+  "id": "L349",
+  "src": "old",
+  "text": "- win-split-min-jobs-untested: the MIN_JOBS branch has no case; a miss costs CI wall time only (lint/test_windows_split.py) Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "lint/test_windows_split.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L678",
+  "src": "old",
+  "text": "- checks-shoot-required-unproved-offline: the lint tests no longer prove the shoot job is a required check, because the list lives in branch protection, which no offline test reads (lint/test_windows_split.py). Decision: main-branch-protection Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [
+   "lint/test_windows_split.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "wake-step-drop-unpinned",
+  "src": "note",
+  "text": "- wake-step-drop-unpinned: `lint/workflow_steps.py` and `lint/test_windows_split.py` drop the red-job wake step silently, and no test pins that drop on the real workflow. Found in PR 2860. Decision: ci-wait-reads-run-status. Seen: 2026-11-17 x1",
+  "paths_on_main": [
+   "lint/test_windows_split.py",
+   "lint/workflow_steps.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "windows-split-quotes-ruling",
+  "src": "note",
+  "text": "- windows-split-quotes-ruling: `lint/test_windows_split.py` line 108 (`PUSH_RULING`) quotes \"owner ruling A, option b, 19:02 CST Nov 23 2026: a Linux suite step obeys its scope flag on every event\" as the owner's words. That sentence describes the built state. Decision `push-skip-on-proven-tree` does not hold it, and it holds the ruling. Seen: 2026-11-24 x1",
+  "paths_on_main": [
+   "lint/test_windows_split.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1229",
+  "src": "old",
+  "text": "- multiline-value-edges: in `block_scalar` (lint/workflow_steps.py), a body line indented less than the first is cut mid-text, leading blank lines are dropped, an all-blank `|+` body reads \"\", and `|2` stays as text. GitHub rejects or rarely meets each form. Decision: none Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [
+   "lint/workflow_steps.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1799",
+  "src": "old",
+  "text": "- ci-coverage-bare-dash-step: a step whose dash stands alone on its line (`      -`) is not read as its own step, so a disabled one escapes or merges with a live one (lint/workflow_steps.py step_blocks). Fix: none \u2014 checks.yml writes each step as `- name:` or `- run:`. Until: 2026-11-21.",
+  "paths_on_main": [
+   "lint/workflow_steps.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1800",
+  "src": "old",
+  "text": "- ci-coverage-job-header-comment: a comment after a job header (`  checks:  # x`) hides the job from job_re, so its job-level keys are not read (lint/workflow_steps.py job_re, shared with job_block). Fix: none \u2014 no job header in checks.yml carries a comment. Until: 2026-11-21.",
+  "paths_on_main": [
+   "lint/workflow_steps.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1801",
+  "src": "old",
+  "text": "- ci-coverage-disable-comment-untested: no CiCoverageGating row puts an inline comment on a disabling key, so dropping drop_comment from `disables` stays green (lint/workflow_steps.py `disables`). Fix: none \u2014 the read has worked on every workflow so far. Until: 2026-11-21.",
+  "paths_on_main": [
+   "lint/workflow_steps.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "joint-pass-held-reviewlog",
+  "src": "note",
+  "text": "- joint-pass-held-reviewlog: Coordinator 10:08 CST Nov 13, from lane stale-draft-joint-pass (#3142): the live file needs idle_since and unarchived_epoch on sessions, and held and reviewLog on pulls. 10:13 CST: the triage publisher (scratchpad live7/mk7.py) now writes held (runner lists; every open pull while item 690 is open) and idle_since (updated_at of IDLE sessions). Two gaps added to this step: a bounded reviewLog source (merge --reviewed --root timed out at 300 s), and a tracked home for the publisher.",
+  "paths_on_main": [],
+  "paths_missing": [
+   "live7/mk7.py"
+  ],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "batch-code-comments-stale",
+  "src": "note",
+  "text": "- batch-code-comments-stale: code comments and docstrings still say only a batch runner owns a batch and credit the count of 10 to the Nov 20 ruling: merge/merge.py lines 47-48, 194, 3205, 3247-3248 and 3276, and merge/combine_train.py line 12. The batch verdict slice changes them. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "merge/combine_train.py",
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "batch-member-record-text",
+  "src": "note",
+  "text": "- batch-member-record-text: After PR 4058 (rewrites session-tiers item 2), decision `session-tiers` item 2 says the set holds \"heads that hold no proof yet: reviewed drafts and ...\". A PASS draft holds proof and adds 0 to k, and a draft that an open integration PR carries is out. The same PR leaves three texts stale: the `merge/combine_train.py` header (\"A row of any other act stays out\"), the `merge/merge.py` usage (\"the ready rows\"), and the hint line (\"N ready heads with no proof yet\"). Seen: 2026-11-29 x1",
+  "paths_on_main": [
+   "merge/combine_train.py",
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "batch-member-text-stale",
+  "src": "note",
+  "text": "- batch-member-text-stale: After PR 4047 (batch verdict) lands, four texts fall behind the code. The batch set is rows whose act is `lane lint` (merge/combine_train.py:15 and :560, merge/merge.py:3401, merge/test_combine_train.py:28), but `ready_batch_numbers` (merge/merge.py:3373) also filters on the `lint` key (None or `none`), which the texts give only as \"no proof yet\". The `read_measures` docstring (merge/combine_train.py:211) says the clash rate is over all members of the integration PRs on the page, but the code counts only blocks with a Dropped line (line 218). The comment at merge/merge.py:8205 says a block with none is old data, which reads as if `Dropped: none` is old data; it means that a block with no Dropped line is old data. The roadmap skill (skills/roadmap/SKILL.md:112-113) does not name the `lint` key that `merge --reviewed --json` rows carry (merge/merge.py:7394). Seen: 2026-11-29 x1",
+  "paths_on_main": [
+   "merge/combine_train.py",
+   "merge/merge.py",
+   "merge/test_combine_train.py",
+   "skills/roadmap/SKILL.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

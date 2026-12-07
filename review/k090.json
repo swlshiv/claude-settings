@@ -1,0 +1,5 @@
+[
+{"id":"L933","final":"keep","reason":"Checked main: BLOCK_REASON (report_guard.py:405) still says 'commit, push, or merge' only. Note holds."},
+{"id":"L510","final":"keep","reason":"Checked main: CITE_ID_RE (line 690) matches only D<n> or 'decision N'; a bare slug cite gets no gloss check. Note holds."},
+{"id":"L634","final":"keep","reason":"Checked main: OPTION_INLINE_RE (line 1512) matches 'A:' and 'B:' with no drive-letter exclusion. Note holds."}
+]

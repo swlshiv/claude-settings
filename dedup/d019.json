@@ -1,0 +1,4 @@
+[
+ {"id":"L1170","final":"keep","keeper":"","reason":"Per-site O(n) lineOf cost; distinct from the multi-line site keying note."},
+ {"id":"L1171","final":"keep","keeper":"","reason":"Multi-line site keyed by first line; distinct finding from the lineOf cost note."}
+]

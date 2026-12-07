@@ -1,0 +1,5 @@
+[
+{"id":"L1096","final":"keep","reason":"lint/report_guard.py:262 on main still has bare top-level 'from shared_names import'; no fallback, so a missing file still breaks import."},
+{"id":"action-ref-repeats-pin-ref","final":"keep","reason":"Main has ACTION_REF=\"stable\" (lint/all_jobs_passed_rules.py:45) and PIN_REF=\"stable\" (hooks/stale_install.py:103) as separate constants."},
+{"id":"L433","final":"keep","reason":"hooks/stall_watch.py:2003 and header line 99 on main: stop_hook_active true exits 0 and prints nothing, so a wait can stay open."}
+]

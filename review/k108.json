@@ -1,0 +1,7 @@
+[
+{"id":"L2160","final":"delete","reason":"Refuted nothing: merge.py debt_check callers are preview (no lock), debt_verdict via draft step (no lock); confirm under lock never calls it. Lock-lapse path is gone."},
+{"id":"L423","final":"delete","reason":"Host.block (30 s pause) has no caller in merge.py or non-test files; waits use host.pause(host.minute) in wait_pushed_head. 30 s poll no longer exists."},
+{"id":"L2161","final":"keep","reason":"lint_check returns early on rollup_green before lint_verdict reads a FAIL; confirmed in merge.py lint_check. Open owner question stands."},
+{"id":"L2278","final":"keep","reason":"REVERT_OF_LINE is (?m)^ and revert_proven refuses when len(reverts) != 1 (merge.py ~5706). Until 2026-11-30 has passed but behavior is unchanged."},
+{"id":"L2285","final":"keep","reason":"merge.py usage line 20 still reads 'Cost per draft-step ready ... adds one merge commit' under --confirm; wording not changed."}
+]

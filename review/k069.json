@@ -1,0 +1,6 @@
+[
+{"id":"L865","final":"delete","reason":"Not refuted: lock1sh in hooks/test_install_src.sh polls until A paused, checks A alive and lock held before B starts, and fails unless install log order shows A first."},
+{"id":"test-guard-reap-second-int","final":"keep","reason":"stop_holders in hooks/test_guard.py ignores TERM, INT, HUP in one try; a KeyboardInterrupt skips later ignores (except passes). Still true."},
+{"id":"finish-sigkill-no-start-check","final":"keep","reason":"finish() in hooks/test_guard_beat.py SIGKILLs every pid in holders_alive() with no start_time compare. Still true."},
+{"id":"L228","final":"keep","reason":"prune1/prune3 in hooks/test_install_src.sh skip when SYMLINK_CAPABLE != 1; positive path unproven without symlink privilege. Still true."}
+]

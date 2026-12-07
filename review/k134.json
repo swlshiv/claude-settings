@@ -1,0 +1,7 @@
+[
+ {"id": "L870", "final": "delete", "reason": "bin/ci-job:1251-1253 Popen has text=True, encoding='utf-8', errors='replace'; l.2047 reconfigures stdout. Locale decode gone."},
+ {"id": "L2113", "final": "delete", "reason": "bin/ci-job:1965 install=kind=='install'; l.1983 blocker needs install; l.1956 same. Suite preamble fail reads unknown (l.1289), no blocker wording."},
+ {"id": "L871", "final": "keep", "reason": "bin/ci-job:468 LOCAL_ACTION still matches only [$.]/actions/; l.478 fullmatch confirms other paths read as remote."},
+ {"id": "ci-mac-reopened-3005", "final": "keep", "reason": "checks.yml:2542 runs check_unknown_reads_contract.py in checks-macos (l.2320, macos-latest); note's claim still holds."},
+ {"id": "L2217", "final": "keep", "reason": "hooks/stall_watch.py:1600-1606 gh merge with no PR number yields mergeany; l.1728 any-merge closes waits. Claim holds."}
+]

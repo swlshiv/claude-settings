@@ -1,0 +1,14 @@
+[
+{"id":"plain-merge-forms-span","verdict":"delete-obsolete","evidence":"git grep origin/main finds no plain_merge_forms in merge/test_merge.py or anywhere but the note itself; log -S shows only the note's commit. The helper is not on main."},
+{"id":"spy-rebuilds-unbound-cross-call","verdict":"keep","evidence":"merge/test_merge.py:13734 still calls DraftReady.spy_rebuilds(self, [], runs) unbound; def at 31952. Line moved from 13731, claim holds."},
+{"id":"where-else-cap-test-pins-sum","verdict":"delete-obsolete","evidence":"merge/test_merge.py:31185 now asserts candidate lines == cap (10) and separately one '2 more places not shown' count line; it no longer pins a sum."},
+{"id":"wording-pick-combined-pr-1542","verdict":"unsure","evidence":"A pick record about draft #3259 text. Ruling own-767-a-combined-pr is on main (docs/concepts/batches.md:21) but I could not find the reworded sentence or the draft's fate on main."},
+{"id":"L414","verdict":"keep","evidence":"mods/decision-watch/hooks/register.mjs:150,207 still say the host timeoutMs is unproven and the mod timer does not kill the child. Until 2026-11-25 is past, claim still stands."},
+{"id":"L415","verdict":"delete-obsolete","evidence":"register.mjs:123-126 now calls where.exe/which once per name (python3, then python), so the mixed-name exit code no longer matters."},
+{"id":"L53","verdict":"keep","evidence":"register.mjs:295 MAX_LINE=2000 and :343 slice(0, MAX_LINE) still log model text up to 2000 chars; unchanged."},
+{"id":"L192","verdict":"keep","evidence":"session-board.test.mjs:801,808,1065 still use within(200,...) and hooks/lib.mjs:12 GRACE_MS=100; real-timer margins unchanged."},
+{"id":"L370","verdict":"keep","evidence":"hooks/lib.mjs:342 QUESTION_RULE='question-box-while-work'; git grep shows no hooks/*.py holds that id (only mod files and docs)."},
+{"id":"board-brake-escaped-hash","verdict":"keep","evidence":"hooks/lib.mjs chainsCommands (line 426): backslash skips next char, then '#' after whitespace skips to end of line; code unchanged, so the form still passes."},
+{"id":"board-brake-py-untested","verdict":"keep","evidence":"session-board.test.mjs has no BRAKE_PY reference; brakePy (line 1598) is a stub, so the Python in lib.mjs:496 never runs in a case."},
+{"id":"board-brake-refusal-no-why","verdict":"keep","evidence":"lib.mjs brakeRefusal hard-stop reason text names no chain cases; chainsCommands still counts newline, redirect and heredoc. README line 130 documents it but the refusal does not."}
+]

@@ -1,0 +1,6 @@
+[
+ {"id":"L1066","final":"delete","reason":"Refute failed: both fix commits are on main; done_models_problem judges names against every=spawn_models(records) and a window check, so an older spawn's model passes."},
+ {"id":"L1038","final":"keep","reason":"Verified: _ruling_stamp(sentence) in lint/report_guard.py scans one sentence and returns the first stamp adjacent to a ruling word; no clause split."},
+ {"id":"L1221","final":"keep","reason":"Verified: turn_landed splits segments and _segment_lands_a_gh_write uses gh_call_of on the command word only; no bash -c or $() unwrap in report_guard."},
+ {"id":"L1295","final":"keep","reason":"Verified: question_problem sets lane False when own_id is missing or the record is unread, so a @parent send is unacked and the lane/writer refusal path follows."}
+]

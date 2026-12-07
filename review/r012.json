@@ -1,0 +1,130 @@
+[
+ {
+  "id": "home-rule-anchor-counts",
+  "src": "note",
+  "text": "- home-rule-anchor-counts: Lane old-drafts-to-handin 21:15 CST Nov 12: #2915 round 1 FAIL at 2eee6b7e4 (3 fixable findings, fix lane running). Two reviewer questions settled, no owner item: (a) Home: rule:<anchor> counts as a home (rules are an R28 store; git-cite-by-id says cite by id; 39 decisions in 36 files use it). (b) Per-debt records (130 files) and docs/*.md are R28 stores; the contract covers them, not only docs/debts/notes.md.",
+  "paths_on_main": [
+   "docs/debts/notes.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "mod-timers-stale-record-lines",
+  "src": "note",
+  "text": "- mod-timers-stale-record-lines: docs/debts/mod-timers-no-cost-record.md line 9 cites lines 47 to 50 of docs/decisions/usage-brake.md. The rewrite moved them, so the cite is stale. The PR 4332 (usage brake record) fix brief left this file alone. From PR 4332 round 1, nit F5. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "docs/debts/mod-timers-no-cost-record.md",
+   "docs/decisions/usage-brake.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "past-ruling-timeout-2910",
+  "src": "note",
+  "text": "- past-ruling-timeout-2910: past-ruling-timeout 14:09 CST Nov 12: Lane 14:05 CST Nov 12: draft #2910 handed to runner 10; one run log serves this step and judge-timeout-retries-once. Stays open: the 60 s limit is unmeasured until a week of run lines exists. Old lane branch origin/past-ruling-timeout (9 commits, Nov 8) unmerged: archive push or delete. Four review notes in docs/debts/notes.md on the PR.",
+  "paths_on_main": [
+   "docs/debts/notes.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "pinned-tools-worktree-docstrings",
+  "src": "note",
+  "text": "- pinned-tools-worktree-docstrings: #1417 open notes, to docs/debts/notes.md: (a) pinned-tools-one-worktree-docstrings: the run_ready_checks and draft_step docstrings in merge.py, and lint/test_ci_job.py's module docstring, still say one worktree. Fix: reword them to the pinned-tools form. (b) settings-dir-two-pins moved to step merge-passes-settings-dir.",
+  "paths_on_main": [
+   "docs/debts/notes.md",
+   "lint/test_ci_job.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "pr-3330-no-record-by-choice",
+  "src": "note",
+  "text": "- pr-3330-no-record-by-choice: 21:27 CST Nov 13, PR #3330 (lane ruling-claim-cites-record; coordinator 21:27; head f1e3255a4475, stacked on #3206's branch; unchecked by triage): the lane posted no record by choice, since the tool prints a record only for the live head. Coordinator pick, undoable: one fresh round 1 at the live head, no hand-written record. Two notes for triage live in docs/debts/notes.md of that PR as named limits: ruling-claims-brief-unwired and ruling-claims-dated-line-backs. Not filed as steps until the PR merges and the lines are on main.",
+  "paths_on_main": [
+   "docs/debts/notes.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "prose-judge-4145-flags",
+  "src": "note",
+  "text": "- prose-judge-4145-flags: on the merge of PR 4145 (bf262b54f0), the prose judge flagged 4 lines and left 9 unjudged past its call cap. Flagged: docs/debts/notes.md:1096 stale, question_problem's transcript-writer path drops a failed send that reports no delivery; docs/debts/notes.md:1476 unbacked, the cite merge/merge.py:1369 is a blank line (still blank on origin/main, checked 2026-12-02); docs/debts/notes.md:1499 unbacked, the refusal_rows cite says nothing about tests; docs/decisions/claims-carry-backing.md:17 unbacked, its cite reaches only the report_guard.py docstring. docs/debts/notes.md takes deletes only, so the four flags are recorded here. Seen: 2026-12-02 x1",
+  "paths_on_main": [
+   "docs/debts/notes.md",
+   "docs/decisions/claims-carry-backing.md",
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "record-check-amend-force-push",
+  "src": "note",
+  "text": "- record-check-amend-force-push: Lane review-rounds-rework, to docs/debts/notes.md; the lane proposed no fixes, so each Fix line is to be written by the notes lane from the PR: (a) record-check-amend-force-push: a lane's amend plus force-push escapes the review-record check. (b) record-check-double-merge-false-alarm: a lane that merged main twice gets a false alarm. (c) record-malformed-disables-stale: a malformed record turns the stale-record rule off. (d) record-rebase-drops-window: a rebase can drop an old record from the read window.",
+  "paths_on_main": [
+   "docs/debts/notes.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "record-tool-unreadable-job",
+  "src": "note",
+  "text": "- record-tool-unreadable-job: Lane record-post-runs-lane-lint, to docs/debts/notes.md: (1) record-tool-unreadable-job: a repo whose checks job bin/ci-job cannot read (a job-level env: gives exit 2) never gets a tool-printed record once #1760 merges; count unmeasured, runner 9 measures it on the child repos; if a repo fails, it becomes a step and #1760 waits. (2) record-gates-barred-verb: \"the tool gates printing\" in decision pr-review-record line 41 and skills/ci-hygiene/SKILL.md line 63 uses the glossary's barred verb; reword to \"refuses to print; cannot refuse to post\".",
+  "paths_on_main": [
+   "docs/debts/notes.md",
+   "skills/ci-hygiene/SKILL.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "shared-tree-throwaway-refused",
+  "src": "note",
+  "text": "- shared-tree-throwaway-refused: the shared-tree guard (hooks/guard_shared_tree.py) refused removing a throwaway worktree in this session's own scratchpad (as reported; the command was not recorded). It is a different act from the reset refusal filed as shared-tree-scratch-repo-false-alarm in docs/debts/notes.md. Seen: 2026-11-23 x1",
+  "paths_on_main": [
+   "docs/debts/notes.md",
+   "hooks/guard_shared_tree.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "stale-session-role-prose-skips",
+  "src": "note",
+  "text": "- stale-session-role-prose-skips: Notes from the #1099 lane: (1) stale prose that lint missed: session-tiers.md:99 and docs/debts/orchestrator-rule-half-guarded.md:7 quote \"stays in its tier\" (glossary term is now \"session role\"). (2) guard_frozen.py:1196 on main splits quoted text into path pieces; note until an incident (building-guard-needs-incident). (3) nine guard-suite cases skip locally (no ssh-keygen and the like), so CI is their only proof.",
+  "paths_on_main": [],
+  "paths_missing": [
+   "docs/debts/orchestrator-rule-half-guarded.md"
+  ],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1189",
+  "src": "old",
+  "text": "- retired-advisor-reader: the retired terminal advisor still names a log reader (hooks/reply_judge.py:31, docs/decisions/reply-judge-samples-never-refuses.md:8). The log has no live reader. Fix: none \u2014 owner decides. Until: 2026-11-23",
+  "paths_on_main": [
+   "docs/decisions/reply-judge-samples-never-refuses.md",
+   "hooks/reply_judge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1473",
+  "src": "old",
+  "text": "- windows-rest-72pct: checks-windows-rest's run 42283179251 took 20.2 of 28 min (72%, window of 2026-11-06; its slowest green run in the window is unmeasured) (measured 2026-11-11, gh run view 42283179251: checks-windows-rest success at 20.23 min; cap 28 at commit c627f73b9), past the merge tool's 70% warning (read merge/merge.py:1369) but under the 80% target (read docs/decisions/ci-job-caps.md:25). Decision: ci-job-caps.",
+  "paths_on_main": [
+   "docs/decisions/ci-job-caps.md",
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

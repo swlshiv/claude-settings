@@ -1,0 +1,14 @@
+[
+{"id":"L72","verdict":"keep","evidence":"origin/main hooks/guard_env.py:856 _rewrite_interpreter_bodies still reads a body only by INTERPRETER_HEREDOC(header); _RUN_LAUNCHERS now at hooks/guard_core.py:905. False alarm not fixed."},
+{"id":"L73","verdict":"keep","evidence":"hooks/guard_env.py _runner_scan (~1406): a non-flag word such as `run` sets script=True and breaks, so `deno run --env-file=ENV -` is not seen as stdin code."},
+{"id":"L74","verdict":"keep","evidence":"hooks/guard_env.py ENV_RUNNER_VALUE_FLAGS (line 95) lacks --title; _runner_scan skips unlisted `--x` by one word, so the value reads as the script word."},
+{"id":"L75","verdict":"keep","evidence":"hooks/guard_env.py:116 ENV_FIND_FILTERS = (wc, sort, ...) lists sort whole; no files0-from or compress-program handling anywhere in hooks."},
+{"id":"L76","verdict":"keep","evidence":"hooks/guard_env.py env_refusal (1018) subs_only cut and _env_flat text_ok (1846, 1927) still let a find name test through as the last substitution."},
+{"id":"L94","verdict":"keep","evidence":"settings.json deny list holds Read(.env) and Read(.env.*) (lines 82-86); hooks/guard_env.py has no Read or Grep tool check, only Bash command words."},
+{"id":"env-guard-docstring-glob","verdict":"unsure","evidence":"Note says not reproduced; I did not run guard_env.py on a docstring heredoc. Main's _rewrite_interpreter_bodies blanks interpreter bodies, but I could not confirm that case."},
+{"id":"env-remedy-names-listing","verdict":"keep","evidence":"hooks/guard_env.py:209 remedy still says a listing is allowed; ENV_EXISTENCE_COMMANDS (104) is ls/test only. find -name passes only through ENV_FIND_FILTERS (116), grep not in it, so find|grep refuses."},
+{"id":"guard-env-return-named-anchor","verdict":"delete","evidence":"git grep on main: hooks/guard_env.py has no `return named` line; hooks/mutate_guard.py:379 anchor matches hooks/guard_push_delete.py:86 only. The branch function never reached main."},
+{"id":"script-spots-node-fallback","verdict":"unsure","evidence":"guard_env.py:735 _whole_script now adds a tee-literal view for js, so partly changed. I could not tell if `execSync('cp /tmp/x ' + p)` is still missed without running it."},
+{"id":"L12","verdict":"delete","evidence":"hooks/guard_core.py:665 segment_tokens calls decode_ansi_c (480) on any segment with $'; commit 5d4d09689f. Not run against guard_frozen paths."},
+{"id":"L1609","verdict":"keep","evidence":"hooks/guard_frozen.py:618 _resolve_vars/_resolve_into still resolve $VAR by assignment order; no quote-escaping fix found on main. Not run on the exact string."}
+]

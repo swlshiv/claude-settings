@@ -1,0 +1,14 @@
+[
+{"id":"L815","verdict":"keep","evidence":"docs/debts/notes.md:815 on main; hooks/question_form.py COMMAND_SHELLS=(powershell, mac) shows no cmdlet check on the mac string. Until 2026-11-19 passed but no fix seen."},
+{"id":"mac-item-802-start-session-logs","verdict":"delete-obsolete","evidence":"docs/decisions/start-session-not-pretooluse.md: tool name is mcp__ccd_session__start_session and the card was measured (owner tests Nov 14, Dec 3). Both unknowns answered."},
+{"id":"mac-job-name-hides-runner","verdict":"keep","evidence":"docs/decisions/mac-runner-try.md:46 still cites it; .github/workflows/lane-touched-tests.yml matrix os macos-latest runs-on MAC_RUNS_ON, so name stays the same."},
+{"id":"mac-mailbox-host-slug-local","verdict":"keep","evidence":"hooks/mail.py host_slug() turns the hostname into [a-z0-9-], so macbook-pro-2.local gives -local; the app-name match is still unmeasured."},
+{"id":"mac-once-3021-on-main","verdict":"delete-obsolete","evidence":"checks.yml:2214 macOS jobs need event_name != push; docs/decisions/test-strategy-reset.md:24 says a push to main starts no macOS runner. Its close condition holds."},
+{"id":"mac-once-widened-f2-f3","verdict":"delete-obsolete","evidence":"Widening done: docs/decisions/push-skip-on-proven-tree.md exists; test-strategy-reset.md:24 records macOS-once. The note is only a Nov 13 status line."},
+{"id":"mac-probe-card-prompt","verdict":"keep","evidence":"docs/decisions/lanes-start-as-agents.md still says a Mac start is one press until the probe answers; the Dec 3 test was desktop app, not a Mac probe report."},
+{"id":"mac-runner-no-setup-prompt","verdict":"delete-obsolete","evidence":"docs/decisions/mac-runner-try.md:34 says the runner was online Nov 25 with label claude-settings-mac; the setup need and the draft PR state are moot."},
+{"id":"mac-runs-on-bare-self-hosted","verdict":"keep","evidence":"lane-touched-tests.yml:120 runs-on uses vars.MAC_RUNS_ON raw; mac-runner-try.md:21,45 still cite this note as the warning."},
+{"id":"mail-body-file-missing-raises","verdict":"keep","evidence":"bin/mail:31 open(args.body_file) with no catch; a missing path still raises FileNotFoundError."},
+{"id":"mail-git-no-tree-kill-windows","verdict":"keep","evidence":"hooks/mail.py git() uses _nowindow.run with timeout; docstring says timeout kills git not its ssh child. Only git_bounded (mail wait) kills the tree on Windows."},
+{"id":"mail-guards-blocked-wake","verdict":"unsure","evidence":"Roadmap steps mail-guards-read-send-message and mailbox-wake-routes live on the record branch, not main; only docs/decisions/session-messages.md:44 names the latter. Block status unreadable."}
+]

@@ -1,0 +1,14 @@
+[
+{"id":"L1061","verdict":"keep","evidence":"hooks/feedback_guard.py GRANT regex lists approval/approve/grant/authorize/go ahead/permission to only; 'ok to merge' and 'you can merge anything green' match none, so is_grant is False."},
+{"id":"L1093","verdict":"delete-obsolete","evidence":"lint/report_guard.py question_problem (~L1930) subtracts failed_tool_use_ids from sends on the transcript-writer path, so an error send no longer counts; fixed (commit ec8acb712e)."},
+{"id":"L1265","verdict":"keep","evidence":"hooks/feedback_guard.py Homes._held calls ruling_home.value_resolves, which lists all refs/heads and refs/remotes (hooks/ruling_home.py _list_refs), minus ledger refs; any branch passes."},
+{"id":"L1466","verdict":"keep","evidence":"hooks/feedback_guard.py _cleared returns True on EXPORT_SAME or '<page_id>: same' line alone, with no check of other artifacts' lines or exit; error result holding the verdict clears."},
+{"id":"L1629","verdict":"keep","evidence":"hooks/feedback_guard.py Homes.homes_line builds from self.cwd root only, while _locate/_repos judge both worked_in and cwd repos; mismatch still present."},
+{"id":"L1757","verdict":"keep","evidence":"lint/layout.py _page_links falls back to default-branch extras, but record_branch and artifacts read _repo_keys (extras file only); feedback_guard waiting_copy uses those defaults."},
+{"id":"L1778","verdict":"keep","evidence":"hooks/feedback_guard.py page_problem/repo_problem return the fixed 'transcript shows no send' text; Pages._uses_after drops failed ids silently, with no failed-send wording in the reason."},
+{"id":"L1780","verdict":"keep","evidence":"hooks/feedback_guard.py _proves accepts only SEND_TOOLS (lint/_transcript.py: send_message, SendMessage) and ArtifactData writes; a bin/mail send is not a proof."},
+{"id":"L1980","verdict":"keep","evidence":"hooks/feedback_guard.py _stop_hook: in 'if reasons:' block, reasons is found in both branches (blocks None sets both; else reasons = found), so the 'if found else \".\"' arm is dead."},
+{"id":"L763","verdict":"delete-obsolete","evidence":"hooks/local_time.py L327-330 skips prompts starting with MACHINE_TAGS (agent hand-backs) before inbox capture, so feedback_guard never sees a hand-back as a burst."},
+{"id":"default-branch-export-page-id","verdict":"keep","evidence":"hooks/feedback_guard.py export_check passes waiting[0]['id'] if waiting else '' to _cleared; layout.artifacts reads extras only, so no extras gives '' and ': same' never matches."},
+{"id":"layout-read-non-utf8-dup","verdict":"keep","evidence":"origin/main still holds docs/notes/layout-read-non-utf8.md and the old notes line of that slug; lint/check_record_slugs.py has no cross-check; lint/layout.py _read still catches OSError only."}
+]

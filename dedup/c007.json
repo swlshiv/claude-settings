@@ -1,0 +1,23 @@
+[
+ {
+  "id": "ci-monitor-fixture-closed",
+  "src": "note",
+  "text": "- ci-monitor-fixture-closed: Decision: owner-override (an owner override lets a refused or asked act through). hooks/test_local_time.py lines 1249-1250 say a real ci-monitor frame has no closing tag, and the fixture (line 1251) models only that shape. Whether real frames close is unmeasured on this branch. A closed frame at a prompt's start grants nothing. A closed frame mid-prompt does not stop a keyword line after it: a prompt of `Plan.`, a closed side-sessions frame, then `override 15m` grants. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "hooks/test_local_time.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "frame-keyword-line-grant",
+  "src": "note",
+  "text": "- frame-keyword-line-grant: Decision: owner-override (an owner override lets a refused or asked act through). hooks/override.py lines 53-54 say any frame grants nothing. A child-session-event frame, a blank line, then an override line still grants: child-session-event is in neither tag list (hooks/shared_names.py MACHINE_TAGS, NOTICE_FRAMES), so _owner_ask passes the keyword line. Fix: list the frame in NOTICE_FRAMES, or narrow the docstring to the listed frames. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "hooks/override.py",
+   "hooks/shared_names.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

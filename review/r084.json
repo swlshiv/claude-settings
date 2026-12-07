@@ -1,0 +1,123 @@
+[
+ {
+  "id": "L743",
+  "src": "old",
+  "text": "- ios-probe-quoted-name-with-space: the iOS probe reads quote marks as nothing, so `-scheme \"Tally UI\"` reads as `Tally`; when `Tally` is a unit-only scheme, a UI run passes. The starter bars spaces in names, so only a legacy repo hits it (lint/compliance_probes.py xcodebuild_runs). Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [
+   "lint/compliance_probes.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L744",
+  "src": "old",
+  "text": "- ios-probe-quoted-separator: a quoted `;`, `|` or `&` inside an xcodebuild argument splits the command, so `-destination \"a;b\" test` drops `test`. No xcodebuild flag takes one (lint/compliance_probes.py xcodebuild_runs). Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "lint/compliance_probes.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L745",
+  "src": "old",
+  "text": "- ios-probe-quoted-substitution-open: a lone `$(` in quotes, as in `-derivedDataPath '$(' test`, opens a group and drops `test`. Fix: none \u2014 no xcodebuild argument holds a lone `$(`, and quoted text must stay read as commands for `bash -c '...'` (lint/compliance_probes.py xcodebuild_runs).",
+  "paths_on_main": [
+   "lint/compliance_probes.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "verdict-hides-owed-lines",
+  "src": "note",
+  "text": "- verdict-hides-owed-lines: `verdict python3 lint/compliance_probes.py lines . --base origin/main` prints only the verdict line. The owed `Rules checked:` lines are lost. Run it without `verdict` to see them. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "lint/compliance_probes.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "hotspots-both-sides-none",
+  "src": "note",
+  "text": "- hotspots-both-sides-none: lint/conflict_hotspots.py both_sides returns None on any merge-base failure (git merge-base exit other than 0), not only when the parents share no merge base, so --exposure drops that merge's exposure with no line. The return is at :169. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "lint/conflict_hotspots.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "hotspots-headline-pr-merges",
+  "src": "note",
+  "text": "- hotspots-headline-pr-merges: the headline rate of lint/conflict_hotspots.py (11.5%) includes 286 merges on main's first-parent line, which are PR merges that never conflict, since GitHub makes only clean PR merges. Over the other 471 merges the rate is 18.5% (87 of 471). --into-branches narrows the count to merges of main into a branch: 337 replayed, 63 conflicted, 18.7%. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "lint/conflict_hotspots.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1952",
+  "src": "old",
+  "text": "- move-unquote-quoted-path-uncovered: `unquote` in `lint/diff_moves.py` has no case for a quoted old path. The nearest case, `test_a_diff_header_with_no_readable_path_is_unknown_and_red_in_ci` in `lint/test_check_glossary.py`, reads a new path. Found in PR 2638. Decision: roles-findings-are-debts-or-notes.",
+  "paths_on_main": [
+   "lint/diff_moves.py",
+   "lint/test_check_glossary.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1953",
+  "src": "old",
+  "text": "- move-copy-ties-follow-diff-order: `take_move` in `lint/diff_moves.py` gives a copy tie to the earlier diff line, so an earlier unscanned copy can use up the deleted copy a later scanned move needed. False alarm, safe direction. Found in PR 2638. Decision: roles-findings-are-debts-or-notes.",
+  "paths_on_main": [
+   "lint/diff_moves.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "time-pinned-reindent-counts-new",
+  "src": "note",
+  "text": "- time-pinned-reindent-counts-new: `--check --base` counts a re-indented old sleep or assert as new, because the move reader matches the exact line text, indentation included (lint/diff_moves.py `take_move`). By design: the line is touched. Seen: 2026-11-24 x1",
+  "paths_on_main": [
+   "lint/diff_moves.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L1481",
+  "src": "old",
+  "text": "- lint-walk-skip-tox: `find_copies.py` SKIP_DIRS and `find_time_pinned.py` WALK_SKIP do not skip `.tox`, which `ste_lint.py` skips, so those two walks scan a tox folder (lint/find_copies.py SKIP_DIRS). Fix: none \u2014 a review finding with no incident. Until: 2026-11-22",
+  "paths_on_main": [
+   "lint/find_copies.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2059",
+  "src": "old",
+  "text": "- find-copies-twin-name: lint/find_copies.py `own_twins` excuses a near-equal twin of the parent's PR template only by the same file name, but a byte-equal twin at any name. `OWN_FILES` holds only the lowercase `.github` path. The clause `or read(parent, p) == own` has no test; a mutant without it passes all 26. Likelihood is low: the real parent keeps its only other template under `skills/project-ops/templates/`, which is skipped. Found in PR 2707 review round 2. Decision: roles-findings-are-debts-or-notes.",
+  "paths_on_main": [
+   "lint/find_copies.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "time-pinned-jsx-closing-tag-mask",
+  "src": "note",
+  "text": "- time-pinned-jsx-closing-tag-mask: the JS masker (`mask_js`, lint/find_time_pinned.py) reads `</p>` as the start of a regex. So a sleep followed by `//` on that line is never listed. Pre-existing; found while testing the keep marker.",
+  "paths_on_main": [
+   "lint/find_time_pinned.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ }
+]

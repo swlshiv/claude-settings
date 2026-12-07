@@ -1,0 +1,9 @@
+[
+ {"id":"L1342","final":"delete","reason":"docs/debts/archive-guard-child-repo-read.md on main holds what, where (archive_hit), 403/404 add_repo remedy and decision session-tiers; note adds no fact."},
+ {"id":"archive-sweep-leads-conflict","final":"delete","reason":"merge/merge.py header lines 23-25 on main: after a landed merge it prints the idle-lanes report or the pass-is-owed line; the guard the note asks for is built."},
+ {"id":"ask-alone-heredoc-false-alarm","final":"delete","reason":"hooks/guard_model_cap.py:7 ask-alone covers only the model-cap write; decision ask-commands-run-alone.md says a python heredoc is one command and push no longer asks."},
+ {"id":"ask-lane-clause","final":"delete","reason":"docs/design/ask-phase-out-notes.md:35 says an item with a lane keeps its card; page.html:2359 routedOpen has !laneOf(it). Mockup matches build."},
+ {"id":"archive-push-octopus-refused","final":"keep","reason":"hooks/guard.py octopus-push rule denies a range adding a >2-parent merge; only main/master and dry runs exempt, so archive/<branch> push still refused."},
+ {"id":"L1327","final":"keep","reason":"githooks/main-ref/install.sh:59-94 compares HEAD blob to main blob, no merge-base; behind-branch prints the NOTE and passes. Still true."},
+ {"id":"archive-refusal-names-branch","final":"keep","reason":"guard_merge.py ARCHIVE_NO_PR_REASON is a fixed string with archive/<branch> placeholder; _stranded_branch returns bool. Still names no actual branch."}
+]

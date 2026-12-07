@@ -1,0 +1,62 @@
+[
+ {
+  "id": "past-ruling-timeout-n1-sample",
+  "verdict": "keep",
+  "evidence": "docs/decisions/question-form.md and hooks/question_form.py:2334 still say 11.6 s n=1; hooks/call_judge.py:83 question call fails closed, Unvetted remedy."
+ },
+ {
+  "id": "L1423",
+  "verdict": "keep",
+  "evidence": "hooks/mutate_guard.py:4379 REPLAY_PROFILES code_not still skips only test_/_test_ names; hooks/case_runner_test.py exists on main."
+ },
+ {
+  "id": "ci-wait-cap-read-date-stale",
+  "verdict": "keep",
+  "evidence": "hooks/ci_wait_cap.py reads only cap_minutes; no check on the `read` date in hooks/ci_wait_cap.json. Note file docs/notes exists."
+ },
+ {
+  "id": "L123",
+  "verdict": "keep",
+  "evidence": "Ran ci_wake.triggers on main: re''ady now works, but `gh pr ready 2>&1` still yields selector '2>' (hooks/ci_wake.py ready_call). Half fixed."
+ },
+ {
+  "id": "L2198",
+  "verdict": "keep",
+  "evidence": "hooks/test_ci_wake.py CostTests (l.2802) fakes watch_pr, so it counts calls not gh starts; hooks/ci_wake.py gh() starts one child per read."
+ },
+ {
+  "id": "L445",
+  "verdict": "keep",
+  "evidence": "Ran exported_repo on main: ['rm','Env:GH_REPO'] and ['del',...] give None; only remove-item/ri clear (hooks/ci_wake.py:234)."
+ },
+ {
+  "id": "L446",
+  "verdict": "keep",
+  "evidence": "Ran triggers on main: GH_REPO=(Get-Repo) gives repo '(Get-Repo)' (hooks/ci_wake.py exported_repo value() only checks $ and backtick)."
+ },
+ {
+  "id": "L447",
+  "verdict": "keep",
+  "evidence": "hooks/ci_wake.py wait_for docstring: a run that first shows after the re-list is not judged (debt ci-wake-lists-runs-once, still on main)."
+ },
+ {
+  "id": "L449",
+  "verdict": "delete-obsolete",
+  "evidence": "wait_for (hooks/ci_wake.py:442-491) now re-lists at once after first settled run, even past the deadline; decision ci-wait-reads-run-status has no omission."
+ },
+ {
+  "id": "L636",
+  "verdict": "keep",
+  "evidence": "hooks/ci_wake.py read_pr: numeric selector passes gone='http 404' so a 404 is NoPR; the -R mistype case is unchanged."
+ },
+ {
+  "id": "L637",
+  "verdict": "keep",
+  "evidence": "hooks/ci_wake.py read_pr: head=<owner>:<branch>, state=open only; fork, renamed or closed PR gives no match."
+ },
+ {
+  "id": "L638",
+  "verdict": "keep",
+  "evidence": "hooks/ci_wake.py read_pr still passes -F head=<branch> through gh .cmd launcher; no Windows metachar handling."
+ }
+]

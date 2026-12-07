@@ -1,0 +1,4 @@
+[
+ {"id": "L724", "final": "keep", "keeper": "", "reason": "Covers forms that wrongly pass (Pick _E2_, ~E2~); L727 covers forms wrongly refused. Different findings."},
+ {"id": "L727", "final": "keep", "keeper": "", "reason": "Covers ids/prose wrongly refused (c188, key Q4); L724 covers forms that pass. Different findings."}
+]

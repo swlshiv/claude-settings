@@ -1,0 +1,5 @@
+[
+{"id":"L2093","final":"keep","reason":"guard_shared_tree.py:679 SCRATCHPAD_BRACE_CAP=256 and expand_shell_braces cap still on main; evidence holds."},
+{"id":"L2090","final":"keep","reason":"guard_core.py shell_abs docstring: 'No variable is expanded'; evidence holds."},
+{"id":"L2096","final":"keep","reason":"guard_shared_tree.py scratchpad_writer_record keys sha1 of realpath of file; a move changes the key; evidence holds."}
+]

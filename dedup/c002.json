@@ -1,0 +1,34 @@
+[
+ {
+  "id": "brief-ruling-has-source",
+  "src": "note",
+  "text": "- brief-ruling-has-source: Dropped Degen guard step with no incident on record. Only its slug survived the stopped session's handoff. The owner may name an incident to revive it. Source: origin/roadmap-guards-degen, the step of the same slug. Seen: 2026-11-19 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "lane-default-checks-rulings",
+  "src": "note",
+  "text": "- lane-default-checks-rulings: Dropped Degen guard step with no incident on record. Only its slug survived the stopped session's handoff. The owner may name an incident to revive it. Source: origin/roadmap-guards-degen, the step of the same slug. Seen: 2026-11-19 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "review-model-from-agent-record",
+  "src": "note",
+  "text": "- review-model-from-agent-record: Dropped Degen guard step with no incident on record. Only its slug survived the stopped session's handoff. The owner may name an incident to revive it. Source: origin/roadmap-guards-degen, the step of the same slug. Seen: 2026-11-19 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "scratch-probe-cleanup",
+  "src": "note",
+  "text": "- scratch-probe-cleanup: Dropped Degen guard step with no incident on record. Only its slug survived the stopped session's handoff. The owner may name an incident to revive it. Source: origin/roadmap-guards-degen, the step of the same slug. Seen: 2026-11-19 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

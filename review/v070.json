@@ -1,0 +1,62 @@
+[
+{
+"id": "walker-zsh-dash-prose-reads",
+"verdict": "keep",
+"evidence": "lint/test_checks_step_scope.py:631 INVOKE still lists zsh|dash; invoke_lines skips only # comments; hooks/test_install_src.sh has 16 non-comment lines naming zsh (e.g. :3321). Count differs, claim ..."
+},
+{
+"id": "compile-queue-win-one-slot",
+"verdict": "keep",
+"evidence": "hooks/test_lease.py:1189 queue_env sets COMPILE_QUEUE_CPUS=1 with COMPILE_SLOTS=1; Windows case at :2514 uses it; :859 says slots floor at 3 and cap at CPU count."
+},
+{
+"id": "limits-leading-space-untested",
+"verdict": "keep",
+"evidence": "hooks/limits.py:32 QUOTED_PASSAGE still starts a quote with a no-whitespace class; hooks/test_limits.py:442-470 quote cases hold no quote opening with a space; grep for leading/space finds none."
+},
+{
+"id": "ci-monitor-fixture-closed",
+"verdict": "keep",
+"evidence": "hooks/test_local_time.py:1833-1835 ci-monitor fixture is a bare tag, docstring says a real frame has no closing tag; closed-frame mid-prompt case absent (only side-sessions helper closes, :1828)."
+},
+{
+"id": "L1420",
+"verdict": "keep",
+"evidence": "hooks/test_mutate_ci.py:773-782 --changed log case compares tree_of and status_of only (no worktrees); _drop_checkout is at hooks/mutate_shared.py:1339. Until 2026-11-24 passed, still true."
+},
+{
+"id": "L1169",
+"verdict": "keep",
+"evidence": "hooks/test_mutate_replay.py:631-633 comment: first mutant starts ~4 s, second ~6.8 s; BUDGET_S = 5.0, so margin is about 1 s as noted."
+},
+{
+"id": "install-win-branches-dead",
+"verdict": "keep",
+"evidence": "hooks/test_mutate_replay.py:~2224 skipIf(os.name==nt) on the case; winpid shim, nt alive check and SIGTERM fallback present; docs/debts/win-orphans-dead-parent.md still exists."
+},
+{
+"id": "tests-layout-temp-path-standin",
+"verdict": "keep",
+"evidence": "hooks/test_mutate_shared.py:433 TEMP_STANDIN = 36; docstring at :484-495 states 250 chars, 9 margin, 45 limit; gettempdir only appears in a comment, so real temp is unmeasured."
+},
+{
+"id": "L380",
+"verdict": "keep",
+"evidence": "hooks/precompact_handoff.py:1303 strips an 8-digit date tail only; hooks/test_precompact_handoff.py WINDOW_ROWS (:925-945) use A_MODEL/B_MODEL and a -20260101 tail only; no -4-5 version-tail row."
+},
+{
+"id": "test-stale-94b-and-timeout",
+"verdict": "keep",
+"evidence": "hooks/test_prose_judge.py:20-22,41 still name MODEL_TIMEOUT and no margin, though hooks/prose_judge.py has none; 'pick 94b' remains in test_call_judge.py, test_prose_judge.py:576,597; docs/decision..."
+},
+{
+"id": "L1623",
+"verdict": "keep",
+"evidence": "hooks/test_question_form.py:621-690 task-why-cited reds all assert (WHY_RULE, None), no cause; no wrapped-line or backtick-id case. A dated ISO cite green exists, so that part is covered."
+},
+{
+"id": "L1487",
+"verdict": "keep",
+"evidence": "hooks/test_refusal_note_route.py:22 says key `note`; hooks/refusal_note.py writes row route_flag and the test reads route_flag (:82-83)."
+}
+]

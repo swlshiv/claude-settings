@@ -1,0 +1,14 @@
+[
+{"id":"L1645","verdict":"keep","evidence":"lint/stale_cites.py in_tracked_top: cite.split('/',1)[0] in tops; '..' and '.' are never tracked tops, so STALE010 skips them. Unchanged."},
+{"id":"write-run-forms-unread","verdict":"keep","evidence":"hooks/guard_frozen.py _script_file_hit: only python/node command names set kind; './f.py' gives kind '' and is skipped; heredoc writes only via _HEREDOC_TARGET, not printf. No test rows."},
+{"id":"L847","verdict":"keep","evidence":"hooks/question_form.py SPAN_RUN_VERB looks back to the last sentence break; docs/decisions/act-in-place.md line 14: a .py path is a shell line when a run verb comes before it. Still rare."},
+{"id":"L1054","verdict":"keep","evidence":"hooks/feedback_guard.py GRANT_ROOT_HOMES=('settings.json','.claude/CLAUDE.md'); line ~637 passes them when the block holds a grant word (grant flag), not when the grant is real."},
+{"id":"L1666","verdict":"unsure","evidence":"main skills/plain-english-map/scripts/lib/py-facts.py named_files reads whole strings only; no join reading, debt map-tested-by-path-pieces says so. PR 1462 state unreadable without gh."},
+{"id":"claude-md-40-unbacked","verdict":"keep","evidence":"main .claude/CLAUDE.md line 40 still ends 'It does not check that --head against the relay.' with no cite; line 41 cites relayed_head_holds only for the review-record claim."},
+{"id":"claude-md-edit-cloud-refused","verdict":"keep","evidence":"docs/debts/notes.md lines 1376-1377 record the Self-Modification refusal of a .claude/CLAUDE.md edit after the owner's typed go; no later record lifts it. Classifier side, not checkable here."},
+{"id":"L313","verdict":"keep","evidence":"lint/stale_cites.py scan (line ~1834) except lists layout.LayoutError; lint/test_stale_cites.py has no case naming extras or LayoutError, so a mutant dropping it would pass."},
+{"id":"L1209","verdict":"keep","evidence":"hooks/guard.py rule 8 (line ~3450) takes only shell_write_hit(raw,cwd,is_settings_file); interpreter_write_hit is not called for the cap, so python -c open().write is unread."},
+{"id":"hook-reload-measure","verdict":"keep","evidence":"docs/debts/guard-hook-600s-recheck.md readings still 'unfilled'; docs/plans/restart-plan.md line 429 says live hook pickup 'is unmeasured'. No newer measurement on main."},
+{"id":"L2058","verdict":"keep","evidence":"lint/find_copies.py: byte-equal branch skips only when rel in OWN_FILES and rel in same, so a twin elsewhere is reported; near_score returns -1 and 'score >= threshold' lists it at threshold < 0."},
+{"id":"L1251","verdict":"keep","evidence":".github/scripts/ci-scope.sh line 130: actions/playwright-setup/*) sets code shoot checks_guard; only *.md excluded (line 129), so test_action.py still starts guard jobs; checks.yml line 530 runs it."}
+]

@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L279",
+  "verdict": "keep",
+  "evidence": "Probe on origin/main: shell_write_hit('echo x >| ~/.claude/settings.json') is False; guard_core.py REDIRECT is still r'(\\d?>>?)'."
+ },
+ {
+  "id": "L280",
+  "verdict": "delete-obsolete",
+  "evidence": "Probe on origin/main: shell_write_hit of 'cat <<EOF | sh' (also bash, bash -s, sh -e) writing a frozen path is True; guard_core.py _PIPED_SHELL now reads the body."
+ },
+ {
+  "id": "L293",
+  "verdict": "keep",
+  "evidence": "origin/main: no row in tests/ or hooks/test_guard.py has '(x; pkill foo' text, so the second reading in guard_core.py _split_reading is still unpinned."
+ },
+ {
+  "id": "L294",
+  "verdict": "keep",
+  "evidence": "origin/main: no test row has \"a's # b'; pkill foo\" text; guard_core.py _split_reading still checks '#' before the quote walk, unpinned."
+ },
+ {
+  "id": "L348",
+  "verdict": "keep",
+  "evidence": "Probe on origin/main: Set-Content frozen write after curly-quoted 'a # b' is not seen (False); same line without '#' is True. _split_reading has no smart-quote step."
+ },
+ {
+  "id": "L41",
+  "verdict": "keep",
+  "evidence": "origin/main guard_core.py nested_script takes cmd /c text from bash-tokenized rest; quote_advance still reads backslash-quote as escape. Windows run not done."
+ },
+ {
+  "id": "L452",
+  "verdict": "keep",
+  "evidence": "origin/main hooks/git_reads.py read_default_base (moved from guard_core.py) still returns None on a failed verify; no test in tests/ or hooks/test_*.py injects that."
+ },
+ {
+  "id": "L77",
+  "verdict": "keep",
+  "evidence": "Probe on origin/main: env -S 'gh pr create ...' and env -S 'nohup sleep 9 &' both allowed (draft-pr, detached-launch). env -S 'pkill foo' is denied now, so the note is part-stale."
+ },
+ {
+  "id": "echo-amp-quoted-passes",
+  "verdict": "delete-obsolete",
+  "evidence": "Probe on origin/main: echo \"&\" and echo $((1 & 2)) both allowed, so the gap to main is gone; guard_kill.py bare_background_hit still denies a real 'nohup sleep 9 &'."
+ },
+ {
+  "id": "echo-brace-subst-job-unread",
+  "verdict": "keep",
+  "evidence": "Probe on origin/main: echo ${x:-$(sleep 9&)} allowed while echo $(sleep 9&) is denied; guard_core.py _bash_arithmetic_spans still spans ${ }."
+ },
+ {
+  "id": "env-guard-escaped-quotes",
+  "verdict": "unsure",
+  "evidence": "Note compares a PR head to main. Probe on origin/main: env_refusal allows the node heredoc with ' and it's; the 'main denies' side did not reproduce. guard_env.py has the fn."
+ },
+ {
+  "id": "hold-read-step-cannot-go-red",
+  "verdict": "keep",
+  "evidence": "origin/main hooks/guard.py:3839 'if tool in READ_ONLY_TOOLS' returns before the audit hold at line 3862; tests/guard/s43741 Read step still expects allow."
+ }
+]

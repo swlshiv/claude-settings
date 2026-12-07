@@ -1,0 +1,5 @@
+[
+{"id":"L1052","final":"keep","reason":"Checked: hooks/feedback_guard.py:1132 uses ANSWER.fullmatch(text), so trailing text like \"143 b, ok\" is not matched. Gap holds."},
+{"id":"L1055","final":"keep","reason":"Checked: hooks/feedback_guard.py:380 CLOSED_TOKEN.search on the text after \"->\" marks the item closed mid-line. Behaviour holds."},
+{"id":"sweep-read-fail-unpinned","final":"keep","reason":"Checked: _sweep_stale_isolation has except Exception: return (decision_watch.py:662); test_decision_watch.py judge_sweep tests have no limits or listing failure case."}
+]

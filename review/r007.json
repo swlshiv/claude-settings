@@ -1,0 +1,126 @@
+[
+ {
+  "id": "mjs-execute-runs-there-claim",
+  "src": "note",
+  "text": "- mjs-execute-runs-there-claim: actions/code-check/code_check.py:377 says execute \"runs there\", meaning the temp folder. tsc runs with the root as cwd (run_commands runs sh(c, root) at :410); only the tsconfig sits in the temp folder. Seen: 2026-12-04 x1",
+  "paths_on_main": [
+   "actions/code-check/code_check.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1419",
+  "src": "old",
+  "text": "- mutation-report-action-untested: `actions/mutation-report/action.yml` has no `test_action.sh` of its own, as `actions/ci-alarm/` has; its two run blocks were run by hand only (lane mutation-ci-report, 2026-11-05). Decision: mutation-ci-report-and-replay. Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [
+   "actions/mutation-report/action.yml"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1266",
+  "src": "old",
+  "text": "- silent-undo-two-call-sites: lint/check_silent_undo.py is called twice, by the \"Silent undo check\" run line in checks.yml and by actions/silent-undo/check.sh. The run line stays until bin/ci-job --lint can run a local uses: action, which it reports as unknown. ruling-kind has the same shape: lint/check_ruling_kind.py is called by checks.yml and by actions/ruling-kind/check.sh. Decision: none. Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [
+   "actions/ruling-kind/check.sh",
+   "actions/silent-undo/check.sh",
+   "lint/check_ruling_kind.py",
+   "lint/check_silent_undo.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L398",
+  "src": "old",
+  "text": "- ruling-kind-gaps: actions/ruling-kind/check.sh copies the lint's RULE_FILES with no test comparing them. action never run on a hosted runner. no test for '..' or leading '/' in --dir/records-dir. Edit judge misses old records without Kind and allowed deleting one of two Plan lines. Bash writes into docs/decisions/ not judged. slug lints skip absolute file args and .MD names. Decision: rulings-declare-kind Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [
+   "actions/ruling-kind/check.sh"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1267",
+  "src": "old",
+  "text": "- silent-undo-push-skips-green: with an empty BASE_REF (a push event), actions/silent-undo/check.sh exits 0 with a skip, so the step is green without a check. A caller must gate the step on pull_request, as checks.yml does. Fix: none \u2014 action.yml and check.sh already say a run with no pull request base is skipped, and checks.yml gates its call on pull_request. Decision: none.",
+  "paths_on_main": [
+   "actions/silent-undo/check.sh"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1998",
+  "src": "old",
+  "text": "- stable-mover-token-in-argv: `actions/stable-mover/run.sh` puts the token's base64 in git argv (`-c http.extraheader=...`), so any process on the runner that reads argv can see it. `actions/checkout` writes its header to a config file instead. Found in lane-stable-mover review (act 1). Fix: none yet; the config-file form is the cheap fix. Decision: roles-findings-are-debts-or-notes.",
+  "paths_on_main": [
+   "actions/stable-mover/run.sh"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1999",
+  "src": "old",
+  "text": "- stable-main-fetch-untested: `actions/stable-mover/run.sh` line 33 exits 2 when the fetch of origin's main fails, and no case in `test_action.sh` reaches it. An unreadable origin dies at the `ls-remote` read on line 18 first. Found in lane-stable-mover review (act 1). Fix: none yet; a case where the `ls-remote` read passes and the main fetch fails. Decision: roles-findings-are-debts-or-notes.",
+  "paths_on_main": [
+   "actions/stable-mover/run.sh"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1684",
+  "src": "old",
+  "text": "- unread-reads-revert-claim: three reads that could not run still revert the claim after its push. Each raises a plain Stop or returns a plain string, so the caller treats it as a refusal. The first is a lint run that exits non-zero with unknown lines, and the second is a `ci-scope.sh` exit, both in `small_base_move`. A `stamp --check` that exits 1 also reverts, in `prove`, which cannot tell a crash from a taken number. A RuntimeError out of `host.merge` reverts too, because `except Exception` sends it to `fail`, though the merge may have landed. Each needs a deterministic fault. Fix: split each case. In `small_base_move`, the lint run returns UnreadText unless a `FAIL` line is printed, and a `ci-scope.sh` non-zero exit or a run with no flags returns UnreadText. In `prove`, `stamp --check` exit 1 is a refusal only when stamp prints a problem line, and a stack trace or no output is `unproven`. stamp.mjs prints its problems with a bare `console.error`. The fix adds a `PROBLEM:` prefix to each problem line in the `--check` branch of `actions/stamp/stamp.mjs`, and `prove` reads only prefixed lines as refusals. A Node stack trace has no prefixed line. In `confirm`, the `except Exception` after `host.merge` calls `unproven` when `merging` is true, as the OSError branch does. Decision: standing-merge-grant (the repo's merge grant, its rule that only a proven refusal reverts a claim).",
+  "paths_on_main": [
+   "actions/stamp/stamp.mjs"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L193",
+  "src": "old",
+  "text": "- moved-kind-path-forgets-numbers: after a kind folder moves, claim ignores old-path numbers and may reuse one (actions/stamp/stamp.mjs) Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "actions/stamp/stamp.mjs"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2144",
+  "src": "old",
+  "text": "- stamp-readme-wait-item: actions/stamp/README.md item 4 says \"The wait leaves out a check\". confirm has no wait under the lock now, so the word may be stale. Unverified.",
+  "paths_on_main": [
+   "actions/stamp/README.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L595",
+  "src": "old",
+  "text": "- temp-helpers-predate-standard: existing test temp helpers in this repo, such as actions/stamp/test_stamp.mjs withTempDir, do not follow the run-folder standard; the rule binds new or touched temp code. Decision: test-temp-standard (one run folder per test run) Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [
+   "actions/stamp/test_stamp.mjs"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "file-mode-flags-test-file",
+  "src": "note",
+  "text": "- file-mode-flags-test-file: in file mode, `python3 lint/check_glossary.py actions/stamp/test_stamp.mjs` prints 26 FAIL lines: the path itself, and runStamp and STAMP_ names. CI reads the diff only, so no CI run goes red on them. Seen: 2026-12-04 x1",
+  "paths_on_main": [
+   "actions/stamp/test_stamp.mjs",
+   "lint/check_glossary.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

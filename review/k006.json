@@ -1,0 +1,5 @@
+[
+{"id":"L2071","final":"keep","reason":"Checked on main: merge.py:414 MAIN_RUNS_READ=50 used at :2167 and :5812; alarm.sh:18 --limit 100. Page sizes still differ."},
+{"id":"ci-done-failed-read-twice","final":"keep","reason":"Checked comment.sh:22-26 on main: announced is reassigned from the gh read; a failed read leaves it empty, so red job reposts. Still true."},
+{"id":"missing-file-case-repeated","final":"keep","reason":"Checked test_action.py on main: :616 test repeats the gone.mjs missing-import case of :455 with 300 files; still true."}
+]

@@ -1,0 +1,62 @@
+[
+ {
+  "id": "time-pinned-marker-cr-only-files",
+  "verdict": "keep",
+  "evidence": "Ran origin/main lint/find_time_pinned.py on a CR-only test: sleep on line 1 kept by marker on line 2 (python_kept reads io.StringIO(text).readline). LF file lists it."
+ },
+ {
+  "id": "time-pinned-marker-jsx-text",
+  "verdict": "keep",
+  "evidence": "Ran origin/main lint/find_time_pinned.py: a .test.tsx sleep line with `// time-pinned-ok: why` in JSX text is kept (not listed); same file without marker is listed. mask_js unchanged."
+ },
+ {
+  "id": "time-pinned-untracked-file",
+  "verdict": "keep",
+  "evidence": "lint/find_time_pinned.py list_files runs `git ls-files -z` when root is a git tree, so an uncommitted test file is not scanned."
+ },
+ {
+  "id": "L103",
+  "verdict": "keep",
+  "evidence": "lint/guard_log_report.py render(): table() joins keys with ' | ' and does no pipe or backtick escaping for session labels in the --by-session table. Counts come from dicts."
+ },
+ {
+  "id": "guard-proof-no-base-compare",
+  "verdict": "keep",
+  "evidence": "lint/guard_move_proof.py: check_order(head_sources) and check_imports(head_sources, names, elsewhere) take head only; no base argument, so a base violation fails every move."
+ },
+ {
+  "id": "L357",
+  "verdict": "keep",
+  "evidence": "lint/hook_catalog.py runs history_problems(rel, text) before the `rel == notes` continue (~line 802); lint/test_hook_catalog.py only has a16 for the notes file, no history-on-notes case."
+ },
+ {
+  "id": "L38",
+  "verdict": "keep",
+  "evidence": "lint/hook_catalog.py CMD_FLAG (a regex: quoted g variable, then a --flag) is the only mode reader; mode_key uses it, so positional or -x args give no mode."
+ },
+ {
+  "id": "L549",
+  "verdict": "keep",
+  "evidence": "lint/hook_catalog.py cell(): cuts to cap first, then replaces each pipe with a backslash-pipe, so a cut cell can exceed cap. test_e13_no_real_description_cell_is_cut is in test_hook_catalog.py."
+ },
+ {
+  "id": "default-log-hides-added-record",
+  "verdict": "unsure",
+  "evidence": "The comment at hook_catalog.py line 1044 is not on main (grep 'simplif' finds none; log -S empty). Default `git log -1 -- paths` in ruled_store.last_commit_touching remains. Comment not found."
+ },
+ {
+  "id": "hook-catalog-strip-drops-blanks",
+  "verdict": "keep",
+  "evidence": "lint/hook_catalog.py _text_lines (now ~line 866) still returns [line.strip() for line in str(text).splitlines() if line.strip()]; lines moved from 786-789."
+ },
+ {
+  "id": "L679",
+  "verdict": "keep",
+  "evidence": "lint/layout.json kinds have only set core/optional/extra, no way to say a repo has no kind; lint/compliance_probes.py ~295 flags a core kind with no files."
+ },
+ {
+  "id": "narration-see-opener-history",
+  "verdict": "unsure",
+  "evidence": "Ran main ReviewRound.finditer: parts 1 and 2 now flag; check_comment_narration.py uses layout.candidates, no pinned root. Left: has_decision swallows LayoutError (exit 1 not 2); gap unclear."
+ }
+]

@@ -1,0 +1,5 @@
+[
+{"id":"L1654","final":"keep","reason":"main stale_cites.py pair_res/PAIR_RES: no `(read path.py name)` form; dead_name_cites uses python_cites. cite_targets is a backing reader, not STALE010. Holds."},
+{"id":"L302","final":"keep","reason":"main stale_cites.py RUN char class has no backslash, so a Windows path run is not matched as one path. Holds."},
+{"id":"L308","final":"keep","reason":"main stale_cites.py module_statements skips ClassDef inner bodies; names_in adds only FUNCTIONS directly in a module-level class, so a nested class stays unbound. Holds."}
+]

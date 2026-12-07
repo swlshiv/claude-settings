@@ -1,0 +1,123 @@
+[
+ {
+  "id": "L766",
+  "src": "old",
+  "text": "- chat-press-scan-after-lose: the chat press scan strips from `Gain:` to the end of the description, so a press written after `Lose:` passes with no link (hooks/question_form.py). Decision: question-form. Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "hooks/question_form.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L906",
+  "src": "old",
+  "text": "- widens-mark-quote-refused: the chat check refuses a Recommended option that quotes the widening words to reject them, as main did with the old words; Claude rarely writes this (review round 1 of lane widens-card-plain-words) (hooks/question_form.py). Decision: uniform-over-variants. Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [
+   "hooks/question_form.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L918",
+  "src": "old",
+  "text": "- question-form-merge-queue: `the owner's merge-queue` is read as an owner act and refused, since a hyphen after `merge` ends the word (hooks/question_form.py OWNER_ACT). Fix: none \u2014 a false alarm only refuses. Until: 2026-11-22",
+  "paths_on_main": [
+   "hooks/question_form.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "label-words-keep-markup",
+  "src": "note",
+  "text": "- label-words-keep-markup: Markup stays in a label's first words (`_first_words`, hooks/question_form.py), so a refused line can show \"Done**\". Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "hooks/question_form.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "layout-error-escapes-claims",
+  "src": "note",
+  "text": "- layout-error-escapes-claims: `_claims()` in `hooks/question_form.py` catches only ImportError around `import search_claims`. The module-level names of `lint/search_claims.py` (`NOTES_STORE`, `TODO_STORE`, `DEFAULT_STORES`) are set at import through `_kind_path`, which calls `layout.kinds()`. That can raise `LayoutError`, which is not an ImportError, so it escapes `_claims()`. Found by the fix check on PR 4175 (item-search and check-before-add), 15:22 CST Dec 3. Seen: 2026-12-03 x1",
+  "paths_on_main": [
+   "hooks/question_form.py",
+   "lint/search_claims.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "ps-bash-form-in-subexpression",
+  "src": "note",
+  "text": "- ps-bash-form-in-subexpression: the PowerShell bash-form check does not refuse a bash-only form inside `$( )` in a double-quoted string or an `@\"` here-string, since the walk blanks both, as in \"T: $(gh pr view 12 --json title | jq -r .title)\" (hooks/question_form.py `_ps_bash_form`). Decision: act-in-place Seen: 2026-11-17 x1",
+  "paths_on_main": [
+   "hooks/question_form.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "ps-brace-assignment-passes",
+  "src": "note",
+  "text": "- ps-brace-assignment-passes: the PowerShell command check does not refuse a bash literal-brace assignment `NAME={ word`, and main passes it too; Claude would not write it by mistake (hooks/question_form.py PS_BASH_FORMS). Decision: act-in-place Seen: 2026-11-17 x1",
+  "paths_on_main": [
+   "hooks/question_form.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "ps-unix-tools-outside-list",
+  "src": "note",
+  "text": "- ps-unix-tools-outside-list: the check does not refuse a pipe to a Unix tool outside its list (`| bash`, `| sh`, `| base64`, `| nl`, `| rev`, `| column`, `| paste`), nor `docker \\` + newline + `run -it x` (hooks/question_form.py PS_BASH_FORMS, PS_BASH_CONTINUATION). Decision: act-in-place Seen: 2026-11-17 x1",
+  "paths_on_main": [
+   "hooks/question_form.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "span-delete-after-edit-verb",
+  "src": "note",
+  "text": "- span-delete-after-edit-verb: a step does not refuse a span after Delete or Remove when an earlier edit verb is in the same sentence, as in \"Find the lane, then delete it with `merge --drop 5`\" (hooks/question_form.py SPAN_EDIT_VERB). Decision: act-in-place Seen: 2026-11-17 x1",
+  "paths_on_main": [
+   "hooks/question_form.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "span-flag-prose-refused",
+  "src": "note",
+  "text": "- span-flag-prose-refused: a step refuses quoted prose after a verb that is not an edit verb when a flag follows it, as in \"Add the line `retry -n 3` to the config.\" (hooks/question_form.py SPAN_FLAG, `_shell_line`). Decision: act-in-place Seen: 2026-11-17 x1",
+  "paths_on_main": [
+   "hooks/question_form.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1486",
+  "src": "old",
+  "text": "- layer-a-weak-check-passes: until the reply judge (`hooks/reply_judge.py`) part (v)(b) lands, a measured premise that names a weak check passes layer (a). Example: the 2026-11-06 trailer hand-off that cited check_red_run. Decision: claims-carry-backing (the claim-backing record, part (v)). Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [
+   "hooks/reply_judge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "audit-hold-cap-stop-untested",
+  "src": "note",
+  "text": "- audit-hold-cap-stop-untested: No test at the Stop level covers a held spawn past the audit-hold cap (1,200 s, hooks/reread_check.py line 316). The hold ends at the time computed on line 422. Decision owner-feedback-inbox. Seen: 2026-12-01 x1",
+  "paths_on_main": [
+   "hooks/reread_check.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

@@ -1,0 +1,8 @@
+[
+ {"id":"L875","final":"delete","reason":"ConfirmWaitCites absent from main code and history (only in notes.md); its commit 8a8f853874 is not an ancestor of main. The test gap is gone."},
+ {"id":"L876","final":"delete","reason":"ConfirmWaitCites absent from main code (only in notes.md); commit 8a8f853874 not on main. No class left to lack a base or ignoreChecks case."},
+ {"id":"L877","final":"delete","reason":"ConfirmWaitCites absent from main code (only in notes.md); commit 8a8f853874 not on main. No class left asserting whole constants."},
+ {"id":"ci-job-bound-comment-stale","final":"keep","reason":"bin/ci-job:25 still says 'under lint's own time bound'; test_lane_lint.py:8745 still names LINT_BOUND_UNREAD. Holds."},
+ {"id":"lease-test-names-glossary","final":"keep","reason":"merge/test_lost_work.py:96 still defines LEASE_BRANCH on main. Holds."},
+ {"id":"earlier-attempt-stricter","final":"keep","reason":"merge/test_merge.py:7838 test_an_earlier_failed_attempt_of_a_cancelled_proof_refuses is on main. Holds."}
+]

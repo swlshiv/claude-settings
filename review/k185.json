@@ -1,0 +1,7 @@
+[
+{"id":"runner10-round3-owed-fixcheck","final":"delete","reason":"merge.py review_state: a fix PASS counts as the last round passing (done); parse_review allows opening at round 1 or last; ruling homed in docs/concepts/review.md."},
+{"id":"L804","final":"keep","reason":"Overturned: main-branch-protection.md line 62 says code still builds the one-check form and the sweep has not run; same-name ordering stays unmeasured."},
+{"id":"L465","final":"keep","reason":"mods/session-board/README.md line 76 states auto-approve can answer an ask with no person; grep of mods/session-board finds no mode check. Holds."},
+{"id":"L262","final":"keep","reason":"README lines 26-27 say a hung git read waits 5 minutes; lib.mjs GIT_TIMEOUT_MS=5000 used in register.mjs:392. Cap still unmeasured. Holds."},
+{"id":"same-tree-push-record","final":"keep","reason":"pr-review-record.md line 57-58 and merge.py line 90: carry by tree is for replacement PRs only; same-PR equal-tree non-merge push gets no carry. Holds."}
+]

@@ -1,0 +1,14 @@
+[
+{"id":"L1654","verdict":"keep","evidence":"main lint/stale_cites.py pair_res(): 2nd regex needs `(`path.py name`)` with no word before path; `(read path.py name)` still matches no PAIR_RES form. Counts (20/11) are dated, claim holds."},
+{"id":"L302","verdict":"keep","evidence":"main lint/stale_cites.py RUN = the RUN char class has no backslash; grep finds no backslash normalisation, so Windows-path cites are still unmatched."},
+{"id":"L303","verdict":"keep","evidence":"main lint/stale_cites.py glob_regex maps * to [^/]*; actions/ste-lint/run.sh ~line 176 does [[ $f == $pattern ]], where * crosses /. Mismatch remains."},
+{"id":"L304","verdict":"keep","evidence":"main lint/stale_cites.py PathReader.prepare builds gone from rng.removed/renamed file paths only; no folder-only removal check exists (STALE003 folder text is tree-mode)."},
+{"id":"L305","verdict":"keep","evidence":"main lint/stale_cites.py main() takes only --range/--tree; markdown_files/governed read all tracked .md minus excludes; no paths or changed_paths input reaches it (actions/ste-lint/run.sh)."},
+{"id":"L306","verdict":"keep","evidence":"main lint/test_stale_cites.py nested-def test (~l.631) cites bare word 'stop' (still vacuous); no starred-target or class-method case found. Mutant line numbers drifted; mutants not re-run."},
+{"id":"L307","verdict":"keep","evidence":"main lint/stale_cites.py pair_res regex 1 needs `name` to be an identifier then a backtick; `name()` fails it, so \"`f.py` `name()`\" is still missed."},
+{"id":"L308","verdict":"keep","evidence":"main lint/stale_cites.py module_statements() does not descend into ClassDef (continue), so a class nested in a module-level class is not bound. Still as noted."},
+{"id":"L309","verdict":"keep","evidence":"main lint/stale_cites.py PAIR_RES/NODE_RE cover only `f.py` `n`, (f.py n), f.py::n; `n` in `f.py`, f.py:n, [x](/p), @path forms have no regex. Still unchecked."},
+{"id":"L310","verdict":"keep","evidence":"main lint/stale_cites.py main() ends: prints unknowns then print('stale-cites: PASS') when found is empty, so PASS still follows the unknown line."},
+{"id":"L311","verdict":"keep","evidence":"main lint/stale_cites.py path_cites() compares run text (e.g. ./x) against gone repo-root paths with no ./ or ../ normalisation, so relative cites are not matched by STALE001."},
+{"id":"L312","verdict":"keep","evidence":"main lint/stale_cites.py PathReader.prepare: SIMPLE_PATH (RUN) matches extensionless VERSION, and path_cites matches any bare run equal to it, so prose words hit. DISABLE_RE ste-disable-line exists."}
+]

@@ -1,0 +1,7 @@
+[
+{"id":"kill-reap-exit-paths-read","final":"keep","reason":"HUP, INT now reaped (test_guard.py:815-818,889-892) but SIGQUIT, SIGKILL, os._exit, timed-out child runner are not handled; the note's list is only partly stale."},
+{"id":"term-gap-skips-holder-reap","final":"delete","reason":"test_guard.py:815-822 on main: ignores set first, HOLDERS_STOPPED.append after, comment states why; the TERM gap is closed."},
+{"id":"holder-ended-ps-exit-misread","final":"keep","reason":"test_guard.py holder_ended ends `return not state or state.startswith(\"Z\")`; returncode of ps never read. Still true."},
+{"id":"proc-fields-oserror-reads-gone","final":"keep","reason":"test_guard.py proc_fields still has `except OSError: return []`, read as no process by holder_start/holder_ended. Still true."},
+{"id":"section-clash-refusal-edges","final":"keep","reason":"merge/merge.py section_clash (3499) still returns UnknownStop on unreadable runner and remedy \"commit and push that\" (3538). Still true."}
+]

@@ -1,0 +1,5 @@
+[
+{"id":"builder-md-cites-layout-path","final":"keep","reason":"origin/main agents/builder.md:21 still cites docs/design/layout.md as a path."},
+{"id":"builder-md-design-record-term","final":"keep","reason":"origin/main agents/builder.md:21 still says 'The design record `ux-house-rules`'."},
+{"id":"L328","final":"keep","reason":"origin/main actions/ste-lint/run.sh:176 still does [[ \"$f\" == $pattern ]] with an unquoted glob, so * crosses /."}
+]

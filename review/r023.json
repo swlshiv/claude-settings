@@ -1,0 +1,129 @@
+[
+ {
+  "id": "sha-hex-followups",
+  "src": "note",
+  "text": "- sha-hex-followups: Three findings (#1781). merge/merge.py line 44 says no gh flag beyond `api -X GET -f`, but Host.pages passes -i (line 731). hooks/git_reads.py line 10 says a patch to the other names reaches merge; only branch_is_ancestor does. ci-job-caps counts green runs only, so the record's '26 runs' means 26 green runs.",
+  "paths_on_main": [
+   "hooks/git_reads.py",
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "sweep-quotepath-non-ascii-links",
+  "src": "note",
+  "text": "- sweep-quotepath-non-ascii-links: From PR 4325 (janitor sweep outside-link rule; decision `when-a-worktree-may-be-removed`, on when a worktree may be removed). git quotes non-ASCII paths in its output (core.quotePath), so a link name with non-ASCII letters may not match the ignore check. `git_reads.porcelain` (hooks/git_reads.py) sets no quotePath option, and `_is_throwaway_ignored` (janitor/sweep.py) strips only the surrounding quotes. Unverified: not run. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "hooks/git_reads.py",
+   "janitor/sweep.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "worktrees-root-and-dead",
+  "src": "note",
+  "text": "- worktrees-root-and-dead: hooks/git_reads.py `_linked_root` (called by `_worktrees_from_files`) tests `root and` before `os.path.isabs(root)`. The first test is redundant, since `os.path.isabs(\"\")` is False. The mutant that drops `root and` survives (the test-author's M21; not re-run here). Seen: 2026-12-06 x1",
+  "paths_on_main": [
+   "hooks/git_reads.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L108",
+  "src": "old",
+  "text": "- guard-realpath-after-flip: in link mode _HERE comes from realpath; a link flip before it runs mixes two main commits for milliseconds (hooks/guard.py) Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1110",
+  "src": "old",
+  "text": "- pin-lint-test-gaps: no unknown-family pin case (for example, `fable`) in lint/test_check_agent_models.py. No block-scalar `model:` case in hooks/test_guard.py role-model family G. The lint test has one (test_pin_is_read_past_comments_quotes_and_indented_text). frontmatter_keys now skips indented lines (hooks/guard.py ~2045). Decision: agent-model-cap (each role's model and effort).",
+  "paths_on_main": [
+   "hooks/guard.py",
+   "hooks/test_guard.py",
+   "lint/test_check_agent_models.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1128",
+  "src": "old",
+  "text": "- red-run-fixture-data-needs-none: a commit that adds only fixture data under `test_support`, `testdata` or `__snapshots__` is a test path (TEST_DIRS, hooks/guard.py:1383, read by is_test_rel), so it needs `Red-run: none: <reason>`. Decision: red-run-trailer-on-test-commits (Red-run trailer rule) Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1133",
+  "src": "old",
+  "text": "- silent-write-comment-stale: the comment above SILENT_WRITE_SUBCOMMANDS in hooks/guard.py quotes a rule text a cull cut and says six subcommands where the constant holds seven. Fix in a comment-only lane.",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1161",
+  "src": "old",
+  "text": "- builder-diff-check-fail-open: On the batch-64b local run (2026-11-02, batch runner 7), hooks/test_guard.py failed 48 builder-refuse cases, all \"got allow\". Lint, test_merge and test_install_src ran in parallel from the same worktree. The failure did not reproduce alone, or on main commit 07f855dc with the same heads. Suspect: diff_violation in hooks/guard.py returns unread, and the commit is allowed, when its git read fails (fail open). Unmeasured. Decision: builders-cannot-edit-tests (builders cannot edit tests). Fix: step:notes-reverify-flags",
+  "paths_on_main": [
+   "hooks/guard.py",
+   "hooks/test_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1207",
+  "src": "old",
+  "text": "- redirect-strip-quote-blind: `REDIRECTION.sub` still strips redirections without reading quotes in three readers. They are `git_calls` (hooks/guard_core.py), the checkout/restore parse check (hooks/guard.py) and the shared-tree parse check (hooks/guard_shared_tree.py). There a quoted `>` or `<` is cut as a redirection. `strip_redirections` (hooks/guard_core.py) is the quote-aware reader. Decision: merge-confirm-repo",
+  "paths_on_main": [
+   "hooks/guard.py",
+   "hooks/guard_core.py",
+   "hooks/guard_shared_tree.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L125",
+  "src": "old",
+  "text": "- here-string-scan-quadratic: the PowerShell here-string match is quadratic on many unclosed openers; 20000 openers take 9 s (hooks/guard.py _HERE_STRING) Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L13",
+  "src": "old",
+  "text": "- ask-alone-echo-amp-overdeny: a quoted & in a harmless echo tail counts as a command, so a chain with an ask command over-refuses (hooks/guard.py UNSAFE_TEXT)",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L14",
+  "src": "old",
+  "text": "- ask-alone-empty-segment-refuses: a trailing newline or ; after a harmless tail stops the tail count, so a chain with an ask command over-refuses (hooks/guard.py harmless_commands)",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

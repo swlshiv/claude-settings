@@ -1,0 +1,22 @@
+[
+ {
+  "id": "L1693",
+  "src": "old",
+  "text": "- written-time-step-other-fields: a step Write judges only `updatedAt`, so a `blocked.at` set ahead passes. A step Edit with a bare fragment such as `T14:30:00-06:00` passes too, since fragments are judged for `added` only (hooks/guard_merge.py `_written_texts`). A Write that sets `at` ahead usually sets `updatedAt` ahead, which refuses. Fix: none \u2014 an ahead `at` Write usually sets `updatedAt` ahead too; no incident. Until: 2026-11-21. Decision: local-time-central.",
+  "paths_on_main": [
+   "hooks/guard_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1727",
+  "src": "old",
+  "text": "- written-time-mixed-quote: `d[\"updatedAt\"]=\"<ahead>\"; e['updatedAt']='<behind>'` passes, since only the last literal is judged; main refused it (hooks/guard_merge.py `_written_texts`). Fix: none \u2014 the decision lists an ahead value that is not last; no incident. Until: 2026-11-22. Decision: local-time-central.",
+  "paths_on_main": [
+   "hooks/guard_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

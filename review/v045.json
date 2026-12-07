@@ -1,0 +1,14 @@
+[
+{"id":"merge-value-flags-dead-r","verdict":"keep","evidence":"guard_merge.py:185 merge_call_of takes -R/--repo via _gh_root_repo_flag (l.74) before the MERGE_VALUE_FLAGS test; set at l.149 still lists them; only other user is mutate_guard.py"},
+{"id":"multi-name-lease-dead-pid","verdict":"keep","evidence":"guard_merge.py:3030 multi-name branch checks record.released only, no lease.live (lease.py:245); single name uses lease.holds (lease.py:266). Unchanged on main."},
+{"id":"prior-work-none-paren-no-claim","verdict":"keep","evidence":"lint/search_claims.py:708 NONE_FOR_RE needs 'found for' at once; none_claim (l.711) returns None for 'none found (x) for w'; guard_merge.py:3947 prior_work_lines cuts group first."},
+{"id":"prior-work-none-paren-words","verdict":"keep","evidence":"search_claims.py:718 none_claim cuts the group and keeps later words, only em dash ends; decision spawn-searches-existing-builds.md line 14 still says words end at a parenthesis."},
+{"id":"prior-work-one-level-cut","verdict":"keep","evidence":"guard_merge.py:3944 _PRIOR_WORK_QUALIFIER uses [^()]* so one level only; prior_work_lines l.3947 applies it once. Lines moved from 4016/4034, defect same."},
+{"id":"refusal-cites-older-record","verdict":"keep","evidence":"guard_merge.py:365, guard_push_delete.py:1777,1785,1810,1817, guard_shared_tree.py:818,895 still cite guard-remedy-not-to-owner; both decisions exist on main."},
+{"id":"review-log-post-check","verdict":"delete-obsolete","evidence":"No pr-review-record key in REASON_MAY_NAME (tests/guard/s30130-rule9.py:304; no haiku hit for it); guard_merge.py:333 has no parse_review comment, hits only in guard_review_log.py/guard.py."},
+{"id":"stamp-refusal-three-fixes","verdict":"keep","evidence":"STAMP_REASON (guard_merge.py:4210) names three fixes; docs/decisions/local-time-central.md:64 still says 'names two fixes', so the record is stale."},
+{"id":"triage-push-reads-cwd-lease","verdict":"keep","evidence":"guard_merge.py:3198 proof_root = root if dir else _checkout_top(cwd) when remote_session_id(); reads the cwd checkout, not push target. Unchanged."},
+{"id":"unknown-pin-push-warn-untested","verdict":"keep","evidence":"guard_merge.py:715 READY_PUSH_PIN_WARNING, set l.756 even when the list read failed (l.714 warning). No test under tests/ or hooks/ names 'protection pin'."},
+{"id":"unknown-pin-remedy-typo","verdict":"keep","evidence":"guard_merge.py:272 MERGE_CHECK_UNKNOWN_PIN_REASON remedy offers only wait for tool or land the reader; no step names a mistyped repo stamp."},
+{"id":"L220","verdict":"keep","evidence":"tests/guard/s04619-pointer.py:60 denies 'switch --detach main'; session_start.sh:492 counts detached at local main or origin/main as on main. Mismatch stands."}
+]

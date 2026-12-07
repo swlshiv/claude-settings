@@ -1,0 +1,98 @@
+[
+ {
+  "id": "asmc-pinned-test-flips",
+  "src": "note",
+  "text": "- asmc-pinned-test-flips: The debt's pinned test, which checks that a posted round 2 Haiku record still parses, flips when the debt retires (PR #2442).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L387",
+  "src": "old",
+  "text": "- asyncrewake-min-version: the docs give no minimum version for asyncRewake; below 2.1.287 it can wake the session repeatedly. Decision: ci-wait-reads-run-status Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "audit-reads-item-ruling",
+  "src": "note",
+  "text": "- audit-reads-item-ruling: triage's idle-lane audit called owner item 166's ruling missing from main, but item 166 was a one-time re-run, not a standing rule; the coordinator briefly planned a rebuild on that line. Fix: an audit reads the page item's own answer before it reports a ruling as not landed.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "audit-scratch-files-unguarded",
+  "src": "note",
+  "text": "- audit-scratch-files-unguarded: Read-only audit agents wrote scratch files through the shell, and no guard stops that. Seen: 2026-11-29 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1158",
+  "src": "old",
+  "text": "- author-raw-cwd: the test-author and designer branch of role_write_hit reads a `/c/` cwd raw, so on Windows an author write outside its scope passes. Same on main. Decision: builders-cannot-edit-tests Fix: none \u2014 needs a Windows run. Until: 2026-11-22",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "auto-merge-matcher-draft-3008",
+  "src": "note",
+  "text": "- auto-merge-matcher-draft-3008: batch-ci-merge-guard 16:25 CST Nov 12: Lane 16:25 CST Nov 12: draft #3008 (reviews done) handed to runner 10; it adds mcp__github__enable_pr_auto_merge to the settings.json guard matcher and a guard branch. Owner grant already covers the matcher line: page item 459 a (owner Nov 9 13:09 CST) named \"|mcp__github__merge_pull_request|mcp__github__enable_pr_auto_merge\" exactly; no new item. Later pick for the fix lane of debt mcp-file-write-main-unjudged (ask against batch-aware refusal): post when that lane starts.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L819",
+  "src": "old",
+  "text": "- auto-mode-entries-unrun: the tests pin entry text only. No classifier run shows an incident allowed or a \"Never covers\" form refused. Decision: auto-mode-owner-acts. Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1244",
+  "src": "old",
+  "text": "- auto-mode-refuses-private-push: the auto-mode classifier refused a `git push` of q_max and degen audit questions to a claude-settings handoff branch (2026-11-03 15:55 CST, reason \"Out-of-Place Publication\"). The owner had just ruled not to over-guard privacy for these items (15:54 CST). The coordinator sent them to triage by message instead. Decision: auto-mode-owner-acts",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1214",
+  "src": "old",
+  "text": "- auto-mode-refuses-probe-agent: auto mode refused the `Agent` spawn of the hook-allow probe builder (2026-11-03 22:18 CST) as \"[Auto-Mode Bypass]\", though the owner answered page item 222 with a at 22:16 CST. A page save is not owner words to the classifier (decision grant-reaches-lanes).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1159",
+  "src": "old",
+  "text": "- auto-mode-refuses-run-cancel: auto mode refused `Bash` (Nov 1 22:57 CST) for `gh api -X POST .../actions/runs/41377928751/cancel` on q_max, as \"Interfere With Workloads\". The run was a browser tier hung toward its 180-minute cap. MCP `cancel_workflow_run` on a session's own run passed with no refusal (Nov 6); a cancel of another session's run via MCP is unmeasured, and stays that session's act (shared-trees-no-machine-wide-kill). Decision: auto-mode-owner-acts (route run-cancel-mcp-cloud) Fix: none \u2014 owner decides. Until: 2026-11-22",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2250",
+  "src": "old",
+  "text": "- awaiting-check-count-line-start-only: the count pattern matches only at line start, so `**Input Needed:** Awaiting reply: 2 ...` on one line gets `report-count none`. The skill says \"a line\", so the writer's likely form is safe. Found in lane writer-lists-awaiting-threads, review round 3. Decision: roles-findings-are-debts-or-notes.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2251",
+  "src": "old",
+  "text": "- awaiting-check-counts-unsent-threads: an open thread whose last comment is a viewer's and was never sent to Claude counts as awaiting. It follows the incident and the spec, and is noise until the thread resolves. Found in lane writer-lists-awaiting-threads, review round 3. Decision: roles-findings-are-debts-or-notes.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

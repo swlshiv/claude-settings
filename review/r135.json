@@ -1,0 +1,98 @@
+[
+ {
+  "id": "L2216",
+  "src": "old",
+  "text": "- ci-wait-stop-prefixed-ready-missed: a ready call behind a prefix (env, timeout, an if, or bash -c) opens no CI wait, so the Stop refusal misses it. Low likelihood, and main has no such check. Decision: ci-wait-reads-run-status.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2215",
+  "src": "old",
+  "text": "- ci-wait-stop-substitution-ready: a ready call inside a command substitution opens no CI wait, or a wait on a garbled PR word, so the Stop refusal misses it or cannot match its merge. Low likelihood, and main has no such check. Decision: ci-wait-reads-run-status.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L574",
+  "src": "old",
+  "text": "- ci-wake-prefilter-unicode-escape: the ci_wake shell prefilter misses a \"ready\" written as a JSON unicode escape (ready), which python decodes; Claude Code never escapes ASCII letters (settings.json ci_wake row). Decision: none Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "cite-parser-count-as-item",
+  "src": "note",
+  "text": "- cite-parser-count-as-item: the parser can read a count after a separator as an item when the count's unit word is not in its list.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L40",
+  "src": "old",
+  "text": "- cites-lack-gloss-unchecked: some cites of record ids in decisions and debts carry no gloss and no check requires one (decisions, debts)",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1117",
+  "src": "old",
+  "text": "- claim-remedy-wording-narrow: the claim-head remedy says the base \"claims nothing for\" the claim; it also fires when the base has kinds but the claim made no numbers. The remedy is still right (review round 2 of PR #1035). Decision: records-index-at-merge Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "classifier-draft-records-step",
+  "src": "note",
+  "text": "- classifier-draft-records-step: the auto-mode classifier reads a draft PR's records step (`merge <n> --confirm` on a draft) as \"Merge Without Review\" despite a posted round-3 PASS record and the standing grant (batch runner 11, q_max #1163, 11:44-11:45 CST, twice). q_max batch #1163 (head 8a4964f80) carries #1162; it waits on the owner's typed override in runner 11 (coordinator offers it in chat). Page item 539 closes when #1163 merges. No page item: the coordinator withdrew it at 11:50 CST, since decision standing-merge-grant (owner 2026-11-01 21:34 CST) already grants the merge.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1403",
+  "src": "old",
+  "text": "- classifier-refuses-allow-brief: 2026-11-05 07:47 CST the auto-mode classifier refused the coordinator's send_message brief asking a lane to add an autoMode.allow entry (owner item 257 c), as Self-Modification; the owner pastes such entries himself. Decision: refusals-reach-the-owner. Fix: none \u2014 owner decides. Until: 2026-11-23",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1341",
+  "src": "old",
+  "text": "- classifier-refuses-bash-src-build: in lane cc-facts-unknown-cloud (2026-11-04 01:25 CST), the auto-mode classifier refused a reviewer's Bash build of bash 3.2.57 from source, meant to prove install.sh's watchdog on macOS bash. CI shell-macos is the proof instead. Decision: refusals-reach-the-owner Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1334",
+  "src": "old",
+  "text": "- classifier-refuses-branch-create: the auto-mode classifier (no hook id: a classifier verdict, not a rule in hooks/) refused Bash branch creation in the degen and q_max clones, and one send_message to a peer session, on lane prose-governance-workflow (2026-11-03). The refused calls were not retried. The coordinator moved that work to other lanes. Decision: auto-mode-owner-acts. Fix: none \u2014 owner decides. Until: 2026-11-20",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1294",
+  "src": "old",
+  "text": "- classifier-refuses-lease-push: in a cloud lane, the auto-mode classifier refused `git push --force-with-lease --force-if-includes` to the lane's own fresh branch as \"Git Destructive\" (lane child-claude-md-dedupe, 2026-11-03 18:36 CST). That is the exact form the force-push guard's remedy names. Again in lane call-judge-widening, 2026-11-03 23:15 CST: the lane moved to a fresh branch and a new draft PR to fix one commit message. Again in lane red-main-flag-who-types, 2026-11-04 01:40 CST: `Bash` refused an amend and a lease push to the lane's own branch, so two empty trailer commits took its place. Cost: a bad commit subject stays on the branch, or the lane rebuilds on a new branch. Decision: none yet.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1338",
+  "src": "old",
+  "text": "- classifier-refuses-lease-push, again: in lane mutate-guard-cap (2026-11-04 01:35 CST) the auto-mode classifier refused `git push --force-with-lease` to the lane's own branch, which the red-run check's own remedy names. The lane pushed the same trees to a new branch, and PR 1210 became PR 1211. Decision: none yet.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ }
+]

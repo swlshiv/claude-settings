@@ -1,0 +1,122 @@
+[
+ {
+  "id": "L1253",
+  "src": "old",
+  "text": "- scope-playwright-comment-md: ci-scope.sh line 3 and lint/test_ci_scope.py lines 29-30 say the playwright-setup arm sets checks_guard without naming its .md exception; ci-scope.sh line 57 states it. Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [
+   "lint/test_ci_scope.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L798",
+  "src": "old",
+  "text": "- ci-scope-question-form-unpinned: lint/test_ci_scope.py pins git_reads.py in the guard arm, but not question_form.py or precompact_handoff.py. Decision: question-form. Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "lint/test_ci_scope.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "sim-scan-misses-built-names",
+  "src": "note",
+  "text": "- sim-scan-misses-built-names: PR 4297 finding F3, on branch sim-suite-hooks-arm-narrow. `literal_data_reads` in lint/test_ci_scope.py misses a data file name built at run time: an f-string with a placeholder before the name, `+` concatenation, `%` format, `with_suffix` and `glob`. It also skips any file that does not end in `.py`, so the roots bin/sim-lease and bin/compile-queue are never scanned. Seen: 2026-12-04 x1",
+  "paths_on_main": [
+   "lint/test_ci_scope.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "failed-read-test-no-exit-code",
+  "src": "note",
+  "text": "- failed-read-test-no-exit-code: The failed-read test (lint/test_hook_catalog.py, ConceptPage.test_a_git_read_that_failed_once_does_not_mark_the_next_page_unknown, line 3333) asserts output lines, not the exit code. Decision hook-catalog-page. Seen: 2026-12-01 x1",
+  "paths_on_main": [
+   "lint/test_hook_catalog.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "lone-quote-record-gap",
+  "src": "note",
+  "text": "- lone-quote-record-gap: PR 4038 review, F16 and F17. No test covers a lone `\"` in a record summary, so `Use a 5\" pipe.` becomes `Use a 5\u2026`. The test `test_concept_check_fails_a_page_with_no_recorded_store_commit` in `lint/test_hook_catalog.py` (on PR 4038's head; main has 1914 lines) asserts only a non-zero exit. Why: a record summary can lose text while every test stays green. Seen: 2026-11-28 x1",
+  "paths_on_main": [
+   "lint/test_hook_catalog.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L598",
+  "src": "old",
+  "text": "- ios-ship-install-case-gaps: lint/test_ios_ship.sh has no install case for the late copy_in_check, a half-made copy, or the launch stdin from /dev/null. No case reads $ARCHIVE in after_archive. Decision: ios-ship-is-one-shared-tool (one shared tool to ship iOS apps) Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [
+   "lint/test_ios_ship.sh"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L603",
+  "src": "old",
+  "text": "- ios-ship-test-env-leaks: lint/test_ios_ship.sh tool_exec scrubs the five ID variables and PHONE_APPS_JSON. A caller's exported REINSTALL_HOME, LOG_DIR or XCODEBUILD_* still reaches cases that do not set them. So an owner shell that exports one can turn cases red. Decision: ios-ship-is-one-shared-tool (one shared tool to ship iOS apps) Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [
+   "lint/test_ios_ship.sh"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "lane-touched-fetch-win-bash",
+  "src": "note",
+  "text": "- lane-touched-fetch-win-bash: 7 cases of lint/test_lane_touched_fetch.py fail on Windows only: LegsMatrix.test_a_macos_list_keeps_a_macos_leg, LegsMatrix.test_a_macos_only_matrix_sets_any_true, LegsMatrix.test_no_files_starts_no_leg, LegsMatrix.test_no_macos_files_means_no_macos_leg, LegsMatrix.test_the_windows_entry_is_unchanged, RunStepBinding.test_the_macos_run_step_runs_only_the_listed_macos_files and RunStepBinding.test_the_windows_run_step_still_runs_the_listed_windows_files. Each shows \"/bin/bash: C:\\Users\\...\\python.exe: command not found\": the workflow step runs the unquoted Windows python path under bash. They fail the same against the old 30 min cap (LANE_YML pointed at a copy with 30), so the cap change did not cause them. Seen: 2026-12-02 x1",
+  "paths_on_main": [
+   "lint/test_lane_touched_fetch.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2057",
+  "src": "old",
+  "text": "- pr-template-copies-notes: lint/test_layout.py line 1362 says \"the line the .github copy holds today\". That is false now that the copies are equal. No case covers a CRLF-only or no-final-newline difference. The check_layout step name in checks.yml and its docstring say readers only. Found in PR 2708 review round 1. Decision: roles-findings-are-debts-or-notes.",
+  "paths_on_main": [
+   "lint/test_layout.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L762",
+  "src": "old",
+  "text": "- layout-test-worktree-prune: lint/test_layout.py Identity runs `git worktree prune` on the real repo's git folder, which also drops stale worktree records of other sessions; unmeasured race. Decision: one-layout-every-repo. Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "lint/test_layout.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L911",
+  "src": "old",
+  "text": "- layout-repeat-test-order: `lint/test_layout.py`'s repeat tests check that each path is in the message, not which path is the layout's, so a swapped message still passes. Decision: one-layout-every-repo. Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "lint/test_layout.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "names-test-indent-unpinned",
+  "src": "note",
+  "text": "- names-test-indent-unpinned: PR 4367 (the mutation-names check), round 1 review at head b4151b484a. The names check's own test file, `lint/test_mutation_names.py`, accepts a FAIL line. It pins nothing about indented case lines, and the filter does not count those. Input: a case line with leading spaces. An edit that changes how the filter reads an indented line passes that test unseen. Harm: the indented-case behaviour stays unpinned, so a change to which case lines count goes unseen. No suite prints indented case lines today, per the round 1 reading. Unmeasured here. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "lint/test_mutation_names.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

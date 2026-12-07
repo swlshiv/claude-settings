@@ -1,0 +1,5 @@
+[
+{"id":"L1064","final":"keep","reason":"Checked: lint/check_silent_undo.py lines 611-614 still hold the in_b presence skip in lost_in_parent; note holds."},
+{"id":"L343","final":"keep","reason":"Checked: git() uses encoding= (universal newlines, lone CR breaks); changed() splits on newline; NUL splits chunks at line 423. Note holds."},
+{"id":"L541","final":"keep","reason":"Checked: docs/decisions/silent-undo-check-design.md has no print-every-flagged-line, no-cap sentence on main; choice still unrecorded."}
+]

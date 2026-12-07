@@ -1,0 +1,14 @@
+[
+{"id":"brief-report-cap-fragment","verdict":"keep","evidence":"main skills/project-ops/templates/brief.md:49-50 still reads 'Succinct, big rocks{{cap}}:'; the five brief-*.md role templates carry the full sentence; test_brief_from_step.py:667 60% test exists."},
+{"id":"project-ops-step7-template","verdict":"keep","evidence":"main skills/project-ops/SKILL.md step 7 (line 63) still tests only '.github/pull_request_template.md' and never names who merges the PR it opens."},
+{"id":"train-bullet-dense","verdict":"keep","evidence":"main skills/project-ops/templates/operating-model.md:121 pointer bullet is a word chartill after Consultant (Lane at 102), not by Batch runner (61), and still restates scope facts."},
+{"id":"L1015","verdict":"keep","evidence":"main skills/roadmap/build.py: landed_marks (l.534) drops done steps; device_check used only at 1749, 2407, 2410; a hand-set done feel step with no trial is a word charn no row."},
+{"id":"L1023","verdict":"keep","evidence":"main skills/roadmap/build.py device_check (l.1403) checks only how and a zoned 'at'; nothing compares at with landing time."},
+{"id":"L1042","verdict":"keep","evidence":"main skills/roadmap/build.py names_step (l.1417) matches the step id as a whole token anywhere in a pull title, so 'Revert r5 and c91' names r5."},
+{"id":"L1217","verdict":"keep","evidence":"main skills/roadmap/build.py docstring l.152 still says 'about six git processes' while l.111 says the mockup check adds up to four (docstring now at line 152, not 91)."},
+{"id":"L1446","verdict":"keep","evidence":"main skills/roadmap/test_build.py SharedTagNames (l.6966) pins only lane_head_refs, REPO_TAG, STEP_TAG, repo_tag_names by identity; TOPIC_TAG and BUILD_TAG are not pinned."},
+{"id":"L961","verdict":"keep","evidence":"main skills/roadmap/build.py CLAIM regex still takes any four digits after the day as the year group, so 'Nov 1 1830' reads as year 1830."},
+{"id":"L963","verdict":"keep","evidence":"main skills/roadmap/build.py l.2418 passes now.date() of a UTC now; dated_claims takes max date (future year masks); '_' is a word char so '_Checked_' misses; future md rolls to last year."},
+{"id":"stale-drafts-reads-live-steps","verdict":"delete","evidence":"main skills/roadmap/build.py stale_drafts now uses draft_table and live_lane_holds (l.1463), which read liveRows, not liveSteps; the stated cause no longer exists."},
+{"id":"L1079","verdict":"keep","evidence":"main skills/waiting-page/tests/page.test.mjs:4134-4146 over-limit test still accepts a disabled or an enabled Send ask; no test checks Send ask position or Copy ask hidden after Undo."}
+]

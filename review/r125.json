@@ -1,0 +1,98 @@
+[
+ {
+  "id": "ask-panel-names-cut-at-80",
+  "src": "note",
+  "text": "- ask-panel-names-cut-at-80: the Ask panel's askWriter and askOwner in page.html still cut owner names at 80 without an ellipsis, by UTF-16 unit, the same fault #3536 fixed elsewhere. Reader: the next lane that edits page.html (step saved-comment-truncates-owner).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "ask-phase-out-marked-read",
+  "src": "note",
+  "text": "- ask-phase-out-marked-read: (note, #2559 ask phase-out fix check, 16:15 CST; fold into step page-narrow-breaks-rest) no test pins that the Marked read line's Mark unread stays loud; a 521-640 px row with the New reply mark and a long home may shrink the title near zero (unmeasured); the routed ask row shares the nowrap rule with no test.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1307",
+  "src": "old",
+  "text": "- ask-stack-keepfail-over-holding: with storage refused, a Send or Undo in flight shows the keepFail hint (\"Send it, or copy it\") while Send is off, and Copy ask shows for that moment (skills/waiting-page/page.html renderAskForm). Decision: none yet. Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1310",
+  "src": "old",
+  "text": "- ask-stack-reload-mid-undo-dup: a reload after an undoing row is saved to the list, but before its delete lands, leaves the ask both in the store and in the list. A second Send then writes it twice. The design keeps every ask over a reload and accepts a duplicate. Decision: none yet. Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1308",
+  "src": "old",
+  "text": "- ask-stack-spent-label-narrower: the spent label \"Undo send\" is 24 px narrower than the live \"Undo send (N)\". A long not-told line could wrap again when the count ends. Measured at 540, 600 and 1280 wide: the line kept its 44 px height. Decision: none yet. Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1309",
+  "src": "old",
+  "text": "- ask-stack-undo-window-from-at: Send stamps `at` before its writes, and the 8 s Undo window counts from `at`, so a slow store shortens Undo for a batch. Main does the same for one ask. Decision: none yet. Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1080",
+  "src": "old",
+  "text": "- ask-term-no-glossary-row: GLOSSARY.md has no row for \"ask\" (the owner's free text on the waiting page), and the guard rows use \"ask\" for a permission ask. Step: page-ask-box (the waiting-page Ask box). Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "ask-time-check-six-reasks",
+  "src": "note",
+  "text": "- ask-time-check-six-reasks: Retrospective 11:45 CST Nov 12: the ask-time past-ruling check let six re-asks through (page items 528-532 and 537, see step ruling-challenge-passes); add this case to the existing debt on the judge missing past rulings when a notes lane next runs.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1311",
+  "src": "old",
+  "text": "- ask-undo-focus-ios-unmeasured: Undo moves focus to the ask box only when the Undo button had focus. A tap in iOS Safari may not focus the button, so focus may still drop to the page there. This was measured only in headless Chromium. Decision: none yet. Fix: none \u2014 needs the Mac. Until: 2026-11-19",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1312",
+  "src": "old",
+  "text": "- ask-undone-focus-unconditional: after Undo ends, the page focuses the ask box even when the owner typed into another field during a held delete. The same happens on main. Decision: none yet. Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2",
+  "src": "old",
+  "text": "- AskUserQuestion gain/loss rule may refuse terse real choices: check it on real questions. Decision: question-reviewer-agent-hook. Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "asmc-per-spawn-unmeasured",
+  "src": "note",
+  "text": "- asmc-per-spawn-unmeasured: (#2486) per-spawn-beats-pin is unmeasured for Workflow builders.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

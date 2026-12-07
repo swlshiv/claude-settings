@@ -1,0 +1,14 @@
+[
+{"id":"L743","verdict":"keep","evidence":"lint/compliance_probes.py shell_words: quote marks toggle state but whitespace still splits words, so \"Tally UI\" reads as Tally; xcodebuild_runs unchanged. Fix none, rare."},
+{"id":"L744","verdict":"keep","evidence":"lint/compliance_probes.py shell_words: ch in \";|&\" sets a mark with no quote check, so a quoted ; splits the command; COMMAND_MARKS comment says marks hold inside quotes."},
+{"id":"L745","verdict":"keep","evidence":"lint/compliance_probes.py shell_words: line.startswith(\"$(\") opens a substitution even inside quotes (opened.append, quote=None); xcodebuild_runs then holds the outer group aside."},
+{"id":"verdict-hides-owed-lines","verdict":"debt","evidence":"bin/verdict prints only the verdict plus READY_LINE lines, not Rules checked: lines. decision lanes-run-no-full-ci-job Pick 3 tells every lane to run probes lines; tokens rule says use verdict."},
+{"id":"hotspots-both-sides-none","verdict":"keep","evidence":"lint/conflict_hotspots.py both_sides: rc from git merge-base nonzero returns None (line 172); caller line 238 does `or ()`, so exposure is dropped with no line. Docstring still says only no merge base."},
+{"id":"hotspots-headline-pr-merges","verdict":"keep","evidence":"lint/conflict_hotspots.py merges_since line 139: trunk first-parent merges are dropped only when into_branches; default headline keeps them. --into-branches flag exists (line 286)."},
+{"id":"L1952","verdict":"keep","evidence":"lint/diff_moves.py unquote/deleted_texts line 40 unquotes the old path; grep of lint/test_*.py finds no quoted old-path case. test_check_glossary.py:554 reads a new path (non-UTF-8 header)."},
+{"id":"L1953","verdict":"keep","evidence":"lint/diff_moves.py take_move: first caller to ask uses the counter's deleted copy, order of diff lines; callers check_glossary.py:717 and check_comment_narration.py:262 ask for every added line."},
+{"id":"time-pinned-reindent-counts-new","verdict":"keep","evidence":"lint/diff_moves.py deleted_texts keys on exact row[1:] text and take_move matches it, indentation included; docs/notes/time-pinned-reindent-counts-new.md on main. By design."},
+{"id":"L1481","verdict":"keep","evidence":"lint/find_copies.py:49 SKIP_DIRS and lint/find_time_pinned.py:115 WALK_SKIP lack .tox; lint/ste_lint.py:1973 skip list holds .tox. Walks used only outside a git tree."},
+{"id":"L2059","verdict":"keep","evidence":"lint/find_copies.py own_twins line 152 has `read(parent, p) == own`; lint/test_find_copies.py twin tests (1218, 1243) use .claude/pull_request_template.md, same base name, so the clause is not isolated."},
+{"id":"time-pinned-jsx-closing-tag-mask","verdict":"keep","evidence":"lint/find_time_pinned.py mask_js line 1125: `/` after `<` (in _RE_PREV, line 1016) opens regex_end; no JSX case, and test_find_time_pinned.py has no </p> case."}
+]

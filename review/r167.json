@@ -1,0 +1,98 @@
+[
+ {
+  "id": "merge-route-cost-line-overstates",
+  "src": "note",
+  "text": "- merge-route-cost-line-overstates: (lane batch-ci-merge-guard, #2513 round 3, coordinator 04:08 CST Nov 10) the #2513 decision cost line says the merge-route cost case \"pins the spawn count\"; it pins only one pull-list read.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "merge-rules-one-way-mode-check",
+  "src": "note",
+  "text": "- merge-rules-one-way-mode-check: On PR 4221's head (read-only merge modes from one constant), the settings.json merge rules are hand-written. The test checks them against MERGE_READ_ONLY_MODES one way only. A mode in the constant with no rule passes silently. The effect is an extra ask, not an allowed act. Seen: 2026-12-03 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1139",
+  "src": "old",
+  "text": "- merge-silent-undo-no-repair: on 2026-11-02 at 00:53 CST the auto-mode classifier refused `Bash` for a `git push --force-with-lease` that would replace a lane's own merge commit (Git Destructive). A later commit cannot clear check_silent_undo, which reads the merge commit itself. The lane moved to a new branch and PR (#1068 replaces #1021). That is the cost of a silent-undo failure on a merge commit. Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L605",
+  "src": "old",
+  "text": "- merge-stacked-dropped-lane-kept: a dropped lane whose commits stay live through a later lane in the same batch is kept, one extra branch. Decision: merge-deletes-batch-lanes (the merge tool deletes the batch's lane branches) Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L617",
+  "src": "old",
+  "text": "- merge-tree-base-is-pr-head: cut_branch judges the tree against the PR head, which holds only under the merge method \"merge\". A squash or rebase method needs the new main commit as the base. Decision: when-a-worktree-may-be-removed (when a worktree may be removed) Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L618",
+  "src": "old",
+  "text": "- merge-tree-stale-lock-goes: cut_branch follows the sweep's stale agent lock rule, so a tree locked by a dead host is unlocked and removed. Decision: the-janitor-is-one-machine-wide-sweep (the janitor is one machine-wide sweep) Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "merged-3292-not-proven",
+  "src": "note",
+  "text": "- merged-3292-not-proven: 18:08 CST Nov 13: merged in combined PR #3292 (the gate fix; coordinator 18:09). NOT yet proven: main's push run 43531841828 and PR run 43531825238 were in progress and unread at 18:09 CST. Close this step when a docs-only PR run reads green at all-jobs-passed; until then it stays doing. Step nightly-skip-draft-guard is the follow-up.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "message-ref-pr-lines-word-2",
+  "src": "note",
+  "text": "- message-ref-pr-lines-word-2: May be a debt: a refused message gets resent.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "message-ref-short-colour",
+  "src": "note",
+  "text": "- message-ref-short-colour: a 3- or 4-digit colour after a PR word (`The PR changes the border to #000.`) reads as a PR and refuses if missing.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "meta-error-flips-split",
+  "src": "note",
+  "text": "- meta-error-flips-split: in `skills/waiting-page/page.html`, the meta error callback sets `metaFailed` even after a good meta, so a terminal listener error flips `metaKnown()` and the repo split moves cards. Unlikely in normal work, no test covers meta then error. Fix: set `metaFailed` only when no meta has arrived. Found in the waiting-page-sorting lane, round 3. Decision: roles-findings-are-debts-or-notes.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "mhct-env-filter-unpinned",
+  "src": "note",
+  "text": "- mhct-env-filter-unpinned: (#2443) the env filter on the mutation test run is unpinned.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "mhct-summary-drops-skipped",
+  "src": "note",
+  "text": "- mhct-summary-drops-skipped: (#2443) the summary drops the tally's skipped count.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

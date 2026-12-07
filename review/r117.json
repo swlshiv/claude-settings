@@ -1,0 +1,123 @@
+[
+ {
+  "id": "brief-report-cap-fragment",
+  "src": "note",
+  "text": "- brief-report-cap-fragment: `skills/project-ops/templates/brief.md:48` reads `Succinct, big rocks{{cap}}:`, a fragment. The five role templates in `skills/project-ops/templates/` (arbiter, batch-runner, consultant, coordinator, triage) carry the full sentence `Report succinct and kept to the big rocks; the brief that starts you may name a size.` The fragment is short on purpose: `skills/project-ops/tests/test_brief_from_step.py` `test_two_ruling_brief_is_at_most_sixty_percent_of_the_template_words` caps a two-ruling brief at 60% of the template's words. Rule `roles-brief-contents` (CLAUDE.md, what a brief carries) sets the brief's contents. Seen: 2026-12-02 x1",
+  "paths_on_main": [
+   "skills/project-ops/templates/brief.md",
+   "skills/project-ops/tests/test_brief_from_step.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "project-ops-step7-template",
+  "src": "note",
+  "text": "- project-ops-step7-template: skills/project-ops/SKILL.md step 7 tests only the exact PR template path, and does not say who merges the PR it opens.",
+  "paths_on_main": [
+   "skills/project-ops/SKILL.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "train-bullet-dense",
+  "src": "note",
+  "text": "- train-bullet-dense: the \"Rolling combine train\" bullet and its sub-bullets are about 14 lines of dense prose; the template pointer in `skills/project-ops/templates/operating-model.md` restates scope facts and sits after the Lane bullet, not by the Batch runner bullet. Decision: session-tiers.",
+  "paths_on_main": [
+   "skills/project-ops/templates/operating-model.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1015",
+  "src": "old",
+  "text": "- feel-step-set-done-untried: triage can set a feel step to done with no device trial, and the step then leaves every upkeep row (skills/roadmap/build.py upkeep). Decision: feel-fix-waits-device-check. Fix: none \u2014 owner decides. Until: 2026-11-22",
+  "paths_on_main": [
+   "skills/roadmap/build.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1023",
+  "src": "old",
+  "text": "- feel-trial-older-than-fix: the step row never compares a trial's `at` with the landing time, so a later feel PR on a step with an old trial passes (skills/roadmap/build.py). Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [
+   "skills/roadmap/build.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1042",
+  "src": "old",
+  "text": "- pair-title-quotes-short-id: a pull title names every step id it quotes, such as \"Revert r5 and c91\". So a todo r5 goes red. False-alarm risk; it becomes a debt on a real incident (skills/roadmap/build.py). Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [
+   "skills/roadmap/build.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1217",
+  "src": "old",
+  "text": "- build-docstring-says-six: skills/roadmap/build.py:91 docstring still says about six git processes per build; the mockup check adds up to four. Decision: mockup-home (mockups live in the design folder). Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [
+   "skills/roadmap/build.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1446",
+  "src": "old",
+  "text": "- shared-tag-pin-partial: SharedTagNames pins REPO_TAG, STEP_TAG and repo_tag_names by identity only, so a local copy of TOPIC_TAG, BUILD_TAG or lane_head_refs stays green (skills/roadmap/test_build.py SharedTagNames). Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [
+   "skills/roadmap/test_build.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L961",
+  "src": "old",
+  "text": "- dated-claim-year-digits: the dated-claims upkeep row reads any four digits after the day as a year. So \"Checked Nov 1 1830 CDT\" lists a fresh claim (skills/roadmap/build.py, CLAIM). Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [
+   "skills/roadmap/build.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L963",
+  "src": "old",
+  "text": "- dated-claim-edges: that row counts days in UTC, not Central. An explicit future year masks older claims. \"_Checked_\" is a miss. A future plan date after the word rolls to last year and lists (skills/roadmap/build.py, dated_claims). Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [
+   "skills/roadmap/build.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "stale-drafts-reads-live-steps",
+  "src": "note",
+  "text": "- stale-drafts-reads-live-steps: (#2533) stale_drafts in skills/roadmap/build.py reads only liveSteps, so the draft rows that the lane-field test makes live were not built. The stale-draft upkeep row can miss a live lane's draft or list it wrongly.",
+  "paths_on_main": [
+   "skills/roadmap/build.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1079",
+  "src": "old",
+  "text": "- ask-send-position-untested: no test pins where Send ask sits or that Copy ask stays hidden after Undo. The over-limit tests accept either a disabled Send ask or an enabled one with a notice (skills/waiting-page/tests/page.test.mjs). Step: page-ask-box (the waiting-page Ask box). Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [
+   "skills/waiting-page/tests/page.test.mjs"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

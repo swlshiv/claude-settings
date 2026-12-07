@@ -1,0 +1,22 @@
+[
+ {
+  "id": "L724",
+  "src": "old",
+  "text": "- option-letter-keys-text-by-shape: item text names an option by a letter-and-digit key after option, pick or key; an option named by a word or another shape passes. \"Pick _E2_\", \"~E2~\", \"option #E2\" and \"options a, E2\" pass too (hooks/question_form.py KEY_NAMED; decision option-keys-are-letters) Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [
+   "hooks/question_form.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L727",
+  "src": "old",
+  "text": "- option-letter-keys-id-shape: an id or cell with a key's shape after option, pick or key is refused, such as c188, key d4, p1 or A1. Prose such as \"key Q4\" or \"option v1.2\" is refused too. Only D<digits> and t<digits> pass (hooks/question_form.py KEY_NAMED). Fix: none \u2014 decision option-keys-are-letters accepts this limit (its Known limits list \"key d4\" and \"Pick A1\"). Decision: option-keys-are-letters",
+  "paths_on_main": [
+   "hooks/question_form.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

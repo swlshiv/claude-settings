@@ -1,0 +1,7 @@
+[
+{"id":"three-handins-wait-3269","final":"delete","reason":"git log origin/main shows 22231dd779 merged #3269; the too-complex refusal is filed as docs/notes/lane-lint-too-complex-fa.md. All parts moot."},
+{"id":"touches-ignores-session-config","final":"delete","reason":"merge/merge.py:9670-9672 errors 'stands alone' for any option other than run/case/file, so --session/--config are rejected, not ignored; order note moot."},
+{"id":"thread-pills-to-holds","final":"keep","reason":"skills/waiting-page/page.html:560 still colors .st-failed/.st-stopped with var(--due), not --holds. Evidence holds."},
+{"id":"tfoh-gaps","final":"keep","reason":"git grep -c on origin/main docs/debts/notes.md gives 2 lines for written-time-shell-variable-steer, so the duplicate claim holds."},
+{"id":"L2043","final":"keep","reason":"git grep '/tmp' in hooks/guard.py, guard_core.py, guard_merge.py on origin/main finds no refusal of a /tmp write; the gap stands."}
+]

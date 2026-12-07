@@ -1,0 +1,5 @@
+[
+ {"id": "restart-id-window-runs-on", "final": "keep", "keeper": "", "reason": "Distinct finding: id window runs to end of text, so a later 'still running' id gets closed. Fix is bounding the window."},
+ {"id": "restart-notice-untested-cases", "final": "keep", "keeper": "", "reason": "Distinct finding: four missing test cases. Not a restatement of the code defects in the other two notes."},
+ {"id": "restart-reminder-match-loose", "final": "keep", "keeper": "", "reason": "Distinct finding: match on 'are now stopped' alone lets a quoted reminder close ids. Fix is matching the full sentence."}
+]

@@ -1,0 +1,123 @@
+[
+ {
+  "id": "retire-test-extras-spacing",
+  "src": "note",
+  "text": "- retire-test-extras-spacing: On PR 4220's head (the exit-77 Retire tests), lint/test_check_debt_retire.py line 45 writes `EXTRAS ={` with no space before the brace. No linter catches it, because ruff selects only F and E9. Seen: 2026-12-03 x1",
+  "paths_on_main": [
+   "lint/test_check_debt_retire.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "retire-test-node-test-comment",
+  "src": "note",
+  "text": "- retire-test-node-test-comment: On PR 4220's head (the exit-77 Retire tests), lint/test_check_debt_retire.py lines 36 and 591 say a .mjs Retire span runs under `node --test`. The check now runs plain `node`. Seen: 2026-12-03 x1",
+  "paths_on_main": [
+   "lint/test_check_debt_retire.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "glossary-no-odd-marker-case",
+  "src": "note",
+  "text": "- glossary-no-odd-marker-case: PR 4064 (concept glossary skip), finding F2 (nit): lint/test_check_glossary.py has no odd-marker case. Seen: 2026-11-29 x1",
+  "paths_on_main": [
+   "lint/test_check_glossary.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "list-lines-order-without-lines",
+  "src": "note",
+  "text": "- list-lines-order-without-lines: The order fault fires with no line over 8. An unsorted 10-name import, wrapped 2 names a line with one name added in the change, is refused as \"not sorted\". The test file quotes decision `lists-one-line-per-item` as naming only \"more than 8 entries on one line\". Sorting is the consultant's pick, pinned in `lint/test_check_list_lines.py`. Flagged to the owner. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "lint/test_check_list_lines.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L658",
+  "src": "old",
+  "text": "- shared-dotted-owner-untested: no green case for a dotted owner such as \"me/home.app\" (lint/test_check_shared_resources.py) Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [
+   "lint/test_check_shared_resources.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1865",
+  "src": "old",
+  "text": "- silent-undo-plain-unknown-drops: only `Octopus` carries findings past an Unknown. A plain Unknown from `lost_lines`, or from a read after `revived_notes`, still drops them, so the reason flag can lift a real revival. It needs a git read failure and a revival together. A test in lint/test_check_silent_undo.py, near the octopus cases, pins it. Decision: notes-merge-union.",
+  "paths_on_main": [
+   "lint/test_check_silent_undo.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "shard-named-tests-skip-shard",
+  "src": "note",
+  "text": "- shard-named-tests-skip-shard: (PR 4391 review, 2026-12-05) a run of the silent-undo suite that names test cases on the command line (`python3 lint/test_check_silent_undo.py SomeClass`) skips `SILENT_UNDO_SHARD`: unittest loads by name and never calls the shard loader in `testing/shards.py`. CI never names cases, so it is not hit there. Also no case pins the loader's stderr count line (\"N tests run in this shard\"). A debt if a CI step or a lane starts to name cases beside a shard value. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "lint/test_check_silent_undo.py",
+   "testing/shards.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "undo-remedy-pins-substring",
+  "src": "note",
+  "text": "- undo-remedy-pins-substring: (PR 4418 review, 2026-12-06) three new cases in `DropsLinesHint` (`lint/test_check_silent_undo.py`: the remedy text, the printed CLI refusal, the merge tool refusal) assert only the substring `last paragraph of the PR body`. A remedy that said \"it counts in every paragraph but the last paragraph of the PR body\" would pass all three, though the case names say \"counts only in\". Pin the whole phrase on one line, as the older case that pins `oldest` and the merge-tool sentence does. The same three cases also rerun fixtures that older cases in that class already run (the remedy run and the merge refusal): add asserts there instead (decision `test-practices` P12, extend before add). Seen: 2026-12-06 x1",
+  "paths_on_main": [
+   "lint/test_check_silent_undo.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2240",
+  "src": "old",
+  "text": "- step-scope-scanner-blind-spots: `lint/test_checks_step_scope.py` names a path only from a read call or a join, so it misses four forms: a plain literal constant opened later, a pathlib `/` path, a list-form join and a join with a non-literal segment. Counting every string flags 72 of 75 scoped steps on help text. This is a design limit. (PR 3408 fix check)",
+  "paths_on_main": [
+   "lint/test_checks_step_scope.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2244",
+  "src": "old",
+  "text": "- step-scope-test-glossary-wording: `lint/test_checks_step_scope.py` calls a test a guard in three places and says bare \"step\" for a CI step about 41 times, and the checks.yml comment \"Steps below read no .md file\" does too. The glossary says check and CI step. (PR 3408 round 1)",
+  "paths_on_main": [
+   "lint/test_checks_step_scope.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "scope-test-linux-by-name",
+  "src": "note",
+  "text": "- scope-test-linux-by-name: lint/test_checks_step_scope.py:62 and :1278 pick the Linux suite steps from a name list, not from runs-on, so a new ubuntu job with the event fallback would be missed. Seen: 2026-11-24 x1",
+  "paths_on_main": [
+   "lint/test_checks_step_scope.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "scope-windows-control-any",
+  "src": "note",
+  "text": "- scope-windows-control-any: lint/test_checks_step_scope.py:1317 asserts any() over the Windows steps, so a Windows job that drops the event fallback from some steps still passes. Seen: 2026-11-24 x1",
+  "paths_on_main": [
+   "lint/test_checks_step_scope.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

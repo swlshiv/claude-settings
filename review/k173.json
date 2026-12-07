@@ -1,0 +1,9 @@
+[
+{"id":"L1927","final":"delete","reason":"origin/main has no decision push-needs-review-record, no push review-log guard in hooks (grep empty); only the notes.md lines name it. Guard gone, gap moot."},
+{"id":"L1929","final":"delete","reason":"Same: no push-needs-review-record decision or pfr guard or test on origin/main outside docs/debts/notes.md; the untested case has nothing to test."},
+{"id":"pick-first-red-job-read","final":"keep","reason":"Pick B named 'merge --run-state <pr>'; no such flag in merge/ on main (grep empty). Wake shipped by other means, but the named B is unbuilt; unverified part."},
+{"id":"pick-guard-inactive-writer","final":"delete","reason":"lint/report_guard.py:1909,1932 and lint/_transcript.py:566 treat a session_inactive send failure as meeting the duty, so the guard no longer fires every report."},
+{"id":"pictured-items-why-dropped","final":"keep","reason":"export_page.py:849 uses pictured_items(...)[0]; page_check.py returns ([], why) on import failure, so why is dropped. Still true."},
+{"id":"pipe-record-pwsh-gap","final":"keep","reason":"Decision pipe-hides-git-failure.md:5 says Bash or PowerShell, line 11 remedy says pipefail; tests/guard/s43850 has no PowerShell case (grep empty). Still true."},
+{"id":"pin-link-fail-prints-no-line","final":"keep","reason":"bin/ci-job defines pinned_python (line 1015) on main; behaviour as evidence described. Line numbers in note moved but the gap stands."}
+]

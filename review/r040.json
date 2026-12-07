@@ -1,0 +1,130 @@
+[
+ {
+  "id": "L36",
+  "src": "old",
+  "text": "- cap-write-glued-ampersand: `(W)&` and `W&` (a cap write backgrounded with a glued `&`) allow, while the spaced form denies as a detached launch (hooks/guard_frozen.py _shell_write_hit). Fix: none \u2014 Claude rarely backgrounds a cap write, and the spaced form denies. Until: 2026-11-21",
+  "paths_on_main": [
+   "hooks/guard_frozen.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L469",
+  "src": "old",
+  "text": "- shell-write-miss-spaced-target: cat > \"dir with space/.claude/settings.json\" splits the quoted path on its space, so a cap write there is not asked. main misses it too (hooks/guard_frozen.py near line 370). Decision: agent-model-cap Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "hooks/guard_frozen.py"
+  ],
+  "paths_missing": [
+   "space/.claude/settings.json"
+  ],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L477",
+  "src": "old",
+  "text": "- stdin-python-read-as-code: Quoted cap keys or frozen paths piped into python, py or wrappers refuse even when the text is data. only pure printers (echo, cat, grep, wc, jq) make it data (hooks/guard_frozen.py). Decision: frozen-path-resolves-shell-vars Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [
+   "hooks/guard_frozen.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L667",
+  "src": "old",
+  "text": "- red-run-cp-source-refused: `cp <file in primary or a sibling> <own red>/` is refused, but the same copy to `<own red>/f` passes, because `_copy_reads` does not see the root carve-out (hooks/guard_frozen.py _copy_reads). Decision: an-agent-outside-its-home-tree-must-stop Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "hooks/guard_frozen.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L888",
+  "src": "old",
+  "text": "- stale-stamped-tree-called-live-pin: session_start.sh calls an old `<clone>-live-<hex>` tree \"the live pin\" after the link has moved on, though hooks/guard_frozen.py leaves it writable; the cd advice still holds (hooks/session_start.sh). Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [
+   "hooks/guard_frozen.py",
+   "hooks/session_start.sh"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "guard-frozen-names-home",
+  "src": "note",
+  "text": "- guard-frozen-names-home: `install.sh` (:158-159) and `tests/guard/s21893-hook-bypass.py` (:27-29) name `hooks/guard_frozen.py` as the home of `LIVE_PIN_SUFFIX`. The home is `hooks/shared_names.py`, as the comment at `hooks/stale_install.py` :70 says. Seen: 2026-11-24 x1",
+  "paths_on_main": [
+   "hooks/guard_frozen.py",
+   "hooks/shared_names.py",
+   "hooks/stale_install.py",
+   "tests/guard/s21893-hook-bypass.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "js-hit-comment-writes",
+  "src": "note",
+  "text": "- js-hit-comment-writes: hooks/guard_frozen.py _js_hit reads the raw node -e body, comments included. So a path named only in a comment is refused as a protected-path write. Over-refusal only. On main; no PR head. Seen: 2026-12-03 x1",
+  "paths_on_main": [
+   "hooks/guard_frozen.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "landed-dirs-if-reassign-unseen",
+  "src": "note",
+  "text": "- landed-dirs-if-reassign-unseen: `find_guard_tuple` (lint/check_landed_dirs.py) reads only top-level `ast.Assign` nodes for `CONFIG_FROZEN_DIRS`, and its change scan catches only `AugAssign` and `append`/`extend` calls. So a plain reassignment under a module-level `if`, or an annotated one (`CONFIG_FROZEN_DIRS: tuple = ...`) after the literal, passes unseen: a missed refusal, not a false alarm. Probe (`python3 -c` calling `find_guard_tuple`): the literal plus `if True:` reassignment, and the literal plus annotated reassignment, each return the literal's entries; an annotated literal alone, and a literal plus `+=`, are refused. `grep -c CONFIG_FROZEN_DIRS hooks/guard*.py` counts 2 in hooks/guard_frozen.py (the literal and one read) and 0 in the other guard files, so no guard has either form today. `grep -n -i \"scope\\|local\" lint/test_check_landed_dirs.py` prints nothing, so no test pins a pass for a function-scope local of that name. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "hooks/guard_frozen.py",
+   "lint/check_landed_dirs.py",
+   "lint/test_check_landed_dirs.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "loop-while-until-dead",
+  "src": "note",
+  "text": "- loop-while-until-dead: (#2123) hooks/guard_frozen.py:812 and :909, `while` and `until` in `_LOOP_OPENERS` are dead code, so an inner while's `done` closes the outer for. Documented in session-tiers.",
+  "paths_on_main": [
+   "hooks/guard_frozen.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "protected-cwd-in-folder-alarm",
+  "src": "note",
+  "text": "- protected-cwd-in-folder-alarm: with the shell's folder inside a protected folder, a command word resolves under it, so `cp a.csv /tmp/x` and `touch -r fixtures/a /tmp/x` and a dry-run `rsync -n` are refused (hooks/guard_frozen.py `_shell_write_hit`). Safe direction. Decision: protected-path. Seen: 2026-11-18 x1",
+  "paths_on_main": [
+   "hooks/guard_frozen.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "protected-find-exec-copy-out",
+  "src": "note",
+  "text": "- protected-find-exec-copy-out: `find fixtures -name '*.csv' -exec cp {} /tmp/ \\;` is refused, though a copy out is allowed (hooks/guard_frozen.py `writes_to`). Decision: protected-path. Seen: 2026-11-18 x1",
+  "paths_on_main": [
+   "hooks/guard_frozen.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "protected-path-extras-file-whole",
+  "src": "note",
+  "text": "- protected-path-extras-file-whole: a repo with a list refuses every session edit of its extras file. A hand edit of its artifacts registry is then a false alarm (hooks/guard_frozen.py `_protected_why`). The owner's override covers it; no repo has a list. Found in round 3 of the port. Decision: protected-path. Seen: 2026-11-18 x1",
+  "paths_on_main": [
+   "hooks/guard_frozen.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

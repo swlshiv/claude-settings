@@ -1,0 +1,98 @@
+[
+ {
+  "id": "L128",
+  "src": "old",
+  "text": "- home-cd-escaped-space: the worktree-home rule refuses a lone cd into a home path with an escaped space or newline; fails closed (guard_core is_move_into) Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L899",
+  "src": "old",
+  "text": "- home-clone-mirror-unfrozen: `$HOME/claude-settings`, made by clone_mirror when no checkout exists, stays unfrozen. Freezing it by name would block the owner's own clone, so only a marker check would work (install.sh). Decision: merge-reinstalls-from-main (the pin follows local main). Fix: none \u2014 owner decides. Until: 2026-11-20",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1960",
+  "src": "old",
+  "text": "- hook-budget-over-timeout: the hook budget is 105 s against its 120 s timeout: restart-check git calls (up to 30 s), plus the 10 s origin read, plus the 60 s installer, plus the 5 s grace. A kill loses only the restart line. Found in lane cloud-hooks-stale-copy. Decision: roles-findings-are-debts-or-notes.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1269",
+  "src": "old",
+  "text": "- hook-bypass-known-limits: rule `hook-bypass` reads one command at a time, so `--config-env=core.hooksPath=VAR`, and `GIT_CONFIG_KEY_<n>` exported in one segment and used in the next, still skip the hooks. Neither is a form Claude writes by mistake. A `git config core.hooksPath` write in one call and the commit in the next also passes, since the write stays in `.git/config`: refuse a lone write of a null path if an incident shows it. A write and a commit inside a later `$( )` text of the same command also pass, as each text is read alone. `rebase`, `am` and `cherry-pick` with `--no-verify` are not covered. Fix if one fires: read an `export` earlier in the same command. Decision: commit-hook-bypass-refused.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "hook-cap-stop-reason-unjudged",
+  "src": "note",
+  "text": "- hook-cap-stop-reason-unjudged: bin/hook-cap-test `classify` can never judge a Stop reason, because `_model_seen` leaves out the blocking-error record by design. Seen: 2026-12-02 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "hook-text-import-fail-silent",
+  "src": "note",
+  "text": "- hook-text-import-fail-silent: four callers (start_check, start_session_audit, the local_time page note, feedback_guard) catch a hook_text import failure and print no stderr line. agent_brief notes it. start_check's silence is ruled (decision `start-checks-after-call`). Decision `local-time-central` asks for one stderr line on an internal error, so the local_time page note does not match it. Seen: 2026-12-03 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "hooks-lag-shallow-count",
+  "src": "note",
+  "text": "- hooks-lag-shallow-count: after a depth-1 mirror refresh plus a partial failure, the lag line can read \"1 commits behind\" while the true count is larger, because history is cut. Fix: say \"at least N\" when the history is shallow.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2074",
+  "src": "old",
+  "text": "- hooks-probe-trusts-line-scorecard: the `hooks` probe's indented `  trusts: ...` line has no grade, so `scorecard` reads it as a `finding` row, and an `out` run's diff lines add junk rows. No \"probe output is a scorecard group\" test covers the group. Fix: print the line unindented, or as a graded item. Found in PR 3095 review round 3. Decision: roles-findings-are-debts-or-notes",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "hooks-stamp-local-untested",
+  "src": "note",
+  "text": "- hooks-stamp-local-untested: all six stamp tests run cloud installs; none asserts a local install writes no stamp, so dropping the CLOUD gate stays green. Fix: add a local-install case.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "hooks-stamp-parent-head",
+  "src": "note",
+  "text": "- hooks-stamp-parent-head: install.sh stamps `git rev-parse HEAD` of the source with no check that the source is its own git tree; a source with no .git inside a parent repo would stamp the parent's HEAD (GIT_SRC is the existing guard). Fix: check the source's toplevel first.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1279",
+  "src": "old",
+  "text": "- hub-word-in-code: `hub_clone()` and the tests in `skills/waiting-page/` call the claude-settings checkout \"hub\", a name not in GLOSSARY.md. It appears in code and tests only, never in output or prose. Decision: none. Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "iceberg-prose-rules",
+  "src": "note",
+  "text": "- iceberg-prose-rules: iceberg's \"condition first\" and \"numbers, not 'fast'\" prose rules are ste-lint candidates if an incident shows the need; no incident is recorded, so no port (decision building-guard-needs-incident).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

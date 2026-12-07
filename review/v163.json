@@ -1,0 +1,14 @@
+[
+{"id":"ledger-pr-3154-close-now","verdict":"unsure","evidence":"Names ledger PR #3154 state on Nov 13 (another repo, no paths); main holds only the note itself (docs/notes/ledger-pr-3154-close-now.md). Cannot read PR or ledger here."},
+{"id":"line-reply-drops-date","verdict":"keep","evidence":"origin/main:skills/waiting-page/page.html:2373 lineReply still calls fmt(rc.filed, false) for \"Filed ... .\"; fmt(iso, withDay) at line 1256 unchanged."},
+{"id":"lint-bg-timeout-recur","verdict":"delete-obsolete","evidence":"Step landed: hooks/guard_stream.py check_timeout_hit refuses any limit on merge --lane-lint (CHECK_TIMEOUT_REASON); decision ci-job-caps line 13 removes the lint time bound. Note says unlanded."},
+{"id":"lint-covers-env-value-unknown","verdict":"unsure","evidence":"Cites bin/ci-job on the PR 3860 branch line 377; PR 3860 merge state unknown and the claim is marked unverified; could not map to main's bin/ci-job."},
+{"id":"lint-covers-silent-forms","verdict":"keep","evidence":"origin/main:bin/ci-job shell_commands (line 1381) only splits on punctuation and tracks cd; it unwraps no subshell, timeout or pushd, so those forms read as the wrapper word."},
+{"id":"lint-once-no-lane-waits-2980","verdict":"unsure","evidence":"Step lane-lint-once-fail-fast: no merge of #2980 or lane-lint-once built on main found by log grep; ruling own-728-b-route-2-only not read; could not tell if the lane started."},
+{"id":"L1933","verdict":"keep","evidence":"origin/main:bin/ci-job:868-869 reads CI_JOB_LINT_WORKERS; no hint text naming it in bin/ or merge/ (grep LINT_WORKERS=1 found none), so a parallel-only FAIL gives no hint."},
+{"id":"L2111","verdict":"keep","evidence":"No test on main pins deletion picking no suite: grep deleted/deletion/diff-filter in bin/ci-job and lint/test_ci_job.py finds nothing relevant (only line 4029 export delete)."},
+{"id":"lint-unknown-ok-no-comment","verdict":"keep","evidence":"origin/main:docs/debts/notes.md:2060 (lifted-unknown-skip-line) says a lifted unknown prints no PASS line and posts no lane-lint comment; merge/merge.py shows no comment on that path."},
+{"id":"linux-shard-cap-row-missing","verdict":"keep","evidence":"origin/main:docs/decisions/ci-job-caps.md lines 72-74 hold lane-touched-tests rows for touched, windows run and macos run only; .github/workflows/lane-touched-tests.yml:112 has Linux shards, no row."},
+{"id":"list-lines-python-append-passes","verdict":"keep","evidence":"origin/main:lint/check_list_lines.py docstring (lines 13-14) adds only shell NAME+=(...); the Python side reads ast List/Set/Tuple/Dict nodes (lines 158-162), no AugAssign or .append handling."},
+{"id":"live-hooks-lag-folded","verdict":"delete-obsolete","evidence":"Pointer-only note: live-hooks-lag-named exists nowhere on main (git grep finds only this note); it carries no finding of its own, and the fold is done."}
+]

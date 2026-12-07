@@ -1,0 +1,14 @@
+[
+{"id":"L1828","verdict":"keep","evidence":"hooks/guard.py BRIEF_DESTRUCTIVE_REASON (line ~1911) still names no Must deny:/Add a case: marker."},
+{"id":"L1829","verdict":"keep","evidence":"hooks/guard.py _brief_spawns yields only when script_agent_calls gives a prompt (prompt is not None); a variable prompt yields nothing."},
+{"id":"L1830","verdict":"keep","evidence":"hooks/guard.py BRIEF_DESTRUCTIVE_LIST_COMMA needs span, comma, span only; _brief_prohibits splits on [;.,] so an aside breaks the list."},
+{"id":"L1831","verdict":"keep","evidence":"hooks/guard.py _brief_prohibits splits clauses on [;.,] not colon; words[-4:] still holds 'no' across 'no conflicts: run'."},
+{"id":"L1832","verdict":"keep","evidence":"hooks/shared_names.py opens_fence tests startswith('```') only; _brief_commands reads no ~~~ fence."},
+{"id":"L1833","verdict":"keep","evidence":"hooks/guard.py brief_destructive_hit: BRIEF_DESTRUCTIVE_CASE_DATA.search(before), before = line[:span.start()], so any later span on the line is exempt."},
+{"id":"L1852","verdict":"keep","evidence":"guard.py _brief_prohibits/_brief_commands read NUL as space; tests/guard/s28508-rule9.py has no brief-destructive-git case with a NUL or a template placeholder (the NUL case is brief-claim)."},
+{"id":"L1853","verdict":"keep","evidence":"hooks/guard.py line ~4034 comment 9e2 still says 'Any role'; brief_destructive_hit skips read_only roles."},
+{"id":"L1854","verdict":"keep","evidence":"hooks/guard.py _brief_commands yields line[:span.start()] per line, and _brief_prohibits reads only that, so wrapped prohibitions are not seen."},
+{"id":"L1896","verdict":"keep","evidence":"hooks/guard.py shared-tree loop: own_c is not None -> root=_absolute(own_c, cwd), joined onto cwd not an earlier cd; guard_core _segment_git_c_target covers env -C."},
+{"id":"L1939","verdict":"keep","evidence":"hooks/guard.py line ~3204 run_in=_run_dir(...) feeds ln_descends_hit; guard_core.py _run_dir docstring: env folder read when every git segment carries one."},
+{"id":"L20","verdict":"keep","evidence":"hooks/guard.py ~4041: MERGE_TOOLS branch only refuses on merge-checks; bare-merge ask (ask_command, line 3309) sits only in the gh pr merge shell path."}
+]

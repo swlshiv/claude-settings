@@ -1,0 +1,14 @@
+[
+{"id":"L1170","verdict":"keep","evidence":"hooks/mutate_js.mjs:61 lineOf = text.slice(0, node.getStart(source)).split('\n').length, still per site from file start."},
+{"id":"L1171","verdict":"keep","evidence":"hooks/mutate_js.mjs:61-62 add() keys each site by lineOf(node), the node's start line, so a multi-line site has its first line."},
+{"id":"lane-mutate-js-only","verdict":"keep","evidence":"merge/merge.py:4535 MUTATE_TEST_FILE matches hooks/mutate_*.mjs and :241 runs the shard jobs for such a head; mutate_shared.py:789 JS_ENGINE only feeds js_mutants."},
+{"id":"L1164","verdict":"keep","evidence":"hooks/mutate_shared.py:1222 defines_checks tests only ast.Assign and ast.AnnAssign in tree.body; ast.AugAssign (CHECKS +=) is not read."},
+{"id":"L1167","verdict":"keep","evidence":"hooks/mutate_shared.py:1132 _PW_NOT_ASSERT = re.compile(r\"Test timeout of|has been closed\"), applied to the error text at :1155."},
+{"id":"L1168","verdict":"keep","evidence":"mutate_shared.py:1406 deadline is started + pr_budget with started set in replay_pr; replay_profile (:1689) calls replay_pr per part, so each part restarts."},
+{"id":"L1430","verdict":"keep","evidence":"mutate_shared.py:1833 _known_defect uses argv = list(defect['argv']) with no {deps} replace; only _ensure_deps (:1283) and _replay_in (:1514) fill {deps}."},
+{"id":"L1431","verdict":"keep","evidence":"mutate_shared.py:1792 run_known_defects returns all_unknown on any _ensure_deps or _link_deps failure for every defect; no opt-out parameter."},
+{"id":"L1744","verdict":"keep","evidence":"mutate_shared.py:76-84 anchor_files returns guard_files plus a fixed list incl. shared_names.py; find_anchor (:170) applies it to every guard mutant."},
+{"id":"L1973","verdict":"keep","evidence":"merge/merge.py:4560 parses labels by regex; mutate_shared.py:655 prints them as literals in run_mutants; test_lane_lint.py:339 real_tally pins them. No shared constant."},
+{"id":"L2221","verdict":"keep","evidence":"mutate_shared.py:805 JS_ENGINE used only in js_mutants, called at :1485 inside _replay_in; merge.py:4535 MUTATE_TEST_FILE includes .mjs, so an .mjs-only head runs the full job."},
+{"id":"s43200-cap-copy-claim-stale","verdict":"keep","evidence":"tests/guard/s43200-ci-wait-cap.py:19-20 still says guard_tree copy carries no data file; mutate_shared.py:152-158 guard_tree copies data_files(HOOKS_DIR)."}
+]

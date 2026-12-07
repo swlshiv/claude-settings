@@ -1,0 +1,5 @@
+[
+{"id":"L2279","final":"keep","reason":"Checked merge/merge.py revert_proven (l.5664) on main: returns bare False at each failed condition, names none. Still true."},
+{"id":"review-log-needs-git-cwd","final":"keep","reason":"Checked merge/merge.py l.9876 raises Stop('not in a git checkout') and README.md l.241 lists it; cwd-dependent read persists."},
+{"id":"L2272","final":"keep","reason":"Checked merge/test_merge.py on main: no pr_had_head test found by grep; round_three_refusal appears only in a fixture. Gap still holds."}
+]

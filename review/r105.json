@@ -1,0 +1,122 @@
+[
+ {
+  "id": "L1371",
+  "src": "old",
+  "text": "- lock-retake-stale-reread: a stale ls-remote after a rival's take reads as Stop, not Held. A caching proxy could cause it; unmeasured (merge/merge.py GitLock.acquire). Decision: merge-lock. Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1380",
+  "src": "old",
+  "text": "- review-state-docstring-width: the `review_state` docstring in merge/merge.py has a 233-character line. Width lint does not flag it today (lane merge-design-fail-open, review round 3). Decision: pr-review-record Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1459",
+  "src": "old",
+  "text": "- missing-count-message-untested: no case drops `changed_files` from the PR read, so the \"no changed-file count\" message of `Host.pr_files` has no test. Without the branch, the run still exits 1 with no record (merge/merge.py `Host.pr_files`, review round 3 of lane merge-guard-flag-from-paths). Decision: pr-review-record.",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1488",
+  "src": "old",
+  "text": "- wait-pending-masks-no-job-ran: in merge/merge.py wait_checks, classify and judge_runs read the full lists. Say a pinned required name other than all-jobs-passed only skipped. Then a pending check the wait skips can stop the \"no check ran\" red. Unreachable with all-jobs-passed alone. Decision: same-check-kinds (one rollup check per repo). Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L1489",
+  "src": "old",
+  "text": "- wait-literal-job-names: merge/merge.py workflow_name matches literal job ids and names only, so a reusable-workflow or templated required name reads as \"no required job\" and its pending run is dropped. Decision: same-check-kinds (one rollup check per repo). Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1491",
+  "src": "old",
+  "text": "- workflow-name-quote-scan: merge/merge.py workflow_name has no test for a `#` or quote inside `name:`; it fails safe (the run matches no file and holds). Decision: none. Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1511",
+  "src": "old",
+  "text": "- prove-judge-read-before-size-check: `read_backing` (merge/merge.py:2459) reads the whole file before the 256 KB size check (merge/merge.py:2504). That is bounded by repo file size, once per path per prompt build. Decision: claims-carry-backing (the claim-backing record). Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1514",
+  "src": "old",
+  "text": "- base-pin-interrupt-skips-ff: a KeyboardInterrupt or SystemExit in the base rev-parse before ff_main (merge/merge.py:2885-2889) skips ff_main, afterMerge and the cuts. The merge has landed by then. Fix: none \u2014 the window is one local rev-parse of milliseconds. An interrupt is as likely in ff_main's fetch right after, which skips the same afterMerge, ff and cut. A fix moves the window, not closes it. Decision: claims-carry-backing (the claim-backing record).",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1516",
+  "src": "old",
+  "text": "- lane-lint-stop-no-log: lane_lint's non-liftable Stop (merge/merge.py) leaves out ci-job's log lines, so a timeout or an odd exit gives the reader no log path. The liftable branch prints them. Decision: lanes-run-no-full-ci-job (the lane-check decision).",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1571",
+  "src": "old",
+  "text": "- delete-only-binary-replace: a binary file replaced in place has status `modified` and 0 additions, so `merge --review-record` passes it as delete-only. Main passes it too (merge/merge.py `kind_misfits`, review round 3 at head f1e6efbd2 of lane merge-guard-flag-from-paths). Fix: none \u2014 a lane rarely replaces a binary under Kind delete-only, and main passes it too. Until: 2026-11-21. Decision: pr-review-record.",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L171",
+  "src": "old",
+  "text": "- lint-config-not-guard-path: `.ste-lint-exclude`, `.code-check.json` and `ruff.toml` change what CI checks, but they are not in `GUARD_PATHS`, so a lane that adds a lint exclude may say Guard or check `no` (merge/merge.py `GUARD_PATHS`, review round 1 of lane merge-guard-flag-from-paths). Decision: pr-review-record.",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1720",
+  "src": "old",
+  "text": "- carried-run-shallow-message: PR #1512 (branch merge-unreviewed-guard-head) fails closed in a shallow clone cut before the fork point. Its message (merge/merge.py ~:3320) does not name `git fetch --unshallow`, as ~:1888 does. Decision: pr-review-record.",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ }
+]

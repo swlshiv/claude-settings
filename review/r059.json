@@ -1,0 +1,124 @@
+[
+ {
+  "id": "L693",
+  "src": "old",
+  "text": "- command-in-item-tasks-only: a decision option that points at a file's command is not judged; the step scoped the rule to tasks (hooks/question_form.py command_in_item_hit). Decision: act-in-place Fix: none \u2014 owner decides. Until: 2026-11-24",
+  "paths_on_main": [
+   "hooks/question_form.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L694",
+  "src": "old",
+  "text": "- command-in-item-broad: with no `command` on the item, any file step plus \"run/paste ... command\" is refused; one retry. \"Run the /doctor command\" after a file step is refused too; \"Paste the script from plans/x.md\" passes (hooks/question_form.py command_in_item_hit). Decision: act-in-place",
+  "paths_on_main": [
+   "hooks/question_form.py"
+  ],
+  "paths_missing": [
+   "plans/x.md"
+  ],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L701",
+  "src": "old",
+  "text": "- press-link-title-context: when the steps name no page, the task title is the page. A title that names a PR then makes \"Press Copy\" a press, refused until a link is added (hooks/question_form.py press_link_hit). Decision: act-in-place",
+  "paths_on_main": [
+   "hooks/question_form.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L702",
+  "src": "old",
+  "text": "- press-link-unlabelled-link: the guard counts a link with a url and no label, which the page does not draw (hooks/question_form.py press_link_hit, skills/waiting-page/page.html isLink). Decision: act-in-place",
+  "paths_on_main": [
+   "hooks/question_form.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L713",
+  "src": "old",
+  "text": "- task-names-check-update-no-kind: an update that carries `context` but no `kind` is not judged, since the guard cannot see the stored kind (hooks/question_form.py task_check_hit; decision task-names-its-check) Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "hooks/question_form.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L714",
+  "src": "old",
+  "text": "- task-names-check-line-start-only: a Why yours line in a list or in bold (\"- Why yours:\", \"**Why yours:**\") is refused; the refusal names the form, so one retry fixes it (hooks/question_form.py WHY_YOURS_LINE; decision task-names-its-check) Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [
+   "hooks/question_form.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L715",
+  "src": "old",
+  "text": "- task-names-check-old-task-update: a whole-item update of a task written before the rule is refused when its context has no Why yours line; a status-only update closes it (hooks/question_form.py task_check_hit; decision task-names-its-check) Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [
+   "hooks/question_form.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L716",
+  "src": "old",
+  "text": "- task-names-check-file-path-no-cwd-join: `file_path` data is read with no cwd join, and an unreadable file passes (hooks/question_form.py _write_data; decision task-names-its-check) Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "hooks/question_form.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L717",
+  "src": "old",
+  "text": "- task-check-reason-only-removal: a context str_replace that removes only the Why yours reason passes, since the guard cannot read the stored line (hooks/question_form.py task_str_replace_hit). Decision: task-names-its-check. Step: why-cite-sees-stored-line.",
+  "paths_on_main": [
+   "hooks/question_form.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L725",
+  "src": "old",
+  "text": "- rework-off-page-phrase-only: only \"being reworked\", \"being re-worked\", \"under rework\" and \"under re-work\" are read; \"under revision\" and the like pass (hooks/question_form.py REWORKED; decision rework-leaves-page) Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "hooks/question_form.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L726",
+  "src": "old",
+  "text": "- rework-off-page-history-text: \"was being reworked\" history text is refused; accepted (hooks/question_form.py REWORKED; decision rework-leaves-page) Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [
+   "hooks/question_form.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L728",
+  "src": "old",
+  "text": "- text-rules-str-replace-unseen: a str_replace that adds a key-named option or \"being reworked\" is refused even on a closed item, a task or a note, since a str_replace carries no status or kind (hooks/question_form.py item_hit; decisions option-keys-are-letters, rework-leaves-page)",
+  "paths_on_main": [
+   "hooks/question_form.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ }
+]

@@ -1,0 +1,62 @@
+[
+ {
+  "id": "unknown-source-fallback-no-test",
+  "verdict": "keep",
+  "evidence": "lint/hook_catalog.py:887 _who returns 'unknown source' for no source lines; lint/test_hook_catalog.py has no case with an empty source (only source/quote cases ~2259-2290)."
+ },
+ {
+  "id": "unread-list-followups",
+  "verdict": "keep",
+  "evidence": "stale_pages.py unread_mode reads meta/items/answers/receipts.json; SKILL.md:373 says only 'to a folder' and never names the four files; re-send of unread answers unchanged."
+ },
+ {
+  "id": "unshallow-2406-gaps",
+  "verdict": "keep",
+  "evidence": "merge/merge.py:4070 refuse_unstacked_head still has `base == \"main\"` literal; head_holds (~4056) unshallow fetch has no failed-fetch test in merge/test_lane_lint.py."
+ },
+ {
+  "id": "unsourced-line-no-time",
+  "verdict": "keep",
+  "evidence": "docs/notes/unsourced-line-no-time.md and docs/notes/item-7-unsourced-carried-ruling.md exist on main; the #2806 line is still unsourced, no ruling record found by grep."
+ },
+ {
+  "id": "unstarted-code-need-bare-symbol",
+  "verdict": "keep",
+  "evidence": "Ran main lint/report_guard.py: needs PR #3916's `reap_refs` (with/without code) refused. Sweep.reap now also refused on main, a small stale clause; main point holds."
+ },
+ {
+  "id": "unstarted-code-need-split",
+  "verdict": "keep",
+  "evidence": "Ran main report_guard._unstarted_units: 'needs PR #3916's code: `Sweep.reap_refs`, sweep calls it once PR 3916 merges' splits; second unit not checkable, so refused."
+ },
+ {
+  "id": "unstarted-joined-wait-passes",
+  "verdict": "keep",
+  "evidence": "Ran main report_guard._checkable_wait on 'waits on the merge of the stamp lane; needs PR #3916's code: `reap_refs`': True, passes."
+ },
+ {
+  "id": "unstarted-phrase-and-suffix-gaps",
+  "verdict": "keep",
+  "evidence": "Ran main report_guard: 'merge-tree shows conflicts in hooks/x.py' refused; `page.scss` passes as symbol. _FILE_SUFFIXES (report_guard.py ~1310) lacks scss and rst."
+ },
+ {
+  "id": "unstarted-pr-wait-no-word-passes",
+  "verdict": "keep",
+  "evidence": "Ran main report_guard._wait_targets: all four forms (queued for, pending after PR, because, held after comma) yield no targets, so they pass. Still true."
+ },
+ {
+  "id": "unstarted-review-wait-refused",
+  "verdict": "keep",
+  "evidence": "Ran main report_guard: 'Waits on review of the PR' and 'waits on PR #3916's review' give targets with _checkable_wait False, so refused."
+ },
+ {
+  "id": "update-ref-held-branch",
+  "verdict": "keep",
+  "evidence": "githooks/main-ref/test_hook.sh covers main only; no test or guard for update-ref of a branch another worktree holds; docs/debts/notes.md:396 still lists update-ref gap."
+ },
+ {
+  "id": "L1529",
+  "verdict": "keep",
+  "evidence": "hooks/guard_frozen.py MUTATING_COMMAND words list has no venv/virtualenv; docs/debts/other-clone-unread-writers.md says writes into another clone pass the scan. Entry still in debts/notes.md:1529."
+ }
+]

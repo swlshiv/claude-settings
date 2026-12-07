@@ -1,0 +1,14 @@
+[
+{"id":"ask-panel-names-cut-at-80","verdict":"keep","evidence":"main skills/waiting-page/page.html:2883,2885 askWriter/askOwner use .trim().slice(0, MAX_OWNER) (MAX_OWNER=80, line 2687), no ellipsis. Still true."},
+{"id":"ask-phase-out-marked-read","verdict":"keep","evidence":"page.test.mjs:4507-4524 checks Mark unread exists on the Marked read line but not its loud class (page.html:2390 itemPress(it,true)). Test 5090 now covers 521-701px, so that part is fixed."},
+{"id":"L1307","verdict":"keep","evidence":"page.html renderAskForm 3036: keepFail branch precedes holding; 3047 shows Copy ask when keepFail and stackLive().length. Behaviour unchanged, harmless."},
+{"id":"L1310","verdict":"keep","evidence":"page.html undoAsk 3381-3395: row saved to list (saveAskStack) before its delete; reload between leaves ask in store and list. Design comment at 3381 confirms."},
+{"id":"L1308","verdict":"keep","evidence":"page.html syncUndo 3091/3095: label 'Undo send (N)' becomes 'Undo send'; css 869 only sets visibility hidden, no fixed width. Still narrower."},
+{"id":"L1309","verdict":"keep","evidence":"page.html sendAsk ~3350: at=new Date().toISOString() set before the set() writes; undoLeft (2776) counts from at. Unchanged."},
+{"id":"L1080","verdict":"keep","evidence":"origin/main GLOSSARY.md has no row starting with ask (grep of ^| ask found none); guard row line 39 uses ask for a permission ask. Still true."},
+{"id":"ask-time-check-six-reasks","verdict":"keep","evidence":"docs/debts/judge-list-omits-unit.md (the judge-past-rulings debt) has no mention of the six re-asks (items 528-537); the case was not added. Still pending."},
+{"id":"L1311","verdict":"keep","evidence":"page.html 3094 syncUndo moves focus only if activeElement===b; undoAsk 3408 focuses askText. iOS Safari still unmeasured (no mac record). Needs the Mac."},
+{"id":"L1312","verdict":"keep","evidence":"page.html undoAsk 3406-3408: after undo, $('askText').focus() runs with no check on the current active field. Unchanged."},
+{"id":"L2","verdict":"keep","evidence":"hooks/call_judge.py:167 rubric still requires gain and lose per option; docs/decisions/question-reviewer-agent-hook.md:25 unchanged; no real-question check on terse choices recorded."},
+{"id":"asmc-per-spawn-unmeasured","verdict":"keep","evidence":"docs/decisions/agent-model-cap.md:152 asserts per-spawn beats the pin; :134 and :150 say Workflow runs the default model. No measurement for Workflow builders is recorded."}
+]

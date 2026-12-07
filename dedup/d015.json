@@ -1,0 +1,4 @@
+[
+ {"id": "lane-lint-too-complex-fa", "final": "keep", "keeper": "", "reason": "Different tool (lane lint) than probe.py note; its fact is not in the probe note."},
+ {"id": "probe-py-too-complex", "final": "keep", "keeper": "", "reason": "Different tool (hooks/probe.py), with its own sighting; only cross-references the lane lint note."}
+]

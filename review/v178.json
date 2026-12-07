@@ -1,0 +1,14 @@
+[
+ {"id":"recommended-list-update-multi","verdict":"keep","evidence":"hooks/question_form.py ~1200: on update, multi is read only from multi/ranked keys in the write (ranked:false gives multi=False), never the stored item; _key_shape_miss then refuses a list."},
+ {"id":"record-before-fix-2559","verdict":"unsure","evidence":"Past incident record about PR 2559 comments; no code claim. Could not read GitHub; docs/notes/fix-push-before-record.md on main shows the step still planned, not shipped."},
+ {"id":"record-branch-fork-name","verdict":"unsure","evidence":"Searched bin, lint, hooks for state f roadmap listing; found only guard and layout record-branch code (lint/test_layout.py), not the listing code the note names."},
+ {"id":"record-fix-push-lane-1962","verdict":"unsure","evidence":"Status log of a lane start on Nov 12; PR 1962 state is not readable from main. docs/notes/fix-push-before-record.md still calls it the step's earlier build."},
+ {"id":"record-model-from-report","verdict":"keep","evidence":"merge/merge.py --round N:ROLE:MODEL:VERDICT (round_arg ~9068) takes MODEL as typed by the caller; no check against the reviewer report header found."},
+ {"id":"record-tool-current-head-only","verdict":"delete-obsolete","evidence":"merge/merge.py line 62 and older_start_record (~7602): a record may start at an older head's record when the new record carries its rounds, so older-head rounds can be filed."},
+ {"id":"records-lane-refused-create","verdict":"unsure","evidence":"One-off event log (auto-mode refusal, owner item 638); no code or path on main to check; owner act status unreadable from main."},
+ {"id":"records-page-first-parent-case","verdict":"delete-obsolete","evidence":"tests/guard/s16689-records-page.py ~922-926 has records_refuse(...REC_NOORIGIN_LANE) where the first-parent read fails too; guard_merge.py 978 says a failed read refuses."},
+ {"id":"records-skip-extra-cond-inert","verdict":"unsure","evidence":"Reviewer-report claim about PR 3856; .github/scripts/ci-scope.sh and checks.yml records_only_skip read, but the extra condition is not identified, so inertness not verified."},
+ {"id":"red-fix-earlier-notes","verdict":"unsure","evidence":"Searched lint/report_guard.py, hooks, merge for rollup exemption on cancelled and exact-name match for PR 2431; could not locate the code the note describes."},
+ {"id":"red-job-not-in-glossary","verdict":"keep","evidence":"GLOSSARY.md on main: no 'red job' row; 'red run' (line 89) is the test-author recorded run on old code, as the note says."},
+ {"id":"red-run-add-copies-links","verdict":"keep","evidence":"bin/red-run line 106: shutil.copytree(src, dest, dirs_exist_ok=True) with no symlinks=True; no islink handling found in the file."}
+]

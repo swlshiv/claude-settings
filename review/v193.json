@@ -1,0 +1,14 @@
+[
+{"id":"silent-undo-routes-18-37","verdict":"delete-obsolete","evidence":"Routes settled: decision docs/decisions/silent-undo-check-design.md says bin/merge reads Drops-lines from trailers and PR body; CI uses trailer only; merge/merge.py undo_check reads pr_body."},
+{"id":"silent-undo-sibling-fallback","verdict":"keep","evidence":"lint/check_silent_undo.py concept_regenerated still falls back to its own sibling generator when tool is None (docstring and oracle_of fallback); test calls C.check with tool=self.TOOL."},
+{"id":"silent-undo-strict-before-push","verdict":"delete-obsolete","evidence":"actions/silent-undo/check.sh runs check_silent_undo.py --strict; bin/ci-job REMOTE_RUN_ACTIONS includes silent-undo so lane lint runs it; merge.py undo_check scans before push."},
+{"id":"L382","verdict":"keep","evidence":"lint/check_silent_undo.py branch_only_lines reads git log -p text diffs only ('a text diff never holds' NUL); no binary handling; resolver rewrite rule still heuristic (header line 12)."},
+{"id":"L1132","verdict":"keep","evidence":"hooks/guard_write.py:22 SILENT_WRITE_SUBCOMMANDS is commit, push, merge, tag, rebase, cherry-pick, pull (seven); branch and update-ref absent. Fix none, rare and harmless."},
+{"id":"sim-3011-guard-fix-head","verdict":"unsure","evidence":"Commit 66015a4115 is only on origin/archive/handoff-sim-tool-lease-check, not main; its _sim_rows helper is absent from hooks/guard_simulator.py. PR 3011 merge state needs REST, not allowed here."},
+{"id":"L995","verdict":"keep","evidence":"tests/guard/s41900-simulator.py:453 folder_path just joins ROOT, 'sim_'+name and PY_PATH with no existence check (file moved from test_guard.py); gap remains."},
+{"id":"L393","verdict":"keep","evidence":"hooks/guard_simulator.py:93 says OS=latest filters nothing; hooks/sim_boot_record.py writes no line when launchd_sim unclear (line 20, 160); boot check gaps unchanged."},
+{"id":"sim-lease-ios-27-2-duo","verdict":"unsure","evidence":"Step text lives off main. On main, ios-27-2-duo is only in docs/concepts/ios-sims.md (lines 21, 32); sim-lease-tool decision and bin/sim-test never name the 27.2 pin."},
+{"id":"L994","verdict":"keep","evidence":"hooks/guard_simulator.py:230 key.casefold() name match applies to xcodebuild destination names (OS= parsed line 93); xcodebuild case behaviour still unmeasured, needs Mac."},
+{"id":"L501","verdict":"keep","evidence":"hooks/sim_boot_record.py (docstring line 5, BASH_GUARD line 43) records any boot of a named device in a session call as that session's; no owner exemption found."},
+{"id":"sim-test-check-no-retry","verdict":"delete-obsolete","evidence":"docs/decisions/sim-boot-is-verified.md now: sim-test boots are unchecked, and the hook check retries the boot once; the note's 'one check, no retry' premise is gone."}
+]

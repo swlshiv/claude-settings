@@ -1,0 +1,98 @@
+[
+ {
+  "id": "track-variables-misreads",
+  "src": "note",
+  "text": "- track-variables-misreads: #2379 final round: `_track_variables` misreads `R='$X'` and `X=$((R=1))` (docstring claim false); statements after the first in `a || { ...; cd \"$R\"; }` read as run; `_variable_text` cost is quadratic in assignments (60+30: 0.8 s); 13 of 32 manual walk mutants survive test_dir_before_segment.py, 3 real gaps (assignment after a pipe, `X=$(false) && R=..`, leftover `$`); test comments narrate history. Limit 3 becomes a debt only on a real slow command.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "trailer-id-near-miss-1",
+  "src": "note",
+  "text": "- trailer-id-near-miss-1: Coordinator 01:19 CST Nov 14 (relayed from lane brief-ids-from-roster; triage read only the coordinator's message): a builder agent typed a wrong session id into a commit trailer, and the lane caught it and amended before the push. Triage call: a note, not a debt (one incident, caught before the push, harm one wrong Claude-Session link). Noted on step brief-ids-from-roster, count 1. Named guard (rule building-mistake-names-its-guard): a trailer id equals the id in the attribution reminder; not queued; it becomes a step on the next wrong id.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "train-bullet-three-names",
+  "src": "note",
+  "text": "- train-bullet-three-names: the \"Rolling combine train\" bullet in decision `session-tiers` says \"fold round\", \"dry round\" and \"fast checks\" for near the same act, and \"dry round\" reuses the glossary word \"round\". Pick one name. Decision: session-tiers (session roles).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "train-members-vs-lane-prs",
+  "src": "note",
+  "text": "- train-members-vs-lane-prs: the report numbers say \"lane PRs in\", the combine-train ruling and the dry tool say \"members in\". One term would read better. Decision: session-tiers.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "train-seconds-long-unmeasured",
+  "src": "note",
+  "text": "- train-seconds-long-unmeasured: \"seconds-long checks\" in the Fold checks bullet is a relayed claim, not measured by the lane. Decision: session-tiers.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "transcript-line-term",
+  "src": "note",
+  "text": "- transcript-line-term: (#2561 round 1) new comments say \"record\" for a transcript line (GLOSSARY term \"transcript line\").",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "trash-clean-after-restore",
+  "src": "note",
+  "text": "- trash-clean-after-restore: A tracked file moved into a trash folder with edits, then put back at its original path from the index, leaves the trash folder reading clean. Beside a gone session record, main keeps that folder and this change deletes it. Read from code; not run. Seen: 2026-11-25 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "tree-switch-edge-forms",
+  "src": "note",
+  "text": "- tree-switch-edge-forms: Edge forms of the tree-switch reason (rule `fg-bash-while-bg`), found by the round 2 reviewer of PR 4165. (1) `checkout v1.0`, `checkout v2.0.1` and `checkout release-1.2` pass, because a dotted word reads as a path; `switch` refuses the same words, and `_names_ref` could decide both. (2) `pull`, `merge`, `rebase` and `restore --source` also rewrite the tree mid-run, and the reason does not judge them. (3) A background `bash -c 'verdict merge 4111 --confirm'` does not count as long, because the merge exemption is not passed to the inner call. (4) A job whose output file has no end line counts as running for up to 24 h. (5) `checkout <rev> -- <file>` is left to rule shared-tree; whether the reason should refuse it is the owner's open question (F4). Seen: 2026-12-02 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "triage-blank-time-from-cut",
+  "src": "note",
+  "text": "- triage-blank-time-from-cut: triage cut columns 12-16 from plain now-central, which prints \"HH:MM CST\", so HM was empty and four outbox lines carry a blank time (gh-write-cloud-reads-heredoc-text, release-check-low-notes, guard-merge-year1-split second sighting, and one fixed here). Guard: the written-time check could refuse a time slot left blank before \" CST\". Fix for triage: use now-central output whole.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L342",
+  "src": "old",
+  "text": "- trigger-omits-agent-caps: the net-value trigger omits the settings.json env caps and model:/effort: lines in agents/*.md (settings.json, agents/*.md) Fix: none \u2014 owner decides. Until: 2026-11-23",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L840",
+  "src": "old",
+  "text": "- trust-card-in-build-denial-no-cause: a fail-closed denial logs no cause in guard.log, so the reason is lost. Decision: session-tiers. Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L839",
+  "src": "old",
+  "text": "- trust-card-in-build-same-message-order: a `get_session` and a `set_session_tags` in one message can be read in the wrong order, so the guard misjudges the tags. Decision: session-tiers. Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

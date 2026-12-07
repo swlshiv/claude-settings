@@ -1,0 +1,8 @@
+[
+ {"id":"L1784","final":"delete","reason":"touched-tests.py candidates maps ps1 to x.test.ps1 and x-*.test.ps1, sh to x.test.sh; install.test.ps1 and tools/mem-monitor.test.ps1 exist on main."},
+ {"id":"L1785","final":"delete","reason":"candidates selects every .test.mjs/.test.js and MOD_CHECK under a mods/<mod>/ source path (parts[0]=='mods'), so no mods source maps to no test."},
+ {"id":"L1786","final":"delete","reason":"one_line_scalar returns the quoted text when only whitespace plus a # comment follows the closing quote, so the runs-on false alarm is gone."},
+ {"id":"L2032","final":"keep","reason":"merge/merge.py:4708 TOUCHED_SELECTOR is loaded from the lint worktree (line 4741), so the head's own selector picks its tests. Still true."},
+ {"id":"L1796","final":"keep","reason":"touched-tests.py line_command returns only the interpreter word or 'node --test'; flags are dropped. Still true."},
+ {"id":"L544","final":"keep","reason":"ci-scope.sh:82 and test_install_src.sh:3918 still glob flat hooks/guard_*.py, so a subfolder guard module is missed. Still true."}
+]

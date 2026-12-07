@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L693",
+  "verdict": "keep",
+  "evidence": "origin/main hooks/question_form.py command_in_item_hit returns '' unless kind==task, so a decision option's file command is not judged. Still true."
+ },
+ {
+  "id": "L694",
+  "verdict": "keep",
+  "evidence": "origin/main hooks/question_form.py command_in_item_hit: COMMAND_VERB (run...command) + file, no item command, refuses; no 'command' word passes. plans/x.md is only an example."
+ },
+ {
+  "id": "L701",
+  "verdict": "keep",
+  "evidence": "origin/main hooks/question_form.py press_link_hit passes title as context to _press_field_ok; page falls back to title when steps name no page. Still true."
+ },
+ {
+  "id": "L702",
+  "verdict": "keep",
+  "evidence": "origin/main hooks/question_form.py _press_field_ok counts a link only with str url and str label; skills/waiting-page/page.html isLink requires the same. Guard matches page."
+ },
+ {
+  "id": "L713",
+  "verdict": "keep",
+  "evidence": "origin/main hooks/question_form.py task_check_hit returns PASS unless data.kind=='task', so an update with context and no kind is not judged. Still true."
+ },
+ {
+  "id": "L714",
+  "verdict": "keep",
+  "evidence": "origin/main hooks/question_form.py WHY_YOURS_LINE is ^\\s*Why yours:, so '- Why yours:' and bold do not match and the task is refused. Still true."
+ },
+ {
+  "id": "L715",
+  "verdict": "keep",
+  "evidence": "origin/main hooks/question_form.py task_check_hit judges any task write with context lacking WHY_YOURS_LINE; an update without context passes. Still true."
+ },
+ {
+  "id": "L716",
+  "verdict": "delete",
+  "evidence": "origin/main hooks/question_form.py _write_data now reads file_path with os.path.join(cwd,path) and item_hit/page_item_hit pass cwd. No-cwd-join claim is fixed."
+ },
+ {
+  "id": "L717",
+  "verdict": "keep",
+  "evidence": "origin/main hooks/question_form.py task_str_replace_hit docstring and code: removing only the reason after the label passes, stored line unseen. Still true."
+ },
+ {
+  "id": "L725",
+  "verdict": "keep",
+  "evidence": "origin/main hooks/question_form.py REWORKED regex matches only being re-worked/under re-work forms; 'under revision' passes. Still true."
+ },
+ {
+  "id": "L726",
+  "verdict": "keep",
+  "evidence": "origin/main hooks/question_form.py REWORKED matches 'being reworked' inside 'was being reworked'; rework_off_page_hit refuses unless status closed. Still true."
+ },
+ {
+  "id": "L728",
+  "verdict": "keep",
+  "evidence": "origin/main hooks/question_form.py item_hit str_replace branch runs key_named_hit and reworked_hit on new_str with no status/kind check. Still true."
+ }
+]

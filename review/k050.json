@@ -1,0 +1,5 @@
+[
+{"id":"lease-host-is-hostname","final":"keep","reason":"Checked: hooks/lease.py:262-263 _host() returns only _line(socket.gethostname()); note still true."},
+{"id":"lease-repo-dir-defaults-to-cwd","final":"keep","reason":"Checked: hooks/lease.py:580 add_argument('--repo-dir', default=os.getcwd()); note still true."},
+{"id":"L213","final":"keep","reason":"Checked: mods/plain-diff/hooks/lib.mjs:99-124 SECRET_BODY names only API_KEY/SECRET/PASSWORD/PASSWD/TOKEN; ENCRYPTION_KEY not listed."}
+]

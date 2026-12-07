@@ -1,0 +1,14 @@
+[
+{"id":"L149","verdict":"keep","evidence":"install.ps1 Install-Dir (~line 590) still runs `Get-ChildItem -LiteralPath $Src -Force | Copy-Item -Destination $Dest -Recurse -Force` in the in-place refresh; no Windows run proves it fixed."},
+{"id":"L151","verdict":"delete-obsolete","evidence":"install.ps1: $AgentFailed is set only after Resolve-Failures retries (line 1058), and settings.json=kept only when the write failed ($wrote false, line 1150). No kept-after-recovery path."},
+{"id":"L152","verdict":"delete-obsolete","evidence":"install-no-gap.test.ps1 now has case skillrecover1 (~line 996-1054): a skill folder that fails then recovers on retry; asserts the retry line, exit 0 and new text."},
+{"id":"L385","verdict":"keep","evidence":"install.ps1 Resolve-Failures re-reads guard stamps, retries, then fails the run and keeps the old file (StillFailed, line 1053-1058); the stuck-file stamp design is unchanged."},
+{"id":"L928","verdict":"keep","evidence":"install.sh lines 620-630 extract the tarball over the existing $SRC (tar -C $SRC), so removed files stay; shipped() uses [ -e ] when GIT_SRC=0 (line 660), so they count as shipped."},
+{"id":"L154","verdict":"keep","evidence":"install.ps1 line 65 still has the empty `} catch { }` closing the worktree check (lines 36-66). Other three gaps not individually verified."},
+{"id":"L155","verdict":"keep","evidence":"install.ps1 writes settings.json in place with [IO.File]::WriteAllBytes (~line 1126) and Install-Dir refreshes skills in place; no staged swap for these. Hook-import part not checked."},
+{"id":"interim-lint-lifts-3025","verdict":"unsure","evidence":"Interim text is gone from main; only docs/notes/interim-lint-lifts-3025.md names it. Could not read whether runner 10 confirmed the skip fired on a later batch, nor #3025 itself."},
+{"id":"L599","verdict":"keep","evidence":"bin/ios-ship run_app (line 331-335) traps only drop_copies with exit 130/143; no tf_kill or step stop in the install path, so the build and install go on after TERM."},
+{"id":"L601","verdict":"keep","evidence":"bin/ios-ship line 188: tf_kill() { kill \"$STEP_PID\"; } signals only the step process, no wait; tf_step runs `bash -c` steps via exec in a subshell."},
+{"id":"L602","verdict":"keep","evidence":"bin/ios-ship lines 259-261 and 270-272 read .prebuild[]? / .after_archive[]? with jq -r into `read -r cmd` lines, each run as its own bash -c; newline in a string still splits."},
+{"id":"L600","verdict":"keep","evidence":"bin/ios-ship require_untouched (line 197-201) uses `git status --porcelain --untracked-files=no`; called after prebuild and xcodegen only (lines 262, 265)."}
+]

@@ -1,0 +1,8 @@
+[
+{"id":"heavy-lock-dead-pid","final":"delete","reason":"Refute failed: no heavy lock in any code on main (whole-tree grep; bin/ci-job, bin/verdict take no lock); git log -S'heavy lock' finds only the notes commit."},
+{"id":"heavy-lock-tmpdir-split","final":"delete","reason":"Refute failed: no heavy lock exists on main (only the merge-branch lock and HEAVY test lists in touched-tests.py, unrelated); no TMPDIR lock path."},
+{"id":"hold-on-batch-only-picks","final":"delete","reason":"Time-boxed hold; merge/combine_train.py exists and docs/concepts/batches.md has own-never-idle-order-ranks: an order only ranks, it never holds."},
+{"id":"L1298","final":"keep","reason":"source-text.mjs commentsOf: only .py and .sh/.bash get hash scanners; other files use blankComments (JS scanScanner). Evidence holds."},
+{"id":"L126","final":"keep","reason":"guard_core.py _walk_heredocs loop `lines[index].strip() != delimiter` closes on an indented delimiter; bash does not. Evidence holds."},
+{"id":"heredoc-python-remove-test","final":"keep","reason":"guard_frozen.py interpreter_write_hit docs: protected alone counts removals; builder path passes none, so os.remove in a heredoc passes. 'Only -c read' wording is stale, core holds."}
+]

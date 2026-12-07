@@ -1,0 +1,6 @@
+[
+{"id":"L108","final":"delete","reason":"guard.py _set_dir_for (619-631) falls back to the sibling generation named by the install stamp; comment 615-618 states it. Mixed load is closed."},
+{"id":"L1133","final":"keep","reason":"guard_write.py:19-22 comment says six and quotes a cut rule; SILENT_WRITE_SUBCOMMANDS at line 22 holds seven. Still stale."},
+{"id":"L1207","final":"keep","reason":"REDIRECTION.sub still at guard_core.py:1444, guard.py:2951, guard_shared_tree.py:862 on origin/main. Still true."},
+{"id":"worktrees-root-and-dead","final":"keep","reason":"git_reads.py:413 still has `root and` before isabs(root); redundant code remains."}
+]

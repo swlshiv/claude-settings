@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L60",
+  "verdict": "keep",
+  "evidence": "Probe: `uv run --env-file .env npx -c env` returns no refusal on main guard_env.py; note still in docs/debts/notes.md."
+ },
+ {
+  "id": "L61",
+  "verdict": "keep",
+  "evidence": "Probe: perl open(P,\"env|\"), ruby IO.popen([\"env\"]), system(\"e\" . \"nv\") all allowed; system(\"env\") refused (ENV_SCRIPT_SHELL_STRING). Gap holds."
+ },
+ {
+  "id": "L62",
+  "verdict": "keep",
+  "evidence": "Probe: `uv run --env-file .env ruby <<'X' system('env')` allowed on main guard_env.py (_script_code reads -e words only)."
+ },
+ {
+  "id": "L63",
+  "verdict": "keep",
+  "evidence": "Probe: ruby -e 'system(\"echo \\\"x\\\"; env\")' under --env-file allowed on main guard_env.py."
+ },
+ {
+  "id": "L64",
+  "verdict": "keep",
+  "evidence": "Probe: `uv run --env-file .env sh -c echo\\ x\\;env` allowed on main guard_env.py (_shell_word)."
+ },
+ {
+  "id": "L65",
+  "verdict": "keep",
+  "evidence": "Probe: `uv run --env-file .env sh script.sh` allowed on main; _child_prints reads one command only."
+ },
+ {
+  "id": "L66",
+  "verdict": "keep",
+  "evidence": "Probe: `uv run --env-file .env sh -c 'echo $PORT'` still refused on main guard_env.py _segments_print, any name."
+ },
+ {
+  "id": "L67",
+  "verdict": "keep",
+  "evidence": "Probe: `uv run --env-file .env sh -c \"$(cat script)\"` allowed; decision env-file-stays-unread names it an ACCEPTED LIMIT."
+ },
+ {
+  "id": "L68",
+  "verdict": "keep",
+  "evidence": "decisions/guard-hooks-fail-closed.md on main: a guard that crashes lets the call through; guard.py step 5 calls env_refusal with no try. Still true."
+ },
+ {
+  "id": "L69",
+  "verdict": "keep",
+  "evidence": "guard_env.py ENV_PATTERN_LONG lists exact names only; probe `grep --regex=x` allowed, `--regex=.env` refused. No --regex test in tests/guard/s10739-env.py."
+ },
+ {
+  "id": "L70",
+  "verdict": "keep",
+  "evidence": "Probe on main: python os.system('cat .env'), node readFileSync('.env'), node execSync('cat .env') all allowed; decision env-file-stays-unread Known gaps."
+ },
+ {
+  "id": "L71",
+  "verdict": "keep",
+  "evidence": "Probe: python triple-string `export $(cat .env | xargs)` allowed on main (_blank_code_prose); decision env-file-stays-unread Known gaps lists the forms."
+ }
+]

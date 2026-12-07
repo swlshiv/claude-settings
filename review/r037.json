@@ -1,0 +1,123 @@
+[
+ {
+  "id": "L72",
+  "src": "old",
+  "text": "- env-guard-prose-reader-false-alarms: the prose reader (hooks/guard_env.py `_rewrite_interpreter_bodies`) reads a body as node or python only when the heredoc's command word, or the child a launcher starts, is the interpreter. Prose that names an env file still denies for `x=$(node - <<'EOF'`, `ts-node -`, a flag before the child (`uv run --with x python -`), `docker run ... python3 -`, `kubectl exec` without `--`, and `yarn`. Main denies these too. Also `docker compose -f F exec`, `docker -H h exec`, `docker --context x exec`, `docker-compose exec` and `npx -y node -`. A docker or podman exec flag outside the known tables leaves the launcher unread. The reader treats the command word as the program: `node script.js <<'EOF'`, `python3 -m x`, `python3 -c` and `node -e` read their stdin body as code. That is a hole only if the script runs its stdin as a shell. Two headers in one segment share one owner after a lone `&`, but the detached-launch rule denies that line. `_RUN_LAUNCHERS` is one more runner list, beside RUNNER_WORDS in guard.py, SCRIPT_RUNNERS in guard_stream.py, ENV_NPM_RUNNERS in guard_env.py and ENV_CHILD_VALUE_FLAGS. Decision: env-file-stays-unread. Fix: none \u2014 a false alarm costs one rewritten command, and a missed launcher never opens a hole. Until: 2026-11-22.",
+  "paths_on_main": [
+   "hooks/guard_env.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L73",
+  "src": "old",
+  "text": "- env-deno-run-stdin: `deno run --env-file=ENV -` reads a stdin script but allows, since `run` reads as the script word (hooks/guard_env.py _runner_inline_code). `bun run -` with an env file, and `cat s.js |& node --env-file=ENV` (a pipe with `|&`), also run inline code with the file loaded. Fix: none \u2014 Claude rarely feeds a stdin script to deno run -, bun run -, or pipes with |&. Until: 2026-11-21",
+  "paths_on_main": [
+   "hooks/guard_env.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L74",
+  "src": "old",
+  "text": "- env-value-flag-list-closed: a node value flag outside ENV_RUNNER_VALUE_FLAGS, such as `--title x -e y`, reads its value as the script and allows (hooks/guard_env.py). Fix: none \u2014 the value-flag list is closed by design, and an unlisted value flag before -e is rare. Until: 2026-11-21",
+  "paths_on_main": [
+   "hooks/guard_env.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L75",
+  "src": "old",
+  "text": "- env-find-sort-files0-from: `sort --files0-from=-` and `--compress-program` after a find listing read or run what the name list holds, and `ENV_FIND_FILTERS` lists `sort` whole (hooks/guard_env.py ENV_FIND_FILTERS). Fix: none \u2014 only an attacker writes this form (guard-guards-mistakes-only). Until: 2026-11-21",
+  "paths_on_main": [
+   "hooks/guard_env.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L76",
+  "src": "old",
+  "text": "- env-heredoc-last-find-text-ok: a find name test as the last substitution of an unquoted heredoc body gets `text_ok`, so the name test allows (hooks/guard_env.py env_refusal, the `subs_only` cut). Fix: none \u2014 only an attacker writes this form (guard-guards-mistakes-only). Until: 2026-11-21",
+  "paths_on_main": [
+   "hooks/guard_env.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L94",
+  "src": "old",
+  "text": "- guard-env-read-grep: the env rule allows Read and Grep on env files; only the settings.json deny list refuses them (hooks/guard_env.py) Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [
+   "hooks/guard_env.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "env-guard-docstring-glob",
+  "src": "note",
+  "text": "- env-guard-docstring-glob: the env guard refused a builder's Bash python heredoc that edits hooks/guard_env.py with \"a shell variable holds the path of an environment file\"; the heredoc held no shell variable and no env path, only a docstring example quoting a `--exclude=` glob with an env name. Not reproduced; the builder redid the edit with the Edit tool. Possible false alarm. Decision: env-file-stays-unread.",
+  "paths_on_main": [
+   "hooks/guard_env.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "env-remedy-names-listing",
+  "src": "note",
+  "text": "- env-remedy-names-listing: the env-file guard refused a reviewer's `find ... -name '.env*'` plus grep probe; its remedy says a listing is allowed, but only `ls` and `test` are (ENV_EXISTENCE_COMMANDS, hooks/guard_env.py:95). Either the remedy names `ls` and `test`, or `find -name` counts as a listing.",
+  "paths_on_main": [
+   "hooks/guard_env.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "guard-env-return-named-anchor",
+  "src": "note",
+  "text": "- guard-env-return-named-anchor: hooks/mutate_guard.py stops with 'ambiguous mutation' on the anchor `        return named` in hooks/guard_env.py. The anchor also matches `return named, every, folders` (about line 2459, on env-find-gaps-2 f534ea8bb). So no mutant can target that function. Fix: a longer anchor that matches once. Step lane-lint-mutant-anchors' pre-check would catch the next one (#2476, builder's third try, opus).",
+  "paths_on_main": [
+   "hooks/guard_env.py",
+   "hooks/mutate_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "script-spots-node-fallback",
+  "src": "note",
+  "text": "- script-spots-node-fallback: In hooks/guard_env.py, script_spots reads a node -e script as bare shell text in its whole-script fallback. A shell verb inside quotes is missed, so `node -e \"...execSync('cp /tmp/x ' + p)\"` and `'tee ' + p` pass where main refuses. No fix yet; the fallback should refuse more, never less (PR #1186).",
+  "paths_on_main": [
+   "hooks/guard_env.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L12",
+  "src": "old",
+  "text": "- ansi-c-escape-not-decoded: escapes inside $'...' such as \\x2f stay text, so a protected path spelled with escapes passes frozen and cap checks (hooks/guard_frozen.py) Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [
+   "hooks/guard_frozen.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1609",
+  "src": "old",
+  "text": "- resolve-vars-quote-injection: `X='x\"y'; Y='u\"v'; echo $X ; cp a TGT ; echo $Y` hides a copy through `_resolve_vars` (hooks/guard_frozen.py). Fix: none \u2014 attacker-only form (guard-guards-mistakes-only). Until: 2026-11-21.",
+  "paths_on_main": [
+   "hooks/guard_frozen.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

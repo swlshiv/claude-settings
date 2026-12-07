@@ -1,0 +1,7 @@
+[
+{"id":"L1685","final":"delete","reason":"Refute failed: reviewed_head_push_hit is absent from main code (only in notes.md); bf2dfbae7c is not an ancestor of origin/main. The guard never landed."},
+{"id":"L1686","final":"delete","reason":"Refute failed: _sends_nothing is absent from main hooks (git grep); the reviewed-head-push guard is not on main, so the multi-refspec ask cannot occur."},
+{"id":"L1693","final":"keep","reason":"Read guard_merge.py _written_texts: step Write yields only _UPDATED_AT matches; Edit uses _ISO_FULL needing a date, so a bare fragment passes. Still true."},
+{"id":"L1727","final":"keep","reason":"Read guard_merge.py _written_texts shell branch: loop keeps only the last _UPDATED_AT match, so an earlier ahead literal passes. Still true."},
+{"id":"L1690","final":"keep","reason":"Read guard_merge.py: WRITTEN_ITEMS line 4285 and _written_texts line 4355 filter on collection only, no artifact URL check. Still true."}
+]

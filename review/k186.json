@@ -1,0 +1,5 @@
+[
+{"id":"L266","final":"keep","reason":"lib.mjs toolTarget: Grep/Glob filter only checks for a dot extension, so folder v1.2 passes; the code comment 'ponytail' confirms it."},
+{"id":"L1313","final":"keep","reason":"export_page.py:166 STREET_WORDS includes Drive and Lane; address regex near :266 is still present, so the note's examples still apply."},
+{"id":"scm-branch-target-skips","final":"keep","reason":"merge/merge.py usage text still says a commit or ref target is measured against its base only, not cross-measured."}
+]

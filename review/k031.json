@@ -1,0 +1,7 @@
+[
+{"id":"cdvar-track-variables-perf","final":"delete","reason":"guard_core.py _variable_text returns early without '$' and resolves only used names; docstring names the fix. Ran 200 'V=x;' walk on main copy: 0.115 s (note: 21 s)."},
+{"id":"guard-py-exempt-pick-failed","final":"delete","reason":"mutate_guard.py l4274-4290 has guard.py six-family row plus dropped suites, not GUARD_MODULE_EXEMPT; decision mutation-ci-report-and-replay: 10 of 10 mutants ran at 1800 s."},
+{"id":"delete-glued-skips-cwd-compare","final":"keep","reason":"Owner-decides, Until 2026-11-23 has passed but note says no fix; reviewer ran parent_delete_hit and got the pass. Not re-run here; no main change found."},
+{"id":"rg-read-cap-margin","final":"keep","reason":"report_guard.py l204 cap 64 KB still holds; stamp placeholder in guard.py at byte 56469 (margin ~9 KB). Note numbers stale but concern is true and worse."},
+{"id":"scratchpad-folder-skip-untested","final":"keep","reason":"scratchpad_folder_hit (guard_scratchpad_owner.py l190) has no entry in hooks/mutate_guard.py (grep finds none); mutants near l2179 target scratchpad_owner_write only."}
+]

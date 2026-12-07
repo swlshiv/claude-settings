@@ -1,0 +1,98 @@
+[
+ {
+  "id": "ledger-pr-3154-close-now",
+  "src": "note",
+  "text": "- ledger-pr-3154-close-now: 13:42 CST Nov 13 (coordinator): ledger PR #3154 at head 3ed334e7c reads close-now for 1826, 1987, 2822, 3177 and 2829 (448 rows). #2829 still carries open owner item 730. Runner 10 has the five.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "line-reply-drops-date",
+  "src": "note",
+  "text": "- line-reply-drops-date: Waiting page line reply drops the date: `lineReply` calls `fmt(x, false)`, so an Oct 25 filing reads as today (\"Filed 22:00 CDT.\"); the ask-phase-out mockup does the same. Show the date when it is not today. Source: the #2559 design review.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "lint-bg-timeout-recur",
+  "src": "note",
+  "text": "- lint-bg-timeout-recur: (from lane-lint-bg-timeout and lane-lint-cloud-time-limit, recurrence 20:37 CST Nov 13) Owner pasted it 20:36 CST through the consultant, who relays it: lane page-one-store-send-export ran background lane lint on #3270 with timeout 590000 ms against a lint of about 17 minutes; it died with no verdict and a re-run passed. Step lane-lint-bg-timeout was filed Nov 10 and is still unlanded; lane-lint-cloud-time-limit holds the 17 minute run time. The consultant asked the coordinator to restart the step's lane if it is dead (lane-lint-bg-timeout: session_013NEJL4ULPbZnqEEaLZi9q3; lane-lint-cloud-time-limit: session_013NEJL2kVC8YJi3BaQYqf3W). Triage has not checked either lane or the run.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "lint-covers-env-value-unknown",
+  "src": "note",
+  "text": "- lint-covers-env-value-unknown: reviewer's F7 (PR 3860, open): a three-word env value reads unknown in commands (bin/ci-job on the PR 3860 branch; reviewer's line 377); unverified. Seen: 2026-11-24 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "lint-covers-silent-forms",
+  "src": "note",
+  "text": "- lint-covers-silent-forms: reviewer's F8 (PR 3860, open): subshell, timeout and pushd command forms are silent in shell_commands (bin/ci-job on the PR 3860 branch; reviewer's line 1218); unverified. Seen: 2026-11-24 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "lint-once-no-lane-waits-2980",
+  "src": "note",
+  "text": "- lint-once-no-lane-waits-2980: 18:33 CST Nov 13 (coordinator, 18:31): no lane exists for this step; it waits on #2980, and the coordinator starts a lane after #2980 merges (ruling own-728-b-route-2-only).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1933",
+  "src": "old",
+  "text": "- lint-parallel-other-repos: parallel `--lint` is shown safe for this repo only. Another repo with a generator CI step before a checker, or two `pipx run` steps on one tool, is unmeasured. A parallel-only FAIL gives no hint of `CI_JOB_LINT_WORKERS=1` (bin/ci-job).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2111",
+  "src": "old",
+  "text": "- lint-suites-no-delete-pin: no test pins that deleting a .py file nothing imports picks no suite. A mutant that picks on any deletion would only run extra suites. Decision: lanes-run-no-full-ci-job.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "lint-unknown-ok-no-comment",
+  "src": "note",
+  "text": "- lint-unknown-ok-no-comment: (#2382) `merge --lint-unknown-ok` posts no PR comment.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "linux-shard-cap-row-missing",
+  "src": "note",
+  "text": "- linux-shard-cap-row-missing: Decision `ci-job-caps` has no table row for the three Linux shard jobs of `lane-touched-tests.yml` (PR 4298, the three Linux shards, review finding F3). Unmeasured: whether each shard stays under 80% of a cap. Since ruling 102a deleted the `run` job cap, the row would record readings only. Seen: 2026-12-04 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "list-lines-python-append-passes",
+  "src": "note",
+  "text": "- list-lines-python-append-passes: Python `X += [...]` and `X.append(...)` to a one-line list of 10 pass. The add rule reads only shell `NAME+=(...)`, and the module docstring names only shell `+=`. Seen: 2026-11-25 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "live-hooks-lag-folded",
+  "src": "note",
+  "text": "- live-hooks-lag-folded: cloud-hooks-stale-copy 13:58 CST Nov 12: Takes in live-hooks-lag-named (fold, coordinator 13:55 CST Nov 12).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

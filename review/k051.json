@@ -1,0 +1,7 @@
+[
+ {"id":"L217","final":"keep","reason":"mods/plain-diff/README.md line 34 on main still lists a wrong label for quoted non-ASCII paths; code looks fixed but no test shown, so deletion unverified."},
+ {"id":"L1777","final":"delete","reason":"hooks/local_time.py mail_lines docstring now says it starts no process of its own; the git calls sit in hooks/mail.py (up to four). Docstring is accurate."},
+ {"id":"L173","final":"keep","reason":"hooks/local_time.py line 23 says the US rule is coded, not read from zoneinfo; lines 94-102 hand-code DST. Still true."},
+ {"id":"L270","final":"keep","reason":"mods/session-board/hooks/lib.mjs NON_USER_ORIGINS is a refusal list; comment says unclassified origin can arrive. Still true."},
+ {"id":"limits-row-version-in-source","final":"keep","reason":"hooks/limits.json has 0 'version' keys on main. Still true."}
+]

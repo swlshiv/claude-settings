@@ -1,0 +1,18 @@
+[
+ {
+  "id": "dash-separator-space-one-side",
+  "src": "note",
+  "text": "- dash-separator-space-one-side: the dash separator regex needs a space only before the dash, not on both sides.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "mtmc-dash-docstring",
+  "src": "note",
+  "text": "- mtmc-dash-docstring: (#1447) the dash regex needs a space only before the dash; the docstring says both sides.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

@@ -1,0 +1,4 @@
+[
+ {"id": "doc-cites-of-literal-unpinned", "final": "keep", "keeper": "", "reason": "Same finding as fix-verifier-cites-unpinned; this one is kept (identical facts, equal fullness)."},
+ {"id": "fix-verifier-cites-unpinned", "final": "delete", "keeper": "doc-cites-of-literal-unpinned", "reason": "Same claim, same facts: no check pins the five doc cites of 'Fix check'. Keeper carries all of it."}
+]

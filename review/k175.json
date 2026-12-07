@@ -1,0 +1,8 @@
+[
+ {"id":"L1330","final":"keep","reason":"merge-practices.md line 36: M4 has no check; merge.py pages only its own reads, so a batch runner's manual gh read is still unguarded."},
+ {"id":"L376","final":"keep","reason":"Only partly fixed: DIGEST_SINCE_CAP is 200_000 (precompact_handoff.py:119), so a longer gap still loses detail; 60k now only without a handoff."},
+ {"id":"precompact-late-nudge-25k","final":"delete","reason":"No late-nudge or 25k logic in precompact_handoff.py or precompact-handoff.md (only NUDGE_FLOOR/STEP); the note is only its own copy. Moot."},
+ {"id":"L224","final":"keep","reason":"guard_pointer.py:108,181,207 use os.path.normcase(realpath()); no case-fold or samefile check on main."},
+ {"id":"L377","final":"keep","reason":"precompact_handoff.py:1386-1423 reads env, modelSettings, top-level autoCompactWindow, DEFAULT_WINDOW; no model-window read."},
+ {"id":"L379","final":"keep","reason":"reread_check.py has no rewrite-vs-append comparison (grep found none); the note's claim holds."}
+]

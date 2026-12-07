@@ -1,0 +1,62 @@
+[
+ {
+  "id": "sendmessage-lift-context-line",
+  "verdict": "keep",
+  "evidence": "hooks/sendmessage_state.py line 3 'as it lifts every guard' and set_override_veto(lambda: False) still on main; no decision read that settles 'every guard'."
+ },
+ {
+  "id": "L1077",
+  "verdict": "keep",
+  "evidence": "githooks/main-ref/reference-transaction:82 and install.sh:596 use merge-base with no shallow check; grep 'shallow' finds none in the four sites."
+ },
+ {
+  "id": "L1089",
+  "verdict": "keep",
+  "evidence": "hooks/session_start.sh 584-595: the caution/unknown print sits inside the 'd set and lint/layout.py exists' test, so no line when either is missing."
+ },
+ {
+  "id": "L1160",
+  "verdict": "keep",
+  "evidence": "session_start.sh bounded_run kills the process tree only where ps has pid/ppid columns; Git Bash kills only the command's own pid, so the Windows case holds."
+ },
+ {
+  "id": "L1907",
+  "verdict": "keep",
+  "evidence": "merge/launch.py:17 returns stdout+stderr joined; line 79 compares that to 'true'. install.sh:471,530 read git -C config with 2>/dev/null."
+ },
+ {
+  "id": "L2026",
+  "verdict": "keep",
+  "evidence": "session_start.sh bounded_run default CLAUDE_SETTINGS_FETCH_TIMEOUT 2 s; bounded_fetch makes ls-remote then fetch; Windows still unmeasured in comments."
+ },
+ {
+  "id": "L2027",
+  "verdict": "keep",
+  "evidence": "session_start.sh 175-176: update-ref -d runs only if bf_rc -eq 0 and output goes to /dev/null, so a lock failure is silent."
+ },
+ {
+  "id": "L2028",
+  "verdict": "keep",
+  "evidence": "session_start.sh bounded_fetch (172) runs fetch with named refs and no --depth; shallow-clone history growth is unmeasured; no shallow guard on main."
+ },
+ {
+  "id": "L2029",
+  "verdict": "keep",
+  "evidence": "session_start.sh 601-604: nudge skipped when gm_default differs from default_branch after a remote read; advisory only."
+ },
+ {
+  "id": "L733",
+  "verdict": "keep",
+  "evidence": "session_start.sh 552-553: cloud_mirror marker alone skips the behind check; no freshness check beyond the marker."
+ },
+ {
+  "id": "L889",
+  "verdict": "keep",
+  "evidence": "session_start.sh 384-397 pin line only when wl_ok=1; the failed-listing line at ~635 names only the agent worktree count."
+ },
+ {
+  "id": "session-start-part-counts",
+  "verdict": "keep",
+  "evidence": "session_start.sh ss_parts=3 (line 25) with ss_parts+1 at 270, 586, 675 (note's line numbers shifted); no check on main ties it to the fit callers."
+ }
+]

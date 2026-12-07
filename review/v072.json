@@ -1,0 +1,62 @@
+[
+ {
+  "id": "wrappers-docstring-clause-gone",
+  "verdict": "keep",
+  "evidence": "hooks/test_wrappers.py:869-889 on main: docstring has no 'no other entry' clause; `len(found) != len(routes)` at :886 still rejects extra entries."
+ },
+ {
+  "id": "L2294",
+  "verdict": "keep",
+  "evidence": "docs/decisions/red-run-trailer-on-test-commits.md line 39 still lists unstage-first as a false refusal ('split the call'); hooks/guard_merge.py red_run_reason still says re-run with trailer."
+ },
+ {
+  "id": "L1553",
+  "verdict": "keep",
+  "evidence": "hooks/guard.py frontmatter_keys skips indented lines; check_agent_models.unread_list flags only an empty key value, so `tools: a,` plus indented remote names still passes."
+ },
+ {
+  "id": "L573",
+  "verdict": "keep",
+  "evidence": "janitor/sweep.py decide_branch (:376-398) guards only _fetch_throttled; a failed fetch (_FETCH_FAILED) is not checked for branches, so on-remote still reaps. GUIDE.md fetch-failed text covers worktree"
+ },
+ {
+  "id": "L1358",
+  "verdict": "keep",
+  "evidence": "janitor/agent_end_reap.py log() docstring (:208-211): drops file shares state/ with the log, so unwritable folder or full disk leaves stderr only. Harness stderr handling stays unmeasured."
+ },
+ {
+  "id": "L523",
+  "verdict": "keep",
+  "evidence": "janitor/agent_end_reap.py build_keep (:585-626) still repeats lock, live-session and process checks of sweep.decide_worktree; no shared helper."
+ },
+ {
+  "id": "L524",
+  "verdict": "keep",
+  "evidence": "janitor/agent_end_reap.py all_cwds (:375-381) filters out None cwds from refused reads, so such a build stays invisible to build_keep."
+ },
+ {
+  "id": "build-keep-reread-no-mutant",
+  "verdict": "keep",
+  "evidence": "janitor/mutate_sweep.py has no row for the re-read keep (`return process-in-worktree, again`, agent_end_reap.py:622); only the `again = []` read row exists."
+ },
+ {
+  "id": "build-keep-scan-before-rename",
+  "verdict": "keep",
+  "evidence": "janitor/agent_end_reap.py build_keep still scans cwds, then returns; the caller renames after, leaving a read-to-rename gap. Shared-table re-read at :617-624 is now main."
+ },
+ {
+  "id": "L1887",
+  "verdict": "keep",
+  "evidence": "hooks/guard_frozen.py _py_paths docstring: a part it cannot tell is left out so literal pieces still join; janitor/mutate_sweep.py:1760 still joins janitor_dir with test_sweep.py."
+ },
+ {
+  "id": "L2222",
+  "verdict": "keep",
+  "evidence": "merge/merge.py:4535 MUTATE_TEST_FILE matches only hooks/mutate_*; docs/decisions/lanes-run-no-full-ci-job.md:17 names the exclusion of janitor/mutate_sweep.py with no reason."
+ },
+ {
+  "id": "L333",
+  "verdict": "delete",
+  "evidence": "Fixed: janitor/mutate_sweep.py:1828 still replaces once, but lint/check_mutant_anchors.py sweep_findings (:78-99) fails a sweep anchor that sits more than once; run in checks.yml."
+ }
+]

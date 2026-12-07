@@ -1,0 +1,98 @@
+[
+ {
+  "id": "spsm-silent-fail-closed",
+  "src": "note",
+  "text": "- spsm-silent-fail-closed: (#2464) silent paths fail closed when cp, awk or mktemp fails.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "spsm-symlink-follow",
+  "src": "note",
+  "text": "- spsm-symlink-follow: (#2464) -f/-w follow a symlink, and mv -f replaces it.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1986",
+  "src": "old",
+  "text": "- stable-absent-warn-each-start: the settings.json SessionStart hook and README.md log one WARN line per session start while origin has no stable. Merging act 2 before act 1 of lane merge-flow-after-anthropic fills the install log and launcher stderr with it. Merge act 1 first. Found in PR 2819. Decision: merge-reinstalls-from-main.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2001",
+  "src": "old",
+  "text": "- stable-skipped-run-concurrency-unmeasured: `stable.yml` lines 19-20 say a run whose `if:` skips never enters the job's concurrency group. Unmeasured: whether GitHub enters a skipped job into the group. Worst case, stable waits for the next green main run. Found in lane-stable-mover review (act 1). Fix: none yet; a live run with a skipped job would measure it. Decision: roles-findings-are-debts-or-notes.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2000",
+  "src": "old",
+  "text": "- stable-test-concurrency-key-only: `job_concurrency` (lines 44-47) and the test that uses it (lines 101-103) check only that the job's `concurrency:` key exists. A group other than `stable`, or `cancel-in-progress: true`, passes. Harm is low, since the push has no force. Found in lane-stable-mover review (act 1). Fix: none yet; assert the group and `cancel-in-progress` values. Decision: roles-findings-are-debts-or-notes.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "stack-lane-retired-push-skip",
+  "src": "note",
+  "text": "- stack-lane-retired-push-skip: 18:10 CST Nov 13 (coordinator): the stack lane session_013NEJL1RHFvXyfXKmdj9BQe is retired; lane ci-speed-stack-4 (session_013NEJKzYPcwdLyfXoaZiZ7t) rebuilds the CI-speed stack. Whether it carries this step is unchecked by triage; the lane field still names the retired lane until the coordinator confirms.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L317",
+  "src": "old",
+  "text": "- stale-cites-tree-local-parity: bin/ste-changed does not read a workflow's tree-cites; an opted-in repo must export TREE_CITES=true to match CI locally (bin/ste-changed). Decision: stale-cites-whole-tree Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "stale-draft-pass-never-closes",
+  "src": "note",
+  "text": "- stale-draft-pass-never-closes: 11:56 CST Nov 13, rule gap: the pass closes any draft no lane names, without testing whether its work is on main. Closing now belongs to runner 10 from the evidence ledger (ruling pr-close-by-batch-runner), so the pass lists and never closes.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1962",
+  "src": "old",
+  "text": "- stale-hook-python-every-prompt: the stale-install hook starts python on every local prompt too. Gate the shell command on `CLAUDE_CODE_REMOTE`, the env var that marks a cloud session. Found in lane cloud-hooks-stale-copy. Decision: roles-findings-are-debts-or-notes.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "stale-pin-exit-3-pick",
+  "src": "note",
+  "text": "- stale-pin-exit-3-pick: 13:48 CST Nov 13, lane R67-drain (session_013NEJL2Cw94Wfw4xZUeRJwA), #1938 round 2 FAIL (head 150f47e6b): the lane built exit 3 for a stale sha-pinned ste-lint under --lint, which contradicts decision action-pins-follow-sessions (owner 2026-10-26: \"a lane never loses a CI run, or its place in the batch, to a lint that main already replaced\"; drift under --lint is a note). Triage pick (undoable, replaces the earlier keep-exit-3 brief): --step stale pin = FAIL exit 1; --lint = pass with the pin note. The lane also fixes two holes of its own, red first: an old pin reads \"not a git clone\" and passes, and merge.py reads ci-job exit 3 as unknown.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "stale-reinstall-old-installer",
+  "src": "note",
+  "text": "- stale-reinstall-old-installer: After a deploy, the first stale reinstall runs the old installer, which has no stamp code, so one failure window reruns each prompt. The window is bounded.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L516",
+  "src": "old",
+  "text": "- stale-safe-force-push-sha-lease: A lease with a sha guards only the one ref it names. the design accepts this, and git's own lease plus --force-if-includes still protects where the guard reads no push. Decision: stale-safe-force-push Fix: none \u2014 owner decides. Until: 2026-11-26",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

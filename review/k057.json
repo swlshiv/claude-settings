@@ -1,0 +1,6 @@
+[
+ {"id":"question-form-import-fails-open","final":"keep","reason":"guard.py now refuses via _question_form_module, but hooks/call_judge.py main (import question_form, ~l.519) still fails open on import error: 'call judge failed open'."},
+ {"id":"L1047","final":"keep","reason":"precompact_handoff.py window_limit l.1399-1404: env takes only digits or k/m suffix; 1e6 gives 0 and falls to settings/DEFAULT_WINDOW. Holds."},
+ {"id":"L1819","final":"keep","reason":"probe.py l.206 passes cwd or os.getcwd() to config_overlap_note(folder); write target never read. Holds."},
+ {"id":"L2238","final":"keep","reason":"precompact_handoff.py l.1647 'elif not section' present; test_precompact_handoff.py owner_handoff cases use None, 'none' or named sections, no empty body. Holds."}
+]

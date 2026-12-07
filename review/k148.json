@@ -1,0 +1,9 @@
+[
+{"id":"fold-groups-into-combine-g1","final":"keep","reason":"Combine-g1 variants merged, but no merge of #3272 found on main (git log --grep); its lint-pending status claim is unverified."},
+{"id":"free-text-rounds-2839","final":"delete","reason":"d26902711f 'Carry the CI-wait cap files from #2839' is an ancestor of main; incident closed by pick b, nothing open."},
+{"id":"freeze-lane-set-built-half","final":"keep","reason":"Branch merged (86f81561b3 ancestor), but note says the lane still owes the R55 express lane and cancel; no cancel found in batch-freeze-lane-set decision."},
+{"id":"fresh-lane-send-export","final":"keep","reason":"Ruling own-757-a-send-exports is homed, but the claim that the old lane keeps #3212 is unverified: no merge of #3212 or #3270 found on main."},
+{"id":"L1344","final":"keep","reason":"guard_push_delete.py L641 treats --branches as --all (every=True); L710 says a push that may reach default is refused with PUSH_ASK_REASON. Holds."},
+{"id":"L399","final":"keep","reason":"guard_push_delete.py L838-842 reads only branch.pushremote, remote.pushdefault, pushurl, url; no remote.<name>.push read. Holds."},
+{"id":"foreign-copy-passes-roadmap","final":"keep","reason":"export_page.py check_record_branch L1020-1042 checks only the copy's own checkout origin for the record branch; no repo identity check. Holds."}
+]

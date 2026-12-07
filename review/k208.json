@@ -1,0 +1,7 @@
+[
+ {"id":"withdrawal-missed-r18","final":"delete","reason":"lint/ruled_store.py superseder_of compares entry_instant and supersedes refs; hooks/sendmessage_state.py past_ruling_hit uses it. Note's gap is closed."},
+ {"id":"worktree-tool-dir-lane-start","final":"delete","reason":"Lane-start time log, no defect. Lane started Nov 12; decision slug has no file in docs/decisions on main, only notes cite it."},
+ {"id":"L866","final":"keep","reason":"janitor/test_sweep.py L4969 and L5063: holder sleeps 5 s, real msvcrt on Windows, LK_LOCK stand-in only on POSIX. Still true."},
+ {"id":"L760","final":"keep","reason":"checks.yml L3682 checks-windows-rest timeout-minutes 60, provisional and unmeasured; no runner-hang fix on main."},
+ {"id":"windows-archive-plan","final":"keep","reason":"ls-remote: ledger/sim-manager (c2cfc5c) still live beside archive/ledger-sim-manager (811a724); gripe-loop.md L5 names the branch. Plan not completed."}
+]

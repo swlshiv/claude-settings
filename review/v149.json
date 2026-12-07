@@ -1,0 +1,14 @@
+[
+{"id":"L778","verdict":"keep","evidence":"settings.json:608 still enables frontend-design@claude-code-plugins; docs/decisions/design-skills.md still the home; no main change installs it in cloud. Cloud install itself not checkable."},
+{"id":"frozen-loop-body-quadratic","verdict":"delete-obsolete","evidence":"git grep _loop_body over origin/main (hooks/guard_frozen.py and whole repo) finds no such symbol; only the note names it. The function is gone, so the quadratic claim is moot."},
+{"id":"geometry-reds-epi2b-3","verdict":"unsure","evidence":"No main commit cites #1162, no EPI2B or step qmax-geometry-reds outside docs/notes. Could not tell if the q_max fix merged; step lives off main."},
+{"id":"gh-quota-budget-round4","verdict":"unsure","evidence":"No origin/main commit cites #3288 or gh-quota; merge/merge.py has no hold-before-batch_refusal code. PR was parked (docs/concepts/review.md:107); branch fate unknown."},
+{"id":"github-plugin-mcp-400","verdict":"keep","evidence":"docs/notes/github-plugin-mcp-400.md; settings.json has no change; this session's MCP list still shows plugin:github:github failing 400 Authorization header badly formatted."},
+{"id":"glossary-group-word-repo-flag","verdict":"keep","evidence":"git grep -i 'group word|repo flag' origin/main -- GLOSSARY.md returns nothing; GLOSSARY.md still lacks both terms."},
+{"id":"glossary-lane-start","verdict":"delete-obsolete","evidence":"Only logs a lane start time (13:49 Nov 12), no open problem. git grep origin/main finds the slug only in its own docs/notes file; GLOSSARY.md and glossary-same-local-cloud name no gap."},
+{"id":"glossary-no-ruled-store-row","verdict":"keep","evidence":"git grep -i 'ruled store' origin/main -- GLOSSARY.md returns nothing; GLOSSARY.md:42 only lists entry as a rejected sense for record."},
+{"id":"glossary-verified-field-line","verdict":"keep","evidence":"GLOSSARY.md:104 Verified line row and :116 fixed limit row; neither says the limits row field verified is not the Verified line. Gap still there."},
+{"id":"grant-scope-lane-start","verdict":"delete-obsolete","evidence":"Only logs that lane grant-scope-fixcheck-carry started 14:20 Nov 12; no open problem. Slug appears on origin/main only in its own docs/notes/grant-scope-lane-start.md."},
+{"id":"L93","verdict":"keep","evidence":"hooks/guard_core.py:279,1084 split_segments still has a contraction second reading; _run_dir (line 1966) walks split_segments segments for cd. Not fixed; no record of a fix."},
+{"id":"guard-cull-picks-11-22","verdict":"keep","evidence":"Pick not carried out: lint/report_guard.py:87-95 still checks Recovered/Handoff gave lines; hooks/question_form.py:39,235 still checks the Departs-from separator."}
+]

@@ -1,0 +1,14 @@
+[
+ {"id":"L1246","verdict":"keep","evidence":"docs/decisions/swift-tests-at-milestones.md line 5 still says a run \"tests main\"; it has no ruling on branch runs as milestone proof."},
+ {"id":"L1946","verdict":"keep","evidence":"install.sh mirror_refresh (l.429-458) still runs the full-history fetch on those inputs; hooks/test_install_src.sh caseM11-M14 cover fast-forward and local commits, not the three inputs."},
+ {"id":"missing-in-log-bare-dollar","verdict":"keep","evidence":"bin/ci-job l.452-453 still end `command not found$` and `: not found$` with no \\r?; could_not_start (l.603+) has \\r?$."},
+ {"id":"mistake-guard-limits-14-33","verdict":"delete-obsolete","evidence":"lint/report_guard.py rewritten: no MISTAKE_LINE_RE or Label: lines; MISTAKE_FAULT_RE has no \"should not have\"; guard-word test is per sentence (mistake_problem). Limits no longer exist."},
+ {"id":"mixed-roles-control-comment","verdict":"unsure","evidence":"Note names no file; tests/guard/s23264-builder-refuse.py mixed-merge section (l.921+) read, but which control test and comment is meant could not be identified."},
+ {"id":"mixed-roles-no-edit-write-path","verdict":"unsure","evidence":"s23264-builder-refuse.py now has test-author Edit and Write cases (\"Edit/Write of a product file its merge conflicts is allowed\"); \"second product path\" and #1521 could not be mapped."},
+ {"id":"mixed-section-head-reads-wrong","verdict":"unsure","evidence":"skills/waiting-page/page.html l.1397 and l.1444-1451 read; no head text \"T this repo\" found, but the repo-less head renderer was not isolated in the time available."},
+ {"id":"mjs-temp-folder-untested","verdict":"keep","evidence":"actions/code-check/code_check.py:400 still makes TemporaryDirectory(prefix=\"code-check-\"); test_action.py only uses its own TemporaryDirectory(dir=RUN_FOLDER) and never reads that prefix."},
+ {"id":"L1215","verdict":"keep","evidence":"skills/roadmap/build.py:1287 mockup_on_origin and docs/decisions/mockup-home.md l.11 still define the origin check that reads a link by target file."},
+ {"id":"L1216","verdict":"keep","evidence":"docs/decisions/mockup-home.md l.11: any origin ref that holds the file counts; build.py mockup_on_origin still reads refs/remotes/origin with no prune check."},
+ {"id":"L767","verdict":"keep","evidence":"docs/design c135-multi.html:614, c190-option-links:440, c193-pics:453, c193-rail:428, waiting-page.html:470 still call history.replaceState with no catch; only c204-scroll catches."},
+ {"id":"L374","verdict":"keep","evidence":"checks.yml l.228 zizmor step and the Mod and map-skill tests steps (l.1517, 2559, 2806) exist; no record shows zizmor ran on them or what cancelled() does on timeout, still unmeasured."}
+]

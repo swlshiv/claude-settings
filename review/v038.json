@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L1807",
+  "verdict": "keep",
+  "evidence": "Ran origin/main hooks/guard_frozen.py _resolve_vars on export/declare/readonly \"D=T\" leaves $D unresolved; unquoted export resolves"
+ },
+ {
+  "id": "L1808",
+  "verdict": "keep",
+  "evidence": "Ran origin/main hooks/guard_frozen.py _resolve_vars on E=$(date) D=T; echo y > $D (and export form) leaves $D unresolved"
+ },
+ {
+  "id": "L1809",
+  "verdict": "keep",
+  "evidence": "Ran origin/main hooks/guard_frozen.py _resolve_vars: command/builtin export, D=T $EMPTY, source <(...), sudo env D=T bash <<'EOF' all leave $D unresolved"
+ },
+ {
+  "id": "L1810",
+  "verdict": "keep",
+  "evidence": "Ran origin/main hooks/guard_frozen.py _resolve_vars: export D=T; D=$P | cat -> $D unresolved; D=U | cat -> reads U. As noted"
+ },
+ {
+  "id": "L1811",
+  "verdict": "keep",
+  "evidence": "Ran origin/main hooks/guard_frozen.py _NEST_LIMIT=20 in guard_frozen.py; _resolve_vars with 22 nested quoted $( leaves inner $D unresolved"
+ },
+ {
+  "id": "L1812",
+  "verdict": "keep",
+  "evidence": "Ran origin/main hooks/guard_frozen.py _resolve_vars on x=\"$(bash <<'SH' ... it's ... SH)\"; D=T; echo y > \"$D\" leaves $D unresolved; _subst_end has no heredoc arm"
+ },
+ {
+  "id": "L1813",
+  "verdict": "keep",
+  "evidence": "Ran origin/main hooks/guard_frozen.py _resolve_vars: unquoted heredoc with \\$D after export D=T reads parent value (\\T), as noted"
+ },
+ {
+  "id": "L1815",
+  "verdict": "keep",
+  "evidence": "Ran origin/main hooks/guard_frozen.py _resolve_vars: D=T | cat; echo y > $D and D=T & both resolve to T later; shell would not keep it"
+ },
+ {
+  "id": "L1817",
+  "verdict": "keep",
+  "evidence": "Ran origin/main hooks/guard_frozen.py shell_write_hit on main: '( cd /tmp && cp x F )' and '(true; cp x F )' return empty; no-space forms return F"
+ },
+ {
+  "id": "L1903",
+  "verdict": "keep",
+  "evidence": "Ran origin/main hooks/guard_frozen.py _resolve_vars: '<# c #> $D = ...; Set-Content $D x' leaves $D unresolved; '#' arm at _resolve_into reads to newline"
+ },
+ {
+  "id": "L1904",
+  "verdict": "keep",
+  "evidence": "Ran origin/main hooks/guard_frozen.py _resolve_vars: PS here-string @'..it's..'@ hides later $D assignment on same line (ASCII case). Smart-quote variant not reproduced"
+ },
+ {
+  "id": "L209",
+  "verdict": "keep",
+  "evidence": "Ran origin/main hooks/guard_frozen.py _interpreter_write_hit branches only py and js kinds (interpreter_scripts docstring); perl -e/ruby heredoc not read for writes"
+ }
+]

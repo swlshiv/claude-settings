@@ -1,0 +1,7 @@
+[
+{"id":"windows-test-ci-job-reds","final":"keep","reason":"Commits only claim a fix; reviewer ran 2 of ~12 named cases. My run of 6 classes on Windows timed out at 400 s. Not proven fixed; ParallelLint, Shallow, SuiteCarry unchecked."},
+{"id":"L124","final":"keep","reason":"Function moved, not gone: lint/test_windows_split.py script_problems pipe regex (:3542) still ignores quotes; only comment lines and case arms are now skipped."},
+{"id":"walker-wrapped-runs-missed","final":"keep","reason":"lint/test_checks_step_scope.py:634 COMMAND_PATH allows only . exec then do else before the path; env, sudo, time, xargs, quotes unhandled. Still true."},
+{"id":"L1202","final":"keep","reason":"bin/ci-job:99-100 says no file or >1 file is unknown; test_ci_job.py has no discovery case with 0 or 2 workflow files. Still true."},
+{"id":"later-line-weak-assert","final":"keep","reason":"test_ci_job.py:840-843 reads Later only by assertNotEqual/assertNotIn; by_step is used for Cheap and First only. Still true."}
+]

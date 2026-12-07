@@ -1,0 +1,6 @@
+[
+ {"id":"L2064","final":"delete","reason":"Refute failed: checks_windows_merge/rest/rest_2 are read by job ifs in checks.yml (l.3295, 3700; rest_2 25 hits); ci-scope.sh l.3 now says 'per job:'."},
+ {"id":"scope-error-skips-suite-jobs","final":"keep","reason":"checks.yml l.112 still says an error turns every flag on; ci-scope.sh writes GITHUB_OUTPUT only at l.376-393, so a mid-script error writes none."},
+ {"id":"scm-stray-edits","final":"keep","reason":"merge/test_lane_lint.py l.258 on main still reads WAIT_LINE =\"GitHub...; evidence holds."},
+ {"id":"scm-tests-gaps","final":"keep","reason":"LagHost.__init__ (test_lane_lint.py l.269) calls FakeHost init and sets no pulls; the lag case still has no cross_measure coverage."}
+]

@@ -1,0 +1,7 @@
+[
+{"id":"L846","final":"keep","reason":"Refuted: ran hooks/question_form.py command_in_item_hit on main; a backticked file in 'Run the command in `plans/c152.md`' with a command returns no hit. Gap still open."},
+{"id":"wait-matcher-two-homes","final":"keep","reason":"Refuted: origin/dead-pr-waits-place roadmap/build.py:114 has its own PR_WAIT phrase list, unmerged, so a second home still exists beside skills/roadmap/build.py:1694."},
+{"id":"board-measure-catch-silent","final":"keep","reason":"Checked: mods/session-board/hooks/register.mjs:155 on main still sets usage=null in the catch with no note."},
+{"id":"train-wave-plan-cited-by-path","final":"keep","reason":"Checked: docs/decisions/session-tiers.md:112 on main still cites plans/wave-plan-2026-11-13.md by path; file not on main."},
+{"id":"build-null-order","final":"keep","reason":"Checked: origin/roadmap roadmap/build.py:342 and main skills/roadmap/build.py:1775 sort on get('order',1e9); null order still raises TypeError."}
+]

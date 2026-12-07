@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L1339",
+  "verdict": "delete-obsolete",
+  "evidence": "settings.json autoMode.allow has 'Own Branch Lease Push' + refspec form (landed 2026-11-09); decision auto-mode-owner-acts.md l.144-162; hooks/test_auto_mode_allow.py pins it. Refusal predates it."
+ },
+ {
+  "id": "L1789",
+  "verdict": "delete-obsolete",
+  "evidence": "Same fix: settings.json 'Own Branch Lease Push' entry (landed 2026-11-09, after this 11-08 refusal) allows the --force-with-lease=<branch>:<sha> form; pinned in hooks/test_auto_mode_allow.py."
+ },
+ {
+  "id": "L1397",
+  "verdict": "delete-obsolete",
+  "evidence": "Step owner-word-relay built: decisions/relayed-grant-read-from-page.md and settings.json 'Relayed Grant' entry (page_grant.py) give the trusted relay path. Until 2026-11-23 is past."
+ },
+ {
+  "id": "classifier-refuses-review-post",
+  "verdict": "keep",
+  "evidence": "settings.json 'Merge Review Record' entry only prints (posts nothing); no allow entry covers a lane posting the record. docs/notes/classifier-refuses-review-post.md."
+ },
+ {
+  "id": "L1343",
+  "verdict": "keep",
+  "evidence": "grep of origin/main finds no fix, decision or guard for the hidden-git probe refusal; only docs/debts/notes.md:1343. Note says refusal was right, rare and harmless."
+ },
+ {
+  "id": "claude-md-cites-skips-meta",
+  "verdict": "keep",
+  "evidence": "lint/compliance_probes.py META_LINE=^s*(?:Kind|Plan|Home): and the unit loop returns early for it in probe_restates; still skips such paragraphs."
+ },
+ {
+  "id": "L461",
+  "verdict": "keep",
+  "evidence": "docs/debts/sharables-adopts-the-stamp.md still open (sharables uses its own claim tool); actions/stamp/README.md and stamp.mjs have the near-miss check. Sharables repo copy not checkable here."
+ },
+ {
+  "id": "L1182",
+  "verdict": "keep",
+  "evidence": "hooks/question_form.py PRESS_VERB: _CLAUSE then (?:approve|merge|hit|turn on) matches a clause-initial noun; no noun/verb guard found. Rare and harmless."
+ },
+ {
+  "id": "L386",
+  "verdict": "keep",
+  "evidence": "docs/decisions/precompact-handoff.md l.20: SessionStart reads the newest /clear pointer for the same directory, so two same-dir clears can swap pointers; no per-session key added."
+ },
+ {
+  "id": "close-comment-done-check",
+  "verdict": "keep",
+  "evidence": "No close-comment done check or 12 h cutoff in merge/, hooks/, lint/ on main (grep); the step lives only on origin/roadmap. docs/notes/close-comment-done-check.md."
+ },
+ {
+  "id": "L1183",
+  "verdict": "keep",
+  "evidence": "hooks/question_form.py _CLAUSE has no ')' break, so a verb after ')' is no clause start. The mark-ready rule is not clause-bound, so that example is caught; approve/merge/hit pass."
+ },
+ {
+  "id": "closed-2771-not-in-ledger",
+  "verdict": "unsure",
+  "evidence": "Cannot confirm #2771's commits reached main: no gh/REST allowed and git log origin/main --grep for #3248 and #2771 found nothing. Claim is a one-off Nov 13 event."
+ }
+]

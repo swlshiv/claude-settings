@@ -1,0 +1,10 @@
+[
+{"id":"L1009","final":"delete","reason":"bin/sim-test l.482-483 sets booted_by_me before simctl boot (clears on failure); trap cleanup l.249 shuts the device down. Verified on main."},
+{"id":"six-windows-jobs-batch-pr","final":"keep","reason":"Overturned: checks.yml still has 13 Windows jobs (guard-2..5, merge-2..10) gated to non-PR, non-push events; the cited decision line is wrong."},
+{"id":"sixth-sighting-item-685","final":"delete","reason":"Sighting closed; hooks/question_form.py past_rulings/_line_words score decision records by text words plus slug, so the by-act search the note asked for exists."},
+{"id":"L613","final":"keep","reason":"Overturned in part: tests pin only the skill script path (test_ci_scope l.777); root package.json/package-lock.json have no ci-scope arm and no pinning test."},
+{"id":"slow-long-command-handed","final":"delete","reason":"Handoff log line, no open problem. a2e1b152e is only a note commit on an unmerged/archived branch; main has no reference to the guard."},
+{"id":"L1005","final":"keep","reason":"bin/sim-test stop_child l.164-176 still TERMs only the child (plus its direct kids in noise step); comment says xcrun's children are not reached."},
+{"id":"L1002","final":"keep","reason":"bin/sim-test record_boot l.184: python3 ... --record >/dev/null 2>&1 || true; output and failure still dropped."},
+{"id":"L1008","final":"keep","reason":"bin/sim-test take_over l.268: put-back is a second mv after the pid read; the gap between the two renames remains."}
+]

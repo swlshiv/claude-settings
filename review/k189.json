@@ -1,0 +1,5 @@
+[
+ {"id":"L2089","final":"keep","reason":"hooks/guard_shared_tree.py:756 on main sets skip to S/.writers for the folder walk; evidence holds."},
+ {"id":"L1704","final":"keep","reason":"Ran main: command-word S/py returns [] (runner read, no file). Reviewer's 'python3 S/py' claim is wrong (returns file), but the note's form holds."},
+ {"id":"L1701","final":"unsure","reason":"Reran main scratchpad_run_files: control plain cd&&python3 form also returned [] in my setup, so I could not reproduce the reviewer's contrast."}
+]

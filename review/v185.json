@@ -1,0 +1,14 @@
+[
+{"id":"run-folder-hardlink-windows","verdict":"keep","evidence":"lint/_test_temp.py _clear_read_only_and_retry: on nt it chmods any non-symlink with no st_nlink check, so a hard link's shared flag is cleared."},
+{"id":"L1361","verdict":"keep","evidence":"janitor/sweep.py run_log_key used by append_run_log trim; no test in janitor/test_sweep.py or mutate_sweep.py names run_log_key. Until 2026-11-21 has passed, but gap still true."},
+{"id":"L1362","verdict":"keep","evidence":"janitor/sweep.py ~3011-3014: _RUN_LOG_LOCK is a threading.Lock, comment says _pmap with acts runs roots one at a time; no cross-process lock in append_run_log."},
+{"id":"runner10-close-rows-cleared","verdict":"unsure","evidence":"Coordination status from Nov 13. Steps it cites are not on main and PR states (#2750 etc.) need gh; main only has docs/decisions/draft-until-reviewed.md. Could not check."},
+{"id":"runner10-round3-owed-fixcheck","verdict":"delete-obsolete","evidence":"merge/merge.py review_state: a fix check PASS counts as the last round passing (done); ruling own-741-a-lint-fix-no-r3 is homed in docs/concepts/review.md. Owed-round-3 defect is gone."},
+{"id":"L260","verdict":"keep","evidence":"origin/main CLAUDE.md rule roles-review-cap-three: 'The round-3 reviewer judges its net safety value against main'; no check measures it."},
+{"id":"L804","verdict":"delete-obsolete","evidence":"CLAUDE.md (.claude) ruling own-all-jobs-passed-removed: no status check required on main; merge/merge.py superseded (~2094, 7875) reads newest same-name run. GitHub ordering moot."},
+{"id":"same-tree-push-record","verdict":"keep","evidence":"docs/decisions/pr-review-record.md line 58 and merge/merge.py line 92: carry by tree only for a replacing PR (Replaces #N); a same-PR non-merge push with equal tree is not carried."},
+{"id":"L465","verdict":"keep","evidence":"mods/session-board/README.md line 76 states auto-approve can answer an ask with no person; grep of mods/session-board finds no permission-mode check."},
+{"id":"L262","verdict":"keep","evidence":"mods/session-board/README.md line 27: git read repeats 5 minutes after last read; hooks/lib.mjs GIT_TIMEOUT_MS=5000. No larger cap measured."},
+{"id":"L462","verdict":"keep","evidence":"mods/session-board/README.md line 81 lists as unknown whether a command-sent prompt starts a turn; hooks/register.mjs:637 $.prompt.submit."},
+{"id":"L263","verdict":"keep","evidence":"mods/session-board/hooks/lib.mjs ~335 and README line 96: win picked only if USERPROFILE has a drive letter; with no USERPROFILE, HOME /c/Users/x is used. Known limit remains."}
+]

@@ -1,0 +1,14 @@
+[
+{"id":"ruled-store-git-timeout-2","verdict":"keep","evidence":"lint/ruled_store.py:78 GIT_TIMEOUT = 30, used by _git; settings.json SessionStart hook for session_start.sh (runs ruled_store.py --session-line) has timeout 10."},
+{"id":"ruled-store-no-git-refuses","verdict":"keep","evidence":"ruled_store._load returns unreadable/CAUSE_NO_GIT; question_form._ruled_candidates adds 'ruled store (unreadable: git)'; call_judge.py:548-550 refuses via unvetted() on unreadable sources."},
+{"id":"L2002","verdict":"keep","evidence":"skills/project-ops/scripts/protect.py:118-128 matches held ruleset only on exact refs/heads/<branch> include; differences() (63-76) compares no conditions. Unchanged."},
+{"id":"L1119","verdict":"keep","evidence":"hooks/prose_judge.py RULES['Edit'] refuses only a deleted Plan/Home line or an added second ruling section; a first section with no Kind passes. Lint check_ruling_kind.py:126 catches it in PRs."},
+{"id":"L1118","verdict":"keep","evidence":"hooks/test_prose_judge.py:75-82 pins the Edit rule as prompt text with a stubbed invoke_model; no live-model test of the second-section refusal found on main."},
+{"id":"L1120","verdict":"keep","evidence":"lint/check_ruling_kind.py:126 message is 'needs exactly one Kind line (...), found %d' with no remedy; the remedy is only in prose_judge.py and decisions/rulings-declare-kind.md."},
+{"id":"L513","verdict":"keep","evidence":"lint/check_ruling_kind.py problems(): checks one Kind, Plan lines parse/exist/slug, Home file or rule id exists; no platform-need check nor enforcement check of the home."},
+{"id":"L514","verdict":"keep","evidence":"hooks/prose_judge.py RULES: Edit judge 'you see only the changed text'; Write judge sees whole record; both are model calls. Decision rulings-declare-kind says lint is the one home for the count."},
+{"id":"ruling-ow-13-rewritten","verdict":"delete-obsolete","evidence":"A log of a past rewrite. origin/roadmap roadmap/rulings/ow-13-q-max-past-rates-a.json holds the rewrite, audit and git-home text; decision page-one-store is not on main (no such file), so the cite is moot."},
+{"id":"run-cancel-own-branch-unknown","verdict":"keep","evidence":"hooks/route_rows.json: gh-api row run-cancel-gh-api-cloud is only the Nov 1 refusal (other run); mcp row run-cancel-mcp-cloud is another route. No gh-api own-branch measure. Dup: run-cancel-own-branch-unmeasured."},
+{"id":"run-cancel-skipped-run-join","verdict":"keep","evidence":"skills/ci-hygiene/SKILL.md:42-43 still says the docs page does not say whether a run that skips every job joins its group; no measurement found on main."},
+{"id":"L1898","verdict":"keep","evidence":"Ran hooks/guard_core.py _run_dir from origin/main: 'cd a && cd b && env -C c git status' reads LANE/b/c (real a/b/c). The second example now reads PRIM/sub2 (fixed); only the cd-chain half remains."}
+]

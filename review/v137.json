@@ -1,0 +1,14 @@
+[
+{"id":"cloud-bin-rc-shell-mismatch","verdict":"keep","evidence":"install.sh:1460 `case ${SHELL} in *zsh) RC=.zshrc ;; *) RC=.bashrc` writes one rc only; docs/notes/cloud-bin-rc-shell-mismatch.md exists."},
+{"id":"cloud-bin-rc-symlink-untested","verdict":"keep","evidence":"install.sh:1466 readlink -f on rc; git grep symlink/readlink in hooks/test_cloud_setup.sh and test_install_src.sh shows no rc-symlink case (only unrelated symlinks)."},
+{"id":"L1679","verdict":"keep","evidence":"docs/debts/notes.md:1679 present; settings.json allow text names only pulls PATCH for close, no issue-comment PATCH allow found (grep 'issue comment|comments/')."},
+{"id":"L1990","verdict":"keep","evidence":"install.sh ~590-608: detached arm (elif ! cloud_git fetch ... WARN) never calls fall_back_to_main; only the branch arm (~571) and tarball path do."},
+{"id":"L1368","verdict":"keep","evidence":"docs/decisions/merge-practices.md:25 still says cause unmeasured; merge.py GitLock/holder_text exist; note asks to read push output on next refusal."},
+{"id":"L1303","verdict":"keep","evidence":"settings.json:238 has a startup|resume entry (not resume-only); decision cloud-start-hooks-run-fresh.md:37 cites the note; Until 2026-11-19 passed but claim (none exists) holds."},
+{"id":"L856","verdict":"keep","evidence":"cloud-setup.sh:19 origin_is_repo is a looser copy of install.sh:51 origin_matches_repo (no sed trim, no host parse); no test pinning both found."},
+{"id":"L1302","verdict":"keep","evidence":"docs/decisions/cloud-start-hooks-run-fresh.md:36 states it and cites note cloud-setup-runs-start-hooks; settings.json startup daily_note.py entry (line ~258)."},
+{"id":"cloud-setup-suite-mac-fails","verdict":"unsure","evidence":"docs/notes/cloud-setup-suite-mac-fails.md exists; claim is about a Mac run of hooks/test_cloud_setup.sh; this machine is Windows, cannot rerun on Mac."},
+{"id":"L855","verdict":"keep","evidence":"cloud-setup.sh:13 CAP=240 and kill at lines 52-61 (TERM members, group kill); no handling of install.sh's inner timeout 40 git or lock seen."},
+{"id":"L857","verdict":"keep","evidence":"cloud-setup.sh:56-58 sends TERM to each member then sleep 1 before group kill; test c2 at hooks/test_cloud_setup.sh:240 still the only driver."},
+{"id":"L1988","verdict":"keep","evidence":"install.sh:571 fetch failure calls fall_back_to_main (line 478) whose WARN reads 'origin has no $REF branch' even for a transient fetch fail; test K15 covers only the no-branch case."}
+]

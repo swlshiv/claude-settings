@@ -1,0 +1,14 @@
+[
+ {"id":"pipx-test-needs-host-tool","verdict":"delete-obsolete","evidence":"merge/test_merge.py on main has no test_the_suites_a_doc_hits_come_from_the_checks_jobs; commit 43a0cea95f retired the small-move cases. No batch-build-log-kept-r2 check on main. Only the note names them."},
+ {"id":"L1151","verdict":"keep","evidence":"hooks/guard_kill.py parent_filter_pids/kill_command ignore -v/--inverse (no match for 'inverse' there); pkill -v -P $$ still passes via OWN_PID_VARIABLES. Fix is none, rare and harmless."},
+ {"id":"placement-pr-word","verdict":"delete-obsolete","evidence":"skills/roadmap/build.py WAIT_ON_PULL (line ~1696) takes an optional 'PR ' before #N and waits on/for phrases; the roadmap-branch placement regex is not on main, so 'waits on PR #12' is caught."},
+ {"id":"L211","verdict":"keep","evidence":"mods/plain-diff/hooks/register.mjs:172 sets truncated from out.isStdoutTruncated; no 4 MiB constant or confirmation in code or README. Still unconfirmed, needs the Mac."},
+ {"id":"L212","verdict":"keep","evidence":"mods/plain-diff has only plain-diff.test.mjs and check.mjs (node helper tests); no desktop-app test of the pane draw or turn-text match on main. Needs the Mac. Until 2026-11-21 has passed."},
+ {"id":"L400","verdict":"keep","evidence":"mods/plain-diff/README.md Known limits still says about 1% hidden; docs/decisions/plain-diff-mod-limits.md still holds the ruling; mockup.html present, hand-typed notes unchanged."},
+ {"id":"L218","verdict":"keep","evidence":"mods/plain-diff/README.md line 33 still lists terraform.tfstate, .kube/config, wp-config.php, AuthKey_*.p8 as not caught; hooks/lib.mjs isSecretPath has no match for them."},
+ {"id":"L527","verdict":"keep","evidence":"mods/plain-diff/README.md says diff is git diff HEAD and untracked files are not shown; hooks/lib.mjs line 277 runs git diff base only, EMPTY_TREE fallback; no ls-files/untracked read."},
+ {"id":"plan-2974-items-658-659","verdict":"delete-obsolete","evidence":"docs/notes/outboxes-zero-of-13-findings.md and owner-accepted-706-707.md (same plan line) show act 1 ran later on Nov 13 and picks accepted; this Nov 13 'act 1 waits on 660' status is superseded."},
+ {"id":"L1289","verdict":"keep","evidence":"bin/verdict has no handling of --pass-with-no-tests (grep empty; only PY_SUMMARY 'no tests ran' for pytest). Still opt-in, rare and harmless; Until 2026-11-26 passed."},
+ {"id":"L1925","verdict":"unsure","evidence":"No plumbing-commit deny code found in hooks/guard*.py (grep commit-tree/plumbing empty); #2435 not found in git log. Could not tell if the deny or its PR landed; kept in docs/debts/notes.md L1925."},
+ {"id":"pointer-checkout-false-alarms","verdict":"keep","evidence":"hooks/guard_pointer.py pointer_checkout()/in_pointer_checkout() unchanged in shape; no commit on main fixes container pointer false alarms (git log --grep pointer shows none). Likely hit by lanes."}
+]

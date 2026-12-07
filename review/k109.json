@@ -1,0 +1,8 @@
+[
+{"id":"L621","final":"delete","reason":"cut_lanes/stays.add absent from merge.py on main; merge-deletes-batch-lanes: own branch only, keepBranches shape-checked only (merge.py 3460). Case moot."},
+{"id":"batch-hint-on-ready-draft","final":"keep","reason":"merge.py draft_step 6744 prints queue_hint after --ready marks a draft ready; session-tiers item 3 says a draft gets no such line itself. Draft case unnamed."},
+{"id":"batch-ready-moved-lane","final":"delete","reason":"No batch_build or --batch-drop in merge.py on main; batch-freeze-lane-set.md line 21 says the tool no longer has --batch-build/--batch-drop. Route is gone."},
+{"id":"L79","final":"keep","reason":"merge.py 1222-1224: expired-lock DELETE uses once=True; failure raises NetStop if is_net else Stop. Still true."},
+{"id":"L677","final":"keep","reason":"merge.py boot_stamp 923: linux stamp is boot_id plus pid ns link; restored VM sharing both not excluded. Still true."},
+{"id":"L826","final":"keep","reason":"merge.py 471 GUARD_PATHS = stale_cites.RULE_DIRS + (merge/, githooks/); stale_cites.py 1652 RULE_DIRS has no agents/. Gap remains."}
+]

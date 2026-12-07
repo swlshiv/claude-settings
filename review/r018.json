@@ -1,0 +1,124 @@
+[
+ {
+  "id": "past-ruling-timeout-n1-sample",
+  "src": "note",
+  "text": "- past-ruling-timeout-n1-sample: The 11.6 s call time is one sample (n=1). A call that still times out refuses the question with the Unvetted remedy, as main's call judge does for a model error (`hooks/call_judge.py`). Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "hooks/call_judge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1423",
+  "src": "old",
+  "text": "- underscore-test-is-product: the claude_settings `code_not` skips `test_*.py` and `_test_*.py` only, so a `*_test.py` file such as `hooks/case_runner_test.py` reads as product and gets mutants (hooks/mutate_guard.py REPLAY_PROFILES). Kept as main's behaviour, lane mutation-scope-skills, 2026-11-05. Decision: mutation-ci-report-and-replay. Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [
+   "hooks/case_runner_test.py",
+   "hooks/mutate_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "ci-wait-cap-read-date-stale",
+  "src": "note",
+  "text": "- ci-wait-cap-read-date-stale: hooks/ci_wait_cap.json `read` date has no staleness check; register it with R28 upkeep when built (from lane ci-wait-cap-55).",
+  "paths_on_main": [
+   "hooks/ci_wait_cap.json"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L123",
+  "src": "old",
+  "text": "- handoff-wake-misses-ready-forms: gh pr re''ady skips the CI wake, and gh pr ready 2>&1 reads the redirect as the selector (hooks/ci_wake.py) Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [
+   "hooks/ci_wake.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2198",
+  "src": "old",
+  "text": "- ci-wake-gh-proxy: each status read starts one `gh` child (hooks/ci_wake.py `gh`), and that count is unpinned. `CostTests` in hooks/test_ci_wake.py stubs `gh`, so it counts `gh` calls, not `gh` starts. Decision: ci-wait-reads-run-status.",
+  "paths_on_main": [
+   "hooks/ci_wake.py",
+   "hooks/test_ci_wake.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L445",
+  "src": "old",
+  "text": "- ci-wake-remove-env-alias: `rm Env:GH_REPO` and `del Env:GH_REPO` clear GH_REPO in PowerShell, but the watch reads only `Remove-Item` and `ri`, so it keeps the old repo (hooks/ci_wake.py exported_repo). Fix: none \u2014 a review finding with no incident. Until: 2026-11-22",
+  "paths_on_main": [
+   "hooks/ci_wake.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L446",
+  "src": "old",
+  "text": "- ci-wake-subexpr-repo: a GH_REPO value written as `(Get-Repo)`, with no `$`, reads as the repo name, so the PR read gets a 404 and the watch stays silent (hooks/ci_wake.py exported_repo). Fix: none \u2014 rare form, and the value is read as a literal repo. Until: 2026-11-21",
+  "paths_on_main": [
+   "hooks/ci_wake.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L447",
+  "src": "old",
+  "text": "- ci-wake-hidden-newer-red: a stale red can stand while a newer run of the same name is not listed until after the re-list, so the wait does not judge it (hooks/ci_wake.py wait_for; debt ci-wake-lists-runs-once). Fix: none \u2014 no incident; the same mechanism is already a debt. Until: 2026-11-22",
+  "paths_on_main": [
+   "hooks/ci_wake.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L449",
+  "src": "old",
+  "text": "- ci-relist-past-deadline: `wait_for` lists runs once more only before the deadline, so a run that first shows after it is never read (hooks/ci_wake.py wait_for; decision ci-wait-reads-run-status). Fix: none \u2014 the decision omits the re-list past the deadline, and a change needs the owner's grant. Until: 2026-11-21",
+  "paths_on_main": [
+   "hooks/ci_wake.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L636",
+  "src": "old",
+  "text": "- ci-wake-rest-404-is-nopr: a mistyped -R repo gives a REST 404, read as no PR. So the watch is silent where it said unknown. `gh pr ready` fails the same way, so the error still shows (hooks/ci_wake.py read_pr) Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "hooks/ci_wake.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L637",
+  "src": "old",
+  "text": "- ci-wake-branch-route-narrow: the branch and empty selectors match only open PRs with head `<owner>:<local branch name>`, so a fork head, a branch pushed under another name, or a closed PR gives no watch (hooks/ci_wake.py read_pr). Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [
+   "hooks/ci_wake.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L638",
+  "src": "old",
+  "text": "- ci-wake-branch-metachar-windows: a branch name with `&`, `|`, `<` or `>` reaches cmd through a .cmd gh launcher in the `-F head=` value. Such a name breaks the `gh pr ready` line first (hooks/ci_wake.py read_pr) Fix: none \u2014 needs a Windows run. Until: 2026-11-25",
+  "paths_on_main": [
+   "hooks/ci_wake.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

@@ -1,0 +1,5 @@
+[
+{"id":"L1198","final":"keep","reason":"Verified: hooks/guard_merge.py:2441 uses os.path.expanduser only; no expandvars anywhere in file."},
+{"id":"L1905","final":"keep","reason":"Verified: guard_frozen.py:629 still has cmd = str(_straight(src)); no test with the named $D Set-Content cases found."},
+{"id":"repo-key-lowercase-untested","final":"keep","reason":"Verified: repo_key at stall_watch.py:1644 named in no test file; no mixed-case repo case in test_stall_watch*.py."}
+]

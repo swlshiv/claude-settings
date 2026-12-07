@@ -1,0 +1,125 @@
+[
+ {
+  "id": "safe-name-comment-stale-figures",
+  "src": "note",
+  "text": "- safe-name-comment-stale-figures: From PR 4371 (short Windows mutation names), round 1 and round 2 reviews. The comment above `safe_name` in `hooks/mutate_shared.py` (:198-201) still gives the round 1 figures: 275 at the 60-character base, for a 100-character run folder with no work folder. Its \"At 24 it runs to 239\" is the production figure at 60, not at 24. The case in `hooks/test_mutate_shared.py` (:489-495) now gives 250 for the tests' layout and 203 for production at the 24-character base (286 and 239 at 60). Fix: restate the current figures, or point the comment at that case. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "hooks/mutate_shared.py",
+   "hooks/test_mutate_shared.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "same-path-normcase-untested",
+  "src": "note",
+  "text": "- same-path-normcase-untested: hooks/mutate_shared.py _same_path (:1294-1300). Its case fold and separator step, os.path.normcase on both sides (:1300), is unpinned. The round 1 review found no test for it, and no test names _same_path (grep of origin/main). From PR 4321 (mutate-ci-windows-fix) round 1 review. Seen: 2026-12-04 x1",
+  "paths_on_main": [
+   "hooks/mutate_shared.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L738",
+  "src": "old",
+  "text": "- step-grant-revoke-stale: a grant that triage removes on origin/roadmap still lifts the Opus spawn refusal in a lane that has not fetched since (hooks/override.py _take_step). Decision: agent-model-cap Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [
+   "hooks/override.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L739",
+  "src": "old",
+  "text": "- step-grant-one-bad-entry: one malformed entry in a step's `grants` blocks every grant on that step, a fail-safe false ask (hooks/override.py _take_step). Decision: agent-model-cap Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [
+   "hooks/override.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "fable-lift-side-untested",
+  "src": "note",
+  "text": "- fable-lift-side-untested: No test covers a Fable spawn that stays refused under a timed Opus override, a step grant, or a held model of Opus or sonnet. No test covers a held model of Fable on Plan, or one scoped by role. No test pins the Fable refusal text or its offer line (`offer`, hooks/override.py). Decision agent-model-cap. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "hooks/override.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "frame-keyword-line-grant",
+  "src": "note",
+  "text": "- frame-keyword-line-grant: Decision: owner-override (an owner override lets a refused or asked act through). hooks/override.py lines 53-54 say any frame grants nothing. A child-session-event frame, a blank line, then an override line still grants: child-session-event is in neither tag list (hooks/shared_names.py MACHINE_TAGS, NOTICE_FRAMES), so _owner_ask passes the keyword line. Fix: list the frame in NOTICE_FRAMES, or narrow the docstring to the listed frames. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "hooks/override.py",
+   "hooks/shared_names.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "frame-quote-cut-anywhere",
+  "src": "note",
+  "text": "- frame-quote-cut-anywhere: Decision: owner-override (an owner override lets a refused or asked act through). hooks/override.py BLOCKS (lines 124-130) strips a NOTICE_FRAMES tag anywhere, and an unclosed one runs to the end. A prompt that quotes <side-sessions-event> or <ci-monitor-event> mid-text loses everything after the quote for the keyword-line and model-name reads. A prompt that starts with either tag is refused as a notice. Same class as the older tags. Fix, if the owner types these tags: split the start check from the anywhere-strip. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "hooks/override.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "hold-negation-misfires",
+  "src": "note",
+  "text": "- hold-negation-misfires: The negation read (`model_mentions` and `_turn_negates_hold`, hooks/override.py) ends a held model on a question such as \"Is haiku not good enough?\" or \"Why not use haiku for this?\", and on an inline-quoted \"do not use haiku\". \"avoid\", \"drop\" or \"forget haiku\" and \"haiku is out\" end nothing. A quoted reply line makes the guard read the hold as ended for that turn only. Decision agent-model-cap. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "hooks/override.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "n32-clock-word-in-comments",
+  "src": "note",
+  "text": "- n32-clock-word-in-comments: N32. The word stamp appears in comments at hooks/override.py line 211 (FUTURE_SLACK) and hooks/test_local_time.py lines 986 and 1234, and stamped appears in hooks/override.py docstrings at lines 1127 and 1129. The glossary's Not cell for Verified line lists it. The check reads identifiers, not prose, so only a reviewer flags it. Fix: say log time or log line. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "hooks/override.py",
+   "hooks/test_local_time.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "typed-loads-guard-core",
+  "src": "note",
+  "text": "- typed-loads-guard-core: on main before the inbox-skip change, `override._typed` (hooks/override.py line 582) already loads guard_core through `_transcript_module` on every prompt, because `grant()` calls it in the same hook process. So the import rule \"the hook loads no guard module\" was already broken, and `test_shared_names` stays green because its probe never reaches the grant path. Cost: one module load per prompt; unmeasured. Not caused by the skip, which adds a second caller of that load. Decision owner-feedback-inbox (Cost paragraph, \"Pre-existing, not new\"). Seen: 2026-12-06 x1",
+  "paths_on_main": [
+   "hooks/override.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1044",
+  "src": "old",
+  "text": "- cc-facts-word-in-string: cc_facts reads an env var name from `word.NAME` inside a string literal as a code read (hooks/precompact_handoff.py). Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [
+   "hooks/precompact_handoff.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1045",
+  "src": "old",
+  "text": "- cc-facts-unbounded-decl: `_cc_assigned` finds a declaration at any distance, so a lost literal can resolve to an unrelated same-named number and miss a change (hooks/precompact_handoff.py). A bound of about 50 KB before and 2 KB after would close it. Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [
+   "hooks/precompact_handoff.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

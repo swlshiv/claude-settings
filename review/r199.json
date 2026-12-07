@@ -1,0 +1,98 @@
+[
+ {
+  "id": "L560",
+  "src": "old",
+  "text": "- sweep-fetch-untested: no case pins `: fetch failed`, `--no-tags` or the deadline cap, and no mutant covers the fetch or head-drop code. Decision: when-a-worktree-may-be-removed Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "sweep-lock-no-owner-tag",
+  "src": "note",
+  "text": "- sweep-lock-no-owner-tag: Lane sweep-lock-age (session_013NEJKytJu8HptjTzNqopMT), checked 13:21 CST Nov 12 for the coordinator: the clause in decision the-janitor-is-one-machine-wide-sweep's ruling (\"A lock with no start time is freed only when its pid is dead\") carries no owner tag; the \"(owner, 2026-10-25, step c44)\" tag on the same bullet covers only the caller's-own-lock exception. The proposed widening rides in the lane's PR; it widens what the sweep frees, so its review takes the net-value test.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L859",
+  "src": "old",
+  "text": "- sweep-no-pipes-kwargs-only: SweepGetsNoPipes pins the DEVNULL kwargs; no case has a grandchild holding a pipe, so a hang by another route passes unseen. A Windows-only grandchild case would make it red-capable. Decision: c95. Fix: none \u2014 needs a Windows run. Until: 2026-11-20",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "sweep-suite-bare-mkdtemp",
+  "src": "note",
+  "text": "- sweep-suite-bare-mkdtemp: the janitor sweep suite still makes some temp roots with a bare `mkdtemp`, outside the run folder (decision `test-temp-standard`). One run on 2026-11-28 left nothing outside the test temp root. Seen: 2026-11-28 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L337",
+  "src": "old",
+  "text": "- symrun-link-gap-unmeasured: the symrun case needs a mixed-id window; the link route's gap is unmeasured and may flake on a loaded runner (install-no-gap.test.ps1, install.ps1) Fix: none \u2014 needs a Windows run. Until: 2026-11-23",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "tag-base-ref-unknown",
+  "src": "note",
+  "text": "- tag-base-ref-unknown: a tag BASE_REF reads as UNKNOWN.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "tee-false-alarm-tail-step",
+  "src": "note",
+  "text": "- tee-false-alarm-tail-step: 14:05 CST Nov 13, test-author false alarm (see step guard-false-alarm-cull: frozen-path read \"tee\" in an env value as a write). The agent ran the full suite instead.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "temp-leftover-gitout",
+  "src": "note",
+  "text": "- temp-leftover-gitout: 2026-11-28: 84 leftover temp folders, most empty. Likely cause: `gitOut`, under `materializeTree`, throws after `mkdtempSync`, and the caller catches the error without a removal. Seen: 2026-11-28 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "temp-leftover-session-start",
+  "src": "note",
+  "text": "- temp-leftover-session-start: 2026-11-28: 70 leftover temp files from `session_start.sh`. It removes them but has no EXIT trap. Most name test repos, so the likely source is the test cases that kill it. Seen: 2026-11-28 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "temp-leftover-stall-watch",
+  "src": "note",
+  "text": "- temp-leftover-stall-watch: 2026-11-28: 101 leftover `stall-watch` beat and log files in the system temp folder. Likely cause: a killed job never reaches its EXIT trap. Seen: 2026-11-28 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "test-15i-no-sh-run-case",
+  "src": "note",
+  "text": "- test-15i-no-sh-run-case: test 15i (worktree_agent_command_text_is_kept_byte_for_byte) checks text only; no case runs the prefixed command under sh for a comment-led or `set -e` original. The round 1 reviewer ran both by hand and they matched. Seen: 2026-11-29 x1. Home: decision `stall-watch`.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L848",
+  "src": "old",
+  "text": "- test-git-ps1-twin: the PowerShell suites (install.test.ps1 and the install-* .ps1 tests) commit in fixtures with no lint/_test_git twin. They run on Windows CI, not on the cloud signer. Step: test-runs-skip-signing. Fix: none \u2014 needs a Windows run. Until: 2026-11-25",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

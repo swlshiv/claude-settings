@@ -1,0 +1,123 @@
+[
+ {
+  "id": "L1038",
+  "src": "old",
+  "text": "- rewrite-stamp-binds-to-sentence: the ruling stamp binds to the sentence, not the clause. \"The <stamp A> ruling changed Y, and x was rewritten for the <stamp B> ruling\" reads stamp A (lint/report_guard.py _ruling_stamp). Decision: rewrite-cite-predates-ruling. Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1039",
+  "src": "old",
+  "text": "- rewrite-stamp-utc-clock-date: a clock-only UTC or GMT stamp takes the Central date, so the ruling can read a day early, a miss only (lint/report_guard.py _stamp_time). Decision: rewrite-cite-predates-ruling. Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1040",
+  "src": "old",
+  "text": "- rewrite-stamp-recall-forms: \"ruling (<stamp>)\", \"ruling, <stamp>\" and \"ruling <stamp>\" are not read, so the claim passes (lint/report_guard.py _ruling_stamp). Decision: rewrite-cite-predates-ruling. Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1066",
+  "src": "old",
+  "text": "- report-guard-model-window: the report guard's model-name check flagged a correct \"reviewer haiku\" twice on 2026-11-01, in a lane where the round-1 reviewer ran haiku and later rounds ran sonnet. It matched only the newest reviewer spawn. spawn_models keeps a set per role, so the transcript window it reads likely leaves out the older spawn; cause not traced (lint/report_guard.py spawn_models). Decision: none",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1176",
+  "src": "old",
+  "text": "- rewrite-shared-try-drops-all: lint/report_guard.py rewrite_problems runs answered_problem, recovered_problem, the models check and the unstarted check in one try. One raise drops all four reasons with no log. The landed and unlanded paths isolate each call. Unlikely in normal work: it needs a malformed transcript record. Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1177",
+  "src": "old",
+  "text": "- rewrite-no-marker-skips-judge: lint/report_guard.py, the stop_hook_active rewrite path. A rewrite after a refusal that only the shape check made carries no marker, so the answered and Recovered checks do not judge it again. lint/test_report_guard.py pins this. It may be stale; the owner has not ruled. Unlikely in normal work: it needs a shape-only refusal. Decision: none. Fix: none \u2014 owner decides. Until: 2026-11-23",
+  "paths_on_main": [
+   "lint/report_guard.py",
+   "lint/test_report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1219",
+  "src": "old",
+  "text": "- refusal-plural-not-cleared: \"refusals were right\" (a plural, or one phrase for two tools) clears no row; only \"refusal was right\" or \"refusal is right\" directly after each tool name does, so the reply must say it once per tool (lint/report_guard.py `says_refusal_right`). Decision: refusals-reach-the-owner Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1220",
+  "src": "old",
+  "text": "- refusal-hedge-word-broad: the hedge words include plain \"or\" and \"if\", so \"`Bash`: refusal was right (rm -rf or similar)\" keeps the row; the block reason does not name the hedge rule (lint/report_guard.py `says_refusal_right`). Decision: refusals-reach-the-owner Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1221",
+  "src": "old",
+  "text": "- report-guard-gh-wrapped-unread: the report guard does not read `gh pr merge` or `gh pr create` inside `$(...)`, `bash -c` or `eval`; the outer command word is not gh (lint/report_guard.py). Decision: none. Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1295",
+  "src": "old",
+  "text": "- lane-no-own-record-owner-facing: a lane that has not read its own get_session record, or has no remote id, is judged owner-facing, so its send to @parent blocks with the writer route (lint/report_guard.py question_problem). Decision: questions-go-to-owner Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1372",
+  "src": "old",
+  "text": "- lane-send-message-refused: lane merge-lock-retake sent a peer session a hand force-push recipe for refs/heads/merge-lock/main; auto mode refused send_message, correctly. The resend without the recipe landed. The report guard then asks the owner to allow the tool, a false alarm when the refusal was right (lint/report_guard.py). Same family as lane-create-session-refused. Decision: refusals-reach-the-owner. Fix: none \u2014 owner decides. Until: 2026-11-22",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1375",
+  "src": "old",
+  "text": "- lane-worktree-bash-refused: lane artifact-pages-other-account had two Bash calls refused because the session was isolated in a worktree. One used `git worktree add` inside a compound command; the other used sed with a program computed at run time. Splitting the work into a script file ran clean. The report guard then asks the owner to allow Bash, a false alarm when the refusal was right (lint/report_guard.py). Same family as lane-send-message-refused. Decision: refusals-reach-the-owner.",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

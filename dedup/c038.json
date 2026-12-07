@@ -1,0 +1,22 @@
+[
+ {
+  "id": "verdict-windows-skips-untraced",
+  "src": "note",
+  "text": "- verdict-windows-skips-untraced: lint/test_verdict.py skips 22 tests on Windows 11 with Git Bash. Measured 2026-12-05 by `python3 lint/test_verdict.py -v` on origin/main 24ec5e791c; a run on origin/main 873264b645 that day also read 22 skipped. Each skip states a reason. By reason: 3 uv (UV_WIN_SKIP, raised at lint/test_verdict.py:1644); 1 xcodebuild .exe shim (EXE_SHIM_SKIP, :1403); 11 hang stop (HANG_SKIP, :389 to :661); 1 child that deletes the log, a file verdict holds open (:806); 6 with a bare POSIX reason: test_signal_kill (:143), test_heartbeat_reaches_the_output_file_through_a_stdout_pipe (:161), test_broken_pipe_does_not_orphan_child (:245), test_sigterm_forwards_to_child (:265), test_sigkill_to_the_group_that_started_verdict_ends_the_child_tree (:320), test_sigint_to_verdict_ends_the_child_tree (:336). The 2026-12-04 measure said 4 of the 22 lack a trace. Its four are not confirmed here. The best match is the four signal cases (:143, :265, :320, :336): the reason is the bare words \"POSIX signals\", and no decision is cited. The Windows class WindowsTreeKill (:2470) asserts no signal forwarding to verdict. Its six tests call run(tree=True), kill_tree and taskkill_tree on Windows, and none sends a signal to a verdict process. Seen: 2026-12-04 x1",
+  "paths_on_main": [
+   "lint/test_verdict.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "windows-verdict-test-skips",
+  "src": "note",
+  "text": "- windows-verdict-test-skips: On Windows 11 with Git Bash, lint/test_verdict.py skips 22 tests. Measured 2026-12-05 by `python3 lint/test_verdict.py -v` on origin/main 24ec5e791c. The file is unchanged on origin/main e60354987e, and the line numbers here are from that head. Each skip states its reason. Decorator skips, 18 in all: 11 hang-stop cases (HANG_SKIP, :389 to :661); 6 with a bare POSIX reason, \"POSIX signals\", \"POSIX sh pipe\" or \"POSIX shell pipe and signals\": test_signal_kill (:143), test_heartbeat_reaches_the_output_file_through_a_stdout_pipe (:161), test_broken_pipe_does_not_orphan_child (:245), test_sigterm_forwards_to_child (:265), test_sigkill_to_the_group_that_started_verdict_ends_the_child_tree (:320), test_sigint_to_verdict_ends_the_child_tree (:336); 1 test that deletes a log verdict holds open, \"Windows blocks deleting a file verdict holds open\" (:806). Run-time skips, 4 in all, read in the code: 3 uv, raised by pytest_case when the form is \"uv\" (UV_WIN_SKIP, :1644): two from assert_argv_cut (:1838, sizes empty and three) and one from the form loop (:1847); 1 xcodebuild.exe shim (EXE_SHIM_SKIP, :1403). The other run-time skips are conditional and did not fire in this count, since the count has none of them: no ps on PATH (:379, reached only from the hang-stop tests at :455 and :465, which skip on Windows), symlink refused (:1077), junction refused (:1087), uv missing (:1646, never reached on Windows). Seven NO_BASH_SKIP decorators (:1392 to :1513) skip only with no Git Bash, and none did. The six skipUnless gates (:877, :884, :1081, :1091, :2469, :2676) skip on POSIX and run on Windows. The signal cases (:143, :265, :320, :336) have no Windows counterpart: the class WindowsTreeKill (:2470) asserts no signal sent to a verdict process. Its six tests call run(tree=True), kill_tree and taskkill_tree on Windows. Seen: 2026-12-01 x1",
+  "paths_on_main": [
+   "lint/test_verdict.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

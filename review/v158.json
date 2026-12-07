@@ -1,0 +1,62 @@
+[
+ {
+  "id": "item8-dash-opener-no-mark",
+  "verdict": "keep",
+  "evidence": "hooks/call_judge.py:443-445 PAST_ITEM_REASON needs 8[.:)] or 'item 8', FORM_ITEM_REASON is [1-7]: '8 - ' matches neither. docs/records.md debt judge-dash-order-passes still holds the path."
+ },
+ {
+  "id": "item8-mark-beats-form-opener",
+  "verdict": "keep",
+  "evidence": "hooks/call_judge.py item_mark/form_refusal (449-468): item 8 gives form_refusal False. hooks/test_call_judge.py:2260 tests item 8 only with a non-numbered reason, so no '2.' opener case."
+ },
+ {
+  "id": "items-669-670-past-ruling",
+  "verdict": "delete-obsolete",
+  "evidence": "Nov 12 triage incident log. The cited decisions exist (docs/decisions/cull-guard-wrong-refusals.md, precompact-handoff.md) and item 8 past-ruling judge now exists: hooks/call_judge.py PAST_RULING_I..."
+ },
+ {
+  "id": "L156",
+  "verdict": "delete-obsolete",
+  "evidence": "bin/claude-janitor on main is a 6-line shim that execs janitor/sweep.py; the old loop it names is gone. Until 2026-11-19 has also passed."
+ },
+ {
+  "id": "job-cap-alarm-2920-handed",
+  "verdict": "unsure",
+  "evidence": "Handoff snapshot. Non-cap alarm issue is settled (actions/ci-alarm/alarm.sh:41 calls issue.sh), but no workflow uses the ci-alarm action on main, so the checks.yml wiring follow-up is unverifiable."
+ },
+ {
+  "id": "joined-r-repo-no-mutant",
+  "verdict": "keep",
+  "evidence": "hooks/guard_merge.py:70-80 _gh_root_repo_flag startswith('-R') arm and merge_call_of repo read exist. hooks/mutate_guard.py has only the gh-root-flag while-loop mutant (3778); no -R arm mutant."
+ },
+ {
+  "id": "judge-item8-regex-gaps",
+  "verdict": "delete-obsolete",
+  "evidence": "call_judge.py 443-445 now use \\b so 'Item 18' no longer reads as 1 or 8; unshown-id branch (cite bogus, test_call_judge.py:1963) and 'Item 8:' opener (ITEM_OPENER, 2539/2618) are tested; judge word..."
+ },
+ {
+  "id": "judge-replay-2737-handed",
+  "verdict": "delete-obsolete",
+  "evidence": "Handoff status line. Its 'unruled' points (retry, 20 cap, judging/mark split) were ruled: docs/concepts/hook-plumbing.md:50-52 (owner picks 664-666, step judge-replay-corpus)."
+ },
+ {
+  "id": "judge-replay-items-664-666",
+  "verdict": "delete-obsolete",
+  "evidence": "Owner answered 664-666: docs/concepts/hook-plumbing.md:50-52. Red non-cap alarm opening an issue is done: actions/ci-alarm/alarm.sh:41 calls issue.sh."
+ },
+ {
+  "id": "judge-timeout-served-2910",
+  "verdict": "unsure",
+  "evidence": "Cannot tell whether draft #2910 merged (no gh call allowed; git log has no #2910 merge). Step judge-timeout-retries-once has no record on main and call_judge.py has no retry."
+ },
+ {
+  "id": "judge-timeout-shares-log",
+  "verdict": "unsure",
+  "evidence": "Audit line on a shared log with past-ruling-timeout; step judge-timeout-retries-once has no record on main, past-ruling-timeout-2910 note remains. Fate of the lane not verifiable from git."
+ },
+ {
+  "id": "judge-unchecked-not-law",
+  "verdict": "keep",
+  "evidence": "hooks/call_judge.py has no 'unchecked, not law' text in PAST_RULING_ITEM; hooks/question_form.py:2340 UNCHECKED_MARK is only appended to candidate lines, never explained to the judge."
+ }
+]

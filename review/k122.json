@@ -1,0 +1,6 @@
+[
+{"id":"agent-row-picks-755-756","final":"delete","reason":"docs/decisions/agent-model-cap.md rows set builder sonnet high, designer and design-reviewer opus high; no 755/756 wait remains on main."},
+{"id":"agent-rewrite-resets-ranges","final":"keep","reason":"precompact-handoff.md line 103 rule 3 and agent_rewrite in hooks/reread_check.py confirm: agent rewrite drops ranges, owes one whole read."},
+{"id":"alarm-window-shorter-in-flight","final":"keep","reason":"actions/ci-alarm/alarm.sh gh run list has --limit 100 and no --status, with the in-flight comment; the note holds."},
+{"id":"agents-html-comments-unmeasured","final":"keep","reason":"git grep for 'html comment' in agents, decisions, debts, hooks, lint on main finds no loader measurement for agents/*.md."}
+]

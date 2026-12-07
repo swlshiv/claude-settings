@@ -1,0 +1,7 @@
+[
+ {"id":"L1993","final":"keep","keeper":"","reason":"Distinct finding: exception in breaking_line degrades red to unknown; not repeated elsewhere."},
+ {"id":"L1995","final":"delete","keeper":"L2157","reason":"Text identical to L2157 (red-cross-group-clear-stale); the keeper carries every fact."},
+ {"id":"L2157","final":"keep","keeper":"","reason":"Keeper of the cross-group clear finding; identical to L1995."},
+ {"id":"L2158","final":"keep","keeper":"","reason":"Distinct finding: timeout-only run is red in the walk but not in base_state."},
+ {"id":"L2159","final":"keep","keeper":"","reason":"Distinct finding: judged drops a first-attempt run still going below a red re-run."}
+]

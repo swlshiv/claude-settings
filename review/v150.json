@@ -1,0 +1,14 @@
+[
+{"id":"L403","verdict":"keep","evidence":"hooks/guard.py still has silent-write, test-author-scope, detached-launch rules; docs/decisions/guard-log-read-weekly.md holds no per-rule judgment of them."},
+{"id":"guard-escape-homes-texts","verdict":"keep","evidence":"origin/main docs/concepts hold no lane-inflow-hold or hold-which-fixes-start text; docs/notes/guard-escape-homes-texts.md is still the only home of item 410 a and the incident."},
+{"id":"guard-escape-lane-changed","verdict":"keep","evidence":"Debts other-git-option-unread and other-python-dynamic-unread exist nowhere on main (docs/debts has no such file); the filing it promises is not landed."},
+{"id":"L81","verdict":"delete-obsolete","evidence":"docs/decisions/guard-hooks-fail-closed.md: no guard carries onFailure now, so the exit 7 under onFailure probe is moot; timeout fail-open is covered there."},
+{"id":"L95","verdict":"keep","evidence":"hooks/guard.py ~2917 comment: _run_dir reads the first -C for every segment, as the owner ruled; guard_shared_tree.one_place handles only the discard path."},
+{"id":"L96","verdict":"keep","evidence":"Still three globs of guard*.py: lint/rule_audit.py:415, lint/check_landed_dirs.py:245, hooks/mutate_shared.py:73 (moved from lint/); no shared helper."},
+{"id":"L97","verdict":"keep","evidence":"docs/decisions/a-kill-by-pid-needs-an-owned-pid.md: 'Gap: a kill that a python3 heredoc reaches through os.system'; inline-code-guard.md covers only -c and -e."},
+{"id":"guard-inputs-trace-dir-opens","verdict":"keep","evidence":"docs/decisions/guard-reads-turn-guard-on.md: TRACED_READS in lint/test_guard_inputs.py is a Linux strace of file opens; no Windows trace, no dir listings."},
+{"id":"L99","verdict":"unsure","evidence":"hooks/guard_core.py ~1211 judges both heredoc readings (a lone ' hides a header from one, never both), maybe a fix; no test of this exact cite case found."},
+{"id":"L101","verdict":"keep","evidence":"hooks/guard_core.py append_log_line/_log_lock: LOG_LOCK_WAIT 2.0 then writes unlocked; hooks/guard.py:1346 crash path handle.write takes no lock."},
+{"id":"L402","verdict":"keep","evidence":"docs/decisions/guard-log-read-weekly.md: record() appends to one ~/.claude/guard.log per config dir; no cross-machine merge exists, so counts stay a lower bound."},
+{"id":"L102","verdict":"keep","evidence":"lint/test_guard_log_report.py reads_guard_log (line 388) flags only a call .split with a literal tab; partition, re.split and csv still pass."}
+]

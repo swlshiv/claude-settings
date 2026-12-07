@@ -1,0 +1,14 @@
+[
+{"id":"L1026","verdict":"keep","evidence":"merge/merge.py lane_lint: add_lane_lint_worktree(root, head) runs before the `try:` (about lines 4944-4951), so a SIGTERM between them leaks the tree."},
+{"id":"L1027","verdict":"keep","evidence":"merge/merge.py lane_head_and_base: the fetch of origin/<target> ignores failure and no prune; the old ref still rev-parses and is returned as head."},
+{"id":"L1129","verdict":"keep","evidence":"merge/merge.py Host.superseded: rows of a cancelled older run (gone) drop when not red and not pass, with no newest-run name match required."},
+{"id":"L1130","verdict":"keep","evidence":"merge/merge.py Host.runs memoizes only when use_memo; a merge under the lock reads fresh, so superseded then judge_runs still read gh run list twice there."},
+{"id":"L1174","verdict":"keep","evidence":"actions/ci-alarm/clear_rule.py cleared(cancelled): need is only non-skipped jobs; all-skipped run needs just names present in newer run, whatever their conclusion."},
+{"id":"L1175","verdict":"keep","evidence":"actions/ci-alarm/clear_rule.py candidates(): `n.get(\"head_sha\") == r[\"head_sha\"]` with a missing n head_sha counts as another head, as the note says."},
+{"id":"L1184","verdict":"keep","evidence":"Dated incident record (2026-11-02) of a classifier refusal; merge/merge.py exists on main; no ruling on main reverses the 'no new allow' outcome. Nothing to fix."},
+{"id":"L1248","verdict":"keep","evidence":"merge/merge.py line 475 REVIEW_CITE still says only an open PR takes a review record; docs/decisions/pr-review-record.md has no sentence saying so."},
+{"id":"L1249","verdict":"keep","evidence":"merge/merge.py ~3637 and 3641 still print GREEN_CITE on 'GitHub never showed it' and 'moved: gh says' refusals; wording drifted but misplaced cite remains."},
+{"id":"L1318","verdict":"keep","evidence":"clear_rule.py: in-flight re-run is newest of its group and goes to unknown, so older red in another group is not cleared by the run beneath it; behaviour unchanged."},
+{"id":"L1369","verdict":"delete","evidence":"merge/merge.py GitLock.acquire ~1135: the re-read failure is re-raised as type(e)(f\"{e} (the lock push said: {out})\"), so the push output is kept. Fix landed."},
+{"id":"L1370","verdict":"delete","evidence":"merge/merge.py GitLock.acquire ~1138: `if is_net(c, out): raise NetStop(...)` before the 'remote refused' Stop. Fix landed."}
+]

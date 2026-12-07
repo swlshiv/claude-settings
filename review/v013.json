@@ -1,0 +1,14 @@
+[
+{"id":"L1642","verdict":"keep","evidence":"lint/stale_cites.py:1424 CODE_CLAIM matches noun (tool/check) + verb (calls/runs) with no idiom exclusion; hook-inputs-carry-token-counts.md:64 still has \"tool calls\"."},
+{"id":"L1647","verdict":"keep","evidence":"verdict-pipe-refused.md:17 still reads \"a red check reads as green\"; CODE_CLAIM (stale_cites.py:1424) matches check+reads; CodeClaimReader exists, no CI-idiom skip."},
+{"id":"L2230","verdict":"keep","evidence":"mods-no-cli-key-headless.md line 1 title holds. CLAUDE.md rule still names no guard; hooks/reply_judge.py MAIN_CLAIM judges main-claim phrases only, not record-content claims."},
+{"id":"L330","verdict":"keep","evidence":"lint/compliance_probes.py:439,651,810 still inline [:160]; compliance-defined.md:29 and probes.md:185 state 160 in prose; no value cite ties them. Until 2026-11-19 passed, still true."},
+{"id":"L589","verdict":"keep","evidence":"janitor/test_sweep.py TempSweepTests (612-955) has no unreadable-sessions-folder or deadline-stop test; sweep.py _sweep_roots (4885) tests do not pin exit 1. Until 2026-11-26 passed."},
+{"id":"agent-pin-reader-gaps","verdict":"keep","evidence":"lint/check_agent_models.py pin_effort_problem: `effort == row` is case-sensitive; row not in EFFORT_LEVELS returns \"\"; frontmatter_keys in guard.py:2441. Line numbers drifted; facts hold."},
+{"id":"coordinator-scope-operator-words","verdict":"unsure","evidence":"coordinator_scope_hit is in no code file on main (git grep, git log -S show only note files). The guard may live on an unmerged branch; cannot check the claim. Only path named is a placeholder."},
+{"id":"fix-verifier-fail-no-record-form","verdict":"keep","evidence":"hold-unsafe-after-round-3.md:\"FAIL ... starts a new lane at round 1\"; merge/merge.py restart_remedies (7788) offers only last resort after a FAIL; restarts-the-review refusal (9909); round model refusal (9788)."},
+{"id":"glossary-old-word-drift","verdict":"keep","evidence":"hooks/guard_merge.py:2174 ROLE_TIERS carries glossary-ok; many tier words remain in tests/guard/s13410-local-role.py, hooks/test_session_start.py, merge/test_merge.py. Lane-name cite not found."},
+{"id":"guard-2321-mutants","verdict":"unsure","evidence":"Cited lines moved (reread_check.py 43-47 is now a docstring). unread_handoff check is now tested (tests/guard/s37949-handoff-unread.py:395). guard.py 3485-3491 branches could not be located."},
+{"id":"hold-unsafe-net-sentence-uncited","verdict":"delete-obsolete","evidence":"hold-unsafe-after-round-3.md was rewritten: line 13 is not a net-value sentence. The net-value sentence (line 16) now sits under the owner 2026-11-10 15:44 CST ruling, so it is cited."},
+{"id":"janitor-cost-line-again","verdict":"keep","evidence":"the-janitor-is-one-machine-wide-sweep.md:25 still says \"starts 2 git reads again\"; test_session_end_sweep.py:923 test name still ends in again."}
+]

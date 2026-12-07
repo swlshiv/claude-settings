@@ -1,0 +1,124 @@
+[
+ {
+  "id": "unread-row-repeats-every-stop",
+  "src": "note",
+  "text": "- unread-row-repeats-every-stop: `hooks/stall_watch.py`, `read_job` in `stop()`: the row `background agent, launch time unread` (:1336) has no once-gate, though its comment says \"once\" (:1335). It is appended at each Stop while the agent is open, its transcript is found and it is not quiet-listed. No previous-Stop test guards it. Decision: stall-watch. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "hooks/stall_watch.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "start-short-prompt-shadows",
+  "src": "note",
+  "text": "- start-short-prompt-shadows: PR 4334 (start check, `hooks/start_check.py`), review finding F13. `find_start_call` takes the latest start call whose trimmed prompt sits inside the started session's first prompt, unless a tool result names the started id. A short prompt, such as one word, that sits inside a later first prompt can take the match from the true call. Pick the longest contained prompt, or set a minimum length. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "hooks/start_check.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1292",
+  "src": "old",
+  "text": "- can-write-partial-deny: `can_write` (hooks/test_agent_brief.py) reads any write tool in `disallowedTools`, even a scoped `Write(docs/**)` or `Edit` alone, as read-only, though the agent can still write elsewhere. Every agent file denies Edit, Write and NotebookEdit together. Decision: lanes-start-in-tool-worktrees (lanes start only in the tool's own worktrees). Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [
+   "hooks/test_agent_brief.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1669",
+  "src": "old",
+  "text": "- designer-context-test-one-kind: the designer context case accepts informed or directed, so a sentence that names only one kind stays green (hooks/test_blind_brief.py near line 571). The harm is a refused call, not an unsafe act. Decision: design-skills",
+  "paths_on_main": [
+   "hooks/test_blind_brief.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L777",
+  "src": "old",
+  "text": "- designer-steps-test-one-sentence: hooks/test_blind_brief.py DesignerSteps wants the critique order as one sentence with `run`, `impeccable` and `critique`. A split, \"invoke\" for \"run\", or the order joined to the blind-lane Setup skip goes red, with a clear message. Decision: design-skills. Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [
+   "hooks/test_blind_brief.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1036",
+  "src": "old",
+  "text": "- no-direction-rule-no-candidate-test: NONE_DIRECTION_RULE says the reason names no target. Item 8 says the reason names the listed id. No test covers a re-ask that has candidates. The re-ask cases use PAGE_REPO, which lists none (hooks/test_call_judge.py PAGE_REPO). Decision: question-form. Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [
+   "hooks/test_call_judge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "ci-wake-rows-miss-short-flags",
+  "src": "note",
+  "text": "- ci-wake-rows-miss-short-flags: Nit. Found by a round 1 reviewer (claude-haiku-5-5) on PR #3718 (ci_wake test stub GET-only), reviewed head a9bb6a00e4. The posts rows at `hooks/test_ci_wake.py:2247-2253` pin `-F`, `-Fx` (an attached value), `--field=`, `--input` and `-X POST`. No row pins `-f`, `--raw-field` or a spaced `--field`. All three are listed in `method_of`'s tuple at line 210. This comes from reading the rows, not from a mutant run. A `method_of` that drops `-f` passes every row. Decision: ci-wait-reads-run-status (how a CI wait reads run status). Seen: 2026-11-19 x1",
+  "paths_on_main": [
+   "hooks/test_ci_wake.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "fake-gh-never-checks-method",
+  "src": "note",
+  "text": "- fake-gh-never-checks-method: Nit. Found by a fix verifier (claude-sonnet-5-5) on PR #3719 (red-main fix: stall-watch fake gh), reviewed head c2eac3a903. The fake never checks the method, before or after the diff. So CI98 and CI99 in `hooks/test_stall_watch_stop.py` do not cover a POST read, though the brief claimed they did. The case `case_pr_file_list_read_as_get_so_no_workflow_repo_says_ci_none` in `hooks/test_ci_wake.py` (fixture `files_get_only`) covers the POST read. The verifier did not run that case. Decision: ci-wait-reads-run-status (how a CI wait reads run status). Seen: 2026-11-19 x1",
+  "paths_on_main": [
+   "hooks/test_ci_wake.py",
+   "hooks/test_stall_watch_stop.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "method-of-last-flag-wins",
+  "src": "note",
+  "text": "- method-of-last-flag-wins: Nit. Found by a round 1 reviewer (claude-haiku-5-5) on PR #3718 (ci_wake test stub GET-only), reviewed head a9bb6a00e4. `hooks/test_ci_wake.py:198-212` (`method_of`) takes the first of two method flags. gh keeps the last one. Probed: `--method GET ... --method POST` and `-X GET ... -X POST` read as GET, so the stub accepts them, though gh sends POST. Probed: `-iXPOST` reads as GET. But gh's `-i` is a bool flag (gh api --help), so pflag sends POST. The reverse order, `-X POST ... --method GET`, is refused, though gh sends GET. That is a false alarm. No mistake reaches these spellings, so the finding is a Nit. Decision: ci-wait-reads-run-status (how a CI wait reads run status). Seen: 2026-11-19 x1",
+  "paths_on_main": [
+   "hooks/test_ci_wake.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1060",
+  "src": "old",
+  "text": "- unread-early-line-east-blind: the early +05:00 line in the unread test can fail only on a clock at or west of UTC+3; CI on UTC covers it (hooks/test_decision_watch.py, mods/decision-watch/decision-watch.test.mjs). Step: guard-log-time-offset. Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [
+   "hooks/test_decision_watch.py",
+   "mods/decision-watch/decision-watch.test.mjs"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "sweep-young-folder-half-age",
+  "src": "note",
+  "text": "- sweep-young-folder-half-age: From PR 4277. `judge_ages` in hooks/test_decision_watch.py ages the young leftover folder at `row // 2`, where row is the command-hook-timeout row. So a sweep threshold at half that row is not pinned by any case in the file. Seen: 2026-12-04 x1",
+  "paths_on_main": [
+   "hooks/test_decision_watch.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2207",
+  "src": "old",
+  "text": "- feedback-inbox-cost-checks: hooks/test_feedback_inbox.py keeps older `cost:` checks (for example \"page filing cost\" and \"repo cost\") that repeat `CostTests`. Kept, noted. Decision: haiku-prompt-hooks.",
+  "paths_on_main": [
+   "hooks/test_feedback_inbox.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

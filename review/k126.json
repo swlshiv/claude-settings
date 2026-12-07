@@ -1,0 +1,6 @@
+[
+ {"id":"auto-merge-matcher-draft-3008","final":"delete","reason":"Matcher+guard landed (settings.json:321, guard_merge.py MERGE_TOOLS). Debt mcp-file-write-main-unjudged exists nowhere on main, so the later-pick post is moot."},
+ {"id":"L387","final":"keep","reason":"No 2.1.287 or minimum-version text on main; asyncRewake used in settings.json, ci_wake.py, decision ci-wait-reads-run-status. Gap stands."},
+ {"id":"L1158","final":"keep","reason":"hooks/guard_paths.py role_write_hit author branch still uses raw _expanded(target,cwd); drive_form_cwd only in builder_test_path (line 566)."},
+ {"id":"L2250","final":"keep","reason":"stale_pages.py:1336 AWAITING_COUNT is .match per line (line 1404); same-line form gives report-count none. Still true."}
+]

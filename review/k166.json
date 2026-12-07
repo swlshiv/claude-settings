@@ -1,0 +1,9 @@
+[
+{"id":"mac-item-802-start-session-logs","final":"delete","reason":"docs/decisions/start-session-not-pretooluse.md names tool mcp__ccd_session__start_session and the card (owner tests Nov 14, Dec 3); both unknowns answered."},
+{"id":"mac-once-3021-on-main","final":"delete","reason":"checks.yml:2214,2323 macOS jobs need event_name != push; test-strategy-reset.md says a push starts no macOS runner. Close condition holds."},
+{"id":"mac-once-widened-f2-f3","final":"delete","reason":"push-skip-on-proven-tree.md exists on main and records push skip with macOS jobs gated off push; the note is a dated status line."},
+{"id":"mac-runner-no-setup-prompt","final":"delete","reason":"mac-runner-try.md: runner online Nov 25 with label claude-settings-mac; setup need and #2970 draft state are moot."},
+{"id":"mail-body-file-missing-raises","final":"keep","reason":"bin/mail send(): open(args.body_file) catches only UnicodeDecodeError; missing path still raises."},
+{"id":"mac-mailbox-host-slug-local","final":"keep","reason":"hooks/mail.py:239 host_slug maps '.' to '-', keeping -local; app-name match unmeasured per note."},
+{"id":"mac-runs-on-bare-self-hosted","final":"keep","reason":"lane-touched-tests.yml:119 runs-on passes vars.MAC_RUNS_ON raw; bare self-hosted would still match any runner."}
+]

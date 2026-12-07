@@ -1,0 +1,14 @@
+[
+{"id":"pass-144edb866-missed-handins","verdict":"keep","evidence":"origin/roadmap roadmap/data/steps/bulk-close-needs-ledger.json status todo; own-1033-a ruling (Dec 6) still feeds it. Close stop stays until it lands."},
+{"id":"pass-or-fix-verifier-is-done","verdict":"delete-obsolete","evidence":"docs/decisions/hold-unsafe-after-round-3.md:43 cites owner 14:01 words, pass or PASS fix verifier done; the open 'not checked against r9' point is settled there."},
+{"id":"past-ruling-248-undated","verdict":"keep","evidence":"hooks/question_form.py _line_date returns \"\" for an undated line, 'oldest'; _best_first sorts reverse by it, so undated lines tie by source order. Count 248 is a snapshot."},
+{"id":"past-ruling-ack-folds-in","verdict":"unsure","evidence":"Phrase 'a past ruling to weigh' is not on main; hooks/question_form.py reads roadmap ref, not restart-plan. Could not tell if the three asks landed or were replaced by the model judge."},
+{"id":"past-ruling-hook-item-662","verdict":"delete-obsolete","evidence":"hooks/call_judge.py:592 and question_form.page_item_hit now run the past-ruling judge on waiting-page item writes (test_call_judge.py:1882 pins it); the 662 miss is fixed."},
+{"id":"past-ruling-only-rulings","verdict":"keep","evidence":"hooks/question_form.py past_rulings sources: decisions, debts, notes, todo, ledger gripes, step rulings; no store for facts the owner told a session."},
+{"id":"past-ruling-relay-test-pin","verdict":"keep","evidence":"lint/test_report_guard.py:6525-6534 pin only two git starts with self.ci; no case varies the store, so the cost with a store is unpinned."},
+{"id":"L460","verdict":"keep","evidence":"hooks/git_reads.py:1068 _path_identity uses os.stat; tests/guard/s30130-rule9.py:1085 still stubs the _path_identity seam; no real subst or mapped-drive test on main."},
+{"id":"pcap-budget-no-override","verdict":"keep","evidence":"skills/waiting-page/page_check.py:25 CHECK_BUDGET = 60, a bare constant; no env or flag override found in page_check.py or export_page.py."},
+{"id":"pcap-republish-hold-stale","verdict":"unsure","evidence":"Note names no specific line; SKILL.md:45 and reference/republish.md hold text read fine but I could not tell which hold goes stale when the live page lags."},
+{"id":"persist-step-size-edge-untested","verdict":"keep","evidence":"docs/plans/hook-cap-test-1202.md:38 still says the 10,000 against 10,001 boundary is untested; the app is Claude Code's hook persist step."},
+{"id":"L1928","verdict":"unsure","evidence":"Decision push-needs-review-record has no record on main and no pr-create review-record guard code in hooks/; only notes lines remain (docs/debts/notes.md:1926). Feature may sit on an unmerged branch."}
+]

@@ -1,0 +1,5 @@
+[
+{"id":"audit-hold-gone-clause-unpinned","final":"keep","reason":"origin/main hooks/reread_check.py:645 still has the answered-and-not-agent clause; test file has no 'answered' case, so the note holds."},
+{"id":"rm-prompt-docstring-exit-zero","final":"keep","reason":"origin/main hooks/rm_prompt_answer.py:19 still reads 'Any error gives no output and exit 0'; import-failure refusal contradicts it per verifier."},
+{"id":"L272","final":"keep","reason":"origin/main hooks/sendmessage_state.py:98 MESSAGE_MAX = 4000, clip at lines 163,169; comment still says unmeasured."}
+]

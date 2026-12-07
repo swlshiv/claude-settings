@@ -1,0 +1,7 @@
+[
+{"id":"mac-postgres-installed-22-03","final":"delete","reason":"origin/main has no harness/ files; local-postgres, agent_q, setup:db appear only in this note. One-time install record of another repo, moot."},
+{"id":"L1165","final":"delete","reason":"No harness/ files on main; t7_box_map is only fixture text in hooks/test_mutate_replay.py. mutate_guard.py still calls run() but no such suite exists here. Moot."},
+{"id":"todo-two-kinds-of-undo","final":"keep","reason":"docs/todo.md line 20 says two shapes of undo; lint/check_silent_undo.py line 7 says Four reads. Holds."},
+{"id":"L1105","final":"keep","reason":"hooks/guard_core.py _interpreter_header regex lets a name ending in .sh match before <<; _INTERPRETER_FIRST built from it at line 989. Holds."},
+{"id":"L736","final":"keep","reason":"page.html line 1785 keeps the detail===0 pass; page.test.mjs has no detail 0 or keyboard gutter-press test (only gutter width tests). Holds."}
+]

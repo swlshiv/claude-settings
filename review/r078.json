@@ -1,0 +1,125 @@
+[
+ {
+  "id": "L1565",
+  "src": "old",
+  "text": "- reviewer-no-session-tools-deny-unmeasured: nothing records that Claude Code honors the `mcp__claude-code-remote__*` deny on a spawned agent. The check (lint/check_agent_models.py session_tools_problem) proves only that the string is in the frontmatter. Measure it: after merge, spawn a reviewer and list its tools.",
+  "paths_on_main": [
+   "lint/check_agent_models.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1950",
+  "src": "old",
+  "text": "- move-check-per-file-not-per-line: the move test in `lint/diff_moves.py` judges each file, not each line's context, so a line moved from a string literal or a fixture into a real comment or name passes. `lint/check_comment_narration.py` and `lint/check_glossary.py` inherit it. Found in PR 2638. Decision: roles-findings-are-debts-or-notes.",
+  "paths_on_main": [
+   "lint/check_comment_narration.py",
+   "lint/check_glossary.py",
+   "lint/diff_moves.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1951",
+  "src": "old",
+  "text": "- move-language-reads-disk: `language_of` in `lint/check_comment_narration.py` reads the shebang from disk, so a move out of a deleted extensionless script is a false alarm. Found in PR 2638. Decision: roles-findings-are-debts-or-notes.",
+  "paths_on_main": [
+   "lint/check_comment_narration.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2243",
+  "src": "old",
+  "text": "- comment-narration-reads-decision-files: `lint/check_comment_narration.py` `has_decision` tests for `<decisions folder>/<id>.md`, while ci-scope.sh says the check reads no .md. Unread: does a docs-only edit that adds, renames or deletes a decision file still set `lint_comment_narration`? (PR 3408 round 1)",
+  "paths_on_main": [
+   "lint/check_comment_narration.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "comment-narration-id8-alarm",
+  "src": "note",
+  "text": "- comment-narration-id8-alarm: lint/check_comment_narration.py read an example id8 in a docstring as a commit hash (possible false alarm).",
+  "paths_on_main": [
+   "lint/check_comment_narration.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "time-pinned-moved-line-not-new",
+  "src": "note",
+  "text": "- time-pinned-moved-line-not-new: `--check --base` does not count a line moved from one test file to another as new, because the deleted text is pooled over every scanned test file (lint/diff_moves.py `deleted_texts` and `take_move`, read by lint/check_comment_narration.py `added_lines`). A moved sleep is old debt, not a new one. Consultant pick (undoable): this stays. Seen: 2026-11-24 x1",
+  "paths_on_main": [
+   "lint/check_comment_narration.py",
+   "lint/diff_moves.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L1682",
+  "src": "old",
+  "text": "- retire-excuse-green-test-no-run-read: a cited debt whose Retire test runs green is excused without a read of the cited run, because the test on the head is the proof (lint/check_debt_retire.py `retired`). Decision: debt-close-runs-retire.",
+  "paths_on_main": [
+   "lint/check_debt_retire.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2077",
+  "src": "old",
+  "text": "- retire-link-workspaces: the linked `node_modules` in `lint/check_debt_retire.py` resolves npm workspace links into the install checkout's source, not head's. A Retire test that imports a workspace package by name can read a false green. This repo has no workspaces. Found in round 3 of lane retire-missing-deps-unknown. Decision: debt-close-runs-retire.",
+  "paths_on_main": [
+   "lint/check_debt_retire.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "retire-cite-refused-item-600",
+  "src": "note",
+  "text": "- retire-cite-refused-item-600: retire-missing-deps-unknown 15:56 CST Nov 12: Runner 11 15:48 CST Nov 12: item 600 pick c failed: with Retire-run lines on #1161 and #1163 the merge still refused, since lint/check_debt_retire.py judge_close lets a cite clear only \"unknown\", and the missing-package failure reads \"red\". Mismatch: decision debt-close-runs-retire offers the cite as the way out when a check cannot run; the tool does not honour it for this case. Only #2866 unblocks q_max #1161, #1163 to #1166; coordinator pushed it to finish as express. Item 600 reopened v6 (a recommended; c marked does not work).",
+  "paths_on_main": [
+   "lint/check_debt_retire.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1464",
+  "src": "old",
+  "text": "- child-glossary-odd-forms: the child-glossary clash check reads only rows of a four-column table under `## Terms`, and strips ` (this sense)` only with its space. So a child term written `term(this sense)`, tagged another way such as `term (git)`, written as a link, in a 3-column table, or under another heading is not checked (lint/check_glossary.py `matches`, `numbered_rows`). Main's `child_spans` has the same holes (review rounds 1 and 2 of lane c146-glossary-redefines). Rule: speak-one-name-per-thing. Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [
+   "lint/check_glossary.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2101",
+  "src": "old",
+  "text": "- words-probe-committed-untested: No test commits a retired word, fixes it in the work tree, and expects `out` (the committed-lines read). A mutant that empties `committed_lines` (lint/check_glossary.py) passes the Words tests. Fix: add that test. Step: words-probe-skips-kept-names (pull request 3098).",
+  "paths_on_main": [
+   "lint/check_glossary.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L681",
+  "src": "old",
+  "text": "- glossary-check-template-field-quote: a `'` inside a regex or comment in a `${...}` field of a JS template literal never closes, so later identifiers in the file are not scanned (lint/check_glossary.py template_end). Miss only; a full JS tokenizer would close it Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "lint/check_glossary.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

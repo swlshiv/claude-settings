@@ -1,0 +1,10 @@
+[
+{"id":"L965","final":"delete","reason":"archive_hit uses ARCHIVE_STEP/REPO_PREFIX = shared_names STEP_TAG/REPO_TAG (guard_merge.py:3247); build.py imports the same names. No repeated literal."},
+{"id":"agent-path-stale-flag-or","final":"delete","reason":"brief_hit reads one transcript via _own_session_read; _archive_transcripts joins files for archive only, which has no stale flag. The OR is gone."},
+{"id":"hat-tests-no-record-tag","final":"delete","reason":"s13410-local-role.py hat_cost_check now has the coordinator-lease --confirm row at HAT_STANDING_BOUND=13; the unpinned standing cost is pinned."},
+{"id":"item-7-unsourced-carried-ruling","final":"delete","reason":"review_log_hit (guard_review_log.py:173) judges only form and sha; it refuses no send. The ruling is unsourced and moot; docs/notes/unsourced-line-no-time.md holds the sibling."},
+{"id":"lease-show-triage-reads-free","final":"delete","reason":"_own_role_proved (guard_merge.py:3037) proves triage by lease only; a tag or role file proves nothing, so the free-read mismatch case is gone."},
+{"id":"L966","final":"keep","reason":"_head_landed (guard_merge.py:3367) gates the draft pass at 3603; a rebased head is not in base, so it is still refused. Evidence holds."},
+{"id":"batch-brake-on-every-guard-merge","final":"keep","reason":"guard_merge.py:257 sets host.batch_brake on each guard merge; merge/merge.py:1379 defaults None, used at 2341. Evidence holds."},
+{"id":"lease-unknown-read-says-no-hat","final":"keep","reason":"_lease_proves (guard_merge.py:3011) returns False on any failed read and on except Exception. Evidence holds."}
+]

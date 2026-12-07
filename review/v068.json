@@ -1,0 +1,14 @@
+[
+{"id":"L992","verdict":"keep","evidence":"tests/guard/s41900-simulator.py:264-267 lease cases carry (\"sim-test\",\"lease\"); \"lease\" still comes from the rule name simulator-boot-lease, so only sim-test pins text."},
+{"id":"branch-worktree-dead-reason","verdict":"keep","evidence":"tests/guard/s30130-rule9.py:304-318 REASON_MAY_NAME has TWO_RULE: (VCS+\" switch\",); hooks/guard_branch_worktree.py:112-121 TWO_WORKTREES_REFUSE_REASON names no git switch. Entry still dead."},
+{"id":"guard-beat-file-time-windows","verdict":"keep","evidence":"hooks/test_guard_beat.py:526-603 UnderPipe and BetweenCases still call run_suite in setUpClass; InvalidHeartbeat loops run_suite; no Windows lane-lint cut built. 2914 s figure not re-measured."},
+{"id":"guard-family-run-731s-cause","verdict":"keep","evidence":"hooks/test_guard_beat.py:71 TIMEOUT comment still cites the 731 s child run and sets 2400 on nt; no cause measured or recorded on main."},
+{"id":"holder-ended-ps-exit-misread","verdict":"keep","evidence":"hooks/test_guard.py:779-797 holder_ended reads ps stdout only, never returncode; `return not state or state.startswith(\"Z\")` still true on a non-zero ps exit."},
+{"id":"holder-start-needs-ps-lstart","verdict":"keep","evidence":"hooks/test_guard.py:764-776 holder_start ends `return done.stdout.strip() if done.returncode == 0 else \"\"`; reap_holders skips on \"\" at ~line 850."},
+{"id":"kill-reap-exit-paths-read","verdict":"delete-obsolete","evidence":"Note says SIGHUP and INT-in-stop are not reaped; commit 6bdc3d1ef3 (2026-11-29 05:57, after the 05:19 read) added them; hooks/test_guard.py:881-900 _on_term and stop_holders ignores."},
+{"id":"mutate-ci-merge-row-literal","verdict":"unsure","evidence":"hooks/test_mutate_ci.py has no merge-family test reading guard_table() near line 1878; only generic guard_table()[target] at 1776. Cannot find the test the note names."},
+{"id":"proc-fields-oserror-reads-gone","verdict":"keep","evidence":"hooks/test_guard.py:751-761 proc_fields still `except OSError: return []`; holder_start and holder_ended read [] as no process."},
+{"id":"section-clash-refusal-edges","verdict":"keep","evidence":"merge/merge.py:3499-3540 section_clash: remedy says \"commit and push that\"; raises UnknownStop when runner unreadable; only names[\"A\"] (head-added files) are checked."},
+{"id":"session-home-import-subprocess","verdict":"keep","evidence":"tests/guard/s33527-session-home.py line 2 `import subprocess` still present; hooks/test_guard.py:69 imports subprocess; section files exec in globals() at test_guard.py:731."},
+{"id":"term-gap-skips-holder-reap","verdict":"delete-obsolete","evidence":"hooks/test_guard.py:807-822 stop_holders now ignores TERM/INT/HUP first, then appends HOLDERS_STOPPED (comment: flag set after the ignores); fixed by 6bdc3d1ef3 on 2026-11-29."}
+]

@@ -1,0 +1,14 @@
+[
+{"id":"fixed-number-env-get-default","verdict":"keep","evidence":"lint/find_time_pinned.py holds_literal: ENV_READS={'get','getenv'} matched by target_name (attr only), any receiver, so sizes.get(name,0) flags."},
+{"id":"L488","verdict":"keep","evidence":"hooks/guard_rule9.py floor_spawn reads only tool_input.get('model'); hooks/guard.py ROLE_BUILTINS lists built-ins with no agents/ file, so a model they pick is unseen."},
+{"id":"L487","verdict":"keep","evidence":"hooks/guard_rule9.py script_agent_calls/floor_spawn read keys as string literals only; unseen keys (run-time model) are not judged for the floor."},
+{"id":"fold-groups-into-combine-g1","verdict":"delete","evidence":"Point-in-time Nov 13 status; combine-g1 variants merged on main (0b42447124 #3527, 36feed9702 #3435, db3134aba7 #3451); wrapper drafts closed; no claim stays open."},
+{"id":"L1344","verdict":"keep","evidence":"hooks/guard_push_delete.py push_verdict: every (--all/--branches) sets reaches, so a forced --branches push returns 'ask' (refused with PUSH_ASK_REASON) unless --force, which denies."},
+{"id":"L399","verdict":"keep","evidence":"hooks/guard_push_delete.py: no remote.<name>.push read (only pushurl/pushDefault ~L838); dest only strips refs/heads/ so heads/main unmatched; line 1610 says bash -c bodies not read."},
+{"id":"L388","verdict":"keep","evidence":"hooks/stall_watch.py ~L88 says a foreground call moved to background by its timeout is never seen by --hook; still documented."},
+{"id":"foreign-copy-passes-roadmap","verdict":"keep","evidence":"skills/waiting-page/export_page.py check_record_branch checks only the copy's checkout origin has the record branch and the commit is its ancestor; no repo-identity check."},
+{"id":"form-string-float-untested","verdict":"keep","evidence":"hooks/test_call_judge.py L2520 JUDGE_REPLY='Take a pick and drop the question.'; case_item_string_two/float_two_keeps_the_judge_reason (L2593, L2637) still use it."},
+{"id":"free-text-rounds-2839","verdict":"delete","evidence":"Nov 12 incident status for #2839; pick b taken (fresh round 1); its files carried by d26902711f 'Carry the CI-wait cap files from #2839'; nothing still open."},
+{"id":"freeze-lane-set-built-half","verdict":"delete","evidence":"Nov 12 status on PR #2882; branch batch-freeze-lane-set-enforce is an ancestor of main (86f81561b3); docs/decisions/batch-freeze-lane-set.md carries the carve-out; moot."},
+{"id":"fresh-lane-send-export","verdict":"delete","evidence":"Nov 13 lane assignment status (session id, old lane); ruling own-757-a-send-exports homed in docs/concepts/owner-questions.md; lane long done, no live claim."}
+]

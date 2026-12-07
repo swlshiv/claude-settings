@@ -1,0 +1,14 @@
+[
+{"id":"L1814","verdict":"keep","evidence":"Ran hooks/guard_frozen.py frozen_shell_hit from origin/main: plain `$D='~/.claude/hooks/a.py'` refuses, `.ToLower()` and `.TrimEnd('/')` forms return '' (allowed)."},
+{"id":"L842","verdict":"keep","evidence":"Ran lint/layout.py set-waiting-page on origin/main with a nonexistent root: exit 0 and created <root>/.claude/layout-extras.json (set_waiting_page docstring says it creates the file)."},
+{"id":"test-temp-copy-install-keeps","verdict":"keep","evidence":"main lint/_test_temp.py:53 MERGE_TOOL uses realpath; landed-dirs.txt lacks merge; install.ps1 Install-File falls back to Copy-Item when New-Link throws."},
+{"id":"mac-item-802-session-facts","verdict":"delete-obsolete","evidence":"One-off unchecked Mac report; paths missing; step local-session-id-measure not on main; hooks already read CLAUDE_CODE_SESSION_ID (49 hits). Point moot; same facts in docs/notes sibling."},
+{"id":"L1706","verdict":"keep","evidence":"Ran hooks/guard_paths.py builder_shell_test_hit on main: both smart-quote and straight-quote Set-Content -Value forms return hooks/test_x.py. False alarm persists (note's 'main allows' half is stale)."},
+{"id":"L2202","verdict":"keep","evidence":"main hooks/local_time.py module docstring and docs/catalog.md line 50 local_time UserPromptSubmit row both omit the opus/model ask (grant_model_ask, lines 443-446 only in a function docstring)."},
+{"id":"child-file-case-duplicate","verdict":"keep","evidence":"main lint/children.py parse() (lines 80-97) has no duplicate check; only cmd_add (line 152) casefold-refuses a duplicate. Read path accepts case duplicates."},
+{"id":"concept-spawn-ruling-quotes","verdict":"keep","evidence":"main docs/concepts/agents.md:109 etc still quote the rule sentence as 'ruling text', 'no step'; decision's Departs-from names the Nov 15 18:18 ruling unquoted. Note's 'no date' is stale; gap remains."},
+{"id":"L1721","verdict":"delete-obsolete","evidence":"docs/debts/carried-run-reedit-false-alarm.md is absent on origin/main (ls-tree, no match); the overstated-doc point is moot. Only the notes line and cull decision mention the slug."},
+{"id":"builder-test-edit-sed-words","verdict":"keep","evidence":"Ran guard_paths.py builder_shell_test_hit on main: `sed -i 's/stress test/stress run/' docs/debts/notes.md` returns 'test/stress'; Edit tool path not involved. False alarm persists."},
+{"id":"gh-quota-budget-stop-notes","verdict":"unsure","evidence":"Eight sub-claims; quota_pause absent on main and ci_wake.py/guard.py hold no rate-limit code, so most refer to a parked branch; items 1 and 8 in merge/merge.py not checked individually."},
+{"id":"guard-gh-auth-token-no-rule","verdict":"keep","evidence":"main grep of hooks/guard*.py and question_form.py for auth token finds no rule; gh-login-switch only at guard.py:4137; token-read-accepted-risk at docs/debts/notes.md:512."}
+]

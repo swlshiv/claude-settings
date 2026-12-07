@@ -1,0 +1,7 @@
+[
+{"id":"pass-or-fix-verifier-is-done","final":"delete","reason":"docs/decisions/hold-unsafe-after-round-3.md:43 files the owner 14:01 words and the pass-fix-verifier-done rule for every change; the unchecked point is settled."},
+{"id":"past-ruling-hook-item-662","final":"keep","reason":"Page-write hook (page_item_hit) existed from Nov 1, before the Nov 12 miss; cited code shows coverage, not that item 662's R55 case is now caught. Fix unverified."},
+{"id":"past-ruling-relay-test-pin","final":"unsure","reason":"test_report_guard.py:6525 comment says the 2 git starts include the store's ls-tree; could not tell if self.ci has a store, so the note's 'no-store only' claim is unchecked."},
+{"id":"L460","final":"keep","reason":"hooks/git_reads.py:1068 _path_identity uses os.stat; tests/guard/s30130-rule9.py:1085 still stubs that seam, so subst/mapped-drive agreement stays unverified."},
+{"id":"pcap-budget-no-override","final":"keep","reason":"skills/waiting-page/page_check.py:25 CHECK_BUDGET = 60 constant; no environ or flag override in page_check.py or export_page.py."}
+]

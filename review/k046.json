@@ -1,0 +1,5 @@
+[
+ {"id":"L1750","final":"keep","reason":"Read guard_push_delete.py on main: setdefault keeps first config url; _PUSH_REMOTE_KEYS has no url.*insteadOf. Gap holds."},
+ {"id":"L223","final":"keep","reason":"Read hooks/guard_pointer.py pointer_edit_hit on main: passes any path inside pointer/.claude/worktrees by shape only; no linked-worktree check."},
+ {"id":"L576","final":"keep","reason":"Read _parent_target on main: from D:/proj, C:/Users is not cwd or an ancestor, so it returns False; note says it checked two functions only."}
+]

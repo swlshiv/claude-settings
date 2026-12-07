@@ -1,0 +1,14 @@
+[
+{"id":"L98","verdict":"keep","evidence":"guard_push_delete.py WIDE_TARGET matches only /, ~, $HOME, drive root; hooks/test_rm_prompt_answer.py:194 asserts `rm -rf /home/alice` is silent (allowed)."},
+{"id":"L981","verdict":"keep","evidence":"guard_paths.py own_changes reads HEAD reflog (no author); role_mark_skips covers only a test-author start/stop window, so other roles' commits still count. Skip-check claim unread."},
+{"id":"L982","verdict":"keep","evidence":"guard_paths.py own_changes: an amend yields a new sha whose diff vs first parent holds the pulled commit's paths; ENTRY_OWN counts `commit (amend)`. No code excepts it."},
+{"id":"L983","verdict":"keep","evidence":"guard_paths.py own_changes adds working-tree paths via changed_paths (ls-files --others, line ~849) as OWN; no untracked-test-folder exemption found. Other repos unmeasured."},
+{"id":"L984","verdict":"unsure","evidence":"own_changes docstring on main (guard_paths.py:956) has no Cost paragraph; a Cost line exists only at :748 in another function. Cannot tell if note is moot or retargeted."},
+{"id":"L985","verdict":"keep","evidence":"guard_paths.py own_changes: rebase picks are plain (entry_kind ''), old shas drop via `rev-list --not HEAD` (lost set), so a rebased own test commit is forgotten."},
+{"id":"L986","verdict":"keep","evidence":"guard_paths.py:809 ENTRY_RESOLVED = ^(?:commit /(cherry-pick/)|revert)/b; `/b` between `)` and `:` never matches, so `commit (cherry-pick):` is unread. Regex unchanged."},
+{"id":"L987","verdict":"keep","evidence":"guard_paths.py:808 ENTRY_REBASE = ^(?:pull --)?rebase/b...; subject `pull -r ... (start)` has no `rebase` word, so no match, no start/KEPT line."},
+{"id":"L988","verdict":"keep","evidence":"guard_paths.py own_changes: ENTRY_OWN counts `commit (amend)` measured vs first parent; role_mark_skips skips only the author's own window, so an amend into a replayed test commit is counted."},
+{"id":"L993","verdict":"keep","evidence":"guard.py:4236-4237 passes payload.get('session_id') raw to sim_boot_refusal, not session_id_of (guard_shared_tree.py:547); guard_simulator.py sim_lease_holds returns False on empty id (fails closed)."},
+{"id":"board-spawn-types-exact-case","verdict":"keep","evidence":"mods/session-board/hooks/lib.mjs:416 BRAKE_SPAWN_TYPES Set(['reviewer','refuter','Explore']), :481 uses .has(input.subagent_type) exact; guard.py:2522 role_key lowercases."},
+{"id":"branch-worktree-bash-c","verdict":"keep","evidence":"guard.py rule 1b2 (~3006) loops split_segments(stripped) into two_worktrees_hit -> git_calls (guard_core.py:1442), which tokenizes one segment and does not unwrap bash -c; no test covers it."}
+]

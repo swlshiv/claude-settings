@@ -1,0 +1,14 @@
+[
+{"id":"L1285","verdict":"keep","evidence":"bin/verdict test_argv (l.56-59) still tests any argv token in (test, test-without-building) for xcodebuild and SWIFT_INFO.intersection(argv[2:]) for swift; both quirks remain."},
+{"id":"L375","verdict":"keep","evidence":"bin/verdict l.3 appends to the log and l.331 only notes a short read as truncation; no pipe-owned log exists (decision verdict-pipe-refused.md), so the gap stands; rare."},
+{"id":"L1287","verdict":"keep","evidence":"bin/verdict TEST_OK (l.54) allows only spaces, tabs and SGR before the marker at a line start; a \r, timestamp or sed prefix does not match. Debt verdict-rewritten-xcode-output.md exists."},
+{"id":"verdict-node-indent-false-alarm","verdict":"keep","evidence":"bin/verdict NODE_FAIL (l.46) is still ^ {0,64}(#|ℹ) {1,64}fail; run on SGR-blanked text (l.339,367), so indented prose '# fail 2' still reads FAIL."},
+{"id":"verdict-prune-reused-temp-log","verdict":"keep","evidence":"bin/verdict l.266 prunes only when VERDICT_LOG is unset; prune() l.163 deletes verdict-*.log older than KEEP with our header, so a reused temp log can go. Header l.11 states it."},
+{"id":"L1288","verdict":"keep","evidence":"bin/verdict EXEC (l.41) runs on decoded buf (l.362 EXEC.findall(buf)), not the SGR-blanked text, so a colour code inside an Executed count line is not read."},
+{"id":"L1087","verdict":"keep","evidence":"bin/verdict SKIPPED (l.52-53) and SKIP_LINE (l.62) read only skipped=N, N skipped, node # skipped, SKIP lines; go '--- SKIP:', mocha pending, cargo ignored are not read."},
+{"id":"L1088","verdict":"keep","evidence":"bin/verdict SKIPPED (l.52) the N-skipped alternation matches anywhere in the log; any exit-0 text 'N skipped' prints SKIP (l.385-386); rc stays 0."},
+{"id":"L1286","verdict":"keep","evidence":"bin/verdict SWIFT_INFO (l.55) lists list, --list-tests, -l, --help, -h, --show-codecov-path, --show-bin-path; --version is absent, so test_argv is true and no count reads FAIL."},
+{"id":"verdict-unknown-on-exit-zero","verdict":"keep","evidence":"bin/verdict has no UNKNOWN read (grep: none); exit 0 with no marker reaches the PASS branch (l.380-387). The false-green path is real; whether it occurred stays unmeasured, as the note says."},
+{"id":"L1671","verdict":"keep","evidence":"bin/verdict now has UT_RAN (l.43), but a unittest file with no __main__ prints no Ran line, so ut empty, by_argv false, l.383 PASS with zero tests. The 'no Ran count' wording is stale; the gap holds."},
+{"id":"L1406","verdict":"keep","evidence":"skills/waiting-page/page.html l.2045 byWait badge '(sunk ? \"\" : \"Answered, \")' still branches; grep of tests (page.test.mjs, test_export_page.py) finds no 'Answered, Sent' case for the unsunk path."}
+]

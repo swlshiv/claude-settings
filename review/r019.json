@@ -1,0 +1,126 @@
+[
+ {
+  "id": "ci-wake-verdict-read-no-deadline",
+  "src": "note",
+  "text": "- ci-wake-verdict-read-no-deadline: In hooks/ci_wake.py, watch_merge makes the verdict read outside merge.shared_deadline, so the merge tool keeps its retries there. A GitHub rate limit in a late read then waits 60, 300 and 900 s (RATE_LADDER in merge/merge.py, up to 21 minutes a call). A wait longer than the 300 s left before the 3600 s hook timeout gets the hook killed, so no wake is sent and a red main can go unannounced. Read from code, not run. Seen: 2026-12-06 x1",
+  "paths_on_main": [
+   "hooks/ci_wake.py",
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "compile-queue-host-hash-fallback",
+  "src": "note",
+  "text": "- compile-queue-host-hash-fallback: When `ioreg` fails on a Mac, `host_hash` in `hooks/compile_queue.py` falls back to the host name, so the cell names of that run differ from the runs that read the hardware id, and one machine can hold two sets of cells. Not a debt: a failed `ioreg` has not been seen in normal work. Seen: 2026-12-03 x1",
+  "paths_on_main": [
+   "hooks/compile_queue.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "compile-queue-waited-latency",
+  "src": "note",
+  "text": "- compile-queue-waited-latency: `cmd_waits` in hooks/compile_queue.py counts runs with waited>0, and a take's own git latency (about 1 s) can log waited=1 on an uncontended run, so the waited count and the median wait read a little high. Seen: 2026-12-03 x1",
+  "paths_on_main": [
+   "hooks/compile_queue.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L34",
+  "src": "old",
+  "text": "- cap-until-field-taught-late: the _agentCapUntil field is taught only in the revoke message after a bad cap write (hooks/config_watch.py, hooks/guard.py)",
+  "paths_on_main": [
+   "hooks/config_watch.py",
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L564",
+  "src": "old",
+  "text": "- watch-flat-names-win: config_watch puts its own folder before the guard.d set on the import path, so a flat shared_names.py left stale by a failed install wins over the set copy (hooks/config_watch.py). Decision: config-watch-fast-exit Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [
+   "hooks/config_watch.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L565",
+  "src": "old",
+  "text": "- watch-reads-guard-each-call: the watch reads guard.py for its INSTALL_ID on every call, even on the fast exit; small cost (hooks/config_watch.py _add_guard_set_dir). Decision: config-watch-fast-exit Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [
+   "hooks/config_watch.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L566",
+  "src": "old",
+  "text": "- watch-escaped-cap-key: a JSON-escaped cap key outside env is a lift to the guard but not to the fast path, so its expiry check is skipped; only an attacker writes it (hooks/config_watch.py lift_candidate). Decision: config-watch-fast-exit Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "hooks/config_watch.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L567",
+  "src": "old",
+  "text": "- watch-bad-json-mixed-cap: in unparseable JSON the last text cap assignment wins, so opus then sonnet reads as Sonnet; such a file loads no settings (hooks/config_watch.py). Decision: config-watch-fast-exit Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [
+   "hooks/config_watch.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L568",
+  "src": "old",
+  "text": "- watch-sonnet-1m-reported: a first-sight cap of sonnet[1m] reads as unknown, a false alarm in the safe direction (hooks/config_watch.py). Decision: config-watch-fast-exit Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [
+   "hooks/config_watch.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1356",
+  "src": "old",
+  "text": "- agent-end-lost-done-reads-killed: a done row that `log()` dropped (a timeout, a refused read or a failed write) makes a finished run read as killed in the daily note's reap line. The drops line, from `state/agent-end-drops.jsonl` (read hooks/daily_note.py drops_failures), names the drop, but the reap line still counts that run as killed. Rate unmeasured. Decision: guard-log-read-weekly. Fix: none \u2014 owner decides. Until: 2026-11-24",
+  "paths_on_main": [
+   "hooks/daily_note.py"
+  ],
+  "paths_missing": [
+   "state/agent-end-drops.json"
+  ],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L1540",
+  "src": "old",
+  "text": "- guard-log-short-head-cap: the guard.log short line with \"its state is unknown.\" fits the 240-character cap only for reader paths up to about 159 characters (154 for ConnectionAbortedError); real reader paths run about 48 (hooks/daily_note.py). Decision: guard-log-read-weekly.",
+  "paths_on_main": [
+   "hooks/daily_note.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L404",
+  "src": "old",
+  "text": "- daily-note-reads-failures-only: a rule that never fires, or fires for the wrong reason, shows only in the reader's tables, read by hand (hooks/daily_note.py). Decision: guard-log-read-weekly Fix: none \u2014 owner decides. Until: 2026-11-25",
+  "paths_on_main": [
+   "hooks/daily_note.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

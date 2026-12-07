@@ -1,0 +1,5 @@
+[
+{"id":"L289","final":"keep","reason":"test_sendmessage_state.py:549-553 skip() on TimeoutExpired confirmed on origin/main; a deadlock reports SKIP, not FAIL."},
+{"id":"session-start-watchdog-load","final":"keep","reason":"test_session_start.py:2650-2661 checks sleep 7 pids right after run_checked with no child-exit wait; confirmed on origin/main."},
+{"id":"tree-export-chain-names-windows","final":"keep","reason":"test_tree_export.py:166-173,184,188: chain cases named refused_by_name take the nt branch asserting no refusal; confirmed."}
+]

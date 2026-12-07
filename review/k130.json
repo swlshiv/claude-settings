@@ -1,0 +1,7 @@
+[
+{"id":"L2137","final":"keep","reason":"Code is moot (lane-brief-from-step.md:33, Part 2 unmerged) but the note says Until 2026-12-13, later than 2026-12-07, so the rule keeps it."},
+{"id":"L2136","final":"keep","reason":"Code is moot (lane-brief-from-step.md:33, Part 2 unmerged) but the note says Until 2026-12-13, later than 2026-12-07, so the rule keeps it."},
+{"id":"L1155","final":"keep","reason":"hooks/guard_paths.py repo_rel (536) uses os.path.normpath; builder_test_path (555) has no realpath. Evidence holds."},
+{"id":"L1421","final":"keep","reason":"hooks/mutate_shared.py replay_profile (1689) passes **options, incl. pr_budget, to each part. Evidence holds."},
+{"id":"builder-module-write-gap","final":"keep","reason":"docs/notes/builder-module-write-gap.md on main; shell_written_test_rels covers redirect/tee/sed/cp only. Evidence holds."}
+]

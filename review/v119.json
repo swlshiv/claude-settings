@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L651",
+  "verdict": "keep",
+  "evidence": "page.test.mjs:5780-5788: AT_RULE = AT_RULE regex for ^ whitespace @container|@media and `width && !AT_RULE.test(lines[n-1])` skip the whole at-rule line. Still true."
+ },
+ {
+  "id": "L655",
+  "verdict": "keep",
+  "evidence": "page.test.mjs:5090 ask-phase-out covers 521-701 px with no forced wide font; the wide-font force (DejaVu Sans, :7387) is only on the rail test. 702-900 head untested."
+ },
+ {
+  "id": "L707",
+  "verdict": "keep",
+  "evidence": "splice.py scan(): `if not close: return found` stops the scan at an unclosed <script>; block_span then raises no-block. Still true as described."
+ },
+ {
+  "id": "L710",
+  "verdict": "keep",
+  "evidence": "stale_pages.py page_verdict: splice.carry failure prints unknown and returns 2 before any open(args.write); no unlink of an existing OUT. Still true."
+ },
+ {
+  "id": "L712",
+  "verdict": "keep",
+  "evidence": "reference/repo-pages.md:104-107 (SKILL.md row 34 points there): stale_pages empties both blocks; post-publish check compares only designData; --write carries both (stale_pages.py splice.carry)."
+ },
+ {
+  "id": "L788",
+  "verdict": "keep",
+  "evidence": "page.test.mjs:8812 stillAfterTap clicks `label[for=o-id-k]` via DOM .click() after scrollBy; asserts scrollY unchanged. Cannot see a native focus scroll."
+ },
+ {
+  "id": "export-ruling-false-delete-text",
+  "verdict": "keep",
+  "evidence": "export_page.py:715-742 closed_sightings: was_ruling blocks delete until the copy row is plain closed (one export later); its docstring and waiting-data-in-repo.md:23 state no such delay."
+ },
+ {
+  "id": "missing-copy-mutant-passes",
+  "verdict": "keep",
+  "evidence": "export_page.py:1227 isdir guard still there; test_export_page.py:2109 asserts only verdict unknown and returncode 2, not the missing-copy wording. Mutant not re-run."
+ },
+ {
+  "id": "page-test-wait-refused",
+  "verdict": "unsure",
+  "evidence": "One-off incident on #2268 about a guard refusing wait forms. docs/notes/page-test-wait-refused.md has the same text; I could not read the guard's wait refusals on main to say if fixed."
+ },
+ {
+  "id": "L1157",
+  "verdict": "keep",
+  "evidence": "hooks/guard_paths.py:116-126: SPEC_DOC_EXTENSIONS (.md, .txt...) under spec/ are skipped by _in_test_dir, so spec/golden/out.md and spec/fixtures/expected.txt are not test paths. Still true."
+ },
+ {
+  "id": "hook-write-skips-sha-record",
+  "verdict": "keep",
+  "evidence": "install.ps1:1146-1148 writes settings-last-write.sha256 only in the installer; the post-merge hook body (Install-PostMergeHook ~225-330) has no sha256 write. Also a docs/notes file on main."
+ },
+ {
+  "id": "L1163",
+  "verdict": "delete",
+  "evidence": "t7/cli_identify.py missing on main (other repo). docs/decisions/mutation-report-scores-suites.md:76 already holds the same sentence word for word, so the note adds nothing."
+ }
+]

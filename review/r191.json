@@ -1,0 +1,98 @@
+[
+ {
+  "id": "L708",
+  "src": "old",
+  "text": "- send-bar-covers-rail: the fixed \"Send answers\" bar shows on the Status tab. When the page is scrolled, it can cover the rail's second row (skills/waiting-page/page.html `.bar`). Step: c136. Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L789",
+  "src": "old",
+  "text": "- send-bar-tall-covers-note: for 20 s after a Send, the send bar is 221px tall at 390 wide and 165px at 1280 (closeTimer). Scroll-padding-bottom stays 96px, so a focused note can sit under the bar. This predates lane note-always-open (skills/waiting-page/page.html) Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "send-to-page-writer-unguarded",
+  "src": "note",
+  "text": "- send-to-page-writer-unguarded: 12:08 CST Nov 13, gap (sighting): retro asked the owner a question that decision waiting-data-in-repo already answers, by send_message to the page writer (item 730), and the past-ruling guard did not read it. The guard reads replies, not sends to the page writer; this step covers it.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "session-end-keeps-dirty-untested",
+  "src": "note",
+  "text": "- session-end-keeps-dirty-untested: no test pins that the SessionEnd sweep keeps a dirty tree (it passes --deadline-seconds, which turns archive off; decision when-a-worktree-may-be-removed). Seen: 2026-12-02 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "session-start-literal-main",
+  "src": "note",
+  "text": "- session-start-literal-main: merge-flow-after-anthropic 17:03 CST Nov 12: Coordinator 17:01 CST Nov 12 (lane cloud-hooks-stale-copy): act 2 open, session_start.sh around lines 243-271 still reads a literal origin/main.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L841",
+  "src": "old",
+  "text": "- set-waiting-page-usage-exit: `layout.py set-waiting-page` with the wrong number of arguments exits 1, the code that also means \"already set\". Decision: session-tiers.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "seventh-sighting-voided",
+  "src": "note",
+  "text": "- seventh-sighting-voided: 03:08 CST Nov 13, seventh sighting, the opposite way: triage settled a lane question at 03:06 CST from decision scratchpad-owner without reading the step's own note, which held the coordinator's 16:45 CST Nov 12 settlement saying the opposite. The answer was voided at 03:07 CST (c5ac88c24). The past-ruling check should also read the step note of the step a question names.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1074",
+  "src": "old",
+  "text": "- shallow-only-copy-wording: in a shallow clone, the branch-delete refusal and the sweep's only-copy reason say \"not an ancestor\" or \"only copy\" when ancestry is unproven. The refusal fails closed, and the archive remedy loses nothing. Step: ste-changed-shallow-clone (shallow-clone ancestry reads unknown). Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "shared-allow-fetch-grep-gaps",
+  "src": "note",
+  "text": "- shared-allow-fetch-grep-gaps: The shared allow rules `Bash(git fetch *)` and `Bash(git grep *)` have two gaps no rule change closes. A fetch with a visible `+src:refs/heads/x` refspec moves a local branch with no ask. `git grep -O` runs a pager command. Not a debt until Claude hits either in normal work. Seen: 2026-12-02 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "shared-names-case-w-scope",
+  "src": "note",
+  "text": "- shared-names-case-w-scope: case (w) in test_shared_names.py tests _test_temp.sweep, not the role reader.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1142",
+  "src": "old",
+  "text": "- shell-line-capital-prose: command-in-item lowercases the command word, so capitalised prose with `;` (`Option A; Option B`) is refused, and the decision does not say so. Decision: act-in-place Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1141",
+  "src": "old",
+  "text": "- shell-line-no-arg-chain: command-in-item passes a chain of commands with no arguments (`whoami; hostname`, `pwd && whoami`, `date | sort`). Decision: act-in-place Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

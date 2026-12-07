@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L766",
+  "verdict": "keep",
+  "evidence": "Until 2026-11-23 passed. Read hooks/question_form.py EFFECT_TEXT (l530) used at _chat_question_hit l2093: Lose: span runs to end of desc, so a press after it is stripped."
+ },
+ {
+  "id": "L906",
+  "verdict": "keep",
+  "evidence": "Read hooks/question_form.py _chat_question_hit l2086: RECOMMENDED label plus WIDENS_MARK search on label+desc, no quote exemption, so a quoting option is still refused."
+ },
+ {
+  "id": "L918",
+  "verdict": "keep",
+  "evidence": "Read hooks/question_form.py OWNER_ACT l576-580: `'s merge(?=\\s*[^\\w\\s]...)` matches a hyphen after merge, so merge-queue is still read as an owner act."
+ },
+ {
+  "id": "label-words-keep-markup",
+  "verdict": "keep",
+  "evidence": "Read hooks/question_form.py _first_words l3017 and _QUESTION_LEAD l3006: only leading markup stripped, trailing `**` stays in the words."
+ },
+ {
+  "id": "layout-error-escapes-claims",
+  "verdict": "keep",
+  "evidence": "Read hooks/question_form.py _claims l2678-2687 (except ImportError only); lint/search_claims.py l746-753 calls layout.kinds() at import; lint/layout.py l42 LayoutError."
+ },
+ {
+  "id": "ps-bash-form-in-subexpression",
+  "verdict": "keep",
+  "evidence": "Read hooks/question_form.py _ps_bash_form l752-770: walk_quotes blanks all quoted text to `_`, including a $( ) inside a double-quoted string."
+ },
+ {
+  "id": "ps-brace-assignment-passes",
+  "verdict": "keep",
+  "evidence": "Read hooks/question_form.py PS_BASH_FORMS l485-488: assignment branch has (?!\\{[ \t]+[A-Za-z]), so `NAME={ word` is excluded and passes."
+ },
+ {
+  "id": "ps-unix-tools-outside-list",
+  "verdict": "keep",
+  "evidence": "Read hooks/question_form.py PS_BASH_FORMS l486 pipe list (head..less) lacks bash, sh, base64, nl, rev, column, paste; PS_BASH_CONTINUATION l492 is the only docker-style check."
+ },
+ {
+  "id": "span-delete-after-edit-verb",
+  "verdict": "keep",
+  "evidence": "Read hooks/question_form.py SPAN_EDIT_VERB l526 (find/edit, no delete) and _RUN_VERB l470 (no delete) at l869: earlier Find makes the span quoted, so it passes."
+ },
+ {
+  "id": "span-flag-prose-refused",
+  "verdict": "keep",
+  "evidence": "Read hooks/question_form.py _shell_line l745-748: CHAIN_COMMAND l517 matches any lowercase word, so `retry -n 3` after a non-edit verb is refused via SPAN_FLAG l513."
+ },
+ {
+  "id": "L1486",
+  "verdict": "keep",
+  "evidence": "Read hooks/reply_judge.py: the route block (l265-280) judges route cites only; no measured or weak-check read there. Gap in (v)(b) for measured cites remains. Until 11-25 passed."
+ },
+ {
+  "id": "audit-hold-cap-stop-untested",
+  "verdict": "keep",
+  "evidence": "Read hooks/reread_check.py AUDIT_HOLD_CAP_SECONDS l320 and hold end l426; tests: test_feedback_inbox HOLD_SPAWN is inside the cap; wave2 cap tests cover the checkpoint flag only."
+ }
+]

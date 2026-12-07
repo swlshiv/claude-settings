@@ -1,0 +1,98 @@
+[
+ {
+  "id": "L593",
+  "src": "old",
+  "text": "- refresh-gcm-prompt: GIT_TERMINAL_PROMPT=0 does not stop a Git Credential Manager window on Windows, so the refresh fetch may wait on one (settings.json SessionStart refresh). Decision: none Fix: none \u2014 needs a Windows run. Until: 2026-11-22",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "refusal-misquoted-no-override",
+  "src": "note",
+  "text": "- refusal-misquoted-no-override: A session told the owner \"no override lifts\" about an other-checkout refusal without re-reading the refusal, which offers `override`. No check is practical. The remedy is to quote the refusal's own last line. Decision: owner-override (the owner's typed override). Seen: 2026-12-03 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1845",
+  "src": "old",
+  "text": "- refusal-raised-not-swept: state/refusals-raised is not swept, so a resumed session keeps its pairs and a repeat of one stays silent. Decision: refusals-reach-the-owner (a refused tool call reaches the owner).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1198",
+  "src": "old",
+  "text": "- repo-dir-var-unexpanded: `-C \"$HOME/x\"` is not expanded (only `~` is), so the merge is denied. Decision: merge-confirm-repo",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L250",
+  "src": "old",
+  "text": "- repo-home-backtick-then-comma: a repo home of a backtick, then a comma, still blocks as malformed, because unwrap runs before the comma strip. Ruling homes behave the same. Decision: owner-feedback-inbox. Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "repo-key-lowercase-untested",
+  "src": "note",
+  "text": "- repo-key-lowercase-untested: PR 4067 (CI wait part 2), finding F6 (nit): no case covers `repo_key` lower-casing. Seen: 2026-11-29 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2203",
+  "src": "old",
+  "text": "- report-guard-cost-bounds: the report_guard and local_time rows in haiku-prompt-hooks are upper bounds for some paths (the peer-message window, the keyword grants, and the gates), so exact counts for those paths are not pinned. Decision: haiku-prompt-hooks.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "republish-after-3264",
+  "src": "note",
+  "text": "- republish-after-3264: 16:28 CST Nov 13 (coordinator 16:27, reviewer round 1 on #3264, head 85824b473): owner question: the new holdsLane flag is in itemFields but never drawn, against decision item-field-rendered. Posted as page item 773 (a: amend the decision, recommended by the coordinator; b: separate machine-flags list). The lane builds as is. TRIAGE OWES: after #3264 merges, republish the live page, or each lane-wait card shows \"carries a field the page does not draw\". Lane's read, unchecked by triage.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "required-check-skip-reads-green",
+  "src": "note",
+  "text": "- required-check-skip-reads-green: A required check other than all-jobs-passed that only skipped reads green by design; docs-only PRs need that. No repo names one today.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1319",
+  "src": "old",
+  "text": "- rerun-in-flight-mixed-unknown: the unknown detail can hold a cancelled run and a re-run in flight. Then `red_base` says to wait for the re-run, but the cancelled run stays UNKNOWN after the re-run ends green. Wording only; the merge still refuses. Decision: no-merge-onto-red-main Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1816",
+  "src": "old",
+  "text": "- resolver-heredoc-rescan-cost: the resolver reads each heredoc body alone, so it runs about 10 times slower than main on a long body. A 3000-line body takes 0.032 s against 0.003 s, and a 10k-line script 0.19 s against 0.023 s. The whole frozen check is 5 to 10 percent slower. Eight thousand lines of unclosed `cat <<E` headers take 4.1 s against 0.5 s on main (`_heredoc_end`), which is not a shape Claude writes. Decision: frozen-path-resolves-shell-vars. Fix: none \u2014 the cost is small beside a hook call. Until: 2026-11-22.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1905",
+  "src": "old",
+  "text": "- resolver-merge-code-test-gap: two mutants of the merge's new code survive the frozen cases: `cmd = str(src)` at the start of `_resolve_into`, and cutting the output marks from the straightened text. Cases to add: ``Write-Host \u2018a \"b\u2019; $D = \"T\"; Set-Content $D x`` refuses, and ``$D = \u2018T\u2019; Set-Content \u2018$D\u2019 y`` allows (PowerShell does not expand a smart single-quoted `$D`). Decision: frozen-path-resolves-shell-vars. Fix: none \u2014 a test-author adds them in a docs-and-tests PR. Until: 2026-11-22.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

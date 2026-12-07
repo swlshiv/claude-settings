@@ -1,0 +1,135 @@
+[
+ {
+  "id": "verdict-log-create-unpinned",
+  "src": "note",
+  "text": "- verdict-log-create-unpinned: PR 4367 (the mutation-names check), round 1 review at head b4151b484a. The Linux step of `.github/workflows/lane-touched-tests.yml` has a line that creates the verdict log empty: `: > \"$VERDICT_LOG\"`. No test pins that line. Input: a shard whose only file is `hooks/test_mutate_shared.py` runs bare, with no verdict header, because its name holds `mutate`, the word that `HANG_DEFAULT_SKIP` sets in `bin/ci-job` (line 199). Harm: without the line, the names check reads a missing log and exits 1 on a clean draft. A later edit can delete the line, and no test catches it. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   ".github/workflows/lane-touched-tests.yml",
+   "hooks/test_mutate_shared.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2081",
+  "src": "old",
+  "text": "- scratchpad-mv-rm-rewrite-empty: agent A's one call `rm -f D/x.tmp; echo ... > D/x.tmp; mv D/x.tmp D/x.py` leaves x.py with an empty record, so another agent's run of x.py passes. `writer_after` in hooks/guard.py reads a removed source as only moved, never written again in the same call. The round-2 reviewer of branch spo-r3-cases reports it on main too. Decision: scratchpad-owner (an agent runs only its own read copy of a scratchpad file, and never overwrites another agent's).",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [
+   "D/x.py"
+  ],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1650",
+  "src": "old",
+  "text": "- stale010-top-folder-typo: a cite with a typo in its top folder, such as `(hook/guard.py fn)` or `(Lint/x.py fn)`, passes STALE010 (lint/stale_cites.py `in_tracked_top`). STALE003 is silent on it too. A cite into another repo whose top folder matches one here still fires. Coordinator pick, 2026-11-08 08:43 CST, process-only: reuse STALE003's top-folder test. Round 1 of #2063. Decision: record-cites-live-code (claims about code cite live code names). Fix: none \u2014 the test cannot tell a typo folder from another repo's cite, and STALE003 has the same gap. Until: 2026-11-21. <!-- ste-disable-line STALE010 -->",
+  "paths_on_main": [
+   "lint/stale_cites.py"
+  ],
+  "paths_missing": [
+   "Lint/x.py",
+   "hook/guard.py"
+  ],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1276",
+  "src": "old",
+  "text": "- all-jobs-passed-run-both-untested: no case in actions/all-jobs-passed/test_action.sh shows that run.sh still runs wiring.sh after a failed check.sh. A run.sh that stops early still fails the job; only the wiring message is lost until the next run. Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [
+   "actions/all-jobs-passed/test_action.sh"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1277",
+  "src": "old",
+  "text": "- all-jobs-passed-action-path-inline: actions/all-jobs-passed/action.yml runs `bash \"${{ github.action_path }}/run.sh\"`, the same form main used for check.sh. github.action_path is not caller input. Whether zizmor flags it is unmeasured here; CI runs zizmor on actions/. Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [
+   "actions/all-jobs-passed/action.yml"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L2211",
+  "src": "old",
+  "text": "- scope-skips-map-omits-sweep: actions/all-jobs-passed/check.sh passes a skipped checks-macos when scope output sweep is \"true\" and the scope-skips map lists only checks_macos. It reads the listed flags only. Only the lint scope_skips_problems (lint/all_jobs_passed_rules.py) stops a map that omits sweep. Unlikely in normal work: the map is one input beside the job-level if, and the lint compares them. Decision: none. Fix: none \u2014 rare and harmless. Until: 2026-11-28",
+  "paths_on_main": [
+   "actions/all-jobs-passed/check.sh",
+   "lint/all_jobs_passed_rules.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1081",
+  "src": "old",
+  "text": "- ci-alarm-greener-conclusions: alarm.sh reds only failure, timed_out and startup_failure (actions/ci-alarm/alarm.sh). merge.py base_state also reds action_required, stale and any other conclusion but success, skipped, neutral and cancelled (merge/merge.py), so the alarm reads greener than the merge brake. Decision: no-merge-onto-red-main. Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [
+   "actions/ci-alarm/alarm.sh",
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1082",
+  "src": "old",
+  "text": "- ci-alarm-run-window: alarm.sh reads 100 runs (`--limit 100`, actions/ci-alarm/alarm.sh) and merge.py base_state reads 50 (`per_page: 50`, merge/merge.py). On a busy repo an old red schedule run can fall off the page and go unjudged. Decision: no-merge-onto-red-main. Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [
+   "actions/ci-alarm/alarm.sh",
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1083",
+  "src": "old",
+  "text": "- ci-alarm-same-second-tie: merge/merge.py base_state judges \"newer\" by list position, actions/ci-alarm/alarm.sh by strict createdAt. On a same-second tie the merge tool can clear a red run and the alarm opens an issue, so the alarm is the stricter side. Decision: no-merge-onto-red-main. Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [
+   "actions/ci-alarm/alarm.sh",
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1084",
+  "src": "old",
+  "text": "- ci-alarm-unknown-is-quiet: a failed alarm read or issue write prints `unknown` and a `::warning::` only, and exits 0 (actions/ci-alarm/alarm.sh, actions/ci-alarm/issue.sh), so a mis-permissioned or failing alarm opens no issue and no red job. Decision: no-merge-onto-red-main. Fix: none \u2014 owner decides. Until: 2026-11-19",
+  "paths_on_main": [
+   "actions/ci-alarm/alarm.sh",
+   "actions/ci-alarm/issue.sh"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1085",
+  "src": "old",
+  "text": "- ci-cancelled-red-run-cleared: a cancelled run with a red job (one job failed, then the run was cancelled) is red. A newer success run that passed every job name can clear it across groups, as it clears a failed run. actions/ci-alarm/alarm.sh never judges cancelled runs, so only the merge tool sees it (merge/merge.py base_state). Decision: no-merge-onto-red-main. Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [
+   "actions/ci-alarm/alarm.sh",
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1086",
+  "src": "old",
+  "text": "- ci-clear-compares-job-names: the cross-group clear in merge/merge.py base_state and actions/ci-alarm/alarm.sh compares job names and conclusions, not steps. A same-named job that skips a step in one event could clear the other event's failed run. Not reachable in this repo's checks.yml; other repos unmeasured. Decision: no-merge-onto-red-main. Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [
+   "actions/ci-alarm/alarm.sh",
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

@@ -1,0 +1,5 @@
+[
+{"id":"L1961","final":"keep","reason":"Re-read install.sh on main: line 184 gates under_temp on CLOUD, lines 202,206,224,230 call it ungated. Still true."},
+{"id":"L845","final":"keep","reason":"janitor/agent_end_reap.py:167 on main still has bare 'except OSError' in _log_lock (l.148). Still true."},
+{"id":"L1259","final":"keep","reason":"install.test.ps1:348 on main still has the catch with the misleading lockfail1 text. Still true."}
+]

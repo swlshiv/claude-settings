@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L578",
+  "verdict": "keep",
+  "evidence": "checks.yml step 'Install bin eol test, Windows PowerShell 5.1' still has timeout-minutes: 3; docs/decisions/ci-job-caps.md has only whole-job pointer-windows rows. Still unmeasured."
+ },
+ {
+  "id": "checks-hooks-lint-prose",
+  "verdict": "delete-obsolete",
+  "evidence": "'read the lints' is gone from checks.yml and docs/decisions/push-skip-on-proven-tree.md (git grep: no hit); checks.yml checks-hooks now has a records_only job-level if."
+ },
+ {
+  "id": "ci-wake-arm-rows-widen-mac",
+  "verdict": "keep",
+  "evidence": "hooks/test_guard.py:498-500 rows busy_outputs/job_tree/report still use family == 'merge'; checks.yml:2353 macOS slice step exists; no measure found."
+ },
+ {
+  "id": "fixture-suite-no-if-every-run",
+  "verdict": "keep",
+  "evidence": "checks.yml 'Guard-set list fixture suite' now has only records_only_skip != 'true' (no code gate); still runs on docs-only PRs, unlike 'Guard-set lists' (code == true)."
+ },
+ {
+  "id": "guard-beat-suite-ci-time",
+  "verdict": "keep",
+  "evidence": "checks.yml 'Guard progress beat suite' still timeout-minutes: 8 (10 CI runs 188-306 s); hooks/test_guard_beat.py:779-831 hangup cases present. Watch item remains."
+ },
+ {
+  "id": "hang-wrap-bare-exit-124",
+  "verdict": "keep",
+  "evidence": "lint/test_lane_touched_fetch.py:1203-1217 pins 124 only for the wrapped file (STUB_HANG_FILE in verdict stub); no case runs a bare file to exit 124; lane-touched-tests.yml:195 branch unpinned."
+ },
+ {
+  "id": "hang-wrap-empty-skip-unpinned",
+  "verdict": "keep",
+  "evidence": "lane-touched-tests.yml:172 fails on empty skip; lint/test_lane_touched_fetch.py sets skip only to 'zzskip' or real value (:267, :1232-1248); no empty-skip case."
+ },
+ {
+  "id": "mutate-shared-no-windows-job",
+  "verdict": "keep",
+  "evidence": "checks.yml:1404 runs hooks/test_mutate_shared.py in checks-rest (ubuntu-latest); SafeNameTests mocks os.name (:469+); lint/test_windows_split.py:220 maps it (None, None); no Windows job."
+ },
+ {
+  "id": "pointer-windows-5s-pin-flake",
+  "verdict": "keep",
+  "evidence": "install-no-gap.test.ps1:929 still pins MaxWindowSeconds -le 5; checks.yml pointer-windows job (:2158) still runs it; no measurement or change found."
+ },
+ {
+  "id": "stale-merge-ref-ready-red",
+  "verdict": "delete-obsolete",
+  "evidence": "hooks/guard.py:308 ready-mcp-mark-guard now needs a passed 'merge --ready' on the head; docs/decisions/merge-needs-current-base.md accepts residual base gap; --ready merges main in."
+ },
+ {
+  "id": "touched-cap-report-guard-set",
+  "verdict": "delete-obsolete",
+  "evidence": "lane-touched-tests.yml 'run' job has no cap now (owner 102a, docs/decisions/ci-job-caps.md:100); the 30 min cut and 60 min provisional cap it describes are gone; row 73 holds 31.7."
+ },
+ {
+  "id": "touched-env-export-unpinned",
+  "verdict": "keep",
+  "evidence": "lane-touched-tests.yml:259-271 still has the ^[0-9]+/[0-9]+$ and GUARD_SHARD-only refusals; git grep of tests/lint for 'no export for'/'not a shard value' finds none."
+ }
+]

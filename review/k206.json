@@ -1,0 +1,5 @@
+[
+{"id":"L649","final":"keep","reason":"Checked: page.html:3457 `DW = drawn > 0 ? drawn : FIT_W` (FIT_W=390 at 3445); Infinity passes, NaN/0/negative fall back. Still true."},
+{"id":"L1455","final":"keep","reason":"Checked: page.html:2720 NO_FALLBACK has \"invalid\"; notifyClaude (2722-2740) returns the code on it and never rewrites waiting.thread. Still true."},
+{"id":"waits-floor-pointer-unpinned","final":"keep","reason":"Checked: PRE_FLOOR in test_merge.py only at 35096 (closed PR 23), 35152, 35183 (drafts); no fixture holds both. Still true."}
+]

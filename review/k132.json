@@ -1,0 +1,6 @@
+[
+{"id":"L1043","final":"delete","reason":"hooks/prose_judge.py:64 says never refuse for a Kind line; test_prose_judge.py case g (lines 514-524) pins both the add-section and fold parts. Fixed."},
+{"id":"cdvar-glob-cd-stays","final":"keep","reason":"hooks/guard_core.py has only expanduser/expandvars (1561,1938,2147), no glob expansion, so the note's glob gap still stands."},
+{"id":"check-tail-scope","final":"keep","reason":"hooks/guard_stream.py:252 CHECK_COMMANDS is only ci-job; ste-changed appears nowhere in it; _is_lint_file (371) scopes to lint scripts."},
+{"id":"L732","final":"keep","reason":"install.sh:89-91 reads config remote.origin.url raw and requires origin_matches_repo, so an insteadOf alias origin still fails the match."}
+]

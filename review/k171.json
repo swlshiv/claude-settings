@@ -1,0 +1,8 @@
+[
+ {"id":"mutation-budget-600-measure","final":"delete","reason":"Refute failed: decision mutation-ci-report-and-replay.md l.45-54 has budget 1800 s, 3 runs of 10 of 10 mutants, 905 s serial figure; mutate_guard.py l.5561 timeout=3600."},
+ {"id":"mutation-lint-unknown-unliftable","final":"delete","reason":"Refute failed: merge/merge.py l.5065 runs mutate when liftable and unknown_ok; l.5120 returns 0 on a lifted unknown, so a case lifts."},
+ {"id":"L800","final":"delete","reason":"Refute failed: agents/builder.md pins model sonnet; settings.json l.4 sets CLAUDE_CODE_SUBAGENT_MODEL; agent-model-cap.md l.157 names the incident as fixed."},
+ {"id":"mutate-merge-substring-anchor","final":"keep","reason":"Checked: hooks/mutate_guard.py l.5871 only tests `old not in sources[target]`; no uniqueness or substring report. Still true."},
+ {"id":"L977","final":"keep","reason":"Checked: lint/layout.py artifact_id compares the last path segment only; differing ids across forms are unmeasured. Still true."},
+ {"id":"L785","final":"keep","reason":"Checked: hooks/feedback_guard.py _proves needs key n == n via _writes_n; a write with no n proves no send. Still true."}
+]

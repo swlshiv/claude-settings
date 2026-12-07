@@ -1,0 +1,14 @@
+[
+ {"id":"failed-read-test-parallel-flake","verdict":"keep","evidence":"janitor/test_sweep.py:6300 test_a_failed_read_keeps_every_tree_and_removes_none still exists; note says cause unverified, no fix or measure found on main."},
+ {"id":"junction-case-fakes-is-link","verdict":"keep","evidence":"janitor/test_sweep.py:12567-12576 still patches sweep.is_link via mock.patch.object; sweep.py:3983 _is_symlink_or_junction reads st_reparse_tag; no lstat fixture."},
+ {"id":"sweep-and-copies-skip-windows","verdict":"keep","evidence":"janitor/test_sweep.py still has Windows skips (46 skipIf lines, 678 tests); lint/test_find_copies.py 4 skipIf of 86 tests; draft_idle_pass at sweep.py:4858. Counts are dated."},
+ {"id":"sweep-cli-tests-flake","verdict":"keep","evidence":"janitor/test_sweep.py:3059 and :3072 still run sweep.py as a subprocess with timeout=20 (lines 3067, 3082); cause still unmeasured."},
+ {"id":"temp-module-skips-win-jobs","verdict":"keep","evidence":".github/scripts/ci-scope.sh:91 maps lint/_test_temp.py to $W $X only; M=checks_windows_merge, Z=checks_windows_sweep, R=checks_windows_rest (line 61) are not set."},
+ {"id":"L1577","verdict":"keep","evidence":"lint/report_guard.py _claim at :2814 and cannot_lines at :3023 still exist; no linear rewrite found on main. Until 2026-11-21 has passed; measure still stands, not re-timed."},
+ {"id":"L1613","verdict":"keep","evidence":"Ran main's report_guard.cannot_lines: \"I don't have access to GitHub.\" and \"I have no access to GitHub.\" both return []; _window_act (report_guard.py:2785) needs a verb. Part about CANNOT_FORMS is stale (ACCESS_FORMS now has it)."},
+ {"id":"L1616","verdict":"keep","evidence":"lint/_clause.py:221 WRITER_BEFORE_RE allows only _ADV between I/we and the check word; ran it: \"I have \" does not match. No have/has/had support."},
+ {"id":"L1618","verdict":"keep","evidence":"lint/_clause.py:119 CALL_SUBJECTS = (tool, hook, check, command, remote) and :230 _CALL_SUBJECT_RE unchanged; note records this as ruled scope."},
+ {"id":"L849","verdict":"keep","evidence":"lint/_test_git.py:24-27 catches ValueError and sets count=0; _test_git.sh:9 resets non-numeric to 0; presets silently dropped. Still true, rare and harmless."},
+ {"id":"L1438","verdict":"keep","evidence":"lint/_transcript.py:379 last_incoming_index adds send_targets(use) with no failed_tool_use_ids filter; a failed send still counts toward an ack."},
+ {"id":"L1439","verdict":"keep","evidence":"lint/_transcript.py:183-194 failed_tool_use_ids still sets no_success per record and applies it to every tool_result in the record (tool_results(r))."}
+]

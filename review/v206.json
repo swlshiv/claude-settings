@@ -1,0 +1,14 @@
+[
+{"id":"L649","verdict":"keep","evidence":"page.html fitFrame: `drawn > 0 ? drawn : FIT_W` (FIT_W=390); Infinity passes the >0 test, NaN/0/negative/missing fall back. Still as noted."},
+{"id":"L650","verdict":"keep","evidence":"page.html fitFrame key = slug|focus(|state); drawn (DW) not in key; FIT[m.key] shared in message handler. Still true."},
+{"id":"L642","verdict":"keep","evidence":"page.html optCard sfx=it.id+\"-\"+o.key, tr id \"t-\"+sfx; title id \"t-\"+it.id (lines 1820, 2062). Namespace overlap remains."},
+{"id":"L640","verdict":"keep","evidence":"page.html openDesign(slug,..) uses dList.findIndex(d=>d.slug===slug), first match; still the by-slug path (tab D opens \"\")."},
+{"id":"L643","verdict":"keep","evidence":"page.html:464 `.dsh-head .btn { border-color: color-mix(in srgb, var(--on-hdr) 50%, transparent) }`; unchanged, brand-colour contrast claim not re-measured."},
+{"id":"L675","verdict":"keep","evidence":"page.html stageFrame key = d.slug|state|d.label; label in key, so Designs tab and option View build separate frames; old STAGE frames never removed."},
+{"id":"L674","verdict":"keep","evidence":"page.html openShown: no exact or unique match opens nothing (comment: never a wrong design); stale preview button still does nothing."},
+{"id":"waiting-tests-fail-in-suite","verdict":"unsure","evidence":"Note file docs/notes/waiting-tests-fail-in-suite.md exists on main; claim needs a full-suite run, which I could not do (read-only, unmeasured)."},
+{"id":"L648","verdict":"keep","evidence":"page.html designsOf maps option designs to {slug,label:o.label}; designTitle = d.label (+state); head shows no option letter for no-designs items."},
+{"id":"waits-floor-pointer-unpinned","verdict":"keep","evidence":"merge/test_merge.py:35094-35096 adds closed PR 23 with PRE_FLOOR pointer, no draft; drafts 21/22 (35152,35183) sit in separate tests. Combined fixture still absent (test names drifted)."},
+{"id":"L1453","verdict":"keep","evidence":"page.html notifyClaude (2722-2740): rejected stored thread not in NO_FALLBACK (upstream_error) falls straight to a new anchored send, no delay. Owner decision open."},
+{"id":"L1455","verdict":"keep","evidence":"page.html:2720 NO_FALLBACK includes \"invalid\"; notifyClaude returns the code and never replaces the stored waiting.thread. Still true."}
+]

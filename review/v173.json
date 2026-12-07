@@ -1,0 +1,14 @@
+[
+{"id":"L1927","verdict":"delete-obsolete","evidence":"Its decision push-needs-review-log (renamed from push-needs-review-record) and the push review-log guard are gone from main: no such file in docs/decisions, no hook names it (git grep empty)."},
+{"id":"L1929","verdict":"delete-obsolete","evidence":"Same: decision push-needs-review-log and its push guard are absent on main (docs/decisions, hooks grep empty), so a missing PowerShell create case tests nothing."},
+{"id":"pick-first-red-job-read","verdict":"delete-obsolete","evidence":"Both picks shipped: merge/merge.py has run-state; decision ci-wait-reads-run-status.md lines 22 and 51-52 build the failed-job wake and per-job PR comments in checks.yml."},
+{"id":"pick-guard-inactive-writer","verdict":"delete-obsolete","evidence":"lint/report_guard.py question_problem (~1909) and lint/_transcript.py inactive_tool_use_ids (566) count a send failing session_inactive as meeting the duty; an items write also counts."},
+{"id":"pictured-items-why-dropped","verdict":"keep","evidence":"skills/waiting-page/export_page.py:849 calls page_check.pictured_items(...)[0], dropping why (page_check.py:66); an import failure gives [] so the no-page case prints no line."},
+{"id":"pin-link-fail-prints-no-line","verdict":"keep","evidence":"bin/ci-job pinned_python (1015): OSError on link returns None,None (1033-1034); local_python_version None returns None,None (1037-1038). Line numbers moved; behaviour holds."},
+{"id":"L1781","verdict":"keep","evidence":"bin/ste-changed pin_report (90-125) flags drift for newer/off-main/shallow pins, and line 153 exits 0 when note is set; decisions/action-pins-follow-sessions.md has no newer/shallow text."},
+{"id":"L1707","verdict":"keep","evidence":"Commit 60a5e9fba is on main; its message says stale test class d. Commit f8aaeb61d (the pin it re-pointed) is also on main. Immutable commit text; note records the class."},
+{"id":"pin-tree-moving-ref-retro","verdict":"unsure","evidence":"bin/ci-job pin_tree (505) and pinned_file (533) take a sha only, as the note says. But no moving-ref pin exists on main (SHA_PIN, .github grep empty); cannot tell if the 714 b plan lives."},
+{"id":"pipe-record-pwsh-gap","verdict":"keep","evidence":"docs/decisions/pipe-hides-git-failure.md:5 says Bash or PowerShell; tests/guard/s43850-pipe-hides-git-failure.py has no PowerShell case; guard_stream.py:1130 reason says set -o pipefail."},
+{"id":"piped-shell-scope","verdict":"unsure","evidence":"No piped-shell debt file in docs/debts on main. guard_core.py:974 _PIPED_SHELL now covers heredoc into xargs/shell; could not find the print > f; sh f form or confirm the bypass remains."},
+{"id":"pipx-found-on-windows-path","verdict":"keep","evidence":"bin/ci-job:643-644 still returns unknown 'tool missing: pipx' on shutil.which miss; note's 'unchanged' claim is now stale (file changed since 24ec5e791c), cause on other hosts still unmeasured."}
+]

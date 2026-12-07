@@ -1,0 +1,6 @@
+[
+{"id":"stale-drafts-reads-live-steps","final":"delete","reason":"Read origin/main build.py stale_drafts (l.1641): uses lanes={liveRows}/work and draft_table; no liveSteps read. Cause gone."},
+{"id":"L1217","final":"keep","reason":"build.py l.152 still says about six git processes; l.112 and l.1293 say the mockup check adds up to four. Holds."},
+{"id":"L961","final":"keep","reason":"build.py CLAIM (l.1931): optional year group is any \four digits after day, so 'Nov 1 1830' reads as year 1830. Holds."},
+{"id":"L1079","final":"keep","reason":"page.test.mjs:4134-4148 accepts disabled or enabled Send ask; no test of Send ask position or Copy ask hidden after Undo. Holds."}
+]

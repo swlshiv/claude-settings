@@ -1,0 +1,14 @@
+[
+{"id":"prior-work-heredoc-counts-run","verdict":"keep","evidence":"lint/search_claims.py _shell_searches (line 358) cuts with guard_core.split_segments and never strips heredoc bodies; no heredoc case in lint/test_item_search.py or tests/guard/s43860."},
+{"id":"prior-work-pr-words-whole-cmd","verdict":"keep","evidence":"lint/search_claims.py _shell_searches builds words_of(\" \".join(hit)) for PR listings; _mcp_pr_search uses words_of(json text). spawn-searches-existing-builds Known holes lists it."},
+{"id":"unreadable-store-untested","verdict":"keep","evidence":"search_stores (lint/search_claims.py:861) has an unreadable arm; no 'unreadable' in lint/test_item_search.py or tests/guard/s43860-search-claim-send.py on main."},
+{"id":"L1482","verdict":"delete","evidence":"lint/stale_cites.py judge_paragraph checks any(n in added for n in range(top, bottom+1)), so an edit to a middle row of a wrapped sentence is now examined."},
+{"id":"L1483","verdict":"keep","evidence":"lint/stale_cites.py sentences() splits only on SENTENCE_END punctuation (line 927); an unpunctuated run of rows stays one sentence."},
+{"id":"L1498","verdict":"delete","evidence":"lint/stale_cites.py read_diff raises BaseUnknown only when resolves(head) and cut_base(base, head); a resolvable base with a git failure now reaches main's UNKNOWN exit 2, not the base message."},
+{"id":"L1499","verdict":"delete","evidence":"lint/stale_cites.py scan: claim_states runs outside the try (its docstring says so, exit 2); try wraps only claim_lines+report with a deliberate except. Cited lines 1020-1023 gone."},
+{"id":"L1510","verdict":"keep","evidence":"lint/stale_cites.py cut_row cuts by len(row) characters (NAMED_ROW_CHARS=200), named_excerpt limit 40; bytes are not bounded per row. Still as noted."},
+{"id":"L1648","verdict":"keep","evidence":"lint/stale_cites.py dead_name_cites skips a path failing FILE_CITE (^[^/]+...); RUN accepts a leading slash so `/lint/x.py` matches then fails FILE_CITE, silent."},
+{"id":"L1649","verdict":"keep","evidence":"lint/stale_cites.py python_cites reads only PAIR_RES (`f` `n`, (f n)) and NODE_RE per line; `n` in `f`, `f:1` `n` and two-line cites match none."},
+{"id":"L1652","verdict":"keep","evidence":"lint/stale_cites.py dead_name_cites skips a cite unless in_tracked_top at head or history_tops; a never-tracked folder stays silent. history_tops still one git log."},
+{"id":"L1653","verdict":"keep","evidence":"lint/stale_cites.py history_tops uses one git log of head, short on a shallow clone; .github/workflows/checks.yml uses fetch-depth: 0 as the note says."}
+]

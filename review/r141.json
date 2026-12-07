@@ -1,0 +1,98 @@
+[
+ {
+  "id": "L779",
+  "src": "old",
+  "text": "- designer-worktree-auto-removed: a designer that writes only to the scratchpad leaves its worktree unchanged, so the harness removes it at the end of the run. Guard `worktree-home` then refuses a resume, and each fix round needs a fresh designer (lane d4-designer-critique). Decision: none. Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "desktop-cannot-reach-cloud",
+  "src": "note",
+  "text": "- desktop-cannot-reach-cloud: a local desktop session cannot reach the cloud coordinator (send_message: not found; SendMessage refused by guard sendmessage-session-id); its results come back only by owner paste.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "desktop-lane-effort-unpinned",
+  "src": "note",
+  "text": "- desktop-lane-effort-unpinned: (#2566) on main and on #2566, mcp__ccd_session__start_session with tag cs-build:lane and `/effort high` is allowed; the lane-effort rule (owner 13:19 CST, item 495 a, effort medium) reads only create_session. Pre-existing, not #2566. Candidate debt: a desktop lane start can run at high effort by mistake.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L494",
+  "src": "old",
+  "text": "- detached-launch-heredoc-blind: an & job inside bash <<EOF is not seen, because the rule drops each heredoc body first. Decision: detached-launch-refused Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "drain-count-rest-baseline",
+  "src": "note",
+  "text": "- drain-count-rest-baseline: 18:09 CST Nov 13 (consultant; the owner said \"yes?\" at 18:08 to its offer; if it was a question, the consultant tells triage): add to each batch review, read from the GitHub REST API, not a search (rule verification-counts-from-rest): open PRs (draft and ready), and PRs closed and merged since the last review. Baseline 16:06 CST: 535 open (a search count, not confirmed by REST), 3 not draft; 98 closed and 31 merged since 00:00 CST Nov 13. First REST read is owed at the next review.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "duo-reuse-matches-substring",
+  "src": "note",
+  "text": "- duo-reuse-matches-substring: Review finding F8, pre-existing. `bin/sim-test` reuses the first booted device whose name contains `iPhone Duo`, which also matches `iPhone Duo 2`. Kept as a note: the match only chooses between the two Duos, which the duo role already allows, and the reuse path takes no lease by design. Seen: 2026-11-25 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "duo-take-needs-both-names",
+  "src": "note",
+  "text": "- duo-take-needs-both-names: Review finding F3. A duo take refuses when either Duo name is missing, so a missing `iPhone Duo 2` blocks slot 1 (`bin/sim-lease`, `resolve`). No test pins it. Seen: 2026-11-25 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L54",
+  "src": "old",
+  "text": "- dw-log-write-failures-silent: a lost decision-watch log write is silent (empty catch), a read error resets the log, and $.fs.write atomicity is unverified (mods/decision-watch) Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L55",
+  "src": "old",
+  "text": "- dw-notice-lead-space-lost: the decision-watch log folds whitespace, losing leading whitespace of a notice; no notice starts with whitespace today (mods/decision-watch) Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L56",
+  "src": "old",
+  "text": "- dw-slash-cache-hit-reads-clean: a repeat /dw after a FLAG prints 'nothing to say' like a clean turn; Stops seen is capped at 500 (mods/decision-watch) Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L57",
+  "src": "old",
+  "text": "- dw-slot-timers-unmeasured: decision-watch slot timers sum to about 168 s, computed not measured; a timer frees the slot but does not kill the child (mods/decision-watch) Fix: none \u2014 needs the Mac. Until: 2026-11-22",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "end-measure-wave1-steps-lost",
+  "src": "note",
+  "text": "- end-measure-wave1-steps-lost: the Windows lane lint end measures of 2026-12-05 and 2026-12-06 kept no per-step progress lines, so wave 1's per-step times (about 78 min in the second run, 5429.9 s in all, UNKNOWN) are lost and no slow step is named; a rerun should keep the verdict log of every step. Seen: 2026-12-06 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

@@ -1,0 +1,8 @@
+[
+ {"id":"review-family-3185-handed","final":"keep","reason":"Items 2 and 3 unverified: no past-head stderr line found; README.md:179 still says exit 1 when live head differs and omits fix-check. Items 1, 4 look fixed."},
+ {"id":"wide-plain-copy-unpinned","final":"delete","reason":"No WIDE symbol in merge/ on main; merge.py 3974 area is unrelated and the != PASS sites (7535-9917) are different checks; mutant site gone."},
+ {"id":"L2220","final":"delete","reason":"test_lane_lint.py:6962 MergedLintTree docstring now says HEAD is a commit on the merge; lanes-run-no-full-ci-job.md has no 'one ls-tree and head-only lint' cost text."},
+ {"id":"rerun-line-tests-pin-little","final":"keep","reason":"test_merge.py:17045 still bare assertTrue(RERUN_REMEDY); 'Cancelled beside' appears only in merge.py:5931, in no test."},
+ {"id":"revert-remedy-push-refused","final":"keep","reason":"merge.py:3054 revert cmd ends 'git push origin {branch}' with no draft step; guard.py:297,3357 ready-pr-push still denies such pushes."},
+ {"id":"train-scope-all-unused","final":"keep","reason":"cross_measure callers merge.py:4966 (default lane) and 6246 (PRE_READY_CLASH_SCOPE ready); none passes scope='all'."}
+]

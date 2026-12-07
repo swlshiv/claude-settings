@@ -1,0 +1,5 @@
+[
+ {"id":"L2216","final":"keep","reason":"hooks/stall_watch.py:1350 reads shell_calls(keep_quoted=True); a quoted bash -c body stays one word (unquoted, line 1169), so the ready call is missed. Still true."},
+ {"id":"L1117","final":"keep","reason":"merge/merge.py:6146 stale_page_remedy still says 'this base claims nothing for'; called at 6113 and 7117. Wording unchanged, still true."},
+ {"id":"L40","final":"keep","reason":"lint/rule_mechanisms.json:456 maps speak-cite-id-plus-gloss only to lint/report_guard.py; lint/ has no gloss check for decisions or debts (check_artifact_cites, stale_cites differ)."}
+]

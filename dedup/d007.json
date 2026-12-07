@@ -1,0 +1,4 @@
+[
+ {"id": "ci-monitor-fixture-closed", "final": "keep", "keeper": "", "reason": "Distinct: unmeasured closed ci-monitor frame shape and mid-prompt grant; not the unlisted child-session-event tag."},
+ {"id": "frame-keyword-line-grant", "final": "keep", "keeper": "", "reason": "Distinct: child-session-event missing from NOTICE_FRAMES lets an override line grant; different cause and fix."}
+]

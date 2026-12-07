@@ -1,0 +1,14 @@
+[
+{"id":"spsm-silent-fail-closed","verdict":"keep","evidence":"hooks/session_start.sh ~757-770: Stop-hook patch does mktemp, cp -p, awk, mv -f chained with && and rm -f on failure, silent; still the code."},
+{"id":"spsm-symlink-follow","verdict":"keep","evidence":"hooks/session_start.sh ~746: guard uses [ -f ] and [ -w ] (follow symlinks) and the patch ends with mv -f, which replaces a symlink."},
+{"id":"L1986","verdict":"delete","evidence":"origin/stable exists on main; docs/decisions/stable-fallback-warn.md says PR 2819 (act 1) merged 2026-11-13, so the act-order hazard is past. Warn text remains only for a missing stable."},
+{"id":"L2001","verdict":"keep","evidence":".github/workflows/stable.yml lines 22-23 (moved from 19-20) still claim a skipped job never enters the group; no record or test on main measures it."},
+{"id":"L2000","verdict":"keep","evidence":"lint/test_stable_workflow.py job_concurrency (l.48) and test_concurrency_is_on_the_move_job (l.118) assert only the key exists; no assertion on group stable or cancel-in-progress."},
+{"id":"stack-lane-retired-push-skip","verdict":"delete","evidence":"actions/push-skip/ (push-skip.py, test_action.sh) and decision push-skip-on-proven-tree are on main; no plan or step on main names either retired session id."},
+{"id":"L317","verdict":"keep","evidence":"bin/ste-changed line 8: TREE_CITES=true in the env runs tree mode and the workflow's tree-cites setting is not read; actions/ste-lint/run.sh reads TREE_CITES."},
+{"id":"stale-draft-pass-never-closes","verdict":"delete","evidence":"skills/roadmap/build.py only lists stale drafts (STALE_DRAFT_HOURS, FULL_HEAD_SHA, head_on_main prove main first); no close call; ruling pr-close-by-batch-runner in docs/concepts/roles.md."},
+{"id":"L1962","verdict":"delete","evidence":"docs/decisions/stale-install-cost.md (owner 2026-11-23) has local sessions run hooks/stale_install.py as a UserPromptSubmit hook on purpose, so the proposed remote gate is superseded."},
+{"id":"stale-pin-exit-3-pick","verdict":"delete","evidence":"bin/ci-job lines 155-158 and bin/ste-changed lines 15-16: --lint sets STE_CHANGED_PIN_NOTE so exit is the lint's own; --step run drifted pin exits 3 = FAIL. merge/test_lane_lint.py tests the note."},
+{"id":"stale-reinstall-old-installer","verdict":"delete","evidence":"Transitional: install.sh lines 286-295 now carry the stamp code, and hooks/stale_install.py line 503 add_seen marks a cloud head before the reinstall, so no per-prompt rerun window remains."},
+{"id":"L516","verdict":"keep","evidence":"docs/decisions/stale-safe-force-push.md table: --force-with-lease=<ref>:<sha> off the default branch is allowed alone; hooks/guard_push_delete.py ~714 reads sha-lease."}
+]

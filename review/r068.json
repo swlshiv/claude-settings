@@ -1,0 +1,128 @@
+[
+ {
+  "id": "L992",
+  "src": "old",
+  "text": "- lease-reason-carry-weak: the lease cases check that the reason carries \"lease\", which the rule-name prefix always supplies; only \"sim-test\" pins the reason text (hooks/test_guard.py). Decision: sim-test-is-the-one-boot-path. Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [
+   "hooks/test_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "branch-worktree-dead-reason",
+  "src": "note",
+  "text": "- branch-worktree-dead-reason: the REASON_MAY_NAME entry for this rule in hooks/test_guard.py still allows `git switch`, which the remedy no longer names, so the entry would hide a regression. Fix: delete the entry.",
+  "paths_on_main": [
+   "hooks/test_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "guard-beat-file-time-windows",
+  "src": "note",
+  "text": "- guard-beat-file-time-windows: hooks/test_guard_beat.py ran 85 tests with 37 POSIX skips in 2914 s alone on Windows (main 9827363428, 2026-12-06); the cases `UnderPipe` and `BetweenCases` each call `run_suite` in setUpClass, a child run of hooks/test_guard.py's family branch-worktree, and `InvalidHeartbeat` calls it 3 times. A cut candidate for a Windows lane lint, not built. Seen: 2026-12-06 x1",
+  "paths_on_main": [
+   "hooks/test_guard.py",
+   "hooks/test_guard_beat.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "guard-family-run-731s-cause",
+  "src": "note",
+  "text": "- guard-family-run-731s-cause: the child run of hooks/test_guard.py's family branch-worktree that hooks/test_guard_beat.py starts took 731 s alone on Windows (case UnderPipe.test_the_run_exits_zero_with_its_summary, \"Ran 1 test in 731.449s, OK\", 2026-12-06) and its cause is unmeasured; relayed to Triage through the Sim Manager. Seen: 2026-12-06 x1",
+  "paths_on_main": [
+   "hooks/test_guard.py",
+   "hooks/test_guard_beat.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "holder-ended-ps-exit-misread",
+  "src": "note",
+  "text": "- holder-ended-ps-exit-misread: `holder_ended` in hooks/test_guard.py reads a ps that runs and exits non-zero as ended. Its stdout is empty, so `not state` is true, and a live holder prints no \"still alive\" line. Same pattern as note holder-start-needs-ps-lstart, in another function. Seen: 2026-11-28 x1",
+  "paths_on_main": [
+   "hooks/test_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "holder-start-needs-ps-lstart",
+  "src": "note",
+  "text": "- holder-start-needs-ps-lstart: `holder_start` in hooks/test_guard.py returns \"\" when its `ps -o lstart=` run exits non-zero, and `reap_holders` reads \"\" as an ended holder. A ps that rejects the lstart field makes the reap signal nothing and print nothing. A ps that cannot be run returns None and prints a line. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "hooks/test_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "kill-reap-exit-paths-read",
+  "src": "note",
+  "text": "- kill-reap-exit-paths-read: A reviewer read every exit path of the guard test runner's holder reap on main (05:19 CST Nov 29). Reaped: normal pass, case failure, exception, SystemExit (finally near hooks/test_guard.py:1272, atexit near :864), TERM (:858-861, exit 143), INT during the stop (:796-797), harness timeout (beat kill_job sends TERM, then group SIGKILL; finish sweep). Not reaped: SIGKILL, os._exit, SIGHUP and SIGQUIT of the runner, and a timed-out child runner (SIGKILL with no TERM, :903-907). Each holder ends itself within its 300 s limit (a bare literal, untested). stop_holders signals only on a matching start time. Seen: 2026-11-29 x1",
+  "paths_on_main": [
+   "hooks/test_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "mutate-ci-merge-row-literal",
+  "src": "note",
+  "text": "- mutate-ci-merge-row-literal: #2563 fix check: at hooks/test_mutate_ci.py:1878 the merge family reads guard_table(), so nothing pins the guard_merge row with a literal. Possible fix: a literal [\"hooks/test_guard.py::merge\"]. A note, not a debt. <!-- ste-disable-line STALE010 -->",
+  "paths_on_main": [
+   "hooks/test_guard.py",
+   "hooks/test_mutate_ci.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "proc-fields-oserror-reads-gone",
+  "src": "note",
+  "text": "- proc-fields-oserror-reads-gone: `proc_fields` in hooks/test_guard.py returns [] on any OSError. Its callers, `holder_start` and `holder_ended`, read [] as no process, so EACCES or EMFILE reads as an ended holder. Only FileNotFoundError should return []. Seen: 2026-11-28 x1",
+  "paths_on_main": [
+   "hooks/test_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "section-clash-refusal-edges",
+  "src": "note",
+  "text": "- section-clash-refusal-edges: merge/merge.py `section_clash` (PR 4197, commit 351f6f8a78): (a) its clash remedy says \"commit and push that\" even for a ready PR, where a push during CI is refused. (b) It raises UnknownStop, which no flag lifts, so a broken hooks/test_guard.py in the merge tool's own checkout stops every merge in every repo until that checkout is fixed. (c) Only head-added section files are checked, so an edit of an existing file's header to a taken number merges. Seen: 2026-12-03 x1",
+  "paths_on_main": [
+   "hooks/test_guard.py",
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "session-home-import-subprocess",
+  "src": "note",
+  "text": "- session-home-import-subprocess: tests/guard/s33527-session-home.py line 2 `import subprocess` repeats the import at hooks/test_guard.py line 69, which imports it for the section files. The section files run in test_guard.py's globals (`exec(compile(...), globals())`, line 723), so the line in s33527 does nothing. Seen: 2026-12-06 x1",
+  "paths_on_main": [
+   "hooks/test_guard.py",
+   "tests/guard/s33527-session-home.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "term-gap-skips-holder-reap",
+  "src": "note",
+  "text": "- term-gap-skips-holder-reap: `stop_holders` in hooks/test_guard.py sets HOLDERS_STOPPED before it ignores TERM. A TERM that lands between the two runs `_on_term`, whose `stop_holders` call returns at once, so the reap is skipped. A holder then lives until it ends by itself, up to 300 s for PY_SLEEP in hooks/test_guard_beat.py. Seen: 2026-11-28 x1",
+  "paths_on_main": [
+   "hooks/test_guard.py",
+   "hooks/test_guard_beat.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

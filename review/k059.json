@@ -1,0 +1,6 @@
+[
+{"id":"L716","final":"keep","reason":"_write_data now joins cwd, but the note's other claim (unreadable file passes: returns None) still holds, and design_writes calls _write_data(entry) with no cwd."},
+{"id":"L694","final":"keep","reason":"question_form.py COMMAND_VERB + COMMAND_FILE with no item command refuses in command_in_item_hit; matches note."},
+{"id":"L714","final":"keep","reason":"question_form.py line 1018 WHY_YOURS_LINE is ^\s*Why yours: so list or bold forms do not match; task_check_hit refuses."},
+{"id":"L725","final":"keep","reason":"question_form.py line 1902 REWORKED matches only being re-worked and under re-work forms; 'under revision' passes."}
+]

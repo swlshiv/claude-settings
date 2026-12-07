@@ -1,0 +1,124 @@
+[
+ {
+  "id": "L1107",
+  "src": "old",
+  "text": "- written-file-run-forms-unread: `make -f f`, `at -f f`, `mv f g; bash g`, `bash ${f}` are not read as runs of a written file. A body holding a nested interpreter heredoc, which main refused by accident, now passes in these forms. Where: hooks/guard_core.py. Decision: guard-guards-mistakes-only (a guard stops Claude's mistakes, not an attacker's forms). Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "hooks/guard_core.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1196",
+  "src": "old",
+  "text": "- cd-subst-reverts-dir: `cd $(\u2026)` moves the dir back at its `)` in `dir_before_segment` (hooks/guard_core.py), so `cd $(x) && merge N --confirm` is judged in the dir before the cd. All its callers read it this way. Decision: merge-confirm-repo",
+  "paths_on_main": [
+   "hooks/guard_core.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1208",
+  "src": "old",
+  "text": "- heredoc-body-scan-other-layers: the default strip_heredoc_bodies keeps every heredoc body when the command holds any interpreter header. So callers that do not pass per_body read data bodies as shell: lane, kill and merge rules in guard.py, ci_wake and decision_watch. Env, cap and frozen read per body. Where: hooks/guard_core.py strip_heredoc_bodies. Decision: env-file-stays-unread",
+  "paths_on_main": [
+   "hooks/guard_core.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1711",
+  "src": "old",
+  "text": "- heredoc-feeds-data-header-only: `_feeds_data` reads only the header line. A cat or tee body drops when its output reaches a shell by a later-line pipe, `>(...)` or another path spelling, and another heredoc names an interpreter. Not a mistake form (hooks/guard_core.py `_feeds_data`, after PR #1186). Related: heredoc-run-other-path. Decision: env-file-stays-unread (no session reads or writes an env file's contents; a quoted heredoc body is text).",
+  "paths_on_main": [
+   "hooks/guard_core.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1712",
+  "src": "old",
+  "text": "- heredoc-data-header-keeps-body: a header that only carries data, such as `git commit -F - <<EOF` or `cat <<EOF | wc -l`, keeps its body when the whole-command test fires, as on main (hooks/guard_core.py, after PR #1186). Decision: env-file-stays-unread (no session reads or writes an env file's contents; a quoted heredoc body is text).",
+  "paths_on_main": [
+   "hooks/guard_core.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1894",
+  "src": "old",
+  "text": "- env-chdir-abbrev-unread: an abbreviated `env --ch=X git commit` is not read by `_wrapper_chdir` (hooks/guard_core.py), so it still passes other-checkout; GNU env accepts the prefix (unmeasured here); a test row \"late probe, env --ch= abbreviation\" (hooks/test_guard.py, shared-tree block) pins ask. Decision: an-agent-outside-its-home-tree-must-stop.",
+  "paths_on_main": [
+   "hooks/guard_core.py",
+   "hooks/test_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1897",
+  "src": "old",
+  "text": "- env-chdir-last-folder-wins: `_run_dir` (hooks/guard_core.py) uses an env -C folder only when every git segment carries an env -C and no segment uses `git -C`. Otherwise it reads the shell folder: the last `cd`, else the cwd. `env -C` moves only its own program, so in `env -C CLEAN git status && git <discard>` the bare git is judged where it runs. With several env -C folders the last one wins, since one folder serves the whole command: `env -C PRIM git a && env -C CLEAN git b` reads CLEAN, though the first git runs in PRIM. Low likelihood in normal work. Decision: an-agent-outside-its-home-tree-must-stop.",
+  "paths_on_main": [
+   "hooks/guard_core.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1938",
+  "src": "old",
+  "text": "- run-dir-env-later-git-unsplit: `_run_dir` (hooks/guard_core.py, the `bare_git` test) counts only a later git that `split_segments` splits off. A lone `&`, a `$(...)` and a `bash -c \"git ...\"` body are not counted. So after `env -C X git a`, a later git in one of those forms leaves folder X as the whole command's folder. `env -C X git status & git log` reads X; main reads the cwd. Same class as `cd PRIM & git b` on main. Round 3 measured it. Likelihood in normal work: about zero. Decision: an-agent-outside-its-home-tree-must-stop.",
+  "paths_on_main": [
+   "hooks/guard_core.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2182",
+  "src": "old",
+  "text": "- check-timeout-shell-timeout-wrapper: a shell `timeout 900` in front of a lane lint under a long tool limit is allowed, though it kills the lint at 15 min (`check_timeout_hit`, hooks/guard_stream.py). Fix: read the wrapper duration as hooks/guard_core.py does and refuse one under the bound. Found in round 1 of lane lane-lint-bg-timeout.",
+  "paths_on_main": [
+   "hooks/guard_core.py",
+   "hooks/guard_stream.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L22",
+  "src": "old",
+  "text": "- bare-words-shares-env-list: the bare_words search-tool exemption and the env-file rule share ENV_PATTERN_COMMANDS; a tool added for one changes both (hooks/guard_core.py) Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [
+   "hooks/guard_core.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L23",
+  "src": "old",
+  "text": "- base-read-midway-untested: no test covers read_default_base returning unknown when a later verify cannot run (hooks/guard_core.py) Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "hooks/guard_core.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L276",
+  "src": "old",
+  "text": "- shell-write-miss-eval-heredoc: an eval of a heredoc body that writes a frozen path is not seen; the body is stripped first (hooks/guard_core.py) Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "hooks/guard_core.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

@@ -1,0 +1,7 @@
+[
+{"id":"L1332","final":"delete","reason":"Refute failed: s23264-builder-refuse.py:867 pins a builder's clean merge of main allowed; :1206 pins a product-conflict merge allowed; note's cause was unmeasured."},
+{"id":"L1546","final":"delete","reason":"Refute failed: hooks/test_guard.py:271-1263 RULE_FAILS is true unless report mode; printed_rule(reason) != case['rule'] is exact match by default."},
+{"id":"L114","final":"keep","reason":"Confirmed: s35192-mask-script.py:148-165 times 2000 $( spans with time.monotonic and a 2 s bound."},
+{"id":"L1366","final":"keep","reason":"Confirmed: hooks/test_guard.py:241 has 'start calls' and 'lane call' in one family text."},
+{"id":"L1841","final":"keep","reason":"Confirmed: test_guard.py:198 says 'names only commit and push'; guard_merge.py:1309 RED_RUN_BELOW_FIX still adds rebase."}
+]

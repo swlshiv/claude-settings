@@ -1,0 +1,14 @@
+[
+{"id":"slug-length-step-name","verdict":"keep","evidence":"checks.yml step 'Record slug length' still runs lint/check_record_slugs.py, which also runs section_faults (clash check); part (a) row 'only gh_edit_hit' is gone from main, (b) stale name remains."},
+{"id":"L287","verdict":"keep","evidence":"lint/check_record_slugs.py:152 uses f.startswith(dirs) and f.endswith('.md'); check_ruling_kind.py:223 same shape: absolute path or '.MD' still skipped. Rare; Until passed, no fix."},
+{"id":"L1524","verdict":"keep","evidence":"lint/report_guard.py session_wording: is_list_item treats a unit opening with a backtick after a '`x`,' unit as a list item and skips it, so the 'lacks `Next`, `add` it' miss remains."},
+{"id":"L2138","verdict":"keep","evidence":"hooks/guard.py marker_scan and shared_names.BRIEF_MARKERS: 'line-start' rows (round, try) read every line of the brief, fenced text too; Until 2026-12-13 is later than today."},
+{"id":"spawn-guard-test-author-opus","verdict":"delete-obsolete","evidence":"tests/guard/s40805-role-model.py:249 denies test-author on opus; guard.py opus_without_grant refuses any non-standing role on opus, so the brief's 'round 3' words cannot lift it for a builder."},
+{"id":"spawn-model-any-earlier-match","verdict":"keep","evidence":"lint/report_guard.py done_models_problem: `ran` unions every.get(role); lint/test_report_guard.py test_dm_limit_earlier_spawn_model_passes records it as an accepted limit."},
+{"id":"spawn-model-env-read-order","verdict":"keep","evidence":"hooks/guard.py role_model_check reads model, then ROLE_MODEL_ENV (~2749), then role_has_model_pin; decisions/agent-model-cap.md:152 asserts 'pin beats env' with no measurement found."},
+{"id":"spawn-model-no-window-untested","verdict":"keep","evidence":"lint/report_guard.py done_models_problem docstring: a role named with no window spawn passes the second check; test_report_guard.py DM cases (~1360-1440) show no case for that."},
+{"id":"L1668","verdict":"keep","evidence":"agents/builder.md:63 (and designer.md:91, design-reviewer.md:14) still say 'refuses a command as too complex'; GLOSSARY.md:92 defines command as one step in a chain, shell call as the whole."},
+{"id":"spsm-concurrent-dup-line","verdict":"keep","evidence":"hooks/session_start.sh ~745-770: grep marker check, then mktemp+awk+mv with no lock; two concurrent runs can both pass the check and insert the block."},
+{"id":"spsm-header-drops-acts","verdict":"keep","evidence":"hooks/session_start.sh line 2 header is the shortened one (commit f006fbdb1f dropped the 'and acts' text); current header has no 'acts' wording. Cosmetic."},
+{"id":"spsm-mode-0755-only","verdict":"keep","evidence":"hooks/test_session_start.py:2861 chmods platform to 0o755 and :2924 asserts mode 0o755 only; no other mode is tested."}
+]

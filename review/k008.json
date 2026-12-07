@@ -1,0 +1,6 @@
+[
+{"id":"L1856","final":"delete","reason":"origin/main actions/ste-lint/run.sh:60-72 writes git ls-files to READ_DIR files in an && chain; failure sets UNKNOWN, and :277-278 skips 'no markdown changed' when UNKNOWN."},
+{"id":"glossfirstuse-refusal-untested","final":"keep","reason":"stamp.mjs:112-116 throws on non-array; test_stamp.mjs grep for 'must be an array' finds nothing; only the null case at :1907 exists."},
+{"id":"suite-marker-omits-run-sh","final":"keep","reason":"test_action.sh:15 marker names only stamp.mjs while :13 sets RUN_SH to run.sh; confirmed on origin/main."},
+{"id":"guard-inputs-scan-repo-joins","final":"keep","reason":"merge.py:320 (stamp.mjs) and :2951 (bin/ci-job) are still HERE-joined; no guard-inputs.txt line names them."}
+]

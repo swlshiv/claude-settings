@@ -1,0 +1,23 @@
+[
+ {
+  "id": "fable-lift-side-untested",
+  "src": "note",
+  "text": "- fable-lift-side-untested: No test covers a Fable spawn that stays refused under a timed Opus override, a step grant, or a held model of Opus or sonnet. No test covers a held model of Fable on Plan, or one scoped by role. No test pins the Fable refusal text or its offer line (`offer`, hooks/override.py). Decision agent-model-cap. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "hooks/override.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "fable-offer-names-target",
+  "src": "note",
+  "text": "- fable-offer-names-target: The comment at hooks/override.py lines 207-209 says the offer line never names the refused target. The Fable offer line in `offer` names it: \"say Fable\". The comments at tests/guard/s43720-owner-model-word.py lines 179 and 183 name MODEL_CLAUSE_BREAK, and line 179 places it in guard.py. That constant now lives in hooks/override.py. Decision agent-model-cap. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "hooks/override.py",
+   "tests/guard/s43720-owner-model-word.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

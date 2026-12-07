@@ -1,0 +1,125 @@
+[
+ {
+  "id": "L1272",
+  "src": "old",
+  "text": "- all-jobs-passed-draft-eq-false: an if written `draft == false` or `draft != true` reads as unreadable (`eval_if`, lint/test_windows_split.py), a loud false alarm. A fix moves the cs scope verdicts too. Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [
+   "lint/test_windows_split.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1633",
+  "src": "old",
+  "text": "- ci-coverage-pattern-cells-untested: no fixture holds a `-test` or `.cjs` file, so dropping either pattern from skill_files stays green (lint/test_windows_split.py CiCoverageCollector). Decision: none. Fix: none \u2014 Claude names its tests .test.mjs or test_*, never -test or .cjs. Until: 2026-11-21.",
+  "paths_on_main": [
+   "lint/test_windows_split.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1634",
+  "src": "old",
+  "text": "- ci-coverage-exact-mod-cmd: only a run line equal to MOD_CMD counts the collector's files, so a split into `mods` and `skill` steps reads as every mod test missing, a loud false alarm (lint/test_windows_split.py `runs_collector`). Decision: none. Fix: none \u2014 the false alarm is loud and names each file, and all three steps match today. Until: 2026-11-21.",
+  "paths_on_main": [
+   "lint/test_windows_split.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1635",
+  "src": "old",
+  "text": "- ci-coverage-rename-escapes: renaming a real test to `_test_*` takes it out of CiCoverage's scope; the lint cannot tell it from a helper (lint/test_windows_split.py TEST_FILE). Decision: none. Fix: none \u2014 a rename to dodge the check is deliberate, not a mistake (guard-guards-mistakes-only). Until: 2026-11-21.",
+  "paths_on_main": [
+   "lint/test_windows_split.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1636",
+  "src": "old",
+  "text": "- ci-coverage-off-pr-shard: a file named only in a job that skips pull_request (a shard job such as checks-windows-guard-2) reads as covered but gates no PR (lint/test_windows_split.py CiCoverage). Decision: none. Fix: none \u2014 each off-PR shard runs a suite that a pull-request job also runs. Until: 2026-11-21.",
+  "paths_on_main": [
+   "lint/test_windows_split.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1766",
+  "src": "old",
+  "text": "- ci-coverage-scope-names-missed: TEST_FILE skips `test_*.js`, `test_*.ps1`, `*.test.cjs`, `*-test.mjs`, `*_test.mjs`, `test-*.mjs` and `test.mjs` outside the collected folders, so such a file in no job passes (lint/test_windows_split.py TEST_FILE). Fix: none \u2014 no such file exists, and Claude names its tests test_*.py, test_*.sh or *.test.mjs. Until: 2026-11-21.",
+  "paths_on_main": [
+   "lint/test_windows_split.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1767",
+  "src": "old",
+  "text": "- ci-coverage-echo-counts: names_path counts any run line that names the file, so `echo lint/test_x.py` or a py_compile line reads as a run (lint/test_windows_split.py names_path). Fix: none \u2014 no step names a test file without running it. Until: 2026-11-21.",
+  "paths_on_main": [
+   "lint/test_windows_split.py"
+  ],
+  "paths_missing": [
+   "lint/test_x.py"
+  ],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1768",
+  "src": "old",
+  "text": "- ci-coverage-indirect-run-alarm: a run that does execute the file, such as `cd lint && python3 test_x.py`, `-m unittest lint.test_x`, a discover pattern or a backslash path, reads as missing, a loud false alarm (lint/test_windows_split.py names_path). Fix: none \u2014 every step names its suite by repo path today. Until: 2026-11-21.",
+  "paths_on_main": [
+   "lint/test_windows_split.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1769",
+  "src": "old",
+  "text": "- ci-coverage-stdin-test-order: the stdin case plants its files in the order `list` printed them. On a filesystem that lists newest-first (tmpfs), the stdin reader lands last and the case passes against the bug (lint/test_windows_split.py test_a_mod_test_that_reads_stdin_does_not_hide_the_files_after_it). Fix: none \u2014 CI runs on ext4 and NTFS, whose order repeats. Until: 2026-11-21.",
+  "paths_on_main": [
+   "lint/test_windows_split.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1803",
+  "src": "old",
+  "text": "- ci-coverage-gating-name: `gating_text` and GATING_KEYS name the kept text and the disabling keys, while CiCoverageGating calls the disabled step \"gating\" (lint/workflow_steps.py, lint/test_windows_split.py). Fix: none \u2014 rename to disabling terms when next touched. Until: 2026-11-21.",
+  "paths_on_main": [
+   "lint/test_windows_split.py",
+   "lint/workflow_steps.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2065",
+  "src": "old",
+  "text": "- ci-coverage-off-pr-shard-stale: two notes (ci-coverage-off-pr-shard, around notes.md:1868 and :1873) say a Windows shard \"skips pull_request\", and lint/test_windows_split.py:7 says the Windows slice runs only on pull_request. Both are false since R62. Found in R62 review round 3. Decision: roles-findings-are-debts-or-notes.",
+  "paths_on_main": [
+   "lint/test_windows_split.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2069",
+  "src": "old",
+  "text": "- mac-pick-predicate-limits: lint/test_windows_split.py is_macos matches the substring needs.scope.outputs.mac_runner, so an inline comment on a Windows or Ubuntu runs-on line is read as macOS (adds problems only, a false alarm). A literal `[self-hosted, macOS]` or `needs.scope.outputs['mac_runner']` form is missed. The pick-form defect cases use assertTrue(any problem), so a blind predicate passes them. MAC_PICK_RUNS_ON copies the Mac runner change's RUNS_ON constant; point it at that constant once both live in one module. Found in R61 fix review round 1. Decision: roles-findings-are-debts-or-notes.",
+  "paths_on_main": [
+   "lint/test_windows_split.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

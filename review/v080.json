@@ -1,0 +1,14 @@
+[
+{"id":"floor-check-float-receiver-kept","verdict":"keep","evidence":"lint/check_python_floor.py is_not_int_expression covers only Constant, BinOp and containers; no Call, Subscript, Attribute or UnaryOp, so has_int_read keeps them."},
+{"id":"floor-check-int-source-unbound","verdict":"keep","evidence":"lint/check_python_floor.py IntMembers.function binds only int-annotated or int-default args; is_int_value excludes `-1`, so those sources stay unbound; drop_unproven_int_members drops line."},
+{"id":"L1016","verdict":"keep","evidence":"lint/check_record_slugs.py changes() uses -M git rename detection; a rename under the similarity threshold is D+A, so unchecked_feel_debts reports 'deleted'. Harmless, still true."},
+{"id":"L1017","verdict":"keep","evidence":"lint/check_record_slugs.py unchecked_feel_debts: old lacks trial, new lacks Feel -> 'dropped' fail even with a valid trial added; message is the generic feel-fix text (line 528)."},
+{"id":"L1018","verdict":"keep","evidence":"lint/check_record_slugs.py TRIAL regex takes (\S+) for the time and has_trial needs fromisoformat tz; a space-separated time splits and fails."},
+{"id":"L1019","verdict":"keep","evidence":"lint/check_record_slugs.py line 528 prints 'feel-fix debt ... with no device check' while docstring prose says device trial; wording mismatch remains."},
+{"id":"L1021","verdict":"keep","evidence":"lint/check_record_slugs.py TRIAL ends (\S+)\s*$, so a trailing period breaks fromisoformat; FAIL at line 528 names no accepted form."},
+{"id":"L1022","verdict":"keep","evidence":"lint/check_record_slugs.py unchecked_feel_debts flags any delete (status D) or dropped Feel of a feel debt lacking a valid trial; no abandon path in the code."},
+{"id":"L43","verdict":"keep","evidence":"lint/check_record_slugs.py checks slug length, Feel and Seen only; grep of lint/*.py on main finds no reader of a debt's four parts. Note's 'only slug length' is loose but point holds."},
+{"id":"L1123","verdict":"keep","evidence":"lint/check_red_run.py on main has no cat-file or rev-parse check of the Red-run trailer's old sha; only the head is rev-parsed (line 334)."},
+{"id":"L1126","verdict":"keep","evidence":"lint/check_red_run.py line 71 REVERT = r'^This reverts commit [0-9a-fA-F]{7,64}\.?\s*$' MULTILINE; a ', reversing' tail after the sha does not match."},
+{"id":"L1404","verdict":"keep","evidence":"lint/check_red_run.py REMEDY (lines 88-93) still holds the cherry-pick range route and `--amend -m`; unchanged from the note's description."}
+]

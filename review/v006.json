@@ -1,0 +1,14 @@
+[
+{"id":"L1378","verdict":"keep","evidence":"origin/main clear_rule.py alarm_verdict text_of reads n[\"path\"] (current path via workflows list, alarm.sh:22) at old head_sha; merge.py text_of uses the run's own path. Unfixed; 'Until' is past."},
+{"id":"L2071","verdict":"keep","evidence":"merge.py:414 MAIN_RUNS_READ = 50 (per_page at :2167, :5812); alarm.sh:18 `--limit 100`. Page sizes still differ."},
+{"id":"L2179","verdict":"keep","evidence":"checks.yml:10-11 has the daily cron; ci-alarm/events.json maps schedule to its own group; merge.py:699/9602 --base-red-ok still the only way past. Unchanged."},
+{"id":"cancelled-run-reads-replaced","verdict":"keep","evidence":"clear_rule.py alarm_verdict jobs_of returns [] for a cancelled run; superseded_run (:275-286) then sees no job started and calls it replaced when a newer run exists."},
+{"id":"first-attempt-red-gets-failed","verdict":"keep","evidence":"merge.py:2209, :5899 name `--failed` on a first red; clear_rule.py:364 blames() needs attempt>1; decision line 84 'every other run gets plain form' vs line 110 still differ for startup_failure."},
+{"id":"mrml-noise-and-get","verdict":"unsure","evidence":"clear_rule.py judge uses r[\"event\"] (:438,:439) but 'the line above' no longer resolves; the noise half (re-run listed that does not clear) is not checkable by reading. Blocked: ambiguous refs."},
+{"id":"red-line-revert-read-cut","verdict":"keep","evidence":"red_line (merge.py:5766) reads no revert PR; no revert-<sha9> naming on main (grep); blames() clear_rule.py:364 needs attempt>1; touches_lines :8764 and revert_proven :5664 exist. Not built."},
+{"id":"rerun-unread-branch-is-dead","verdict":"unsure","evidence":"The cited print is gone: merge.py rerun_of (:2158) now falls to the plain form when jobs is None. clear_rule reads jobs of every cancelled newest run, but the note's code ref is stale. Blocked: needs ruling on residual."},
+{"id":"ci-done-failed-read-twice","verdict":"keep","evidence":"actions/ci-done-comment/comment.sh:23-25 `announced=$(gh api ... | tr ... || true)` overwrites ANNOUNCED; a failed read leaves it empty, so the red job posts again."},
+{"id":"ci-job-code-check-base-only","verdict":"keep","evidence":"bin/ci-job:670 runs `code_check.py --base` only; code_check.py:189 prints 'no main ref given' without --main; action.yml:32 passes --main, so CI is fine."},
+{"id":"code-check-mutant-unpinned","verdict":"unsure","evidence":"PR 3859 merged; code moved to run_commands (code_check.py:~408). Tests stub --version (test_action.py:707-713) but whether the probe mutant is pinned needs a mutation run. Blocked: unverified."},
+{"id":"missing-file-case-repeated","verdict":"keep","evidence":"actions/code-check/test_action.py:616 test_mjs_verdict_is_the_same_with_many_files still repeats the missing-./gone.mjs case of :455-459 with 300 files; no shared subTest."}
+]

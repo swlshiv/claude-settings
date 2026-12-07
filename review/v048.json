@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L325",
+  "verdict": "keep",
+  "evidence": "main guard_shared_tree.py stash_subject reads stash_stack(where) once at guard time; the guard cannot lock the stack before the run, so the race remains by design."
+ },
+ {
+  "id": "L345",
+  "verdict": "keep",
+  "evidence": "main guard_shared_tree.py stash_action reads any word not in STASH_ACTIONS as 'push', judged on tree only, so a future entry-taking action passes over a clean tree."
+ },
+ {
+  "id": "L1545",
+  "verdict": "keep",
+  "evidence": "ran main hooks/guard_stream.py live_stream_hit on a heredoc line 'select tail -First 5': returns 'tail -First'; _follow_hit still treats 'F' in any short flag as follow."
+ },
+ {
+  "id": "L1547",
+  "verdict": "keep",
+  "evidence": "ran main guard_stream.py check_tail_hit('python3 bin/ci-job x |\n tail') and narrated_tail_hit('merge --confirm |\n tail'): both return '' (pass)."
+ },
+ {
+  "id": "L1548",
+  "verdict": "keep",
+  "evidence": "ran main guard_stream.py check_tail_hit: bash -c '...| tail' and '{ ...; } | tail' return ''; 'python3 bin/ci-job x | tail' in background returns 'ci-job | tail' (refused)."
+ },
+ {
+  "id": "L1549",
+  "verdict": "keep",
+  "evidence": "ran main guard_stream.py: verdict_pipe_hit('uv run --with verdict pytest | tail') and the --project form return 'verdict |' (refused), so the false alarm is live; note's 'main passes' is wrong."
+ },
+ {
+  "id": "L1550",
+  "verdict": "keep",
+  "evidence": "ran main guard_stream.py narrated_tail_hit: 'uv run merge --confirm | tail' returns ''; 'uv run merge/merge.py --confirm | tail' returns a hit."
+ },
+ {
+  "id": "L1640",
+  "verdict": "keep",
+  "evidence": "ran main guard_stream.py verdict_pipe_hit('command -v verdict 2>/dev/null | head') returns 'verdict |'; _is_lookup needs no redirect token."
+ },
+ {
+  "id": "L1641",
+  "verdict": "keep",
+  "evidence": "main guard_stream.py _verdict_pipe_in uses token.lstrip('(') and refuses '(verdict x | tail)'; tests/guard/s06590-stream.py has no paren-glued verdict case."
+ },
+ {
+  "id": "L1714",
+  "verdict": "keep",
+  "evidence": "ran main guard_stream.py waiter_verdict on 'until [ \"$(date -u +%FT%T)\" > \"2026-12-08T10:00:00\" ]; do sleep 30; done': returns '' (passes); clock_test reads shlex tokens."
+ },
+ {
+  "id": "L225",
+  "verdict": "keep",
+  "evidence": "ran main guard_stream.py waiter_verdict: 'gh pr checks 5 --watch' in background returns ''; 'bash -c \"gh run watch 12\"' and x=$(gh run watch 12) return '' (unread)."
+ },
+ {
+  "id": "L329",
+  "verdict": "keep",
+  "evidence": "ran main guard_stream.py live_stream_hit on a 20,000-word segment: 7.5 s (note says 8.2 s); check_tail_hit 0.04 s. The per-word slicing in live_stream_hit remains."
+ }
+]

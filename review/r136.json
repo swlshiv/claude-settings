@@ -1,0 +1,98 @@
+[
+ {
+  "id": "L1339",
+  "src": "old",
+  "text": "- classifier-refuses-lease-push, third: in lane restore-roadmap-fork-test (2026-11-04 08:30 CST) the auto-mode classifier refused `git push --force-with-lease=<branch>:<sha>` to the lane's own branch, to fix a commit message. Decision stale-safe-force-push allows that push. The lane pushed to a new branch, and PR 1233 was replaced. Decision: refusals-reach-the-owner",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L1789",
+  "src": "old",
+  "text": "- classifier-refuses-lease-push, fourth: on 2026-11-08 06:50 CST the auto-mode classifier refused `Bash` for a lane's `git push --force-with-lease=<branch>:<sha>` onto its own PR branch (PR #1949, lane revive-1042), which decision stale-safe-force-push allows off the default branch. It went to the owner in the lane report, and the coordinator chose a replacement PR (#1971). Decision: refusals-reach-the-owner.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L1397",
+  "src": "old",
+  "text": "- classifier-refuses-relayed-ruling: the auto-mode classifier refused a `SendMessage` to a running record-writer that passed on an owner page ruling relayed by triage (lane review-fix-check, 2026-11-05 07:53 CST). The owner then typed the ruling in the lane. Triage filed the gap as step owner-word-relay on the owner's page. Decision: refusals-reach-the-owner. Fix: none \u2014 owner decides. Until: 2026-11-23",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "classifier-refuses-review-post",
+  "src": "note",
+  "text": "- classifier-refuses-review-post: Second sighting: the auto-mode classifier refused batch64-prose-judge-docs' review-record post; batch runner 10 posted it instead.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1343",
+  "src": "old",
+  "text": "- classifier-refuses-reviewer-probe: in lane push-guard-asks (2026-11-04 00:30 CST) the auto-mode classifier refused a reviewer's Bash probe that was rewritten to hide the word git. The refusal was right; the reviewer stopped that route and probed with stubs. Decision: none yet. Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "claude-md-cites-skips-meta",
+  "src": "note",
+  "text": "- claude-md-cites-skips-meta: From lane child-cites-joyous: the claude-md-cites probe skips a paragraph whose first line starts Kind:, Plan: or Home:, so a copy there passes; it reads decision records only, so a root CLAUDE.md rule with no record passes.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L461",
+  "src": "old",
+  "text": "- claude-sharables-stamp-copy: claude-sharables should drop its own copy of the stamp cite near-miss check once adopting repos use the stamp action's check. Decision: none Fix: none \u2014 owner decides. Until: 2026-11-26",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1182",
+  "src": "old",
+  "text": "- clause-start-noun-verb: a clause after a new break that starts with the noun \"merge\", \"hit\" or \"approve\" (\"\u2026, but merge stays manual.\") is refused, though main allowed it. Decision: act-in-place Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L386",
+  "src": "old",
+  "text": "- clear-pointer-same-dir-swap: two sessions that /clear in the same directory at the same time can swap pointers. Decision: precompact-handoff Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "close-comment-done-check",
+  "src": "note",
+  "text": "- close-comment-done-check: 12:00 CST Nov 13 (coordinator 11:55, from retro): done check added: every close posts one comment naming the closing session and the ruling it acts under. A pass skips any PR with a review record or a hand-in, not only PRs with a live lane, because a lane's session is archived after hand-in. The 12 h cutoff is an unruled fixed number (R37): drop it, or bring it to the owner. Triage's per-batch close pass is STOPPED (coordinator 11:54) until this step lands; closes go only through runner 10 from backlog-drain's ledger. Runner 10 reopens triage's 17 from 02:29 CST Nov 13 too. Linked: stale-draft-reads-runner-holds.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1183",
+  "src": "old",
+  "text": "- close-paren-no-break: \")\" is no clause break, so \"(The session reruns CI) Mark the PR ready.\" with no link passes. Decision: act-in-place Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "closed-2771-not-in-ledger",
+  "src": "note",
+  "text": "- closed-2771-not-in-ledger: 11:35 CST Nov 13 (coordinator): #2771 was closed by the shivinate7 account 23:48 CST Nov 12 with no comment and is not in the ledger. Lane fan-code-handoffs checks its commits are on main and re-cuts if missing.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

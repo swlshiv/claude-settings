@@ -1,0 +1,5 @@
+[
+ {"id":"L1903","final":"keep","reason":"Re-ran origin/main hooks/guard_frozen.py _resolve_vars on '<# c #> $D = ...; Set-Content $D x': $D stays unresolved. Still true."},
+ {"id":"L1810","final":"keep","reason":"Re-ran origin/main _resolve_vars on 'export D=T; D=$P | cat; echo y > $D': $D stays unresolved while plain form resolves to T. Still true."},
+ {"id":"L209","final":"keep","reason":"origin/main _interpreter_write_hit branches only on kind py else _js_hit; no perl/ruby reader. Still true."}
+]

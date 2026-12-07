@@ -1,0 +1,128 @@
+[
+ {
+  "id": "shared-tree-prune-no-verdict",
+  "src": "note",
+  "text": "- shared-tree-prune-no-verdict: the prune arm in `hooks/guard_shared_tree.py` (:279-284) and `worktree_prune_subject` in `hooks/guard_core.py` (:2054-2066) decide no verdict. The judge in `hooks/guard.py` (:5989-5991) passes `worktree-prune` with `continue`. Cleanup for a later builder. Decision: guards-never-ask. Seen: 2026-11-24 x1",
+  "paths_on_main": [
+   "hooks/guard.py",
+   "hooks/guard_core.py",
+   "hooks/guard_shared_tree.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "silent-write-awk-sed-unread",
+  "src": "note",
+  "text": "- silent-write-awk-sed-unread: the silent-write guard does not read `awk` or `sed -n '/x/!p'` (hooks/guard.py:84). PR 3807 review F6, for the owner to confirm: `grep -E` and `sed -n '/x/p'` also drop unnamed lines, yet they are allowed (unverified by run). Seen: 2026-11-23 x1",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "tmpdir-slash-tmp-any-depth",
+  "src": "note",
+  "text": "- tmpdir-slash-tmp-any-depth: with TMPDIR=/tmp, the temp-folder test allows any depth under /tmp (PR 3801 review F9, as filed; not run). hooks/guard.py lines 1336 and 1401 take tempfile.gettempdir() as the root. Seen: 2026-11-23 x1",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "twob-c-flag-unpinned",
+  "src": "note",
+  "text": "- twob-c-flag-unpinned: (#1583 two-worktrees-one-branch round 3, decision two-worktrees-one-branch) no hook case proves `-C` picks the tree that rule 1b2 judges; a mutant that drops head_root passes the family (hooks/guard.py, rule 1b2's two_worktrees_hit call). Matters only where other-checkout lets a cross-checkout `-C` through (a scratchpad worktree, or an override).",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "unpinned-load-in-other-suites",
+  "src": "note",
+  "text": "- unpinned-load-in-other-suites: PR 4372 (config-watch Sonnet cap on macOS), finding 3, unverified. hooks/test_checks_never_raise.py calls guard.judge in-process for draws of Agent, Task and Workflow (line 478; tool list at line 97). The file never names read_load, so no load pin. A load refusal does not turn this suite red. A printed refusal counts as a pass (refusal_printed, line 435). On a busy host, though, the load brake (judge step 9c, hooks/guard.py line 3954, decision machine-load-brake) ends those draws early, so later checks get no run for them. Not verified: whether a load read can raise. Not read in full: the tests/guard sections other than s39497 and s43721. Only those two name read_load there (grep). Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "hooks/guard.py",
+   "hooks/test_checks_never_raise.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "workflow-args-guard-notes",
+  "src": "note",
+  "text": "- workflow-args-guard-notes: #2570 workflow-args guard, round 1 notes: (1) hooks/guard.py:5934 WORKFLOW_ARGS_CAPS backtracks quadratically on a long [A-Z0-9_] run that ends in a lowercase letter (16k chars 1.9 s); pathological input only; fix with a plain run plus a separate capital search. (2) It also refuses DRY_RUN, PR_2560, CI_RUN_ID and __init__ as whole args values; the record names only a bare env var; name flags too, and cull if one fires in normal work. (3) <PR_NUMBER>, {PR_NUMBER}, $PR_NUMBER, bare PLACEHOLDER and nested values pass, as the record states.",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "workflow-mixed-role-hold",
+  "src": "note",
+  "text": "- workflow-mixed-role-hold: `floor_spawn` (hooks/guard.py) judges a Workflow script by its first below-floor spawn only. A held model scoped to builders lets a second, other-role haiku spawn in the same script pass. Decision agent-model-cap. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "workflow-var-brief-refused",
+  "src": "note",
+  "text": "- workflow-var-brief-refused: a Workflow `agent()` call whose brief is a variable is judged with an empty brief (`spawn_inputs` in hooks/guard.py), so an Explore on Opus whose variable holds the `Audit:` marker is refused. A literal brief lifts it, and the refusal names that remedy. Decision: agent-model-cap. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1710",
+  "src": "old",
+  "text": "- design-delete-local-read-allows: on the local `git branch -D` path, a failed design-file or origin-ref read allows the delete, while the remote path asks (hooks/guard_branch_worktree.py `design_branch_delete_ask`, after #1181, the design-branch guard PR). Decision: design-branch-delete-guard (the design-branch delete guard), after #1181.",
+  "paths_on_main": [
+   "hooks/guard_branch_worktree.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L89",
+  "src": "old",
+  "text": "- glued-subshell-unread: (rm -rf .) and x=$(tail -f y) pass because the closing parenthesis is glued to the last word (read hooks/guard_core.py GLUED_OPEN; hooks/guard_stream.py, hooks/guard_push_delete.py); `(git checkout -B x)` passes rule two-worktrees-one-branch the same way (read hooks/guard_branch_worktree.py). Fix: none \u2014 owner decides. Until: 2026-11-19",
+  "paths_on_main": [
+   "hooks/guard_branch_worktree.py",
+   "hooks/guard_core.py",
+   "hooks/guard_push_delete.py",
+   "hooks/guard_stream.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "branch-worktree-add-own-tree",
+  "src": "note",
+  "text": "- branch-worktree-add-own-tree: `git worktree add -f <path> x`, run from the tree that holds x, passes, because the own-tree exclusion fits a checkout but not an add (hooks/guard_branch_worktree.py:249-250). Fix: for the add form, count the call's own tree as a holder. Not a hold. Decision: two-worktrees-one-branch.",
+  "paths_on_main": [
+   "hooks/guard_branch_worktree.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "branch-worktree-prunable-holder",
+  "src": "note",
+  "text": "- branch-worktree-prunable-holder: a prunable holder, whose path is missing, still counts, so `git worktree add -f <same path> <branch>` is refused. The remedy is `git worktree prune`, which asks (hooks/guard_branch_worktree.py). Fix: skip a prunable holder. Not a hold.",
+  "paths_on_main": [
+   "hooks/guard_branch_worktree.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

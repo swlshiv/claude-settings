@@ -1,0 +1,98 @@
+[
+ {
+  "id": "mutate-env-function-families",
+  "src": "note",
+  "text": "- mutate-env-function-families: The guard_env row omits the function families it calls (unmeasured). Fix: measure which function families guard_env.py calls, then add them to the row (#2430).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "mutate-merge-substring-anchor",
+  "src": "note",
+  "text": "- mutate-merge-substring-anchor: (#2513) the mutate merge target accepts a substring anchor and does not report it.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "mutation-budget-600-measure",
+  "src": "note",
+  "text": "- mutation-budget-600-measure: 10:00 CST Nov 13: lane measured row + 4-suite drop at budget 600 s: 1 of 10 mutants ran (30 usable suites take 905 s serial). Triage pick c under decision ci-job-caps stopgap (mutation-run caps 1200-3600 s, checks-mutate-guard 60 min per shard): raise this job's cap with the measured figure beside it; measure at a budget that runs 10 mutants within 3600 s, 3 runs, rows in the decision table. If 10 cannot run in 3600 s, b (families derived per change) next. a (exempt guard.py) stays withdrawn. PR #3133 draft, head 4a9cc5b0c, body stale.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "mutation-lint-unknown-unliftable",
+  "src": "note",
+  "text": "- mutation-lint-unknown-unliftable: No case lifts an unknown lint with --lint-unknown-ok on a lane that touches a mutation test file (PR #2443).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L800",
+  "src": "old",
+  "text": "- nao-builder-ran-opus: in lane note-always-open, the round-2 builder ran opus. The model table sets sonnet for round 2 and opus only on a third try, and the brief named no model (PR #872) Fix: step:spawn-model-cap-all-roles",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "narrow-breaks-not-on-main",
+  "src": "note",
+  "text": "- narrow-breaks-not-on-main: page-narrow-word-breaks 13:58 CST Nov 12: Lane 13:54 CST Nov 12: not reproducible on main (px text, scrolls sideways, breaks no word); the mid-word breaks exist only with #2347's rem rules (open draft, 47 commits; its stack #2383 and the earlier fix #2450 closed unmerged). Base question to the coordinator: stack on #2347 (lane recommends), wait for #2347, or carry its rem change. Probe left an uncommitted test edit in its own container's main checkout.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "narrow-ci-file-scope-refuted",
+  "src": "note",
+  "text": "- narrow-ci-file-scope-refuted: narrowing the CI-file scope for push runs was refuted. Of the last 60 merges, 12 touched a CI file and 8 touched checks.yml, and none would have run fewer code jobs. The one possible gain is PR runs whose edit touches only checks-guard, checks-shoot or a Windows shard (unmeasured). Refuter record, 15:14 CST Nov 24; not re-measured here. Seen: 2026-11-24 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "narrow-draft-2982-handed",
+  "src": "note",
+  "text": "- narrow-draft-2982-handed: page-narrow-word-breaks 15:19 CST Nov 12: Lane 15:19 CST Nov 12: draft #2982 (stacked on #2347) handed to runner 10. The rest of the defect, where text overflows instead of breaking, is step page-narrow-overflow-rest; the #2982 follow-up cases are step page-narrow-breaks-cases.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L195",
+  "src": "old",
+  "text": "- nesting-risk-unrecorded: nothing prompts a risk record when a repo raises agent spawn depth (settings.json, deleted rule roles-workers-never-spawn)",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "own-session-tags-replay",
+  "src": "note",
+  "text": "- own-session-tags-replay: own_session: with applied=True, an own `set_session_tags` before `get_session` in the same message is not replayed. Fix: replay own tag writes in message order.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L977",
+  "src": "old",
+  "text": "- page-stale-url-forms: the `/artifact/{id}` and `/code/artifact/{uuid}` links may carry different ids for one page; then the by-id compare matches neither across forms. Unmeasured. Decision: page-stale-publish. Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L785",
+  "src": "old",
+  "text": "- page-write-without-n: the feedback guard counts a writer's ArtifactData write as a page send only when it holds the item's `n`. A write by `file_path`, or a close `update items/<id> {\"status\":\"closed\"}`, carries no `n` and false-blocks a writer session (lane page-answer-send, round 3). Decision: owner-feedback-inbox.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

@@ -1,0 +1,123 @@
+[
+ {
+  "id": "plain-merge-forms-span",
+  "src": "note",
+  "text": "- plain-merge-forms-span: the plain_merge_forms helper in merge/test_merge.py matches a span that holds both forms. Fix: match each form on its own. Not a hold.",
+  "paths_on_main": [
+   "merge/test_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "spy-rebuilds-unbound-cross-call",
+  "src": "note",
+  "text": "- spy-rebuilds-unbound-cross-call: From PR 4285. `RecordsRebuild` calls `DraftReady.spy_rebuilds(self, ...)` as an unbound call across classes (merge/test_merge.py, line 13731). The spy patches `merge.rebuild_records` and `merge.run_records`, so a rename of either turns the case red. Seen: 2026-12-04 x1",
+  "paths_on_main": [
+   "merge/test_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "where-else-cap-test-pins-sum",
+  "src": "note",
+  "text": "- where-else-cap-test-pins-sum: test_a_reply_past_the_places_cap_prints_the_cap_and_a_count_line in merge/test_merge.py (line 27137 on main) pins the sum, not the bucket (PR 3854, merged; reviewer's words, unverified). Seen: 2026-11-24 x1",
+  "paths_on_main": [
+   "merge/test_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "wording-pick-combined-pr-1542",
+  "src": "note",
+  "text": "- wording-pick-combined-pr-1542: 15:42 CST Nov 13, wording pick (triage pick, undoable; lane session_013NEJL4MvvuGoWiASrAAHwo, draft #3259 head f924634eb; question not blocking): the owner's 14:11 ask (a pre-flight fan-out before each --batch-build) names a flag main's tool no longer takes (merge/test_merge.py:1848, the lane's read). The ask is about the act, so the text says \"before it builds a combined PR (a batch) or merges a PR\" and keeps the pre-flight fan-out and never waiting in the foreground. Children still batch on the old copy (decision all-repos-switch-together), so \"batch\" stays in the text. Owner ruling 15:33 CST (own-767-a-combined-pr) makes a combined PR the batch under per-lane merge. Undo: the lane restores the owner's typed answers verbatim.",
+  "paths_on_main": [
+   "merge/test_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L414",
+  "src": "old",
+  "text": "- dw-timeout-kill-unproven: unverified whether the host stops $.model.complete at timeoutMs (mod enforces 50 s itself) and whether $.process.run kills the child at timeoutMs (mod timer frees the slot, does not kill) (mods/decision-watch/hooks/register.mjs). Decision: decision-watch-mod-limits Fix: none \u2014 needs the Mac. Until: 2026-11-25",
+  "paths_on_main": [
+   "mods/decision-watch/hooks/register.mjs"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L415",
+  "src": "old",
+  "text": "- dw-where-exe-exit-unknown: exit code of where.exe python3 python is unknown when only python exists (mods/decision-watch/hooks/register.mjs). Decision: decision-watch-mod-limits Fix: none \u2014 needs a Windows run. Until: 2026-11-25",
+  "paths_on_main": [
+   "mods/decision-watch/hooks/register.mjs"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L53",
+  "src": "old",
+  "text": "- dw-log-keeps-model-text: decision-watch log keeps up to 2000 characters of model FLAG text about a diff, which may quote a secret (mods/decision-watch/hooks/register.mjs) Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [
+   "mods/decision-watch/hooks/register.mjs"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L192",
+  "src": "old",
+  "text": "- mods-session-board-timer-margins: two real-timer margins, within(200) against 100 ms grace, unproven on a slow runner (mods/session-board/session-board.test.mjs) Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [
+   "mods/session-board/session-board.test.mjs"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L370",
+  "src": "old",
+  "text": "- session-board-rule-id: the session-board mod writes a guard.log line under rule `question-box-while-work` (QUESTION_RULE), an id that no hooks/*.py ruling holds (mods/session-board/hooks/register.mjs guardLog). Fix: none \u2014 a review finding; the review says it changes no verdict. Until: 2026-11-22",
+  "paths_on_main": [
+   "mods/session-board/hooks/register.mjs"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "board-brake-escaped-hash",
+  "src": "note",
+  "text": "- board-brake-escaped-hash: PR 4341 (session-board usage brake, `mods/session-board/hooks/lib.mjs`), review finding F9. In `chainsCommands`, a backslash skips the next character, and a `#` after a space starts a comment to the end of the line. So a backslash-escaped space before `#` hides the rest of the line: `git status \\ #; touch x` passes at 97%. Only a form an attacker would write gets through. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "mods/session-board/hooks/lib.mjs"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "board-brake-py-untested",
+  "src": "note",
+  "text": "- board-brake-py-untested: PR 4341 (session-board usage brake, `mods/session-board/hooks/lib.mjs`), review finding F5. `BRAKE_PY` runs the owner-override check and writes the guard.log line for a usage-brake refusal. No case in `mods/session-board/session-board.test.mjs` names it. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "mods/session-board/hooks/lib.mjs",
+   "mods/session-board/session-board.test.mjs"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "board-brake-refusal-no-why",
+  "src": "note",
+  "text": "- board-brake-refusal-no-why: PR 4341 (session-board usage brake, `mods/session-board/hooks/lib.mjs`), review finding F8. At the hard stop, the main session's git line passes only when `chainsCommands` finds no chain. That check also counts a trailing newline, a `2>/dev/null` redirect and a heredoc as chains. The refusal says a chained command is refused and does not name these. By design; the refusal could say why. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "mods/session-board/hooks/lib.mjs"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

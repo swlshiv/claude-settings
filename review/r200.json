@@ -1,0 +1,98 @@
+[
+ {
+  "id": "tfoh-gaps",
+  "src": "note",
+  "text": "- tfoh-gaps: (#2264 time-from-one-helper) the tests pin only the helper path, not --iso; two section headers read \"#====\"; the local-time-central rule does not name now-central. Also: notes.md holds the written-time-shell-variable-steer line twice after a union merge; no test passes a non-datetime to central_hhmm or central_iso, so a mutant that drops the never-raise branch stays green.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "thread-pills-to-holds",
+  "src": "note",
+  "text": "- thread-pills-to-holds: (#2534) the failed and stopped thread pills could move from --due to --holds.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "three-handins-wait-3269",
+  "src": "note",
+  "text": "- three-handins-wait-3269: 21:39 CST Nov 13 (coordinator): three hand-ins wait on #3269: #3325 (lane task-item-with-options), #3328 (lane-cards), #3320. Same shape: the tool reads each open until #3269 is on main. Lane lane-lint-bg-timeout (PR #3338, head 2b9a95a49d32): the harness refuses merge --lane-lint 3338 --touched-tests in a worktree-isolated session (\"too complex to verify that it stays inside the worktree\"); runner 10 runs it from its own session; the lane records the exact refusal text for a step. Triage files the step when the text arrives. Same refusal triage met on compound git commands in this session; unchecked whether it is one cause.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "three-way-apply-not-compared",
+  "src": "note",
+  "text": "- three-way-apply-not-compared: a diff applied with a 3-way merge is not compared against the new base before the push.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "time-limits-cut-run-item-586",
+  "src": "note",
+  "text": "- time-limits-cut-run-item-586: Step time-limits-end-hangs-only (coordinator 12:22 CST Nov 12): page item 586 cut-run-counts-as-sample (owner question; departs from R3; lane builds a as a switchable default meanwhile); stands item 587 pick-tiny-job-floor (coordinator pick 12:22: floor is the median of all computed limits).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "time-literal-in-four-places",
+  "src": "note",
+  "text": "- time-literal-in-four-places: Two items. (1) The `.claude` exemption in REASON_MAY_NAME passes an echoed `added` that names ~/.claude, which echoes Claude's own write. (2) The now-central path is a literal in 4 places: local_time NOW_CENTRAL_POINTER, two guard_merge reasons, and a test constant.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L2043",
+  "src": "old",
+  "text": "- tmp-write-outside-scratchpad: an agent wrote a scratch file to `/tmp` once, outside its scratchpad, and no shell check refuses that. Decision: none.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "tool-pins-version-read-gaps",
+  "src": "note",
+  "text": "- tool-pins-version-read-gaps: A version joined to a name by a slash (nginx/1.27.2, aws-cli/2.18.5) reads unknown and needs a `# match:` line, and the message does not say so. With no dotted number, any lone digit is read as the version (needs a major-only pin). A semver pre-release with a dot (3.15.0-rc.1) loses its number. A malformed `# read:` or `# match:` line (no `=`, no regex) is skipped with no message. Under `--local`, a mismatch line is not marked as a note. Seen: 2026-11-25 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "touches-ignores-session-config",
+  "src": "note",
+  "text": "- touches-ignores-session-config: (#2431) --touches ignores --session/--config; no test pins the closing-reason order.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "touches-one-line-per-job",
+  "src": "note",
+  "text": "- touches-one-line-per-job: one parsed line accounts for a whole failed job, and `ERROR: [Errno 2] ...` parses as a case. Fix: parse each failed case line, and skip error lines that name no case.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "touches-rollup-cancelled-doc",
+  "src": "note",
+  "text": "- touches-rollup-cancelled-doc: the docs do not say the rollup job is exempt even when cancelled. Fix: one sentence in the `merge --touches` docs.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "touches-rollup-exact-name",
+  "src": "note",
+  "text": "- touches-rollup-exact-name: the rollup is matched by exact job name, so `caller / all-jobs-passed` reads unknown (a false alarm, never a false clear). Fix: match the rollup name as the last segment after ` / `. Unmeasured: the live job-log redirect.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

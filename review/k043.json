@@ -1,0 +1,6 @@
+[
+{"id":"L935","final":"delete","reason":"Refute failed: guard_merge.py _gh_root_repo_flag handles glued -Ro/r; tests/guard/s22063-merge.py l.93-97 pin merge_call_repo_check for -Ro/r."},
+{"id":"L1840","final":"keep","reason":"Verified: RED_RUN_BELOW_FIX (guard_merge.py l.1309) says 'each flagged commit by its sha', rebase <sha>~1, never names the oldest. Note holds."},
+{"id":"L19","final":"keep","reason":"Verified: guard.py l.3308 gates the bare-merge ask on uses_merge_tool(cite_where), the cwd, not the -R repo. Note holds."},
+{"id":"L964","final":"keep","reason":"Verified: guard_merge.py l.3574 returns ARCHIVE_NO_RECORD_REASON for an archive with no record of the target, any repo. Note holds."}
+]

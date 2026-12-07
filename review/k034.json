@@ -1,0 +1,7 @@
+[
+ {"id":"L280","final":"delete","reason":"Ran guard_frozen.shell_write_hit from origin/main: 'cat <<EOF | sh' and '| bash' bodies writing a frozen path return the path; plain heredoc stays ''."},
+ {"id":"echo-amp-quoted-passes","final":"delete","reason":"Ran guard_kill.bare_background_hit from origin/main: echo \"&\" and echo $((1 & 2)) return ''; main allows both, gap gone; real '&' still hit."},
+ {"id":"L279","final":"keep","reason":"Ran shell_write_hit from origin/main: 'echo x >| frozen' returns '' while 'echo x > frozen' hits. Note still true."},
+ {"id":"hold-read-step-cannot-go-red","final":"keep","reason":"origin/main hooks/guard.py:3839 'if tool in READ_ONLY_TOOLS: return' precedes the audit hold at ~3862. Note still true."},
+ {"id":"L452","final":"keep","reason":"git_reads.read_default_base on origin/main returns None on a failed rev-parse run; no test injects that (s13406 'unreadable base' is gh PR base, a different path)."}
+]

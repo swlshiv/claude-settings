@@ -1,0 +1,4 @@
+[
+ {"id": "L2136", "final": "keep", "keeper": "", "reason": "Distinct finding: brief check matches rulings by step slug only, so a ruling under another step is missed."},
+ {"id": "L2137", "final": "keep", "keeper": "", "reason": "Distinct finding: a mistyped step slug reads as skipped and exits 0. Not covered by L2136."}
+]

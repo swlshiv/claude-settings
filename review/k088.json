@@ -1,0 +1,5 @@
+[
+{"id":"L1445","final":"keep","reason":"Checked: origin/main lint/report_guard.py:3957 VERDICT_LOG_RE uses log=(\S+); a spaced path is not matched. Evidence holds."},
+{"id":"L1493","final":"keep","reason":"Checked: _CAPABILITY_CORE (2399-2401) has \bblocked\b(?!\s+until) and \bunavailable\b; 'blocked on/pending' match. Evidence holds."},
+{"id":"L1581","final":"keep","reason":"Checked: CANNOT_SCRIPT_ACTS (2692) merge/push regexes match merge-readiness.sh, no-push-lint.sh; _backed (3249) needs the name in the line. Holds."}
+]

@@ -1,0 +1,98 @@
+[
+ {
+  "id": "L765",
+  "src": "old",
+  "text": "- wp-field-list-template-only: the item-field-rendered guard reads the template page.html, not the live page; an empty or dropped block silently stops it (CI's real-page case goes red). Decision: item-field-rendered. Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L764",
+  "src": "old",
+  "text": "- wp-field-warning-margin: the unknown-field disclosure's `<p>` keeps browser margins; `.status .cmd-more p { margin: 0 }` would tighten it. Decision: item-field-rendered. Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L775",
+  "src": "old",
+  "text": "- wp-ruling-draft-note: skills/waiting-page/page.html setDraft merges, so an unsent note typed while an item was open joins its overturn once it is a ruling; the ruling card shows no note box. Found by reading, not run. Decision: session-tiers. Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L776",
+  "src": "old",
+  "text": "- wp-rulings-never-leave: a closed arbiter ruling stays on the waiting page for good, so the \"Arbiter rulings\" section grows on long runs. Decision: session-tiers. Fix: none \u2014 owner decides. Until: 2026-11-23",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "wrap-filed-title-overstates",
+  "src": "note",
+  "text": "- wrap-filed-title-overstates: the `.filed` case title says \"never widens the Questions tab\" while the case hides `.hometag`; lane page-home-tag-cut-off owns the home tag (.ahead 684 px at 360 px with a 90-character home). Step answered-sections-by-repo.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "write-run-heredoc-overwrite",
+  "src": "note",
+  "text": "- write-run-heredoc-overwrite: the disk copy of a script is judged even when the same command overwrites it with a heredoc (false alarm, read from code, not run). Fix: when the command writes the script first, judge the heredoc body, not the disk copy.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "write-run-inline-js-path",
+  "src": "note",
+  "text": "- write-run-inline-js-path: inline `fs.writeFileSync(path.join(process.cwd(),'tests','a.test.js'))` is allowed on head and main, but the decision implies it is judged. Fix: resolve a path.join of string parts to a path before the test-path match, or narrow the decision text.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "write-run-py2-fallback",
+  "src": "note",
+  "text": "- write-run-py2-fallback: an unparsable python script of 256 KB or less falls to the literal fallback, so py2 `print 'hi'` plus a test-path string beside a write is refused. Fix: on a parse error, judge only the write calls' arguments, not every string in the file.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "written-times-says-bash",
+  "src": "note",
+  "text": "- written-times-says-bash: the \"Written times\" bullet says Bash, but SHELL_TOOLS also judges PowerShell.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "wrong-model-round1-second-case",
+  "src": "note",
+  "text": "- wrong-model-round1-second-case: 18:04 CST Nov 13, second case (lane macos-reach-rows-test-red, session_013NEJKzgjANKBgYiDuBzJFF, at the coordinator's ask; lane's account, unchecked by triage). PR #3289, head f78dacbe23e132acc14f30223be19e5973806f2f: the round 1 reviewer brief opened with \"Round 1 of 3\" and \"Guard or check: yes\" at a line start, yet the reviewer ran claude-haiku-5-5 (record posted, comment 6868024398). A re-run at the same head with a Sonnet reviewer (claude-sonnet-5-5, high effort) gave PASS, no findings, not posted. New finding: the merge tool refuses the corrective record --round 1:reviewer:claude-sonnet-5-5:PASS as a restart (decision pr-review-record), so a wrong-model round 1 cannot be corrected on the same PR. The coordinator chose to ride #3289 as a member of #3292, no override and no new branch. Same family as step review-record-restart-on-doc-nit.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L351",
+  "src": "old",
+  "text": "- wsl-env-path-form-untested: no test pins the env: path form or the quoted-name form of WSLENV (hooks/ WSL guard tests) Fix: none \u2014 needs a Windows run. Until: 2026-11-23",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "wt-strand-override-unpinned",
+  "src": "note",
+  "text": "- wt-strand-override-unpinned: (#1921) the strand tests do not pin the override lift.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ }
+]

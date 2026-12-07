@@ -1,0 +1,123 @@
+[
+ {
+  "id": "head-check-unknown-marks-ready",
+  "src": "note",
+  "text": "- head-check-unknown-marks-ready: PR 4238 (the draft-skip change), review F3 (pre-existing): `head_check_red` in merge/merge.py returns None for any read that is not red. So `draft_step` marks a draft ready on \"unknown (...)\" and \"pending: ...\" reads. Probed on the head. Nothing merges, since the merge still needs proof. Seen: 2026-12-03 x1",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "head-rows-no-getattr-guard",
+  "src": "note",
+  "text": "- head-rows-no-getattr-guard: Host.head_state writes self.head_rows[sha] with no getattr guard (merge/merge.py:2078), unlike ran_job (merge/merge.py:5189), which reads the attribute through getattr. A Host subclass that skips Host.__init__ would raise in head_state. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "judge-calls-raise-uncounted",
+  "src": "note",
+  "text": "- judge-calls-raise-uncounted: in `merge/merge.py` `prose_judge_run`, a raise outside the `prose_judge_calls` guard, such as the `import decision_watch` at its top, prints the plan-level \"it could not run\" line and counts no line after the raise, so no UNKNOWN count line reports them. Seen: 2026-11-24 x1",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "late-merge-after-pause-reverts",
+  "src": "note",
+  "text": "- late-merge-after-pause-reverts: A merge that reaches main only after the second read, about 5 s after the first, still reverts (NET_PAUSE at merge/merge.py:514, second read at merge/merge.py:2190). A squash or rebase merge has no second parent, so the match at merge/merge.py:2206 never holds there. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "ledger-order-unpinned",
+  "src": "note",
+  "text": "- ledger-order-unpinned: in `pr_next_act` (`merge/merge.py`), no test pins where a held label with no `Waits on:` line sits. A mutant that moves it before the stacked rule stays green. So does one that lets a held label suppress `batch`. Found in review round 3 of lane pr-state-is-on-the-pr. Decision: roles-findings-are-debts-or-notes.",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "ledger-waits-line-edges",
+  "src": "note",
+  "text": "- ledger-waits-line-edges: `PR_WAITS_LINE` in `merge/merge.py` rejects trailing prose beyond one `(note)`. It keeps a trailing period in the item. A newer invalid line leaves an older valid one standing. It checks no author. Each case is fail-visible. Found in review rounds 2 and 3 of lane pr-state-is-on-the-pr. Decision: roles-findings-are-debts-or-notes.",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "llrcc-revert-claim-relint",
+  "src": "note",
+  "text": "- llrcc-revert-claim-relint: (#2382 lane-lint-runs-comment-check, decision lanes-run-no-full-ci-job) merge/merge.py claim_only needs a Record-claim trailer, but relayed_head_holds accepts the tool's `Revert \"Claim record numbers\"`; after a failed claim and its revert, a rejoin reads `no lint` and needs one more `merge --lane-lint`. Cost only.",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "merge-tool-holds-no-batch-ci",
+  "src": "note",
+  "text": "- merge-tool-holds-no-batch-ci: `merge <pr> --confirm` leaves `batch_brake` off, so it holds no merge for another PR's CI, while the guard does (merge/merge.py class `Host`, line 1143). The decision states this split: the guard refuses merges outside the merge tool, and the merge tool merges each lane on its own. Decision: no-merge-during-batch-ci Fix: none \u2014 the decision sets the split. Until: 2026-11-23 Seen: 2026-11-17 x1",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "names-guard-rows-unknown-measure",
+  "src": "note",
+  "text": "- names-guard-rows-unknown-measure: PR 4367 (the mutation-names check), round 1 review at head b4151b484a. The names check reads 923 guard-suite rows as unknown. That count is the round 1 reviewer's, not re-counted here. Reading the guard shards' output too would take one artifact per shard, plus one judge job. The judge job is matched by `DRAFT_TEST_JOB` in `merge/merge.py` (line 1955), a regex over the Windows, macOS and Linux test jobs. Unmeasured: the cost of the artifacts and of the judge job. Harm: the draft run gives no verdict for those 923 rows, so a wrong guard-row name waits for the ready run. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "prose-judge-except-broad",
+  "src": "note",
+  "text": "- prose-judge-except-broad: the call helper inside prose_judge_calls (merge/merge.py, `except Exception:` at line 4702 on main) returns None and records no error. The reviewer says the except names no type (PR 3854, merged; code checked, reviewer's reading not). Seen: 2026-11-24 x1",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "republish-line-page-term",
+  "src": "note",
+  "text": "- republish-line-page-term: merge/merge.py:4360 prints \"republish each live waiting page now\"; the GLOSSARY.md row `page` lists \"waiting page\" in its Not cell, so the term is \"page\". check_glossary passes because strings count as prose, and main's stale_pages.py message also says \"waiting page\". Fixing it also changes the pinned PAGE_LINE in merge/test_merge.py:1300. Reader: the #3467 lane (step page-republish-at-merge).",
+  "paths_on_main": [
+   "merge/merge.py",
+   "merge/test_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "reread-failed-fetch-untested",
+  "src": "note",
+  "text": "- reread-failed-fetch-untested: No test covers a first read of main with no merge, then a failed second fetch. The code returns None (merge/merge.py:2197-2199, then merge/merge.py:2262-2267 raises NetStop) and reverts nothing. test_merge.py:5670 fails the only read; test_merge.py:5864 holds the merge on the second read. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

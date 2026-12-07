@@ -1,0 +1,122 @@
+[
+ {
+  "id": "floor-check-float-receiver-kept",
+  "src": "note",
+  "text": "- floor-check-float-receiver-kept: A receiver that is only a float, and not a plain name, keeps its 'int.is_integer' member line when another function in lint/check_python_floor.py binds the same name to an int. That is a false alarm. Examples: `float(x).is_integer()`, `math.sqrt(n).is_integer()`, `d[\"k\"].is_integer()`, `o.ratio.is_integer()`, `(-1.5).is_integer()`. The check flags fewer cases than main, but it keeps these. Cause: `IntMembers.has_int_read` keeps any receiver that `is_not_int_expression` does not know, and that function covers no call, subscript, attribute or negated float. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "lint/check_python_floor.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "floor-check-int-source-unbound",
+  "src": "note",
+  "text": "- floor-check-int-source-unbound: The 3.10+ member line of a real int read is dropped when its int source is not bound in its own scope, such as `n = -1`, `lambda n=0:`, `reversed(range(3))`, `global n`, or an `enumerate` index, while another function binds the same name to an int. The drop comes from `drop_unproven_int_members` and `IntMembers.function` in lint/check_python_floor.py (lines 325-343), so the check misses that real use. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "lint/check_python_floor.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1016",
+  "src": "old",
+  "text": "- feel-rename-half-similar: a rename under 50% similar, or with diff.renames off, reads as a delete: safe fail, wrong message (lint/check_record_slugs.py). Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "lint/check_record_slugs.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1017",
+  "src": "old",
+  "text": "- feel-edit-swap-message: an edit that drops `**Feel.**` and adds a valid device trial fails with a misleading message (lint/check_record_slugs.py). Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [
+   "lint/check_record_slugs.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1018",
+  "src": "old",
+  "text": "- feel-trial-time-space: a device-trial time with a space instead of `T` fails, though step JSON takes it (lint/check_record_slugs.py). Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [
+   "lint/check_record_slugs.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1019",
+  "src": "old",
+  "text": "- feel-lint-says-device-check: the lint message says \"device check\" where prose says \"device trial\" (lint/check_record_slugs.py). Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [
+   "lint/check_record_slugs.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1021",
+  "src": "old",
+  "text": "- feel-trial-trailing-text: a device-trial line with text after the time (a trailing period, a device name) reads as no trial, and the FAIL text prints no accepted form (lint/check_record_slugs.py). Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "lint/check_record_slugs.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1022",
+  "src": "old",
+  "text": "- feel-debt-abandon-blocked: an abandoned feel debt (screen removed, owner drops it) cannot be deleted or have its Feel line dropped; only a false trial line gets past (lint/check_record_slugs.py). Fix: none \u2014 owner decides. Until: 2026-11-21",
+  "paths_on_main": [
+   "lint/check_record_slugs.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L43",
+  "src": "old",
+  "text": "- debts-no-check-reads-parts: no check reads the four parts of a debt file; check_record_slugs checks only the slug length (lint/check_record_slugs.py) Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "lint/check_record_slugs.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L1123",
+  "src": "old",
+  "text": "- red-run-sha-not-verified: the old-code sha in a Red-run trailer is never checked to exist, so a made-up sha passes (lint/check_red_run.py). Decision: red-run-trailer-on-test-commits Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [
+   "lint/check_red_run.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1126",
+  "src": "old",
+  "text": "- red-run-merge-revert-judged: the revert skip misses a merge revert. Git writes `This reverts commit <sha>, reversing`, and REVERT (lint/check_red_run.py:35) needs a `.` or line end after the sha, so the revert is judged and needs a trailer. Decision: red-run-trailer-on-test-commits (Red-run trailer rule) Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [
+   "lint/check_red_run.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1404",
+  "src": "old",
+  "text": "- red-run-remedy-route-limits: the red-run check's cherry-pick route (lint/check_red_run.py main) stops on a range that holds a merge (\"is a merge but no -m option\"); `git cherry-pick --abort` recovers, and nothing is lost. Several flagged commits need the route once each. `--amend -m` drops the Co-Authored-By and Claude-Session lines. The route test asserts the word `cherry-pick` only, and its force regexes miss combined short flags such as `-uf`. Review round 2 of lane lease-push-c-and-d, 2026-11-05. Decision: red-run-trailer-on-test-commits. Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "lint/check_red_run.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

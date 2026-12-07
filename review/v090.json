@@ -1,0 +1,14 @@
+[
+{"id":"L1844","verdict":"keep","evidence":"main lint/report_guard.py pending_refusals: raised file stores (tool, reason); a later row with same tool and reason is dropped unblocked. Unmeasured, still true."},
+{"id":"L1849","verdict":"keep","evidence":"main lint/report_guard.py _text_after_ci_line reads the last CI line before '---'; review_record_problem uses it for the single cause. Fix none, still true."},
+{"id":"L1850","verdict":"keep","evidence":"main lint/report_guard.py review_record_problem: unparsed record gets cause only from _text_after_ci_line; no Kind-line cause exists. Still true."},
+{"id":"L1851","verdict":"keep","evidence":"main report_guard.py REVIEW_NO_RECORD and REVIEW_UNPARSED name no --fix-check/--net-value; merge/merge.py usage lists both flags. Still true."},
+{"id":"L1881","verdict":"keep","evidence":"main report_guard.py line 2667 CANNOT_RUN_ROUTE_RE has git (push|merge); line 2714 CANNOT_TEXT_ROUTE_RE reads only git push. #2058 code is on main, gap remains."},
+{"id":"L2275","verdict":"keep","evidence":"main report_guard.py _newest_record returns last marked comment; _live_state calls live_review_state with no earlier. merge/merge.py:8130 passes own_records earlier. Gap remains."},
+{"id":"L509","verdict":"keep","evidence":"main report_guard.py main(): 'if last_human_idx is None or not turn_landed(after)' runs only pick/departs/other checks and returns; no check for reports-no-report-when-nothing-landed."},
+{"id":"L510","verdict":"keep","evidence":"main report_guard.py line 690 CITE_ID_RE matches only D<n> or 'decision N'; a bare slug cite is not checked for a gloss. Still true."},
+{"id":"L634","verdict":"keep","evidence":"main report_guard.py line 1512 OPTION_INLINE_RE ([A-F])(?::|\)) matches 'A:' and 'B:'; offers_a_pick counts two letters as a pick. Still true."},
+{"id":"L635","verdict":"keep","evidence":"main report_guard.py offers_a_pick: len(numbers)>=2 and PICK_WORD_RE (line 1519, includes ways, options, choose) returns True. Still true."},
+{"id":"L770","verdict":"unsure","evidence":"main report_guard.py done_models_problem reads done_items (Done only), so the Next path looks closed; could not reproduce the 4 alarms or tell if a finished spawn needing Done was the cause."},
+{"id":"L933","verdict":"keep","evidence":"main report_guard.py line 405 BLOCK_REASON says 'commit, push, or merge'; turn_landed also lands on revert, gh pr create and other writes (module docstring line 2). Still true."}
+]

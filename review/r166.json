@@ -1,0 +1,98 @@
+[
+ {
+  "id": "L815",
+  "src": "old",
+  "text": "- mac-holds-powershell: a `mac` string that holds a PowerShell cmdlet passes (lane command-per-os). Decision: act-in-place. Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "mac-item-802-start-session-logs",
+  "src": "note",
+  "text": "- mac-item-802-start-session-logs: Same Mac report, part 2 (unchecked): only two logs exist for that clone (this session's and 9b5569b8-...), and the newest 20 hold no start_session call, so whether starting a session asks, and the tool name, are unknown. The session asked either to read it the mode indicator or to give the id of a session where a start_session call ran. Its own hook note: it added feedback inbox line fb-2226-1 and had not re-run the hook. Relayed to lane local-autonomy-equals-cloud and the coordinator.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "mac-job-name-hides-runner",
+  "src": "note",
+  "text": "- mac-job-name-hides-runner: The job name `run (macos-latest)` stays the same when the Mac runs the macOS leg. Read the runner's label in the job log or the runs page to see which machine ran it. Seen: 2026-11-25 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "mac-mailbox-host-slug-local",
+  "src": "note",
+  "text": "- mac-mailbox-host-slug-local: (item 488) the Mac's mailbox address is pc/macbook-pro-2-local/...; the host slug keeps \"-local\". Unknown whether it matches the name the Claude app shows.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "mac-once-3021-on-main",
+  "src": "note",
+  "text": "- mac-once-3021-on-main: 16:00 CST Nov 13 (consultant): #3278 merged at 21:59 UTC (ab27336489, its read); #3021 (R61, macOS once) is on main. This step can close once main's next push run shows no macOS jobs; triage checks at the next batch review. Not closed yet.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "mac-once-widened-f2-f3",
+  "src": "note",
+  "text": "- mac-once-widened-f2-f3: 11:35 CST Nov 13 (coordinator): widened to cover F2 and F3: a push run skips jobs its batch PR run proved on the same tree, macOS first.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "mac-probe-card-prompt",
+  "src": "note",
+  "text": "- mac-probe-card-prompt: 13:38 CST Nov 13, lane c107 (session_013NEJKyuJw2o7P39yhrng4r): owner pick 744 b acted on, no repo change, no PR. Mac probe prompt filed on the page as an owner act (paste into a Mac Code session in Bypass mode, answer its card y/n lines); its report goes to the coordinator. Stays ready until the probe reports. Docs name no setting that removes the card.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "mac-runner-no-setup-prompt",
+  "src": "note",
+  "text": "- mac-runner-no-setup-prompt: Retro 20:37 CST Nov 12: the owner registers his Mac as the self-hosted runner tonight. No setup prompt existed; record batch-macos-runner on #2970 names only the label claude-settings-mac and the secret MAC_RUNNER_READ_TOKEN. The retro gave him a Mac prompt: brew python@3.12 and pipx, register a runner with that label, run it as a service. He adds the secret himself (page item 649's acts). #2970 is still a draft, awaiting a fresh round 1 after its batch 112 drop; lane session_013NEJL1Pg1yXejPVGo7aocY.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "mac-runs-on-bare-self-hosted",
+  "src": "note",
+  "text": "- mac-runs-on-bare-self-hosted: A bare `self-hosted` value in MAC_RUNS_ON matches every self-hosted runner, so a job could land on a machine other than the Mac. Set the runner's own label, such as claude-settings-mac, instead. Seen: 2026-11-25 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "mail-body-file-missing-raises",
+  "src": "note",
+  "text": "- mail-body-file-missing-raises: (#2519) a missing `--body-file` path still raises FileNotFoundError (pre-existing).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "mail-git-no-tree-kill-windows",
+  "src": "note",
+  "text": "- mail-git-no-tree-kill-windows: mail take, read and send use plain git() with no tree kill, so on Windows a timed-out fetch or push can leave its ssh child alive (Windows read, Dec 2). Seen: 2026-12-02 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "mail-guards-blocked-wake",
+  "src": "note",
+  "text": "- mail-guards-blocked-wake: Coordinator pick 13:41 CST Nov 12: mail-guards-read-send-message blocked by mailbox-wake-routes.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

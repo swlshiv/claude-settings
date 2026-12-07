@@ -1,0 +1,14 @@
+[
+{"id":"L1954","verdict":"keep","evidence":"hooks/test_guard.py:977 build_late_append still calls os.symlink; run_cases (l.1200-1310) calls checker() with no try."},
+{"id":"L1956","verdict":"keep","evidence":"lint/_guard_sections.py read() lines 27-31 lists only names ending .py; no message for other files; test_guard.py load_sections l.721 calls it."},
+{"id":"L2061","verdict":"keep","evidence":"hooks/test_guard.py:480 _process_start_ms row still names only kill, branch-worktree; _platform_truth l.513-525 still returns None on other names."},
+{"id":"L2200","verdict":"keep","evidence":"hooks/test_guard.py:241 family load-brake, :477 row; no pin of read counts found. Claim of unconfirmed pin still stands."},
+{"id":"L2214","verdict":"keep","evidence":"lint/check_debt_retire.py:40 TIMEOUT=1800 stopgap still there; slug step:ready-step-hang-no-timeout found only in docs/debts/notes.md. Until date passed but not fixed."},
+{"id":"L229","verdict":"keep","evidence":"tests/guard/s18211-frozen.py:942-951 curly-quote PowerShell cases all deny frozen-path; no allow case for an unfrozen path with curly quotes."},
+{"id":"L338","verdict":"keep","evidence":"hooks/test_guard.py:992 'if os.name != nt' block and :890 still platform-only blocks; SKIP rows only via skip_case (l.397). Lines moved but claim holds; Until passed."},
+{"id":"L347","verdict":"keep","evidence":"hooks/test_guard.py:397-400 skip_case, :1300-1302 SKIP print; windows slice at :1217. Could not read R62 history; no evidence of a fix."},
+{"id":"L555","verdict":"unsure","evidence":"hooks/test_guard.py:596 mentions a twin; could not find the delete-scanner ALLOW header or the known-cuts-tests twin claim on main; family locations unverified."},
+{"id":"L596","verdict":"keep","evidence":"test_guard.py:100-104 now uses lint/_test_temp.run_folder, but tests/guard/s00442-misc.py:10,31 still has own TEMP_ROOT/ROOT and test_guard.py:1328 rmtree. Copy remains."},
+{"id":"L660","verdict":"keep","evidence":"grep of tests/guard and hooks/test_guard.py for port-question finds only the family text at test_guard.py:209; no trailing-slash or worktree cwd case."},
+{"id":"L783","verdict":"keep","evidence":"IF_REQUIRED now at tests/guard/s27394-item-field-rendered.py:19-22; it lacks arbiter and ruled, so still unpinned."}
+]

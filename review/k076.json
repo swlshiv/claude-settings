@@ -1,0 +1,5 @@
+[
+ {"id":"L1438","final":"keep","reason":"origin/main lint/_transcript.py last_incoming_index adds send_targets(use) to sent with no failed_tool_use_ids filter; still true."},
+ {"id":"L1439","final":"keep","reason":"origin/main lint/_transcript.py failed_tool_use_ids sets no_success per record and applies it to every tool_result in it; still true."},
+ {"id":"temp-module-skips-win-jobs","final":"keep","reason":".github/scripts/ci-scope.sh:91 maps lint/_test_temp.py to $W $X only; M, R, Z not set on origin/main; still true."}
+]

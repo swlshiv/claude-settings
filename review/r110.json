@@ -1,0 +1,124 @@
+[
+ {
+  "id": "cancelled-passed-jobs-untested",
+  "src": "note",
+  "text": "- cancelled-passed-jobs-untested: a cancelled run whose jobs all passed is untested. The only plain-form case is `jobs=[]` (merge/test_merge.py:16056). `bool(jobs)` in place of the `any` at merge/merge.py:2068 would pass every test. Seen: 2026-12-01 x1",
+  "paths_on_main": [
+   "merge/merge.py",
+   "merge/test_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "ci-job-review-nits",
+  "src": "note",
+  "text": "- ci-job-review-nits: F8, the VOLATILE_ENV comment in bin/ci-job (line 661), says the key holds the repo path once, but the key holds no path. Fix: correct the comment. F9, no test pins the LINT_FILES loop in tool_key, so a mutant that deletes the loop stays green, and lint_files returns () with no message when bin/ste-changed cannot be parsed. Fix: add a test that edits a LINT_FILES file. F10, merge/merge.py lines 21, 4510 and 4629 say the run writes no file but ci-job's own log, but ci-job now writes one pass file per passing step. Fix: update the three lines. F11, a rerun without --lint and without --base does not key origin/main, so a hand rerun after a fetch can hit a stale pass. With --lint, ci-job defaults the base to origin/main and keys its sha (bin/ci-job about lines 1003-1019). Fix: key origin/main when no --base. Seen: 2026-11-19 x1",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "clash-read-names-front-pr",
+  "src": "note",
+  "text": "- clash-read-names-front-pr: `combine_hint` in merge/merge.py checks clashes against every ready PR but N, so the front PR (the lowest number, which merges alone and is not a train member) can be named in the \"cannot join a train with it\" sentence. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "closes-debt-folder-renames",
+  "src": "note",
+  "text": "- closes-debt-folder-renames: PR 4239 (records page pushed before the debt-retire check), review F2 (Nit): `closes_a_debt` in merge/merge.py counts renames inside the debts folder. `judge_close` skips those when the Retire line is unchanged. So a draft that closes no debt still gets the early page push. Harm: a page commit the tool would push on a pass anyway. Seen: 2026-12-03 x1",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "code-check-5361-comment-false",
+  "src": "note",
+  "text": "- code-check-5361-comment-false: the comment at merge/merge.py line 5361 on main names red_base's refusals. A reviewer says it is false after PR 3859 (in pre_ready_rows on that branch; reviewer's report, unverified). Seen: 2026-11-24 x1",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "confirm-needs-proof-literals",
+  "src": "note",
+  "text": "- confirm-needs-proof-literals: reviewer's report (PR 3863, open): hard-coded literals at merge/merge.py lines 2097 and 5130 (on the PR 3863 branch: breaking_run and a nested read) should name a constant; unverified. Seen: 2026-11-24 x1",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "dead-run-extended-lock-holds",
+  "src": "note",
+  "text": "- dead-run-extended-lock-holds: A run that dies after a lock extension, and is not on this machine's boot, leaves the merge lock held up to 3900 s: `UNDO_CHECK_LOCK_SECONDS` (3600 s, the lock covers that long before each undo check) plus `LOCK_MARGIN` (300 s, added by `extend_for` before a rate wait), both in `merge/merge.py`. Lane lint takes no lock, so it is not part of this. Other runs wait until it expires, and `merge --unlock` clears it. A dead holder on this host, platform and boot is taken over, and SIGTERM releases the lock (`release_on_signals`). Decision: none. Fix: none, the owner decides. Seen: 2026-12-06 x1",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "equal-tree-stand-in-full-cap",
+  "src": "note",
+  "text": "- equal-tree-stand-in-full-cap: an equal-tree stand-in counts the full cap even when its source has no Fix line (merge/merge.py 3492-3494); it fails closed.",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "fail-says-two-merge-bases",
+  "src": "note",
+  "text": "- fail-says-two-merge-bases: base_read_phrases (merge/merge.py on the PR 3862 branch; reviewer's line 5505) runs git merge-base without --all, which prints one merge base, so a criss-cross history with two bases is misread (PR 3862, open; reviewer's F3, git behavior not run here). Seen: 2026-11-24 x1",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "fake-state-hides-classifier",
+  "src": "note",
+  "text": "- fake-state-hides-classifier: `rollup_reads` in merge/test_merge.py replaces `head_state` with a lambda that returns canned state strings, so `classify` and `judge_runs` do not run in the cases that use it. A rollup where every check skipped classifies as red with `NO_CHECK_RAN` (\"no check ran on this head\"), not pending (`classify`, merge/merge.py). Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "merge/merge.py",
+   "merge/test_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "fifth-reask-step-state",
+  "src": "note",
+  "text": "- fifth-reask-step-state: Retrospective 23:29 CST Nov 12: fifth re-ask today, this time of a step's state, not a ruling (express for D25, already on review-record-fix-check-reads). The check matched steps by slug word and missed it. Fix candidate: match a question's cited file (here merge/merge.py) against open steps' files.",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "gh-quota-merge-put-wait",
+  "src": "note",
+  "text": "- gh-quota-merge-put-wait: 17:20 CST Nov 13 (coordinator 17:19, head 2ba0264e2e19819f994ca26692996c2401838cbd; the lane's counts, unchecked by the coordinator and by triage): defect reproduced by the reviewer: after a low-quota reply on the PR read, the merge PUT waits up to 900 s past the BLOCKED/BEHIND check. Fix, one bounded change, test first: consume the hold before the PR read in Host.merge; never arm it between read and PUT (merge/merge.py about 988-1024, 1889-1897). Option a keeps the PR's other commits. Notes from the lane (notes file, not debts): merge.py:1007 pace under-flags about 3x; ci_wake.py:162-167 an unreadable header ends a spell; merge.py:1017-1024 quota_pause has no deadline check (unreachable from the guard); ci_wake.py:133 against :404 host split; ci_wake.py:140-149 a failed read drops 403 headers; merge.py:1010-1013 one stderr line per low reply. #3288 stays out of the merge order.",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

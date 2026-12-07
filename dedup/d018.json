@@ -1,0 +1,4 @@
+[
+ {"id": "merge-gh-flag-comment", "final": "delete", "keeper": "sha-hex-followups", "reason": "Same three findings (gh flag comment, git_reads line 10, ci-job-caps green only); keeper carries all of them plus the PR ref."},
+ {"id": "sha-hex-followups", "final": "keep", "keeper": "", "reason": "Fullest keeper: all three findings, with PR number, in a clean own-file form."}
+]

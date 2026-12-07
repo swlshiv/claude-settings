@@ -1,0 +1,122 @@
+[
+ {
+  "id": "L1026",
+  "src": "old",
+  "text": "- lane-lint-sigterm-leaks-worktree: a SIGTERM between `git worktree add` and the try in lane_lint can leak a locked worktree (merge/merge.py lane_lint). Decision: lanes-run-no-full-ci-job. Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1027",
+  "src": "old",
+  "text": "- lane-lint-stale-origin-ref: after a branch is deleted on origin, a stale origin/<name> makes `merge --lane-lint` lint the old head (merge/merge.py). Decision: lanes-run-no-full-ci-job. Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1129",
+  "src": "old",
+  "text": "- merge-superseded-cancel-only: a cancel row of a superseded cancelled run drops with no newest-run row of that name. Then head_read reads green where main read red. Needs one workflow with different job sets on one head. Fix: none \u2014 no incident, and the fix would stop dropping skip and pending rows with no newest-run match, which risks new false holds (merge/merge.py Host.superseded).",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1130",
+  "src": "old",
+  "text": "- merge-superseded-two-run-reads: a head with two or more linked runs reads `gh run list` twice per pass (Host.superseded, then judge_runs); the check-runs read and the runs read are not atomic. Cost only (merge/merge.py Host.checks). Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1174",
+  "src": "old",
+  "text": "- stale-cancel-all-skipped: a cancelled main run whose jobs were all skipped clears when a newer covering run holds those job names, whatever their conclusions (`cleared`, merge/merge.py). Decision: no-merge-onto-red-main. Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1175",
+  "src": "old",
+  "text": "- stale-cancel-missing-head-sha: the cancelled-run clear treats a newer run with no `head_sha` as on another head; GitHub always sends it (`cleared`, merge/merge.py). Decision: no-merge-onto-red-main. Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1184",
+  "src": "old",
+  "text": "- classifier-refused-read-probe: on 2026-11-02 the auto-mode classifier refused a reviewer's read-only Bash probe of merge/merge.py. The reviewer read the code instead. The coordinator ruled no new allow.",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1248",
+  "src": "old",
+  "text": "- review-cite-open-only: `REVIEW_CITE` in merge/merge.py says only an open pull request takes a review record. The code enforces it in `main`, but decision pr-review-record does not say it. Wording only. Decision: pr-review-record",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1249",
+  "src": "old",
+  "text": "- green-cite-misplaced: two refusals in merge/merge.py, \"deadline passed, GitHub still shows the head\" and \"branch head moved\", print `GREEN_CITE`, a rule that governs neither. Wording only. Decision: standing-merge-grant (the merge grant and the merge tool)",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1318",
+  "src": "old",
+  "text": "- rerun-in-flight-blocks-clear: a re-run in flight is the newest run of its group. So `cleared()` in `Host.base_state` (merge/merge.py) no longer sees the completed green run under it. An older red run of another group then stays red until the re-run ends. Stricter than before, never greener. Rare: it needs a red run and a re-run in flight in two groups of one file. Decision: no-merge-onto-red-main Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1369",
+  "src": "old",
+  "text": "- lock-retake-reread-hides-push: when the re-read after a failed lock push fails, its error replaces the push output, so the refusal text is lost (merge/merge.py GitLock.acquire). Fix: append the push output. Decision: merge-lock.",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1370",
+  "src": "old",
+  "text": "- lock-retake-net-reads-refused: a failed lock push that never reached the remote (a network drop) with the ref unchanged prints \"the remote refused\". Fix: NetStop when is_net says so (merge/merge.py GitLock.acquire). Decision: merge-lock.",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

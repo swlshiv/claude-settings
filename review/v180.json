@@ -1,0 +1,14 @@
+[
+{"id":"L593","verdict":"keep","evidence":"origin/main settings.json SessionStart startup|resume pull hook sets no GIT_TERMINAL_PROMPT/GCM_INTERACTIVE (only hooks/mail.py, janitor/sweep.py do); Windows run still unmeasured."},
+{"id":"refusal-misquoted-no-override","verdict":"keep","evidence":"Session-behaviour note, no code check; decision owner-override still the home; Seen 2026-12-03 x1. Nothing on main fixes it (no check practical per note)."},
+{"id":"L1845","verdict":"keep","evidence":"docs/decisions/refusals-reach-the-owner.md line 32: 'The guard never removes it'; hooks/shared_names.py raised_refusals_path has no sweep. Still unswept."},
+{"id":"L1198","verdict":"keep","evidence":"hooks/guard_merge.py _merge_target_dir uses os.path.expanduser only (~), no expandvars; $HOME in -C stays unexpanded and refuses."},
+{"id":"L250","verdict":"keep","evidence":"hooks/feedback_guard.py home_path comment ~line 40 still unwraps then strips; no fix to the unwrap-before-comma order found. Until 2026-11-19 passed but problem still present and harmless."},
+{"id":"repo-key-lowercase-untested","verdict":"keep","evidence":"repo_key (hooks/stall_watch.py:1644, lower() at 1649) is referenced in no test file on main (git grep repo_key hooks/test* empty)."},
+{"id":"L2203","verdict":"keep","evidence":"docs/decisions/haiku-prompt-hooks.md exists on main; note is a measurement caveat about that decision's rows, no later pin of those paths found."},
+{"id":"republish-after-3264","verdict":"unsure","evidence":"Question resolved: item-field-rendered.md now names holdsLane, ruling own-773-a. Whether the live page was republished is not readable from main."},
+{"id":"required-check-skip-reads-green","verdict":"keep","evidence":"merge/merge.py ~2234: 'Any other required name that only skipped reads green'; only all-jobs-passed is required (docs/decisions/main-branch-protection.md)."},
+{"id":"L1319","verdict":"keep","evidence":"merge/merge.py 5921-5925: red_base keys rerun on RERUN_IN_FLIGHT in detail and cancelled on CANCELLED_NO_RED; mixed detail still takes rerun path, so wording gap remains."},
+{"id":"L1816","verdict":"keep","evidence":"hooks/guard_frozen.py _resolve_into (line 665) still resolves each heredoc body alone via recursive call; _heredoc_end line 605 unchanged. Cost claim unmeasured by me."},
+{"id":"L1905","verdict":"keep","evidence":"hooks/guard_frozen.py _resolve_into line 626 still has 'cmd = str(_straight(src))'; the two named cases (Set-Content $D x / '$D' y) appear in no test on main (git grep empty)."}
+]

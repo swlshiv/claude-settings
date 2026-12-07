@@ -1,0 +1,14 @@
+[
+{"id":"test-guard-dup-toplevel","verdict":"keep","evidence":"tests/guard/s03975-branch-worktree.py defs _load_git_reads at lines 384 and 511; lint/check_hook_dup_names.py skips a same-file rebind, so the shadow is unchecked."},
+{"id":"test-guard-history-comment","verdict":"unsure","evidence":"hooks/test_guard.py is now 1334 lines; cases moved to tests/guard/s*.py. The comment at old line 28410 cannot be located; 87 history-like comments exist."},
+{"id":"test-guard-reap-second-int","verdict":"keep","evidence":"hooks/test_guard.py stop_holders lines 814-818 ignore TERM, then INT, then HUP in one try; a KeyboardInterrupt between them skips the later ignores (except clause passes)."},
+{"id":"twob-pins-other-checkout","verdict":"keep","evidence":"tests/guard/s04342-two-worktrees-one-branch.py:173-174 still pins 'git -C ../twobr-holder checkout -B x' to deny by other-checkout."},
+{"id":"worktree-home-cd-docstring","verdict":"unsure","evidence":"Case now at tests/guard/s30130-rule9.py:2335. Docstring was reworded since 624dcc188 ('on the current code'); the note does not say what was stale, so I cannot tell if it is fixed."},
+{"id":"finish-sigkill-no-start-check","verdict":"keep","evidence":"hooks/test_guard_beat.py finish(): os.kill(pid, SIGKILL) over holders_alive() pids with no start-time compare; start_time() exists but is not used there."},
+{"id":"guard-loader-tamper-roots-edge","verdict":"keep","evidence":"hooks/test_guard_beat.py: GuardLoaderCachePath checks only loader_cache_roots(); GuardLoaderCache tamper roots use mkdtemp(dir=RUN_FOLDER)/pyc/name-host, which no margin pin covers."},
+{"id":"kill-job-leaves-group-members","verdict":"keep","evidence":"hooks/test_guard_beat.py kill_job returns after job.wait on TERM; killpg SIGKILL only on TimeoutExpired; watched_run finally calls it only if job.poll() is None."},
+{"id":"handoff-host-mutants-alive","verdict":"keep","evidence":"hooks/precompact_handoff.py:447 _GITHUB_HOST has both boundaries; hooks/test_handoff_wave2.py:5011-5035 only tests notgithub.com, github.com/x/y, gist.github.com, so my-github.com and github.company are untested."},
+{"id":"L1949","verdict":"keep","evidence":"hooks/test_install_src.sh caseM18 (7065) and caseM19 (7092) exist; git grep finds no mutant-red record for M18/M19 outside the note itself."},
+{"id":"L228","verdict":"keep","evidence":"hooks/test_install_src.sh prune1 (957), prune3 (1004) skip when SYMLINK_CAPABLE != 1 with NO_SYMLINK_REASON; so they are proven only where the symlink privilege is absent; needs a Windows run."},
+{"id":"L865","verdict":"delete-obsolete","evidence":"hooks/test_install_src.sh lock1sh 4153-4182 polls until A's event file shows paused, checks A alive and the lock file held before B starts, and checks install-log order start end; A is proven first."}
+]

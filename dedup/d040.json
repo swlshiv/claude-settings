@@ -1,0 +1,4 @@
+[
+ {"id": "L352", "final": "keep", "keeper": "", "reason": "Distinct finding: guard_wsl false alarms on WSLENV reads/greps. L353 is the opposite case (unrefused sets)."},
+ {"id": "L353", "final": "keep", "keeper": "", "reason": "Distinct finding: WSLENV set without = is not refused. L352 covers false alarms, a different failure."}
+]

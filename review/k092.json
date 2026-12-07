@@ -1,0 +1,5 @@
+[
+{"id":"L2284","final":"keep","reason":"lint/rule_mechanisms.json:244 on main still cites the lift case test_a_revert_merged_with_its_tree_proven_lifts_a_red_main; the note's claim is unchanged."},
+{"id":"ruled-store-ls-tree-untested","final":"keep","reason":"lint/ruled_store.py failed.append and LS_TREE_ARG_CHARS present; lint/test_ruled_store.py only counts ls-tree starts, never the failed line or chunk loop."},
+{"id":"L363","final":"keep","reason":"lint/rule_audit.py:447 on main still takes getattr(node.func,'attr','') with no receiver check, so tracker.record counts."}
+]

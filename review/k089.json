@@ -1,0 +1,5 @@
+[
+{"id":"L1605","final":"keep","reason":"report_guard.py:2711-2712 CANNOT_FAIL_RE '^Exit code [1-9]', CANNOT_RELAY_FAIL_RE HTTP 4xx/5xx; failed_tries:3208 uses relay regex only if _is_relay. Holds."},
+{"id":"L1620","final":"keep","reason":"report_guard.py:2472 _route_verdict(ids) matches rows by id and surface only, no act; step:why-cite-matches-act appears only in notes.md on main. Holds."},
+{"id":"L1755","final":"unsure","reason":"pending_refusals (~2273-2277) now has a raised list: a (tool,reason) once raised no longer repeats. Prose-only still blocks; four-in-a-row repeat may be fixed. Not fully checked."}
+]

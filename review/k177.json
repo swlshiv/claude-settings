@@ -1,0 +1,5 @@
+[
+ {"id":"protected-path-slash-spelling","final":"keep","reason":"hooks/guard_frozen.py _protected_why only strips edge slashes and matches rel.startswith(listed+'/'); 'sub//deep' cannot match 'sub/deep/x'. Still true."},
+ {"id":"L1512","final":"keep","reason":"hooks/decision_watch.py:793 passes --tools '' only; grep of merge.py, decision_watch.py, prove_route_judge.py finds no no-tools prompt wording. Still true."},
+ {"id":"L2066","final":"keep","reason":"lint/test_push_skip.py PushSkipWiring checks only the push-skip job's steps run on push; no test that a ready batch-* PR runs every push step. Still true."}
+]

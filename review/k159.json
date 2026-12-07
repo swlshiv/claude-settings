@@ -1,0 +1,6 @@
+[
+{"id":"L861","final":"delete","reason":"Refuted nothing: main janitor/test_session_end_sweep.py:1281-1295 has STOPPED set, kill_holder skips stopped beats; tests at 1462-1506 cover it."},
+{"id":"L2134","final":"keep","reason":"main skills/waiting-page/stale_pages.py kept_answer_lines docstring (699-707) skips routed closed items on lane + lastAnswer alone; gap holds."},
+{"id":"kill-heredoc-false-alarm","final":"keep","reason":"main docs/decisions/a-kill-by-pid-needs-an-owned-pid.md:28 records the reproduced apostrophe heredoc refusal and names this note."},
+{"id":"landed-pulls-14-day-drop","final":"keep","reason":"main skills/roadmap/build.py:33-34 and 810-811 define landedPulls as closed pulls of the last 14 days; older ones drop out."}
+]

@@ -1,0 +1,5 @@
+[
+{"id":"claude-md-40-unbacked","final":"keep","reason":"Read origin/main .claude/CLAUDE.md line 40: still ends 'It does not check that --head against the relay.' with no cite. Evidence holds."},
+{"id":"L1251","final":"keep","reason":"ci-scope.sh line 130: actions/playwright-setup/* arm sets code shoot checks_guard, no test_action arm; checks.yml line 530 runs it. Job count now larger, point holds."},
+{"id":"L1645","final":"keep","reason":"stale_cites.py line 624-628 in_tracked_top is cite.split('/',1)[0] in tops; '..' and '.' are never tops. Evidence holds."}
+]

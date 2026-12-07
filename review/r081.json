@@ -1,0 +1,122 @@
+[
+ {
+  "id": "L227",
+  "src": "old",
+  "text": "- process-record-dead-plan-line: a Kind: process record holds a dead Plan: line that the Kind check ignores (decisions record, lint/check_ruling_kind.py) Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [
+   "lint/check_ruling_kind.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1064",
+  "src": "old",
+  "text": "- undo-presence-skip: a line the merge-base holds, which both parents keep and the merge drops, reads as kept, in place or across a rename, by the `in_b` skip in lost_in_parent (lint/check_silent_undo.py). Decision: silent-undo-check-design Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [
+   "lint/check_silent_undo.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1065",
+  "src": "old",
+  "text": "- undo-readd-old-name: main renames a file and adds a new file at the old name. Git pairs no rename, so lost_in_parent reads the base at the new name and flags a line the branch edited (lint/check_silent_undo.py). False alarm, same on main. Decision: silent-undo-check-design Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [
+   "lint/check_silent_undo.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1681",
+  "src": "old",
+  "text": "- retire-excuse-silent-refusal: when the silent-undo check refuses a Retire-run cite, it prints only the delete finding, never why the cite failed (lint/check_silent_undo.py `retire_excuses`). The debt-close check prints the reason in the same merge run. Decision: debt-close-runs-retire.",
+  "paths_on_main": [
+   "lint/check_silent_undo.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L343",
+  "src": "old",
+  "text": "- undo-scan-cr-nul-false-alarm: a lone CR or NUL in a changed line splits it in git log -p, so later lines count as lost; false alarm only (lint/check_silent_undo.py) Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "lint/check_silent_undo.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L479",
+  "src": "old",
+  "text": "- silent-undo-oracle-hides-cause: When the records page generator fails, the silent-undo check reports only hunk reversed and drops stderr. the generator run has no timeout (lint/check_silent_undo.py generated_page). Decision: records-index-at-merge Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [
+   "lint/check_silent_undo.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L541",
+  "src": "old",
+  "text": "- silent-undo-flag-print-no-cap-unrecorded: The 'print every flagged line, no cap' choice left the decision and is unverified in lint/check_silent_undo.py. Decision: silent-undo-check-design Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [
+   "lint/check_silent_undo.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L545",
+  "src": "old",
+  "text": "- undo-rename-below-pair: check_silent_undo reads a rename below git's 50% similarity as a delete and an add, so a small file renamed and rewritten with a pin bump still reads as `hunk reversed` (lint/check_silent_undo.py renamed). Decision: silent-undo-check-design Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [
+   "lint/check_silent_undo.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L546",
+  "src": "old",
+  "text": "- undo-rename-earlier-side: the earlier commits are read --no-renames, so main renaming X to Y while a PR rewrites all of a small X reads as `Y: hunk reversed` (lint/check_silent_undo.py Commit.files). Decision: silent-undo-check-design Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "lint/check_silent_undo.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L547",
+  "src": "old",
+  "text": "- undo-rename-history-parent: history mode reads a rename between base and parent as lines that parent added. A later merge then reads as a drop. Check mode skips it through the refs filter (lint/check_silent_undo.py lost_in_parent). Decision: silent-undo-check-design Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [
+   "lint/check_silent_undo.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "undo-docs-say-every-read-shared",
+  "src": "note",
+  "text": "- undo-docs-say-every-read-shared: (PR 4299 fix check, F5 nit, 2026-12-05) two comments in `lint/check_silent_undo.py` say the cat-file process serves every read: the `Blobs` docstring (\"every read of the run shares it\", near :434) and the `check()` docstring (\"answers every rev and file read\", near :1255). Three reads still use `git show` (a deleted record at upstream, the records page, the concept pages), as the module docstring near :34 says. Fix the two sentences the next time that file is edited; a comment only, so it moves no verdict. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "lint/check_silent_undo.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "undo-drops-regex-three-homes",
+  "src": "note",
+  "text": "- undo-drops-regex-three-homes: (PR 4418 review, 2026-12-06) the match for a line that starts `Drops-lines:` (ASCII, case-insensitive, multiline) sits in three places in `lint/check_silent_undo.py`: `excuses`, `misplaced` and the new `misplaced_body`. The comment on the new one says \"the same match as misplaced()\", which is a copy, not a shared home (rule `building-one-home-per-capability`). A later edit to one copy moves the hint off the excuse it describes. Fix when the file is next edited: one compiled pattern, used by all three. Seen: 2026-12-06 x1",
+  "paths_on_main": [
+   "lint/check_silent_undo.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

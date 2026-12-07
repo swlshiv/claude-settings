@@ -1,0 +1,10 @@
+[
+ {"id":"items-669-670-past-ruling","final":"delete","reason":"Both cited decisions exist on main; item 8 past-ruling judge (call_judge.py PAST_RULING_ITEM, line 147) now checks that miss. Incident log only."},
+ {"id":"L156","final":"delete","reason":"bin/claude-janitor on main is a shim that execs janitor/sweep.py; the old loop the note names is gone, and its Until date has passed."},
+ {"id":"judge-item8-regex-gaps","final":"keep","reason":"Third claim (judge text can say 'do not re-ask') unverified: no code in call_judge.py/question_form.py strips it. Overturned: any unverified part keeps."},
+ {"id":"judge-replay-2737-handed","final":"delete","reason":"Handoff snapshot; its unruled points (retry, cap 20, judging/mark split) are ruled in docs/concepts/hook-plumbing.md owner picks 664-666."},
+ {"id":"judge-replay-items-664-666","final":"delete","reason":"Picks 664-666 answered (hook-plumbing.md); alarm.sh opens an issue on red via issue.sh (line 41), as the note says is settled."},
+ {"id":"item8-dash-opener-no-mark","final":"keep","reason":"call_judge.py:443-445 regexes do not match '8 - '; debt judge-dash-order-passes exists at docs/records.md:537. Holds."},
+ {"id":"joined-r-repo-no-mutant","final":"keep","reason":"guard_merge.py:76 has the -R arm; mutate_guard.py has only loop mutants (3778-3781), none on the startswith -R arm. Holds."},
+ {"id":"judge-unchecked-not-law","final":"keep","reason":"call_judge.py PAST_RULING_ITEM (147-158) never mentions unchecked; line 428-430 'unchecked' is the timeout notice only. Holds."}
+]

@@ -1,0 +1,6 @@
+[
+{"id":"review-log-post-check","final":"delete","reason":"(a) no pr-review-record key in REASON_MAY_NAME (s30130-rule9.py:304-330, no other writers); (b) no parse_review comment in guard_merge.py; home is guard_review_log.py."},
+{"id":"multi-name-lease-dead-pid","final":"keep","reason":"guard_merge.py _lease_proves (l.3011) multi-name loop tests record.released and holder only, no lease.live; evidence holds."},
+{"id":"stamp-refusal-three-fixes","final":"keep","reason":"local-time-central.md:64 still says 'names two fixes'; STAMP_REASON exists at guard_merge.py:4210; evidence holds."},
+{"id":"L220","final":"keep","reason":"s04619-pointer.py:60 expects deny for 'switch --detach main'; the false-alarm claim rests on session_start counting it as on main; test confirms the refusal."}
+]

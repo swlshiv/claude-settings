@@ -1,0 +1,6 @@
+[
+{"id":"L678","final":"delete","reason":"Refute failed: test_all_jobs_passed.py derives needs from checks.yml; test_windows_split.py:1362,1655 say rollup must need SHOOT_JOB. The no-offline-test claim is false."},
+{"id":"L1800","final":"keep","reason":"workflow_steps.py job_re is a line ending at the colon, so a trailing comment on a job header fails the match. Note holds."},
+{"id":"windows-split-quotes-ruling","final":"keep","reason":"test_windows_split.py:128 PUSH_RULING still holds the quoted ruling sentence verbatim. Note holds."},
+{"id":"batch-code-comments-stale","final":"keep","reason":"merge.py:3929 still says only the batch runner owns a batch; combine_train.py:17 still cites the Nov 20 ruling. Note holds."}
+]

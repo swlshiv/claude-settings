@@ -1,0 +1,98 @@
+[
+ {
+  "id": "L396",
+  "src": "old",
+  "text": "- builders-tests-gaps: update-ref or branch -f can move a base. sh -c / subshell commits unread at commit time. hard-linked file passes the write refusal. ABTests-like product folders read as tests, FooSpec.swift and FooTests.m unseen. xctestplan only skippedTests read. spec dir covers design-spec folders. SubagentStop cwd read from payload. Decision: builders-cannot-edit-tests Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1011",
+  "src": "old",
+  "text": "- bypass-closer-glued: simulator-boot-bypass passes a shell closer glued to the last word: `(cd x && open -a Simulator)`, `open -a Simulator&`, `open -a Simulator>/dev/null`, and `$(xcrun simctl boot)`. Decision: sim-test-is-the-one-boot-path. Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1014",
+  "src": "old",
+  "text": "- bypass-flag-form-passes: simulator-boot-bypass passes `simctl --set P boot` and a backtick-wrapped boot. Decision: sim-test-is-the-one-boot-path. Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1013",
+  "src": "old",
+  "text": "- bypass-rare-false-alarms: simulator-boot-bypass refuses three rare, harmless forms: `open -R .../Simulator.app`, `open -a Safari --args -b com.apple.iphonesimulator`, and a heredoc that writes a script holding `simctl boot`. Decision: sim-test-is-the-one-boot-path. Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L851",
+  "src": "old",
+  "text": "- c204-clamp-untested: in `fitFrame` the scroll width clamp `pw = min(ceil(bw \u00d7 sc), room)` has no test that goes red without it. Float error makes ceil pass the room by 1px only at rooms such as 202, 203, 214 and 215, which no tested width reaches (lane c204-scroll-width, review round 2). Decision: none. Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "carried-prs-close-after-merge",
+  "src": "note",
+  "text": "- carried-prs-close-after-merge: 15:45 CST Nov 13 (lane fan-code-handoffs, session_013NEJL1yBtihFeuHoX5et11, 15:44; lane's read, unread by triage): close after the merges, not before: #2677 (by #3258), #2771 (by #3248), #1784 (by #3197), #2750 (by #2824, waits for the coordinator's 07:31 and 07:35 Nov 12 picks); older ones its stack covers: #1386, #1642, #1713, #2087, #1678, #1917, #1974, #2147, #1486, #1613, #1658, #1684. Not batch-only, so the 15:35 hold does not cover them; the runner closes each with a pointer to the carrying PR once it merges. Steps agent-branch-push-refuses and builder-diff-merge-commit were already done on the record.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "casetmp1-name-and-remedy",
+  "src": "note",
+  "text": "- casetmp1-name-and-remedy: (a) caseTmp1's name says \"any fixed temp path\" but only the /tmp spelling matches ($TMPDIR/x and /dev/shm/x pass). Fix: name it for the /tmp spelling, or match the others. (b) its failure message does not say how to keep a legitimate /tmp string. Fix: the message says to build the string from pieces.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L908",
+  "src": "old",
+  "text": "- cc-312-plugin-no-autoinstall: at claude-code v2.1.312, v2.1.314 and v2.1.316 the claude-code-plugins marketplace lists frontend-design as a git-subdir of claude-plugins-official at ref main (review round 1 of lane fd-float-cc-newest read marketplace.json at these tags). A headless fresh start in a scratch CLAUDE_CONFIG_DIR did not auto-install it (\"External plugin frontend-design@claude-code-plugins not in cache, skipping\"): 0 of 5 starts at v2.1.316 and 0 of 3 at v2.1.312 (v2.1.313 to v2.1.315 not started). It installed on 1 of 2 starts at v2.1.311 (Nov 1, review of lane fd-float-cc-newest). `claude plugin install` works at v2.1.316. The ref stays held at v2.1.311 (settings.json). Renovate will propose v2.1.312 and later: skip those PRs until a fresh start installs frontend-design. Retire when a fresh start on a newer tag installs frontend-design. Decision: design-skills. Fix: none \u2014 owner decides. Until: 2026-11-20",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "cd-missing-clone-init-unrefused",
+  "src": "note",
+  "text": "- cd-missing-clone-init-unrefused: cd into a missing folder then git clone or init from a non-checkout folder is not refused; unlikely in normal work. Decision: refuse-git-after-missing-cd.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "cd-oldpwd-pwd-assigned",
+  "src": "note",
+  "text": "- cd-oldpwd-pwd-assigned: `OLDPWD=/etc; cd /usr; cd \"$OLDPWD\"` (and PWD) reads the assigned value, but bash resets both on cd. Fix: drop OLDPWD and PWD from the tracked variables after a cd.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1197",
+  "src": "old",
+  "text": "- cd-or-chain-both-taken: `cd B || cd A; merge N --confirm` takes both cds, so the merge is judged in A, though the shell stays in B when the first cd works. Decision: merge-confirm-repo",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1206",
+  "src": "old",
+  "text": "- cd-subst-relative-repo-dir: after `cd $(\u2026)`, a relative `-C` resolves against the folder before the cd. Decision: merge-confirm-repo",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

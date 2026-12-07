@@ -1,0 +1,62 @@
+[
+ {
+  "id": "ci-job-bound-comment-stale",
+  "verdict": "keep",
+  "evidence": "bin/ci-job:25 still says it runs under lint's own time bound; merge/test_lane_lint.py:8745 docstring still names LINT_BOUND_UNREAD."
+ },
+ {
+  "id": "llrcc-claim-only-rules-untested",
+  "verdict": "keep",
+  "evidence": "merge/test_lane_lint.py has no test for claim_only's single-parent, direct-child or first-line rule (merge.py:2553); merge/test_merge.py:4604 GET user shim exists, merge.py:1692 reads it."
+ },
+ {
+  "id": "lease-test-names-glossary",
+  "verdict": "keep",
+  "evidence": "merge/test_lost_work.py:96 LEASE_BRANCH and :803/:812 'lease branch' wording remain on main."
+ },
+ {
+  "id": "L1306",
+  "verdict": "keep",
+  "evidence": "merge/test_merge.py:4373 checks '&' only in argv items at loop top; the -f branch (:4376) reads argv[i+1] with no '&' check, so -f q=a&b passes."
+ },
+ {
+  "id": "L1935",
+  "verdict": "keep",
+  "evidence": "merge/test_merge.py:5017 walk scans sibling items only; a second repeat inside a group/alternation is a sub-pattern, not a repeat, so the scan breaks. Still sibling-only."
+ },
+ {
+  "id": "L875",
+  "verdict": "delete",
+  "evidence": "ConfirmWaitCites is not in merge/test_merge.py or any code on main (only in docs/debts/notes.md); the open-PR test class it names is gone. Until 2026-11-22 passed."
+ },
+ {
+  "id": "L876",
+  "verdict": "delete",
+  "evidence": "ConfirmWaitCites is not in merge/test_merge.py or any code on main (only in docs/debts/notes.md); the open-PR test class it names is gone. Until 2026-11-22 passed."
+ },
+ {
+  "id": "L877",
+  "verdict": "delete",
+  "evidence": "ConfirmWaitCites is not in merge/test_merge.py or any code on main (only in docs/debts/notes.md); the open-PR test class it names is gone. Until 2026-11-22 passed."
+ },
+ {
+  "id": "agents-stall-mid-call",
+  "verdict": "keep",
+  "evidence": "Guard bcbf2541e8 is now on main (age rule, stall-watch.md:198), so 'not merged' is stale; but stall-watch.md:240 says an agent stuck in one tool call is caught only late. Incident log stays."
+ },
+ {
+  "id": "confirm-test-docstring-stale",
+  "verdict": "unsure",
+  "evidence": "Test at merge/test_merge.py:21397 exists but has a comment, no docstring, on main; cannot tell what the open PR 3863 docstring said or if it is stale."
+ },
+ {
+  "id": "earlier-attempt-stricter",
+  "verdict": "keep",
+  "evidence": "merge/test_merge.py:7838 test_an_earlier_failed_attempt_of_a_cancelled_proof_refuses still asserts refusal; no ruling on main found that lifts it."
+ },
+ {
+  "id": "merge-test-unclosed-file",
+  "verdict": "keep",
+  "evidence": "Unclosed open() calls exist in merge/test_merge.py (e.g. :4225, :4230, :4304, :919); the named line-4048 anchor is not one, so the specific claim stays unverified."
+ }
+]

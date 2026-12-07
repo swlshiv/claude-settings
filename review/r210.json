@@ -1,0 +1,18 @@
+[
+ {
+  "id": "xcdd-install-test-gaps",
+  "src": "note",
+  "text": "- xcdd-install-test-gaps: PR 4054's install step has no failed-write case; its linux and cloud cases pass when the step never runs; a corrupt-plist read is unmeasured. Seen: 2026-12-02 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "zizmor-rates-stable-unpinned",
+  "src": "note",
+  "text": "- zizmor-rates-stable-unpinned: In PR 4243 (the @stable-only pin lint), zizmor 1.30.1 rates `@stable` as unpinned-uses (High). It has no effect now: the child repos' zizmor-action jobs are green (reviewer read, 18:33 CST, Dec 3 2026), and 14 child workflows pin `@stable` (counted by REST). The Sim Manager tells the owner. Decision `all-jobs-passed-pins-stable` sets the pin. Seen: 2026-12-03 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

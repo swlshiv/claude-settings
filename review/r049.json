@@ -1,0 +1,124 @@
+[
+ {
+  "id": "L346",
+  "src": "old",
+  "text": "- until-note-unjudged: background-end accepts any non-empty until: text, such as until: n/a (hooks/guard_stream.py, hooks/stall_watch.py) Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "hooks/guard_stream.py",
+   "hooks/stall_watch.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L422",
+  "src": "old",
+  "text": "- ci-watch-wrapped-unread: the guard does not read gh run watch wrapped in bash -c, cmd /c or pwsh -Command, or captured as x=$(gh run watch 7) (hooks/guard_stream.py). Decision: ci-wait-reads-run-status Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [
+   "hooks/guard_stream.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L472",
+  "src": "old",
+  "text": "- bg-end-roster-gaps: The end-note roster is closed: jest --watchAll, mocha -w, vitest -w, ng/nx serve, runserver, gunicorn, docker compose up, bundle exec, setsid, iex and Start-Job pass (hooks/guard_stream.py). Decision: background-needs-end-note Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "hooks/guard_stream.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L473",
+  "src": "old",
+  "text": "- server-wrappers-unread: The background-end rule does not read uv run, poetry run, cross-env, concurrently, Start-Process, cmd /d /c, exec, x=$(...), yarn workspace dev or python -X utf8 -m (hooks/guard_stream.py). Decision: background-needs-end-note Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [
+   "hooks/guard_stream.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "check-tail-filter-false-alarms",
+  "src": "note",
+  "text": "- check-tail-filter-false-alarms: a named check piped into `| cat`, `| Out-Host`, `| Out-String`, `| Set-Content x`, `| Add-Content x` or `| tee x | wc -l` is refused (hooks/guard_stream.py). These are rare false alarms. Fix: none \u2014 follows the 07:16 any-filter ruling. Until: 2026-11-21. Decision: background-check-through-verdict Seen: 2026-11-17 x1",
+  "paths_on_main": [
+   "hooks/guard_stream.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "fg-merge-flags-by-hand",
+  "src": "note",
+  "text": "- fg-merge-flags-by-hand: `-C` is hard-coded outside the `MERGE_OPTIONS` filter, and no test ties the two hand-written flag sets to `build_parser()` (hooks/guard_stream.py:1463-1467). Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "hooks/guard_stream.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "fg-merge-reviewed-refused",
+  "src": "note",
+  "text": "- fg-merge-reviewed-refused: `merge --reviewed` and every other option outside the exempt list are still refused in the foreground under background work (hooks/guard_stream.py, `_fg_merge_exempt`). Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "hooks/guard_stream.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "fg-merge-subst-refused",
+  "src": "note",
+  "text": "- fg-merge-subst-refused: A flag inside an unquoted substitution, such as `--head $(git rev-parse --verify HEAD)`, is still refused though harmless (hooks/guard_stream.py:1483-1494). Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "hooks/guard_stream.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "lane-lint-foreground-no-case",
+  "src": "note",
+  "text": "- lane-lint-foreground-no-case: PR #3720, review finding F3 (foreground lane lint). tests/guard/s39497-load-brake.py has no case for a foreground \"python3 bin/merge --lane-lint N\" run with no \"&\". Add one near line 1238, after lb_lane_quiet_check at line 1235. The check-timeout rule (hooks/guard_stream.py:321, check_timeout_hit) misses that form too. The \"| tail\" rule (hooks/guard_stream.py:273, check_tail_hit) misses it when piped. Decision machine-load-brake, the load brake. Seen: 2026-11-21 x1",
+  "paths_on_main": [
+   "hooks/guard_stream.py",
+   "tests/guard/s39497-load-brake.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L350",
+  "src": "old",
+  "text": "- wsl-bare-bash-not-refused: a bare bash.exe -c is not refused and runs System32 bash when Git bash is not first on PATH (hooks/guard_wsl.py) Fix: none \u2014 needs a Windows run. Until: 2026-11-23",
+  "paths_on_main": [
+   "hooks/guard_wsl.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L352",
+  "src": "old",
+  "text": "- wsl-wslenv-false-alarms: echo \"WSLENV=x\", ${env:WSLENV} reads and grep \"WSLENV\" in a command that also runs wsl give false alarms (hooks/guard_wsl.py) Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "hooks/guard_wsl.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L353",
+  "src": "old",
+  "text": "- wsl-wslenv-no-equals-unrefused: a WSLENV set with no =, such as New-Item Env:, Set-Item after cd env:, read, ${WSLENV:=x}, printf -v, is not refused (hooks/guard_wsl.py) Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "hooks/guard_wsl.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

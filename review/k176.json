@@ -1,0 +1,7 @@
+[
+{"id":"priority-lane-drain-later","final":"delete","reason":"merge/combine_train.py --build (with test_combine_train.py) is the tool route for a combined PR; no combined-pr-recipe step or priority-lane text left on main."},
+{"id":"priority-row-form","final":"keep","reason":"Overturned: docs/concepts/batches.md l.58 still holds owner ruling own-817-a-priority-rows for unbuilt --priority-rows (merge/ has none); the note is the only row-form spec."},
+{"id":"L1921","final":"keep","reason":"Confirmed: no systemctl in hooks/ or lint/ or docs/decisions/process-args-guard.md on main; the gap is still open."},
+{"id":"L2009","final":"keep","reason":"Confirmed: protect.py l.117,127,147 return 1 on failed reads; test_scaffold.py has no case for a failed list or detail read (ruleset 101 test supplies all details)."},
+{"id":"protected-path-scanner-gaps","final":"unsure","reason":"Evidence did not hold: guard_frozen.py l.299 _SORT_OUTPUT and l.2302 _JS_RM_NAMES now read sort --output and node rm; l.804 still lists sort -o. Gaps partly fixed; each unchecked."}
+]

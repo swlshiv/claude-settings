@@ -1,0 +1,18 @@
+[
+ {
+  "id": "L2136",
+  "src": "old",
+  "text": "- brief-step-only-matching: the brief check (`brief_rulings`, in the part 2 PR, PR 3262) matches rulings by step slug only (id and alias matching is in the part 1 tool), so a ruling filed under another step (example: pr-close-by-batch-runner) is missed. Decision: lane-brief-from-step (how a lane brief is built and checked). Fix: none \u2014 rare and harmless. Until: 2026-12-13",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2137",
+  "src": "old",
+  "text": "- brief-skipped-exit-zero: the brief check (`brief_rulings`, in the part 2 PR, PR 3262) reads a mistyped step slug as \"skipped\" and exits 0. Decision: lane-brief-from-step (how a lane brief is built and checked). Fix: none \u2014 rare and harmless. Until: 2026-12-13",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

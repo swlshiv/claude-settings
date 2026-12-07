@@ -1,0 +1,5 @@
+[
+ {"id":"L316","final":"keep","reason":"Checked: lint/stale_cites.py exclude_patterns(root) opens root/.ste-lint-exclude; tree-mode calls at l.1406,1479,1620 pass '.', not REV. Holds."},
+ {"id":"stable-ref-startswith-untested","final":"keep","reason":"Checked lint/test_all_jobs_passed.py ActionPinForm: refs tested are 40-hex, tag, main, short sha, branch; no @stable-prefixed ref. Holds."},
+ {"id":"L1558","final":"keep","reason":"Checked lint/test_check_agent_models.py: server_withheld defined at l.916, used in SessionToolsRepo l.1057 on real agents files. Holds."}
+]

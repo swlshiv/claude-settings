@@ -1,0 +1,5 @@
+[
+{"id":"L1286","final":"keep","reason":"Checked origin/main bin/verdict l.55-59: SWIFT_INFO lacks --version, so test_argv is true for it; evidence holds."},
+{"id":"L1671","final":"keep","reason":"Checked bin/verdict l.43,363,383: UT_RAN exists, but a run with no Ran line and exit 0 reaches PASS; gap holds, wording stale."},
+{"id":"L1406","final":"keep","reason":"page.html l.2045 branches on sunk; page.test.mjs l.9359 pins Sent only for the sunk (Answered section) case; unsunk path untested."}
+]

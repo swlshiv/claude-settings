@@ -1,0 +1,62 @@
+[
+ {
+  "id": "track-vars-quote-filter",
+  "verdict": "keep",
+  "evidence": "guard_core.py origin/main: _track_variables line ~1616 filters set(value)&quotes on shlex tokens (segment_tokens, quotes stripped); docstring still says a quote leaves it unknown."
+ },
+ {
+  "id": "variable-text-cost-unpinned",
+  "verdict": "keep",
+  "evidence": "guard_core.py _variable_text (line 1581) still has the `used` name filter; grep of hooks/test_guard*.py finds no test of it or a timing bound; only rm-var cases."
+ },
+ {
+  "id": "L1210",
+  "verdict": "keep",
+  "evidence": "guard_env.py _SPOT_CALLS: perl lists only system|exec; ruby has Open3/IO.popen/Kernel but no Process.spawn or FileUtils or send(:system); perl IPC::Open3 absent."
+ },
+ {
+  "id": "L1211",
+  "verdict": "keep",
+  "evidence": "guard_env.py _SPOT_CALLS and guard_frozen.py _PY_ACTING: pexpect, plumbum, sh, shelljs, execa, timeit appear nowhere (grep empty), so these calls read as data."
+ },
+ {
+  "id": "L1213",
+  "verdict": "keep",
+  "evidence": "guard_frozen.py _py_inert: only os.path, subprocess consts, sys.* are inert, so os.getcwd returns None and the whole script is read; _js_module_names None gives whole-script for js."
+ },
+ {
+  "id": "L1573",
+  "verdict": "keep",
+  "evidence": "Ran guard_env._env_flat on origin/main: echo \"(cwd=.envs)\" is refused (ENV_VARIABLE_REASON). Guard also blocked my own probe command."
+ },
+ {
+  "id": "L1574",
+  "verdict": "keep",
+  "evidence": "Ran guard_env._env_flat on origin/main: jq --arg k v .environment, jq --indent 2 .envs, yq -o json .envs, lone jq .envs, cat f|jq .environment all refused."
+ },
+ {
+  "id": "L1759",
+  "verdict": "keep",
+  "evidence": "Ran guard_env._substitutions on origin/main: `echo ${x// #/y} $(date)` extracts no substitution (hidden); `(true)#$(date)` is extracted. Comment skip at line ~57 unchanged."
+ },
+ {
+  "id": "L453",
+  "verdict": "keep",
+  "evidence": "Ran guard_env._env_flat on origin/main: awk -v x='*.env' is allowed (empty). Behaviour holds; the test_guard.py pin is not in the grep, but the note's point stands."
+ },
+ {
+  "id": "L454",
+  "verdict": "keep",
+  "evidence": "Standing reopen trigger, not a defect. ENV_CHILD/wrapper rules still in guard_env.py; weekly table reader exists (hooks/daily_note.py cites guard-log-read-weekly)."
+ },
+ {
+  "id": "L58",
+  "verdict": "keep",
+  "evidence": "Ran guard_env._env_flat on origin/main with sh -c $'printenv': allowed (empty). Listed as open in docs/decisions/env-file-stays-unread.md line 48."
+ },
+ {
+  "id": "L59",
+  "verdict": "keep",
+  "evidence": "guard_env.py _child_starts docstring (line ~1713) still states the unlisted-flag false alarm `uv run --foo pytest env`; logic at lines 1724-1731 unchanged."
+ }
+]

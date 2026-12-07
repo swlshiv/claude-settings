@@ -1,0 +1,14 @@
+[
+{"id":"tsc-response-file-rationale","verdict":"keep","evidence":"actions/code-check/code_check.py:357 still says 'tsc reads no response file'; the false rationale is unchanged on main."},
+{"id":"typo-key-told-stable-unknown","verdict":"keep","evidence":"merge/merge.py:3432 unknown field -> cause 'newer'; :3463 loop falls back to 'wrong'; test_lane_lint.py:9704-9722 only pins deadlineMinutes/ignoreChecks cases; no afterMerge etc. head test."},
+{"id":"unarchived-epoch-gap-3","verdict":"keep","evidence":"Only readers of unarchived_epoch on main (skills/roadmap/build.py:2072,2170; merge/merge.py:276); no tracked writer, publisher script is not in repo."},
+{"id":"unarchived-epoch-reads","verdict":"keep","evidence":"build.py:2048-2072 JOINT_SESSION_KEYS and joint_pulls read unarchived_epoch as a JSON int, 0 = nothing unarchived; merge.py:276 rejects below 0; matches the measured counter."},
+{"id":"L502","verdict":"keep","evidence":"janitor/sweep.py:4315-4330 _fetch_prune runs 'fetch --prune --no-tags'; failure only recorded in _FETCH_FAILED (:4366), reap goes on; sweep.py:14,41 tombstone 90-day purge."},
+{"id":"uncommitted-note-no-test","verdict":"keep","evidence":"lint/compliance_probes.py:1444-1446 appends ' (uncommitted)'; grep of lint/test_compliance_probes.py finds no test asserting that text or glossary_uncommitted."},
+{"id":"L492","verdict":"keep","evidence":"docs/decisions/agent-model-cap.md:103,116 hold only the step-up and the floor (guard rules); no other check for a too-weak model on main."},
+{"id":"undo-docstring-overclaims-pin","verdict":"keep","evidence":"lint/test_check_silent_undo.py:~3351 case says it must 'still render with upstream's generator' but its older store commit is refused by ancestry first; only the same-commits case (~3369) pins it."},
+{"id":"undo-failed-probe-not-unknown","verdict":"keep","evidence":"lint/check_silent_undo.py:1213-1219 a failed probe gives answers={}, then 'if not row: continue' so the finding stays; no UNKNOWN is raised."},
+{"id":"undo-hint-docstrings-stale","verdict":"keep","evidence":"test_check_silent_undo.py:2549 class docstring still 'names the commit'; :2831 'however the body reads' still there; body_paragraphs docstring (check_silent_undo.py:157) still says reads as git reads a message."},
+{"id":"L1477","verdict":"keep","evidence":"skills/waiting-page/page.html holdView (~2202) with Undo call at ~2824 passes back map of Send-time tops and scrollBy(0,d) to it; no scroll-since-Send check."},
+{"id":"unexported-var-heredoc-write","verdict":"keep","evidence":"hooks/guard_frozen.py:653-660 quoted-body scope=dict(table) keeps plain F=, so $F resolves; tests/guard/s18211-frozen.py:1103-1105 admits no case for that pair."}
+]

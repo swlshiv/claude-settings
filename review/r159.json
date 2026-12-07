@@ -1,0 +1,98 @@
+[
+ {
+  "id": "L2134",
+  "src": "old",
+  "text": "- kept-answer-skip-wider-than-routed: `stale_pages.py` `kept_answer_lines` skips a closed item on `lane` and `lastAnswer` alone. `routed_close` in `page_grant.py` also needs a non-blank `home` and a `lastAnswer.at` equal to the answer's `at`. A hand-closed leftover with `lane` and `lastAnswer` but no `home` stays silent in the kept-answer line. Low harm; no code change.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "kill-heredoc-false-alarm",
+  "src": "note",
+  "text": "- kill-heredoc-false-alarm: At 19:53 CST on 2026-11-25 the machine-wide-kill rule refused kill text inside a Python heredoc string in another session. It reproduces on main: a Python heredoc whose triple-single-quoted string holds an apostrophe and a line that starts with pkill is refused, nested or bare. The triple-double-quoted variant and the variant with no apostrophe are allowed. Decision: a-kill-by-pid-needs-an-owned-pid. Seen: 2026-11-25 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L861",
+  "src": "old",
+  "text": "- kill-holder-rekills-dead-pids: kill_holder and the atexit stop_holders kill each pid again, dead or not; a recycled pid inside that seconds-wide window could be killed. Decision: c95. Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "kill-reap-proc-refuse-untested",
+  "src": "note",
+  "text": "- kill-reap-proc-refuse-untested: The Linux /proc fallback runs only in StopHoldersWithoutPs, and only on ubuntu. Its assert (`ended or reasons`) passes on a None start, so the refuse path is untested. Seen: 2026-11-29 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "kill-reap-run-folder-left",
+  "src": "note",
+  "text": "- kill-reap-run-folder-left: An import-time exit reaps through atexit but leaves the run folder. The folder is created at s00442-misc.py:31 and removed only at :1274. Seen: 2026-11-29 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "kill-reap-windows-untested",
+  "src": "note",
+  "text": "- kill-reap-windows-untested: On Windows the reap is the owned Popen kill and wait (near :814-820). No holder is noted on nt, so the nt branch is dead. No CI job runs the beat file on Windows or macOS; the checks.yml job near :2676 is ubuntu only. Windows is reasoned, not run. Seen: 2026-11-29 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L623",
+  "src": "old",
+  "text": "- kill-tag-owns-shared-daemons: the session tag marks any PPID-1 process forked from this session's tool shell, including a shared daemon (Gradle, XCBBuildService) another session may now use. The main session can stop it by literal pid. Decision: a-kill-by-pid-needs-an-owned-pid (a kill by pid needs an owned pid) Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "landed-pulls-14-day-drop",
+  "src": "note",
+  "text": "- landed-pulls-14-day-drop: (#2525) a merged lane PR older than 14 days drops out of landedPulls, so a doing step with no Step: trailer flips back to stalled.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "lane-archived-2940-handed",
+  "src": "note",
+  "text": "- lane-archived-2940-handed: Coordinator 23:31 CST Nov 12: lane archived, #2940 handed in at 664aafccd (express, with runner 10). The other-records gap is step fix-check-other-records.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "lane-default-checks-rulings",
+  "src": "note",
+  "text": "- lane-default-checks-rulings: Dropped Degen guard step with no incident on record. Only its slug survived the stopped session's handoff. The owner may name an incident to revive it. Source: origin/roadmap-guards-degen, the step of the same slug. Seen: 2026-11-19 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L900",
+  "src": "old",
+  "text": "- lane-fetch-before-mirror: a clean lane branch ahead of main pays one origin fetch, up to the 40 s cap, before the mirror clone. On a slow link this can leave the mirror clone about 10 s of the 50 s budget (unmeasured). An `ls-remote` tip compare would avoid the fetch (install.sh ~459-462). Decision: merge-reinstalls-from-main (the pin follows local main). Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1350",
+  "src": "old",
+  "text": "- lane-history-reword-refused: 2026-11-04, the lane-session-brake lane could not add a `Red-run: none` trailer to its own comment-only commit, because auto mode refused `git filter-branch` on the lane branch as destructive git. The route that works: a new branch from main, with the lane's commits cherry-picked and the trailer added to the copy. Decision: refusals-reach-the-owner (refusals reach the owner). Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

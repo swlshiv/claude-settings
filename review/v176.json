@@ -1,0 +1,14 @@
+[
+{"id":"L378","verdict":"keep","evidence":"hooks/precompact_handoff.py:1855 prints nothing when stop_hook_active; other Stop hooks (reply_judge.py:449, decision_watch.py:1243) also skip on it. Design unchanged on main."},
+{"id":"L1140","verdict":"keep","evidence":"hooks/question_form.py _owner_press_text (l.591-610): label_ok matches verb stems (re.search(r'\b'+v, done)) only, so 'Approve on GitHub' beside 'The session approves PR #5.' still passes."},
+{"id":"priority-lane-drain-later","verdict":"delete-obsolete","evidence":"Gap was no tool route for a combined PR; merge/combine_train.py --build now builds one (with test_combine_train.py). No combined-pr-recipe step on main; priority lane gone."},
+{"id":"priority-row-form","verdict":"delete-obsolete","evidence":"Grep of merge/ and all non-note files on main: no --priority-rows flag in merge.py and no '## Priorities' handoff section; only ruling text in docs/concepts/batches.md. Tool form does not exist."},
+{"id":"probe-name-that-cannot-exist","verdict":"keep","evidence":"Practice lesson from 2026-12-06; docs/notes/probe-name-that-cannot-exist.md on main; grep of hooks/ shows no guard or test enforcing nonexistent probe names (pipx/npx only in runner lists)."},
+{"id":"L1922","verdict":"debt","evidence":"hooks/guard_argv.py _ps_prints_args: any BSD operand (aux, -ef via f, node, node)) returns True; no count or pipe exemption; PS_PROCESS_READERS has ps. Still refused; ps|wc -l is common work."},
+{"id":"L1893","verdict":"keep","evidence":"docs/decisions/process-args-guard.md line 21 still lists leading redirect, $(which ps), busybox ps and subprocess calls as not read; hooks/guard_argv.py has no such handling. Low likelihood."},
+{"id":"L1921","verdict":"keep","evidence":"hooks/guard_argv.py _segment_hit reads only ps, pgrep, pstree, top, wmic, /proc cmdline; no systemctl anywhere in hooks/guard_argv.py, and the decision's not-read list does not cover it."},
+{"id":"prompt-const-not-a-string","verdict":"keep","evidence":"lint/check_prompt_rule_ids.py atoms_of collects only str Constant/JoinedStr atoms through names; a call with no literal yields none. Fails only when no id at all is read (docstring l.40-41)."},
+{"id":"L1331","verdict":"keep","evidence":"hooks/prose_judge.py is_prose (l.75-76) judges any path with a decisions folder segment; RULES['Write'] refuses a record with no Kind: build/process line. Fixture case unchanged."},
+{"id":"L2009","verdict":"keep","evidence":"skills/project-ops/scripts/protect.py reads fail with return 1 (list None, ruleset detail unreadable); test_scaffold.py run_protect always lists rulesets OK and every case gives details; no test for a failed read."},
+{"id":"protected-path-scanner-gaps","verdict":"keep","evidence":"hooks/guard_frozen.py l.803-807 RESIDUAL GAPS still lists sort -o P and >| P as unread; guard.py PROTECTED_WRITE_HINT unchanged. Some listed forms (node rmSync, sort --output=) may now be read; rest unchecked."}
+]

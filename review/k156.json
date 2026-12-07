@@ -1,0 +1,7 @@
+[
+{"id":"L151","final":"delete","reason":"install.ps1: AgentFailed set only after Resolve-Failures retries (StillFailed); settings 'kept' only when write failed ($wrote false). No recovered-then-kept path."},
+{"id":"L152","final":"delete","reason":"install-no-gap.test.ps1 has skillrecover1: folder fails, retry line, then new text lands, exit 0. Resolve-Failures retries FailedSkills via Install-Dir."},
+{"id":"L928","final":"keep","reason":"install.sh shipped(): when GIT_SRC!=1 it returns [ -e $SRC/$1 ], so any extracted file counts as shipped; claim holds."},
+{"id":"L601","final":"keep","reason":"bin/ios-ship line 187: tf_kill only runs kill on STEP_PID with no wait; claim holds."},
+{"id":"L600","final":"keep","reason":"bin/ios-ship require_untouched uses --untracked-files=no and runs only after prebuild and xcodegen; archive and after_archive not rechecked."}
+]

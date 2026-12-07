@@ -1,0 +1,14 @@
+[
+{"id":"L2297","verdict":"keep","evidence":"hooks/guard_merge.py conflict_markers_hit skips only when not has_head; _commit_red_run has no scratch or never-pushed exemption, so an untrailered test commit is judged."},
+{"id":"L2295","verdict":"keep","evidence":"hooks/guard_merge.py _commit_paragraphs: --trailer is in _COMMIT_VALUE_FLAGS, value skipped. Same gap is filed as docs/debts/red-run-trailer-flag-skipped.md (note duplicates it)."},
+{"id":"red-run-copy-lacks-git","verdict":"keep","evidence":"agents/test-author.md: the bin/red-run copy holds the old tree with no .git; lint/check_red_run.py _extract_folder needs git archive in a repo, so a git-archive fixture cannot run there."},
+{"id":"L2296","verdict":"keep","evidence":"docs/decisions/red-run-trailer-on-test-commits.md Cost omits the per-add numstat and the ls-files --others for a whole-tree add; guard_merge.py _commit_test_adds runs both."},
+{"id":"L1838","verdict":"keep","evidence":"guard.py step 6c2 calls conflict_markers_hit with no read_verb, so _push_hit judges a dry run; only octopus_push_hit (guard_merge.py) skips it. Still unfixed."},
+{"id":"red-run-none-body-only","verdict":"keep","evidence":"Commit 60e0b57691 is on origin/main with trailer 'Red-run: none: re-points ... were red on Windows', no run cited; check_red_run.py NONE regex accepts any reason."},
+{"id":"L1122","verdict":"keep","evidence":"docs/decisions/red-run-trailer-on-test-commits.md items 9 and 34: a lane's own commits are judged after rebase, pre-check ones escape unless rebased. Fix none, as noted."},
+{"id":"red-run-term","verdict":"keep","evidence":"merge/merge.py has 24 and docs/decisions/session-tiers.md 1 'red run' in the CI sense, while GLOSSARY.md line 89 defines red run as the test-author's recorded run. No 'failed run' glossary term."},
+{"id":"red-run-unpushed-trailer","verdict":"keep","evidence":"lint/check_red_run.py judges every commit in the range, so an unpushed untrailered test commit fails; the rewrite-with-backup ruling has no other home (grep of agents and decision found none)."},
+{"id":"L2252","verdict":"keep","evidence":"git log on origin/main: b867bf561 trailer cites dda073c0a (replay skip) while 4d1773d9c is the lone-commit check; commit messages are immutable, so the mismatch stands."},
+{"id":"L1278","verdict":"keep","evidence":"skills/waiting-page/stale_pages.py refile_target returns the URL when marker() is None (unfetched), and verdict() gives 'unknown: no fetched file' for it, as the note says."},
+{"id":"L591","verdict":"unsure","evidence":"hooks/stale_install.py run_script now waits on the child with a timeout and stop_group, so the detached-child part looks moot. The phantom line-ending part I could not check without a Windows run."}
+]

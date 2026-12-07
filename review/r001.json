@@ -1,0 +1,125 @@
+[
+ {
+  "id": "L1252",
+  "src": "old",
+  "text": "- scope-shoot-md-no-carve-out: a .md under .github/shoot/ (none exists) would start checks-shoot, checks-waiting-page and checks-guard; only actions/playwright-setup has the .md carve-out (read .github/scripts/ci-scope.sh). Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   ".github/scripts/ci-scope.sh"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1632",
+  "src": "old",
+  "text": "- ci-coverage-ts-tests-unlisted: Node 22.18+ also collects `.test.ts`, `.mts` and `.cts` files, which `mod-tests.sh list` (skill_files) does not list and TEST_FILE does not flag. No such test file exists (.github/scripts/mod-tests.sh). Decision: none. Fix: none \u2014 no .ts test file exists, and the skill writes its tests as .mjs. Until: 2026-11-21.",
+  "paths_on_main": [
+   ".github/scripts/mod-tests.sh"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1784",
+  "src": "old",
+  "text": "- touched-tests-ps-sh-unmapped: a touched install.ps1 or tools/*.ps1 selects no test, and a touched `x.sh` maps to `test_x.sh` only, never `x.test.sh` (.github/scripts/touched-tests.py `candidates`). Decision: draft-until-reviewed.",
+  "paths_on_main": [
+   ".github/scripts/touched-tests.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L1785",
+  "src": "old",
+  "text": "- touched-tests-mods-source-unmapped: a touched mods/ source file with no `x.test.mjs` beside it or in its tests folder maps to no test, though checks.yml runs every mod test (.github/scripts/touched-tests.py `candidates`). Decision: draft-until-reviewed.",
+  "paths_on_main": [
+   ".github/scripts/touched-tests.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L1786",
+  "src": "old",
+  "text": "- touched-tests-scalar-comment: a `runs-on: \"windows-latest\" # c` line reads as no runner, so the selector exits 1, a loud false alarm (.github/scripts/touched-tests.py `one_line_scalar`). Decision: draft-until-reviewed.",
+  "paths_on_main": [
+   ".github/scripts/touched-tests.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1787",
+  "src": "old",
+  "text": "- touched-tests-flow-steps: a flow-style step `- {run: ...}` or a backslash test path in checks.yml is not read, so that test prints \"no CI job runs it\" (.github/scripts/touched-tests.py `ci_jobs`). checks.yml uses neither. Decision: draft-until-reviewed.",
+  "paths_on_main": [
+   ".github/scripts/touched-tests.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L1794",
+  "src": "old",
+  "text": "- touched-tests-name-before-command: the selector exits 1 when a run block names a test before its command line (in a comment, an echo or an escaped quote). A command line that starts with `/bin/bash` does the same (.github/scripts/touched-tests.py `line_command`). Decision: draft-until-reviewed. Fix: none \u2014 the exit is loud and names the line, one edit to checks.yml clears it, and checks.yml has no such form today (167 tests probed). Until: 2026-11-21.",
+  "paths_on_main": [
+   ".github/scripts/touched-tests.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L1795",
+  "src": "old",
+  "text": "- touched-tests-windows-default-shell: a Windows step with no `shell:` key or with `shell: cmd` that names a backslash test path prints \"no CI job runs it\" (.github/scripts/touched-tests.py `ci_jobs`). Decision: draft-until-reviewed. Fix: none \u2014 checks.yml names no backslash test path on a Windows line today, and the miss prints as a skip, never as a pass. Until: 2026-11-21.",
+  "paths_on_main": [
+   ".github/scripts/touched-tests.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1796",
+  "src": "old",
+  "text": "- touched-tests-command-flags-dropped: `commands_*` keeps the interpreter word and drops its flags, such as `-File` (.github/scripts/touched-tests.py `line_command`). Decision: draft-until-reviewed. Fix: none \u2014 the workflow runs each interpreter with fixed arguments, and nothing reads the flags. Until: 2026-11-21.",
+  "paths_on_main": [
+   ".github/scripts/touched-tests.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L2032",
+  "src": "old",
+  "text": "- touched-tests-selector-from-head: `run_touched_tests` in merge/merge.py execs `.github/scripts/touched-tests.py` from the lint worktree, which is the head. A lane can move its own test out of the fast check; CI still runs the heavy shards. Decision: roles-findings-are-debts-or-notes. Fix: none until a miss.",
+  "paths_on_main": [
+   ".github/scripts/touched-tests.py",
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2063",
+  "src": "old",
+  "text": "- touched-tests-uname-word: lint/test_touched_tests.py lists `uname -s` as a macOS word, but MACOS_WORDS (.github/scripts/touched-tests.py) has no such word. The fixture passes only because it also holds \"Darwin\". Found in R61 review round 2. Decision: roles-findings-are-debts-or-notes.",
+  "paths_on_main": [
+   ".github/scripts/touched-tests.py",
+   "lint/test_touched_tests.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L544",
+  "src": "old",
+  "text": "- guard-modules-stay-flat: installers copy files, not folders, and .github/scripts/ci-scope.sh and hooks/test_install_src.sh glob hooks/guard_*.py, so guard code in a subfolder is missed. Decision: none Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [
+   ".github/scripts/ci-scope.sh",
+   "hooks/test_install_src.sh"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

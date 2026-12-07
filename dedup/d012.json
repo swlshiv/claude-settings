@@ -1,0 +1,4 @@
+[
+ {"id": "L975", "final": "keep", "keeper": "", "reason": "Fullest: adds guard.py location, docs check, FORCE variable, owner pick; carries every L821 fact."},
+ {"id": "L821", "final": "delete", "keeper": "L975", "reason": "Same finding (Explore, no model, env var set, explore.md pins haiku, env write asks, agent-model-cap); L975 holds all of it."}
+]

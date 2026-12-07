@@ -1,0 +1,98 @@
+[
+ {
+  "id": "L814",
+  "src": "old",
+  "text": "- command-steps-one-string: task `steps` given as one string skip the step scan, as on main, and the page cannot draw them (lane command-per-os). Decision: act-in-place. Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "commit-claim-matches-diff-2",
+  "src": "note",
+  "text": "- commit-claim-matches-diff-2: Coordinator, note only (lane child-gap-ios-adblock): commit 3e2676d said \"now a symlink\" for an AGENTS.md that already was one. Guard candidate commit-claim-matches-diff: a commit message claiming a file mode or type change must match the staged diff. A step if it repeats.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2171",
+  "src": "old",
+  "text": "- compaction-audit-marker-prefix: The audit first-line marker accepts text before `Audit:`, so \"Not an Audit: spawn\" clears the flag. It follows the shared marker table, the one home, and it is not new. Decision: precompact-handoff Fix: none, unless the shared table tightens.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "compile-slot-after-sim-boot",
+  "src": "note",
+  "text": "- compile-slot-after-sim-boot: bin/sim-test takes the compile slot around its xcodebuild test, after it has taken the Mac lock, the sim lease and booted the simulator, so a run that then waits for a slot holds a booted simulator and the lease while it waits. The design put the slot first. Seen: 2026-11-29 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "concept-records-bold-rulings",
+  "src": "note",
+  "text": "- concept-records-bold-rulings: (concept page merging, PR 4038) fifteen records print one fallback line, ruling text, on the merging concept page, because their ruling section has no bold ruling heads: all-repos-switch-together, auto-mode-owner-acts, bare-merge-asks, batch-freeze-lane-set, docs-only-prs-skip-review, draft-until-reviewed, hold-unsafe-after-round-3, idle-red-pr-returns-to-draft, main-branch-protection, merge-needs-current-base, merge-practices, no-merge-during-batch-ci, no-merge-onto-red-main, pr-review-record, standing-merge-grant. Each needs bold ruling heads (`- **Head.** text`) in its ruling section, so the page gives one line per ruling; a records lane does that later, with the splits. Seen: 2026-11-28 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "concepts-third-exit-unlisted",
+  "src": "note",
+  "text": "- concepts-third-exit-unlisted: PR 4075 (concept records stable), finding F8 (nit): a docstring wrap is off, and a third unknown exit is not listed in the docstring. Seen: 2026-11-29 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "coordinator-scope-missed-writes",
+  "src": "note",
+  "text": "- coordinator-scope-missed-writes: add: the `gh api -X PUT repos/o/r/contents/<path>` write is not read for coordinators.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L1179",
+  "src": "old",
+  "text": "- cross-pr-merge-review-partial: the cross-PR merge resolution for PR #1016 and PR #1023 (answered-needs-source) was reviewed only for dropped or doubled checks (reviewer haiku, 2026-11-02). It was not a full lane review. No single file (merge resolution). Unlikely in normal work: the review covered dropped and doubled checks.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "cull-docs-pr-last",
+  "src": "note",
+  "text": "- cull-docs-pr-last: Coordinator 21:09 CST Nov 12: cull docs PR #3056 is last in the cull order; it needs #3028 and #3043 merged first.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "cull-guard-refusals-pick-tag",
+  "src": "note",
+  "text": "- cull-guard-refusals-pick-tag: line 16 of decision cull-guard-wrong-refusals states a rule with no source tag. Its source is the consultant's pick, so the bullet should carry that tag. Decision: cull-guard-wrong-refusals. Seen: 2026-11-24 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "cull-narration-fix-lane-start",
+  "src": "note",
+  "text": "- cull-narration-fix-lane-start: guard-false-alarm-cull 14:21 CST Nov 12: Fix lane cull-narration-hex-id-fix started 14:17 CST Nov 12 (session_013NEJL1zDA7EF7cqDccCwhe).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "cull-narration-fix-red-tests",
+  "src": "note",
+  "text": "- cull-narration-fix-red-tests: guard-false-alarm-cull 14:26 CST Nov 12: Fix lane 14:25 CST Nov 12: branch cull-narration-hex-id-fix, head 4bb865643, 3 red tests on 2cb3ad856; builder running.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ }
+]

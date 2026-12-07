@@ -1,0 +1,5 @@
+[
+ {"id":"L2027","final":"keep","reason":"Confirmed on main: session_start.sh 175-176 deletes origin/main only if bf_rc is 0, output to /dev/null; a lock failure is silent."},
+ {"id":"L1907","final":"keep","reason":"Confirmed: merge/launch.py git() returns stdout+stderr joined; mirror check compares that to 'true', so a stderr warning hides the marker."},
+ {"id":"session-start-part-counts","final":"keep","reason":"Confirmed: ss_parts=3 at line 25, +1 shares at 270, 586, 675 (lines shifted from note); no check ties counts to callers."}
+]

@@ -1,0 +1,14 @@
+[
+{"id":"L1680","verdict":"delete-obsolete","evidence":"Until 2026-11-21 passed. merge/merge.py paged read (page=n, Link rel=next, ~l.1494-1499) fixes the cause; docs/decisions/pr-review-record.md l.57 binds --review-record to --head."},
+{"id":"handback-blocked-bypass-mode","verdict":"unsure","evidence":"Harness gate (Claude Code), not in repo: no classifierOnly in hooks/docs on main beyond docs/notes/handback-*.md. Cannot check if a newer CLI fixed it."},
+{"id":"handback-refusal-is-harness","verdict":"unsure","evidence":"Claims a Claude Code 2.1.322 harness deny; main has no emitter (grep classifierOnly: only the notes). Harness fix status and PR 2946 claim not checkable on main."},
+{"id":"handoff-guard-cost-untested","verdict":"unsure","evidence":"hooks/test_handoff_wave2.py l.3304+ pins handoff-check cost (paths opened), but whether it pins one prompt read per guarded call was not resolved."},
+{"id":"L121","verdict":"keep","evidence":"hooks/precompact_handoff.py find_newest_handoff (l.919) and pointer sweep still exist; the note's rare, harmless race is unchanged. Until passed, point still true."},
+{"id":"L122","verdict":"keep","evidence":"hooks/precompact_handoff.py l.124 STALE_AGE = 30 * 86400, used at l.912 for pointer age; still fixed, not tied to cleanupPeriodDays."},
+{"id":"handoff-required-over-limit","verdict":"keep","evidence":"hooks/guard_handoff.py l.422 refuses over reread_check.HANDOFF_MAX_TOKENS; docs/decisions/precompact-handoff.md l.109 still cites this note; no bound on required parts found."},
+{"id":"handoff-too-big-bash-redirect","verdict":"delete-obsolete","evidence":"hooks/guard_handoff.py _handoff_redirect_text returns None for `printf x >`; handoff-shell-write (l.441) refuses unreadable content; decision precompact-handoff item 14 says so."},
+{"id":"L1068","verdict":"keep","evidence":"hooks/guard.py l.3846-3850 still refuses calls with rule handoff-unread until the handoff is read; hooks/test_guard.py l.231 covers it. Until passed, still true."},
+{"id":"hang-stop-internals-untested","verdict":"keep","evidence":"lint/test_verdict.py has no call of hang_stop, alive or exited on the loaded module (grep found none); only subprocess hang tests l.390-415."},
+{"id":"hang-stop-poll-loop","verdict":"keep","evidence":"docs/decisions/hang-stop.md l.15 states the poll-loop limit; l.35 lists note hang-stop-poll-loop as Not built (open)."},
+{"id":"hang-stop-term-race","verdict":"keep","evidence":"bin/verdict hang_stop l.243 re-polls before TERM but a gap remains before kill_tree; HANG with rc 124 is still returned after TERM (l.295)."}
+]

@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L112",
+  "verdict": "keep",
+  "evidence": "hooks/mutate_guard.py:1675 root-scope mutant (_git drops -C) still present; its killing case 'pointer: checkout of a branch in another checkout is allowed' needs git. Until 2026-11-21 passed; still..."
+ },
+ {
+  "id": "L1166",
+  "verdict": "keep",
+  "evidence": "hooks/mutate_guard.py:4505,4572,4668 --suite-timeout default=120 still set; T7 group runner at 4328-4355 still exists. The 94 s figure is unmeasured here, no fix landed."
+ },
+ {
+  "id": "L1625",
+  "verdict": "keep",
+  "evidence": "hooks/mutate_guard.py:4193 REPORT_TARGETS row for lint/report_guard.py omits hooks/test_question_form.py; hooks/question_form.py:1065 calls cite_tokens_verdict (lint/report_guard.py:2502)."
+ },
+ {
+  "id": "L1657",
+  "verdict": "keep",
+  "evidence": "hooks/mutate_guard.py:5549 env.pop MUTATE_SHARD in run_suite (line moved from 2888); hooks/test_mutate_shared.py fakes run_suite and only pins pop in run_suite_file path (mutate_shared.py:889)."
+ },
+ {
+  "id": "L1747",
+  "verdict": "keep",
+  "evidence": "hooks/mutate_guard.py main() (~5827) dispatches only on --report/--replay/--changed/--known-defects/--tests-for/--lint-suites; no --help handling, so it falls through to run all mutants."
+ },
+ {
+  "id": "L1761",
+  "verdict": "delete",
+  "evidence": "bin/sim-lease has no SLOT_UDID or udid literal (slots resolve by name, SLOT_NAME line 67); mutate_guard.py:3615 anchors on '\"pro\": \"iPhone 18 Pro\"}'; SKILL.md lists no UDID. Swap edits one place."
+ },
+ {
+  "id": "L194",
+  "verdict": "keep",
+  "evidence": "hooks/mutate_guard.py main() seen_paths loop checks only stem_safed.py and cfg_safed names; tree_ folders made at ~5675 (tree_ safe_name) are not in it. docs/debts/notes.md:194 matches."
+ },
+ {
+  "id": "L2110",
+  "verdict": "keep",
+  "evidence": "hooks/mutate_guard.py:4746 _FILE_CALLS lists open, copy*, move, run, call, check_call, check_output, Popen, read_*; no os.system, popen, getoutput, getstatusoutput."
+ },
+ {
+  "id": "L2114",
+  "verdict": "keep",
+  "evidence": "hooks/mutate_guard.py:5455-5463 tests_for_main docstring: unreadable suite is skipped unless it sits beside the file; lint_suites_main (5494) re-adds changed test_*.py suites."
+ },
+ {
+  "id": "L2115",
+  "verdict": "keep",
+  "evidence": "hooks/mutate_guard.py lint_suites_main (5494-5530) calls suites_for_paths/scope_readers only; no GUARD_MODULE_FAMILIES or _guard_section_sources use, unlike tests_for_main (5481-5488)."
+ },
+ {
+  "id": "L2145",
+  "verdict": "keep",
+  "evidence": "hooks/mutate_guard.py:5426-5442 _guard_section_sources returns [] on OSError/ValueError/SyntaxError or no SECTION_DIR folder, silently; tests_for_main (5482) then adds no test_guard.py, no error line."
+ },
+ {
+  "id": "call-judge-mutant-walk-cost",
+  "verdict": "keep",
+  "evidence": "hooks/mutate_guard.py:86,99 CALL_JUDGE_SUITE; mutate_shared.py:152 guard_tree, :889 strips MUTATE_ONLY; test_mutate_ci.py pins rule9 row. Cited line numbers drifted; cost unmeasured claim stands."
+ }
+]

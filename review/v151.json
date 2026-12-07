@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L105",
+  "verdict": "keep",
+  "evidence": "hooks/guard_core.py log_line: matched goes through log_cut (whitespace folded) but `tool or \"\"` is joined raw by \"\t\", so a tab in tool adds a field."
+ },
+ {
+  "id": "L106",
+  "verdict": "unsure",
+  "evidence": "Could not reproduce the lone-quote plus two-heredoc refusal; read only hooks/guard_core.py heredoc readers (heredoc_heads, line 1003). No test or doc found either way."
+ },
+ {
+  "id": "guard-merge-dead-while",
+  "verdict": "delete",
+  "evidence": "hooks/guard_merge.py gh_call_of (line 90+) now is a bounded for loop over _gh_root_repo_flag; no dead while before pr remains at the cited lines."
+ },
+ {
+  "id": "L107",
+  "verdict": "unsure",
+  "evidence": "Could not run the commit -m with ; | newline case; read hooks/guard_core.py heredoc section (837-1060) only. Behaviour unverified."
+ },
+ {
+  "id": "guard-outcome-claims-unchecked",
+  "verdict": "keep",
+  "evidence": "hooks/guard_core.py log_line has no outcome field; only bin/guard-outcome records a judged outcome; docs/decisions/guard-log-read-weekly.md still the home."
+ },
+ {
+  "id": "L82",
+  "verdict": "keep",
+  "evidence": "docs/decisions/guard-hooks-fail-closed.md: a guard that times out or crashes lets the call through (no onFailure); owner-set, so still true."
+ },
+ {
+  "id": "guard-paths-agents-force-push",
+  "verdict": "unsure",
+  "evidence": "hooks/guard.py force-push rule denies --force, but a lease with --force-if-includes passes; could not tell if amend-then-push is covered. Incident record only."
+ },
+ {
+  "id": "L109",
+  "verdict": "unsure",
+  "evidence": "Could not reproduce the leading-redirect / )# / open-quote heredoc kill-hide; read hooks/guard_kill.py and guard_core heredoc code only in part. Unverified."
+ },
+ {
+  "id": "guard-sed-in-python-string",
+  "verdict": "unsure",
+  "evidence": "Note names no guard; could not find which rule refused it. Read hooks/guard_readonly.py, no sed-in-quoted-string scan found."
+ },
+ {
+  "id": "guard-shards-one-sample",
+  "verdict": "keep",
+  "evidence": "Measurement record. .github/workflows/checks.yml line 1786 still has the four-shard guard fixture suite (shard 1 of 4 ... 4); the one-sample claim stands."
+ },
+ {
+  "id": "L110",
+  "verdict": "keep",
+  "evidence": "hooks/guard.py:2937 passes each split segment to shared_tree_match (hooks/guard_shared_tree.py); no inner_commands call in guard.py, so sh -c, eval, $(...) discards stay unread."
+ },
+ {
+  "id": "L111",
+  "verdict": "keep",
+  "evidence": "hooks/guard_model_cap.py background_commands (284) treats backslash only inside double quotes; unquoted \\\" opens a quote, so the & stays one command. No test_guard.py case for it."
+ }
+]

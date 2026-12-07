@@ -1,0 +1,14 @@
+[
+{"id":"L264","verdict":"keep","evidence":"mods/session-board/hooks/lib.mjs:67 gitArgs sets only core.fsmonitor=false and --no-optional-locks; a clean filter driver is not disabled. Until 2026-11-19 passed but gap holds."},
+{"id":"L265","verdict":"keep","evidence":"mods/session-board/hooks/register.mjs session.end: store deletes run before retired.add for clear/resume, with awaits between; the gap remains (flush's gone() cleanup narrows it)."},
+{"id":"L266","verdict":"keep","evidence":"lib.mjs:112 drops a Grep/Glob path only when its name has no extension; a folder named v1.2 has a dot extension and shows by name."},
+{"id":"L267","verdict":"keep","evidence":"mods/session-board/README.md:77 still lists hook order in the desktop app as unproven: permission ask clears after the tool call returns; headless run did not confirm."},
+{"id":"L268","verdict":"keep","evidence":"register.mjs: $.session.repo() in setRepo, $.command.register in startUp and $.store.delete in session.end are not wrapped in bounded(); only reads are bounded."},
+{"id":"L463","verdict":"keep","evidence":"mods/session-board/README.md:78 still lists whether the pane draws well in the desktop app as unmeasured; decision session-board-mod-limits exists on main."},
+{"id":"L464","verdict":"keep","evidence":"README.md:79 still says $.process is CLI only and untested in desktop; register.mjs:392 and :478 still depend on $.process.run for git and claude agents."},
+{"id":"L269","verdict":"keep","evidence":"README.md:76 still lists whether turn end fires while a permission prompt is open as untested; headless cannot test it."},
+{"id":"L466","verdict":"keep","evidence":"README.md:80 (shared store unknown) and :90 (--plugin-dir store file session-board_inline-<hash>.json, sessions loaded two ways do not share) still state it."},
+{"id":"L1313","verdict":"keep","evidence":"skills/waiting-page/export_page.py ~268-271 address regex: digit + 1-3 capitalised words + street word; 'Step 4 Main Drive' and '5 PM Lane' match (a dot after PM is what test_export_page.py:650 excludes)."},
+{"id":"scm-base-ignored","verdict":"keep","evidence":"merge/merge.py cross_measure (~4166): scope lane picks PRs by session URL, not base; merge_reason(m, base) uses this head's base for the other PR. Docs say debt only if release bases appear."},
+{"id":"scm-branch-target-skips","verdict":"keep","evidence":"merge/merge.py:240 usage text: a commit or ref target is measured against its base only and is not cross-measured."}
+]

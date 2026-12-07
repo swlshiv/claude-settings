@@ -1,0 +1,14 @@
+[
+{"id":"L1005","verdict":"keep","evidence":"bin/sim-test stop_child (l.164-176) still TERMs only $child then KILLs; its own comment says xcrun's children are not reached (no process group, bash 3.2)."},
+{"id":"L1009","verdict":"delete-obsolete","evidence":"bin/sim-test l.480-483: booted_by_me=$udid is now set before `xcrun simctl boot`, with a comment; a signal in boot runs cleanup, which shuts it down."},
+{"id":"L1007","verdict":"keep","evidence":"bin/sim-test header l.16-19: cleanup runs on exit, INT and TERM only (trap l.255-256); KILL cannot be trapped, lock folder stays, take_over (l.263) handles the dead lock."},
+{"id":"L1006","verdict":"keep","evidence":"bin/sim-test l.63-65, 525-531: only files before the watch start or naming another UDID are skipped; a late report of an earlier loop on the same UDID still counts."},
+{"id":"L1010","verdict":"keep","evidence":"bin/sim-test l.112-113: STATE_DIR=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/state, LOCK_PREFIX=$STATE_DIR/sim-test.lock; two config dirs give two lock sets."},
+{"id":"L1002","verdict":"keep","evidence":"bin/sim-test record_boot (l.181-185): python3 hooks/sim_boot_record.py --record ... >/dev/null 2>&1 || true; output and failure still dropped."},
+{"id":"L1008","verdict":"keep","evidence":"bin/sim-test take_over (l.263-272): mv \"$dead\" \"$1\" put-back is a second rename after the pid read; the gap between the two renames remains."},
+{"id":"six-windows-jobs-batch-pr","verdict":"delete-obsolete","evidence":"docs/decisions/ci-checkout-cut.md l.32: Windows jobs now start on ready PR runs (18 on every PR, rest by scope flag), per checks.yml; no after-merge-only Windows set remains."},
+{"id":"sixth-sighting-item-685","verdict":"delete-obsolete","evidence":"Sighting closed 00:18 Nov 13. Fix asked (search by act, not slug words) is built: hooks/question_form.py _line_words/past_rulings rank by record text words plus slug; model judge in report_guard."},
+{"id":"L613","verdict":"delete-obsolete","evidence":"lint/test_ci_scope.py l.531 test_unmapped_path_runs_everything and l.777 test_a_map_skill_script_change_still_turns_everything_on pin the fallback to ALL, which includes mods."},
+{"id":"skipped-line-parse-unpinned","verdict":"unsure","evidence":"Note names no file or symbol; grep of main for the moved skipped-line parse finds several candidates (bin/verdict SKIP_LINE, mutation-names.py). Could not tell which parse."},
+{"id":"slow-long-command-handed","verdict":"delete-obsolete","evidence":"A handoff log line, no open problem. Commit a2e1b152e is only on origin/guard-run-slow-long-command and origin/archive/guard-run-slow-long-command; main holds no run-slow-long-command guard."}
+]

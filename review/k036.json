@@ -1,0 +1,5 @@
+[
+ {"id":"L68","final":"keep","reason":"Checked: docs/decisions/guard-hooks-fail-closed.md says a crashing guard lets the call through; guard.py step 5 calls env_refusal with no try."},
+ {"id":"L69","final":"keep","reason":"Checked: guard_env.py ENV_PATTERN_LONG lists exact names only, matched by exact name; no --regex case in tests/guard/s10739-env.py."},
+ {"id":"L66","final":"keep","reason":"Checked: guard_env.py _segments_print exists; docs/decisions/env-file-stays-unread.md names this false alarm for any variable name."}
+]

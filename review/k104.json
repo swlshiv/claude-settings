@@ -1,0 +1,7 @@
+[
+{"id":"L1369","final":"delete","reason":"merge.py GitLock.acquire ~1133-1135 re-raises type(e)(f\"{e} (the lock push said: {out})\"); push text is kept. Fix landed on main."},
+{"id":"L1370","final":"delete","reason":"merge.py GitLock.acquire ~1138 raises NetStop when is_net(c, out), before the 'remote refused' Stop at 1140. Fix landed on main."},
+{"id":"L1026","final":"keep","reason":"merge.py 4946/4949 add_lane_lint_worktree runs before the try at ~4951, so the gap the note names still exists (SystemExit comment covers only the try)."},
+{"id":"L1027","final":"keep","reason":"merge.py lane_head_and_base 4032: fetch of origin/<target> result ignored; a stale refs/remotes ref still rev-parses and returns as head (4033, 4041)."},
+{"id":"L1175","final":"keep","reason":"clear_rule.py line 480: n.get(\"head_sha\") == r[\"head_sha\"] with n missing head_sha counts as another head; behaviour as the note says."}
+]

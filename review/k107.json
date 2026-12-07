@@ -1,0 +1,8 @@
+[
+ {"id": "L2006", "final": "keep", "reason": "unprotected_counts_all is gone, but test_merge.py has no batch_running test, only protection_names tests (RulesetFirst); the ruleset-only gap is unverified closed."},
+ {"id": "L2030", "final": "delete", "reason": "merge.py draft_step (--ready) Stops unless draft_run_verdict passes (lane-touched-tests run on the head) and runs readyChecks; the note's no-touched-tests claim is false."},
+ {"id": "L2153", "final": "delete", "reason": "'named above' text absent from base_state; breaking_line is one segment per red group naming run id, and red entries name run and workflow (where())."},
+ {"id": "L2158", "final": "keep", "reason": "clear_rule.judge skips a timed-out run (continue); breaking_run counts any conclusion outside skipped/neutral/cancelled as red. Still differs."},
+ {"id": "L2068", "final": "keep", "reason": "merge.py fix-check (elif not last[\"fix\"]) reads parsed bodies only; the 'edited after it was posted' check is only at release-check (:8976). Holds."},
+ {"id": "L2031", "final": "keep", "reason": "merge.py run_touched_tests sets why='no pwsh on this runner' for .ps1 and appends to skips, not run. Holds."}
+]

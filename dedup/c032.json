@@ -1,0 +1,22 @@
+[
+ {
+  "id": "L1556",
+  "src": "old",
+  "text": "- reviewer-no-session-tools-star-tools-list: `tools: Bash, mcp__*` passes. The effect of `mcp__*` in `tools` is unmeasured (lint/check_agent_models.py session_tools_problem).",
+  "paths_on_main": [
+   "lint/check_agent_models.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1564",
+  "src": "old",
+  "text": "- reviewer-no-session-tools-star-tools-alone: `tools: *` passes (lint/check_agent_models.py session_tools_problem). The effect of `*` in `tools` is unmeasured.",
+  "paths_on_main": [
+   "lint/check_agent_models.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L346",
+  "verdict": "keep",
+  "evidence": "guard_stream.py UNTIL_NOTE=r'\buntil:[ \t]*(\\S...)' and until_note() accept any non-empty text; comment says note checked for presence only; stall_watch imports it."
+ },
+ {
+  "id": "L422",
+  "verdict": "keep",
+  "evidence": "Ran main's waiter_verdict: 'gh run watch 7' refused; bash -c, cmd /c, pwsh -Command and x=$(gh run watch 7) forms return '' (unread). hooks/guard_stream.py."
+ },
+ {
+  "id": "L472",
+  "verdict": "keep",
+  "evidence": "Ran main's background_end_hit on jest --watchAll, mocha -w, vitest -w, ng serve, runserver, gunicorn, docker compose up, bundle exec, setsid, iex, Start-Job: all ''. Roster in guard_stream.py still cl"
+ },
+ {
+  "id": "L473",
+  "verdict": "keep",
+  "evidence": "Ran main's background_end_hit: uv/poetry run, cross-env, concurrently, Start-Process, cmd /d /c, x=$(..), yarn workspace, python -X utf8 -m all ''. Only exec is now read, so gap is mostly true."
+ },
+ {
+  "id": "check-tail-filter-false-alarms",
+  "verdict": "keep",
+  "evidence": "Ran check_tail_hit(bg) on main: ci-job | cat, Out-Host, Out-String, Set-Content, Add-Content, tee x | wc all refused; lone tee allowed. guard_stream.py FILE_WRITER_STAGES."
+ },
+ {
+  "id": "fg-merge-flags-by-hand",
+  "verdict": "keep",
+  "evidence": "guard_stream.py:1781 FG_MERGE_EXEMPT_VALUE_FLAGS = {...from MERGE_OPTIONS} | {'-C'} hard-coded; grep of tests/ finds no case tying FG_MERGE_EXEMPT_* to build_parser(). Lines moved."
+ },
+ {
+  "id": "fg-merge-reviewed-refused",
+  "verdict": "keep",
+  "evidence": "Ran fg_long_segment('merge 5 --reviewed') on main: returns 'merge' (refused). _fg_merge_exempt allows only --ready/--confirm/--express/--head/--session/-C in guard_stream.py."
+ },
+ {
+  "id": "fg-merge-subst-refused",
+  "verdict": "keep",
+  "evidence": "Ran fg_long_segment on main: 'merge 5 --head $(git rev-parse --verify HEAD)' returns 'merge' (refused); without --verify it passes. guard_stream.py _fg_merge_inner_hit."
+ },
+ {
+  "id": "lane-lint-foreground-no-case",
+  "verdict": "keep",
+  "evidence": "tests/guard/s39497-load-brake.py has no foreground 'python3 bin/merge --lane-lint' case (only merge form, line 1211). Main's check_timeout_hit and check_tail_hit return '' for the python3 form."
+ },
+ {
+  "id": "L350",
+  "verdict": "keep",
+  "evidence": "hooks/guard_wsl.py _launcher: bash.exe counts as 'other' only with system32/sysnative in path; ran wsl_hit('bash.exe -c ls') on main: ''. Bare form unrefused."
+ },
+ {
+  "id": "L352",
+  "verdict": "keep",
+  "evidence": "Ran wsl_hit on main: 'echo \"WSLENV=x\"; wsl -e python3 t/test_a.py', '${env:WSLENV}' and 'grep \"WSLENV\" f' variants refused though harmless; guard_wsl.py WSLENV_SET."
+ },
+ {
+  "id": "L353",
+  "verdict": "keep",
+  "evidence": "Ran wsl_hit on main: Set-Item after cd env:, read WSLENV, ${WSLENV:=x}, printf -v WSLENV all pass ''. Only New-Item Env:WSLENV is now refused. guard_wsl.py WSLENV_SET needs '='."
+ }
+]

@@ -1,0 +1,18 @@
+[
+ {
+  "id": "page-update-ranked-false",
+  "src": "note",
+  "text": "- page-update-ranked-false: A page update with `ranked: false` and a `recommended` list is refused when the stored item is multi. Reported by a lane, not measured.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "recommended-list-update-multi",
+  "src": "note",
+  "text": "- recommended-list-update-multi: What: an update with ranked:false plus a list `recommended` is refused if the stored item is multi. Where: unverified (the page writer's update path). Retire: the update is accepted, or the refusal names the reason and the way out, proved by a test with a stored multi item.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ }
+]

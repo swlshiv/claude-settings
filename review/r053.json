@@ -1,0 +1,131 @@
+[
+ {
+  "id": "L112",
+  "src": "old",
+  "text": "- guard-split-mutant-needs-git: the root-scope mutant (_git drops -C) is killed only inside a git checkout; CI does (hooks/mutate_guard.py) Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [
+   "hooks/mutate_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1166",
+  "src": "old",
+  "text": "- t7-group-cap-margin: a T7 group takes 94 s against the 120 s suite cap (`--suite-timeout` default, hooks/mutate_guard.py). Decision: mutation-report-scores-suites. Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "hooks/mutate_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1625",
+  "src": "old",
+  "text": "- why-cited-mutants-no-page-suite: mutate_guard REPORT_TARGETS runs no suite with hooks/test_question_form.py for lint/report_guard.py, so `cite_tokens_verdict` mutants show as survived (hooks/mutate_guard.py). Decision: test-practices.",
+  "paths_on_main": [
+   "hooks/mutate_guard.py",
+   "hooks/test_question_form.py",
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1657",
+  "src": "old",
+  "text": "- mutate-shard-pop-unpinned: no test pins the MUTATE_SHARD pop in hooks/mutate_guard.py run_suite (:2888). hooks/test_mutate_shared.py pins only the pop in run_suite_file. PR #1466. Decision: ci-job-caps (each CI job's cap leaves its slowest run under 80%).",
+  "paths_on_main": [
+   "hooks/mutate_guard.py",
+   "hooks/test_mutate_shared.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L1747",
+  "src": "old",
+  "text": "- mutate-guard-help-runs-all: `python3 hooks/mutate_guard.py --help` ignores --help and starts every guard mutant; a session ran it by mistake (PR #2296).",
+  "paths_on_main": [
+   "hooks/mutate_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1761",
+  "src": "old",
+  "text": "- sim-slot-udid-copies: the pro slot's UDID lives in `SLOT_UDID` (bin/sim-lease) and in three copies, so a device swap edits four files. family `simulator` in `tests/guard/s41900-simulator.py`: `LEASE_SLOT_UDID` copies it on purpose, so a missing constant fails an assert and not an import. hooks/mutate_guard.py's \"the pro slot maps to another device\" mutant uses the literal as its anchor; the prefix `\"pro\": \"` is unique in bin/sim-lease and would do. skills/ios-apps/SKILL.md lists it for the reader. Fix: none \u2014 each copy is a deliberate oracle, anchor or reader list; `git grep` for the old UDID at each swap. Until: 2026-11-21. Decision: sim-lease-tool.",
+  "paths_on_main": [
+   "hooks/mutate_guard.py",
+   "skills/ios-apps/SKILL.md",
+   "tests/guard/s41900-simulator.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L194",
+  "src": "old",
+  "text": "- mutate-tree-paths-uncollided: the `tree_` folders of ruling and decision mutants are not in the path-collision check of `main` (hooks/mutate_guard.py `lay_out`). Fix: step:mutate-tree-collision",
+  "paths_on_main": [
+   "hooks/mutate_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2110",
+  "src": "old",
+  "text": "- lint-suites-indirect-call-missed: hooks/mutate_guard.py `--lint-suites` misses indirect call forms: os.system, os.popen, subprocess.getoutput and getstatusoutput, and a suite path built from constants that are not call arguments. No suite uses them today. Decision: lanes-run-no-full-ci-job.",
+  "paths_on_main": [
+   "hooks/mutate_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2114",
+  "src": "old",
+  "text": "- mutate-select-drops-unparsable-suite: `--tests-for` prints an unparsable suite that sits beside the file. A suite that is not beside the file is skipped (hooks/mutate_guard.py `tests_for_main`). Lane lint is unaffected, because a changed suite is re-added. Decision: lanes-run-no-full-ci-job (a lane runs only the suites its change touches).",
+  "paths_on_main": [
+   "hooks/mutate_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L2115",
+  "src": "old",
+  "text": "- lint-suites-no-guard-section-rows: `--lint-suites` has no guard-section runner or GUARD_MODULE_FAMILIES rows, so a guard_<x>.py change picks no hooks/test_guard.py under lane lint (hooks/mutate_guard.py `lint_suites_main`; `--tests-for` reads those rows). Decision: lanes-run-no-full-ci-job.",
+  "paths_on_main": [
+   "hooks/mutate_guard.py",
+   "hooks/test_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2145",
+  "src": "old",
+  "text": "- tests-for-silent-empty: `tests_for_main` in `hooks/mutate_guard.py` prints nothing on a runner parse error or a non-static SECTION_DIR (`_guard_section_sources` returns no file on a parse error, or when `rule_audit._section_dir` finds no folder). Found in PR 2635. Decision: roles-findings-are-debts-or-notes.",
+  "paths_on_main": [
+   "hooks/mutate_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "call-judge-mutant-walk-cost",
+  "src": "note",
+  "text": "- call-judge-mutant-walk-cost: hooks/test_call_judge.py is listed for all 32 guard family rows (hooks/mutate_guard.py GUARD_MODULE_FAMILIES, line 4166), through the claude_settings `select` (line 4332) and `tests_for_main` (line 5405). Its cause is line 396, `mutate_shared.guard_tree`, which copies every guard module. Pinned by test_guard_rule9_has_a_row_that_names_the_rule9_families and test_guard_scratchpad_owner_has_a_row_that_names_the_scratchpad_owner_family in hooks/test_mutate_ci.py (commit 25b3fdf598). The cost per mutant is unmeasured: the \"about 14 s\" figure has no source on main. One full-suite run on this PC, 2026-12-05, passed in 150.0 s. The suite never reads MUTATE_ONLY, so a staged run takes the full suite time (hooks/mutate_shared.py staged_suite, line 357). Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "hooks/mutate_guard.py",
+   "hooks/mutate_shared.py",
+   "hooks/test_call_judge.py",
+   "hooks/test_mutate_ci.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

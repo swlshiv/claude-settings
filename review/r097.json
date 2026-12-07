@@ -1,0 +1,122 @@
+[
+ {
+  "id": "walker-wrapped-runs-missed",
+  "src": "note",
+  "text": "- walker-wrapped-runs-missed: a script run with no interpreter word is missed by `COMMAND_PATH` in `lint/test_checks_step_scope.py` (:583) after `env VAR=1`, `FOO=1`, `sudo`, `time`, `xargs`, `timeout`, `nohup`, `nice`, `command`, `if` or `while`, and when the script name is quoted. No such line exists in the repo today. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "lint/test_checks_step_scope.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1202",
+  "src": "old",
+  "text": "- ci-job-discovery-no-case: lint/test_ci_job.py has no case for default workflow discovery with 0 or 2 files. Decision: merge-confirm-repo",
+  "paths_on_main": [
+   "lint/test_ci_job.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1931",
+  "src": "old",
+  "text": "- lint-cap-cases-probabilistic: the cap and finish-order cases of ParallelLint catch a wrong build about 90% of runs (13 to 14 of 15 red), so a cap regression shows as a flaky red. Fix: loop the case with `fresh_run` (lint/test_ci_job.py).",
+  "paths_on_main": [
+   "lint/test_ci_job.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1932",
+  "src": "old",
+  "text": "- lint-wrong-build-spins: a serial or under-parallel build spins in `RV.wait_for` until the CI job timeout, and a kill by merge reaches only ci-job, so up to four spinners outlive it (lint/test_ci_job.py RV.wait_for). Owner ruling P5 chose unbounded waits.",
+  "paths_on_main": [
+   "lint/test_ci_job.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L873",
+  "src": "old",
+  "text": "- test-ci-job-pipx-probe-windows: the pipx probe's 60 s timeout on Windows can wait on a pipx child that holds the pipe (lint/test_ci_job.py). Fix: none \u2014 needs a Windows run. Until: 2026-11-25",
+  "paths_on_main": [
+   "lint/test_ci_job.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L874",
+  "src": "old",
+  "text": "- test-ci-job-archive-head: the in-repo code-check case runs `git archive HEAD`, so a local run tests only committed bin/ci-job edits (lint/test_ci_job.py). Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [
+   "lint/test_ci_job.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "code-check-name-windows-only",
+  "src": "note",
+  "text": "- code-check-name-windows-only: the branch of code_check.py `run_commands` that appends the launcher name runs only where FileNotFoundError has no filename, which is Windows only, so Linux CI cannot prove it; only a Windows run of lint/test_ci_job.py LintTools.test_the_code_check_with_no_pipx_is_unknown does (a reviewer's mutant turned it red). Seen: 2026-12-06 x1",
+  "paths_on_main": [
+   "lint/test_ci_job.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "later-line-weak-assert",
+  "src": "note",
+  "text": "- later-line-weak-assert: From PR 4269. The `--cheap-first` case in lint/test_ci_job.py reads the Later line only to rule out one text. It never reads Later's verdict, though it reads the verdicts of Cheap and First with `by_step`. Seen: 2026-12-04 x1",
+  "paths_on_main": [
+   "lint/test_ci_job.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "lint-covers-class-pin",
+  "src": "note",
+  "text": "- lint-covers-class-pin: reviewer's F6 (PR 3860, open): the class-body checks_step in test_ci_job_takes_its_flags_from_the_scope_script_the_repo_holds (lint/test_ci_job.py) pins a case; unverified. Seen: 2026-11-24 x1",
+  "paths_on_main": [
+   "lint/test_ci_job.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "pin-tests-say-red-now",
+  "src": "note",
+  "text": "- pin-tests-say-red-now: Four docstrings in `LintPythonPin` in lint/test_ci_job.py (:5573, :5584, :5595, :5607) say \"Red now\". All four cases pass at this head. Decision: lanes-run-no-full-ci-job (lanes run no full CI job). Seen: 2026-11-24 x1",
+  "paths_on_main": [
+   "lint/test_ci_job.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "windows-test-ci-job-reds",
+  "src": "note",
+  "text": "- windows-test-ci-job-reds: Run alone on Windows (this PC) on main commit 4ab7d0999c, lint/test_ci_job.py gives 10 failures, 9 errors and 34 skips in 456 tests, about 1253 s. Failures: LintTools pipx and zizmor cases (5), LintListedSuites stand-in, PinnedHarness pin export, SuiteCarry carry check, LocalActionUnderLint serial against parallel, ParallelLint one worker. Errors named so far: Shallow failed fetch (2) and SuiteCarry scope flag (6). The same counts showed on PR 4203's branch, so that change did not cause them. Note windows-lint-m1-suites does not list this suite; debt windows-lane-lint-cannot-pass covers the wider gap. Seen: 2026-12-03 x1",
+  "paths_on_main": [
+   "lint/test_ci_job.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L124",
+  "src": "old",
+  "text": "- ci-scope-pipe-regex-quotes: the pipe regex in mods_step_problems ignores quotes and comments (lint/test_ci_scope.py) Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [
+   "lint/test_ci_scope.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

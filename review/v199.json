@@ -1,0 +1,14 @@
+[
+{"id":"L560","verdict":"keep","evidence":"janitor/sweep.py:4327 fetch --no-tags, :4448 ': fetch failed'; grep of janitor/test_* and mutate_sweep.py finds no case or mutant for either (test_sweep.py:10328 is an unrelated message)."},
+{"id":"sweep-lock-no-owner-tag","verdict":"keep","evidence":"docs/decisions/the-janitor-is-one-machine-wide-sweep.md:10: 'A lock with no start time is freed only when its pid is dead' still has no owner tag; the 2026-10-25 tag covers only the caller's own lock."},
+{"id":"L859","verdict":"keep","evidence":"janitor/test_session_end_sweep.py:1530 SweepGetsNoPipes only asserts DEVNULL kwargs on a recorded call; no grandchild-pipe case exists. Windows-only gap still open."},
+{"id":"sweep-suite-bare-mkdtemp","verdict":"keep","evidence":"janitor/test_sweep.py:614, 1041, 1091 call tempfile.mkdtemp(prefix=...) with no dir=, unlike line 60 which uses _test_temp.run_folder()."},
+{"id":"L337","verdict":"keep","evidence":"install-no-gap.test.ps1:438-460 symrun case still exists, with a SKIP when no symlink rights; no Windows-run measurement of the link gap found."},
+{"id":"tag-base-ref-unknown","verdict":"unsure","evidence":"Note has one vague line; docs/notes/tag-base-ref-unknown.md names no check. Workflows use origin/$BASE_REF (checks.yml:274); could not tell which reader or whether it is fixed."},
+{"id":"tee-false-alarm-tail-step","verdict":"unsure","evidence":"One-off false alarm record 2026-11-13. hooks/guard_frozen.py still scans tee (:236, :2472) but I could not confirm the env-value shape is fixed or open without a dry run, which rules bar."},
+{"id":"temp-leftover-gitout","verdict":"keep","evidence":"actions/stamp/stamp.mjs:783 mkdtempSync then gitOut at :784 can throw with no rmSync in materializeTree; numbersAt (:900-905) catches and returns without removing dir."},
+{"id":"temp-leftover-session-start","verdict":"keep","evidence":"hooks/session_start.sh removes mktemp files by rm -f at :179, :258, :447, :637; only trap is a TERM trap at :72, no EXIT trap."},
+{"id":"temp-leftover-stall-watch","verdict":"keep","evidence":"hooks/stall_watch.py:29-43: LOG and BEAT removed by an EXIT trap or rm after wait; a SIGKILLed job skips both, so the likely cause still holds."},
+{"id":"test-15i-no-sh-run-case","verdict":"keep","evidence":"hooks/test_stall_watch.py:2235-2250 worktree_agent_command_text_is_kept_byte_for_byte compares text only; no sh-run case for a comment-led or set -e original."},
+{"id":"L848","verdict":"keep","evidence":"install.test.ps1:492,598,713,1150,1159 commit with plain git -c user.name; lint/_test_git.py is the twin and the ps1 suites do not use it."}
+]

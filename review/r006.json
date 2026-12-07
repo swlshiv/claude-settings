@@ -1,0 +1,130 @@
+[
+ {
+  "id": "L1378",
+  "src": "old",
+  "text": "- alarm-renamed-workflow-unknown: after a workflow file rename, actions/ci-alarm/alarm.sh reads the workflow at its current path, gets a 404 and prints unknown, never red; merge/merge.py reads the run's own path. Decision: no-merge-onto-red-main. Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [
+   "actions/ci-alarm/alarm.sh",
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L2071",
+  "src": "old",
+  "text": "- red-main-run-pages-differ: merge/merge.py judges 50 runs and actions/ci-alarm/alarm.sh judges 100, so the two can disagree on one red. Found in R62 review round 1 of the red-main fix. Decision: roles-findings-are-debts-or-notes.",
+  "paths_on_main": [
+   "actions/ci-alarm/alarm.sh",
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2179",
+  "src": "old",
+  "text": "- red-main-stale-schedule-group: merge/merge.py and actions/ci-alarm/alarm.sh judge a schedule group. checks.yml now has one daily schedule trigger, so the group is live. A red or cancelled daily left as the newest blocks merges until its red job is cleared or `--base-red-ok` is passed. Found in the nightly-drop review. Decision: roles-findings-are-debts-or-notes.",
+  "paths_on_main": [
+   "actions/ci-alarm/alarm.sh",
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "cancelled-run-reads-replaced",
+  "src": "note",
+  "text": "- cancelled-run-reads-replaced: `jobs_of` in `actions/ci-alarm/clear_rule.py` returns `[]` for every cancelled run, so a hand-cancelled run with a newer run above it reads as replaced. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "actions/ci-alarm/clear_rule.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "first-attempt-red-gets-failed",
+  "src": "note",
+  "text": "- first-attempt-red-gets-failed: a first-attempt red with no job (startup_failure) is named with `gh run rerun <id> --failed` (merge/merge.py:2115, :5461). `blames()` (actions/ci-alarm/clear_rule.py:360) is false on attempt 1, and the remedy reads no jobs. Decision no-merge-onto-red-main line 110 says the first-red line names the command that re-runs the failed jobs, and the code follows it. Line 84 says a run with no job that failed, timed out or was cancelled gets the plain form. The two lines disagree for this case. Main has the same literal (merge/merge.py:2097, :5443). Seen: 2026-12-01 x1",
+  "paths_on_main": [
+   "actions/ci-alarm/clear_rule.py",
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "mrml-noise-and-get",
+  "src": "note",
+  "text": "- mrml-noise-and-get: (#2492) a red verdict may list a re-run that does not clear it (noise); `judge` in `actions/ci-alarm/clear_rule.py` reads r[\"event\"] where r.get(\"event\") would match the line above.",
+  "paths_on_main": [
+   "actions/ci-alarm/clear_rule.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "red-line-revert-read-cut",
+  "src": "note",
+  "text": "- red-line-revert-read-cut: Not built. `red_line` (merge/merge.py) prints the red line that a session reads when main is red. The line could also say whether a `revert-<sha9>` PR for the breaking merge is already open, so a session does not open a second revert. The lane for it was cut by a pick of the Sim Manager (16:55 CST Dec 6, 2026), not by an owner ruling. The red-main plan, which is not on main, marks it \"backstop; may be cut\". Why it stays cut: (1) No recorded duplicate-revert incident. A search of docs, lint, merge, actions, hooks and skills for duplicate or second-revert wording finds none. (2) The merge watch (`watch_merge` in hooks/ci_wake.py, the CI wait decision `ci-wait-reads-run-status`) wakes on a first red or a new break. It exits silent on a carried red. A later merge onto a red main reads `carried` when it adds no new name, and wakes no one (glossary term carried red). (3) No code on main names a revert branch by sha. The one test fixture names one by PR number (merge/test_merge.py). Merged revert branches so far: revert-3542, revert-3596-red-main and revert-merge-lifts-red-main. No record rules the `revert-<sha9>` name. (4) At a first red, `base_facts[\"blamed\"]` is empty, because `blames()` (actions/ci-alarm/clear_rule.py:361) needs `run_attempt` above 1. The owner's rerun-first ruling (own-1015-a-rerun-first, owner, 13:30 CST Dec 6, 2026; homed in decision no-merge-onto-red-main) runs the rerun first. So the line would name no revert when it matters most. Cheapest build, if wanted back: one REST read of `pulls?head=<owner>:revert-<sha9>`. The owner comes from `repo_full_name` (merge.py:8820, set in `root_host`). Make the read only when `len(blamed) == 1`, the test `revert_proven` uses (merge.py:5680). A failed read must print \"unknown\", never \"none open\". The line must say \"by name\", because a name match shows that a PR exists, not what it changes. Cost: one REST read, on a red base after a red re-run, none on green. Time unmeasured. Other build: extend `touches_lines` (merge.py:8763) to match an open PR whose head ref is `revert-<sha9>`. The match adds no read, since its open-pull list (merge.py:8793) already carries the head ref. The sha is the open part. `touches_lines` gets no `base_facts`. The `--touches` path (merge.py:9779) never runs `base_state` (merge.py:2109), which is the only place `base_facts` is set (merge.py:2181). `failed_lines` returns log lines only, not the run's head sha. So the sha needs another read, or a change to `base_state` or `failed_lines`. Unmeasured whether the run's head sha is the breaking merge at a first red. What must come first: the name `revert-<sha9>` needs a ruling and a home in skill ci-hygiene, item 6 (the merge watch line), before any read relies on it. No fork case. A fork head is no mistake Claude would make (decision guard-guards-mistakes-only). Seen: 2026-12-06 x1",
+  "paths_on_main": [
+   "actions/ci-alarm/clear_rule.py",
+   "hooks/ci_wake.py",
+   "merge/merge.py",
+   "merge/test_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "rerun-unread-branch-is-dead",
+  "src": "note",
+  "text": "- rerun-unread-branch-is-dead: merge/merge.py:2070 prints \"no job of it failed or was cancelled\" for a run whose jobs were not read (`jobs is None`, merge/merge.py:2068). That branch cannot run: actions/ci-alarm/clear_rule.py:514 reads the jobs of every cancelled newest run, so the decision's \"not read\" case is dead too. Seen: 2026-12-01 x1",
+  "paths_on_main": [
+   "actions/ci-alarm/clear_rule.py",
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "ci-done-failed-read-twice",
+  "src": "note",
+  "text": "- ci-done-failed-read-twice: when the gh comments read fails, actions/ci-done-comment/comment.sh (lines 24-25 on main) leaves `announced` empty, so a red job posts a second time (pre-existing; read by hand, not run). Seen: 2026-11-24 x1",
+  "paths_on_main": [
+   "actions/ci-done-comment/comment.sh"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "ci-job-code-check-base-only",
+  "src": "note",
+  "text": "- ci-job-code-check-base-only: bin/ci-job about :597 passes `--base` only to code_check.py, so each Code check pass prints `code-check: list shrink check unknown: no main ref given` and the main list-shrink check never runs. The action passes `--main` (actions/code-check/action.yml), so CI is not affected. Seen: 2026-11-24 x1",
+  "paths_on_main": [
+   "actions/code-check/action.yml"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "code-check-mutant-unpinned",
+  "src": "note",
+  "text": "- code-check-mutant-unpinned: the probe-condition mutant in execute (actions/code-check/code_check.py, about line 326 on the PR 3859 branch) is unpinned by any test (PR 3859, open; reviewer's report, unverified). Seen: 2026-11-24 x1",
+  "paths_on_main": [
+   "actions/code-check/code_check.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "missing-file-case-repeated",
+  "src": "note",
+  "text": "- missing-file-case-repeated: test_mjs_verdict_is_the_same_with_many_files (actions/code-check/test_action.py:616) repeats the missing-relative-file case (:457) with 300 more files. A subTest in that case would extend it instead. Seen: 2026-12-04 x1",
+  "paths_on_main": [
+   "actions/code-check/test_action.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

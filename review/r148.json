@@ -1,0 +1,98 @@
+[
+ {
+  "id": "fixed-number-env-get-default",
+  "src": "note",
+  "text": "- fixed-number-env-get-default: The env-read match takes any `.get(k, <number>)`, so `size = sizes.get(name, 0)` flags. No such line is in the tree today. If one appears, require an environ.get or getenv receiver. Seen: 2026-12-02 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L488",
+  "src": "old",
+  "text": "- floor-builtin-agents: a built-in agent with no file in agents/ picks its own model and never puts it in the tool input. Decision: agent-model-cap Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L487",
+  "src": "old",
+  "text": "- floor-workflow-runtime-models: agent-model-floor reads string literals in each agent( call. a model or role built at run time, or a call after a regex literal holding a quote, is unseen. Decision: agent-model-cap Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "fold-groups-into-combine-g1",
+  "src": "note",
+  "text": "- fold-groups-into-combine-g1: 18:43 CST Nov 13 (coordinator 18:42): all four groups and #3301 fold into one PR (lane combine-g1); wrapper drafts #3301, #3305, #3306, #3307 are being closed by runner 10. #3272 head is 0f114f43b (round 1 FAIL, fix check PASS, both records at head; lint re-run pending).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1344",
+  "src": "old",
+  "text": "- force-branches-asks: a forced `--branches` push off the default branch now asks instead of denying, because `--branches` reads as `--all` (lane push-guard-asks, review round 3). Claude rarely writes it. Decision: plain-push-asks Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L399",
+  "src": "old",
+  "text": "- force-push-gaps: git older than 2.30 lacks --force-if-includes (measured on 2.54.0 only). a push through shell alias, git alias or sh -c is unread. shell variables in a refspec not expanded. several -C and subshell cd not followed. refspec src:heads/main not matched as default branch. remote.<name>.push config not read. Decision: stale-safe-force-push Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L388",
+  "src": "old",
+  "text": "- foreground-timeout-unseen: a foreground command that times out and moves to the background is seen by no hook event, so the stall watch misses it. Decision: stall-watch Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "foreign-copy-passes-roadmap",
+  "src": "note",
+  "text": "- foreign-copy-passes-roadmap: A copy in an unrelated checkout passes when that repo's origin has a roadmap branch. Found in the round 1 review of PR #4209. Seen: 2026-12-03 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "form-string-float-untested",
+  "src": "note",
+  "text": "- form-string-float-untested: no case gives a string or float form mark (\"2\", 2.0) a reason that names a listed id, so a `form_refusal` that reads integer marks only leaves every case green. `case_item_string_two_keeps_the_judge_reason` and `case_item_float_two_keeps_the_judge_reason` use `JUDGE_REPLY`, which opens with no digit. Seen: 2026-11-25 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "free-text-rounds-2839",
+  "src": "note",
+  "text": "- free-text-rounds-2839: record-before-fix-push 15:56 CST Nov 12: Incident 15:51 CST Nov 12 (coordinator): #2839 (lane ci-wait-cap-55-fix-prose) posted rounds 1-3 as free text at 26c0e7af8, so --fix-check has no chain; coordinator pick b: fresh round 1 at 62594d5fd in the tool's format.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "freeze-lane-set-built-half",
+  "src": "note",
+  "text": "- freeze-lane-set-built-half: batch-freeze-lane-set-enforce 13:39 CST Nov 12: Built half: PR #2882 (draft, head a810af538; round 2 running, round 3 net value owed, settings.json). Close the built half when #2882 merges; the lane keeps only the R55 express lane and cancel (coordinator split 13:36 CST Nov 12). Owner page item on the red-run flags.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "fresh-lane-send-export",
+  "src": "note",
+  "text": "- fresh-lane-send-export: 14:33 CST Nov 13 (coordinator): fresh lane session_013NEJL388SYPn5XUPacp8rS (page-one-store-send-export, Sonnet medium); the old lane page-one-store-git-home is too long to continue and keeps #3212. Triage (writer) answered how a Send reaches it and what runs the export.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

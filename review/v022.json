@@ -1,0 +1,14 @@
+[
+{"id":"pre-main-time-uncounted","verdict":"keep","evidence":"hooks/feedback_guard.py: imports at 184-197 precede main() (l.1886); HOOK_STARTED set to time.monotonic() at main() top (l.1887). Pre-main time unmeasured."},
+{"id":"L1073","verdict":"keep","evidence":"git_reads.py branch_is_ancestor/branch_proof return None when is_shallow is None; guard.py ~2957 allows with 'noted' subject-unread on None subject. Gap still open."},
+{"id":"L1113","verdict":"keep","evidence":"git_reads.py dirty_paths_are_pushed_copies: compares index/worktree entries to tree.get(p); a deleted path has no entry so no match, remove stays refused. Unchanged."},
+{"id":"L1114","verdict":"keep","evidence":"git_reads.py dirty_paths_are_pushed_copies candidates = HEAD, merge-base, reflog capped by BASE_COPY_REFLOG_CAP = 20 (l.740); no history walk. Unchanged."},
+{"id":"L668","verdict":"keep","evidence":"git_reads.py clone_worktrees drops 'bare' entry (l.465); clone_checkouts derives from it; hooks/guard_checkout.py l.733 uses roots[0] as red-run primary."},
+{"id":"L894","verdict":"keep","evidence":"git_reads.py _process_start_ms l.1012 env=dict(..., LC_ALL=\"C\") and timegm l.1027; hooks/mutate_guard.py ps mutant (l.1685-1695) changes timeout only, none for env or timegm."},
+{"id":"L895","verdict":"keep","evidence":"git_reads.py _process_start_ms l.989-1027 still relies on TZ=UTC0 for ps lstart; no macOS measurement recorded on main. Needs the Mac."},
+{"id":"archive-default-base-local-main","verdict":"keep","evidence":"git_reads.py read_default_base falls back to local main; guard_push_delete.py archive_copy_hits (l.1707-1715) reads refs/remotes/<remote>/<default>. Decision archive-then-delete-join l.31 now names it; note's PR text stale."},
+{"id":"config-include-not-read","verdict":"keep","evidence":"git_reads.py _config_keys (l.186-215) reads one file line by line; no include/includeIf handling anywhere in the file."},
+{"id":"config-reparsed-per-checkout","verdict":"keep","evidence":"git_reads.py _worktrees_from_files l.426 reads common config, then calls _config_names_other_layout per git_dir, which reparses common config again (l.223). Not fixed."},
+{"id":"head-ok-accepts-bare-ref","verdict":"keep","evidence":"git_reads.py _head_ok returns head.startswith('ref: ') or hex id; no branch-name check. grep of hooks/tests/janitor on main finds no test writing 'ref: foo'."},
+{"id":"loose-ref-not-object-id","verdict":"keep","evidence":"git_reads.py _head_branch ends 'return \"refs/heads/\" + name' after only checking the loose file does not start with 'ref:'; no object-id check."}
+]

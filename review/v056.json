@@ -1,0 +1,14 @@
+[
+{"id":"safe-name-comment-stale-figures","verdict":"keep","evidence":"origin/main hooks/mutate_shared.py:200-201 still says 275 and 239; hooks/test_mutate_shared.py:490-493 says 250 and 203. Comment unchanged."},
+{"id":"same-path-normcase-untested","verdict":"keep","evidence":"hooks/mutate_shared.py _same_path (:1314-1320) still calls os.path.normcase on both sides; grep of hooks/test_* finds no test naming _same_path."},
+{"id":"L738","verdict":"keep","evidence":"hooks/override.py _take_step (:1429) reads the step from STEP_REF by git grep/show, so a stale local ref still lifts. No fix; Until 2026-11-25 passed, but still true and harmless."},
+{"id":"L739","verdict":"keep","evidence":"hooks/override.py _take_step :1456-1462 builds roles for all grants in one try; a malformed entry raises and returns STEP_UNREAD for the whole step."},
+{"id":"fable-lift-side-untested","verdict":"keep","evidence":"grep of fable across hooks/test_*: only hold-write cases in test_local_time.py and start_check; none for a refused Fable spawn, or the Fable refusal text or offer (override.py:253)."},
+{"id":"frame-keyword-line-grant","verdict":"keep","evidence":"grep origin/main: child-session-event in neither MACHINE_TAGS nor NOTICE_FRAMES (shared_names.py:56-66); override.py:81-82 docstring still says any frame grants nothing."},
+{"id":"frame-quote-cut-anywhere","verdict":"keep","evidence":"hooks/override.py:163-167 MACHINE_BLOCKS regex strips each NOTICE_TAGS tag anywhere, unclosed to end ($); _strip_blocks (:447) applies it to the prompt."},
+{"id":"hold-negation-misfires","verdict":"keep","evidence":"hooks/override.py:170 NEGATIONS holds not/no/skip/ignore etc. with no avoid/drop/forget; model_mentions (:452) still negates by clause reach, so the stated cases hold."},
+{"id":"n32-clock-word-in-comments","verdict":"keep","evidence":"origin/main override.py:221 comment 'log stamp', :1264/:1266/:1296 'stamped'; test_local_time.py:1003,1301 'stamp'. Lines shifted, words remain. GLOSSARY.md:104 lists it."},
+{"id":"typed-loads-guard-core","verdict":"keep","evidence":"hooks/override.py _transcript_module (:566-573) does `from guard_core import lint_dir`; _typed (:582) calls it for every prompt. Guard module still loaded in the hook."},
+{"id":"L1044","verdict":"keep","evidence":"hooks/precompact_handoff.py cc_facts env_vars loop (~:2019-2027) matches b'.NAME' with a word char before, with no string-literal check, so 'word.NAME' in a string counts."},
+{"id":"L1045","verdict":"keep","evidence":"hooks/precompact_handoff.py _cc_assigned (:1962-1983) scans every _cc_hits hit of the whole blob; no byte bound before or after the anchor."}
+]

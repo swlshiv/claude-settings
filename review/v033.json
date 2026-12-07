@@ -1,0 +1,14 @@
+[
+{"id":"L1107","verdict":"keep","evidence":"Ran origin/main hooks/guard_core.py strip_heredoc_bodies: body+`make -f f`, `at -f f`, `mv f g; bash g`, `bash ${f}` drop the body; `bash f` keeps it. _WRAPPERS lacks make/at."},
+{"id":"L1196","verdict":"keep","evidence":"hooks/guard_core.py _walk_dirs: a cd's move is followed by `for _ in range(closes): _close_paren(stack...)` in the same segment, so `cd $(x)` reverts at its `)`."},
+{"id":"L1208","verdict":"keep","evidence":"strip_heredoc_bodies(cmd) without per_body still called in ci_wake.py:263, decision_watch.py:1129, guard_kill.py:115, guard_merge.py:3107; per_body only at guard.py:3275, guard_frozen.py:1249."},
+{"id":"L1711","verdict":"keep","evidence":"hooks/guard_core.py _feeds_data(header, scripts) reads only the header line via split_segments(header); no later-line view. Still as described."},
+{"id":"L1712","verdict":"keep","evidence":"_feeds_data returns False for `git commit -F -` (git not in _DATA_SINKS={cat,tee}) and for a header segment ending in `|`, so strip_heredoc_bodies keeps those bodies."},
+{"id":"L1894","verdict":"keep","evidence":"WRAPPER_CHDIR_FLAGS env only (-C,--chdir): `--ch=` unread in _wrapper_chdir. Test moved to tests/guard/s02747-shared-tree.py late probe; it now denies by shared-tree, not ask. Core gap stands."},
+{"id":"L1897","verdict":"keep","evidence":"hooks/guard_core.py _run_dir: env_moved overwritten per env-C git segment (last wins), bare_git set by any git segment without env folder, then `where = env_moved if env_moved and not bare_git else moved`."},
+{"id":"L1938","verdict":"keep","evidence":"_run_dir counts only segments from split_segments whose segment_tokens/_segment_git_c_parts resolve to git; `bash -c \"git ..\"` resolves to bash, so bare_git is not set. As described."},
+{"id":"L2182","verdict":"keep","evidence":"guard_stream.py check_timeout_hit refuses only on tool timeout_ms; a shell `timeout 900` wrapper with no tool limit gets '' (allowed). Decision background-check-through-verdict says any timeout refused."},
+{"id":"L22","verdict":"keep","evidence":"guard_core.py:2756 ENV_PATTERN_COMMANDS is used by bare_words (guard_core.py:2887) and by the env-file rule in guard_env.py:1878; one tuple serves both."},
+{"id":"L23","verdict":"delete-obsolete","evidence":"read_default_base now in hooks/git_reads.py; janitor/test_sweep.py test_unreadable_origin_head_verify_returns_none_not_local_main covers an unreadable later verify returning None."},
+{"id":"L276","verdict":"keep","evidence":"Ran guard_frozen._shell_write_hit on origin/main: `eval \"$(cat <<EOF` bodies now seen, but `cat <<'EOF' | eval` with a frozen write returns '' (not seen). Piped eval form remains."}
+]

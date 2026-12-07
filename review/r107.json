@@ -1,0 +1,122 @@
+[
+ {
+  "id": "L1977",
+  "src": "old",
+  "text": "- lint-mutate-true-unreachable: `lane_lint` (merge/merge.py) keeps `mutate_run=True` as its default, but no caller or test passes False since the batch-build removal. The docstring claims a skip that nobody can reach. Fix: drop the parameter, or reword the docstring. Decision: lanes-run-no-full-ci-job. Until: 2026-11-27",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2004",
+  "src": "old",
+  "text": "- ruleset-read-scope-unmeasured: unmeasured whether `rules/branches/<base>` needs admin scope. A push-only login that reads classic protection today could get a 403, and `ruleset_names` stops every merge on a failed read. Also unmeasured: the rules read through the cloud agent proxy (`pages`, merge/merge.py :967), and a base with a slash (`rules/branches/release/1`). Both fail closed on a 403 or 404: `ruleset_names` raises Stop (merge/merge.py :1254-1270). Decision: main-branch-protection. Fix: none until measured.",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2005",
+  "src": "old",
+  "text": "- ruleset-pin-compare-untested: no test covers the pinned `merge.requiredChecks` list against a ruleset. A mismatch stops the merge; an unreadable ruleset says so and the pin stays (merge/merge.py `refuse_pinned_mismatch`, :1307). Decision: main-branch-protection.",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2006",
+  "src": "old",
+  "text": "- ruleset-only-batch-untested: `batch_running` in guard mode (`unprotected_counts_all`) with a ruleset-only repo has no test (merge/merge.py :1176, called at :1699). Decision: main-branch-protection.",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2008",
+  "src": "old",
+  "text": "- ruleset-and-classic-names: while both a ruleset and classic protection exist, the tool names the ruleset's checks only (merge/merge.py `protection_names`, :1272-1278). GitHub's own merge check still enforces both, so a classic-only check fails the merge with a clear refusal. Decision: main-branch-protection.",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2030",
+  "src": "old",
+  "text": "- batch-ready-no-touched-tests: the ready route (`merge <pr> --ready`) runs no lane lint and no touched tests. The touched tests run only when `--touched-tests` is given to `merge --lane-lint <target>`, which any lane-lint target takes (merge/merge.py main, the `lane_lint(... a.touched_tests)` call). Decision: roles-findings-are-debts-or-notes. Fix: none until a miss.",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2031",
+  "src": "old",
+  "text": "- touched-tests-ps1-skipped-in-pass: `run_touched_tests` in merge/merge.py skips a `.ps1` test when there is no pwsh and prints `skip <test>: no pwsh on this runner`. The PASS line counts it under skipped, not run (merge/merge.py `run_touched_tests`). CI's Windows job runs it. Decision: roles-findings-are-debts-or-notes. Fix: none until a miss.",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2068",
+  "src": "old",
+  "text": "- fix-check-reads-no-edit-time: `merge --fix-check` (merge/merge.py, the first-fix branch near `elif not last[\"fix\"]`) reads review log bodies only, never the created and updated stamps, so it accepts a fix verifier on a hand-edited log. `merge --release-check` does flag a log edited after it was posted. Found in PR 2969 review rounds 1 and 2. Decision: roles-findings-are-debts-or-notes",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2153",
+  "src": "old",
+  "text": "- red-two-head-files-singular: Two head-group files (two push workflows in a child repo) can each name a breaking merge. The text says \"the breaking merge named above\", singular, and the segments do not name their workflow file (`base_state`, `red_base`, merge/merge.py). Found in PR 2889 (blame each red group's breaking run). Decision: no-merge-onto-red-main (no batch merges onto a red main).",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2157",
+  "src": "old",
+  "text": "- red-cross-group-clear-stale: The cross-group clear is stale. `base_state` keeps only the newest run per group in `red_runs`, but the walk reads older runs of the same group without their clears. So a red cleared by a newer green run of another group can still be blamed (`base_state`, `breaking_line`, merge/merge.py). Found in PR 2889 (blame each red group's breaking run). Decision: no-merge-onto-red-main (no batch merges onto a red main).",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2158",
+  "src": "old",
+  "text": "- red-timeout-run-differs: A run that failed only by timeout counts as red in the walk but not in `base_state` (`breaking_line`, `base_state`, merge/merge.py). Found in PR 2889 (blame each red group's breaking run). Decision: no-merge-onto-red-main (no batch merges onto a red main).",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2159",
+  "src": "old",
+  "text": "- red-first-attempt-hidden: A first-attempt run still going below a completed red re-run is invisible to the walk, because `judged` drops it (`breaking_line`, `base_state`, merge/merge.py). Found in PR 2889 (blame each red group's breaking run). Decision: no-merge-onto-red-main (no batch merges onto a red main).",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

@@ -1,0 +1,12 @@
+[
+{"id":"windows-ready-mark-narrow-path","final":"delete","reason":"Verified: 93d8fc18c2 is an ancestor of main; s43724 builds its PATH with _rpr_env, which adds Git usr\bin (s16449 _rpr_git_usr_bin). Fixed."},
+{"id":"acfs-bare-name-scope","final":"delete","reason":"Verified: origin/main has no agent-commit-file-scope or brief-scope code in hooks/bin/lint/merge; only the notes name it. Moot."},
+{"id":"acfs-lockfile-refused","final":"delete","reason":"Verified: no brief-scope guard on main; lockfile hits are mutate_guard.py profiles, unrelated. Moot."},
+{"id":"acfs-merge-route-untested","final":"delete","reason":"Verified: no brief-scope merge route on main; a test gap on absent code is moot."},
+{"id":"acfs-pointer-macos-scratch","final":"delete","reason":"Verified: no pointer-read guard from #2334 on main; the commit log and hooks hold none. Moot."},
+{"id":"agent-commit-scope-windows-paths","final":"delete","reason":"Verified: no agent-commit-file-scope code on main to hold these path gaps. Moot."},
+{"id":"agent-end-read-lane","final":"delete","reason":"Verified: a lane-start status line; agent-end-read-in-hook appears on main only in this note. Records no live fact."},
+{"id":"windows-pipe-hold-read","final":"keep","reason":"Checked: s16449 line 126 (75 s fake) and lines 284-287 still describe the held pipe. Still true."},
+{"id":"L8","final":"keep","reason":"Checked: settings.json SubagentStart block has no matcher key and runs hooks/agent_brief.py. Still true; harmless."},
+{"id":"agent-red-run-replace-barred","final":"unsure","reason":"tests/guard/s43722-red-run.py:16 allows an agent bin/red-run --replace from home; the note's blocked variant is not shown by the cited evidence."}
+]

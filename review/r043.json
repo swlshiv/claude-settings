@@ -1,0 +1,123 @@
+[
+ {
+  "id": "L1834",
+  "src": "old",
+  "text": "- red-run-chain-unscoped: the same-call commit is not tied to the push's folder. `_note_commit` takes no folder, and `conflict_markers_hit` passes one `virtual` to every push, so a commit in one folder counts for a push from another (hooks/guard_merge.py `_note_commit`, `conflict_markers_hit`). No case in section s43400 pins a `cd /other`, `--delete` or tag push after a test commit. Decision: red-run-trailer-on-test-commits, item 9 (push time). Fix: pin those forms, then tie the same-call commit to its folder. Until: 2026-11-21",
+  "paths_on_main": [
+   "hooks/guard_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1836",
+  "src": "old",
+  "text": "- red-run-chain-other-verbs: a cherry-pick, merge, rebase or am followed by a push is read before it lands, so it is allowed. That is no hole against main; CI still judges it (hooks/guard_merge.py `conflict_markers_hit`, `_continues`). No case in section s43400 pins it. Decision: red-run-trailer-on-test-commits, item 9 (push time). Fix: none; CI judges the commits. Until: 2026-11-21",
+  "paths_on_main": [
+   "hooks/guard_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1837",
+  "src": "old",
+  "text": "- red-run-archive-push-refused: a push to `archive/<branch>` is judged like any push. `_push_hit` reads the destination only for the range base, and `_red_run_found` takes no destination, so an abandoned branch whose last commit is an untrailered test commit is refused. The refusal names no replacement pull request, by decision (hooks/guard_merge.py `_push_hit`, `red_run_reason`). No case in section s43400 pins it. Decision: red-run-trailer-on-test-commits, item 9 (push time). Fix: pin an archive push, then decide whether it should be judged. Until: 2026-11-21",
+  "paths_on_main": [
+   "hooks/guard_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1839",
+  "src": "old",
+  "text": "- red-run-source-not-head: with a push of a source other than HEAD (`git push origin <src>:<dst>`), a same-call `--amend` reaches HEAD, not the source's tip. `_note_commit` rewrites `virtual[\"tip\"]`, which holds HEAD's commit (hooks/guard_merge.py `_note_commit`, `_push_hit`). No case in section s43400 pins it. Decision: red-run-trailer-on-test-commits, item 9 (push time). Fix: aim a same-call amend at the pushed source's tip, with a case. Until: 2026-11-21",
+  "paths_on_main": [
+   "hooks/guard_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1840",
+  "src": "old",
+  "text": "- red-run-below-fix-several: `RED_RUN_BELOW_FIX` does not say that with several flagged commits, the one rebase starts at the oldest flagged commit's `<sha>^`, and that sha must be the oldest flagged one (hooks/guard_merge.py `RED_RUN_BELOW_FIX`, `red_run_reason`). Decision: red-run-trailer-on-test-commits, item 9 (push time). Fix: name the oldest flagged sha in the printed rebase line, or say so in the text, with a case. Until: 2026-11-21",
+  "paths_on_main": [
+   "hooks/guard_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1842",
+  "src": "old",
+  "text": "- red-run-cost-second-log: the decision's cost line said every gap push runs a second `git log`. It runs only when the default base differs from the accepted base (`_red_run_found`). The decision line is corrected. The cost comment above `CONFLICT_MARKERS_REASON` in hooks/guard_merge.py still says it unconditionally. Decision: red-run-trailer-on-test-commits, item 9 (push time). Fix: correct that comment (a builder; not Markdown). Until: 2026-11-21",
+  "paths_on_main": [
+   "hooks/guard_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1843",
+  "src": "old",
+  "text": "- red-run-shallow-unpinned: no red-run push case reads a shallow clone through `_rewritten`, which calls `git_reads.branch_is_ancestor`. That helper has a shallow case in section s03975, but no push case reaches it (hooks/guard_merge.py `_rewritten`). Decision: red-run-trailer-on-test-commits, item 9 (push time). Fix: add a push case in a shallow clone that cuts the tracked branch's history, and pin that it is not read as rewritten. Until: 2026-11-21",
+  "paths_on_main": [
+   "hooks/guard_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L19",
+  "src": "old",
+  "text": "- bare-merge-reads-folder-not-repo: gh pr merge -R other/repo asks or allows by the current folder's merge-tool stamp, not the named repo (hooks/guard_merge.py) Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "hooks/guard_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L21",
+  "src": "old",
+  "text": "- bare-merge-tool-unloadable: when merge/merge.py cannot load, merge-checks refuses a bare merge before the bare-merge ask reaches the owner (hooks/guard_merge.py) Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [
+   "hooks/guard_merge.py",
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L685",
+  "src": "old",
+  "text": "- batch-guard-config-from-cwd: the guard takes its pinned merge.requiredChecks and merge.ignoreChecks lists from the cwd's repo even with -R, and skips the tool's pin-drift check (hooks/guard_merge.py pinned_required). Decision: no-merge-during-batch-ci. Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [
+   "hooks/guard_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L935",
+  "src": "old",
+  "text": "- report-guard-glued-repo-flag: a glued `-Ro/r` reads repo empty in merge_call_of, so the root form is judged against the cwd repo; no test pins it (hooks/guard_merge.py). Decision: guard-that-cries-wolf-is-spent. Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [
+   "hooks/guard_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L964",
+  "src": "old",
+  "text": "- archive-no-record-any-repo: rule lane-closes-after-records denies any archive_session with no get_session record of the target, lane or not, in every repo; the steer costs one turn (hooks/guard_merge.py archive_hit). Decision: session-tiers. Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "hooks/guard_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

@@ -1,0 +1,5 @@
+[
+ {"id":"L459","final":"keep","reason":"guard_core.py:412 names --preserve-status/--foreground; no test in hooks/ uses them; test_guard.py:491 says no guard case reaches the bin/verdict arm."},
+ {"id":"L1255","final":"keep","reason":"precompact_handoff.py:2122 keys the fallback on os.path.realpath(on_path), per the note; the split from the env-path key holds."},
+ {"id":"eskf-gaps","final":"unsure","reason":"Verdict evidence said the 'on any host' text is gone, but export_page.py lines 53 and 225 still say it. Note's claim holds; the evidence was wrong."}
+]

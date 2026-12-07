@@ -1,0 +1,14 @@
+[
+ {"id": "wake-step-macos-never-runs", "verdict": "keep", "evidence": "origin/main .github/workflows/checks.yml: shell-macos (l.2211), checks-macos, checks-macos-b, checks-macos-sweep jobs carry `if: github.event_name != 'pull_request' && ...`, so a PR-only wake step never runs."},
+ {"id": "wake-step-no-timeout", "verdict": "keep", "evidence": "origin/main checks.yml: 'Wake the batch runner (red job)' steps (e.g. l.193, l.615) set no timeout-minutes; actions/ci-done-comment/action.yml and comment.sh have no timeout either."},
+ {"id": "wake-step-windows-unexercised", "verdict": "unsure", "evidence": "Premise 'first $/ action on windows' is false: checks-windows runs $/actions/mutation-report (checks.yml ~l.3065). Whether a windows wake step ever fired is unmeasurable here."},
+ {"id": "L1456", "verdict": "keep", "evidence": "origin/main skills/waiting-page/page.html notifyClaude (l.2722-2735) reads and writes localStorage 'waiting.thread' and reuses it across visits."},
+ {"id": "L1454", "verdict": "keep", "evidence": "origin/main skills/waiting-page/page.html: undoAsk l.3412 calls notifyClaude without await or result use; undoSend's `tell` (l.2831) drops the result, so no failure line shows."},
+ {"id": "walker-multiline-subst-cut", "verdict": "keep", "evidence": "origin/main lint/test_checks_step_scope.py l.636 CASE_PATTERN is line-start anchored and applied at l.800, so it still cuts a bare path closing a multi-line `$(`. Line now 636, not 585."},
+ {"id": "L2195", "verdict": "keep", "evidence": "origin/main docs/debts/notes.md l.2195 header still heads live notes below it (stall-cost-proxies, ci-wake-gh-proxy, janitor-log-dir-cost, load-brake-cost-unpinned)."},
+ {"id": "watcher-survey-lane-id", "verdict": "delete-obsolete", "evidence": "origin/main: the session id appears only in docs/notes/watcher-survey-lane-id.md; no record, plan or path cites it; it states no problem and names a Nov 13 lane id."},
+ {"id": "whole-script-frozen-false-alarm", "verdict": "keep", "evidence": "origin/main hooks/guard_env.py _whole_script (l.735) returns a `tee <literal>` text for every string literal of a js script, so a read-only script with a frozen-path literal is still refused."},
+ {"id": "whole-script-join-untested", "verdict": "keep", "evidence": "origin/main: _whole_script has no reference outside guard_env.py; hooks/test_guard*.py hold no node execSync/child_process join case. Mutant absence not checked."},
+ {"id": "widening-question-pr-2929", "verdict": "keep", "evidence": "git ls-remote origin: refs/heads/widening-question-not-asked and archive/widening-question-not-asked both at 17c6ceb5c, so the old branch delete has not happened."},
+ {"id": "widening-rests-on-plan-a2-10", "verdict": "keep", "evidence": "origin/main docs/decisions/lane-brief-from-step.md cites plan agent-brief-templates-plan (ledger branch), item A2.10; no such plan file exists on main (git ls-tree)."}
+]

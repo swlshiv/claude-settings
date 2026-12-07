@@ -1,0 +1,14 @@
+[
+{"id":"fan-prose-unmapped-4-final","verdict":"delete-obsolete","evidence":"Lane status snapshot. No docs/debts file named pe-claim-ref-in-later-clause or pe-yet-that-bare-noun on main; no such text in lint/report_guard.py or lint/_clause.py. PRs long landed."},
+{"id":"fast-checks-skip-count-varies","verdict":"keep","evidence":"docs/notes/fast-checks-skip-count-varies.md on main; one-sample observation, nothing on main explains or fixes the varying skip count (merge/merge.py, hooks/guard_merge.py read)."},
+{"id":"fb-2056-mailbox-waits-3261","verdict":"delete-obsolete","evidence":"Wait ended: git log origin/main shows af2c312c20 'Merge pull request #3261'. Nov 14 status snapshot; no fb-2056 or item 818 ref in docs/decisions or docs/debts. Item 818 state itself unverified."},
+{"id":"L391","verdict":"keep","evidence":"docs/decisions/owner-feedback-inbox.md lines 104-106 state the burst rule as a ruling; no measurement against real sessions anywhere in it. Until date passed but claim still true."},
+{"id":"feedback-counts-differ","verdict":"keep","evidence":"docs/decisions/owner-feedback-inbox.md line 74 says '15 records', line 94 says 'over 69 scheduled-prompt records'; no line reconciles them."},
+{"id":"feedback-guard-after-compact","verdict":"keep","evidence":"hooks/feedback_guard.py lines 34-37, 913, 948: anchor is the k-th owner record in the transcript; none found passes with a systemMessage. Reads only the transcript it is given."},
+{"id":"L392","verdict":"keep","evidence":"hooks/feedback_guard.py CLOSED_TOKEN (line 245), line 380 and decision owner-feedback-inbox lines 165/189: a [closed] item is never checked; guard checks home exists, not that work is done."},
+{"id":"feedback-readback-query-ignored","verdict":"delete-obsolete","evidence":"hooks/feedback_guard.py _reads_items (l.1026) counts ArtifactData get, list or query of items with no out_dir; read_back/_uses_after reads uses after the owner anchor, not only the current turn."},
+{"id":"feedback-repeat-mark-false-alarm","verdict":"delete-obsolete","evidence":"hooks/feedback_guard.py lines 150-165: repeat check is now a model call comparing by meaning against candidates, not shared-word matching. Original word-overlap cause is gone."},
+{"id":"L390","verdict":"keep","evidence":"hooks/feedback_guard.py write_state (l.346) stores seen count and sorted burst block indexes; burst_indexes (l.333) uses block positions, so inbox reordering would misalign them."},
+{"id":"L389","verdict":"keep","evidence":"hooks/local_time.py l.327-330 and feedback_guard.py l.197 skip only prompts starting with a MACHINE_TAGS entry; untagged sources still count. Which sources carry a tag is not checked on main."},
+{"id":"L1987","verdict":"delete-obsolete","evidence":"No sync_main or SessionStart fast-forward code on main (grep hooks, bin: none; only merge/install_from_main.sh and its pin logic, l.24, where a tracked-change pin is never moved). Described path is gone."}
+]

@@ -1,0 +1,140 @@
+[
+ {
+  "id": "call-judge-no-blanket-own-row",
+  "src": "note",
+  "text": "- call-judge-no-blanket-own-row: PR 4359 (scoped override fixtures) moved the one-act session rows of `case_agent_override`, `case_question` and `case_page_override` in `hooks/test_call_judge.py` to `bound_once(rule)`. The blanket ONCE rows left are agents' calls, which expect no lift, so no call_judge row proves that a blanket one-act grant lifts a session's own call. Dropping `and agent_id` from `if kind == \"once\" and agent_id:` in `_take_override` (`hooks/override.py`) passes all three cases. Other suites still hold the lift: `case_f_an_override_lifts_the_refusal` (`hooks/test_prose_judge.py`), `case_override_lifts_a_deny` (`hooks/test_sendmessage_state.py`) and `test_a_one_act_override_lifts_the_first_prompt_and_a_later_prompt_still_blocks` (`hooks/test_start_check.py`). Fix: restore one blanket session row per case (a test-author task). PR 4359's red (the ready pass ran the touched test files, not the mutate family; CI job `checks-mutate-guard-b` went WRONG CAUSE after a renamed case, fixed by one line in the calljudge row of `hooks/mutate_guard.py`) has its class logged at `step:pre-slot-checks-on-final-head`. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "hooks/mutate_guard.py",
+   "hooks/override.py",
+   "hooks/test_call_judge.py",
+   "hooks/test_prose_judge.py",
+   "hooks/test_sendmessage_state.py",
+   "hooks/test_start_check.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "landed-reach-check-gaps",
+  "src": "note",
+  "text": "- landed-reach-check-gaps: The reach check in PR 4349 (`LinkedReachTests` and `reaches_sibling` in lint/test_check_landed_dirs.py, branch test-temp-reads-landed-merge) misses reaches it should read. I ran its scan on origin/main bdb806a080. It finds three reaches there (lint/_test_temp.py line 51, hooks/mutate_guard.py line 73, janitor/sweep.py line 4808), and the PR changes all three lines to realpath. It misses, each shown by a fixture that returns no reach while a plain abspath control returns one: a starred join (`os.path.join(*[...])`), an f-string folder, a folder name held in a variable, a root set inside a function or an if-block (only top-level assignments are followed), pathlib, and a conditional realpath or abspath (any `realpath` in the root exempts it). It exempts `docs`, because docs/design is landed. It reads only the top-level .py files of each landed folder. The 23 non-test .py files under skills/ sit in subfolders and are not read; none reach today. The 196 test modules in landed folders hold 95 reach lines, out of scope by design, since they run from the repo. The realpath exemption assumes a link (note test-temp-copy-install-keeps). Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "hooks/mutate_guard.py",
+   "janitor/sweep.py",
+   "lint/_test_temp.py",
+   "lint/test_check_landed_dirs.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "leftover-regex-not-tied",
+  "src": "note",
+  "text": "- leftover-regex-not-tied: `LEFTOVER_TEMP_PATTERNS` in `janitor/sweep.py` copies the folder name that `hooks/mutate_guard.py` makes with `mkdtemp(prefix=\"mutate_guard_%d-\")`. No test ties the two, so a rename on one side goes unseen. Seen: 2026-11-18 x1",
+  "paths_on_main": [
+   "hooks/mutate_guard.py",
+   "janitor/sweep.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "mutate-deps-folders-leak",
+  "src": "note",
+  "text": "- mutate-deps-folders-leak: The `mkdtemp(prefix=\"mutate_deps_\")` calls at three sites in `hooks/mutate_guard.py` make folders with no pid, so the leftover step never matches them. A run that dies before its cleanup leaves its `mutate_deps_` folder behind. How often is unmeasured. Seen: 2026-11-18 x1",
+  "paths_on_main": [
+   "hooks/mutate_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "mutate-guard-branch-comment",
+  "src": "note",
+  "text": "- mutate-guard-branch-comment: the comment at `hooks/mutate_guard.py` (:179-180) says \"on this branch\". It should state the rule, not a branch: a hard reset is denied in every tree. Seen: 2026-11-24 x1",
+  "paths_on_main": [
+   "hooks/mutate_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "never-raise-row-dropped",
+  "src": "note",
+  "text": "- never-raise-row-dropped: The Deny checks never raise suite (`hooks/test_checks_never_raise.py`) is not a `readyChecks` row. It took 1877.3 s on the Windows PC (one sample, 2026-12-05). Linux CI took 456 s (run 47372062971, one sample). A ready pass cannot set env, so a COUNT knob cannot bound it. A Windows-only lower count would weaken the suite. Lane lint's selector picks it for a one-file guard family diff: `python3 hooks/mutate_guard.py --lint-suites ce4ce03224^` printed it (one sample). So lane lint runs it at full count. Source: Sim Manager's pick, refuted by an Opus refuter, 2026-12-05. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "hooks/mutate_guard.py",
+   "hooks/test_checks_never_raise.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "prod-prefix-tripwire-substring",
+  "src": "note",
+  "text": "- prod-prefix-tripwire-substring: From PR 4371 (short Windows mutation names), round 1 and round 2 reviews. The tripwire `test_production_work_prefix_is_the_one_main_makes` in `hooks/test_mutate_shared.py` (:514-519) only checks that `PROD_WORK_PREFIX` is a substring of `inspect.getsource(mutate_guard.main)` (:517). It goes red on a rename (`mutate_guardx_%d-`), but stays green when the prefix grows (`mutate_guard_%d-padpadpadpadpadpadpad`), and a comment with the prefix would pass too. Production runs to 203 of the 259 limit: 56 characters of room, of which the case's own 239 line allows 36. The case reads the test's constant, so it never sees the growth. Fix: read the prefix from the `mkdtemp` call in `main` (`hooks/mutate_guard.py` :5894), not from a substring of the source. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "hooks/mutate_guard.py",
+   "hooks/test_mutate_shared.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "protected-path-no-mutants",
+  "src": "note",
+  "text": "- protected-path-no-mutants: hooks/mutate_guard.py runs only hooks/test_guard.py cases, so no case in hooks/test_guard_protected.py kills a mutant (hooks/mutate_guard.py). Decision: protected-path. Fix: step:mutate-guard-split Seen: 2026-11-18 x1",
+  "paths_on_main": [
+   "hooks/mutate_guard.py",
+   "hooks/test_guard.py",
+   "hooks/test_guard_protected.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "red-run-no-git-tests-for",
+  "src": "note",
+  "text": "- red-run-no-git-tests-for: `bin/red-run` runs the mutant in a copy with no `.git` (`bin/red-run:4`). `_tracked_files` (`hooks/mutate_guard.py` :5137-5143) runs `git ls-files`, and `tests_for_main` (:5423) calls it. So every real-tree `--tests-for` case in `hooks/test_mutate_ci.py` fails in that copy with \"git ls-files failed\", whatever the mutant. Probed on an earlier main commit, 077a4d097d, with no `--replace`: `red-run 077a4d097d -- python3 hooks/test_mutate_ci.py GuardModuleFamilyTests.test_no_table_module_prints_the_whole_test_guard_file` gives 32 failures, all from that error. So red-run cannot show a real-tree case red for its named cause. test-practices P10 has the reviewer watch the named case go red under `bin/red-run`, and says the copy \"holds no `.git`\". The red-run trailer decision (`red-run-trailer-on-test-commits`) names `bin/red-run` as the mutant run. Found in the review of PR 4343, merged as e51af4d4f. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "hooks/mutate_guard.py",
+   "hooks/test_mutate_ci.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "red-run-tap-as-crash",
+  "src": "note",
+  "text": "- red-run-tap-as-crash: bin/red-run:125 prints the verdict with CLASSIFIERS[\"fail_line\"]. That classifier returns \"crash\" when the output has no FAIL line (hooks/mutate_shared.py:727; FAIL_LINE at :562). Node --test TAP output has no FAIL line, so a red run reads \"crash\" even when a `not ok` block holds ERR_ASSERTION. The mutate tool is right: its node profiles use classify_node_tap (hooks/mutate_guard.py:4146). lint/check_red_run.py reads only the Red-run trailer, and no guard reads the verdict word. Seen in PR 3799 (the keychain guard merge), in its test-author red run. Note, not debt: the cost is a misleading label on the printed line. No act is allowed or refused by it. Seen: 2026-11-23 x1",
+  "paths_on_main": [
+   "hooks/mutate_guard.py",
+   "hooks/mutate_shared.py",
+   "lint/check_red_run.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "rule-audit-cite-homes-unpicked",
+  "src": "note",
+  "text": "- rule-audit-cite-homes-unpicked: Lane lane-lint-folder-scans-unpicked, three notes, same gaps on base: (1) rule-audit-cite-homes-unpicked: lint/test_rule_audit.py cite_homes reads docs/decisions/*.md and output-styles/*.md, neither picked, so a renamed decision cited by a refusal passes lane lint and goes red in CI. (2) landed-dirs-inputs-unpicked: lint/test_check_landed_dirs.py reads landed-dirs.txt, install.sh and install.ps1, none picked. (3) folder-scan-comment-docs-only: the FOLDER_SCAN_SUITES comment in hooks/mutate_guard.py says a docs-only diff loads none, but a .md loads check_agent_models and check_landed_dirs (no leak).",
+  "paths_on_main": [
+   "hooks/mutate_guard.py",
+   "lint/test_check_landed_dirs.py",
+   "lint/test_rule_audit.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "sighting-nine-guard-exempt",
+  "src": "note",
+  "text": "- sighting-nine-guard-exempt: Sighting 9, 09:05 CST Nov 13: at 08:00 CST triage picked a guard.py family row for mutation-tests-for-cost without reading GUARD_MODULE_EXEMPT in hooks/mutate_guard.py, which already exempts guard_core.py for the same cause. The lane spent one measure round on it. A triage pick on a code question should first read the code home that the pick extends.",
+  "paths_on_main": [
+   "hooks/mutate_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

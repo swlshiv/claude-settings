@@ -1,0 +1,14 @@
+[
+{"id":"L4","verdict":"keep","evidence":"merge/merge.py guard_hits (l.9363) flags any path starting with GUARD_PATHS (hooks/, actions/ ...), .md included; hooks/README.md gone but actions/stamp/README.md sits in a guard dir."},
+{"id":"ci-job-selector-limit-env-nits","verdict":"keep","evidence":"bin/ci-job selector_limit l.296: no clamp on int(raw); select_suites catches only Timeout/OSError; test_ci_job.py l.4724 volatile case uses VERDICT_LOG, COLUMNS only; hang case l.2074 sets env."},
+{"id":"mutate-predicate-nowindow","verdict":"keep","evidence":"bin/ci-job hang_default l.1045 uses substring HANG_DEFAULT_SKIP in detail vs lint_line l.576 token match; merge/merge.py l.318 _nowindow = subprocess, HANG_LINE read l.4319, 5089, 5127."},
+{"id":"proc-table-empty-on-failed-read","verdict":"keep","evidence":"hooks/_nowindow.py l.315-319 sets no note on failed Process32FirstW; test_mutate_replay.py live_pids l.1056 raises only on note; hang case l.1998 and CLI case l.2001 assert no getpid() in table."},
+{"id":"L1667","verdict":"keep","evidence":"agents/*.md: 8 files (builder, design-reviewer, designer, explore, plan, record-writer, reviewer, test-author) hold the 'worktree isolation refuses' sentence; hooks/agent_brief.py COMMON (l.63) lacks it."},
+{"id":"L7","verdict":"keep","evidence":"hooks/agent_brief.py main except (l.~177) prints stderr then time_only() (l.33): only the time line goes out, rules lost. Claim 'context nowhere' now narrowed to rules."},
+{"id":"L9","verdict":"keep","evidence":"hooks/agent_brief.py COMMON holds literal rule text (e.g. 'Never run git stash.'); hooks/test_agent_brief.py l.110 and l.377 pin that copy. Only RESET_BAN reads a constant."},
+{"id":"answered-approved-ruled-anywhere","verdict":"keep","evidence":"hooks/answered_claims.py CLAIM_WORD l.46 matches ruled anywhere; _claims_word negators (ANSWERED_NEGATOR_RE in lint/report_guard.py l.845) lack 'ruled out', so the example still refuses."},
+{"id":"answered-cwd-repo-only","verdict":"keep","evidence":"hooks/answered_claims.py answered_claim_hit l.199-210 takes root from question_form._git_root_of(cwd) only; no other repo read."},
+{"id":"answered-owner-cite-comma","verdict":"keep","evidence":"hooks/answered_claims.py OWNER_CITE l.51 is r\"\(\s*owner\s*,...\" so a comma is required; '(owner item 441 a, time)' does not match."},
+{"id":"L1363","verdict":"keep","evidence":"hooks/blind_brief.py BLIND_COUNT l.60 has no LEADING_MARKS strip; blind_designers_ok l.393 searches raw text, KIND_LINE use at l.152 strips marks. test_blind_brief.py only tests marks on kind line."},
+{"id":"L1364","verdict":"keep","evidence":"hooks/test_blind_brief.py l.343 pins '- ' and '**' kind forms only; no case uses '>' (LEADING_MARKS l.58) or a space before ':' (KIND_LINE l.55); no decorated informed hook case."}
+]

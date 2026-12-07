@@ -1,0 +1,22 @@
+[
+ {
+  "id": "L1038",
+  "src": "old",
+  "text": "- rewrite-stamp-binds-to-sentence: the ruling stamp binds to the sentence, not the clause. \"The <stamp A> ruling changed Y, and x was rewritten for the <stamp B> ruling\" reads stamp A (lint/report_guard.py _ruling_stamp). Decision: rewrite-cite-predates-ruling. Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1040",
+  "src": "old",
+  "text": "- rewrite-stamp-recall-forms: \"ruling (<stamp>)\", \"ruling, <stamp>\" and \"ruling <stamp>\" are not read, so the claim passes (lint/report_guard.py _ruling_stamp). Decision: rewrite-cite-predates-ruling. Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

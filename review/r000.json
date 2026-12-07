@@ -1,0 +1,141 @@
+[
+ {
+  "id": "L1645",
+  "src": "old",
+  "text": "- stale010-dotdot-relative-cite: a cite with a `..` or `.` lead, such as `(../x.py foo)`, can name a real repo file. `in_tracked_top` reads `..` and `.` as no top folder, so STALE010 never checks it (lint/stale_cites.py `in_tracked_top`). Decision: record-cites-live-code (claims about code cite live code names).",
+  "paths_on_main": [
+   "lint/stale_cites.py"
+  ],
+  "paths_missing": [
+   "../x.py"
+  ],
+  "first_pass": "keep"
+ },
+ {
+  "id": "write-run-forms-unread",
+  "src": "note",
+  "text": "- write-run-forms-unread: run shapes the check does not read: `./f.py`, `(python3 f.py)`, `uv run python f.py`, `npx node f.js`, `python3 < f.py`, `printf > f.py && python3 f.py` (main allowed them too). Fix: add each shape as a test row, then read it.",
+  "paths_on_main": [],
+  "paths_missing": [
+   "./f.py"
+  ],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L847",
+  "src": "old",
+  "text": "- command-run-verb-script-path: a run verb earlier in the sentence makes a script path such as `./hooks/guard.py` read as a shell line, as in \"Run the tests and open `./hooks/guard.py`\" (lane command-per-os). Decision: act-in-place. Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [],
+  "paths_missing": [
+   "./hooks/guard.py"
+  ],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1054",
+  "src": "old",
+  "text": "- grant-root-home-any: in any block with a grant word and an act word, `settings.json` and `.claude/CLAUDE.md` pass as ruling homes, even when the grant match is false (hooks/feedback_guard.py). Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   ".claude/CLAUDE.md",
+   "hooks/feedback_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1666",
+  "src": "old",
+  "text": "- join-literal-reads-as-path: on PR #1462 (branch map11-path-joins), MAP11 (the map check on tested-by lines) reads an all-literal path join, os.path.join(\"a\", \"b\"), as the string \"a/b\". The coordinator kept this so the join form and the string form agree (ruling 2026-11-07 15:51 CST, pick A). Six temp-tree fixture paths then count as loads: lint/test_check_claude_md_size.py -> .claude/CLAUDE.md; lint/test_repo_colour.py -> .claude/layout-extras.json; lint/test_rule_audit.py -> hooks/guard.py and hooks/config_watch.py (fixture dict keys); lint/test_check_agent_models.py -> docs/decisions/agent-model-cap.md; lint/test_retired_repos.py -> docs/design/repo-colours.json. Fix: none \u2014 rare and harmless. Until: 2026-11-21. Decision: map-tested-by-line (the map names a file's tests on a checked tested-by line).",
+  "paths_on_main": [
+   ".claude/CLAUDE.md",
+   ".claude/layout-extras.json",
+   "docs/decisions/agent-model-cap.md",
+   "docs/design/repo-colours.json",
+   "hooks/config_watch.py",
+   "hooks/guard.py",
+   "lint/test_check_agent_models.py",
+   "lint/test_check_claude_md_size.py",
+   "lint/test_repo_colour.py",
+   "lint/test_retired_repos.py",
+   "lint/test_rule_audit.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "claude-md-40-unbacked",
+  "src": "note",
+  "text": "- claude-md-40-unbacked: From PR 4285. Line 40 of .claude/CLAUDE.md says the merge tool does not check `--head` against the relay. That sentence has no cite. The page-only rule on the same line now has its cite. Decision `relayed-grant-read-from-page` holds the relayed-grant rule. Seen: 2026-12-04 x1",
+  "paths_on_main": [
+   ".claude/CLAUDE.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "claude-md-edit-cloud-refused",
+  "src": "note",
+  "text": "- claude-md-edit-cloud-refused: A .claude/CLAUDE.md edit cannot be built in a cloud session, even with the owner's typed go-ahead (the auto mode Self-Modification refusal hits the coordinator and the lane). Route such steps to the owner's local session from the start.",
+  "paths_on_main": [
+   ".claude/CLAUDE.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L313",
+  "src": "old",
+  "text": "- stale-cites-report-extras-untested: no test covers a malformed .claude/layout-extras.json in the report. A mutant that drops layout.LayoutError from the except in `scan` of lint/stale_cites.py passes all tests and exits 1 with a traceback. Decision: stale-cites-at-merge Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [
+   ".claude/layout-extras.json",
+   "lint/stale_cites.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1209",
+  "src": "old",
+  "text": "- cap-python-open-write: `python3 -c 'open(\".claude/settings.json\",\"w\").write(...)'` with the cap key is allowed; the cap rule reads no file write made by interpreter code. Where: hooks/guard.py rule 8. Decision: agent-model-cap",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [
+   ".claude/settings.json"
+  ],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "hook-reload-measure",
+  "src": "note",
+  "text": "- hook-reload-measure: Does a running session pick up a hook change from a settings file? Measured on Claude desktop 2.1.334 (Windows), 2026-12-03 11:12-11:14 CST, in one running session. Steps: add a PreToolUse hook (matcher Glob, timeout 4 s, a probe that logs its start and sleeps 12 s) to the session's own project .claude/settings.local.json; call Glob 4 times, about 6, 15, 25 and 69 s after the write; read the probe's log; restore the file (sha1 checked). Result: the hook never ran (no start line), while the same probe command run by hand logged start and end. So a hook entry added while a session runs did not reach that session, unlike the settings docs' \"When edits take effect\" line, which says hook edits apply without a restart. Unmeasured: whether a changed timeout on a hook the session loaded at start applies live. The only such hook here is the real guard, which may not be edited for a test, so that needs a fresh session or the owner. Bears on decision guard-hooks-fail-closed line 10 and debt guard-hook-600s-recheck. Seen: 2026-12-03 x1",
+  "paths_on_main": [],
+  "paths_missing": [
+   ".claude/settings.local.json"
+  ],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2058",
+  "src": "old",
+  "text": "- find-copies-twin-gaps: lint/find_copies.py reports a child `.github/pull_request_template.md` that is byte-equal only to a drifted same-name twin at another path. A `--threshold` below 0 lists a quoting child at score -1. Found in PR 2707 review round 3. Decision: roles-findings-are-debts-or-notes.",
+  "paths_on_main": [
+   ".github/pull_request_template.md",
+   "lint/find_copies.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1251",
+  "src": "old",
+  "text": "- scope-playwright-test-action-cost: an edit to actions/playwright-setup/test_action.py starts checks-guard, checks-shoot and checks-waiting-page, though none reads it; the `checks` job runs it (read .github/workflows/checks.yml). Cost: two guard jobs per edit, checks-guard and checks-guard-2. A `test_action.py` arm setting only `code` would drop it (read .github/scripts/ci-scope.sh). Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   ".github/scripts/ci-scope.sh",
+   ".github/workflows/checks.yml",
+   "actions/playwright-setup/test_action.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

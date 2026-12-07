@@ -1,0 +1,129 @@
+[
+ {
+  "id": "L4",
+  "src": "old",
+  "text": "- guard-paths-md-false-alarm: `merge --review-record` counts every file under a guard folder, so a README there (`hooks/README.md`) must say Guard or check `yes`. Some `.md` files there are read by hooks (`hooks/precompact_handoff_prompt.md`), so the check fails safe (merge/merge.py `guard_hits`, review round 1 of lane merge-guard-flag-from-paths). Decision: pr-review-record.",
+  "paths_on_main": [
+   "hooks/precompact_handoff_prompt.md",
+   "merge/merge.py"
+  ],
+  "paths_missing": [
+   "hooks/README.md"
+  ],
+  "first_pass": "keep"
+ },
+ {
+  "id": "ci-job-selector-limit-env-nits",
+  "src": "note",
+  "text": "- ci-job-selector-limit-env-nits: Three review nits on PR 4357, which adds the `CI_JOB_SELECTOR_LIMIT` knob to `bin/ci-job` (commit d51a0b8a9d, branch `ci-job-selector-limit-env`; not on main). Line cites are on that commit. Nit 1: `selector_limit()` (`bin/ci-job` 291-295) accepts any ASCII digit string. A value of more than 4300 digits makes `int()` raise ValueError. From 2147484 s, `_nowindow.run` raises OverflowError (measured on main's `hooks/_nowindow.py`). `select_suites` (299-311) catches only TimeoutExpired and OSError, so the uncaught error exits ci-job with status 1, which reads as FAIL in `merge/merge.py`. It fails closed. Fix: clamp the value, or fall back to 60. Nit 2: `CI_JOB_SELECTOR_LIMIT` sits in `VOLATILE_ENV` (`bin/ci-job` 856), and no case proves it. The volatile case in `lint/test_ci_job.py` (about line 4578) covers `VERDICT_LOG` and `COLUMNS` only. Harm if removed: cache misses only. Fix: add a row to that case. Nit 3: every real run reads the test knob. A stray value turns a real selector run into unknown (exit 2), which lane lint lifts only with `--lint-unknown-ok`. It fails closed. Decision `lanes-run-no-full-ci-job` lists ci-job's env knobs (`CI_JOB_NO_CACHE`, `CI_JOB_LINT_WORKERS`) and omits this one. Fix: the hang case writes the limit into its stub copy, and production keeps `SELECTOR_LIMIT` alone. The exit-code reads in nits 1 and 3 are the reviewer's reading of `merge/merge.py`, not re-checked. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "hooks/_nowindow.py",
+   "lint/test_ci_job.py",
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "mutate-predicate-nowindow",
+  "src": "note",
+  "text": "- mutate-predicate-nowindow: `bin/ci-job` `hang_default` (line 890) matches \"mutate\" anywhere in a step body, while `lint_line` (line 506) matches the script token only, so two predicates answer one question; and `merge/merge.py` lines 282-284 fall back to `_nowindow = subprocess`, so the `_nowindow.HANG_LINE` reads at lines 3596 and 4405 raise AttributeError if `hooks/_nowindow.py` fails to import. Seen: 2026-11-24 x1",
+  "paths_on_main": [
+   "hooks/_nowindow.py",
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "proc-table-empty-on-failed-read",
+  "src": "note",
+  "text": "- proc-table-empty-on-failed-read: From PR 4388 (Windows process listing for hooks/test_mutate_replay.py), round 1 and round 2 reviews. In `win_process_table` (`hooks/_nowindow.py` :315-319), a failed `Process32FirstW` after a good snapshot gives empty rows and an empty note. A failed snapshot (:291) does set the note. `live_pids()` (`hooks/test_mutate_replay.py` :1059-1060) raises only on a note, so it returns an empty map without a sign. The hang case (:1991) and the CLI case (:2001, through `descendants()`) then pass vacuously. No case pins the `if note: raise` line. How often the read fails is unmeasured. No incident. Fix: assert that `os.getpid()` is in `live_pids()` in each of these cases, so an empty table fails them. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "hooks/_nowindow.py",
+   "hooks/test_mutate_replay.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1667",
+  "src": "old",
+  "text": "- split-sentence-eight-copies: the worktree-isolation split sentence is copied into 8 agent files; its one home could be COMMON in hooks/agent_brief.py, and claude-code-guide gets no copy (agents/*.md). Decision: none",
+  "paths_on_main": [
+   "hooks/agent_brief.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L7",
+  "src": "old",
+  "text": "- agent-brief-crash-silent: on internal error the agent brief hook prints context nowhere and writes stderr, which Claude never sees (hooks/agent_brief.py) Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "hooks/agent_brief.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L9",
+  "src": "old",
+  "text": "- agent-brief-text-copy-drifts: agent brief rule text copies CLAUDE.md and agents/*.md; a rule change needs a second edit and the test pins the copy (hooks/agent_brief.py) Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [
+   "hooks/agent_brief.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "answered-approved-ruled-anywhere",
+  "src": "note",
+  "text": "- answered-approved-ruled-anywhere: \"approved\" and \"ruled\" count as claim words anywhere in a sentence, so \"Option b was ruled out in item 803.\" refuses (hooks/answered_claims.py, CLAIM_WORD, line 45). Decision: `answered-claims-match-page` (a claim that a waiting-page item is answered matches the page).",
+  "paths_on_main": [
+   "hooks/answered_claims.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "answered-cwd-repo-only",
+  "src": "note",
+  "text": "- answered-cwd-repo-only: items are read from the repo of the cwd only (hooks/answered_claims.py, answered_claim_hit, line 209). Decision: `answered-claims-match-page` (a claim that a waiting-page item is answered matches the page).",
+  "paths_on_main": [
+   "hooks/answered_claims.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "answered-owner-cite-comma",
+  "src": "note",
+  "text": "- answered-owner-cite-comma: OWNER_CITE (hooks/answered_claims.py, line 50) needs \"(owner,\" with a comma, so \"(owner item 441 a, <time>)\" refuses. Decision: `answered-claims-match-page` (a claim that a waiting-page item is answered matches the page).",
+  "paths_on_main": [
+   "hooks/answered_claims.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1363",
+  "src": "old",
+  "text": "- blind-count-marks: in lane lane-word-rename (review round 2, reviewer sonnet, 2026-11-04 09:22 CST), `BLIND_COUNT` in hooks/blind_brief.py does not strip leading markdown marks, though `KIND_LINE` does. So `- Designer kind: informed` with `- Blind designers: 2` is refused for a missing count line. Cost: one retry. The refusal names the plain form. Decision: blind-briefs-use-a-template.",
+  "paths_on_main": [
+   "hooks/blind_brief.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1364",
+  "src": "old",
+  "text": "- kind-line-pins: in lane lane-word-rename (review round 2, reviewer sonnet, 2026-11-04 09:22 CST), no test pins `\\s*:` in `KIND_LINE` or `>` in `LEADING_MARKS` in hooks/blind_brief.py, and no hook-level case spawns a decorated informed brief. Decision: blind-briefs-use-a-template. Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [
+   "hooks/blind_brief.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

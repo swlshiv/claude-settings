@@ -1,0 +1,6 @@
+[
+{"id":"spawn-guard-test-author-opus","final":"delete","reason":"Refuted nothing: tests/guard/s40805-role-model.py denies test-author and builder (Round 3 of 3) on opus; guard.py opus_without_grant ignores brief rounds."},
+{"id":"L287","final":"keep","reason":"check_record_slugs.py:152 startswith(dirs)/endswith('.md') with no abs-path handling; check_ruling_kind.py:223 same. Still true; Until 2026-11-20 passed, harmless."},
+{"id":"spsm-mode-0755-only","final":"keep","reason":"hooks/test_session_start.py:2861 chmods 0o755 and :2924 asserts 0o755 only; no other mode tested. Still true."},
+{"id":"spawn-model-env-read-order","final":"keep","reason":"guard.py ~2749 reads env before role_has_model_pin; docs/decisions/agent-model-cap.md:152 asserts pin beats env, no measurement. Still unmeasured."}
+]

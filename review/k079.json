@@ -1,0 +1,6 @@
+[
+ {"id":"plan-step-cites-notes","final":"delete","reason":"lint/check_plan_step_cites.py absent from origin/main tree; no check named in lint/ or hooks/; log -S finds only the note filing. Findings moot."},
+ {"id":"L761","final":"keep","reason":"check_layout.py: `not given and not inside(os.getcwd(), ROOT)` runs before the try block; os.getcwd() raises on a deleted cwd. Still true."},
+ {"id":"L615","final":"keep","reason":"check_hook_stubs.py:24 CALL regex matches only the ${CLAUDE_CONFIG_DIR:-$HOME/.claude}/ form. Still true."},
+ {"id":"gripe-loop-no-year-left-open","final":"keep","reason":"check_ledger.py same_day passes when sheet[2] is None; gripe-loop.md Unguarded list has no yearless-sheet bullet. Still true."}
+]

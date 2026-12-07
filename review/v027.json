@@ -1,0 +1,14 @@
+[
+{"id":"L2121","verdict":"keep","evidence":"hooks/guard_paths.py test_file_parts keys unkeyed stmts by (prefix, ast.dump); _edit_dropped/merge_test_issue still add 'lost' for gone statements. Not run; read only."},
+{"id":"L2127","verdict":"keep","evidence":"hooks/guard_paths.py builder_shell_test_hit calls _shell_write_hit with no merge exemption; only builder_merge_write_ok (Edit/Write tools) lifts a conflicted path."},
+{"id":"L2180","verdict":"keep","evidence":"hooks/test_guard.py:571 scan reads (ast.If, ast.IfExp) only; hooks/mail.py:368 Return-form HELD_PLATFORMS=() dormant; janitor/sweep.py:2006 xcrun simctl calls."},
+{"id":"L2186","verdict":"unsure","evidence":"Merge 5a0940f5ad (#3501 start-session-replaces-3381) landed, but no main commit shows #3331 merged; PR state needs REST, which this brief did not name."},
+{"id":"L221","verdict":"keep","evidence":"hooks/guard.py:3891-3893 comment unchanged; hooks/guard_frozen.py is_frozen still freezes _in_live_pin/_in_main_mirror; test_guard.py has only one pointer-edit row (line 162)."},
+{"id":"L2242","verdict":"keep","evidence":"lint/test_checks_step_scope.py:199-211 still lists suites by 'audit hook, run-time open'; no child-process coverage found on main; skills/impeccable/SKILL.md exists."},
+{"id":"L226","verdict":"keep","evidence":"hooks/guard_write.py discards_output docstring: 'ponytail: a bandaid; the cause, the quote walk's reading of a quote inside $( ), stays'; walk_quotes at guard_core.py:217."},
+{"id":"L26","verdict":"keep","evidence":"hooks/guard_frozen.py writes_to: non-protected branch has no patch/black/ruff/git checkout form (git forms only under protected=True); builder_shell_test_hit passes no protected."},
+{"id":"L274","verdict":"keep","evidence":"hooks/guard_paths.py builder_test_path docstring: 'Test config that disables tests is judged on content, so only the Edit tools read it'; builder_shell_test_hit has no content read."},
+{"id":"L292","verdict":"keep","evidence":"hooks/guard_core.py:244 split_segments comment rule still in place; no record or test on main claims every real quoting shape measured. Weak: absence of proof."},
+{"id":"L39","verdict":"keep","evidence":"hooks/guard.py:3090 comment 'a gh pr merge file: cite-by-id never reads merge'; guard_cite.py:322 lane_number_named reads gh pr merge subject, cited_record_path does not."},
+{"id":"L394","verdict":"keep","evidence":"hooks/guard_paths.py own_changes: 'if len(parents) > 2: return None' (unread); role-diff-unread noted at guard_paths.py:1712. Octopus-push guard in guard.py is a push rule, not this."}
+]

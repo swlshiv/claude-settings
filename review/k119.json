@@ -1,0 +1,6 @@
+[
+ {"id":"L1163","final":"delete","reason":"Refuted nothing: docs/decisions/mutation-report-scores-suites.md:76 on main holds the same sentence; t7/cli_identify.py is in another repo. Note adds nothing."},
+ {"id":"L1157","final":"keep","reason":"hooks/guard_paths.py:118-127 on main: spec/ .md/.txt skipped by _in_test_dir, so the spec/golden/out.md case still passes as non-test."},
+ {"id":"L707","final":"keep","reason":"skills/waiting-page/splice.py:86 on main still has `if not close:` in scan(); behavior as the note says."},
+ {"id":"L788","final":"keep","reason":"page.test.mjs:8811-8812 on main: stillAfterTap comment says taps run in the DOM; no native focus scroll is exercised."}
+]

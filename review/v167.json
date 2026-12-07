@@ -1,0 +1,62 @@
+[
+ {
+  "id": "merge-route-cost-line-overstates",
+  "verdict": "unsure",
+  "evidence": "The #2513 decision cost line is not on main: no docs/decisions file holds 'pins the spawn count' or a merge-route cost line. Could not check the claim."
+ },
+ {
+  "id": "merge-rules-one-way-mode-check",
+  "verdict": "keep",
+  "evidence": "merge/test_merge.py RepoMergeRules checks rules against hooks/merge_options.py MERGE_READ_ONLY_MODES only; no case fails a mode that has no settings.json rule."
+ },
+ {
+  "id": "L1139",
+  "verdict": "delete-obsolete",
+  "evidence": "lint/check_silent_undo.py unrestored(): a loss clears when head holds the lines again in the same path, so a later commit can now clear it; the note's claim is false."
+ },
+ {
+  "id": "L605",
+  "verdict": "delete-obsolete",
+  "evidence": "docs/decisions/merge-deletes-batch-lanes.md: merge deletes only the PR's own branch and reads no lane tips; cut_branch in merge/merge.py has no batch-lane delete, so the case is gone."
+ },
+ {
+  "id": "L617",
+  "verdict": "keep",
+  "evidence": "merge/merge.py cut_branch(root, branch, sha) passes the PR head to remove_held_tree/merged_batch; merge.method may be squash or rebase (line ~3451); debt squash-lane-branch-kept is open."
+ },
+ {
+  "id": "L618",
+  "verdict": "keep",
+  "evidence": "merge/merge.py remove_held_tree calls janitor sweep.decide_worktree; docs/decisions/the-janitor-is-one-machine-wide-sweep.md frees a stale agent lock; the note still matches."
+ },
+ {
+  "id": "merged-3292-not-proven",
+  "verdict": "delete-obsolete",
+  "evidence": "origin/roadmap roadmap/data/steps all-jobs-passed-docs-only-red.json and nightly-skip-draft-guard.json are status done; step-audit-2026-11-18 lists PR 3292 merged. Nov 13 wait is over."
+ },
+ {
+  "id": "message-ref-pr-lines-word-2",
+  "verdict": "unsure",
+  "evidence": "The note names no check and no guard; 'a refused message gets resent' has no code or record to read on main. Could not tell what it is about."
+ },
+ {
+  "id": "message-ref-short-colour",
+  "verdict": "keep",
+  "evidence": "lint/report_guard.py REF_ID_RE matches #\\d{3,5} with no hex-colour exemption (no colour handling in the file), so '#000' reads as a PR ref. Exact refusing path not traced."
+ },
+ {
+  "id": "meta-error-flips-split",
+  "verdict": "keep",
+  "evidence": "skills/waiting-page/page.html line ~3634: the meta error callback sets feed.metaFailed = true unconditionally; metaKnown() = meta && !metaFailed flips after a good meta (line 1300)."
+ },
+ {
+  "id": "mhct-env-filter-unpinned",
+  "verdict": "keep",
+  "evidence": "merge/merge.py mutate_run_check builds env = no_github_env() (drops GITHUB_*); merge/test_lane_lint.py has no case pinning that filter for the mutation run."
+ },
+ {
+  "id": "mhct-summary-drops-skipped",
+  "verdict": "keep",
+  "evidence": "merge/merge.py mutate_report_counts parses the tally's skipped label but returns no skipped count; the summary line prints killed, survived, unknown only (line ~4696)."
+ }
+]

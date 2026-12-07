@@ -1,0 +1,6 @@
+[
+ {"id":"mistake-guard-limits-14-33","final":"delete","reason":"Not refuted: lint/report_guard.py on main has no MISTAKE_LINE_RE, no 'should not have' fault word; guard word and ref are checked per sentence (mistake_problem)."},
+ {"id":"missing-in-log-bare-dollar","final":"keep","reason":"Holds: bin/ci-job l.452-453 end 'not found$' with no \r?; could_not_start (l.603) has \r?$ at l.614."},
+ {"id":"mjs-temp-folder-untested","final":"keep","reason":"Holds: code_check.py:400 makes TemporaryDirectory(prefix='code-check-'); test_action.py has no read of that prefix."},
+ {"id":"L767","final":"keep","reason":"Holds: replaceState with no catch at c135-multi:614, c190-option-links:440, c193-pics:453, c193-rail:428 and others; only c204-scroll:652 catches."}
+]

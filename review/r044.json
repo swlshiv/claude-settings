@@ -1,0 +1,128 @@
+[
+ {
+  "id": "L965",
+  "src": "old",
+  "text": "- archive-tag-literals: archive_hit repeats the `cs-step:` and `cs-repo:` literals from skills/roadmap/build.py; a rename there fails closed with \"no step or repo tag\" (hooks/guard_merge.py). Decision: session-tiers. Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [
+   "hooks/guard_merge.py",
+   "skills/roadmap/build.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L966",
+  "src": "old",
+  "text": "- archive-rebased-lane-commit: rule lane-closes-after-records still refuses an archive when the lane's draft head was rebased before its merge, because the new hash is not the head. A repo that merges by squash or rebase never lands a lane head, so the release never fires there. A session on the owner's computer closes the draft (hooks/guard_merge.py archive_hit). Decision: session-tiers. Fix: none \u2014 owner decides. Until: 2026-11-22",
+  "paths_on_main": [
+   "hooks/guard_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "agent-path-stale-flag-or",
+  "src": "note",
+  "text": "- agent-path-stale-flag-or: hooks/guard_merge.py brief_hit ORs the stale flag (set_session_tags after a record) across the main and agent files, so an agent's own get_session re-read cannot clear a flag raised in the main transcript; only the orchestrator's re-read clears it.",
+  "paths_on_main": [
+   "hooks/guard_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "agent-path-tags-join",
+  "src": "note",
+  "text": "- agent-path-tags-join: hooks/guard_merge.py _deciding_tags joins lane records from the main and agent files, so an agent's old topic can pass when the main file holds a fresh topic (low odds; archive_hit uses the same join).",
+  "paths_on_main": [
+   "hooks/guard_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "batch-brake-on-every-guard-merge",
+  "src": "note",
+  "text": "- batch-brake-on-every-guard-merge: `Host.batch_brake` defaults to None, and only the guard sets it. `merge_check` in hooks/guard_merge.py sets it on every guard-judged merge, so the batch-running read is on for each one (merge/merge.py class `Host`, hooks/guard_merge.py `merge_check`). A protection-read failure is read as unknown and denies (tests/guard/s13406-merge.py ~321-324). Main has no `batch_brake`, so this is a tightening against main. Decision: no-merge-during-batch-ci Fix: none \u2014 owner decides. Until: 2026-11-23 Seen: 2026-11-17 x1",
+  "paths_on_main": [
+   "hooks/guard_merge.py",
+   "merge/merge.py",
+   "tests/guard/s13406-merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "glossary-old-role-word",
+  "src": "note",
+  "text": "- glossary-old-role-word: the glossary term `session role` lists the old word for it as a word it is not. Prose still uses it: the lane name local-tier-file, and test comments in tests/guard/s13410-local-role.py. Code names use it too, such as the variable in hooks/guard_merge.py's merge-role rule. The glossary check passes prose, so this is wording drift only. Decision: session-tiers (session roles). Fix: none. Seen: 2026-12-06 x1",
+  "paths_on_main": [
+   "hooks/guard_merge.py",
+   "tests/guard/s13410-local-role.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "guard-merge-three-low-notes",
+  "src": "note",
+  "text": "- guard-merge-three-low-notes: In hooks/guard_merge.py (#1763), `--subject \"--disable-auto\"` is an attacker-only form. `gh api -X PUT .../merge --help` is a false alarm. The remedy names merge --confirm in repos with no merge tool.",
+  "paths_on_main": [
+   "hooks/guard_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "hat-tests-no-record-tag",
+  "src": "note",
+  "text": "- hat-tests-no-record-tag: At head 5d212d9174, tests/guard/s13410-local-role.py pins the no-record void (hooks/own_session.py:181; cases at lines 644-647) and the standing give-back, lift and unreadable-remote cases (lines 634-640). Not pinned: a cost count for the standing arm (`--role standing`). Its bound is the shared read deadline (hooks/guard_merge.py:3149-3154). The docstring at hooks/guard_merge.py:2244 states at most 13 starts, and no test runs that count. The test `hat_cost_check` pins the batch-runner arm only. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "hooks/guard_merge.py",
+   "hooks/own_session.py",
+   "tests/guard/s13410-local-role.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "item-7-unsourced-carried-ruling",
+  "src": "note",
+  "text": "- item-7-unsourced-carried-ruling: 15:46 CST Nov 13, lane fan-code-handoffs #2806 notes (lane 15:45, session_013NEJL1yBtihFeuHoX5et11): item 8's PR is #3248 (head 3dfb39ecf); the line numbers hooks/guard_merge.py 2282, 2396 and 2419 come from the round 2 reviewer's read of that head, not main. Item 7: the \"carried ruling\" that review_log_hit refuses every send is UNSOURCED. It came from the round 1 reviewer's finding on #3248 (comment at head c302db3ea); the lane did not trace it to a ruling record. No owner time filed; the line stays unsourced until the coordinator names the ruling.",
+  "paths_on_main": [
+   "hooks/guard_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "lane-text-says-takes-no-hat",
+  "src": "note",
+  "text": "- lane-text-says-takes-no-hat: From PR 4256. The record-branch refusal for a lane says that a lane takes no hat (`RECORD_LANE_STEP`, hooks/guard_merge.py). A lane that holds the triage lease still passes, because `_lease_proves` reads the lease alone. Decision `lease` holds the lease rules. Seen: 2026-12-04 x1",
+  "paths_on_main": [
+   "hooks/guard_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "lease-show-triage-reads-free",
+  "src": "note",
+  "text": "- lease-show-triage-reads-free: From PR 4256. The record-branch refusal tells a session to run `lease take triage`, then `lease show triage` to find the holder (`RECORD_LEASE_STEP`, hooks/guard_merge.py). A triage session that its role file or its tag proves holds no lease, so `lease show triage` reads the hat as free. Decision `lease` holds the lease rules. Seen: 2026-12-04 x1",
+  "paths_on_main": [
+   "hooks/guard_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "lease-unknown-read-says-no-hat",
+  "src": "note",
+  "text": "- lease-unknown-read-says-no-hat: From PR 4256. `_lease_proves` in hooks/guard_merge.py returns False on any failed lease read (lease.Unknown). So an unknown read counts as not the holder. Decision `lease` holds the lease rules. Seen: 2026-12-04 x1",
+  "paths_on_main": [
+   "hooks/guard_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

@@ -1,0 +1,136 @@
+[
+ {
+  "id": "ci-job-caps-stale-line-cite",
+  "src": "note",
+  "text": "- ci-job-caps-stale-line-cite: Decision `ci-job-caps`, the bullet for `lane-touched-tests.yml`, cites `shared_on_macos` at line 128 of `.github/scripts/touched-tests.py`. The function is at line 144. The cite predates PR 4306, the hang-stop wrap (its review finding F2, pre-existing). Seen: 2026-12-04 x1",
+  "paths_on_main": [
+   ".github/scripts/touched-tests.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "ci-scope-comment-omits-lease",
+  "src": "note",
+  "text": "- ci-scope-comment-omits-lease: From PR 4256. The comment at line 177 of .github/scripts/ci-scope.sh lists what guard_merge.py imports, and says lazy imports are included. It omits lease.py, which `_lease_proves` imports lazily. Seen: 2026-12-04 x1",
+  "paths_on_main": [
+   ".github/scripts/ci-scope.sh"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "ci-scope-comment-only-stderr",
+  "src": "note",
+  "text": "- ci-scope-comment-only-stderr: Nit. Found by the round 3 reviewer (claude-sonnet-5-5) on PR #3678 (skip suites on record-only changes), reviewed head b6f638a22e. The script `.github/scripts/ci-scope.sh`, in the `delta_ok` block, sends the stderr of the `lint/comment_only.py` call to /dev/null. A delta that fails to skip (Unread, parse error) leaves no reason in the CI log. Decision: push-skip-on-proven-tree (a push to main skips its checks when a passing PR run proved its tree). Seen: 2026-11-19 x1",
+  "paths_on_main": [
+   ".github/scripts/ci-scope.sh",
+   "lint/comment_only.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "guard-trigger-deleted-no-shards",
+  "src": "note",
+  "text": "- guard-trigger-deleted-no-shards: From PR 4344. `.github/scripts/touched-tests.py` line 885 keeps only diff paths that are in HEAD's tree, and line 950 reads the guard triggers from that list. So a diff that deletes or moves `hooks/guard_core.py`, `hooks/guard.py` or `hooks/override.py` gets no guard shard entries, and the selector prints nothing about it. Input: a diff that renames `hooks/guard.py`. Harm: a lane that removes or moves a guard file runs no guard shard on its draft run. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   ".github/scripts/touched-tests.py",
+   "hooks/guard.py",
+   "hooks/guard_core.py",
+   "hooks/override.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "mutants-on-draft-cost",
+  "src": "note",
+  "text": "- mutants-on-draft-cost: The draft run never runs the guard mutants (`checks-mutate-guard`), so a guard-file edit that breaks a mutant row shows red only on the ready run. One sample, PR 4355's ready run 47532789264: the three `checks-mutate-guard` shards took 2245, 1887 and 1604 s (27-37 min), the guard family shards 581-884 s, and the four guard shards on its draft run passed within about 12 min. Incident 7 (PR 4348, from Sim Manager's report, not read by this lane): its ready run went red in `checks-mutate-guard-c`, \"SURVIVED session-home: the primary is found with a clone read\", because the PR lowered the git-spawn count the mutant's pin used. `.github/scripts/mutation-names.py` cannot catch that class: it reads required names and kills no mutant. It also reads 950 of the 988 rows as `unknown`, because they target `hooks/test_guard.py` (counted on head 13c214a54e; 925 of them are not platform-only on Windows); whether the guard trigger run's output is read too is open. A scoped run on draft (only rows whose target file the diff touches) is unmeasured. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   ".github/scripts/mutation-names.py",
+   "hooks/test_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "mutate-run-hang-stop-unmeasured",
+  "src": "note",
+  "text": "- mutate-run-hang-stop-unmeasured: Unmeasured: whether a quiet but CPU-busy mutation run trips the hang stop at all. A touched test whose path contains `mutate` has no hang stop: `HANG_DEFAULT_SKIP` in `bin/ci-job` makes `run_touched_tests` in `merge/merge.py` run it through the tool's own `bin/verdict` with `VERDICT_HANG_SECONDS` unset, and CI runs it bare. The selector does not exclude `hooks/test_mutate_ci.py`: no glob in HEAVY or NEEDS_SETUP (`.github/scripts/touched-tests.py`) matches it, so `--touched-tests` on an edited copy of that suite can hang with no stop. On main, the touched-tests stage's shared `LINT_SECONDS` deadline (5400 s) bounded such a run; this change removes that bound. Seen: 2026-12-06 x1",
+  "paths_on_main": [
+   ".github/scripts/touched-tests.py",
+   "hooks/test_mutate_ci.py",
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "names-check-sibling-line-match",
+  "src": "note",
+  "text": "- names-check-sibling-line-match: PR 4367 (the mutation-names check, `.github/scripts/mutation-names.py`), round 1 review at head b4151b484a. A stale required name still judges ok when a sibling case's printed line contains it. Input: the row `the refused Audit: spawn leaves the audit flag set` matches 3 printed lines, one of them `...set, for the accepted spawn to clear`. Renaming that exact case still leaves all 38 rows ok (the round 1 reading, not re-run here). With no sibling line, the same rename reads FAIL. Harm: a late warning, not a hidden red, since the ready run's mutate job still judges. A fix needs an exact case-name match. That changes the substring rule the mutation test shares: `names_required` in `hooks/mutate_shared.py` (line 302). Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   ".github/scripts/mutation-names.py",
+   "hooks/mutate_shared.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "names-edit-row-without-suite",
+  "src": "note",
+  "text": "- names-edit-row-without-suite: PR 4367 (the mutation-names check), round 1 review at head b4151b484a. A diff that edits a mutant row without touching its suite reads `unknown` on the draft run, never FAIL. Input: a diff that sets a wrong required name in one row, with that row's suite file untouched. The draft run does not catch it. Harm: the wrong name waits for the ready run to show it. A fix would have the touched-tests selector, `.github/scripts/touched-tests.py`, also pick a row's suite when the diff edits that row. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   ".github/scripts/touched-tests.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "prefix-trap-only-in-notes",
+  "src": "note",
+  "text": "- prefix-trap-only-in-notes: PR 4254 (records-only short run), review F4 (Nit): only docs/notes.md pins the prefix trap, where docs/debts-x/ and docs/debts.md must read not short. A mutant that loosens the debts side of .github/scripts/ci-scope.sh to a prefix match passes all 10 short-run cases. The code is right. Seen: 2026-12-03 x1",
+  "paths_on_main": [
+   ".github/scripts/ci-scope.sh"
+  ],
+  "paths_missing": [
+   "docs/debts.md",
+   "docs/notes.md"
+  ],
+  "first_pass": "keep"
+ },
+ {
+  "id": "touched-guard-unreadable-exit-0",
+  "src": "note",
+  "text": "- touched-guard-unreadable-exit-0: From PR 4344. In `.github/scripts/touched-tests.py`, lines 952 to 956 print a skip and write no guard entries when `command_for` finds no plain interpreter line for `hooks/test_guard.py` in `.github/workflows/checks.yml`, or when that line carries an env prefix. The selector adds no offence there, so the run exits 0. Input: a guard change, while the Linux guard line in checks.yml is unreadable, such as one with an env prefix. Harm: the draft run passes with no Linux guard shard, and only a skip line in its log shows it. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   ".github/scripts/touched-tests.py",
+   ".github/workflows/checks.yml",
+   "hooks/test_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "touched-test-copies-guard-consts",
+  "src": "note",
+  "text": "- touched-test-copies-guard-consts: From PR 4344. `lint/test_touched_tests.py` copies `GUARD_SUITE` (line 292) and `GUARD_TRIGGERS` (line 293), and writes the shard count as the literal list `GUARD_SHARDS` (line 294). It loads `.github/scripts/touched-tests.py` at line 205 and reads none of these from it. The case at line 410 loops over the test's own copy of the triggers. Input: add a path to `GUARD_TRIGGERS` (line 96) in the script, such as a new guard module. Harm: the test can stay green, and no case checks that the new path runs the guard suite. A change to the count or the suite name turns the test red, but only because its copy must be edited by hand. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   ".github/scripts/touched-tests.py",
+   "lint/test_touched_tests.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "touched-tests-and-guard-missed",
+  "src": "note",
+  "text": "- touched-tests-and-guard-missed: The touched-test selector (`.github/scripts/touched-tests.py`) reads a POSIX call behind an `and` or `or` operand, such as `os.name != \"nt\" and os.getpgid(pid)`, as unguarded. Windows never evaluates that call, so the selector reports it as missing a Windows guard. PR 3988 (kill-test-reaps-holders) restructured the test to an `if os.name == \"nt\"` arm instead. Seen: 2026-11-29 x1",
+  "paths_on_main": [
+   ".github/scripts/touched-tests.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ }
+]

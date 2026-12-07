@@ -1,0 +1,134 @@
+[
+ {
+  "id": "L328",
+  "src": "old",
+  "text": "- ste-exclude-star-crosses-dir: the bash re-match in run.sh lets * cross /, so skills/*.md also skips skills/x/y.md (actions/ste-lint/run.sh) Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [
+   "actions/ste-lint/run.sh"
+  ],
+  "paths_missing": [
+   "skills/x/y.md"
+  ],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L582",
+  "src": "old",
+  "text": "- ste-lint-safepath-env: actions/ste-lint/test_action.py run() inherits os.environ, so with PYTHONSAFEPATH=1 the old python3 -c form passes the planted-module cases; CI does not set it. Decision: none Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [
+   "actions/ste-lint/test_action.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L752",
+  "src": "old",
+  "text": "- ste-changed-root-order-untested: the install cases in actions/ste-lint/test_action.py cannot tell own-checkout-first from pointer-first, since both checkouts hold the same history; they also add a third test-temp sweep proof. Decision: action-pins-follow-sessions Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "actions/ste-lint/test_action.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "ste-fixture-windows-fails",
+  "src": "note",
+  "text": "- ste-fixture-windows-fails: actions/ste-lint/test_action.py fails 4 cases on Windows only, on main df1b0f8d3c and on the head of pull request 4145: \"non-ASCII untracked scope: caf\u00e9.md is untracked, not ignored\"; \"non-ASCII untracked: the scope lists caf\u00e9.md by its own name\"; \"non-ASCII untracked: exits 0 with PASS on a clean sentence\"; \"ci-job rerun cache, knob unset (control): a pass is saved under the control's HOME, so the check below can see a save\". Seen: 2026-12-02 x1",
+  "paths_on_main": [
+   "actions/ste-lint/test_action.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "ste-shallow-lock-no-deepen-test",
+  "src": "note",
+  "text": "- ste-shallow-lock-no-deepen-test: no case in actions/ste-lint/test_action.py holds a shallow clone with an index.lock or a failed dirty-tree snapshot and asserts zero `git fetch --unshallow`. So a mutant that calls `deepen_once` (actions/ste-lint/run.sh) on those paths would pass. Its two callers, the push-to-default-branch read and the merge-base read, sit outside those paths (decision `ci-unknown-is-red`; the ste-lint fails-closed lane, PR #3181). Seen: 2026-11-18 x1",
+  "paths_on_main": [
+   "actions/ste-lint/run.sh",
+   "actions/ste-lint/test_action.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "ste-step-test-lost-unknown-line",
+  "src": "note",
+  "text": "- ste-step-test-lost-unknown-line: lint/test_stale_cites.py `UnknownTests.test_step_with_an_unresolvable_base_fails_closed` dropped its `stale-cites: unknown` assertion when it was re-pointed to `ste-lint: unknown` (the ste-lint fails-closed lane, PR #3181; decision `ci-unknown-is-red`). The root-push case in actions/ste-lint/test_action.py still pins the `stale-cites: unknown,` line. Seen: 2026-11-18 x1",
+  "paths_on_main": [
+   "actions/ste-lint/test_action.py",
+   "lint/test_stale_cites.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1458",
+  "src": "old",
+  "text": "- guard-path-test-folder: `merge --review-record` skips every path that `is_test_rel` calls a test, and that includes any folder named `test`, `tests`, `spec` or `testdata` at any depth. So a check at `actions/test/action.yml` or data at `hooks/testdata/rules.json` may say Guard or check `no`. No such file exists today (merge/merge.py `guard_hits`, review round 3 of lane merge-guard-flag-from-paths). `testing` is in TEST_DIRS (hooks/guard.py), so a `testing/` folder under a guard folder (`hooks/`, `lint/`, `bin/`, `actions/`, `.github/`, `merge/`, `githooks/`) also drops out of merge/merge.py `guard_hits` and lint/check_python_floor.py, which both read `is_test_rel`. No such folder exists today. The coordinator's option A (02:47 CST Nov 8) accepted that cost. The coordinator's pick (08:06 CST Nov 12) keeps it and files this note. Decision: pr-review-record.",
+  "paths_on_main": [
+   "hooks/guard.py",
+   "lint/check_python_floor.py",
+   "merge/merge.py"
+  ],
+  "paths_missing": [
+   "actions/test/action.yml",
+   "hooks/testdata/rules.json"
+  ],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1569",
+  "src": "old",
+  "text": "- builder-merge-abort-discards-resolutions: `git merge --abort` in agents/builder.md discards a builder's uncommitted resolutions; this predates the merge route. Decision: builders-cannot-edit-tests.",
+  "paths_on_main": [
+   "agents/builder.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "builder-md-cites-layout-path",
+  "src": "note",
+  "text": "- builder-md-cites-layout-path: agents/builder.md line 21 cites the path docs/design/layout.md. The rule git-cite-by-id says cite by id, not by path. Drop the path. From PR 4328 (brief id lint), round 1 nit F2. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "agents/builder.md",
+   "docs/design/layout.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "builder-md-design-record-term",
+  "src": "note",
+  "text": "- builder-md-design-record-term: agents/builder.md line 21 says \"design record\" for ux-house-rules. That is a second name for the glossary term \"record\", which names one file in docs/decisions/. Say \"record ux-house-rules\". From PR 4328 (brief id lint), round 1 nit F1. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "agents/builder.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1236",
+  "src": "old",
+  "text": "- designer-unpushed-worktree-lost: a container reclaim loses a designer worktree that was never pushed, and its mockups with it. No hook pushes for the designer (agents/designer.md). Unmeasured, no incident. Fix: none \u2014 no incident, agents/designer.md already orders commit and push before stopping, and a new SubagentStop refusal needs an incident (building-guard-needs-incident). Decision: waiting-data-in-repo (git is each artifact's home).",
+  "paths_on_main": [
+   "agents/designer.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "uncited-designer-and-catalog",
+  "src": "note",
+  "text": "- uncited-designer-and-catalog: `agents/designer.md` lines 39-40 (the mockup view rule and its guard rule `agent-browser-file-open`) and `docs/catalog.md` line 39 (the `hooks/guard.py` row) make claims with no file or test cite. The prose judge at the merge of PR 4280 (agent-file-open-guard), Dec 4, flagged both as unbacked. Not a debt: the gap is prose only, and no wrong behaviour is known. Seen: 2026-12-04 x1",
+  "paths_on_main": [
+   "agents/designer.md",
+   "docs/catalog.md",
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

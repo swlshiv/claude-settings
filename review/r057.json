@@ -1,0 +1,127 @@
+[
+ {
+  "id": "L1046",
+  "src": "old",
+  "text": "- cc-line-cut-tail: `_cc_line` cuts a 240-char line, so a one-fact change with a long list value loses the \"Read:\" pointer (hooks/precompact_handoff.py). Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "hooks/precompact_handoff.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1047",
+  "src": "old",
+  "text": "- window-env-forms-unread: `window_limit` takes the env window only as plain digits or with a k or m suffix. A form Claude Code reads, such as `1e6`, falls back to the settings or default window (500k). The hook then nudges later than Claude Code compacts when the real window is below 500k. It nudges earlier when the window is above (hooks/precompact_handoff.py). Decision: precompact-handoff. Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [
+   "hooks/precompact_handoff.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1254",
+  "src": "old",
+  "text": "- execpath-fallback-script: when CLAUDE_CODE_EXECPATH gives no readable file, `cc_version_check` (hooks/precompact_handoff.py) reads `claude` on PATH. If that is a wrapper script, not the binary, every fact reads \"unknown\" and the check prints a \"changed compaction facts\" line, not an unknown line. A fix would take the fallback file only when its version fact reads. Locally the variable is normally set, so the fallback seldom runs. Likelihood unmeasured. Decision: precompact-handoff, item 12. Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [
+   "hooks/precompact_handoff.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2238",
+  "src": "old",
+  "text": "- owner-waits-empty-section-unpinned: the empty-section branch (`elif not section`, hooks/precompact_handoff.py) has no case: `elif False` turns no case red, though decision precompact-handoff item 17 says an empty section blocks. Fix: a case with the heading and an empty body. Found in PR 2685.",
+  "paths_on_main": [
+   "hooks/precompact_handoff.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "fixed-number-copies-incomplete",
+  "src": "note",
+  "text": "- fixed-number-copies-incomplete: Decision `outsider-fixed-numbers` (only an outsider's or the owner's number may stop or alter a run) lists the copies still in code, but not all of them. Also missing: `DEFAULT_WINDOW = 500_000` in hooks/precompact_handoff.py, `READ_CAP_TOKENS = 25000` in hooks/reread_check.py, and the 360 bound in merge/merge.py. Step two must find every copy, not only the listed ones. Seen: 2026-12-02 x1",
+  "paths_on_main": [
+   "hooks/precompact_handoff.py",
+   "hooks/reread_check.py",
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "handoff-fused-repo-name",
+  "src": "note",
+  "text": "- handoff-fused-repo-name: a repo name fused to a hyphenated word, such as `#12 on q_max-main branch` with the repo `q_max`, is one word to `line_words` in `hooks/precompact_handoff.py`, so `names_a_repo` in `hooks/reread_check.py` does not read it as another repo. That `#12` may then leave when this repo's `#12` is merged or closed. Same class as `handoff-other-owner-bare-name`. Decision `precompact-handoff`, rule 4 (drop proofs). Seen: 2026-12-02 x1",
+  "paths_on_main": [
+   "hooks/precompact_handoff.py",
+   "hooks/reread_check.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "handoff-host-case-insensitive",
+  "src": "note",
+  "text": "- handoff-host-case-insensitive: `_GITHUB_HOST` in `hooks/precompact_handoff.py` is case-insensitive (`re.I`), a change from the old case-sensitive `\"github.com\" in line`. A scheme-less `GitHub.com/o/r` now marks the line's `#N` foreign, which keeps the id (the safe side). No test pins it. Decision `precompact-handoff`, rule 4 (drop proofs). Seen: 2026-12-02 x1",
+  "paths_on_main": [
+   "hooks/precompact_handoff.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "handoff-repo-pair-overkeep",
+  "src": "note",
+  "text": "- handoff-repo-pair-overkeep: `_REPO_PAIR` in `hooks/precompact_handoff.py` reads any `a/b` word pair as an owner/repo, so \"CI/CD\" or \"11/26\" on a `#N` line makes that id foreign and the drop check keeps it. It is an over-keep, the safe side; the id leaves by the audit's DONE list. Decision `precompact-handoff`, rule 4 (drop proofs). Seen: 2026-12-02 x1",
+  "paths_on_main": [
+   "hooks/precompact_handoff.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "question-form-import-fails-open",
+  "src": "note",
+  "text": "- question-form-import-fails-open: an import defect in hooks/question_form.py turns off the six page rules (guard-crash) and the whole chat judge. A defect in hooks/precompact_handoff.py refuses every call at load instead (decision install-hooks-whole). Decision: question-form. Seen: 2026-11-17 x1",
+  "paths_on_main": [
+   "hooks/precompact_handoff.py",
+   "hooks/question_form.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1819",
+  "src": "old",
+  "text": "- probe-note-keys-on-folder: the config-dir note in hooks/probe.py keys on the folder, not the write target, so `CLAUDE_CONFIG_DIR=<scratchpad>` with a write to its `settings.json` reads `allow` with no note. The likely probe form, a write under `~/.claude`, is refused on the probe call itself. Decision: none",
+  "paths_on_main": [
+   "hooks/probe.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1820",
+  "src": "old",
+  "text": "- probe-note-symlink-out: a probe folder under the config dir that links out, such as a local-install `skills/<name>`, gets no config-dir note, though the frozen-path check reads its literal spelling as frozen (hooks/probe.py `config_overlap_note`). Unrun. Decision: none",
+  "paths_on_main": [
+   "hooks/probe.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1821",
+  "src": "old",
+  "text": "- probe-note-cases-unpinned: no case in hooks/test_probe.py pins the config-dir note with no `--cwd`, or a name-prefix sibling folder, so a `startswith` swap passes (hooks/probe.py `config_overlap_note`). Decision: none",
+  "paths_on_main": [
+   "hooks/probe.py",
+   "hooks/test_probe.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

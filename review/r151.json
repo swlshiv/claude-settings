@@ -1,0 +1,98 @@
+[
+ {
+  "id": "L105",
+  "src": "old",
+  "text": "- guard-log-tool-field-tab: a tab in the tool field can add a seventh guard.log field; not every caller was checked (guard_core record, decision_watch) Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L106",
+  "src": "old",
+  "text": "- guard-lone-quote-overdeny: a lone quote line plus two interpreter heredoc bodies naming a lane or record can refuse a clean commit; no bypass in 300k cases (guard_core heredoc readers) Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "guard-merge-dead-while",
+  "src": "note",
+  "text": "- guard-merge-dead-while: guard_merge.py:123-128 has a dead `while` for a repo flag before `pr`. gh_call_of already moves root flags (#2229 round 3).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L107",
+  "src": "old",
+  "text": "- guard-msg-blank-segment-split: a commit -m value holding ; | or newline is cut before blanking, so a later heredoc body stays inspected; main refuses too (guard_core) Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "guard-outcome-claims-unchecked",
+  "src": "note",
+  "text": "- guard-outcome-claims-unchecked: a hand-graded sample of refusals is the next measurement, and none exists. guard.log holds no automatic outcome, and a refusal no session judged with `bin/guard-outcome` is not counted. Decision: guard-log-read-weekly Fix: none \u2014 owner decides. Until: 2026-11-25 Seen: 2026-11-24 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L82",
+  "src": "old",
+  "text": "- guard-own-errors-fail-open: guard and rm_prompt_answer exit 0 on their own internal errors (guard scripts) Fix: none \u2014 owner decides. Until: 2026-11-22",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "guard-paths-agents-force-push",
+  "src": "note",
+  "text": "- guard-paths-agents-force-push: (note, coordinator 18:06 CST Nov 12) Lane guard-paths-agents amended and force-pushed its own PR branch after review round 1; a reviewer's record then names a head that no longer exists. Told to add commits instead.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L109",
+  "src": "old",
+  "text": "- guard-redirect-paren-heredoc: a leading redirect before the command word, )# opening no comment, and a heredoc header ending in an open quote hide a kill (guard_core) Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "guard-sed-in-python-string",
+  "src": "note",
+  "text": "- guard-sed-in-python-string: possible false alarm: the guard refused a read-only `python3 -I -c` whose quoted string held a sed command. Guard not named. Fix: scan the shell words, not text inside a quoted interpreter argument.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "guard-shards-one-sample",
+  "src": "note",
+  "text": "- guard-shards-one-sample: Premise update, one sample. On PR 4355's draft run 47525314466 (head 7ff421abf0), which started at 07:30 CST, the four guard shards each passed. At the first read all four showed completed success, within about 12 minutes of start. The Windows touched-tests leg ran about 43 minutes or more: it was still running at 08:13 CST and finished before 08:33 CST. This is the first measured run of the guard shards. It is one sample, not a rate. Seen: 2026-12-05 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L110",
+  "src": "old",
+  "text": "- guard-shell-wrap-discard-unread: a discard inside sh -c, eval or $(...) is not read; eight shapes stay open under the round cap (guard_shared_tree.py)",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L111",
+  "src": "old",
+  "text": "- guard-split-ignores-backslash: no guard test refuses the \\' and \\\" forms; background_commands counts echo \\\" & echo b as one command (guard_core, guard.py) Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

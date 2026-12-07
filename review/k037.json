@@ -1,0 +1,7 @@
+[
+{"id":"guard-env-return-named-anchor","final":"delete","reason":"origin/main hooks/guard_env.py has no `return named` line; the mutate_guard.py:379 anchor matches only guard_push_delete.py:86. Ambiguity is gone."},
+{"id":"L12","final":"delete","reason":"guard_core.py segment_tokens:666 decodes $'..' via decode_ansi_c; frozen and model-cap guards call it; tests/guard/s18211-frozen.py and s19328-model-cap.py cover ANSI-C."},
+{"id":"L74","final":"keep","reason":"guard_env.py:95 ENV_RUNNER_VALUE_FLAGS lacks --title; _runner_scan (1427-1435) skips an unlisted flag by one word, so its value reads as the script. Holds."},
+{"id":"L75","final":"keep","reason":"guard_env.py:116 ENV_FIND_FILTERS lists sort whole; git grep finds no files0-from or compress-program handling in hooks/. Holds."},
+{"id":"L94","final":"keep","reason":"settings.json:82-88 deny Read(.env*); guard_env.py has no Read or Grep tool check. Holds."}
+]

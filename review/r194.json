@@ -1,0 +1,98 @@
+[
+ {
+  "id": "L1005",
+  "src": "old",
+  "text": "- sim-test-child-signals: a backgrounded xcodebuild ignores INT and QUIT (no job control), so sim-test stops only xcodebuild itself, with TERM then KILL; its children may outlive it. Unmeasured. Decision: sim-test-stops-a-crash-loop. Fix: none \u2014 needs the Mac. Until: 2026-11-20",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1009",
+  "src": "old",
+  "text": "- sim-test-ctrl-c-in-boot: Ctrl-C during `simctl boot` leaves the device booted, since `booted_by_me` is set after the boot returns (bin/sim-test). Decision: sim-test-is-the-one-boot-path. Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1007",
+  "src": "old",
+  "text": "- sim-test-kill-skips-cleanup: KILL on sim-test skips its cleanup, so the lock folder and a simulator it booted stay; the next run takes over a dead lock. Decision: sim-test-is-the-one-boot-path. Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1006",
+  "src": "old",
+  "text": "- sim-test-late-reports: late reports of an earlier crash loop on the same UDID can stop a healthy run. Unmeasured. Decision: sim-test-stops-a-crash-loop. Fix: none \u2014 needs the Mac. Until: 2026-11-21",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1010",
+  "src": "old",
+  "text": "- sim-test-lock-per-config-dir: the lock follows CLAUDE_CONFIG_DIR, so two config folders mean two locks. Decision: sim-test-is-the-one-boot-path. Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1002",
+  "src": "old",
+  "text": "- sim-test-record-silent: sim-test drops the record call's output and failure, so a failed record leaves its device unrecorded and the sweep keeps it. Decision: sim-test-is-the-one-boot-path. Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1008",
+  "src": "old",
+  "text": "- sim-test-rename-back-gap: `take_over` puts a renamed folder back with a second rename; a run that takes the lock between the two renames is not covered (bin/sim-test). Decision: sim-test-is-the-one-boot-path. Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "six-windows-jobs-batch-pr",
+  "src": "note",
+  "text": "- six-windows-jobs-batch-pr: 11:46 CST Nov 13 (coordinator, audit finding 4): widened: move the six after-merge-only Windows jobs onto batch PRs too.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "sixth-sighting-item-685",
+  "src": "note",
+  "text": "- sixth-sighting-item-685: Triage 00:18 CST Nov 13: sixth sighting. Triage posted item 685 (red-main-merge-allow), whose recommended option restated decision ask-commands-run-alone (owner 2026-10-14: a command needing the owner is never chained or redirected). The Stop-hook past-ruling guard caught it after posting; item closed 00:18 CST. The pre-post check should search docs/decisions by the act (chained command, redirect), not only by slug words.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L613",
+  "src": "old",
+  "text": "- skill-fallback-unpinned: a non-.md path under skills/plain-english-map/, or package*.json, turns `mods` on only through ci-scope.sh's fallback to every flag. No test pins it. A narrower arm that forgets `mods` would skip the skill tests. Decision: none Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "skipped-line-parse-unpinned",
+  "src": "note",
+  "text": "- skipped-line-parse-unpinned: no test pins the moved skipped-line parse.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "slow-long-command-handed",
+  "src": "note",
+  "text": "- slow-long-command-handed: guard-run-slow-long-command handed to runner 10 at a2e1b152e (coordinator 14:22 CST Nov 12).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

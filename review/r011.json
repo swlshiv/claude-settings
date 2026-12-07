@@ -1,0 +1,135 @@
+[
+ {
+  "id": "L1814",
+  "src": "old",
+  "text": "- resolver-ps-method-on-literal: `$D = '~/.claude/hooks/a.py'.ToLower(); Set-Content $D x` allows, and `.Replace(...)` and `.TrimEnd('/')` behave the same (hooks/guard_frozen.py `_resolve_into`, the PowerShell `$D = v` arm). The value word ends at `(`, so the arm forgets D. Main refuses it. Decision: frozen-path-resolves-shell-vars. Fix: none \u2014 rare, and PowerShell only. Until: 2026-11-22.",
+  "paths_on_main": [
+   "hooks/guard_frozen.py"
+  ],
+  "paths_missing": [
+   "claude/hooks/a.py"
+  ],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L842",
+  "src": "old",
+  "text": "- set-waiting-page-new-root: a mistyped root makes `<root>/.claude/layout-extras.json` in a new folder and exits 0. Decision: session-tiers.",
+  "paths_on_main": [],
+  "paths_missing": [
+   "claude/layout-extras.json"
+  ],
+  "first_pass": "keep"
+ },
+ {
+  "id": "test-temp-copy-install-keeps",
+  "src": "note",
+  "text": "- test-temp-copy-install-keeps: On a copied install (no symlink rights), `Install-File` in install.ps1 falls back to Copy-Item when `New-Link` throws, so lint/_test_temp.py lands as a regular file under ~/.claude/lint. Its MERGE_TOOL (PR 4349, branch test-temp-reads-landed-merge, lint/_test_temp.py line 53) takes `os.path.realpath(__file__)`. For a copy that is the copy itself, so the tool path is ~/.claude/merge/merge.py, and merge/ is not in landed-dirs.txt. If that file is absent, the load fails and `held()` returns True with no stderr line. If it is a stale copy, its call raises TypeError and `held()` prints one line per process. Either way `held()` keeps every folder the sweep would remove, so run folders pile up on that machine. The reach check's realpath exemption assumes a link too (note landed-reach-check-gaps). Fix direction: land merge/ on copy installs, or find the pinned checkout another way. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "lint/_test_temp.py"
+  ],
+  "paths_missing": [
+   "claude/merge/merge.py"
+  ],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "mac-item-802-session-facts",
+  "src": "note",
+  "text": "- mac-item-802-session-facts: Mac report for item 802, read 22:28 CST Nov 13 from the answers store (owner pasted a Mac session's reply; unchecked by triage): CLAUDE_CODE_SESSION_ID is 97c3ae92-68cd-4014-af24-18815994726e; ~/.claude/settings.json is a symlink (dated Oct 16 23:26) to /Users/shivinate/Developer/claude-settings-live/settings.json and has no defaultMode; CS_SESSION_ROLE is empty; permission mode unknown, as the session cannot see the indicator. Nearest step, unchecked: local-session-id-measure.",
+  "paths_on_main": [],
+  "paths_missing": [
+   "claude/settings.json",
+   "settings-live/settings.json"
+  ],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1706",
+  "src": "old",
+  "text": "- builder-smart-value-false-alarm: on this branch, a builder's PowerShell `Set-Content -Path docs/a.md -Value \u201chooks/test_x.py\u201d` is refused, though main allows it. The guard reads the -Value operand as the written path. It names a test path, but the write goes to docs/a.md. The straight-quote form is refused on main too. A false alarm (hooks/guard.py builder_shell_test_hit, hooks/guard_frozen.py _shell_write_hit).",
+  "paths_on_main": [
+   "hooks/guard.py",
+   "hooks/guard_frozen.py"
+  ],
+  "paths_missing": [
+   "docs/a.md",
+   "hooks/test_x.py"
+  ],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2202",
+  "src": "old",
+  "text": "- catalog-local-time-opus-ask: docs/catalog.md's UserPromptSubmit row for local_time names the override ask but not the opus ask. The model table row in decision agent-model-cap names both. The docstring of hooks/local_time.py omits the opus ask. Builder item: fix that docstring and regenerate the catalog; do not hand-edit the catalog. Decision: haiku-prompt-hooks.",
+  "paths_on_main": [
+   "docs/catalog.md",
+   "hooks/local_time.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "child-file-case-duplicate",
+  "src": "note",
+  "text": "- child-file-case-duplicate: a hand-edited docs/children.txt with two entries that differ only in letter case lists both and exits 0 on a file read; the add subcommand refuses such a duplicate, the read does not. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "docs/children.txt"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "concept-spawn-ruling-quotes",
+  "src": "note",
+  "text": "- concept-spawn-ruling-quotes: The four lines for spawn-searches-existing-builds in docs/concepts/agents.md (line 109), building.md (66), guards.md (285) and roles.md (194) are generated. `_concept_record_lines` in lint/hook_catalog.py (lines 1054 to 1060) quotes the record's first ruling sentence with no date and no step. That sentence matches the decision's rule text, so it is not stale. The defect is that no dated ruling backs it: the decision's Departs from line names the owner ruling of 18:18 CST Nov 15, 2026, but does not quote it as a ruling. Fix: add a dated ruling line to the decision, then regenerate. Do not hand-edit the concept pages. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "docs/concepts/agents.md",
+   "lint/hook_catalog.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1721",
+  "src": "old",
+  "text": "- carried-run-reedit-overstated: PR #1512 (branch merge-unreviewed-guard-head): docs/debts/carried-run-reedit-false-alarm.md:3 overstates. Only an overlapping or adjacent re-edit by main refuses, not any re-edit. Decision: pr-review-record.",
+  "paths_on_main": [],
+  "paths_missing": [
+   "docs/debts/carried-run-reedit-false-alarm.md"
+  ],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "builder-test-edit-sed-words",
+  "src": "note",
+  "text": "- builder-test-edit-sed-words: guard builder-test-edit refused a builder's `sed -i` on docs/debts/notes.md, likely reading \"stress test\" inside the sed script as a test target (builder_shell_test_hit); the Edit tool made the same change unrefused. Possible false alarm.",
+  "paths_on_main": [
+   "docs/debts/notes.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "gh-quota-budget-stop-notes",
+  "src": "note",
+  "text": "- gh-quota-budget-stop-notes: Lane stop notes, its own read, not verified. Measured: GitHub quota 145 of 15000 used at 15:13 CST; static callers merge.py, ci_wake.py, guard.py, ci-alarm. Back-off parked by owner item 794 c, so only the first and last touch code on main. Notes: (1) merge.py pace under-flags about 3x; (2) ci_wake.py: an unreadable header ends a spell; (3) quota_pause has no deadline check; (4) ci_wake.py host split \">2\" vs \"==3\"; (5) a failed read drops 403 headers; (6) one stderr line per low reply in the guard; (7) nothing pins that a low PUT reply arms the next call; (8) a PUT's own rate-limit wait resends without a BLOCKED re-read (the lane says the same on main). The notes file itself, docs/debts/notes.md, lives on main: a lane writes it, not triage.",
+  "paths_on_main": [
+   "docs/debts/notes.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "guard-gh-auth-token-no-rule",
+  "src": "note",
+  "text": "- guard-gh-auth-token-no-rule: No rule in hooks/guard.py refuses `gh auth token`, so a Bash call can print the owner's gh token into the transcript. The gh-login-switch rule (hooks/question_form.py) only requires `gh auth switch` in waiting-page task commands. From code reading, unprobed. Pre-existing; no incident has happened. Related, not the same: token-read-accepted-risk (docs/debts/notes.md) covers reads of the hook-token state folder. Source: PR 4308 round 1 review, 2026-12-04. Seen: 2026-12-04 x1",
+  "paths_on_main": [
+   "docs/debts/notes.md",
+   "hooks/guard.py",
+   "hooks/question_form.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

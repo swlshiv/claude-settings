@@ -1,0 +1,126 @@
+[
+ {
+  "id": "wrappers-docstring-clause-gone",
+  "src": "note",
+  "text": "- wrappers-docstring-clause-gone: The docstring of wrapper_entry (hooks/test_wrappers.py around :869-874) no longer says \"no other entry may run the script\". The commit that added the word lookup (5ab175726c) dropped it. The clause still holds when word is None: the length test at :886 rejects any extra entry that runs the script. With a word, entries of other words are filtered out first, so the clause would be false there, and the docstring now says those entries are not counted. Harm: a reader who sees the clause gone may take the length test for dead code and remove it. Read from code. Seen: 2026-12-06 x1",
+  "paths_on_main": [
+   "hooks/test_wrappers.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2294",
+  "src": "old",
+  "text": "- red-run-commit-unstage-false-refusal: the commit-time read takes test lines from the index at hook time, so `git reset -q hooks/test_x.py && git commit -m docs` is refused though the commit adds no test line, and the refusal says \"re-run with the trailer in -m\", not \"split the call\". Limit in decision `red-run-trailer-on-test-commits`; unprobed (reviewer could not probe a text naming git).",
+  "paths_on_main": [],
+  "paths_missing": [
+   "hooks/test_x.py"
+  ],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1553",
+  "src": "old",
+  "text": "- reviewer-no-session-tools-indented-tools-list: a `tools:` list wrapped onto indented lines that name mcp__claude-code-remote passes, because `unread_list` does not flag indented continuations (lint/check_agent_models.py session_tools_problem; hooks/tool_lists_test.py unread_list).",
+  "paths_on_main": [
+   "hooks/tool_lists_test.py",
+   "lint/check_agent_models.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L573",
+  "src": "old",
+  "text": "- sweep-failed-fetch-stale-reap: when the SessionEnd fetch fails with time left, decide_branch still reaps on the stale on-remote read, as on main and as janitor/GUIDE.md documents (janitor/sweep.py _fetch_prune). Decision: when-a-worktree-may-be-removed Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [
+   "janitor/GUIDE.md",
+   "janitor/sweep.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1358",
+  "src": "old",
+  "text": "- agent-end-drop-stderr-unread: when the `state/` folder cannot be written, or the disk is full, `log()` (janitor/agent_end_reap.py) cannot append to the drops file either. Only stderr reports the drop. Whether the harness keeps a SubagentStop hook's stderr where a reader can open it is unmeasured. Decision: guard-log-read-weekly. Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [
+   "janitor/agent_end_reap.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L523",
+  "src": "old",
+  "text": "- build-keep-repeats-worktree-checks: `build_keep` (janitor/agent_end_reap.py) repeats the lock, session and process checks of `sweep.decide_worktree` with one changed lock policy, so the two can drift. Decision: build-dirs-reaped-at-agent-end Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [
+   "janitor/agent_end_reap.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L524",
+  "src": "old",
+  "text": "- all-cwds-drops-refused-pids: `all_cwds` (janitor/agent_end_reap.py) drops a pid whose cwd read is refused (Windows PEB, another user), so a build there is invisible to the build check; keeping on it would keep every tree forever. Decision: build-dirs-reaped-at-agent-end Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [
+   "janitor/agent_end_reap.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "build-keep-reread-no-mutant",
+  "src": "note",
+  "text": "- build-keep-reread-no-mutant: No mutant row targets the re-read keep at janitor/agent_end_reap.py:622, on any platform. janitor/test_sweep.py covers the behaviour, so the gap is in mutation coverage only. On main; no PR head. Seen: 2026-12-03 x1",
+  "paths_on_main": [
+   "janitor/agent_end_reap.py",
+   "janitor/test_sweep.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "build-keep-scan-before-rename",
+  "src": "note",
+  "text": "- build-keep-scan-before-rename: In `build_keep` in `janitor/agent_end_reap.py`, the process read is followed by a scan of the cwds before the caller renames the folder, as on main. This head adds a fresh second read and scan when the process table is shared. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "janitor/agent_end_reap.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1887",
+  "src": "old",
+  "text": "- script-file-unknown-join-false-alarm: `python3 janitor/mutate_sweep.py` is refused, because python leaves an unknown first piece of `os.path.join(param,'test_sweep.py')` out, as it does `sys.argv[1]` and `tmp_path/'tests'`. Node judges it as nothing. 1 of 322 repo scripts. A debt if a builder is blocked on it. Decision: builders-cannot-edit-tests.",
+  "paths_on_main": [
+   "janitor/mutate_sweep.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2222",
+  "src": "old",
+  "text": "- mutate-sweep-excluded-no-reason: `janitor/mutate_sweep.py` is not matched by `MUTATE_TEST_FILE` in merge/merge.py, and the decision names the exclusion with no reason. (PR 3413 round 1)",
+  "paths_on_main": [
+   "janitor/mutate_sweep.py",
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L333",
+  "src": "old",
+  "text": "- sweep-anchor-first-match: mutate_sweep apply path replaces the first anchor match, so a second copy in one file passes silently (janitor/mutate_sweep.py) Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [
+   "janitor/mutate_sweep.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

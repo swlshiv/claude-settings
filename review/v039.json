@@ -1,0 +1,14 @@
+[
+{"id":"L25","verdict":"keep","evidence":"origin/main hooks/guard_frozen.py _py_paths has no JoinedStr case; ran builder_shell_test_hit on open(f'tests/..') in -c and heredoc: no hit, literal control hits."},
+{"id":"L27","verdict":"keep","evidence":"origin/main guard_frozen.py _py_paths reads joinpath only when protected; ran builder_shell_test_hit: joinpath, 'a'+'b', dd of=, sort -o, touch of tests/ path all no hit."},
+{"id":"L275","verdict":"delete","evidence":"Ran frozen_shell_hit on origin/main guard_frozen.py: echo \"$( echo a > settings.json)\" and CLAUDE.md hit; hook path hits with ')' glued, still refused. Gap closed."},
+{"id":"L277","verdict":"keep","evidence":"origin/main guard_frozen.py writes_to has no --file flag read (comment ~l.805 lists git config --file as residual gap); ran frozen_shell_hit and builder hit: no hit."},
+{"id":"L278","verdict":"keep","evidence":"origin/main guard_frozen.py writes_to; comment ~l.805 lists git diff --output=P as residual gap; ran frozen_shell_hit and builder_shell_test_hit: no hit."},
+{"id":"L281","verdict":"keep","evidence":"origin/main guard_frozen.py writes_to: _SORT_OUTPUT counts only when protected=True; ran frozen_shell_hit and builder_shell_test_hit on sort -o P: no hit."},
+{"id":"L282","verdict":"delete","evidence":"Ran frozen_shell_hit on origin/main guard_frozen.py: (echo a > P) and ( echo a > P ) hit for settings.json, CLAUDE.md, hooks/guard.py; builder test path also hits. Gap closed."},
+{"id":"L29","verdict":"keep","evidence":"origin/main guard_frozen.py writes_to reads only sed -i, not sed w; ran frozen_shell_hit and builder_shell_test_hit on sed -n 'w P' x: no hit."},
+{"id":"L30","verdict":"keep","evidence":"origin/main guard_frozen.py writes_to has no --basetemp read; ran frozen_shell_hit and builder_shell_test_hit on pytest --basetemp=P: no hit."},
+{"id":"L35","verdict":"keep","evidence":"origin/main guard.py rule 8 uses shell_write_hit(raw,cwd,is_settings_file); ran it on python -c and heredoc writes of settings.json with the cap key: no path hit; echo control hits."},
+{"id":"L355","verdict":"keep","evidence":"origin/main guard_frozen.py frozen_shell_hit calls _shell_write_hit without follow_cd; ran cd <hooks dir> && cp <frozen abs> rel and cd && cp /tmp/x guard.py: no hit."},
+{"id":"L356","verdict":"keep","evidence":"origin/main guard_frozen.py _holds_frozen/is_frozen; ran frozen_shell_hit on cp -r /tmp/hooks ~/.claude/ and cp -r .../lint ~/.claude/: no hit."}
+]

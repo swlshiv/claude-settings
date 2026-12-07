@@ -1,0 +1,6 @@
+[
+ {"id":"L333","final":"delete","reason":"Refute failed: lint/check_mutant_anchors.py sweep_findings fails any sweep anchor found 0 or 2+ times (find_anchor, mutate_shared.py:165-186); runs in checks.yml:612."},
+ {"id":"L524","final":"keep","reason":"agent_end_reap.py all_cwds filters None cwds from refused reads; evidence holds."},
+ {"id":"L2222","final":"keep","reason":"merge.py MUTATE_TEST_FILE matches hooks/mutate_* only; decision lanes-run-no-full-ci-job.md states exclusion with no reason; evidence holds."},
+ {"id":"L2294","final":"keep","reason":"red-run-trailer-on-test-commits.md still lists unstage-first as a false refusal ('split the call'); guard_merge.py:1571 remedy text matches."}
+]

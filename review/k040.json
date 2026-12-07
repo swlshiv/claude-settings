@@ -1,0 +1,7 @@
+[
+ {"id":"L469","final":"delete","reason":"Re-probed origin/main hooks: shell_write_hit with is_settings_file returns the spaced settings path for double- and single-quoted cat redirects. Fixed."},
+ {"id":"loop-while-until-dead","final":"delete","reason":"_LOOP_OPENERS exists nowhere on main but the note; guard_frozen.py has no done handling; guard_core.py l.1790-1795 pushes while/until and pops on done."},
+ {"id":"L667","final":"keep","reason":"guard_frozen._copy_reads l.1003-1050 calls predicate(target, cwd) with no verb, so the cp-in-RED_RUN_ROOT_VERBS carve-out (guard_checkout.py l.631,733) is unseen. Holds."},
+ {"id":"js-hit-comment-writes","final":"keep","reason":"guard_frozen._js_hit l.2161 reads the raw body with _JS_ONE regexes; no comment strip seen. Holds."},
+ {"id":"guard-frozen-names-home","final":"keep","reason":"install.sh l.162 and s21893-hook-bypass.py l.29 still name guard_frozen as keeper of LIVE_PIN_SUFFIX; it imports it from shared_names.py l.17 (guard_frozen l.103). Holds."}
+]

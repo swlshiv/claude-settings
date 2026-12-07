@@ -1,0 +1,6 @@
+[
+ {"id":"L1405","final":"delete","reason":"Refuted nothing: page.html answerLine (2839) reads savedOf/eff only; no .stands read anywhere, itemFields marks stands inert (1100). Claimed mechanism gone."},
+ {"id":"L652","final":"keep","reason":"page.html capFit (3531) runs via fitFrame callback and ResizeObserver on dTitle (3499); font swap with no box change fires neither. Holds."},
+ {"id":"L647","final":"keep","reason":"page.html designsOf (1761) uses it.designs as written; comment at 1760 says an option naming a missing design warns. Holds."},
+ {"id":"L654","final":"keep","reason":"page.html 3534 sets dPos only in showDesign; the sole resize listener (4280) handles plan rows, never dPos. Holds."}
+]

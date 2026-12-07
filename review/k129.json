@@ -1,0 +1,5 @@
+[
+{"id":"brief-from-step-title-vs-scope","final":"keep","reason":"Checked docs/decisions/lane-brief-from-step.md: title says every agent brief; Scope still excludes refuter and blind designers. Mismatch holds."},
+{"id":"brief-merge-route-test-author","final":"keep","reason":"Checked skills/project-ops/templates/brief.md: no line routing a test+product merge conflict to one test-author. Gap holds."},
+{"id":"brief-names-every-reader","final":"keep","reason":"Checked brief.md Done-check section: only {{check}} and a lane line; nothing requires naming every reader test file. Gap holds."}
+]

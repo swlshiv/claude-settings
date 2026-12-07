@@ -1,0 +1,14 @@
+[
+{"id":"agent-rewrite-resets-ranges","verdict":"keep","evidence":"docs/decisions/precompact-handoff.md rule 3 'Agent rewrite' and line 59 'One whole read after the rewrite' (hooks/reread_check.py agent_rewrite): behaviour still as the note says."},
+{"id":"agent-row-picks-755-756","verdict":"delete-obsolete","evidence":"docs/decisions/agent-model-cap.md table now sets builder sonnet high, designer opus high; the agent rows no longer wait on picks 755/756, so the note's wait is moot."},
+{"id":"agent-scratch-rule-edges","verdict":"keep","evidence":"hooks/guard.py _FAMILY_MODULES comment 'imports only earlier families' still sits above a list holding guard_agent_tree_scratch; docs/decisions/agent-tree-scratch.md line 22 confirms mv passes."},
+{"id":"agent-worktree-refused","verdict":"unsure","evidence":"Could not find the step 'agent-worktree-add-in-tool-dir' on main; lanes-start-in-tool-worktrees.md covers worktree add but not whether an agent's own checkout is now possible."},
+{"id":"agents-html-comments-unmeasured","verdict":"keep","evidence":"git grep on main for HTML comment handling in agents/*.md finds no measurement record; only docs/notes/agents-html-comments-unmeasured.md itself says it."},
+{"id":"alarm-window-shorter-in-flight","verdict":"keep","evidence":"actions/ci-alarm/alarm.sh line 16-18 fetches in-flight runs with no --status and --limit 100, as the note says."},
+{"id":"L11","verdict":"unsure","evidence":"Note carries 'Until: 2026-11-23' (past); grep of hooks and lint on main for the python wrapper alias skip found no matching code, so the claim could not be checked."},
+{"id":"L2291","verdict":"keep","evidence":"docs/decisions/child-cites-not-copies.md 'Not mechanized' lists a deleted citing sentence demanding nothing (lint/compliance_probes.py probe_aligned); gap still open."},
+{"id":"L2292","verdict":"keep","evidence":"docs/decisions/child-cites-not-copies.md 'Not mechanized' says a sentence matching another base sentence counts as unchanged; still the rule."},
+{"id":"L2288","verdict":"unsure","evidence":"child-cites-not-copies.md says a moved sentence with kept text is no change, which may contradict the rename claim; I did not read lint/compliance_probes.py to settle it."},
+{"id":"L2289","verdict":"keep","evidence":"child-cites-not-copies.md line 43 says a re-run reads the old body; note says re-run after main moved is unprobed; no probe on main found."},
+{"id":"L2290","verdict":"unsure","evidence":"child-cites-not-copies.md line 41 describes same-line edits and error naming 'first line of each sentence'; did not read probe_aligned to check same file:line output."}
+]

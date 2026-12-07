@@ -1,0 +1,123 @@
+[
+ {
+  "id": "L325",
+  "src": "old",
+  "text": "- stash-read-to-run-race: a session that dirties the tree or pushes an entry between the guard's read and the run is not covered (hooks/guard_shared_tree.py) Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [
+   "hooks/guard_shared_tree.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L345",
+  "src": "old",
+  "text": "- unknown-stash-word-tree-only: a future git stash action that takes an entry would pass over a clean tree (hooks/guard_shared_tree.py) Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "hooks/guard_shared_tree.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1545",
+  "src": "old",
+  "text": "- live-stream-reads-first-as-follow: `live_stream_hit` reads the word `-First` after `tail` as the follow flag `-F`, so a prose line in a `python3 -` heredoc was refused (seen 2026-11-07 by lane bg-tail-loses-verdict) (hooks/guard_stream.py)",
+  "paths_on_main": [
+   "hooks/guard_stream.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1547",
+  "src": "old",
+  "text": "- check-tail-pipe-at-line-end: a pipe at a line end with `tail` on the next line passes, and `narrated_tail_hit` has the same limit (hooks/guard_stream.py). Decision: background-check-through-verdict",
+  "paths_on_main": [
+   "hooks/guard_stream.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1548",
+  "src": "old",
+  "text": "- check-tail-no-nested-read: no nested read, so `bash -c '... | tail'`, and `{ ...; } | tail` both pass (hooks/guard_stream.py). `python3 bin/ci-job ... | tail` is now refused in the background. Decision: background-check-through-verdict",
+  "paths_on_main": [
+   "hooks/guard_stream.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1549",
+  "src": "old",
+  "text": "- check-tail-uv-flag-value: `uv run --with verdict pytest | tail` and `uv run --project verdict pytest | tail` are refused, because `_verdict_pipe_in` (hooks/guard_stream.py) keeps the flag values of `uv run` in its reach, so `verdict` there counts as a verdict stage. That is a false alarm: main passes both, since its reach stops at `uv`. Decision: background-check-through-verdict. Fix: none \u2014 no package or directory named verdict exists, so Claude does not write these forms. Until: 2026-11-21",
+  "paths_on_main": [
+   "hooks/guard_stream.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1550",
+  "src": "old",
+  "text": "- narrated-tail-no-uv: `uv run merge --confirm | tail` passes, because the narrated rule (`live-stream`, `narrated_tail_hit`) reads through `uv run` only when the script path is spelled out: `uv run merge/merge.py --confirm | tail` is refused, and the bare `merge` word after `uv run` is not read (hooks/guard_stream.py). Decision: background-check-through-verdict",
+  "paths_on_main": [
+   "hooks/guard_stream.py",
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L1640",
+  "src": "old",
+  "text": "- verdict-pipe-lookup-redirect: `command -v verdict 2>/dev/null | head` is refused, because a redirect token hides the lookup from `_is_lookup` (hooks/guard_stream.py `verdict_pipe_hit`). Decision: verdict-pipe-refused.",
+  "paths_on_main": [
+   "hooks/guard_stream.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1641",
+  "src": "old",
+  "text": "- verdict-pipe-paren-unpinned: no case or mutant pins the glued-paren read that refuses `(verdict x | tail)` (hooks/guard_stream.py `verdict_pipe_hit`). Decision: verdict-pipe-refused.",
+  "paths_on_main": [
+   "hooks/guard_stream.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1714",
+  "src": "old",
+  "text": "- waiter-clock-unescaped-op: an unescaped `>` or `<` inside `[ ]` passes as an order, because shlex drops the backslash. The shell reads a redirect, so the loop ends at once and writes a stray file (hooks/guard_stream.py `clock_test`).",
+  "paths_on_main": [
+   "hooks/guard_stream.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L225",
+  "src": "old",
+  "text": "- pr-checks-watch-unmeasured: gh pr checks --watch is allowed in background with unmeasured API cost; wrapped and captured gh run watch forms are unread (hooks/guard_stream.py) Fix: none \u2014 owner decides (decision agents-wait-with-monitor). Until: 2026-11-22",
+  "paths_on_main": [
+   "hooks/guard_stream.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L329",
+  "src": "old",
+  "text": "- stream-guard-quadratic: the stream guard slices the word list per bare word; a 20,000-word segment takes 8.2 s (hooks/guard_stream.py) Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [
+   "hooks/guard_stream.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

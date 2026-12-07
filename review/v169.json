@@ -1,0 +1,14 @@
+[
+{"id":"L490","verdict":"keep","evidence":"docs/decisions/agent-model-cap.md skill rows (ios-apps, roadmap, waiting-page) say 'no model pin; runs on the caller's model', guard 'none'. Gap still stands."},
+{"id":"L491","verdict":"unsure","evidence":"agent-model-cap.md:64,207 still show start_session unjudged, but hooks/guard_model_cap.py:238 now names a 'Workflow cap'; could not confirm Workflow agent() above Sonnet is still unguarded."},
+{"id":"L185","verdict":"keep","evidence":"hooks/reply_judge.py:149 REPLY_MAX=12000 comment says '(unmeasured)'; hooks/decision_watch.py:130 PROMPT_MAX_LEN=20000 clips at :958. No token-dense measure found."},
+{"id":"L1429","verdict":"keep","evidence":"lint/check_agent_models.py:58 MODEL_SLOT = r'<model>|the model (word-bounded)' still matches any 'the model'; :62 SOURCE_PHRASE single-line regex. Looseness remains."},
+{"id":"model-stop-guard-step-name-fa","verdict":"unsure","evidence":"Searched hooks/ (guard_model_cap.py, report_guard refs, call_judge.py) for a Stop guard reading 'review' in a step name; found no match, could not locate the guard to check."},
+{"id":"model-table-one-home-nits","verdict":"unsure","evidence":"Part 3 still true: agent-model-cap.md:273 says 'a fix check'. Part 1 (hold-unsafe line 28 has no model record) true on main. merge.py:264 comment has moved; part 2 not checkable."},
+{"id":"L188","verdict":"keep","evidence":"settings.json extraKnownMarketplaces still loads claude-settings via github source plus autoUpdate; load timing is a Claude Code behaviour, unchanged; needs the Mac to test."},
+{"id":"L189","verdict":"keep","evidence":"settings.json:627-634 claude-settings marketplace has source github swlshiv/claude-settings, no ref key, autoUpdate true. (Only claude-code-plugins carries ref v2.1.311.)"},
+{"id":"L190","verdict":"keep","evidence":".tool-versions on main lists only python 3.15 and git 2.56, no node; checks.yml runs 'node --test' (lines 551, 2089) with no node-version pin found."},
+{"id":"L191","verdict":"keep","evidence":"settings.json:634 claude-settings entry has autoUpdate true; no measurement record of refresh cadence found in docs/ on main."},
+{"id":"monitor-url-without-scheme","verdict":"keep","evidence":"hooks/stall_watch.py:1641 PR_FULL_URL = r'https?://([^/[ws]]+)/...pull/N' still requires a scheme for set_monitor (APP_TOOLS line 1518)."},
+{"id":"mrml-head-is-newest-run","verdict":"keep","evidence":"docs/decisions/dispatch-not-on-pr-head.md:34 says judge_runs keeps the newest run per workflow (merge/merge.py:1995); merge.py:2164 words base's head as the run's own commit."}
+]

@@ -1,0 +1,128 @@
+[
+ {
+  "id": "merge-value-flags-dead-r",
+  "src": "note",
+  "text": "- merge-value-flags-dead-r: hooks/guard_merge.py MERGE_VALUE_FLAGS: \"-R\" and \"--repo\" are now unreachable in merge_call_of. Dead entries, no verdict effect.",
+  "paths_on_main": [
+   "hooks/guard_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "multi-name-lease-dead-pid",
+  "src": "note",
+  "text": "- multi-name-lease-dead-pid: hooks/guard_merge.py:2940-2950, `_lease_proves` multi-name branch, checks `not record.released` but not `lease.live` (hooks/lease.py:245), so a dead-pid lease reads held for the standing hats and free for a single name (`lease.holds`, hooks/lease.py:266). Reach needs a hat lease with a pid. `merge --ready` has no role check in merge/merge.py, so the guard is its only role check. Not fixed here: a nit with rare reach. Cites ruling 992a and option 96b. Seen: 2026-12-06 x1",
+  "paths_on_main": [
+   "hooks/guard_merge.py",
+   "hooks/lease.py",
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "prior-work-none-paren-no-claim",
+  "src": "note",
+  "text": "- prior-work-none-paren-no-claim: F16. A line `none found (x) for widgetzeta` is a none, since `prior_work_lines` (hooks/guard_merge.py) cuts the group before it tests the kind. `none_claim` does not cut it, and `NONE_FOR_RE` in lint/search_claims.py needs `found for` at once, so it returns no claim. `_none_unbacked` then reads no claim as unbacked, and `_prior_work_verdict` refuses the line, so a search for the word is never checked. Probe: the claim is None for `(x)` and for `(checked)`. Fix: cut the group in `none_claim` too, and pin the case. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "hooks/guard_merge.py",
+   "lint/search_claims.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "prior-work-none-paren-words",
+  "src": "note",
+  "text": "- prior-work-none-paren-words: F15. Decision spawn-searches-existing-builds, line 10, says the none's words end at a parenthesis or an em dash. The code cuts only the group. `none_claim` in lint/search_claims.py runs `_PRIOR_WORK_QUALIFIER` (hooks/guard_merge.py) and keeps the words after it, and only an em dash ends them. Probe: `none found for widgetzeta (checked open PRs) and gadgetq` claims both terms. Two directions, one pick. (a) Keep the code's cut: rewrite decision line 10 to say the group is cut and the later words stay. (b) End the words at a parenthesis: change `none_claim` to match the decision. The pick comes with its code follow-up, after a refuter reads this note. No code change in this PR. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "hooks/guard_merge.py",
+   "lint/search_claims.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "prior-work-one-level-cut",
+  "src": "note",
+  "text": "- prior-work-one-level-cut: F11. `_PRIOR_WORK_QUALIFIER` (hooks/guard_merge.py line 4016) cuts one level only: a group may not hold a parenthesis. `none (checked (open) PRs)` and `n/a (new (area))` read as named, so they pass with no read. Probe at a29a664ee confirmed both. `n/a (see #3560)` reads empty and is refused. The coordinator marks that as intended, so it is not a defect here. Fix: cut groups until none remain, in `prior_work_lines` (line 4034). Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "hooks/guard_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "refusal-cites-older-record",
+  "src": "note",
+  "text": "- refusal-cites-older-record: the printed reasons for the bare merge, push to main, forced push and shared-tree discard cite decision `guard-remedy-not-to-owner` (the Stop-check record), but hook-guard verdicts now live in decision `guards-never-ask`. Cites: hooks/guard_merge.py:319; hooks/guard_push_delete.py:1699, :1707, :1732, :1739; hooks/guard_shared_tree.py:818, :895. Seen: 2026-11-23 x1. Code edit, not built: repoint these cites at `guards-never-ask`.",
+  "paths_on_main": [
+   "hooks/guard_merge.py",
+   "hooks/guard_push_delete.py",
+   "hooks/guard_shared_tree.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "review-log-post-check",
+  "src": "note",
+  "text": "- review-log-post-check: notes: (a) REASON_MAY_NAME[\"pr-review-record\"] = (\"haiku\",) exempts the whole rule, not only the echoed line. (b) The comment at hooks/guard_merge.py:333 still calls parse_review the one home.",
+  "paths_on_main": [
+   "hooks/guard_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "stamp-refusal-three-fixes",
+  "src": "note",
+  "text": "- stamp-refusal-three-fixes: the stamp refusal names three fixes, not two (STAMP_REASON in hooks/guard_merge.py). Decision: local-time-central.",
+  "paths_on_main": [
+   "hooks/guard_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "triage-push-reads-cwd-lease",
+  "src": "note",
+  "text": "- triage-push-reads-cwd-lease: hooks/guard_merge.py:3117-3121, `proof_root`, reads the lease at cwd's checkout (`_checkout_top(cwd)`) when a cloud session's push folder is unread, not at the push target. So a push to another repo's roadmap through an unread path passes for a triage lease holder of the cwd repo. No regression against main, which allowed the same act for any tagged triage session. Seen: 2026-12-06 x1",
+  "paths_on_main": [
+   "hooks/guard_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "unknown-pin-push-warn-untested",
+  "src": "note",
+  "text": "- unknown-pin-push-warn-untested: no test reads the stderr line a push prints under an unknown pin (READY_PUSH_PIN_WARNING, hooks/guard_merge.py). When the pull request list read failed, the line still says the push was judged as under the protection pin, though the push was allowed unchecked. Review finding F9. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "hooks/guard_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "unknown-pin-remedy-typo",
+  "src": "note",
+  "text": "- unknown-pin-remedy-typo: the unknown-pin refusal (MERGE_CHECK_UNKNOWN_PIN_REASON, hooks/guard_merge.py) offers only two steps: wait for a tool that pins the string, or land its reader. A mistyped string in the repo's own stamp is also a cause, and no step names it. Review finding F10. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "hooks/guard_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L220",
+  "src": "old",
+  "text": "- pointer-detach-false-alarm: the pointer guard refuses checkout --detach main though session_start counts that state as on main (hooks/guard_pointer.py)",
+  "paths_on_main": [
+   "hooks/guard_pointer.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ }
+]

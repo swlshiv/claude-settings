@@ -1,0 +1,124 @@
+[
+ {
+  "id": "L1954",
+  "src": "old",
+  "text": "- build-late-append-symlink-windows: `build_late_append` in `hooks/test_guard.py` still symlinks, so its check skips on Windows. `run_cases` in the same file calls each log check with no try, so any other OSError kills a shard. Found in PR 2635. Decision: roles-findings-are-debts-or-notes.",
+  "paths_on_main": [
+   "hooks/test_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1956",
+  "src": "old",
+  "text": "- load-sections-skips-non-py-silently: `load_sections` in `hooks/test_guard.py` skips non-.py files with no message. Found in PR 2635. Decision: roles-findings-are-debts-or-notes.",
+  "paths_on_main": [
+   "hooks/test_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2061",
+  "src": "old",
+  "text": "- mac-slice-reach-unmeasured: hooks/test_guard.py MACOS_REACH picks families by hand. The shared-tree family may reach `_process_start_ms` through worktree_remove_subject (guard_shared_tree.py:505) but its row names only kill and branch-worktree. A missing family only narrows the macOS slice. `_platform_truth` returns None for `sys.platform == \"darwin\" and os.x()`, so that arm is missed with no message. Found in R61 review round 2. Decision: roles-findings-are-debts-or-notes.",
+  "paths_on_main": [
+   "hooks/test_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2200",
+  "src": "old",
+  "text": "- load-brake-cost-unpinned: the load brake's record names family `load-brake` in hooks/test_guard.py for its read counts. This lane did not confirm that the family pins them. Decision: machine-load-brake.",
+  "paths_on_main": [
+   "hooks/test_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2214",
+  "src": "old",
+  "text": "- debt-retire-full-suite-hang: a debt Retire that names the full hooks/test_guard.py suite makes the ready step's debt-close check run the whole suite. The check runs it in a bare temp tree under TIMEOUT 1800 in lint/check_debt_retire.py, so a close reads unknown or hangs. Decision: debt-close-runs-retire (a debt close runs its Retire check). Fix: step:ready-step-hang-no-timeout, a shared step for triage. Until: 2026-11-28",
+  "paths_on_main": [
+   "hooks/test_guard.py",
+   "lint/check_debt_retire.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L229",
+  "src": "old",
+  "text": "- ps-curly-unfrozen-unpinned: no test pins an allow for curly-quoted PowerShell text aimed at an unfrozen path, such as `Set-Content -Path \u201cnotes.txt\u201d -Value \u201chello\u201d`, which main allows; the only curly-quoted PowerShell pins deny a frozen write (hooks/test_guard.py, F4 cases).",
+  "paths_on_main": [
+   "hooks/test_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L338",
+  "src": "old",
+  "text": "- test-guard-posix-blocks-no-skip: two platform-only case blocks (nt, darwin) print no SKIP row when dropped (hooks/test_guard.py near lines 2847 and 3167) Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "hooks/test_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L347",
+  "src": "old",
+  "text": "- win-slice-hides-skip-rows: nine guard cases skip on Windows but are outside the Windows slice. Before R62, a Windows PR run ran only the slice and showed one SKIP row. Since R62 a ready PR runs the full shards, which show the skip rows too (hooks/test_guard.py). Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "hooks/test_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L555",
+  "src": "old",
+  "text": "- guard-family-twin-elsewhere: five duplicate cases cut in known-cuts-tests keep their twin in another GUARD_FAMILY (wsl and push-delete twins sit in stream; ask-alone twins sit in shared-tree and push-delete). A run of one of those families alone skips those inputs; the full suite and CI keep them. The delete-scanner ALLOW header in hooks/test_guard.py still says it holds the same constructs, but its lone-apostrophe case now lives in stream. Decision: none Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "hooks/test_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L596",
+  "src": "old",
+  "text": "- test-guard-root-predates-standard: hooks/test_guard.py keeps its own run folder and sweep, a second copy of lint/_test_temp.py. Move it onto lint/_test_temp.py when a lane touches it. Decision: test-temp-standard Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [
+   "hooks/test_guard.py",
+   "lint/_test_temp.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L660",
+  "src": "old",
+  "text": "- port-question-cwd-untested: no guard case runs a trailing-slash url, a subfolder cwd or a worktree cwd, though the code handles each (hooks/test_guard.py port-question) Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [
+   "hooks/test_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L783",
+  "src": "old",
+  "text": "- wp-field-list-arbiter-unpinned: no test pins `arbiter` or `ruled` in the itemFields block (hooks/test_guard.py IF_REQUIRED, page.test.mjs field check), and the ruling card never warns on an unknown field. Decision: item-field-rendered. Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [
+   "hooks/test_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

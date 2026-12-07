@@ -1,0 +1,14 @@
+[
+{"id":"L406","verdict":"keep","evidence":"hooks/local_time.py line() prints the Local time line as plain hook text (l.105-107); no check forces the model to use it. Rare and harmless; still true."},
+{"id":"L407","verdict":"keep","evidence":"hooks/local_time.py clock() (l.84) is read once at hook run, so the stamp is fixed at prompt send or agent start. Unchanged."},
+{"id":"L80","verdict":"keep","evidence":"hooks/local_time.py l.260 appends the inbox with open(inbox,'ab') and no lock; no Windows stress run or fix found on main."},
+{"id":"cwd-gone-hook-start-unmeasured","verdict":"keep","evidence":"docs/decisions/an-agent-outside-its-home-tree-must-stop.md still says 'Unmeasured: whether the harness starts the hook' when the folder is gone; docs/notes copy unchanged."},
+{"id":"glossary-held-model-names","verdict":"keep","evidence":"hooks/override.py l.227,273 still say 'Opus override' file; hooks/local_time.py prints 'Model override:' (l.173,179); GLOSSARY.md l.63 names it 'held model'. Three names remain."},
+{"id":"local-time-120-cut-stderr-only","verdict":"keep","evidence":"hooks/local_time.py l.523 stderr print cuts to [:120], copying the cut at l.512 (line numbers drifted from 459/448); both still present."},
+{"id":"local-time-prompt-remedy-last","verdict":"keep","evidence":"hooks/local_time.py not_saved() l.270-272 still formats 'Feedback capture: this %s was not saved (%s). %s' with NOT_SAVED_REMEDY last."},
+{"id":"L1771","verdict":"keep","evidence":"hooks/mail.py l.393 comment still reads 'or a bug'; GLOSSARY.md l.47 lists 'bug' as the avoided word for 'defect'."},
+{"id":"L1773","verdict":"keep","evidence":"hooks/mail.py l.34 SAFE = re.compile(r'^...$') and safe() l.53 uses SAFE.match, not fullmatch, so one trailing newline passes."},
+{"id":"L1774","verdict":"keep","evidence":"hooks/mail.py fetch() l.175 fetches into the one cache_path(env) with a '+ref:ref' refspec; shared cache unchanged, so a ref lock can still give one false result."},
+{"id":"L1775","verdict":"keep","evidence":"hooks/mail.py push() l.229-236 returns False only for NOT_FF '[rejected]' and raises otherwise; bin/mail l.21 TRIES retries only on that. Timeout after server took ref still unhandled."},
+{"id":"L1776","verdict":"keep","evidence":"hooks/mail.py listing_path() l.354 builds listing-<sha>.json in the cache; grep of mail.py finds no unlink or prune of listing files."}
+]

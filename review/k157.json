@@ -1,0 +1,12 @@
+[
+{"id":"item-542-close-button-ask","final":"delete","reason":"docs/notes/item-542-v2-no-close-button.md on main carries the reworded item and answer; the earlier ask adds no open fact."},
+{"id":"item-606-guard-skill-ask","final":"delete","reason":"docs/notes/item-606-v3-rules-global.md on main carries the retrospective's read and reworded item; the earlier ask adds no open fact."},
+{"id":"item-671-past-ruling-miss","final":"delete","reason":"hooks/call_judge.py item 8 past-ruling check exists; docs/notes/item-671-settled-by-r18.md and withdrawal-missed-r18.md cover the incident."},
+{"id":"item-703-none-of-these","final":"delete","reason":"Triage pick done: CLAUDE.md still holds trust-after-red and guard-needs-incident rules; hooks/call_judge.py:289 is_reask exists."},
+{"id":"item-727-owner-none","final":"delete","reason":"docs/concepts/install-stable.md:34,62 records owner pick a on item 727 at 11:57 CST Nov 15, after this note; Open is stale."},
+{"id":"item-728-owner-none","final":"keep","reason":"First pass cited the coordinator pick, not an owner answer; own-728-b-route-2-only appears only in one note, no ruling store on main found. Unverified."},
+{"id":"item-818-mailbox-path","final":"delete","reason":"docs/concepts/owner-grants.md:40,118 holds owner answer C (own-818-c-owner-edit, 00:21 CST Nov 14); the path plan is answered."},
+{"id":"L1078","final":"keep","reason":"hooks/git_reads.py:638 is_shallow exists; janitor/mutate_sweep.py:373 mutates only a caller, not is_shallow. Claim holds."},
+{"id":"item-542-v2-no-close-button","final":"keep","reason":"skills/waiting-page/SKILL.md:166 shows only Mark read; grep 'close now' over skills, hooks finds no Close now button. Still unbuilt."},
+{"id":"item-606-v3-rules-global","final":"keep","reason":"CLAUDE.md lines 60 and 81 still hold both guard rules; no guard-building skill in skills/. Claim holds."}
+]

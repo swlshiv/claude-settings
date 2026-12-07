@@ -1,0 +1,123 @@
+[
+ {
+  "id": "item-671-settled-by-r18",
+  "src": "note",
+  "text": "- item-671-settled-by-r18: Triage 18:55 CST Nov 12 (coordinator 18:54): item 671 stays closed but is settled the other way. Owner ruling R18 point 5 (Nov 10 16:46-16:57 CST, roadmap/rulings/r18.json; supersedes the relayed-grant decision's sentence on peer message text) admits the checked form Grant: \"<exact words>\" (owner, <time>) covers <act>. The settings.json \"Relayed Grant\" edit goes ahead under R18, with no new item. Gates: #3038 merges whole, and guard relay-grant-words goes red on a paraphrase. The edit then goes to the owner's Windows session by mail. Coordinator doubt: whether \"agreed yes\" at 16:57 covers point 5.",
+  "paths_on_main": [],
+  "paths_missing": [
+   "roadmap/rulings/r18.json"
+  ],
+  "first_pass": "keep"
+ },
+ {
+  "id": "past-ruling-skips-new-steps",
+  "src": "note",
+  "text": "- past-ruling-skips-new-steps: Triage filed step merge-tool-follows-r9 (now done) from a lane's reading of R9 without reading roadmap/rulings/r9.json; the step contradicted the ruling. The past-ruling check reads page items only, not new steps (triage 18:01 CST Nov 12).",
+  "paths_on_main": [],
+  "paths_missing": [
+   "roadmap/rulings/r9.json"
+  ],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2003",
+  "src": "old",
+  "text": "- ruleset-put-drops-bypass: `protect.py` PUT sets the bypass list to the Admin role alone, so any other bypass actor is dropped. `skills/ci-hygiene/snippets.md` says so. Decision: main-branch-protection. Fix: none, since the snippet states it.",
+  "paths_on_main": [
+   "skills/ci-hygiene/snippets.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2167",
+  "src": "old",
+  "text": "- ci-hygiene-slice-text-stale: skills/ci-hygiene/SKILL.md steps 16 and 19 still say a Windows PR runs a slice; since R62 a ready PR runs the full shards behind the draft guard. Found in review round 2 of PR 3302. Decision: roles-findings-are-debts-or-notes.",
+  "paths_on_main": [
+   "skills/ci-hygiene/SKILL.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "ci-hygiene-ready-first-stale",
+  "src": "note",
+  "text": "- ci-hygiene-ready-first-stale: What: skills/ci-hygiene/SKILL.md lines 163 and 185 say a lane runs `merge <pr> --ready` first; #3535 refuses that for a lane-tagged session. Where: skills/ci-hygiene/SKILL.md lines 163 and 185 (as relayed, not read by triage). Decision: unverified. Retire: when the skill text matches what the tool allows a lane.",
+  "paths_on_main": [
+   "skills/ci-hygiene/SKILL.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "ci-hygiene-step4-group-stale",
+  "src": "note",
+  "text": "- ci-hygiene-step4-group-stale: The ci-hygiene skill's step 4 (skills/ci-hygiene/SKILL.md: \"Give each default-branch run its own group.\" and \"Never cancel a run on the default branch.\") conflicts with checks.yml, where main's push runs share one concurrency group (owner ruling, 12:38 CST Nov 25 2026, option a). The snippets.md example also gives a main run its own group. The skill edit is held by the owner. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "skills/ci-hygiene/SKILL.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "mhct-docs-no-whole-ci",
+  "src": "note",
+  "text": "- mhct-docs-no-whole-ci: (#2443) skills/ci-hygiene/SKILL.md and skills/project-ops/templates/brief.md still say lanes run no whole CI job.",
+  "paths_on_main": [
+   "skills/ci-hygiene/SKILL.md",
+   "skills/project-ops/templates/brief.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1678",
+  "src": "old",
+  "text": "- tested-by-t11-narrates-history: the test comments at skills/plain-english-map/tests/tested-by.test.mjs:1306 and :1384 say T11aa and T11af were re-pointed to FAIL at lane pick 2026-11-07 16:38 CST. Their asserts already expect no load (`mustNotLoad`), so the wording narrates history. The block header at :1292 repeats it. Code: PR #1615 (branch map11-anchor-forms). Decision: map-tested-by-line (the tested-by line decision).",
+  "paths_on_main": [
+   "skills/plain-english-map/tests/tested-by.test.mjs"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L2007",
+  "src": "old",
+  "text": "- ruleset-put-adds-admin-bypass: a PUT adds the Admin bypass at ruleset level, so a held ruleset that also carries a pull_request approval rule gets the admin bypass on that rule too (skills/project-ops/scripts/protect.py `ruled_body`, :86; PUT at :136). Decision: main-branch-protection.",
+  "paths_on_main": [
+   "skills/project-ops/scripts/protect.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L773",
+  "src": "old",
+  "text": "- check-handoff-id-letter-prefix: skills/project-ops/scripts/check_handoff.py passes `<URL> A12, B14` and `<URL> #A12`, since its ID pattern needs no word character before the digits. Decision: none. Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "skills/project-ops/scripts/check_handoff.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L774",
+  "src": "old",
+  "text": "- check-handoff-bracket-after-url: skills/project-ops/scripts/check_handoff.py checks brackets only in the first URL, so `<URL> <placeholder>` passes where main refused it. A real home is still named. Decision: none. Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [
+   "skills/project-ops/scripts/check_handoff.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "brief-from-step-timeout-load",
+  "src": "note",
+  "text": "- brief-from-step-timeout-load: `skills/project-ops/tests/test_brief_from_step.py` runs the printer CLI under its own `timeout=60`. Each `mutate_guard.py --tests-for` call takes about 12 s of CPU. Under a 1-minute load of about 92 on the night of Dec 5 2026 (22:10 CST), two cases hit TimeoutExpired. Run alone, they pass (224 s for the pair). A test cap that is flaky under load. It becomes a debt if CI ever hits it. Source: relayed by the Sim Manager session, 2026-12-05 22:16 CST; not rechecked. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "skills/project-ops/tests/test_brief_from_step.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

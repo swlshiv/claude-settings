@@ -1,0 +1,5 @@
+[
+{"id":"L894","final":"keep","reason":"git_reads.py l.1012 sets env LC_ALL=C, l.1027 timegm; mutate_guard.py l.1685-1689 mutant is timeout only; no test outside git_reads sets LC_ALL for it."},
+{"id":"config-reparsed-per-checkout","final":"keep","reason":"git_reads.py l.432 calls _config_names_other_layout per git_dir; l.218-224 reparses common config each call. Still open."},
+{"id":"archive-default-base-local-main","final":"keep","reason":"git_reads.py resolve_default_base l.569 falls back to local main; guard_push_delete.py l.893/1701 reads refs/remotes/<remote>. Gap open."}
+]

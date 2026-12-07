@@ -1,0 +1,8 @@
+[
+{"id":"frozen-loop-body-quadratic","final":"delete","reason":"No _loop_body in origin/main hooks/guard_frozen.py or anywhere but the note; the commit adding it (8ff7c0f4d8) is not an ancestor of main. Nothing quadratic remains."},
+{"id":"glossary-lane-start","final":"delete","reason":"Pure timestamp log of a lane start; states no defect. Slug appears on origin/main only in its own docs/notes file."},
+{"id":"grant-scope-lane-start","final":"delete","reason":"Pure timestamp log of a lane start; states no defect. Slug appears on origin/main only in its own docs/notes file."},
+{"id":"glossary-group-word-repo-flag","final":"keep","reason":"git grep -i 'group word|repo flag' origin/main -- GLOSSARY.md finds nothing; evidence holds."},
+{"id":"glossary-no-ruled-store-row","final":"keep","reason":"No 'ruled store' in GLOSSARY.md; 'entry' only appears as rejected sense in the record row (line 42), no own row. Holds."},
+{"id":"L93","final":"keep","reason":"guard_core.py _run_dir loops split_segments; _split_reading's second reading (contraction as text) still yields extra segments. Not fixed."}
+]

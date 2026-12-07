@@ -1,0 +1,98 @@
+[
+ {
+  "id": "L1405",
+  "src": "old",
+  "text": "- wait-copy-uses-stood-pick: Copy answers on an item answered by its wait that also has `stands` copies the stood pick, not `lastAnswer.choice` (skills/waiting-page/page.html answerLine). Needs a `lastAnswer` that differs from the pick. Decision: none yet. Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1490",
+  "src": "old",
+  "text": "- wait-reads-local-workflows: the required-only wait maps runs to workflow files in the session's checkout, not the PR head. A head that adds the required job to a listed workflow drops that run; an unknown run name still holds. Decision: none. Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L532",
+  "src": "old",
+  "text": "- waiter-loop-flag-spans-command: the loop flag spans the whole command, so a pause after any unrelated loop is refused. a loop with no loop word, such as a PowerShell ForEach with Start-Sleep, is unseen. Decision: agents-wait-with-monitor Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L529",
+  "src": "old",
+  "text": "- waiter-monitor-failures-unmeasured: Unmeasured whether Monitor still errors. reopen on a counted rise of Monitor failures in agent reports, or a waiter count in the guard-log table that does not fall. Decision: agents-wait-with-monitor Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L531",
+  "src": "old",
+  "text": "- waiter-sleep-multi-arg-reads-first: sleep 20 20 reads as 20 s, not 40 s, and passes. an agent may still burn up to 25 s per call on one pause. Decision: agents-wait-with-monitor Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L530",
+  "src": "old",
+  "text": "- waiter-subshell-bodies-unparsed: bash -c bodies and subshells such as (sleep 30) and $(sleep 30) are not parsed. the owner accepted this. Decision: agents-wait-with-monitor Fix: none \u2014 owner decides. Until: 2026-11-24",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L533",
+  "src": "old",
+  "text": "- waiter-watch-false-alarms: echo {sleep}, --watch=false and gh pr checks 5 -R --watch are refused, all false alarms. no test pins --repo o/r, --repo=o/r, -Ro/r or the gh run -R watch list guard. Decision: agents-wait-with-monitor",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L652",
+  "src": "old",
+  "text": "- waiting-cap-font-swap: a web font that swaps in after the viewer opens without changing the title's box leaves the caption state stale until the next fit (skills/waiting-page/page.html capFit) Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L653",
+  "src": "old",
+  "text": "- waiting-cap-left-wide: at 1440 the viewer caption sits left at x=20 while the mockup is centred (skills/waiting-page/page.html .dcap) Fix: none \u2014 owner decides. Until: 2026-11-24",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "waiting-copy-lags-live-page",
+  "src": "note",
+  "text": "- waiting-copy-lags-live-page: the waiting copy lags the live page, so an item closed after the last export passes.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L647",
+  "src": "old",
+  "text": "- waiting-designs-mixed-shape: an item that lists `designs` has its options' `design` slugs ignored, so an option whose slug is not in the list warns \"No picture\" even when its HTML exists (skills/waiting-page/page.html designsOf) Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L654",
+  "src": "old",
+  "text": "- waiting-dpos-stale-form: after a resize, `#dPos` keeps its old form (\"1/3\" or \"1 of 3\") until the next page turn (skills/waiting-page/page.html showDesign) Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

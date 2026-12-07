@@ -1,0 +1,123 @@
+[
+ {
+  "id": "L1440",
+  "src": "old",
+  "text": "- failed-ids-nondict-result-fails-open: a `toolUseResult` that is a string, a list or missing is not read, so a failed send with that shape still counts (lint/_transcript.py `failed_tool_use_ids`). The measured local failure shape is a dict. Decision: session-messages.",
+  "paths_on_main": [
+   "lint/_transcript.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1779",
+  "src": "old",
+  "text": "- transcript-nondict-message: a user record whose `message` is not a dict raises in `failed_tool_use_ids`, and the inbox check then passes whole; real transcripts write dicts (lint/_transcript.py `tool_results`). Decision: session-messages.",
+  "paths_on_main": [
+   "lint/_transcript.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "transcript-blob-skip-case",
+  "src": "note",
+  "text": "- transcript-blob-skip-case: (#2561 round 1) lint/_transcript.py's tool_results blob skip has no named case; ruling_census iter_ask_answers could count a blob copy twice.",
+  "paths_on_main": [
+   "lint/_transcript.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1270",
+  "src": "old",
+  "text": "- all-jobs-passed-child-key-indent-steps: a child workflow whose `steps:` list sits at the key's indent (valid YAML) reads as 0 steps (`step_blocks`, lint/workflow_steps.py), so `child_problems` (lint/all_jobs_passed_rules.py) says the action step is missing. Red only, never a pass. Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [
+   "lint/all_jobs_passed_rules.py",
+   "lint/workflow_steps.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L1271",
+  "src": "old",
+  "text": "- all-jobs-passed-flow-needs-bracket-comment: a multi-line flow `needs: [` with `]` inside a comment on an earlier line cuts the list short (`needs_of`, lint/all_jobs_passed_rules.py) and reports missing jobs. Red only. Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [
+   "lint/all_jobs_passed_rules.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2213",
+  "src": "old",
+  "text": "- child-scope-skips-map-unread: lint/all_jobs_passed_rules.py child_problems does not read a child workflow's scope-skips map, so a named job whose job-level `if` is not a scope skip passes when its flags read \"false\". No child sets the input today.",
+  "paths_on_main": [
+   "lint/all_jobs_passed_rules.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "all-jobs-rules-red-on-main",
+  "src": "note",
+  "text": "- all-jobs-rules-red-on-main: lint/all_jobs_passed_rules.py fails on main 2ac382cc6. No workflow on main runs it, so main CI stays green (run 42522167511, success).",
+  "paths_on_main": [
+   "lint/all_jobs_passed_rules.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L1554",
+  "src": "old",
+  "text": "- reviewer-no-session-tools-duplicate-disallowed: a duplicate `disallowedTools:` key is read first-wins, but YAML keeps the last. Claude Code's reading is unmeasured (lint/check_agent_models.py session_tools_problem).",
+  "paths_on_main": [
+   "lint/check_agent_models.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1555",
+  "src": "old",
+  "text": "- reviewer-no-session-tools-scalar-first-quote: `scalar` cuts at the first closing quote, so `tools: 'Bash', 'mcp__claude-code-remote__create_session'` passes. That line is invalid YAML. Claude Code's reading is unmeasured (lint/check_agent_models.py scalar).",
+  "paths_on_main": [
+   "lint/check_agent_models.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1556",
+  "src": "old",
+  "text": "- reviewer-no-session-tools-star-tools-list: `tools: Bash, mcp__*` passes. The effect of `mcp__*` in `tools` is unmeasured (lint/check_agent_models.py session_tools_problem).",
+  "paths_on_main": [
+   "lint/check_agent_models.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1557",
+  "src": "old",
+  "text": "- reviewer-no-session-tools-fails-closed: the check fails closed, a false alarm, on a wrapped `disallowedTools`, a block-list form, or a block scalar (lint/check_agent_models.py session_tools_problem).",
+  "paths_on_main": [
+   "lint/check_agent_models.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1564",
+  "src": "old",
+  "text": "- reviewer-no-session-tools-star-tools-alone: `tools: *` passes (lint/check_agent_models.py session_tools_problem). The effect of `*` in `tools` is unmeasured.",
+  "paths_on_main": [
+   "lint/check_agent_models.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

@@ -1,0 +1,123 @@
+[
+ {
+  "id": "test-guard-dup-toplevel",
+  "src": "note",
+  "text": "- test-guard-dup-toplevel: hooks/test_guard.py on main 624dcc188 defines _load_git_reads, _mv, FAMILY, TEMP_DIR, OTHER_SESSION, ROLE_RULE, _repo and LOG_CHECKS twice at top level; the later one shadows the earlier, so a case may test the wrong constant. Fix: extend lint/check_hook_dup_names.py to top-level names in test files, then rename or merge each pair.",
+  "paths_on_main": [
+   "hooks/test_guard.py",
+   "lint/check_hook_dup_names.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "test-guard-history-comment",
+  "src": "note",
+  "text": "- test-guard-history-comment: hooks/test_guard.py (~line 28410) has a comment that narrates history (rule building-comments-say-why).",
+  "paths_on_main": [
+   "hooks/test_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "test-guard-reap-second-int",
+  "src": "note",
+  "text": "- test-guard-reap-second-int: The guard test runner's reap (stop_holders in hooks/test_guard.py, the stop step) ignores TERM. A second INT that lands while it ignores TERM skips the later ignores, so a second interrupt during the reap can still leave holders. It takes two interrupts. Found by the PR 4069 (reap hardening) read. Seen: 2026-11-29 x1",
+  "paths_on_main": [
+   "hooks/test_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "twob-pins-other-checkout",
+  "src": "note",
+  "text": "- twob-pins-other-checkout: (#1583) the case \"git -C <holder> checkout -B x ... denies by other-checkout\" in hooks/test_guard.py pins other-checkout's verdict; it goes stale if other-checkout changes.",
+  "paths_on_main": [
+   "hooks/test_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "worktree-home-cd-docstring",
+  "src": "note",
+  "text": "- worktree-home-cd-docstring: stale docstring at hooks/test_guard.py about line 25357 (worktree_home_cd_after_untracked_case). Fix: update the text.",
+  "paths_on_main": [
+   "hooks/test_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "finish-sigkill-no-start-check",
+  "src": "note",
+  "text": "- finish-sigkill-no-start-check: `finish` in hooks/test_guard_beat.py sends SIGKILL to every pid that `holders_alive` lists, with no start-time check. Those pids come from the run's record, its process group and its cwd. `stop_holders` checks the start time first, so a pid that a later process took can be killed here. Seen: 2026-11-28 x1",
+  "paths_on_main": [
+   "hooks/test_guard_beat.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "guard-loader-tamper-roots-edge",
+  "src": "note",
+  "text": "- guard-loader-tamper-roots-edge: In hooks/test_guard_beat.py the `GuardLoaderCache` tamper roots put guard.py's cache path at 245 and 244 characters, at the Windows path edge that the new `GuardLoaderCachePath` pin (margin 24) is meant to keep clear of; a longer user temp name or repo path would make py_compile fail with FileNotFoundError and the guard start fall back to compiling, which shows as a wrong count, not as a path error. Left unchanged by PR 4427. Seen: 2026-12-06 x1",
+  "paths_on_main": [
+   "hooks/test_guard_beat.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "kill-job-leaves-group-members",
+  "src": "note",
+  "text": "- kill-job-leaves-group-members: `kill_job` in hooks/test_guard_beat.py returns once the job's leader exits on TERM, and sends no signal to the job's group then. The group gets SIGKILL only when the leader is still alive after CLEAN_WAIT. `watched_run`'s finally calls `kill_job` only while the job runs, and sweeps nothing after a normal end, so group members the runner did not record can survive. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "hooks/test_guard_beat.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "handoff-host-mutants-alive",
+  "src": "note",
+  "text": "- handoff-host-mutants-alive: the three host cases in `hooks/test_handoff_wave2.py` (`case_look_alike_host_does_not_mark_its_pr_foreign`, `case_host_path_marks_its_pr_foreign`, `case_subdomain_host_marks_its_pr_foreign`) leave two mutants alive. A left boundary of `(?<!\\w)` makes `my-github.com` a hit. Dropping the right boundary makes `github.company` and `github.com-foo` hits. Both only widen the match, so an id is kept needlessly, never dropped. Decision `precompact-handoff`, rule 4 (drop proofs). Seen: 2026-12-02 x1",
+  "paths_on_main": [
+   "hooks/test_handoff_wave2.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1949",
+  "src": "old",
+  "text": "- mirror-refresh-m18-m19-no-mutant-red: hooks/test_install_src.sh caseM18 (failed full-history fetch keeps main) and caseM19 (failed mirrorSha write is logged) pass on the code they pin and have no recorded mutant red: the frozen-path guard refused scratch copies of install.sh with INSTALL_SH_UNDER_TEST. Round 3 reviewed the cheap-path mutant for caseM17 only.",
+  "paths_on_main": [
+   "hooks/test_install_src.sh"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L228",
+  "src": "old",
+  "text": "- prune-symlink-positive-unproven: prune1, prune3, prune5 are proven only where symlink privilege is absent (hooks/test_install_src.sh) Fix: none \u2014 needs a Windows run. Until: 2026-11-25",
+  "paths_on_main": [
+   "hooks/test_install_src.sh"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L865",
+  "src": "old",
+  "text": "- lock1sh-first-holder-unproven: hooks/test_install_src.sh lock1sh does not prove install A took the lock first; under load B can go first and the case passes uncontested. Decision: c95. Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [
+   "hooks/test_install_src.sh"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

@@ -1,0 +1,6 @@
+[
+ {"id":"all-jobs-rules-red-on-main","final":"delete","reason":"Ran all_problems on origin/main checks.yml: []. checks.yml:864 runs lint/test_all_jobs_passed.py. Both claims (fails, no workflow) are false now."},
+ {"id":"L1779","final":"keep","reason":"Confirmed: lint/_transcript.py tool_results does msg=rec.get('message') or {} then msg.get; a truthy non-dict message raises. No guard."},
+ {"id":"L1271","final":"keep","reason":"Confirmed: needs_of flow loop tests '\"]\" in line' on the raw line and does not skip comment lines, so ']' in a comment ends the list early."},
+ {"id":"L1556","final":"keep","reason":"Ran session_tools_problem: 'tools: Bash, mcp__*' passes for designer (keeping role), flagged for others. Narrower than noted but still true there."}
+]

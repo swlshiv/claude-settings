@@ -1,0 +1,133 @@
+[
+ {
+  "id": "line-28-stale-head-only",
+  "src": "note",
+  "text": "- line-28-stale-head-only: 14:50 CST Nov 13, lane report (#3234, head 931c4f508, handed to runner 10, lint PASS): not covered yet: handoff writes and step-note stamps, so step stamp-clock-check-everywhere stays open (new step stamp-clock-handoffs-and-step-notes); docs/decisions/local-time-central.md line 28 is stale (step local-time-central-line-28-stale, docs lane); the record tool takes a record only for the current PR head, so earlier round results at older heads cannot be filed (see review-record-past-head and review-policy-as-data).",
+  "paths_on_main": [
+   "docs/decisions/local-time-central.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "lint-pass-close-replaced-claim",
+  "src": "note",
+  "text": "- lint-pass-close-replaced-claim: merge/merge.py lane_lint calls reopen_dropped (:4858) and open_named (:4690), which refuses a hand-in that names an open replaced pull request and closes nothing. close_replaced is called only from draft_step (:6481). docs/decisions/auto-mode-owner-acts.md no longer mentions close_replaced. Seen: 2026-12-03 x1",
+  "paths_on_main": [
+   "docs/decisions/auto-mode-owner-acts.md",
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "mqa-ruling-words-missing",
+  "src": "note",
+  "text": "- mqa-ruling-words-missing: PR 4254 (records-only short run), review F5 (Nit): decision lanes-run-no-full-ci-job cites \"ruling MQa\" for the records-only short run. Nothing in docs/ or origin/main holds MQa's words. Also, docs/decisions/push-skip-on-proven-tree.md line 45 still says the PR skip has \"these two kinds\", so the folder short run now has a second home. Seen: 2026-12-03 x1",
+  "paths_on_main": [
+   "docs/decisions/push-skip-on-proven-tree.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "pick-guard-page-writer-cite",
+  "src": "note",
+  "text": "- pick-guard-page-writer-cite: the pick guard asks that questions go to a named page writer session. Owner ruling fb-2324-1, cited in docs/decisions/gripe-loop.md, is said to send questions only to the Decisions for Owner file. Unverified: neither fb-2324-1 nor \"Decisions for Owner\" appears in docs/decisions/gripe-loop.md, hooks/ or lint/ on this checkout. Seen: 2026-11-23 x1",
+  "paths_on_main": [
+   "docs/decisions/gripe-loop.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "pr1561-leftovers-may-be-dead",
+  "src": "note",
+  "text": "- pr1561-leftovers-may-be-dead: Old draft #1561 (branch pr-state-is-on-the-pr, head 7e81df0bdda6, the first copy of lane pr-state-is-on-the-pr, replaced by #2845) holds edits a read-only check on Nov 18 did not find on main: the WriteRecorder read-only lane-lint test in merge/test_lane_lint.py, edits in skills/project-ops/SKILL.md, skills/project-ops/templates/operating-model.md, skills/waiting-page/SKILL.md and docs/decisions/pr-review-record.md, the pr-ledger part 3b rules list, and merge/test_merge.py (not diffed). The branch diff against main also touches README.md, hooks/shared_names.py, merge/merge.py and skills/ci-hygiene/SKILL.md, not checked. The lane says these are old text, so they may be dead; none was diffed.",
+  "paths_on_main": [
+   "docs/decisions/pr-review-record.md",
+   "hooks/shared_names.py",
+   "merge/merge.py",
+   "merge/test_lane_lint.py",
+   "merge/test_merge.py",
+   "skills/ci-hygiene/SKILL.md",
+   "skills/project-ops/SKILL.md",
+   "skills/project-ops/templates/operating-model.md",
+   "skills/waiting-page/SKILL.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "records-index-dates-dropped",
+  "src": "note",
+  "text": "- records-index-dates-dropped: docs/decisions/records-index-at-merge.md lost dates and a quote in its rewrite; the substance was kept (PR 3856, merged; reviewer's report, unverified). Seen: 2026-11-24 x1",
+  "paths_on_main": [
+   "docs/decisions/records-index-at-merge.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "records-index-lines-uncited",
+  "src": "note",
+  "text": "- records-index-lines-uncited: From PR 4285. The merge prose judge flagged lines 11, 19, 25 to 33, 35 and 37 to 39 of docs/decisions/records-index-at-merge.md as unbacked. Most of them still carry no decision or owner cite. 26 more lines not shown and 7 not judged at the merge of PR 4285. Seen: 2026-12-04 x1",
+  "paths_on_main": [
+   "docs/decisions/records-index-at-merge.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "review-log-cost-body-file",
+  "src": "note",
+  "text": "- review-log-cost-body-file: (#2413) docs/decisions/pr-review-record.md:93, the cost line, leaves out the temporary body file that Host.api writes.",
+  "paths_on_main": [
+   "docs/decisions/pr-review-record.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "savings-mandate-quote-scope",
+  "src": "note",
+  "text": "- savings-mandate-quote-scope: `docs/decisions/shared-savings-mandate.md` line 29 says only the Nov 26 quote is secondhand (F6), but the Nov 25 quotes in `docs/decisions/guard-split-by-family.md` are relayed by the coordinating session too. Line 16, \"Rule `building-one-home-per-capability` holds it.\", has no clear subject (F7). Why: a reader cannot tell which quotes are relayed, or what the clause says. Seen: 2026-11-28 x1",
+  "paths_on_main": [
+   "docs/decisions/guard-split-by-family.md",
+   "docs/decisions/shared-savings-mandate.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "scratchpad-owner-zero-claim",
+  "src": "note",
+  "text": "- scratchpad-owner-zero-claim: docs/decisions/scratchpad-owner.md line 12 says ~/.claude/guard.log holds zero scratchpad-owner lines since September. On 2026-11-23, grep -c finds 10 lines that name scratchpad-owner, so the claim is wrong or undated (the line dates were not read). Seen: 2026-11-23 x1",
+  "paths_on_main": [
+   "docs/decisions/scratchpad-owner.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "silent-undo-moved-stale-prose",
+  "src": "note",
+  "text": "- silent-undo-moved-stale-prose: PR 1099 round 3: in lint/check_silent_undo.py, moved() near line 735 is not gated on the lane, so main's upstream reversal excuses a moved block of 6+ lines with one reworded line. Also: the ssh-signed test skips without ssh-keygen; coordinator_scope_hit runs on every cloud no-agent write or shell call (cost unmeasured); docs/decisions/session-tiers.md line 99 and the debt orchestrator-rule-half-guarded line 7 are stale prose quoting \"stays in its tier\".",
+  "paths_on_main": [
+   "docs/decisions/session-tiers.md",
+   "lint/check_silent_undo.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "twob-refusal-term",
+  "src": "note",
+  "text": "- twob-refusal-term: (#1583) docs/decisions/two-worktrees-one-branch.md line 5 says \"the deny\"; write \"the refusal\" (glossary).",
+  "paths_on_main": [
+   "docs/decisions/two-worktrees-one-branch.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

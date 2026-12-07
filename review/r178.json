@@ -1,0 +1,98 @@
+[
+ {
+  "id": "recommended-list-update-multi",
+  "src": "note",
+  "text": "- recommended-list-update-multi: What: an update with ranked:false plus a list `recommended` is refused if the stored item is multi. Where: unverified (the page writer's update path). Retire: the update is accepted, or the refusal names the reason and the way out, proved by a test with a stored multi item.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "record-before-fix-2559",
+  "src": "note",
+  "text": "- record-before-fix-2559: (note, step record-before-fix-push, incident 7) #2559 had no review record posted for rounds 1 and 2 before their fix pushes; the round 3 record (comment 6779647389) lists all three. Source: GitHub comments read 15:25 CST Nov 10.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "record-branch-fork-name",
+  "src": "note",
+  "text": "- record-branch-fork-name: state f skips only the record branch of the repo the run is rooted at. A fork's own record branch (`roadmap-<fork>`) still lists as an f row in a run rooted at main. Seen: 2026-11-17 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "record-fix-push-lane-1962",
+  "src": "note",
+  "text": "- record-fix-push-lane-1962: record-before-fix-push 14:26 CST Nov 12: Lane started 14:25 CST Nov 12 (coordinator): reuses #1962, covers the shapes review-record-fix-check-reads misses.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "record-model-from-report",
+  "src": "note",
+  "text": "- record-model-from-report: Two lanes wrote the role's model into a review log, not the model the reviewer ran (haiku recorded as opus, and haiku as sonnet) (PRs #2534 and #2539). The review log's model should come from the reviewer's own report header. A third case would make this a step.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "record-tool-current-head-only",
+  "src": "note",
+  "text": "- record-tool-current-head-only: 14:50 CST Nov 13, sighting (lane stamp-clock-check-everywhere, #3234): the record tool takes a record only for the current PR head, so earlier round results at older heads cannot be filed.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "records-lane-refused-create",
+  "src": "note",
+  "text": "- records-lane-refused-create: cloud-branch-delete 14:21 CST Nov 12: Records lane refused at create 14:17 CST Nov 12 (auto-mode: self-modification); owner act item 638.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "records-page-first-parent-case",
+  "src": "note",
+  "text": "- records-page-first-parent-case: no case or mutant pins a failed first-parent read (probed: refused, not a hole). Fix: add one red case.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "records-skip-extra-cond-inert",
+  "src": "note",
+  "text": "- records-skip-extra-cond-inert: the extra condition in the records-only skip is inert again, so it changes no skip (PR 3856, merged; reviewer's report, unverified). Seen: 2026-11-24 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "red-fix-earlier-notes",
+  "src": "note",
+  "text": "- red-fix-earlier-notes: (#2431) one parsed line accounts for a whole failed job; rollup exempt even when cancelled; rollup matched by exact name.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "red-job-not-in-glossary",
+  "src": "note",
+  "text": "- red-job-not-in-glossary: \"red job\" is not a GLOSSARY.md term, and \"red run\" there names a test-author proof. Found in PR 2860. Decision: roles-findings-are-debts-or-notes. Seen: 2026-11-17 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "red-run-add-copies-links",
+  "src": "note",
+  "text": "- red-run-add-copies-links: `bin/red-run` (:105-106) copies an added directory with `shutil.copytree`, which follows links by default, so a link under `.bin` lands as a copy of its target. Seen: 2026-11-24 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

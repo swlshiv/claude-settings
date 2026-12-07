@@ -1,0 +1,5 @@
+[
+ {"id":"mutate-guard-branch-comment","final":"keep","reason":"origin/main hooks/mutate_guard.py:186 still says \"on this branch a hard reset is denied in every tree\"; the wording the note flags is unchanged."},
+ {"id":"protected-path-no-mutants","final":"keep","reason":"origin/main hooks/mutate_guard.py:5,76 SUITE = test_guard.py; no mention of test_guard_protected anywhere in the file, so claim holds."},
+ {"id":"leftover-regex-not-tied","final":"keep","reason":"origin/main janitor/sweep.py:2170 hardcodes the regex; sweep and lint tests build names by hand (test_sweep.py:13052); PROD_WORK_PREFIX is a test-side copy, no tie."}
+]

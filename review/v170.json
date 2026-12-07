@@ -1,0 +1,14 @@
+[
+ {"id": "mtmc-dash-docstring", "verdict": "keep", "evidence": "hooks/guard_merge.py _STAMP_HEADER regex: `\\s[-—–]` spaces only before the dash; its comment above still says 'spaced on both sides'."},
+ {"id": "mtmc-future-header", "verdict": "keep", "evidence": "hooks/guard_merge.py header_time_hit: dated stamp late if off>1, no upper limit; docs/decisions/local-time-central.md false-alarm list has no dated-future-header entry."},
+ {"id": "mtmc-limit-unit", "verdict": "keep", "evidence": "hooks/guard_merge.py STAMP_AHEAD_WHY = 'it is {off} minutes ahead, and the limit is ' + str(STAMP_LIMIT_MINUTES): no unit after the limit."},
+ {"id": "mtmc-offset-two-homes", "verdict": "keep", "evidence": "hooks/guard_merge.py _STAMP_OFFSET_HOURS = {CST:-6,CDT:-5} still copies offsets owned by hooks/local_time.py (CST timedelta, STAMP_ZONES)."},
+ {"id": "mtmc-sendmessage-unjudged", "verdict": "keep", "evidence": "hooks/guard_merge.py header_time_hit returns None unless tool == BRIEF_TOOL (mcp__claude-code-remote__send_message); local-time-central.md Known miss never names SendMessage."},
+ {"id": "multi-line-source-count-form", "verdict": "keep", "evidence": "lint/hook_catalog.py _who still prints ' (+%d lines)' for a multi-line source; no decision in docs/ records the form, only a test pin in lint/test_hook_catalog.py."},
+ {"id": "L2044", "verdict": "keep", "evidence": "hooks/mutate_guard.py TARGETS has no lint target and run_controls covers only those targets; a hand-made lint mutant folder still has no required unmutated control."},
+ {"id": "L997", "verdict": "keep", "evidence": "hooks/mutate_guard.py lay_out_guard_reads docstring: each guard copy still holds tracked folders (now 253 files, 5.4 MB) until the run ends; figures in the note are stale, cost remains."},
+ {"id": "L283", "verdict": "keep", "evidence": "hooks/mutate_shared.py classify_run: any FAIL_LINE in output is 'assert'; a child-process throw the suite prints as FAIL still counts as caught. mutation-report-scores-suites.md unchanged."},
+ {"id": "L372", "verdict": "keep", "evidence": "hooks/mutate_shared.py report_verdict: KILLED needs only the required case in red; crashes are shown only for WRONG CAUSE (print_saw). run_controls checks the clean layout only."},
+ {"id": "L2223", "verdict": "unsure", "evidence": "Concerns the PR 3413 body text and one timing sample (565 s vs 400 s); a PR body is not readable on main and I may make no gh call, so I could not check it."},
+ {"id": "mutate-crash-reads-missing", "verdict": "keep", "evidence": "hooks/mutate_guard.py run_suite reads stderr, but mutate_shared.diagnostic_lines keeps only blocks led by _ERROR_HEADER '^ERROR: '; a bare ModuleNotFoundError traceback is dropped."}
+]

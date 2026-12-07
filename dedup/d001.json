@@ -1,0 +1,4 @@
+[
+ {"id": "L1968", "final": "keep", "keeper": "", "reason": "Fullest note on batch ready route, with exit 2 detail; keeper of the pair."},
+ {"id": "L2030", "final": "keep", "keeper": "", "reason": "Same slug, but it also states `merge <pr> --ready` runs no lane lint; L1968 does not carry that fact."}
+]

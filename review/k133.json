@@ -1,0 +1,6 @@
+[
+ {"id":"L2112","final":"delete","reason":"Refuted without success: bin/ci-job preamble_marked (line 1658) returns None when the prior line ends in \, &&, || or |, so no marker joins; docstring states it."},
+ {"id":"L421","final":"keep","reason":"hooks/guard_stream.py line 1355 and 1410 still allow gh pr checks --watch in the background; only gh run watch is refused. Evidence holds."},
+ {"id":"ci-hygiene-gh-pr-ready-cloud","final":"keep","reason":"skills/ci-hygiene/SKILL.md lines 179, 200 and snippets.md lines 198, 260 still say bare gh pr ready; cloud MCP named only at SKILL.md 203. Holds."},
+ {"id":"L1232","final":"keep","reason":"SKILL.md line 222 still says 'with no env override'; checks.yml lines 1831, 1886, 1944 set GUARD_SHARD env. Evidence holds."}
+]

@@ -1,0 +1,9 @@
+[
+{"id":"L468","final":"delete","reason":"guard-hooks-fail-closed.md records the fail-open-on-timeout ruling, no onFailure, 600 s timeout in settings.json; recheck is debt guard-hook-600s-recheck. Until passed."},
+{"id":"L384","final":"delete","reason":"settings.json has only type command hooks; Stop judge is hooks/reply_judge.py command hook, so the prompt-hook headless-test gap is moot."},
+{"id":"haiku-round1-cull-branches","final":"delete","reason":"agent-model-cap.md line 31: haiku xhigh round 1 of every change (owner 2026-11-17); the sighting is now the rule."},
+{"id":"haiku-round1-merge-skip-lint","final":"delete","reason":"agent-model-cap.md line 31 sets haiku round 1; merge.py 9793 only warns below the row's model, row is haiku; test_merge.py takes haiku round 1."},
+{"id":"L118","final":"keep","reason":"reply_judge.py count_this_stop writes state/reply-judge/<sha>.count per session; no janitor read prunes it."},
+{"id":"L120","final":"keep","reason":"reply_judge.py:350 and decision_watch.py:475 both build the sha256 session key separately; still a copy."},
+{"id":"hand-edited-records-page-carries","final":"keep","reason":"All three named control tests exist in merge/test_merge.py at lines 12359, 28423, 28471, so the gap still stands."}
+]

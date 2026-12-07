@@ -1,0 +1,6 @@
+[
+{"id":"extensionless-script-exit-2","final":"keep","reason":"Overturned: lint/check_comment_narration.py:278 exists check is in the binary-file branch only; no test on main shows a deleted extensionless script exits 0."},
+{"id":"facts-fact-word-false-alarm","final":"keep","reason":"Holds: lint/compliance_probes.py:120 and :1774-1775 still flag `Fact:` as a label gap; no fix landed."},
+{"id":"facts-live-read-unproven","final":"keep","reason":"Holds: compliance_probes.py:1709 live urlopen; test_compliance_probes.py:4665 only stubs urlopen via mock.patch.object."},
+{"id":"family-hit-lift-skips-rest","final":"keep","reason":"Holds: hooks/guard.py:25 says a lift allows the call and no later rule runs; never_lifted at :3760 covers never-lifted acts."}
+]

@@ -1,0 +1,14 @@
+[
+{"id":"L1888","verdict":"keep","evidence":"hooks/guard_frozen.py _js_hit scans body with regex _JS_ONE/_JS_TWO (lines 2103-2179); no comment masking in the JS path, so a // comment still matches."},
+{"id":"L1695","verdict":"keep","evidence":"tests/guard/s34371-scratchpad-owner.py spo_register (line 282) returns SKIP when os.name == 'nt' (line 286); docstring says POSIX only."},
+{"id":"case-trailer-loop-names","verdict":"keep","evidence":"lint/check_red_run.py CASE_EXTENDED needs a literal <path>::<case>; s43885-agent-full-lint.py builds rows in for loops (al_add, lines 95-109), so names are not literals."},
+{"id":"check-timeout-case-tag-extended","verdict":"keep","evidence":"6f546efc00 is on main and carries 'Case: new: none covers a lane lint with a limit above the old bound'; s06591-check-timeout.py line 20 holds that case; trailer is history and cannot change."},
+{"id":"failed-read-skips-windows","verdict":"keep","evidence":"s04342-two-worktrees-one-branch.py stand_in_sh (line 81) skips on os.name=='nt'; the failed-list-read case (line 131) uses stand_in_sh; _wtf_refused_check (line 715) checks the reader."},
+{"id":"n32-scratchpad-owner-posix","verdict":"keep","evidence":"s34371-scratchpad-owner.py line 286 returns SKIP on nt; git grep -c finds 146 spo_register( matches (def, calls), so the 210 count is still unconfirmed and the skip stays."},
+{"id":"prior-work-text-alone-tests","verdict":"keep","evidence":"s40805-role-model.py still holds 'refused with no search in its transcript' cases (e.g. 1733, 1889, 1938) and s42910-lane-step-pr.py lines 151, 154; names not changed to text-alone."},
+{"id":"search-claim-send-lane-brief","verdict":"keep","evidence":"s43860-search-claim-send.py has no 'Prior work', 'Lane brief' or 'none found' text; s42910-lane-step-pr.py holds 4 'none found' lines and lane-brief send cases (steppr_send line 154)."},
+{"id":"session-home-located-arm","verdict":"keep","evidence":"s43887-common-dir-by-file.py cdf_git_dir_env_case (lines ~349-367) rows set GIT_DIR, GIT_CEILING_DIRECTORIES, GIT_OBJECT_DIRECTORY only; header line 8 names GIT_WORK_TREE and GIT_COMMON_DIR as fallbacks."},
+{"id":"term-inside-judge-is-swallowed","verdict":"keep","evidence":"tests/guard/s21304-diff.py _judge_bash_here (line ~446) still wraps guard.judge in 'except SystemExit: pass' (line 451)."},
+{"id":"trace-sensor-not-in-decide","verdict":"keep","evidence":"s33527-session-home.py sh_trace_sensor (line 356) runs git version itself; only session_home_spawn_cost_located_case (line 439) has the with_record<1 forwarding check (line ~397)."},
+{"id":"unknown-pin-remedy-untested","verdict":"keep","evidence":"s43821-pinned-string-unknown.py has no 'lacks' and no '--confirm' string anywhere (grep found only comment lines 5,10,11 on 'lacks')."}
+]

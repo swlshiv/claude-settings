@@ -1,0 +1,123 @@
+[
+ {
+  "id": "sweep-real-ignored-folder-pin",
+  "src": "note",
+  "text": "- sweep-real-ignored-folder-pin: From PR 4325 (janitor sweep outside-link rule; decision `when-a-worktree-may-be-removed`, on when a worktree may be removed), where a test that removed a real folder was deleted in review. `_links_outside_tree` (janitor/sweep.py) returns False for a real folder, so `_is_throwaway_ignored` judges it by name only and keeps it unless its name is throwaway. Unpinned behaviour: a real, non-link ignored folder named like a link. Unverified: no test found for that case. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "janitor/sweep.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "win-cleaners-settled-review-nits",
+  "src": "note",
+  "text": "- win-cleaners-settled-review-nits: F7, tests a and b (`test_a_sweep_dead_folders_removes_a_dead_owners_folder_under_unsettled_refused_pids` and `test_b_sweep_dead_trees_drops_a_dead_lock_tree_when_the_only_refused_pid_is_foreign` in `lint/test_find_copies.py`) check only that the process reader ran (`processes_in.called`). They do not check the asked-pid scope that tests c and d check through `self.asked`. A wide-read mutant still goes red on their outcome asserts (read, not run). Fix: assert the asked pids in a and b. F8, `_parent_pid_windows` in `janitor/sweep.py` (~1540-1560) reads an empty second Toolhelp snapshot as unknown (None), and the settled read then drops that pid (read, not probed). Fix: tell an empty snapshot from an unreadable one. F9, `processes_in` on darwin returns no unreadable pids, so the darwin fakes (the `off_windows_keeps` cases in `lint/test_find_copies.py`) feed a shape no Mac makes. Mac safety holds by construction. Fix: give the darwin fakes an empty unreadable list. Seen: 2026-12-01 x1",
+  "paths_on_main": [
+   "janitor/sweep.py",
+   "lint/test_find_copies.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L588",
+  "src": "old",
+  "text": "- temp-sweep-copies-session-reader: janitor/temp_sweep.py live_session_ids copies guard_core.session_records, and a truncated record of a live session lets its idle folder go. Decision: windows-temp-sweep (the janitor removes an idle session's temp folder) Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [
+   "janitor/temp_sweep.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L858",
+  "src": "old",
+  "text": "- holder-slash-unpinned: nothing pins \"no / in HOLDER\" (janitor/test_session_end_sweep.py); a later \"/\" breaks Windows only, under MSYS path rewriting, while Linux stays green. Decision: c95. Fix: none \u2014 needs a Windows run. Until: 2026-11-19",
+  "paths_on_main": [
+   "janitor/test_session_end_sweep.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2024",
+  "src": "old",
+  "text": "- test-sweep-duplicate-import: commit 01907692cd drops a duplicate `_test_temp` import in janitor/test_sweep.py, in a carry diff. Import-only, no behaviour change. Decision: when-a-worktree-may-be-removed.",
+  "paths_on_main": [
+   "janitor/test_sweep.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L24",
+  "src": "old",
+  "text": "- blind-git-fixtures-unaudited: other blind-command fixtures, such as make_blind_git, are not audited for the PATH shim gap (janitor/test_sweep.py) Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [
+   "janitor/test_sweep.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L335",
+  "src": "old",
+  "text": "- sweep-test-symlink-privilege: two tests in janitor/test_sweep.py error with WinError 1314 on a Windows host with no symlink right instead of skipping (janitor) Fix: none \u2014 needs a Windows run. Until: 2026-11-22",
+  "paths_on_main": [
+   "janitor/test_sweep.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L336",
+  "src": "old",
+  "text": "- sweep-tests-sleep-bounds: _peak_concurrency uses a 0.2 s sleep; on a slow host a parallel-confirm mutant can survive (janitor/test_sweep.py) Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [
+   "janitor/test_sweep.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L583",
+  "src": "old",
+  "text": "- janitor-git-timeout-load: janitor/test_sweep.py runs fixture git with a 10 s timeout, which a loaded Windows host exceeds (measured 2026-10-22, two local runs aborted). Decision: none Fix: none \u2014 needs a Windows run. Until: 2026-11-20",
+  "paths_on_main": [
+   "janitor/test_sweep.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L864",
+  "src": "old",
+  "text": "- hook-bound-case-1s-slack: janitor/test_sweep.py's hook-bound case allows 4.0 s on an expected 3.0 s; a stall over 1 s in main() on a loaded runner reads red. Decision: c95. Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [
+   "janitor/test_sweep.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L904",
+  "src": "old",
+  "text": "- live-lock-subject-row-unpinned: the live-lock test checks that the subject keeps the live lock. It does not check that its row reads \"locked:\", so no row pins the re-read in `_lock_unlockable` (janitor/test_sweep.py; review round 1 of PR #941). Decision: when-a-worktree-may-be-removed. Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [
+   "janitor/test_sweep.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "build-dirs-setup-system-tmp",
+  "src": "note",
+  "text": "- build-dirs-setup-system-tmp: `BuildDirReapTests.setUp` in `janitor/test_sweep.py` makes its temp root with `tempfile.mkdtemp` and no `dir`, so the root lands in the system temp dir. The module's other temp roots use its run folder, as the `reap_log_` case does with `dir=ROOT`. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "janitor/test_sweep.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

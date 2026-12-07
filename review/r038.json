@@ -1,0 +1,122 @@
+[
+ {
+  "id": "L1807",
+  "src": "old",
+  "text": "- resolver-quoted-export-word: `export \"D=T\"`, `declare \"D=T\"` and `readonly \"D=T\"` set D in the shell, but the resolver reads an unquoted first part only (hooks/guard_frozen.py `_resolve_into`, the declare arm). Decision: frozen-path-resolves-shell-vars. Fix: none \u2014 Claude does not quote a whole assignment word in normal work. Until: 2026-11-22.",
+  "paths_on_main": [
+   "hooks/guard_frozen.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1808",
+  "src": "old",
+  "text": "- resolver-assign-after-substitution: after `$(...)` or backticks the resolver stops reading assignments, so `E=$(date) D=T; echo y > $D` and `export E=$(date) D=T; ...` allow (hooks/guard_frozen.py `_resolve_into`, the command-start state). Decision: frozen-path-resolves-shell-vars. Fix: none \u2014 a substitution before a second assignment on one line is rare, and the first has no frozen target. Until: 2026-11-22.",
+  "paths_on_main": [
+   "hooks/guard_frozen.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1809",
+  "src": "old",
+  "text": "- resolver-rare-setters: `command export D=T`, `builtin export D=T`, `D=T $EMPTY`, `source /dev/stdin <<'EOF'` with `D=T` in the body, `source <(echo D=T)`, `eval \"$(cat <<'EOF' ...)\"`, set D but are not read (hooks/guard_frozen.py `_resolve_into`). A wrapper such as `sudo`, `nohup`, `exec`, `xargs` or `timeout` before `env D=T bash <<'EOF'` also hides the child's variable, because env mode is read only at the command start. Without a child script that form sets nothing in the parent shell. Decision: frozen-path-resolves-shell-vars. Fix: none \u2014 each form is rare in normal work. Until: 2026-11-22.",
+  "paths_on_main": [
+   "hooks/guard_frozen.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1810",
+  "src": "old",
+  "text": "- resolver-stage-unknown-clears: `export D=T; D=$P | cat; echo y > $D` \u2014 the stage assignment has an unknown value, so the resolver forgets T while the shell keeps it (hooks/guard_frozen.py `_resolve_into`). `export D=T; D=U | cat; echo y > $D` reads U while the shell keeps T. Main allows both strings too, so neither is a shift from main. Decision: frozen-path-resolves-shell-vars. Fix: none \u2014 contrived. A stage that sets the frozen value itself (`D=T | cat`) still refuses. Until: 2026-11-22.",
+  "paths_on_main": [
+   "hooks/guard_frozen.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1811",
+  "src": "old",
+  "text": "- resolver-deep-substitution-text: past 20 nested quoted `$(`, an assignment inside reads as text, so it allows (hooks/guard_frozen.py `_NEST_LIMIT`). Decision: frozen-path-resolves-shell-vars. Fix: none \u2014 no Claude command nests 20 deep. Until: 2026-11-22.",
+  "paths_on_main": [
+   "hooks/guard_frozen.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1812",
+  "src": "old",
+  "text": "- resolver-subst-heredoc-apostrophe: `_subst_end` does not know heredoc bodies or comments inside `\"$(...)\"`, so a lone `'` there leaves the opening quote unmated. The closing quote then pairs with a later `\"` and hides `D=T` before a later `\"$D\"`. Example: `x=\"$(bash <<'SH'` with `echo it's` in the body, then `D=T; echo y > \"$D\"` (hooks/guard_frozen.py `_subst_end`). The standard `git commit -m \"$(cat <<'EOF' ... EOF)\"` form is safe, because guard.py strips data heredoc bodies first. Decision: frozen-path-resolves-shell-vars. Fix: none \u2014 rare, and the frozen write in the commit-message form is still caught. Until: 2026-11-22.",
+  "paths_on_main": [
+   "hooks/guard_frozen.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1813",
+  "src": "old",
+  "text": "- resolver-escaped-var-in-heredoc: an escaped `\\$D` in an unquoted-delimiter heredoc body reads the parent's value, as main does (hooks/guard_frozen.py `_resolve_into`, the heredoc arm). Decision: frozen-path-resolves-shell-vars. Fix: none \u2014 the read is the safe direction. Until: 2026-11-22.",
+  "paths_on_main": [
+   "hooks/guard_frozen.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1815",
+  "src": "old",
+  "text": "- resolver-stage-assign-persists: an assignment in a pipeline stage or a background command (`D=T | cat`, `D=T &`) stays set for later text, but the shell does not keep it (hooks/guard_frozen.py `_resolve_into`). Main does the same. Decision: frozen-path-resolves-shell-vars. Fix: none \u2014 the read errs toward a refusal. Until: 2026-11-22.",
+  "paths_on_main": [
+   "hooks/guard_frozen.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1817",
+  "src": "old",
+  "text": "- guard-space-before-paren-write: `( cd /tmp && cp x <frozen path> )` and `(true; cp x <frozen path> )` allow, because a space before `)` makes `)` the copy target. The form without the space refuses. Main allows both too, so this is not from this change (hooks/guard_frozen.py, the write-target read). Decision: none. Fix: none \u2014 a separate gap, noted for the owner. Until: 2026-11-22.",
+  "paths_on_main": [
+   "hooks/guard_frozen.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1903",
+  "src": "old",
+  "text": "- resolver-ps-comment-close-line: `<# c #> $D = 'T'; Set-Content $D x` and `Write-Host hi <# c #>; $D = 'T'; Set-Content $D x` allow, because the `#` arm reads `#>` as a line comment (hooks/guard_frozen.py, the `#` branch of `_resolve_into`). Main refuses both. Decision: frozen-path-resolves-shell-vars. Fix: none \u2014 same-line code after `#>` is rare. Until: 2026-11-22.",
+  "paths_on_main": [
+   "hooks/guard_frozen.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1904",
+  "src": "old",
+  "text": "- resolver-ps-here-string-quotes: PowerShell here-strings (`@'...'@`, `@\"...\"@`) are read as code, so an apostrophe in the body can pair with a later quote and hide a later assignment (hooks/guard_frozen.py `_resolve_into`). Main does the same with ASCII quotes, so only the smart-quote variants shift. Decision: frozen-path-resolves-shell-vars. Fix: none \u2014 rare. Until: 2026-11-22.",
+  "paths_on_main": [
+   "hooks/guard_frozen.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L209",
+  "src": "old",
+  "text": "- perl-ruby-bodies-unread: perl and ruby bodies are not read, so a test write in one is not refused (hooks/guard_frozen.py _interpreter_write_hit)",
+  "paths_on_main": [
+   "hooks/guard_frozen.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

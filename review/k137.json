@@ -1,0 +1,5 @@
+[
+{"id":"L1990","final":"keep","reason":"origin/main install.sh detached arm (fetch fail, WARN only) never calls fall_back_to_main; only the branch arm does. Still true."},
+{"id":"L1988","final":"keep","reason":"origin/main install.sh: branch-arm fetch fail calls fall_back_to_main, whose WARN says 'origin has no $REF branch'. Wrong cause for transient fail; holds."},
+{"id":"cloud-bin-rc-shell-mismatch","final":"keep","reason":"origin/main install.sh:1460 picks .zshrc or .bashrc by $SHELL only; one rc written. Still true."}
+]

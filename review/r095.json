@@ -1,0 +1,124 @@
+[
+ {
+  "id": "L314",
+  "src": "old",
+  "text": "- stale-cites-report-dirs-untested: no case lists a changed file under bin/, actions/ or .github/. A mutant that narrows RULE_DIRS (`RULE_DIRS` in lint/stale_cites.py) to hooks/ and lint/ passes. A ci row's logic lives under .github/. Decision: stale-cites-at-merge Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [
+   "lint/stale_cites.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L315",
+  "src": "old",
+  "text": "- stale-cites-unbound-targets: except-as, match-capture and `type X =` names are not counted as bound (lint/stale_cites.py). Decision: stale-cites-at-merge Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [
+   "lint/stale_cites.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L316",
+  "src": "old",
+  "text": "- stale-cites-tree-exclude-worktree: tree mode reads .ste-lint-exclude from the working tree, not REV, as range mode does (lint/stale_cites.py). Decision: stale-cites-whole-tree Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [
+   "lint/stale_cites.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L318",
+  "src": "old",
+  "text": "- stale-cites-tree-not-adopted: claude-settings does not set tree-cites; its tree run gives 70 STALE003, mostly other-repo and runtime paths (lint/stale_cites.py). Decision: stale-cites-whole-tree Fix: none \u2014 owner decides. Until: 2026-11-22",
+  "paths_on_main": [
+   "lint/stale_cites.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L319",
+  "src": "old",
+  "text": "- stale-cites-tree-relative-dead: a dead cite one folder deep, relative to its Markdown file, never fires, since the top-folder gate runs first (lint/stale_cites.py). Decision: stale-cites-whole-tree Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [
+   "lint/stale_cites.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "anchor-map-get-in-silent",
+  "src": "note",
+  "text": "- anchor-map-get-in-silent: AnchorMap in lint/stale_cites.py raises Unknown only for [], while .get and \"in\" return None and False for a missing slug. No current caller reads it unguarded; it is latent for the resolver in a later lane. From PR 4329 (brief pointer resolver), round 1 nit F4. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "lint/stale_cites.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "pointer-budget-40-no-source",
+  "src": "note",
+  "text": "- pointer-budget-40-no-source: the 40-word pointer budget (POINTER_WORDS in lint/stale_cites.py, BUDGET_WORDS in lint/test_stale_cites.py) cites no source. The test calls it \"the test-author's pick\", but the brief names 40. From PR 4329 (brief pointer resolver), round 1 nit F6. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "lint/stale_cites.py",
+   "lint/test_stale_cites.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L158",
+  "src": "old",
+  "text": "- kept-bloat-rows-unaudited: 97 kept BLOAT fix rows were not read against a corpus; how often a swap changes meaning is unmeasured (lint/ste_lint.py FIXABLE) Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [
+   "lint/ste_lint.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L291",
+  "src": "old",
+  "text": "- source-prose-scanner-cases: no test for a multi-line template literal or a lone quote in text in source-prose mode (lint/ste_lint.py, lint/test_report_guard.py) Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "lint/ste_lint.py",
+   "lint/test_report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L327",
+  "src": "old",
+  "text": "- ste-eg-in-fence-reported: the lint reports `e.g.` inside a blockquote fence or pre block as a warning; a false alarm (lint/ste_lint.py LATIN) Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [
+   "lint/ste_lint.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "stable-ref-startswith-untested",
+  "src": "note",
+  "text": "- stable-ref-startswith-untested: In PR 4243 (the @stable-only pin lint), no case in `lint/test_all_jobs_passed.py` (`CHILD_MUTATIONS`, `ActionPinForm`) catches a startswith mutant of the ref check in `child_action_problems`. Such a mutant would pass `@stable-old` if the check were loosened. The check refuses it today. Decision `all-jobs-passed-pins-stable` names the lint as its home. Seen: 2026-12-03 x1",
+  "paths_on_main": [
+   "lint/test_all_jobs_passed.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1558",
+  "src": "old",
+  "text": "- reviewer-no-session-tools-own-copy-test: `SessionToolsRepo` checks real files against its own copy of the verdict (`server_withheld`), not against the check (lint/test_check_agent_models.py SessionToolsRepo).",
+  "paths_on_main": [
+   "lint/test_check_agent_models.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

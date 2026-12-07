@@ -1,0 +1,6 @@
+[
+ {"id":"shared-names-case-w-scope","final":"delete","reason":"origin/main hooks/test_shared_names.py has named cases only, no case (w); its only _test_temp use is run_folder, no sweep. Subject gone."},
+ {"id":"L841","final":"keep","reason":"lint/layout.py:868 takes set-waiting-page only at argc 5; other counts hit sys.exit(usage) at :888, exit 1, same as already-set. Still true."},
+ {"id":"shared-allow-fetch-grep-gaps","final":"keep","reason":"settings.json:18,20 still allow Bash(git grep *) and Bash(git fetch *) with no rule change. Still true."},
+ {"id":"send-to-page-writer-unguarded","final":"keep","reason":"hooks/call_judge.py handles only AskUserQuestion (:518) and ArtifactData writes; no SendMessage branch found. Gap stands."}
+]

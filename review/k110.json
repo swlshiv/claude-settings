@@ -1,0 +1,6 @@
+[
+ {"id":"gh-quota-merge-put-wait","final":"delete","reason":"Not refuted: merge/merge.py refuse_bulk says merge-path reads and writes never refuse; rate waits only on a real rate reply (retry_net); no quota hold exists."},
+ {"id":"ci-job-review-nits","final":"keep","reason":"Checked: bin/ci-job:882 comment still says key holds repo path once; merge/merge.py:6325 still says no file but ci-job's log. Holds."},
+ {"id":"clash-read-names-front-pr","final":"keep","reason":"Checked: combine_hint drops every[0] from ready but clashing_members gets every minus exclude, so the front PR can be named. Holds."},
+ {"id":"fake-state-hides-classifier","final":"keep","reason":"Checked: test_merge.py:12659 rollup_reads replaces host.head_state with canned lambda; NO_CHECK_RAN at merge.py:445/2246. Holds."}
+]

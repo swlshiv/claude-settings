@@ -1,0 +1,14 @@
+[
+{"id":"ci-job-caps-stale-line-cite","verdict":"keep","evidence":"main docs/decisions/ci-job-caps.md line 99 still cites shared_on_macos at line 128; touched-tests.py defines it at line 156 (def shared_on_macos). Cite still stale."},
+{"id":"ci-scope-comment-omits-lease","verdict":"keep","evidence":"main .github/scripts/ci-scope.sh:177 lists guard_merge imports, no lease.py; hooks/guard_merge.py:3021 lazy 'import lease' in _lease_proves. Comment still omits it."},
+{"id":"ci-scope-comment-only-stderr","verdict":"keep","evidence":"main .github/scripts/ci-scope.sh:334 still runs lint/comment_only.py with 2>/dev/null in the delta_ok block; no reason reaches the log."},
+{"id":"guard-trigger-deleted-no-shards","verdict":"keep","evidence":"main touched-tests.py:885 touched = paths in HEAD tracked tree; :950 changed from GUARD_TRIGGERS in touched (line 96). A deleted or moved guard file yields no shards."},
+{"id":"mutants-on-draft-cost","verdict":"debt","evidence":"main lane-touched-tests.yml has no mutate_guard step; checks-mutate-guard only in checks.yml (ready). mutation-names.py:74 marks test_guard.py rows unknown. Guard edits are routine lane work."},
+{"id":"mutate-run-hang-stop-unmeasured","verdict":"keep","evidence":"main bin/ci-job:204 HANG_DEFAULT_SKIP='mutate'; merge.py:255 says mutate tests run with no hang stop; LINT_SECONDS gone (ci-job-caps.md:13); HEAVY/NEEDS_SETUP skip no test_mutate_ci.py."},
+{"id":"names-check-sibling-line-match","verdict":"keep","evidence":"main mutation-names.py:76 uses shared.names_required; hooks/mutate_shared.py:315-317 is still 'any(required in line ...)', a substring rule (now line 315, not 302)."},
+{"id":"names-edit-row-without-suite","verdict":"keep","evidence":"main touched-tests.py has no row-to-suite selection (no MUTATIONS or row_suite use; only mutation-names.py:61 row_suite reads a log). A row edit alone picks no suite."},
+{"id":"prefix-trap-only-in-notes","verdict":"keep","evidence":"main ci-scope.sh now uses folder case \"$rec_debts\"/*; lint/test_ci_scope.py:3062 pins only docs/notes.md as trap; no docs/debts-x or docs/debts.md case. Gap remains; missing paths are test inputs."},
+{"id":"touched-guard-unreadable-exit-0","verdict":"keep","evidence":"main touched-tests.py:952-956: 'if cmd is None or env' prints skip, adds no offence; main() then exits via write_outputs with 0."},
+{"id":"touched-test-copies-guard-consts","verdict":"keep","evidence":"main lint/test_touched_tests.py:292-294 define GUARD_SUITE/GUARD_TRIGGERS/GUARD_SHARDS literals; :205 loads the script by spec_from_file_location; touched-tests.py:96 holds the real GUARD_TRIGGERS."},
+{"id":"touched-tests-and-guard-missed","verdict":"keep","evidence":"main touched-tests.py walk() (lines 357-390) handles only ast.If; no BoolOp or IfExp guard handling, though on_windows (line 230) reads BoolOp. An 'and' operand call stays unguarded."}
+]

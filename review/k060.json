@@ -1,0 +1,5 @@
+[
+ {"id":"layout-error-escapes-claims","final":"keep","reason":"Confirmed on main: question_form.py l2686 catches only ImportError; search_claims.py l746-753 calls _kind_path at import."},
+ {"id":"L1486","final":"keep","reason":"Confirmed: reply_judge.py has no layer, (v)(b) or backing-strength read; only route rows (ROUTE_ROWS_MAX). Gap stands; Until 11-25 passed."},
+ {"id":"audit-hold-cap-stop-untested","final":"keep","reason":"Confirmed: cap l320, hold end l426; test_feedback_inbox HOLD_SPAWN is inside the cap; wave2 cap tests cover the flag only."}
+]

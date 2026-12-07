@@ -1,0 +1,6 @@
+[
+{"id":"L1761","final":"delete","reason":"origin/main bin/sim-lease has no UDID literal; SLOT_NAME (line 67) names devices; mutate_guard.py:3616 anchors on name, not UDID; SKILL.md and s41900 have no udid."},
+{"id":"L1747","final":"keep","reason":"mutate_guard.py main() (line 5826) has no --help handling; the only help hits are unrelated mutant strings."},
+{"id":"L2110","final":"keep","reason":"mutate_guard.py has no os.system, popen or getoutput in its call list; gap still present."},
+{"id":"L1625","final":"keep","reason":"mutate_guard.py has no reference to test_question_form.py, so REPORT_TARGETS runs no suite with it."}
+]

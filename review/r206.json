@@ -1,0 +1,98 @@
+[
+ {
+  "id": "L649",
+  "src": "old",
+  "text": "- waiting-drawn-infinity: `drawn: Infinity` passes the `> 0` check and gives a blank frame; 0, negative, NaN and missing fall back to 390 (skills/waiting-page/page.html fitFrame) Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L650",
+  "src": "old",
+  "text": "- waiting-fit-cache-drawn: the `FIT` cache key is `slug|focus` and leaves out `drawn`, so two entries for one slug at two widths share one cached box (skills/waiting-page/page.html FIT) Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L642",
+  "src": "old",
+  "text": "- waiting-opt-id-namespace: the trade-off id `t-<item>-<key>` shares a namespace with the title id `t-<item>`, so items `foo` and `foo-a` would both own `t-foo-a` (skills/waiting-page/page.html optCard) Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L640",
+  "src": "old",
+  "text": "- waiting-opt-shared-slug: two options that share one mockup slug open the first one's sheet and label on \"Open full size\", as `openDesign` takes the first match (skills/waiting-page/page.html openDesign) Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L643",
+  "src": "old",
+  "text": "- waiting-sheet-brand-border: with a brand colour the Designs sheet's 50% `--on-hdr` button border can fall under 3:1 (about 18% of 648 sampled brands); the ring stays 4.5:1 or better (skills/waiting-page/page.html .dsh-head .btn) Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L675",
+  "src": "old",
+  "text": "- waiting-stage-key-label: the stage frame key includes the label. So the Designs tab and an option's View build two frames for one design. A live rename leaves a hidden frame. Harm: extra iframes (skills/waiting-page/page.html showDesign) Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L674",
+  "src": "old",
+  "text": "- waiting-stale-preview-dead-button: a design removed or changed under a kept front preview leaves the preview stale, and its \"Open this state\" now does nothing; the stale keep is old (skills/waiting-page/page.html patch, openShown) Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "waiting-tests-fail-in-suite",
+  "src": "note",
+  "text": "- waiting-tests-fail-in-suite: (#2534) waiting-page tests 14, 38, 216 and 217 pass alone and fail in a full-suite run. Unmeasured on main.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L648",
+  "src": "old",
+  "text": "- waiting-viewer-option-letter: an option design from an item with no `designs` list is labelled by `o.label` alone, so the viewer head does not name the option letter (skills/waiting-page/page.html allDesigns) Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "waits-floor-pointer-unpinned",
+  "src": "note",
+  "text": "- waits-floor-pointer-unpinned: no test puts a pre-floor draft and a closed pull request with a pre-floor pointer in one fixture. test_control_a_closed_pointer_before_the_floor_is_read_only_when_since_reaches_it adds closed PR 23, whose only pointer predates the floor, to a fixture with no pre-floor draft. The pre-floor Waits tests (test_an_idle_draft_whose_only_waits_line_predates_the_floor_shows_that_item_on_its_row, test_a_write_does_not_park_an_idle_draft_whose_only_waits_line_predates_the_floor, test_a_parked_draft_whose_waits_line_predates_the_floor_keeps_parked) add drafts 21 and 22 to a fixture whose closed PRs have no pre-floor pointer. So the widened Waits read is pinned one half at a time. Seen: 2026-12-02 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1453",
+  "src": "old",
+  "text": "- wake-fallback-no-delay: when the stored wake thread rejects with `upstream_error`, the page sends to a new anchored thread at once, in the same press, with no randomized delay. The comments contract asks for one delayed retry from a fresh gesture, since a rejected write may still have posted. If it did, one save wakes twice, in two threads (skills/waiting-page/page.html `notifyClaude`, review round 1 of lane page-wake-thread-full). Decision: questions-go-to-owner. Fix: none \u2014 owner decides. Until: 2026-11-25",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1455",
+  "src": "old",
+  "text": "- wake-invalid-stored-id: a stored `waiting.thread` that the platform rejects as `invalid` is never replaced, because `invalid` is in `NO_FALLBACK`. So each later save shows \"(invalid)\" (skills/waiting-page/page.html `notifyClaude`). Main behaves the same. Decision: questions-go-to-owner. Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

@@ -1,0 +1,14 @@
+[
+{"id":"L1298","verdict":"keep","evidence":"skills/plain-english-map/scripts/lib/source-text.mjs commentsOf: only .py and .sh/.bash get own scanners; yml/rb/toml go to blankComments (JS). map-check.mjs uses commentsOf."},
+{"id":"head-config-default-path-warning","verdict":"keep","evidence":"merge/merge.py head_config_refusal(root, head, base, path=DEFAULT_CONFIG): 3 callers (4968, 6671, 7029) pass no path; sh() joins stdout and stderr on a 0 exit."},
+{"id":"head-ignore-unnamed-rerun-loops","verdict":"keep","evidence":"merge.py parse_config line 3466 calls ignore_checks, which raises plain Stop; head_config_refusal's `except Stop` turns it into unknown() 'could not be read ... Fetch origin/<base>'."},
+{"id":"heal-and-repair-one-act","verdict":"keep","evidence":"merge/merge.py still has heal_page(page_conflict), page_repair, repair_shape and REPAIR_UNCHANGED; the two names remain unrenamed."},
+{"id":"L860","verdict":"keep","evidence":"janitor/test_session_end_sweep.py assert_heartbeat_stops: a 1 s hold with no write counts as stopped (no pid read); kill_holder writes the stop file. Matches the note."},
+{"id":"heavy-lock-dead-pid","verdict":"delete-obsolete","evidence":"No heavy lock on main: git grep -i heavy over bin, merge, hooks, lint finds none; merge.py help says lane lint 'Takes no lock'; git log -S'heavy lock' finds only the notes. Moot."},
+{"id":"heavy-lock-tmpdir-split","verdict":"delete-obsolete","evidence":"No heavy lock exists on main (no code in bin/merge/hooks/lint; git log -S'heavy lock' shows only note commits); lane lint takes no lock (merge.py usage text). Point moot."},
+{"id":"L126","verdict":"keep","evidence":"hooks/guard_core.py _walk_heredocs ends a body on `lines[index].strip() != delimiter`, so an indented delimiter closes it; bash does not."},
+{"id":"heredoc-python-remove-test","verdict":"keep","evidence":"hooks/guard_paths.py builder_shell_test_hit calls interpreter_write_hit without protected=True; guard_frozen.py counts os.remove only when protected, so heredoc removals pass."},
+{"id":"hold-missed-before-close","verdict":"unsure","evidence":"One-off incident (#1755, #1725). Main holds no PR state, so I could not check the claimed no-harm, or whether triage still bulk-closes (docs/notes/backlog-items-712-717.md says runner 10 closes)."},
+{"id":"hold-on-batch-only-picks","verdict":"delete-obsolete","evidence":"Time-boxed hold pending runner 10's combined-PR build path. That path landed: merge/combine_train.py --build exists; docs/concepts/batches.md: 'an order only ranks, it never holds'."},
+{"id":"L127","verdict":"unsure","evidence":"Whether any held change has shown the safety-hole record needs PR review records, not on main. Only the form exists: docs/decisions/pr-review-record.md Net value line, hold-unsafe-after-round-3.md."}
+]

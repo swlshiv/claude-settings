@@ -1,0 +1,4 @@
+[
+ {"id": "plain-prose-lint-exit-zero", "final": "delete", "keeper": "qmax-prose-lint-fail-safe", "reason": "Same finding; keeper carries every fact plus source and run.sh name."},
+ {"id": "qmax-prose-lint-fail-safe", "final": "keep", "keeper": "", "reason": "Fullest of the pair; adds provenance (child-cites-qmax reviewer) and the run.sh name."}
+]

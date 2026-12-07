@@ -1,0 +1,98 @@
+[
+ {
+  "id": "slug-length-step-name",
+  "src": "note",
+  "text": "- slug-length-step-name: Lane notes-fix-guard-1, two notes: (a) slug-check-reader-row: a row says \"only gh_edit_hit reads it\", but key_named_hit and reworked_hit read it too. (b) slug-length-step-name: the CI step name \"Record slug length\" is stale now that the step also refuses a duplicate notes slug.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L287",
+  "src": "old",
+  "text": "- slug-lint-skips-abs-and-md: check_record_slugs and check_ruling_kind ignore an absolute file argument or a name ending .MD; CI cannot reach either (lint) Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1524",
+  "src": "old",
+  "text": "- span-list-verb-limit: a unit that opens with a backticked verb reads as a list item when it follows a unit ending \"`x`,\". Example: \"The reply lacks `Next`, `add` it.\" So `session_wording` does not flag it. The tool lists in `refusal_reason` need that exception. Decision: guard-remedy-not-to-owner (guard text never instructs through the owner).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2138",
+  "src": "old",
+  "text": "- spawn-guard-marker-any-line: the spawn guard reads a marker on any line of a brief, outside fenced text, not only the first, so the brief head's own listing can lift a spawn refusal. Decision: lane-brief-from-step (how a lane brief is built and checked). Fix: none \u2014 unmeasured; it can lift a reviewer's model row, so it is not called harmless. Until: 2026-12-13",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "spawn-guard-test-author-opus",
+  "src": "note",
+  "text": "- spawn-guard-test-author-opus: (#2534) a lane spawned a test-author on opus and the spawn guard did not refuse it (rule roles-sonnet-is-the-ceiling; decision agent-model-cap; step spawn-model-check is done). Check whether the guard reads the test-author role. The builder also ran opus as \"round 3\" after a design-review fail, not a review round 2 fail; check that the guard reads the round from the review, not the brief's words.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "spawn-model-any-earlier-match",
+  "src": "note",
+  "text": "- spawn-model-any-earlier-match: any earlier real spawn of a role can match a model the report names.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "spawn-model-env-read-order",
+  "src": "note",
+  "text": "- spawn-model-env-read-order: The order of the model reads (call model, then file pin, then env var) is unmeasured (#2307).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "spawn-model-no-window-untested",
+  "src": "note",
+  "text": "- spawn-model-no-window-untested: a role the report names with no spawn in the window is now checked against earlier models, with no test either way.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1668",
+  "src": "old",
+  "text": "- split-sentence-command-term: the split sentence says \"command\" for a whole shell call, which GLOSSARY.md names a shell call (agents/*.md). Decision: none",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "spsm-concurrent-dup-line",
+  "src": "note",
+  "text": "- spsm-concurrent-dup-line: (#2464) two concurrent runs could insert the same line twice.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "spsm-header-drops-acts",
+  "src": "note",
+  "text": "- spsm-header-drops-acts: (#2464 stop-push-skips-merged, coordinator 01:29 CST Nov 10; none a safety hole) the shortened header drops \"and acts\".",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "spsm-mode-0755-only",
+  "src": "note",
+  "text": "- spsm-mode-0755-only: (#2464) the file mode is tested only at 0755.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

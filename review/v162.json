@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L1048",
+  "verdict": "keep",
+  "evidence": "docs/decisions/precompact-handoff.md item 2 still holds the formula (threshold=min(E-E*f,E-13000)) and the owner-decides ruling; settings.json sets override 92, the note's no-override case is cloud-on"
+ },
+ {
+  "id": "L165",
+  "verdict": "keep",
+  "evidence": "merge/merge.py:562 SETTLE_SECONDS=30 and the settle read at ~2218/2321 are unchanged; nothing re-reads for a workflow created after the settle read."
+ },
+ {
+  "id": "L1908",
+  "verdict": "keep",
+  "evidence": "merge/launch.py:84 prints 'cloud mirror, install.sh refreshes it' first when mirror is set, hiding 'not on main' or 'dirty tree'."
+ },
+ {
+  "id": "L1909",
+  "verdict": "keep",
+  "evidence": "merge/test_launch.py has clean-mirror (l.317) and false-value cases only; no dirty-mirror or yes/1 case. launch.py:79 and install.sh:471 match literal 'true'."
+ },
+ {
+  "id": "L1353",
+  "verdict": "keep",
+  "evidence": "janitor/install_launchd.py:71 sets StandardOutPath launchd-sweep.log with no cap; docs/decisions/the-janitor-is-one-machine-wide-sweep.md:15 says 'a reader and no cap'; growth unmeasured."
+ },
+ {
+  "id": "L991",
+  "verdict": "keep",
+  "evidence": "hooks/guard.py:4231-4236 judges only tool_input action == 'launch' (exact case); the MCP's handling of 'Launch' or no action is unread, needs the Mac."
+ },
+ {
+  "id": "L989",
+  "verdict": "keep",
+  "evidence": "hooks/guard_simulator.py sim_boot_refusal returns when sweep.sim_read_devices() is None (fail open), as cap and twin rules sit after it; unchanged on main."
+ },
+ {
+  "id": "L990",
+  "verdict": "keep",
+  "evidence": "hooks/guard_simulator.py sim_boot_refusal: hits filters out Booted ones, so a name booted on one runtime and shut on another is refused for the shut one; matching casefolds. Unmeasured."
+ },
+ {
+  "id": "lease-push-never-other-repos",
+  "verdict": "keep",
+  "evidence": "settings.json l.117 'Own Branch Lease Push' Never covers names no repo limit. 'Own CI Run Cancel' is absent from settings.json now (only in docs/notes), so that half of the contrast is unchecked."
+ },
+ {
+  "id": "ledger-carry-age-resets",
+  "verdict": "keep",
+  "evidence": "merge/merge.py ~8121-8130: a carried row has no own record so record_at=posted.get(n) is None, age falls to updated_at; a failed carry read is not in PR_RECORD_STATES so a ready PR reads none, RED."
+ },
+ {
+  "id": "ledger-draft-age-resets",
+  "verdict": "delete-obsolete",
+  "evidence": "merge.py pr_next_act: a draft with no record gets act 'lane round 1', and PR_STATE_AGE_HOURS (l.7996) limits only batch acts, so a draft never reads red; docs/decisions/pr-ledger.md:119 records 38a."
+ },
+ {
+  "id": "ledger-invalid-key-untested",
+  "verdict": "keep",
+  "evidence": "merge/test_lost_work.py:907 covers the invalid record-branch key via reviewed_block only; the --ledger test (l.1298 failed fetch) covers no invalid key; reviewed_ledger path unpinned."
+ }
+]

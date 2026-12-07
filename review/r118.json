@@ -1,0 +1,122 @@
+[
+ {
+  "id": "L1237",
+  "src": "old",
+  "text": "- export-scan-vendored-js: the export's `password` shape refuses vendored JS libs in a page or supporting file (jquery, axios.min.js), so the whole artifact's export stops. A debt after a real incident (skills/waiting-page/export_page.py). Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [
+   "skills/waiting-page/export_page.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1238",
+  "src": "old",
+  "text": "- export-scan-near-misses: `password: <your password>` (a space), `OLDPWD=/x`, `pkg@1.0.0-beta.1` and `icon@1.5x.png` still refuse; `jane@2x.png.example.com` passes; UTF-16 files are not scanned (skills/waiting-page/export_page.py). Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [
+   "skills/waiting-page/export_page.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1398",
+  "src": "old",
+  "text": "- park-turn-start-read: the writer's turn-start read of `answers/` (the fallback when no wake comes) runs only while `meta/page.parked` is not empty or the writer owns an open item. The first Park press, with neither true, waits for a wake (skills/waiting-page/SKILL.md, \"Read the answers\"). Decision: none yet. Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "skills/waiting-page/SKILL.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1408",
+  "src": "old",
+  "text": "- wait-gh-timeout-untested: the per-call gh time cap in `stale_pages.py --items` has no test (skills/waiting-page/stale_pages.py ask_gh). Decision: page-stale-publish. Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "skills/waiting-page/stale_pages.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1415",
+  "src": "old",
+  "text": "- park-tell-resent-on-retry: a retry after a failed pinned close write sends the writer's withdrawn tell again. The `ended` status is not named for the tell (skills/waiting-page/SKILL.md park branch). Decision: relayed-grant-read-from-page. Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "skills/waiting-page/SKILL.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1416",
+  "src": "old",
+  "text": "- park-second-tell-test-narrow: test_skill_park_relay.py case 3 flags an owning-session second tell only when \"park\" sits in the same or the previous un-negated sentence, so \"The owning session sends a second tell.\" at SKILL.md's park branch stays green (skills/waiting-page/test_skill_park_relay.py). Decision: relayed-grant-read-from-page. Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "skills/waiting-page/test_skill_park_relay.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1762",
+  "src": "old",
+  "text": "- kept-answer-closed-waits-no-signal: a closed item with `waits` gets no `wait:` line (wait_lines skips closed items), so its kept-answer remedy \"when its wait has ended\" has no signal in the tool's output; the writer checks the wait by hand (skills/waiting-page/stale_pages.py). Lane page-grant-counts-closed, round 2. Decision: relayed-grant-read-from-page.",
+  "paths_on_main": [
+   "skills/waiting-page/stale_pages.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1763",
+  "src": "old",
+  "text": "- kept-answer-files-written-unpinned: no test snapshots the tree for `--items` and `--answers` runs, so \"no file written without --write\" is untested for them (skills/waiting-page/test_stale_pages.py). Lane page-grant-counts-closed, round 2. Decision: relayed-grant-read-from-page.",
+  "paths_on_main": [
+   "skills/waiting-page/test_stale_pages.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1764",
+  "src": "old",
+  "text": "- load-docs-keyed-false-unused: `load_docs(keyed=False)` has no caller and no test (skills/waiting-page/stale_pages.py load_docs). Lane page-grant-counts-closed, rounds 2 and 3. Decision: relayed-grant-read-from-page.",
+  "paths_on_main": [
+   "skills/waiting-page/stale_pages.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1765",
+  "src": "old",
+  "text": "- kept-answer-bare-id-shapes: in a bare list, an item whose `id` is a list or dict crashes `--answers` with TypeError (exit 1, no verdict). An item with no `id` never matches, silently. The store gives string ids (skills/waiting-page/stale_pages.py kept_answer_lines). Lane page-grant-counts-closed, round 3. Decision: relayed-grant-read-from-page.",
+  "paths_on_main": [
+   "skills/waiting-page/stale_pages.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2248",
+  "src": "old",
+  "text": "- awaiting-check-unread-name-unchecked: `awaiting_mode` in `skills/waiting-page/stale_pages.py` ends at exit 2 on an unknown row shape or an open thread still elided after a re-read, before any report check. The `unread: <id8>` line the skill tells the writer to add is said, never read, so every other awaiting thread stays unchecked at each wake until that thread resolves. Found in lane writer-lists-awaiting-threads, review round 3. Decision: roles-findings-are-debts-or-notes.",
+  "paths_on_main": [
+   "skills/waiting-page/stale_pages.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L641",
+  "src": "old",
+  "text": "- waiting-opt-sel-untested: no test asserts the `.sel` class after a pick that keeps the option frames, so a stale highlight from a dropped attribute copy would pass (skills/waiting-page/tests/page.test.mjs) Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "skills/waiting-page/tests/page.test.mjs"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

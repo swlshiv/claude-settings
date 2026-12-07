@@ -1,0 +1,14 @@
+[
+{"id":"verdict-log-create-unpinned","verdict":"keep","evidence":"lane-touched-tests.yml:295 still has `: > \"$VERDICT_LOG\"`; lint/test_lane_touched_fetch.py pins only the VERDICT_LOG env (l.1282-1349), no test names the `: >` line."},
+{"id":"L2081","verdict":"keep","evidence":"hooks/guard_scratchpad_owner.py:145 writer_after: source in files AND in removed returns old record; removed only discarded for a cp/mv dest (l.119). Moved from guard.py; gap stands."},
+{"id":"L1650","verdict":"keep","evidence":"lint/stale_cites.py:624 in_tracked_top still tests only the first folder against tracked tops, so an untracked typo folder is no cite and passes; same test serves STALE003 and STALE010."},
+{"id":"L1276","verdict":"keep","evidence":"actions/all-jobs-passed/test_action.sh:75-77 combined cases assert only the exit code; none checks wiring output after a failed check.sh. run.sh:8-9 does run both."},
+{"id":"L1277","verdict":"keep","evidence":"all-jobs-passed/action.yml:34 still has the github.action_path form; checks.yml:228-232 runs zizmor on .github/ actions/. I read no zizmor verdict, so it stays unmeasured."},
+{"id":"L2211","verdict":"delete","evidence":"lint/all_jobs_passed_rules.py:304 scope_skips_problems now requires the empty map; checks.yml:4058 scope-skips '{}'. A map listing only checks_macos is barred by lint, so the case is moot."},
+{"id":"L1081","verdict":"keep","evidence":"actions/ci-alarm/clear_rule.py:549-564 alarm_runs maps action_required/stale to neutral (never alarms); judge treats any other non-success run as red (l.538-540). Gap stands."},
+{"id":"L1082","verdict":"keep","evidence":"actions/ci-alarm/alarm.sh:18 --limit 100; merge/merge.py:414 MAIN_RUNS_READ = 50 (per_page). Window sizes still differ."},
+{"id":"L1083","verdict":"delete","evidence":"clear_rule.py: judge orders by list position only; alarm_runs (l.559) sorts createdAt desc, stable, then calls judge. Both callers share one tie rule; the strict-createdAt split is gone."},
+{"id":"L1084","verdict":"keep","evidence":"actions/ci-alarm/alarm.sh:15 unknown() prints unknown plus ::warning:: and exits 0; issue.sh:6 does the same, so a failed read or issue write opens no issue and no red job."},
+{"id":"L1085","verdict":"keep","evidence":"clear_rule.py judge: a cancelled run with a red job goes through cleared(r) cross-group like a failed run (l.520-523); alarm header says a cancelled run never alarms. Behaviour stands."},
+{"id":"L1086","verdict":"keep","evidence":"clear_rule.py passed_in/clears/needed_names (l.233,288-314) compare job names and conclusions only, no steps; used by both merge base_state and alarm via judge. Still true."}
+]

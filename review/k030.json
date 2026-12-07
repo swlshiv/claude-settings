@@ -1,0 +1,5 @@
+[
+{"id":"L98","final":"keep","reason":"Held: guard_push_delete.py WIDE_TARGET matches only root, ~, $HOME, drive root; test_rm_prompt_answer.py:194 asserts rm -rf /home/alice is silent."},
+{"id":"L986","final":"keep","reason":"Held: guard_paths.py:809 ENTRY_RESOLVED is commit (cherry-pick) followed by a word boundary; no boundary between ) and colon, so the subject never matches."},
+{"id":"L993","final":"keep","reason":"Held: guard.py:4236-4237 passes payload session_id raw to sim_boot_refusal, not session_id_of; empty string passed on a missing id."}
+]

@@ -1,0 +1,127 @@
+[
+ {
+  "id": "L934",
+  "src": "old",
+  "text": "- report-guard-gh-value-flags: the no-write flag scan skips no value flags, so a create whose title is `-w` is missed and `-fw` reads as landing; reuse PR_CREATE_VALUE_FLAGS (lint/report_guard.py). Decision: guard-that-cries-wolf-is-spent. Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "cite-parser-paren-wrapped-lists",
+  "src": "note",
+  "text": "- cite-parser-paren-wrapped-lists: (#2530) the Input Needed cite parser in lint/report_guard.py misses lists in parentheses and hard-wrapped lists.",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "n32-triage-hold-cost-line",
+  "src": "note",
+  "text": "- n32-triage-hold-cost-line: N32. The triage hold paragraph of the lint/report_guard.py module docstring (lines 107 to 116) gives the cost without the guard_core import and without the guard.log line. The code adds both: `triage_hold` imports guard_core and writes one guard.log line per held Stop (lines 4019 to 4023). Fix: add both to the docstring's cost sentence. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "prior-work-listing-tests-gap",
+  "src": "note",
+  "text": "- prior-work-listing-tests-gap: F14. No test case covers four parts of the listing check. First, the `gh search prs` branch of `_pr_state_listing` (lint/search_claims.py line 262). Second, the `-s` short form of `gh pr list`. Third, the merged exclusion: an open listing plus a merged listing is refused, since merged counts toward neither half. Fourth, the second caller `search_claim_problem` (lint/report_guard.py line 4136) on `gh search prs` or `-s`. lint/test_report_guard_sheet_check.py pins only the default `gh pr list` (lines 199 to 205) and `--state all` (lines 316 to 321). Searching lint, tests and hooks found no `gh search prs` case and no `-s` case in the guard tests. Fix: add one case for each. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "lint/report_guard.py",
+   "lint/search_claims.py",
+   "lint/test_report_guard_sheet_check.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "report-guard-three-findings",
+  "src": "note",
+  "text": "- report-guard-three-findings: Lane note, PR #3160 (rebuild of #2230), round 1 PASS (reviewer sonnet), 11:43 CST Nov 13. Three non-blocking findings in lint/report_guard.py (ROLE_MODEL_RE about line 745, required about line 849), kept as notes until one bites: (1) the lookbehind (?<![\\w-]) also unclaims any X-reviewer opus such as second-reviewer; narrower: (?<!design-)(?<!design ). (2) required uses \\breviewer\\b, which matches inside design-reviewer: with a reviewer still running, a Done line \"(builder sonnet, design-reviewer opus)\" gives \"no model named for reviewer\". Rare. (3) the lookbehind is a literal \"design \" with one space: two spaces, a tab or a newline still refuses. Rare. Not fixed in the PR: a fix to a guard change waits on round 3 (R9).",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "review-state-name-stale",
+  "src": "note",
+  "text": "- review-state-name-stale: (#2563 fix check) lint/report_guard.py:2582 comment and lint/test_report_guard_review.py:15 docstring still say review_state; the function is live_review_state.",
+  "paths_on_main": [
+   "lint/report_guard.py",
+   "lint/test_report_guard_review.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "rg-flat-reuse-symlink",
+  "src": "note",
+  "text": "- rg-flat-reuse-symlink: lint/report_guard.py:199-211 (_loaded_hooks_dir): after a flat-loaded script loads shared_names first, a later import of report_guard stays flat, as on main. In a symlinked local install, realpath(origin) differs from realpath(HOOKS_DIR), so reuse returns None and costs one extra 64 KB read. The verdict does not change.",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "rg-gh-target-joined-r",
+  "src": "note",
+  "text": "- rg-gh-target-joined-r: lint/report_guard.py:2154 (_gh_target) drops a joined `-Ro/r` repo and keys the target \"12\". Pre-existing.",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "spawn-models-attachment-restart",
+  "src": "note",
+  "text": "- spawn-models-attachment-restart: PR #3767 (closes background jobs that restart and queued notices name), guard rule fg-bash-while-bg (refuses a long foreground call while background work runs). At PR #3767's head, spawn_models in lint/report_guard.py calls closed_by_notice on attachment prompts, through _closed_by_notice (lines 1041, 1076). So a restart notice in attachment form marks its agent as finished. No test covers this path. Seen: 2026-11-21 x1",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "triage-hold-local-role-file",
+  "src": "note",
+  "text": "- triage-hold-local-role-file: From PR 4256. `triage_hold` in lint/report_guard.py holds a local session that its role file proves as triage, because it calls `_own_role_proved`. The one triage-hold case in lint/test_report_guard_remedy.py builds only the tag record. Seen: 2026-12-04 x1",
+  "paths_on_main": [
+   "lint/report_guard.py",
+   "lint/test_report_guard_remedy.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "unstarted-file-alarms-misses",
+  "src": "note",
+  "text": "- unstarted-file-alarms-misses: in the Unstarted wait check (`lint/report_guard.py`), \"#<n>\" counts as a PR number in a waiting clause, so \"lint-stub waits on item #5\" is refused. A merge word followed by a slash is no merge word, so \"lint-stub waits on the merge/CI\" passes, which misses a real wait on a merge. \"no items\" is no none word, so \"no items; lint-stub waits until merged\" is judged as an item. Seen: 2026-11-18 x1",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "unstarted-stoplist-untested",
+  "src": "note",
+  "text": "- unstarted-stoplist-untested: In `lint/report_guard.py` (the Unstarted shared-file check), lint/test_report_guard.py pins only the stoplist entry \"e.g\" for that guard. The other entries in `_NOT_A_FILE` have no test: \"i.e\", \"and/or\", \"either/or\", \"n/a\", \"w/o\", \"yes/no\", \"he/she\", \"his/her\", \"pass/fail\", \"read/write\" and \"i/o\". The digits-only slash rule in `_names_a_file` has no test either. Seen: 2026-11-18 x1",
+  "paths_on_main": [
+   "lint/report_guard.py",
+   "lint/test_report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

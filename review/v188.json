@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L2093",
+  "verdict": "keep",
+  "evidence": "Main hooks/guard_shared_tree.py: SCRATCHPAD_BRACE_CAP=256; expand_shell_braces returns at cap words, rest unread. Unchanged."
+ },
+ {
+  "id": "L2095",
+  "verdict": "keep",
+  "evidence": "Main hooks/guard_shared_tree.py expand_shell_braces docstring: quotes not known, a quoted brace list expands too (widens a refusal only)."
+ },
+ {
+  "id": "L2092",
+  "verdict": "keep",
+  "evidence": "Main hooks/guard_shared_tree.py expand_shell_braces docstring and _brace_group: {01..03} gives 1 2 3, {1..3..1} fails _BRACE_RANGE so stays literal."
+ },
+ {
+  "id": "L2082",
+  "verdict": "keep",
+  "evidence": "Main hooks/guard_handoff.py scratchpad_copies: folder test is trailing slash or os.path.isdir at read time, so new/ made in-call is read as a file."
+ },
+ {
+  "id": "L2091",
+  "verdict": "keep",
+  "evidence": "Main hooks/guard_shared_tree.py scratchpad_folder_writer walks realpath roots; no dot-word skip added. Harmless refusal, no fix found in hooks/guard_scratchpad_owner.py."
+ },
+ {
+  "id": "L2090",
+  "verdict": "keep",
+  "evidence": "Main hooks/guard_core.py shell_abs docstring: no variable is expanded; scratchpad_writes in hooks/guard_scratchpad_owner.py uses shell_abs only."
+ },
+ {
+  "id": "L2083",
+  "verdict": "keep",
+  "evidence": "Main hooks/guard_scratchpad_owner.py scratchpad_writes uses _shell_write_hit (protected=False); hooks/guard_frozen.py _FIND_WRITES applies only when protected. find -delete not read."
+ },
+ {
+  "id": "L2086",
+  "verdict": "keep",
+  "evidence": "Main hooks/guard_scratchpad_owner.py scratchpad_writes reads only write-target words; git clean names no path there. hooks/guard_shared_tree.py git clean arm covers shared checkouts only."
+ },
+ {
+  "id": "L2096",
+  "verdict": "keep",
+  "evidence": "Main hooks/guard_shared_tree.py scratchpad_writer_record keys by sha1 of the file real path; no folder-move re-keying in scratchpad_owner_write."
+ },
+ {
+  "id": "L2097",
+  "verdict": "keep",
+  "evidence": "Main hooks/guard_handoff.py scratchpad_copies docstring: into is '' when another word names the folder, so it is walked; scratchpad_folder_hit/SCRATCHPAD_FOLDER_REASON remedy unchanged."
+ },
+ {
+  "id": "L2087",
+  "verdict": "keep",
+  "evidence": "Main hooks/guard_shared_tree.py SCRATCHPAD_WALK_CAP=5000; scratchpad_folder_writer returns None when left[0]<=0. Unchanged."
+ },
+ {
+  "id": "L2088",
+  "verdict": "keep",
+  "evidence": "Main hooks/guard_scratchpad_owner.py scratchpad_writes gates on under_session_scratchpad; a path above the scratchpad is not judged."
+ }
+]

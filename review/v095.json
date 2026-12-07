@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L314",
+  "verdict": "keep",
+  "evidence": "lint/stale_cites.py:1652 RULE_DIRS has bin/, actions/, .github/; lint/test_stale_cites.py has no RULE_DIRS or 'changed under' case. Until 2026-11-22 passed but gap persists."
+ },
+ {
+  "id": "L315",
+  "verdict": "keep",
+  "evidence": "lint/stale_cites.py assigned_names (~1040) binds only ast.Assign/AnnAssign Name targets; no ExceptHandler, MatchAs or TypeAlias handling found by grep."
+ },
+ {
+  "id": "L316",
+  "verdict": "keep",
+  "evidence": "lint/stale_cites.py exclude_patterns(root) reads the working-tree .ste-lint-exclude (l.342); tree mode (l.1406,1479,1620) calls it with '.', never from REV."
+ },
+ {
+  "id": "L318",
+  "verdict": "keep",
+  "evidence": "actions/ste-lint/action.yml:36 tree-cites is an opt-in input; no workflow under .github sets tree-cites (grep empty). 70-count not re-measured."
+ },
+ {
+  "id": "L319",
+  "verdict": "keep",
+  "evidence": "lint/stale_cites.py docstring (~1470) says a cite into a top folder absent at head is no cite; no test for a relative one-deep cite found in lint/test_stale_cites.py. Not run."
+ },
+ {
+  "id": "anchor-map-get-in-silent",
+  "verdict": "keep",
+  "evidence": "lint/stale_cites.py:1660 AnchorMap raises Unknown only via __missing__; docstring says in and .get behave as dict. Latent, as noted."
+ },
+ {
+  "id": "pointer-budget-40-no-source",
+  "verdict": "keep",
+  "evidence": "lint/stale_cites.py:1657 POINTER_WORDS=40 comment cites no source; lint/test_stale_cites.py:4223 still says 'the test-author's pick'."
+ },
+ {
+  "id": "L158",
+  "verdict": "keep",
+  "evidence": "lint/ste_lint.py:1772 FIXABLE = _fixable() still used at l.1845; no corpus audit of kept BLOAT rows found. Claim is 'unmeasured', still unmeasured."
+ },
+ {
+  "id": "L291",
+  "verdict": "keep",
+  "evidence": "lint/test_report_guard.py source-prose class (~5841-5950) has no multi-line template literal or lone-quote JSX case; b07/b08 traps use descriptive mode only."
+ },
+ {
+  "id": "L327",
+  "verdict": "keep",
+  "evidence": "Ran origin/main lint/ste_lint.py on a blockquote and <pre> with e.g.: STE007 warning fired on both. Still reported."
+ },
+ {
+  "id": "stable-ref-startswith-untested",
+  "verdict": "keep",
+  "evidence": "lint/test_all_jobs_passed.py ActionPinForm (l.668) tests tag, main, short sha, branch, 40-hex; no @stable-old style prefix case, so a startswith mutant survives."
+ },
+ {
+  "id": "L1558",
+  "verdict": "keep",
+  "evidence": "lint/test_check_agent_models.py:916 defines its own server_withheld; SessionToolsRepo (l.1038) uses it on real agents/ files, not the check's function."
+ }
+]

@@ -1,0 +1,24 @@
+[
+ {
+  "id": "L1096",
+  "src": "old",
+  "text": "- report-guard-shared-names-eager: lint/report_guard.py imports shared_names eagerly (:152), so a broken install missing hooks/shared_names.py skips the Stop check (fail open). install.sh lands hooks flat, so only a broken install hits it. Fix: none \u2014 rare and harmless (only a broken install that lacks the hooks file hits it; install.sh lands hooks flat). Until 2026-11-21.",
+  "paths_on_main": [
+   "hooks/shared_names.py",
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1097",
+  "src": "old",
+  "text": "- layout-git-reads-lazy-import: lint/layout.py repo_name imports hooks/git_reads.py on first use (~lines 114-120, 158) outside its try, so a broken install missing git_reads.py makes repo_name raise ImportError where main returned None; callers include path(). install.sh lands hooks flat, so only a broken install hits it. Fix: none \u2014 rare and harmless (only a broken install that lacks the hooks file hits it; install.sh lands hooks flat). Until 2026-11-21.",
+  "paths_on_main": [
+   "hooks/git_reads.py",
+   "lint/layout.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

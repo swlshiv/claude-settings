@@ -1,0 +1,98 @@
+[
+ {
+  "id": "ste-push-chain-refuse-rate",
+  "src": "note",
+  "text": "- ste-push-chain-refuse-rate: (#1755) a commit and push in one call are refused when any in-scope file is staged or dirty, even with clean prose, since no lint can run before the commit lands. The decision accepts one retry; the refusal rate is unmeasured. Same class as note conflict-markers-chain-clean-refuse. A debt after a real incident.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "step-6c4-renames-refusal-rule",
+  "src": "note",
+  "text": "- step-6c4-renames-refusal-rule: step 6c4 (a roadmap step) changes the rule name that a later refusal carries, for a call that both refuse. Home: decision pipe-hides-git-failure. Seen: 2026-11-29 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "step-dup-live-untagged-allows",
+  "src": "note",
+  "text": "- step-dup-live-untagged-allows: rule lane-step-dup, as narrowed by #2416, allows where base #2328 asked when a whole transcript read shows the step record's named session as a live row with no cs-step tag for the step and no open PR is on the step slug. Cost: a duplicate lane (about $37); needs an untagged live lane plus a second start. Decision session-tiers, lane-step-dup bullet (b). Test nits: no case for a record naming two sessions, none for a named row inside `retagged`. Fix: refuse or ask on a live named row whatever its tags.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "step-runs-skip-python-pin",
+  "src": "note",
+  "text": "- step-runs-skip-python-pin: The pin applies only under `--lint` (bin/ci-job :1659). A `--step` run, such as merge's ready checks, runs a pinned job's steps on python3 with no line. Decision: lanes-run-no-full-ci-job (lanes run no full CI job). Seen: 2026-11-24 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L483",
+  "src": "old",
+  "text": "- step-up-plugin-types: roles-third-round-steps-up compares the role exactly, so a plugin type such as x:reviewer is not checked. Decision: agent-model-cap Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L482",
+  "src": "old",
+  "text": "- step-up-prefix-forms: roles-third-round-steps-up counts a line starting Round N of 3 or Try N of 3. It also counts a leftmost `Round N of 3` on a first line that starts with no marker, so bold and '# ' forms there now count. Forms like Round 2/3 and '- Round 2 of 3' on a later line pass unseen. Decision: agent-model-cap Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L485",
+  "src": "old",
+  "text": "- step-up-round1-prose-line: a round 1 reviewer brief with a prose line that starts Round 2 of 3 is refused. the refusal names the fix. Decision: agent-model-cap Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L484",
+  "src": "old",
+  "text": "- step-up-sonnet-substring: the reviewer check is a substring match on sonnet, so a made-up model such as opus-sonnet passes. Decision: agent-model-cap Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L486",
+  "src": "old",
+  "text": "- step-up-workflow-hex-escape: a Workflow prompt that writes a newline as \\x0a or \\u000a is not decoded, so a Round N of 3 line after it passes unseen. Decision: agent-model-cap Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L497",
+  "src": "old",
+  "text": "- stop-guardrail-tool-block-unknown: runtime blocking of tools in the isolated judge call is UNKNOWN, not PASS, because a raw subprocess in the sandbox cannot authenticate. Decision: stop-guardrail-became-a-command-hook Fix: none \u2014 needs the Mac. Until: 2026-11-24",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "stylisms-table-signed-six",
+  "src": "note",
+  "text": "- stylisms-table-signed-six: Also from the coordinator (relayed, unchecked): #3340 (table only) is placed by runner 10 on its record at head; the owner signed the six, and a new lane edits the style file.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L500",
+  "src": "old",
+  "text": "- sweep-accepted-risks: reverted-patch commit reads as merged so an unpushed sole copy can go. no pid-reuse check on start-less lock. Windows rmtree link swap uncovered. process check reads cwd only. branch reap reads local remote-tracking refs; stale after a failed fetch, and for any remote the fetch does not name. Decision: the-janitor-is-one-machine-wide-sweep Fix: none \u2014 owner decides. Until: 2026-11-19",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

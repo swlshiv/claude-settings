@@ -1,0 +1,7 @@
+[
+{"id":"L2211","final":"delete","reason":"lint/all_jobs_passed_rules.py:304 scope_skips_problems now demands the empty map; checks.yml:4058 sets '{}'. Any map entry is lint-red, so the gap is closed."},
+{"id":"L1083","final":"delete","reason":"clear_rule.py: judge uses list position (age); alarm_runs sorts createdAt desc then calls judge, merge.py:2170 calls the same judge. One tie rule, split gone."},
+{"id":"L1082","final":"keep","reason":"Verified: alarm.sh:18 --limit 100; merge.py:414 MAIN_RUNS_READ = 50 used as per_page at 2167. Windows differ."},
+{"id":"L1650","final":"keep","reason":"Verified: stale_cites.py in_tracked_top tests only the first folder against tracked tops; a typo folder is not in tops, so no cite fires."},
+{"id":"verdict-log-create-unpinned","final":"keep","reason":"Verified: lane-touched-tests.yml:295 has `: > \"$VERDICT_LOG\"`; names check at 351 reads that log; no test in lint/hooks/bin names the line."}
+]

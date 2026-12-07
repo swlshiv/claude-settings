@@ -1,0 +1,123 @@
+[
+ {
+  "id": "L651",
+  "src": "old",
+  "text": "- fit-w-scan-skips-at-rule-line: the FIT_W restatement scan skips the whole line that starts with @media or @container, not only its condition. A rule such as `@media (max-width: 500px) { .frame { width: 390px; } }` is not flagged, while the same rule without @media is (skills/waiting-page/tests/page.test.mjs AT_RULE). Decision: none.",
+  "paths_on_main": [
+   "skills/waiting-page/tests/page.test.mjs"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L655",
+  "src": "old",
+  "text": "- waiting-head-midwidth-untested: no test runs the viewer head at 521-900 px with a wide font, where the buttons keep their long labels (skills/waiting-page/tests/page.test.mjs) Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [
+   "skills/waiting-page/tests/page.test.mjs"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L707",
+  "src": "old",
+  "text": "- splice-unclosed-script-drops-block: an unclosed `<script>` before the roadmap block makes the scan stop, so `--carry` reads the live page as having no block and drops it with exit 0. It needs a malformed live page (skills/waiting-page/splice.py scan). Step: c136. Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [
+   "skills/waiting-page/splice.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L710",
+  "src": "old",
+  "text": "- write-refusal-keeps-old-out: when `stale_pages.py --write` refuses (exit 2), a file already at OUT stays, so a batch that reuses one OUT path could republish the last page's file. It needs a malformed live page (skills/waiting-page/stale_pages.py single_page; SKILL.md \"Update a repo's pages\"). Step: c136. Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [
+   "skills/waiting-page/stale_pages.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L712",
+  "src": "old",
+  "text": "- batch-check-reads-designdata-only: after a batch republish, the SKILL's check compares only the designData block, so a lost roadmap block passes it. `--write` now carries both blocks (skills/waiting-page/SKILL.md \"Update a repo's pages\"). Step: c136. Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [
+   "skills/waiting-page/SKILL.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L788",
+  "src": "old",
+  "text": "- still-after-tap-cannot-catch-scroll: the 8 stillAfterTap cases fire DOM clicks, and no page code scrolls on a tap, so they catch a page-code scroll only and never a native focus scroll (skills/waiting-page/tests/page.test.mjs) Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [
+   "skills/waiting-page/tests/page.test.mjs"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "export-ruling-false-delete-text",
+  "src": "note",
+  "text": "- export-ruling-false-delete-text: decision waiting-data-in-repo and the closed_sightings docstring in skills/waiting-page/export_page.py do not say that a ruling whose fetched row carries arbiter false is deleted one export after its row is rewritten plain closed. Seen: 2026-11-22 x1",
+  "paths_on_main": [
+   "skills/waiting-page/export_page.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "missing-copy-mutant-passes",
+  "src": "note",
+  "text": "- missing-copy-mutant-passes: Nit. The missing-copy cases (`test_a_missing_waiting_dir_is_unknown`, the merge missing-copy subtest) still pass with the `isdir` guards at skills/waiting-page/export_page.py:1227 and :1232 removed (mutant PASS). A mistyped path gets the checkout remedy, not the missing-copy line. Assert that wording. Seen: 2026-12-03 x1",
+  "paths_on_main": [
+   "skills/waiting-page/export_page.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "page-test-wait-refused",
+  "src": "note",
+  "text": "- page-test-wait-refused: (on #2268) `node --test skills/waiting-page/tests/page.test.mjs` ran past two minutes with no verdict, and every wait form the agent tried was refused by a guard, so the run read unknown.",
+  "paths_on_main": [
+   "skills/waiting-page/tests/page.test.mjs"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1157",
+  "src": "old",
+  "text": "- spec-prose-oracle: a builder write to a prose fixture under spec/ (`spec/golden/out.md`, `spec/fixtures/expected.txt`) passes, though such a file is a test oracle. Decision: builders-cannot-edit-tests Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [],
+  "paths_missing": [
+   "spec/fixtures/expected.txt",
+   "spec/golden/out.md"
+  ],
+  "first_pass": "keep"
+ },
+ {
+  "id": "hook-write-skips-sha-record",
+  "src": "note",
+  "text": "- hook-write-skips-sha-record: the post-merge hook in install.ps1 rewrites settings.json but does not update state/settings-last-write.sha256. The next install therefore takes settings.json as edited and backs it up, as install.ps1 warns. Harmless; no fix built. Seen: 2026-12-05 x1",
+  "paths_on_main": [],
+  "paths_missing": [
+   "state/settings-last-write.sh"
+  ],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1163",
+  "src": "old",
+  "text": "- banchi-cli-identify-red-clean: banchi `t7/cli_identify.py` was not green on the clean source (assert) in PRs 898, 923, 926, 930 and 956. Cause unread. Decision: mutation-report-scores-suites.",
+  "paths_on_main": [],
+  "paths_missing": [
+   "t7/cli_identify.py"
+  ],
+  "first_pass": "keep"
+ }
+]

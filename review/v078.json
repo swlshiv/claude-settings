@@ -1,0 +1,14 @@
+[
+{"id":"L1565","verdict":"keep","evidence":"origin/main lint/check_agent_models.py session_tools_problem (line 132) checks the string only; docs/decisions/agent-no-remote-tools.md says not re-measured since."},
+{"id":"L1950","verdict":"keep","evidence":"origin/main lint/diff_moves.py deleted_texts/take_move match exact text per scanned file with no line context; check_comment_narration.added_lines and check_glossary.patch_lines still use it."},
+{"id":"L1951","verdict":"keep","evidence":"origin/main lint/check_comment_narration.py language_of (line 213) calls shebang_word(path), which open()s the file from disk (line 200-206); no extensionless-move handling."},
+{"id":"L2243","verdict":"delete-obsolete","evidence":"Answered on main: .github/scripts/ci-scope.sh docs arm `*.md) ;;` and docs/decisions/* set only lint_ruling_kind; lint_comment_narration is non-.md only (header line 12)."},
+{"id":"comment-narration-id8-alarm","verdict":"keep","evidence":"origin/main lint/check_comment_narration.py line 161 'commit hash' regex: any 7-40 hex token with a letter and a digit flags; no docstring or example exemption found."},
+{"id":"time-pinned-moved-line-not-new","verdict":"keep","evidence":"origin/main lint/diff_moves.py deleted_texts pools deleted lines over every scanned file and take_move uses them; check_comment_narration.added_lines reads it. Behavior as the note states."},
+{"id":"L1682","verdict":"keep","evidence":"origin/main lint/check_debt_retire.py judge_close: when run_span returns None (green) it returns None with no read of a cited run; cites are read only on 'unknown'."},
+{"id":"L2077","verdict":"keep","evidence":"origin/main lint/check_debt_retire.py link_packages symlinks the install checkout's node_modules into the scratch tree (lines 96-127); workspace links resolve into the install. Unchanged."},
+{"id":"retire-cite-refused-item-600","verdict":"keep","evidence":"origin/main lint/check_debt_retire.py judge_close line 255 clears a cite only for 'unknown'; run_span returns 'red' for any non-77 non-zero exit, so a missing package still reads red."},
+{"id":"L1464","verdict":"keep","evidence":"origin/main lint/check_glossary.py numbered_rows requires len(c)==4 under '## Terms'; THIS_SENSE=' (this sense)' with the space (line 65); matches() strips only that form. Holes remain."},
+{"id":"L2101","verdict":"delete-obsolete","evidence":"origin/main lint/test_check_glossary.py test_committed_bad_word_then_fixed_in_the_work_tree_fails (line 1156) commits a retired slug, fixes it in the tree, expects exit 1; fails if committed_lines is empty."},
+{"id":"L681","verdict":"delete-obsolete","evidence":"origin/main lint/check_glossary.py template_end (line 379-400): a string in a ${...} field ends at its quote or its line end, so a lone quote no longer never closes; only the rest of that line is missed."}
+]

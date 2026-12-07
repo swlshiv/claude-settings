@@ -1,0 +1,5 @@
+[
+{"id":"L1568","final":"keep","reason":"Checked: hooks/guard_paths.py:864 runs merge-tree --write-tree --no-messages -z ours theirs, no -X; gap stands."},
+{"id":"L1702","final":"keep","reason":"Checked: hooks/guard_scratchpad_owner.py scratchpad_writes try at line 80, bare except Exception at line 122; holds."},
+{"id":"L1728","final":"keep","reason":"Checked: merge/merge.py:471 GUARD_PATHS = RULE_DIRS (hooks lint bin actions .github) + merge/ githooks/; janitor/ skills/ absent."}
+]

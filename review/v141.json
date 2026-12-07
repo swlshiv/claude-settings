@@ -1,0 +1,14 @@
+[
+{"id":"L779","verdict":"keep","evidence":"hooks/guard_checkout.py:185 says an agent resumed after the harness auto-removed its worktree loses folder and branch; guard worktree-home (guard.py:381) still refuses."},
+{"id":"desktop-cannot-reach-cloud","verdict":"keep","evidence":"hooks/guard.py:4081-4085 rule sendmessage-session-id still denies SendMessage to a cloud session id; send_message not-found part not checkable in repo."},
+{"id":"desktop-lane-effort-unpinned","verdict":"keep","evidence":"guard.py:426-427: start_session hits no PreToolUse guard; hooks/start_session_audit.py has no effort check; lane-effort-pin (guard.py:458) reads create_session only."},
+{"id":"L494","verdict":"keep","evidence":"hooks/guard.py:3136 detached_launch_hit(stripped) judges the command with heredoc bodies stripped (guard_core.strip_heredoc_bodies); an & job inside <<EOF still unseen."},
+{"id":"drain-count-rest-baseline","verdict":"unsure","evidence":"Only the note file itself on main (docs/notes/drain-count-rest-baseline.md); no batch-review template or later REST read found; cannot tell if the owed read was done."},
+{"id":"duo-reuse-matches-substring","verdict":"keep","evidence":"bin/sim-test:8 and :349 reuse the first booted device matching grep 'iPhone Duo', which also matches 'iPhone Duo 2'; unchanged."},
+{"id":"duo-take-needs-both-names","verdict":"keep","evidence":"bin/sim-lease:19-20 documents that a duo take needs both Duo names so a missing Duo refuses even when slot 1 is free; line 143 resolve reads both."},
+{"id":"L54","verdict":"keep","evidence":"mods/decision-watch/hooks/register.mjs:344-347 log() has empty-style catch ('log never fails the Stop'); :339-341 read error sets old=[] resetting log; fs.write atomicity unproven."},
+{"id":"L55","verdict":"keep","evidence":"mods/decision-watch/hooks/register.mjs:343 folds whitespace via a whitespace-run replace and :256 comment says whitespace at the start of a notice is lost."},
+{"id":"L56","verdict":"keep","evidence":"mods/decision-watch/README.md:44 says a repeat /dw on the same turn says 'nothing to say'; register.mjs:294 MAX_LOG_LINES=500 caps the log that stopsSeen counts."},
+{"id":"L57","verdict":"keep","evidence":"register.mjs:150 'timer frees the slot if host does not stop the child. It does not kill the child'; :301 PY_MS 'unmeasured'; :300 MODEL_MS=50000, :302 FIND_MS unmeasured."},
+{"id":"end-measure-wave1-steps-lost","verdict":"unsure","evidence":"No lane lint end-measure record or per-step log reader found on main (grep of lint, bin, docs/decisions); cannot tell if rerun keeping step logs was built."}
+]

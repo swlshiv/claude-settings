@@ -1,0 +1,5 @@
+[
+ {"id":"L353","final":"keep","reason":"guard_wsl.py WSLENV_SET needs an = (or env:WSLENV or quoted name); Set-Item, read, ${WSLENV:=x}, printf -v still unmatched."},
+ {"id":"fg-merge-flags-by-hand","final":"keep","reason":"guard_stream.py:1781 hard-codes {'-C'} outside MERGE_OPTIONS; grep of tests for FG_MERGE_EXEMPT and build_parser finds no tie."},
+ {"id":"lane-lint-foreground-no-case","final":"unsure","reason":"Test gap looks filled: s39497-load-brake.py:1211 now has a foreground 'merge --lane-lint 9' case. Timeout/tail-rule miss part not rechecked."}
+]

@@ -1,0 +1,4 @@
+[
+ {"id": "L467", "final": "keep", "keeper": "", "reason": "Claims the stall alarm may never reach the model; L476 says it now does (PR 1596). Different, partly stale claim; not carried by L476."},
+ {"id": "L476", "final": "keep", "keeper": "", "reason": "Covers decision_watch's owner-only report and the stall fix; L467's stall-delivery doubt is not folded in, so both stay."}
+]

@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L682",
+  "verdict": "keep",
+  "evidence": "lint/check_glossary.py ~460-466: a `((` raises arith and only an adjacent `))` lowers it, so `((cd a; make) && ...)` leaves arith>0 and heredoc bodies are not skipped."
+ },
+ {
+  "id": "L741",
+  "verdict": "keep",
+  "evidence": "lint/check_glossary.py:200-201 reads _PREPARED[0] is table and _PREPARED[1] == len(table); cache keyed by identity and length still there."
+ },
+ {
+  "id": "glossary-marker-lines-skipped",
+  "verdict": "keep",
+  "evidence": "lint/check_glossary.py:528 concept_block span 'marker lines included' feeds generated_lines, skipped in code_problems hit(); marker lines still skipped whole."
+ },
+ {
+  "id": "time-pinned-marker-reader-copy",
+  "verdict": "keep",
+  "evidence": "find_time_pinned.py:892-896 has its own tokenize COMMENT reader; check_python_floor.py:444 has another. check_glossary uses plain `OPT_OUT in row` (:546), so note's detail is off; copies stand."
+ },
+ {
+  "id": "L615",
+  "verdict": "keep",
+  "evidence": "lint/check_hook_stubs.py:24 CALL regex matches only the ${CLAUDE_CONFIG_DIR:-$HOME/.claude}/ form; other forms unchecked."
+ },
+ {
+  "id": "L624",
+  "verdict": "keep",
+  "evidence": "lint/check_layout.py:143-146 handles only a `join` call and a BinOp `/`; no Path(root, ...), joinpath or os.sep handling."
+ },
+ {
+  "id": "L761",
+  "verdict": "keep",
+  "evidence": "lint/check_layout.py:209 calls os.getcwd() in main() outside any try; deleted cwd raises FileNotFoundError traceback (main is `sys.exit(main(...))`)."
+ },
+ {
+  "id": "gripe-loop-no-year-left-open",
+  "verdict": "keep",
+  "evidence": "lint/check_ledger.py:390-392 same_day passes when sheet[2] is None; docs/decisions/gripe-loop.md Unguarded (99-110) does not mention a yearless sheet line."
+ },
+ {
+  "id": "pr-proof-accepts-mixed-cite",
+  "verdict": "keep",
+  "evidence": "lint/check_ledger.py:451-457 pr_proof uses any() over cited PR states; gripe-loop.md:106 now lists it Unguarded but behaviour is unchanged."
+ },
+ {
+  "id": "L184",
+  "verdict": "keep",
+  "evidence": "lint/check_mod_versions.py: base `ls-tree --name-only` of mods/ is read without -z (quotes non-ASCII); old_by_name dict keyed by name overwrites duplicates. Only the diff read uses -z."
+ },
+ {
+  "id": "plan-step-cites-notes",
+  "verdict": "delete",
+  "evidence": "lint/check_plan_step_cites.py absent on origin/main; git log -S shows no commit but the triage note. Check never landed, so all three findings are moot."
+ },
+ {
+  "id": "floor-check-comment-scope-wrong",
+  "verdict": "keep",
+  "evidence": "lint/check_python_floor.py: function() comment says annotations are visited but code visits decorators/defaults only; visit_comprehension binds in enclosing scope; 'unknown receiver' docstring stays."
+ }
+]

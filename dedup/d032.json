@@ -1,0 +1,4 @@
+[
+ {"id": "L1556", "final": "keep", "keeper": "", "reason": "Covers `tools: Bash, mcp__*` wildcard; a different finding from the bare `*` note."},
+ {"id": "L1564", "final": "keep", "keeper": "", "reason": "Covers bare `tools: *`; a different finding from the `mcp__*` note."}
+]

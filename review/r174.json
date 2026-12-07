@@ -1,0 +1,98 @@
+[
+ {
+  "id": "pipx-test-needs-host-tool",
+  "src": "note",
+  "text": "- pipx-test-needs-host-tool: The batch-build-log-kept-r2 check at commit c730fe6f has no Windows-only failure (44 PASS, 14 SKIP, 1 unknown). SmallBaseMove.test_the_suites_a_doc_hits_come_from_the_checks_jobs fails on any host without pipx (bin/ci-job --lint --plan exits 2, \"tool missing: pipx\") and passes with a stand-in pipx. A note, not a debt, unless it reddens CI.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1151",
+  "src": "old",
+  "text": "- pkill-inverse-parent: `pkill -v -P $$` and `pkill --inverse -P $$` pass the kill guard, though they kill every process that is not the shell's child. Decision: a-kill-by-pid-needs-an-owned-pid Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "placement-pr-word",
+  "src": "note",
+  "text": "- placement-pr-word: the placement regex takes a wait phrase directly before #N only; \"waits on PR #12\" is not caught. Folds into wait-matcher-two-homes.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L211",
+  "src": "old",
+  "text": "- plain-diff-4mib-unconfirmed: the 4 MiB host output limit behind 'Diff truncated' is unconfirmed in code (mods/plain-diff register.mjs) Fix: none \u2014 needs the Mac. Until: 2026-11-20",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L212",
+  "src": "old",
+  "text": "- plain-diff-desktop-untested: the pane draw and turn-text match against real session messages are untested in the desktop app (mods/plain-diff) Fix: none \u2014 needs the Mac. Until: 2026-11-21",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L400",
+  "src": "old",
+  "text": "- plain-diff-limits: false positives hide ordinary source (about 1% of this repo's history, 0.7% of Python stdlib, not re-measured); note quality unmeasured; docs/mockup.html notes are hand-typed. Decision: plain-diff-mod-limits Fix: none \u2014 owner decides. Until: 2026-11-25",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L218",
+  "src": "old",
+  "text": "- plain-diff-secret-file-names: terraform.tfstate, .kube/config, wp-config.php and AuthKey_*.p8 are not caught by name (mods/plain-diff isSecretPath) Fix: none \u2014 owner decides (decision plain-diff-mod-limits). Until: 2026-11-20",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L527",
+  "src": "old",
+  "text": "- plain-diff-untracked-files: The plain-diff mod diffs against HEAD or the empty tree. untracked files are not shown. Decision: plain-diff-mod-limits Fix: none \u2014 owner decides. Until: 2026-11-21",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "plan-2974-items-658-659",
+  "src": "note",
+  "text": "- plan-2974-items-658-659: Lane 00:58 CST Nov 13 (message stamped 01:10 CST): plan updated for items 658 b and 659 (either route; add_repo, no override). PR #2974 head 2ca47beb1, lint PASS, handed to the batch runner. Act 1 waits on item 660 (read access to 11 repos), still open; the 659 note speaks of adding a repo to clear findings, which is not a yes on 660's read access to all 11. Plan line (outbox-aggregate-plan).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1289",
+  "src": "old",
+  "text": "- playwright-pass-with-no-tests: `npx playwright test --pass-with-no-tests` exits 0 with no count and reads PASS in `verdict`. Opt-in flag only. Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1925",
+  "src": "old",
+  "text": "- plumbing-final-deny-source: the final deny for all four roles on a plumbing commit is a coordinator pick from its lane brief of 05:44 CST Nov 9, not an owner ruling. It stands. Merge after: #2435. Decision: builders-cannot-edit-tests.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "pointer-checkout-false-alarms",
+  "src": "note",
+  "text": "- pointer-checkout-false-alarms: 11:05 CST Nov 13 (coordinator), opposite direction: three lanes today were blocked by the shared-tree guard on their own container's pointer checkout: #3140's lane, live-publisher-tracked and shard-order-test-flake. The same pointer_checkout() resolution decides both the earlier miss and these false alarms, so the lane covers both. Express: yes, under ruling drain-first-hold part 4 (triage 11:06 CST).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

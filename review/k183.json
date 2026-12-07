@@ -1,0 +1,6 @@
+[
+{"id":"L1563","final":"delete","reason":"Main hooks/guard.py l.3955 refuses any agent_id call to REMOTE_OUTWARD_TOOLS (shared_names.py, incl. create_session) as agent-no-remote-tools; the note's fix landed."},
+{"id":"L409","final":"keep","reason":"origin/main bin/rm: find_real execs real rm; shim runs only when CLAUDECODE set (l.32), so bypass forms still hold; no find handling."},
+{"id":"ruled-store-check-unrun","final":"keep","reason":"Main decision ruled-store-one-home.md says 'Nothing runs check yet'; grep of .github, hooks finds no caller of ruled_store.py check, only its test (checks.yml l.746)."},
+{"id":"ruled-ref-key-skips-colon-end","final":"keep","reason":"Main lint/ruled_store.py _ref_key returns parts[0] unstripped for non-guard, non-main-sentence refs; a trailing ':' still mismatches."}
+]

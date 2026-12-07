@@ -1,0 +1,22 @@
+[
+ {
+  "id": "auto-merge-refused-notes",
+  "src": "note",
+  "text": "- auto-merge-refused-notes: Lane auto-merge-refused, three low notes on hooks/guard_merge.py: `--subject \"--disable-auto\"` is an attacker-only form; `gh api -X PUT .../merge --help` is a false alarm; the remedy names merge --confirm in repos with no merge tool.",
+  "paths_on_main": [
+   "hooks/guard_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "guard-merge-three-low-notes",
+  "src": "note",
+  "text": "- guard-merge-three-low-notes: In hooks/guard_merge.py (#1763), `--subject \"--disable-auto\"` is an attacker-only form. `gh api -X PUT .../merge --help` is a false alarm. The remedy names merge --confirm in repos with no merge tool.",
+  "paths_on_main": [
+   "hooks/guard_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

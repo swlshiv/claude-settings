@@ -1,0 +1,5 @@
+[
+{"id":"L1838","final":"keep","reason":"Confirmed: guard.py calls conflict_markers_hit without read_verb; _push_refs/push_refspecs (guard_push_delete.py) never skip --dry-run, so _push_hit judges it."},
+{"id":"L1278","final":"keep","reason":"Confirmed: stale_pages.py refile_target returns url unless marker() finds it in fetched; verdict() returns 'unknown','no fetched file' when fetched_text is None."},
+{"id":"red-run-term","final":"keep","reason":"Confirmed: GLOSSARY.md line 89 defines red run as test-author run; session-tiers.md has 1 and merge/merge.py 24 'red run' uses (counts via git grep -c)."}
+]

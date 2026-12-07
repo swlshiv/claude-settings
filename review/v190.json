@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L1703",
+  "verdict": "keep",
+  "evidence": "Ran guard_scratchpad_owner.scratchpad_run_files on main: uv run stdbuf/ionice, bash -c, cat|uv run, tsx --tsconfig, deno --preload, setsid -w name no file. --directory now works; rest still missed."
+ },
+ {
+  "id": "L862",
+  "verdict": "keep",
+  "evidence": "janitor/session_end_sweep.py _orphan_pids reads `ps -axo pid=,ppid=`; reap_scratchpad returns on win platform. Reap still uses ps, not a heartbeat, and is POSIX-only."
+ },
+ {
+  "id": "L781",
+  "verdict": "keep",
+  "evidence": "docs/decisions/scratchpad-owner.md: every agent of one session shares one scratchpad (same session id), so lanes still see each other's files; guard bars runs and overwrites, not reads."
+ },
+ {
+  "id": "L1889",
+  "verdict": "keep",
+  "evidence": "git grep process.cwd over tests/ and hooks/ on main: zero hits, so no row pins the node cwd write to tests/. docs/decisions/builders-cannot-edit-tests.md exists. Guard verdict not re-run."
+ },
+ {
+  "id": "search-line-nums-unicode-breaks",
+  "verdict": "keep",
+  "evidence": "lint/test_item_search.py on main has no \f, \u0085 or U+2028 case (only HUGE_TAIL_HIT line 3). search_claims.py search_stores numbers lines by file iteration, so the gap is a missing test."
+ },
+ {
+  "id": "search-read-error-after-hits",
+  "verdict": "keep",
+  "evidence": "lint/search_claims.py search_stores: hits add to total before `except OSError` drops the store from the stores line. lint/test_item_search.py has no unreadable-file case."
+ },
+ {
+  "id": "second-sighting-pointer-edits",
+  "verdict": "keep",
+  "evidence": "docs/decisions/pointer-edit.md: a shell write is not judged by it; hooks/guard_checkout.py other_checkout_hit exempts only own red-run folders, so a revert of own pointer edits stays refused."
+ },
+ {
+  "id": "L1247",
+  "verdict": "keep",
+  "evidence": "settings.json 'Archived Branch Delete' allows delete only after an archive push or when merged to default; a seed branch equal to a record branch is neither. Hand-off refusal is in auto-mode-owner-act"
+ },
+ {
+  "id": "L2117",
+  "verdict": "keep",
+  "evidence": "Ran hooks/mutate_guard.py reading_suites(chain=True) on a fixture: test_entry imports entry.py, entry reads leaf.py; a leaf.py change picked no suite."
+ },
+ {
+  "id": "L2116",
+  "verdict": "keep",
+  "evidence": "hooks/mutate_guard.py lint_suites_main skips deleted tests (`item in on_disk`) and prints nothing; bin/ci-job --lint runs only picked suites, so a stale checks.yml step is not run. No other check foun"
+ },
+ {
+  "id": "L2118",
+  "verdict": "keep",
+  "evidence": "Ran reading_suites on a fixture: `for n in (\"x.py\",): open(join(HERE, n))` picked no suite for x.py, with chain False and True."
+ },
+ {
+  "id": "L2119",
+  "verdict": "delete-obsolete",
+  "evidence": "Ran reading_suites on main with a new hooks/guard_zzznew.py: it picks 12 suites, including hooks/test_checks_never_raise.py and hooks/test_wrappers.py. The note's claim of 0 picks is false."
+ }
+]

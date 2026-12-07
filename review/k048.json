@@ -1,0 +1,5 @@
+[
+ {"id":"L1549","final":"keep","reason":"Re-ran main guard_stream.verdict_pipe_hit on 'uv run --with verdict pytest | tail': returns 'verdict |', so the false alarm is live; keep holds."},
+ {"id":"L1641","final":"keep","reason":"main _verdict_pipe_in does token.lstrip('(') and (verdict x | tail) returns 'verdict |'; tests/guard/s06590-stream.py has only $( cases, no glued paren."},
+ {"id":"L329","final":"keep","reason":"main live_stream_hit still slices words[i+1:] per bare word (guard_stream.py); quadratic shape is present, so note holds."}
+]

@@ -1,0 +1,98 @@
+[
+ {
+  "id": "L871",
+  "src": "old",
+  "text": "- ci-job-local-action-other-path: LOCAL_ACTION matches only `$/actions/` and `./actions/`, so a local action at another path reads as remote and borrows a copy; same on main (bin/ci-job). Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L868",
+  "src": "old",
+  "text": "- ci-job-no-pointer-unknown: a copied install with no pointer checkout reads a remote code-check step unknown, not FAIL; exit 2 still blocks a pass (bin/ci-job code_check). Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L870",
+  "src": "old",
+  "text": "- ci-job-relay-locale-decode: the heartbeat relay reads verdict's UTF-8 output in the locale's text mode, so a non-cp1252 byte on Windows can raise mid-step (bin/ci-job). Fix: none \u2014 needs a Windows run. Until: 2026-11-23",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L639",
+  "src": "old",
+  "text": "- ci-job-ste-ignores-inputs: ci-job runs the checks STE step as `bin/ste-changed <base>` and reads neither its `if:` nor its `with:`, so a `full_ste_audit` dispatch (scope all, fail false) is not mirrored locally. The local run is stricter, never looser (bin/ci-job is_ste_action) Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2113",
+  "src": "old",
+  "text": "- ci-job-suite-blocker-wording: a suite step whose preamble fails sets `blocker` (bin/ci-job), so later lint steps print \"install step <name> did not finish\". The result stays unknown, which is safe, but the wording calls a suite step an install step. Decision: lanes-run-no-full-ci-job.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "ci-linux-safety-holes-r62-part3",
+  "src": "note",
+  "text": "- ci-linux-safety-holes-r62-part3: Retrospective 22:36 CST Nov 12: plan restart-plan 352e35f1 holds both CI safety holes (21:44 and 22:07 CST) in R62 part 3.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "ci-linux-windows-r63-open",
+  "src": "note",
+  "text": "- ci-linux-windows-r63-open: Through the coordinator, 00:11 CST Nov 14 (relayed; triage did not re-read main 8e9f2b153): ci-linux-windows-once is kept open. R62 is on main; R63 is not, since test-strategy-reset.md has no \"Linux and macOS\". That text is in #3004, folded into combine-ci1, and the step stays doing until #3004 lands. Its note is over 250 words, so this is recorded here only.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "ci-mac-reopened-3005",
+  "src": "note",
+  "text": "- ci-mac-reopened-3005: Through the coordinator, 00:11 CST Nov 14 (relayed; triage did not re-read main 8e9f2b153): ci-mac-once-per-batch was reopened from done to doing. Its done check passes (shell-macos skips on push, checks.yml l.1025), but #3005 is not on main: its unknown-reads lint runs on Linux only, while checks.yml l.1300 still runs check_unknown_reads_contract.py on a macOS-scope job. #3005 rides combine-ci1 if runner 10 clears it, else gets a new row. Its note is over 250 words, so this is recorded here only.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "ci-step2-bar-ratio-unmeasured",
+  "src": "note",
+  "text": "- ci-step2-bar-ratio-unmeasured: the ratio in decision ci-step2-bar, line 7 (flaky failures outnumber real bugs about 4 to 1), has no measure on main behind it. Unmeasured. Decision: ci-step2-bar. Seen: 2026-11-24 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L540",
+  "src": "old",
+  "text": "- ci-templates-wrappers-unmeasured: the all-jobs-passed and ci-alarm checks are proved on their scripts, not on a hosted runner. the action.yml wrappers are unmeasured on a real run. Decision: opt-in-ci-templates-composite Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "ci-wait-decision-names-wakes",
+  "src": "note",
+  "text": "- ci-wait-decision-names-wakes: PR 4067 (CI wait part 2), finding F7 (nit): decision `ci-wait-reads-run-status` (line 39) names the CI wake hook's notice and the Auto-fix comment wake without a measure. The Auto-fix comment wake uses a separate address_comments flag. Seen: 2026-11-29 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2217",
+  "src": "old",
+  "text": "- ci-wait-stop-merge-var-differs: the merge tool with a $var PR gives no event, while a gh merge with a $var PR closes any wait. The two forms differ. Decision: ci-wait-reads-run-status.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

@@ -1,0 +1,14 @@
+[
+{"id":"cull-prs-to-runner-10","verdict":"delete-obsolete","evidence":"One-off Nov 12 handoff status of PRs #3028-#3043 to a runner. Only docs/notes/cull-prs-to-runner-10.md names it; no PR-merge commit for them in origin/main log. Event over, point moot."},
+{"id":"L522","verdict":"keep","evidence":"janitor/sweep.py:1793 _cwd_under_checkout still has 'except Exception: return False' around realpath; callers in janitor/agent_end_reap.py:315,403 read False as no process."},
+{"id":"L2205","verdict":"keep","evidence":".claude/rules/hooks.md:20 on main: Daily job entry says its saving is unmeasured, so the timer condition is not shown. Decision the-janitor-is-one-machine-wide-sweep exists."},
+{"id":"daily-sweep-archive-unbounded","verdict":"keep","evidence":"janitor/sweep.py:3349 _git_long docstring: 'No bound of ours'; archive push (line ~3705) and _remote_ref ls-remote (3643) go through it with no timeout."},
+{"id":"dead-wait-repoints-11-58","verdict":"delete-obsolete","evidence":"One-shot Nov 12 audit of PR waits. 7 of 8 step slugs (batch-push-runs-full-checks, idle-lane-steps-unknown, review-record-parse-warn...) appear nowhere else on main; waits are time-stamped PR states."},
+{"id":"L42","verdict":"keep","evidence":"docs/debts/README.md:44 says no check reads the What, Where or Decision part; lint/check_debt_retire.py reads only Retire. No other lint file checks debt decision links."},
+{"id":"debt-retire-names-green-suite","verdict":"delete-obsolete","evidence":"docs/debts/pre-slot-reach-map-in-prose.md gone (commit 606eca88c6 retired it); docs/debts/merge-only-no-class-units.md Retire now says test 'not yet written', no green suite named."},
+{"id":"debt-retire-selector-not-small","verdict":"keep","evidence":".github/scripts/touched-tests.py has no docs/debts or check_debt_retire handling (grep empty); candidates() at 569 unchanged in kind. Selector still ignores a deleted debt's Retire test."},
+{"id":"degen-702-mac-rerun","verdict":"delete-obsolete","evidence":"Nov 13 status of another repo's degen #702 CI rerun ('reads in 30 minutes'); grep of origin/main finds it only in docs/notes/degen-702-mac-rerun.md. Time-bound check-in long past."},
+{"id":"delete-case-asserts-nonzero","verdict":"delete-obsolete","evidence":"lint/test_hook_catalog.py:3360-3372 test_concepts_exits_nonzero_after_a_committed_member_delete now assertIn the page and slug message and assertNotIn unknown line."},
+{"id":"L626","verdict":"keep","evidence":"skills/design-review/SKILL.md:58 on main still says the CLAUDE.md load into Reviewer B lets a design section reach it."},
+{"id":"L1091","verdict":"keep","evidence":"merge/merge.py:7440-7452 parses design-reviewer round lines into rounds with no code-reviewer required; evaluator ~7532-7550 reaches 'done' when top round passes."}
+]

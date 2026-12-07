@@ -1,0 +1,6 @@
+[
+{"id":"L81","final":"delete","reason":"Main: guard-hooks-fail-closed.md says no guard carries onFailure; hooks/test_wrappers.py enforces it. Exit 7 under onFailure is moot. Not refuted."},
+{"id":"L96","final":"keep","reason":"Verified three globs: lint/rule_audit.py:415, lint/check_landed_dirs.py:33, hooks/mutate_shared.py:73. Still true."},
+{"id":"L101","final":"keep","reason":"Verified guard_core.py LOG_LOCK_WAIT=2.0 then unlocked write; guard.py crash path writes with no lock."},
+{"id":"L95","final":"keep","reason":"Verified guard.py:2917 comment: _run_dir reads first -C for every segment; evidence holds."}
+]

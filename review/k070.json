@@ -1,0 +1,5 @@
+[
+{"id":"L1487","final":"keep","reason":"Verified: test_refusal_note_route.py:22 docstring says key `note`; refusal_note.py:81 and the test (:82-83) use route_flag. Stale docstring remains."},
+{"id":"test-stale-94b-and-timeout","final":"keep","reason":"Verified: test_prose_judge.py:20,22,41 still name MODEL_TIMEOUT and no margin; prose_judge.py has no MODEL_TIMEOUT; pick 94b still cited in 5 test files."},
+{"id":"limits-leading-space-untested","final":"keep","reason":"Verified: limits.py:32 QUOTED_PASSAGE still bars a leading space (no-whitespace class); test_limits.py has no leading-space grep hit."}
+]

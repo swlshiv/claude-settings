@@ -1,0 +1,5 @@
+[
+{"id":"L1164","final":"keep","reason":"hooks/mutate_shared.py:1222-1237 defines_checks handles only ast.Assign and ast.AnnAssign at tree.body; AugAssign is not read. Still true."},
+{"id":"L1167","final":"keep","reason":"hooks/mutate_shared.py:1132 _PW_NOT_ASSERT matches 'has been closed' in the error text, used at :1155. Still true."},
+{"id":"s43200-cap-copy-claim-stale","final":"keep","reason":"tests/guard/s43200-ci-wait-cap.py header says guard_tree copy has no data file; mutate_shared.py:153-157 copies data_files. Header still stale."}
+]

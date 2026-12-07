@@ -1,0 +1,5 @@
+[
+{"id":"L744","final":"keep","reason":"Verified compliance_probes.py:906 `elif ch in \";|&\": mark = ch` has no quote check; quoted separator still splits."},
+{"id":"hotspots-both-sides-none","final":"keep","reason":"Verified conflict_hotspots.py both_sides: `if rc: return None` on any nonzero; docstring says only no merge base."},
+{"id":"L1481","final":"keep","reason":"Verified find_copies.py:49 SKIP_DIRS and find_time_pinned.py:115 WALK_SKIP lack .tox; ste_lint.py:1973 has it."}
+]

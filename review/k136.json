@@ -1,0 +1,8 @@
+[
+ {"id":"L1339","final":"delete","reason":"settings.json autoMode.allow 'Own Branch Lease Push' (lines 117-118) allows the --force-with-lease=<branch>:<sha> form; pinned in hooks/test_auto_mode_allow.py."},
+ {"id":"L1789","final":"delete","reason":"Same entry on main allows the named-sha lease push to own branch; decision auto-mode-owner-acts.md l.144-162 records the fix."},
+ {"id":"L1397","final":"delete","reason":"Step owner-word-relay built: decision relayed-grant-read-from-page.md, skills/waiting-page/page_grant.py and settings.json 'Relayed Grant' entry exist on main."},
+ {"id":"classifier-refuses-review-post","final":"keep","reason":"settings.json 'Merge Review Record' only prints and posts nothing; no allow entry covers a lane posting the review record comment."},
+ {"id":"claude-md-cites-skips-meta","final":"keep","reason":"lint/compliance_probes.py l.675 META_LINE and l.689 skip such units; still true."},
+ {"id":"L386","final":"keep","reason":"decisions/precompact-handoff.md item 8 reads the newest clear pointer per directory; no per-session key, so the swap stands."}
+]

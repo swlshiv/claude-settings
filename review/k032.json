@@ -1,0 +1,6 @@
+[
+{"id":"L1710","final":"keep","reason":"design_branch_delete_ask is absent on main but lives unmerged on origin/design-branch-delete (debt design-branch-deleted-unmerged waits on it); flaw unproven fixed. First pass 'denies outright' is wrong."},
+{"id":"shared-tree-prune-no-verdict","final":"keep","reason":"Verified: guard.py:2968 worktree-prune arm just continues; guard_core.py:2125 worktree_prune_subject and guard_shared_tree.py:506 still exist."},
+{"id":"twob-c-flag-unpinned","final":"keep","reason":"Verified guard.py:3019 two_worktrees_hit(segment, head_root(...)); only test_guard.py names two-worktrees, no git -C guard case found in hooks tests."},
+{"id":"L89","final":"keep","reason":"Evidence is a run on main showing x=$(tail -f y) still passes; guard_core GLUED_OPEN still exists, so the note is partly true. Not re-run here."}
+]

@@ -1,0 +1,14 @@
+[
+ {"id":"L36","verdict":"keep","evidence":"Probed origin/main hooks: guard_frozen.shell_write_hit with is_settings_file hits 'echo x > f &' but returns '' for 'W&' and '(W)&'. Spaced form still hits."},
+ {"id":"L469","verdict":"delete-obsolete","evidence":"Probed origin/main guard_frozen.shell_write_hit with is_settings_file: cat > \"dir with space/.claude/settings.json\" (double and single quotes) now returns the path as a hit."},
+ {"id":"L477","verdict":"keep","evidence":"hooks/guard_frozen.py DATA IS NOT A WRITE block (~l.781-790) and _PRINTERS: only echo/printf/cat/grep/wc/jq are data; an interpreter pipe target fails closed."},
+ {"id":"L667","verdict":"keep","evidence":"guard_frozen._copy_reads calls predicate(target, cwd) with no verb, so guard_checkout elsewhere() never gets RED_RUN_ROOT_VERBS carve-out there; cp to <red>/ makes sources judged writes."},
+ {"id":"L888","verdict":"keep","evidence":"hooks/session_start.sh ~l.390-393 matches -live-<12hex> by name only, never the link target; guard_frozen._in_live_pin (l.143-160) compares realpath(clone-live), so stale tree stays writable."},
+ {"id":"guard-frozen-names-home","verdict":"keep","evidence":"install.sh l.162 still cites hooks/guard_frozen.py (LIVE_PIN_SUFFIX); tests/guard/s21893-hook-bypass.py l.29 too; home is hooks/shared_names.py l.17 (stale_install.py l.72 says so)."},
+ {"id":"js-hit-comment-writes","verdict":"keep","evidence":"hooks/guard_frozen.py _js_hit (l.2161) runs _JS_ONE/_JS_TWO regexes over the raw body; no comment stripping, so a commented writeFileSync('path') matches."},
+ {"id":"landed-dirs-if-reassign-unseen","verdict":"keep","evidence":"lint/check_landed_dirs.py find_guard_tuple l.87-105: only top-level ast.Assign read; changes scan is AugAssign and append/extend only. No AnnAssign or if-nested handling."},
+ {"id":"loop-while-until-dead","verdict":"delete-obsolete","evidence":"git grep _LOOP_OPENERS on origin/main finds only the note itself; guard_frozen.py has no such symbol. guard_core.py l.1790-1795 pushes while/until and pops on done properly."},
+ {"id":"protected-cwd-in-folder-alarm","verdict":"keep","evidence":"guard_frozen._shell_write_hit word loop (~l.1193-1199) calls predicate on every word against cwd, then writes_to with protected=True; cp is in the mutating set, so a cwd-relative source hits."},
+ {"id":"protected-find-exec-copy-out","verdict":"keep","evidence":"guard_frozen._FIND_WRITES (l.304) matches find naming the path with -exec of any PROTECTED_MUTATING_COMMAND verb, with no check of the destination, so a copy out is refused."},
+ {"id":"protected-path-extras-file-whole","verdict":"keep","evidence":"guard_frozen._protected_why end (~l.1328-1331): when entries exist and rel equals _extras_rel(), returns _EXTRAS_WHY, so the whole extras file is refused to sessions."}
+]

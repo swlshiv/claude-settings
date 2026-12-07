@@ -1,0 +1,14 @@
+[
+{"id":"L765","verdict":"keep","evidence":"hooks/question_form.py ITEM_FIELDS_PAGE_PARTS + _item_fields read skills/waiting-page/page.html itemFields block; the guard reads the template, not the live page."},
+{"id":"L764","verdict":"keep","evidence":"skills/waiting-page/page.html:2068 draws h(\"p\") in .cmd-more; CSS has no `.cmd-more p` or `.status p` margin rule (only .sv p, .recline p, etc.)."},
+{"id":"L775","verdict":"keep","evidence":"page.html setDraft (l.1647) Object.assign-merges patch into the draft; ruling card (cardFor ~l.1969) has no note box; overturn calls setDraft with choice only."},
+{"id":"L776","verdict":"keep","evidence":"page.html l.3626 state.rulings = all.filter(isRuling), no age cut; rulingsEl (l.2339) lists every ruling under \"Arbiter rulings\"."},
+{"id":"wrap-filed-title-overstates","verdict":"keep","evidence":"skills/waiting-page/tests/page.test.mjs l.1301 WRAP_FILED_CASE has hide \".hometag\" while the title says never widens the Questions tab; comment still defers to page-home-tag-cut-off."},
+{"id":"write-run-heredoc-overwrite","verdict":"keep","evidence":"hooks/guard_frozen.py _script_file_hit l.2574-2576: bodies = heredoc bodies written before the run, then bodies.append(_read_script(path)); disk copy still judged."},
+{"id":"write-run-inline-js-path","verdict":"keep","evidence":"hooks/guard_frozen.py _JS_STR path.join group is `[^()]*`, so path.join(process.cwd(),...) does not match; _JS_CWD handled only for const binds (l.2167)."},
+{"id":"write-run-py2-fallback","verdict":"keep","evidence":"hooks/guard_frozen.py _py_hit l.1643-1652: uncut unparsable body falls to _STRING_LITERAL scan beside any _PY_WRITE_CALL; comment names a Python 2 line."},
+{"id":"written-times-says-bash","verdict":"keep","evidence":"docs/decisions/local-time-central.md l.62 still says \"In a Bash command\"; hooks/decision_watch.py l.1006 SHELL_TOOLS = {Bash, PowerShell}; docs/notes/written-times-says-bash.md exists."},
+{"id":"wrong-model-round1-second-case","verdict":"keep","evidence":"merge/merge.py l.9909 still refuses a record with same or fewer rounds as a restart; restart_remedies (l.7788) offers new-PR routes only; docs/decisions/pr-review-record.md l.58."},
+{"id":"L351","verdict":"keep","evidence":"tests/guard/s07779-wsl.py only tests WSLENV= prefix, export, $env:WSLENV= and text; no test for the env:WSLENV provider path or quoted \"WSLENV\" form that guard_wsl.py WSLENV_SET matches."},
+{"id":"wt-strand-override-unpinned","verdict":"delete-obsolete","evidence":"tests/guard/s32594-worktree-home.py l.327 xcl_override_stranded_case pins refuse-then-lift under override for a stranded cwd; registered in LOG_CHECKS_EXTRA. #1921 itself not found."}
+]

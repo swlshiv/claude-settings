@@ -1,0 +1,5 @@
+[
+{"id":"sweep-unreadable-tag-untested","final":"keep","reason":"session_end_sweep.py:190 still `is True`; git grep holds_session_tag on main hits no test file. Holds."},
+{"id":"junction-mutants-windows-only","final":"keep","reason":"mutate_sweep.py rows still end with \"windows\" (lines 891-920); only_on field documented at 1707. Holds."},
+{"id":"L2023","final":"keep","reason":"sweep.py _ticks_lock_stale returns True on FileNotFoundError of /proc/<pid>/stat, so another pid namespace reads stale. Holds."}
+]

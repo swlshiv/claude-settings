@@ -1,0 +1,123 @@
+[
+ {
+  "id": "L1654",
+  "src": "old",
+  "text": "- stale010-read-form-silent: `(read path.py name)` is no cite form for STALE010 or STALE009. A dead one passes silent; a live one draws a STALE009 no-cite report. 20 are in tracked Markdown, 11 in this file (grep, 2026-11-14) (lint/stale_cites.py `PAIR_RES`). Decision: record-cites-live-code (claims about code cite live code names).",
+  "paths_on_main": [
+   "lint/stale_cites.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L302",
+  "src": "old",
+  "text": "- stale-cites-backslash: a Windows path with backslashes in prose is not matched (lint/stale_cites.py). Decision: stale-cites-at-merge Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [
+   "lint/stale_cites.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L303",
+  "src": "old",
+  "text": "- stale-cites-exclude-glob: a `dir/*` line in .ste-lint-exclude reads as git glob (`*` stays in one folder) while run.sh's bash match lets `*` cross `/` (lint/stale_cites.py). Decision: stale-cites-at-merge Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [
+   "lint/stale_cites.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L304",
+  "src": "old",
+  "text": "- stale-cites-folders: a removed folder named alone in prose is not checked, only each removed file path (lint/stale_cites.py). Decision: stale-cites-at-merge Fix: none \u2014 owner decides. Until: 2026-11-21",
+  "paths_on_main": [
+   "lint/stale_cites.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L305",
+  "src": "old",
+  "text": "- stale-cites-ignores-paths-input: the check reads every tracked .md, not the action's `paths` or `changed_paths` scope (lint/stale_cites.py). Decision: stale-cites-at-merge Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [
+   "lint/stale_cites.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L306",
+  "src": "old",
+  "text": "- stale-cites-l1-test-gaps: mutants survive at lint/stale_cites.py:400 (the all-unknown case, against the not-active case), :377 (path in state), :198 (the nested-def case cites a bare word, so it is vacuous) and :268 (class-method names and starred targets have no case); :377 also holds dead code (path not in claimed) (tests in lint/test_stale_cites.py). Decision: stale-cites-at-merge Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [
+   "lint/stale_cites.py",
+   "lint/test_stale_cites.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L307",
+  "src": "old",
+  "text": "- stale-cites-name-call-form: PAIR_RES misses \"`f.py` `name()`\" (pre-existing on main) (lint/stale_cites.py). Decision: stale-cites-at-merge Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [
+   "lint/stale_cites.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L308",
+  "src": "old",
+  "text": "- stale-cites-nested-class: a class nested in a module-level class no longer counts as bound; main counted it by accident (lint/stale_cites.py). Decision: stale-cites-at-merge Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [
+   "lint/stale_cites.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L309",
+  "src": "old",
+  "text": "- stale-cites-other-forms: a name or path cited as `` `name` in `file.py` ``, `file.py:name`, `[x](/path)`, `@path` or `_path_` is not checked (lint/stale_cites.py). Decision: stale-cites-at-merge Fix: none \u2014 owner decides. Until: 2026-11-21",
+  "paths_on_main": [
+   "lint/stale_cites.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L310",
+  "src": "old",
+  "text": "- stale-cites-pass-after-unknown: with an unparseable touched .py and no findings, the last line reads `stale-cites: PASS` after the unknown line (lint/stale_cites.py). Decision: stale-cites-at-merge Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [
+   "lint/stale_cites.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L311",
+  "src": "old",
+  "text": "- stale-cites-relative-links: a cite spelled `./x` or `../x` is not checked, since it is no repo-root path (lint/stale_cites.py). Decision: stale-cites-at-merge Fix: none \u2014 owner decides. Until: 2026-11-21",
+  "paths_on_main": [
+   "lint/stale_cites.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L312",
+  "src": "old",
+  "text": "- stale-cites-root-file-word: a removed extensionless root file, such as VERSION, matches the same bare word in prose; mark the line with ste-disable-line (lint/stale_cites.py). Decision: stale-cites-at-merge Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [
+   "lint/stale_cites.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

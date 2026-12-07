@@ -1,0 +1,98 @@
+[
+ {
+  "id": "L490",
+  "src": "old",
+  "text": "- model-ceiling-fork-skill-inherit: a fork and a skill run in an agent with model inherit run the main model. only the prose ceiling guards them. Decision: agent-model-cap Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L491",
+  "src": "old",
+  "text": "- model-ceiling-no-after-read: a spawn above Sonnet through a fork, a skill, a Workflow `agent()` call (literal or variable) or `start_session` passes without a prompt, because the guard reads only an Agent or Task call. nothing reads it after the turn. Cost accepted: one lane at higher spend. Decision: agent-model-cap Fix: none \u2014 owner decides. Until: 2026-11-26",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L185",
+  "src": "old",
+  "text": "- model-clip-unmeasured: prompt clips PROMPT_MAX_LEN and REPLY_MAX are unmeasured for token-dense text such as emoji or CJK (hooks judges) Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1429",
+  "src": "old",
+  "text": "- model-slot-phrase-loose: the same rule counts \"the model\" in any PASS/FAIL sentence as a model slot, and agent-model-cap names only `<model>`. It misses a sentence end before a closing quote. It accepts \"powered by the\" and \"model named\" split across a heading and a paragraph. It flags \"If your brief names a model above Sonnet, stop.\", since any \"your\" before \"model\" counts (review round 2) (review round 1 and fix check of lane reviewer-spawn-model). Decision: agent-model-cap. Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "model-stop-guard-step-name-fa",
+  "src": "note",
+  "text": "- model-stop-guard-step-name-fa: the model-name Stop guard reads \"review\" in a step name as a review claim.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "model-table-one-home-nits",
+  "src": "note",
+  "text": "- model-table-one-home-nits: Low: decision hold-unsafe-after-round-3 line 28 lacks the model record; merge.py:264 comment should cite pr-review-record; agent-model-cap near line 206 says \"a fix check\".",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L188",
+  "src": "old",
+  "text": "- mods-load-needs-new-session: a mod loads only in a session started after the change (marketplace load path) Fix: none \u2014 needs the Mac. Until: 2026-11-25",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L189",
+  "src": "old",
+  "text": "- mods-marketplace-no-ref-pin: marketplace source follows the default branch with no ref pin, and auto-updates; a bad merge with a version bump reaches every machine within one session (settings.json) Fix: none \u2014 owner decides. Until: 2026-11-19",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L190",
+  "src": "old",
+  "text": "- mods-node-version-unpinned: runner Node version unknown; mod tests need Node 20.6 or later (checks.yml) Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L191",
+  "src": "old",
+  "text": "- mods-refresh-cadence-unmeasured: the docs say auto-update runs up to 10 minutes after a session's first message and the new version loads at the next launch; unmeasured on the owner's machines (settings.json marketplace entry) Fix: none \u2014 needs the Mac. Until: 2026-11-21",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "monitor-url-without-scheme",
+  "src": "note",
+  "text": "- monitor-url-without-scheme: PR 4067 (CI wait part 2), finding F8 (nit): a `set_monitor` URL with no scheme no longer matches. It fails closed. Seen: 2026-11-29 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "mrml-head-is-newest-run",
+  "src": "note",
+  "text": "- mrml-head-is-newest-run: (#2492 merge-red-main-latest-run) \"the base's head\" means the newest run's commit on the page read, not the git tip; if the tip has no run yet, a re-run tests an older commit.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ }
+]

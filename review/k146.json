@@ -1,0 +1,10 @@
+[
+{"id":"fan-prose-unmapped-4-final","final":"keep","reason":"Mutation-score claim (question_form.py, report_guard.py, check_comment_narration.py) and the builder-owed fixes are not shown fixed or measured on main; unverified part."},
+{"id":"fb-2056-mailbox-waits-3261","final":"keep","reason":"#3261 merged (af2c312c20), but whether item 818's inbox edit is still with the owner is not checkable on main; unverified part."},
+{"id":"feedback-readback-query-ignored","final":"delete","reason":"hooks/feedback_guard.py read_back and _reads_items count ArtifactData get/list/query of items without out_dir, scanning uses after the owner anchor."},
+{"id":"feedback-repeat-mark-false-alarm","final":"delete","reason":"owner-feedback-inbox Repeats section: repeat check is a model call by meaning, with own-ref candidates dropped; word-overlap cause gone."},
+{"id":"L1987","final":"keep","reason":"Reviewer wrong: merge/install_from_main.sh sync_main exists and now WARNs when a tracked change blocks the main fast-forward; the note still describes it. Not obsolete."},
+{"id":"feedback-counts-differ","final":"keep","reason":"owner-feedback-inbox.md line 74 says 15 records, line 94 says 69 scheduled-prompt records; no line reconciles them. Evidence holds."},
+{"id":"L390","final":"keep","reason":"hooks/feedback_guard.py burst_indexes and write_state store block positions (range of indexes) in turn state; reordering inbox blocks would misalign them. Evidence holds."},
+{"id":"fast-checks-skip-count-varies","final":"unsure","reason":"Cited evidence is only the note file; I could not tie the skip counts to any code or log on main. Could not confirm."}
+]

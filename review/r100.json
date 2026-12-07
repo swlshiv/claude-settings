@@ -1,0 +1,122 @@
+[
+ {
+  "id": "L51",
+  "src": "old",
+  "text": "- dw-bare-stop-row-blind: test_no_stop_row_runs_decision_watch passes a detector that sees only the quoted Stop row form (lint/test_settings_matcher.py) Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "lint/test_settings_matcher.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L755",
+  "src": "old",
+  "text": "- shoot-loading-swap-wall-clock: the no-steps fixture swaps content 10 s after load (`connecting(10000)`), still on the wall clock. A runner stalled over 10 s turns it red with no defect, and a shot delayed 2-10 s passes (lint/test_shoot.mjs). Decision: shoot-is-one-shared-command.",
+  "paths_on_main": [
+   "lint/test_shoot.mjs"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1004",
+  "src": "old",
+  "text": "- sim-test-untested-stops: no red test pins the 10 s KILL fallback, the crash window expiring, or the cleanup stop of the child. The HUP trap is pinned by outcome only, since bash 5 runs the EXIT trap on a fatal signal (lint/test_sim_test.sh). Decision: sim-test-stops-a-crash-loop. Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [
+   "lint/test_sim_test.sh"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "sim-test-110-111-127-flake",
+  "src": "note",
+  "text": "- sim-test-110-111-127-flake: cases 110 (line 1612), 111 (line 1628) and 127 (line 1873) of `lint/test_sim_test.sh` each failed once under machine load and passed alone (PR 4276 (sim-keys-up-pref-check) round 2, 03:30 to 04:40 CST Dec 4). Not fixed. Not a debt: each failed once, each passed alone, and no repeat is on record. Seen: 2026-12-04 x1",
+  "paths_on_main": [
+   "lint/test_sim_test.sh"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L326",
+  "src": "old",
+  "text": "- ste-autofix-tests-linux-only: lint/test_ste_autofix.py runs on the Linux job only; macOS and Windows cost unmeasured (CI) Fix: none \u2014 needs a Windows run. Until: 2026-11-22",
+  "paths_on_main": [
+   "lint/test_ste_autofix.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "test-symlink-exit-mode-windows",
+  "src": "note",
+  "text": "- test-symlink-exit-mode-windows: `RunFolderExit.test_symlinks_to_an_outside_folder_are_not_followed` in lint/test_test_temp.py fails on this Windows machine with \"292 != 365\" at its assert on the outside file's mode. The test file is unchanged on main since 0b9c321cc9, where the lane that found the failure ran it at 03:48 CST Dec 5 (per the brief; not re-run at origin/main bdb806a080). The assert expects 0o555 (365) for a file. A probe on this machine reads a file chmod'd 0o555 as 292 (0o444), and a folder chmod'd 0o555 as 365. So the folder assert passes and the file assert fails, whatever the exit does. The fault reads as the test's POSIX mode model, not the exit's (probe, not a test run). Fix direction: compare against the mode the chmod produced on that platform, or skip the mode asserts on Windows. Not the same as run-folder-hardlink-windows, which is a hard link sharing a read-only flag. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "lint/test_test_temp.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L1788",
+  "src": "old",
+  "text": "- touched-tests-exit-cases-thin: no case covers the selector's exit-1 branches (matrix or list runs-on, no jobs, unreadable checks.yml); a mutant that drops `if not jobs` lives (lint/test_touched_tests.py). Decision: draft-until-reviewed.",
+  "paths_on_main": [
+   "lint/test_touched_tests.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L887",
+  "src": "old",
+  "text": "- test-verdict-temp-half: lint/test_verdict.py uses the run-folder temp standard only in `run()` and the pipe case; its other `TemporaryDirectory()` calls keep the default (review round 1 of PR #927).",
+  "paths_on_main": [
+   "lint/test_verdict.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "verdict-windows-skips-untraced",
+  "src": "note",
+  "text": "- verdict-windows-skips-untraced: lint/test_verdict.py skips 22 tests on Windows 11 with Git Bash. Measured 2026-12-05 by `python3 lint/test_verdict.py -v` on origin/main 24ec5e791c; a run on origin/main 873264b645 that day also read 22 skipped. Each skip states a reason. By reason: 3 uv (UV_WIN_SKIP, raised at lint/test_verdict.py:1644); 1 xcodebuild .exe shim (EXE_SHIM_SKIP, :1403); 11 hang stop (HANG_SKIP, :389 to :661); 1 child that deletes the log, a file verdict holds open (:806); 6 with a bare POSIX reason: test_signal_kill (:143), test_heartbeat_reaches_the_output_file_through_a_stdout_pipe (:161), test_broken_pipe_does_not_orphan_child (:245), test_sigterm_forwards_to_child (:265), test_sigkill_to_the_group_that_started_verdict_ends_the_child_tree (:320), test_sigint_to_verdict_ends_the_child_tree (:336). The 2026-12-04 measure said 4 of the 22 lack a trace. Its four are not confirmed here. The best match is the four signal cases (:143, :265, :320, :336): the reason is the bare words \"POSIX signals\", and no decision is cited. The Windows class WindowsTreeKill (:2470) asserts no signal forwarding to verdict. Its six tests call run(tree=True), kill_tree and taskkill_tree on Windows, and none sends a signal to a verdict process. Seen: 2026-12-04 x1",
+  "paths_on_main": [
+   "lint/test_verdict.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "windows-verdict-test-skips",
+  "src": "note",
+  "text": "- windows-verdict-test-skips: On Windows 11 with Git Bash, lint/test_verdict.py skips 22 tests. Measured 2026-12-05 by `python3 lint/test_verdict.py -v` on origin/main 24ec5e791c. The file is unchanged on origin/main e60354987e, and the line numbers here are from that head. Each skip states its reason. Decorator skips, 18 in all: 11 hang-stop cases (HANG_SKIP, :389 to :661); 6 with a bare POSIX reason, \"POSIX signals\", \"POSIX sh pipe\" or \"POSIX shell pipe and signals\": test_signal_kill (:143), test_heartbeat_reaches_the_output_file_through_a_stdout_pipe (:161), test_broken_pipe_does_not_orphan_child (:245), test_sigterm_forwards_to_child (:265), test_sigkill_to_the_group_that_started_verdict_ends_the_child_tree (:320), test_sigint_to_verdict_ends_the_child_tree (:336); 1 test that deletes a log verdict holds open, \"Windows blocks deleting a file verdict holds open\" (:806). Run-time skips, 4 in all, read in the code: 3 uv, raised by pytest_case when the form is \"uv\" (UV_WIN_SKIP, :1644): two from assert_argv_cut (:1838, sizes empty and three) and one from the form loop (:1847); 1 xcodebuild.exe shim (EXE_SHIM_SKIP, :1403). The other run-time skips are conditional and did not fire in this count, since the count has none of them: no ps on PATH (:379, reached only from the hang-stop tests at :455 and :465, which skip on Windows), symlink refused (:1077), junction refused (:1087), uv missing (:1646, never reached on Windows). Seven NO_BASH_SKIP decorators (:1392 to :1513) skip only with no Git Bash, and none did. The six skipUnless gates (:877, :884, :1081, :1091, :2469, :2676) skip on POSIX and run on Windows. The signal cases (:143, :265, :320, :336) have no Windows counterpart: the class WindowsTreeKill (:2470) asserts no signal sent to a verdict process. Its six tests call run(tree=True), kill_tree and taskkill_tree on Windows. Seen: 2026-12-01 x1",
+  "paths_on_main": [
+   "lint/test_verdict.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1399",
+  "src": "old",
+  "text": "- wait-pid-timing-flake: a wait-pid timing check (lint/test_wait_pid.py) in the lint suite failed once, then passed alone on rerun. Seen 2026-11-04, lane guard-reset-merge-keep. Decision: none yet. Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "lint/test_wait_pid.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1235",
+  "src": "old",
+  "text": "- bare-step-for-ci-step: comments use a bare `step` where they mean a CI step: checks.yml:505 (`Last step`), :507 (`The same step ends`), :749 (`moved steps`), :919 (`their steps`); lint/test_windows_split.py:34 (`step parser`), :69 (`its step's`), :872 (`a full step's`). Unlikely in normal work: comments only, no run changes. Decision: none. Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [
+   "lint/test_windows_split.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

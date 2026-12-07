@@ -1,0 +1,14 @@
+[
+{"id":"L784","verdict":"keep","evidence":"hooks/guard.py agent-model-cap judges only the spawn's model setting; nothing there checks the model a reviewer reports, so the unverified claim stands. Until 2026-11-23 already passed."},
+{"id":"L1563","verdict":"delete-obsolete","evidence":"hooks/guard.py has rule agent-no-remote-tools (doc line ~265, judged at ~3904-3921), refusing remote-session calls from agents; the PR it names landed. The gap is closed."},
+{"id":"L251","verdict":"unsure","evidence":"guard.py scratchpad-owner (line ~392) refuses rm of another agent's file in the scratchpad only; could not confirm whether a shared /tmp rm is now refused."},
+{"id":"L1041","verdict":"unsure","evidence":"lint/report_guard.py has no 'not fetched' wording in a grep; could not tell whether the unfetched-lane refusal still exists or was dropped."},
+{"id":"rg-lazy-sites-no-stamp-case","verdict":"keep","evidence":"lint/report_guard.py still has _load_guard (l.278) and lazy import question_form/route_match (l.1039, 2371); grep of lint/test_report_guard*.py finds no lazy/_load_guard case."},
+{"id":"L409","verdict":"keep","evidence":"bin/rm: find_real execs any rm on PATH that lacks the marker; shim only runs when CLAUDECODE set and PATH picks it, so /bin/rm and command rm skip it; no find handling in file."},
+{"id":"L253","verdict":"unsure","evidence":"bin/rm find_real now reads two lines with read -r, not byte by byte, so half the note is stale; the 40 ms cost is unmeasured here."},
+{"id":"L412","verdict":"keep","evidence":"bin/rm python block: flags read anywhere before --; rec set only by a == '--recursive' or r/R in a short flag, so abbreviations like --rec pass unjudged. Decision rm-path-wrapper exists."},
+{"id":"L411","verdict":"keep","evidence":"bin/rm judges only the operands it receives via _rm_target_bad(o, cwd); no glob handling, so a shell-expanded list of children passes. docs/decisions/rm-path-wrapper.md exists."},
+{"id":"rsg3-held-state-untested","verdict":"keep","evidence":"grep of lint/test_report_guard.py and test_report_guard_cannot.py for held-state refusal finds no such case (only unrelated 'held' comments at l.3255, 6324, 7039)."},
+{"id":"ruled-ref-key-skips-colon-end","verdict":"keep","evidence":"lint/ruled_store.py _ref_key (l.563) still returns parts[0] unstripped for non-guard, non-main-sentence refs, so a first token ending in ':' still mismatches."},
+{"id":"ruled-store-check-unrun","verdict":"keep","evidence":"grep of .github, hooks, lint finds no caller of 'ruled_store.py check'; checks.yml l.746 runs only test_ruled_store.py. docs/decisions/ruled-store-one-home.md l.9 says 'Nothing runs check yet'."}
+]

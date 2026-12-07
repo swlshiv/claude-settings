@@ -1,0 +1,5 @@
+[
+ {"id":"L1764","final":"keep","reason":"stale_pages.py:586 load_docs default keyed=False; callers at 903 and 912 pass keyed=True; no test calls keyed=False. Note holds."},
+ {"id":"L1408","final":"keep","reason":"ask_gh (stale_pages.py:628) uses GIT_TIMEOUT; test_stale_pages.py:847 asserts timeout 30 only in one spy test. Note holds."},
+ {"id":"L1398","final":"keep","reason":"SKILL.md line 360: turn-start read only while item open or meta/page.parked not empty; first Park press has neither. Note holds."}
+]

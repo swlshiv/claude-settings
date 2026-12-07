@@ -1,0 +1,4 @@
+[
+ {"id": "L1596", "final": "keep", "keeper": "", "reason": "Same guard family as L1599 but a different phrase (CI failed); each names its own phrase, so neither carries the other's facts."},
+ {"id": "L1599", "final": "keep", "keeper": "", "reason": "Different phrase (CI has failed) and its own blocker-list gap (no has-failed form); L1596 does not carry it."}
+]

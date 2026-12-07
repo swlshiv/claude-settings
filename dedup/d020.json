@@ -1,0 +1,4 @@
+[
+ {"id": "note-test-narrates-removed-read", "final": "keep", "keeper": "", "reason": "Fullest of the pair: same finding plus the #2289 reference."},
+ {"id": "note-test-narrates-two-reads", "final": "delete", "keeper": "note-test-narrates-removed-read", "reason": "Same finding, same file and lines; keeper carries every fact and adds #2289."}
+]

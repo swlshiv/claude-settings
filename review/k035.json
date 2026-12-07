@@ -1,0 +1,5 @@
+[
+ {"id":"L453","final":"keep","reason":"Behaviour confirmed by run (awk -v glob allowed); test_guard.py pin not found by grep, but the note's point (rare, harmless) holds."},
+ {"id":"L454","final":"keep","reason":"Standing reopen trigger; guard_env.py wrapper rules and guard-log-read-weekly (docs/concepts/guard-overrides.md) still exist on main."},
+ {"id":"L58","final":"keep","reason":"_shell_word in guard_env.py (line 1471) has no $'...' decoding; the escaped printenv form' stays undecoded, so the allow still holds."}
+]

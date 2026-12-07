@@ -1,0 +1,20 @@
+[
+ {
+  "id": "L225",
+  "src": "old",
+  "text": "- pr-checks-watch-unmeasured: gh pr checks --watch is allowed in background with unmeasured API cost; wrapped and captured gh run watch forms are unread (hooks/guard_stream.py) Fix: none \u2014 owner decides (decision agents-wait-with-monitor). Until: 2026-11-22",
+  "paths_on_main": [
+   "hooks/guard_stream.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L421",
+  "src": "old",
+  "text": "- ci-bg-checks-watch-allowed: background gh pr checks --watch is still allowed, since the ruling names only gh run watch; its API cost is unmeasured. Decision: ci-wait-reads-run-status Fix: none \u2014 owner decides. Until: 2026-11-26",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

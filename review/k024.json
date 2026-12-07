@@ -1,0 +1,5 @@
+[
+ {"id":"L15","final":"keep","reason":"guard_model_cap.py:330 UNSAFE_TEXT still has \\[\"'] and guard_model_cap.py:367 refuses on it; note holds."},
+ {"id":"L1538","final":"keep","reason":"tests/guard/s04342 has only an echo-quoted cd case (l176); guard.py:3015 cd step has no mutant in mutate_guard.py or test."},
+ {"id":"L1566","final":"keep","reason":"guard_paths.py:1619 lets AUTHOR_ROLE skip all merge_route_paths files; content in a conflicted product file is unchecked."}
+]

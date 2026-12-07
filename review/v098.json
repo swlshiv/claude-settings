@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L1253",
+  "verdict": "keep",
+  "evidence": "main .github/scripts/ci-scope.sh line 3 still omits the playwright-setup .md exception; it is stated only at line 129 (actions/playwright-setup/*.md) ;;). Harmless doc gap remains."
+ },
+ {
+  "id": "L798",
+  "verdict": "keep",
+  "evidence": "main lint/test_ci_scope.py pins git_reads.py (l.665) and now question_form.py (l.924), but no case names hooks/precompact_handoff.py. Half fixed, rest remains."
+ },
+ {
+  "id": "sim-scan-misses-built-names",
+  "verdict": "keep",
+  "evidence": "main lint/test_ci_scope.py literal_data_reads (l.419): matches only whole ast Constant strings, skips non-.py rels (l.425). Built names and bin/sim-lease unscanned."
+ },
+ {
+  "id": "failed-read-test-no-exit-code",
+  "verdict": "keep",
+  "evidence": "main lint/test_hook_catalog.py l.3530 test_a_git_read_that_failed_once...: assertions at 3552-3556 check output pieces and failed count, no exit-code assertion on code."
+ },
+ {
+  "id": "lone-quote-record-gap",
+  "verdict": "keep",
+  "evidence": "main lint/test_hook_catalog.py l.2870 test only assertNotEqual(code,0); lint tests with a lone quote exist only for other paths (a22, f14), none for record summary 5\" pipe."
+ },
+ {
+  "id": "L598",
+  "verdict": "keep",
+  "evidence": "main lint/test_ios_ship.sh: half-made copy (l.414) and after_archive stdin (l.441) now covered; still no case for launch stdin </dev/null or reading $ARCHIVE (grep ARCHIVE none)."
+ },
+ {
+  "id": "L603",
+  "verdict": "keep",
+  "evidence": "main lint/test_ios_ship.sh tool_exec l.176-184: env -i, but XCODEBUILD_*, REINSTALL_HOME pass through from the caller env; top unset (l.24) covers only ID vars and PHONE_APPS_JSON."
+ },
+ {
+  "id": "lane-touched-fetch-win-bash",
+  "verdict": "delete",
+  "evidence": "Ran origin/main lint/test_lane_touched_fetch.py LegsMatrix and RunStepBinding on Windows (git archive copy, python -I): 14 tests, OK. with_this_python (l.199) quotes the interpreter."
+ },
+ {
+  "id": "L2057",
+  "verdict": "delete",
+  "evidence": "main lint/test_layout.py has no 'holds today' comment and no PR-template copy case; the two templates now differ (md5) and .github one is an OWN_FILES entry (lint/find_copies.py l.48). Moot."
+ },
+ {
+  "id": "L762",
+  "verdict": "keep",
+  "evidence": "main lint/test_layout.py drop_worktree (l.1849) still runs git -C REPO worktree prune on the real repo, used by Identity cases."
+ },
+ {
+  "id": "L911",
+  "verdict": "keep",
+  "evidence": "main lint/test_layout.py l.168-180: repeat cases only assertIn each path in msg, no check which path is the layout's. Still true."
+ },
+ {
+  "id": "names-test-indent-unpinned",
+  "verdict": "keep",
+  "evidence": "main lint/test_mutation_names.py: forms list (l.174) has no leading-space case; no 'indent' or leading-space case anywhere in the file. Gap remains."
+ }
+]

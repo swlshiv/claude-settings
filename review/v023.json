@@ -1,0 +1,14 @@
+[
+{"id":"sha-hex-followups","verdict":"keep","evidence":"merge/merge.py:309 still says no gh flag beyond `api -X GET -f`; Host.pages passes -i (1499). git_reads.py header still claims patches reach merge; merge imports only branch_is_ancestor/is_shallow."},
+{"id":"sweep-quotepath-non-ascii-links","verdict":"keep","evidence":"hooks/git_reads.py porcelain (494) runs plain `git status --porcelain`, no quotePath; janitor/sweep.py _is_throwaway_ignored (4013) strips only surrounding quotes."},
+{"id":"worktrees-root-and-dead","verdict":"keep","evidence":"hooks/git_reads.py:413 still reads `root if root and \"\n\" not in text and os.path.isabs(root)`; `root and` is redundant."},
+{"id":"L108","verdict":"delete-obsolete","evidence":"hooks/guard.py _set_dir_for (~620) and comment at 615-619 now pick the sibling generation by stamp, so a realpath flip no longer mixes two sets."},
+{"id":"L1110","verdict":"keep","evidence":"lint/test_check_agent_models.py has gemini only as a round-row case (556); no unknown-family pin case. No block-scalar case in hooks/test_guard.py (grep empty)."},
+{"id":"L1128","verdict":"keep","evidence":"hooks/guard_paths.py:42 TEST_DIRS holds test_support/testdata/__snapshots__; is_test_rel (106) uses _in_test_dir (121), so fixture data is a test path."},
+{"id":"L1133","verdict":"keep","evidence":"hooks/guard_write.py:19-22: comment says six subcommands and quotes 'Never discard output'; SILENT_WRITE_SUBCOMMANDS holds seven. Constant moved out of guard.py."},
+{"id":"L1161","verdict":"keep","evidence":"hooks/guard_paths.py diff_refusal (1704) and judge_stop log role-diff-unread and allow when diff_violation returns None; still fail open, still unmeasured."},
+{"id":"L1207","verdict":"keep","evidence":"REDIRECTION.sub(\" \", segment) still at guard_core.py:1444, guard.py:2951, guard_shared_tree.py:862; quote-aware strip_redirections exists at guard_core.py:1371."},
+{"id":"L125","verdict":"keep","evidence":"Ran _HERE_STRING (now hooks/guard_impeccable.py:108) on origin/main: 5000 openers 0.53s, 10000 openers 2.1s, still quadratic."},
+{"id":"L13","verdict":"keep","evidence":"hooks/guard_model_cap.py:330 UNSAFE_TEXT matches any & on the raw segment; ran harmless_commands on `X && echo \"a & b\"` = 0, so over-refuse persists."},
+{"id":"L14","verdict":"keep","evidence":"Ran guard_model_cap.harmless_commands on origin/main: `X && echo hi\n` and `...;` return 0, without the trailer return 1; still over-refuses."}
+]

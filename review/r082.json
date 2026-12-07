@@ -1,0 +1,123 @@
+[
+ {
+  "id": "undo-fence-before-attribution",
+  "src": "note",
+  "text": "- undo-fence-before-attribution: (PR 4418 review, 2026-12-06) in `lint/check_silent_undo.py`, `body_paragraphs` drops fenced blocks and `<!-- -->` comments first, and a fence that sat between a `Drops-lines:` paragraph and the closing attribution (or posting footer) leaves an empty paragraph after the skipping, so that empty one is the last and the `Drops-lines:` line excuses nothing. A reviewer probe on main: the body `Summary.`, a blank line, `Drops-lines: app.txt -- why`, a fence, then the attribution gives `{}`; the same body with no attribution gives `{'app.txt': 'why'}`. No test row pins the attribution case. The new PR-body hint then says \"outside its last paragraph\" for that shape, which is wrong the other way round (moving the line below the fence fixes it). A Drops-lines paragraph followed by a code block and then the attribution is unusual, so a note, not a debt. A debt if a real PR body hits it. Seen: 2026-12-06 x1",
+  "paths_on_main": [
+   "lint/check_silent_undo.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "undo-root-commit-reads-no-files",
+  "src": "note",
+  "text": "- undo-root-commit-reads-no-files: (PR 4299 review, measured 2026-12-05 in a one-commit temp repo) `raw_files(\"--root\", sha)` in `lint/check_silent_undo.py` returns no files for a root commit, though `git diff-tree --root` lists them: the sha header in `-z` output throws the path pairs out of step. The folded read (`read_files`, `lint/check_silent_undo.py` near :670) keeps that result on purpose, so verdicts did not change. Only a range that starts at an orphan root, or at a shallow boundary the check could not deepen, can meet it; none seen in normal work. A debt if one is hit. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "lint/check_silent_undo.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L284",
+  "src": "old",
+  "text": "- skill-rows-fence-indent: a 4-space-indented fence mark inside a fence closes it, so a row inside counts: false green (lint/check_skill_model_rows.py) Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "lint/check_skill_model_rows.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L285",
+  "src": "old",
+  "text": "- skill-rows-posix-only-test: the unreadable-folder exit 2 test and symlink case run only on POSIX (lint/check_skill_model_rows.py fixtures) Fix: none \u2014 needs a Windows run. Until: 2026-11-20",
+  "paths_on_main": [
+   "lint/check_skill_model_rows.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L286",
+  "src": "old",
+  "text": "- skill-rows-test-gaps: no test for a tilde line in a backtick fence, an unclosed fence or comment at EOF, or a lone backtick before a comment opener (lint/check_skill_model_rows.py) Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "lint/check_skill_model_rows.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L344",
+  "src": "old",
+  "text": "- unknown-reads-nonbool-skips: the check prints SKIP for any non-bool answer such as 0, None or []; no real member returns one (lint/check_unknown_reads_contract.py) Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "lint/check_unknown_reads_contract.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "child-case-allow-untested",
+  "src": "note",
+  "text": "- child-case-allow-untested: the rename compare in lint/children.py list --active allows a letter-case difference (casefold), but no case in lint/test_children.py pins that allow side; a mutant that compares names exactly passes class ListActive. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "lint/children.py",
+   "lint/test_children.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1020",
+  "src": "old",
+  "text": "- feel-probe-skips-debt-check: the compliance probe in other repos does not run the debt check (lint/compliance_probes.py). Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [
+   "lint/compliance_probes.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1190",
+  "src": "old",
+  "text": "- restates-na-by-copied-anchors: a child repo whose rule files hold at least 90% (`lint/compliance_probes.py: NA_SHARE = 0.9`) of the live claude-settings anchors reads as claude-settings, so restates gives n/a there. Reachable only by copying the global rules whole. Decision: child-cites-not-copies (a child repo names a claude-settings record and never copies it). Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "lint/compliance_probes.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1191",
+  "src": "old",
+  "text": "- restates-kind-line-unit-dropped: a unit whose first line is a `Kind:`, `Plan:` or `Home:` line is dropped whole (`plain_words`, lint/compliance_probes.py), so a copy on the next line with no blank line between passes. Rare in a CLAUDE.md. Decision: child-cites-not-copies (a child repo names a claude-settings record and never copies it). Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "lint/compliance_probes.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1899",
+  "src": "old",
+  "text": "- ios-probe-make-forms: a target-specific `test: FLAGS = ...`, a `define` block, `$(FLAGS:a=b)` substitution and a value from the environment are not read (lint/compliance_probes.py expand_make_vars). Decision: none.",
+  "paths_on_main": [
+   "lint/compliance_probes.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1900",
+  "src": "old",
+  "text": "- ios-probe-scan-limits: Five limits in lint/compliance_probes.py `xcodebuild_runs`. A `case` pattern `a)` inside `$(...)` closes the substitution early. A quoted lone `\")\"` is read as a command mark. A quoted lone `\"(\"` is read as a mark too. A multi-line `$(` with the flag after its `)` gaps. A Makefile variable line `X = xcodebuild test ...` is scanned as a run, so a flag the recipe appends still gaps. Decision: none.",
+  "paths_on_main": [
+   "lint/compliance_probes.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

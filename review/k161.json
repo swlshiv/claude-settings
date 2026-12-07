@@ -1,0 +1,6 @@
+[
+ {"id":"lane-mutate-record-drift","final":"keep","reason":"Term part fixed (merge.py:241 says CI step). Count part unverified: no record or test file on main shows 21 or 28 cases, so the record the note means is unidentified."},
+ {"id":"lane-mutate-cap-load","final":"keep","reason":"Checked merge/merge.py ~4672: a cap hit still appends a lint failure (stop, no mutant verdict), not unknown. Note's fix still unbuilt."},
+ {"id":"lane-skip-echo-dead","final":"keep","reason":"Checked lane-touched-tests.yml:252 still has the rc 77 branch on the PASS/FAIL line; only lines 182 and 324 return 77. Holds."},
+ {"id":"L164","final":"keep","reason":"Checked hooks/guard_cite.py message_texts: returns None unless git commit or gh pr create/edit/merge, so git tag -m is never read. Holds."}
+]

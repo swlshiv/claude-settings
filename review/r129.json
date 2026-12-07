@@ -1,0 +1,98 @@
+[
+ {
+  "id": "branch-worktree-var-name",
+  "src": "note",
+  "text": "- branch-worktree-var-name: a branch name written as `$b` or `\"$BRANCH\"` is read as literal text, so `git checkout -B \"$BRANCH\" origin/$BRANCH` passes. Debt two-worktrees-unexpanded-target covers only cd and -C targets. Fix: widen that debt to the branch argument. Not a hold.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2141",
+  "src": "old",
+  "text": "- brief-cs-step-fallback-prose: the cs-step fallback (step tag `cs-step:<slug>` on a session, part 2 brief check, PR 3262) reads brief prose, not session tags. Decision: lane-brief-from-step (how a lane brief is built and checked). Fix: none \u2014 becomes a debt after a real miss. Until: 2026-12-13",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "brief-destructive-test-text",
+  "src": "note",
+  "text": "- brief-destructive-test-text: brief-destructive-git refuses a brief that holds a hard-reset command as test text. Possible false alarm. It becomes a debt on a second sighting (PR #2494).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "brief-from-step-title-vs-scope",
+  "src": "note",
+  "text": "- brief-from-step-title-vs-scope: Decision lane-brief-from-step (how a lane brief is built from its step) has the title \"every agent brief\", but its Scope excludes the refuter brief and blind designer briefs, which sit just below the title. The Scope list names the refuter, then a bullet calls it the exception. Found by the fix verifier of PR 4369 (widen the agent brief decision to every role, merged). Seen: 2026-12-05 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "brief-gaps-pr-3237",
+  "src": "note",
+  "text": "- brief-gaps-pr-3237: 13:32 CST Nov 13 (lane session_013NEJKz5xe95oQrYZsKmsvi): handed in, draft PR #3237, head efc87b0c0, lane lint PASS, review record posted, not marked ready. The brief tail names the four gaps. Item 4 (a grant in an automated notice) is the guard working as built, so the fix is brief text only, as the earlier note suspected. Items 1 to 3 were not re-read against past rulings.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2139",
+  "src": "old",
+  "text": "- brief-judge-ok-not-bool-untested: the fail-closed branch of the judge's answer reader (part 2 brief check, PR 3262) has no test case for an `ok` that is not a bool. Decision: lane-brief-from-step (how a lane brief is built and checked). Fix: none \u2014 becomes a debt after a real miss. Until: 2026-12-13",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "brief-merge-route-test-author",
+  "src": "note",
+  "text": "- brief-merge-route-test-author: Lane brief template: say \"a merge that conflicts in test and product files goes to one test-author\" (builders-cannot-edit-tests, merge route, item 420 a); lane main-merge-project-ops hand-assembled such a merge, and a test-author spawn naming a model and a builder spawn naming none were both refused.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "brief-names-every-reader",
+  "src": "note",
+  "text": "- brief-names-every-reader: a brief's done check names every test file that reads the changed file, and the whole file when it is small, never one class. A check that named one class missed a reader test (a miss on Nov 24 2026, 04:59 CST). Seen: 2026-11-24 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "brief-pin-cherry-picks-word",
+  "src": "note",
+  "text": "- brief-pin-cherry-picks-word: (#2538) dropping only the word \"cherry-picks\" from the builder rule sentence still passes its pin.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "brief-quotes-ruling-text",
+  "src": "note",
+  "text": "- brief-quotes-ruling-text: Coordinator 18:01 CST Nov 12: its brief tail paraphrased \"no round 3 once a full round passes (plan R9)\" from an unchecked handoff premise that contradicts r9.json (pick 471 a); triage then filed step merge-tool-follows-r9 on it. Fixed in the tail and sent to lanes skip-fix, guard-paths-agents, standing-role-model-rows and stall-watch-clock-pins. Proposed check: a brief or step that cites a ruling id quotes the store's text, not a paraphrase.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "brief-ruling-has-source",
+  "src": "note",
+  "text": "- brief-ruling-has-source: Dropped Degen guard step with no incident on record. Only its slug survived the stopped session's handoff. The owner may name an incident to revive it. Source: origin/roadmap-guards-degen, the step of the same slug. Seen: 2026-11-19 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2140",
+  "src": "old",
+  "text": "- brief-rulings-no-supersession: the listing of governing rulings in a brief carries no supersession text (part 2 brief check, PR 3262). A brief that follows a newer ruling on the same step could be flagged against the older one (unmeasured). Decision: lane-brief-from-step (how a lane brief is built and checked). Fix: none \u2014 unmeasured. Until: 2026-12-13",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

@@ -1,0 +1,5 @@
+[
+{"id":"L1773","final":"keep","reason":"hooks/mail.py l.34 SAFE ends in $; safe() l.53 uses SAFE.match, no fullmatch. Still true."},
+{"id":"L1776","final":"keep","reason":"hooks/mail.py l.354 listing_path builds listing-<sha>.json; no unlink or prune in mail.py. Still true."},
+{"id":"glossary-held-model-names","final":"keep","reason":"override.py l.227-228 'Opus override' and local_time.py l.171-179 'Model override' still coexist with GLOSSARY.md l.63 'held model'. Still true."}
+]

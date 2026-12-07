@@ -1,0 +1,6 @@
+[
+ {"id":"live-json-rebuild-pending","final":"delete","reason":"One-shot Nov 13 status; live_new.json appears on main only in the note itself. No live.json tracked; nothing left to commit or wait on."},
+ {"id":"live-unknown-strays-zero","final":"keep","reason":"build.py live_work early returns (l.827-836) give only {read: unknown}; upkeep l.2426-2427 .get(..., []) so both rows read empty/0. Evidence holds."},
+ {"id":"load-brake-no-cpu-read","final":"keep","reason":"guard_load_brake.py lint_load_hit (l.210-215) calls load_full(read_load()) only, no load_verdict('lint') caller on main. Evidence holds."},
+ {"id":"local-checks-sh-timeout-child","final":"keep","reason":"_nowindow.py run l.72 applies tree kill only when os.name=='nt'; POSIX kills the direct child only. Evidence holds."}
+]

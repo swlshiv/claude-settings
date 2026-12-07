@@ -1,0 +1,8 @@
+[
+ {"id":"L2024","final":"delete","reason":"01907692cd is an ancestor of origin/main; janitor/test_sweep.py has a single `import _test_temp` (l.53). Import-only note, fixed."},
+ {"id":"L24","final":"delete","reason":"make_blind_git in test_sweep, test_install_schtasks, test_install_launchd all document the shim gap and skipIf nt; decisions/list-form-subprocess-... exists on main."},
+ {"id":"L336","final":"delete","reason":"_peak_concurrency (test_sweep l.4341) waits on an overlap Event with hold=1.0; the 0.2 s sleep named in the note is gone."},
+ {"id":"L583","final":"keep","reason":"run_vcs (test_sweep l.63) still passes timeout=10 to subprocess.run; evidence holds."},
+ {"id":"L864","final":"keep","reason":"BOUND_DONE_BY=3.0 (l.5180), limit = DONE_BY + BUDGET/2 = 4.0 (l.5238); 1 s slack holds."},
+ {"id":"build-dirs-setup-system-tmp","final":"keep","reason":"BuildDirReapTests.setUp (l.8620) calls tempfile.mkdtemp(prefix='bdr_cases_') with no dir; confirmed on main."}
+]

@@ -1,0 +1,4 @@
+[
+ {"id": "fable-lift-side-untested", "final": "keep", "keeper": "", "reason": "Missing test coverage for Fable refusal paths; distinct from the stale-comment finding."},
+ {"id": "fable-offer-names-target", "final": "keep", "keeper": "", "reason": "Stale comments about offer line and MODEL_CLAUSE_BREAK location; distinct from the missing-test finding."}
+]

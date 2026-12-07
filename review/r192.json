@@ -1,0 +1,98 @@
+[
+ {
+  "id": "L754",
+  "src": "old",
+  "text": "- shoot-own-context-newpage: a seeded or stepped route's own context stays open until browser close when newPage throws; the run aborts with exit 2, so nothing leaks (bin/shoot main). Decision: shoot-is-one-shared-command Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L753",
+  "src": "old",
+  "text": "- shoot-seed-fail-open: when the localStorage write throws, the shot runs unseeded and can pass on the wrong screen; Chromium's top frame on http(s) does not throw (bin/shoot seedStorage). Decision: shoot-is-one-shared-command Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "shoot-truncates-body-scroller",
+  "src": "note",
+  "text": "- shoot-truncates-body-scroller: shoot-job-cap 16:13 CST Nov 12: lane fan-prose-unmapped-5 through coordinator 16:13 CST Nov 12: bin/shoot truncates the body scroller (a page whose scroll sits on an inner element is cut off).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "sighting-ten-ci-job-caps",
+  "src": "note",
+  "text": "- sighting-ten-ci-job-caps: Sighting 10, 09:06 CST Nov 13: both of triage's picks on mutation-tests-for-cost (08:00 and 09:05 CST) missed decision ci-job-caps (owner 12:11 CST Nov 10: raise time limits generously in the interim). The lane found it. Triage had searched only roadmap/rulings, not docs/decisions on main, for time limits.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "silent-undo-design-line-16",
+  "src": "note",
+  "text": "- silent-undo-design-line-16: Line 16 of decision silent-undo-check-design (the silent-undo check's design) states the lost-lines pairwise read and the UNKNOWN refusal with no file or test cite. Decision: silent-undo-check-design. Seen: 2026-12-03 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L381",
+  "src": "old",
+  "text": "- silent-undo-history-window-60: the --history audit misses a reversal older than --window (default 60 commits); --window 0 reads all history Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1866",
+  "src": "old",
+  "text": "- silent-undo-merge-deletion: a deletion made inside a two-parent merge commit is no event in `revived_notes`, so a later union revival of that note passes. Rare: it needs a note deleted inside a merge. Decision: notes-merge-union.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1867",
+  "src": "old",
+  "text": "- silent-undo-nonslug-asym: a non-slug note the branch edited in place, with main appending beside it, gets the old and new lines by union and is refused as a true copy. The slug form of that shape passes. Main rewording a non-slug note the branch deleted is not caught either. Decision: notes-merge-union.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "silent-undo-record-cost-gap",
+  "src": "note",
+  "text": "- silent-undo-record-cost-gap: the cost section of decision silent-undo-check-design (about lines 102-106) omits the `git show` of the new path for a moved notes file (7 spawns pinned) and the file-absent-at-both-revisions case (4 spawns per candidate path plus one merge-base); one clause fixes it.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "silent-undo-restore-cost",
+  "src": "note",
+  "text": "- silent-undo-restore-cost: one extra `git cat-file --batch` process starts per merge that has a finding; none starts when nothing was lost.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "silent-undo-restore-edges",
+  "src": "note",
+  "text": "- silent-undo-restore-edges: by design: a restore inside a docstring or block comment counts; the trailing-comment form (`timeout = 30 # s`) is not matched; a non-UTF-8 path absent at head reads Unknown and exits 0 outside CI.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "silent-undo-restore-untested",
+  "src": "note",
+  "text": "- silent-undo-restore-untested: no case pins the position-blind clear (the same line text added elsewhere in the same file clears), and none pins two parents of one merge losing the same line with one head copy (one finding stays). Both are by design. Also uncovered: a path absent at head, and an empty file the merge kept; both refuse, the safe side.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

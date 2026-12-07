@@ -1,0 +1,123 @@
+[
+ {
+  "id": "busy-fallback-no-mutant-row",
+  "src": "note",
+  "text": "- busy-fallback-no-mutant-row: No mutant row in `janitor/mutate_sweep.py` anchors the per-folder fallback in `_busy_reasons` (`janitor/sweep.py`, the `table is None and len(waiting) > 1` branch). The named case `test_an_unreadable_folder_in_the_batch_leaves_a_clear_folder_a_candidate` asserts that fallback's result. Whether removing the branch fails that case is unmeasured. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "janitor/mutate_sweep.py",
+   "janitor/sweep.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "junction-f1-mutant-no-red-run",
+  "src": "note",
+  "text": "- junction-f1-mutant-no-red-run: the F1 fix (the leftover walk skips only a symlink or a junction, and an entry whose `lstat` fails counts as a real file) has a red case, `LeftoverFolderTests.test_a_real_file_under_a_reparse_folder_that_is_not_a_link_keeps_the_leftover_whole`, but no row in janitor/mutate_sweep.py. The four junction mutants cover the junction tag, the unreadable entry, the leftover-not-error write and the unlink; none reverts the F1 walk to \"skip any reparse point\". The case was shown red on the old code by hand only. A mutant row would let the mutate job keep it killed. Decision `when-a-worktree-may-be-removed` (when a worktree may be removed); step `sweep-unlinks-junction-husk` (the junction clear). Seen: 2026-12-06 x1",
+  "paths_on_main": [
+   "janitor/mutate_sweep.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "junction-mutants-windows-only",
+  "src": "note",
+  "text": "- junction-mutants-windows-only: two of the four new mutants in janitor/mutate_sweep.py (the unreadable-entry one, killed by `UnreadableLinkTests.test_an_unreadable_entry_is_not_an_outside_link`, and the leftover-not-error one, killed by `LeftoverFolderTests.test_a_failed_leftover_clear_is_recorded_as_leftover_and_never_as_error`) carry the sixth field `only_on` set to \"windows\", so Linux and macOS skip their proof. Neither test has a skip, so both run on every platform. Drop the tag after one run per platform shows both killed. Decision `when-a-worktree-may-be-removed` (when a worktree may be removed); step `sweep-unlinks-junction-husk` (the junction clear). Seen: 2026-12-06 x1",
+  "paths_on_main": [
+   "janitor/mutate_sweep.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "sweep-equivalent-live-only",
+  "src": "note",
+  "text": "- sweep-equivalent-live-only: The comment at janitor/mutate_sweep.py:928-931 says the mutant is \"equivalent there\" on macOS. That holds only for a live process. A process that exits between the shared read and the fresh read is reaped without the first check. On main; no PR head. Seen: 2026-12-03 x1",
+  "paths_on_main": [
+   "janitor/mutate_sweep.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "sweep-unreadable-tag-untested",
+  "src": "note",
+  "text": "- sweep-unreadable-tag-untested: janitor/session_end_sweep.py:190 keeps an unreadable process (`holds_session_tag` returns None) by testing `is True`, and no test pins that. A mutant `is not False` passes all 6 ScratchpadReap tests, because the tests use readable processes. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "janitor/session_end_sweep.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1076",
+  "src": "old",
+  "text": "- sweep-shallow-skips-cherry: in a shallow clone, the worktree merged read in `janitor/sweep.py` does not see a tree merged by patch, so the sweep keeps it until `git fetch --unshallow` runs. The error is on the safe side. Step: ste-changed-shallow-clone (shallow-clone ancestry reads unknown). Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [
+   "janitor/sweep.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1360",
+  "src": "old",
+  "text": "- run-log-key-case-on-mac: `janitor/sweep.py` `run_log_key` says it matches a differently cased path, but `normcase` folds case only on Windows. On macOS, a root typed in another case reads `none` in the preview. Decision: the-janitor-is-one-machine-wide-sweep. Fix: none \u2014 needs the Mac. Until: 2026-11-21",
+  "paths_on_main": [
+   "janitor/sweep.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2021",
+  "src": "old",
+  "text": "- agent-marker-proves-lineage: the agent marker proves lineage, not who started a process. A shared daemon (tmux, screen) that an agent starts in a background call passes its marker to windows a session later opens in that tree, and those would be stopped (janitor/sweep.py `host_child_stops`). Decision: when-a-worktree-may-be-removed.",
+  "paths_on_main": [
+   "janitor/sweep.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L2022",
+  "src": "old",
+  "text": "- ticks-lock-makes-own-lock-live: the ticks parse in janitor/sweep.py `_ticks_lock_stale` also makes `own_lock` live for the harness lock form, in the SessionEnd sweep and the merge tool. Gate: merged, idle 30 min, clean, pushed, no process. GitHub item #2783 does not touch it. Decision: when-a-worktree-may-be-removed.",
+  "paths_on_main": [
+   "janitor/sweep.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L2023",
+  "src": "old",
+  "text": "- ticks-lock-pid-namespace-stale: `_ticks_lock_stale` (janitor/sweep.py) reads a missing /proc/<pid> as dead, so a lock pid in another pid namespace, such as a sandboxed shell or a container, reads stale. The date form has the same blind spot through its `ps` read. Decision: when-a-worktree-may-be-removed.",
+  "paths_on_main": [
+   "janitor/sweep.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L2168",
+  "src": "old",
+  "text": "- dead-host-lock-off-linux-never-frees: off Linux a dead host's live-form lock reads as unproven, so Windows and macOS keep the tree and never free it (janitor/sweep.py `_ticks_lock_stale`). Two Linux-only mutants are a bandaid for this. Fix: step:dead-host-lock-form-off-linux",
+  "paths_on_main": [
+   "janitor/sweep.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L334",
+  "src": "old",
+  "text": "- sweep-no-deadline-many-trees: SessionEnd sweep calls already running are not capped by the deadline; a kill mid worktree remove can leave a half-removed tree (janitor/sweep.py, session_end_sweep.py) Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [
+   "janitor/sweep.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

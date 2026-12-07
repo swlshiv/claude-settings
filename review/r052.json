@@ -1,0 +1,123 @@
+[
+ {
+  "id": "L406",
+  "src": "old",
+  "text": "- local-time-model-may-ignore: nothing forces the model to use the Local time line (hooks/local_time.py). Decision: local-time-central Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [
+   "hooks/local_time.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L407",
+  "src": "old",
+  "text": "- local-time-fixed-at-send: the time is fixed at prompt send or agent start (hooks/local_time.py). Decision: local-time-central Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [
+   "hooks/local_time.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L80",
+  "src": "old",
+  "text": "- fb-inbox-append-race: concurrent ab appends to the feedback inbox on Windows lost 406 of 8000 lines in a stress test (hooks/local_time.py) Fix: none \u2014 needs a Windows run. Until: 2026-11-20",
+  "paths_on_main": [
+   "hooks/local_time.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "cwd-gone-hook-start-unmeasured",
+  "src": "note",
+  "text": "- cwd-gone-hook-start-unmeasured: nobody has measured whether the harness starts the `UserPromptSubmit` hook (`hooks/local_time.py`) when the session's folder is gone. Run directly, the hook starts: it reads no cwd at import, and its settings entry is an absolute path. Node `spawnSync` and Python `subprocess` both fail with ENOENT under a gone cwd, so the harness may not start it. Not a debt: it arises only when a live session's worktree is removed under it. Fix: run the measure. Remove a worktree under a live session, send one prompt, and check that the session's inbox gained the prompt. Seen: 2026-11-24 x1",
+  "paths_on_main": [
+   "hooks/local_time.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "glossary-held-model-names",
+  "src": "note",
+  "text": "- glossary-held-model-names: GLOSSARY.md's held model row says \"a pass file with model, not an override\", but hooks/override.py:37 calls that same folder file an Opus override. The printed \"Model override:\" line (hooks/local_time.py:138-152) is a second name for a held model. The printed why repeats the owner's words. Pick one name for each. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "hooks/local_time.py",
+   "hooks/override.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "local-time-120-cut-stderr-only",
+  "src": "note",
+  "text": "- local-time-120-cut-stderr-only: hooks/local_time.py line 459, a stderr-only print, cuts its error text to 120 characters by copying the cut at line 448. Decision `local-time-central` sets the hook's one stderr line on an internal error. Seen: 2026-12-03 x1",
+  "paths_on_main": [
+   "hooks/local_time.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "local-time-prompt-remedy-last",
+  "src": "note",
+  "text": "- local-time-prompt-remedy-last: hooks/local_time.py prompt-mode not_saved (about line 277) still puts the remedy last. The earlier review wants the remedy first. Decision `local-time-central` governs this hook's output. Seen: 2026-12-03 x1",
+  "paths_on_main": [
+   "hooks/local_time.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1771",
+  "src": "old",
+  "text": "- mail-comment-bug-term: a hooks/mail.py comment says \"a bug\"; the glossary term is \"defect\". Decision: none.",
+  "paths_on_main": [
+   "hooks/mail.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1773",
+  "src": "old",
+  "text": "- mail-safe-trailing-newline: `safe` matches with `$`, which accepts one trailing newline, so `--re 'x\\n'` splits the header and the message is never listed; use fullmatch (hooks/mail.py `safe`). Decision: session-messages.",
+  "paths_on_main": [
+   "hooks/mail.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1774",
+  "src": "old",
+  "text": "- mail-shared-cache-fetch: sessions on one machine fetch into one shared bare cache, so a ref lock can give one false \"mail unknown\" or \"not sent\"; it heals on the next turn (hooks/mail.py `fetch`). Decision: session-messages.",
+  "paths_on_main": [
+   "hooks/mail.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1775",
+  "src": "old",
+  "text": "- mail-push-timeout-landed: a push timeout after the server took the ref prints \"not sent\", and a resend gets a new id; `push` retries only \"[rejected]\" (bin/mail `send`, hooks/mail.py `push`). Decision: session-messages.",
+  "paths_on_main": [
+   "hooks/mail.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1776",
+  "src": "old",
+  "text": "- mail-listing-unpruned: one `listing-*.json` per session address stays in the cache forever (hooks/mail.py `listing_path`). Decision: session-messages.",
+  "paths_on_main": [
+   "hooks/mail.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

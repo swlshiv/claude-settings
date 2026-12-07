@@ -1,0 +1,20 @@
+[
+ {
+  "id": "lane-lint-too-complex-fa",
+  "src": "note",
+  "text": "- lane-lint-too-complex-fa: the lane lint is refused as \"too complex\" in isolated sessions.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "probe-py-too-complex",
+  "src": "note",
+  "text": "- probe-py-too-complex: every live call of hooks/probe.py was refused as \"too complex\" in an isolated worktree (as reported; not reproduced). The refusal text matches the one in note lane-lint-too-complex-fa. Seen: 2026-11-23 x1",
+  "paths_on_main": [
+   "hooks/probe.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

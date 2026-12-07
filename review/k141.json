@@ -1,0 +1,5 @@
+[
+{"id":"duo-take-needs-both-names","final":"keep","reason":"bin/sim-lease header on main still says a duo take needs both Duo names; a missing Duo refuses even when slot 1 is free."},
+{"id":"duo-reuse-matches-substring","final":"keep","reason":"bin/sim-test:8 and :349 on main reuse the first booted device matching grep 'iPhone Duo', which also matches 'iPhone Duo 2'."},
+{"id":"L55","final":"keep","reason":"mods/decision-watch/hooks/register.mjs:256 on main says whitespace at the very start of a notice is lost to the fold."}
+]

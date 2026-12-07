@@ -1,0 +1,62 @@
+[
+ {
+  "id": "asmc-pinned-test-flips",
+  "verdict": "keep",
+  "evidence": "Debt docs/debts/review-record-model-not-served.md is still open on main; its pinned haiku round 2 test sits in merge/test_merge.py (~20810). Retire not done."
+ },
+ {
+  "id": "L387",
+  "verdict": "keep",
+  "evidence": "origin/main docs/decisions/ci-wait-reads-run-status.md and hooks/ci_wake.py use asyncRewake; no minimum Claude version is set or checked in settings.json, install scripts or ci_wake.py. Gap stands."
+ },
+ {
+  "id": "audit-reads-item-ruling",
+  "verdict": "keep",
+  "evidence": "Searched agents/, skills/, docs/decisions, merge/merge.py: no audit step reads the page item's own answer before calling a ruling not landed. session-tiers idle-lane list unchanged."
+ },
+ {
+  "id": "audit-scratch-files-unguarded",
+  "verdict": "unsure",
+  "evidence": "hooks/guard_readonly.py (readonly-shell-write, Explore/reviewer in READ_ONLY) denies redirect/tee/touch/mktemp outside scratchpad. Note does not say which write form; cannot tell if still unguarded."
+ },
+ {
+  "id": "L1158",
+  "verdict": "keep",
+  "evidence": "hooks/guard_paths.py role_write_hit author branch uses _expanded(target,cwd) with no drive_form_cwd; guard_core._expanded joins a raw /c/ cwd to a relative target, so it reads as outside repo and p..."
+ },
+ {
+  "id": "auto-merge-matcher-draft-3008",
+  "verdict": "delete",
+  "evidence": "Draft landed: settings.json:321 matcher has mcp__github__enable_pr_auto_merge; hooks/guard_merge.py:127 MERGE_TOOLS lists it. Debt mcp-file-write-main-unjudged is not on main, so the later-pick is ..."
+ },
+ {
+  "id": "L819",
+  "verdict": "keep",
+  "evidence": "hooks/test_auto_mode_allow.py only pins autoMode entry text (docstring); docs/decisions/auto-mode-owner-acts.md records no classifier run for the entries. Still unmeasured."
+ },
+ {
+  "id": "L1244",
+  "verdict": "keep",
+  "evidence": "No autoMode entry or decision text on main names a handoff-branch push or 'Out-of-Place Publication' (grep settings.json, docs/decisions/auto-mode-owner-acts.md). Refusal class still unaddressed."
+ },
+ {
+  "id": "L1214",
+  "verdict": "keep",
+  "evidence": "docs/plans/grant-reaches-lanes.md status: 'Build waits on question 3'; headless probe 2026-11-10 produced no refusal. A page save as owner words to the classifier is still unbuilt."
+ },
+ {
+  "id": "L1159",
+  "verdict": "keep",
+  "evidence": "hooks/route_rows.json run-cancel-gh-api-cloud still cites note auto-mode-refuses-run-cancel; run-cancel-mcp-cloud measured only for own run. Other-session MCP cancel still unmeasured."
+ },
+ {
+  "id": "L2250",
+  "verdict": "keep",
+  "evidence": "skills/waiting-page/stale_pages.py:1404 maps AWAITING_COUNT.match over report lines, not the Input Needed body; the regex needs line start, so a same-line label form gets report-count none."
+ },
+ {
+  "id": "L2251",
+  "verdict": "keep",
+  "evidence": "skills/waiting-page/stale_pages.py:1436 counts any open thread whose last row is not AWAITING_CLAUDE, so an unsent viewer comment counts as awaiting."
+ }
+]

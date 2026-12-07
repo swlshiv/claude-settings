@@ -1,0 +1,14 @@
+[
+ {"id":"L2249","verdict":"keep","evidence":"skills/waiting-page/stale_pages.py (~1341-1372, SKILL doc 178-179): a cut line is read through when any Thread line follows; no compare of the header thread count or cursor."},
+ {"id":"746b-not-waiting-on-3152","verdict":"keep","evidence":"docs/decisions/no-merge-onto-red-main.md:23 still says 'Unsettled: ruling places that step in PR #3152 act 3' while History line 65 names PR 2889; the note's correction is not absorbed."},
+ {"id":"backlog-item-605-v4","verdict":"delete-obsolete","evidence":"Ruling filed on main: docs/decisions/session-tiers.md:97 (close as replaced, Nov 9 21:27); built: merge/merge.py close_replaced (6427) and REPLACED_MARKER reopen_dropped. Nov 12 lane hold is moot."},
+ {"id":"backlog-items-712-717","verdict":"unsure","evidence":"lane-lint-read-only-no-label is filed (docs/concepts/batches.md:72). Whether items 712-717 got answered or the ledger went final (step bulk-close-needs-ledger) is not readable on main."},
+ {"id":"bare-git-reset-q-passes","verdict":"keep","evidence":"hooks/guard_shared_tree.py reset_discards refuses only --hard/--merge/--keep; bare `git reset -q` still passes, and it only unstages, so not a debt."},
+ {"id":"L893","verdict":"keep","evidence":"bin/verdict:300-305 still prints each heartbeat to stderr and appends it to STALL_WATCH_BEAT; ci-job:152 notes the heartbeat relay. Note says fix none, kept on purpose."},
+ {"id":"bash-apply-wrote-tests","verdict":"keep","evidence":"docs/decisions/builders-cannot-edit-tests.md 'The shell check' (~98) lists redirect, tee, sed -i, cp, interpreter writes only; git apply is not read, so only the commit-time diff check catches it."},
+ {"id":"batch-drop-empties-batch","verdict":"delete-obsolete","evidence":"merge/merge.py has no --batch-drop (removed in d8c16a7711 'no batch flags'); docs/decisions/batch-freeze-lane-set.md:21 and merge/test_merge.py:2947 pin it as an unknown flag."},
+ {"id":"batch-freeze-low-notes","verdict":"delete-obsolete","evidence":"Batch build route removed: merge.py has no create_pr, set_body, 'built: PR', 'not a running batch'; --batch-build/--batch-drop gone (batch-freeze-lane-set.md:21). Every point named is moot."},
+ {"id":"L1974","verdict":"keep","evidence":"GLOSSARY.md has no `batch head` row; docs/decisions/lanes-run-no-full-ci-job.md still uses the phrase (5 hits)."},
+ {"id":"batch-label-setter-missing","verdict":"keep","evidence":"merge/merge.py: PR_BATCH_LABEL (7998) is only read (8033, 8062); the sole host.add_labels call (6601) writes type labels only. No code sets `batch`."},
+ {"id":"L1975","verdict":"keep","evidence":"merge/merge.py:249 and 4921: the PR-number lint on the integration PR has no hand-off PASS, so it runs the mutation test again; only pre_join lints skip (5070)."}
+]

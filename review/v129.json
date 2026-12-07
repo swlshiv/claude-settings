@@ -1,0 +1,14 @@
+[
+{"id":"branch-worktree-var-name","verdict":"keep","evidence":"docs/debts/two-worktrees-unexpanded-target.md still covers only cd and git -C targets; hooks/guard_core.py _absolute handles paths, no branch-arg expansion read seen."},
+{"id":"L2141","verdict":"keep","evidence":"docs/debts/notes.md line 2141 on main; Until 2026-12-13 is later than 2026-12-07."},
+{"id":"brief-destructive-test-text","verdict":"keep","evidence":"docs/decisions/brief-destructive-git.md: passes list covers only 'Must deny:'/'Add a case:' before span; hooks/guard.py brief_destructive_check still reads backtick spans, so hit still possible."},
+{"id":"brief-from-step-title-vs-scope","verdict":"keep","evidence":"docs/decisions/lane-brief-from-step.md line 1 title 'every agent brief' vs Scope line 5 and line 7 'refuter is the exception'; mismatch still on main."},
+{"id":"brief-gaps-pr-3237","verdict":"unsure","evidence":"Point-in-time status log of PR 3237; could not read PR state (no gh) or the brief tail, so cannot tell if gaps 1-3 were resolved. docs/notes copy exists on main."},
+{"id":"L2139","verdict":"keep","evidence":"docs/debts/notes.md line 2139 on main; hooks/call_judge.py has OK_SHAPE; no test for non-bool ok found in tests; Until 2026-12-13."},
+{"id":"brief-merge-route-test-author","verdict":"keep","evidence":"skills/project-ops/templates/brief.md line 20 only says read merge-practices; no line saying a test+product conflict merge goes to one test-author."},
+{"id":"brief-names-every-reader","verdict":"keep","evidence":"skills/project-ops/templates/brief.md has no line naming every reader test file in the done check; grep for 'reads the changed' on main found none."},
+{"id":"brief-pin-cherry-picks-word","verdict":"keep","evidence":"docs/notes/brief-pin-cherry-picks-word.md on main; no pin or fix found in hooks/lint by grep for cherry-picks; builder-refuse test only exercises commits. Pin text not re-run."},
+{"id":"brief-quotes-ruling-text","verdict":"keep","evidence":"Proposed check (brief citing ruling id quotes store text) not found in hooks/guard.py or lint; note file docs/notes/brief-quotes-ruling-text.md still on main; step merge-tool-follows-r9 cited by other notes."},
+{"id":"brief-ruling-has-source","verdict":"keep","evidence":"origin/roadmap-guards-degen and archive/roadmap-guards-degen branches still exist; docs/notes/brief-ruling-has-source.md, lane-default-checks-rulings.md cite the dropped step; no incident named."},
+{"id":"L2140","verdict":"keep","evidence":"docs/debts/notes.md line 2140 on main; Until 2026-12-13 is later than 2026-12-07."}
+]

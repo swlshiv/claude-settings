@@ -1,0 +1,14 @@
+[
+{"id":"L1262","verdict":"keep","evidence":"hooks/decision_watch.py collect_unread: bound = start - 1 still there. hooks/test_decision_watch.py unread cases use a turn 60 s back or pinned DST stamps, so none pins the 1 s slack."},
+{"id":"L52","verdict":"keep","evidence":"mods/decision-watch/hooks/register.mjs:88 still logs SKIP busy and skips the turn; mods/decision-watch/README.md:10 states it. Note's py path is loose but the behaviour holds."},
+{"id":"judge-brace-not-json-error","verdict":"keep","evidence":"hooks/decision_watch.py parse_verdict: brace match with failed json.loads returns REPLY_RESULT_ERROR + \"'s JSON verdict did not parse\"; REPLY_UNREADABLE_ERROR only when no brace pair."},
+{"id":"prose-judge-cases-claude-path","verdict":"keep","evidence":"merge/test_merge.py ProseJudge real_judge run() still tests args[0]==\"claude\" (~30248); decision_watch._program passes resolved path; guarded_run (basename) refuses it. CI PATH unverified."},
+{"id":"report-guard-test-20-flake","verdict":"keep","evidence":"lint/test_report_guard.py _log_line stamps naive whole seconds before _turn reads now; decision_watch.py collect_unread bound=start-1 and returns [] on any exception. Both candidates unchanged."},
+{"id":"sweep-read-fail-unpinned","verdict":"keep","evidence":"hooks/decision_watch.py _sweep_stale_isolation has except Exception: return around limits/listdir. hooks/test_decision_watch.py judge_sweep cases (2195-2262) never fail limits.json or the listing."},
+{"id":"L1049","verdict":"keep","evidence":"hooks/feedback_guard.py is_grant: unfenced text with GRANT and ACT fires; grant_problem passes only with a [note] home not-a-grant. No paste detection exists."},
+{"id":"L1050","verdict":"keep","evidence":"hooks/feedback_guard.py answer_problem: ANSWER.fullmatch of \"2 b\" in a repo with a waiting page needs a send to the page writer; own-options case is not exempted."},
+{"id":"L1052","verdict":"keep","evidence":"hooks/feedback_guard.py answer_numbers uses ANSWER.fullmatch, so \"143 b, ok\" or \"143 b!\" does not match and is not caught."},
+{"id":"L1053","verdict":"keep","evidence":"hooks/feedback_guard.py grant_problem accepts any [ruling] item home (path judged elsewhere, not the record); unfenced() drops an unclosed fence to end of message."},
+{"id":"L1055","verdict":"keep","evidence":"hooks/feedback_guard.py line 380: CLOSED_TOKEN.search(rest.partition(\"->\")[2]) marks the item closed mid-line, so open-id checks skip it."},
+{"id":"L1056","verdict":"keep","evidence":"hooks/feedback_guard.py _STANDING_ACT is all|any|every + repos?/prs?/branch only, so the listed phrases miss; GRANT+ACT on \"do not have approval to push\" still fires in is_grant."}
+]

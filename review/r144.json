@@ -1,0 +1,98 @@
+[
+ {
+  "id": "export-scan-limit-12",
+  "src": "note",
+  "text": "- export-scan-limit-12: a passphrase with a short version part (`secret=horse-battery-staple-v2`, `API_KEY=abc-def-g1`) passes the hyphen-words rule, as do toy vendor forms (`KEY=abcd-live-x1`, `KEY=stripe-live-a1`, `KEY=sk-live-a1-b`). Fix: none until a real incident. Decision: waiting-data-in-repo.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "export-scan-limit-13",
+  "src": "note",
+  "text": "- export-scan-limit-13: `token=return-1!Kq8LmZ2xW` passes: the keyword rule reads only `return-1` and has no value-end check (attacker-only). Fix: none until a real incident. Decision: waiting-data-in-repo.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "export-scan-limit-2",
+  "src": "note",
+  "text": "- export-scan-limit-2: a hyphen-word value with a -vN part passes under any separator; about 37% of random lowercase xxxx-vNN-xxxx values pass. Fix: none until a real incident. Decision: waiting-data-in-repo.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "export-scan-limit-3",
+  "src": "note",
+  "text": "- export-scan-limit-3: toy vendor forms (sk-a1-b2, ghp-a1-b2, sk-uat-a1, sk-qa-a1, API_KEY=a1-b2-c3-d4, token=dev-token-a1) pass; the environment-word list lacks uat, qa, demo, ci, int, beta and production. Fix: none until a real incident. Decision: waiting-data-in-repo.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "export-scan-limit-5",
+  "src": "note",
+  "text": "- export-scan-limit-5: automations_v3_review and camelCase key names still false-alarm. Fix: none until a real incident. Decision: waiting-data-in-repo.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "export-scan-limit-7",
+  "src": "note",
+  "text": "- export-scan-limit-7: postgres://{admin:pw}@host, a braced user that holds user:secret, passes (attacker-only). Fix: none until a real incident. Decision: waiting-data-in-repo.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "export-scan-limit-8",
+  "src": "note",
+  "text": "- export-scan-limit-8: password=!0 and !1 as a bare value pass. Fix: none until a real incident. Decision: waiting-data-in-repo.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "export-scan-limit-9",
+  "src": "note",
+  "text": "- export-scan-limit-9: \"postgres://admin:\"+\"S3cretX9\"+\"@\"+h, a secret split across literals with no spaces, passes (attacker-only). Fix: none until a real incident. Decision: waiting-data-in-repo.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1348",
+  "src": "old",
+  "text": "- export-scan-red-checks-verdict: `assert_refused` in `test_export_page.py` checks the refused verdict, not the kind, so a case can stay red through the wrong shape. Each case hits only its own shape today. Decision: waiting-data-in-repo. Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "export-scan-split-random-pass",
+  "src": "note",
+  "text": "- export-scan-split-random-pass: random digit-free lower-case values split by `-` or `_` pass the export credential-name scan about 24% of the time. Claude is unlikely to write one, so this is a note, not a debt.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "export-scan-step-note-examples",
+  "src": "note",
+  "text": "- export-scan-step-note-examples: (triage 09:19 CST Nov 10; possible false alarm) export_page.py's secret scan refused page/page.html (url-credentials, password, credential-name) on the Cockpit page published 08:05 CST. The finds sit in roadmap step notes that quote example forms (for example \"password: none, then swordfish\", \"sk-live-ab12\", \"a password field\"), not real secrets. The data collections exported clean; page/page.html in waiting/ stays at its last good copy. Second sighting (16:27 CST, possible false alarm): the live page's export scan refused 3 finds (url-credentials, password, credential-name), all in one window of page.html line 981; that window holds a notes-fix-page text (04:09 CST Nov 9) that quotes export_page.py lines 105-107, so it is likely the scanner's own examples. Page data exported in full, page file skipped (last page export 03:23 UTC). Fold into step notes-fix-page.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1346",
+  "src": "old",
+  "text": "- export-scan-telegram-width: the `telegram-bot-token` shape takes 8 to 10 digits before the colon, after degen's rule; an id of 7 or 11 digits passes. Real id widths unmeasured. Decision: waiting-data-in-repo. Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

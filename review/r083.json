@@ -1,0 +1,123 @@
+[
+ {
+  "id": "L2099",
+  "src": "old",
+  "text": "- words-probe-scope-unsaid: The `words: in shape` line does not say its scope. With a base, the probe reads only what the change adds. Without one, it reads the whole tree (lint/compliance_probes.py, `probe_words`). Fix: print the scope on the group line; re-point the tests that pin the line. Step: words-probe-skips-kept-names (pull request 3098).",
+  "paths_on_main": [
+   "lint/compliance_probes.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L331",
+  "src": "old",
+  "text": "- supersede-subbullet-exemption: an exemption in a sub-bullet, or in a second paragraph of the same bullet, does not pass the parent bullet. Put it in the same bullet (lint/compliance_probes.py). Decision: compliance-defined. Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [
+   "lint/compliance_probes.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L332",
+  "src": "old",
+  "text": "- supersede-wording-false-alarm: the supersede probe flags child prose that is not a departure, such as \"CSS rules are not inherited by the shadow DOM\", \"The global lint rules do not apply to generated code\", or a child ESLint id after \"Known exemption: rule:no-console\" (lint/compliance_probes.py). Cues carry no direction, so agreeing text is flagged too, such as \"We use the shared rules instead of repo-local copies.\" or \"Unlike claude-settings, this repo ships screens.\" Decision: compliance-defined. Fix: none \u2014 owner decides. Until: 2026-11-22",
+  "paths_on_main": [
+   "lint/compliance_probes.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L627",
+  "src": "old",
+  "text": "- lanecap-quoted-longer-phrase: lint/compliance_probes.py lanecap exempts a cap only when a quote pair wraps the match exactly. So a quoted longer phrase (\"keep at most 3 lanes open\") is still a hit to read; \"(owner\" and owner-plus-date can pass a deliberate form. False alarms on citations, which the reader sees. Decision: none Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [
+   "lint/compliance_probes.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L628",
+  "src": "old",
+  "text": "- design-probe-vendored-skill-shot: lint/compliance_probes.py design reports skills/impeccable/scripts/modern-screenshot.umd.js in claude-settings as an own screenshot command, because the vendored skill sits in a non-dot folder. Child repos are unaffected. Decision: shoot-is-one-shared-command (one shared screenshot command) Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "lint/compliance_probes.py",
+   "skills/impeccable/scripts/modern-screenshot.umd.js"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L629",
+  "src": "old",
+  "text": "- playwright-probe-dash-sibling-joins: for `- run: >` the folded block ends at the dash column, so a sibling key such as `env:` joins the command; a hit only if that text names --with-deps (lint/compliance_probes.py folded). Decision: one-browser-setup-no-apt. Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [
+   "lint/compliance_probes.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L630",
+  "src": "old",
+  "text": "- playwright-probe-folded-prose-hits: a folded `description: >` that names `playwright install --with-deps` is a hit, like a quoted echo (lint/compliance_probes.py). Decision: one-browser-setup-no-apt. Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [
+   "lint/compliance_probes.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L631",
+  "src": "old",
+  "text": "- playwright-probe-root-devcontainer: a root `.devcontainer.json` is not read; only the `.devcontainer/` folder is (lint/compliance_probes.py PW_FILE). Decision: one-browser-setup-no-apt. Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [
+   "lint/compliance_probes.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L644",
+  "src": "old",
+  "text": "- scorecard-indented-caution-row: an indented `x: y` line, such as an indented Caution line, becomes a `finding` row on the group before it, not a Notes line. Nothing is dropped (lint/compliance_probes.py FINDING_LINE) Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "lint/compliance_probes.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L703",
+  "src": "old",
+  "text": "- ios-probe-diag-misses: the `test diagnostics` item misses `$(XCODEBUILD) test` when the Makefile does not set XCODEBUILD, or sets it only target-specifically (`test: XCODEBUILD = ...`), since expand_make_vars does not read target-specific lines (read lint/compliance_probes.py expand_make_vars). It also misses a Makefile in a subfolder and a script with no `.sh` suffix (read lint/compliance_probes.py probe_ios). Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [
+   "lint/compliance_probes.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L740",
+  "src": "old",
+  "text": "- probe-design-screens-by-route-count: lint/compliance_probes.py probe_design grades \"screens named\" by route count, so a shoot.json with one route passes when an app has three views. Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [
+   "lint/compliance_probes.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L742",
+  "src": "old",
+  "text": "- words-deadline-late-by-one-scan: WORDS_DEADLINE is checked between files and inside name_problems, not inside one file's scan, so a stop can run late by one scan: 23 s on a 42 MB JSON (lint/compliance_probes.py probe_words). Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [
+   "lint/compliance_probes.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

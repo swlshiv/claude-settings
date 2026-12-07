@@ -1,0 +1,14 @@
+[
+{"id":"shared-tree-prune-no-verdict","verdict":"keep","evidence":"origin/main hooks/guard.py:2968 worktree-prune arm just `continue`s; guard_shared_tree.py:284 still returns it; guard_core.py:2125 worktree_prune_subject still defined."},
+{"id":"silent-write-awk-sed-unread","verdict":"keep","evidence":"main hooks/guard.py:78 says awk and sed -n '/x/!p' not read; hooks/guard_write.py:292-293 flags only grep with invert flag, so plain grep -E passes."},
+{"id":"tmpdir-slash-tmp-any-depth","verdict":"keep","evidence":"main hooks/guard.py:1432 path_is_inside(folder, tempfile.gettempdir()) accepts any depth under the temp root. Not run, as the note says."},
+{"id":"twob-c-flag-unpinned","verdict":"keep","evidence":"main hooks/guard.py:3019 two_worktrees_hit(segment, head_root(segment, here)); hooks/test_guard.py has no git -C worktree case (grep found none)."},
+{"id":"unpinned-load-in-other-suites","verdict":"keep","evidence":"main hooks/test_checks_never_raise.py has no read_load (count 0); guard.judge called at :478; load brake 9c at hooks/guard.py:3995 (line moved from 3954)."},
+{"id":"workflow-args-guard-notes","verdict":"keep","evidence":"main hooks/guard_workflow_args.py:23 WORKFLOW_ARGS_CAPS regex unchanged (quadratic backtrack); fullmatch+'_' still refuses DRY_RUN etc; docstring still names only bare env var."},
+{"id":"workflow-mixed-role-hold","verdict":"keep","evidence":"main hooks/guard_rule9.py:265-280 floor_spawn returns on the first below-floor agent() call in a Workflow script (function moved from guard.py)."},
+{"id":"workflow-var-brief-refused","verdict":"keep","evidence":"main hooks/guard.py:2545 spawn_inputs: unreadable brief yields prompt '' with BRIEF_UNREAD set; docstring names BRIEF_LITERAL_REMEDY in the refusal."},
+{"id":"L1710","verdict":"delete-obsolete","evidence":"design_branch_delete_ask is on no file on main (git log -S shows only the notes commit); guard.py:2964 denies branch-delete outright, so the local-read-allows path is gone."},
+{"id":"L89","verdict":"keep","evidence":"Ran main guard.py: (rm -rf .) and (tail -f y) now deny, but x=$(tail -f y) still passes silently; GLUED_OPEN at guard_core.py:77 starts only a bare leading paren. Partly fixed."},
+{"id":"branch-worktree-add-own-tree","verdict":"keep","evidence":"main hooks/guard_branch_worktree.py two_worktrees_hit: held = refs of trees != own, so add -f from the holder tree passes; docstring says the own tree is excluded."},
+{"id":"branch-worktree-prunable-holder","verdict":"keep","evidence":"main hooks/git_reads.py:421 says a prunable worktree stays in the list; guard_branch_worktree.py two_worktrees_hit counts every listed tree, with no prunable skip."}
+]

@@ -1,0 +1,98 @@
+[
+ {
+  "id": "L264",
+  "src": "old",
+  "text": "- sb-filter-driver-runs: git status may run a repo-configured clean filter driver; only fsmonitor is disabled (mods/session-board) Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L265",
+  "src": "old",
+  "text": "- sb-ghost-row-race: end hook deletes records before marking old id retired; a beat in the gap leaves an entry (mods/session-board) Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L266",
+  "src": "old",
+  "text": "- sb-glob-path-names: a Grep or Glob path that looks like a file name, such as folder v1.2, shows by name (mods/session-board) Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L267",
+  "src": "old",
+  "text": "- sb-hook-order-unproven: mod assumes that the host runs the permission check inside next(); a headless run did not confirm it (mods/session-board) Fix: none \u2014 needs the Mac. Until: 2026-11-19",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L268",
+  "src": "old",
+  "text": "- sb-host-calls-unbounded: session start, end and clear calls to $.session.repo, $.command.register and store deletes have no time bound (mods/session-board) Fix: none \u2014 needs the Mac. Until: 2026-11-19",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L463",
+  "src": "old",
+  "text": "- sb-pane-untested: The /board pane draw is untested in the desktop app. for example, a press on a row may not open its detail view (mods/session-board). Decision: session-board-mod-limits Fix: none \u2014 needs the Mac. Until: 2026-11-26",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L464",
+  "src": "old",
+  "text": "- sb-process-desktop-unknown: $.process is noted CLI only. if it fails in the desktop app, no session reads ready, the claude agents seed is missing, and the board shows store entries alone. Decision: session-board-mod-limits Fix: none \u2014 needs the Mac. Until: 2026-11-26",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L269",
+  "src": "old",
+  "text": "- sb-prompt-turn-end: board state at turn end while a prompt is still open is unknown; headless cannot test it (mods/session-board) Fix: none \u2014 needs the Mac. Until: 2026-11-19",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L466",
+  "src": "old",
+  "text": "- sb-store-not-shared: The store is per plugin and per config folder. --plugin-dir sessions or other config folders do not show, and a shared app and terminal store is unknown. Decision: session-board-mod-limits Fix: none \u2014 needs the Mac. Until: 2026-11-26",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1313",
+  "src": "old",
+  "text": "- scan-address-capital-phrase: a number then Title Case words ending in a street word, such as `Step 4 Main Drive` or `Due 5 PM Lane 2 is open`, refuses as an address. Decision: waiting-data-in-repo Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "scm-base-ignored",
+  "src": "note",
+  "text": "- scm-base-ignored: (#2410) cross_measure ignores each PR's base, so a main PR and a release-base PR of one session may false-conflict. Debt only if a repo with release bases appears.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "scm-branch-target-skips",
+  "src": "note",
+  "text": "- scm-branch-target-skips: (#2410) a branch-name target skips the cross-measure (usage names it).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

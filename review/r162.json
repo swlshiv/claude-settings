@@ -1,0 +1,98 @@
+[
+ {
+  "id": "L1048",
+  "src": "old",
+  "text": "- last-nudge-gap-no-summary: with no early summary in Claude Code and no percent override, the last nudge can sit ~130k tokens before Claude Code's hard trigger (500k, f 0.2). Owner ruling 2026-11-01 19:27 CST is in precompact-handoff item 2. Decision: precompact-handoff. Fix: none \u2014 owner decides. Until: 2026-11-22",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L165",
+  "src": "old",
+  "text": "- late-workflow-reads-green: a workflow GitHub creates after the settle read is missed, so the head reads green without it (the merge tool's settle read) Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1908",
+  "src": "old",
+  "text": "- launch-cloud-mirror-hides-other-reason: a marked mirror that is also dirty or off main prints only \"cloud mirror\" in launch.py's left-as-is line.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1909",
+  "src": "old",
+  "text": "- launch-cloud-mirror-test-gaps: no case pins a dirty marked mirror or a non-literal true spelling (`yes`, `1`); the code matches install.sh's literal `true`.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1353",
+  "src": "old",
+  "text": "- launchd-sweep-log-growth: the daily job's stdout log, `<config>/janitor/launchd-sweep.log`, has no cap, and its growth per run is unmeasured. Decision: the-janitor-is-one-machine-wide-sweep. Fix: none \u2014 needs the Mac. Until: 2026-11-21",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L991",
+  "src": "old",
+  "text": "- lease-action-case: the guard judges only action `launch`; whether the simulator MCP takes `Launch` or a missing action as launch is unread. Decision: sim-test-is-the-one-boot-path. Fix: none \u2014 needs the Mac. Until: 2026-11-21",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L989",
+  "src": "old",
+  "text": "- lease-fails-open: simulator-boot-lease allows an MCP `launch` when `simctl list` cannot be read, as the cap and reuse rules do on main. Decision: sim-test-is-the-one-boot-path. Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L990",
+  "src": "old",
+  "text": "- lease-name-two-runtimes: an MCP `launch` by a name that is booted on one runtime and stopped on another (or a name differing only in case) is refused, though the tool may pick the booted one. Unmeasured. Decision: sim-test-is-the-one-boot-path. Fix: none \u2014 needs the Mac. Until: 2026-11-20",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "lease-push-never-other-repos",
+  "src": "note",
+  "text": "- lease-push-never-other-repos: the Never covers of Own Branch Lease Push name no other owners' repos, unlike Own CI Run Cancel; Own CI Run Cancel excludes no release or deploy workflow. Low harm: own branch, old tip on the PR timeline; a cancelled run can be re-run. Decision: auto-mode-owner-acts.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "ledger-carry-age-resets",
+  "src": "note",
+  "text": "- ledger-carry-age-resets: a carried record's age in the ledger runs from the PR's `updated_at`, so any comment resets the batch clock, and a carried read that failed reads `none` and RED, which counts an unread read as a defect. Found in review round 2 of lane pr-state-is-on-the-pr. Decision: pr-ledger.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "ledger-draft-age-resets",
+  "src": "note",
+  "text": "- ledger-draft-age-resets: a draft's age in the ledger runs from `updated_at`, so any comment or label resets the clock. Pick F2 (an idle draft still goes red) is superseded by 38a (owner, 14:21 CST Dec 2, 2026) for a draft with no hold label: it shows no red and no label. Found in review round 2 of lane pr-state-is-on-the-pr. Decision: pr-ledger.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "ledger-invalid-key-untested",
+  "src": "note",
+  "text": "- ledger-invalid-key-untested: no test runs an invalid `record-branch` key through the ledger path; it shares `lost_work_rows` with the covered failed-fetch ledger case. Seen: 2026-11-17 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

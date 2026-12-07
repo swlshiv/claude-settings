@@ -1,0 +1,98 @@
+[
+ {
+  "id": "L1246",
+  "src": "old",
+  "text": "- milestone-branch-run-wording: decision swift-tests-at-milestones says a milestone run \"tests main\". Since degen #426, a dispatch on a branch tests that branch, and degen uses one such run on a batch branch as its native-check record (degen rule tests-once-per-batch). The record does not say whether a branch run counts as milestone proof (lane degen-milestone-ref, 2026-11-03 20:11 CST). Fix: none \u2014 owner decides. Until: 2026-11-25",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1946",
+  "src": "old",
+  "text": "- mirror-refresh-no-mirrorsha-slow-path: install.sh `mirror_refresh` sends a mirror with no `claude-settings.mirrorSha`, no `main` branch, or an erroring `is-ancestor` to the full-history check once; no test covers these three inputs. A kept clone with local commits repeats the depth-1 plus full-history fetch each resume (size unmeasured).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "missing-in-log-bare-dollar",
+  "src": "note",
+  "text": "- missing-in-log-bare-dollar: bin/ci-job `missing_in_log` matches `command not found$` and `: not found$` with no `\\r?`; latent today, since the shell writes LF into the verdict log and no CRLF writer prints those lines. Give it `\\r?$` as `could_not_start()` has if a CRLF writer ever feeds it. Seen: 2026-12-06 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "mistake-guard-limits-14-33",
+  "src": "note",
+  "text": "- mistake-guard-limits-14-33: 14:33 CST Nov 13, R67 express lane (session_013NEJL3fTMNnVHbgiss5Vcp): #3220 handed to runner 10 (draft, lane lint PASS). Limits it reports (unread by triage): \"should not have <noun>\" fires on a first-person clause; the guard-subject skip needs the guard word right before \"should\"; MISTAKE_LINE_RE reads only Label: and **Label:**; one-line-only is refused while no lines plus a step passes; decision mistake-means-missing-guard calls its fault-word list closed and omits \"should not have\". Notes, no debt unless ruled.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "mixed-roles-control-comment",
+  "src": "note",
+  "text": "- mixed-roles-control-comment: the control test's comment claims more proof than the test gives.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "mixed-roles-no-edit-write-path",
+  "src": "note",
+  "text": "- mixed-roles-no-edit-write-path: #1521 has no Edit or Write case for the second product path.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "mixed-section-head-reads-wrong",
+  "src": "note",
+  "text": "- mixed-section-head-reads-wrong: in a section that holds named repos and repo-less items, the repo-less head reads \"T this repo\", which can look like a repo named T. Found by the design reviewer in the waiting-page-sorting lane. Decision: roles-findings-are-debts-or-notes.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "mjs-temp-folder-untested",
+  "src": "note",
+  "text": "- mjs-temp-folder-untested: no test reads the folder that execute makes (code_check.py:400, a TemporaryDirectory with prefix code-check-), so a mutant that keeps it passes. Harm: a leftover folder after a killed run, with no verdict change. Seen: 2026-12-04 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1215",
+  "src": "old",
+  "text": "- mockup-link-target-text-ok: a link whose target file holds the link's own target-path text reads as ok on origin (origin check, `mockup_on_origin`). Unlikely in normal work: Claude does not write such a file by mistake. Decision: mockup-home (mockups live in the design folder). Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1216",
+  "src": "old",
+  "text": "- mockup-origin-deleted-branch-ref: an origin ref of a deleted branch that was never pruned still holds the file, so the mockup reads ok after its branch is gone. The lane ruling \"any origin ref\" allows this. Decision: mockup-home (mockups live in the design folder). Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L767",
+  "src": "old",
+  "text": "- mockup-replacestate-sandbox: nine docs/design mockups (c135-multi, c190-option-links, c190-task-command, c193-pics, c193-rail, c193-receipt, c193-sent, one-page, waiting-page) call history.replaceState with no catch. It throws in the card's sandboxed srcdoc frame, so a design with a `state` draws nothing there. Fixed in c204-scroll only (lane c204-pics). Decision: none. Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L374",
+  "src": "old",
+  "text": "- mod-step-unverified: zizmor on the Mod and map-skill tests CI step not run, and whether cancelled() is true on a job timeout is unknown Decision: none Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

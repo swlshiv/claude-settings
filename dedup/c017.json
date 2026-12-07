@@ -1,0 +1,18 @@
+[
+ {
+  "id": "L1152",
+  "src": "old",
+  "text": "- lsof-kill-in-quoted-string: `lsof -t | xargs -I{} sh -c \"kill {}\"`, and `xargs` into `python3 -c`, `perl -e`, `node -e` or `busybox kill`, pass, because no plain kill word follows. Main refused them. Decision: a-kill-by-pid-needs-an-owned-pid Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1156",
+  "src": "old",
+  "text": "- lsof-kill-glued-paren: `(lsof -ti :3000 | xargs kill)` passes, because the kill check reads `kill)` as one word. Main refused it. The same gap holds for pgrep on main. Decision: a-kill-by-pid-needs-an-owned-pid Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

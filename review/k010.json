@@ -1,0 +1,11 @@
+[
+ {"id":"L340","final":"delete","reason":"merge/merge.py guard_hits(files) at ~9897 Stops when --guard no is false for a diff touching GUARD_PATHS; a check now reads the call."},
+ {"id":"lint-fix-file-split","final":"delete","reason":"Lane file-claim note of Nov 13; all four files exist on main and the lane is done; no lasting claim to keep."},
+ {"id":"pr-3309-rewrites-rules","final":"delete","reason":"Lane status note; agents/reviewer.md line 89 on main carries the 18:35 CST rules and the round-3 text the PR set out to write."},
+ {"id":"L2152","final":"delete","reason":"agents/test-author.md line 33 prescribes ~/.claude/bin/red-run (copy outside every repo), not a worktree checkout; the line no longer needs the refused path."},
+ {"id":"bare-links-repointed-artifact","final":"delete","reason":"One-time act log; all 4 named paths missing on main; check_artifact_cites.py defaults --steps refuse, the follow-up it awaited."},
+ {"id":"hooks-stamp-held-by-any-folder","final":"delete","reason":"hooks-source-sha appears only in the note itself on main; install.sh/hooks hold no stamp; session_start.sh reads stable-behind from git instead."},
+ {"id":"L1479","final":"keep","reason":"bin/ci-job 665 and 1004 still use shutil.which(\"python3\"); no WindowsApps filter there. Evidence holds."},
+ {"id":"L1480","final":"keep","reason":"checks.yml 856 runs test_ci_job.py on ubuntu; the windows-latest jobs do not run bin/ci-job; WindowsShell fixture class at test_ci_job.py 4166. Holds."},
+ {"id":"L341","final":"keep","reason":"agents/reviewer.md lines 14-15 still read 'A probe or mutant goes in a red-run copy'; hooks/probe.py exists on main. Holds."}
+]

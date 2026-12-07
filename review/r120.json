@@ -1,0 +1,124 @@
+[
+ {
+  "id": "L1888",
+  "src": "old",
+  "text": "- script-file-js-comment-false-alarm: a node file with `// fs.writeFileSync('tests/a.test.js')` in a comment, or the call text in a printed string, is refused. The JS reader is a regex, not a parser, as on heredoc bodies in main. Decision: builders-cannot-edit-tests.",
+  "paths_on_main": [],
+  "paths_missing": [
+   "tests/a.test.js"
+  ],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1695",
+  "src": "old",
+  "text": "- scratchpad-owner-windows-untested: the scratchpad-owner cases in `tests/guard/s34371-scratchpad-owner.py` skip on Windows, since they use POSIX shell forms and paths, so no case covers the rule there (family `scratchpad-owner`, helper `spo_register`). Decision: scratchpad-owner (an agent runs only its own read copy of a scratchpad file, and never overwrites another agent's).",
+  "paths_on_main": [
+   "tests/guard/s34371-scratchpad-owner.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "case-trailer-loop-names",
+  "src": "note",
+  "text": "- case-trailer-loop-names: The red-run check cannot find a case name that a loop builds. So a `Case: extended` trailer fails for the loop-built rows of `tests/guard/s43885-agent-full-lint.py`. Test-authors wrote `Case: new` for those rows instead. Source: test-author report, haiku, from the pull request for step `agent-whole-heavy-suite-barred`, 2026-12-06. Seen: 2026-12-06 x1",
+  "paths_on_main": [
+   "tests/guard/s43885-agent-full-lint.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "check-timeout-case-tag-extended",
+  "src": "note",
+  "text": "- check-timeout-case-tag-extended: guard-test commit 6f546efc00 tags the case \"a lane lint under run_in_background with a limit above the old bound is refused\" as `new:`, but it re-points main's case \"a lane lint with a limit one ms above the bound under run_in_background is allowed\" in `tests/guard/s06591-check-timeout.py`. The tag should be `extended`. Seen: 2026-12-06 x1",
+  "paths_on_main": [
+   "tests/guard/s06591-check-timeout.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "failed-read-skips-windows",
+  "src": "note",
+  "text": "- failed-read-skips-windows: tests/guard/s04342-two-worktrees-one-branch.py, the case \"two-worktrees: a failed worktree list read refuses, even for a branch no worktree holds\", runs only through `stand_in_sh`, a POSIX stand-in, which skips on Windows (`os.name == \"nt\"`). The file's Windows-capable rows, such as `_wtf_refused_check`, check the reader's answer, not a guard refusal. So no Windows guard-level case in this file shows a failed list read refuses. Seen: 2026-12-06 x1",
+  "paths_on_main": [
+   "tests/guard/s04342-two-worktrees-one-branch.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "n32-scratchpad-owner-posix",
+  "src": "note",
+  "text": "- n32-scratchpad-owner-posix: N32. tests/guard/s34371-scratchpad-owner.py skips its checks on Windows: `spo_register` returns SKIP when os.name is nt (line 286). The brief says the skip covers 210 cases. The file has 139 `spo_register` calls, and the cases per call were not counted, so the 210 count is not confirmed. Fix: port the POSIX forms, or name the skipped count in each report. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "tests/guard/s34371-scratchpad-owner.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "prior-work-text-alone-tests",
+  "src": "note",
+  "text": "- prior-work-text-alone-tests: F6. Cases named \"refused with no search in its transcript\" refuse on their text alone, since their none lines hold no `for <words>` and `none_claim` gives no claim. They pass whether or not a search ran. The cases are tests/guard/s40805-role-model.py lines 1711, 1727, 1730, 1743 and 1769, and tests/guard/s42910-lane-step-pr.py lines 151 and 153. The brief's lines 1686, 1698, 1702, 1705 and 1718 hold transcript fixture writes on current main, not cases. The marker-parsing cases are at 1727 and 1730. The search-gate cases, with `none found for <words>`, are at s40805 lines 1776 to 1790. Fix: name the text-alone cases for what they test, and keep the search cases as the gate tests. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "tests/guard/s40805-role-model.py",
+   "tests/guard/s42910-lane-step-pr.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "search-claim-send-lane-brief",
+  "src": "note",
+  "text": "- search-claim-send-lane-brief: Prose-judge candidate, not a finding. tests/guard/s43860-search-claim-send.py has no Prior work or Lane brief text. The Lane brief form of spawn-searches-existing-builds is tested in tests/guard/s42910-lane-step-pr.py, which holds Prior work and Lane brief text and four none found lines. Check that file's send cases before adding cases here. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "tests/guard/s42910-lane-step-pr.py",
+   "tests/guard/s43860-search-claim-send.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "session-home-located-arm",
+  "src": "note",
+  "text": "- session-home-located-arm: tests/guard/s43887-common-dir-by-file.py `cdf_git_dir_env_case` has rows for GIT_DIR, GIT_CEILING_DIRECTORIES and GIT_OBJECT_DIRECTORY only. The file's header says the common-directory reader also falls back to git on GIT_WORK_TREE and GIT_COMMON_DIR, and no row in that file sets either. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "tests/guard/s43887-common-dir-by-file.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "term-inside-judge-is-swallowed",
+  "src": "note",
+  "text": "- term-inside-judge-is-swallowed: `_judge_bash_here` in tests/guard/s21304-diff.py wraps `guard.judge` in `except SystemExit: pass`. If SIGTERM lands inside that call, `_on_term` stops the holders and raises SystemExit, and the except swallows it. The holders are already stopped, but the run goes on and exits with another code. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "tests/guard/s21304-diff.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "trace-sensor-not-in-decide",
+  "src": "note",
+  "text": "- trace-sensor-not-in-decide: tests/guard/s33527-session-home.py `sh_trace_sensor` runs `git version` under the same GIT_TRACE file inside the test process, not through `decide()`. It proves the trace file and its parser are live. It does not prove that `decide()` forwards GIT_TRACE for the plain arm (`session_home_spawn_cost_case`) or the shell control (`session_home_shell_control_case`). Only the located arm checks forwarding, in its own row, `session_home_spawn_cost_located_case`. Seen: 2026-12-06 x1",
+  "paths_on_main": [
+   "tests/guard/s33527-session-home.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "unknown-pin-remedy-untested",
+  "src": "note",
+  "text": "- unknown-pin-remedy-untested: no test pins the unknown-pin remedy text. The family pinned-string-unknown (tests/guard/s43821-pinned-string-unknown.py) has no `lacks=(\"--confirm\",)` check, so a remedy that offers `merge <pr> --confirm` again would pass. Review finding F8. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "tests/guard/s43821-pinned-string-unknown.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

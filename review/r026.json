@@ -1,0 +1,122 @@
+[
+ {
+  "id": "L1828",
+  "src": "old",
+  "text": "- brief-discard-reason-no-marker: the brief-destructive-git refusal does not name the `Must deny:` and `Add a case:` markers, so a test-author brief that quotes a case gets no hint (hooks/guard.py `BRIEF_DESTRUCTIVE_REASON`). Decision: brief-destructive-git.",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1829",
+  "src": "old",
+  "text": "- brief-discard-workflow-unread: a Workflow `agent()` prompt held in a variable is not read, so its discard order passes silently (hooks/guard.py `_brief_spawns`). Decision: brief-destructive-git.",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1830",
+  "src": "old",
+  "text": "- brief-discard-list-aside: a prohibition list with an aside between spans (\"Never run `a` (it hides work), `b`.\") or a dash join is denied at the later span; only a bare comma joins spans (hooks/guard.py `_brief_prohibits`). Decision: brief-destructive-git.",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1831",
+  "src": "old",
+  "text": "- brief-discard-colon-window: the 4-word prohibition window crosses a colon, so \"If there are no conflicts: run `<discard>`\" passes (hooks/guard.py `_brief_prohibits`). Decision: brief-destructive-git.",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1832",
+  "src": "old",
+  "text": "- brief-discard-tilde-fence: a `~~~` fence is not read, so a discard in it passes (hooks/guard.py `_brief_commands`). Decision: brief-destructive-git.",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1833",
+  "src": "old",
+  "text": "- brief-discard-marker-whole-line: a `Must deny:` or `Add a case:` marker exempts every later span on its line, an order too (hooks/guard.py `brief_destructive_hit`). Decision: brief-destructive-git.",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1852",
+  "src": "old",
+  "text": "- brief-discard-nul-unpinned: the brief scan reads a NUL as a space, and a Workflow `${x}` template reaches the scan as a NUL, but no `brief-destructive-git:` case carries a NUL or `${` (hooks/guard.py `_brief_prohibits`). Decision: brief-destructive-git.",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1853",
+  "src": "old",
+  "text": "- brief-discard-any-role-comment: the step 9e2 comment in hooks/guard.py says \"Any role\", but read-only roles are skipped; the decision record is right. Decision: brief-destructive-git.",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1854",
+  "src": "old",
+  "text": "- brief-discard-wrapped-prohibition: a prohibition hard-wrapped across lines (\"Never run these commands in the shared tree:\" then a span on the next line, or a comma list split across lines) is denied, because the text before a span is read per line (hooks/guard.py `_brief_prohibits`). Decision: brief-destructive-git.",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1896",
+  "src": "old",
+  "text": "- env-chdir-shared-tree-own-root: shared-tree (hooks/guard.py ~4061, the own `-C` branch) roots a segment that names its own folder at `_absolute(<folder>, cwd)`, joined onto the shell cwd, not onto an earlier `cd`. So `cd PRIM && env -C . git <discard>` (or `env -C sub`) is judged in the cwd's folder, where main judged PRIM through `command_root`. It matters only from a cwd in no checkout, since other-checkout refuses the `cd` from a lane. It is the reading `cd PRIM && git -C sub <discard>` already has, which the coordinator ruled to leave alone. Decision: an-agent-outside-its-home-tree-must-stop.",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1939",
+  "src": "old",
+  "text": "- run-dir-env-folder-ln-over-dir: If only env-carrying git segments come before a later non-git `ln -s`, `ln-over-directory` (hooks/guard.py, the `_run_dir` caller) reads the env folder. `env -C X git status && ln -s a b` reads X, but the `ln` runs in the shell folder. Round 3 measured it. Likelihood in normal work: about zero. Decision: an-agent-outside-its-home-tree-must-stop.",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L20",
+  "src": "old",
+  "text": "- bare-merge-skips-host-merge-tool: mcp__github__merge_pull_request merges bare in a merge-tool repo with no bare-merge ask; merge-checks still guards it (hooks/guard.py)",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

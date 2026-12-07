@@ -1,0 +1,98 @@
+[
+ {
+  "id": "filed-claim-unchecked",
+  "src": "note",
+  "text": "- filed-claim-unchecked: Triage told the retrospective \"measure filed\" one push before filing it (fixed at 347c21187). Nothing checks a \"filed\" claim in a send against the record branch.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "filed-no-home-folds",
+  "src": "note",
+  "text": "- filed-no-home-folds: (#2559 round 1) a filed item with no home folds to a \"No home named\" line (page.html:1996, :2006), while an ask with no home stays a full card (:2455); pick 480 a says only a routed item folds. Not changed in #2559.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "find-role-refusal-retro",
+  "src": "note",
+  "text": "- find-role-refusal-retro: lane-finds-triage 15:35 CST Nov 12: Retrospective 15:25 CST Nov 12: PR #2709 refuses a brief that lacks the role names and never refuses a session id; ids come from the roster. Item 591 reply corrected 15:34 CST. Gap: the roster wake is unbuilt (PR #2709 notes), so a lane that sends reads the roster.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L542",
+  "src": "old",
+  "text": "- finished-agent-lock-holds-tree: A finished agent's worktree can hold a lock whose pid is the live host, so the tree stays until the host exits. Decision: none Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "fix-push-before-record",
+  "src": "note",
+  "text": "- fix-push-before-record: (plan) record-before-fix-push 14:23 CST Nov 12: Sighting (coordinator 14:18 CST Nov 12, runner 10): #2860, #2871, #2904, #2921 each pushed a fix after round 1 before the round-1 record. Proposed guard: refuse a lane push of a new PR head that follows an older-head review log. Lane review-record-fix-check-reads (71b7cf24b) covers the #2904 (no record) and #2860 (two logs) shapes; a record at a different head is not covered; #2871 and #2921 shapes unread. Open PR #1962 on branch record-before-fix-push is this step's earlier build. Coordinator adds the brief line \"Post each round's review record at the reviewed head before you push a fix.\"",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "fix-verifier-after-main-merge",
+  "src": "note",
+  "text": "- fix-verifier-after-main-merge: #2563 needed a second fix verifier after a main merge forced code edits; merge --review-record refuses --fix-check when the newest record already has a Fix check line, so it was recorded as a new-lane round 1 (comment 6805259149). Under decision pr-review-record.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "fix-verifier-brief-merge-base",
+  "src": "note",
+  "text": "- fix-verifier-brief-merge-base: fix-check briefs diff against the merge base.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "fix-verifier-docs-pick-b",
+  "src": "note",
+  "text": "- fix-verifier-docs-pick-b: Standing pick, coordinator 19:57 CST Nov 13 (pick b; cases #3257, #3273, #3267), relayed 21:00 CST, filed by triage as the no-change default: a fix verifier after a FAIL fix verifier on a docs-only diff stays refused (a fresh full review is owed). Revisit after #3269 and #3320 land, and only for a nit that burns a lane. No owner item: the default is the main behaviour. Names no open step.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "fix-verifier-draft-2903",
+  "src": "note",
+  "text": "- fix-verifier-draft-2903: review-fix-check-round 13:58 CST Nov 12: Lane 13:56 CST Nov 12: built only --fix-check needs --round, draft #2903 (head d22a4bd0d, merge suite 1603 OK, round 1 FAIL fixed, fix verifier running); the rest is in #2326 and rounds-rules-one-record. Owner item 625: does a FAIL in a granted round 4 hold the change?",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "fix-verifier-round-split",
+  "src": "note",
+  "text": "- fix-verifier-round-split: review-fix-check-round 13:39 CST Nov 12: Coordinator split 13:36 CST Nov 12: rule text dropped (rounds-rules-one-record owns it); keeps --fix-check --round and the 3 Grant cases.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "fix-verifier-round2-debts",
+  "src": "note",
+  "text": "- fix-verifier-round2-debts: 04:04 CST Nov 13, folded from #3116 round 2 as debts on this lane's path (coordinator view; triage agrees: likely in normal work). (a) merge.py:5574's refusal always says \"no fix verifier\" and \"a new branch with a new PR is the only way out\", also with --fix-check given; the tests pin the wrong remedy. Fix the text and re-point the tests. (b) A docs-only record after an earlier round (\"--kind docs-only --guard no\", no --round) is refused (top 0 < 1); allow it. (c) \"--round 1 --round 3\" is still a usage error; this step's r9 path fixes it.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "fixed-limits-census-count",
+  "src": "note",
+  "text": "- fixed-limits-census-count: Lane fixed-number-limits-census (coordinator 11:22 CST Nov 12): 63 fixed limits found (R37 said ~45): 7 owner-ruled, 37 decision-only, 19 with no ruling. Sim-lease clash on page item 554 sim-lease-load-measure.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

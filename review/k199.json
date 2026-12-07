@@ -1,0 +1,5 @@
+[
+{"id":"sweep-suite-bare-mkdtemp","final":"keep","reason":"janitor/test_sweep.py:614,1041,1091 on main call mkdtemp with no dir=; line 60 uses the run folder. Still true."},
+{"id":"temp-leftover-session-start","final":"keep","reason":"hooks/session_start.sh on main: only a TERM trap at :72, temp files removed by plain rm -f (:179,:258,:447,:637); no EXIT trap."},
+{"id":"L848","final":"keep","reason":"install.test.ps1:492,598 on main commit with plain git -c user.name; no _test_git use in any .ps1. Still true."}
+]

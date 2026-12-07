@@ -1,0 +1,22 @@
+[
+ {
+  "id": "L277",
+  "src": "old",
+  "text": "- shell-write-miss-git-config-file: git config --file P writes P, but the flag value is not read as a target (hooks/guard_frozen.py writes_to) Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "hooks/guard_frozen.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L278",
+  "src": "old",
+  "text": "- shell-write-miss-git-diff-output: git diff --output=P writes P, but the flag value is not read as a target (hooks/guard_frozen.py writes_to) Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "hooks/guard_frozen.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

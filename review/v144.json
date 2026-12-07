@@ -1,0 +1,62 @@
+[
+ {
+  "id": "export-scan-limit-12",
+  "verdict": "keep",
+  "evidence": "Ran main's kinds_in (export_page.py): secret=horse-battery-staple-v2, API_KEY=abc-def-g1, KEY=abcd-live-x1, KEY=stripe-live-a1, KEY=sk-live-a1-b all return no kind (pass)."
+ },
+ {
+  "id": "export-scan-limit-13",
+  "verdict": "keep",
+  "evidence": "Ran main's kinds_in: token=return-1!Kq8LmZ2xW returns [] (passes); credential-name value stops at the '!' with no value-end check."
+ },
+ {
+  "id": "export-scan-limit-2",
+  "verdict": "keep",
+  "evidence": "Ran main's kinds_in: secret=abcd-v12-efgh passes under = and :; HYPHEN_WORDS in export_page.py allows [a-z]\\d{1,2} parts; about 40% of random xxxx-vNN-xxxx pass in 3000 trials."
+ },
+ {
+  "id": "export-scan-limit-3",
+  "verdict": "keep",
+  "evidence": "Ran main's kinds_in: sk-a1-b2, ghp-a1-b2, sk-uat-a1, sk-qa-a1, API_KEY=a1-b2-c3-d4, token=dev-token-a1 all pass; VENDOR_KEY env list lacks uat, qa, demo, ci, int, beta, production."
+ },
+ {
+  "id": "export-scan-limit-5",
+  "verdict": "keep",
+  "evidence": "Ran main's kinds_in: secret=automations_v3_review and clientSecret=automations_v3_review and 'secret: automationsV3Review' all return credential-name (false alarm persists)."
+ },
+ {
+  "id": "export-scan-limit-7",
+  "verdict": "keep",
+  "evidence": "Ran main's kinds_in: postgres://{admin:pw}@host returns []; URL_USER in export_page.py only accepts braced templates with no colon-bearing user."
+ },
+ {
+  "id": "export-scan-limit-8",
+  "verdict": "keep",
+  "evidence": "Ran main's kinds_in: password=!0 and password=!1 return []; export_page.py boolean_run_is_code/bare_value treat the bare value as code."
+ },
+ {
+  "id": "export-scan-limit-9",
+  "verdict": "keep",
+  "evidence": "Ran main's kinds_in: \"postgres://admin:\"+\"S3cretX9\"+\"@\"+h returns [] (no url-credentials match across split literals)."
+ },
+ {
+  "id": "L1348",
+  "verdict": "keep",
+  "evidence": "origin/main skills/waiting-page/test_export_page.py assert_refused (line ~985) asserts assertVerdict refused and returncode 1 only, never the kind. Until: 2026-11-21 has passed."
+ },
+ {
+  "id": "export-scan-split-random-pass",
+  "verdict": "keep",
+  "evidence": "Ran main's kinds_in on 3000 random digit-free lower-case values split by - or _: about 27% pass with secret=; matches the note's ~24%."
+ },
+ {
+  "id": "export-scan-step-note-examples",
+  "verdict": "keep",
+  "evidence": "Main's scanner still refuses quoted example forms: kinds_in on `scheme://user:password@host` gives url-credentials; \"password: none, then swordfish\" (quoted) gives password. Note at docs/notes/."
+ },
+ {
+  "id": "L1346",
+  "verdict": "keep",
+  "evidence": "Ran main's kinds_in: 8-digit and 9-digit ids with 35-char tail give telegram-bot-token; 7-digit and 11-digit pass; regex \\d{8,10} in export_page.py. Until 2026-11-21 passed."
+ }
+]

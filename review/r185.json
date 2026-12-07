@@ -1,0 +1,98 @@
+[
+ {
+  "id": "run-folder-hardlink-windows",
+  "src": "note",
+  "text": "- run-folder-hardlink-windows: (#4040 review) on Windows the exit removal clears the read-only flag of a hard-linked file, which NTFS shares with the outside file. Not run on Windows. Seen: 2026-11-28 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1361",
+  "src": "old",
+  "text": "- run-log-key-untested: no test pins the trim's use of `run_log_key`. The reader merges spellings, so no wrong line shows today. Decision: the-janitor-is-one-machine-wide-sweep. Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1362",
+  "src": "old",
+  "text": "- run-log-lock-thread-only: `_RUN_LOG_LOCK` guards a thread race that `_pmap` does not make on a `--confirm` run, since the root pool exists only for previews. The real race, two processes writing at once, is unguarded. Decision: the-janitor-is-one-machine-wide-sweep. Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "runner10-close-rows-cleared",
+  "src": "note",
+  "text": "- runner10-close-rows-cleared: 11:37 CST Nov 13 (triage, answering runner 10's 11:36 question): #2750 rulings are homed (coordinator picks 07:31 and 07:35 CST Nov 12 live in steps draft-pr-powershell-herestring, draft-pr-unquoted-body-sq-subst, draft-pr-guard-heredoc and decision draft-until-reviewed; the body and 6 comments hold no owner words); closes into #2824 (keep, lands first). The lane's hold (11:33 CST) still stands. No other row is cleared: #2727, #2783, #2845 are conditional and on the hold list; #2735, #2744, #2996, #3021, #3042 are unread by triage until the lane sends its needs-home list.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "runner10-round3-owed-fixcheck",
+  "src": "note",
+  "text": "- runner10-round3-owed-fixcheck: 13:32 CST Nov 13, runner 10: review_state still owes round 3 after a fix check, and --review-record --round refuses skipped rounds; both are in scope. Homes for the owner's typed answers: ruling r9 (newest text, owner 13:29 CST) and item 741 a (ruling own-741-a-lint-fix-no-r3).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L260",
+  "src": "old",
+  "text": "- safety-hole-test-is-judgment: no check measures net safety value; the round-3 reviewer judges it (CLAUDE.md rule roles-review-cap-three) Fix: none \u2014 owner decides. Until: 2026-11-19",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L804",
+  "src": "old",
+  "text": "- same-name-check-order-unmeasured: a dispatch run on a PR head posts a skipped `all-jobs-passed` beside an earlier red one. merge.py reads red; how GitHub's own protection orders two same-name check runs is unmeasured (lane all-jobs-passed-rollup). Decision: main-branch-protection.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "same-tree-push-record",
+  "src": "note",
+  "text": "- same-tree-push-record: From step same-pr-tree-equal-record: a non-merge push whose tree equals the record head's tree still owes a fresh review under decision pr-review-record; one hit (#1706). Becomes a debt on a real recurrence.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L465",
+  "src": "old",
+  "text": "- sb-auto-approve-unseen: An auto-approve mode can answer an ask with no person present, and the mod has no mode check, so a permission label may show for nobody. Decision: session-board-mod-limits Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L262",
+  "src": "old",
+  "text": "- sb-backoff-cap: a git read over 5 s keeps a repo unknown, reads 5 minutes apart; larger cap unmeasured (mods/session-board) Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L462",
+  "src": "old",
+  "text": "- sb-command-turn-unknown: Unknown whether a prompt sent from a command, such as /safe-stop, starts a turn in the app. untested in the app (mods/session-board $.prompt.submit). Decision: safe-stop-queues-one-prompt Fix: none \u2014 needs the Mac. Until: 2026-11-26",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L263",
+  "src": "old",
+  "text": "- sb-config-folder-guess: Git Bash HOME /c/Users/x with no USERPROFILE gives a wrong config folder (mods/session-board) Fix: none \u2014 needs a Windows run. Until: 2026-11-19",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

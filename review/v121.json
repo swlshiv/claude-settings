@@ -1,0 +1,14 @@
+[
+{"id":"windows-pipe-hold-read","verdict":"keep","evidence":"tests/guard/s16449-records-page-ready.py:126 (75 s fake) and :287 comment say the fake's child holds the pipe so the cut read returns at 75 s; no fix found."},
+{"id":"windows-ready-mark-narrow-path","verdict":"delete-obsolete","evidence":"93d8fc18c2 is on main; s16449-records-page-ready.py:158-178 _rpr_git_usr_bin puts Git usr\bin on the fixture PATH; s43724-ready-mcp-mark.py reuses the _rpr_ helpers."},
+{"id":"acfs-bare-name-scope","verdict":"delete-obsolete","evidence":"No agent-commit-file-scope code on main: git grep and git log -G for the name in hooks, docs/decisions, bin, lint, merge find nothing; only notes name it. Point is moot."},
+{"id":"acfs-lockfile-refused","verdict":"delete-obsolete","evidence":"No agent-commit-file-scope brief-scope guard on main (git grep/log -G in hooks, decisions, bin, lint, merge: none); lockfile hits in mutate_guard.py/bin/ci-job are unrelated. Moot."},
+{"id":"acfs-merge-route-untested","verdict":"delete-obsolete","evidence":"No agent-commit-file-scope feature or merge-route brief scope on main (git log -G acfs|agent-commit-file-scope in hooks, docs/decisions: empty). A test gap on absent code is moot."},
+{"id":"acfs-pointer-macos-scratch","verdict":"delete-obsolete","evidence":"Pointer read from #2334 not on main: hooks/*.py 'pointer' hits (agent_brief.py NOTES_POINTER, call_judge.py) are unrelated; the guard never merged under that name. Moot."},
+{"id":"L8","verdict":"keep","evidence":"settings.json SubagentStart block (line 424) runs hooks/agent_brief.py with no matcher key, so all agent types get the rules. Until 2026-11-21 has passed but the condition holds; harmless."},
+{"id":"agent-commit-scope-windows-paths","verdict":"delete-obsolete","evidence":"No agent-commit-file-scope code on main to hold these Windows path gaps: git grep and log -G in hooks, decisions, bin, lint, merge find only notes. Moot."},
+{"id":"L1357","verdict":"keep","evidence":"janitor/agent_end_reap.py log() docstring and code: PermissionError on the log read retries until deadline, then LogWaitTimeout drops the row; daily note reads drops file (guard-log-read-weekly)."},
+{"id":"agent-end-read-lane","verdict":"delete-obsolete","evidence":"A Nov 13 lane-start status line; no 'agent-end-read-in-hook' on main (git grep decisions, janitor, hooks). The lane is long past and the line records no fact."},
+{"id":"L495","verdict":"keep","evidence":"docs/decisions/when-a-worktree-may-be-removed.md: agent-end reap removes a finished agent's tree after 30 min idle and a follow-up resumes it in that tree; the ending agent's tree waits a later hook."},
+{"id":"agent-red-run-replace-barred","verdict":"keep","evidence":"hooks/guard_checkout.py _own_red_run exempts only the agent's own red-run folder, no red-run bin path exemption; last change 2026-12-03, before the 12-06 sighting; no later fix."}
+]

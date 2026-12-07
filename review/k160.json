@@ -1,0 +1,8 @@
+[
+{"id":"lane-lint-main-push-no-rollup","final":"delete","reason":"merge.py lane_lint docstring (~4906) and main_in_skip (~4981): a PASS pushes no main merge, nothing is pushed in any case; the push is gone."},
+{"id":"lane-lint-push-owner-unchecked","final":"delete","reason":"merge.py ~4994: held only sets main_in_skip text; no push exists, so the wrong-owner harm is gone. Comment text not found on main."},
+{"id":"lane-lint-restart-20-40","final":"delete","reason":"One-time Nov 13 status; commits ecb3feefff and 5360458dae are ancestors of origin/main (verified), so the restarted work landed."},
+{"id":"L1969","final":"keep","reason":"merge.py:4552 re.search reads only the first mutations-killed tally line; still true."},
+{"id":"L2218","final":"keep","reason":"merge.py:5008 commit-tree -p merged[1] -p head has no equal-parent guard; checkout fails closed (UnknownStop). Still true."},
+{"id":"lane-lint-wake-any-os","final":"keep","reason":"ci_wake.first_failed_job wakes on any job, but cancel scripts run only on PR close (cancel_closed_pr_runs.py); cancel on first failure unbuilt."}
+]

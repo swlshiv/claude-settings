@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L1432",
+  "verdict": "keep",
+  "evidence": "origin/main hooks/guard_paths.py workflow_drops_tests (l470) diffs workflow_invoked_tests(old) minus new; workflow_builder_refused (l475) calls it; per-file texts, so a move to another file still drop"
+ },
+ {
+  "id": "L1433",
+  "verdict": "keep",
+  "evidence": "origin/main hooks/guard_paths.py workflow_disables_step (l461) tests added lines' step via workflow_step_lines; a fragment with no run: has no commands, so it passes; workflow_pairs (l490) feeds fragm"
+ },
+ {
+  "id": "L1434",
+  "verdict": "keep",
+  "evidence": "origin/main hooks/guard_paths.py workflow_run_commands (l398) reads only run: lines; env: PYTEST_ADDOPTS never reaches workflow_command_tests or the disable check."
+ },
+ {
+  "id": "L1435",
+  "verdict": "keep",
+  "evidence": "origin/main hooks/guard_paths.py workflow_run_is_test (l276) needs interpreter+test path; pytest/npm test fail; workflow_test_step (l303) rejects keys outside WORKFLOW_STEP_KEYS (l164, no env)."
+ },
+ {
+  "id": "L1436",
+  "verdict": "keep",
+  "evidence": "Ran guard_paths.workflow_command_tests on main: `bash -c \"echo pytest tests/test_a.py\"` returns the echo text as a test run; bare echo pytest also reads as a run."
+ },
+ {
+  "id": "L1437",
+  "verdict": "keep",
+  "evidence": "Ran main guard_paths: workflow_command_is_test('X=\"a pytest tests/test_a.py\"') True (edit over-read holds); drop side now empty (command_tests set()). Harmless."
+ },
+ {
+  "id": "L15",
+  "verdict": "keep",
+  "evidence": "hooks/guard_model_cap.py:330 UNSAFE_TEXT = [<>`&]|\\[\"'] still matches backslash-quote; re-exported at guard.py:857."
+ },
+ {
+  "id": "L1537",
+  "verdict": "keep",
+  "evidence": "hooks/guard.py rule 1b2 (l3006-3020) tracks cd on strip_heredoc_bodies(raw) (l2881); guard_core.py:1223 keeps interpreter heredoc bodies, so a cd in a bash heredoc is read."
+ },
+ {
+  "id": "L1538",
+  "verdict": "keep",
+  "evidence": "tests/guard/s04342-two-worktrees-one-branch.py l159 says no cd is used; only an echo-quoted cd case (l176) exists; no test covers rule 1b2's cd step."
+ },
+ {
+  "id": "L1539",
+  "verdict": "keep",
+  "evidence": "hooks/guard.py l3012-3016 calls _segment_cd_target(words) with default words (cd, set-location) via guard_core.py:1541; no subshell or pushd handling, so the note's forms hold."
+ },
+ {
+  "id": "L1566",
+  "verdict": "keep",
+  "evidence": "origin/main hooks/guard_paths.py role_offences (l1609) lets an AUTHOR_ROLE skip every path in merge_route_paths(conflicts) (l886); product-file content in a conflicted file is unchecked."
+ },
+ {
+  "id": "L1567",
+  "verdict": "keep",
+  "evidence": "origin/main hooks/guard_paths.py merge_route_paths (l886) excludes workflow/manifest paths; role_offences judges them by content check; diff_violation says other roles' offences are logged only."
+ }
+]

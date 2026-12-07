@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L2099",
+  "verdict": "keep",
+  "evidence": "origin/main lint/compliance_probes.py probe_words: finish('words',lines,'in shape',0) prints no scope; scope diff vs whole tree set by NoBase in same fn. Still true."
+ },
+ {
+  "id": "L331",
+  "verdict": "keep",
+  "evidence": "origin/main lint/compliance_probes.py paragraph_rows: ONE_LINE_UNIT/list item ends a unit and blank flushes, so sub-bullet or 2nd paragraph is its own unit; probe_supersede checks per unit. True."
+ },
+ {
+  "id": "L332",
+  "verdict": "keep",
+  "evidence": "origin/main lint/compliance_probes.py departs(): SHARED_RULE+OVERRIDE_CUE or NOT_INHERITED+RULE_WORD per sentence, no direction test; agreeing text flags. True."
+ },
+ {
+  "id": "L627",
+  "verdict": "keep",
+  "evidence": "origin/main lint/compliance_probes.py cited(): quote before match and QUOTES pair right after the match end only; probe_lanecap uses it. Longer quoted phrase still hit. True."
+ },
+ {
+  "id": "L628",
+  "verdict": "keep",
+  "evidence": "origin/main lint/compliance_probes.py own_screenshot_command: SCREENSHOT_SCRIPT matches modern-screenshot.umd.js; exclusion only for dot, node_modules, vendor dirs; skills/ not excluded. True."
+ },
+ {
+  "id": "L629",
+  "verdict": "keep",
+  "evidence": "origin/main lint/compliance_probes.py folded(): joins lines with indent > key's dash column (len(match[1])), so sibling env: at deeper indent joins; PW_APT then tests. True."
+ },
+ {
+  "id": "L630",
+  "verdict": "keep",
+  "evidence": "origin/main lint/compliance_probes.py probe_playwright: PW_FILE files go through uncommented()->folded(), PW_APT on joined description text; no prose exemption. True."
+ },
+ {
+  "id": "L631",
+  "verdict": "keep",
+  "evidence": "origin/main lint/compliance_probes.py PW_FILE regex has only `\\.devcontainer/[^/]+`; root .devcontainer.json not matched. True."
+ },
+ {
+  "id": "L644",
+  "verdict": "keep",
+  "evidence": "origin/main lint/compliance_probes.py FINDING_LINE=^\\s+(?:- )?(.+?): (.*)$ and scorecard item_row makes a 'finding' row for it. True."
+ },
+ {
+  "id": "L703",
+  "verdict": "keep",
+  "evidence": "origin/main lint/compliance_probes.py probe_ios diag: only f=='Makefile' root, *.sh, WORKFLOW; expand_make_vars docstring says target-specific VAR not read. True."
+ },
+ {
+  "id": "L740",
+  "verdict": "keep",
+  "evidence": "origin/main lint/compliance_probes.py probe_design: item('screens named','pass','%d route(s)') passes on config['routes'] presence, not view count. True."
+ },
+ {
+  "id": "L742",
+  "verdict": "keep",
+  "evidence": "origin/main lint/compliance_probes.py probe_words: tick() called per unit and by check_glossary name loop; code_problems on one body has no tick. True."
+ }
+]

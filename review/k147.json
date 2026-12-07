@@ -1,0 +1,8 @@
+[
+ {"id":"L542","final":"delete","reason":"Refuted nothing: sweep.py decide_agent_end_worktree passes finished flag to decide_worktree finished_host_lock (:925,:1057); tests at test_sweep.py:6981 cover it."},
+ {"id":"fix-verifier-draft-2903","final":"delete","reason":"Fix-check without --round is allowed (merge.py:9908 no-round carve-out); item 625 answered at pr-review-record.md:75 (round 4 runs round-3 rules)."},
+ {"id":"fix-verifier-round-split","final":"delete","reason":"Both named pieces exist: --round and --fix-check (merge.py:9628-9629) and --grant (:9630, pr-review-record.md:50). Nothing open."},
+ {"id":"filed-no-home-folds","final":"keep","reason":"page.html:2351 homeTag 'No home named'; routedOpen (:2359) needs only filed; askRouted (:2365) needs a home, so no-home ask stays a card. Holds."},
+ {"id":"fix-verifier-docs-pick-b","final":"keep","reason":"merge.py ~9934: after a FAIL Fix check line no merge qualifies and ok stays false, so the fix verifier is refused as the note says."},
+ {"id":"fix-verifier-round2-debts","final":"keep","reason":"(b) merge.py:9907 refuses new_top 0 < earlier_top with no fix check; (c) :7448 rejects round 1 then 3. (a) is fixed, but (b),(c) remain open."}
+]

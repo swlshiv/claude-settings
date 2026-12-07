@@ -1,0 +1,98 @@
+[
+ {
+  "id": "L1703",
+  "src": "old",
+  "text": "- scratchpad-owner-verb-wrapper: after `uv run`, `bun run`, `npx tsx` or `deno run`, a wrapper with its own flags hides the run file. Examples are `stdbuf -oL` and `ionice -c3`, so `uv run stdbuf -oL python3 F` runs another agent's file unrefused. `timeout`, `env` and `nice` are unwrapped (`scratchpad_verb_run`). The same reader misses `uv run bash -c \"python3 F\"`, `cat F | uv run python -`, `uv run --directory D python a.py`, `tsx --tsconfig t.json F` and `deno run --preload p.ts F`. `setsid -w python3 F` passes this rule too. Main judges none of these. Decision: scratchpad-owner (an agent runs only a file it wrote)",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L862",
+  "src": "old",
+  "text": "- scratchpad-reap-reads-ps: ScratchpadReap reads liveness with ps, not the heartbeat; the reap is POSIX-only and needs ps to find orphans. Decision: c95. Fix: none \u2014 owner decides. Until: 2026-11-23",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L781",
+  "src": "old",
+  "text": "- scratchpad-shared-across-lanes: designer lanes of one session share its scratchpad, so a blind lane saw the directed lane's contrast script with its colours. It did not use them (lane d4-designer-critique). Decision: none. Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1889",
+  "src": "old",
+  "text": "- script-file-cwd-deny-row-missing: no row pins the deny for node `const root=process.cwd(); fs.writeFileSync(path.join(root,'tests','a.test.js'),'x')`. The guard refuses it today. Decision: builders-cannot-edit-tests.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "search-line-nums-unicode-breaks",
+  "src": "note",
+  "text": "- search-line-nums-unicode-breaks: No test pins hit line numbers after `\\f`, `\\x85` or U+2028. Decision `search-claim-matches-search` (a Sheet check line must rest on a search that ran). From the round 1 review of PR 4402 (item-search reads any size, PASS). Source: relayed by the Sim Manager session, 2026-12-05 22:16 CST; not rechecked. Seen: 2026-12-05 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "search-read-error-after-hits",
+  "src": "note",
+  "text": "- search-read-error-after-hits: A read error after some hits keeps those hits in the count, while the store leaves the stores line. The review found no safety hole in the \"none\" line for this case. Decision `search-claim-matches-search` (a Sheet check line must rest on a search that ran). From the round 1 review of PR 4402 (item-search reads any size, PASS). Source: relayed by the Sim Manager session, 2026-12-05 22:16 CST; not rechecked. Seen: 2026-12-05 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "second-sighting-pointer-edits",
+  "src": "note",
+  "text": "- second-sighting-pointer-edits: 09:42 CST Nov 13 (coordinator): lane stale-cites-read-symbol (#3140) wrote 2 edits into its pointer checkout /home/user/claude-settings, and nothing refused them; the other-checkout hook then refused the revert. Coordinator declined an override (the checkout is in the lane's own container). Harm: later reads in that checkout see the lane's edits as main. The tool used is unknown to triage; lane #3059 asks the #3140 lane through the coordinator. A revert of the lane's own pointer edits should be allowed (the refusal blocks the cleanup).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1247",
+  "src": "old",
+  "text": "- seed-branch-delete-refused: the auto-mode classifier refused triage's `git push origin --delete seed/banchi-roadmap` as destructive git, though the branch and banchi's `roadmap` were the same commit (2026-11-03 20:55 CST). Each seed hand-off to the one roadmap writer leaves a stray branch. The standing grant for merged-branch deletes covers claude-settings only (decision roadmap-one-writer). At 21:20 CST the classifier also refused triage's send_message that handed this delete to the coordinator. That refusal was right: it blocked a hand-off of a refused act (decision refusals-reach-the-owner). Fix: none \u2014 owner decides. Until: 2026-11-25",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2117",
+  "src": "old",
+  "text": "- select-chain-skips-reads: the import chain follows imports of reached files only, not their path reads; a suite opening entry.py, which reads leaf.py, is not picked by a leaf.py change.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2116",
+  "src": "old",
+  "text": "- select-deleted-suite-passes: a suite deleted or renamed while its checks.yml step stays reads PASS under --lint, since the selector prints nothing and exits 0; CI fails on the missing file.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2118",
+  "src": "old",
+  "text": "- select-loop-path-unfollowed: a path named by a loop variable, as in `for n in (\"x.py\",): open(join(HERE, n))`, is not followed.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2119",
+  "src": "old",
+  "text": "- select-new-guard-picks-none: a new hooks/guard_<x>.py named by no list picks 0 suites, though test_checks_never_raise.py and test_wrappers.py enumerate it.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

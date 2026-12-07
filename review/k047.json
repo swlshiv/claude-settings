@@ -1,0 +1,7 @@
+[
+ {"id":"L1387","final":"delete","reason":"main guard.py ~2911/2945: dirs_before_segments reads each segment's cd folder; under_session_scratchpad(root) then continues. Both claimed parts covered."},
+ {"id":"L323","final":"delete","reason":"main guard.py 2971-2979 refuses any stash reaching the arm; guard_shared_tree.py ~918 says a worktree limits no stash push. No linked-worktree allow remains."},
+ {"id":"archive-ref-prefix-copy","final":"keep","reason":"main ruling_home.py:392 ARCHIVE_REF_PREFIX still a copy, comment says not imported; git grep over tests and lint finds no pin."},
+ {"id":"L1136","final":"keep","reason":"main checkout_names_a_path reads -f only as exact arg; switch_discards flags 'f' in any short cluster. Asymmetry still present."},
+ {"id":"L1862","final":"keep","reason":"main stash_action returns first non-option word in STASH_ACTIONS; '-u create' gives create (read action). Shape still as the note says."}
+]

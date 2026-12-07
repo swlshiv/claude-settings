@@ -1,0 +1,62 @@
+[
+ {
+  "id": "rerun-line-tests-pin-little",
+  "verdict": "keep",
+  "evidence": "merge/test_merge.py:17045 still only assertTrue(merge.RERUN_REMEDY); no test has 'Cancelled beside it'; merge.py:5931 emits it."
+ },
+ {
+  "id": "retry-net-option-c-checks",
+  "verdict": "unsure",
+  "evidence": "retry_net landed= exists (merge.py:664), used by merge PUT (2472) and lock ref POST (1239); create_pr POST and comment POST parts could not be placed."
+ },
+ {
+  "id": "revert-remedy-push-refused",
+  "verdict": "keep",
+  "evidence": "merge.py revert_claim (~3054) cmd still ends 'git push origin {branch}' with no return-to-draft; hooks/guard.py ready-pr-push still denies such pushes."
+ },
+ {
+  "id": "review-family-3185-handed",
+  "verdict": "delete-obsolete",
+  "evidence": "Status log. 'past-head' wording gone from merge.py; grant now read from rec['grant'] (7546); docstring rewritten (59-72); no README text; no decision text."
+ },
+ {
+  "id": "review-log-notes-2542",
+  "verdict": "unsure",
+  "evidence": "Five claims; could not place items 1-4 (no max_seconds in merge.py; ready-mark/worktree code not located) or the 'final round' message wording."
+ },
+ {
+  "id": "status-hold-test-no-read-check",
+  "verdict": "keep",
+  "evidence": "test_merge.py StatusWriteHeld (35177) asserts rc, writes()==[], refusal text only; no read assert. Hold at merge.py audit_status_labels top."
+ },
+ {
+  "id": "sweep-quiet-when-nothing-removed",
+  "verdict": "keep",
+  "evidence": "merge.py sweep_dead_folders/sweep_dead_trees (3772/3791) exist; test_merge.py has no reference to either or to 'could not remove'."
+ },
+ {
+  "id": "train-scope-all-unused",
+  "verdict": "keep",
+  "evidence": "merge.py cross_measure callers (4966 default lane, 6246 PRE_READY_CLASH_SCOPE='ready'); no call passes scope='all'."
+ },
+ {
+  "id": "wide-plain-copy-unpinned",
+  "verdict": "delete-obsolete",
+  "evidence": "No WIDE verdict symbol in merge/merge.py or test_merge.py on main; line 3974 is unrelated train/clash text; the mutant site is gone."
+ },
+ {
+  "id": "L1972",
+  "verdict": "keep",
+  "evidence": "merge/test_lane_lint.py header lines 18-39 still say shard case time and lint-run counts are 'unmeasured'; no measured figure added."
+ },
+ {
+  "id": "L2034",
+  "verdict": "keep",
+  "evidence": "merge/merge.py:4803 LINT_TREE_FILES and test_lane_lint.py:3890 missing_from_lint_tree unchanged; test file has 0 'lint worktree', still 'lint tree'."
+ },
+ {
+  "id": "L2220",
+  "verdict": "delete-obsolete",
+  "evidence": "test_lane_lint.py MergedLintTree docstring (6962) now says HEAD is a commit on the merge; decision lanes-run-no-full-ci-job has no 'one ls-tree' cost text."
+ }
+]

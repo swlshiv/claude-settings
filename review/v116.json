@@ -1,0 +1,14 @@
+[
+{"id":"item-671-settled-by-r18","verdict":"delete-obsolete","evidence":"r18.json missing on main; settings.json line 109 already carries the reworked Relayed Grant entry (page_grant.py form), so the pending edit and the doubt are moot."},
+{"id":"past-ruling-skips-new-steps","verdict":"unsure","evidence":"r9.json missing; lint/report_guard.py past-ruling check scope for new steps not determinable by grep; docs/notes/brief-quotes-ruling-text.md proposes the check, no sign it landed."},
+{"id":"L2003","verdict":"keep","evidence":"skills/ci-hygiene/snippets.md:104 still says the PUT sets the bypass list to the Admin role alone; protect.py ruled_body sets bypass_actors [BYPASS]."},
+{"id":"L2167","verdict":"keep","evidence":"skills/ci-hygiene/SKILL.md:225 step 17 still says on PRs run a platform-specific test slice; no slice in .github/workflows/checks.yml (shards only)."},
+{"id":"ci-hygiene-ready-first-stale","verdict":"delete-obsolete","evidence":"merge/merge.py:303 and lane_own_pr_refusal(marking_ready) let a lane mark its own draft ready with --ready; SKILL.md:180,203 'Run merge --ready first' now matches the tool."},
+{"id":"ci-hygiene-step4-group-stale","verdict":"keep","evidence":"SKILL.md:30-32 still says own group per default-branch run; checks.yml:22-30 shares one group for main push; snippets.md:115 still gives main own group."},
+{"id":"mhct-docs-no-whole-ci","verdict":"delete-obsolete","evidence":"SKILL.md:86 now says a lane never runs a whole CI job (decision lanes-run-no-full-ci-job); brief.md grep for whole/full CI finds nothing, line 44 uses --lane-lint."},
+{"id":"L1678","verdict":"delete-obsolete","evidence":"grep of skills/plain-english-map/tests/tested-by.test.mjs on main finds no T11aa, T11af, re-pointed or 16:38 text; the narrating comments are gone."},
+{"id":"L2007","verdict":"keep","evidence":"skills/project-ops/scripts/protect.py ruled_body returns bypass_actors [dict(BYPASS)] and carries held non-owned rules; main PUTs at call ['-X','PUT',...]."},
+{"id":"L773","verdict":"keep","evidence":"check_handoff.py the ID pattern needs no word char before digits, so letter-prefixed A12 is not matched; Until 2026-11-20 passed, still true, rare."},
+{"id":"L774","verdict":"keep","evidence":"check_handoff.py _is_url checks only URL.search (first http URL) for brackets, so a later <placeholder> passes; still true, rare."},
+{"id":"brief-from-step-timeout-load","verdict":"keep","evidence":"skills/project-ops/tests/test_brief_from_step.py lines 139 and 249 still use timeout=60 around the mutate_guard --tests-for call; no CI hit, so stays a note."}
+]

@@ -1,0 +1,62 @@
+[
+{
+"id": "home-rule-anchor-counts",
+"verdict": "delete-obsolete",
+"evidence": "Both rulings homed on main: docs/concepts/records-prose.md:101-102 (stores tending-covers-debts-and-docs, rule-anchor-counts-as-home, owner 2026-11-12)."
+},
+{
+"id": "mod-timers-stale-record-lines",
+"verdict": "keep",
+"evidence": "docs/debts/mod-timers-no-cost-record.md:9 still cites usage-brake.md lines 47 to 50; those lines are now Build/ruling text, the reader text sits at lines 87-90."
+},
+{
+"id": "past-ruling-timeout-2910",
+"verdict": "delete-obsolete",
+"evidence": "origin/past-ruling-timeout gone, origin/archive/past-ruling-timeout exists; hooks/call_judge.py has no 60 s limit (row-based time). Draft #2910 merge state not read."
+},
+{
+"id": "pinned-tools-worktree-docstrings",
+"verdict": "keep",
+"evidence": "merge/merge.py draft_step docstring (~6660) still says 'in one worktree'; reword not made. Wording nit."
+},
+{
+"id": "pr-3330-no-record-by-choice",
+"verdict": "keep",
+"evidence": "origin/ruling-claim-cites-record still exists; no ruling-claim code in merge/lint/hooks on main, so the work has not landed. PR state not read (no gh)."
+},
+{
+"id": "prose-judge-4145-flags",
+"verdict": "unsure",
+"evidence": "Flags cite notes.md lines that moved (now 2304 lines); report_guard.py:2514,2537 now exist for the claims-carry-backing cite. Cannot map each flag to current text."
+},
+{
+"id": "record-check-amend-force-push",
+"verdict": "unsure",
+"evidence": "merge.py pr_had_head (7615) reads a force-pushed head as False, may fix (a); (b)(c)(d) not traceable. Duplicate: docs/notes/review-log-check-gaps.md."
+},
+{
+"id": "record-tool-unreadable-job",
+"verdict": "unsure",
+"evidence": "(2) fixed: no 'gates' in pr-review-record.md or ci-hygiene SKILL.md. (1) bin/ci-job:1745 still says unknown for job-level env; #1760 merge and measure not found."
+},
+{
+"id": "shared-tree-throwaway-refused",
+"verdict": "keep",
+"evidence": "hooks/guard_shared_tree.py:527 adds a session-scratchpad exemption, but the command was never recorded, so the fix for this act is unproven."
+},
+{
+"id": "stale-session-role-prose-skips",
+"verdict": "unsure",
+"evidence": "(1) fixed: no 'stays in its tier' in session-tiers.md or debts; docs/debts/orchestrator-rule-half-guarded.md is gone. (2) guard_frozen.py:1196 and (3) local skips not checkable."
+},
+{
+"id": "L1189",
+"verdict": "keep",
+"evidence": "hooks/reply_judge.py:57 still says 'advisor reads the older rules' lines' though retired; reply-judge-samples-never-refuses.md names no live reader. Owner has not decided."
+},
+{
+"id": "L1473",
+"verdict": "delete-obsolete",
+"evidence": "checks.yml:3674-3682: checks-windows-rest split into -rest, -2, -3 and re-capped to 60 min; the 72%-of-28 reading is of a job that no longer exists."
+}
+]

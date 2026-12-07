@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L708",
+  "verdict": "keep",
+  "evidence": "skills/waiting-page/page.html:409 .bar is position:fixed, #bar at 1070; no per-tab hide found. Owner-accepted rare/harmless; no fix landed. Layout overlap not re-measured."
+ },
+ {
+  "id": "L789",
+  "verdict": "keep",
+  "evidence": "skills/waiting-page/page.html:37 scroll-padding-bottom still fixed 96px; :2782 closeTimer=setTimeout(closeSent,20000). Heights 221/165px not re-measured."
+ },
+ {
+  "id": "send-to-page-writer-unguarded",
+  "verdict": "keep",
+  "evidence": "hooks/call_judge.py judges only AskUserQuestion (:518) and the page ArtifactData write (:531); no send_message-to-page-writer branch, so the gap stands."
+ },
+ {
+  "id": "session-end-keeps-dirty-untested",
+  "verdict": "keep",
+  "evidence": "janitor/sweep.py:4417 archive_dirty = mode==full and _DEADLINE is None; janitor/test_sweep.py and test_session_end_sweep.py never set _DEADLINE or pin a kept dirty tree."
+ },
+ {
+  "id": "session-start-literal-main",
+  "verdict": "unsure",
+  "evidence": "hooks/session_start.sh lines 243-271 have moved; grants block (:336-370) now falls back to origin/$gm_default, but literal origin/main stays at :499,:563. Cannot tell what act 2 was."
+ },
+ {
+  "id": "L841",
+  "verdict": "keep",
+  "evidence": "lint/layout.py:868 handles set-waiting-page only at argc 5; other counts fall to sys.exit(usage string) at :888, exit 1, same code as already-set (:874). test_layout.py asserts only non-zero."
+ },
+ {
+  "id": "seventh-sighting-voided",
+  "verdict": "keep",
+  "evidence": "hooks/question_form.py:2556 _step_rulings ranks step-note ruling units by word overlap only (STEP_TOP 30); no read keyed to the step a question names."
+ },
+ {
+  "id": "L1074",
+  "verdict": "keep",
+  "evidence": "hooks/guard_branch_worktree.py:82 deny text says 'not an ancestor... only copy'; git_reads.py:696-700 treats shallow unknown ancestry as False, so wording is shown when unproven. janitor/sweep.py:392 "
+ },
+ {
+  "id": "shared-allow-fetch-grep-gaps",
+  "verdict": "keep",
+  "evidence": "settings.json:18,20 still allow Bash(git grep *) and Bash(git fetch *); hooks/guard_write.py:350 fetch_moves_branch only flags silenced fetches, no ask; no git grep -O guard found."
+ },
+ {
+  "id": "shared-names-case-w-scope",
+  "verdict": "delete-obsolete",
+  "evidence": "hooks/test_shared_names.py CASES run (a)..(r2); no case (w) exists and nothing there tests _test_temp.sweep (that is hooks/test_checks_never_raise.py:529). Note's subject is gone."
+ },
+ {
+  "id": "L1142",
+  "verdict": "keep",
+  "evidence": "hooks/question_form.py:717 guard_core.basename lowercases (guard_core.py:106), so 'Option A; Option B' matches CHAIN_COMMAND (:517) with 1 arg and is a shell line; docs/decisions/act-in-place.md:14 si"
+ },
+ {
+  "id": "L1141",
+  "verdict": "keep",
+  "evidence": "hooks/question_form.py:709 _chain_command needs args>=1 for non-listed words (CHAIN_COMMAND); whoami/pwd/date with no args and not in SHELL_PROGRAMS (:505) pass in a chain."
+ }
+]

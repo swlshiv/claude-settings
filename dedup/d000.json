@@ -1,0 +1,4 @@
+[
+ {"id": "auto-merge-refused-notes", "final": "delete", "keeper": "guard-merge-three-low-notes", "reason": "Same three low notes on hooks/guard_merge.py; keeper has all facts plus the PR number."},
+ {"id": "guard-merge-three-low-notes", "final": "keep", "keeper": "", "reason": "Fullest of the pair; carries all three findings and PR #1763."}
+]

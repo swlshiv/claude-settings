@@ -1,0 +1,14 @@
+[
+{"id":"L1568","verdict":"keep","evidence":"hooks/guard_paths.py merge_tree runs plain `git merge-tree --write-tree --no-messages -z ours theirs`: two commits, no -X or rename options, so the gap stands."},
+{"id":"L16","verdict":"keep","evidence":"hooks/guard_model_cap.py harmless_lead accepts only cd, export, set-location; its comment says sl, chdir, Push-Location stay counted. Fix line says owner decides."},
+{"id":"L163","verdict":"unsure","evidence":"Could not find the lane-slug check that reads a PR body. hooks/guard_merge.py reads only heredoc `-F -` bodies (_commit_paragraphs), so a piped echo is likely unread, but the named check is not located."},
+{"id":"L1646","verdict":"keep","evidence":"lint/stale_cites.py pair_res paren regex `\(file.py\s+([A-Za-z_]\w*)\)` has no prose-word filter, so `(hooks/guard.py refuses)` still matches as a name."},
+{"id":"L1696","verdict":"keep","evidence":"hooks/guard_paths.py:169 WORKFLOW_VALUE_FLAGS still holds -X -W -r --require --import -o; workflow_script_index skips the next token for each. Python-shaped."},
+{"id":"L17","verdict":"keep","evidence":"hooks/guard_model_cap.py harmless_tail checks only word and separator for echo and write-host; UNSAFE_TEXT has no bare parens, so a `(...)` tail still counts harmless."},
+{"id":"L1702","verdict":"keep","evidence":"hooks/guard_scratchpad_owner.py scratchpad_writes: whole body in one try, ends `except Exception: pass`. Function moved out of guard.py; the fact holds."},
+{"id":"L1728","verdict":"keep","evidence":"merge/merge.py:471 GUARD_PATHS = RULE_DIRS (hooks lint bin actions .github) + merge/ githooks/; GUARD_FILES=settings.json. janitor/ and skills/ still off the list."},
+{"id":"L1798","verdict":"keep","evidence":"hooks/guard_paths.py WORKFLOW_DISABLE_STEP has no quote alternatives; lint/workflow_steps.py disables() calls it, so quoted false/true is not seen as disabled."},
+{"id":"L1802","verdict":"keep","evidence":"hooks/guard_paths.py:182 WORKFLOW_DISABLE_STEP compiled with no re.I and lowercase true/false only; lint/workflow_steps.py disables() uses it."},
+{"id":"L1826","verdict":"keep","evidence":"hooks/guard.py _brief_heading scans the whole heading line for a negator with a run verb within 2 words; no sentence split, so 'Do not run tests. Run these steps:' still covers."},
+{"id":"L1827","verdict":"keep","evidence":"hooks/guard.py BRIEF_DESTRUCTIVE_NEGATORS and NEXT_TO hold none of 'instead of', 'rather than', 'will not', bare 'not'; 'avoid' counts only as the word right before the span."}
+]

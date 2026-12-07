@@ -1,0 +1,98 @@
+[
+ {
+  "id": "L149",
+  "src": "old",
+  "text": "- install-skill-copy-nests-dir: in Install-Dir's in-place refresh, `Get-ChildItem -LiteralPath $Src -Force | Copy-Item -Destination $Dest -Recurse -Force` may nest a source subfolder inside an existing one of the same name. The prune then removes the nested copy and keeps the old file, and the run still reports \"copied\" (install.ps1). Unverified. Fix: none \u2014 needs a Windows run. Until: 2026-11-21",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L151",
+  "src": "old",
+  "text": "- install-skill-fail-log-kept: the log can say settings.json=kept after a recovery (install.ps1). Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L152",
+  "src": "old",
+  "text": "- install-skill-recover-untested: no case covers a skill folder that recovers on retry; deleting the retry loop in Resolve-Failures keeps skillfail1 green (install-no-gap.test.ps1). Fix: step:install-skill-recover-test",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L385",
+  "src": "old",
+  "text": "- install-stamp-stuck-file: a file the installer cannot replace keeps its old stamp, so the guard refuses every call until an install succeeds; remedy is to run the installer from a terminal. Decision: install-hooks-whole Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L928",
+  "src": "old",
+  "text": "- install-tarball-no-prune: an install from a source with no .git counts every file in the extracted tree as shipped, so a file main removed stays in place (install.sh tarball fallback). Decision: install-manifest-prunes. Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L154",
+  "src": "old",
+  "text": "- install-worktree-check-gaps: four small gaps in the installer's worktree check, including an empty catch that hides other errors (install.ps1) Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L155",
+  "src": "old",
+  "text": "- install-writes-in-place: CLAUDE.md pointer, settings.json, skills folder, log and marker are written in place; non-guard hooks import guard modules with no reload (install.sh, install.ps1) Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "interim-lint-lifts-3025",
+  "src": "note",
+  "text": "- interim-lint-lifts-3025: Coordinator 19:56 CST Nov 12 (process-only): reopened from the batch 113 close. The interim \"lane-lint before confirm\" lifts now that #3025 is on main. Runner 10 confirms on the next batch that the skip fires; the step closes on that yes.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L599",
+  "src": "old",
+  "text": "- ios-ship-install-term-runs-on: on TERM to bin/ios-ship install, only the run_app subshell traps; the build and install go on, and the copy stays until the build ends. Predates the tool's port. Decision: ios-ship-is-one-shared-tool (one shared tool to ship iOS apps) Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L601",
+  "src": "old",
+  "text": "- ios-ship-kill-misses-children: bin/ios-ship tf_kill signals the step process only, with no wait. A `bash -c \"a && b\"` step or an xcodebuild helper can outlive the tool, and a late export write could land after the EXIT .ipa scrub. Unmeasured with real xcodebuild. Decision: ios-ship-is-one-shared-tool (one shared tool to ship iOS apps) Fix: none \u2014 needs the Mac. Until: 2026-11-22",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L602",
+  "src": "old",
+  "text": "- ios-ship-newline-splits-step: bin/ios-ship reads prebuild and after_archive with jq -r and read -r, so a step string with a newline runs as separate bash -c calls and loses cd/export state between them. Decision: ios-ship-is-one-shared-tool (one shared tool to ship iOS apps) Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L600",
+  "src": "old",
+  "text": "- ios-ship-recheck-skips-untracked: bin/ios-ship require_untouched reads tracked files only, so a prebuild that writes an untracked, non-ignored file passes; the next run's clean check refuses it. Archive and after_archive steps are not re-checked. Decision: ios-ship-is-one-shared-tool (one shared tool to ship iOS apps) Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

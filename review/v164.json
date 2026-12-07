@@ -1,0 +1,62 @@
+[
+ {
+  "id": "live-json-rebuild-pending",
+  "verdict": "delete-obsolete",
+  "evidence": "One-shot Nov 13 status of a scratchpad rebuild; live_new.json is in no path on main (git grep empty) and the live file was since rebuilt (roadmap build.py reads live.json; Nov 18 idle-lane commits)."
+ },
+ {
+  "id": "live-unknown-strays-zero",
+  "verdict": "keep",
+  "evidence": "skills/roadmap/build.py live_work early returns (~l.827-836) give {read: unknown} with no strays/skipped keys; upkeep l.2426-2427 uses .get(...,[]), so both rows count 0."
+ },
+ {
+  "id": "llrcc-claim-only-keyerror",
+  "verdict": "unsure",
+  "evidence": "KeyError part not checkable; merge.py claim_only and stamp.mjs claimedByTrailer (Set of ids) read fine, but no source says what 'duplicate trailer ids' means; review of #2382 not on main."
+ },
+ {
+  "id": "llrcc-lint-check-hides-cause",
+  "verdict": "keep",
+  "evidence": "merge/merge.py lint_carried (~l.7915-7940) swallows Stop/OSError from claim_only and fetch with `pass`; lint_check then raises LINT_NOT_READY none: 'no lane-lint PASS names this head'."
+ },
+ {
+  "id": "llrcc-reviewed-usage-states",
+  "verdict": "keep",
+  "evidence": "merge/merge.py l.81 and README.md l.181 name only `bad` and `no record`; LINT_NOT_READY (merge.py l.7328) emits `no lint`/`lint fail`/`lint unknown` states that no usage text lists."
+ },
+ {
+  "id": "load-brake-no-cpu-read",
+  "verdict": "keep",
+  "evidence": "hooks/guard_load_brake.py lint_load_hit calls load_full(read_load()) only; no caller of load_verdict('lint') exists. CPU_ACTIONS 'lint' row is unused; decision machine-load-brake Busy bullet matches."
+ },
+ {
+  "id": "L1134",
+  "verdict": "keep",
+  "evidence": "hooks/guard_load_brake.py START_TOOLS = Agent, Task, Workflow, start_session; no create_session read in it or in load_hit. Until date passed but the claim still holds."
+ },
+ {
+  "id": "loader-compile-fail-no-verdict",
+  "verdict": "keep",
+  "evidence": "hooks/launch_guard.py main(): final compile(handle.read(), path, 'exec') has no try, so a guard.py SyntaxError tracebacks and exits 1 with no verdict JSON."
+ },
+ {
+  "id": "loading-line-ten-seconds-hang",
+  "verdict": "keep",
+  "evidence": "skills/waiting-page/page.html META_WAIT_MS = 10000 (l.1303); renderList l.2507 shows the bare loading line while holdingForMeta; no ~3 s hint exists (CAN_WAIT_MS is another thing)."
+ },
+ {
+  "id": "local-checks-deleted-source-pass",
+  "verdict": "keep",
+  "evidence": "merge/merge.py run_touched_tests: candidates() runs only for diff paths in `tracked`; a lane-deleted source is not tracked, gets no skip line, so its leftover test is never run."
+ },
+ {
+  "id": "local-checks-per-os-table-unread",
+  "verdict": "keep",
+  "evidence": "merge/merge.py run_touched_tests uses selector.candidates/HEAVY/NEEDS_SETUP only; grep finds no os_runs or files_windows/macos in merge.py, so the per-OS table is not read."
+ },
+ {
+  "id": "local-checks-sh-timeout-child",
+  "verdict": "keep",
+  "evidence": "hooks/_nowindow.py run() l.72 applies tree kill only when os.name=='nt'; merge.py sh(..., tree=True) on POSIX kills only the direct child. bin/ci-job l.169 says POSIX may leave children."
+ }
+]

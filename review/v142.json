@@ -1,0 +1,62 @@
+[
+ {
+  "id": "ends-field-3335-handed",
+  "verdict": "unsure",
+  "evidence": "Point-in-time handoff status of PR 3335. No 'Ends:' field or hold-names-its-end in hooks/lint on main; PR state needs gh/REST, which this brief bars."
+ },
+ {
+  "id": "env-c-chain-last-wins",
+  "verdict": "keep",
+  "evidence": "guard_core._wrapper_chdir chains each env -C via _chain_chdir ('env -C a -C b' reads a\b, run on main); GNU env keeps last -C, so a relative mismatch remains."
+ },
+ {
+  "id": "env-c-relative-double-join",
+  "verdict": "keep",
+  "evidence": "Ran main's guard_core: command_root('cd /tmp && env -C sub git commit') = /tmp\\sub, _segment_git_c_target = sub; records_page_hit (guard_merge.py:1185) joins sub onto root again."
+ },
+ {
+  "id": "L1940",
+  "verdict": "keep",
+  "evidence": "guard_paths.diff_violation (1653) returns (None, []) on unreadable root; diff_refusal (~1712) records noted role-diff-unread and allows. guard_core._absolute keeps $VAR text as folder."
+ },
+ {
+  "id": "env-find-exec-xargs-reach",
+  "verdict": "keep",
+  "evidence": "Ran main's guard_env.env_refusal: 'find . -type f -exec grep K {} +', 'find . -type f | xargs cat', 'ls -a | xargs head' all return no refusal."
+ },
+ {
+  "id": "L459",
+  "verdict": "keep",
+  "evidence": "guard_core.py:412 TIMEOUT_FLAGS_BARE names --preserve-status/--foreground; grep of hooks and tests/ finds no test case using them (only source)."
+ },
+ {
+  "id": "L577",
+  "verdict": "keep",
+  "evidence": "install-bin-eol.test.ps1 Get-FirstLine reads ASCII, so a BOM hides '#!'; Get-Interpreter skips '-' flags, so 'env -S -u NAME bash' yields NAME. Still as noted."
+ },
+ {
+  "id": "eskf-gaps",
+  "verdict": "keep",
+  "evidence": "docs/debts/scan-quote-led-password-host.md line 7 still lists the wider user part with no ruling; VENDOR_KEY, VALUE_END, JS_BOOLEANS in export_page.py. 'on any host' doc text is gone."
+ },
+ {
+  "id": "L78",
+  "verdict": "keep",
+  "evidence": "docs/debts/measured-time-table.md still open (no table); rule_mechanisms.json style-no-unmeasured-estimate has no check; note is an undecided owner option."
+ },
+ {
+  "id": "L1255",
+  "verdict": "keep",
+  "evidence": "precompact_handoff.py cc_version_check: env path read_binary(path) keyed on its own path (~2097); fallback keys on os.path.realpath(on_path) (~2122). Split still there."
+ },
+ {
+  "id": "L1257",
+  "verdict": "keep",
+  "evidence": "Ran hooks/test_cc_version_check.py (22 pass) on a scratch copy of main with realpath removed at line 2122: still 22 pass. Mutant survives; other two not run."
+ },
+ {
+  "id": "L1256",
+  "verdict": "keep",
+  "evidence": "precompact_handoff.py ~2120 calls shutil.which('claude', path=search_path); Windows which searches cwd first. Not run on Windows."
+ }
+]

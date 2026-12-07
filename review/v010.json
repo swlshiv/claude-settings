@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L975",
+  "verdict": "keep",
+  "evidence": "hooks/guard.py role_model_one: `if os.environ.get(ROLE_MODEL_ENV...): return allow` (line ~2749) before the pin check; agents/explore.md has model: haiku. Still true."
+ },
+ {
+  "id": "L1349",
+  "verdict": "keep",
+  "evidence": "docs/decisions/refusals-reach-the-owner.md exists; relayed-grant-read-from-page.md line 56 records the same self-modification refusal class. Still an owner-grant case."
+ },
+ {
+  "id": "L261",
+  "verdict": "unsure",
+  "evidence": "merge/merge.py now owes a record Net value (review_state, 'held' if negative) but reads no reviewer line; whether that closes the note is a judgment call."
+ },
+ {
+  "id": "L340",
+  "verdict": "delete-obsolete",
+  "evidence": "merge/merge.py (~line 9897) runs guard_hits(PR files) and Stops when --guard no while the diff touches GUARD_PATHS. The call is now checked."
+ },
+ {
+  "id": "L341",
+  "verdict": "keep",
+  "evidence": "agents/reviewer.md line 14 still reads 'A probe or mutant goes in a red-run copy'; hooks/probe.py exists, so 'probe' there is still stale."
+ },
+ {
+  "id": "lint-fix-file-split",
+  "verdict": "delete-obsolete",
+  "evidence": "Lane file-claim note of Nov 13; the lane is long done. All four files have later commits on main (e.g. pr-review-record.md at e4d696cc39). Moot."
+ },
+ {
+  "id": "pr-3309-rewrites-rules",
+  "verdict": "delete-obsolete",
+  "evidence": "Lane status note; agents/reviewer.md line 91 on main carries the owner 2026-11-13 18:35 CST words and Round 3 rules that PR set out to write. Moot."
+ },
+ {
+  "id": "L2152",
+  "verdict": "delete-obsolete",
+  "evidence": "agents/test-author.md line 33 now prescribes ~/.claude/bin/red-run, a copy outside every repo; no worktree checkout is prescribed, so the refusal no longer blocks that line."
+ },
+ {
+  "id": "L1479",
+  "verdict": "keep",
+  "evidence": "bin/ci-job lines 665 and 1004 still use shutil.which('python3'); no WindowsApps filter in bin/ci-job (only brief.cmd, lane-start.cmd, rm have one). ci-job.cmd checks python only."
+ },
+ {
+  "id": "L1480",
+  "verdict": "keep",
+  "evidence": "checks.yml: test_ci_job.py runs only in ubuntu job checks-3 (line 856); no windows-latest job runs bin/ci-job. lint/test_ci_job.py has class WindowsShell faking Windows."
+ },
+ {
+  "id": "bare-links-repointed-artifact",
+  "verdict": "delete-obsolete",
+  "evidence": "One-time act log on the roadmap branch; all 4 paths missing on main. lint/check_artifact_cites.py now defaults to --steps refuse, the follow-up it awaited."
+ },
+ {
+  "id": "hooks-stamp-held-by-any-folder",
+  "verdict": "delete-obsolete",
+  "evidence": "No hooks-source-sha anywhere in install.sh, install.ps1 or hooks/ on main (only the note itself); session_start.sh freshness now reads git stable/behind, not that stamp."
+ }
+]

@@ -1,0 +1,98 @@
+[
+ {
+  "id": "L866",
+  "src": "old",
+  "text": "- win-lk-lock-regression-uncovered: on Windows the holder holds 5 s, under LK_LOCK's own 10 s give-up, so only the POSIX stand-in can catch an LK_LOCK regression. Decision: c95. Fix: none \u2014 needs a Windows run. Until: 2026-11-19",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L760",
+  "src": "old",
+  "text": "- win-rest-runner-hang: batch 23 #840 checks-windows-rest: the Windows runner stopped mid-job twice (no log, step timeout never fired); same head passed on re-run; cause outside repo code, unmeasured. Fix: none \u2014 needs a Windows run. Until: 2026-11-26",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "windows-archive-plan",
+  "src": "note",
+  "text": "- windows-archive-plan: Not owner rulings. The Sim Manager's plan and Windows' answer, 18:08 CST Dec 5, 2026 (Windows mailbox message 9ba824449e74). After the port, Windows pushes both sheets to `archive/ledger-sim-manager`, with no plain delete; `ledger/sim-manager` stays until that push succeeds. Until the port, Windows files new work to triage by mailbox. Seen: 2026-12-05 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1944",
+  "src": "old",
+  "text": "- windows-guard-no-pr-cap-end: Before R62, shard 1 of the Windows guard suite ran on a PR as the Windows slice (step \"Guard fixture suite (Windows slice)\", since removed). Its job, `checks-windows-guard`, could show a cap end on a PR run. Shards `-2` and `-3` skipped pull_request (`if: github.event_name != 'pull_request'`). So a PR run never showed their cap end. Since R62 all three shards run in full on a ready PR, so a ready PR run can show a cap end for each of them. Decision: ci-job-caps.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "windows-lint-m1-suites",
+  "src": "note",
+  "text": "- windows-lint-m1-suites: Run alone on Windows on main commit af2313467d, five lane-lint fixture suites fail 18 cases (2 errors, 16 failures), and two of them are too slow. Times are upper bounds, since other lanes ran suites beside them. Compliance probes: 1 failure in about 155 of 394 results, cut at about 935 s, on pace for about 39 min. Silent undo: 2 errors and 1 failure in its first 9 results, cut at 901 s with 86 of 288 done, on pace for about 50 min. Both cut counts are floors. Glossary: 2 failures, both symlink cases, 499 s, already filed as debt windows-glossary-symlink-reds. Comment narration: 3 failures, all node or npx cases, 475 s. Cheap-lints: 9 failures, all in class BaseRun, 154 s. No suite stalled. A Windows lane lint cannot PASS today. Seen: 2026-12-01 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "withdrawal-missed-r18",
+  "src": "note",
+  "text": "- withdrawal-missed-r18: Triage 18:55 CST Nov 12: the item 671 withdrawal cited the older decision text and missed the later ruling R18 in roadmap/rulings. A ruled-store check must also compare times and supersedes, not only find the first match.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "wording-commit-no-assert-change",
+  "src": "note",
+  "text": "- wording-commit-no-assert-change: A wording commit in PR 4135 came from a test-author and changed no assertion. Process finding. Seen: 2026-12-01 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2254",
+  "src": "old",
+  "text": "- worktree-agent-rule-wording: two phrases in the agent rule of `when-a-worktree-may-be-removed` (when a worktree may be removed) are loose. \"Covers every repo\" omits the `\"sweep\": false` opt-out. \"Owner ruling, 2026-10-14\" heads a scope that rulings `watchers-sessionend-250a` (one repo at SessionEnd) and `own-828-a-sessionend-this-repo-only` (this repo only at session end) set. Decision: when-a-worktree-may-be-removed. Fix: reword them. Until: 2026-11-30",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "worktree-guard-brace-false-alarm",
+  "src": "note",
+  "text": "- worktree-guard-brace-false-alarm: (#2559 design review) the worktree guard refused a plain heredoc that writes a JS render script to the scratchpad; any `{ a: 1, b: 2 }` in the text tripped it, read as shell brace expansion. Possible false alarm; the design review rendered nothing.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1333",
+  "src": "old",
+  "text": "- worktree-home-child-clone: an agent's git in a child-repo clone was refused, on lane prose-governance-workflow (2026-11-03). The agent was spawned from a claude-settings cwd, so it got a claude-settings worktree. The lane names worktree-home (an agent stays in its own recorded worktree) as the refuser, but the refusal text was not read. This machine's guard log has no worktree-home line, and the harness worktree-isolation check, whose text is not in hooks/, is the other candidate. The lane used the working route: cd the shell into the child repo, then spawn with isolation worktree. Decision: an-agent-outside-its-home-tree-must-stop. Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L539",
+  "src": "old",
+  "text": "- worktree-remove-quoted-link-name: a symlink whose name git quotes, such as one with a space or an accent, still counts as work when the guard judges a worktree remove. Decision: agent-worktree-discard-is-noted Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "worktree-tool-dir-lane-start",
+  "src": "note",
+  "text": "- worktree-tool-dir-lane-start: agent-worktree-add-in-tool-dir 15:39 CST Nov 12: Lane started 15:36 CST Nov 12 (coordinator; prior branches and drafts #2197, #1984, #2097 cited).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

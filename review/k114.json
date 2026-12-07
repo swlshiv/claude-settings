@@ -1,0 +1,8 @@
+[
+{"id":"plain-merge-forms-span","final":"delete","reason":"git grep origin/main merge/ finds no plain_merge_forms or similar plain_merge name anywhere; helper is gone."},
+{"id":"where-else-cap-test-pins-sum","final":"delete","reason":"test_merge.py:31207 test now asserts len(candidates)==cap and one '2 more places not shown' count line; no sum pinned."},
+{"id":"L415","final":"delete","reason":"register.mjs pickPython (lines 123-137) calls where.exe/which once per name, so mixed-name exit code is moot."},
+{"id":"L414","final":"keep","reason":"register.mjs:150 and :207 comments still say mod timer does not kill child and host timeoutMs is unproven."},
+{"id":"L370","final":"keep","reason":"lib.mjs:342 QUESTION_RULE confirmed; git grep finds the id in no hooks/*.py, only mod files, docs and decision."},
+{"id":"board-brake-py-untested","final":"keep","reason":"No BRAKE_PY in session-board.test.mjs; only a brakePy stub (line 1598) stands in, so the real script never runs."}
+]

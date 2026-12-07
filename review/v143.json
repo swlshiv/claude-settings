@@ -1,0 +1,14 @@
+[
+{"id":"L489","verdict":"keep","evidence":"docs/decisions/agent-model-cap.md line 68 lists the Agent spawn judge (hooks/call_judge.py, exists on main) as a sonnet model call; a model judge can still misread."},
+{"id":"L1367","verdict":"keep","evidence":"test_export_page.py test_the_switch_steps_out_dir_fetch... still regexes out_dir 'set to' and 'make ... by hand'; reference/copies-and-accounts.md step 2 holds both phrases."},
+{"id":"L2304","verdict":"keep","evidence":"export_page.py rebuild() re-sets every read_copy entry; merge() skips copy answers only when the live page holds the item. No withdraw handling or test (grep of test_export_page.py)."},
+{"id":"export-merge-escape-doc","verdict":"keep","evidence":"export_page.py --merge usage text (lines ~112-126) never mentions the escape; script_safe() at line 526 does it; test_export_page.py has no backslash case (grep 'backslash' empty)."},
+{"id":"L2303","verdict":"keep","evidence":"export_page.py line 62 says a collection outside the six still mirror-deletes; test_a_collection_outside_the_six_still_mirror_deletes exists at test_export_page.py:1337."},
+{"id":"export-overturn-path-unpinned","verdict":"keep","evidence":"export_page.py ~726 skips non-closed items (is_closed); test_export_page.py arbiter=False tests (1595-1607) all use closed rows; grep finds no open+arbiter False case."},
+{"id":"export-ruling-flag-churn","verdict":"keep","evidence":"export_page.py 736-738: explicit arbiter false overwrites the copy row, a row with no flag keeps it; accounts that disagree on the flag still rewrite each other by design."},
+{"id":"L1347","verdict":"keep","evidence":"Ran scan_text from main export_page.py: plain 123456789:<35> flagged telegram-bot-token; %3A form, &#58; form and @<digits>:<tail> form returned no finding."},
+{"id":"export-scan-fa-left","verdict":"keep","evidence":"Ran scan_text from main export_page.py: 'a.password=!0,a.token=!1', 'password:!0,hint:\"\"', 'password:void 0,x:1' each still flagged as password."},
+{"id":"export-scan-limit-1","verdict":"keep","evidence":"Ran scan_text from main export_page.py: 'password:!0)abc' and 'password:!0}hunter2' returned no finding."},
+{"id":"export-scan-limit-10","verdict":"keep","evidence":"Ran scan_text from main export_page.py: 'redis://:pw@host' returned no finding."},
+{"id":"export-scan-limit-11","verdict":"keep","evidence":"Ran scan_text from main export_page.py: KEY='cache-md5-key' and KEY='tls-http2-key' flagged credential-name; bare words are not flagged, so note holds only as a value after a key name."}
+]

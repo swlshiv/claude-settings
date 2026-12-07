@@ -1,0 +1,123 @@
+[
+ {
+  "id": "track-vars-quote-filter",
+  "src": "note",
+  "text": "- track-vars-quote-filter: the quote and backslash filter in `_track_variables` (hooks/guard_core.py, about line 1104) runs on shlex tokens whose quotes are already gone, so its docstring is wrong. Fix: filter on the raw text, or correct the docstring.",
+  "paths_on_main": [
+   "hooks/guard_core.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "variable-text-cost-unpinned",
+  "src": "note",
+  "text": "- variable-text-cost-unpinned: no test pins `_variable_text`'s cost bound in hooks/guard_core.py (the filter that hands only names present in the text, plus IFS, to the resolver; 4000 assignments went 121 s to 3 s); the Windows rm-var rows are the only cost check and measure a different command shape; found by a fix verifier on 2026-11-18 Seen: 2026-11-18 x1",
+  "paths_on_main": [
+   "hooks/guard_core.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1210",
+  "src": "old",
+  "text": "- script-spots-perl-ruby-aliases: perl and ruby shell calls the spot list misses (`*s=\\&CORE::system`, `open(P,\"| cmd\")`, `IPC::Open3`, ruby `send(:system)`, `Process.spawn`, `FileUtils`) read as data in an interpreter body. Where: hooks/guard_env.py _SPOT_CALLS. Decision: agent-model-cap",
+  "paths_on_main": [
+   "hooks/guard_env.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1211",
+  "src": "old",
+  "text": "- script-spots-third-party-shell: python `pexpect`, `sh`, `plumbum`, `fabric`, `timeit` and node `shelljs`, `execa` read as data, where main read the body as shell. Where: hooks/guard_env.py script_spots. Decision: agent-model-cap",
+  "paths_on_main": [
+   "hooks/guard_env.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1213",
+  "src": "old",
+  "text": "- spot-reader-acting-module-alarm: a script that imports an acting module for a non-shell call (`os.getcwd`) is read whole. If it names a frozen path or the cap in a string, `cat <<'X' | python3 -` asks or denies where main allowed it. A bun script importing child_process does the same. Where: hooks/guard_frozen.py py_spots, hooks/guard_env.py script_spots. Decision: agent-model-cap",
+  "paths_on_main": [
+   "hooks/guard_env.py",
+   "hooks/guard_frozen.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1573",
+  "src": "old",
+  "text": "- env-cwd-prose-false-alarm: `echo \"(cwd=.envs)\"` and `python3 -c \"print('x (cwd=.envs):')\"` are refused on main, with `ENV_VARIABLE_REASON`: the guard reads `(cwd=.envs)` as a shell assignment that holds an env path (hooks/guard_env.py `_env_flat`). Nothing but decision prose tracked them. Decision: env-file-stays-unread.",
+  "paths_on_main": [
+   "hooks/guard_env.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1574",
+  "src": "old",
+  "text": "- jq-lone-word-false-alarm: `jq --arg k v .environment f.json`, `jq --indent 2 .envs f.json`, `yq -o json .envs f.yaml`, a lone `jq .envs` and `cat f | jq .environment` are still refused. For jq and gojq a lone word is never a file (hooks/guard_env.py). Decision: env-file-stays-unread.",
+  "paths_on_main": [
+   "hooks/guard_env.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1759",
+  "src": "old",
+  "text": "- subst-comment-skip-misreads: the `#` comment skip in hooks/guard_env.py `_substitutions` reads ` #` inside `${x// #/y}` as a comment, which hides a later `$(...)`. It also denies `(true)#$(...)` and a `#` after a line continuation, where bash reads a comment. Main had the first miss too. Fix: none \u2014 rare spellings. Until: 2026-11-22",
+  "paths_on_main": [
+   "hooks/guard_env.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L453",
+  "src": "old",
+  "text": "- awk-v-glob-cleared: an awk -v value holding a glob is cleared as a search pattern; test_guard.py pins it as an allow (hooks/guard_env.py). Decision: none Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [
+   "hooks/guard_env.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L454",
+  "src": "old",
+  "text": "- env-wrapper-shape-reopen: reopen the hooks/guard_env.py rules on a wrapper shape that test_guard.py does not pin, with a counted number of refusals in the weekly table (guard-log-read-weekly) (hooks/guard_env.py) Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [
+   "hooks/guard_env.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L58",
+  "src": "old",
+  "text": "- env-ansi-c-string: a `$'\u2026'` shell string is not decoded, so `sh -c $'pr\\x69ntenv'` allows (hooks/guard_env.py _shell_word). Fix: none \u2014 only an attacker writes this form (guard-guards-mistakes-only). Until: 2026-11-21",
+  "paths_on_main": [
+   "hooks/guard_env.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L59",
+  "src": "old",
+  "text": "- env-child-unlisted-flag: a runner flag in neither its value list nor its bool list (a new or rare flag) is read both ways, so `uv run --foo pytest env` and `pnpm exec --foo jest -c env` deny (hooks/guard_env.py _child_starts). Fix: none \u2014 the lists come from each tool's help. A flag the help does not name cannot be known. The both-ways reading keeps the deny that a missed value flag would lose. Until: 2026-11-21",
+  "paths_on_main": [
+   "hooks/guard_env.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

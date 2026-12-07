@@ -1,0 +1,62 @@
+[
+ {
+  "id": "archive-ref-prefix-copy",
+  "verdict": "keep",
+  "evidence": "hooks/ruling_home.py:392 ARCHIVE_REF_PREFIX='archive/' not imported; guard_push_delete.py:1613 ARCHIVE_PREFIX; git grep finds no test comparing them"
+ },
+ {
+  "id": "colon-less-push-extra-git-read",
+  "verdict": "keep",
+  "evidence": "hooks/guard_push_delete.py:1014 still has `or (current() is not None and source == current())`; current() runs symbolic-ref; tests/guard/s13406-merge.py:1571 cost table pins it"
+ },
+ {
+  "id": "fixed-number-accumulator-starts",
+  "verdict": "keep",
+  "evidence": "lint/find_time_pinned.py fixed-number scan lists `lines` etc. literals; time-pinned-ok clears. Cited line numbers drifted (combine_train.py:252 still self.rounds=0) but claim holds"
+ },
+ {
+  "id": "L1136",
+  "verdict": "keep",
+  "evidence": "hooks/guard_shared_tree.py checkout_names_a_path reads -f only exact (loop end); switch_discards flags 'f' in any short cluster; GIT_CHECKOUT_TAKES_NAME={-b,-B,--orphan}"
+ },
+ {
+  "id": "L1137",
+  "verdict": "keep",
+  "evidence": "hooks/guard_shared_tree.py switch_discards flags -Cf; clean_deletes_files flags any 'f' cluster, no -n check (only worktree-prune checks dry-run, line 281)"
+ },
+ {
+  "id": "L1387",
+  "verdict": "delete",
+  "evidence": "hooks/guard.py ~2890-2950: dirs_before_segments reads each segment's folder after a cd, then under_session_scratchpad(root) continues; commit 69a7e813ba (Nov 19) added it, after the note"
+ },
+ {
+  "id": "L1388",
+  "verdict": "keep",
+  "evidence": "hooks/guard_shared_tree.py reads only the command text; docs/decisions/archive-then-delete-join.md says script files are not read; no script-file reader found"
+ },
+ {
+  "id": "L1708",
+  "verdict": "keep",
+  "evidence": "hooks/guard_shared_tree.py checkout_names_a_path/lone_operand_is_dirty_file: ':' operand returns False, `tools/*` and `$f` match no path rule and do not exist, so pass"
+ },
+ {
+  "id": "L1862",
+  "verdict": "keep",
+  "evidence": "hooks/guard_shared_tree.py stash_action skips options then returns first word if in STASH_ACTIONS; `-u create` returns create, in STASH_READ_ACTIONS, so read"
+ },
+ {
+  "id": "L1864",
+  "verdict": "keep",
+  "evidence": "hooks/guard_shared_tree.py STASH_ACTIONS has export; not in STASH_READ_ACTIONS so stash_takes_the_stack true, guard.py:2971 denies; unmeasured claim stands"
+ },
+ {
+  "id": "L322",
+  "verdict": "keep",
+  "evidence": "hooks/guard_shared_tree.py stash_subject -> _tree_subject -> porcelain(where, specs) without ignored=True; ignored-only tree reads empty so passes"
+ },
+ {
+  "id": "L323",
+  "verdict": "delete",
+  "evidence": "hooks/guard.py 2971-2979: stash that reaches the arm is denied (STACK_DENY/PUSH_DENY) before any worktree allow; no linked-worktree stash allow remains"
+ }
+]

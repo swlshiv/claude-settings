@@ -1,0 +1,5 @@
+[
+ {"id":"L1304","final":"keep","reason":"Checked install.sh: cloud_settings failure calls gen_abort (:1340) before the :1532 startup WARNING; Until 2026-11-19 is past, still true."},
+ {"id":"code-check-exclude-unchecked","final":"keep","reason":"No vendored/generated exclude rule text in .github, actions/code-check or .code-check.json on main; gap stands."},
+ {"id":"collections-page-accepted","final":"keep","reason":"lint/layout.py:331 COLLECTION regex fullmatches 'page'; no refusal of it in the collections check."}
+]

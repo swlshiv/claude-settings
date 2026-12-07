@@ -1,0 +1,5 @@
+[
+{"id":"L7","final":"unsure","reason":"hooks/agent_brief.py l.47-50 calls time_only() on error, so 'prints context nowhere' is stale; only rules are lost. Reworded claim needs owner view."},
+{"id":"answered-owner-cite-comma","final":"keep","reason":"hooks/answered_claims.py l.51 OWNER_CITE requires a comma after 'owner' and a clock time; note still true."},
+{"id":"L1667","final":"keep","reason":"agents/ has the sentence in 8 files (builder..test-author, reviewer twice); hooks/agent_brief.py COMMON l.63+ holds no copy. Still true."}
+]

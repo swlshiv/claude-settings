@@ -1,0 +1,7 @@
+[
+{"id":"L1790","final":"delete","reason":"lane-touched-tests.yml:356-358 'Run the touched PowerShell tests' is shell: powershell; bash arm :182 skips .test.ps1. Git Bash start gone; ci-job-caps.md cites PS step runs."},
+{"id":"L1793","final":"delete","reason":"'run' job has no timeout-minutes (only :33 touched); ci-job-caps.md:32,100 owner ruling 102a deleted the 60 min cap and accepts the busy-loop slot risk."},
+{"id":"L418","final":"keep","reason":"hooks/guard_merge.py:287-300 _merge_config_at opens root/.github/stamp.json from the working tree; confirmed still true."},
+{"id":"L581","final":"keep","reason":"merge/merge.py:3404-3413 base_config returns MERGE_DEFAULTS (45 min) with no stamp, never reaching parse_config's job-cap floor. Still true."},
+{"id":"L1805","final":"keep","reason":"lane-touched-tests.yml:178-179 arms as stated; git ls-tree origin/main shows no tracked *.test.js anywhere, so the arm never fires. Still true."}
+]

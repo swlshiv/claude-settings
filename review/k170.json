@@ -1,0 +1,5 @@
+[
+ {"id":"mtmc-dash-docstring","final":"keep","reason":"Checked main hooks/guard_merge.py _STAMP_HEADER: dash is `\s[-—–]` then `\s*`; comment above still says spaced on both sides."},
+ {"id":"mtmc-limit-unit","final":"keep","reason":"Checked main hooks/guard_merge.py STAMP_AHEAD_WHY: '...and the limit is ' + str(STAMP_LIMIT_MINUTES), no unit."},
+ {"id":"L283","final":"keep","reason":"Checked main hooks/mutate_shared.py classify_run: any FAIL_LINE match returns 'assert' on nonzero exit, so a child-process throw printed as FAIL counts caught."}
+]

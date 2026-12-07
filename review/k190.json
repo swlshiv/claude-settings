@@ -1,0 +1,6 @@
+[
+ {"id":"L2119","final":"delete","reason":"Refute failed: reading_suites on origin/main with new hooks/guard_zzznew.py picks 12 suites incl. test_checks_never_raise.py and test_wrappers.py; note's 0 is false."},
+ {"id":"L2117","final":"keep","reason":"Rechecked on main fixture: entry.py reads leaf.py by open(); leaf.py change picks neither test_entry.py, chain False or True. Gap still real."},
+ {"id":"L2118","final":"keep","reason":"Rechecked on main fixture: loop-variable open(join(..., n)) for x.py; test_loop.py not picked, chain False or True. Gap still real."},
+ {"id":"L2116","final":"keep","reason":"mutate_guard.py line 5527 `item in on_disk` drops deleted tests silently, so a stale checks.yml step is unrun under --lint. Evidence holds."}
+]

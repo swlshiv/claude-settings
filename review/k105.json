@@ -1,0 +1,7 @@
+[
+ {"id":"L1380","final":"delete","reason":"origin/main merge/merge.py review_state docstring lines 7511-7540: longest is 180 chars; no 233-char line remains."},
+ {"id":"L1514","final":"delete","reason":"merge/merge.py l.7226 base rev-parse now precedes host.merge (l.7236); ff_main at l.7258 follows only reads that catch Timeout/OSError. Named window gone."},
+ {"id":"L1371","final":"keep","reason":"merge/merge.py l.1125-1137: unmoved ref after failed push raises Stop; only a moved ref raises Held. Stale read still reads as Stop."},
+ {"id":"L1516","final":"keep","reason":"merge/merge.py l.5126-5130: non-liftable Stop omits *log; Liftable raise includes *log. Gap holds."},
+ {"id":"L171","final":"keep","reason":"merge/merge.py l.471: GUARD_PATHS = RULE_DIRS(hooks,lint,bin,actions,.github)+merge/+githooks/; root .ste-lint-exclude, .code-check.json, ruff.toml in none."}
+]

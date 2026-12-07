@@ -1,0 +1,4 @@
+[
+ {"id": "page-update-ranked-false", "final": "delete", "keeper": "recommended-list-update-multi", "reason": "Same finding; keeper carries every fact plus the where and retire condition. 'Not measured' is covered by 'unverified'."},
+ {"id": "recommended-list-update-multi", "final": "keep", "keeper": "", "reason": "Fullest note of the pair."}
+]

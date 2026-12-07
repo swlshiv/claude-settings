@@ -1,0 +1,62 @@
+[
+ {
+  "id": "filed-claim-unchecked",
+  "verdict": "keep",
+  "evidence": "No check of a filed claim against the record branch found in hooks/*.py or merge/merge.py on main; grep for filed/claim hits only tests (hooks/test_feedback_inbox.py)."
+ },
+ {
+  "id": "filed-no-home-folds",
+  "verdict": "keep",
+  "evidence": "skills/waiting-page/page.html:2351 still shows a 'No home named' pill; :2911 keeps an ask with no home as a full card when new. Note's line numbers moved but the split holds."
+ },
+ {
+  "id": "find-role-refusal-retro",
+  "verdict": "keep",
+  "evidence": "hooks/guard_merge.py:4058 refuses a brief naming a session id (brief-ids-in-roster); no roster wake symbol found on main, so the gap stands."
+ },
+ {
+  "id": "L542",
+  "verdict": "delete-obsolete",
+  "evidence": "janitor/sweep.py decide_agent_end_worktree and finish_gated_lock_verdict: a live host lock passes once the agent is proven finished, so the tree no longer waits for host exit. Until 2026-11-19 past."
+ },
+ {
+  "id": "fix-push-before-record",
+  "verdict": "keep",
+  "evidence": "No guard or brief line 'Post each round's review record' found on main; docs/decisions/pr-review-record.md:58 covers restarts only, not a different-head record. Proposed guard still unbuilt."
+ },
+ {
+  "id": "fix-verifier-after-main-merge",
+  "verdict": "keep",
+  "evidence": "merge/merge.py ~9936-9960: after a PASS fix, a merge head with an edit outside git's conflict still does not qualify, so a code-edit merge still needs a new-lane round 1."
+ },
+ {
+  "id": "fix-verifier-brief-merge-base",
+  "verdict": "unsure",
+  "evidence": "agents/reviewer.md:80 says a fix check reads git diff <reviewed-head>..<head>, not a merge base; no 'merge base' text on main for fix-check briefs. Note's one line is unclear."
+ },
+ {
+  "id": "fix-verifier-docs-pick-b",
+  "verdict": "keep",
+  "evidence": "merge/merge.py ~9934-9939: a fix after a FAIL Fix check line is refused, matching the standing no-change default the note records."
+ },
+ {
+  "id": "fix-verifier-draft-2903",
+  "verdict": "delete-obsolete",
+  "evidence": "merge/merge.py ~9908 allows --fix-check with no --round; PR status snapshot is stale; round 4 FAIL question answered by pr-review-record.md:75 (round 3 rules run on round 4 unchanged)."
+ },
+ {
+  "id": "fix-verifier-round-split",
+  "verdict": "delete-obsolete",
+  "evidence": "Split-scope snapshot, done: merge/merge.py:9628-9629 has --round and --fix-check, and --grant exists (pr-review-record.md:50). Nothing left to act on."
+ },
+ {
+  "id": "fix-verifier-round2-debts",
+  "verdict": "keep",
+  "evidence": "(a) fixed: merge.py:7803 now says 'last resort'. (b),(c) unverified as fixed: merge.py:9908 refuses a lower top round without --fix-check; :7448 still rejects round 1 then 3."
+ },
+ {
+  "id": "fixed-limits-census-count",
+  "verdict": "unsure",
+  "evidence": "hooks/limits.json now holds only outsider limits; the 63-count census and page item 554 are not on main, so I could not check the count or whether the clash is still open."
+ }
+]

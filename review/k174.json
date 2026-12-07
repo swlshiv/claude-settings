@@ -1,0 +1,8 @@
+[
+ {"id":"pipx-test-needs-host-tool","final":"delete","reason":"SmallBaseMove on main (merge/test_merge.py:2797) has no test_the_suites_a_doc_hits_come_from_the_checks_jobs; only the note names it. Test is gone."},
+ {"id":"placement-pr-word","final":"keep","reason":"Note means the placement regex on branch dead-pr-waits-place (roadmap/build.py PR_WAIT, no PR word); still true there. Main's WAIT_ON_PULL is the other home."},
+ {"id":"plan-2974-items-658-659","final":"delete","reason":"Dated status; docs/notes/outboxes-zero-of-13-findings.md shows act 1 ran 11:17 CST Nov 13, so 'act 1 waits on 660' is superseded."},
+ {"id":"L1151","final":"keep","reason":"hooks/guard_kill.py:72-75 pkill -P passes on OWN_PID_VARIABLES; no -v/inverse handling anywhere in the file. Still true."},
+ {"id":"L218","final":"keep","reason":"mods/plain-diff/README.md:33 still lists the four names; isSecretPath in hooks/lib.mjs:83 exists, no match for them found."},
+ {"id":"L527","final":"keep","reason":"mods/plain-diff/README.md:13 says untracked files not shown; hooks/lib.mjs diffBase is HEAD or EMPTY_TREE, no ls-files read."}
+]

@@ -1,0 +1,98 @@
+[
+ {
+  "id": "L1961",
+  "src": "old",
+  "text": "- local-curl-skips-temp-clone: a local `cd /tmp/x && curl | bash` install now skips the temp clone. The install.sh source search lines call `under_temp`, but only the `SCRIPT_DIR` check is cloud-gated. No local test case covers the temp skip. Found in lane cloud-hooks-stale-copy. Decision: roles-findings-are-debts-or-notes.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L408",
+  "src": "old",
+  "text": "- local-time-needs-install: the hook reaches a machine only after install.sh copies it to ~/.claude/hooks; until then no line shows. Decision: local-time-central Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1259",
+  "src": "old",
+  "text": "- lockfail1-catch-text: lockfail1's catch says \"could not hold settings.json open\" but also catches a throw from the install run; it still counts a FAIL, so only the text misleads (install.test.ps1). Decision: copy-mode-overwrites-no-backup Fix: none \u2014 needs a Windows run. Until: 2026-11-25",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L845",
+  "src": "old",
+  "text": "- log-lock-retries-every-oserror: _log_lock retries on every OSError, so a non-contention error (ENOLCK, EOPNOTSUPP) waits to the deadline; a contention-only retry was proposed but its Windows errno pair (13, 36) for msvcrt.locking is unverified. Decision: c95. Fix: none \u2014 needs a Windows run. Until: 2026-11-22",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "loop-body-cd-last-item",
+  "src": "note",
+  "text": "- loop-body-cd-last-item: (#2123) a `cd \"$f\"` in a loop body unrolls, so later words are judged in the last item's folder.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "loop-clears-known-vars",
+  "src": "note",
+  "text": "- loop-clears-known-vars: `for` and `if` clear known variables, so a loop form is allowed while its literal twin is denied. Fix: keep the known variables through loops.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "loop-var-literal-idioms",
+  "src": "note",
+  "text": "- loop-var-literal-idioms: a part-word `$f` in a loop body (`echo \"== $f ==\"`) and `$HOME` or `$D` in a for list stay literal, as on main, because _resolve_loops runs before _resolve_vars.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "lost-lane-draft-3020",
+  "src": "note",
+  "text": "- lost-lane-draft-3020: 10:05 CST Nov 13: lost lane. Draft #3020 (head bc0b812) was handed in 23:11 CST Nov 12 and was never batched or in the 111 audit. The lane session is idle. Runner 10 was told 10:05 CST Nov 13.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "lpfib-all-moves-silent",
+  "src": "note",
+  "text": "- lpfib-all-moves-silent: _all_moves logs nothing when git for-each-ref fails (the --all path only).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "lpfib-push-forms-code-read",
+  "src": "note",
+  "text": "- lpfib-push-forms-code-read: (#2463) the round 3 reviewer could not probe the git -C, cd and bash -c push forms by hand (harness refusal); they are judged by code read only.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1156",
+  "src": "old",
+  "text": "- lsof-kill-glued-paren: `(lsof -ti :3000 | xargs kill)` passes, because the kill check reads `kill)` as one word. Main refused it. The same gap holds for pgrep on main. Decision: a-kill-by-pid-needs-an-owned-pid Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1152",
+  "src": "old",
+  "text": "- lsof-kill-in-quoted-string: `lsof -t | xargs -I{} sh -c \"kill {}\"`, and `xargs` into `python3 -c`, `perl -e`, `node -e` or `busybox kill`, pass, because no plain kill word follows. Main refused them. Decision: a-kill-by-pid-needs-an-owned-pid Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

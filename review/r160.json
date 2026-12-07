@@ -1,0 +1,98 @@
+[
+ {
+  "id": "L1969",
+  "src": "old",
+  "text": "- lane-lint-first-tally-line: `merge.py` lane lint reads the first tally line it finds (`re.search` in `mutate_run_check`), so a clean first line would mask a red second one. The job prints one tally line today, and a red final run also fails at nonzero exit. Fix: read every tally line and fail on any red one. Decision: lanes-run-no-full-ci-job.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "lane-lint-guessed-pr",
+  "src": "note",
+  "text": "- lane-lint-guessed-pr: Read-only, no harm: lane ci-merge-install-cap ran `merge --lane-lint 2652` on a guessed PR number before its own PR (#2653) existed. Guard idea: lane lint refuses a PR whose head branch is not the caller's branch.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2219",
+  "src": "old",
+  "text": "- lane-lint-live-base-ref: after cross_measure re-fetches, `ci-job --base origin/<base>` and the touched tests read a base newer than the merge commit's first parent. Only code_check (`.code-check.json` at the base against the merged copy) can read that as a false FAIL, never a false pass. A rerun clears it. (PR 3402, round 3)",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "lane-lint-main-push-no-rollup",
+  "src": "note",
+  "text": "- lane-lint-main-push-no-rollup: Before the plain push of a main merge, `lane_lint` reads only `host.draft_run_state(head)`. That read covers the lane-touched-tests job and the Windows and macOS test jobs. It reads no all-jobs rollup, no statuses and no review log. Harm: churn only, since the merge checks re-read CI on the new head. Decision: lanes-run-no-full-ci-job. Seen: 2026-11-19 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2218",
+  "src": "old",
+  "text": "- lane-lint-merge-commit-equal-parents: a ref target equal to origin/<base> gives commit-tree two identical parents, so git prints a duplicate-parent line, `git checkout --detach` fails, and the lint stops UNKNOWN. It fails closed. Fix: read only the first output line, or skip the second parent when head equals the base tip. (PR 3402, round 3)",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1970",
+  "src": "old",
+  "text": "- lane-lint-mutate-fail-is-stop: `merge.py` raises the mutation FAIL as `Stop`, not `LintFail` (the `raise Stop` after the mutation summaries in `lane_lint`), so no lane is stored. A FAIL still blocks at the hand-off lint and at the integration PR's lint. Fix: only if the batch head runs the test again, raise `LintFail` and add a batch-head case. Decision: lanes-run-no-full-ci-job.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1971",
+  "src": "old",
+  "text": "- lane-lint-mutate-timeout-litter: the mutation run's `sh` timeout can leave a `mutate_guard_` temp folder and running suites. Each shard job's cap and the suite's own cap are both 3600 s, so which fires first is unproven. Fix: kill the process group and delete the folder at the lane cap. Decision: lanes-run-no-full-ci-job.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "lane-lint-passed-red-tests",
+  "src": "note",
+  "text": "- lane-lint-passed-red-tests: the lane lint passed #2112 with 4 red tests. Fix: find why the lint did not run those tests.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "lane-lint-push-owner-unchecked",
+  "src": "note",
+  "text": "- lane-lint-push-owner-unchecked: The `held = ancestor(root, head, \"HEAD\")` read in `lane_lint` checks that the checkout holds the PR's head. It does not check that the caller owns the PR. A checkout on main passes it for an open PR whose head main has already merged. The code comment above `main_in_skip` still says \"a wrong PR number pushes nothing\". Decision: lanes-run-no-full-ci-job. Seen: 2026-11-19 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "lane-lint-restart-20-40",
+  "src": "note",
+  "text": "- lane-lint-restart-20-40: 20:40 CST Nov 13 (consultant): lane lane-lint-bg-timeout restarted, session_013NEJKyhVmjcmShi7KhxEFH. Read-only lane lane-lint-time-measure, session_013NEJL3jvUzCNc8kGSYkprg, finds where the 17 minutes of lane lint go. Triage has not checked either session. Step lane-lint-bg-timeout's note is over the cap, so this line lives here.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "lane-lint-too-complex-fa",
+  "src": "note",
+  "text": "- lane-lint-too-complex-fa: the lane lint is refused as \"too complex\" in isolated sessions.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "lane-lint-wake-any-os",
+  "src": "note",
+  "text": "- lane-lint-wake-any-os: 11:46 CST Nov 13 (coordinator, audit finding 3): widened: wake and cancel on the first failed job on any OS, not lint only.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

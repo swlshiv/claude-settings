@@ -1,0 +1,6 @@
+[
+{"id":"L1179","final":"delete","reason":"Could not refute: one answered check in lint/report_guard.py (ANSWERED_RE), tested in 17 report_guard test files; no doubled or dropped check; one-time review fact"},
+{"id":"L814","final":"keep","reason":"Verified hooks/question_form.py: non-list steps return '' (steps scan skipped); gap still true, Until date passed but note says rare"},
+{"id":"compile-slot-after-sim-boot","final":"keep","reason":"Verified bin/sim-test: simctl boot line 483, compile-queue run only line 516 before xcodebuild; slot wait follows boot as claimed"},
+{"id":"concept-records-bold-rulings","final":"keep","reason":"Verified docs/concepts/merging.md has 20 'ruling text' lines; merge-practices and draft-until-reviewed have '## The ruling' with no bold heads"}
+]

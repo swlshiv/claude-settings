@@ -1,0 +1,5 @@
+[
+ {"id":"L383","final":"keep","reason":"Checked test_settings_matcher.py:629-638 on main: only startswith('claude-') is tested; a wrong full id still passes. Holds."},
+ {"id":"L1670","final":"keep","reason":"Checked test_report_guard.py:7051-7061 on main: refusal asserts only 'inline code span'; nothing checks the reason does not invite a claim. Holds."},
+ {"id":"L1098","final":"keep","reason":"Checked test_rule_audit.py:1211-1216: ImportFrom fills from_names only; module_alias (read at 1460,1511) is Import-only, so m.name stays unread. Holds."}
+]

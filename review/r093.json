@@ -1,0 +1,124 @@
+[
+ {
+  "id": "prior-work-heredoc-counts-run",
+  "src": "note",
+  "text": "- prior-work-heredoc-counts-run: F2. `_shell_searches` in lint/search_claims.py cuts a command at each line end, so a line inside a heredoc body counts as a search run. Probe at a29a664ee: a grep line inside `cat <<EOF ... EOF` backs a search, and the same text inside `echo` does not. Fix: skip heredoc bodies in the cut and pin it with a case. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "lint/search_claims.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "prior-work-pr-words-whole-cmd",
+  "src": "note",
+  "text": "- prior-work-pr-words-whole-cmd: F5. A pull-request listing holds every word of its command, so `gh pr list --state all --json title,body` backs `none found for title`. Probe at a29a664ee: the claim holds. `_shell_searches` in lint/search_claims.py (lines 369 and 382) takes the words from the whole token list, and `_mcp_pr_search` (line 416) takes them from the whole JSON. Spawn decision spawn-searches-existing-builds names this as a known hole (Known holes, line 34). Fix: take the words from the search pattern only, or keep the known hole and say so where the none is judged. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "lint/search_claims.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "unreadable-store-untested",
+  "src": "note",
+  "text": "- unreadable-store-untested: No test covers an unreadable store in `search_stores` (`lint/search_claims.py`, ~:678). The case should print `unreadable: <path>` and leave that store off the stores line. Decision `search-claim-matches-search` governs the search. Seen: 2026-12-03 x1",
+  "paths_on_main": [
+   "lint/search_claims.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1482",
+  "src": "old",
+  "text": "- stale005-wrapped-middle-row: a wrapped claim with only a middle row edited is not examined (lint/stale_cites.py:679-681 on `prose-truth-stale005-r2b`). Decision: claims-carry-backing (the claim-backing record). Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [
+   "lint/stale_cites.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1483",
+  "src": "old",
+  "text": "- stale005-unpunctuated-block: an unpunctuated block reads as one sentence (lint/stale_cites.py:616-643 on `prose-truth-stale005-r2b`). Decision: claims-carry-backing (the claim-backing record). Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [
+   "lint/stale_cites.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1498",
+  "src": "old",
+  "text": "- stale-cites-p-diff-textconv-128: the stale_cites `-p` diff exits 128 when a textconv tool is missing, read as a wrong \"base does not resolve\" (lint/stale_cites.py `read_diff`; `main` prints the message). Decision: claims-carry-backing (the claim-backing record). Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [
+   "lint/stale_cites.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1499",
+  "src": "old",
+  "text": "- stale005-report-share-one-try: the try at lint/stale_cites.py:1020 wraps both STALE005 (:1021) and the report (:1022-1023); only the report's except at :1023 catches. Decision: claims-carry-backing (the claim-backing record). Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [
+   "lint/stale_cites.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1510",
+  "src": "old",
+  "text": "- prove-judge-excerpt-bound-bytes: the named-excerpt bound is 40 rows of 200 characters, not bytes. A 4-byte character gives about 800 B per row (the excerpt cut, lint/stale_cites.py:1092-1093). Decision: claims-carry-backing (the claim-backing record). Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [
+   "lint/stale_cites.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1648",
+  "src": "old",
+  "text": "- stale010-slash-led-cite: a cite led by `/`, such as `/lint/x.py` `name`, is silent: no STALE010 and no unknown line (lint/stale_cites.py `dead_name_cites`). Found in round 1 of the fresh chain on #1893. Decision: record-cites-live-code (claims about code cite live code names). <!-- ste-disable-line STALE010 -->",
+  "paths_on_main": [
+   "lint/stale_cites.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1649",
+  "src": "old",
+  "text": "- stale010-silent-forms: STALE010 passes these forms silently: `` `nope` in `lint/x.py` ``, `` `lint/x.py:1` `nope` ``, `` `lint/x.py` (`nope`) ``, and a cite wrapped over two lines (lint/stale_cites.py `dead_name_cites`). Decision: record-cites-live-code (claims about code cite live code names). <!-- ste-disable-line STALE010 -->",
+  "paths_on_main": [
+   "lint/stale_cites.py"
+  ],
+  "paths_missing": [
+   "lint/x.py"
+  ],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1652",
+  "src": "old",
+  "text": "- stale010-new-top-folder-silent: a cite into a top folder that does not exist yet, such as one an unmerged PR adds, passes STALE010. No commit tracked the folder, at head or before (lint/stale_cites.py `in_tracked_top`, `history_tops`). It is the cite-before-land form of #1553. Round 3 of #2063. When lint/stale_cites.py `history_tops` runs, its `git log` walks the full history once per range. It took 0.26 s on this repo on 2026-11-08. Decision: record-cites-live-code (claims about code cite live code names). Fix: none \u2014 record-cites-live-code keeps a folder neither at head nor in history silent, so a library cite passes. Until: 2026-11-21.",
+  "paths_on_main": [
+   "lint/stale_cites.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1653",
+  "src": "old",
+  "text": "- stale010-shallow-history-silent: a clone that cuts older history gives a short `git log`. A cite into a top folder deleted before the cut then stays silent, with no unknown line (lint/stale_cites.py `history_tops`). Chain 3 round 3 of #2063. Decision: record-cites-live-code (claims about code cite live code names). Fix: none \u2014 CI checks out with fetch-depth 0. Until: 2026-11-21",
+  "paths_on_main": [
+   "lint/stale_cites.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

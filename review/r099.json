@@ -1,0 +1,124 @@
+[
+ {
+  "id": "L1528",
+  "src": "old",
+  "text": "- past-ruling-relay-order-flake: two PastRulingRelay git-count tests in lint/test_report_guard.py fail when lint/test_report_guard_remedy.py runs first in the same pytest process (order-dependent shared state). Each file passes alone, and the old head 2637fbd30 shows it too. Decision: test-practices (a flake is a defect report, P6).",
+  "paths_on_main": [
+   "lint/test_report_guard.py",
+   "lint/test_report_guard_remedy.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1670",
+  "src": "old",
+  "text": "- answered-reason-test-phrase-only: the reason-text case asserts only the phrase \"inline code span\", so a reason that invites a claim into a code span stays green (lint/test_report_guard.py near line 4314). Decision: answered-needs-source",
+  "paths_on_main": [
+   "lint/test_report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1619",
+  "src": "old",
+  "text": "- cannot-claim-stale-test-comment: lint/test_report_guard_cannot.py has a comment naming a symbol that no longer exists (a reviewer found it near the end of the file). Fix: re-point it. Until: 2026-11-21. Decision: claims-carry-backing (the claim-backing record, part (vi)).",
+  "paths_on_main": [
+   "lint/test_report_guard_cannot.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "placeless-none-pin-open",
+  "src": "note",
+  "text": "- placeless-none-pin-open: `lint/test_report_guard_sheet_check.py` (~:359) pins that a \"none\" with no place named passes at the end of a turn. Ruling 56a (owner, 20:14 CST, Dec 2, 2026) covers sends only, so that case is still open. Decision `search-claim-matches-search` governs it. Seen: 2026-12-03 x1",
+  "paths_on_main": [
+   "lint/test_report_guard_sheet_check.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "rg-cost-tests-set-count",
+  "src": "note",
+  "text": "- rg-cost-tests-set-count: test_report_guard.py cost tests count opened files as a set, so repeat reads pass unseen. Only lint/test_report_guard_stamped.py pins the count (stop-run cases).",
+  "paths_on_main": [
+   "lint/test_report_guard_stamped.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L645",
+  "src": "old",
+  "text": "- step-up-log-restarts: guard.log rows for the third-round step-up name the old id (its row in lint/test_retired_names.py RETIRED) before the o13 rename and `roles-third-round-steps-up` after it, so a cull that counts one id sees a short history. Count both ids at the next cull (decision building-guard-needs-incident) Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [
+   "lint/test_retired_names.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "retired-names-second-reader",
+  "src": "note",
+  "text": "- retired-names-second-reader: PR 4064 (concept glossary skip), finding F3 (pre-existing): lint/test_retired_names.py has a second reader for its data section. Seen: 2026-11-29 x1",
+  "paths_on_main": [
+   "lint/test_retired_names.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1098",
+  "src": "old",
+  "text": "- cite-reader-module-alias: `from <pkg> import merge as m`, then `m.name`, is not read. A helper read that way still counts as a helper, and an outside call is not scanned (lint/test_rule_audit.py _names_read_outside). Step: refusal-cite-reach (every refusal cites its rule). Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "lint/test_rule_audit.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1099",
+  "src": "old",
+  "text": "- cite-reader-rebound-catch: rebinding the caught name inside a Stop handler (`e = OSError(..)`, then `fail(str(e))`) still reads as cited (lint/test_rule_audit.py _caught_as_stop). Step: refusal-cite-reach (every refusal cites its rule). Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "lint/test_rule_audit.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1100",
+  "src": "old",
+  "text": "- cite-reader-stop-variable: `err = Stop(\"x\"); raise err` is not read, and the `return False, \"...\"` tuples in wait_checks are not read, so their cite text is unchecked (lint/test_rule_audit.py; merge/merge.py wait_checks). Step: refusal-cite-reach (every refusal cites its rule). Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "lint/test_rule_audit.py",
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1934",
+  "src": "old",
+  "text": "- refusal-cite-helper-reach-forms: the refusal cite scan (lint/test_rule_audit.py, `_Helpers`) misses some block dicts passed to a printing helper. Unread forms: a `{**p}` spread, a print inside a nested def, `*args`, a method printer, a name bound first and then passed, and `{\"hookSpecificOutput\": p}`. A both-branch if/else rebind of the parameter reads a false alarm. A helper that overwrites the reason key before printing reads the caller's cited reason as printed. Also unread on main: a print with `+ \"\\n\"` and `sys.stdout.write`. Scan cost can grow again above MAX_DEPTH about 32, because the `_call` memo keys use fresh locals. Found by step stop-block-cites reviews, rounds 1 to 3.",
+  "paths_on_main": [
+   "lint/test_rule_audit.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L383",
+  "src": "old",
+  "text": "- haiku-hook-model-id-prefix-only: lint/test_settings_matcher.py checks the claude- prefix only, so a well-formed wrong id such as claude-sonnet-5 passes the test and fails open Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [
+   "lint/test_settings_matcher.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

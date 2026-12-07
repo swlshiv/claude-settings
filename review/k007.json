@@ -1,0 +1,6 @@
+[
+{"id":"L1267","final":"delete","reason":"Not refuted: check.sh:11-12 skips empty BASE_REF by design; action.yml:7 says so; checks.yml:408 gates the step on pull_request."},
+{"id":"L1998","final":"keep","reason":"Holds: stable-mover/run.sh:50 still passes the token in argv via -c http.extraheader."},
+{"id":"L595","final":"keep","reason":"Holds: test_stamp.mjs:95 mkdtempSync(TEMP_PREFIX) per call, not one run folder."},
+{"id":"L193","final":"keep","reason":"Holds: stamp.mjs:870 log reads only recordPaths(config), the current kind folders (:820)."}
+]

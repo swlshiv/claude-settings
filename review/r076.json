@@ -1,0 +1,128 @@
+[
+ {
+  "id": "failed-read-test-parallel-flake",
+  "src": "note",
+  "text": "- failed-read-test-parallel-flake: `test_a_failed_read_keeps_every_tree_and_removes_none` in `janitor/test_sweep.py` failed once while two suites ran in parallel, then passed three times. Possible flake; the cause is unverified. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "janitor/test_sweep.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "junction-case-fakes-is-link",
+  "src": "note",
+  "text": "- junction-case-fakes-is-link: `LeftoverFolderTests.test_a_real_file_under_a_reparse_folder_that_is_not_a_link_keeps_the_leftover_whole` in janitor/test_sweep.py fakes the reparse state by patching `sweep.is_link`, not the `lstat` result that `_is_symlink_or_junction` reads. A mutant that skipped any reparse point by its attribute bit instead of the mount-point tag stays green, so the F1 data-loss guard (a real file under a cloud-sync folder that is not a junction) is pinned only through the patch. A fixture that fakes the `st_reparse_tag` of an `lstat` result would pin the real read. Decision `when-a-worktree-may-be-removed` (when a worktree may be removed); step `sweep-unlinks-junction-husk` (the junction clear). Seen: 2026-12-06 x1",
+  "paths_on_main": [
+   "janitor/test_sweep.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "sweep-and-copies-skip-windows",
+  "src": "note",
+  "text": "- sweep-and-copies-skip-windows: Two test files that cover the sweep and the process-hold read get few Windows runs. In janitor/test_sweep.py, 114 of 670 test methods carry a decorator that skips them on Windows (a static count; runtime `skipTest` calls in helpers, such as the one near line 358, are not counted, so the brief's 129 is not reproduced). The largest reasons, quoted in part: \"Windows CreateProcess resolves a list-form call without the PATH shim\" (37), \"the tier reads simctl and a POSIX ps table\" (19), \"the stub lsof is a POSIX shell script\" (13), \"the sh-loop fixture is POSIX only\" (10), \"the POSIX claude root exists only where os.getuid does\" (6), \"the live lock's start ticks are read from /proc, which is Linux only\" (6). In lint/test_find_copies.py, 4 of 86 test methods skip on Windows, with the reason \"the hold read is /proc/<pid>/cwd; a Mac or Windows read is not designed yet\" (2) or the same text for /proc/<pid>/stat and fd (2). The other 82 carry no decorator skip, so they run on Windows. The sweep.py change (the tool path in `draft_idle_pass`, line 4808 on the PR branch) runs in any sweep that `main` makes outside a SessionEnd hook and before the deadline (the `_sweep_roots` path). The direct test, DraftIdlePassTests.test_the_idle_red_step_starts_the_merge_tool_only_for_a_github_root_on_a_confirmed_run, carries no decorator skip, so it runs on Windows. The count of the other tests that reach the line through `main` is unmeasured, and so is whether any of them passes on Windows. The PR's held() tests (HeldCallErrors, LinkedHelper) carry no decorator skip either; LinkedHelper skips at run time when symlinks cannot be made. Nothing here ran on Windows. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "janitor/test_sweep.py",
+   "lint/test_find_copies.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "sweep-cli-tests-flake",
+  "src": "note",
+  "text": "- sweep-cli-tests-flake: `test_cli_refuses_to_discover_when_roots_is_malformed_and_no_root_given` and `test_cli_uses_the_explicit_roots_list_when_no_root_or_discover_given` in `janitor/test_sweep.py` flake. Each runs `sweep.py` as a subprocess under a 20 s timeout. The cause is unmeasured. Seen: 2026-11-18 x1",
+  "paths_on_main": [
+   "janitor/test_sweep.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "temp-module-skips-win-jobs",
+  "src": "note",
+  "text": "- temp-module-skips-win-jobs: An edit to lint/_test_temp.py alone leaves the Windows merge, rest and sweep jobs off, though merge/test_merge.py and janitor/test_sweep.py import it. Seen: 2026-11-28 x1",
+  "paths_on_main": [
+   "janitor/test_sweep.py",
+   "lint/_test_temp.py",
+   "merge/test_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1577",
+  "src": "old",
+  "text": "- cannot-claim-comma-sentence-superlinear: a long run of comma-separated phrases in one sentence costs superlinear regex work. No comma ends the clause after a phrase, so each phrase reads the rest of the sentence (lint/report_guard.py `_claim`, `cannot_lines`). Measured 2026-11-08 at commit 9facc42f1: 0.27 s, 0.89 s and 3.44 s for 500, 1,000 and 2,000 phrases in one sentence, about 3.3x to 3.9x per doubling. The parser (lint/_clause.py) is linear; the check is not, because `_claim` reads the rest of the sentence once for each phrase. The note stays open with this measure. Fix: none \u2014 normal replies are unaffected, and a run of 500 claim phrases in one sentence is not written in normal work. Until: 2026-11-21. Decision: claims-carry-backing (the claim-backing record, part (vi)).",
+  "paths_on_main": [
+   "lint/_clause.py",
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1613",
+  "src": "old",
+  "text": "- cannot-claim-access-to-github: \"I don't have access to GitHub.\", \"I don't have access to the gh CLI.\" and \"I have no access to GitHub.\" pass with no try. \"I don't have access to push.\" blocks. The first two match the form \"don't have access to\". The window after it holds only the object (GitHub, the gh CLI). `CANNOT_ACTS` reads an act from a verb at the window's start. The github-reach entry needs a verb such as reach or use before GitHub, so no act is read (lint/report_guard.py `_window_act`). \"have no access to\" is in no CANNOT_FORMS entry (lint/_clause.py), so no phrase is read. \"push\" is a verb, so the push act is read. Fix: none, no incident yet, and the same at the base commit (4e6d3dbf3). Until: 2026-11-21. Decision: claims-carry-backing (the claim-backing record, part (vi)).",
+  "paths_on_main": [
+   "lint/_clause.py",
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1616",
+  "src": "old",
+  "text": "- cannot-claim-have-tried-auxiliary: on PR 2309, `WRITER_BEFORE_RE` in lint/_clause.py allows only an adverb between \"I\" or \"we\" and the check word. So \"I have tried; I cannot push.\" passes after a failed try, as it does on main. Fix: allow have, has and had, or narrow the doc to \"I tried\". Until: 2026-11-21. Decision: claims-carry-backing (the claim-backing record, part (vi)).",
+  "paths_on_main": [
+   "lint/_clause.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1618",
+  "src": "old",
+  "text": "- cannot-claim-call-subject-scope: on PR 2309, with a failed try, a speech word names a check only after tool, hook, check, command or remote (`CALL_SUBJECTS`, lint/_clause.py). So \"The hook output said I cannot push.\" and \"The tool call said I cannot push.\" block once. This is ruled scope; the cost is one rewrite. Fix: none. Until: 2026-11-21. Decision: claims-carry-backing (the claim-backing record, part (vi)).",
+  "paths_on_main": [
+   "lint/_clause.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L849",
+  "src": "old",
+  "text": "- test-git-bad-count-reset: lint/_test_git.py/.sh/.mjs reset a non-numeric GIT_CONFIG_COUNT to 0 and drop the preset keys silently. Step: test-runs-skip-signing. Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [
+   "lint/_test_git.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1438",
+  "src": "old",
+  "text": "- failed-send-counts-as-ack: `last_incoming_index` still counts a failed send as an ack, so report_guard's turn can reach back one message (lint/_transcript.py `last_incoming_index`, used by lint/report_guard.py). Review round 2 of lane session-messaging-plan. Decision: session-messages.",
+  "paths_on_main": [
+   "lint/_transcript.py",
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1439",
+  "src": "old",
+  "text": "- failed-ids-multi-result-record: `failed_tool_use_ids` applies a record's `toolUseResult.success` false to every tool_result in that record. 0 of 277 result records in 7 local transcripts held more than one result (review round 2 probe, 2026-11-06; lint/_transcript.py `failed_tool_use_ids`). Decision: session-messages.",
+  "paths_on_main": [
+   "lint/_transcript.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

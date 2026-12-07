@@ -1,0 +1,4 @@
+[
+ {"id":"xcdd-install-test-gaps","final":"keep","reason":"Checked: test_install_src.sh xcdd_stubs write always exits 0, no write-fail case on main. Linux/cloud and parse-error reads now covered, so keep is for failed-write only."},
+ {"id":"zizmor-rates-stable-unpinned","final":"keep","reason":"Checked: all-jobs-passed-pins-stable.md and ActionPinForm in lint/test_all_jobs_passed.py still rule @stable-only. Green/14 counts are a past reading, not re-read."}
+]

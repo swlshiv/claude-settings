@@ -1,0 +1,10 @@
+[
+{"id":"L1782","final":"delete","reason":"No small-base-move run in merge/merge.py on main; test_merge.py says the small-move suite run is removed."},
+{"id":"L1859","final":"delete","reason":"actions/ste-lint/run.sh line 274: unknown read forces STALE_EXIT=1 (ci-unknown-is-red), so it is red, not PASS."},
+{"id":"L1926","final":"delete","reason":"hooks/guard.py has no pending-reviewer push gate; no push-needs-review-record decision file exists on main."},
+{"id":"L1930","final":"delete","reason":"merge.py ci_job_run line 4305 sets no time limit (hang stop ends silent steps), so the merge-timeout kill trigger is gone."},
+{"id":"L1968","final":"delete","reason":"--batch-build is an unrecognized flag on main (test_merge.py test_batch_build_is_an_unknown_flag); the batch ready route is gone."},
+{"id":"L174","final":"keep","reason":"merge.py line 1215 GhLock.read still returns float('inf') expiry on a commit-read failure."},
+{"id":"L196","final":"keep","reason":"merge.py NET_ERROR line 583 still has the ': HTTP 5xx (url)' tail alternative."},
+{"id":"L1976","final":"keep","reason":"merge.py 4594-4598 fullmatch on step_key; lint/workflow_steps.py step_key returns raw text, so quotes or '# note' break the match."}
+]

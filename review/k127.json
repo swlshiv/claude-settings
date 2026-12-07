@@ -1,0 +1,8 @@
+[
+ {"id":"backlog-item-605-v4","final":"delete","reason":"Ruling is on main (session-tiers.md:97); merge.py has close_replaced (6427) and reopen_dropped (6493). The lane hold on other closes is moot."},
+ {"id":"batch-drop-empties-batch","final":"delete","reason":"No --batch-drop in merge.py; test_merge.py:2947 pins it as an unrecognized argument; batch-freeze-lane-set.md:21 says the batch route is gone."},
+ {"id":"batch-freeze-low-notes","final":"keep","reason":"Not all parts verified moot: Host.to_draft (merge.py:2401) and open_prs (1614) are live (idle_prs.py:91, merge.py:6424); the note's no-test claim for them was not checked."},
+ {"id":"L1974","final":"keep","reason":"Confirmed: GLOSSARY.md exists with 0 hits for batch head; lanes-run-no-full-ci-job.md still uses the phrase."},
+ {"id":"batch-label-setter-missing","final":"keep","reason":"Confirmed: merge.py only reads PR_BATCH_LABEL (8033, 8062); the one add_labels call (6601) is limited to TYPE_LABELS; no setter found."},
+ {"id":"L893","final":"keep","reason":"Confirmed: bin/verdict prints the heartbeat to stderr and also appends it to STALL_WATCH_BEAT; the double line stays, and the note says to fix none."}
+]

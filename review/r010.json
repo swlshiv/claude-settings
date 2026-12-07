@@ -1,0 +1,132 @@
+[
+ {
+  "id": "L975",
+  "src": "old",
+  "text": "- explore-no-model-env-default: an Explore spawn with no model is not judged by `role_model_check` in hooks/guard.py (~line 2162) when `CLAUDE_CODE_SUBAGENT_MODEL` is set. Per the Claude Code docs (\"Choose a model\", checked on 2.1.316, 2026-11-02), the agent file's `model` frontmatter beats `CLAUDE_CODE_SUBAGENT_MODEL`, and `agents/explore.md` pins haiku, so the spawn runs haiku. Only `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` lifts the pin; the settings-write check asks before that is set. No guard change. Owner waiting-page item 137, pick a (Nov 1 18:38 CST), covers the case. Decision: agent-model-cap (agent model cap). Fix: none \u2014 owner decides. Until: 2026-11-22",
+  "paths_on_main": [
+   "agents/explore.md",
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1349",
+  "src": "old",
+  "text": "- classifier-refuses-rule-record-writer: in a cloud lane, the auto-mode classifier refused an `Agent` spawn (record-writer) that edits CLAUDE.md and agents/reviewer.md on a coordinator brief, as \"Self-Modification\" (lane review-fix-check, 2026-11-03 22:30 CST). A rule edit briefed by a peer session needs the owner's grant in the lane chat. Decision: refusals-reach-the-owner. Fix: none \u2014 owner decides. Until: 2026-11-21",
+  "paths_on_main": [
+   "agents/reviewer.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L261",
+  "src": "old",
+  "text": "- safety-line-unread-at-merge: nothing forces the orchestrator to read the round-3 Net safety value line before merge (agents/reviewer.md) Fix: none \u2014 owner decides. Until: 2026-11-19",
+  "paths_on_main": [
+   "agents/reviewer.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L340",
+  "src": "old",
+  "text": "- trigger-call-unchecked: whether a change touches a guard or check is the reviewer's reading; no check reads that call (agents/reviewer.md) Fix: none \u2014 owner decides. Until: 2026-11-23",
+  "paths_on_main": [
+   "agents/reviewer.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L341",
+  "src": "old",
+  "text": "- reviewer-md-probe-word-stale: agents/reviewer.md says \"A probe or mutant goes on a scratch copy outside every repository\", but probes now run through hooks/probe.py, so \"probe\" there is stale. Fix: \"A mutant goes on a scratch copy outside every repository\" (agents/reviewer.md). Decision: none.",
+  "paths_on_main": [
+   "agents/reviewer.md",
+   "hooks/probe.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "lint-fix-file-split",
+  "src": "note",
+  "text": "- lint-fix-file-split: 13:33 CST Nov 13 (coordinator, file split): this lane rewrites merge/merge.py, docs/decisions/pr-review-record.md, docs/decisions/hold-unsafe-after-round-3.md and agents/reviewer.md.",
+  "paths_on_main": [
+   "agents/reviewer.md",
+   "docs/decisions/hold-unsafe-after-round-3.md",
+   "docs/decisions/pr-review-record.md",
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "pr-3309-rewrites-rules",
+  "src": "note",
+  "text": "- pr-3309-rewrites-rules: 18:43 CST Nov 13 (coordinator 18:42): PR #3309 (lane session_013NEJL1WaFntJRa9xwoqMHZ, head 78d8abcd5) rewrites CLAUDE.md roles-review-cap-three, roles-third-round-steps-up and decision hold-unsafe-after-round-3 with the owner's 18:35 words; in round 1. Fresh lane r9-texts-follow-up (session_013NEJL3Ucz83drWM9Sr2cW5) does agents/reviewer.md, ci-hygiene step 8 and merge-practices M6, and supersedes draft #3208, which still keeps round 3 owed. Lane field set to the follow-up lane per the coordinator.",
+  "paths_on_main": [
+   "agents/reviewer.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2152",
+  "src": "old",
+  "text": "- worktree-red-run-refused: a red-run checkout of an old commit under the agent's worktree folder is refused even with a full path. Reportedly the hand-made-worktree rule (`hand_made_worktree_hit` in hooks/guard.py) and a second worktree guard (`worktree_home_hit`, same file) refused it; which one is unverified. `agents/test-author.md` (line 29) prescribes that checkout, so a test-author cannot follow that line if the refusal is real. Possible false alarm, unmeasured. Decision: red-run-trailer-on-test-commits (a commit that adds test lines carries its red run). Fix: none \u2014 rare and harmless. Until: 2026-11-27",
+  "paths_on_main": [
+   "agents/test-author.md",
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1479",
+  "src": "old",
+  "text": "- ci-job-store-python-alias: on Windows with only the Microsoft Store `python3` alias, a ci-job step exits 9009 and reads FAIL, where a missing tool should read unknown: `shutil.which(\"python3\")` finds the alias (bin/ci-job `plan`, bin/ci-job.cmd). Seen 2026-11-06, lane windows-local-lint review round 1. Fix: none \u2014 needs a Windows run. Until: 2026-11-25",
+  "paths_on_main": [
+   "bin/ci-job.cmd"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1480",
+  "src": "old",
+  "text": "- ci-job-no-windows-ci: no CI job runs bin/ci-job or bin/ci-job.cmd on Windows, so its Windows shell lookup is proven only by fixtures that fake a Windows tree (lint/test_ci_job.py `WindowsShell`). Seen 2026-11-06, lane windows-local-lint. Fix: none \u2014 needs a Windows run. Until: 2026-11-25",
+  "paths_on_main": [
+   "bin/ci-job.cmd",
+   "lint/test_ci_job.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "bare-links-repointed-artifact",
+  "src": "note",
+  "text": "- bare-links-repointed-artifact: 12:11 CST Nov 13 (coordinator): triage as roadmap writer repointed bare links on the roadmap branch to artifact:<id> per waiting-data-in-repo in 19 files (briefs, handoffs, roadmap/README.md, topics t10). roadmap/data/meta/advisor.json no longer tells sessions to republish page JGqfvg (it says triage splices the block into the waiting page, artifact:queue; the old page gets no more publishes). Left: CLAUDE.md (never edited on request), the artifacts/ and waiting/ export copies (export_page.py rewrites them), and three links not in the registry (7vEdEW2MXHdKYRxXMtrwe4 and 33ADqiuuKMBAf3PTwTZFrx in briefs/c100-republish-live-pages.md; F2pNQsrFg6fDSqFQzKpasU in handoffs/orchestrator-2026-10-28.md). Once links are fixed, check_artifact_cites.py --steps fails on a bare link instead of listing it (fan-prose-handoffs builds that). Degen's notes naming old pages LT2ST4u9 and 33ADqiu (registry: ENyVoJo3) go to the Degen coordinator through retro's owner paste prompt.",
+  "paths_on_main": [],
+  "paths_missing": [
+   "briefs/c100-republish-live-pages.md",
+   "handoffs/orchestrator-2026-10-28.md",
+   "roadmap/README.md",
+   "roadmap/data/meta/advisor.json"
+  ],
+  "first_pass": "keep"
+ },
+ {
+  "id": "hooks-stamp-held-by-any-folder",
+  "src": "note",
+  "text": "- hooks-stamp-held-by-any-folder: install.sh's live-hooks stamp (~/.claude/state/hooks-source-sha) is held back by any failed folder landing (such as ~/.claude/agents/builder.md being a folder), not only the hooks folder, so hooks can be current while every start says \"N commits behind\". Fix: gate the stamp on the hooks folder's landing only.",
+  "paths_on_main": [],
+  "paths_missing": [
+   "claude/agents/builder.md"
+  ],
+  "first_pass": "keep"
+ }
+]

@@ -1,0 +1,5 @@
+[
+{"id":"L1822","final":"keep","reason":"probe.py SESSION_ENV (line 68) names only two session vars; CLAUDE_PROJECT_DIR is not handled there; note still holds."},
+{"id":"L661","final":"keep","reason":"question_form.py PORT_WORD (282) matches redesign; port_item_hit (329) refuses a port item with no Departs line unless port is false."},
+{"id":"L2300","final":"keep","reason":"form_str_replace_hit (1243) refuses only if waiting_filled(old); old_str of just the text after the label has no Waiting on: so it passes."}
+]

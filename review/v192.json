@@ -1,0 +1,14 @@
+[
+{"id":"L754","verdict":"keep","evidence":"bin/shoot main(): `own` context opened before try; newPage at line ~321 sits outside it, so a throw skips own.close; die() exits 2 (line 50). Still as the note says."},
+{"id":"L753","verdict":"keep","evidence":"bin/shoot seedStorage: catch swallows setItem failure (comment 'the shot shows it'), so the shot runs unseeded with no fail. Unchanged."},
+{"id":"shoot-truncates-body-scroller","verdict":"keep","evidence":"bin/shoot header lines 30-32: stitched touch shots tile the root's scroll size; a body-scrolling page gets a smaller PNG. Documented, not fixed."},
+{"id":"sighting-ten-ci-job-caps","verdict":"keep","evidence":"docs/decisions/ci-job-caps.md line 7 holds the owner 12:11 CST Nov 10 quote; the sighting is a dated process fact, and I found no record that closes the triage search gap."},
+{"id":"silent-undo-design-line-16","verdict":"keep","evidence":"docs/decisions/silent-undo-check-design.md line 16 still states the pairwise lost_lines read and the UNKNOWN refusal, citing only the symbol and a step name, no file or test."},
+{"id":"L381","verdict":"keep","evidence":"lint/check_silent_undo.py history(): line[i+1:i+1+window] if window else all; --window default 60 (line 1408). Same as the note."},
+{"id":"L1866","verdict":"keep","evidence":"lint/check_silent_undo.py revived_notes: `git log --no-merges --full-history` replay (line ~838), so a delete inside a merge is no event. Gap still there."},
+{"id":"L1867","verdict":"keep","evidence":"revived_notes docstring: non-slug note is keyed by whole stripped line and 'an edit of its text is a new note'; asymmetry with slug form remains in lint/check_silent_undo.py."},
+{"id":"silent-undo-record-cost-gap","verdict":"delete-obsolete","evidence":"Decision lines 102-106 are now the not-a-loss list, no cost section. Revived-note cost moved to the revived_notes docstring (ls-tree per head, ls-tree per absent side; absent path reads no text)."},
+{"id":"silent-undo-restore-cost","verdict":"delete-obsolete","evidence":"check_silent_undo.py line 33 and unrestored(): the restore read borrows the run's one shared `git cat-file --batch` (Blobs); no extra process starts per finding."},
+{"id":"silent-undo-restore-edges","verdict":"keep","evidence":"unrestored() counts whole-line text, so trailing-comment form misses and docstring lines count; get() raises Unknown for a non-UTF-8 path (lines 130-132). Unchanged."},
+{"id":"silent-undo-restore-untested","verdict":"keep","evidence":"lint/test_check_silent_undo.py RestoredLine (2399-2500): tests cover other-file, once/twice, two merges; none pins position-blind clear or two parents of one merge."}
+]

@@ -1,0 +1,126 @@
+[
+ {
+  "id": "L279",
+  "src": "old",
+  "text": "- shell-write-miss-noclobber: echo x >| P is not read as a redirect, so the write to a frozen path is not seen (hooks/guard_core.py REDIRECT) Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "hooks/guard_core.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L280",
+  "src": "old",
+  "text": "- shell-write-miss-pipe-heredoc: cat <<EOF | sh writing a frozen path is not seen; the heredoc body is stripped first (hooks/guard_core.py) Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "hooks/guard_core.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L293",
+  "src": "old",
+  "text": "- split-paren-pkill-unpinned: row echo `don't` (x; pkill foo is gone; a break in the splitter's second reading passes unseen (hooks/guard_core.py, hooks/test_guard.py) Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [
+   "hooks/guard_core.py",
+   "hooks/test_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L294",
+  "src": "old",
+  "text": "- split-quoted-hash-unpinned: row echo a's # b'; pkill foo is gone; moving the comment check above the quote check passes unseen (hooks/guard_core.py, hooks/test_guard.py) Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [
+   "hooks/guard_core.py",
+   "hooks/test_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L348",
+  "src": "old",
+  "text": "- walk-curly-quotes-plain: PowerShell may take U+2018 to U+201E as quotes; the quote walk reads them as plain text and can hide a step (read hooks/guard_core.py _split_reading). A `#` after a space inside curly-quoted text is read as a comment (`_split_reading`), so a straight-quoted frozen write later on that line allows: `Write-Host \u201ca # b\u201d ; Set-Content -Path \"<frozen>\" -Value 1` allows. The same line with no `#`, or with `<#`, denies. Fix: none \u2014 needs a Windows run. Until: 2026-11-20",
+  "paths_on_main": [
+   "hooks/guard_core.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L41",
+  "src": "old",
+  "text": "- cmd-c-quote-count-bash-reader: bash reader treats \\\" as an escape but cmd does not, so a cmd /c string can end where the guard disagrees (hooks/guard_core.py) Fix: none \u2014 needs a Windows run. Until: 2026-11-22",
+  "paths_on_main": [
+   "hooks/guard_core.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L452",
+  "src": "old",
+  "text": "- default-base-verify-untested: a verify that cannot run after an earlier 'no' has no test; the code fails safe (hooks/guard_core.py resolve_default_base). Decision: default-branch-read-order Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [
+   "hooks/guard_core.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L77",
+  "src": "old",
+  "text": "- env-split-string-wsl-only: only the WSL rule reads the env -S script; draft-pr, detached-launch, rm-var and impeccable-review rules do not (hooks/guard_core.py nested_script). Fix: none \u2014 a review finding with no incident. Until: 2026-11-22",
+  "paths_on_main": [
+   "hooks/guard_core.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "echo-amp-quoted-passes",
+  "src": "note",
+  "text": "- echo-amp-quoted-passes: `echo \"&\"` and `echo $((1 & 2))` pass here, though main refuses both as a detached launch. `_amp_cuts` skips a quoted `&` and a `&` inside `$(( ))` (hooks/guard_core.py `_amp_cuts`, `_bash_arithmetic_spans`). Main's `bare_background_hit` reads the shell-split `&` token (hooks/guard_kill.py). Nothing starts or detaches. Decision: detached-launch-refused Fix: none \u2014 the owner may name these forms. Until: 2026-11-23 Seen: 2026-11-17 x1",
+  "paths_on_main": [
+   "hooks/guard_core.py",
+   "hooks/guard_kill.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "echo-brace-subst-job-unread",
+  "src": "note",
+  "text": "- echo-brace-subst-job-unread: `echo ${x:-$(sleep 9&)}` passes on main and here. The `${` span in `_bash_arithmetic_spans` hides the `&` of the substitution inside it (hooks/guard_core.py `_bash_arithmetic_spans`, `_amp_cuts`). Decision: detached-launch-refused Fix: none \u2014 owner decides. Until: 2026-11-23 Seen: 2026-11-17 x1",
+  "paths_on_main": [
+   "hooks/guard_core.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "env-guard-escaped-quotes",
+  "src": "note",
+  "text": "- env-guard-escaped-quotes: When `_own_headers` (hooks/guard_core.py) falls back to empty owners, `_plain_escaped_quotes` also stops for that body. So `node - <<'EOF' && echo it's done` with `\\'` in the body denies on main and allows on head. It needs a shell-broken line. Round 3 (sonnet) rated it negligible. Fix: keep `_plain_escaped_quotes` on `_split_heredocs`, and own headers for the blanker only (#2315; decision env-file-stays-unread; no incident). Until: 2026-11-22.",
+  "paths_on_main": [
+   "hooks/guard_core.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "hold-read-step-cannot-go-red",
+  "src": "note",
+  "text": "- hold-read-step-cannot-go-red: 20:08 CST Nov 30, 2026, PR 4119 (audit-hold) review nit F8. tests/guard/s43741-compaction-audit-hold.py:240 (the Read step) cannot go red: Read and Grep exit before the hold (READ_ONLY_TOOLS, hooks/guard_core.py:68). Decision `precompact-handoff`, item 16. Seen: 2026-11-30 x1",
+  "paths_on_main": [
+   "hooks/guard_core.py",
+   "tests/guard/s43741-compaction-audit-hold.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

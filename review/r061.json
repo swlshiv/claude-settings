@@ -1,0 +1,126 @@
+[
+ {
+  "id": "audit-hold-gone-clause-unpinned",
+  "src": "note",
+  "text": "- audit-hold-gone-clause-unpinned: 20:08 CST Nov 30, 2026, PR 4119 (audit-hold) review nit F1. hooks/reread_check.py:640 (`answered and not agent` reads gone) has no case in tests/guard/s43741-compaction-audit-hold.py; deleting that clause would hold 20 minutes with no red. Decision `precompact-handoff`, item 16. Seen: 2026-11-30 x1",
+  "paths_on_main": [
+   "hooks/reread_check.py",
+   "tests/guard/s43741-compaction-audit-hold.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "blob-import-fail-turns-gone",
+  "src": "note",
+  "text": "- blob-import-fail-turns-gone: 20:08 CST Nov 30, 2026, PR 4119 (audit-hold) review nit F5. hooks/reread_check.py:82-84: a failed lint/_transcript.py import sets BLOB_TYPE to None with one stderr line, so a request blob that names the agent can turn a running audit into gone. The import runs on every guard call; no cost row names it. Decision `precompact-handoff`, item 16. Seen: 2026-11-30 x1",
+  "paths_on_main": [
+   "hooks/reread_check.py",
+   "lint/_transcript.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "handoff-flag-write-silent",
+  "src": "note",
+  "text": "- handoff-flag-write-silent: in hooks/reread_check.py, `agent_rewrite` swallows a failed flag write and `too_big_estimate` returns 0 on any error, with no guard.log line; a failed write leaves an agent rewrite unflagged with no trace. Not reached in normal work. Decision `precompact-handoff`, rules 1 and 3. Found in review round 1 of PR 3840. Seen: 2026-11-23 x1",
+  "paths_on_main": [
+   "hooks/reread_check.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "handoff-other-owner-bare-name",
+  "src": "note",
+  "text": "- handoff-other-owner-bare-name: the drop check reads the repo names of this repo's owner (`repo_names`, `names_a_repo` in `hooks/reread_check.py`), so a `#N` on a line that names a repo of another owner by its bare name (a vendor library) is not kept by it, and a merged local PR of the same number frees the id. Claude rarely writes another owner's repo name in a handoff. Decision `precompact-handoff`, rule 4 (drop proofs). Seen: 2026-12-02 x1",
+  "paths_on_main": [
+   "hooks/reread_check.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "hold-notice-skips-keep-waiting",
+  "src": "note",
+  "text": "- hold-notice-skips-keep-waiting: 20:08 CST Nov 30, 2026, PR 4119 (audit-hold) review nit F4. hooks/reread_check.py:601 calls closed_by_notice without keep_waiting (hooks/stall_watch.py:984 takes it); a notice that says the agent's background work still runs reads gone. Decision `precompact-handoff`, item 16. Seen: 2026-11-30 x1",
+  "paths_on_main": [
+   "hooks/reread_check.py",
+   "hooks/stall_watch.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "rewrite-keeps-read-mark-no-case",
+  "src": "note",
+  "text": "- rewrite-keeps-read-mark-no-case: 20:08 CST Nov 30, 2026, PR 4119 (audit-hold) review nit F2. hooks/reread_check.py:754-756 (rewrite_check keeps the read mark on re-stamp) has no case, though item 16 claims it. Decision `precompact-handoff`, item 16. Seen: 2026-11-30 x1",
+  "paths_on_main": [
+   "hooks/reread_check.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "rm-prompt-docstring-exit-zero",
+  "src": "note",
+  "text": "- rm-prompt-docstring-exit-zero: PR 4262 (agent MCP prompt hook, head cd8ef714d, merged or not), fix verifier F7: the module docstring of hooks/rm_prompt_answer.py says \"Any error gives no output and exit 0\". That is false for the import-failure refusal of an agent MCP prompt. Seen: 2026-12-03 x1",
+  "paths_on_main": [
+   "hooks/rm_prompt_answer.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L259",
+  "src": "old",
+  "text": "- ruling-home-isabs-unproven: the absolute home: refusal in value_resolves is unmeasured on Linux, possibly redundant (hooks/ruling_home.py) Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [
+   "hooks/ruling_home.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "windows-fixture-git-timeout",
+  "src": "note",
+  "text": "- windows-fixture-git-timeout: Lane windows-fixture-git-timeout handed in #3345. Leftover notes, the coordinator's pick (undoable): the hook's own 10 s GIT_TIMEOUT (hooks/ruling_home.py:84) is still on the case's path; three sibling helpers keep their own limits (test_waiting_export.py:94, test_sendmessage_state.py:731, test_mail.py:233); no Windows git-time table (one log only). Coordinator's answer to the lane: no lane for the 10 s bound unless the case flakes again; no owner item; step time-pinned-tests-go covers the siblings. A note until a flake costs work.",
+  "paths_on_main": [
+   "hooks/ruling_home.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L272",
+  "src": "old",
+  "text": "- sendmessage-wording-judge-clip: the wording judge sees only the first 4000 characters of a plain message (MESSAGE_MAX), so a breach after them is not judged; unmeasured (hooks/sendmessage_state.py) Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "hooks/sendmessage_state.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L273",
+  "src": "old",
+  "text": "- sendmessage-wording-judge-always: the SendMessage wording judge makes a model call on every send, and one under an override too; the busy judge removes none (hooks/sendmessage_state.py) Fix: none \u2014 owner decides. Until: 2026-11-20",
+  "paths_on_main": [
+   "hooks/sendmessage_state.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L480",
+  "src": "old",
+  "text": "- sendmessage-judge-blind-recvs: The busy-state layer reads an agent id, a uds: address, main and * as unseen and allows. only the wording judge covers them (hooks/sendmessage_state.py, mods/session-board/hooks/lib.mjs). Decision: agent-model-cap Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [
+   "hooks/sendmessage_state.py",
+   "mods/session-board/hooks/lib.mjs"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

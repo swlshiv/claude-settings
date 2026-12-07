@@ -1,0 +1,32 @@
+[
+ {
+  "id": "ste-push-chain-refuse-rate",
+  "final": "delete",
+  "reason": "Main has no ste-lint-at-push decision (git log -S empty) and lint/guard_log_report.py calls it the removed STE guard; the refusal rated here is gone."
+ },
+ {
+  "id": "step-dup-live-untagged-allows",
+  "final": "keep",
+  "reason": "Narrowing text gone, but guard_merge.py step_dup_hit sees only cs-step tagged live carriers; an untagged live lane still allows a second start."
+ },
+ {
+  "id": "L484",
+  "final": "delete",
+  "reason": "guard.py role_model_rank takes highest family (opus-sonnet = opus); role_model_check l.2721 ranks reviewers; opus_without_grant refuses opus substring."
+ },
+ {
+  "id": "step-runs-skip-python-pin",
+  "final": "keep",
+  "reason": "bin/ci-job:1776 'if lint:' alone sets values[PYTHON_DIR]; line 984 applies it only when set. A --step run stays unpinned."
+ },
+ {
+  "id": "L486",
+  "final": "keep",
+  "reason": "hooks/guard_rule9.py:192 SCRIPT_ESCAPES maps only n t r v f b 0 and newline; x0a and u000a stay undecoded."
+ },
+ {
+  "id": "L482",
+  "final": "keep",
+  "reason": "shared_names.py BRIEF_MARKERS: line-start rows need ^[ \t]*round; first-line row reads line 1 only. '- Round 2 of 3' later matches nothing."
+ }
+]

@@ -1,0 +1,14 @@
+[
+{"id":"retire-test-extras-spacing","verdict":"keep","evidence":"main lint/test_check_debt_retire.py:45 still reads `EXTRAS ={`; ruff.toml:8 select = [\"F\",\"E9\"] so no linter flags it."},
+{"id":"retire-test-node-test-comment","verdict":"keep","evidence":"main lint/test_check_debt_retire.py:36 and :591 still say `node --test`; lint/check_debt_retire.py:42 INTERPRETERS maps .mjs to [\"node\"], plain node."},
+{"id":"glossary-no-odd-marker-case","verdict":"keep","evidence":"main lint/test_check_glossary.py concept cases (lines ~608-690) have no unpaired-marker case; only 'odd named file' at 501 (a different thing)."},
+{"id":"list-lines-order-without-lines","verdict":"keep","evidence":"main docs/decisions/lists-one-line-per-item.md:48 says only 'more than 8 entries on one line'; lint/test_check_list_lines.py:14,22 still pins sort refusal 'not sorted' for crowded lists."},
+{"id":"L658","verdict":"keep","evidence":"main lint/test_check_shared_resources.py has no dotted-owner green case (only me/home, home, me/home.git red at :110). Note says rare and harmless."},
+{"id":"L1865","verdict":"unsure","evidence":"main lint/check_silent_undo.py:95-97 says no reader sets Unknown.problems now (octopus gave them up), so note's 'only Octopus carries' is stale; gap itself looks wider. Not confirmed."},
+{"id":"shard-named-tests-skip-shard","verdict":"keep","evidence":"main testing/shards.py:39-46 shard_loader overrides loadTestsFromModule and prints 'tests run in this shard'; no test in lint or testing pins that text; CI shards via env only (checks.yml:377-400)."},
+{"id":"undo-remedy-pins-substring","verdict":"keep","evidence":"main lint/test_check_silent_undo.py:2764, 2771, 2784 in DropsLinesHint (line 2547) assertIn only 'last paragraph of the PR body'."},
+{"id":"L2240","verdict":"keep","evidence":"main lint/test_checks_step_scope.py docstring line 29 and split_join_names (~line 720) state pathlib / and f-string joins are not read, a stated limit; design limit stands."},
+{"id":"L2244","verdict":"keep","evidence":"main lint/test_checks_step_scope.py still says 'the guard' for a test at :565, :1045, :1551 and bare 'step' about 250 times; checks.yml:1141 comment uses 'A step below'."},
+{"id":"scope-test-linux-by-name","verdict":"keep","evidence":"main lint/test_checks_step_scope.py:71 LINUX_SUITE_JOBS is a hard-coded name tuple; :1477-1482 only checks each listed job is ubuntu, not that every ubuntu job is listed."},
+{"id":"scope-windows-control-any","verdict":"keep","evidence":"main lint/test_checks_step_scope.py:1503-1510 test_the_windows_steps_stay_outside... asserts any(eval_if(...) for st in flagged) per Windows job."}
+]

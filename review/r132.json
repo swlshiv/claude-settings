@@ -1,0 +1,98 @@
+[
+ {
+  "id": "cdvar-command-text-redundant",
+  "src": "note",
+  "text": "- cdvar-command-text-redundant: (#2379) _command_text looks redundant since 847 (mutant `R=B; R=A cd \"$R\"` still green).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "cdvar-glob-cd-stays",
+  "src": "note",
+  "text": "- cdvar-glob-cd-stays: (#2379) `R=<dir>/h*; cd $R` under failed_cd_stays reads \"stays\" where bash goes to the match (same on main).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "chain-with-and-not-semicolon",
+  "src": "note",
+  "text": "- chain-with-and-not-semicolon: A command chained with `;` posted review findings as a stray comment on PR 4075 (comment 7256943868) after a failed `--review-record`. Chain with `&&`. Seen: 2026-11-29 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1465",
+  "src": "old",
+  "text": "- check-empty-design-data: `export_page.py --check` against a page whose `designData` holds none of an item's mockups prints `checks pass`, since a design the page does not hold passes (decision page-item-design). It takes a writer mistake: passing the template, not the `--write` output (review round 2 of lane page-check-at-publish). Decision: page-check-at-export.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1043",
+  "src": "old",
+  "text": "- check-ruling-kind-judge-conflict: check_ruling_kind and the prose judge give conflicting verdicts on a second Kind line. The judge required a Kind line under a new ruling section; the lint fails on two. The judge also refused folding the section under the ruling with one Kind line kept (2026-11-01 21:40 CST). Decision: test-practices, PR 1028. Fix: none \u2014 owner decides. Until: 2026-11-25",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "check-staged-copy-carried",
+  "src": "note",
+  "text": "- check-staged-copy-carried: Coordinator 21:18 CST Nov 12: #2878 (the --check-staged copy) is carried by lane old-drafts-to-handin after #2825.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "check-tail-scope",
+  "src": "note",
+  "text": "- check-tail-scope: (on #1803) `ste-changed origin/main | tail && git commit` still passes, because check-tail reads only `lint/*.py` scripts. Not a regression from main.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1467",
+  "src": "old",
+  "text": "- check-task-pictures: check_designs.mjs runs `pictureProblem` for any item kind, while the page calls it only for decisions (page.html `problem`). So a task item with a bad picture is held at export; the guard already refused it at write on main. Decision: page-check-at-export.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2183",
+  "src": "old",
+  "text": "- check-timeout-nested-read: `out=$(merge --lane-lint 7)`, `bash -c` and `sh -c` forms are not judged, the same limit as check-tail (check-tail-no-nested-read). Also unpinned by tests: an unloadable merge tool, and a float, bool or string timeout.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L732",
+  "src": "old",
+  "text": "- checkout-at-raw-origin: `checkout_at` reads the raw origin URL, so an alias origin such as `gh:owner/repo` with insteadOf no longer matches in a piped local install, which then fetches the tarball (install.sh checkout_at). Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "child-branch-protection-set",
+  "src": "note",
+  "text": "- child-branch-protection-set: Owner 21:44 CST Nov 12 (retrospective relay): branch protection is already set on all child repos (project-ops step 6).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "child-record-branches-set",
+  "src": "note",
+  "text": "- child-record-branches-set: Triage 21:46 CST Nov 12: record branches. joyous already has roadmap at b49c5b8 (scaffold, Nov 8). ios-adblock roadmap was pushed by triage at c0fe3f9 (project-ops skeleton, item 2 a). The tiers in each claude.ai project (project-ops step 4) are the owner's. Expect asks from mailaudit, banchi and q_max.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

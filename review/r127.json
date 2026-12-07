@@ -1,0 +1,98 @@
+[
+ {
+  "id": "L2249",
+  "src": "old",
+  "text": "- awaiting-check-page-gap-reads-clean: the same check reads any thread after a cut line as the next page. It compares neither the cursor nor the first header's thread count with the thread blocks, so a dropped middle page reads clean. Cheap close: compare that count with the unique thread count. Found in lane writer-lists-awaiting-threads, review round 3. Decision: roles-findings-are-debts-or-notes.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "746b-not-waiting-on-3152",
+  "src": "note",
+  "text": "- 746b-not-waiting-on-3152: 15:35 CST Nov 13, correction (lane session_013NEJL3KFBPuQT45U4xo8mE, 15:41 by its clock; checked on GitHub, not by triage): 746 b does NOT wait on \"#3152 act 3\". #3152 landed only the design doc; act 3 is PR #2889, merged 15:08 CST Nov 13 (adds breaking_line, which names the breaking merge and its PR). What 746 b still needs, not built: a check that compares the lane's changed files with the breaking commit's files and lets a non-overlapping lane merge. The lane fixes the decision text (#3268) the same way. Main moved (#3049, #2993 landed) and conflicted with both drafts (#3267, #3268); the lane is merging main into both, so their heads change.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "backlog-item-605-v4",
+  "src": "note",
+  "text": "- backlog-item-605-v4: pr-backlog-clear 15:35 CST Nov 12: Coordinator 15:32 CST Nov 12: item 605 v3 option a would have overturned ruling close-replaced-at-open (owner Nov 9 21:27 CST), under which the lane closed 12 PRs (#1678 #1917 #1974 #2317 #1843 #1554 #1479 #1718 #2520 #1952 #1799 #1382). Item 605 v4 (15:34 CST) keeps that ruling: a closes on main, recorded drop, or open replacement, and reopens one whose replacement closed unmerged. Lane holds other closes.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "backlog-items-712-717",
+  "src": "note",
+  "text": "- backlog-items-712-717: 11:31 CST Nov 13: owner questions posted (items 712 to 717, no past ruling settles them) and stood pick 711 (runner 10 is the one closer). Close hold (coordinator 11:25 CST): 35 closes by an agent were reopened 11:30 CST; nothing closes until the ledger is final (step bulk-close-needs-ledger). Ruling lane-lint-read-only-no-label filed from #1561: #2871 as built is ruled out.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "bare-git-reset-q-passes",
+  "src": "note",
+  "text": "- bare-git-reset-q-passes: A lint clash builder ran a bare `git reset -q` in its own worktree with a clean tree. Nothing was lost (a mixed reset to HEAD only unstages), and the guard let it through. Not a debt: no work can be lost by that form.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L893",
+  "src": "old",
+  "text": "- bare-verdict-double-beat: in a bare `verdict x` background job each heartbeat shows twice in the output (stderr from LOG, and the beat relay); cost one extra line per heartbeat; kept because verdict keeps its stderr line on purpose. Decision: stall-watch. Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "bash-apply-wrote-tests",
+  "src": "note",
+  "text": "- bash-apply-wrote-tests: builder-bash-test-write 14:37 CST Nov 12: Evidence (lane timing-tests #2933, through coordinator 14:36 CST Nov 12): a builder wrote test files through git apply before guard builder-test-edit refused it.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "batch-drop-empties-batch",
+  "src": "note",
+  "text": "- batch-drop-empties-batch: (#2378 fix-lane round 3, sonnet) merge.py L4209/L4303/L4463 print a `--batch-drop` that empties the batch (the next refusal names the way out); L4231 comment is stale; the `--blame` route needs a completed failed Actions run, which a draft batch lacks unless one is dispatched.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "batch-freeze-low-notes",
+  "src": "note",
+  "text": "- batch-freeze-low-notes: stacked-check wording points the wrong way (\"#A holds a commit of #B\" for a lane forked from an older commit of a left-out lane); real Host create_pr, set_body, batch_pr, open_prs and to_draft have no test (FakeHost only); create_pr defaults draft=False (the one caller passes True; a True default keeps draft-until-reviewed by construction); to_draft runs before the merges, so a lane that no longer merges leaves the PR draft and a re-lint runs for nothing; a non-ready rebuild of a ready batch prints \"built: PR #N ready\" from stale info; holds() and --ready's rebuild can run `git fetch --unshallow` in the runner checkout (Host.holds_head is the REST read, but the test host lacks it); a squash-merged batch is refused \"not a running batch\" with a vague message; docstrings say \"batch branch\" and \"integration pull request\" (glossary: integration branch, integration PR).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1974",
+  "src": "old",
+  "text": "- batch-head-no-glossary-row: `batch head` has no `GLOSSARY.md` row, and the lanes-run-no-full-ci-job record uses it as a plain phrase. Fix: the owner decides whether to add a row (owner call); until then the phrase stays plain.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "batch-label-setter-missing",
+  "src": "note",
+  "text": "- batch-label-setter-missing: no code writes the `batch` label, so an integration PR with no record reads `none`, red, until someone labels it by hand. The ruling's setter (`merge --lane-lint <pr> --integration`, coordinator 13:54 CST Nov 7) is not built. Found in review round 3 of lane pr-state-is-on-the-pr. Decision: pr-ledger.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1975",
+  "src": "old",
+  "text": "- batch-lint-mutate-reruns: the integration PR's `merge --lane-lint <integration PR number>` repeats the mutation test run that the lane hand-off lints already ran, once per batch that touches a mutation test file. Fix: a rule for what marks a batch head, such as a frozen-block PR, then skip when the lane PASS comments cover it. Decision: lanes-run-no-full-ci-job.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

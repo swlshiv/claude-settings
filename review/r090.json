@@ -1,0 +1,122 @@
+[
+ {
+  "id": "L1844",
+  "src": "old",
+  "text": "- refusal-raised-different-act: a different act refused by the same tool with identical reason text passes after a raise, since the key is the tool and the reason (lint/report_guard.py `pending_refusals`). Unmeasured. Decision: refusals-reach-the-owner (a refused tool call reaches the owner).",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1849",
+  "src": "old",
+  "text": "- review-unparsed-two-ci-lines: a record with the CI line twice and text after the first one is refused as unparsed with no CI-line cause. The cause check reads the last CI line (lint/report_guard.py `_text_after_ci_line`). Decision: pr-review-record. Fix: none \u2014 Claude does not write two CI lines, and the refusal still names the re-post. Until: 2026-11-21",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1850",
+  "src": "old",
+  "text": "- review-unparsed-bad-kind-and-note: a record with a bad Kind line and a note after the CI line names only the CI-line cause (lint/report_guard.py `review_record_problem`). Decision: pr-review-record. Fix: none \u2014 re-posting through merge regenerates the whole body, so the remedy still works. Until: 2026-11-21",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1851",
+  "src": "old",
+  "text": "- review-remedy-omits-fix-check-net-value: the refusal remedies for a missing and an unparsed review record omit merge's optional `--fix-check` and `--net-value`. A lane re-posting a record with a Fix check line must find them in `merge --help` (lint/report_guard.py REVIEW_NO_RECORD, REVIEW_UNPARSED). Decision: pr-review-record. Fix: none \u2014 the lane that writes a Fix check line knows the flag, and the remedy still names the command. Until: 2026-11-21",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1881",
+  "src": "old",
+  "text": "- cannot-claim-git-merge-run-route: the claim-backing record says a run of `git merge` is that act. On #2058, \"I can't run git merge.\" gives no claim. The `git merge` arm of `CANNOT_RUN_ROUTE_RE` (lint/report_guard.py) matches, but `CANNOT_TEXT_ROUTE_RE` reads only `git push`, so the run names no act and that arm does nothing. Applies once PR #2058 lands. Fix: make the record say what the code does, or let `CANNOT_TEXT_ROUTE_RE` read `git merge`. Until: 2026-11-21. Decision: claims-carry-backing.",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2275",
+  "src": "old",
+  "text": "- guard-reads-newest-record-only: `lint/report_guard.py` reads only the newest review record on a pull request. Its live-state read passes no earlier records, so a roundless record's design walk back sees none. For a roundless PASS over an earlier design FAIL, the guard reads done where `merge --reviewed` reads open. Found in PR 3367 (review policy as data). Decision: pr-review-record (the review record rules).",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L509",
+  "src": "old",
+  "text": "- report-on-empty-turn-unchecked: The report guard returns early when nothing landed, so rule reports-no-report-when-nothing-landed has no check. Where: lint/report_guard.py. Decision: claude-md-shrink Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L510",
+  "src": "old",
+  "text": "- slug-cite-gloss-unchecked: The report guard checks only D<n> ids for a gloss, so a bare slug cite breaks speak-cite-id-plus-gloss unseen. Where: lint/report_guard.py. Decision: claude-md-shrink Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L634",
+  "src": "old",
+  "text": "- pick-guard-drive-letters: a drive name such as \"the A: drive and the B: drive\" in an Input Needed item reads as two lettered options (lint/report_guard.py OPTION_INLINE_RE). Decision: decisions-reach-a-clickable-pick. Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L635",
+  "src": "old",
+  "text": "- pick-guard-way-word: a plain ask with an inline numbered list and the word \"way\", \"option\" or \"choose\", such as \"Is there a way to run 1. tests 2. lint?\", reads as a pick (lint/report_guard.py PICK_WORD_RE). Decision: decisions-reach-a-clickable-pick. Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L770",
+  "src": "old",
+  "text": "- report-guard-model-name-next: lint/report_guard.py flags an agent named only under Next as a Done item with no model, even as \"(builder sonnet)\". It fired 4 times in lane handoff-no-copied-lists, all false alarms. Decision: none.",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L933",
+  "src": "old",
+  "text": "- report-guard-head-omits-pr: BLOCK_REASON says \"commit, push, or merge\" and leaves out an opened PR, a revert, an update-branch and a file delete, which the guard also checks (lint/report_guard.py). Found in PR #966 round 3.",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

@@ -1,0 +1,5 @@
+[
+{"id":"L342","final":"keep","reason":"hold-unsafe-after-round-3.md l.40 guard list names only tools/disallowedTools frontmatter and permissions; env caps and model:/effort: still omitted."},
+{"id":"L840","final":"keep","reason":"hooks/guard_merge.py trust_card_hit (l.3239-3241) swallows Exception with pass and returns the tool name; no cause logged."},
+{"id":"train-bullet-three-names","final":"keep","reason":"session-tiers.md l.118-122 still mix 'Dry rounds', 'Fold checks' and 'seconds-long checks'; no single name picked."}
+]

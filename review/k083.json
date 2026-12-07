@@ -1,0 +1,5 @@
+[
+ {"id":"L2099","final":"keep","reason":"Rechecked probe_words on main: finish('words',lines,'in shape',0) prints no scope; diff vs whole-tree split via NoBase still there."},
+ {"id":"L631","final":"keep","reason":"Rechecked PW_FILE on main (line 752): only `\.devcontainer/[^/]+` is matched; a root .devcontainer.json is not."},
+ {"id":"L742","final":"keep","reason":"Rechecked on main: tick() runs per unit in probe_words and in check_glossary name loop (lines 239-246) only; WORDS_DEADLINE=300 at line 183."}
+]

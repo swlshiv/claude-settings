@@ -1,0 +1,134 @@
+[
+ {
+  "id": "uncited-load-brake-busy-line",
+  "src": "note",
+  "text": "- uncited-load-brake-busy-line: `docs/decisions/machine-load-brake.md` line 10 (Busy) states its thresholds, its Agent, Task and Workflow refusal rules, and the 2026-10-22 owner choice with no file or test cite. Source: prose judge at the merge of PR 4247 (load-brake-cpu-home), Dec 4. Not a debt: the gap is the missing cite, and no wrong value is known. Seen: 2026-12-04 x1",
+  "paths_on_main": [
+   "docs/decisions/machine-load-brake.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "uncited-retire-decision-line-15",
+  "src": "note",
+  "text": "- uncited-retire-decision-line-15: PR 4239 (records page pushed before the debt-retire check), prose judge: line 15 of the debt-retire decision (docs/decisions/debt-close-runs-retire.md) is unbacked. It describes push-before-ready-check and Retire-run behavior and cites no text that backs it. Seen: 2026-12-03 x1",
+  "paths_on_main": [
+   "docs/decisions/debt-close-runs-retire.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "waits-read-grows-with-draft-age",
+  "src": "note",
+  "text": "- waits-read-grows-with-draft-age: the Waits on: read (merge/merge.py, its docstring) reads repo comments since the oldest open draft with a row was created, so its cost grows with that draft's age, not with the draft count. Measured once at 05:12 CST Dec 2: 53 pages, 5293 comments, 34 s (docs/decisions/pr-ledger.md, Cost). That Cost note weighed one read per open draft, about 70 calls, and chose the repo read. The floor is the draft's created date, which a label write leaves alone; a label write bumps updated_at (GitHub behaviour, not checked here), which does not move the floor. At 53 pages in 20 days, a linear extrapolation reaches PAGE_CEILING (500 pages) at about 190 days of draft age, about six months, not a few months. Seen: 2026-12-02 x1",
+  "paths_on_main": [
+   "docs/decisions/pr-ledger.md",
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1407",
+  "src": "old",
+  "text": "- wait-ended-reads-answered: an item whose wait ended reads as answered until the writer's next wake runs `stale_pages.py --items` (docs/design/page-item-waits-notes.md section 5). Decision: page-stale-publish. Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "docs/design/page-item-waits-notes.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L736",
+  "src": "old",
+  "text": "- waiting-page-gutter-cancel-keyboard-untested: no test covers the keyboard-click pass (`detail === 0`) of the picture's scrollbar-press cancel; removing it leaves the suite green (skills/waiting-page/page.html optPic). Spec: docs/design/c204-sizes.md item 4 Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "docs/design/c204-sizes.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L737",
+  "src": "old",
+  "text": "- waiting-page-gutter-cancel-script-click: a left scrollbar press with no click keeps the cancel armed. Then a scripted or assistive-tech click with `detail` > 0 and no pointerdown is swallowed; a mouse or touch cannot make one (skills/waiting-page/page.html optPic). Spec: docs/design/c204-sizes.md item 4 Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [
+   "docs/design/c204-sizes.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1651",
+  "src": "old",
+  "text": "- stale010-subfolder-relative-cite: STALE010 and STALE001 resolve a cite from the repo root, while STALE003 also tries the doc's folder. A doc-relative cite such as `(sub/x.py foo)` in `hooks/README.md` passes when its first folder is no top folder, whether or not `hooks/sub/x.py` exists. The false alarm is the other half. A doc-relative cite into a tracked top folder fails STALE010, such as `(hooks/x.py f)` in `docs/guide.md` where only `docs/hooks/x.py` exists (lint/stale_cites.py `in_tracked_top`). This repo had 0 doc-relative cites on 2026-11-08. Round 2 of #1893 and round 1 of #2063. Decision: record-cites-live-code (claims about code cite live code names). Fix: none \u2014 this repo had no doc-relative cites on 2026-11-08, so the gap is rare here. Until: 2026-11-21. <!-- ste-disable-line STALE010 -->",
+  "paths_on_main": [
+   "lint/stale_cites.py"
+  ],
+  "paths_missing": [
+   "docs/guide.md",
+   "docs/hooks/x.py",
+   "hooks/README.md",
+   "hooks/sub/x.py",
+   "hooks/x.py",
+   "sub/x.py"
+  ],
+  "first_pass": "keep"
+ },
+ {
+  "id": "fan-code-lint-1-notes",
+  "src": "note",
+  "text": "- fan-code-lint-1-notes: Notes from lane fan-code-lint-1: a moved block plus a rename reads as a possible later step; three nits on #2734 (decision line 22 attribution, the wording of note lane-undo-net-zero-blocked, decision line 90); docs/plans/debate-model-tiers.md:32 still says Opus for a close read; worktree agent-aa8c3317974c1e202 is left dirty in that lane's container.",
+  "paths_on_main": [
+   "docs/plans/debate-model-tiers.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1105",
+  "src": "old",
+  "text": "- shell-named-file-header: `_INTERPRETER_FIRST` reads a file or folder named like a shell (`cat > start.sh <<'EOF'`, `docs/sh/x.md`) as a shell header, so the body stays in view. Where: hooks/guard_core.py. Decision: env-file-stays-unread (no session reads or writes an env file's contents; a quoted heredoc body is text). Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "hooks/guard_core.py"
+  ],
+  "paths_missing": [
+   "docs/sh/x.md"
+  ],
+  "first_pass": "keep"
+ },
+ {
+  "id": "todo-two-kinds-of-undo",
+  "src": "note",
+  "text": "- todo-two-kinds-of-undo: docs/todo.md line 20 says the silent-undo check reads two kinds of undo. The check now has four reads (#2289).",
+  "paths_on_main": [
+   "docs/todo.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "mac-postgres-installed-22-03",
+  "src": "note",
+  "text": "- mac-postgres-installed-22-03: Owner ran the Mac Postgres install 22:03 CST Nov 12 (item 354 closed): Postgres 17 + pgvector on port 5432 (Postgres 16 stopped, data kept); harness/local-postgres.sh printed Ready; database agent_q created. Left: npm run setup:db; verify:browser needs VERIFY_DATABASE_URL on a second Postgres with no working data (.env.example shows port 5433), which the harness refuses to install on a laptop by design. The item's command assumed ~/q_max; the owner's clone is elsewhere, so a Mac command must not hard-code that path.",
+  "paths_on_main": [],
+  "paths_missing": [
+   "harness/local-postgres.sh"
+  ],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1165",
+  "src": "old",
+  "text": "- t7-box-map-no-run: `harness/tests/t7_box_map.py` matches the tN regex but has no `run()`, so it reads crash (hooks/mutate_guard.py). Decision: mutation-report-scores-suites. Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "hooks/mutate_guard.py"
+  ],
+  "paths_missing": [
+   "harness/tests/t7_box_map.py"
+  ],
+  "first_pass": "unsure"
+ }
+]

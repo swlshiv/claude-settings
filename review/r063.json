@@ -1,0 +1,125 @@
+[
+ {
+  "id": "L1096",
+  "src": "old",
+  "text": "- report-guard-shared-names-eager: lint/report_guard.py imports shared_names eagerly (:152), so a broken install missing hooks/shared_names.py skips the Stop check (fail open). install.sh lands hooks flat, so only a broken install hits it. Fix: none \u2014 rare and harmless (only a broken install that lacks the hooks file hits it; install.sh lands hooks flat). Until 2026-11-21.",
+  "paths_on_main": [
+   "hooks/shared_names.py",
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1743",
+  "src": "old",
+  "text": "- fixcheck-mutant-in-process: in-process brief-marker cases (hooks/test_guard.py) read the repo's hooks/shared_names.py, not the mutated copy, so only subprocess cases kill a mutant on a shared row. Decision: agent-model-cap.",
+  "paths_on_main": [
+   "hooks/shared_names.py",
+   "hooks/test_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "boot-check-pr-4248-gaps",
+  "src": "note",
+  "text": "- boot-check-pr-4248-gaps: PR 4248 (the boot check, merge fd16b6998): the hung-bootstatus timeout (90 s) has no test, and the suite says it needs an environment seam. The two-display retry hardcodes `--display=1` (hooks/sim_boot_record.py:131). bin/shoot:291 has the same plain screenshot call, which exits 22 on a two-display device. Decision: sim-boot-is-verified (the boot check's decision); its line 7 states the bootstatus and screenshot check, the retry with `--display=1`, and the shutdown and boot reboot, with no cite to code or a test. Seen: 2026-12-03 x1",
+  "paths_on_main": [
+   "hooks/sim_boot_record.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "action-ref-repeats-pin-ref",
+  "src": "note",
+  "text": "- action-ref-repeats-pin-ref: In PR 4243 (the @stable-only pin lint), `ACTION_REF` in `lint/all_jobs_passed_rules.py` repeats `PIN_REF` in `hooks/stale_install.py`. Both are `stable`. The lint's copy states no reason for the repeat, so it breaks the one-home rule (`building-one-home-per-capability`). Decision `all-jobs-passed-pins-stable` names the lint as its home. Seen: 2026-12-03 x1",
+  "paths_on_main": [
+   "hooks/stale_install.py",
+   "lint/all_jobs_passed_rules.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "stale-install-built-bc0b812",
+  "src": "note",
+  "text": "- stale-install-built-bc0b812: cloud-hooks-stale-copy 17:03 CST Nov 12: Coordinator 17:01 CST Nov 12: lane built hooks/stale_install.py at bc0b812ec (on each cloud turn, reinstalls settings when origin moves); asked to open its draft PR and hand it in. Lane filed debts reinstall-no-backoff and session-start-reads-main, plus 9 notes. Possible false alarm: the frozen-path guard refused one mutant proof on a scratch-copy seam (unreproduced).",
+  "paths_on_main": [
+   "hooks/stale_install.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L295",
+  "src": "old",
+  "text": "- stall-closes-on-quoted-notice: a tool_result that quotes a task notification closes a job still running (hooks/stall_watch.py) Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [
+   "hooks/stall_watch.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L429",
+  "src": "old",
+  "text": "- ci-wait-late-green-older-head: a late green verdict for an older head closes a newer wait, since the ready call carries no sha (hooks/stall_watch.py open_ci_wait). Decision: ci-wait-reads-run-status",
+  "paths_on_main": [
+   "hooks/stall_watch.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L431",
+  "src": "old",
+  "text": "- ci-wait-failed-ready-opens: a failed ready call (a cloud 403) still opens a wait, since the ready result is not read (hooks/stall_watch.py ci_events). Decision: ci-wait-reads-run-status",
+  "paths_on_main": [
+   "hooks/stall_watch.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L432",
+  "src": "old",
+  "text": "- ci-wait-wrapped-forms-unread: `(gh pr ready 5)`, `env X=1 gh pr ready 5` and `bash -c '...'` open no wait, and the same wrapped merge or close closes none (hooks/stall_watch.py shell_calls). Decision: ci-wait-reads-run-status",
+  "paths_on_main": [
+   "hooks/stall_watch.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L433",
+  "src": "old",
+  "text": "- ci-wait-stop-hook-active-passes: stop_hook_active lets the next Stop through after one block, so a session can end with the wait still open (hooks/stall_watch.py). Decision: ci-wait-reads-run-status",
+  "paths_on_main": [
+   "hooks/stall_watch.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L434",
+  "src": "old",
+  "text": "- ci-wait-ui-merge-closes-nothing: a merge made in the GitHub UI closes no wait, so the Stop blocks until a verdict or a check-in (hooks/stall_watch.py open_ci_wait). Decision: ci-wait-reads-run-status",
+  "paths_on_main": [
+   "hooks/stall_watch.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L436",
+  "src": "old",
+  "text": "- ci-wait-bare-closed-by-other-pr: a wait from a bare `gh pr ready` closes on a merge or close of any PR, so a merge of a different PR or of a branch closes it (hooks/stall_watch.py open_ci_wait). Decision: ci-wait-reads-run-status",
+  "paths_on_main": [
+   "hooks/stall_watch.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

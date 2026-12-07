@@ -1,0 +1,11 @@
+[
+{"id":"L1986","final":"delete","reason":"origin/stable exists (rev-parse ok); decision stable-fallback-warn says install_from_main.sh merged 2026-11-13; WARN fires only when stable is missing."},
+{"id":"stack-lane-retired-push-skip","final":"delete","reason":"actions/push-skip and decision push-skip-on-proven-tree on main; no plan or step names either retired session id; only notes mention them."},
+{"id":"stale-draft-pass-never-closes","final":"delete","reason":"build.py stale-draft row only lists; merge.py sweep says it never closes a PR; stalled-steps.md gives closing to triage. Refutation found nothing."},
+{"id":"L1962","final":"delete","reason":"decision stale-install-cost (2026-11-23) has local sessions run stale_install.py every prompt on purpose; settings.json line 450 has no remote gate by design."},
+{"id":"stale-pin-exit-3-pick","final":"delete","reason":"ci-job: --lint sets pin note, --step drift exits 3 reads FAIL; --pinned uses local ste-changed (no .git hole); merge.py never sees 3 from ci-job. All parts hold."},
+{"id":"stale-reinstall-old-installer","final":"delete","reason":"stale_install.py add_seen marks the head before reinstall_lines, so a head's refresh runs once; later prompts print stale_line and run nothing."},
+{"id":"L2000","final":"keep","reason":"lint/test_stable_workflow.py job_concurrency asserts only a non-None key; no check of group stable or cancel-in-progress. Still true."},
+{"id":"L516","final":"keep","reason":"decision stale-safe-force-push.md table line 16 allows --force-with-lease=<ref>:<sha> alone off the default branch; design still accepts it."},
+{"id":"spsm-symlink-follow","final":"keep","reason":"session_start.sh ~747 guard is [ -f ] and [ -w ] (follow symlinks); line 763 mv -f replaces a symlink. Still true."}
+]

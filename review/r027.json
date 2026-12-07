@@ -1,0 +1,129 @@
+[
+ {
+  "id": "L2121",
+  "src": "old",
+  "text": "- merge-unkeyed-edit-reads-lost: A one-sided edit to an unkeyed top-level statement (call, loop, with, if) reads as `lost` whichever side the result keeps. The reason, that a parent's test case is missing, does not fit, and the cost is a test-author route (hooks/guard.py `merge_test_issue`, `_edit_dropped`). Found in round 3 review of lane r31-builder-test-conflicts (restart plan R31: a builder resolves a test merge conflict). Decision: roles-findings-are-debts-or-notes (each finding is a debt or a note).",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2127",
+  "src": "old",
+  "text": "- merge-shell-write-refused-mid-merge: The shell write check still refuses `sed -i` and `cp` onto a conflicted test path during a merge, so the builder must use Edit or Write (hooks/guard.py `builder_shell_test_hit`). Found in round 3 review of lane r31-builder-test-conflicts (restart plan R31: a builder resolves a test merge conflict). Decision: roles-findings-are-debts-or-notes (each finding is a debt or a note).",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2180",
+  "src": "old",
+  "text": "- macos-scan-blind-spots: the macOS-slice scan in hooks/test_guard.py reads If and IfExp arms only. A Return-form platform hold (hooks/mail.py `return sys.platform in HELD_PLATFORMS`, dormant) and janitor/sweep.py xcrun simctl calls (reached from hooks/guard.py, outside the scan's hooks/ reach) are unseen. No gap today. Found in the R61 review of #3021, filed here with the nightly drop. Decision: roles-findings-are-debts-or-notes.",
+  "paths_on_main": [
+   "hooks/guard.py",
+   "hooks/mail.py",
+   "hooks/test_guard.py",
+   "janitor/sweep.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2186",
+  "src": "old",
+  "text": "- start-session-comment-near-3331: PR 3381's SESSION_TOOL comment edit in hooks/guard.py sits one line from a hunk in combine PR 3331, which is dirty against main; whether the two conflict as text is unknown.",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L221",
+  "src": "old",
+  "text": "- pointer-edit-override-note: the header table and comment in hooks/guard.py for pointer-edit say an override lifts a direct pointer path and that a config-dir spelling of a pointer file is never lifted. With a live-pin or main-mirror pointer, is_frozen makes every file never lifted, and a config-dir spelling outside the frozen dirs is liftable. No case builds a pin or mirror pointer or tests an override against pointer-edit. Fix: reword the comment, and add a pin case and an override case. Decision: pointer-edit (a write into the pointer checkout is refused)",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2242",
+  "src": "old",
+  "text": "- step-scope-audit-no-child-processes: the audit hook that backs the `hooks/guard.py` allowance watched opens made inside a suite's own process, not those of a child it starts, so \"no scoped suite opens skills/impeccable/SKILL.md\" is measured for 83 suites. It is not proven. (PR 3408)",
+  "paths_on_main": [
+   "hooks/guard.py",
+   "skills/impeccable/SKILL.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L226",
+  "src": "old",
+  "text": "- printf-quote-walk-bandaid: walk_quotes reads a quote inside $( ) as the outer string's own; discards_output cuts and rereads to cover it (hooks/guard_core.py, hooks/guard.py) Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "hooks/guard.py",
+   "hooks/guard_core.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L26",
+  "src": "old",
+  "text": "- builder-patch-format-unread: `patch tests/x.py < d.diff`, `git checkout --theirs tests/x`, `ruff format tests/` and `black .` are not refused for a builder (hooks/guard.py builder_shell_test_hit) Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [
+   "tests/x.py"
+  ],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L274",
+  "src": "old",
+  "text": "- shell-config-disable-unrefused: a shell write that adds a test-disabling line to test config, such as `echo \"addopts = --deselect x\" >> pytest.ini`, is not refused, though the Edit path refuses it (hooks/guard.py builder_shell_test_hit) Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L292",
+  "src": "old",
+  "text": "- split-comment-shapes-unmeasured: the comment rule is unmeasured against every quoting shape a real shell accepts (hooks/guard.py split_segments) Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L39",
+  "src": "old",
+  "text": "- cite-by-id-skips-merge-subject: the cite-by-id rule does not read a gh pr merge subject; the lane-by-slug rule does (hooks/guard.py)",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L394",
+  "src": "old",
+  "text": "- builders-octopus-merge-conflict: a hand-committed merge of more than two parents is not judged: the state reads as unread, logs role-diff-unread, and is allowed (hooks/guard.py own_changes). Decision: builders-cannot-edit-tests Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

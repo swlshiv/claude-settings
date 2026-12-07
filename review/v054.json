@@ -1,0 +1,14 @@
+[
+ {"id":"call-judge-no-blanket-own-row","verdict":"keep","evidence":"main hooks/test_call_judge.py:615,617,618,725-727,983-985: session rows use bound_once; ONCE rows only for agent calls (expect False). hooks/override.py:1614 still has `and agent_id`."},
+ {"id":"landed-reach-check-gaps","verdict":"keep","evidence":"main lint/test_check_landed_dirs.py:412 reaches_sibling and :455 LinkedReachTests still exist; no sign of the listed gaps being closed in that scan."},
+ {"id":"leftover-regex-not-tied","verdict":"keep","evidence":"main janitor/sweep.py:2169-2171 LEFTOVER_TEMP_PATTERNS hardcodes the name; hooks/mutate_guard.py:5919 mkdtemp(prefix=\"mutate_guard_%d-\"); test_sweep.py builds names by hand, imports no mutate_guard prefix."},
+ {"id":"mutate-deps-folders-leak","verdict":"keep","evidence":"main hooks/mutate_guard.py:4518,4585,4693 still call mkdtemp(prefix=\"mutate_deps_\") with no pid; sweep patterns match only mutate_guard_<pid>- and run folders."},
+ {"id":"mutate-guard-branch-comment","verdict":"keep","evidence":"main hooks/mutate_guard.py:186 still reads \"on this branch a hard reset is denied in every tree\" (moved from :179-180)."},
+ {"id":"never-raise-row-dropped","verdict":"keep","evidence":"main .github/stamp.json readyChecks (lines 10-30) has no never-raise row; checks.yml:1332 runs hooks/test_checks_never_raise.py in CI as before."},
+ {"id":"prod-prefix-tripwire-substring","verdict":"keep","evidence":"main hooks/test_mutate_shared.py:514-519 still asserts PROD_WORK_PREFIX in inspect.getsource(mutate_guard.main); prefix made at hooks/mutate_guard.py:5919."},
+ {"id":"protected-path-no-mutants","verdict":"keep","evidence":"main hooks/mutate_guard.py has no reference to hooks/test_guard_protected.py (git grep empty), so its cases kill no mutant."},
+ {"id":"red-run-no-git-tests-for","verdict":"keep","evidence":"main hooks/mutate_guard.py:5187 _tracked_files still runs `git ls-files`; called at :5473,:5516; bin/red-run:4 says the copy has no .git (manifest is read by tracked_tree, not here)."},
+ {"id":"red-run-tap-as-crash","verdict":"keep","evidence":"main bin/red-run:132 prints CLASSIFIERS[\"fail_line\"]=classify_run (hooks/mutate_shared.py:~846), which returns crash with no FAIL line; classify_node_tap is :856."},
+ {"id":"rule-audit-cite-homes-unpicked","verdict":"unsure","evidence":"FOLDER_SCAN_SUITES no longer in main (git grep empty), so item 3 moved or is fixed; I could not find how lane lint picks suites now to check items 1 and 2."},
+ {"id":"sighting-nine-guard-exempt","verdict":"keep","evidence":"main hooks/mutate_guard.py:4282 GUARD_MODULE_EXEMPT exists as cited; the note is a process lesson with no fix found, nothing to show it moot."}
+]

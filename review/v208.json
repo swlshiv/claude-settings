@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L866",
+  "verdict": "keep",
+  "evidence": "janitor/test_sweep.py test_a_lock_wait_that_gives_up_loses_no_row: holder keeps lock 5 s; Windows runs real msvcrt (LOCK_MARK_PRELUDE_NT), POSIX stand-in only (LOCK_GIVE_UP_PRELUDE)."
+ },
+ {
+  "id": "L760",
+  "verdict": "keep",
+  "evidence": "checks.yml job checks-windows-rest still timeout-minutes 60, no mitigation; cause is runner-side, nothing on main shows it fixed. Unmeasured, as the note says."
+ },
+ {
+  "id": "windows-archive-plan",
+  "verdict": "keep",
+  "evidence": "origin/ledger/sim-manager still live (c2cfc5c, Dec 6) beside origin/archive/ledger-sim-manager (811a724, Dec 5); docs/decisions/gripe-loop.md still names ledger/sim-manager. Port not done."
+ },
+ {
+  "id": "L1944",
+  "verdict": "unsure",
+  "evidence": "checks.yml L3077: owner 21:19 Nov 24 put only a Windows slice (step at L3120) on PRs over R62; guard-2/-3 skip pull_request. Note's 'since R62 all run' and 'slice removed' are false."
+ },
+ {
+  "id": "windows-lint-m1-suites",
+  "verdict": "keep",
+  "evidence": "docs/debts/windows-lane-lint-cannot-pass.md on main still says a Windows lane lint cannot PASS (is_lane_lint_author, merge/merge.py); note cites it. Fresh suite counts unmeasured."
+ },
+ {
+  "id": "withdrawal-missed-r18",
+  "verdict": "delete",
+  "evidence": "lint/ruled_store.py superseder_of finds newest later-'at' entry whose supersedes names the ruling; hooks/sendmessage_state.py past_ruling_hit reads supersedes. Gap closed."
+ },
+ {
+  "id": "wording-commit-no-assert-change",
+  "verdict": "unsure",
+  "evidence": "Blocked: PR 4135 diff is not on main to read. agents/test-author.md has no rule on wording commits; one sighting, no stated defect."
+ },
+ {
+  "id": "L2254",
+  "verdict": "keep",
+  "evidence": "docs/decisions/when-a-worktree-may-be-removed.md L148 reworded and cites rulings, but daily-job line still says 'covers every repo' with no sweep:false opt-out (janitor/sweep.py L255)."
+ },
+ {
+  "id": "worktree-guard-brace-false-alarm",
+  "verdict": "unsure",
+  "evidence": "Probe: hooks/guard.py allowed a heredoc to scratchpad holding '{ a: 1, b: 2 }' (hand-made-worktree denied a real worktree add). Original incident command unknown, so unproven."
+ },
+ {
+  "id": "L1333",
+  "verdict": "keep",
+  "evidence": "hooks/guard.py L3878 worktree-home still refuses; docs/decisions/an-agent-outside-its-home-tree-must-stop.md has no child-clone case. Refuser still unidentified; rare and harmless."
+ },
+ {
+  "id": "L539",
+  "verdict": "keep",
+  "evidence": "hooks/git_reads.py dirty_paths_are_pushed_copies: '?? ' lines return False and _worktree_entries returns False on a link, so a link still counts as work."
+ },
+ {
+  "id": "worktree-tool-dir-lane-start",
+  "verdict": "delete",
+  "evidence": "Lane-start time log with no finding; decision slug agent-worktree-add-in-tool-dir has no file on main (only docs/notes cite it); lane started Nov 12."
+ }
+]

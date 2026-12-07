@@ -1,0 +1,4 @@
+[
+ {"id": "L1798", "final": "keep", "keeper": "", "reason": "Quoted disable forms (if: 'false', continue-on-error: 'true') are a different gap from letter case; not the same finding."},
+ {"id": "L1802", "final": "keep", "keeper": "", "reason": "Case-sensitivity of WORKFLOW_DISABLE_STEP (True/False) is a different gap from quoting; not the same finding."}
+]

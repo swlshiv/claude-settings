@@ -1,0 +1,98 @@
+[
+ {
+  "id": "L1285",
+  "src": "old",
+  "text": "- verdict-argv-value-match: `test_argv` (bin/verdict) matches any argv token, values included. `xcodebuild -scheme test build` reads as a test run, and `swift test --filter list` reads as no run. Rare names. Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L375",
+  "src": "old",
+  "text": "- verdict-log-truncation: a child that truncates verdict's log then writes more can hide a marker; no known runner does this; upgrade is a pipe verdict owns Decision: none Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1287",
+  "src": "old",
+  "text": "- verdict-marker-prefixed: a test success marker after `\\r`, a timestamp or a `sed` prefix is not at a line start, so `verdict` does not mark it. Same family as debt verdict-rewritten-xcode-output. Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "verdict-node-indent-false-alarm",
+  "src": "note",
+  "text": "- verdict-node-indent-false-alarm: After PR 4041 (the verdict summary fix), `bin/verdict` NODE_FAIL allows up to 64 spaces before `#` or `\u2139`, so a coloured spec summary matches once colour codes become spaces. An indented prose line `# fail 2 ...` in a non-node run's output reads FAIL too. Real node runs print their summary last, so none trips it. A prefix bound to the colour-code width would close it. Seen: 2026-11-28 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "verdict-prune-reused-temp-log",
+  "src": "note",
+  "text": "- verdict-prune-reused-temp-log: a caller that reuses a VERDICT_LOG named verdict-*.log inside the temp folder can lose it to another run's prune once it is 1 day idle (bin/verdict prune). Decision: none Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1288",
+  "src": "old",
+  "text": "- verdict-sgr-in-count: EXEC (bin/verdict) reads raw text, so a colour code inside a count line with a marker reads FAIL. Forced colour only. Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1087",
+  "src": "old",
+  "text": "- verdict-skip-other-runners: TAP `# skip`, go `--- SKIP:`, mocha `pending` and cargo `ignored` read PASS in `bin/verdict`; no runner in the repos uses them. Plan row S8. Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1088",
+  "src": "old",
+  "text": "- verdict-skip-stray-text: any exit-0 output that reads `N skipped` or `skipped=N`, such as a sync log, shows SKIP. Display only; the exit code is unchanged. Plan row S8. Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1286",
+  "src": "old",
+  "text": "- verdict-swift-version: `swift test --version` is not in SWIFT_INFO (bin/verdict), so it reads FAIL \"no test count\". Rare in normal work. Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "verdict-unknown-on-exit-zero",
+  "src": "note",
+  "text": "- verdict-unknown-on-exit-zero: Possible false green, unmeasured: `verdict` printed PASS for a check that exited 0 with an UNKNOWN line on shallow history, after a test-author ran `fetch --unshallow` in the shared clone. If verdict reads only exit codes, an UNKNOWN on exit 0 reads green. Source: the #1099 lane.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1671",
+  "src": "old",
+  "text": "- verdict-zero-unittest-pass: bin/verdict reads no unittest \"Ran N tests\" count, so a run by path of a TestCase file with no __main__ block reads PASS with zero tests run. No such test file exists now (bin/verdict). Decision: none",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1406",
+  "src": "old",
+  "text": "- wait-badge-outside-answered-untested: no case pins \"Answered, Sent\" on an item answered by its wait outside the Answered section, such as one grouped with an open mate (skills/waiting-page/page.html buildCard). Decision: none yet. Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

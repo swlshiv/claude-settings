@@ -1,0 +1,98 @@
+[
+ {
+  "id": "extensionless-script-exit-2",
+  "src": "note",
+  "text": "- extensionless-script-exit-2: unknown-read-one-rule 15:06 CST Nov 12: Coordinator pick 15:05 CST Nov 12 (lane fan-code-check-cost-pins): #2683's round-3 regression (deleting an extensionless script makes the comment-narration check exit 2; main exits 0) is fixed on #2683 before merge, red first plus a fix verifier, not a debt. Settled by rules verification-cry-wolf-guard-is-spent and roles-review-cap-three (a small fix to a round's finding gets a fix verifier); no page item. Runner 10 holds #2683.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "facts-fact-word-false-alarm",
+  "src": "note",
+  "text": "- facts-fact-word-false-alarm: `Fact: the sky is blue.` in a record with no State exits 1 as a label gap. No such line in the 232 real records. Decision: facts-line-checks-state. Fix: none until seen. Seen: 2026-11-17 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "facts-live-read-unproven",
+  "src": "note",
+  "text": "- facts-live-read-unproven: the live GitHub read in `probe_facts` ran in no test against GitHub itself, only a local stub. Decision: facts-line-checks-state. Seen: 2026-11-17 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "family-hit-lift-skips-rest",
+  "src": "note",
+  "text": "- family-hit-lift-skips-rest: (#3983) an owner override that lifts a family hit ends the check at once, so later families and the tool tail rules of `judge` do not run for that call; never-lifted acts stay refused. Seen: 2026-11-25 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "fan-code-decisions-notes",
+  "src": "note",
+  "text": "- fan-code-decisions-notes: Lane fan-code-decisions final report: handed #2782, #2788, #2787, #2795, #2808 (stacked on #2795); closed as carried #2053, #2754, #1343, #1599, #1823, #2760, #1963. Close after merge: #1835 by #2808. stale011-note-to-debt waits on #2196. Notes kept until their code lands on main (coordinator 11:35 CST Nov 12): SIM_LEASE_MAX leftovers in sim tests; ruling-skip false alarm on the link word \"in\" and its escape forms; stall-watch marker write OSError says \"kept 7 days\", an orphan marker, serial-only tests, the ci-job unshallow window. Landed by #2823: the label filter flag (note mutate-guard-no-label-filter).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "fan-code-guard-2-notes",
+  "src": "note",
+  "text": "- fan-code-guard-2-notes: Notes from lane fan-code-guard-2, kept until their code lands on main: slug-rule-substring-trips (the slug rule matches substrings, e.g. digit and legit trip it; unmeasured against Claude Code's own check); lint-slot-windows-release (Windows release-after-close of the lint slot unverified). Landed by #2823 (lane outbox-notes-land): branch-fd-skips-delete-subject, update-ref-d-unread, ps-call-operator-detached-launch (now debt ps-call-operator-detached; reproduce first).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "fan-code-guard-3-report",
+  "src": "note",
+  "text": "- fan-code-guard-3-report: Lane fan-code-guard-3: debt lane-model-row-lift-pin filed by the lane (the lane-model check passes when the lane row is unreadable). Step local-folder-for-owner-acts skipped (needs the owner's computer); its lane field cleared. After merge, close as replaced: #1872 by #2724, #1369 by #2775, #1906 by #2789, #1543 and #1627 with the Windows-slice work (#2773). #1516 waits: #2735 and #2794 both carry it.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "fan-code-unmapped-notes",
+  "src": "note",
+  "text": "- fan-code-unmapped-notes: Notes from lane fan-code-unmapped: #2687 the value-compare test pins only the absent-path flag. #2704 cover-fragment-ignores-measured and unclosed-quote wording. #2711 a trailing `;` flag token goes unreported; limit (g) wording. #2725 a comment line above the next header counts as an owned section; a manifest rename is refused; no mutant for the whole-file clause; testdata:gen refused; pyproject dotted tables are not owned.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "fan-code-workflows-nits",
+  "src": "note",
+  "text": "- fan-code-workflows-nits: Nits, block nothing: #2875 Cost text (\"one append\", \"at least one\"); #2920 duplicate GITHUB_STEP_SUMMARY sentence in no-merge-onto-red-main.md and the Retire line should read !cancelled().",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "fan-prose-page",
+  "src": "note",
+  "text": "- fan-prose-page: Lane fan-prose-waiting-page (coordinator 10:40 CST Nov 12): ask-phase-out closed as on main (#2792 ships only its regression pins); page-feedback-to-template slice 1 on main (6ecef6957c), the rest waits for other repos' outboxes, ready with no lane. Note checkout-theirs-guard: a guard against `git checkout --theirs`, no incident named; a debt after a real case. The owner may name a fix for note past-ruling-debt-is-ruling.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "fan-prose-unmapped-1-split",
+  "src": "note",
+  "text": "- fan-prose-unmapped-1-split: Lane fan-prose-unmapped-1 (coordinator 11:50 CST Nov 12): #2667 (step close-replaced-at-open), #2678 (step cloud-branch-delete) and #2729 (dead-pr-waits part b) at batch runner 10. cloud-artifactdata-allow already on main (#2608 through #2610). craft-book waits on the shivpedia count.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "fan-prose-unmapped-3-asks",
+  "src": "note",
+  "text": "- fan-prose-unmapped-3-asks: Lane fan-prose-unmapped-3 asks, notes only (the lane is archived; post only if a lane needs the answer): (1) a GLOSSARY row for `Keep:` needs the owner's grant; (2) owner check of page item 165's scope; (3) lost-login line once per session or every Stop (note streak-line-repeats-every-stop).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

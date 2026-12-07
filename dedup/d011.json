@@ -1,0 +1,6 @@
+[
+ {"id":"L688","final":"keep","keeper":"","reason":"Distinct: filler-word window after/before gives false and missed duo-order on specific sentences."},
+ {"id":"L689","final":"keep","keeper":"","reason":"Distinct: missing test case for leading 'Before the header' mutant; not a behaviour finding like the others."},
+ {"id":"L690","final":"keep","keeper":"","reason":"Distinct: clause-boundary false alarms on 'Then, after' and 'before the folded Duo, then the unfolded Duo'."},
+ {"id":"L691","final":"keep","keeper":"","reason":"Distinct: 'before' outside the word window gives no duo-order (missed case)."}
+]

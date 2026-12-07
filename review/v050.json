@@ -1,0 +1,14 @@
+[
+{"id":"L5","verdict":"keep","evidence":"docs/decisions/mutation-report-scores-suites.md row 'guard_wsl.py (same engine)' still reads UNKNOWN; hooks/mutate_guard.py:4289 REPORT_GOLD still points at guard_wsl.py. Cause not measured here."},
+{"id":"mutate-wsl-no-suite","verdict":"keep","evidence":"hooks/mutate_guard.py: GUARD_MODULE_FAMILIES (line 4214) has no hooks/guard_wsl.py row; only REPORT_GOLD (4289) names it, so --changed (5481-5487) gets no family."},
+{"id":"cloud-allow-literal-hat-names","verdict":"keep","evidence":"merge/cloud_allow.json lists the hat names as literals; hooks/lease.py:63-64 still define BATCH_HAT, STANDING_HATS; merge/test_merge.py:22305 class CloudAllow exists."},
+{"id":"glossary-lease-terms-missing","verdict":"keep","evidence":"GLOSSARY.md line 59 has one lease row ('The triage lease is one kind'); no row for standing lease, an act's lease or an act's record."},
+{"id":"lease-ctrl-break-no-console","verdict":"keep","evidence":"hooks/_nowindow.py:130-137 share_console only skips the flag when _has_console(); hooks/lease.py:492-496 forward() still swallows OSError silently."},
+{"id":"lease-docstring-files","verdict":"keep","evidence":"hooks/lease.py line 44 docstring still ends 'No timer, no process left running, no other file written.' while the Cost paragraph lists git fetch and commit-tree."},
+{"id":"lease-host-is-hostname","verdict":"keep","evidence":"hooks/lease.py:262-263 _host() returns only _line(socket.gethostname())."},
+{"id":"lease-repo-dir-defaults-to-cwd","verdict":"keep","evidence":"hooks/lease.py:580 p.add_argument('--repo-dir', default=os.getcwd()) still in main()."},
+{"id":"lease-standin-windows-ci-only","verdict":"keep","evidence":"hooks/lease.py:442-460 STAND_IN_CODE has the nt branch (msvcrt) and line 476 uses CREATE_NEW_PROCESS_GROUP; local Windows run unmeasured."},
+{"id":"lease-unreaped-run-reads-alive","verdict":"keep","evidence":"hooks/lease.py:236-241 non-nt _pid_alive uses os.kill(pid, 0) with no zombie check."},
+{"id":"L213","verdict":"keep","evidence":"File is mods/plain-diff/hooks/lib.mjs (not missing): SECRET_BODY KEY rule names only API_KEY|SECRET|PASSWORD|PASSWD|TOKEN, so ENCRYPTION_KEY= passes; isSecretPath is name-only."},
+{"id":"L214","verdict":"keep","evidence":"mods/plain-diff/hooks/lib.mjs SECRET_BODY last rule: value class [A-Za-z0-9/+_=-]{8,300} has no dot, needs 8+ chars, and skips all-digit values."}
+]

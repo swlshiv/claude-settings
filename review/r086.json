@@ -1,0 +1,123 @@
+[
+ {
+  "id": "L1758",
+  "src": "old",
+  "text": "- default-branch-read-cost-untested: no test pins the stated cost of lint/layout.py `_default_branch_extras` (at most two reads of the default branch, none when the checkout has its own extras file), as rule outcomes-mechanize-rules asks. Decision: cross-repo-question-checked.",
+  "paths_on_main": [
+   "lint/layout.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L656",
+  "src": "old",
+  "text": "- shared-owner-git-case: the owner check rejects a trailing \".git\" in lower case only, so \"me/x.GIT\" passes (lint/layout.py shared_resources) Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "lint/layout.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L657",
+  "src": "old",
+  "text": "- shared-name-padding: a name with padding (\" a\" beside \"a\") counts as unique (lint/layout.py shared_resources) Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [
+   "lint/layout.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L910",
+  "src": "old",
+  "text": "- layout-repeat-unnormalised-path: `lint/layout.py` `kinds()` compares a repeated kind's path with `strip(\"/\")` only, so an extras path such as `\"docs//map\"` gets the both-paths message instead of the delete remedy. It is still refused. Decision: one-layout-every-repo. Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [
+   "lint/layout.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1504",
+  "src": "old",
+  "text": "- prove-judge-dup-line-last-wins: a duplicate line entry in a reply keeps the last verdict (lint/prove_route_judge.py; merge/merge.py readable_verdicts shares it). Decision: claims-carry-backing (the claim-backing record). Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [
+   "lint/prove_route_judge.py",
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1505",
+  "src": "old",
+  "text": "- prove-judge-span-overlap: a single-line row and a span row that start on the same line, in the same file and rev, share one judged text: the text of the row listed last (lint/prove_route_judge.py:84). Decision: claims-carry-backing (the claim-backing record). Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [
+   "lint/prove_route_judge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1028",
+  "src": "old",
+  "text": "- answered-check-case: the ref, hash and path patterns match case, so a capitalised source reads as no source (lint/report_guard.py). Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1029",
+  "src": "old",
+  "text": "- answered-check-question-line: a line that ends in \"?\" is exempt whole, so a claim and a question on one line pass (lint/report_guard.py). Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1030",
+  "src": "old",
+  "text": "- answered-check-inline-fence: a line that starts with an inline triple-backtick span opens a fence; \"#2\" counts as a source; \"no-op\" counts as a negator (lint/report_guard.py). Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1031",
+  "src": "old",
+  "text": "- answered-check-silent-error: main() swallows an answered-check error with no stderr line (lint/report_guard.py).",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1033",
+  "src": "old",
+  "text": "- report-guard-quote-prefix-indented-code: QUOTE_PREFIX strips 3 spaces, so INDENTED_CODE (4 spaces) never matches; 4-space code with `?` costs one extra model call (lint/report_guard.py QUOTE_PREFIX, INDENTED_CODE). Decision: question-form. Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1034",
+  "src": "old",
+  "text": "- report-guard-ask-text-cuts-front: ASK_TEXT_MAX cuts from the front, so an Input Needed item above the last 6000 characters is not shown to the model (lint/report_guard.py ASK_TEXT_MAX). Decision: question-form. Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

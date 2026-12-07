@@ -1,0 +1,14 @@
+[
+{"id":"lane-and-dropped-count-untested","verdict":"keep","evidence":"combine_train.py integration_counts still uses len(set(lanes)|set(dropped)); test_combine_train.py dropped=[...] cases (l.1424,1457,1474) are all disjoint from lanes, so overlap is untested."},
+{"id":"L172","verdict":"keep","evidence":"install_from_main.sh move_pin: git worktree move $pin $pin-$old runs before point_at links $pin, so <clone>-live is absent in between; no test of it read. Expired Until, claim holds."},
+{"id":"L210","verdict":"keep","evidence":"install_from_main.sh move_pin: when can_link fails it calls switch_in_place (git switch --detach in $pin), in place with no link, so a live reader can see mixed files."},
+{"id":"L590","verdict":"keep","evidence":"install_from_main.sh prune_trees: a tree with tracked changes hits `continue` with no log, and is never removed; the old force-remove is gone."},
+{"id":"L592","verdict":"keep","evidence":"settings.json SessionStart command runs `bash merge/install_from_main.sh` from the clone dir $d, i.e. the clone's checked-out copy, not the pin's install.sh."},
+{"id":"pin-carry-cp-fail-old-path","verdict":"keep","evidence":"install_from_main.sh carry_saved_settings WARN says 'stays in $1' ($prev, canon of $pin before rename); move_pin then renames that dir to $pin-$old, so the named path is gone."},
+{"id":"saved-settings-copies-uncapped","verdict":"keep","evidence":"install_from_main.sh save_app_settings loops settings.json.bak, .bak.2, .bak.3... with no cap; carry_saved_settings copies every settings.json.bak* into the new tree."},
+{"id":"L1200","verdict":"keep","evidence":"launch.py itself takes argv[1] as checkout (fine), but hooks/guard_merge.py _merge_tool_call hands [checkout, N] to merge.build_parser, so repo_proof_hit reads it wrong and refuses. Path in note is imprecise."},
+{"id":"L1985","verdict":"keep","evidence":"merge/launch.py main(): a failed stable fetch sets ref='main' and runs origin/main with only a WARN; settings.json SessionStart still has the ls-remote nonzero handling the note describes."},
+{"id":"temp-leftover-merge-trees","verdict":"keep","evidence":"launch.py finally unlocks the merge-fresh tree before removing it; merge.py sweep_dead_trees (l.3807-3811) acts only on a locked tree, so an unlocked leftover is skipped."},
+{"id":"L1024","verdict":"keep","evidence":"merge.py lane_lint: `if target.isdigit()` reads the target as a PR number (host.pr), so an all-digit short sha is never linted as a sha; a missing PR refuses."},
+{"id":"L1025","verdict":"keep","evidence":"merge.py lane_head_and_base: re.fullmatch('[0-9a-fA-F]{7,64}') skips the branch fetch for hex-looking names, then rev-parse reads them as a commit; a branch cafe123 is read as a sha."}
+]

@@ -1,0 +1,123 @@
+[
+ {
+  "id": "failed-open-case-no-prefix",
+  "src": "note",
+  "text": "- failed-open-case-no-prefix: From PR 4264. The fail-open case in hooks/test_reply_judge.py (`case_model_failure_fails_open`) checks exit 0, empty stdout and one stderr line. It does not check the `reply judge failed open` prefix on that line. Decision `reply-judge-samples-never-refuses` holds the reply judge rules. Seen: 2026-12-04 x1",
+  "paths_on_main": [
+   "hooks/test_reply_judge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "stricter-than-spawned-names",
+  "src": "note",
+  "text": "- stricter-than-spawned-names: `started_only_claude` (hooks/test_reply_judge.py, lines 2397-2402) accepts only `claude`, `claude.exe` and `claude.cmd`, lowercased. At the Stop 1 and REST Stop 2 cost checks (lines 2410 and 2419), PR #4361 replaced `spawned_names`, which took the file stem and compared it case-sensitively. So `claude.bat`, `claude.sh` and `claude.` now fail where they passed, and `Claude.exe` and `CLAUDE.CMD` now pass where they were refused. The search Stop 2 check (line 2435) already lowercased, so it changed only for an empty argv. For an empty argv, main raised IndexError at all three sites, and the new check returns False. The stub's own check already lowercases (line 92). The reviewer found no real start that uses the dropped names. Found by PR #4361's round 1 review (claude-haiku-5-5, 2026-12-05) and the author's report. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "hooks/test_reply_judge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "stub-passes-unknown-claude-start",
+  "src": "note",
+  "text": "- stub-passes-unknown-claude-start: the child-process stub in hooks/test_reply_judge.py (`STUB_SOURCE`, built from `CLAUDE_NAMES` at line 79) sends any start whose program is not in `CLAUDE_NAMES` to the real `subprocess.run` (`_fake_run`, lines 95-97). So a wrong name set starts the real claude CLI inside a test. A mutant that drops `claude.exe` from `CLAUDE_NAMES` therefore cannot run safely. The fix would make the stub raise on an unrecognized start. A test-safety gap, not a debt. Found by PR #4361's round 1 review (claude-haiku-5-5, 2026-12-05) and the author's report. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "hooks/test_reply_judge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "rm-prompt-test-case-wording",
+  "src": "note",
+  "text": "- rm-prompt-test-case-wording: PR 4262 (agent MCP prompt hook, head cd8ef714d, merged or not), fix verifier F9: the case names and docstring in hooks/test_rm_prompt_answer.py use `denied`. The glossary term is refuse. The docstring's \"exit 1 ... imports sit outside its try\" is stale. Seen: 2026-12-03 x1",
+  "paths_on_main": [
+   "hooks/test_rm_prompt_answer.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L288",
+  "src": "old",
+  "text": "- smstate-answer-timeout-unrun: answer cases run with no reader timeout, so none uses the shipped value (hooks/test_sendmessage_state.py) Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "hooks/test_sendmessage_state.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L289",
+  "src": "old",
+  "text": "- smstate-hold-deadlock-skips: the hold case prints SKIP at the harness cap, so a real deadlock does not fail (hooks/test_sendmessage_state.py) Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "hooks/test_sendmessage_state.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L290",
+  "src": "old",
+  "text": "- smstate-hold-posix-unproven: no run shows the hold case red on POSIX with a hook that waits on the held pipe (hooks/test_sendmessage_state.py) Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "hooks/test_sendmessage_state.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L867",
+  "src": "old",
+  "text": "- sendmessage-state-skips-at-cap: hooks/test_sendmessage_state.py still skips (NOT-RUN) when a slow runner reaches its harness cap; the step's goal says never skipped. Decision: c95. Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "hooks/test_sendmessage_state.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "session-start-watchdog-load",
+  "src": "note",
+  "text": "- session-start-watchdog-load: hooks/test_session_start.py test_the_watchdog_sleep_is_gone_when_the_fetch_returns_first failed once under load, beside lint and test_guard: a sleep 7 outlived the hook. It passed alone, 105 of 105. A note until it fails in CI. Fix: wait on the child's exit, not a fixed sleep.",
+  "paths_on_main": [
+   "hooks/test_session_start.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "brief-header-names-unpinned",
+  "src": "note",
+  "text": "- brief-header-names-unpinned: The round-1 review of PR 4373 (red tests for BRIEF_FIELDS, the one home of a brief's header fields) found three gaps in the pins on header names. (a) The literal SECTIONS list was removed, and no test now pins \"Rulings\" as a heading, so a consistent rename of a field in BRIEF_FIELDS and in the brief template passes the brief suite (skills/project-ops/tests/test_brief_from_step.py). (b) The comment on BRIEF_ITEMS in hooks/test_shared_names.py says the template case pins the exact names, but that case only checks that the template's headings equal BRIEF_FIELDS. (c) The brief suite still hard-codes header names in several lookups (Task, Files, Report cap, Done-check), so the names are only partly not a literal copy. A rename there fails loudly, so it gives no false green. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "hooks/test_shared_names.py",
+   "skills/project-ops/tests/test_brief_from_step.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2197",
+  "src": "old",
+  "text": "- stall-cost-proxies: `CostTests` in hooks/test_stall_watch.py counts `job_state` reads, not `ps` starts, and checks the `--watch-pid` text, not watcher starts (test_the_rewritten_command_carries_one_watch_pid_flag_per_background_call). The class has no case for the per-log stat or the per-beat append. Decision: stall-watch.",
+  "paths_on_main": [
+   "hooks/test_stall_watch.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "tree-export-chain-names-windows",
+  "src": "note",
+  "text": "- tree-export-chain-names-windows: hooks/test_tree_export.py: the two chain cases, named `..._is_refused_by_name` (:184 and :188), assert no refusal on Windows. assert_chain_held (:166-173) takes that branch, because NTFS resolves `..` in a link target lexically and the export's own refusal never fires there. The names claim a refusal on every OS. From PR 4317 (tree-export-windows) round 1 review. Seen: 2026-12-04 x1",
+  "paths_on_main": [
+   "hooks/test_tree_export.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

@@ -1,0 +1,14 @@
+[
+{"id":"L2160","verdict":"delete-obsolete","evidence":"merge/merge.py: debt_check runs only in preview and pre_ready_rows (no lock); confirm skips it. extend_lock is called only before undo_check (3600 s); debt_check_lock_seconds has no caller."},
+{"id":"L2161","verdict":"keep","evidence":"merge/merge.py lint_check returns early when rollup_green, before lint_state reads any FAIL; lint_body posts only PASS. Open owner question stands."},
+{"id":"L2192","verdict":"keep","evidence":"merge/merge.py ~9922 `if not earlier` gate still there; merge/test_merge.py has replacement tests 7a-7c only, none with the PR's own earlier log plus Replaces and --fix-check."},
+{"id":"L2229","verdict":"keep","evidence":"merge/merge.py lane_lint (line 4897): digit target reads host.pr and builds the worktree with no print of PR title or head ref before the checks."},
+{"id":"L2264","verdict":"keep","evidence":"merge/merge.py add_worktree: mkdtemp then git with no try; drop_worktree runs git unlock/remove with no TimeoutExpired catch. Structure unchanged."},
+{"id":"L2278","verdict":"keep","evidence":"merge/merge.py revert_proven needs len(reverts)==1 from REVERT_OF_LINE (?m)^; merge commits are in the log walk. test_merge.py ~18076-18097 pins it. Rare, harmless."},
+{"id":"L2280","verdict":"keep","evidence":"merge/merge.py base_verdict returns (\"green\",\"\") on a lift with no say(); the lift_message trailers cover only reason flags (record_lift)."},
+{"id":"L2281","verdict":"unsure","evidence":"merge/merge.py pull_number_in_title also accepts (#N) squash titles, so a squash can lift if the PR head is in the clone; note says never. Whether head is fetched not checked."},
+{"id":"L2285","verdict":"keep","evidence":"merge/merge.py usage line 20, inside the --confirm entry, still reads \"Cost per draft-step ready ... lacks the default base's tip adds one merge commit\"; not reworded to --ready."},
+{"id":"L420","verdict":"keep","evidence":"merge/merge.py RATE_LADDER=(60,300,900) used by rate_wait (line 649); no measurement of the shared REST cap found on main."},
+{"id":"L423","verdict":"delete-obsolete","evidence":"merge/merge.py: Host.block (30 s pause) has no production caller, only tests; LOCK_TTL comment says confirm waits on no CI run. The 30 s merge-wait poll no longer runs."},
+{"id":"L451","verdict":"keep","evidence":"merge/merge.py ~7224-7251: rule-file line is a printed say() after the merge, not enforced; a gh pr merge never reaches it. Bold Done-line wording differs, substance holds."}
+]

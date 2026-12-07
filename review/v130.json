@@ -1,0 +1,14 @@
+[
+{"id":"L2137","verdict":"delete-obsolete","evidence":"docs/decisions/lane-brief-from-step.md:33 says brief_rulings is not on main (PR 3262 closed unmerged); grep finds it only in notes.md and that decision, which holds the limit (line 60)."},
+{"id":"L2136","verdict":"delete-obsolete","evidence":"brief_rulings code is not on main (lane-brief-from-step.md:33, PR 3262 closed unmerged); no code to hold the step-slug-only limit; the decision keeps the Part 2 limits."},
+{"id":"browser-spawn-reader-limits","verdict":"keep","evidence":"hooks/guard_browser.py:158 _statement_end loop has no length cap; render-browser-no-keychain.md:41 still says chromedriver/Edge/aliases are not seen, as the note says."},
+{"id":"L1421","verdict":"keep","evidence":"hooks/mutate_shared.py:1689 replay_profile calls replay_pr(**options) per part, so each part gets pr_budget; claude_settings profile at mutate_guard.py:4377."},
+{"id":"L521","verdict":"keep","evidence":"docs/debts/build-disk-guard.md still on main (guard not landed); docs/decisions/build-dirs-reaped-at-agent-end.md:11-12 says ending agent's tree keeps builds, later end reaps."},
+{"id":"L526","verdict":"keep","evidence":"decision build-dirs-reaped-at-agent-end.md exists; hook_cancelled/timedOut handling is absent in hooks/ (grep hits only test_stall_watch_stop.py), so the reopen triggers still stand."},
+{"id":"builder-bash-page-questions","verdict":"unsure","evidence":"Records a Nov 12 coordinator event (nothing filed); no main file shows the event or any live problem to check, so neither keep nor delete can be proved."},
+{"id":"L1275","verdict":"unsure","evidence":"Claim rests on guard.log (not on main) and 'briefs now say stop and report'; grep of agents/ and hooks/ finds no such brief text, only CLAUDE.md:61. Could not check."},
+{"id":"builder-module-write-gap","verdict":"keep","evidence":"hooks/guard_paths.py shell_written_test_rels reads redirect/tee/sed -i/cp only; no handling of writes via imported helper modules; no record covers excel-ui-kit/edhelp."},
+{"id":"builder-shell-write-slips-guard","verdict":"keep","evidence":"guard_paths.py builder_shell_test_hit (596) has no Set-Content/write_text form; 7e04144 not an ancestor of main but restart-plan.md:522-527 already puts R27 in 3.14."},
+{"id":"builder-stale-staged-test","verdict":"keep","evidence":"No hook or bin script on main handles a stale staged test file after a fetch (grep hooks bin empty); note is first sighting, a debt only after a second incident."},
+{"id":"L1155","verdict":"keep","evidence":"hooks/guard_paths.py repo_rel (line ~540) and builder_test_path (555) use os.path.normpath only; no realpath in the builder test-path check."}
+]

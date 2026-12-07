@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L114",
+  "verdict": "keep",
+  "evidence": "tests/guard/s35192-mask-script.py rm_var_slow_case still times 2000 $( spans with a 2.0 s wall-clock bound (time.monotonic); can fail on a busy runner."
+ },
+ {
+  "id": "L1332",
+  "verdict": "delete-obsolete",
+  "evidence": "tests/guard/s23264-builder-refuse.py (cases ~867, 1206, 1298) now pin a builder's clean merge of main bringing tests as allowed; builders-cannot-edit-tests.md keeps main's merged tests."
+ },
+ {
+  "id": "L1366",
+  "verdict": "keep",
+  "evidence": "hooks/test_guard.py:241 (load-brake family text) still says 'start calls' and 'the neutral load every other family's lane call meets'."
+ },
+ {
+  "id": "L1424",
+  "verdict": "keep",
+  "evidence": "hooks/mutate_guard.py tests_for_main adds hooks/test_guard.py when a guard section loads the module; s25539-page-stale.py copies stale_pages.py; no GUARD_MODULE_FAMILIES row."
+ },
+ {
+  "id": "L1542",
+  "verdict": "keep",
+  "evidence": "tests/guard/s15303-message-time-matches-clock.py has file_path cases only for valid local JSON and one str_replace on items.added; none for missing, non-JSON or relative path."
+ },
+ {
+  "id": "L1546",
+  "verdict": "delete-obsolete",
+  "evidence": "hooks/test_guard.py ~1270 uses printed_rule(reason) != case['rule'], exact match by default (GUARD_RULE_EXACT, line 268); substring match is gone."
+ },
+ {
+  "id": "L1687",
+  "verdict": "keep",
+  "evidence": "grep of tests/, hooks/, lint/, merge/ on main: pushRemote and pushDefault appear only in hooks/guard_push_delete.py:814; no case sets them."
+ },
+ {
+  "id": "L1709",
+  "verdict": "keep",
+  "evidence": "tests/guard/s02747-shared-tree.py RULING_RESET_FORMS agent-owned 'allow' rows (~1112) do not use silent=True, so an allow-and-note still passes."
+ },
+ {
+  "id": "L1725",
+  "verdict": "keep",
+  "evidence": "tests/guard/s30130-rule9.py lane-start-settings allow cases all use model='sonnet'; no lane-start case passes model opus."
+ },
+ {
+  "id": "L18",
+  "verdict": "keep",
+  "evidence": "tests/guard/s19834-ask-alone.py tail cases (254-283) hold only plain echo done, Write-Host done and an escaped quote; no quoted #, /* or lone apostrophe in a tail."
+ },
+ {
+  "id": "L1841",
+  "verdict": "keep",
+  "evidence": "hooks/test_guard.py:198 red-run family text still says 'the refusal names only commit and push'; hooks/guard_merge.py RED_RUN_BELOW_FIX names rebase."
+ },
+ {
+  "id": "L1924",
+  "verdict": "unsure",
+  "evidence": "No plumbing block or commit-tree cases on main (tests/guard, test_guard.py); branch role-guard-plumbing-bypass is not merged. Cannot tell if PR 2435 is open or dead."
+ }
+]

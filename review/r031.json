@@ -1,0 +1,131 @@
+[
+ {
+  "id": "brief-marker-sentence-dropped",
+  "src": "note",
+  "text": "- brief-marker-sentence-dropped: skills/project-ops/templates/brief.md lost the sentence \"A marker counts only alone at a line start of a real brief.\" to hold the filled-brief word limit. The guard reads the brief markers (hooks/guard.py `marker_scan`, hooks/shared_names.py `BRIEF_MARKERS`) but does not check that a marker stands alone. Fix: restore the sentence with an equal cut elsewhere.",
+  "paths_on_main": [
+   "hooks/guard.py",
+   "hooks/shared_names.py",
+   "skills/project-ops/templates/brief.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "cdvar-track-variables-perf",
+  "src": "note",
+  "text": "- cdvar-track-variables-perf: (#2379 cd-var-dir-unread round 3) _track_variables calls _variable_text, which re-resolves every known variable per plain assignment, cubic with the per-segment loop in hooks/guard.py: 100 `V=x;` segments take 2.9 s vs 0.56 s on main; 200 take 21 s vs about 0.2 s, near the 60 s hook timeout (under 40 unaffected). Hint: skip _variable_text when the value has no `$`. Debt if a long script hits it.",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "delete-glued-skips-cwd-compare",
+  "src": "note",
+  "text": "- delete-glued-skips-cwd-compare: `cd docs& rm -rf docs/..` passes the parent-delete rule. The glued `&` is cut, so `cd docs` is an earlier piece and `moved` is set; `shell_abs(target, None)` is then None, and the cwd compare is skipped (hooks/guard.py `judge_shell`, its delete texts, hooks/guard_push_delete.py `parent_delete_hit`, `_parent_target`). A spaced `&` is not cut, so that form keeps the compare. `echo $!` in the command clears only the detached-launch rule. On main, the `;` form passes the parent-delete rule for the same reason, but rm-after-cd denies it on both. The glued form with `$!` is allowed here and denied on main by destructive-delete; it needs a typed glued `&` plus `$!`, and rm refuses `..` itself. Decision: rm-path-wrapper Fix: none \u2014 owner decides. Until: 2026-11-23 Seen: 2026-11-17 x1",
+  "paths_on_main": [
+   "hooks/guard.py",
+   "hooks/guard_push_delete.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "guard-docstring-rule-order",
+  "src": "note",
+  "text": "- guard-docstring-rule-order: on main 422cbbdfe, the hooks/guard.py header docstring (lines ~106-115) lists the judge-only rules trust-card-in-build, lane-closes-after-records and lane-one-topic inside the shell rule list, ahead of judge_shell's draft-pr, records-page and conflict-markers, so the list is out of run order. Predates that lane. Second sighting: lane verdict-format-line (Nov 8 13:24 CST), out of judge() order.",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "guard-py-exempt-pick-failed",
+  "src": "note",
+  "text": "- guard-py-exempt-pick-failed: 09:03 CST Nov 13, lane: the family-row pick failed. With 30 suites, 0 of 10 mutants ran (445 s, n=3). With suites trimmed to 20 (branch mutation-tests-for-cost, 5b921eb8f), 1 of 10 ran, ending at the 300 s wall deadline. Suites timed alone total 905 s. Three suites (test_wrappers, test_report_guard_stamped, test_layout) cannot be used for guard.py by design (the report mutates an ast.unparse copy, which drops comments, and they assert on guard.py's own text). Triage pick 09:05 CST, replacing the 08:00 pick: add hooks/guard.py to GUARD_MODULE_EXEMPT (hooks/mutate_guard.py) with that reason, following main's precedent for guard_core.py; then measure the widened selector on one non-exempt file (3 runs) and rewrite the two decisions. Undo: the coordinator says split instead.",
+  "paths_on_main": [
+   "hooks/guard.py",
+   "hooks/mutate_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "pointer-edit-remedy-order",
+  "src": "note",
+  "text": "- pointer-edit-remedy-order: when the pointer checkout is the live pin or the main mirror, rule pointer-edit (hooks/guard.py ~5505-5510) refuses a write before frozen-path (~5727), so the reason says \"call EnterWorktree\" where main said \"edit the clone, open a PR\". Both refuse, so safety is unchanged, but a worktree made under the pin is still frozen (`_in_live_pin` walks parents), so the remedy sends the agent on a detour. No case builds a pin or mirror pointer, so the order is untested. Fix: skip pointer-edit when is_frozen(target), or move the rule after frozen-path.",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "prior-work-role-key-copy",
+  "src": "note",
+  "text": "- prior-work-role-key-copy: F8. `prior_work_agent_hit` (hooks/guard_merge.py line 4094) reads the role with its own `str(...).strip().lower()`. The brief's line 4053 is inside `_none_unbacked`, not the role read. `role_key` (hooks/guard.py line 2466) is, by its docstring, the one normaliser in that file, and guard_merge.py does not call it. The result is the same today: `role_key` maps an empty role to ROLE_DEFAULT, \"general-purpose\" (guard.py line 2083), which is not in BRIEF_CLAIM_ROLES (guard.py line 1629), so both paths skip it. The two copies drift if ROLE_DEFAULT ever joins the judged roles. Fix: call `role_key`, or name the copy as a second normaliser. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "hooks/guard.py",
+   "hooks/guard_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "protected-shell-hit-unwrapped",
+  "src": "note",
+  "text": "- protected-shell-hit-unwrapped: a crash in `protected_shell_hit` fails the guard open and skips every later Bash rule in every repo; `interpreter_write_hit` is wrapped, this call is not (hooks/guard.py, Bash rule 7a). Main's frozen scan has the same exposure. Decision: protected-path. Seen: 2026-11-18 x1",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "rg-read-cap-margin",
+  "src": "note",
+  "text": "- rg-read-cap-margin: lint/report_guard.py:175: the 64 KB read cap leaves about 34 KB over the stamp (byte ~30255 of hooks/guard.py). A stamp past the cap falls back to flat with no message, but test_rgs_red_stamp_and_folder_load_the_stamped_helper goes red first.",
+  "paths_on_main": [
+   "hooks/guard.py",
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "s08204-write-comment-stale",
+  "src": "note",
+  "text": "- s08204-write-comment-stale: the comment at tests/guard/s08204-write.py:521 is stale after PR 3807 (silent-write filter). Which words are stale is unverified. The comment names `grep -v` and a `sed` line delete, while hooks/guard.py:84 now says `awk` and `sed -n '/x/!p'` are not read. Seen: 2026-11-23 x1",
+  "paths_on_main": [
+   "hooks/guard.py",
+   "tests/guard/s08204-write.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "scratchpad-folder-skip-untested",
+  "src": "note",
+  "text": "- scratchpad-folder-skip-untested: the skip clause in `scratchpad_folder_hit` (hooks/guard.py, the shell-path folder check read before the run refusal) has no row. A run plus rm or cp of another agent's file must still refuse, and a run plus rm of the agent's own folder must refuse. Dropping the clause leaves 166 of 166 scratchpad-owner rows passing. hooks/mutate_guard.py has no mutant for the shell-path folder check; a hand mutant that removes it turns the 3 new run-and-folder rows red (tests/guard/s34371-scratchpad-owner.py). Decision: scratchpad-owner Fix: not built \u2014 add a row for the clause and a mutant for the check. Until: 2026-11-23 Seen: 2026-11-17 x1",
+  "paths_on_main": [
+   "hooks/guard.py",
+   "hooks/mutate_guard.py",
+   "tests/guard/s34371-scratchpad-owner.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "scratchpad-skip-before-stash",
+  "src": "note",
+  "text": "- scratchpad-skip-before-stash: hooks/guard.py line 5890 skips a segment (`continue`) for this session's own scratchpad before the stash refusals at lines 5917 and 5923. The position of the branch -D refusal is unverified. The review cited ~5719, and that line has moved. Seen: 2026-11-23 x1",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

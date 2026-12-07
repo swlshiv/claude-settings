@@ -1,0 +1,14 @@
+[
+{"id":"L328","verdict":"keep","evidence":"actions/ste-lint/run.sh:174-178 still matches `[[ \"$f\" == $pattern ]]` unquoted, so * crosses /. skills/x/y.md is only an example path."},
+{"id":"L582","verdict":"keep","evidence":"actions/ste-lint/test_action.py:154 copies os.environ minus STEP_ENV; no PYTHONSAFEPATH strip. run.sh:307 now uses script files, so a regress to python3 -c would hide under SAFEPATH."},
+{"id":"L752","verdict":"keep","evidence":"bin/ste-changed find_root is own-first then pointer; test_action.py scratch_clone builds one history (A,C,D), so install_case cannot tell the order apart."},
+{"id":"ste-fixture-windows-fails","verdict":"unsure","evidence":"The 4 named cases exist at test_action.py:838-840 and the control case. A full run on Windows hit my 400s limit with no output, so the failure is not confirmed."},
+{"id":"ste-shallow-lock-no-deepen-test","verdict":"keep","evidence":"run.sh:47,88,95 deepen_once callers unchanged; test_action.py lock cases (728-766, 1039) assert no `unshallow`; grep finds it only in a doc line (32)."},
+{"id":"ste-step-test-lost-unknown-line","verdict":"keep","evidence":"lint/test_stale_cites.py:886-899 asserts only `ste-lint: unknown`; actions/ste-lint/test_action.py:1156 still pins `stale-cites: unknown,`."},
+{"id":"L1458","verdict":"keep","evidence":"hooks/guard_paths.py:42 TEST_DIRS holds test, spec, testdata, testing; merge/merge.py:9370 and lint/check_python_floor.py:107 use is_test_rel. No such folders in git ls-tree."},
+{"id":"L1569","verdict":"keep","evidence":"agents/builder.md:39 still tells the builder to run `git merge --abort` and report; abort drops uncommitted resolutions by git's nature."},
+{"id":"builder-md-cites-layout-path","verdict":"keep","evidence":"agents/builder.md:21 still reads `section ux-variant-extends-home of docs/design/layout.md`, a path cite."},
+{"id":"builder-md-design-record-term","verdict":"keep","evidence":"agents/builder.md:21 still reads `The design record ux-house-rules`."},
+{"id":"L1236","verdict":"keep","evidence":"hooks/guard.py:7 SubagentStop judges builder, test-author, record-writer only; agents/designer.md:89 still orders commit and push before stop. No incident, so a note."},
+{"id":"uncited-designer-and-catalog","verdict":"unsure","evidence":"agents/designer.md:40 now cites decision browser-prompts-are-the-apps; the file or test cite gap there may be partly closed. docs/catalog.md row 39 cite status I could not settle."}
+]

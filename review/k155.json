@@ -1,0 +1,5 @@
+[
+{"id":"L1279","final":"keep","reason":"Checked origin/main: skills/waiting-page/stale_pages.py:328 def hub_clone() exists; GLOSSARY.md has no hub term. Note still true."},
+{"id":"hooks-stamp-local-untested","final":"keep","reason":"Checked origin/main: install.sh:1576 gates record_install on CLOUD=1; no test in hooks/test_install_src.sh asserts a local install writes no stamp."},
+{"id":"hooks-lag-shallow-count","final":"keep","reason":"Checked origin/main: hooks/session_start.sh ~562 prints rev-list --count as 'N commits behind' with no shallow check; grep shallow finds none."}
+]

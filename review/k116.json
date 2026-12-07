@@ -1,0 +1,9 @@
+[
+{"id":"item-671-settled-by-r18","final":"delete","reason":"settings.json:109 Relayed Grant now uses page_grant.py form; no 'Grant: \"' form or relay-grant-words guard on main; pending edit and doubt moot."},
+{"id":"ci-hygiene-ready-first-stale","final":"delete","reason":"merge.py:303,9272 lane_own_pr_refusal(marking_ready) lets a lane mark own draft ready; SKILL.md:180,203 'Run merge --ready first' now matches."},
+{"id":"mhct-docs-no-whole-ci","final":"keep","reason":"Overturned: SKILL.md:86 still says a lane never runs a whole CI job, operating-model.md:185 repeats; note's staleness claim not shown gone (only brief.md part is)."},
+{"id":"L1678","final":"delete","reason":"git grep of tested-by.test.mjs on main for T11aa, T11af, 16:38, re-pointed finds nothing; narrating comments gone."},
+{"id":"L2003","final":"keep","reason":"snippets.md:104 says the PUT sets bypass to Admin alone; protect.py:74,89 ruled_body forces bypass_actors [BYPASS]. Still true."},
+{"id":"L2167","final":"keep","reason":"SKILL.md:225 step 17 still says on PRs run a platform-specific test slice; checks.yml has shards, no PR slice. Still stale."},
+{"id":"ci-hygiene-step4-group-stale","final":"keep","reason":"SKILL.md step 4 still says own group per default-branch run; checks.yml:30 groups a push by github.ref (shared). Conflict remains."}
+]

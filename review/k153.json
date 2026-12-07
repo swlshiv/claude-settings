@@ -1,0 +1,7 @@
+[
+{"id":"L1680","final":"delete","reason":"Until passed. merge/merge.py l.1494-1499 pages by page=n via Link rel=next; pr-review-record.md l.57 binds --review-record to --head. Cause fixed."},
+{"id":"handoff-too-big-bash-redirect","final":"delete","reason":"guard_handoff.py handoff_shell_judge calls judge_handoff_write (too-big l.422); unknown redirect text is refused under handoff-shell-write. Gap closed."},
+{"id":"L1068","final":"keep","reason":"hooks/guard.py l.3846-3850 still refuses with handoff-unread until the handoff is read; hooks/test_guard.py l.231 covers it."},
+{"id":"hang-stop-internals-untested","final":"keep","reason":"lint/test_verdict.py calls only verdict.hang_check directly (l.560, 583); no direct hang_stop or alive call on the module."},
+{"id":"hang-stop-poll-loop","final":"keep","reason":"docs/decisions/hang-stop.md l.35 lists note hang-stop-poll-loop as Not built (open); bin/verdict has no idle-CPU rule for polling loops."}
+]

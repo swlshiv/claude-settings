@@ -1,0 +1,14 @@
+[
+{"id":"L349","verdict":"keep","evidence":"lint/test_windows_split.py:658-659 MIN_JOBS check on origin/main; grep finds no other 'need {MIN_JOBS}' or fewer-jobs case, so the branch is still unpinned."},
+{"id":"L678","verdict":"delete-obsolete","evidence":"test_windows_split.py:603 says all-jobs-passed is the one required check; lint/test_all_jobs_passed.py derives its needs from the file (so shoot job is covered offline); no status check is required."},
+{"id":"wake-step-drop-unpinned","verdict":"keep","evidence":"lint/workflow_steps.py:53,64 WAKE_STEP dropped in step_blocks; only test_windows_split.py:500 (mac jobs) and test_ci_job.py:1748 touch it; no test pins the drop on the real workflow."},
+{"id":"windows-split-quotes-ruling","verdict":"keep","evidence":"lint/test_windows_split.py:128 PUSH_RULING still quotes the 'owner ruling A, option b, 19:02 CST Nov 23' sentence as the owner's words (line moved from 108 to 128)."},
+{"id":"L1229","verdict":"keep","evidence":"lint/workflow_steps.py:73-110 block_scalar: breaks only below floor, strips leading blank lines, returns \"\" when all blank, kind regex rejects `|2` so it stays text."},
+{"id":"L1799","verdict":"keep","evidence":"lint/workflow_steps.py:56-64 step_blocks splits on '^(?=      - )' (dash plus space), so a lone '      -' line is not a step start."},
+{"id":"L1800","verdict":"keep","evidence":"lint/workflow_steps.py:18-19 job_re needs a line ending at the colon; a trailing comment on the header fails it, so the job is hidden."},
+{"id":"L1801","verdict":"keep","evidence":"lint/test_windows_split.py:4206 CiCoverageGating rows (continue-on-error, if: false) carry no inline comment on a disabling key; disables at workflow_steps.py:178-187 uses drop_comment."},
+{"id":"joint-pass-held-reviewlog","verdict":"keep","evidence":"skills/roadmap/SKILL.md:75,82,93-95 define held/reviewLog as publisher inputs; nothing on main writes reviewLog and no mk7/live7 publisher is tracked; both gaps remain (scratchpad path missing)."},
+{"id":"batch-code-comments-stale","verdict":"keep","evidence":"merge/merge.py:3928-3929 still says 'only the batch runner owns a batch' while session-tiers.md item 2 says no fixed count; line numbers moved, count-of-10 credit is gone but the owner text remains."},
+{"id":"batch-member-record-text","verdict":"keep","evidence":"merge/combine_train.py:18 still 'A row of any other act stays out'; merge/merge.py:3954 still 'ready heads with no proof yet'; merge.py:52 'the ready rows'; session-tiers.md:139 item 2 rewritten."},
+{"id":"batch-member-text-stale","verdict":"keep","evidence":"combine_train.py:211-212 docstring says clash_rate is over all members while :220 counts only blocks with a Dropped line; merge.py:3891 filters on lint key; roadmap SKILL.md:112 omits lint key."}
+]

@@ -1,0 +1,130 @@
+[
+ {
+  "id": "glossfirstuse-refusal-untested",
+  "src": "note",
+  "text": "- glossfirstuse-refusal-untested: no test refuses a non-array cite.glossFirstUse (checkGlossFirstUseConfig, actions/stamp/stamp.mjs:115-116). The null case on the frontmatter path is covered at actions/stamp/test_stamp.mjs:1908. Seen: 2026-12-04 x1",
+  "paths_on_main": [
+   "actions/stamp/stamp.mjs",
+   "actions/stamp/test_stamp.mjs"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "guard-inputs-scan-repo-joins",
+  "src": "note",
+  "text": "- guard-inputs-scan-repo-joins: lint/test_guard_inputs.py names a read only through `os.path.join(REPO, ...)`; reads joined from HERE and `..` rest on the traced seed. Three exist today, unlisted and unexercised by the suite (lint/report_guard.py:3035 skills/roadmap/build.py, merge/merge.py:206 actions/stamp/stamp.mjs, merge/merge.py:2192 bin/ci-job). An edit to one still sets `guard` through the `*)` arm, so only the Windows shards skip. Round 3 review of the windows_guard lane, 2026-11-15.",
+  "paths_on_main": [
+   "actions/stamp/stamp.mjs",
+   "lint/report_guard.py",
+   "lint/test_guard_inputs.py",
+   "merge/merge.py",
+   "skills/roadmap/build.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "kept-name-row-overstates-scope",
+  "src": "note",
+  "text": "- kept-name-row-overstates-scope: GLOSSARY.md:100 says `stamp` stays \"in actions/stamp\", but check_glossary.py:252 (`text in kept`) keeps that exact name in any code name or path, repo-wide, so the row overstates its limit. The tool's export is at actions/stamp/stamp.mjs:728, the cite that commit 0fd0b63b4c lacks for its \"cannot rename\" claim. Seen: 2026-12-04 x1",
+  "paths_on_main": [
+   "actions/stamp/stamp.mjs"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "kind-location-unknown-reads-fm",
+  "src": "note",
+  "text": "- kind-location-unknown-reads-fm: `loadConfig` in actions/stamp/stamp.mjs defaults `kind.location` to \"frontmatter\" and checks only the \"frontmatter+filename\" case, so a kind whose location is any other word (a typo) silently reads as frontmatter. A refusal naming the two locations was planned for the retire-heading-format step and dropped as beyond its brief, with no incident behind it. Seen: 2026-12-04 x1",
+  "paths_on_main": [
+   "actions/stamp/stamp.mjs"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "listed-real-markers-unpinned",
+  "src": "note",
+  "text": "- listed-real-markers-unpinned: no test pins the real marker lines on actions/stamp/test_stamp.mjs and test_action.sh (only a synthetic suite does), and the unparseable-config case in lint/test_ci_job.py asserts no exit code. Seen: 2026-11-24 x1",
+  "paths_on_main": [
+   "actions/stamp/test_stamp.mjs",
+   "lint/test_ci_job.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "pathcite-stemlines-refusal-gap",
+  "src": "note",
+  "text": "- pathcite-stemlines-refusal-gap: no test covers the loadConfig refusals for pathCite (actions/stamp/stamp.mjs:77, :81) or cite.stemLines (:122-135). The config refusals the suite asserts cover only regenerate and unclaimed (actions/stamp/test_stamp.mjs:958, :1888-1904). Seen: 2026-12-04 x1",
+  "paths_on_main": [
+   "actions/stamp/stamp.mjs",
+   "actions/stamp/test_stamp.mjs"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "suite-marker-omits-run-sh",
+  "src": "note",
+  "text": "- suite-marker-omits-run-sh: actions/stamp/test_action.sh:15's subject marker names only stamp.mjs, yet the suite also tests run.sh; a change to run.sh alone prints a not-run line and the suite does not run in lane lint. Seen: 2026-11-24 x1",
+  "paths_on_main": [
+   "actions/stamp/test_action.sh"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1855",
+  "src": "old",
+  "text": "- ste-lint-dirty-stash-fails: a `git add -N` entry, an unmerged path, or an LFS filter error makes the dirty-tree `git stash create` fail. ste-lint then prints unknown and skips the committed range that main would have linted (actions/ste-lint/run.sh). Decision: none",
+  "paths_on_main": [
+   "actions/ste-lint/run.sh"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1856",
+  "src": "old",
+  "text": "- ste-lint-scope-all-exit-dropped: scope `all` reads `git ls-files` inside `< <(...)` and drops its exit status, so a bad exclude prints \"no markdown changed\". The path is report-only, so it never fails a build (actions/ste-lint/run.sh). Decision: none",
+  "paths_on_main": [
+   "actions/ste-lint/run.sh"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1857",
+  "src": "old",
+  "text": "- ste-lint-ci-untracked-md-linted: in CI, an untracked, un-ignored `.md`, or a tracked `.md` rewritten by an earlier step, is now linted (actions/ste-lint/run.sh). Decision: none",
+  "paths_on_main": [
+   "actions/ste-lint/run.sh"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1858",
+  "src": "old",
+  "text": "- ste-lint-output-omits-tree: nothing in the output says the working tree was linted, so an unstaged fix can pass locally while the committed head fails in CI (actions/ste-lint/run.sh, bin/ste-changed). Decision: lanes-run-no-full-ci-job (no silent pass)",
+  "paths_on_main": [
+   "actions/ste-lint/run.sh"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2193",
+  "src": "old",
+  "text": "- pre-ready-ste-reads-merge-checkout-linter: the pre-ready run's STE lint step (bin/ci-job, actions/ste-lint/run.sh, bin/ste-changed `find_root`) and its debt-close lint run the linter of the merge tool's own checkout, not the dry merge's. Failing input: a PR that adds a rule to lint/ste_lint.py, with `merge <pr> --fast-checks` run from a main checkout. Main's linter judges it. The new rule is not applied, so the run can read pass. Decision: lanes-run-no-full-ci-job. Fix: none, rare.",
+  "paths_on_main": [
+   "actions/ste-lint/run.sh",
+   "lint/ste_lint.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

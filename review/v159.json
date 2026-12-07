@@ -1,0 +1,14 @@
+[
+{"id":"L2134","verdict":"keep","evidence":"main skills/waiting-page/stale_pages.py kept_answer_lines skips on lane str + lastAnswer dict only; page_grant.py routed_close also needs non-blank home and lastAnswer.at match. Gap still there."},
+{"id":"kill-heredoc-false-alarm","verdict":"keep","evidence":"docs/decisions/a-kill-by-pid-needs-an-owned-pid.md Limits still lists the triple-single-quote apostrophe heredoc refusal; tests/guard/s05163-kill.py allow rows cover only triple-double, no apostrophe case."},
+{"id":"L861","verdict":"delete-obsolete","evidence":"janitor/test_session_end_sweep.py kill_holder now has STOPPED set and stops each holder once (commit c9669f3087), so the re-kill of dead pids at atexit is gone."},
+{"id":"kill-reap-proc-refuse-untested","verdict":"keep","evidence":"hooks/test_guard_beat.py StopHoldersWithoutPs line ~1075 still asserts `ended or reasons`, skipIf nt; no case forces the refuse path via a None start."},
+{"id":"kill-reap-run-folder-left","verdict":"keep","evidence":"tests/guard/s00442-misc.py makes ROOT at import (line 32) with no removal; hooks/test_guard.py:1328 rmtree only in run_cases, so import-time exit leaves it until the 1-day sweep. Lines moved."},
+{"id":"kill-reap-windows-untested","verdict":"unsure","evidence":"checks.yml runs hooks/test_guard_beat.py only in ubuntu checks-mutate-guard, but Windows shards run test_guard.py, whose nt reap (test_guard.py:846-869) may run; could not tell if nt notes holders."},
+{"id":"L623","verdict":"keep","evidence":"docs/decisions/a-kill-by-pid-needs-an-owned-pid.md: a pid is owned on session tag plus PPID 1 (2026-10-21 ruling), so a tagged shared daemon reads owned. Still the rule; harm rare."},
+{"id":"landed-pulls-14-day-drop","verdict":"keep","evidence":"skills/roadmap/build.py:810-811 and skills/roadmap/SKILL.md:99 still define landedPulls as closed pulls of the last 14 days, so older ones drop out."},
+{"id":"lane-archived-2940-handed","verdict":"unsure","evidence":"Step fix-check-other-records is done on origin/roadmap (not main); commit 22986bb047 reads refusals past other records. Could not confirm #2940 merged on main; note is a status log."},
+{"id":"lane-default-checks-rulings","verdict":"keep","evidence":"origin/roadmap-guards-degen still holds roadmap/data/steps/lane-default-checks-rulings.json; slug is absent from main and roadmap steps, so the dropped-no-incident status still holds."},
+{"id":"L900","verdict":"keep","evidence":"main install.sh ~565-575: the origin fetch runs when origin/$REF is an ancestor of HEAD, so a clean lane branch ahead of main pays it; cloud_git 50 s shared budget (line ~393). Still true."},
+{"id":"L1350","verdict":"keep","evidence":"CLAUDE.md rule shared-trees-no-destructive-git stands and lint/check_red_run.py still needs a Red-run trailer on commits adding tests, so the cherry-pick route holds. Auto-mode refusal itself unread."}
+]

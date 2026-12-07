@@ -1,0 +1,4 @@
+[
+ {"id": "L1112", "final": "keep", "keeper": "", "reason": "Distinct finding: trailing mark or prefix on off/timed words grants one-act override. Not the same as 'override that off'."},
+ {"id": "L1518", "final": "keep", "keeper": "", "reason": "Distinct finding: 'override that off' phrase grants one-act override; carries its own fix rationale. Only looks alike."}
+]

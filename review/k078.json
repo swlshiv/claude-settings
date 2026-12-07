@@ -1,0 +1,8 @@
+[
+{"id":"L2243","final":"delete","reason":"ci-scope.sh .md arm sets no lint_comment_narration; check_comment_narration scans added lines of SCANNED languages only, so a docs-only edit cannot change its verdict."},
+{"id":"L2101","final":"delete","reason":"lint/test_check_glossary.py test_committed_bad_word_then_fixed_in_the_work_tree_fails commits a slug, fixes it in tree, expects exit 1 and the committed line read."},
+{"id":"L681","final":"keep","reason":"Refuted: run on main template_end for \"`x ${s.replace(/'/g, '')} y`;\" plus more lines returns len(text); a lone quote with the closing brace on its line still swallows the rest."},
+{"id":"L2077","final":"keep","reason":"check_debt_retire.py link_packages symlinks the install checkout's node_modules into the scratch tree; its docstring says so. Still true."},
+{"id":"L1682","final":"keep","reason":"check_debt_retire.py judge_close: a green run_span gives got None and returns None; a cite is read only when got is 'unknown'. Still true."},
+{"id":"comment-narration-id8-alarm","final":"keep","reason":"check_comment_narration.py 'commit hash' regex flags any 7-40 hex token holding a letter and a digit, with no docstring exemption. Still true."}
+]

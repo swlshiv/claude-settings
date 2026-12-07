@@ -1,0 +1,5 @@
+[
+{"id":"retire-test-extras-spacing","final":"keep","reason":"Checked: origin/main lint/test_check_debt_retire.py:45 reads `EXTRAS ={`; ruff.toml:8 select is F, E9 only. Evidence holds."},
+{"id":"scope-test-linux-by-name","final":"keep","reason":"Checked: test_checks_step_scope.py:71 LINUX_SUITE_JOBS is a name tuple; :1477-1483 checks listed jobs are ubuntu, not all ubuntu jobs listed. Holds."},
+{"id":"scope-windows-control-any","final":"keep","reason":"Checked: test_checks_step_scope.py:1503-1510 uses assertTrue(any(...)) over flagged Windows steps, so partial fallback loss passes. Holds."}
+]

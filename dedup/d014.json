@@ -1,0 +1,8 @@
+[
+ {"id": "glossary-lease-terms-missing", "final": "keep", "keeper": "", "reason": "Distinct: glossary rows missing for lease kinds; no other note says this."},
+ {"id": "lane-text-says-takes-no-hat", "final": "keep", "keeper": "", "reason": "Distinct: RECORD_LANE_STEP wording vs a lane holding the triage lease."},
+ {"id": "lease-show-triage-reads-free", "final": "keep", "keeper": "", "reason": "Distinct: RECORD_LEASE_STEP remedy reads a role-proven triage hat as free."},
+ {"id": "lease-unknown-read-says-no-hat", "final": "keep", "keeper": "", "reason": "Distinct: _lease_proves returns False on lease.Unknown."},
+ {"id": "lease-unreaped-run-reads-alive", "final": "keep", "keeper": "", "reason": "Distinct: _pid_alive zombie in hooks/lease.py, not a guard_merge finding."},
+ {"id": "multi-name-lease-dead-pid", "final": "keep", "keeper": "", "reason": "Distinct: multi-name branch skips lease.live; differs from the unknown-read and zombie notes."}
+]

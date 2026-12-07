@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L1237",
+  "verdict": "keep",
+  "evidence": "Ran page_kinds from export_page.py on main on minified JS shapes (a.password=!0, e.password=function(){}, this.password=t.password): all return ['password'], so vendored JS still refuses."
+ },
+ {
+  "id": "L1238",
+  "verdict": "keep",
+  "evidence": "Ran page_kinds from export_page.py on main: password: <your password>, OLDPWD=/x, pkg@1.0.0-beta.1, icon@1.5x.png refuse; jane@2x.png.example.com passes; file_text returns None for UTF-16 (NUL)."
+ },
+ {
+  "id": "L1398",
+  "verdict": "keep",
+  "evidence": "skills/waiting-page/SKILL.md 'Read the answers': turn-start read runs while an item is open, the writer also while meta/page.parked is not empty; no extra first-Park read added."
+ },
+ {
+  "id": "L1408",
+  "verdict": "keep",
+  "evidence": "stale_pages.py ask_gh passes timeout=GIT_TIMEOUT (line ~633); test_stale_pages.py asserts a 30 timeout only at line ~847 (a spy), none for ask_gh in --items."
+ },
+ {
+  "id": "L1415",
+  "verdict": "keep",
+  "evidence": "SKILL.md park branch: tell only when lane; lookup 'unknown' or no session still closes; `ended` status is not named for the tell, and nothing guards a retry resend."
+ },
+ {
+  "id": "L1416",
+  "verdict": "keep",
+  "evidence": "Ran test_skill_park_relay.py predicates on main: 'The owning session sends a second tell.' injected after the park branch sentence yields no finding, so case 3 stays green."
+ },
+ {
+  "id": "L1762",
+  "verdict": "keep",
+  "evidence": "stale_pages.py wait_lines: `if item.get(\"status\") == \"closed\": continue` skips closed items; SKILL.md still says 'when its wait has ended' with no signal in output."
+ },
+ {
+  "id": "L1763",
+  "verdict": "keep",
+  "evidence": "test_stale_pages.py: snapshot()/assert_only_new used only in --page tests (lines <=836); none in the --items/--answers tests after line 849."
+ },
+ {
+  "id": "L1764",
+  "verdict": "keep",
+  "evidence": "git grep load_docs on main: callers at stale_pages.py lines 903 and 912 both pass keyed=True; no test calls it with keyed=False."
+ },
+ {
+  "id": "L1765",
+  "verdict": "keep",
+  "evidence": "stale_pages.py kept_answer_lines: item_id=item.get('id') then `item_id not in kept`: list id raises TypeError (unhashable); a missing id is None, never in kept."
+ },
+ {
+  "id": "L2248",
+  "verdict": "keep",
+  "evidence": "stale_pages.py awaiting_mode returns 2 on `unknown` before awaiting_report; SKILL.md line 382 tells the writer to add `unread: <id8>`; no code reads it."
+ },
+ {
+  "id": "L641",
+  "verdict": "keep",
+  "evidence": "tests/page.test.mjs has only `.opt.sel` count==0 asserts (lines 7071, 8925); no positive .sel check after a pick; page.html syncOpts copyAttrs (2228-2244) still keeps frames."
+ }
+]

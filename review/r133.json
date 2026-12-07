@@ -1,0 +1,98 @@
+[
+ {
+  "id": "L1869",
+  "src": "old",
+  "text": "- child-session-writes-refused: in Degen cloud sessions started by another session (2026-11-08), the auto-mode classifier refused GitHub writes and rule commits as \"External System Writes\" and \"Self-Modification\", even after the owner's grants (Degen lanes docs-cloud-records and cloud-allow-rules). Each refusal stalls the lane until the owner acts on the Mac or types `override`. Decision: refusals-reach-the-owner. Fix: none.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L421",
+  "src": "old",
+  "text": "- ci-bg-checks-watch-allowed: background gh pr checks --watch is still allowed, since the ruling names only gh run watch; its API cost is unmeasured. Decision: ci-wait-reads-run-status Fix: none \u2014 owner decides. Until: 2026-11-26",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "ci-checkout-cut-prose-uncited",
+  "src": "note",
+  "text": "- ci-checkout-cut-prose-uncited: The prose judge flagged lines 5, 11, 15 and 32 of decision ci-checkout-cut (the checkout-depth decision; PR 4246, merge 0248a61a09), and two note lines, as uncited. The checkout time saved is unmeasured. Decision: ci-checkout-cut. Seen: 2026-12-03 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "ci-hygiene-gh-pr-ready-cloud",
+  "src": "note",
+  "text": "- ci-hygiene-gh-pr-ready-cloud: The ci-hygiene skill and its snippets still say `gh pr ready`, which gets 403 in cloud. Fix: name MCP update_pull_request (draft:false) for cloud sessions.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1232",
+  "src": "old",
+  "text": "- ci-hygiene-step16-env-override: ci-hygiene step 16 says \"with no env override\", but the Windows and macOS guard shards pin a `GUARD_SHARD` env. The wording should say no env that overrides the scope.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2112",
+  "src": "old",
+  "text": "- ci-job-after-fail-runs-suite: bin/ci-job: a column-0 suite line after a line ending in `&&` joins the marker echo to that command, so the suite runs even when the guard before it failed. Decision: lanes-run-no-full-ci-job.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "ci-job-cr-no-posix-case",
+  "src": "note",
+  "text": "- ci-job-cr-no-posix-case: no POSIX case writes a CRLF `::error title=code-check::` line into the verdict log, so the `\\r?` strip in bin/ci-job `could_not_start()` (PR 4435) is proven on Windows only, and the Windows leg of the lane-touched-tests run covers drafts only (debt `ci-job-no-windows-ci`). A test-author case that writes CRLF into the stub log would prove it on Linux. Seen: 2026-12-06 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L872",
+  "src": "old",
+  "text": "- ci-job-cwd-tree: `bin/ci-job` runs each step in the session's working tree, not in a clean copy of the head (bin/ci-job main). Fix: none \u2014 a review finding with no incident. Until: 2026-11-22",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "ci-job-foreign-job-two-lines",
+  "src": "note",
+  "text": "- ci-job-foreign-job-two-lines: `bin/ci-job <a job on another runner> --lint` may print both a not-run line and the new unknown line for one step; not probed; lane lint only calls `checks`. Seen: 2026-11-24 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "ci-job-hang-reads-log-fail",
+  "src": "note",
+  "text": "- ci-job-hang-reads-log-fail: a hung step in bin/ci-job (rc 124, HANG line) reads unknown, or FAIL when its log holds an `::error` line; an install failure, a failed line before the suite or a missing tool keeps it unknown (decision hang-stop). Seen: 2026-11-24 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L869",
+  "src": "old",
+  "text": "- ci-job-interrupt-leaves-verdict: Ctrl-C during a step leaves bin/verdict and the step's shell running; the step's children outlived it on main too (bin/ci-job heartbeat relay). Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1386",
+  "src": "old",
+  "text": "- ci-job-lint-skips-make: `ci-job --lint` does not run `make` steps (degen runs 1 of 11). Its summary line says so. Running them waits on a degen cost measure. Fix: none \u2014 owner decides. Until: 2026-11-22",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

@@ -1,0 +1,124 @@
+[
+ {
+  "id": "sendmessage-lift-context-line",
+  "src": "note",
+  "text": "- sendmessage-lift-context-line: Prose-judge candidate, not a finding. hooks/sendmessage_state.py line 3 says an owner override lifts the refusal, as it lifts every guard. Line 314 sets the override veto to `lambda: False`, which says no act on this route is outside an override. Judge whether \"every guard\" holds for SendMessage, and cite the decision that says so. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "hooks/sendmessage_state.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1077",
+  "src": "old",
+  "text": "- shallow-bash-sites: in a shallow clone, four sites print false lines: `githooks/main-ref/reference-transaction` (exit 1 reads as not on origin), `install.sh` (logs \"a commit REF does not hold\"), the session-start hook in `settings.json` (\"did not fast-forward\"), and `hooks/session_start.sh` (the \"N behind\" count can be too high). Each fails closed or is advisory only. Step: ste-changed-shallow-clone (shallow-clone ancestry reads unknown). Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [
+   "hooks/session_start.sh"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1089",
+  "src": "old",
+  "text": "- caution-line-missing: session start prints no caution line, not even the unknown line, when the claude-settings checkout ($d) is unset or has no lint/layout.py (hooks/session_start.sh). Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "hooks/session_start.sh",
+   "lint/layout.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1160",
+  "src": "old",
+  "text": "- bounded-git-kill-leaves-git: the bound's kill stops the subshell, not git under it, so a killed fetch runs on after the hook exits; on Windows CI it held FETCH_HEAD past cleanup (main run 41418810686, caseG1). Harm seen: none beyond a busy temp file (hooks/session_start.sh bounded_git). Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [
+   "hooks/session_start.sh"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1907",
+  "src": "old",
+  "text": "- launch-cloud-mirror-marker-reads-stderr: merge/launch.py `git()` joins stderr to stdout, so a git warning on `config --get claude-settings.cloudMirror` hides the marker and the mirror is fast-forwarded. install.sh and hooks/session_start.sh read stdout only.",
+  "paths_on_main": [
+   "hooks/session_start.sh",
+   "merge/launch.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2026",
+  "src": "old",
+  "text": "- session-start-fetch-bound: worst case is one ls-remote then one fetch, each at the 2 s bound: 4 s per checkout, 8 s with a separate pointer clone, against the 10 s hook timeout. Grant lines print first. Windows unmeasured (hooks/session_start.sh `bounded_fetch`). Fix: none \u2014 rare and harmless. Until: 2026-12-12",
+  "paths_on_main": [
+   "hooks/session_start.sh"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2027",
+  "src": "old",
+  "text": "- session-start-update-ref-untested: the `bf_rc -eq 0` condition on `update-ref -d refs/remotes/origin/main` has no red case, and a failed delete (a ref lock) is silent, so a stale origin/main is compared with no \"unrefreshed\" note (hooks/session_start.sh). Fix: none \u2014 rare and harmless. Until: 2026-12-12",
+  "paths_on_main": [
+   "hooks/session_start.sh"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2028",
+  "src": "old",
+  "text": "- session-start-shallow-clone-history: an explicit main fetch in a shallow single-branch clone pulls main's history (1 commit became 4 in a probe); size cost unmeasured (hooks/session_start.sh). Fix: none \u2014 rare and harmless. Until: 2026-12-12",
+  "paths_on_main": [
+   "hooks/session_start.sh"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2029",
+  "src": "old",
+  "text": "- session-start-renamed-default-nudge: the behind-nudge is skipped when the remote HEAD names a different branch than local origin/HEAD; advisory only (hooks/session_start.sh pull check). Fix: none \u2014 rare and harmless. Until: 2026-12-12",
+  "paths_on_main": [
+   "hooks/session_start.sh"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L733",
+  "src": "old",
+  "text": "- cloud-mirror-skip-not-cloud-only: the freshness skip reads only the cloudMirror marker, so a marked clone stays silent on staleness when the refresh did not run. Main's tarball copy had no check either (hooks/session_start.sh). Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "hooks/session_start.sh"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L889",
+  "src": "old",
+  "text": "- pin-line-silent-on-failed-listing: when the worktree listing fails inside a pin, no pin line prints and the unknown line names only the agent count (hooks/session_start.sh). Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [
+   "hooks/session_start.sh"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "session-start-part-counts",
+  "src": "note",
+  "text": "- session-start-part-counts: hooks/session_start.sh sets ss_parts=3 (line 25) and gives each part the share ss_parts + 1 (lines 287 and 603). No check ties those typed counts to the number of fit callers, so a part added or dropped can leave a share wrong. Seen: 2026-12-03 x1",
+  "paths_on_main": [
+   "hooks/session_start.sh"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

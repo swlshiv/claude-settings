@@ -1,0 +1,6 @@
+[
+{"id":"hold-unsafe-net-sentence-uncited","final":"delete","reason":"Read on main: hold-unsafe-after-round-3.md line 16 net-value sentence now sits under the cited owner 2026-11-10 15:44 CST ruling; file rewritten, no uncited sentence at line 13."},
+{"id":"janitor-cost-line-again","final":"keep","reason":"Main still has 'starts 2 git reads again' in the-janitor-is-one-machine-wide-sweep.md:25 and the test name ending in again at test_session_end_sweep.py:923."},
+{"id":"L1647","final":"keep","reason":"Main verdict-pipe-refused.md:17 still reads 'a red check reads as green'; CODE_CLAIM (stale_cites.py:1424) and CodeClaimReader (1504) exist."},
+{"id":"L330","final":"keep","reason":"Main compliance_probes.py:439,651,810 still inline [:160]; compliance-defined.md:29 and probes.md:185 state 160 in prose."}
+]

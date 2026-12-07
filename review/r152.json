@@ -1,0 +1,98 @@
+[
+ {
+  "id": "L113",
+  "src": "old",
+  "text": "- guard-substitution-in-token: open items only. The command_indexes callers (guard_stream, guard_wsl, guard_push_delete, question_form) miss a glued substitution. An inner `cd` is judged against the session root (`echo $(cd /x && git reset --hard)`). Rm after cd reads `stripped` only, so `$(cd x && rm -rf y)` is not read. A `$( )` in a quoted interpreter heredoc body is judged as shell, a possible false alarm. Fix: step:substitution-in-token-callers",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L468",
+  "src": "old",
+  "text": "- guard-timeout-fails-open: A timed-out or crashed PreToolUse guard lets the call run. onFailure is unset pending an owner ruling (2026-10-12 incident: block refused every call on a slow python alias). an odd count of ' doubles guard time (6,001 words about 15 to 32 s). Decision: guard-hooks-fail-closed Fix: none \u2014 owner decides. Until: 2026-11-19",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L116",
+  "src": "old",
+  "text": "- guard-wrapper-lists-closed: an unlisted wrapper such as stdbuf or chrt hides the real command word (guard_core COMMAND_WRAPPERS). Fix: none \u2014 a review finding with no incident. Until: 2026-11-22",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "guard-yes-by-path",
+  "src": "note",
+  "text": "- guard-yes-by-path: three reviewers judged #2593 \"guard no\" (a PostToolUse notify hook). The merge tool counts any hooks/ or settings.json edit as a guard change and refused `--guard no`. Briefs should name the tool's path rule, so reviewers judge net value from round 1.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L118",
+  "src": "old",
+  "text": "- haiku-counter-files-not-purged: nothing purges state/; one file of at most 70 bytes stays per session (Stop reply judge hook) Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L119",
+  "src": "old",
+  "text": "- haiku-counter-lost-updates: heavy parallel calls of one session lose counter updates; the loss errs toward judging (Stop reply judge hook) Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L384",
+  "src": "old",
+  "text": "- haiku-hook-headless-only: the prompt-hook model id and latency were tested in the headless CLI only, not in the desktop app Fix: none \u2014 needs the Mac. Until: 2026-11-24",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "haiku-round1-cull-branches",
+  "src": "note",
+  "text": "- haiku-round1-cull-branches: Coordinator 18:37 CST Nov 12: lane guard-false-alarm-cull also ran haiku round-1 reviewers on four branches (model-per-role sighting).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "haiku-round1-merge-skip-lint",
+  "src": "note",
+  "text": "- haiku-round1-merge-skip-lint: Coordinator 18:36 CST Nov 12: lane merge-skips-lint-on-green-ci (session_013NEJKz6Mwvkbx1pfpJNs5y) reported its round 1 reviewer ran claude-haiku-5-5, below the role's model in agent-model-cap (R9: Sonnet round 1 for a guard or check change). Other lanes today also ran haiku round 1 (fan-code-workflows). Unchecked whether the merge tool's review record refuses it.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L120",
+  "src": "old",
+  "text": "- haiku-session-key-copied: the session key line is copied from decision_watch._seen_store_path with no stated reason (Stop reply judge hook) Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "hand-edited-records-page-carries",
+  "src": "note",
+  "text": "- hand-edited-records-page-carries: a hand-edited records page under the page subject still carries in the walks that read a page commit by its shape (head_under_claims, proven_head), which read the commit's subject and files and never the page's bytes; only the catalog and concept pages are proved there (decision `records-index-at-merge`, ruling of 01:38 CST Dec 4, 2026). Three control cases pin today's behaviour and go red when the gap is fixed: `TwoStepConfirm.test_a_relayed_yes_carries_a_hand_edited_records_page_as_main_does`, `PageOnlyRecordCarry.test_a_hand_edited_records_page_above_a_claim_is_walked_past_as_origin_main_does`, `PageOnlyRecordCarry.test_a_clean_merge_over_a_hand_edited_records_page_is_walked_past_as_origin_main_does`; re-point them when the fix lands. Seen: 2026-12-04 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "hand-made-worktree-sighting-2",
+  "src": "note",
+  "text": "- hand-made-worktree-sighting-2: 14:08 CST Nov 13, second sighting (coordinator 14:14), rule hand-made-worktree: lane-step-dup-check (session_013NEJL465h4GmXo1Xwx7amL, PR #3203) reports isolated test-authors cannot make a separate red-run checkout (git worktree add refused; the agent's own worktree stands in). The rule's remedy allows a red-run checkout but still refused a full scratch path. First sighting: lane drain-batch-measure 13:46 CST. Count: 2 lanes, rate unmeasured. The lane files nothing.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

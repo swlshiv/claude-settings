@@ -1,0 +1,98 @@
+[
+ {
+  "id": "batch-ready-cloud-graphql",
+  "src": "note",
+  "text": "- batch-ready-cloud-graphql: (debt) in the cloud the real Host cannot send GraphQL, so to_draft and ready always refuse; every drop of a ready batch prints \"return to draft by hand, then --ready\", which adds a lint and a CI cancel on top of the restart. `--ready` also skips draft_step's records-page rebuild, so a stale page is refused later at `merge --confirm`.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1396",
+  "src": "old",
+  "text": "- batch-runner-classifier-refusals: on 2026-11-04 05:10 CST the auto-mode classifier refused two acts of the claude-settings batch runner. It refused `Bash` for `merge 1224 --confirm --base-red-ok \"<reason>\"`, which decision no-merge-onto-red-main lets Claude type for a fix batch. It refused `mcp__claude-code-remote__delete_trigger` on its own check-in. Both went to the owner (decision refusals-reach-the-owner). On 2026-11-04 15:28 CST it refused `Bash` again, for `merge 1220 --confirm --base-red-ok \"<reason>\"`, after the owner granted that exact act in chat to the coordinator. It went to the owner the same way. Fix: none \u2014 owner decides. Until: 2026-11-23",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "batch95-pr-2600-no-step",
+  "src": "note",
+  "text": "- batch95-pr-2600-no-step: Triage 04:09 CST Nov 12: #2600, \"Stalled steps: doing comes from live PRs, not typed\" (branch status-from-prs-ruling), merged in batch 95 with no step naming it; nearest is step pr-state-is-on-the-pr.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "bfls-lone-marker-exit",
+  "src": "note",
+  "text": "- bfls-lone-marker-exit: (#2378 batch-freeze-lane-set-enforce N1, coordinator 02:11 CST Nov 10) a lane named batch-* whose body quotes a lone unfenced begin marker makes a good --batch-drop exit 1 after the drop is done. False alarm only; no test covers it.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "bg-check-ruling-line-stale",
+  "src": "note",
+  "text": "- bg-check-ruling-line-stale: Decision `background-check-through-verdict` says \"No owner ruling yet\" in its ruling paragraph. A bullet below cites owner ruling `own-896-897-glued-amp-b` (2026-11-16 13:30 CST) for the same pipe rule on the verdict calls. The ruling paragraph is stale. Source: the merge tool's prose judge, advisory line, 2026-12-06. Seen: 2026-12-06 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L891",
+  "src": "old",
+  "text": "- bg-timeout-no-beat-file: A foreground Bash call that its timeout moves to the background skips `--hook`, so it gets no beat file. Only `--stop` lists it, and nothing strands it. Decision: stall-watch. Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "blame-only-failure-counts",
+  "src": "note",
+  "text": "- blame-only-failure-counts: (#2378 builder try 3) only a run that concluded \"failure\" counts for `--blame`; timed_out and cancelled are refused.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L780",
+  "src": "old",
+  "text": "- blind-lane-on-redraw: the blind-brief hook refuses a directed designer with no `Blind lanes:` line, also on a redraw of a concept the owner picked. The lane must add a blind lane or quote the owner (lane d4-designer-critique). Decision: none. Fix: none \u2014 owner decides. Until: 2026-11-19",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "blocked-prompt-no-coordinator",
+  "src": "note",
+  "text": "- blocked-prompt-no-coordinator: (stage 3, coordinator 02:52 CST) a lane whose agent waits on an owner permission prompt reads \"blocked\" in get_session, but nothing tells its coordinator. Cost: about 5 h on pull request #1099 (lane 2YRQ) and 3 h on pull request #2542 (lane 4VY5), both on a scratchpad-owner prompt. Same family as decision stall-watch. On 2026-11-25 (owner tasks fb-1407-1 and fb-1407-2, 14:07 CST) a reviewer agent's MCP call raised a prompt and waited; nothing woke its session before a check-in. An agent's MCP call that the allow list does not cover is now refused (rule agent-no-mcp-tools, decision agent-no-remote-tools). Open: a wake for the session that started an agent when that agent waits on a prompt.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1012",
+  "src": "old",
+  "text": "- bootstatus-flag-boots: `xcrun simctl bootstatus X -b` boots a shut-down device and is not refused. The ruling names neither a refusal nor an exemption for it. Decision: sim-test-is-the-one-boot-path. Fix: none \u2014 owner decides. Until: 2026-11-19",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L901",
+  "src": "old",
+  "text": "- branch-fetch-keep-comment: the comment at install.sh ~443, \"When `$REF` cannot be fetched, the checkout stays the source as before\", holds for a detached checkout only. On a branch, a failed fetch keeps the checkout only when HEAD equals the older origin/main record (install.sh ~463-465). Decision: merge-reinstalls-from-main (the pin follows local main)",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1457",
+  "src": "old",
+  "text": "- branch-rename-moves-worktrees: `git branch -m` on a branch that other worktrees have checked out moves their HEAD too. Their index and tree then sit on the old base, which shows as staged changes they never made. Two agents stopped on it in lane merge-guard-flag-from-paths. Push the new base under a new name instead. Rule: shared-trees-no-destructive-git.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

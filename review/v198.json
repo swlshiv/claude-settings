@@ -1,0 +1,62 @@
+[
+ {
+  "id": "ste-push-chain-refuse-rate",
+  "verdict": "delete-obsolete",
+  "evidence": "origin/main hooks/guard.py rule list and hooks/ have no STE commit+push refusal; decision ste-lint-at-push is absent (slug appears only in docs/notes). The refusal this note rates does not exist."
+ },
+ {
+  "id": "step-6c4-renames-refusal-rule",
+  "verdict": "keep",
+  "evidence": "hooks/guard.py:3398 step 6c4 pipe-hides-git-failure is read after the push and commit rules, so a call both refuse is named by the earlier rule; decision pipe-hides-git-failure exists."
+ },
+ {
+  "id": "step-dup-live-untagged-allows",
+  "verdict": "delete-obsolete",
+  "evidence": "hooks/guard_merge.py step_dup_hit (l.3820) reads no step-record named session and has no retagged path; it refuses any live carrier or unknown read. The #2416 narrowing is not on main."
+ },
+ {
+  "id": "step-runs-skip-python-pin",
+  "verdict": "keep",
+  "evidence": "bin/ci-job:1776 `if lint:` is the only place values[PYTHON_DIR] is set (pinned_python); a --step run never sets it, so python3 runs unpinned. Line moved from 1659."
+ },
+ {
+  "id": "L483",
+  "verdict": "keep",
+  "evidence": "hooks/guard.py role_key (l.2522) only strips and lower-cases; step_up_reason compares role == 'reviewer', so x:reviewer is not checked. Decision agent-model-cap exists."
+ },
+ {
+  "id": "L482",
+  "verdict": "keep",
+  "evidence": "hooks/shared_names.py BRIEF_MARKERS: line-start rows need ^[ \t]*round, first-line row reads only the first line; '- Round 2 of 3' and 'Round 2/3' on a later line match nothing."
+ },
+ {
+  "id": "L485",
+  "verdict": "keep",
+  "evidence": "hooks/guard.py step_up_reason + BRIEF_MARKERS: a line-start 'Round 2 of 3' in any line counts as a round 2 marker, so a haiku reviewer brief is refused with 'Spawn it with model sonnet' remedy."
+ },
+ {
+  "id": "L484",
+  "verdict": "delete-obsolete",
+  "evidence": "guard.py role_model_rank (l.2433) takes the highest family in a name, so opus-sonnet ranks opus; opus_without_grant (l.2819) refuses any model containing opus. The ceiling escape is closed."
+ },
+ {
+  "id": "L486",
+  "verdict": "keep",
+  "evidence": "hooks/guard_rule9.py SCRIPT_ESCAPES (l.192) decodes only n t r v f b 0 and newline; the x0a and u000a hex escapes stay undecoded, so a marker after them is unseen."
+ },
+ {
+  "id": "L497",
+  "verdict": "keep",
+  "evidence": "Decision stop-guardrail-became-a-command-hook l.26-31: --tools \"\", API-key session fails closed as UNKNOWN; main has only argv tests (hooks/test_reply_judge.py:657), no runtime tool-block check."
+ },
+ {
+  "id": "stylisms-table-signed-six",
+  "verdict": "keep",
+  "evidence": "#3340 merged (a2f1c1cb79; docs/plans/stylisms-rules-table.md says a later lane edits the style file); output-styles/shiv-stylisms.md still holds all six change rows' marks, so that lane is open."
+ },
+ {
+  "id": "L500",
+  "verdict": "keep",
+  "evidence": "janitor/sweep.py:470 LIMIT no pid-reuse check without start time; sweep.py:832 pids by cwd; hooks/git_reads.py branch_on_remote reads refs/remotes (l.677); cherry-empty reads reverted patch as merged."
+ }
+]

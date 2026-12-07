@@ -1,0 +1,46 @@
+[
+ {
+  "id": "L688",
+  "src": "old",
+  "text": "- ios-duo-order-filler-window: the Duo order check flips only on \"after\" or \"before\" followed by filler words, so \"Draw the Duo unfolded after drawing the Duo folded.\" gets a false duo-order and \"Draw the Duo folded after you draw the Duo unfolded.\" passes; lint/check_ios_mockup.py duo-frames backs it up (hooks/blind_brief.py _order_word_between). Decision: blind-briefs-use-a-template",
+  "paths_on_main": [
+   "hooks/blind_brief.py",
+   "lint/check_ios_mockup.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L689",
+  "src": "old",
+  "text": "- duo-before-mutant-gap: no hooks/test_blind_brief.py case pins \"Before the header, draw the Duo unfolded, then the Duo folded.\" (duo-order wanted, and main gives it), so a mutant that flips on any earlier \"before\" survives (hooks/blind_brief.py _order_word_between). Decision: blind-briefs-use-a-template",
+  "paths_on_main": [
+   "hooks/blind_brief.py",
+   "hooks/test_blind_brief.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L690",
+  "src": "old",
+  "text": "- duo-order-clause-false-alarm: \"Draw the Duo folded. Then, after the Duo unfolded, add notes.\" and \"Draw the header before the folded Duo, then the unfolded Duo.\" get a false duo-order; lint/check_ios_mockup.py duo-frames backs it up (hooks/blind_brief.py _order_word_between). Decision: blind-briefs-use-a-template",
+  "paths_on_main": [
+   "hooks/blind_brief.py",
+   "lint/check_ios_mockup.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L691",
+  "src": "old",
+  "text": "- duo-order-before-out-of-window: \"Before the new folded Duo, draw the unfolded Duo.\" gets no duo-order, since the \"before\" sits out of the word window; lint/check_ios_mockup.py duo-frames backs it up (hooks/blind_brief.py _order_word_between). Decision: blind-briefs-use-a-template",
+  "paths_on_main": [
+   "hooks/blind_brief.py",
+   "lint/check_ios_mockup.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

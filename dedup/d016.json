@@ -1,0 +1,4 @@
+[
+ {"id": "L1096", "final": "keep", "keeper": "", "reason": "Distinct finding: report_guard.py eager shared_names import fails open on Stop check; not the layout.py case."},
+ {"id": "L1097", "final": "keep", "keeper": "", "reason": "Distinct finding: layout.py repo_name lazy git_reads import raises ImportError; different file and symptom."}
+]

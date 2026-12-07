@@ -1,0 +1,125 @@
+[
+ {
+  "id": "L5",
+  "src": "old",
+  "text": "- guard-suite-red-on-unparsed: hooks/test_guard.py is not green when hooks/guard_wsl.py is parsed and unparsed, so the report has no same-engine gold row for the guard. Cause unmeasured: find which case reads the source text. Decision: mutation-report-scores-suites.",
+  "paths_on_main": [
+   "hooks/guard_wsl.py",
+   "hooks/test_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "mutate-wsl-no-suite",
+  "src": "note",
+  "text": "- mutate-wsl-no-suite: guard_wsl has no suite under --changed. Fix: map hooks/guard_wsl.py to its test_guard.py family.",
+  "paths_on_main": [
+   "hooks/guard_wsl.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "cloud-allow-literal-hat-names",
+  "src": "note",
+  "text": "- cloud-allow-literal-hat-names: merge/cloud_allow.json:7-14 spells the hat names as literals, not `lease.BATCH_HAT` and `lease.STANDING_HATS` (hooks/lease.py:63-64). Kept literal because JSON cannot import the constants, and `CloudAllow` in merge/test_merge.py pins the literals, so a hat rename is a hand edit in both. Cites ruling 992a. Seen: 2026-12-06 x1",
+  "paths_on_main": [
+   "hooks/lease.py",
+   "merge/cloud_allow.json",
+   "merge/test_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "glossary-lease-terms-missing",
+  "src": "note",
+  "text": "- glossary-lease-terms-missing: PR 4340 (act-scoped lease), review finding F11. `GLOSSARY.md` has one row for `lease` and none for the three kinds the lease docstring in `hooks/lease.py` names: standing lease, an act's lease (`run`, or `take` with a pid), and an act's record. Give each a row, or name each under the `lease` row. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "hooks/lease.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "lease-ctrl-break-no-console",
+  "src": "note",
+  "text": "- lease-ctrl-break-no-console: PR 4340 (act-scoped lease, `hooks/lease.py`), review finding no-window F1. `_nowindow.Popen` with `share_console=True` skips CREATE_NO_WINDOW only when the caller has a console. With no caller console, the act starts with its own hidden console, and a CTRL_BREAK from the caller's console group cannot reach it. `forward()` in `_start_act` then catches the OSError and drops the signal with no note. Debt `nowindow-ctrl-c-orphans` covers verdict's Ctrl-C path, not this one. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "hooks/lease.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "lease-docstring-files",
+  "src": "note",
+  "text": "- lease-docstring-files: the module docstring of hooks/lease.py (the Cost paragraph, about line 31) says \"no process left running, no other file written\". A fetch can start git's own background maintenance, which can write files and outlive the call. A fetch and a record commit also write git objects. Decision lease names the objects; the docstring does not. Not a debt: nothing reads the docstring as a contract. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "hooks/lease.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "lease-host-is-hostname",
+  "src": "note",
+  "text": "- lease-host-is-hostname: PR 4340 (act-scoped lease, `hooks/lease.py`), review finding F4. `_host` returns only `socket.gethostname()`. Two machines with one hostname count as one host, so `live` reads a remote act's `pid:` as a local pid. A pid dead here then reads the lease free while the act still runs there. Unmeasured: how often hostnames repeat. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "hooks/lease.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "lease-repo-dir-defaults-to-cwd",
+  "src": "note",
+  "text": "- lease-repo-dir-defaults-to-cwd: From PR 4256. `--repo-dir` in `main()` of hooks/lease.py defaults to the shell's working directory, not to the checkout that a guard refused. Whether the cloud PATH and environment change this is unmeasured. Decision `lease` holds the lease rules. Seen: 2026-12-04 x1",
+  "paths_on_main": [
+   "hooks/lease.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "lease-standin-windows-ci-only",
+  "src": "note",
+  "text": "- lease-standin-windows-ci-only: PR 4340 (act-scoped lease, `hooks/lease.py`), review finding F17. The Windows branch of the stand-in that `_start_act` starts (the `nt` path of `STAND_IN_CODE`, run in its own process group) had its first runs in CI only, not on a local Windows machine. Unmeasured here: this session runs on macOS. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "hooks/lease.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "lease-unreaped-run-reads-alive",
+  "src": "note",
+  "text": "- lease-unreaped-run-reads-alive: PR 4340 (act-scoped lease, `hooks/lease.py`), review finding F7. `_pid_alive` calls `os.kill(pid, 0)`, which succeeds on a zombie. An act whose command has exited, but is not yet reaped by the run process, reads as holding its lease, and `live` reports the lease held. Unmeasured: how long a zombie stays. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "hooks/lease.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L213",
+  "src": "old",
+  "text": "- plain-diff-env-innocent-name: a .env body under an innocent name passes, and ENCRYPTION_KEY= passes the KEY=value rule (mods/plain-diff hooks/lib.mjs) Fix: none \u2014 owner decides (decision plain-diff-mod-limits). Until: 2026-11-22",
+  "paths_on_main": [],
+  "paths_missing": [
+   "hooks/lib.mjs"
+  ],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L214",
+  "src": "old",
+  "text": "- plain-diff-keyvalue-misses: KEY=value rule skips all-digit, under-8-character and dotted values (mods/plain-diff hooks/lib.mjs looksSecret) Fix: none \u2014 owner decides (decision plain-diff-mod-limits). Until: 2026-11-23",
+  "paths_on_main": [],
+  "paths_missing": [
+   "hooks/lib.mjs"
+  ],
+  "first_pass": "keep"
+ }
+]

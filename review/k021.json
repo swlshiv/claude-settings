@@ -1,0 +1,7 @@
+[
+{"id":"L1093","final":"delete","reason":"lint/report_guard.py question_problem subtracts failed_tool_use_ids (minus inactive/delivered) from counted sends; failed send no longer counts. Rest of note is an unmeasured aside."},
+{"id":"L763","final":"delete","reason":"hooks/feedback_guard.py owner_text(rec, MACHINE_TAGS) and hooks/local_time.py capture skip prompts starting with shared_names.MACHINE_TAGS, which holds the hand-back tags."},
+{"id":"L1061","final":"keep","reason":"feedback_guard.py GRANT regex (L235) lists only approval/approved/grant/authorize/go ahead/permission to; 'ok to merge' matches none. Evidence holds."},
+{"id":"L1466","final":"keep","reason":"feedback_guard.py _cleared (L1707) returns True on the '<page_id>: same' line alone with no check of other artifacts' lines. Evidence holds."},
+{"id":"L1980","final":"keep","reason":"feedback_guard.py L1960-1996: reasons equals found in both branches, so 'if found else \".\"' is dead (cosmetic); still present on main."}
+]

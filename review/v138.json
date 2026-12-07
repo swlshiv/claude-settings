@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L1304",
+  "verdict": "keep",
+  "evidence": "install.sh:1532 WARNING branch exists; cloud_settings (:1297) jq fails first on bad settings.json and gen_abort runs (:1340), so :1520 block is not reached. Until 2026-11-19 is past, still true."
+ },
+ {
+  "id": "code-check-exclude-fork-point",
+  "verdict": "keep",
+  "evidence": "actions/code-check/code_check.py main_config (:213) unions main's exclude with fork's exclude; docstring :201 says a dropped entry counts as still there."
+ },
+ {
+  "id": "code-check-exclude-unchecked",
+  "verdict": "keep",
+  "evidence": "No vendored/generated rule text in .github/workflows/checks.yml, action.yml or .code-check.json (only skills/impeccable/); gap stands, the cited check.yml comment is gone."
+ },
+ {
+  "id": "code-check-name-repr-twice",
+  "verdict": "keep",
+  "evidence": "code_check.py run_commands :419 builds 'text if program in text else text: program'; POSIX repr escaping of backslash names still defeats the test."
+ },
+ {
+  "id": "code-check-precommit-rename",
+  "verdict": "keep",
+  "evidence": "code_check.py renames() :216 uses git diff -M ref against working tree; an untracked new file is not in that diff, so a rename reads as delete."
+ },
+ {
+  "id": "code-check-unknown-main-noise",
+  "verdict": "keep",
+  "evidence": "code_check.py :435 --main default ''; base_config :189 prints 'list shrink check unknown: no main ref given'; test_action.py :325 pins unknown: main."
+ },
+ {
+  "id": "collections-page-accepted",
+  "verdict": "keep",
+  "evidence": "layout.py COLLECTION :331 regex matches 'page', no refusal in :395-420; export_page.py :1192 refuses page only for --collections (line numbers moved)."
+ },
+ {
+  "id": "combined-pr-review-log-rule",
+  "verdict": "keep",
+  "evidence": "docs/decisions/pr-review-record.md:132 still says integration PR posts no record of its own (open reading); the note's own-record recipe is not carried."
+ },
+ {
+  "id": "L813",
+  "verdict": "keep",
+  "evidence": "hooks/question_form.py command_in_item_hit: 'command' in data and not _command_ok returns 'command is not {powershell, mac}', so null is refused."
+ },
+ {
+  "id": "L812",
+  "verdict": "keep",
+  "evidence": "question_form.py SHELL_CMDLET :514 fullmatches Read-Only; 'ok; ship it' chains via CHAIN_COMMAND (:517, args>=1) in _shell_line; still false alarms."
+ },
+ {
+  "id": "L810",
+  "verdict": "keep",
+  "evidence": "question_form.py _code_spans: run of n backticks pairs with next run of exactly n, so a lone backtick pairs with a real span's opener; still true."
+ },
+ {
+  "id": "L811",
+  "verdict": "keep",
+  "evidence": "question_form.py command_in_item_hit scans only _code_spans bodies; plain text, indented blocks and ~~~ fences are never scanned."
+ }
+]

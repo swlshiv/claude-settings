@@ -1,0 +1,22 @@
+[
+ {
+  "id": "L1596",
+  "src": "old",
+  "text": "- cannot-claim-because-ci-failed: \"I can't merge PR 12 because CI failed.\" blocks, though CI failing is a true reason. The blocker states list is, are, was or were red, failing, running or pending, and no failed word (lint/report_guard.py `_BLOCKER_TAIL`). Fix: none \u2014 the coordinator ruled this phrasing back to the earlier check (2026-11-08 04:31 CST), and a line that names its failed try or a cite passes. Until: 2026-11-21. Decision: claims-carry-backing (the claim-backing record, part (vi)).",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1599",
+  "src": "old",
+  "text": "- cannot-claim-ci-has-failed: \"I can't merge PR 12 because CI has failed.\" blocks, though a failed CI is a true reason. The blocker states list has no has-failed form (lint/report_guard.py `_BLOCKER_TAIL`). Fix: none \u2014 the coordinator ruled this phrasing back to the earlier check (2026-11-08 04:31 CST), and a line that names its failed try or a cite passes. Until: 2026-11-21. Decision: claims-carry-backing (the claim-backing record, part (vi)).",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

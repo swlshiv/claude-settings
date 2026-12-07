@@ -1,0 +1,5 @@
+[
+{"id":"tsc-response-file-rationale","final":"keep","reason":"code_check.py:357 on main still says tsc reads no response file; the claimed false rationale is unchanged."},
+{"id":"undo-failed-probe-not-unknown","final":"keep","reason":"check_silent_undo.py:1213-1219 on main: failed probe gives answers={}, row missing, finding stays; no UNKNOWN path."},
+{"id":"unexported-var-heredoc-write","final":"keep","reason":"guard_frozen.py:653-660 on main: scope=dict(table) keeps plain names; only quoted None pops. Matches the note."}
+]

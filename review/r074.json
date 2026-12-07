@@ -1,0 +1,124 @@
+[
+ {
+  "id": "L458",
+  "src": "old",
+  "text": "- purge-realpath-unverified: purge unverified for realpath on mapped or subst drives, git stderr text on other git versions, and realpath errors on older Python (janitor/sweep.py). Decision: none Fix: none \u2014 needs a Windows run. Until: 2026-11-26",
+  "paths_on_main": [
+   "janitor/sweep.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L558",
+  "src": "old",
+  "text": "- sweep-fetch-fail-wrong-cause: when the fetch fails but ls-remote works, a tree reads `unpushed` with no fetch-failed mark (janitor/sweep.py sweep_repo). Kept, so safe. Fix: none \u2014 the tree is kept either way; only the reason label differs, and the decision limits the fetch-failed mark to unreadable-subject. Decision: when-a-worktree-may-be-removed",
+  "paths_on_main": [
+   "janitor/sweep.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L561",
+  "src": "old",
+  "text": "- sweep-head-drop-widens-merged-read: a remote head the clone lacks is dropped, so trees main kept as unreadable now reach the merged read. Its reverted-patch risk then reaches more trees. This happens only when the fetch fails or a head sits outside the refspec (janitor/sweep.py _live_remote_heads). Decision: when-a-worktree-may-be-removed Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "janitor/sweep.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L562",
+  "src": "old",
+  "text": "- sweep-fetch-eats-sessionend-budget: the fetch can take up to 10 s of the SessionEnd budget, so a slow remote gives more `not judged: deadline` keeps; unmeasured (janitor/sweep.py _fetch_prune). Decision: when-a-worktree-may-be-removed Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [
+   "janitor/sweep.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "holders-exit-one-reads-clear",
+  "src": "note",
+  "text": "- holders-exit-one-reads-clear: `_open_file_holders` in `janitor/sweep.py` reads exit code 1 with a message on stderr as a clear read (no holder), as on main. Its answer only vetoes a removal, so a wrong clear lets a removal go ahead. `_open_files_under` reads that same case as unknown. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "janitor/sweep.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "junction-clear-py39-unrun",
+  "src": "note",
+  "text": "- junction-clear-py39-unrun: the junction clear in janitor/sweep.py (`clear_tree_leftover`) relies on `shutil.rmtree` unlinking a junction inside a folder and never following it. That was measured on Python 3.14.6 only (3.15.0 is also installed here). The repo floor is 3.9, and no run on 3.9 exists, on Windows or elsewhere. `reap_husk` and the agent-end reap already rely on the same `shutil.rmtree` behaviour, so a 3.9 run of `LeftoverFolderTests` on Windows would prove both. Decision `when-a-worktree-may-be-removed` (when a worktree may be removed); step `sweep-unlinks-junction-husk` (the junction clear). Seen: 2026-12-06 x1",
+  "paths_on_main": [
+   "janitor/sweep.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "leftover-lsof-path-untested",
+  "src": "note",
+  "text": "- leftover-lsof-path-untested: On macOS, `_open_file_holders` in `janitor/sweep.py` passes the temp path to `lsof +D` as given, unresolved. No test covers that call. Whether lsof then misses a holder is unmeasured. Seen: 2026-11-18 x1",
+  "paths_on_main": [
+   "janitor/sweep.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "leftover-reap-not-merge-holder",
+  "src": "note",
+  "text": "- leftover-reap-not-merge-holder: janitor/sweep.py's leftover temp reap (find_leftover_temp) decides owner liveness with _owner_dead and checks holders with _live_process_inside, not with the merge tool's held_by_live_process, so a fix to that holder check does not change this reap. The merge tool's sweep_dead_folders does call held_by_live_process (review F3 on PR 3777, pre-existing). Seen: 2026-11-22 x1",
+  "paths_on_main": [
+   "janitor/sweep.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "lsof-batch-timeout-whole-read",
+  "src": "note",
+  "text": "- lsof-batch-timeout-whole-read: `_open_files_under` in `janitor/sweep.py` gives one `lsof` read a 60 s timeout for every folder in a batch. On main, each folder's holder read had its own 60 s. Many large leftover folders could time out together, and every one would be kept. Unmeasured. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "janitor/sweep.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "pr-3724-closed-superseded",
+  "src": "note",
+  "text": "- pr-3724-closed-superseded: PR #3724 (red cases for the sweep's run-dir check, a draft) closed at 14:07 CST Nov 20 as superseded by main. Main already held its merge-tool and launch parts, and it conflicted with the PR in 6 hunks. The PR's extra helper would be a second home for the same check. The one part main lacks is a run-dir-wide read of process cwd, argv and open files in `janitor/sweep.py`. Main's `processes_in` there reads only the cwd under one path, and `merge/merge.py` reads open files itself. That read moves to a follow-up lane after PR #3696 (sweep reaps leftover temp folders), which makes the janitor and the merge tool share one reaper and one folder list. The close comment names no PR for that lane. Seen: 2026-11-21 x1",
+  "paths_on_main": [
+   "janitor/sweep.py",
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "sim-lease-second-device-reader",
+  "src": "note",
+  "text": "- sim-lease-second-device-reader: Review finding F5. `read_devices()` in `bin/sim-lease` reads the device list a second time, beside `sim_read_devices` in `janitor/sweep.py`. Kept on purpose: the plan's refuter chose its own read, with no import of the sweep. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "janitor/sweep.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "sweep-leftover-never-printed",
+  "src": "note",
+  "text": "- sweep-leftover-never-printed: `remove_worktree` in janitor/sweep.py sets `decision[\"leftover\"]` when git leaves a folder, but no report prints it. The sweep report's worktree line prints only `error`, and merge/merge.py `remove_held_tree` keeps the branch with the words \"the folder is still there\", not the reason. The agent-end reap logs each whole decision, so the key lands in that log. A failed clear leaves a folder under `<root>/.claude/worktrees/` that `find_strays` lists. It becomes a debt if a leftover folder shows up in normal work. Decision `when-a-worktree-may-be-removed` (when a worktree may be removed); step `sweep-unlinks-junction-husk` (the junction clear). Seen: 2026-12-06 x1",
+  "paths_on_main": [
+   "janitor/sweep.py",
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

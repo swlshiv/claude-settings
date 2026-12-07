@@ -1,0 +1,8 @@
+[
+ {"id":"guard-log-rule-shift","final":"delete","reason":"call_judge.py main: form_refusal keeps rule QUESTION_RULE (question-judge); past-ruling rule only when past. Shift is complete, no live defect."},
+ {"id":"judge-line-raise-path","final":"delete","reason":"decision_watch.py invoke_model docstring now states an escaping exception writes no line; the false claim the note names is fixed."},
+ {"id":"judge-misread-writes-hold","final":"delete","reason":"override.py grant_model_ask: yes with every mention negated (model_mentions) writes no hold; line 872 returns None or ends hold. Cause fixed."},
+ {"id":"L633","final":"keep","reason":"blind_brief.py COUNT_HEADER 'Blind designers:' read; header says n>=1, no comparison with blind briefs spawned. Gap holds."},
+ {"id":"L1037","final":"keep","reason":"call_judge.py line 548-550 unreadable branch; test_call_judge.py has no case reaching it (only limits-file and model-fail unvetted cases)."},
+ {"id":"L687","final":"keep","reason":"blind_brief.py line 75 pattern `the (web|native|ios|android) (app|client|version)` still present, matches 'the iOS app'."}
+]

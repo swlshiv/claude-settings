@@ -1,0 +1,6 @@
+[
+{"id":"L470","final":"delete","reason":"Both note forms (cmd /c taskkill /IM, cmd /c cd & taskkill) read via nested_script/nested_kill_texts; tests/guard/s05163-kill.py L1587-1590 deny them. Until 2026-11-21 passed."},
+{"id":"L159","final":"keep","reason":"No gtimeout in hooks; COMMAND_WRAPPERS (guard_core.py L379) lacks it, so kill_hit sees gtimeout as the command word. Still true."},
+{"id":"L909","final":"keep","reason":"foreign_pid_kill/_under_init in guard_kill.py unchanged; subreaper case not handled. Evidence consistent; note is Until-expired but fix is none."},
+{"id":"L1263","final":"keep","reason":"guard_merge.py L3629 step/topic regex is [A-Za-z0-9_-]+, so a dotted slug fails to match. Verified on main."}
+]

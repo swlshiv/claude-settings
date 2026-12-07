@@ -1,0 +1,4 @@
+[
+ {"id":"xcdd-install-test-gaps","verdict":"keep","evidence":"hooks/test_install_src.sh: xcdd_stubs defaults write always exits 0; no failed-write case in xcdd_* runs; install.sh:1617 WARNING path untested. Linux/cloud now use xcdd_control (part fixed)."},
+ {"id":"zizmor-rates-stable-unpinned","verdict":"keep","evidence":"docs/decisions/all-jobs-passed-pins-stable.md still rules @stable-only pin (lint/test_all_jobs_passed.py ActionPinForm). Child-repo green/14 count unchecked: REST not read."}
+]

@@ -1,0 +1,98 @@
+[
+ {
+  "id": "L1927",
+  "src": "old",
+  "text": "- pfr-powershell-block-create-miss: PowerShell one-line script blocks (`if ($?) { gh pr create ... }`, `try { }`, `& { }`, `ForEach-Object { }`) and Bash one-line `case ... in x) gh pr create;; esac` or `f() { gh pr create; }; f` read as no PR, so a later push after an unrecorded FAIL passes. Decision: push-needs-review-record.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1929",
+  "src": "old",
+  "text": "- pfr-powershell-create-untested: no case has a `gh pr create` from the PowerShell tool, so a mutant that reads PowerShell text as POSIX survives (e.g. `--body \"C:\\dir\\\"`). Decision: push-needs-review-record.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "pick-first-red-job-read",
+  "src": "note",
+  "text": "- pick-first-red-job-read: 12:03 CST Nov 13, coordinator pick (stood, page item 728, pick-first-red-job-read): build B now (merge --run-state <pr>, read at check-ins, no CI change), and A (wake-<job> jobs in checks.yml) after #2980. No GitHub event fires a workflow on one failed Actions job (lane read the docs 11:59 CST).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "pick-guard-inactive-writer",
+  "src": "note",
+  "text": "- pick-guard-inactive-writer: The pick guard (the Stop hook, decision `guard-remedy-not-to-owner`, owner route) tells a session to send each owner question to the page writer. That session is inactive, so every send fails and the guard fires on every report. The decision's fallback also sends to that writer. It has no step for an inactive writer. Seen: 2026-11-21 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1468",
+  "src": "old",
+  "text": "- pictured-items-why-dropped: `export_page.py` drops the reason `pictured_items` gives, so a page-less export passes with no line only when `question_form` fails to import. Decision: page-check-at-export.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "pin-link-fail-prints-no-line",
+  "src": "note",
+  "text": "- pin-link-fail-prints-no-line: `pinned_python` in bin/ci-job returns no line when it cannot link the pinned python (:973-974) or when it reads no local python3 version (:950-951, :977-978). Its steps then run under the default python3 with no line, so a bug that shows only on the pinned Python can pass here. Decision: lanes-run-no-full-ci-job (lanes run no full CI job). Seen: 2026-11-24 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1781",
+  "src": "old",
+  "text": "- pin-note-newer-or-shallow: under the pin note, a pin newer than this copy, off main, or behind a shallow cut also exits 0 with a note, not 3 (bin/ste-changed `pin_report`). The decision names old pins only. Decision: action-pins-follow-sessions.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1707",
+  "src": "old",
+  "text": "- pin-repoint-class-d-cite: commit 60a5e9fba (re-points the builder shell-write pin to the PowerShell tool) says in its message that the test is a stale pin under class d, with no owner ruling. The pin it re-pointed is this branch's own (commit f8aaeb61d), so class a fits. Fix: none. The commit text cannot change, so this note records the class.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "pin-tree-moving-ref-retro",
+  "src": "note",
+  "text": "- pin-tree-moving-ref-retro: 12:19 CST Nov 13 (triage): retro 12:15 CST agrees with 727 a, adding: pin_tree must resolve a moving ref (714 b's stable branch) to its commit first, then archive it; pinned_file handles only a sha pin. Told the R67-drain lane.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "pipe-record-pwsh-gap",
+  "src": "note",
+  "text": "- pipe-record-pwsh-gap: decision pipe-hides-git-failure says the rule covers Bash or PowerShell, but no PowerShell case exists, and its remedy says to set pipefail, which PowerShell lacks. Home: decision pipe-hides-git-failure. Seen: 2026-11-29 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "piped-shell-scope",
+  "src": "note",
+  "text": "- piped-shell-scope: add `print > f; sh f` and `| xargs sh -c` to the piped-shell debt's scope. No debt file by that name is on main at 6e8d6ccf9 (triage grep of docs/debts, 11:18 CST); the notes lane finds it on #1186's branch or writes it. Item 473 a (one fix pass for #1186 and #2489) is done for #1186 by its fix pass.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "pipx-found-on-windows-path",
+  "src": "note",
+  "text": "- pipx-found-on-windows-path: bin/ci-job:629 reads \"tool missing: pipx\" when shutil.which(\"pipx\") finds nothing. On this Windows PC shutil.which finds pipx.EXE in the Scripts folder under PYTHONUSERBASE, and `python3 bin/ci-job checks --step \"Workflow supply-chain audit (zizmor)\"` printed PASS (11.9 s) at origin/main 24ec5e791c on 2026-12-05. So \"tool missing: pipx\" does not reproduce here. The earlier unknown is attributed to a host or shell whose PATH lacks that folder; which one is not measured. bin/ci-job is unchanged between 24ec5e791c and origin/main. Related: pipx-test-needs-host-tool. Seen: 2026-12-05 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

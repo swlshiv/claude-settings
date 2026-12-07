@@ -1,0 +1,62 @@
+[
+ {
+  "id": "scm-cost-text-gaps",
+  "verdict": "keep",
+  "evidence": "merge.py lane-lint usage cost text (l.229-236) still omits the per-PR rev-parse --verify (l.4225); fetch_branch_heads runs before the stack check whenever picked is non-empty."
+ },
+ {
+  "id": "scm-session-url-regex-homes",
+  "verdict": "keep",
+  "evidence": "Session-URL regexes still in several homes: merge/merge.py LANE_SESSION l.4080, lint/check_silent_undo.py SESSION_URL l.144, hooks/own_session.py _SESSION_ID l.23."
+ },
+ {
+  "id": "scm-stray-edits",
+  "verdict": "keep",
+  "evidence": "merge/test_lane_lint.py l.258 still reads `WAIT_LINE =\"GitHub...` (stray spacing). The duplicate host line is gone (one `host = host or Host(cwd=root)` at merge.py l.4932); the spacing part holds."
+ },
+ {
+  "id": "scm-tests-gaps",
+  "verdict": "keep",
+  "evidence": "LagHost (test_lane_lint.py l.265) never sets pulls (FakeHost.pulls None, test_merge.py l.177): no lagging-head cross_measure case. Unfetched is now a separate stop (merge.py l.4279)."
+ },
+ {
+  "id": "scm-unshallow-once",
+  "verdict": "keep",
+  "evidence": "merge.py l.234-235 usage says --unshallow runs once; head_holds (~l.4050) unshallows on every call whose ancestor read is None, so a failed fetch is retried."
+ },
+ {
+  "id": "L2064",
+  "verdict": "delete-obsolete",
+  "evidence": "checks.yml l.129-131 outputs now have readers (job ifs l.3295 etc; ci-scope.sh l.378 emits _2); ci-scope.sh l.3 now says 'per job:', not 'per-job flags'. Both claims gone."
+ },
+ {
+  "id": "scope-error-skips-suite-jobs",
+  "verdict": "keep",
+  "evidence": "checks.yml l.109 still says an error in ci-scope.sh turns every flag on; ci-scope.sh writes GITHUB_OUTPUT only at the end (l.368-395) under set -u, so a mid-script error writes none."
+ },
+ {
+  "id": "scpr-fragment-pass-unpinned",
+  "verdict": "keep",
+  "evidence": "hooks/guard_merge.py _fragment_ahead l.4311 still signed modulo; tests/guard/s15303-message-time-matches-clock.py has only a refused T20:24:00Z fragment case (l.495), no fragment pass case."
+ },
+ {
+  "id": "scpr-powershell-undocumented",
+  "verdict": "keep",
+  "evidence": "guard_merge.py l.4382 judges `tool in SHELL_TOOLS` (Bash, PowerShell); docs/decisions/local-time-central.md l.62 says 'In a Bash command'; s15303 fixture has no PowerShell case."
+ },
+ {
+  "id": "scratch-heredoc-js-refused",
+  "verdict": "keep",
+  "evidence": "No screenshot seam on main: skills/*/tests/page.test.mjs have no shot-folder env var, and no step shoot-page-stubs exists on main. The refusal wording is not in repo hooks, so it is unverifiable."
+ },
+ {
+  "id": "scratch-probe-cleanup",
+  "verdict": "keep",
+  "evidence": "origin/roadmap-guards-degen still holds roadmap/data/steps/scratch-probe-cleanup.json ('incident unknown'); no record of it on main. Owner has not named an incident."
+ },
+ {
+  "id": "L2094",
+  "verdict": "keep",
+  "evidence": "docs/decisions/scratchpad-owner.md l.28 still lists scratchpad-brace-at-word-head as a miss; hooks/guard_scratchpad_owner.py has no word-head brace handling."
+ }
+]

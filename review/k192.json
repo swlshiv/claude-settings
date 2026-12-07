@@ -1,0 +1,7 @@
+[
+{"id":"silent-undo-record-cost-gap","final":"delete","reason":"Checked main: decision lines ~102-106 are the not-a-loss list; no cost section left to fix. Costs live in check_silent_undo.py docstring (lines 28-40)."},
+{"id":"silent-undo-restore-cost","final":"delete","reason":"Checked main: docstring line 33 says reads share the run's one cat-file --batch (class Blobs); no extra process per finding."},
+{"id":"L381","final":"keep","reason":"history() line 1358 slices line[i+1:i+1+window] if window else all; --window default 60 (line 1408). Note holds."},
+{"id":"L754","final":"keep","reason":"bin/shoot line 320 opens own context, 321 newPage; die() at line 50 exits 2. Gap as the note says."},
+{"id":"silent-undo-restore-untested","final":"keep","reason":"RestoredLine class exists at test line 2399; the cited cases are by-design gaps and the evidence names that class."}
+]

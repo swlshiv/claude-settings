@@ -1,0 +1,14 @@
+[
+{"id":"L1758","verdict":"keep","evidence":"main lint/layout.py _default_branch_extras docs the cost (<=2 git show); lint/test_layout.py has no test counting git show calls (only None/unknown reads, lines ~623-690)."},
+{"id":"L656","verdict":"keep","evidence":"main lint/layout.py shared_resources: owner check uses item[\"owner\"].endswith(\".git\") (line ~741), lower case only. Until 2026-11-20 is past but gap still real and harmless."},
+{"id":"L657","verdict":"keep","evidence":"main lint/layout.py shared_resources: name only checked with strip(\"/ \") non-empty; names set compares exact text, so \" a\" and \"a\" both pass; padding is rejected only for preflight/holds."},
+{"id":"L910","verdict":"keep","evidence":"main lint/layout.py kinds(): compares kind[\"path\"].strip(\"/\") to held and _kept(name); no normpath, so \"docs//map\" differs from \"docs/map\" and gets the both-paths message."},
+{"id":"L1504","verdict":"keep","evidence":"main lint/prove_route_judge.py judge_group: said = {e[\"line\"]: e[\"verdict\"] for e in entries} keeps the last duplicate; merge/merge.py readable_verdicts does not reject duplicates."},
+{"id":"L1505","verdict":"keep","evidence":"main lint/prove_route_judge.py judged(): by_line[first] = (line, cites) overwritten per row at line 84; same-start rows share one text, last listed wins."},
+{"id":"L1028","verdict":"keep","evidence":"main lint/report_guard.py DONE_REF_RE and ANSWERED_FILE_RE have no re.I (PR, hex sha, file extension match case); only ANSWERED_SOURCE_RE is re.I. Capitalised PR/ext still reads as no source."},
+{"id":"L1029","verdict":"keep","evidence":"main lint/report_guard.py _prose_rows: a line whose body ends with \"?\" is skipped whole when questions is False, so claim plus question on one line passes."},
+{"id":"L1030","verdict":"keep","evidence":"main lint/report_guard.py: _prose_rows opens a fence on body[:3]==``` ; DONE_REF_RE has #\\d+; ANSWERED_NEGATOR_RE has \\bno\\b which matches \"no-op\"."},
+{"id":"L1031","verdict":"keep","evidence":"main lint/report_guard.py main(): try: relay.append(answered_problem(text)) except Exception: pass, no stderr line (around line 4316)."},
+{"id":"L1033","verdict":"keep","evidence":"main lint/report_guard.py: QUOTE_PREFIX = ^[ ]{0,3}(?:>[ ]?)*, INDENTED_CODE = ^(?: {4}|\\t); prefix strips 3 spaces so a plain 4-space line leaves 1 and never matches (line ~3749)."},
+{"id":"L1034","verdict":"keep","evidence":"main lint/report_guard.py asked_text: text[-ASK_TEXT_MAX:] with ASK_TEXT_MAX = 6000 (line 3671), cuts from the front."}
+]

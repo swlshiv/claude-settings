@@ -1,0 +1,14 @@
+[
+{"id":"L395","verdict":"keep","evidence":"hooks/guard_paths.py own_changes: reflog `commit` entries are OWN; only plain cherry-pick/rebase pick are unread. tests/guard/s23264-builder-refuse.py names it a known gap in notes."},
+{"id":"L417","verdict":"keep","evidence":"hooks/guard_checkout.py worktree_home_hit/agent_worktree_home still key on agent_id and a recorded home; no Windows run record found on main, so unmeasured claim stands."},
+{"id":"L419","verdict":"delete","evidence":"hooks/guard_model_cap.py: ask-alone now covers only the model-cap write ask; hooks/guard_merge.py BARE_MERGE_REASON denies any bare gh pr merge, so no chained over-deny vs main remains."},
+{"id":"L450","verdict":"keep","evidence":"hooks/guard_write.py silent_write_hit reads merge only as `make merge` or `gh pr merge` (lines ~410-412); hooks/route_rows.json graphql-gh-api-cloud: refused 403."},
+{"id":"L455","verdict":"keep","evidence":"hooks/guard_cite.py LANE_NUMBER and lane_number_named read only commit message, PR title/body, merge subject; no history scan. Note's cite moved from guard.py to guard_cite.py."},
+{"id":"L478","verdict":"delete","evidence":"hooks/guard_core.py dir_before_segment docstring: cd -, cd \"$VAR\" tracked, $(...)/backtick/unassigned read as unknown (None, fail closed); split_segments quote walk owns $'. Not skipped."},
+{"id":"L622","verdict":"keep","evidence":"hooks/guard.py ~4202 passes bool(agent_id or agent_type) as agent to judge_shell; guard_kill.py playwright_install_hit(agent); decision scratchpad-commit-msg-owner states the same widening."},
+{"id":"L659","verdict":"delete","evidence":"hooks/question_form.py port_item_hit no longer matches a url (judges item fields at the ArtifactData write); layout.is_waiting_page_url reads the page id in any url form (question_form.py ~1356)."},
+{"id":"L666","verdict":"keep","evidence":"hooks/guard_core.py split_segments docstring cuts only ; | || && newline; _amp_cuts (lone &) is not used by it; hooks/guard_checkout.py RED_RUN_ROOT_VERBS=(cp,) at line 631."},
+{"id":"L669","verdict":"keep","evidence":"hooks/guard_checkout.py worktree_home_hit: shell cwd outside recorded home is refused unless call is a lone move into home (is_move_into); red-run folder is outside home."},
+{"id":"L670","verdict":"keep","evidence":"hooks/guard_checkout.py other_checkout_hit (~720-735): clone_hit computed before the _own_red_run exemption; no test or doc naming this order found by grep on main."},
+{"id":"L746","verdict":"keep","evidence":"hooks/guard_checkout.py session_home_hit: git side skips a folder holding a variable (session_home_git_hit docstring); shell write goes through _shell_write_hit follow_cd=True. Split still holds."}
+]

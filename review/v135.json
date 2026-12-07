@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L2216",
+  "verdict": "keep",
+  "evidence": "hooks/stall_watch.py shell_calls splits only ;&| and unquoted() drops quoted text, so `bash -c 'gh pr ready 5'` opens no wait; env/timeout/if now resolve (guard_core COMMAND_WRAPPERS), bash -c does..."
+ },
+ {
+  "id": "L2215",
+  "verdict": "keep",
+  "evidence": "hooks/stall_watch.py CI_SEGMENT = [;&|\n]+ does not split `$(`; resolve_command reads `echo $(gh pr ready 5)` as echo, so the ready call is missed. No substitution handling found."
+ },
+ {
+  "id": "L574",
+  "verdict": "keep",
+  "evidence": "settings.json ci_wake rows (lines 526-545) still prefilter on literal `[gG][hH].{0,16}pr.{0,16}ready|--confirm` and `Bash(*ready*)`; a JSON unicode escape would miss. Rare, harmless."
+ },
+ {
+  "id": "cite-parser-count-as-item",
+  "verdict": "unsure",
+  "evidence": "Could not identify which parser or unit-word list the note means; lint/report_guard.py and hooks/ show no clear count/unit-word list. Note text is not checkable on main."
+ },
+ {
+  "id": "L40",
+  "verdict": "keep",
+  "evidence": "speak-cite-id-plus-gloss maps only to lint/report_guard.py (lint/rule_mechanisms.json:456), a chat-reply Stop check; no lint/check_*.py checks gloss in docs/decisions or docs/debts."
+ },
+ {
+  "id": "L1117",
+  "verdict": "keep",
+  "evidence": "merge/merge.py stale_page_remedy (line ~6146) still says 'this base claims nothing for' and is called with head_claim(wt) at lines 6113 and 7117; wording unchanged."
+ },
+ {
+  "id": "classifier-draft-records-step",
+  "verdict": "keep",
+  "evidence": "settings.json 'Lane Own Merge' allow entry covers merge --confirm only for a PR 'ready and not a draft' (Never covers a draft), so a draft records-step confirm is still not allowed. Refusal itself ..."
+ },
+ {
+  "id": "L1403",
+  "verdict": "keep",
+  "evidence": "settings.json 'Owner Session Message' Never covers asking a target to change permissions/settings; docs/decisions/relayed-grant-read-from-page.md:56 records the same self-modification refusal. No f..."
+ },
+ {
+  "id": "L1341",
+  "verdict": "keep",
+  "evidence": "Classifier refusal is not repo-fixable (decision docs/decisions/refusals-reach-the-owner.md). Its stated substitute still exists: .github/workflows/checks.yml job shell-macos (line 2211). Rare, har..."
+ },
+ {
+  "id": "L1334",
+  "verdict": "keep",
+  "evidence": "Classifier verdict, not a hook rule; docs/decisions/auto-mode-owner-acts.md exists and holds no entry for branch creation in other clones or a peer send_message. Owner-decides incident record."
+ },
+ {
+  "id": "L1294",
+  "verdict": "keep",
+  "evidence": "docs/decisions/auto-mode-owner-acts.md:161 names this note as incident home of the Own Branch Lease Push entry; the entry (settings.json) says the classifier still judges each push. Deleting would ..."
+ },
+ {
+  "id": "L1338",
+  "verdict": "keep",
+  "evidence": "Same incident as classifier-refuses-lease-push; settings.json 'Own Branch Lease Push' entry exists, but the classifier still judges each push (entry text) and the decision's survey counts these not..."
+ }
+]

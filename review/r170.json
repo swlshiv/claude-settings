@@ -1,0 +1,98 @@
+[
+ {
+  "id": "mtmc-dash-docstring",
+  "src": "note",
+  "text": "- mtmc-dash-docstring: (#1447) the dash regex needs a space only before the dash; the docstring says both sides.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "mtmc-future-header",
+  "src": "note",
+  "text": "- mtmc-future-header: (#1447 message-time-matches-clock) a dated future header (\"Meeting, 2026-11-12 09:00 CST:\") is refused at any distance; the decision's false-alarm list omits it.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "mtmc-limit-unit",
+  "src": "note",
+  "text": "- mtmc-limit-unit: (#1447) the reason text \"the limit is 1\" has no unit.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "mtmc-offset-two-homes",
+  "src": "note",
+  "text": "- mtmc-offset-two-homes: (#1447) _STAMP_OFFSET_HOURS copies offsets that local_time.py owns (one home).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "mtmc-sendmessage-unjudged",
+  "src": "note",
+  "text": "- mtmc-sendmessage-unjudged: (#1447) SendMessage (agent to agent) stamps are not judged and are not listed as a known miss.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "multi-line-source-count-form",
+  "src": "note",
+  "text": "- multi-line-source-count-form: PR 4053 (hook catalog), finding F3 (nit): the \" (+N lines)\" form for a multi-line source is the builder's choice. No store entry hits it. Seen: 2026-11-29 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2044",
+  "src": "old",
+  "text": "- mutant-folder-no-control: a hand-made mutant folder can lack the test files or mutate too broadly, so the mutant looks killed when it is not, and no unmutated control run is required (lint mutants, cost-pin check). Decision: none.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L997",
+  "src": "old",
+  "text": "- mutant-lint-copy-cost: each guard mutant copy now holds lint/ (97 files, 2.6 MB, about 9 ms); copies live until the run ends, so peak temp rises from about 0.6 GB to about 1.8 GB (estimate). Decision: none. Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L283",
+  "src": "old",
+  "text": "- mutant-subprocess-throw-kill: a mutant that throws in a child process the suite reports as a FAIL line counts as killed, so the rates are an upper bound. Decision: mutation-report-scores-suites. Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L372",
+  "src": "old",
+  "text": "- mutants-hidden-crashes: mutants other than the watch target are not audited for hidden crashes; the required-case-name field narrows it Decision: none Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2223",
+  "src": "old",
+  "text": "- mutate-cost-body-omits-integration-repeat: the PR body Cost line omits that the integration PR's lint repeats the run, which the decision states. Lane shard 3 took 565 s against CI's 400 s, 1 sample each. (PR 3413 round 1)",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "mutate-crash-reads-missing",
+  "src": "note",
+  "text": "- mutate-crash-reads-missing: a crashed suite's stderr (ModuleNotFoundError) never reaches run_mutant's returned lines, so a crash reads only as a missing required case. Fix: carry the crash's stderr tail into the mutant's result line.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ }
+]

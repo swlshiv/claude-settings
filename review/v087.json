@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L1038",
+  "verdict": "keep",
+  "evidence": "lint/report_guard.py _ruling_stamp(sentence) is called per sentence and returns the first stamp next to a ruling word; a mixed sentence still reads stamp A."
+ },
+ {
+  "id": "L1039",
+  "verdict": "keep",
+  "evidence": "lint/report_guard.py _stamp_time: a clock-only stamp takes _central(turn) date, minus a day only if later than turn; the UTC-vs-Central date gap is still there."
+ },
+ {
+  "id": "L1040",
+  "verdict": "keep",
+  "evidence": "lint/report_guard.py STAMP_AFTER_RULING_RE needs 'at|of' and STAMP_BEFORE_RULING_RE allows only 'owner's'; 'ruling (stamp)' and 'ruling, stamp' match neither."
+ },
+ {
+  "id": "L1066",
+  "verdict": "delete-obsolete",
+  "evidence": "Fixed by e57f0813c7 (Nov 8) and afbe5a33d1: done_models_problem(every=, window=) in lint/report_guard.py judges names vs all transcript spawns; spawn_models keeps a set per role."
+ },
+ {
+  "id": "L1176",
+  "verdict": "keep",
+  "evidence": "lint/report_guard.py rewrite_problems: models, unstarted, answered, hassio, recovered, plain_form checks all sit in one try with 'except Exception: return []'; no log."
+ },
+ {
+  "id": "L1177",
+  "verdict": "keep",
+  "evidence": "lint/report_guard.py main(): active path calls rewrite_problems, which returns [] with no marker; lint/test_report_guard.py ~2871-2911 pins 'refusal left no marker, so the rewrite was quiet'."
+ },
+ {
+  "id": "L1219",
+  "verdict": "keep",
+  "evidence": "lint/report_guard.py says_refusal_right docstring and PHRASE regex: only 'refusal was|is right' after the tool name clears; 'plural does not clear'."
+ },
+ {
+  "id": "L1220",
+  "verdict": "keep",
+  "evidence": "lint/report_guard.py HEDGE_RE still contains \bor\b and \bif\b; says_refusal_right returns False when HEDGE_RE hits before or after the phrase."
+ },
+ {
+  "id": "L1221",
+  "verdict": "keep",
+  "evidence": "hooks/guard_merge.py gh_call_of reads only the segment's command word (past wrappers and a leading subshell paren); lint/report_guard.py _segment_lands_a_gh_write relies on it. No bash -c/eval/$() unw"
+ },
+ {
+  "id": "L1295",
+  "verdict": "keep",
+  "evidence": "lint/report_guard.py question_problem: with no own_id, lane=False so PARENT_TARGETS are never acked; falls through to OWNER_REFUSAL with the writer route."
+ },
+ {
+  "id": "L1372",
+  "verdict": "keep",
+  "evidence": "lint/report_guard.py says_refusal_right and pending_refusals still ask the owner to allow a refused tool unless the reply says 'refusal was right'; the guard behavior the note describes is unchanged."
+ },
+ {
+  "id": "L1375",
+  "verdict": "keep",
+  "evidence": "Same refusals-reach-the-owner path in lint/report_guard.py (says_refusal_right, pending_refusals): the ask still fires for a correct Bash refusal unless the reply clears it by phrase."
+ }
+]

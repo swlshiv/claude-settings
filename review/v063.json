@@ -1,0 +1,14 @@
+[
+{"id":"L1096","verdict":"keep","evidence":"lint/report_guard.py:262 still does a bare eager `from shared_names import ...` after _hooks_on_path(); no try/except, so a missing shared_names breaks import."},
+{"id":"L1743","verdict":"keep","evidence":"tests/guard/s30130-rule9.py:653 _load_guard_module pops only guard_* and git_reads, not shared_names; test_guard.py:95 puts repo hooks on sys.path, so in-process cases read repo shared_names."},
+{"id":"boot-check-pr-4248-gaps","verdict":"keep","evidence":"hooks/sim_boot_record.py:131 hardcodes --display=1; bin/shoot:291 plain simctl screenshot; hooks/test_sim_boot_record.py:25 still says the 90 s bootstatus timeout is untested."},
+{"id":"action-ref-repeats-pin-ref","verdict":"keep","evidence":"lint/all_jobs_passed_rules.py:45 ACTION_REF=\"stable\" and hooks/stale_install.py:103 PIN_REF=\"stable\" both still exist as separate constants; the comment cites ruling 68b, not why it repeats."},
+{"id":"stale-install-built-bc0b812","verdict":"unsure","evidence":"hooks/stale_install.py exists on main (build landed); debt reinstall-no-backoff has no file on main, session-start-reads-main does. Frozen-path false alarm is unreproduced; cannot check from main."},
+{"id":"L295","verdict":"keep","evidence":"hooks/stall_watch.py text_of (~881) joins tool_result content, and scan_jobs calls close(text) on user records (~1011) with no tool_result exclusion, so a quoted notice still closes a job."},
+{"id":"L429","verdict":"keep","evidence":"hooks/stall_watch.py:1151 CI_VERDICT captures only the word (green|red...); ci_events emits ('verdict', word) with no sha, so a late green for an older head still closes a newer wait."},
+{"id":"L431","verdict":"keep","evidence":"hooks/stall_watch.py header ~102: only a PreToolUse hook refusal opens no wait; 'a ready call that ran and then exited non-zero still does', so a cloud 403 still opens a wait."},
+{"id":"L432","verdict":"keep","evidence":"Ran origin/main stall_watch.ci_events: `env X=1 gh pr ready 5` now yields ready (partly fixed), but `(gh pr ready 5)`, `bash -c '...'`, `(gh pr merge 5)` and bash -c merge still yield no event."},
+{"id":"L433","verdict":"keep","evidence":"hooks/stall_watch.py header ~99: 'stop_hook_active true prints nothing and exits 0', so the Stop after one block passes with a wait still open."},
+{"id":"L434","verdict":"keep","evidence":"hooks/stall_watch.py ci_events (~1521-1600) has no UI-merge source; closers are merge/close calls, a CI verdict or a check-in (header ~104-116), so a GitHub UI merge closes nothing."},
+{"id":"L436","verdict":"keep","evidence":"hooks/stall_watch.py header ~114: 'A wait whose ready call named no number (bare gh pr ready, or a $var) closes on a merge or close of any PR.'"}
+]

@@ -1,0 +1,62 @@
+[
+ {
+  "id": "ci-wake-verdict-read-no-deadline",
+  "verdict": "keep",
+  "evidence": "ci_wake.py watch_merge calls merge.main_run_verdict(Host) outside shared_deadline; Host.gh retries on RATE_LADDER (60,300,900) when _READ_DEADLINE is None; DEFAULT_DEADLINE 3300, hook 3600."
+ },
+ {
+  "id": "compile-queue-host-hash-fallback",
+  "verdict": "keep",
+  "evidence": "hooks/compile_queue.py host_hash: darwin ioreg regex, else socket.gethostname() when found is None; COMPILE_QUEUE_HOST override unchanged. Fallback still there."
+ },
+ {
+  "id": "compile-queue-waited-latency",
+  "verdict": "keep",
+  "evidence": "hooks/compile_queue.py: waited=int(monotonic-asked) spans acquire; cmd_waits counts w>0 for 'runs that waited' and median. Latency of acquire still inside waited."
+ },
+ {
+  "id": "L34",
+  "verdict": "keep",
+  "evidence": "guard_model_cap.py CAP_ASK_REASON does not name _agentCapUntil; only config_watch EXPIRE_MESSAGE and guard.py LIFT_PASSED_REASON do, both after a bad or expired lift. Still taught late."
+ },
+ {
+  "id": "L564",
+  "verdict": "keep",
+  "evidence": "hooks/config_watch.py: sys.path.insert(0, HERE) then _add_guard_set_dir inserts set_dir at index(HERE)+1, so a flat shared_names.py in HERE wins. Until 2026-11-26 passed; note still true."
+ },
+ {
+  "id": "L565",
+  "verdict": "keep",
+  "evidence": "hooks/config_watch.py _add_guard_set_dir reads guard.py for INSTALL_ID at import, called unconditionally before the fast exit. Still true; harmless."
+ },
+ {
+  "id": "L566",
+  "verdict": "keep",
+  "evidence": "hooks/config_watch.py lift_candidate: regex named count vs env keys; an escaped key is missed by the regex, so lift_candidate False and unchanged() skips expiry_problem. Still true."
+ },
+ {
+  "id": "L567",
+  "verdict": "keep",
+  "evidence": "hooks/guard_model_cap.py _cap_reading: AGENT_CAP_ASSIGN loop, last assignment wins for non-JSON text; config_watch.cap_reading uses it. Still true."
+ },
+ {
+  "id": "L568",
+  "verdict": "keep",
+  "evidence": "hooks/config_watch.py first_sight_silent: any value other than sonnet (so sonnet[1m]) is reported unknown; no '1m' handling in config_watch.py or guard_model_cap.py."
+ },
+ {
+  "id": "L1356",
+  "verdict": "keep",
+  "evidence": "hooks/daily_note.py agent_end_failures counts started-without-done runs as killed; drops_failures is a separate line; reap line only hedges in text. Reader is agent-end-drops.jsonl (exists in code)."
+ },
+ {
+  "id": "L1540",
+  "verdict": "keep",
+  "evidence": "hooks/daily_note.py: fit(head, head, tail) keeps full head, main prints lines uncut; with 'its state is unknown.' heads (~57-84 chars) path room is ~150-170. Claim holds roughly."
+ },
+ {
+  "id": "L404",
+  "verdict": "keep",
+  "evidence": "hooks/daily_note.py docstring/checks: only failure lines (crash, unreadable, killed, drops, sweep err); 'no volume check'. Never-firing rules show only in the reader tables."
+ }
+]

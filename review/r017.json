@@ -1,0 +1,128 @@
+[
+ {
+  "id": "L632",
+  "src": "old",
+  "text": "- blind-brief-word-list-misses: the keep and current word lists miss paraphrases with no sign of today's product, such as \"Keep the app's layout\", \"Match the app\" or \"Keep the three views\"; the spawn hook knows no view names (hooks/blind_brief.py). Decision: blind-briefs-use-a-template. Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [
+   "hooks/blind_brief.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L633",
+  "src": "old",
+  "text": "- blind-brief-count-unchecked: `Blind lanes: <n>` is the orchestrator's own count, never compared with the blind briefs spawned (hooks/blind_brief.py). Decision: blind-briefs-use-a-template. Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "hooks/blind_brief.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L676",
+  "src": "old",
+  "text": "- blind-brief-token-edge-refusals: the blind brief value checks refuse some plain job text and miss some forms. A font or typeface pattern spans a newline (\"font\" at a line end, next line \"Uses ...\"). Shorthand hex after a colour word has no id guard (\"Replace ink cartridge #1234\"). The id guard needs one space after the id word (\"Order ID: #123456\", \"Orders #123456\"). Words like \"12 pixels of padding\" pass. A rewrite or an override recovers each refusal (hooks/blind_brief.py PATTERNS, decision blind-briefs-use-a-template)",
+  "paths_on_main": [
+   "hooks/blind_brief.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L686",
+  "src": "old",
+  "text": "- ios-web-screen-needs-duo: in an iOS repo, a designer brief for a web screen must still name the Duo poses and ios-apps. The hook reads the repo's device list, not the screen (hooks/blind_brief.py ios_skill_faults). Decision: blind-briefs-use-a-template Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [
+   "hooks/blind_brief.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L687",
+  "src": "old",
+  "text": "- blind-brief-current-refuses-ios-app: the `current` pattern refuses \"the iOS app\" in a blind brief, so a Device section cannot say the lane draws an iOS app in those words (hooks/blind_brief.py PATTERNS). Decision: blind-briefs-use-a-template",
+  "paths_on_main": [
+   "hooks/blind_brief.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L690",
+  "src": "old",
+  "text": "- duo-order-clause-false-alarm: \"Draw the Duo folded. Then, after the Duo unfolded, add notes.\" and \"Draw the header before the folded Duo, then the unfolded Duo.\" get a false duo-order; lint/check_ios_mockup.py duo-frames backs it up (hooks/blind_brief.py _order_word_between). Decision: blind-briefs-use-a-template",
+  "paths_on_main": [
+   "hooks/blind_brief.py",
+   "lint/check_ios_mockup.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L691",
+  "src": "old",
+  "text": "- duo-order-before-out-of-window: \"Before the new folded Duo, draw the unfolded Duo.\" gets no duo-order, since the \"before\" sits out of the word window; lint/check_ios_mockup.py duo-frames backs it up (hooks/blind_brief.py _order_word_between). Decision: blind-briefs-use-a-template",
+  "paths_on_main": [
+   "hooks/blind_brief.py",
+   "lint/check_ios_mockup.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1035",
+  "src": "old",
+  "text": "- fail-open-three-paths: rewrite_relay fails open on a transcript error (lint/report_guard.py rewrite_relay). call_judge's outer except fails open on a past_rulings bug (hooks/call_judge.py). question_form's readline has no timeout. A harness kill at 35 s or 70 s passes silently (hooks/question_form.py readline). Decision: question-form. Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [
+   "hooks/call_judge.py",
+   "hooks/question_form.py",
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1037",
+  "src": "old",
+  "text": "- call-judge-unreadable-source-untested: No case reaches the unreadable-source branch of past_ruling_context (hooks/call_judge.py). Decision: question-form. Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [
+   "hooks/call_judge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "guard-log-rule-shift",
+  "src": "note",
+  "text": "- guard-log-rule-shift: A form refusal that names a listed id now logs under rule question-judge where main logged past-ruling, so guard.log counts per rule shift (hooks/call_judge.py `form_refusal` and `main`). Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "hooks/call_judge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "judge-line-raise-path",
+  "src": "note",
+  "text": "- judge-line-raise-path: `decision_watch.invoke_model` says every return path writes its judge-call line (hooks/decision_watch.py, docstring at line 769), but a raise that escapes `_run_model` (line 777) writes none. The one escape is `_judge_isolation` (line 675) raising other than `TokenUnreadable`, such as a failed temp folder. The question call then still refuses as Unvetted, and the spawn check fails open (hooks/call_judge.py `main`). Seen: 2026-12-04 x1",
+  "paths_on_main": [
+   "hooks/call_judge.py",
+   "hooks/decision_watch.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "judge-misread-writes-hold",
+  "src": "note",
+  "text": "- judge-misread-writes-hold: The model judge (`model_ask`, hooks/call_judge.py, MODEL_ASK_PROMPT) answers yes \"haiku\" on \"Do not use haiku\". `grant_model_ask` (hooks/override.py) then writes a new haiku hold, live from the next turn. Decision agent-model-cap. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "hooks/call_judge.py",
+   "hooks/override.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

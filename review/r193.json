@@ -1,0 +1,98 @@
+[
+ {
+  "id": "silent-undo-routes-18-37",
+  "src": "note",
+  "text": "- silent-undo-routes-18-37: 18:37 CST Nov 13, routes (lane silent-undo-routes, through the coordinator 18:36; lane's claims): A keep 411 a (CI and CLI read the body); B trailer only; C merge tool reads body, CI strict; D nothing. Triage checked by REST: PR 1677 merged (merge tool only); PRs 1712, 1932, 1969 closed unmerged, so the step is not done. Item 738 now lists options a to d; lane and triage recommend a (event file).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "silent-undo-sibling-fallback",
+  "src": "note",
+  "text": "- silent-undo-sibling-fallback: PR 4070 (concept silent-undo), finding F4 (nit): the sibling generator falls back when upstream has none. Only fixtures reach it. Drop it by passing `tool=` in the fixtures. Seen: 2026-11-29 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "silent-undo-strict-before-push",
+  "src": "note",
+  "text": "- silent-undo-strict-before-push: 12:36 CST Nov 13 (coordinator, lane pr-state-is-on-the-pr): check_silent_undo --strict runs before each lane push, not only at hand-in (lane lint). It is one of the fast checks this step calls; add it to the scope question. Todo after the drain unless it tracks or lands work.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L382",
+  "src": "old",
+  "text": "- silent-undo-unread-shapes: a binary file is not read, a resolver half-rewritten line passes, and a reversal that also rewrites a line reads as a new edit Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1132",
+  "src": "old",
+  "text": "- silent-write-ref-gaps: guard rule silent-write reads seven git subcommands, a `src:dst` fetch, `gh pr merge` and `make merge`; a silenced `git branch -D` or `git update-ref -d` passes. Widen only after an incident (rule building-guard-needs-incident). Plan: refusal-vs-rule. Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "sim-3011-guard-fix-head",
+  "src": "note",
+  "text": "- sim-3011-guard-fix-head: Lane sim-tool-lease-check (session_013NEJL2VvLJhuXxraazzfNX), 22:43 CST Nov 13: PR #3011 changed after the owner's Mac test on 32b283e0d. Its head is now 66015a411509 (main merge 6ae09885e8, a case re-point, and one small guard fix, 66015a4115, where two checks fail open on an odd list; fix check PASS, no real verdict changes). Lane lint PASS (the lane's word); handed to runner 10. The lane says no rerun of the Mac test is needed; triage has not checked whether the guard fix changes what the Mac test proved. No owner item.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L995",
+  "src": "old",
+  "text": "- sim-fixture-folder-silent: test_guard.py `folder_path` does not check that its fake xcrun folder exists, so a misnamed fixture reads as an unreadable device list and the guard allows. Decision: none. Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L393",
+  "src": "old",
+  "text": "- sim-hook-gaps: unrecorded boot behind a script with no simulator word. the boot check skips xcodebuild/bootstatus -b/flag-before-device boots. OS=latest on a name records nothing. no single launchd_sim after retry leaves the old pid. boot check timeouts and bootstatus/shutdown costs unmeasured. a shut-down device named like the target UDID is refused at the cap. Decision: sweep-shuts-down-idle-simulators; sim-boot-is-verified Fix: none \u2014 needs the Mac. Until: 2026-11-24",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "sim-lease-ios-27-2-duo",
+  "src": "note",
+  "text": "- sim-lease-ios-27-2-duo: 06:32 CST Nov 13, Degen D13: this step never names the iOS 27.2 Duo pin (ruling ios-27-2-duo). Add it to the scope.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L994",
+  "src": "old",
+  "text": "- sim-name-casefold-xcodebuild: the casefold name match also applies to `xcodebuild -destination name=`; whether xcodebuild matches names without case is unmeasured. Decision: sim-test-is-the-one-boot-path. Fix: none \u2014 needs the Mac. Until: 2026-11-24",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L501",
+  "src": "old",
+  "text": "- sim-owner-boot-recorded: the owner may boot the device a session call names, during that call. the hook then records it as the session's. Decision: sweep-shuts-down-idle-simulators Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "sim-test-check-no-retry",
+  "src": "note",
+  "text": "- sim-test-check-no-retry: sim-boot-screen-check 13:36 CST Nov 12 (lane session_013NEJL1Lig4ktvop4WSuEDo, PR #2887): retry question withdrawn; decision sim-boot-is-verified (item 433 a, Nov 8 12:00 CST) already rules one check, no retry. Mac-unmeasured; becomes a question only if a Mac run shows a healthy cold boot failing.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

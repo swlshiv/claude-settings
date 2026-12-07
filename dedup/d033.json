@@ -1,0 +1,4 @@
+[
+ {"id":"L725","final":"keep","keeper":"","reason":"Distinct finding: only four rework phrases are read; others like 'under revision' pass."},
+ {"id":"L726","final":"keep","keeper":"","reason":"Distinct finding: history text 'was being reworked' is refused/accepted by REWORKED; not the phrase-coverage gap."}
+]

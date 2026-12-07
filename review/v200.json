@@ -1,0 +1,14 @@
+[
+{"id":"tfoh-gaps","verdict":"keep","evidence":"origin/main docs/debts/notes.md still holds written-time-shell-variable-steer twice (grep -c = 2); hooks/local_time.py central_hhmm/central_iso keep the never-raise except branch."},
+{"id":"thread-pills-to-holds","verdict":"keep","evidence":"origin/main skills/waiting-page/page.html:560 `.tag.st-failed, .tag.st-stopped { color: var(--due); }` still uses --due, not --holds."},
+{"id":"three-handins-wait-3269","verdict":"delete-obsolete","evidence":"git log origin/main: 22231dd779 merged #3269, so the wait is over; the harness 'too complex' refusal is filed in docs/notes/lane-lint-too-complex-fa.md."},
+{"id":"three-way-apply-not-compared","verdict":"keep","evidence":"git grep for 3way/git apply/am -3 in hooks, merge, lint, bin on origin/main finds no step comparing a 3-way apply to the new base; only the note file names it."},
+{"id":"time-limits-cut-run-item-586","verdict":"unsure","evidence":"Item 586 is answered (docs/decisions/time-limits-end-hangs-only.md:37, PICK a), but I found no record of item 587's floor pick on main (no '587', 'median floor' in decisions/plans)."},
+{"id":"time-literal-in-four-places","verdict":"keep","evidence":"hooks/guard_merge.py:4213 and :4289 still hold the now-central literal beside hooks/local_time.py:557 NOW_CENTRAL_POINTER; tests/guard/s30130-rule9.py:313 still exempts .claude."},
+{"id":"L2043","verdict":"keep","evidence":"hooks/guard.py:3436 readonly-shell-write refuses writes outside scratchpad for read-only agents only; hooks/guard_core.py:1558 only maps /tmp. No check refuses a general agent's /tmp write."},
+{"id":"tool-pins-version-read-gaps","verdict":"keep","evidence":"lint/check_tool_pins.py: read_version drops slash tokens, unknown message (line 184) is generic, non-matching # read:/# match: comments skipped in parse, --local mismatch prints no note marker."},
+{"id":"touches-ignores-session-config","verdict":"delete-obsolete","evidence":"merge/merge.py:9670-9673 --touches errors 'stands alone' when any option but run/case/file differs from default (--session, --config included); order of closing reason is then moot."},
+{"id":"touches-one-line-per-job","verdict":"keep","evidence":"merge/merge.py Host.failed_lines: any(file or case) accounts for a job; failing_line gives `ERROR: [Errno 2] ...` a case via the `]` branch (GUARD_NOTE). Still true."},
+{"id":"touches-rollup-cancelled-doc","verdict":"keep","evidence":"merge/merge.py:1531 skips ROLLUP_JOB at any conclusion, but the --touches usage text (lines 169-190) says only 'but the rollup' for failed jobs; cancelled-rollup exemption is not stated."},
+{"id":"touches-rollup-exact-name","verdict":"keep","evidence":"merge/merge.py:1531 `job.get(\"name\") == ROLLUP_JOB` is an exact-name match; no last-segment ` / ` split found. Still true."}
+]

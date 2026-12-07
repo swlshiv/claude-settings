@@ -1,0 +1,8 @@
+[
+{"id":"batch-ready-cloud-graphql","final":"keep","reason":"merge.py ready() still returns False and to_draft() refuses in cloud (no GraphQL); only the batch-drop wording is gone. Cloud refusal part still true."},
+{"id":"bfls-lone-marker-exit","final":"delete","reason":"Refuted nothing: --batch-drop is an unknown flag (merge/test_merge.py:2947-2949; decisions/batch-freeze-lane-set.md:21), so the exit-1 path is gone."},
+{"id":"blame-only-failure-counts","final":"delete","reason":"Refuted nothing: test_merge.py:24221 says --blame is an unknown argument; merge.py has no --blame flag (only a stale docstring at 9042)."},
+{"id":"bg-check-ruling-line-stale","final":"keep","reason":"Checked: decisions/background-check-through-verdict.md still says 'No owner ruling yet' while a bullet cites own-896-897-glued-amp-b. Holds."},
+{"id":"L1012","final":"keep","reason":"Checked: hooks/guard_simulator.py _simctl_boot_args matches only after[:1]==['boot'], so 'simctl bootstatus X -b' is not refused. Holds."},
+{"id":"L1457","final":"keep","reason":"Checked: hooks/guard_branch_worktree.py:20 says any other git branch call (rename) returns []; no -m branch guard found in hooks. Holds."}
+]

@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L871",
+  "verdict": "keep",
+  "evidence": "bin/ci-job:468 LOCAL_ACTION = [$.]/actions/\\S+; action_file (l.476) treats any other uses: as remote and borrows the beside-file or pointer copy."
+ },
+ {
+  "id": "L868",
+  "verdict": "keep",
+  "evidence": "bin/ci-job:668-670 code_check returns unknown 'no code_check.py: looked for' when no copy or pointer checkout; header l.14 says unknown reads exit 2."
+ },
+ {
+  "id": "L870",
+  "verdict": "delete-obsolete",
+  "evidence": "bin/ci-job:1253 relay Popen uses text=True, encoding='utf-8', errors='replace' (and l.2047 reconfigures stdout), so the locale decode is gone."
+ },
+ {
+  "id": "L639",
+  "verdict": "keep",
+  "evidence": "bin/ci-job:672 ste-lint action runs bin/ste-changed <base>; if_held (l.677) is after the action return and with: read only for zizmor (l.653); checks.yml:521 has with: scope/fail."
+ },
+ {
+  "id": "L2113",
+  "verdict": "delete-obsolete",
+  "evidence": "bin/ci-job:1956 and :1983 set blocker only for kind install (install=kind=='install'); a suite preamble fail reads unknown 'a line before the suite failed' (l.1275), no blocker."
+ },
+ {
+  "id": "ci-linux-safety-holes-r62-part3",
+  "verdict": "unsure",
+  "evidence": "docs/plans/restart-plan.md on main has no R62 or safety-hole text; cited commit 352e35f1 is not on main, so the plan claim could not be checked."
+ },
+ {
+  "id": "ci-linux-windows-r63-open",
+  "verdict": "keep",
+  "evidence": "docs/decisions/test-strategy-reset.md on main still has no 'Linux and macOS' text, so R63 is still not on main; 3004 and combine-ci1 are not on main either."
+ },
+ {
+  "id": "ci-mac-reopened-3005",
+  "verdict": "keep",
+  "evidence": "checks.yml:2542 job checks-macos (runs-on macos-latest) still runs lint/check_unknown_reads_contract.py, so the unknown-reads lint is not Linux-only."
+ },
+ {
+  "id": "ci-step2-bar-ratio-unmeasured",
+  "verdict": "keep",
+  "evidence": "docs/decisions/ci-step2-bar.md:7 still says flaky may outnumber real bugs, ratio unmeasured, and cites this note by name; no measure on main."
+ },
+ {
+  "id": "L540",
+  "verdict": "keep",
+  "evidence": "checks.yml:540-541 only run ci-alarm test scripts; no workflow uses actions/ci-alarm as a wrapper. all-jobs-passed is used at l.4054, so the claim holds for ci-alarm only."
+ },
+ {
+  "id": "ci-wait-decision-names-wakes",
+  "verdict": "keep",
+  "evidence": "docs/decisions/ci-wait-reads-run-status.md:56 still names the CI green notice and Auto-fix wakes on review comments with no measure; no address_comments mention. Line moved from 39."
+ },
+ {
+  "id": "L2217",
+  "verdict": "keep",
+  "evidence": "hooks/stall_watch.py:1606-1612 gh merge with no PR number gives mergeany (closes any wait); bin/merge with $var gives pr '' so no event (pr_ref l.1205-1218)."
+ }
+]

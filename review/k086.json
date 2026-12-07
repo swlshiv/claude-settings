@@ -1,0 +1,5 @@
+[
+{"id":"L1031","final":"keep","reason":"Checked report_guard.py:4316-4318 on main: answered_problem wrapped in try/except Exception: pass, no stderr. Still true."},
+{"id":"L1034","final":"keep","reason":"Checked report_guard.py:3671,3779,3788 on main: ASK_TEXT_MAX=6000 and text[-ASK_TEXT_MAX:] cuts from the front. Still true."},
+{"id":"L1758","final":"keep","reason":"layout.py:429-441 states the two-git-show cost; test_layout.py:674 only checks a None read, no call count. Gap still true."}
+]

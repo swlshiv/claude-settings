@@ -1,0 +1,4 @@
+[
+ {"id": "ready-mark-edge-notes", "final": "delete", "keeper": "review-log-notes-2542", "reason": "Same five findings from record 6792623026; keeper carries all of them plus 'no incident yet' and the merge/merge.py path."},
+ {"id": "review-log-notes-2542", "final": "keep", "keeper": "", "reason": "Fullest of the pair; names merge/merge.py and states no incident yet."}
+]

@@ -1,0 +1,5 @@
+[
+{"id":"safe-name-comment-stale-figures","final":"keep","reason":"Read origin/main hooks/mutate_shared.py:198-201: comment still says 275 at 60 and 239 at 24, as the note claims."},
+{"id":"L739","final":"keep","reason":"Read origin/main override.py _take_step ~1456-1463: roles list built in one try; any malformed grant raises and returns STEP_UNREAD for the step."},
+{"id":"typed-loads-guard-core","final":"keep","reason":"Read origin/main override.py:566-573: _transcript_module imports guard_core.lint_dir; _typed at :582 and grant() at :923 call it per prompt."}
+]

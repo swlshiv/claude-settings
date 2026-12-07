@@ -1,0 +1,14 @@
+[
+{"id":"busy-fallback-no-mutant-row","verdict":"keep","evidence":"main janitor/sweep.py:2282 branch `table is None and len(waiting) > 1` exists; git grep len(waiting) and _busy_reasons in janitor/mutate_sweep.py: no hit. Still no mutant row."},
+{"id":"junction-f1-mutant-no-red-run","verdict":"keep","evidence":"main janitor/mutate_sweep.py:886-919 junction rows cover remove skip, unreadable entry, leftover-as-error, junction tag; none reverts the F1 leftover walk to skip any reparse point."},
+{"id":"junction-mutants-windows-only","verdict":"keep","evidence":"main janitor/mutate_sweep.py:901-919: the unreadable-entry and leftover-as-error mutants still end with \"windows\" (only_on); tag not yet dropped."},
+{"id":"sweep-equivalent-live-only","verdict":"keep","evidence":"main janitor/mutate_sweep.py:955-958 (moved from 928-931) still says mutant is equivalent on macOS; the exit-between-reads gap is not mentioned there. Line cite stale only."},
+{"id":"sweep-unreadable-tag-untested","verdict":"keep","evidence":"main janitor/session_end_sweep.py:190 still `holds_session_tag(...) is True`; no mutant for it in mutate_sweep.py and no holds_session_tag in test_session_end_sweep.py."},
+{"id":"L1076","verdict":"keep","evidence":"main janitor/sweep.py:731-732 runs branch_cherry_empty only when ancestry is False; hooks/git_reads.py:653-663 gives None for shallow clone, so tree is kept. Until date has passed, still true."},
+{"id":"L1360","verdict":"keep","evidence":"main janitor/sweep.py:3017-3021 run_log_key returns os.path.normcase(os.path.realpath(root)); docstring still claims differently cased path matches; normcase folds case only on Windows. Mac unreachable."},
+{"id":"L2021","verdict":"keep","evidence":"main janitor/sweep.py:831-860 host_child_stops proves a pid by its CLAUDE_AGENT_ID marker (lineage) or marked descendant; no shared-daemon (tmux/screen) exclusion found in sweep.py or decision file."},
+{"id":"L2022","verdict":"keep","evidence":"main janitor/sweep.py:955-962: holder lock goes through finish_gated_lock_verdict then own_agent_lock_verdict, fed by _ticks_lock_stale (442); own_lock path unchanged. #2783 clause unchecked."},
+{"id":"L2023","verdict":"keep","evidence":"main janitor/sweep.py:442-460 _ticks_lock_stale returns True on FileNotFoundError/ProcessLookupError of /proc/<pid>/stat, so another pid namespace reads stale. Guarded only by finish gate."},
+{"id":"L2168","verdict":"keep","evidence":"main janitor/sweep.py:442-450 returns None off Linux; docs/decisions/when-a-worktree-may-be-removed.md:140 says macOS/Windows keep the tree; mutate_sweep.py:352,731 linux-only mutants remain."},
+{"id":"L334","verdict":"keep","evidence":"main janitor/sweep.py:4228-4236 deadline is a budget plus 7.5s tail, not a hard cap; a tree judged late still runs on, and session_end_sweep kills the sweep after min(25s,..). Mid-remove kill remains possible."}
+]

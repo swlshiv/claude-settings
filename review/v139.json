@@ -1,0 +1,14 @@
+[
+{"id":"L814","verdict":"keep","evidence":"hooks/question_form.py command_in_item_hit returns '' when steps is not a list (line 857); line still in docs/debts/notes.md:814; Until 2026-11-26 has passed but gap remains rare"},
+{"id":"commit-claim-matches-diff-2","verdict":"keep","evidence":"git grep commit-claim-matches-diff on main finds only docs/notes/commit-claim-matches-diff-2.md; no guard exists; note says step only if it repeats"},
+{"id":"L2171","verdict":"keep","evidence":"hooks/guard.py:2144 says the Audit: marker counts on the first line with anything ahead of it (BRIEF_MARKERS); hooks/shared_names.py:71 EXPLORE_AUDIT_MARKER is the one home"},
+{"id":"compile-slot-after-sim-boot","verdict":"keep","evidence":"bin/sim-test: sim-lease take at lines 394/396, compile-queue run only at line 516 around xcodebuild, so slot wait follows lease and boot"},
+{"id":"concept-records-bold-rulings","verdict":"keep","evidence":"docs/concepts/merging.md has 20 'ruling text' fallback lines; docs/decisions/merge-practices.md has only '## The ruling', 0 bold heads; all 15 listed records show 0 bold-head bullets"},
+{"id":"concepts-third-exit-unlisted","verdict":"unsure","evidence":"Note names a docstring in the concept-records generator; no generator code found on main (git grep for docs/concepts in .py only hits lint/hook_catalog.py and tests), so cannot read the docstring"},
+{"id":"coordinator-scope-missed-writes","verdict":"unsure","evidence":"coordinator_scope_hit is not defined in any hooks file on main (git log -S finds only note commits); cannot check whether gh api PUT contents is read; sibling note coordinator-scope-operator-words exists"},
+{"id":"L1179","verdict":"delete-obsolete","evidence":"Historic review fact on merged work: decision answered-needs-source.md and lint/report_guard.py (5 hits) with lint/test_report_guard.py (6 hits) on main cover the check; no open defect or file"},
+{"id":"cull-docs-pr-last","verdict":"unsure","evidence":"git log on main has no merge commits for PRs 3056, 3028, 3043; PR state needs gh/REST, not allowed here, so cannot tell if the cull order is still pending"},
+{"id":"cull-guard-refusals-pick-tag","verdict":"keep","evidence":"docs/decisions/cull-guard-wrong-refusals.md line 17 (claim line via bin/guard-outcome, the consultant's pick b) is still untagged; the tag sits only on line 19"},
+{"id":"cull-narration-fix-lane-start","verdict":"unsure","evidence":"Dated lane status line; cannot confirm cull-narration-hex-id-fix landed: no branch name in git log -S beyond notes commit 31a587ed8f; PR state needs gh"},
+{"id":"cull-narration-fix-red-tests","verdict":"unsure","evidence":"Status snapshot: head 4bb865643 exists but is not an ancestor of origin/main; cannot tell if fix landed under another sha (squash); lanes state needs gh"}
+]

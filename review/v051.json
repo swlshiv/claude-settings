@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L215",
+  "verdict": "keep",
+  "evidence": "mods/plain-diff/hooks/lib.mjs makeLimiter: Promise.race with timeout resolves null and .finally deletes inflight, so the slot frees while call() may still run. (paths_missing was a path-prefix miss)"
+ },
+ {
+  "id": "L216",
+  "verdict": "keep",
+  "evidence": "mods/plain-diff/hooks/lib.mjs looksSecret: CHUNK 3000 with 200 overlap; last SECRET_BODY rule ends in an end anchor with no multiline flag, so it can match at a chunk end."
+ },
+ {
+  "id": "L217",
+  "verdict": "delete-obsolete",
+  "evidence": "mods/plain-diff/hooks/lib.mjs line 277 runs diff with core.quotepath=off, so emoji paths are not quoted; unquote() (lines 17-32) decodes octal as UTF-8. Label comes from the parsed path (line 72)."
+ },
+ {
+  "id": "L219",
+  "verdict": "keep",
+  "evidence": "mods/plain-diff/hooks/lib.mjs trimNote ~line 167: the table-rule-row regex still has two uncapped classes around the dash; unchanged, no timing record found."
+ },
+ {
+  "id": "L270",
+  "verdict": "keep",
+  "evidence": "mods/session-board/hooks/lib.mjs lines 27-30: NON_USER_ORIGINS set refuses listed kinds only; comment says an unclassified origin still runs. Refusal list unchanged."
+ },
+ {
+  "id": "L271",
+  "verdict": "keep",
+  "evidence": "mods/session-board/hooks/lib.mjs receiverState: exact name match; dup names give 'unseen'; a [ref] is dropped when the full name misses, so it can read a same-name row for another session."
+ },
+ {
+  "id": "limits-row-version-in-source",
+  "verdict": "keep",
+  "evidence": "hooks/limits.json has no 'version' key (0 matches); rows say 'read from code, app 2.1.334' in source. docs/decisions/outsider-fixed-numbers.md lines 69, 99 name no version field."
+ },
+ {
+  "id": "limits-nested-quotes-refused",
+  "verdict": "keep",
+  "evidence": "hooks/limits.py QUOTED_PASSAGE: needs 3+ words with no space inside either quote; traced the probe, no span qualifies, so it is refused. Regex unchanged."
+ },
+ {
+  "id": "limits-quote-pair-across-labels",
+  "verdict": "keep",
+  "evidence": "hooks/limits.py QUOTED_PASSAGE can pair a closing quote plus comma, words, then paren plus opening quote as one span; traced the probe. Regex unchanged."
+ },
+ {
+  "id": "limits-self-pick-wording-edges",
+  "verdict": "keep",
+  "evidence": "hooks/limits.py NAMES_SELF_PICK still has I picked/chose/selected/decided and my pick/choice; ran it on main hooks/limits.json: 0 rows hit source or imposer."
+ },
+ {
+  "id": "L173",
+  "verdict": "keep",
+  "evidence": "hooks/local_time.py line 23 and ~94-102: US DST rule coded by hand, not read from zoneinfo; no zoneinfo import."
+ },
+ {
+  "id": "L1777",
+  "verdict": "delete-obsolete",
+  "evidence": "hooks/local_time.py mail_lines docstring now reads 'starts no process of its own' and names hooks/mail.py; the git calls live in hooks/mail.py (header: up to four). Claim no longer wrong."
+ }
+]

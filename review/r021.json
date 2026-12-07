@@ -1,0 +1,129 @@
+[
+ {
+  "id": "L1061",
+  "src": "old",
+  "text": "- grant-no-word-miss: a grant with no grant word, such as \"you can merge anything green\" or \"ok to merge\", is not caught (hooks/feedback_guard.py). Fix: step:notes-reverify-flags",
+  "paths_on_main": [
+   "hooks/feedback_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1093",
+  "src": "old",
+  "text": "- send-error-still-counts: on the transcript path, a send whose result is an error still counts (read lint/_transcript.py send_targets; main behaviour). The page-writer key path of lint/report_guard.py `question_problem` excludes a send whose result failed or is not delivered (read lint/report_guard.py question_problem; lint/_transcript.py delivered_tool_use_ids). `failed_tool_use_ids` in lint/_transcript.py already reads such results for hooks/feedback_guard.py (read hooks/feedback_guard.py failed_tool_use_ids). The cloud form of fromSession for ack matching (read lint/_transcript.py peer_sender) is unmeasured. Decision: questions-go-to-owner (questions go to the owner). Fix: none \u2014 owner decides. Until: 2026-11-22",
+  "paths_on_main": [
+   "hooks/feedback_guard.py",
+   "lint/_transcript.py",
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1265",
+  "src": "old",
+  "text": "- step-home-any-ref: a `step:<slug>` home passes when any branch holds roadmap/data/steps/<slug>.json, not only the record branch, so a retired step on an old branch still counts (`Homes._held`, hooks/feedback_guard.py). Closed notes resolve the same way. Decision: owner-feedback-inbox Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [
+   "hooks/feedback_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1466",
+  "src": "old",
+  "text": "- cleared-same-under-all: `_cleared` clears on `<waiting id>: same` even when another artifact of the same `--all` run is refused, unknown or crashed (hooks/feedback_guard.py `_cleared`). The waiting copy is in sync, so the Stop check holds. Decision: page-check-at-export.",
+  "paths_on_main": [
+   "hooks/feedback_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1629",
+  "src": "old",
+  "text": "- homes-line-reads-cwd-only: `Homes.homes_line` (hooks/feedback_guard.py) lists the kind homes of the Stop's cwd repo only. `_locate` now judges a home in the sidecar's repo too, so the reason text can name homes of the wrong repo. Decision: owner-feedback-inbox.",
+  "paths_on_main": [
+   "hooks/feedback_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1757",
+  "src": "old",
+  "text": "- default-branch-page-only: lint/layout.py `waiting_page` reads only the page from the default branch. In a checkout with no extras file, record_branch and the export folder fall back to defaults, so hooks/feedback_guard.py `waiting_copy` looks in the wrong place for a repo that sets either. The filing check (`Homes.filed_numbers`) fails open there. The export check (`export_check`) blocks a Stop when the default record branch exists with no commit under the default folder, and passes only when the ref is absent. claude-settings sets neither key. Decision: cross-repo-question-checked.",
+  "paths_on_main": [
+   "hooks/feedback_guard.py",
+   "lint/layout.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L1778",
+  "src": "old",
+  "text": "- feedback-failed-send-reason: when a send was made and its result failed, the Stop block still says \"the transcript shows no send\", so the reader cannot tell the guard ignored a failed send (hooks/feedback_guard.py `page_problem`, `repo_problem`, `answer_problem`). Decision: session-messages.",
+  "paths_on_main": [
+   "hooks/feedback_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1780",
+  "src": "old",
+  "text": "- feedback-mail-send-no-proof: a `bin/mail send` call is no proof to the feedback guard, so a local send to the page writer by mail gets one block at Stop (hooks/feedback_guard.py `_proves`). Decision: session-messages.",
+  "paths_on_main": [
+   "hooks/feedback_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1980",
+  "src": "old",
+  "text": "- feedback-found-else-dead: the `if found else \".\"` in the block reason of `hooks/feedback_guard.py` is dead, because that branch runs only when `reasons` is non-empty, and `reasons` is `found` there. Cosmetic. Decision: owner-feedback-inbox (Repeats).",
+  "paths_on_main": [
+   "hooks/feedback_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L763",
+  "src": "old",
+  "text": "- feedback-guard-agent-burst: hooks/feedback_guard.py classes an agent hand-back as an owner burst and blocks Stop until it gets an item line (two blocks in lane wp-fit-w-one-home). Fix: none \u2014 rare and harmless: main already skips hand-back prompts (hooks/local_time.py:205), and the incident prompt is not in the repo. Decision: none.",
+  "paths_on_main": [
+   "hooks/feedback_guard.py",
+   "hooks/local_time.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "default-branch-export-page-id",
+  "src": "note",
+  "text": "- default-branch-export-page-id: hooks/feedback_guard.py export_check on a checkout with no extras gets page_id \"\", so an --all export never clears through \"<id>: same\"; one Stop is blocked, then stop_hook_active ends it.",
+  "paths_on_main": [
+   "hooks/feedback_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "layout-read-non-utf8-dup",
+  "src": "note",
+  "text": "- layout-read-non-utf8-dup: the slug `layout-read-non-utf8` names two notes for one defect, `_read` in lint/layout.py raising on a non-UTF-8 extras or layout file. Home one is the old line `layout-read-non-utf8` in the old notes file (decision `cross-repo-question-checked`, a question on another repo is checked with that repo); it names the callers `inbox_stop` and `export_check` in hooks/feedback_guard.py, which pass with a message. Home two is the new note file `layout-read-non-utf8` in PR #3605 (state f of the lost-work check skips a named record branch; head ea7c5d065b32); it names the caller `lost_work_branches` in merge/merge.py, which raises a traceback. `lint/check_record_slugs.py` compares no slug between the old notes file and the notes folder, so lint passes; a sonnet reviewer flagged the clash as non-blocking (relayed, not re-read). Coordinator's pick, with the lost-work-sweep lane: leave PR #3605 unchanged, and rename one of the two in a later notes lane. Fix: none recorded. Seen: 2026-11-17 x1",
+  "paths_on_main": [
+   "hooks/feedback_guard.py",
+   "lint/check_record_slugs.py",
+   "lint/layout.py",
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

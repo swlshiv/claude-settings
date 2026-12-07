@@ -1,0 +1,14 @@
+[
+{"id":"L457","verdict":"keep","evidence":"merge/merge.py head_read: unseen (no check, no run) reads pending, but a workflow absent while other checks exist still reads green; SETTLE_SECONDS=30 at line 562."},
+{"id":"L616","verdict":"keep","evidence":"merge/merge.py cut_branch/remove_held_tree call sweep decide_worktree fast=True with attended=True; decision when-a-worktree-may-be-removed says no idle wait for the merge tool."},
+{"id":"L619","verdict":"keep","evidence":"merge/merge.py cut_branch (3147-3156) calls cut_local after a failed remote delete; merge/test_merge.py has no case for a failed remote delete (only the gone-ref case, ~3080)."},
+{"id":"L621","verdict":"delete-obsolete","evidence":"cut_lanes and stays.add do not exist in merge/merge.py on main; decision merge-deletes-batch-lanes: own branch only, keepBranches is shape-checked only, not read by the delete."},
+{"id":"L677","verdict":"keep","evidence":"merge/merge.py boot_stamp (923): linux stamp is boot_id plus pid ns link; restored VMs sharing both is not excluded or measured; note itself says unmeasured."},
+{"id":"L79","verdict":"keep","evidence":"merge/merge.py GhLock.acquire (1217): expired-lock DELETE sent with once=True; failure raises NetStop if is_net, else Stop. No retry on that delete."},
+{"id":"L826","verdict":"keep","evidence":"merge/merge.py:471 GUARD_PATHS = RULE_DIRS+(merge/,githooks/); lint/stale_cites.py RULE_DIRS has no agents/; hold-unsafe-after-round-3.md line 40 names agents/*.md tools lines."},
+{"id":"action-skip-counts-as-pass","verdict":"unsure","evidence":"cheap-lints:127 still passes skip rows; but merge.py step_skip counts action skips on purpose (READY_PASS_SKIPPED_FMT) and test_lane_lint.py 4810-4930 pin the action case. Unsure if ruled."},
+{"id":"archive-may-drop-async-wake","verdict":"keep","evidence":"merge/merge.py idle_lanes_read (9402), idle_lanes_after_merge (9460) built with no push-run hold; time-limits-end-hangs-only.md Dec 6 16:34 entry cites it; step no-time-caps-one-home not on main."},
+{"id":"batch-hint-on-ready-draft","verdict":"delete-obsolete","evidence":"session-tiers.md item 3 now says `merge N --confirm` (or `--ready`) on a ready PR prints the hint, matching merge.py draft_step (6742, merge_main) and 10027/10035; the record gap is gone."},
+{"id":"batch-ready-moved-lane","verdict":"delete-obsolete","evidence":"No batch_build or --batch-drop in merge/merge.py on main; batch-freeze-lane-set.md says merge tool no longer has --batch-build/--batch-drop (test_merge pins them unknown flags)."},
+{"id":"buckets-read-checkout-caps","verdict":"keep","evidence":"merge/merge.py cap_minutes (2023-2027) reads job caps from the checkout's workflow files; Host.buckets (2031) uses it; base_job_caps (3334) is used only elsewhere (3438)."}
+]

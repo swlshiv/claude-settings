@@ -1,0 +1,4 @@
+[
+ {"id": "L2097", "final": "keep", "keeper": "", "reason": "Distinct finding: mv into a twice-named folder is refused (false alarm); not the wrapped-rm bypass."},
+ {"id": "L2098", "final": "keep", "keeper": "", "reason": "Distinct finding: rm wrapped in bash -c, eval, subshell bypasses the folder walk; not the mv refusal."}
+]

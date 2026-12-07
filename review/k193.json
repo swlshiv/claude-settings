@@ -1,0 +1,8 @@
+[
+{"id":"silent-undo-routes-18-37","final":"delete","reason":"Route C is built: docs/decisions/silent-undo-check-design.md says bin/merge reads trailers and PR body, CI trailer only; merge/merge.py undo_check takes pr_body."},
+{"id":"silent-undo-strict-before-push","final":"keep","reason":"Only the ready pass (lanes-run-no-full-ci-job.md) runs Silent undo before the hand-in push; no read shows it runs before each lane push, so the todo is unverified."},
+{"id":"sim-test-check-no-retry","final":"delete","reason":"docs/decisions/sim-boot-is-verified.md lines 7-10 now rule a retry (shutdown, boot once, check again); the note's 'one check, no retry' premise is gone."},
+{"id":"L1132","final":"keep","reason":"hooks/guard_write.py line 22 SILENT_WRITE_SUBCOMMANDS lists seven subcommands; branch and update-ref are absent, so the gap stands."},
+{"id":"L995","final":"keep","reason":"tests/guard/s41900-simulator.py line 453 folder_path joins ROOT and name with no existence check, so the gap stands."},
+{"id":"silent-undo-sibling-fallback","final":"keep","reason":"lint/check_silent_undo.py line 1194 still says the check's own sibling stands in when neither tool exists, so the fallback remains."}
+]

@@ -1,0 +1,6 @@
+[
+ {"id":"L449","final":"delete","reason":"hooks/ci_wake.py wait_for l.489-491 re-lists at once after first settled run, even at deadline; docstring l.448 says re-list past the deadline. Note's claim is false."},
+ {"id":"L447","final":"keep","reason":"hooks/ci_wake.py wait_for docstring l.452 on main: a run first shown after the re-list is not judged (debt ci-wake-lists-runs-once). Evidence holds."},
+ {"id":"L445","final":"keep","reason":"hooks/ci_wake.py l.234 matches only remove-item and ri; rm and del are not read. Evidence holds."},
+ {"id":"ci-wait-cap-read-date-stale","final":"keep","reason":"hooks/ci_wait_cap.json has read 2026-11-14; ci_wait_cap.py l.18 reads the cap only; no staleness check seen. Note file still on main."}
+]

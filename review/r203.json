@@ -1,0 +1,98 @@
+[
+ {
+  "id": "unknown-source-fallback-no-test",
+  "src": "note",
+  "text": "- unknown-source-fallback-no-test: PR 4053 (hook catalog), finding F5 (pre-existing): the \"unknown source\" fallback has no test. Seen: 2026-11-29 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "unread-list-followups",
+  "src": "note",
+  "text": "- unread-list-followups: (1) `--unread=<dir>` runs batch mode like `--parked`; (2) skills/waiting-page SKILL.md omits the four file names the check reads; (3) an unread answer is re-sent at the next wake. Fix: say each in SKILL.md, or change (3) if a re-send is noise.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "unshallow-2406-gaps",
+  "src": "note",
+  "text": "- unshallow-2406-gaps: (#2406, merged) no test for a failed --unshallow fetch; the cost line omits the one-time fetch; usage does not say the unreadable-read unknown is never lifted; a ref target with --base skips the check; a `base == \"main\"` literal.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "unsourced-line-no-time",
+  "src": "note",
+  "text": "- unsourced-line-no-time: 15:46 CST Nov 13, item 7 (coordinator 15:46): the coordinator knows no ruling by the name \"review_log_hit refuses every send\"; the line in the #2806 notes stays unsourced and gets no time.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "unstarted-code-need-bare-symbol",
+  "src": "note",
+  "text": "- unstarted-code-need-bare-symbol: \"lint-stub needs PR #3916's `reap_refs`\", and \"lint-stub needs PR #3916's code `reap_refs`\" with no colon after code, are refused, since a code need names its symbol after \"code:\" or a noun from the code's list (`_CODE_NEED_RE`) (decision `guard-remedy-not-to-owner`, the Unstarted guard). A dotted symbol passes on main when its part after the dot reads as a file name: \"lint-stub needs PR #3916's `Sweep.reap`\" passes on main and is refused on the head, as every bare symbol is. \"`Sweep.reap_refs`\" is refused on both, since the underscore ends the file-name match. Seen: 2026-11-25 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "unstarted-code-need-split",
+  "src": "note",
+  "text": "- unstarted-code-need-split: \"needs PR #3916's code: `Sweep.reap_refs`, sweep calls it once PR 3916 merges\" is refused, though its code need sits in the clause before the wait; the refusal then says the item names no code need. Seen: 2026-11-25 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "unstarted-joined-wait-passes",
+  "src": "note",
+  "text": "- unstarted-joined-wait-passes: a merge that names no PR, joined to a code need for another PR, passes the Unstarted wait check, such as \"lint-stub waits on the merge of the stamp lane; needs PR #3916's code: `reap_refs`\", since a code need covers any wait that names no PR (`_checkable_wait`, decision `guard-remedy-not-to-owner`, the Unstarted guard). Seen: 2026-11-25 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "unstarted-phrase-and-suffix-gaps",
+  "src": "note",
+  "text": "- unstarted-phrase-and-suffix-gaps: the measured-conflict phrase is a closed list, so \"merge-tree shows conflicts in <file>\" is refused; and the source-suffix list lacks scss, rst and others, so \"needs PR #3916's code: `page.scss`\" passes as a symbol (decision `guard-remedy-not-to-owner`, the Unstarted guard). Seen: 2026-11-25 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "unstarted-pr-wait-no-word-passes",
+  "src": "note",
+  "text": "- unstarted-pr-wait-no-word-passes: a PR wait passes the Unstarted wait check when no listed waiting word stands before the PR in its clause. Four forms pass on the head and were refused on main: \"lint-stub is queued for PR #3916's merge\" (\"queued for\" is not listed); \"lint-stub (PR #3916 pending)\" (\"pending\" stands after the PR); \"lint-stub, because PR #3916 edits the same code\" (\"because\" is not listed); \"lint-stub, overlaps PR #3916 (same helper), held\" (\"held\" falls in a clause after the comma, with no PR) (decision `guard-remedy-not-to-owner`, the Unstarted guard). Becomes a debt if one is seen in practice. Seen: 2026-11-25 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "unstarted-review-wait-refused",
+  "src": "note",
+  "text": "- unstarted-review-wait-refused: \"Waits on review of the PR\" and \"lint-stub waits on PR #3916's review\" are refused with no code need or measured conflict, since the check reads the PR as the thing waited on and no wording covers a review wait (decision `guard-remedy-not-to-owner`, the Unstarted guard). Seen: 2026-11-25 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "update-ref-held-branch",
+  "src": "note",
+  "text": "- update-ref-held-branch: `git update-ref` of a branch another worktree holds raised no error in a 2026-11-07 test, but the test left the branch in place, so whether it can move a held branch is unproven. `git branch -f` is refused by git itself. Becomes a debt on an incident (step one-worktree-per-branch).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1529",
+  "src": "old",
+  "text": "- venv-in-main-checkout-unguarded: an agent made a Python venv in the main checkout (/home/user/claude-settings/scratchpad-venv) and no guard refused it. The other-checkout guard then refused its removal. Decision: an-agent-outside-its-home-tree-must-stop (each session writes only in its own checkout).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

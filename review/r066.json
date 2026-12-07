@@ -1,0 +1,123 @@
+[
+ {
+  "id": "L114",
+  "src": "old",
+  "text": "- guard-timing-case-flaky: the 2000-span rm-var case keeps a wall-clock bound that can fail on a busy runner; no check measures the 60 s hook timeout (hooks/test_guard.py) Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [
+   "hooks/test_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1332",
+  "src": "old",
+  "text": "- builder-diff-merge-main-refused: builder-diff (a builder's commit or push may not hold a test path) refused a builder's commit of a merge of main that brought test paths, on lane prose-governance-workflow (2026-11-03). The orchestrator committed the merge itself, and the resolved files came over through the scratchpad. The orchestrator-never-builds rule (roles-orchestrator-never-builds, global CLAUDE.md) and this guard pull against each other. Cause unmeasured: the suite allows a clean merge of main's test change (merge-of-main cases in hooks/test_guard.py). Decision: builders-cannot-edit-tests.",
+  "paths_on_main": [
+   "hooks/test_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1366",
+  "src": "old",
+  "text": "- lane-call-wording: in lane lane-word-rename (review round 2, reviewer sonnet, 2026-11-04 09:22 CST), comments in hooks/test_guard.py still say \"lane call\" beside \"start call\" for START_TOOLS calls. Decision: none yet. Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [
+   "hooks/test_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1424",
+  "src": "old",
+  "text": "- stale-pages-maps-guard-suite: `--tests-for skills/waiting-page/stale_pages.py` also prints `hooks/test_guard.py`, so each stale_pages mutant also runs the slow guard suite. Seen 2026-11-05, lane mutation-scope-skills. Decision: mutation-ci-report-and-replay. Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [
+   "hooks/test_guard.py",
+   "skills/waiting-page/stale_pages.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1542",
+  "src": "old",
+  "text": "- written-time-file-path-edge-tests: no case pins a missing, non-JSON or relative `file_path`, or a `str_replace` on another field; round-2 probes show each passes (hooks/test_guard.py family message-time-matches-clock). Fix: none \u2014 each form was probed and passes; no incident. Until: 2026-11-21. Decision: local-time-central.",
+  "paths_on_main": [
+   "hooks/test_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1546",
+  "src": "old",
+  "text": "- test-rule-id-is-substring: the test runner matches an expected rule id as a substring of the reason. So a test that expects `check-tail` stayed green while the refusal printed its longer old id (hooks/test_guard.py)",
+  "paths_on_main": [
+   "hooks/test_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1687",
+  "src": "old",
+  "text": "- reviewed-head-push-cases-thin: no case sets `branch.<b>.pushRemote`, `remote.pushDefault` against an origin branch remote, several refspecs or a detached HEAD, so a mutant of the remote order may live (hooks/test_guard.py). Decision: pr-review-record.",
+  "paths_on_main": [
+   "hooks/test_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1709",
+  "src": "old",
+  "text": "- agent-ruling-a-rows-allow-or-note: the agent-owned \"A\" ruling rows in hooks/test_guard.py pass whether the guard allows or allows and notes. Fix: none \u2014 a regression goes red first in the shared and hand-made rows, so only log noise escapes. Until: 2026-11-21. Decision: agent-worktree-discard-is-noted.",
+  "paths_on_main": [
+   "hooks/test_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L1725",
+  "src": "old",
+  "text": "- lane-start-allow-sonnet-only: the lane-start-settings allow cases in hooks/test_guard.py all use model sonnet, and none pins that opus passes (probed: it does today), so a later rule that judged create_session on Opus could stop every lane start with no test going red. Decision: agent-model-cap (the agent model cap).",
+  "paths_on_main": [
+   "hooks/test_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L18",
+  "src": "old",
+  "text": "- ask-alone-tail-test-gap: no ask-alone test puts a quoted #, /* or lone apostrophe inside a harmless && echo or ; Write-Host tail (hooks/test_guard.py)",
+  "paths_on_main": [
+   "hooks/test_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1841",
+  "src": "old",
+  "text": "- red-run-family-text: the red-run family text in hooks/test_guard.py still says the refusal names only commit and push. A flagged commit below the tip also names rebase (`red_run_reason`, `RED_RUN_BELOW_FIX`). Decision: red-run-trailer-on-test-commits, item 9 (push time). Fix: change the family text to name the below-tip form (a builder; hooks/test_guard.py is not Markdown). Until: 2026-11-21",
+  "paths_on_main": [
+   "hooks/test_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1924",
+  "src": "old",
+  "text": "- plumbing-allow-case-gaps: the plumbing block in `hooks/test_guard.py` has no designer allow case and no parentless clean-tree allow case, so a mutant that always denies for one of them survives. Fix: a test-author edit. Merge after: #2435. Decision: builders-cannot-edit-tests.",
+  "paths_on_main": [
+   "hooks/test_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

@@ -1,0 +1,6 @@
+[
+ {"id":"watcher-survey-lane-id","final":"delete","reason":"Slug appears only in its own docs/notes file on main; lane id string cited nowhere; states no problem. Not refuted."},
+ {"id":"L1454","final":"keep","reason":"Confirmed page.html: undoSend awaits tell but drops result (l.2831-2834); undoAsk l.3412 calls notifyClaude unawaited, result unused."},
+ {"id":"L1456","final":"keep","reason":"Confirmed page.html notifyClaude l.2722-2735 reads and writes localStorage waiting.thread across visits."},
+ {"id":"whole-script-frozen-false-alarm","final":"keep","reason":"Confirmed guard_env.py _whole_script l.735: every js string literal becomes a tee target, so a read-only script with a frozen-path literal is still refused."}
+]

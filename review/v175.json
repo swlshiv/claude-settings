@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L224",
+  "verdict": "keep",
+  "evidence": "hooks/guard_pointer.py:108,181,207 still use os.path.normcase(realpath()); on posix it is identity, no case-fold or samefile check. Still true."
+ },
+ {
+  "id": "pr-2737-cites-items",
+  "verdict": "unsure",
+  "evidence": "PR 2737 head 133f9bf1e9 and its merge not found in main git log; no cite of items 664-666 outside the note. Cannot tell if the cites persist."
+ },
+ {
+  "id": "pr-backlog-lane",
+  "verdict": "unsure",
+  "evidence": "Status line for lane session_013NEJL4Lqx...; step pr-backlog-clear appears only in docs/concepts stores. Main cannot show if the lane is done."
+ },
+ {
+  "id": "pr-body-ps-vars-unmeasured",
+  "verdict": "keep",
+  "evidence": "git grep on main finds the claim only in docs/notes/pr-body-ps-vars-unmeasured.md; no measurement of PowerShell variable carry recorded anywhere. Still unmeasured."
+ },
+ {
+  "id": "L1330",
+  "verdict": "delete-obsolete",
+  "evidence": "Rule M4 in docs/decisions/merge-practices.md names it; merge/merge.py pr_files/pages(pulls/N/files) reads every page and checks changed_files count. Tool pages fully."
+ },
+ {
+  "id": "pr-lane-from-cs-step-tag",
+  "verdict": "keep",
+  "evidence": "No rule or tool on main tells a coordinator to find a PR's lane by cs-step tag; session-tiers.md:58 and relayed-grant-read-from-page.md:62 use tags for other acts only."
+ },
+ {
+  "id": "L2188",
+  "verdict": "keep",
+  "evidence": "docs/decisions/pr-review-record.md line 115 cost lines: no mention of the replacement-PR carry (word absent from the file's cost text) though PR 3388 merged (90feff981b)."
+ },
+ {
+  "id": "L1268",
+  "verdict": "keep",
+  "evidence": "githooks/pre-commit/pre-commit line 58 diffs --cached only; no MERGE_HEAD handling, line 138 prints git rm --cached. Until 2026-11-25 passed; defect remains, rare."
+ },
+ {
+  "id": "L377",
+  "verdict": "keep",
+  "evidence": "hooks/precompact_handoff.py:1386-1398 reads env, modelSettings.<model>.autoCompactWindow, top-level autoCompactWindow, default; no read of the model's own window."
+ },
+ {
+  "id": "L376",
+  "verdict": "delete-obsolete",
+  "evidence": "hooks/precompact_handoff.py:27 and DIGEST_SINCE_CAP=200_000: with a handoff the digest runs from its last rewrite; 60k (DIGEST_CAP) applies only with no handoff."
+ },
+ {
+  "id": "precompact-late-nudge-25k",
+  "verdict": "delete-obsolete",
+  "evidence": "No late-nudge or 25k gap logic in hooks/precompact_handoff.py (NUDGE_FLOOR/STEP/MARGIN) or docs/decisions/precompact-handoff.md. The built design is gone."
+ },
+ {
+  "id": "L379",
+  "verdict": "keep",
+  "evidence": "hooks/precompact_handoff.py:958-974 only asks 'never append'; reread_check.py checks a read after rewrite, nothing compares rewrite vs append."
+ }
+]

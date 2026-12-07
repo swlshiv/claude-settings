@@ -1,0 +1,24 @@
+[
+ {
+  "id": "L1798",
+  "src": "old",
+  "text": "- ci-coverage-quoted-disable-forms: a quoted `if: 'false'`, `if: \"${{ false }}\"` or `continue-on-error: 'true'` still counts its step as covered (lint/workflow_steps.py `disables`, through hooks/guard.py WORKFLOW_DISABLE_STEP). Fix: none \u2014 no workflow here quotes these values. Until: 2026-11-21.",
+  "paths_on_main": [
+   "hooks/guard.py",
+   "lint/workflow_steps.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1802",
+  "src": "old",
+  "text": "- ci-coverage-disable-case: WORKFLOW_DISABLE_STEP is case-sensitive, so `continue-on-error: True` or `if: False` counts as covered (hooks/guard.py WORKFLOW_DISABLE_STEP, shared by lint/workflow_steps.py). Fix: none \u2014 it is unverified that GitHub reads `True` as true, and no workflow here writes it. Until: 2026-11-21.",
+  "paths_on_main": [
+   "hooks/guard.py",
+   "lint/workflow_steps.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

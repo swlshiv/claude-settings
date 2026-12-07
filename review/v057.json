@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L1046",
+  "verdict": "keep",
+  "evidence": "hooks/precompact_handoff.py _cc_line: [:CC_MAX_LINE] still cuts when one change alone overflows (shown empty skips the +N more break), so CC_TAIL Read pointer is lost."
+ },
+ {
+  "id": "L1047",
+  "verdict": "keep",
+  "evidence": "hooks/precompact_handoff.py window_limit: env takes only [+-]?\\d+ or _WINDOW_SUFFIX (k|m); 1e6 matches neither, falls to settings/DEFAULT_WINDOW 500_000."
+ },
+ {
+  "id": "L1254",
+  "verdict": "keep",
+  "evidence": "hooks/precompact_handoff.py cc_version_check: PATH fallback reads the claude file with no check that its version fact reads; cc_facts(blob) of a wrapper gives unknown, so the changed-facts line prints"
+ },
+ {
+  "id": "L2238",
+  "verdict": "keep",
+  "evidence": "hooks/precompact_handoff.py:1647 `elif not section` still there; hooks/test_precompact_handoff.py has no owner_handoff(\"\") case (only None, none, named sections)."
+ },
+ {
+  "id": "fixed-number-copies-incomplete",
+  "verdict": "keep",
+  "evidence": "docs/decisions/outsider-fixed-numbers.md ruling para lists only 0.2, 3600 and baseline copies; DEFAULT_WINDOW (ph.py:135), READ_CAP_TOKENS (reread_check.py:114), merge.py 360 (3436) remain in code."
+ },
+ {
+  "id": "handoff-fused-repo-name",
+  "verdict": "keep",
+  "evidence": "hooks/precompact_handoff.py line_words regex [a-z0-9_][\\w.-]* keeps q_max-main as one word; reread_check.names_a_repo is a plain set disjoint test, so no split."
+ },
+ {
+  "id": "handoff-host-case-insensitive",
+  "verdict": "keep",
+  "evidence": "hooks/precompact_handoff.py:447 _GITHUB_HOST has re.I; no mixed-case GitHub.com case in hooks/test_precompact_handoff.py (grep found none)."
+ },
+ {
+  "id": "handoff-repo-pair-overkeep",
+  "verdict": "keep",
+  "evidence": "hooks/precompact_handoff.py:435 _REPO_PAIR matches any a/b word pair, used by names_other_repo; no test for CI/CD or 11/26 in test_precompact_handoff.py."
+ },
+ {
+  "id": "question-form-import-fails-open",
+  "verdict": "delete-obsolete",
+  "evidence": "hooks/guard.py _question_form_module (2184-2196): a failed question_form import records guard-crash, prints the refuse and exits; all four call sites use it. No longer fails open."
+ },
+ {
+  "id": "L1819",
+  "verdict": "keep",
+  "evidence": "hooks/probe.py config_overlap_note(folder) and line 206 pass only cwd or os.getcwd(); the write target is never read, so the note keys on the folder."
+ },
+ {
+  "id": "L1820",
+  "verdict": "keep",
+  "evidence": "hooks/probe.py config_overlap_note uses os.path.realpath(folder) then commonpath; a folder that links out of the config dir resolves outside it and gets no note."
+ },
+ {
+  "id": "L1821",
+  "verdict": "keep",
+  "evidence": "hooks/test_probe.py config_overlap_is_noted always passes --cwd and has no name-prefix sibling folder case; no other test touches config_overlap_note."
+ }
+]

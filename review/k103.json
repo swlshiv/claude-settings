@@ -1,0 +1,5 @@
+[
+{"id":"lane-and-dropped-count-untested","final":"keep","reason":"integration_counts uses len(set(lanes)|set(dropped)); test cases at l.1424,1457,1474 use disjoint dropped ids, so overlap is untested."},
+{"id":"temp-leftover-merge-trees","final":"keep","reason":"launch.py finally unlocks wt before remove; merge.py sweep_dead_trees (l.3791-3807) acts only on lines starting 'locked'. Claim holds."},
+{"id":"L1200","final":"unsure","reason":"launch.py main(sys.argv[1]) takes checkout as co, so note is false there; guard_merge claim in evidence (build_parser reads checkout as N) not verified."}
+]

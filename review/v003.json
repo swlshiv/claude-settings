@@ -1,0 +1,14 @@
+[
+{"id":"touched-units-stale-comments","verdict":"keep","evidence":"lane-touched-tests.yml:278 still says Linux twin has 'the same body' though :326 adds a *.py::* arm; touched-tests.py reached_units docstring says 'adds' but code also uses deleted_points/old_side_classes."},
+{"id":"L418","verdict":"keep","evidence":"hooks/guard_merge.py _merge_config_at opens os.path.join(root,'.github','stamp.json') from the working tree, not the base branch; .github/stamp.json exists on main."},
+{"id":"L581","verdict":"keep","evidence":"merge/merge.py base_config returns MERGE_DEFAULTS (deadlineMinutes 45) when no stamp, skipping parse_config where the job-cap floor (max cap+5) is applied."},
+{"id":"L100","verdict":"keep","evidence":".github/scripts/ci-scope.sh:101-102 maps lint/guard_log_report.py to extra suites ($R $Z $X code guard, $M); :174,:187 add more, none of which read guard.log."},
+{"id":"L1222","verdict":"keep","evidence":"checks.yml:1461 step 'Roadmap builder fixture suite' runs skills/roadmap/test_build.py; lint/test_checks_step_scope.py:165,510 pins the step name."},
+{"id":"L1659","verdict":"keep","evidence":"checks.yml checks-mutate-guard-b/-c have 'Provisional' comment, 'timeout-minutes: 60' with no '# provisional'; only lint/test_windows_rest_split.py:78 reads the tag, for windows-rest jobs."},
+{"id":"L1660","verdict":"keep","evidence":"checks.yml mutate-guard-b/-c comments say unmeasured until first PR run, provisional 60 until 5 green runs; docs/decisions/ci-job-caps.md lists them provisional."},
+{"id":"L1790","verdict":"delete-obsolete","evidence":"lane-touched-tests.yml:353-378 now has a dedicated 'Run the touched PowerShell tests' step (shell: powershell, & $cmd -File); the bash arm :182 skips .test.ps1 (rc 77). Git Bash start is gone."},
+{"id":"L1793","verdict":"delete-obsolete","evidence":"lane-touched-tests.yml 'run' job has no timeout-minutes (only :33 on touched); ci-job-caps.md:32 records owner ruling 102a deleting the run job cap. The 60 min cap claim is gone."},
+{"id":"L1804","verdict":"unsure","evidence":"lane-touched-tests.yml:91-95 batch-* case block exists, but whether a draft run has run on a batch- head is CI run history, not readable on main."},
+{"id":"L1805","verdict":"keep","evidence":"lane-touched-tests.yml:178 maps only skills/plain-english-map/tests/*.test.mjs; :179 *.test.js runs from root. git ls-tree origin/main shows no tracked .test.js there, so arm never fires."},
+{"id":"L1806","verdict":"keep","evidence":"lane-touched-tests.yml:378 still runs '& $cmd ... -File $path'; ls-tree origin/main lists no .test.ps1/.test.js/.test.mjs path with a space, so the none-tracked premise holds."}
+]

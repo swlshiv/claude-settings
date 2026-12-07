@@ -1,0 +1,8 @@
+[
+{"id":"L419","final":"delete","reason":"guard.py ~3309: bare merge verdict is deny; guard_model_cap.settle_ask over-denies only when verdict is ask. Chained ask-alone over-deny of a bare merge is gone."},
+{"id":"L478","final":"keep","reason":"guard_core _walk_dirs: with failed_cd_stays=True (guard_merge.py 1977-2097) a cd to ~- or Set-Location +/- is a missing dir, so the shell stays and the cd is skipped. Gap remains."},
+{"id":"L659","final":"delete","reason":"question_form.port_item_hit judges item fields, no url match; layout.is_waiting_page_url strips query/fragment and accepts /code/artifact (ARTIFACT_URL, _bare_link)."},
+{"id":"L395","final":"keep","reason":"guard_paths.own_changes docstring: reflog `commit` entries are OWN, so a commit after squash or cherry-pick -n is read as the agent's own. Note's point holds."},
+{"id":"L666","final":"keep","reason":"guard_frozen._shell_write_hit uses split_segments only (no amp_pieces); `cp x y & rm -rf red` stays one segment with verb cp; guard_checkout RED_RUN_ROOT_VERBS=(cp,)."},
+{"id":"L670","final":"keep","reason":"guard_checkout.elsewhere sets clone_hit before the _own_red_run exemption; order as the note says. No test naming clone case with agent_id found in tests/guard or hooks/test_*."}
+]

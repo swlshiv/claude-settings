@@ -1,0 +1,14 @@
+[
+{"id":"protected-path-named-misses","verdict":"keep","evidence":"hooks/guard_frozen.py _PROTECTED_WORDS = touch|rsync|unlink|shred; _MUTATING_WORDS lacks curl, wget, dd, patch, tar, unzip, awk; so named-path writes still pass."},
+{"id":"protected-path-restore-from-head","verdict":"keep","evidence":"hooks/guard_frozen.py _mutates_as_command (~L268-272): protected git restore (non-staged) and checkout <path> mutate, no HEAD exemption; _GIT_PATH_WRITE L301."},
+{"id":"resolver-case-paren-restores","verdict":"keep","evidence":"hooks/guard_frozen.py _resolve_into L624+: `)` pops nearest `(` entry; no case/esac handling (0 esac in file). PR 2374 merged on main (4d9174ddf6), bug remains."},
+{"id":"run-folder-bare-import","verdict":"keep","evidence":"hooks/guard_frozen.py _py_temp_head ~L1424: run_folder is temp only if func.value.id == '_test_temp' with no args; bare run_folder() returns False."},
+{"id":"silent-undo-rewrap-reads-drop","verdict":"keep","evidence":"lint/check_silent_undo.py wrapped() L347 needs >=4 words run; no bracketed-import name compare (no bracket/paren handling found); guard_frozen.py L11 import list exists."},
+{"id":"L159","verdict":"keep","evidence":"hooks/guard_core.py COMMAND_WRAPPERS L379 lists timeout only, no gtimeout anywhere in hooks; hooks/guard_kill.py kill_hit L54 judges resolve_command word, so gtimeout 5 pkill passes."},
+{"id":"L470","verdict":"delete-obsolete","evidence":"guard_core.nested_script L2795 reads cmd /c; inner_commands feeds guard_kill nested_kill_texts; tests/guard/s05163-kill.py L1587-1590 deny cmd /c cd then taskkill /IM."},
+{"id":"L909","verdict":"keep","evidence":"hooks/guard_kill.py _under_init L396 accepts parent 1 or grandparent 1 only; a subreaper-adopted stub (PPID above 1) still reads foreign in foreign_pid_kill L404."},
+{"id":"kill-commit-overclaims-mutants","verdict":"keep","evidence":"51cd95f56d is on main (git merge-base); guard_kill.py L429-433 guard-side hidden-as-owned path and proc_env.py L111-115 tag read exist as claimed; record is a historical claim."},
+{"id":"L1263","verdict":"keep","evidence":"hooks/guard_merge.py L3629 brief regex step/topic use [A-Za-z0-9_-]+, so a dotted slug such as v1.2 does not match; brief_hit L3695."},
+{"id":"L1264","verdict":"keep","evidence":"hooks/guard_merge.py brief_hit L3695-3730: tagged_after (set_session_tags after record) returns BRIEF_STALE_REASON refusal, a get_session re-read clears it."},
+{"id":"L1541","verdict":"keep","evidence":"guard_merge.py _document_added L4327 opens file_path; hooks/question_form.py _write_data L341 also opens file_path; both run on the same ArtifactData write (guard_merge L4361)."}
+]

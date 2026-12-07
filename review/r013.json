@@ -1,0 +1,137 @@
+[
+ {
+  "id": "L1642",
+  "src": "old",
+  "text": "- stale009-idiom-false-alarms: STALE009 fires on idioms such as \"tool calls\", \"calls for\" and \"check runs\" (docs/decisions/hook-inputs-carry-token-counts.md:64). Round 1 of #1539 sampled 10 of 226 full-tree hits: 8 real, 1 borderline, 1 false (lint/stale_cites.py `CODE_CLAIM`). Decision: record-cites-live-code (claims about code cite live code names).",
+  "paths_on_main": [
+   "docs/decisions/hook-inputs-carry-token-counts.md",
+   "lint/stale_cites.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1647",
+  "src": "old",
+  "text": "- stale009-idiom-red-check: STALE009 reports \"a red check reads as green\" (docs/decisions/verdict-pipe-refused.md:17), an idiom about CI, not a code claim (lint/stale_cites.py `CodeClaimReader`). Round 1 of the fresh chain on #1893. Decision: record-cites-live-code (claims about code cite live code names).",
+  "paths_on_main": [
+   "docs/decisions/verdict-pipe-refused.md",
+   "lint/stale_cites.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2230",
+  "src": "old",
+  "text": "- claim-unread-record-title: Mistake: a report called the title of docs/decisions/mods-no-cli-key-headless.md stale without a read. The title (line 1) matches the ruling in the record, so it holds. Rule verification-report-unknown-reads (CLAUDE.md:72) names no guard. No hook checks a report's claims about a record's contents. Found in review of draft PR 2841 (branch model-auth-key-build). Decision: roles-findings-are-debts-or-notes.",
+  "paths_on_main": [
+   "docs/decisions/mods-no-cli-key-headless.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L330",
+  "src": "old",
+  "text": "- supersede-share-unpinned: no check ties the 160-character cut in docs/decisions/compliance-defined.md and skills/compliance-check/probes.md to the cut in lint/compliance_probes.py. The cut is an inline `[:160]` (read lint/compliance_probes.py), not a module-level name, so no value cite reads it. A code change leaves the docs stale. Decision: compliance-defined. Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [
+   "docs/decisions/compliance-defined.md",
+   "lint/compliance_probes.py",
+   "skills/compliance-check/probes.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L589",
+  "src": "old",
+  "text": "- temp-sweep-untested-paths: no test pins the unreadable sessions folder, the deadline stop or _sweep_roots returning 1, and the temp sweep's stderr lines and exit code name no reader (janitor/test_sweep.py, docs/decisions/windows-temp-sweep.md). Decision: windows-temp-sweep (the janitor removes an idle session's temp folder) Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [
+   "docs/decisions/windows-temp-sweep.md",
+   "janitor/test_sweep.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "agent-pin-reader-gaps",
+  "src": "note",
+  "text": "- agent-pin-reader-gaps: Facts about lint/check_agent_models.py at this head. (1) The effort compare is case-sensitive (line 110), while the model pin folds case (hooks/guard.py role_model_rank, line 5148). (2) A repeated key is judged by its first occurrence, for effort and for model (line 102; hooks/guard.py frontmatter_keys, line 5161). (3) A key with no space after the colon passes when its value matches, though YAML reads no key, for effort and for model (hooks/guard.py line 5160). (4) A file with no name line is skipped by both pins (lines 88 and 104). (5) A value on the next indented line reads as no value (hooks/guard.py line 5158). (6) Nothing checks an effort key against EFFORT_LEVELS (hooks/guard.py line 4844), so an effort word passes when its row names no level. (7) On main, rows such as \"reviewer, `haiku`\" in the later tables of docs/decisions/agent-model-cap.md (lines 237 to 240) yield table keys haiku and opus (hooks/guard.py role_model_table); no agent file has those names. None is a debt: no agent file hits them today. Seen: 2026-11-24 x1",
+  "paths_on_main": [
+   "docs/decisions/agent-model-cap.md",
+   "hooks/guard.py",
+   "lint/check_agent_models.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "coordinator-scope-operator-words",
+  "src": "note",
+  "text": "- coordinator-scope-operator-words: coordinator_scope_hit reads operator and value words as write targets, so a coordinator's own record write is refused for `tee docs/decisions/a.md <<'EOF'` (also `<<<` and `< file`), `chmod 644`, `truncate -s 0` and `install -m 644` on a record, and PowerShell `-Value text`. Same class as notes other-clone-stranded-false-alarm and coordinator-gh-body-redirect.",
+  "paths_on_main": [],
+  "paths_missing": [
+   "docs/decisions/a.md"
+  ],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "fix-verifier-fail-no-record-form",
+  "src": "note",
+  "text": "- fix-verifier-fail-no-record-form: docs/decisions/hold-unsafe-after-round-3.md line 34 says a FAIL fix verifier, or a diff wider than the finding, \"starts a new lane at round 1\". The merge tool gives that round no record form on the same pull request. A round-1 record with no fix verifier line of its own is refused: \"this record restarts the review\" (merge/merge.py:9207, condition at 9206). A round-1 record with its own fix verifier line passes that check, but restart_remedies offers that step only when the last fix verifier did not FAIL (merge/merge.py:7285). After a FAIL it offers only \"A new branch with a new PR is the last resort\" (merge/merge.py:7287). A round-2 record on haiku is refused: \"a reviewer's round 2 runs sonnet, not 'haiku'; no round runs another model\" (merge/merge.py:9090; round 2 runs sonnet, decision agent-model-cap, line 31). The round parser says a record may open at round 3 after a failed fix verifier (merge/merge.py:9097). Seen on PR 4150. Seen: 2026-12-02 x1",
+  "paths_on_main": [
+   "docs/decisions/hold-unsafe-after-round-3.md",
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "glossary-old-word-drift",
+  "src": "note",
+  "text": "- glossary-old-word-drift: the glossary term `session role` lists the old word as a word it is not. Prose still uses the old word in the lines this PR keeps or adds: the lane name `local-<old word>-file` in docs/decisions/session-tiers.md (item local-triage-tier-word), test comments in tests/guard/s13410-local-role.py, and the constant ROLE_TIERS in hooks/guard_merge.py (it carries `glossary-ok`, since merge/merge.py names the same set MERGE_ROLES and a rename moves both and a test that reads the constant). The glossary check reads added lines only, so this is wording drift only. Decision: session-tiers (session roles). Fix: the six test names in hooks/test_session_start.py and merge/test_merge.py are renamed in this PR. The three items above are their own lane. Seen: 2026-12-06 x1",
+  "paths_on_main": [
+   "docs/decisions/session-tiers.md",
+   "hooks/guard_merge.py",
+   "hooks/test_session_start.py",
+   "merge/merge.py",
+   "merge/test_merge.py",
+   "tests/guard/s13410-local-role.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "guard-2321-mutants",
+  "src": "note",
+  "text": "- guard-2321-mutants: (on #2321) new refusal branches have no mutation test: hooks/guard.py:3485-3491, hooks/reread_check.py:43-47, and the `unread_handoff` callable check. The guard-set line in docs/decisions/background-check-through-verdict.md leaves out stall_watch.py, agent_brief.py and mail.py.",
+  "paths_on_main": [
+   "docs/decisions/background-check-through-verdict.md",
+   "hooks/guard.py",
+   "hooks/reread_check.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "hold-unsafe-net-sentence-uncited",
+  "src": "note",
+  "text": "- hold-unsafe-net-sentence-uncited: Line 13 of docs/decisions/hold-unsafe-after-round-3.md has a new net-value sentence with no cite. It sits under the owner's 2026-10-15 bullet. Mark it as the lane's reading (#2181).",
+  "paths_on_main": [
+   "docs/decisions/hold-unsafe-after-round-3.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "janitor-cost-line-again",
+  "src": "note",
+  "text": "- janitor-cost-line-again: docs/decisions/the-janitor-is-one-machine-wide-sweep.md, the Cost text on line 25, says the hook \"starts 2 git reads again\". \"Again\" implies that a prior state exists, and git keeps the history, so drop the word. The test it cites, test_a_git_location_variable_makes_the_hook_read_git_again, ends in \"again\" too, a code rename for a builder. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "docs/decisions/the-janitor-is-one-machine-wide-sweep.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

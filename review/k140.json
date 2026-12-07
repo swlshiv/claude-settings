@@ -1,0 +1,10 @@
+[
+{"id":"cull-prs-to-runner-10","final":"delete","reason":"Nov 12 handoff status; origin/main names it only in its own note file. Time-bound event, no code or record depends on it."},
+{"id":"dead-wait-repoints-11-58","final":"delete","reason":"Nov 12 audit of PR waits; the step slugs it names appear on main only in this note (other hits are other records). PR-state snapshot, long stale."},
+{"id":"debt-retire-names-green-suite","final":"delete","reason":"pre-slot debt file removed (606eca88c6); merge-only-no-class-units Retire now says test not yet written, so no green suite is named."},
+{"id":"degen-702-mac-rerun","final":"delete","reason":"Nov 13 rerun check-in for another repo's PR; main holds it only in its own note file. Time-bound, past."},
+{"id":"delete-case-asserts-nonzero","final":"delete","reason":"lint/test_hook_catalog.py test_concepts_exits_nonzero_after_a_committed_member_delete... asserts page and slug message and no unknown line."},
+{"id":"L522","final":"keep","reason":"janitor/sweep.py _cwd_under_checkout still has except Exception: return False around realpath; _matching_checkout reads it as no match."},
+{"id":"daily-sweep-archive-unbounded","final":"keep","reason":"janitor/sweep.py _git_long docstring says No bound of ours and passes no timeout to _nowindow.run; still true."},
+{"id":"L1091","final":"keep","reason":"merge/merge.py parse accepts design-reviewer round lines; evaluator takes top/top_pass over all roles, so a design-only PASS round can read done."}
+]

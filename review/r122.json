@@ -1,0 +1,98 @@
+[
+ {
+  "id": "agent-rewrite-resets-ranges",
+  "src": "note",
+  "text": "- agent-rewrite-resets-ranges: (decision `precompact-handoff`, rule 3) an agent's in-window write of the handoff resets the read ranges even when the new text equals the old, so one extra whole read is owed; this fits the owner's 12:50 CST Nov 30, 2026 \"approved\" (one whole read after the rewrite). Seen: 2026-11-30 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "agent-row-picks-755-756",
+  "src": "note",
+  "text": "- agent-row-picks-755-756: 13:59 CST Nov 13: owner asked two agent-row questions at 13:58 (through the retrospective); posted as items 755 (pick-builder-effort: sonnet high now; a medium everywhere, b by lane kind recommended, c keep) and 756 (pick-designer-reviewer-effort: a designer opus high and design reviewer opus medium recommended, b both high, c both medium). Both unmeasured. The agent rows wait on those picks; the session rows do not.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "agent-scratch-rule-edges",
+  "src": "note",
+  "text": "- agent-scratch-rule-edges: PR 4189's rule (decision agent-tree-scratch) refuses a new docs/notes/pr-body-*.md; mv of scratch to any non-scratch name passes; a NUL-bearing path reaches a catch-all that allows; the _FAMILY_MODULES comment \"imports only earlier families\" is untrue for guard_agent_tree_scratch. Seen: 2026-12-02 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "agent-worktree-refused",
+  "src": "note",
+  "text": "- agent-worktree-refused: agent-worktree-add-in-tool-dir 15:35 CST Nov 12: Sighting 15:28 CST Nov 12 (coordinator, R42 part 2 lane, #2889): its test-author found `git worktree add` and EnterWorktree both refused for an agent, so it could not make its own checkout for a red run; red-first proofs then share trees. This step covers it.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "agents-html-comments-unmeasured",
+  "src": "note",
+  "text": "- agents-html-comments-unmeasured: Claude Code docs say block-level HTML comments in CLAUDE.md are stripped; for agents/*.md the loader's handling is unmeasured.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "alarm-window-shorter-in-flight",
+  "src": "note",
+  "text": "- alarm-window-shorter-in-flight: the CI alarm's 100-run fetch now includes in-flight runs, so the judged window is about 29 minutes shorter on a busy main (measured once, 18:50 CST Nov 24 2026: 10 h 18 min against 10 h 47 min). events.json judges push, workflow_dispatch and schedule only, and 87 of the 100 newest completed runs on main were workflow_run, never judged (same on main before this change). Seen: 2026-11-24 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L11",
+  "src": "old",
+  "text": "- alias-skip-misses-case-forms: python wrapper alias skip misses mixed-case and backslash WindowsApps paths; Git Bash prints canonical form, so theoretical (python wrappers) Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L2291",
+  "src": "old",
+  "text": "- aligned-deleted-sentence-demands-nothing: a PR that deletes a citing sentence demands nothing of its record. Decision: child-cites-not-copies.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L2292",
+  "src": "old",
+  "text": "- aligned-equal-text-reads-unchanged: a sentence whose new text equals another base sentence counts as unchanged. Decision: child-cites-not-copies.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L2288",
+  "src": "old",
+  "text": "- aligned-rename-reads-as-changed: a pure rename of a rule file, or a sentence moved to another file, reads as changed (the added file's base side is empty), so `aligned` goes red until a `Rules checked:` line clears it. Decision: child-cites-not-copies.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L2289",
+  "src": "old",
+  "text": "- aligned-rerun-reads-newer-main: the action diffs the event's `base.sha` to the merge commit, so a re-run after main moved reads main's newer record changes as this PR's. A new push gives a fresh base. Unprobed. Decision: child-cites-not-copies.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L2290",
+  "src": "old",
+  "text": "- aligned-same-line-same-number: sentences on one physical line all report the same `file:line`, and two cites of one record print twice. Decision: child-cites-not-copies.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ }
+]

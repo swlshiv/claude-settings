@@ -1,0 +1,122 @@
+[
+ {
+  "id": "L1586",
+  "src": "old",
+  "text": "- cannot-claim-backing-by-act-cancel-by-target: a failed try is kept per act, not per PR, so it backs a claim about any other target, since a line rarely names its target. An open failure also keeps the past-tense rescue off, so the rescue needs every failure of the act cancelled. A create is cancelled only by a success for its own --head, else for the branch an earlier checkout or switch in its command moved to. So a success for b2 leaves the failed create for b1 open. A create with neither is keyed by its own arguments, so only an identical retry cancels it. A merge or other gh pr call with no PR number or URL is the same. A PR number is qualified by its --repo, so a success on another repo cancels nothing. Only a gh pr act verb (create, merge, close, comment, ready or edit) with no arguments has an empty key and cancels nothing. A bare view, status, checks or list cancels as any call does (lint/report_guard.py `_gh_target`, `_segment_tries`, `failed_tries`). Fix: none \u2014 a claim line rarely names its target, so there is nothing to match. Until: 2026-11-21. Decision: claims-carry-backing (the claim-backing record, part (vi)).",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1589",
+  "src": "old",
+  "text": "- cannot-claim-comma-so-join-blocks: a blocker joined to the claim by a comma or by \"and so\" still blocks once, as in \"CI failed on the lint step, so I can't merge\" and \"CI is red and so I can't merge\" (lint/report_guard.py `_joined_blocker`, `_clause.opens_with`). Fix: none \u2014 the line is rewritten once with its try or a cite, and a comma join of a true blocker is rare. Until: 2026-11-21. Decision: claims-carry-backing (the claim-backing record, part (vi)).",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1592",
+  "src": "old",
+  "text": "- cannot-claim-bare-merge-exited-names-no-script: \"I couldn't merge PR 12: merge exited 1.\" with no backticks and not \"the merge tool\" names no script try, so it blocks (lint/report_guard.py `_backed`, `CANNOT_MERGE_TOOL_RE`). Fix: none \u2014 the word merge sits in every merge claim, so prose alone cannot name the tool. Until: 2026-11-21. Decision: claims-carry-backing (the claim-backing record, part (vi)).",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1596",
+  "src": "old",
+  "text": "- cannot-claim-because-ci-failed: \"I can't merge PR 12 because CI failed.\" blocks, though CI failing is a true reason. The blocker states list is, are, was or were red, failing, running or pending, and no failed word (lint/report_guard.py `_BLOCKER_TAIL`). Fix: none \u2014 the coordinator ruled this phrasing back to the earlier check (2026-11-08 04:31 CST), and a line that names its failed try or a cite passes. Until: 2026-11-21. Decision: claims-carry-backing (the claim-backing record, part (vi)).",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1597",
+  "src": "old",
+  "text": "- cannot-claim-as-ci-is-red: \"I can't merge PR 12 as CI is red.\" blocks, though CI red is a true reason. The reason words are because, while, since, as long as and unless; the word as is left out (lint/report_guard.py `_blocker_res`, the reason words). Fix: none \u2014 the coordinator ruled this phrasing back to the earlier check (2026-11-08 04:31 CST), and a line that names its failed try or a cite passes. Until: 2026-11-21. Decision: claims-carry-backing (the claim-backing record, part (vi)).",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1598",
+  "src": "old",
+  "text": "- cannot-claim-ci-red-and-claim: \"CI is red and I can't merge PR 12.\" blocks, though CI red is a true reason. A state joins the claim only by a semicolon, a colon, a dash, a so comma or parentheses, and not by and (lint/report_guard.py `_joined_blocker`). Fix: none \u2014 the coordinator ruled this phrasing back to the earlier check (2026-11-08 04:31 CST), and a line that names its failed try or a cite passes. Until: 2026-11-21. Decision: claims-carry-backing (the claim-backing record, part (vi)).",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1599",
+  "src": "old",
+  "text": "- cannot-claim-ci-has-failed: \"I can't merge PR 12 because CI has failed.\" blocks, though a failed CI is a true reason. The blocker states list has no has-failed form (lint/report_guard.py `_BLOCKER_TAIL`). Fix: none \u2014 the coordinator ruled this phrasing back to the earlier check (2026-11-08 04:31 CST), and a line that names its failed try or a cite passes. Until: 2026-11-21. Decision: claims-carry-backing (the claim-backing record, part (vi)).",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1605",
+  "src": "old",
+  "text": "- cannot-claim-http-status-needs-error-result: an HTTP 4xx or 5xx counts as a failure only in an error result, or in a relay's text (lint/report_guard.py `failed_tries`, `CANNOT_RELAY_FAIL_RE`, `_is_relay`). (a) After `curl -i` or `curl -v` exits 0 with \"HTTP/2 403\" in its output, two claims that passed before this change now block: a reach claim (\"I cannot reach GitHub: `curl` returned HTTP/2 403.\") on any github.com or api.github.com URL, and an open-PR claim (\"I cannot open the PR: `curl` returned HTTP/2 403.\"), only when the curl hits api.github.com's pulls route (a PR claim on a page URL was blocked before too). Both are new false alarms, by design: a status in the output of a call that worked is no failure. (b) A relayed agent result that worked, quotes \"HTTP 500\" and names a route still backs a claim of that route's act, though the status may be about another call. A tighter fix would need the status and the route in one sentence of the relay. Harm: low, two false alarms in (a) and a missed flag in (b). Fix: none \u2014 low harm, and guards stop Claude's mistakes, not an attacker (decision `guard-guards-mistakes-only`). Until: 2026-11-21. Decision: claims-carry-backing (the claim-backing record, part (vi)).",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1620",
+  "src": "old",
+  "text": "- why-cited-asks-row-any-act: a page task's `(route r-asks)` cite passes whatever act the task names, since no row is matched to the act (lint/report_guard.py `_route_verdict`). Fix: step:why-cite-matches-act. Decision: claims-carry-backing.",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1622",
+  "src": "old",
+  "text": "- why-cited-cite-form-false-alarms: true cites in a backtick id, an upper-case id, an ISO datetime, \"measured on <date>\" or on the next line are refused, on the page and in chat alike (lint/report_guard.py cite regexes). Decision: claims-carry-backing.",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1627",
+  "src": "old",
+  "text": "- session-wording-mutants-survive: the remedy suite misses these mutants of `session_wording` (lint/report_guard.py). It misses dropping \":\" as a unit end, the apostrophe in `_WORD`, and the connectors also, first and next. It also misses the modals need to, needs to, have to and ought to, and 11 of the 12 SESSION_PHRASES. Only \"would reach the owner\" has a control. Decision: guard-remedy-not-to-owner (guard text never instructs through the owner).",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1755",
+  "src": "old",
+  "text": "- refusal-guard-repeats-raised: lint/report_guard.py `refusal_reason` blocked four Stops in a row for one classifier refusal of `Bash` that the replies had raised in prose; only the exact phrase \"`<tool>`: refusal was right\" or an Input Needed line clears it. Seen 2026-11-08 in lane child-question-checks-home. Decision: refusals-reach-the-owner.",
+  "paths_on_main": [
+   "lint/report_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

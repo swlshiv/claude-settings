@@ -1,0 +1,14 @@
+[
+{"id":"batch-ready-cloud-graphql","verdict":"delete-obsolete","evidence":"merge/test_merge.py test_batch_drop_is_an_unknown_flag: --batch-drop gone; merge.py:278 --ready now runs draft_step incl. records-page rebuild; no 'by hand' drop message in merge/."},
+{"id":"L1396","verdict":"unsure","evidence":"Event log of 2 refusals. settings.json has base-red-ok/relay allow rows and merging.md rulings, but I could not confirm the delete_trigger or base-red-ok refusals are fixed."},
+{"id":"batch95-pr-2600-no-step","verdict":"keep","evidence":"git grep origin/main: status-from-prs-ruling and the PR title appear only in docs/notes/batch95-pr-2600-no-step.md; no step record naming it found."},
+{"id":"bfls-lone-marker-exit","verdict":"delete-obsolete","evidence":"merge/test_merge.py test_batch_drop_is_an_unknown_flag: --batch-drop is rejected; merge.py:3226 drops a lane by a revert, so the exit-1 path is gone."},
+{"id":"bg-check-ruling-line-stale","verdict":"keep","evidence":"docs/decisions/background-check-through-verdict.md line 5 still says 'No owner ruling yet'; line 8 cites own-896-897-glued-amp-b; docs/records.md:139 repeats it."},
+{"id":"L891","verdict":"keep","evidence":"hooks/stall_watch.py docstring ~line 88: Stop scans a foreground call moved to background 'which --hook never sees'; so no beat file. Harmless per note."},
+{"id":"blame-only-failure-counts","verdict":"delete-obsolete","evidence":"merge/test_merge.py:24221 says --blame is an unknown argument; merge.py has no --blame flag (only a stale docstring at 9042)."},
+{"id":"L780","verdict":"keep","evidence":"hooks/blind_brief.py docstring lines 12-13: directed brief still needs 'Blind designers: n' or none+owner words; no redraw exemption (no 'redraw' in hooks/skill). Field renamed from Blind lanes."},
+{"id":"blocked-prompt-no-coordinator","verdict":"keep","evidence":"docs/decisions/stall-watch.md has no wake for a session whose agent waits on a permission prompt; guard.py agent-no-mcp-tools only refuses the MCP case. Open part still open."},
+{"id":"L1012","verdict":"keep","evidence":"hooks/guard_simulator.py _simctl_boot_args matches only after[:1]==['boot'], so 'simctl bootstatus X -b' passes; docs/debts/notes.md:393 sim-hook-gaps repeats it."},
+{"id":"L901","verdict":"keep","evidence":"install.sh:549 comment unchanged ('stays the source as before'); branch case at ~567-585 keeps the checkout only when HEAD equals origin/$REF record, else WARN and not source."},
+{"id":"L1457","verdict":"keep","evidence":"hooks/guard_branch_worktree.py:20 returns [] for a git branch rename; no guard on 'branch -m' in hooks/*.py or settings.json; only docs/debts/notes.md:1457 holds the note."}
+]

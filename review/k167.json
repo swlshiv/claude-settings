@@ -1,0 +1,8 @@
+[
+ {"id":"L1139","final":"delete","reason":"lint/check_silent_undo.py unrestored() clears a loss when head holds the lines again; a later commit can clear it, so the note's claim is false."},
+ {"id":"L605","final":"delete","reason":"docs/decisions/merge-deletes-batch-lanes.md: merge deletes own branch only; merge.py cut_branch deletes no batch lanes, so no extra branch is kept."},
+ {"id":"merged-3292-not-proven","final":"delete","reason":"origin/roadmap steps all-jobs-passed-docs-only-red and nightly-skip-draft-guard are status done; PR 3292 landed, rechecked by REST 2026-11-18."},
+ {"id":"merge-rules-one-way-mode-check","final":"keep","reason":"merge/test_merge.py RepoMergeRules reads rules against MERGE_READ_ONLY_MODES one way; no case fails a mode with no rule. Holds."},
+ {"id":"mhct-summary-drops-skipped","final":"keep","reason":"merge/merge.py mutate_report_counts reads skipped label but drops it; the end and summary lines print killed, survived, unknown only. Holds."},
+ {"id":"meta-error-flips-split","final":"keep","reason":"skills/waiting-page/page.html line 3634: the error callback sets feed.metaFailed unconditionally, so metaKnown() flips after a good meta. Holds."}
+]

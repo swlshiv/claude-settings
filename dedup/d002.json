@@ -1,0 +1,6 @@
+[
+ {"id": "brief-ruling-has-source", "final": "keep", "keeper": "", "reason": "Same boilerplate, but each note records a different dropped step slug; no other note carries this slug's fact."},
+ {"id": "lane-default-checks-rulings", "final": "keep", "keeper": "", "reason": "Same boilerplate, but each note records a different dropped step slug; no other note carries this slug's fact."},
+ {"id": "review-model-from-agent-record", "final": "keep", "keeper": "", "reason": "Same boilerplate, but each note records a different dropped step slug; no other note carries this slug's fact."},
+ {"id": "scratch-probe-cleanup", "final": "keep", "keeper": "", "reason": "Same boilerplate, but each note records a different dropped step slug; no other note carries this slug's fact."}
+]

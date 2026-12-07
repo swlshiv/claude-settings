@@ -1,0 +1,14 @@
+[
+ {"id": "head-check-unknown-marks-ready", "verdict": "keep", "evidence": "merge/merge.py head_check_red returns None for non-red; draft_step now stops on 'unknown' but a 'pending: ...' state still passes its red/unknown checks, so the pending half stands."},
+ {"id": "head-rows-no-getattr-guard", "verdict": "keep", "evidence": "merge/merge.py Host.head_state still does self.head_rows[sha] = got unguarded (~line 2267); ran_job (~5976) still reads it via getattr(host, 'head_rows', None)."},
+ {"id": "judge-calls-raise-uncounted", "verdict": "keep", "evidence": "merge/merge.py prose_judge_run: import decision_watch sits in the outer try; a raise goes to the plan_failures line and counts no row, so total stays 0 and no UNKNOWN count prints."},
+ {"id": "late-merge-after-pause-reverts", "verdict": "keep", "evidence": "merge/merge.py main_merge_of reads once, pauses NET_PAUSE, reads twice; _read_main_merge matches only parents[1]==head, so a squash or rebase merge never matches."},
+ {"id": "ledger-order-unpinned", "verdict": "keep", "evidence": "merge/merge.py pr_next_act has the stacked branch before the hold-label-no-Waits branch; git grep of pr_next_act in tests finds none, and no test pins that order."},
+ {"id": "ledger-waits-line-edges", "verdict": "keep", "evidence": "merge/merge.py PR_WAITS_LINE fullmatch allows one (note) only, item class includes '.'; pr_waits_item skips an invalid newer line to an older valid one; no author read."},
+ {"id": "llrcc-revert-claim-relint", "verdict": "keep", "evidence": "merge/merge.py claim_only requires head_claim (Record-claim trailer) per commit; relayed_head_holds via proven_head(claims=True) still accepts the revert commit. Mismatch stands."},
+ {"id": "merge-tool-holds-no-batch-ci", "verdict": "keep", "evidence": "merge/merge.py Host.batch_brake = None, comment says the merge tool never sets it; hooks/guard_merge.py:257 sets it. docs/decisions/no-merge-during-batch-ci.md still live until cutover and states the split."},
+ {"id": "names-guard-rows-unknown-measure", "verdict": "keep", "evidence": ".github/scripts/mutation-names.py docstring still reads hooks/test_guard.py rows as unknown; merge/merge.py DRAFT_TEST_JOB (~1958) still the run (windows|macos|ubuntu regex; no measure found."},
+ {"id": "prose-judge-except-broad", "verdict": "keep", "evidence": "merge/merge.py prose_judge_calls inner call(): 'except Exception: return None' still at ~5397, records no error."},
+ {"id": "republish-line-page-term", "verdict": "keep", "evidence": "merge/merge.py ~7255 still prints 'republish each live waiting page now'; GLOSSARY.md page row Not cell lists `waiting page`; merge/test_merge.py:2251 PAGE_LINE still pins the text."},
+ {"id": "reread-failed-fetch-untested", "verdict": "keep", "evidence": "merge/merge.py main_merge_of returns the second _read_main_merge (None on failed fetch); test_merge.py ~5912 fails every post-merge fetch, none fails only the second read."}
+]

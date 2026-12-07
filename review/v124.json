@@ -1,0 +1,62 @@
+[
+ {
+  "id": "archive-checks-validity",
+  "verdict": "keep",
+  "evidence": "docs/notes/archive-checks-validity.md still on main; no step archive-checks-validity in docs/plans, roadmap or debts; docs/concepts/merging.md holds merge-needs-current-base. Proposal unbuilt."
+ },
+ {
+  "id": "L1342",
+  "verdict": "delete",
+  "evidence": "Same finding now filed as docs/debts/archive-guard-child-repo-read.md (add_repo, 'could not be read', session-tiers; hooks/guard_merge.py archive_hit). Note adds no fact."
+ },
+ {
+  "id": "archive-push-octopus-refused",
+  "verdict": "keep",
+  "evidence": "hooks/guard.py octopus-push rule (lines 354-362) denies a push whose range adds a >2-parent merge; only main/master and dry runs are exempt, so archive/<branch> is refused."
+ },
+ {
+  "id": "archive-refusal-names-branch",
+  "verdict": "keep",
+  "evidence": "hooks/guard_merge.py:3269 ARCHIVE_NO_PR_REASON is generic text with 'archive/<branch>'; _stranded_branch returns a bool (3617), so the refusal still names no branch."
+ },
+ {
+  "id": "archive-sweep-leads-conflict",
+  "verdict": "delete",
+  "evidence": "Guard it names is built: merge/merge.py header (lines 23-25) prints the merge --idle-lanes report or the 'pass is owed' line after a landed merge. PR states are stale."
+ },
+ {
+  "id": "L1327",
+  "verdict": "keep",
+  "evidence": "githooks/main-ref/install.sh --check compares against HEAD:..reference-transaction (src_blob), not merge-base; branch behind main prints the NOTE and exits 0."
+ },
+ {
+  "id": "L1329",
+  "verdict": "keep",
+  "evidence": "install.sh: dangling link gives [ ! -f ] so unread, exit 2; githooks/pre-commit/pre-commit lines 104-114 only warn on a non-1 code; hash-object compares content only. No test covers it."
+ },
+ {
+  "id": "L1328",
+  "verdict": "keep",
+  "evidence": "githooks/main-ref/test_hook.sh has unknown cases only for no main ref, dir armed path, file-under-path; none drives git config, worktree list or git-common-dir failure branches of install.sh."
+ },
+ {
+  "id": "artifact-guard-item-626",
+  "verdict": "keep",
+  "evidence": "No publish_files or captured db_write case in hooks/ or docs/concepts; docs/notes/artifact-guard-item-626.md still open; page item 626 unanswered on main."
+ },
+ {
+  "id": "L1345",
+  "verdict": "keep",
+  "evidence": "No hooks/guard*.py rule reads ArtifactData list or out_dir (grep out_dir: none); decision docs/decisions/waiting-data-in-repo.md exists. Behaviour unchanged; owner decides."
+ },
+ {
+  "id": "ask-alone-heredoc-false-alarm",
+  "verdict": "delete",
+  "evidence": "hooks/guard_model_cap.py:7 ask-alone now holds only the model-cap write ask; docs/decisions/ask-commands-run-alone.md says python heredoc is one command, push no longer asks."
+ },
+ {
+  "id": "ask-lane-clause",
+  "verdict": "delete",
+  "evidence": "docs/design/ask-phase-out-notes.md section 2 now says an item with a lane keeps its card; skills/waiting-page/page.html:2359 routedOpen has !laneOf(it). Mockup matches build."
+ }
+]

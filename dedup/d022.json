@@ -1,0 +1,4 @@
+[
+ {"id": "L1825", "final": "keep", "keeper": "", "reason": "Fuller note, but covers the other-checkout write; it does not state the test-write case that L209 names."},
+ {"id": "L209", "final": "keep", "keeper": "", "reason": "Same code gap, but names the test-write effect, which L1825 lacks. Not folded, so not a safe delete."}
+]

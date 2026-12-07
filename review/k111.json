@@ -1,0 +1,5 @@
+[
+ {"id": "head-rows-no-getattr-guard", "final": "keep", "reason": "Verified on main: merge.py:2267 writes self.head_rows[sha] unguarded; :5976 reads via getattr; :1377 sets it only in Host.__init__."},
+ {"id": "prose-judge-except-broad", "final": "keep", "reason": "Verified on main: prose_judge_calls (merge.py:5389) has a bare 'except Exception:' at :5397 in its call helper; evidence holds."},
+ {"id": "ledger-order-unpinned", "final": "keep", "reason": "Verified: pr_next_act checks stacked before the hold-label-no-Waits branch; test_pr_ledger.py has no test combining held label with a stacked base."}
+]

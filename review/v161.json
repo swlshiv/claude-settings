@@ -1,0 +1,62 @@
+[
+ {
+  "id": "lane-mutate-cap-load",
+  "verdict": "keep",
+  "evidence": "merge/merge.py ~4672: a shard past its cap still appends a failure (stop, no mutant verdict) though the cap now stretches by load x4 and is 60 min; a cap hit still FAILs the lint, not unknown."
+ },
+ {
+  "id": "lane-mutate-record-drift",
+  "verdict": "delete-obsolete",
+  "evidence": "git grep '21 cases' on main finds only this note; merge/merge.py usage line 241 now says CI step \"Guard mutation test, shard i/M\", matching GLOSSARY.md 'CI step'. Both drifts gone."
+ },
+ {
+  "id": "lane-mutate-tally-copy",
+  "verdict": "keep",
+  "evidence": "merge/merge.py:4552 and :4695 still hold regexes for 'K of N mutations killed (...)', hand-copying hooks/mutate_shared.py:655 print format; no import of it."
+ },
+ {
+  "id": "lane-skip-echo-dead",
+  "verdict": "keep",
+  "evidence": "lane-touched-tests.yml:252 (macOS step) still has the elif rc -eq 77 SKIP echo on the PASS/FAIL line; that step has no *.test.ps1 case returning 77 (only lines 182 and 324 do)."
+ },
+ {
+  "id": "L160",
+  "verdict": "keep",
+  "evidence": "hooks/guard_core.py:1003 heredoc_heads still exists; hooks/mutate_guard.py has no mutant naming heredoc_heads (grep empty). Until 2026-11-22 passed; note says rare and harmless."
+ },
+ {
+  "id": "L164",
+  "verdict": "keep",
+  "evidence": "hooks/guard_cite.py message_texts returns None unless the call is git commit or gh pr create/edit/merge, so a git tag -m message is not read by lane-by-slug (the slug rule's current name)."
+ },
+ {
+  "id": "lane-start-refusal-gaps",
+  "verdict": "keep",
+  "evidence": "hooks/shared_names.py:184-190 grant_line_holds_words still refuses any '<' and passes any alnum text, so 'Grant: none' passes; guard_merge.py:3640-3650 refusal texts still say start one with create_s."
+ },
+ {
+  "id": "L2129",
+  "verdict": "keep",
+  "evidence": "hooks/guard_merge.py step_dup_hit docstring: only this transcript's list_sessions rows are read (own_session.list_sessions_read), so an archive after the read is unseen; limit still stated."
+ },
+ {
+  "id": "L2130",
+  "verdict": "keep",
+  "evidence": "hooks/guard.py:1515 (step_pr_hit) and :1537 (step_dup_hit) both append rule id \"lane-step-dup\", so one override lifts both parts."
+ },
+ {
+  "id": "L2128",
+  "verdict": "keep",
+  "evidence": "hooks/guard_merge.py _step_call returns None with no cs-step tag on create_session; step_dup_hit matches carriers on cs-repo overlap only; whole-read needs no tags/mine filter."
+ },
+ {
+  "id": "lane-title-untagged-start",
+  "verdict": "keep",
+  "evidence": "hooks/guard_rule9.py:359 lane_title_hit docstring: a call with no lane tag, and start_session (no tags), is not judged; only is_lane_create_session calls are checked."
+ },
+ {
+  "id": "L945",
+  "verdict": "keep",
+  "evidence": "hooks/guard_rule9.py lane_repo_tag_hit judges cs-repo only; no handler for set_session_tags calls in hooks (grep empty) though settings.json:321 matches it. Wrong cs-step stays unjudged; Until passed."
+ }
+]

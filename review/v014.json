@@ -1,0 +1,14 @@
+[
+{"id":"line-28-stale-head-only","verdict":"unsure","evidence":"docs/decisions/local-time-central.md line 28 now reads the --fill paragraph; step names exist on main only inside this note, so which part is stale could not be checked."},
+{"id":"lint-pass-close-replaced-claim","verdict":"keep","evidence":"merge/merge.py: lane_lint calls open_named(4942), reopen_dropped(5116); close_replaced only in draft_step(6739). auto-mode-owner-acts.md:100 still says lint PASS calls close_replaced: doc stale."},
+{"id":"mqa-ruling-words-missing","verdict":"keep","evidence":"push-skip-on-proven-tree.md:45 still says 'these two kinds'. MQa words now sit in lanes-run-no-full-ci-job.md:32, so only the second half is open."},
+{"id":"pick-guard-page-writer-cite","verdict":"keep","evidence":"git grep on main for fb-2324-1 and 'Decisions for Owner' in docs, hooks, lint finds only the note file itself; gripe-loop.md lacks both."},
+{"id":"pr1561-leftovers-may-be-dead","verdict":"unsure","evidence":"Needs a diff of old draft branch pr-state-is-on-the-pr against main across nine files; the note itself says none was diffed and the branch head is not read here."},
+{"id":"records-index-dates-dropped","verdict":"unsure","evidence":"Claim is an unverified reviewer report of lost dates in PR 3856's rewrite of records-index-at-merge.md; pre-rewrite text not compared."},
+{"id":"records-index-lines-uncited","verdict":"unsure","evidence":"records-index-at-merge.md is now 144 lines, the flagged line numbers moved; could not map them to current lines or rerun the prose judge."},
+{"id":"review-log-cost-body-file","verdict":"keep","evidence":"pr-review-record.md '## The cost' (line 106 on) has no mention of a temporary body file; Host.api at merge/merge.py:1449 still takes body=."},
+{"id":"savings-mandate-quote-scope","verdict":"keep","evidence":"shared-savings-mandate.md:48 marks only the Nov 26 quote secondhand; guard-split-by-family.md:10,14 say Nov 25 quotes are relayed by the coordinating session. Outline item 1 still has no subject."},
+{"id":"scratchpad-owner-zero-claim","verdict":"keep","evidence":"docs/decisions/scratchpad-owner.md still states guard.log holds zero scratchpad-owner lines since September, undated; no later correction found."},
+{"id":"silent-undo-moved-stale-prose","verdict":"unsure","evidence":"lint/check_silent_undo.py has no moved() def now and session-tiers.md lacks 'stays in its tier', but ssh-keygen skip and coordinator_scope_hit cost parts not checked."},
+{"id":"twob-refusal-term","verdict":"keep","evidence":"docs/decisions/two-worktrees-one-branch.md:5 still reads 'the forms and the deny'."}
+]

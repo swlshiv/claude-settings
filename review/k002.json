@@ -1,0 +1,5 @@
+[
+{"id":"ci-job-caps-stale-line-cite","final":"keep","reason":"Checked on main: ci-job-caps.md:99 still cites line 128; shared_on_macos is def at touched-tests.py:156. Evidence holds."},
+{"id":"prefix-trap-only-in-notes","final":"keep","reason":"Checked on main: test_ci_scope.py:3062-3071 pins only docs/notes.md as prefix trap; no docs/debts-x case. ci-scope.sh:366 case unchanged. Evidence holds."},
+{"id":"touched-tests-and-guard-missed","final":"keep","reason":"Checked on main: touched-tests.py walk handles ast.If only (lines 352, 371); BoolOp appears only at 230 for on_windows. Evidence holds."}
+]

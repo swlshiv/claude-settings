@@ -1,0 +1,98 @@
+[
+ {
+  "id": "item8-dash-opener-no-mark",
+  "src": "note",
+  "text": "- item8-dash-opener-no-mark: with no `item`, the openers \"8 - \", \"8 \u2014 \" and \"8, \" are not item 8 marks (`PAST_ITEM_REASON`), and `FORM_ITEM_REASON` does not match them either. With no listed id cited, the refusal keeps the judge's reason. Debt `judge-dash-order-passes` (judge words in a refusal) covers this path. Seen: 2026-11-25 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "item8-mark-beats-form-opener",
+  "src": "note",
+  "text": "- item8-mark-beats-form-opener: an item mark of \"8\" or 8.0 beats a form-numbered opener (\"2. ...\"). With a listed id cited and a question whose Based on (ruling) line names it, `main` lets the call through: `item_mark` gives 8, so `form_refusal` is False. It takes a judge that contradicts itself. No case pins it. Seen: 2026-11-25 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "items-669-670-past-ruling",
+  "src": "note",
+  "text": "- items-669-670-past-ruling: Triage 18:54 CST Nov 12: items 669 and 670 posted although decisions cull-guard-wrong-refusals and precompact-handoff (item 109 b) settled them. Fifth miss today (651, 662, 671, 669, 670).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L156",
+  "src": "old",
+  "text": "- janitor-loop-no-alias-skip: bin/claude-janitor keeps the old loop with no Store alias skip; it is a user command (bin/claude-janitor) Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "job-cap-alarm-2920-handed",
+  "src": "note",
+  "text": "- job-cap-alarm-2920-handed: main-job-cap-alarm 17:03 CST Nov 12: Coordinator 17:02 CST Nov 12: #2920 (replaces #2745) handed to runner 10, head e81bfdb341, round 3 PASS, net positive. Follow-up after #2920 merges: a wiring job for the wake in checks.yml. Unmeasured: \"at most 100 jobs reads per alarm\" and the in:title lookup. Lane names as unruled: a red non-cap alarm still opens an issue.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "joined-r-repo-no-mutant",
+  "src": "note",
+  "text": "- joined-r-repo-no-mutant: no mutant covers the joined `-R<repo>` arm (`_gh_root_repo_flag` startswith(\"-R\"), and the repo read in merge_call_of), though test_guard.py has cases.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "judge-item8-regex-gaps",
+  "src": "note",
+  "text": "- judge-item8-regex-gaps: Notes from lane ruling-challenge-passes: call_judge.py lines 476-477, the `Item 8:` plus unshown record branch has no test (a mutant survives); the `Item 8:` regex reads \"Item 18:\" as 1 and 8; the judge model's own refusal text can still say \"do not re-ask\".",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "judge-replay-2737-handed",
+  "src": "note",
+  "text": "- judge-replay-2737-handed: judge-replay-corpus 17:03 CST Nov 12: Coordinator 17:02 CST Nov 12: #2737 handed to runner 10, head c7bd316f9d (independent of the #2733 chain). Lane names as unruled: the judge-replay retry, the 20-item cap, the judging/mark split. Triage asked the lane for the question lines before posting.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "judge-replay-items-664-666",
+  "src": "note",
+  "text": "- judge-replay-items-664-666: judge-replay-corpus 17:05 CST Nov 12: Lane 17:04 CST Nov 12: points retry, 20-item cap and judging/mark split depart from main; posted as owner items 664-666 (stands, lane pick a each). Point red non-cap alarm opens an issue: settled, main does it (alarm.sh calls issue.sh).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "judge-timeout-served-2910",
+  "src": "note",
+  "text": "- judge-timeout-served-2910: judge-timeout-retries-once 14:09 CST Nov 12: Served by draft #2910 (lane past-ruling-timeout, 14:05 CST Nov 12).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "judge-timeout-shares-log",
+  "src": "note",
+  "text": "- judge-timeout-shares-log: judge-timeout-retries-once 13:39 CST Nov 12: Coordinator audit 13:36 CST Nov 12: shares one log with past-ruling-timeout.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "judge-unchecked-not-law",
+  "src": "note",
+  "text": "- judge-unchecked-not-law: The judge text (call_judge PAST_RULING_ITEM) never explains \"(unchecked, not law)\".",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

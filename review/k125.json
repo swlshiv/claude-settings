@@ -1,0 +1,5 @@
+[
+{"id":"ask-panel-names-cut-at-80","final":"keep","reason":"page.html:2883,2885 still use .trim().slice(0, MAX_OWNER) with no ellipsis, while ownerCut (2699) shows the fixed form elsewhere. Holds."},
+{"id":"L1080","final":"keep","reason":"origin/main GLOSSARY.md grep for an ask row finds none. Holds."},
+{"id":"asmc-per-spawn-unmeasured","final":"keep","reason":"agent-model-cap.md:152,342 assert per-spawn and state quality unmeasured; no Workflow builder measurement found. Holds."}
+]

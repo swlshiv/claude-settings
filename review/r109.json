@@ -1,0 +1,122 @@
+[
+ {
+  "id": "L457",
+  "src": "old",
+  "text": "- merge-unborn-workflow-green: a workflow GitHub has not created yet reads as green; runs read and the settle read close most of the window, ceiling is a workflow that appears after SETTLE_SECONDS (merge/merge.py). Decision: none Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L616",
+  "src": "old",
+  "text": "- merge-tree-removal-no-idle-wait: merge/merge.py cut_branch removes the merged branch's tree with no idle wait. A follow-up to a finished builder after the merge finds its tree and its ignored files gone. No committed work is lost. Decision: when-a-worktree-may-be-removed (when a worktree may be removed) Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L619",
+  "src": "old",
+  "text": "- lane-local-failed-delete-untested: no case pins what a merged pull request's local branch does when its remote delete fails. `cut_branch` in merge/merge.py still runs `cut_local` after a failed remote delete. Decision: merge-deletes-batch-lanes (a merge deletes its own branch only). Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L621",
+  "src": "old",
+  "text": "- lane-local-failed-delete-untested: no case pins that a lane whose remote delete fails keeps its local branch and tree (`stays.add` in merge/merge.py cut_lanes), or a keepBranches name whose remote head is already gone. Decision: merge-deletes-batch-lanes (the merge tool deletes the batch's lane branches) Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L677",
+  "src": "old",
+  "text": "- lock-boot-shared-by-restored-vms: VMs restored from one snapshot may share a boot id and pid namespace, so a live lock held on another VM could read dead and be taken over. Unmeasured; the lease swap makes the cost a rerun (merge/merge.py boot_stamp). Decision: none Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L79",
+  "src": "old",
+  "text": "- expired-delete-net-error-stops: the expired-lock delete in GhLock.acquire runs once, so a network error or rate limit stops the run with NetStop (merge/merge.py) Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L826",
+  "src": "old",
+  "text": "- guard-paths-omit-agents: `GUARD_PATHS` (merge/merge.py) omits `agents/`, though the hold-unsafe list names the `tools` and `disallowedTools` lines of `agents/*.md`, so `merge --review-record` passes Guard or check `no` for an edit of them. Main had this gap. Decision: hold-unsafe-after-round-3. Fix: none \u2014 owner decides. Until: 2026-11-26",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "action-skip-counts-as-pass",
+  "src": "note",
+  "text": "- action-skip-counts-as-pass: In PR 4272 (cheap-lints skip is pass), bin/cheap-lints (the `bad` filter) and the ready pass (merge/merge.py run_ready_checks) count every skip row as a pass. That includes a `uses:` action step the tool cannot run (bin/ci-job \"not run locally\"; merge.py step_skip). Ruling 15a (decision lanes-run-no-full-ci-job) covers only the CI scope skip. Latent: the three `uses:` steps in checks.yml run in place or are known (bin/ci-job lines 1743-1744), and no test pins the action case. The fix belongs in step_skip, so both tools stay one rule. Seen: 2026-12-04 x1",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "archive-may-drop-async-wake",
+  "src": "note",
+  "text": "- archive-may-drop-async-wake: Unmeasured: whether archiving a session drops its CI wake's async wake. The batch runner archives each pull-request lane right after its merge, from `merge --idle-lanes --live FILE` (decision session-tiers, archiving scope bullet; `idle_lanes_read` in merge/merge.py). That pass also runs after each landed `merge --confirm` (decision session-tiers, archiving lanes bullet; `idle_lanes_after_merge`). The merge watch on that merge runs in the CI wake hook until its push run completes (decision ci-wait-reads-run-status, merge watch section). So an archive can land while the watch still runs. A hold that ends on the push run's state would protect that watch. No time-only hold is built [owner, 16:34 CST Dec 6, 2026, relayed by the Mac lane in mail 8f7fbf286be1 (not seen typed); not yet in a record: step no-time-caps-one-home will home it]. Seen: 2026-12-06 x1",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "batch-hint-on-ready-draft",
+  "src": "note",
+  "text": "- batch-hint-on-ready-draft: `merge N --ready` on a draft prints the batch hint (`queue_hint`) once its ready checks pass (`draft_step` in merge/merge.py), and `merge N --confirm` on a ready PR prints it too; the design record (decision session-tiers, item 3) names only `merge N --confirm`. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "batch-ready-moved-lane",
+  "src": "note",
+  "text": "- batch-ready-moved-lane: (debt) `--ready` with no PR list refuses when a frozen lane's branch moved after the freeze, though batch/NAME still holds the frozen head (merge/merge.py, `--ready` in batch_build). False alarm; the only way out is `--batch-drop` (rebuild plus CI restart). Any lane push after hand-off hits it.",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "buckets-read-checkout-caps",
+  "src": "note",
+  "text": "- buckets-read-checkout-caps: #2591 round 3: merge/merge.py Host.buckets (1260-1268) reads job caps from the merging checkout. After a cap raise, main's older cap-cut push runs bucket as a plain cancel, which is UNKNOWN at 1499-1503, so `red_base` (3185) refuses the next merge until a newer push run passes. The way out is `--base-red-ok` or a checkout on main. A false alarm, likely one-time per cap change.",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

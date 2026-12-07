@@ -1,0 +1,5 @@
+[
+ {"id":"holders-exit-one-reads-clear","final":"keep","reason":"Checked: sweep.py _open_file_holders accepts exit 0/1 with no stderr check; _open_files_under returns None for exit 1 plus stderr. Still differs."},
+ {"id":"leftover-lsof-path-untested","final":"keep","reason":"Checked: sweep.py _open_file_holders passes path unresolved to lsof +D; git grep finds no caller or test outside sweep.py."},
+ {"id":"leftover-reap-not-merge-holder","final":"keep","reason":"Checked: find_leftover_temp uses _owner_dead (2325) and _live_process_inside (2357); merge.py sweep_dead_folders uses held_by_live_process. Still separate."}
+]

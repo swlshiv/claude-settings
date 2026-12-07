@@ -1,0 +1,5 @@
+[
+ {"id":"L38","final":"keep","reason":"origin/main lint/hook_catalog.py:88 CMD_FLAG matches only a quoted $g then --flag; mode_key (line 440) uses it. Holds."},
+ {"id":"hook-catalog-strip-drops-blanks","final":"keep","reason":"origin/main lint/hook_catalog.py:866-868 _text_lines still strips and drops blank lines. Holds."},
+ {"id":"guard-proof-no-base-compare","final":"keep","reason":"origin/main lint/guard_move_proof.py:504,531 check_imports/check_order take head sources only, no base arg. Holds."}
+]

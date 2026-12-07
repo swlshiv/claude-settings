@@ -1,0 +1,6 @@
+[
+ {"id":"guard-merge-dead-while","final":"delete","reason":"guard_merge.py gh_call_of now has one live while (line 113) inside a two-pass for; it consumes repeated root flags. No dead while before pr remains."},
+ {"id":"L105","final":"keep","reason":"guard_core.py log_line joins raw tool with a tab (only matched goes through log_cut), so a tab in tool adds a field. Confirmed."},
+ {"id":"L110","final":"unsure","reason":"guard.py rule 1 also reads $(...) texts (substitution_commands) and python -c lines, so the note's $(...) claim looks stale; sh -c/eval discards not confirmed either way."},
+ {"id":"L111","final":"keep","reason":"guard_model_cap.py background_commands treats backslash only inside double quotes; unquoted echo \\\" & echo b stays one command. Confirmed."}
+]

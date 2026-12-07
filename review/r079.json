@@ -1,0 +1,123 @@
+[
+ {
+  "id": "L682",
+  "src": "old",
+  "text": "- glossary-check-subshell-heredoc-depth: `((cd a; make) && echo ok)` opens an arithmetic depth that never closes, so a later here-document body reads as code and a retired word in it fails; `glossary-ok` clears it (lint/check_glossary.py) Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [
+   "lint/check_glossary.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L741",
+  "src": "old",
+  "text": "- glossary-prepared-cache-by-identity: check_glossary `_PREPARED` caches by table identity and length, so an in-place edit of a table that keeps its length reads stale names. Production builds the table once (lint/check_glossary.py prepared). Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "lint/check_glossary.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "glossary-marker-lines-skipped",
+  "src": "note",
+  "text": "- glossary-marker-lines-skipped: PR 4064 (concept glossary skip), finding F1 (nit): lint/check_glossary.py (line 536) skips the two marker lines whole. Seen: 2026-11-29 x1",
+  "paths_on_main": [
+   "lint/check_glossary.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "time-pinned-marker-reader-copy",
+  "src": "note",
+  "text": "- time-pinned-marker-reader-copy: the Python keep-marker reader of the time-pinned finder (lint/find_time_pinned.py) repeats the tokenize COMMENT opt-out of the glossary check (lint/check_glossary.py, `OPT_OUT`). It has no stated reason. One home for each capability is better (rule building-one-home-per-capability). Fix: move to one shared reader when a third caller appears.",
+  "paths_on_main": [
+   "lint/check_glossary.py",
+   "lint/find_time_pinned.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L615",
+  "src": "old",
+  "text": "- hook-stubs-one-path-form: lint/check_hook_stubs.py sees only the `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/<path>` form and assumes each installed path equals the repo path. A hook written another way, or an install that maps a folder differently, passes unchecked. Every settings.json in the window uses that form today. Decision: guard-hooks-fail-closed (guard hooks fail closed) Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "lint/check_hook_stubs.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L624",
+  "src": "old",
+  "text": "- layout-check-join-forms: lint/check_layout.py sees a bare record folder name only in a `join` call or a `/`; `Path(root, \"decisions\")`, `joinpath`, a tuple passed to `join` and `os.sep` concatenation slip past. A hook that builds a non-record `plans` folder by `/` would be flagged. Neither is in the code today. Decision: one-layout-every-repo (one layout for every repo) Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [
+   "lint/check_layout.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L761",
+  "src": "old",
+  "text": "- layout-check-deleted-cwd: lint/check_layout.py with no --root and a deleted cwd (a removed worktree) prints a Traceback, exit 1, not its one refusal line; it never passes. Decision: one-layout-every-repo. Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [
+   "lint/check_layout.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "gripe-loop-no-year-left-open",
+  "src": "note",
+  "text": "- gripe-loop-no-year-left-open: From PR 4274. A sheet line that gives no year passes a cite with any year (`same_day` in lint/check_ledger.py). Decision `gripe-loop` does not say so in its Unguarded section. Seen: 2026-12-04 x1",
+  "paths_on_main": [
+   "lint/check_ledger.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "pr-proof-accepts-mixed-cite",
+  "src": "note",
+  "text": "- pr-proof-accepts-mixed-cite: From PR 4274. `pr_proof` in lint/check_ledger.py passes a cite that names one merged or closed PR among several. So a cite such as \"PR 4100 merged and PR 9999 landed\" passes. Decision `gripe-loop` lists this as unguarded. Seen: 2026-12-04 x1",
+  "paths_on_main": [
+   "lint/check_ledger.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L184",
+  "src": "old",
+  "text": "- mod-check-name-edges: non-ASCII mod folder names come back quoted from git, and duplicate plugin names let an unbumped change pass (lint/check_mod_versions.py) Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "lint/check_mod_versions.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "plan-step-cites-notes",
+  "src": "note",
+  "text": "- plan-step-cites-notes: From lane ruling-parts-cite-steps review of lint/check_plan_step_cites.py (draft PR #2828): (1) the OPAQUE pattern (line 55) lets a bare step:c8b or step:o5b pass with no gloss; (2) a non-ruling indented numbered list in docs/plans/*.md is read as ruling parts and flagged, and the refusal does not say a step cite is the way out; (3) deleting, renaming or folding a cited step turns CI red on the next push (19 of 1538 step files lost in 14 days, about one red a fortnight at worst); fix is to re-cite the new slug; nothing tells triage today.",
+  "paths_on_main": [],
+  "paths_missing": [
+   "lint/check_plan_step_cites.py"
+  ],
+  "first_pass": "keep"
+ },
+ {
+  "id": "floor-check-comment-scope-wrong",
+  "src": "note",
+  "text": "- floor-check-comment-scope-wrong: The comment in `IntMembers.function` (lint/check_python_floor.py:326) says annotations run in the enclosing scope and are visited there, but the code visits decorators and defaults only, not annotations. A comprehension target that `IntMembers.visit_comprehension` binds (lint/check_python_floor.py:374) binds in the enclosing scope, so it can keep a line but never drop one. Two docstring sentences also read wrong: lint/check_python_floor.py:13, and the `drop_unproven_int_members` docstring at :400, where \"An unknown receiver stays silent\" no longer holds for a receiver that is not a plain name. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "lint/check_python_floor.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

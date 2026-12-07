@@ -1,0 +1,14 @@
+[
+{"id":"L1586","verdict":"keep","evidence":"lint/report_guard.py on main: _gh_target (create keyed by --head/branch/own args; number qualified by --repo) and failed_tries (empty-key act verbs cancel nothing) match the note."},
+{"id":"L1589","verdict":"keep","evidence":"lint/report_guard.py _joined_blocker: before_re hit with group(1)=='' blocks only when comma and so is set; still the code path the note describes."},
+{"id":"L1592","verdict":"keep","evidence":"lint/report_guard.py _backed: merge script try backs a line only via CANNOT_MERGE_TOOL_RE ('the merge tool') or a backticked name; bare 'merge exited 1' still blocks."},
+{"id":"L1596","verdict":"keep","evidence":"lint/report_guard.py _BLOCKER_TAIL: is/are/was/were red|running|pending|failing, not green, has not passed; no 'has failed' form, so 'because CI failed' still blocks."},
+{"id":"L1597","verdict":"keep","evidence":"lint/report_guard.py _blocker_res reason regex: because|while|since|as long as|unless; no bare 'as', so 'as CI is red' is not read as a reason."},
+{"id":"L1598","verdict":"keep","evidence":"lint/report_guard.py _blocker_res before_re: state then comma, ; : dash only; and is not a joiner, so 'CI is red and I can't merge' still blocks."},
+{"id":"L1599","verdict":"keep","evidence":"lint/report_guard.py _BLOCKER_TAIL has no 'has failed' alternative (only 'has not passed'), so 'CI has failed' is not a blocker state."},
+{"id":"L1605","verdict":"keep","evidence":"lint/report_guard.py CANNOT_FAIL_RE is only '^Exit code [1-9]'; HTTP 4xx/5xx fails only for relays (CANNOT_RELAY_FAIL_RE, _is_relay in failed_tries). Matches (a) and (b)."},
+{"id":"L1620","verdict":"keep","evidence":"lint/report_guard.py _route_verdict(ids) takes ids only, matches row by id and surface, never by act; step:why-cite-matches-act appears only in docs/debts/notes.md."},
+{"id":"L1622","verdict":"keep","evidence":"lint/report_guard.py ROUTE_CITE_RE '\(route id\)' and MEASURED_RE '\(measured...\)' are the only cite readers; backtick, upper-case id and ISO-datetime forms are not matched."},
+{"id":"L1627","verdict":"keep","evidence":"lint/report_guard.py session_wording (SESSION_PHRASES 12, _UNIT_END, _WORD, _CONNECTORS, _MODAL) is unchanged in shape; lint/test_report_guard_remedy.py pins only PHRASE_PIN 'would reach the owner'."},
+{"id":"L1755","verdict":"keep","evidence":"lint/report_guard.py pending_refusals clears a row only via names_tool(Input Needed section) or says_refusal_right; prose elsewhere does not clear, so repeats still block."}
+]

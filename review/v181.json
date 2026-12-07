@@ -1,0 +1,14 @@
+[
+ {"id":"resolver-unset-f-clears","verdict":"keep","evidence":"hooks/guard_frozen.py:769: after `unset`, any \\w+ word is popped from the table; `-f` is skipped but `D` is still cleared, so `unset -f D` clears variable D. Defect still there."},
+ {"id":"resource-manager-43b-quote","verdict":"keep","evidence":"docs/decisions/resource-manager.md:15 still has the label 43b: inside the quoted option text (\"43b: the new record replaces...\"). Not yet fixed."},
+ {"id":"L2191","verdict":"keep","evidence":"merge/merge.py:7777-7786 carry_source parses rows[-1] (newest raw comment) and carries nothing if unparsable; restart_remedies (7788) takes `last` as newest parsed record. Mismatch remains."},
+ {"id":"restart-doc-nit-fourth-case","verdict":"keep","evidence":"merge/merge.py:9905-9910: a record with new_top == earlier_top, below the last round, and no fix verifier is refused as a restart, whatever model posted it. Exit is still a new PR (restart_remedies)."},
+ {"id":"L1964","verdict":"keep","evidence":"hooks/stale_install.py:92 RESTART_SETTINGS_KEYS = (\"model\", \"effortLevel\"): no hooks key. grep of docs/decisions finds no measurement of hooks live reload for a copy."},
+ {"id":"restart-notice-untested-cases","verdict":"keep","evidence":"tests/guard/s43502-fg-bash-while-bg.py FG_LINES (lines 143-153) has restart-queue/reminder/other/running cases only: no quoted-reminder, no user-message-without-task-id, no list-content queue record case."},
+ {"id":"restates-misses-derived-rules","verdict":"keep","evidence":"docs/decisions/child-cites-not-copies.md:55 says restates flags copies of 12 or more words; lint/compliance_probes.py:78 restates probe is copy-only. Derived restatements still unprobed."},
+ {"id":"L1639","verdict":"delete-obsolete","evidence":"hooks/guard_shared_tree.py:224-238 restore_discards: --staged alone is MEASURED as index-only, not a discard, so it is allowed. Note says fix none, rare and harmless; moot."},
+ {"id":"resume-needs-live-worktree","verdict":"delete-obsolete","evidence":"hooks/guard_checkout.py:273,287 refusal now says spawn a fresh agent, a resume stays refused; CLAUDE.md roles-resume-by-name states a finished reviewer's worktree is gone. Gap closed."},
+ {"id":"L2078","verdict":"keep","evidence":".gitignore line 5 is only `node_modules/` (no slashless pattern), so a symlinked node_modules still shows untracked. lint/check_debt_retire.py has no clean-tree assertion; still true."},
+ {"id":"retro-audit-2829-three-fixes","verdict":"unsure","evidence":"`waiting-lag-read` appears nowhere on main (git log -S finds only the notes drain); waiting-data-in-repo.md was rewritten since. Could not read what lane #2829 built, so cannot tell if the fixes landed."},
+ {"id":"L2282","verdict":"keep","evidence":"docs/decisions/no-merge-onto-red-main.md:97 still marks the revert lift's git and GitHub call counts (9 git, 7 GitHub) as (unmeasured). No timed run recorded."}
+]

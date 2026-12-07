@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L1440",
+  "verdict": "keep",
+  "evidence": "lint/_transcript.py failed_tool_use_ids: no_success only when isinstance(tur, dict); string/list/missing toolUseResult is ignored, so a failed send of that shape still counts."
+ },
+ {
+  "id": "L1779",
+  "verdict": "keep",
+  "evidence": "lint/_transcript.py tool_results: msg = rec.get('message') or {}; msg.get('content') raises AttributeError on a non-dict truthy message. No isinstance guard."
+ },
+ {
+  "id": "transcript-blob-skip-case",
+  "verdict": "keep",
+  "evidence": "lint/_transcript.py:172 blob skip in tool_results; grep of lint/ and hooks/ tests finds no test naming it with iter_ask_answers (lint/ruling_census.py:229). Note file still on main."
+ },
+ {
+  "id": "L1270",
+  "verdict": "keep",
+  "evidence": "lint/workflow_steps.py step_blocks splits only on 6-space '      - ' and steps_part needs '    steps:'; steps at key indent read as 0 steps. Rare and harmless, not debt."
+ },
+ {
+  "id": "L1271",
+  "verdict": "keep",
+  "evidence": "lint/all_jobs_passed_rules.py needs_of: loop breaks on '\"]\" in line' of the raw line, so ']' in a comment cuts the flow list short; no comment strip before the test."
+ },
+ {
+  "id": "L2213",
+  "verdict": "keep",
+  "evidence": "lint/all_jobs_passed_rules.py: scope_skips_map (l.290) has no caller; child_problems (l.393) calls only child_if/needs/child_action problems. Unread map is still true."
+ },
+ {
+  "id": "all-jobs-rules-red-on-main",
+  "verdict": "delete-obsolete",
+  "evidence": "On origin/main all_problems(checks.yml) returns []; checks.yml:864 runs lint/test_all_jobs_passed.py, so a workflow runs it. Both claims (fails, no workflow) are false now."
+ },
+ {
+  "id": "L1554",
+  "verdict": "keep",
+  "evidence": "hooks/guard.py frontmatter_keys uses keys.setdefault, so the first duplicate key wins; lint/check_agent_models.py session_tools_problem reads that. Claude Code's reading unmeasured."
+ },
+ {
+  "id": "L1555",
+  "verdict": "keep",
+  "evidence": "hooks/guard.py frontmatter_scalar cuts at the first closing quote (raw.find(raw[0],1)); check_agent_models.scalar calls it, so `tools: 'Bash', 'mcp__x'` reads as Bash and passes."
+ },
+ {
+  "id": "L1556",
+  "verdict": "keep",
+  "evidence": "session_tools_problem: `tools: Bash, mcp__*` is flagged for non-keeping roles (mcp__ prefix) but passes for MCP_KEEPING_ROLES (only remote server names count). Narrower than noted; still true there."
+ },
+ {
+  "id": "L1557",
+  "verdict": "keep",
+  "evidence": "hooks/tool_lists_test.py unread_list flags an empty-value key (wrapped or block list); a '>' block scalar tokenises to ['>'] and fails the MCP_GLOB test in session_tools_problem."
+ },
+ {
+  "id": "L1564",
+  "verdict": "keep",
+  "evidence": "session_tools_problem: `tools: *` gives tokens ['*']; no item starts with mcp__ or the remote server name, so the tools branch returns ''. Passes. Effect of * unmeasured."
+ }
+]

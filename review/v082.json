@@ -1,0 +1,62 @@
+[
+ {
+  "id": "undo-fence-before-attribution",
+  "verdict": "keep",
+  "evidence": "Ran body_paragraphs on main (check_silent_undo.py:153): Drops-lines, fence, attribution gives last paragraph ''; the trailer still excuses nothing. Rare shape, so a note."
+ },
+ {
+  "id": "undo-root-commit-reads-no-files",
+  "verdict": "keep",
+  "evidence": "check_silent_undo.py read_files sets _files={} for a root commit, with the comment that its sha header throws pairs out of step; raw_files still reads --root same way."
+ },
+ {
+  "id": "L284",
+  "verdict": "keep",
+  "evidence": "lint/check_skill_model_rows.py live_lines strips each line (s=line.strip()) before the fence close test, so an indented fence mark still closes a fence."
+ },
+ {
+  "id": "L285",
+  "verdict": "keep",
+  "evidence": "lint/test_check_skill_model_rows.py:403 test_unreadable_skill_folder_without_a_row_exits_2 is @skipUnless(POSIX_USER, CHECK_LOCKED); still POSIX-only."
+ },
+ {
+  "id": "L286",
+  "verdict": "keep",
+  "evidence": "test_check_skill_model_rows.py covers unclosed fence/comment and code-span openers, but no case has a ~~~ line inside a backtick fence (live_lines:57 logic). That part remains."
+ },
+ {
+  "id": "L344",
+  "verdict": "keep",
+  "evidence": "lint/check_unknown_reads_contract.py main(): ok is True->PASS, False->FAIL, any other value->SKIP, so 0, None or [] print SKIP."
+ },
+ {
+  "id": "child-case-allow-untested",
+  "verdict": "keep",
+  "evidence": "lint/children.py:135 compares casefold; lint/test_children.py ListActive uses ALPHA/MOVED exact-case names only, no case-only difference case pins the allow."
+ },
+ {
+  "id": "L1020",
+  "verdict": "keep",
+  "evidence": "lint/compliance_probes.py GROUPS (line ~1826) holds no debt-check group and the file has no 'debt' text; the probe still skips the debt check."
+ },
+ {
+  "id": "L1190",
+  "verdict": "keep",
+  "evidence": "lint/compliance_probes.py:472 NA_SHARE = 0.9 and :561-566 returns n/a when own anchors >= NA_SHARE of live; copying the rules whole still reads as claude-settings."
+ },
+ {
+  "id": "L1191",
+  "verdict": "keep",
+  "evidence": "compliance_probes.py plain_words:686 returns [] when META_LINE (^Kind|Plan|Home:) matches the unit start, so the whole unit is dropped. Unchanged."
+ },
+ {
+  "id": "L1899",
+  "verdict": "keep",
+  "evidence": "expand_make_vars docstring in lint/compliance_probes.py:964 still lists not read: target-specific VAR, define block, $(VAR:a=b), environment values. Probe confirmed."
+ },
+ {
+  "id": "L1900",
+  "verdict": "keep",
+  "evidence": "Ran xcodebuild_runs on main: case 'a)' in $() ends run early, quoted ')' and '(' act as marks, multi-line $( gaps, 'X = xcodebuild test' scanned as a run. All five hold."
+ }
+]

@@ -1,0 +1,32 @@
+[
+ {
+  "id": "L875",
+  "src": "old",
+  "text": "- confirm-cites-deadline: the ConfirmWaitCites deadline case has no assertNotIn for GREEN, so a regression that prints GREEN there passes (open PR #1485, merge/test_merge.py ConfirmWaitCites). Fix: none \u2014 a test gap in open PR code; no incident. Until: 2026-11-22",
+  "paths_on_main": [
+   "merge/test_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L876",
+  "src": "old",
+  "text": "- confirm-cites-base-ignore: ConfirmWaitCites has no base or ignoreChecks case (open PR #1485, merge/test_merge.py ConfirmWaitCites). Fix: none \u2014 a test gap in open PR code; no incident. Until: 2026-11-22",
+  "paths_on_main": [
+   "merge/test_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L877",
+  "src": "old",
+  "text": "- confirm-cites-whole-const: ConfirmWaitCites asserts whole constants, not the cite text they carry (open PR #1485, merge/test_merge.py ConfirmWaitCites). Fix: none \u2014 a test gap in open PR code; no incident. Until: 2026-11-22",
+  "paths_on_main": [
+   "merge/test_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ }
+]

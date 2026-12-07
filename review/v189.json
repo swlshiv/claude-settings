@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L2085",
+  "verdict": "keep",
+  "evidence": "hooks/guard_scratchpad_owner.py: folder walk fires only for verbs in SCRATCHPAD_REMOVERS (rm, mv); no rmtree reader. Decision scratchpad-owner line 37 still lists it as a miss."
+ },
+ {
+  "id": "L2089",
+  "verdict": "keep",
+  "evidence": "hooks/guard_shared_tree.py scratchpad_folder_writer: skip = S/.writers, walk continues past it, so rm -rf S/.writers has no refusing hit. Decision ceiling names scratchpad-folder-records-rm."
+ },
+ {
+  "id": "L2084",
+  "verdict": "keep",
+  "evidence": "guard_scratchpad_owner.py SCRATCHPAD_REMOVERS lacks rmdir; the folder itself has no record (scratchpad_writer_record). Decision line 37 lists scratchpad-folder-rmdir as a miss."
+ },
+ {
+  "id": "L2098",
+  "verdict": "keep",
+  "evidence": "guard_scratchpad_owner.py scratchpad_writes: in_scratchpad sets removed only when verb in SCRATCHPAD_REMOVERS; verb of bash -c is bash. Decision line 37: only rm and mv read for a folder."
+ },
+ {
+  "id": "L1701",
+  "verdict": "keep",
+  "evidence": "Ran main's scratchpad_run_files: out=$(cd S && python3 s.py) and the backtick form return []; the double-quoted form and plain cd && form return the file. Matches note."
+ },
+ {
+  "id": "scratchpad-owner-cp-mv-dest",
+  "verdict": "keep",
+  "evidence": "docs/decisions/scratchpad-owner.md on main (lines 29, 37) never names the refused-overwrite then unseen-write sequence; docs/notes/scratchpad-owner-cp-mv-dest.md is the open ask."
+ },
+ {
+  "id": "L1697",
+  "verdict": "keep",
+  "evidence": "Ran main code: `bash -s -- F` returns F (refused), `bash - F` and `sh - F` return [] (unrefused; lone - skip in scratchpad_script). bash -n and node --check, chmod, ln -s already fixed; rest holds."
+ },
+ {
+  "id": "L1699",
+  "verdict": "keep",
+  "evidence": "Ran main's scratchpad_run_files: `python3 probe*.py`, a for-loop over S/*.py and find -exec give [] ; xargs gives only the unexpanded glob. guard_scratchpad_owner.py has no glob expansion."
+ },
+ {
+  "id": "L1700",
+  "verdict": "keep",
+  "evidence": "Ran main code: python3 -m cProfile/pdb/unittest F, go run F and php F return []. SCRATCHPAD_RUNNER lacks go and php; WORKFLOW_RUNNER_MODULES is only (pytest,)."
+ },
+ {
+  "id": "L1698",
+  "verdict": "keep",
+  "evidence": "guard_scratchpad_owner.py scratchpad_writes reads only _shell_write_hit and scratchpad_copies targets; ran `make -f F` -> [] and `deno run F` -> read. Decision line 37 repeats the list. Until date is "
+ },
+ {
+  "id": "L1704",
+  "verdict": "keep",
+  "evidence": "Ran main's scratchpad_run_files on S/py by path: returns []; SCRATCHPAD_RUNNER matches py so scratchpad_script reads it as runner with no file (guard_scratchpad_owner.py:337)."
+ },
+ {
+  "id": "L1705",
+  "verdict": "keep",
+  "evidence": "guard_scratchpad_owner.py:350 `at += resolve_command(args[at:]) or 0`; no mutate_guard.py mutant names it; tests/guard/s34371-scratchpad-owner.py:1579 arg-pin-timeout case still exists."
+ }
+]

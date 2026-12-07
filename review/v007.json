@@ -1,0 +1,14 @@
+[
+{"id":"mjs-execute-runs-there-claim","verdict":"keep","evidence":"actions/code-check/code_check.py:377 still says execute \"runs there\"; run_commands calls sh(c, root) at :410, so cwd is root and only tsconfig is in the temp folder."},
+{"id":"L1419","verdict":"keep","evidence":"actions/mutation-report/ has only action.yml (git ls-tree origin/main); ci-alarm still has test_action.sh; no test of its own."},
+{"id":"L1266","verdict":"keep","evidence":"checks.yml:412 runs lint/check_silent_undo.py and :368 check_ruling_kind.py directly, and actions/*/check.sh call them too; no uses: of either action in checks.yml."},
+{"id":"L398","verdict":"keep","evidence":"actions/ruling-kind/check.sh still hardcodes CLAUDE.md and output-styles/shiv-stylisms.md; no grep hit for RULE_FILES in actions/ or lint/test_check_ruling_kind.py. Only the '..' case now guarded."},
+{"id":"L1267","verdict":"delete-obsolete","evidence":"check.sh header and action.yml:7 say no-PR-base is skipped by design; checks.yml:410 gates the step on pull_request. Note's own fix says already documented."},
+{"id":"L1998","verdict":"keep","evidence":"actions/stable-mover/run.sh:50 still does push+=(-c \"http.extraheader=AUTHORIZATION: basic $auth\"), token in argv."},
+{"id":"L1999","verdict":"keep","evidence":"run.sh:40 exits 2 on failed main fetch; grep of test_action.sh and test_proof_step.py finds no case for a failing main fetch. ls-remote read is at :25."},
+{"id":"L1684","verdict":"keep","evidence":"merge/merge.py:7246 except Exception still calls fail() even when merging; stamp.mjs has no PROBLEM: prefix (console.error at :1125-1130)."},
+{"id":"L193","verdict":"keep","evidence":"actions/stamp/stamp.mjs:867-869 ponytail comment: log reads today's record paths only (recordPaths(config)); numbers under a left path are not seen."},
+{"id":"L2144","verdict":"unsure","evidence":"README.md:287 still says \"The wait leaves out a check\"; merge.py has ignore_checks and deadlineMinutes, but I could not tell if any wait for checks remains."},
+{"id":"L595","verdict":"keep","evidence":"actions/stamp/test_stamp.mjs:94 withTempDir uses mkdtempSync(TEMP_PREFIX) per test, not one run folder."},
+{"id":"file-mode-flags-test-file","verdict":"keep","evidence":"Ran lint/check_glossary.py actions/stamp/test_stamp.mjs on an origin/main export: 26 FAIL lines (path, runStamp names)."}
+]

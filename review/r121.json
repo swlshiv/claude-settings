@@ -1,0 +1,102 @@
+[
+ {
+  "id": "windows-pipe-hold-read",
+  "src": "note",
+  "text": "- windows-pipe-hold-read: On Windows a ready read cut at its deadline returns only when the fake gh ends. The records-page-ready never-answers case in tests/guard/s16449-records-page-ready.py (ruling 67d, PR 4210) runs a guard copy with a 30 s budget against a fake gh that waits 75 s, and the case still takes about 75 s here. Cause, as read by the test-author: the killed fake gh's child process keeps the pipe open, so the read's output wait lasts until the fake ends. Risk on a real gh read: unmeasured; real gh is one binary, so no child is known to hold the pipe. If one did, a ready read could run past its budget into the 600 s hook kill, which lets the call through. Near notes: nowindow-stdin-inherits, and debt note test-ci-job-pipx-probe-windows. Seen: 2026-12-03 x1",
+  "paths_on_main": [
+   "tests/guard/s16449-records-page-ready.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "windows-ready-mark-narrow-path",
+  "src": "note",
+  "text": "- windows-ready-mark-narrow-path: On Windows, 47 of the 62 ready-mark cases (family `ready-mcp-mark-guard`, `tests/guard/s43724-ready-mcp-mark.py`) read wrong on main. The fixture PATH lacked Git's `usr\\bin`, so a local `git fetch` crashed (0xC0000005) and the guard read no head. Fixed in commit 93d8fc18c2, which puts that folder on the fixture PATH. A fixture that narrows PATH needs the same folder on Windows. Home: decision `ready-mcp-mark-guard` (a ready mark by MCP needs a ready pass on the head). Seen: 2026-12-01 x1",
+  "paths_on_main": [
+   "tests/guard/s43724-ready-mcp-mark.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "acfs-bare-name-scope",
+  "src": "note",
+  "text": "- acfs-bare-name-scope: (#2334 agent-commit-file-scope round 3, coordinator 01:17 CST Nov 10) a bare name with no extension (Makefile, Dockerfile), or a single-word folder with no slash, names nothing in brief scope.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "acfs-lockfile-refused",
+  "src": "note",
+  "text": "- acfs-lockfile-refused: (#2334) a lockfile is not a generated page, so package.json named alone refuses package-lock.json.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "acfs-merge-route-untested",
+  "src": "note",
+  "text": "- acfs-merge-route-untested: no test pins the merge route with brief scope.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "acfs-pointer-macos-scratch",
+  "src": "note",
+  "text": "- acfs-pointer-macos-scratch: (#2334) the pointer read allows only the checkout or the temp folder; the macOS scratchpad is unchecked (fails open).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L8",
+  "src": "old",
+  "text": "- agent-brief-no-matcher: SubagentStart agent-brief hook has no matcher, so every agent type gets the standing rules (settings.json) Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "agent-commit-scope-windows-paths",
+  "src": "note",
+  "text": "- agent-commit-scope-windows-paths: (lane agent-commit-file-scope, #2334 round 3 limits, coordinator 04:09 CST Nov 10) no test for drive-letter or 8.3 temp paths; an 8.3 top-level folder on Windows is unhandled; `realpath` is unguarded; the `/c/Users` Git Bash path form is not named.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L1357",
+  "src": "old",
+  "text": "- agent-end-log-freezes-on-refused-read: a read of the payload log refused past the deadline drops each new row, and the log keeps its rows. Each hook run then waits the whole deadline, as a lasting replace refusal does. The daily drops line shows the drops, unless `state/` cannot be written or the rows rotated to `.old`. Decision: guard-log-read-weekly. Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "agent-end-read-lane",
+  "src": "note",
+  "text": "- agent-end-read-lane: 18:37 CST Nov 13 (coordinator 18:36): lane agent-end-read-in-hook (session_013NEJL2rLAiZQJ6RWgGu6Fu, Sonnet medium) started; it recounts the 29-of-60 captures first and reports before building, then designs a read inside the hook event with no watcher or says it is too flaky. Interim end: page item 783.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L495",
+  "src": "old",
+  "text": "- agent-end-resume-fails-after-removal: a resume of a finished agent fails once its worktree is gone after the idle limit. the last agent's tree waits for the session-end sweep. Decision: when-a-worktree-may-be-removed Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "agent-red-run-replace-barred",
+  "src": "note",
+  "text": "- agent-red-run-replace-barred: The guard rule `other-checkout` refuses `red-run --replace` from an agent. Its refusal names red-run's own path. So a test-author cannot make the mutant red run that a new guard row needs. The `red-run-trailer` check then refuses the commit. The option b probe (2026-12-06) hit this. The hook logged it as a false alarm with `guard-outcome`. Source: test-author report, haiku. Seen: 2026-12-06 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ }
+]

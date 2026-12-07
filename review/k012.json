@@ -1,0 +1,8 @@
+[
+{"id":"home-rule-anchor-counts","final":"delete","reason":"Both settled questions homed: docs/concepts/records-prose.md:101-102 (rule-anchor-counts-as-home, tending-covers-debts-and-docs). No open problem."},
+{"id":"past-ruling-timeout-2910","final":"keep","reason":"#2910 merge not found in git log; the delay limit now lives as unmeasured margin rows (hooks/limits.json judge-margin-past-ruling), so measure concern persists."},
+{"id":"L1473","final":"delete","reason":"checks-windows-rest split into -rest/-2/-3 at 60 min (docs/decisions/ci-job-caps.md:11-12,51); the 28-min job it measured is gone."},
+{"id":"mod-timers-stale-record-lines","final":"keep","reason":"Verified: usage-brake.md lines 47-50 are Build header text; the reader bullets sit at 87-90; mod-timers-no-cost-record.md:9 still cites 47-50."},
+{"id":"L1189","final":"keep","reason":"hooks/reply_judge.py ~57 still says the advisor reads the older rules' lines at each cull; advisor is retired; decision line 8 itself does not name the reader."},
+{"id":"shared-tree-throwaway-refused","final":"unsure","reason":"guard_shared_tree.py ~527 adds a session-scratchpad exemption and s30130-rule9.py worktree_home_scratchpad_case covers it; may already fix this act, unproven either way."}
+]

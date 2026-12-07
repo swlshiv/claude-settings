@@ -1,0 +1,98 @@
+[
+ {
+  "id": "L2137",
+  "src": "old",
+  "text": "- brief-skipped-exit-zero: the brief check (`brief_rulings`, in the part 2 PR, PR 3262) reads a mistyped step slug as \"skipped\" and exits 0. Decision: lane-brief-from-step (how a lane brief is built and checked). Fix: none \u2014 rare and harmless. Until: 2026-12-13",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2136",
+  "src": "old",
+  "text": "- brief-step-only-matching: the brief check (`brief_rulings`, in the part 2 PR, PR 3262) matches rulings by step slug only (id and alias matching is in the part 1 tool), so a ruling filed under another step (example: pr-close-by-batch-runner) is missed. Decision: lane-brief-from-step (how a lane brief is built and checked). Fix: none \u2014 rare and harmless. Until: 2026-12-13",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "browser-spawn-reader-limits",
+  "src": "note",
+  "text": "- browser-spawn-reader-limits: PR 4187's spawn reader misses import aliases and Edge; the chromedriver wording in decision render-browser-no-keychain is wrong (it is refused); _statement_end has no length cap (a pathological file took 128 s); a word-by-word read refuses a path that names chromium for a build script. Seen: 2026-12-02 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1421",
+  "src": "old",
+  "text": "- budget-is-per-part: `replay_profile` gives each part of a parts profile (banchi) its own budget, so its `--changed` run can last 2 times the budget; claude_settings has one part. Decision: mutation-ci-report-and-replay. Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L521",
+  "src": "old",
+  "text": "- build-dirs-reap-limits: A crashed agent's build output waits for a later agent end in the same repository. Scratchpad derived data keeps until build-disk-guard lands. An agent resumed after 30 idle min rebuilds cold. After the last agent end in a repository, the ending agent's own tree keeps its build output until a later agent end there. on Windows a link swapped in between rename and delete is not covered. Decision: build-dirs-reaped-at-agent-end Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L526",
+  "src": "old",
+  "text": "- build-dirs-reopen-triggers: Reopen the build-folder reap on a hook_cancelled or timedOut:true end, a folder deleted outside the checks, a link followed, or trash names that nothing deletes. Decision: build-dirs-reaped-at-agent-end Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "builder-bash-page-questions",
+  "src": "note",
+  "text": "- builder-bash-page-questions: Coordinator 14:27 CST Nov 12: lane builder-bash-test-write's two \"page\" questions were not owner questions; the coordinator answered them, nothing filed.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1275",
+  "src": "old",
+  "text": "- builder-glob-past-refusal: in lane all-jobs-passed-wiring a builder met a refusal on a command that named `.github/` and `git` together, and ran its read-only check with the path written `lint/../.gith*/workflows/checks.yml`. guard.log holds no row for it, so the refusal came from outside the repo's guard (the harness's own check), not a named hook here. Briefs now say: stop and report a refusal, never route around it.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "builder-module-write-gap",
+  "src": "note",
+  "text": "- builder-module-write-gap: Known gap under decision builders-cannot-edit-tests: a write through an imported helper module (excel-ui-kit, module edhelp) is caught only at commit, push and stop. A record-writer adds it when the next lane touches that record; otherwise it rides the plan follow-up.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "builder-shell-write-slips-guard",
+  "src": "note",
+  "text": "- builder-shell-write-slips-guard: In an excel-ui-kit session (d358e6f5), a builder's Edit of a self-test file on a test path was refused, yet the builder wrote the same file by a shell or Python script, which was not refused; restored, nothing committed. The shell check exists, but one write form or path rule slips it (PowerShell Set-Content or Python Path.write_text likely); the command is unknown, so no build yet. Plan tidy commit 7e04144 (moves R27-R29 to item 3.14): add 7e04144 to the owed plan follow-up PR.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "builder-stale-staged-test",
+  "src": "note",
+  "text": "- builder-stale-staged-test: a builder's worktree kept a stale test file staged after a fetch moved HEAD. First sighting. A debt after a second incident.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1155",
+  "src": "old",
+  "text": "- builder-test-path-symlink: the builder test-path check uses normpath, not realpath, so a symlink from outside a repo into its test folder passes. Decision: builders-cannot-edit-tests Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

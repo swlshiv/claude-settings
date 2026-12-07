@@ -1,0 +1,22 @@
+[
+ {
+  "id": "L1170",
+  "src": "old",
+  "text": "- mutate-js-linecount-per-site: `lineOf` in hooks/mutate_js.mjs splits the source from its start for each site, so the cost is O(n) per site. Decision: mutation-report-scores-suites. Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "hooks/mutate_js.mjs"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1171",
+  "src": "old",
+  "text": "- mutate-js-multiline-site-first-line: a multi-line site is keyed by its first line (`lineOf(node)`, hooks/mutate_js.mjs). Decision: mutation-report-scores-suites. Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "hooks/mutate_js.mjs"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

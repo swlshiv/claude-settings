@@ -1,0 +1,7 @@
+[
+ {"id":"L1639","final":"delete","reason":"guard_shared_tree.py restore_discards allows --staged alone (MEASURED index-only); note's fix is none and harmless, so moot."},
+ {"id":"resume-needs-live-worktree","final":"delete","reason":"guard_checkout.py worktree_home_reason says spawn fresh agent, resume stays refused; CLAUDE.md roles-resume-by-name covers it. Gap closed."},
+ {"id":"L2282","final":"keep","reason":"no-merge-onto-red-main.md still marks revert-lift git/GitHub call counts (unmeasured); no timed run recorded."},
+ {"id":"resource-manager-43b-quote","final":"keep","reason":"resource-manager.md line 15 still has 43b: inside the quoted option text; still true."},
+ {"id":"L1964","final":"keep","reason":"stale_install.py RESTART_SETTINGS_KEYS has only model and effortLevel; no hooks key and no decision measures hook reload for a copy."}
+]

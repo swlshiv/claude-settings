@@ -1,0 +1,14 @@
+[
+{"id":"failed-open-case-no-prefix","verdict":"keep","evidence":"origin/main hooks/test_reply_judge.py:422 case_model_failure_fails_open checks exit 0, empty stdout, one stderr line, one call; no 'failed open' prefix check."},
+{"id":"stricter-than-spawned-names","verdict":"keep","evidence":"hooks/test_reply_judge.py:2397-2402 started_only_claude lowercases against CLAUDE_NAMES (line 79: claude, claude.exe, claude.cmd); used at 2410, 2419, 2435; stub lowercases at line 92."},
+{"id":"stub-passes-unknown-claude-start","verdict":"keep","evidence":"hooks/test_reply_judge.py:95-97 _fake_run sends a non-claude argv (per _is_claude/CLAUDE_NAMES line 79) to _real_run; no raise on unrecognized start."},
+{"id":"rm-prompt-test-case-wording","verdict":"keep","evidence":"hooks/test_rm_prompt_answer.py:27 docstring still says imports sit outside the try, but hooks/rm_prompt_answer.py:112 imports guard inside it (stale); lines 363-396 still say 'denied'."},
+{"id":"L288","verdict":"keep","evidence":"hooks/test_sendmessage_state.py:72 NO_BOUND=None and :307 answer cases use reader_seconds=NO_BOUND; only hang/hold use READER_SECONDS. Unrun shipped value still true."},
+{"id":"L289","verdict":"keep","evidence":"hooks/test_sendmessage_state.py:549-553 hold case on TimeoutExpired calls skip(): a deadlock prints SKIP, not FAIL."},
+{"id":"L290","verdict":"keep","evidence":"hooks/test_sendmessage_state.py:545-547 comment: on POSIX a Popen+communicate read is unmeasured; no POSIX red run recorded."},
+{"id":"L867","verdict":"keep","evidence":"hooks/test_sendmessage_state.py:210-214 skip() reports NOT-RUN as SKIP; :549-553 hold case skips at HARNESS_CAP (line 74) on a slow runner."},
+{"id":"session-start-watchdog-load","verdict":"keep","evidence":"hooks/test_session_start.py:2650-2661 still checks sleep 7 pids right after run_checked; shim polls ps for 10 s (2626-2632); no wait on child exit. No CI fail seen."},
+{"id":"brief-header-names-unpinned","verdict":"keep","evidence":"hooks/test_shared_names.py:597 comment still claims template case pins exact names; BRIEF_ITEMS is regex only; test_brief_from_step.py:693 still hard-codes Task/Files/Rulings/Report cap."},
+{"id":"L2197","verdict":"keep","evidence":"hooks/test_stall_watch.py:1821 CostTests has job_state-read and ps-child cases and :1923 watch-pid flag case; no per-log stat or per-beat append case."},
+{"id":"tree-export-chain-names-windows","verdict":"keep","evidence":"hooks/test_tree_export.py:184,188 chain cases named '_is_refused_by_name' call assert_chain_held (166-173), which asserts no refusal when os.name == nt."}
+]

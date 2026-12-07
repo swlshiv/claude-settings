@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L747",
+  "verdict": "keep",
+  "evidence": "hooks/guard_checkout.py session_home_agent_tree: name startswith agent- and AGENT_ID ^[A-Za-z0-9_-]{1,64}$ matches any suffix, so agent-foo reads as an agent tree; session_home_keep returns with no re"
+ },
+ {
+  "id": "L748",
+  "verdict": "keep",
+  "evidence": "hooks/guard_checkout.py session_home_hit in_primary: path_is_inside(resolved, lanes) is true at the worktrees folder itself (guard_core path_is_inside p==r), so in_primary is false and the verb passes"
+ },
+ {
+  "id": "L90",
+  "verdict": "keep",
+  "evidence": "hooks/guard_paths.py:41 XCODE_TEST_DIR=^[A-Z]w*Tests$ matches ABTests; line 111 builder_test_path uses it. mutate_guard.py:2590 pins only lowercase abTests."
+ },
+ {
+  "id": "L903",
+  "verdict": "keep",
+  "evidence": "docs/plans/refusal-vs-rule.md:50 lists ln-over-directory as uncited, no record; rule still live at hooks/guard.py:3210 and lint/test_rule_audit.py:867 files it under refusal-uncited-rewrites."
+ },
+ {
+  "id": "L91",
+  "verdict": "keep",
+  "evidence": "hooks/guard.py ~1354-1362: on a failed module load, a SubagentStop skips _print_crash_refuse and exits 0 after the guard.log crash line, as the comment says."
+ },
+ {
+  "id": "L912",
+  "verdict": "keep",
+  "evidence": "hooks/shared_names.py:102 audit row is r'b'+escape(EXPLORE_AUDIT_MARKER) first-line; the marker moved there from guard.py (guard.py:2145 imports it); b still refuses xAudit:/_Audit:."
+ },
+ {
+  "id": "L92",
+  "verdict": "keep",
+  "evidence": "hooks/guard.py judge_shell rule 1c splits only stripped text; guard_write.silent_write_hit/git_calls read no sh -c body (no nested_script use), so a redirect inside bash -c '...' is unseen."
+ },
+ {
+  "id": "L942",
+  "verdict": "delete-obsolete",
+  "evidence": "hooks/guard.py catalogue trust-card-in-build (line 212) matches guard_merge.trust_card_hit; 6a2 cost comment (line 3327) matches record_writer_hit's rev-parse, rev-list --parents, diff-tree --stdin, s"
+ },
+ {
+  "id": "L962",
+  "verdict": "keep",
+  "evidence": "skills/roadmap/build.py:1931 CLAIM gap is [^.n]{0,40}?, so a '.' in 'hooks/guard.py' between Checked and the date stops the match; 'Oct. 28' also fails."
+ },
+ {
+  "id": "L972",
+  "verdict": "keep",
+  "evidence": "hooks/guard.py 9b3 (3983) refuses agent-role-model before 9c load brake (3995); the 9c comment names the lifted-refusal skip for the Opus refusal only."
+ },
+ {
+  "id": "L974",
+  "verdict": "keep",
+  "evidence": "hooks/mutate_guard.py has no never_lifted or BRIEF_LITERAL_REMEDY mutant (only a comment at 3170); OPUS_STANDING_ROLES mutants at 1394-1399 are round-3 only; label at 1401 still says denial."
+ },
+ {
+  "id": "L979",
+  "verdict": "keep",
+  "evidence": "hooks/guard_paths.py own_changes docstring: a reset is not read, a later commit is an own commit against its first parent; builders-cannot-edit-tests.md:34 names only squash and cherry-pick -n as the "
+ }
+]

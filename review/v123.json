@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L1274",
+  "verdict": "keep",
+  "evidence": "lint/all_jobs_passed_rules.py: child_problems line 395 replaces CRLF; all_problems (line 352) has no replace, so cs rules still read CRLF as 0 steps. Rare, no fix named."
+ },
+ {
+  "id": "L1273",
+  "verdict": "keep",
+  "evidence": "lint/all_jobs_passed_rules.py reads job-level if only (split_jobs) and step-level keys (STEP_KEYS_BARRED, step_key_problems); no job-level continue-on-error read. Still true."
+ },
+ {
+  "id": "L504",
+  "verdict": "keep",
+  "evidence": "lint/check_landed_dirs.py compares landed-dirs.txt, install.sh/ps1 and guard CONFIG_FROZEN_DIRS pairwise; a dir held by none is unseen by design. Still true."
+ },
+ {
+  "id": "anchor-cut-keeps-first-words",
+  "verdict": "keep",
+  "evidence": "lint/stale_cites.py anchor_sentences keeps words[:budget]; lint/test_stale_cites.py ~4266-4282 checks word count only, fixture repeats one sentence. Still true."
+ },
+ {
+  "id": "anchor-one-side-no-budget-pin",
+  "verdict": "keep",
+  "evidence": "lint/stale_cites.py anchor_report passes None both sides; only test is test_an_edit_past_word_forty (test_stale_cites.py ~1990); no unchanged-long-anchor case. Still true."
+ },
+ {
+  "id": "L1688",
+  "verdict": "delete-obsolete",
+  "evidence": "hooks/guard_core.py segment_tokens now runs decode_ansi_c on `$'` text; ANSI_C_SIMPLE maps `'` so `'` decodes. shlex no longer fails on it; claim gone."
+ },
+ {
+  "id": "answered-draw-loop-repeats",
+  "verdict": "keep",
+  "evidence": "skills/waiting-page/page.html answeredEl (~2431-2441) and renderList tier loop (~2527-2542) both repeat plan.forEach/subEl/reconcile. Still duplicated."
+ },
+ {
+  "id": "L1280",
+  "verdict": "delete-obsolete",
+  "evidence": "skills/waiting-page/page.html freezeSunk reads feed.receipts at lines ~1332 and ~1336 (product reader); note says no product reader. Claim false."
+ },
+ {
+  "id": "answered-no-answers-file",
+  "verdict": "unsure",
+  "evidence": "hooks/answered_claims.py now also counts items/<id>.json lastAnswer as answered; whether the 252 old items carry it is data on the record branch, not on main."
+ },
+ {
+  "id": "answered-rail-plan-dropped",
+  "verdict": "keep",
+  "evidence": "page.html answeredEl plans over all lines (answeredPlan(all), ~2434); rail plans over ans filtered by !itemDropped (~2651). Divergence still in code."
+ },
+ {
+  "id": "L1281",
+  "verdict": "keep",
+  "evidence": "docs/design/answered-sink-notes.md line 83 says folds again after Send; page.test.mjs has no Change-then-Send refold case (tests ~2753, ~2926 cover plain Send). Still unprobed."
+ },
+ {
+  "id": "answers-guard-pr-2971",
+  "verdict": "unsure",
+  "evidence": "Lane status snapshot of PR 2971 (Nov 12). No merge of it or answers-write guard found in hooks/ on main; PR state not readable without gh."
+ }
+]

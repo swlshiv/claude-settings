@@ -1,0 +1,5 @@
+[
+ {"id":"L1644","final":"keep","reason":"Checked: lint/test_stale_cites.py STALE009 class (~3884-4080) has no unknown-path case for .mjs/.sh cites; the unknown test at 1509 is the notes path."},
+ {"id":"L1075","final":"keep","reason":"Checked: bin/ste-changed prints 'shallow clone' on any None; hooks/git_reads.py branch_is_ancestor returns None for unrunnable git or bad revision too."},
+ {"id":"ste-lint-unset-case-comment","final":"keep","reason":"Checked: test_action.py:2013 says the case runs on macOS; checks.yml runs ste-lint/test_action.py only at line 526 (job checks, ubuntu); checks-macos does not."}
+]

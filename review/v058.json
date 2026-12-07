@@ -1,0 +1,14 @@
+[
+{"id":"L1822","verdict":"keep","evidence":"hooks/probe.py SESSION_ENV (line 68) drops only two session vars, not CLAUDE_PROJECT_DIR; docstring lists no stranded-cwd check; guard_checkout.py:574 reads CLAUDE_PROJECT_DIR."},
+{"id":"L1823","verdict":"keep","evidence":"hooks/probe.py crash_reason: `except OSError: return None` at line 172, same result as an empty log; unchanged on main."},
+{"id":"L1824","verdict":"keep","evidence":"probe.py sets dont_write_bytecode at line 178 before reader import; test_probe.py probe_writes_no_bytecode uses HARMLESS in a copy with no lint/, so deny/noted import path is unpinned."},
+{"id":"probe-py-too-complex","verdict":"keep","evidence":"docs/notes/probe-py-too-complex.md and lane-lint-too-complex-fa.md both on main; hooks/probe.py exists; unreproduced report, no fix recorded."},
+{"id":"kill-pin-nits","verdict":"keep","evidence":"tests/guard/s05163-kill.py:201 cites test_guard_kill.py:5-10 by line; refusal_carry (208) docstring omits _under_init (guard_kill.py:397); debt Retire text still needs Mac SIP."},
+{"id":"msg-path-not-checked-vs-main","verdict":"keep","evidence":"skills/project-ops/scripts/protect.py exists, hooks/protect.py missing; grep of hooks/guard.py finds no send_message path-vs-main check, so the guard candidate is unbuilt."},
+{"id":"L1032","verdict":"keep","evidence":"hooks/question_form.py ruling_cite (3107): non-strict mode flags only an opening unshown record as bogus; mid-reason unshown id returns '' so refusal stands."},
+{"id":"L1058","verdict":"keep","evidence":"hooks/question_form.py form_str_replace_hit (1211) has no port check; port_item_hit/port_departs_miss run only on stored data, so file:symbol rule skipped on context str_replace."},
+{"id":"L2300","verdict":"keep","evidence":"form_str_replace_hit 1243 refuses only when old holds a filled Waiting on line and new does not; an old_str of only the text after the label has no Waiting on: so passes."},
+{"id":"L661","verdict":"keep","evidence":"hooks/question_form.py PORT_WORD (282) still matches redesign(s|ed|ing); port_item_hit (322) refuses unless port:false is set."},
+{"id":"L684","verdict":"keep","evidence":"hooks/question_form.py widens_pick_hit (398): returns '' when options is not a list; docstring states an update without options passes."},
+{"id":"L692","verdict":"keep","evidence":"hooks/question_form.py _press_field_ok (612): with a link present, all() runs over PRESS_REF.findall(page); no #N gives empty set so it passes."}
+]

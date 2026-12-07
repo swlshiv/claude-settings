@@ -1,0 +1,6 @@
+[
+{"id":"L23","final":"delete","reason":"Refuted nothing: git_reads.py read_default_base returns None when git cannot run; test_sweep.py test_unreadable_origin_head_verify_returns_none_not_local_main covers the later verify."},
+{"id":"L22","final":"keep","reason":"Confirmed: guard_core.py:2756 ENV_PATTERN_COMMANDS used by bare_words (2887) and guard_env.py:1878 env-file rule; one tuple serves both."},
+{"id":"L1107","final":"keep","reason":"Confirmed: guard_core.py _WRAPPERS (line 1150) lacks make and at, so those forms are not read as runs of a written file."},
+{"id":"L2182","final":"unsure","reason":"check_timeout_hit now refuses ANY tool timeout_ms, so the note's 'under a long tool limit is allowed' is stale; only the no-tool-limit shell timeout case may remain."}
+]

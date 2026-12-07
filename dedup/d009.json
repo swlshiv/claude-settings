@@ -1,0 +1,4 @@
+[
+ {"id": "dash-separator-space-one-side", "final": "delete", "keeper": "mtmc-dash-docstring", "reason": "Same finding; keeper already says the regex needs a space only before the dash and adds the docstring and PR."},
+ {"id": "mtmc-dash-docstring", "final": "keep", "keeper": "", "reason": "Fullest: carries the regex fact plus the docstring mismatch and PR ref."}
+]

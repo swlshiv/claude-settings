@@ -1,0 +1,5 @@
+[
+{"id":"L1832","final":"keep","reason":"hooks/shared_names.py opens_fence tests startswith three backticks only; _brief_commands uses it; no tilde fence read. Still true."},
+{"id":"L1829","final":"keep","reason":"hooks/guard.py _brief_spawns yields only when prompt is not None; docstring says an unreadable prompt yields nothing. Still true."},
+{"id":"L20","final":"keep","reason":"guard.py ~4041 MERGE_TOOLS branch only refuses on merge-checks; bare-merge ask sits in the shell segment loop (~3309). Still true."}
+]

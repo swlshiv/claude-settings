@@ -1,0 +1,5 @@
+[
+{"id":"L43","final":"unsure","reason":"lint/hook_catalog.py (line 814) fails a debt with no **What.** line and check_debt_retire reads Retire, so 'no check reads the parts' is partly false; extent unclear."},
+{"id":"L1126","final":"keep","reason":"lint/check_red_run.py line 71 REVERT needs optional '.' then line end after the sha; ', reversing' does not match. Verified on main."},
+{"id":"L1123","final":"keep","reason":"lint/check_red_run.py only rev-parses the head (line 334); no existence check of the trailer's old sha found. Verified on main."}
+]

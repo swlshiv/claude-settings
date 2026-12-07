@@ -1,0 +1,98 @@
+[
+ {
+  "id": "L1298",
+  "src": "old",
+  "text": "- hash-comment-langs-unread: source-text.mjs reads yml, rb and toml files with the JS scanner, so MAP10 finds no cite in their `#` comments. No host maps those extensions today. Decision: none yet. Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "head-config-default-path-warning",
+  "src": "note",
+  "text": "- head-config-default-path-warning: head_config_refusal always reads the default config path, since its three callers pass no path. A git warning on a successful diff is joined into the diff's output (sh joins stderr), so a stamp the pull request did not touch can be judged. Decision: `config-lands-after-its-reader` (a config change that needs new tool code lands in two pull requests). Seen: 2026-11-25 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "head-ignore-unnamed-rerun-loops",
+  "src": "note",
+  "text": "- head-ignore-unnamed-rerun-loops: a head merge.ignoreChecks entry with no name or no reason stops as \"could not be read ... Fetch origin/<base> and run again\", and a rerun of the same head gets the same stop, so it loops. Decision: `config-lands-after-its-reader` (a config change that needs new tool code lands in two pull requests). Seen: 2026-11-25 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "heal-and-repair-one-act",
+  "src": "note",
+  "text": "- heal-and-repair-one-act: Heal and repair name one act. heal_page's page_conflict form is called repair in page_repair, repair_shape, REPAIR_UNCHANGED and the messages. Kept as is; not renamed. Seen: 2026-12-01 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L860",
+  "src": "old",
+  "text": "- heartbeat-starved-reads-stopped: a live holder starved 1 s or more reads as stopped, a false green only when the kill also failed. Decision: c95. Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "heavy-lock-dead-pid",
+  "src": "note",
+  "text": "- heavy-lock-dead-pid: after merge's SIGKILL, the busy line names the dead ci-job pid, but the live lock holder is its verdict child; a hung step holds the heavy lock with no time limit. Fix: name the live holder and give the lock a time limit.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "heavy-lock-tmpdir-split",
+  "src": "note",
+  "text": "- heavy-lock-tmpdir-split: runs with different TMPDIR values do not share the heavy lock. Fix: put the lock at one fixed path.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L126",
+  "src": "old",
+  "text": "- heredoc-indented-close: _split_heredocs closes on an indented EOF after .strip(); bash does not, so later text is read as commands (guard_core)",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "heredoc-python-remove-test",
+  "src": "note",
+  "text": "- heredoc-python-remove-test: A python3 heredoc (`python3 - <<EOF`) that calls os.remove on a test file still passes builder-test-edit after PR 4211 (merge 7a19ff268). Only `python -c` is read. Decision: builders-cannot-edit-tests (the builder test-edit rule). Seen: 2026-12-03 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "hold-missed-before-close",
+  "src": "note",
+  "text": "- hold-missed-before-close: Own mistake: the coordinator's 09:49 CST hold on #1755 and #1725 sat unread while triage closed them in a bulk run. No harm (lane fan-code-handoffs-2 carries both from their kept branches). Guard: read notifications before each bulk-close batch; a step if it recurs (coordinator 10:11 CST).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "hold-on-batch-only-picks",
+  "src": "note",
+  "text": "- hold-on-batch-only-picks: 15:35 CST Nov 13 (coordinator): hold, not reversal: the picks on #3260, #3175, #3240 and the 7 sweep rows are on hold pending runner 10's combined-PR build path. Close nothing batch-only meanwhile.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L127",
+  "src": "old",
+  "text": "- hold-own-safety-hole-unrecorded: no held change has yet shown the safety-hole record the review-cap rule describes (CLAUDE.md roles-review-cap-three) Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

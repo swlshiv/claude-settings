@@ -1,0 +1,124 @@
+[
+ {
+  "id": "time-pinned-marker-cr-only-files",
+  "src": "note",
+  "text": "- time-pinned-marker-cr-only-files: in a Python file with CR-only line ends, the marker reader of the time-pinned finder (lint/find_time_pinned.py) shifts comment lines onto line 1. So a keep marker on line 2 can keep a sleep on line 1. CRLF line ends are correct. Fix: none; no such test file exists.",
+  "paths_on_main": [
+   "lint/find_time_pinned.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "time-pinned-marker-jsx-text",
+  "src": "note",
+  "text": "- time-pinned-marker-jsx-text: the time-pinned finder (lint/find_time_pinned.py) reads `// time-pinned-ok: <reason>` inside JSX text on a .tsx sleep line as a keep marker. It hides a finding that main lists. Only someone who types marker text in JSX text on purpose hits it. Fix: none yet; the JS masker (`mask_js`) has no JSX-text mode.",
+  "paths_on_main": [
+   "lint/find_time_pinned.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "time-pinned-untracked-file",
+  "src": "note",
+  "text": "- time-pinned-untracked-file: `--check --base` in a local run does not see a new test file until it is committed, because the finder lists tracked files only (lint/find_time_pinned.py `list_files`, `git ls-files`). CI reads committed files, so the gate holds there. Seen: 2026-11-24 x1",
+  "paths_on_main": [
+   "lint/find_time_pinned.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L103",
+  "src": "old",
+  "text": "- guard-log-session-id-fence: a pipe or backtick in a session id breaks the --by-session table display; counts stay right (lint/guard_log_report.py) Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [
+   "lint/guard_log_report.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "guard-proof-no-base-compare",
+  "src": "note",
+  "text": "- guard-proof-no-base-compare: (#3995) the order and import checks of lint/guard_move_proof.py do not compare with base, so a read-before-bind or a bad import already on main fails every later move with no flag to excuse it; the guard modules are clean today. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "lint/guard_move_proof.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L357",
+  "src": "old",
+  "text": "- notes-file history check: no test pins that the history check runs on the notes file (lint/hook_catalog.py, lint/test_hook_catalog.py). Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "lint/hook_catalog.py",
+   "lint/test_hook_catalog.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L38",
+  "src": "old",
+  "text": "- catalog-mode-detect-flags: hook catalog finds modes only from a \"$g\" --flag argument; a script registered twice with a positional arg or -x looks like one mode (lint/hook_catalog.py) Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [
+   "lint/hook_catalog.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L549",
+  "src": "old",
+  "text": "- catalog-cell-pipes-over-cap: cell() cuts a cell to CELL_CAP before it writes each pipe as \\|, so a cut cell can render a few chars over the cap. Test e13 goes red on any cut cell, so no cell is cut today (lint/hook_catalog.py). Decision: catalog-cells-never-cut (catalog cells are never cut) Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [
+   "lint/hook_catalog.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "default-log-hides-added-record",
+  "src": "note",
+  "text": "- default-log-hides-added-record: PR 4075 (concept records stable), finding F6 (nit): the comment at lint/hook_catalog.py (line 1044) says the default log simplification hides a record added and removed on one merged branch. The slug keeps a visible unknown line, and --check fails it. Low harm. Seen: 2026-11-29 x1",
+  "paths_on_main": [
+   "lint/hook_catalog.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "hook-catalog-strip-drops-blanks",
+  "src": "note",
+  "text": "- hook-catalog-strip-drops-blanks: PR 4053 (hook catalog), finding F2 (nit): `_text_lines` in lint/hook_catalog.py (lines 786-789) strips each line and drops blank ones. No store entry hits it. Seen: 2026-11-29 x1",
+  "paths_on_main": [
+   "lint/hook_catalog.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L679",
+  "src": "old",
+  "text": "- layout-no-such-kind: the layout cannot say \"this repo has no such kind\", so a repo with no rules or specs keeps a placeholder README, and its \"none yet\" line goes stale (lint/layout.json, lint/layout.py) Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [
+   "lint/layout.json",
+   "lint/layout.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "narration-see-opener-history",
+  "src": "note",
+  "text": "- narration-see-opener-history: Lane comment-check-scans-shell, three notes under debt comment-narration-limits; each flags on a476ef100 and passes on a532aa8c3 by design, and no ruling covers them yet: (1) narration-history-inside-gloss is a DEBT, not a note (coordinator, 05:17 CST): \"(decision hold-unsafe-after-round-3, fixed in review round 3)\" passes, and Claude is the likeliest to write it. Reason: the lane measured that no word window tells it apart from a rule quote. Fix waits for a parser that reads the gloss's own clause, follow-up 3's class design on #1812; link it there. Notes 2 and 3 stay notes. Taken: lane comment-check-scans-shell lands the debt and both notes in the #1834 main-merge commit, after batch 64 (05:18 CST). (2) narration-see-opener-history: \"(see decision hold-unsafe-after-round-3, added after round 3)\" passes. (3) narration-pinned-decision-absent: a claude-settings decision cited in a repo that lacks the file passes through the pinned decisions folder. Also, both failing closed: an installed copy at ~/.claude/lint resolves the pinned root to ~/.claude, which has no decisions folder, so claude-settings ids flag there; an unreadable lint/layout.json exits 1 where the contract says 2.",
+  "paths_on_main": [
+   "lint/layout.json"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

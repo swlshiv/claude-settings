@@ -1,0 +1,5 @@
+[
+{"id":"twob-refusal-term","final":"keep","reason":"two-worktrees-one-branch.md line 5 on main still says 'the forms and the deny'; evidence holds."},
+{"id":"scratchpad-owner-zero-claim","final":"keep","reason":"scratchpad-owner.md line 12 on main still says guard.log holds zero scratchpad-owner lines since September, undated; evidence holds."},
+{"id":"review-log-cost-body-file","final":"keep","reason":"merge.py Host.api writes a mkstemp merge-body temp file (:1478); pr-review-record.md cost section does not mention it; evidence holds."}
+]

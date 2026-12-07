@@ -1,0 +1,30 @@
+[
+ {
+  "id": "restart-id-window-runs-on",
+  "src": "note",
+  "text": "- restart-id-window-runs-on: PR #3767 (closes background jobs that restart and queued notices name), guard rule fg-bash-while-bg (refuses a long foreground call while background work runs). At PR #3767's head, closed_by_notice in hooks/stall_watch.py reads ids to the end of the text after \"are now stopped\", and after a stopped notice with no task id (lines 919-920, 929). A later \"(task B) still running\" in the same text therefore closes B. Bound each id window to its own list. Seen: 2026-11-21 x1",
+  "paths_on_main": [
+   "hooks/stall_watch.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "restart-notice-untested-cases",
+  "src": "note",
+  "text": "- restart-notice-untested-cases: PR #3767 (closes background jobs that restart and queued notices name), guard rule fg-bash-while-bg (refuses a long foreground call while background work runs). No test in PR #3767 pins four cases: the id window after \"are now stopped\" (line 920), a quoted reminder, a stopped notice with no task id in a user message, and a queue-operation record whose content is a list. Add a red case for each before its fix. Seen: 2026-11-21 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "restart-reminder-match-loose",
+  "src": "note",
+  "text": "- restart-reminder-match-loose: PR #3767 (closes background jobs that restart and queued notices name), guard rule fg-bash-while-bg (refuses a long foreground call while background work runs). At PR #3767's head, closed_by_notice in hooks/stall_watch.py (line 919) matches the words \"are now stopped\" alone, not the full reminder sentence. A quoted reminder therefore closes the ids it names. Match the full reminder sentence. Seen: 2026-11-21 x1",
+  "paths_on_main": [
+   "hooks/stall_watch.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

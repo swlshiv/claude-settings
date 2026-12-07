@@ -1,0 +1,14 @@
+[
+{"id":"L396","verdict":"keep","evidence":"hooks/guard_paths.py TEST_CONFIG/TEST_DISABLE_NAMES read only skippedTests in .xctestplan; no update-ref/branch -f read in builder guards (hooks/guard_frozen.py, guard.py). Other parts unchecked."},
+{"id":"L1011","verdict":"keep","evidence":"Ran hooks/guard_simulator.py sim_bypass_hit on main: '(cd x && open -a Simulator)', 'open -a Simulator&', '...>/dev/null' and echo $(xcrun simctl boot) all return '' (pass)."},
+{"id":"L1014","verdict":"keep","evidence":"Ran hooks/guard_simulator.py sim_bypass_hit on main: 'xcrun simctl --set P boot' and backtick-wrapped boot return '' (not refused)."},
+{"id":"L1013","verdict":"keep","evidence":"Ran hooks/guard_simulator.py sim_bypass_hit on main: 'open -R /x/Simulator.app' and 'open -a Safari --args -b com.apple.iphonesimulator' refused; heredoc script line 'simctl boot A' refused."},
+{"id":"L851","verdict":"keep","evidence":"skills/waiting-page/page.html:3480 still has pw = Math.min(Math.ceil(bw*sc), room); grep of skills/waiting-page/tests/page.test.mjs finds no test aimed at this clamp. No mutation run."},
+{"id":"carried-prs-close-after-merge","verdict":"unsure","evidence":"Needs PR open/closed state of ~16 PRs; REST read needs gh, which this brief does not name. Git alone cannot show it."},
+{"id":"casetmp1-name-and-remedy","verdict":"delete","evidence":"caseTmp1 (added in bba75c6ad8) is gone: git grep -i caseTmp on origin/main hits only this note; hooks/test_install_src.sh has no fixed-/tmp scan, uses _test_temp.run_folder()."},
+{"id":"L908","verdict":"keep","evidence":"settings.json:626 ref still v2.1.311 for claude-code-plugins; docs/decisions/design-skills.md lines 7-16 still say held until a newer tag auto-installs frontend-design."},
+{"id":"cd-missing-clone-init-unrefused","verdict":"keep","evidence":"hooks/guard_merge.py ~2078: the cd refusal needs GIT_WRITES call and _repo_of(...) not None, so clone/init from a non-checkout folder is not refused."},
+{"id":"cd-oldpwd-pwd-assigned","verdict":"keep","evidence":"hooks/guard_core.py _walk_dirs/_track_variables: grep PWD finds no drop of OLDPWD/PWD after a cd; note's fix not built."},
+{"id":"L1197","verdict":"keep","evidence":"Ran guard_core.dir_before_segment on main for 'cd /tmp || cd C:/Users; merge 5 --confirm': merge segment gets C:/Users; guard_merge._merge_target_dir passes no uncertain flag."},
+{"id":"L1206","verdict":"keep","evidence":"Ran on main: 'cd $(echo /tmp); merge 5 -C sub --confirm' gives guard_merge._merge_target_dir = <cwd>/sub, resolved against the folder before the cd, not refused."}
+]

@@ -1,0 +1,8 @@
+[
+{"id":"L1482","final":"keep","reason":"Overturned: judge_paragraph checks the range, but claims() skips a file unless an added row passes worth_reading (VERB or ROUTE_WORD); a plain middle-row edit is still skipped."},
+{"id":"L1498","final":"delete","reason":"read_diff raises BaseUnknown only if resolves(head) and cut_base(base); a resolvable base on exit 128 raises Unknown, so main exits 2 UNKNOWN, not the wrong base message."},
+{"id":"L1499","final":"delete","reason":"Commit 8a76073c5d moved claim_states (STALE005 prepare, exclude-file read) out of the report try in scan(); it now raises Unknown and exits 2. Only the report's except remains."},
+{"id":"L1483","final":"keep","reason":"Checked: sentences() in lint/stale_cites.py splits only on SENTENCE_END punctuation, so an unpunctuated block is one sentence."},
+{"id":"L1648","final":"keep","reason":"Checked: RUN accepts a leading slash, pair regexes match it, then FILE_CITE (^[^/]+...) fails and dead_name_cites continues silently."},
+{"id":"prior-work-heredoc-counts-run","final":"keep","reason":"Checked: _shell_searches in lint/search_claims.py (line 358) cuts by split_segments; no heredoc handling anywhere in the file on main."}
+]

@@ -1,0 +1,98 @@
+[
+ {
+  "id": "archive-checks-validity",
+  "src": "note",
+  "text": "- archive-checks-validity: an archive kept as \"real\" had no validity check. The Mac lane archived three uncommitted merge-tool tests from a detached agent worktree during PR 4057's cleanup; two were already covered on main, and one asserted behaviour the owner had overruled (decision merge-needs-current-base, owner 15:31 and 15:36 CST Nov 23). The owner had the archive branch deleted. Proposed as step:archive-checks-validity: before uncommitted work is kept as \"real\", read each claim against the newest ruling on the same question and against main's existing cases. Stays a note until the mistake happens again (rule roles-findings-are-debts-or-notes). Seen: 2026-12-02 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1342",
+  "src": "old",
+  "text": "- archive-guard-child-repo-read: `lane-closes-after-records` reads the lane repo's open PRs with gh, so a cloud coordinator must add_repo each child repo before it can archive that repo's lanes. Without it, the archive is refused as \"could not be read\". Decision: session-tiers. Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "archive-push-octopus-refused",
+  "src": "note",
+  "text": "- archive-push-octopus-refused: an archive push `branch:archive/branch` of a never-pushed octopus merge is refused; the owner's override lifts it.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "archive-refusal-names-branch",
+  "src": "note",
+  "text": "- archive-refusal-names-branch: guard lane-closes-after-records refused an archive three times without naming the stranded branch; it expects archive/<full branch name> (archive/lane/<slug>), the coordinator pushed archive/<slug>. The refusal should name the stranded branch and the archive ref it expects. A debt only if it repeats.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "archive-sweep-leads-conflict",
+  "src": "note",
+  "text": "- archive-sweep-leads-conflict: Lane read: #3108, #2817 and #2848 conflict with main, and #3108's Windows job was cancelled on its head run. Guard that would have caught it: lane lead #3108 (merge --confirm prints the idle-lanes report or says the pass is owed).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1327",
+  "src": "old",
+  "text": "- armed-copy-branch-behind-main: `install.sh --check` reads any HEAD hook blob that differs from main as \"this branch edits the hook\", so a branch cut before main's hook update passes a stale armed copy with a NOTE. A missing copy still refuses. A `git merge-base main HEAD` baseline would close it. Step: hook-installer-armed-copy Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1329",
+  "src": "old",
+  "text": "- armed-copy-dangling-link: a dangling symlink at the armed path reads unknown and the commit lands; the check compares content, not the executable bit. Step: hook-installer-armed-copy Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1328",
+  "src": "old",
+  "text": "- armed-copy-untested-unknowns: no test drives the `git config` failure, `git worktree list` failure or `--git-common-dir` failure branches of `install.sh --check`; a change that dropped them turns nothing red. Step: hook-installer-armed-copy Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "artifact-guard-item-626",
+  "src": "note",
+  "text": "- artifact-guard-item-626: artifact-guard-matcher-names 14:00 CST Nov 12: owner page item 626 asks for one captured Mac db_write and one publish_files call (does the page url ride tool_input.url; leading slash, capital, file_path in an op; batch atomic on one bad op). No-url refusal not built meanwhile.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1345",
+  "src": "old",
+  "text": "- artifactdata-list-others-docs: `ArtifactData list` with `out_dir` saves docs that others wrote, and refuses none; it labels them collaborator-written data. Measured 2026-11-04 02:40 CST on the waiting page's `answers`, 18 docs. Decision: waiting-data-in-repo. Fix: none \u2014 owner decides. Until: 2026-11-21",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "ask-alone-heredoc-false-alarm",
+  "src": "note",
+  "text": "- ask-alone-heredoc-false-alarm: (note, for step guard-false-alarm-cull) the ask-alone guard refused a python3 heredoc that only wrote text (page-item JSON, then this note), because the text quoted a push of every branch; it reads words inside a string as a chained push command. Twice at 16:03-16:04 CST Nov 10. Worked around with the Write tool and by rewording.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "ask-lane-clause",
+  "src": "note",
+  "text": "- ask-lane-clause: (#2559 design review) mockup notes section 2 folds a lane item with a lastAnswer; the build keeps its full card (builder named the departure in c3ce4ce4f). No ruling moves it; pick 480 a covers routed items only.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

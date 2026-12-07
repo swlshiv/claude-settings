@@ -1,0 +1,14 @@
+[
+{"id":"L1961","verdict":"keep","evidence":"install.sh:184 gates under_temp on CLOUD=1, but lines 202,206,224,230 call it ungated; hooks/test_install_src.sh tempskip cases all use cloud_install, no local case."},
+{"id":"L408","verdict":"keep","evidence":"settings.json:440 runs ${CLAUDE_CONFIG_DIR}/hooks/local_time.py only if [ -f \"$g\" ], else exit 0; so no line shows until install copies the hook. Fix none, still true."},
+{"id":"L1259","verdict":"keep","evidence":"install.test.ps1:348 catch still prints 'lockfail1 could not hold settings.json open' for any throw in the try, which includes Invoke-CopyModeInstall."},
+{"id":"L845","verdict":"keep","evidence":"janitor/agent_end_reap.py _log_lock (l.148-170) still has bare 'except OSError' retry to deadline. (hooks/guard_core.py _log_lock was fixed to errno 13,11,36 only.)"},
+{"id":"loop-body-cd-last-item","verdict":"unsure","evidence":"No loop-unroll code on main (git grep unroll in hooks finds none; PR #2123 not in main log), so the claim cannot be checked there. Not judged obsolete."},
+{"id":"loop-clears-known-vars","verdict":"unsure","evidence":"hooks/guard_frozen.py has _assign/_resolve_vars but no for/if loop-unroll path on main; claimed behaviour cannot be reproduced from main code. Blocked, not judged."},
+{"id":"loop-var-literal-idioms","verdict":"unsure","evidence":"_resolve_loops exists nowhere in main code (git grep; only notes name it), so 'as on main' cannot be confirmed or refuted. Blocked."},
+{"id":"lost-lane-draft-3020","verdict":"unsure","evidence":"Dated status event (Nov 13) about draft 3020; no main file or commit shows its state, and GitHub reads were not allowed in the brief. Blocked on PR state."},
+{"id":"lpfib-all-moves-silent","verdict":"unsure","evidence":"_all_moves is not in main code (git grep hooks lint janitor finds only the note); hooks/git_reads.py for-each-ref is a different path. Cannot check."},
+{"id":"lpfib-push-forms-code-read","verdict":"unsure","evidence":"A round-3 reviewer's limit for PR #2463; no #2463 commit on main and no push-form tests found to compare. Cannot check from main."},
+{"id":"L1156","verdict":"keep","evidence":"Ran hooks/guard.py on origin/main with '(lsof -ti :3000 | xargs kill)': exit 0, no deny, so the glued-paren form still passes (guard_kill.py lsof_pids_reach_kill)."},
+{"id":"L1152","verdict":"keep","evidence":"Ran hooks/guard.py: sh -c 'kill {}' and python3 -c os.kill now deny, but 'lsof -t | xargs busybox kill' and 'xargs perl -e \"kill 9\"' still pass, so the note is partly true."}
+]

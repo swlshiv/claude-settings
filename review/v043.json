@@ -1,0 +1,14 @@
+[
+{"id":"L1834","verdict":"keep","evidence":"hooks/guard_merge.py _note_commit(virtual,args,paths,bodies) takes no folder; conflict_markers_hit builds one virtual for all pushes. tests/guard/s43400 has no cd/--delete/tag case."},
+{"id":"L1836","verdict":"keep","evidence":"guard_merge.py conflict_markers_hit skips non add/commit/_continues calls; _push_hit reads the range pre-landing. s43400 has no cherry-pick/am-then-push case. CI judges; Fix none."},
+{"id":"L1837","verdict":"keep","evidence":"guard_merge.py _push_hit/_red_run_found take no destination for judging (dest unused as _dest); s43400-red-run-push.py has no archive/ push case."},
+{"id":"L1839","verdict":"keep","evidence":"guard_merge.py _note_commit rewrites virtual['tip'] (HEAD's commit) on --amend; _push_hit passes it for any source. s43400 has no src:dst amend case."},
+{"id":"L1840","verdict":"keep","evidence":"guard_merge.py RED_RUN_BELOW_FIX (~l.1309) says 'each flagged commit by its sha', rebase <sha>~1, no mention of oldest flagged sha; grep 'oldest' finds none there."},
+{"id":"L1842","verdict":"keep","evidence":"guard_merge.py comment above CONFLICT_MARKERS_REASON (l.1255-1278) says a gap push costs a second git log; _red_run_found skips it when all rows are new or no remote name. Comment still imprecise."},
+{"id":"L1843","verdict":"keep","evidence":"guard_merge.py _rewritten calls git_reads.branch_is_ancestor; 'shallow' appears in tests/guard/s03975-branch-worktree.py only, nothing in s43400-red-run-push.py."},
+{"id":"L19","verdict":"keep","evidence":"hooks/guard.py step 6 (l.3309): bare-merge ask gated by uses_merge_tool(cite_where), the cwd; merge_call_of's -R repo is not used for it."},
+{"id":"L21","verdict":"keep","evidence":"guard_merge.py merge_check returns unknown when merge_module() is None; guard.py step 6 denies on non-green before the bare-merge ask at l.3309."},
+{"id":"L685","verdict":"keep","evidence":"guard_merge.py merge_check calls pinned_required(where) and ignored_checks(module, where) from cwd where, while repo comes from -R; pinned_required reads _merge_configs(where)."},
+{"id":"L935","verdict":"delete-obsolete","evidence":"guard_merge.py merge_call_of uses _gh_root_repo_flag (-Ro/r takes 1, value arg[2:]); tests/guard/s22063-merge.py l.93-101 pin merge_call_repo_check('gh -Ro/r pr merge 12','o/r')."},
+{"id":"L964","verdict":"keep","evidence":"guard_merge.py archive_hit: tags None returns ARCHIVE_NO_RECORD_REASON (l.3251) for any target; tests/guard/s14736-lane-closes-after-records.py l.87 pins it."}
+]

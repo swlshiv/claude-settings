@@ -1,0 +1,5 @@
+[
+ {"id":"unknown-source-fallback-no-test","final":"keep","reason":"Rechecked main: lint/hook_catalog.py:887 returns 'unknown source'; no occurrence of it in lint/test_hook_catalog.py."},
+ {"id":"update-ref-held-branch","final":"keep","reason":"Rechecked main: githooks/main-ref/test_hook.sh tests update-ref of main only; no held-branch case in githooks, hooks or lint."},
+ {"id":"unstarted-joined-wait-passes","final":"keep","reason":"Rechecked main: lint/report_guard.py:1426 _checkable_wait exists and gates the unit at line 1501; first pass ran it and got True."}
+]

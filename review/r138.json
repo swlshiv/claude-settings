@@ -1,0 +1,98 @@
+[
+ {
+  "id": "L1304",
+  "src": "old",
+  "text": "- cloud-start-entries-unread-branch: no case reaches install.sh's \"could not read the startup entries\" WARNING; the settings jq fails first on the same bad file. Decision: cloud-start-hooks-run-fresh Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "code-check-exclude-fork-point",
+  "src": "note",
+  "text": "- code-check-exclude-fork-point: the exclude list is compared against main's entries plus the fork point's, so a branch can re-add an entry main removed after the fork.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "code-check-exclude-unchecked",
+  "src": "note",
+  "text": "- code-check-exclude-unchecked: the rule that a repo's code-check exclude holds only vendored or generated files lives only as a comment in check.yml. A debt after a real incident.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "code-check-name-repr-twice",
+  "src": "note",
+  "text": "- code-check-name-repr-twice: on POSIX the launcher name prints twice in code_check.py's could-not-start line for a name with a backslash or a control character, because the OS text escapes it with repr and the `program in text` test then fails; the verdict and the ci-job marker do not change, and no launcher `tool()` builds has such a character. Seen: 2026-12-06 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "code-check-precommit-rename",
+  "src": "note",
+  "text": "- code-check-precommit-rename: in a pre-commit run, an unstaged new file makes a rename read as a plain delete; CI is not affected.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "code-check-unknown-main-noise",
+  "src": "note",
+  "text": "- code-check-unknown-main-noise: without --main, every run prints \"unknown: main\"; noise only.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "collections-page-accepted",
+  "src": "note",
+  "text": "- collections-page-accepted: `collections: [\"page\"]` passes layout.py (:298) and export_page.py would export into the page folder (:507), while `--rebuild --collections` refuses `page` (:584).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "combined-pr-review-log-rule",
+  "src": "note",
+  "text": "- combined-pr-review-log-rule: 18:19 CST Nov 13 (coordinator, from lane combine-first-three): recipe text to carry: a combined PR gets its own record from one Sonnet round 1 reviewer scoped to what the combination adds; members' records stand; no fix verifier unless round 1 FAILs. A process call by the coordinator under pr-review-record line 7; no owner ruling.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L813",
+  "src": "old",
+  "text": "- command-null-refused: `command: null` on an update is refused, so a session clears a command by writing both shells again (lane command-per-os). Decision: act-in-place. Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L812",
+  "src": "old",
+  "text": "- command-scan-false-alarms: a backticked `Read-Only`, `Actions | Workflows` or `ok; ship it` reads as a shell line. A reword clears each (lane command-per-os). Decision: act-in-place. Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L810",
+  "src": "old",
+  "text": "- command-scan-lone-backtick: a lone backtick earlier in a step pairs with the opening backtick of a real span, so the command in that span passes (lane command-per-os). Decision: act-in-place. Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L811",
+  "src": "old",
+  "text": "- command-scan-plain-text: a command in plain step text, a `$ ` prompt span, an indented block or a `~~~` fence passes the step scan (lane command-per-os). Decision: act-in-place. Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

@@ -1,0 +1,123 @@
+[
+ {
+  "id": "lane-and-dropped-count-untested",
+  "src": "note",
+  "text": "- lane-and-dropped-count-untested: After PR 4047 (batch verdict) lands, the `integration_counts` function (merge/combine_train.py:173) counts a lane listed as both Lane and Dropped once, in the members behind the clash rate. No test in merge/test_combine_train.py covers that rule, so a mutant that sums both would pass every combine_train case. Seen: 2026-11-29 x1",
+  "paths_on_main": [
+   "merge/combine_train.py",
+   "merge/test_combine_train.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L172",
+  "src": "old",
+  "text": "- live-pin-first-move-gap: the first pin move renames the live directory, so <clone>-live is absent for milliseconds and links dangle; no check proves the retry covers it (merge/install_from_main.sh) Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [
+   "merge/install_from_main.sh"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L210",
+  "src": "old",
+  "text": "- pin-switch-in-place-mix: with no symlink rights, git switch --detach in place can show a live reader old and new files mixed (merge/install_from_main.sh) Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [
+   "merge/install_from_main.sh"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L590",
+  "src": "old",
+  "text": "- refresh-prune-skips-dirty-tree: prune_trees now keeps an old pin tree with tracked changes for good and logs nothing, where main force-removed it; the cost is disk only (merge/install_from_main.sh prune_trees). Decision: merge-reinstalls-from-main (the pin follows local main) Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [
+   "merge/install_from_main.sh"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L592",
+  "src": "old",
+  "text": "- refresh-runs-clone-helper: the refresh runs the clone's checked-out merge/install_from_main.sh, which on a lane branch is unreviewed code; main ran the pin's install.sh (settings.json SessionStart refresh). Decision: merge-reinstalls-from-main (the pin follows local main) Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [
+   "merge/install_from_main.sh"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "pin-carry-cp-fail-old-path",
+  "src": "note",
+  "text": "- pin-carry-cp-fail-old-path: In merge/install_from_main.sh (lines 134-144), when a carry cp fails and the pin was a plain directory, the \"stays in $1\" WARN and the $saved_src fallback name the old directory. The rename has already moved that directory away, so both paths point nowhere. Corner case. Decision merge-reinstalls-from-main (each merge reinstalls from main) holds the move. Seen: 2026-11-22 x1",
+  "paths_on_main": [
+   "merge/install_from_main.sh"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "saved-settings-copies-uncapped",
+  "src": "note",
+  "text": "- saved-settings-copies-uncapped: The settings.json.bak copies that merge/install_from_main.sh (lines 121-139) makes have no cap. Each app save adds one, and each move carries every copy. Small, bounded by the number of app saves. Decision merge-reinstalls-from-main (each merge reinstalls from main) holds the move. Seen: 2026-11-22 x1",
+  "paths_on_main": [
+   "merge/install_from_main.sh"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1200",
+  "src": "old",
+  "text": "- launch-checkout-read-as-pr: `python3 merge/launch.py <checkout> N --confirm` parses the checkout as the PR number (merge/launch.py). Decision: merge-confirm-repo",
+  "paths_on_main": [
+   "merge/launch.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1985",
+  "src": "old",
+  "text": "- launch-stable-miss-runs-main: a failed stable fetch while the main fetch worked makes `merge/launch.py` (lines 49-58) run origin/main, so a short network blip runs an unproven merge tool. Same shape as install-from-main-stable-miss-pins-main. The settings.json SessionStart hook's nonzero ls-remote (g=1) counts as no stable branch: it writes a false no-stable WARN and runs the helper once more, but pins the right commit. Found in PR 2819. Decision: merge-reinstalls-from-main.",
+  "paths_on_main": [
+   "merge/launch.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "temp-leftover-merge-trees",
+  "src": "note",
+  "text": "- temp-leftover-merge-trees: 2026-11-28 20:15 CST, system temp folder on the Mac: about 21 `merge-wt-` folders from the merge tool, and one `merge-fresh` worktree that `merge/launch.py` unlocks before it removes, so the sweep skips it. Seen: 2026-11-28 x1",
+  "paths_on_main": [
+   "merge/launch.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1024",
+  "src": "old",
+  "text": "- lane-lint-digit-sha-refused: an all-digit short sha is read as a PR number by `merge --lane-lint` and refused, never a false pass (merge/merge.py lane_lint). Decision: lanes-run-no-full-ci-job. Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1025",
+  "src": "old",
+  "text": "- lane-lint-hex-branch-read-as-sha: a local-only branch named like hex (cafe123) is read as a sha by `merge --lane-lint` (merge/merge.py). Decision: lanes-run-no-full-ci-job. Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

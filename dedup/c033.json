@@ -1,0 +1,22 @@
+[
+ {
+  "id": "L725",
+  "src": "old",
+  "text": "- rework-off-page-phrase-only: only \"being reworked\", \"being re-worked\", \"under rework\" and \"under re-work\" are read; \"under revision\" and the like pass (hooks/question_form.py REWORKED; decision rework-leaves-page) Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "hooks/question_form.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L726",
+  "src": "old",
+  "text": "- rework-off-page-history-text: \"was being reworked\" history text is refused; accepted (hooks/question_form.py REWORKED; decision rework-leaves-page) Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [
+   "hooks/question_form.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

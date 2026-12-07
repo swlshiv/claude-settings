@@ -1,0 +1,131 @@
+[
+ {
+  "id": "L1568",
+  "src": "old",
+  "text": "- merge-route-merge-tree-options: merge-tree's default options may differ from the real merge's conflict set under `-X`, renames or an octopus merge (hooks/guard.py `merge_tree`). Decision: builders-cannot-edit-tests.",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L16",
+  "src": "old",
+  "text": "- ask-alone-sl-chdir-refuses: sl, chdir and Push-Location are not harmless leads, so a chain starting with them over-refuses; owner ruling names only Set-Location (hooks/guard.py harmless_lead) Fix: none \u2014 owner decides. Until: 2026-11-25",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L163",
+  "src": "old",
+  "text": "- lane-slug-piped-body-unread: a piped body such as echo ... | gh pr create -F - is not read (hooks/guard.py) Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1646",
+  "src": "old",
+  "text": "- stale010-prose-word-as-name: a paren cite whose second word is prose, such as `(hooks/guard.py refuses)`, matches the paren form and fails STALE010 as a dead name (lint/stale_cites.py `pair_res`). Round 1 of #1893. Decision: record-cites-live-code (claims about code cite live code names). <!-- ste-disable-line STALE010 -->",
+  "paths_on_main": [
+   "hooks/guard.py",
+   "lint/stale_cites.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1696",
+  "src": "old",
+  "text": "- scratchpad-owner-perl-ruby-flags: WORKFLOW_VALUE_FLAGS is Python-shaped, so `perl -W script`, `ruby -W script` and `bash -r script` skip the script as a flag value, and `perl -I d script` reads `d` as the script (hooks/guard.py `WORKFLOW_VALUE_FLAGS`, `workflow_script_index`). Rare misses. Decision: scratchpad-owner (an agent runs only its own read copy of a scratchpad file, and never overwrites another agent's).",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L17",
+  "src": "old",
+  "text": "- ask-alone-tail-args-unchecked: echo and Write-Host tail arguments are not checked, so a PowerShell (...) subexpression tail counts harmless and asks alone (hooks/guard.py) Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1702",
+  "src": "old",
+  "text": "- scratchpad-owner-silent-except: `scratchpad_writes` in hooks/guard.py sits in one `except Exception: pass`, so a new error skips every write record of the call unseen. Decision: scratchpad-owner (an agent runs only its own read copy of a scratchpad file, and never overwrites another agent's)",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1728",
+  "src": "old",
+  "text": "- guard-imports-outside-guard-paths: `hooks/guard.py` imports `janitor/sweep.py` (`sim_keep_code`, the simulator-boot-twin refusal) and `skills/waiting-page/stale_pages.py` (`matches`, the page-stale refusal). Guards also read `skills/waiting-page/splice.py`, `skills/waiting-page/page.html` (hooks/question_form.py) and `skills/impeccable/SKILL.md`. Neither is on the `GUARD_PATHS` or `GUARD_FILES` list, so `merge --review-record` passes Guard or check `no` for an edit to either. Main has no path check (merge/merge.py `GUARD_FILES`, fresh-chain review round 1 at head bdea700ba of lane merge-guard-flag-from-paths). Fix: none \u2014 folded into the queued lane lint-config-guard-paths, which edits the same list. Until: 2026-11-21. Decision: pr-review-record.",
+  "paths_on_main": [
+   "hooks/guard.py",
+   "hooks/question_form.py",
+   "janitor/sweep.py",
+   "merge/merge.py",
+   "skills/impeccable/SKILL.md",
+   "skills/waiting-page/splice.py",
+   "skills/waiting-page/stale_pages.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1798",
+  "src": "old",
+  "text": "- ci-coverage-quoted-disable-forms: a quoted `if: 'false'`, `if: \"${{ false }}\"` or `continue-on-error: 'true'` still counts its step as covered (lint/workflow_steps.py `disables`, through hooks/guard.py WORKFLOW_DISABLE_STEP). Fix: none \u2014 no workflow here quotes these values. Until: 2026-11-21.",
+  "paths_on_main": [
+   "hooks/guard.py",
+   "lint/workflow_steps.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1802",
+  "src": "old",
+  "text": "- ci-coverage-disable-case: WORKFLOW_DISABLE_STEP is case-sensitive, so `continue-on-error: True` or `if: False` counts as covered (hooks/guard.py WORKFLOW_DISABLE_STEP, shared by lint/workflow_steps.py). Fix: none \u2014 it is unverified that GitHub reads `True` as true, and no workflow here writes it. Until: 2026-11-21.",
+  "paths_on_main": [
+   "hooks/guard.py",
+   "lint/workflow_steps.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1826",
+  "src": "old",
+  "text": "- brief-discard-heading-prior-sentence: a heading line with an earlier negated sentence (\"Do not run tests. Run these steps:\") covers a list that orders a discard (hooks/guard.py `_brief_heading`). Decision: brief-destructive-git.",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1827",
+  "src": "old",
+  "text": "- brief-discard-gerund-false-alarm: \"avoid running\", \"without running\", \"instead of\", \"rather than\", \"will not\", bare \"not\", and a `$ ` line under \"Never run:\" before a discard span are denied (hooks/guard.py `_brief_prohibits`). Decision: brief-destructive-git.",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

@@ -1,0 +1,6 @@
+[
+{"id":"wt-strand-override-unpinned","final":"delete","reason":"Refuted nothing: s32594-worktree-home.py xcl_override_stranded_case denies a stranded-cwd write, then allows it under override; registered in LOG_CHECKS_EXTRA."},
+{"id":"written-times-says-bash","final":"keep","reason":"local-time-central.md l.62 still says 'In a Bash command'; decision_watch.py l.1006 SHELL_TOOLS covers PowerShell too. Holds."},
+{"id":"L764","final":"keep","reason":"page.html l.2068 h('p') inside .cmd-more; only .cmd-more rules at l.299-301, none zero the p margin. Holds."},
+{"id":"L776","final":"keep","reason":"page.html l.3626 state.rulings = all.filter(isRuling) with no age cut. Holds."}
+]

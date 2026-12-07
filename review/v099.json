@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L1528",
+  "verdict": "unsure",
+  "evidence": "PastRulingRelay still at lint/test_report_guard.py:6358; ran remedy file plus PastRulingRelay in an archive of main: import error (build module missing), flake not reproduced"
+ },
+ {
+  "id": "L1670",
+  "verdict": "keep",
+  "evidence": "lint/test_report_guard.py:7051-7061 test_an_red_refusal_names_the_inline_code_span_route only assertIn 'inline code span' on the refusal; no reason-invites-claim check"
+ },
+ {
+  "id": "L1619",
+  "verdict": "unsure",
+  "evidence": "lint/test_report_guard_cannot.py is 3044 lines; read tail comments, symbols checked (_turn_acks, landed_reply, test names) exist; could not find the stale symbol"
+ },
+ {
+  "id": "placeless-none-pin-open",
+  "verdict": "keep",
+  "evidence": "lint/test_report_guard_sheet_check.py:~358 test_sc_green_incident_wording_naming_no_place_passes_at_end_of_turn pins pass; its comment says ruling 56a leaves this none open"
+ },
+ {
+  "id": "rg-cost-tests-set-count",
+  "verdict": "keep",
+  "evidence": "lint/test_report_guard.py:7394 assertEqual(set(opened), {transcript, GUARD_PY}) uses a set; lint/test_report_guard_stamped.py:55-70 audit hook counts len(opened)"
+ },
+ {
+  "id": "L645",
+  "verdict": "keep",
+  "evidence": "lint/test_retired_names.py:68 RETIRED maps roles-third-try-steps-up to roles-third-round-steps-up; two-id history in guard.log is a historical fact. Until 11-24 passed, harmless"
+ },
+ {
+  "id": "retired-names-second-reader",
+  "verdict": "keep",
+  "evidence": "lint/test_retired_names.py:272-300 data_block/read_lines read the pattern block between BLOCK_BEGIN/END markers; a separate reader of the data section still exists"
+ },
+ {
+  "id": "L1098",
+  "verdict": "keep",
+  "evidence": "lint/test_rule_audit.py:1205-1216 module_alias fed only by ast.Import; ImportFrom goes to from_names, line 1460 reads module_alias only, so `from pkg import merge as m; m.x` stays unread"
+ },
+ {
+  "id": "L1099",
+  "verdict": "keep",
+  "evidence": "lint/test_rule_audit.py:1126-1137 _caught_as_stop matches handler name only; no check that the name was rebound in the handler body"
+ },
+ {
+  "id": "L1100",
+  "verdict": "keep",
+  "evidence": "lint/test_rule_audit.py:1754 reads Raise only when node.exc is a Call, so `raise err` is unread. wait_checks def is gone from merge/merge.py (test_merge only); that half is moot"
+ },
+ {
+  "id": "L1934",
+  "verdict": "keep",
+  "evidence": "lint/test_rule_audit.py _Helpers (1865); grep finds no sys.stdout.write handling; MAX_DEPTH=24 at line 840 with comment 'steeply above 32'. Per-form misses not each re-run"
+ },
+ {
+  "id": "L383",
+  "verdict": "keep",
+  "evidence": "lint/test_settings_matcher.py:629-638 checks model.startswith('claude-') only; no exact-id check"
+ }
+]

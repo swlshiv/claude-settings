@@ -1,0 +1,52 @@
+[
+ {
+  "id": "L1993",
+  "src": "old",
+  "text": "- red-breaking-line-error-unknown: An exception inside `breaking_line` turns a red verdict into unknown. Both refuse; only the text degrades. The catch sits in `base_state` (merge/merge.py), around its `breaking_line` call. Found in PR 2889 (blame each red group's breaking run). Decision: no-merge-onto-red-main (no batch merges onto a red main).",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1995",
+  "src": "old",
+  "text": "- red-cross-group-clear-stale: The cross-group clear is stale. `base_state` keeps only the newest run per group in `red_runs`, but the walk reads older runs of the same group without their clears. So a red cleared by a newer green run of another group can still be blamed (`base_state`, `breaking_line`, merge/merge.py). Found in PR 2889 (blame each red group's breaking run). Decision: no-merge-onto-red-main (no batch merges onto a red main).",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L2157",
+  "src": "old",
+  "text": "- red-cross-group-clear-stale: The cross-group clear is stale. `base_state` keeps only the newest run per group in `red_runs`, but the walk reads older runs of the same group without their clears. So a red cleared by a newer green run of another group can still be blamed (`base_state`, `breaking_line`, merge/merge.py). Found in PR 2889 (blame each red group's breaking run). Decision: no-merge-onto-red-main (no batch merges onto a red main).",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2158",
+  "src": "old",
+  "text": "- red-timeout-run-differs: A run that failed only by timeout counts as red in the walk but not in `base_state` (`breaking_line`, `base_state`, merge/merge.py). Found in PR 2889 (blame each red group's breaking run). Decision: no-merge-onto-red-main (no batch merges onto a red main).",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2159",
+  "src": "old",
+  "text": "- red-first-attempt-hidden: A first-attempt run still going below a completed red re-run is invisible to the walk, because `judged` drops it (`breaking_line`, `base_state`, merge/merge.py). Found in PR 2889 (blame each red group's breaking run). Decision: no-merge-onto-red-main (no batch merges onto a red main).",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L437",
+  "verdict": "keep",
+  "evidence": "hooks/stall_watch.py: Stop reads only call['transcript_path'] via scan_ci_wait (~2013); settings.json has no SubagentStop hook for stall_watch. Docstring cite is gone; gap holds."
+ },
+ {
+  "id": "L438",
+  "verdict": "unsure",
+  "evidence": "Part fixed: merge_can_merge makes --release-check/--unlock close nothing (MERGE_CHECK_MODES, test CI117). 'merge N' dry preview still closes (scan_ci_wait). Note needs rewrite."
+ },
+ {
+  "id": "L439",
+  "verdict": "keep",
+  "evidence": "stall_watch.py pr_ref returns first non-dash word (branch); hits() needs digit match, so numbered wait stays open; test_stall_watch_stop.py CI76 pins it."
+ },
+ {
+  "id": "L440",
+  "verdict": "keep",
+  "evidence": "stall_watch.py pr_ref: '$(gh' starts with '$' so skipped, next non-$ word 'pr' returned as branch; shell_calls splits words on whitespace only. No test covers it."
+ },
+ {
+  "id": "L441",
+  "verdict": "keep",
+  "evidence": "stall_watch.py gh_sub skips only flags before the group word; 'gh pr -R o/r ready 5' finds rest[1]='-R' not in subs, returns None, no event. gh order validity still unread."
+ },
+ {
+  "id": "L442",
+  "verdict": "keep",
+  "evidence": "stall_watch.py pr_ref gives '' for '$N' or no PR word so ci_events adds no merge event; module docstring and ci-wait-reads-run-status.md line 55 say the same."
+ },
+ {
+  "id": "L443",
+  "verdict": "keep",
+  "evidence": "stall_watch.py CI_VALUE_FLAGS lacks --base-red-ok/--run/--head/--blame; merge_can_merge passes them; pr_ref(words[1:]) reads digit value '12' as the PR."
+ },
+ {
+  "id": "closed-by-notice-scans-result",
+  "verdict": "delete-obsolete",
+  "evidence": "Fixed: says_waiting/notice_summary read only the notice's own summary (7f242c9741); test_stall_watch_stop.py A19/A19a pin a result quoting the waiting text closing the agent."
+ },
+ {
+  "id": "expand-home-msys-home-untested",
+  "verdict": "keep",
+  "evidence": "stall_watch.py expand_home (242-251) still returns os.environ['HOME']+path[1:] unconverted; git grep shows no test names expand_home (callers lines 269, 407)."
+ },
+ {
+  "id": "posix-wrapper-skip-worktree",
+  "verdict": "keep",
+  "evidence": "test_stall_watch.py POSIX_WRAPPER_SKIP (1818) text still omits the worktree case; stall_watch.py hook() still leaves a Windows worktree-agent call unchanged and unmarked."
+ },
+ {
+  "id": "restart-id-window-runs-on",
+  "verdict": "keep",
+  "evidence": "stall_watch.py closed_by_notice: RESTART_TASK.findall(text[text.index(RESTART_REMINDER):]) reads to end of text, so a later '(task B) still running' closes B."
+ },
+ {
+  "id": "restart-reminder-match-loose",
+  "verdict": "keep",
+  "evidence": "stall_watch.py RESTART_REMINDER = 'are now stopped' (line 874) is matched alone in closed_by_notice; a quoted reminder still closes ids it names."
+ }
+]

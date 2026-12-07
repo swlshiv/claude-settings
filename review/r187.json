@@ -1,0 +1,98 @@
+[
+ {
+  "id": "scm-cost-text-gaps",
+  "src": "note",
+  "text": "- scm-cost-text-gaps: (#2410 stack-cross-measure) the cost text omits the rev-parse --verify per picked PR, the two merge-base --is-ancestor reads and the shallow probe; the origin fetch also runs when the only picked PR is a stack pair.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "scm-session-url-regex-homes",
+  "src": "note",
+  "text": "- scm-session-url-regex-homes: (#2410) the session-URL regex differs in three places (one home); a quoted URL over-matches by one merge-tree.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "scm-stray-edits",
+  "src": "note",
+  "text": "- scm-stray-edits: (#2410) a stray spacing edit on `WAIT_LINE =` in test_lane_lint.py; a duplicate `host = host or Host()` in lane_lint (harmless).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "scm-tests-gaps",
+  "src": "note",
+  "text": "- scm-tests-gaps: (#2410) no test for the *unfetched entry in the conflict-FAIL list; no case runs cross_measure behind a lagging head (LagHost leaves pulls None).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "scm-unshallow-once",
+  "src": "note",
+  "text": "- scm-unshallow-once: (#2410) \"unshallow once\" is untrue after a failed fetch (head_holds retries).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2064",
+  "src": "old",
+  "text": "- scope-dead-windows-outputs: checks.yml outputs checks_windows_merge, checks_windows_rest and checks_windows_rest_2 of the scope job have no reader after R62, and ci-scope.sh:3 still calls them per-job flags. Tests derive the names. Found in R62 review round 3. Decision: roles-findings-are-debts-or-notes.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "scope-error-skips-suite-jobs",
+  "src": "note",
+  "text": "- scope-error-skips-suite-jobs: checks.yml:108 says an error in ci-scope.sh turns every flag on. A failed scope step writes no outputs, so the suite jobs that need scope skip (the checks job reads needs.scope.result); the rollups all-jobs-passed and ci-done still run. Seen: 2026-11-24 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "scpr-fragment-pass-unpinned",
+  "src": "note",
+  "text": "- scpr-fragment-pass-unpinned: (#2038) no case pins that a behind, yesterday-late or more-than-12h-ahead fragment passes; an unsigned `% 1440` mutant of _fragment_ahead stays green.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "scpr-powershell-undocumented",
+  "src": "note",
+  "text": "- scpr-powershell-undocumented: (#2038 stamp-check-page-and-roadmap-r2) the code also judges PowerShell (SHELL_TOOLS), but the decision and the docstring say Bash, and no case covers PowerShell.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "scratch-heredoc-js-refused",
+  "src": "note",
+  "text": "- scratch-heredoc-js-refused: (note, possible guard false alarm, 16:20 CST; fold into step shoot-page-stubs) an opus design-reviewer's heredoc writes to the session scratchpad holding JS tokens (`for (`, `done:`, `path:`, `\".png\"`) and was refused as \"too complex to verify that it stays inside the worktree\". The fix is a screenshot seam for page.test.mjs (an env var for a shot folder), so a design reviewer needs no script file.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "scratch-probe-cleanup",
+  "src": "note",
+  "text": "- scratch-probe-cleanup: Dropped Degen guard step with no incident on record. Only its slug survived the stopped session's handoff. The owner may name an incident to revive it. Source: origin/roadmap-guards-degen, the step of the same slug. Seen: 2026-11-19 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2094",
+  "src": "old",
+  "text": "- scratchpad-brace-at-word-head: a brace at the head of an absolute word, as in `rm -rf {S/sub,S/x}`, reads as a relative path outside the scratchpad. It never reaches the folder walk, so it passes. Decision: scratchpad-owner.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

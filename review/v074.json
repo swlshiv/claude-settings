@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L458",
+  "verdict": "keep",
+  "evidence": "janitor/sweep.py still uses os.path.realpath widely (lines ~3020, 3201, 3858); no Windows run record found on main; Until 2026-11-26 has passed but point is unverified."
+ },
+ {
+  "id": "L558",
+  "verdict": "keep",
+  "evidence": "sweep.py sweep_repo ~4445 adds ': fetch failed' only when reason == 'unreadable-subject'; unpushed keeps (line 799, 985) get no mark. Still as noted, kept either way."
+ },
+ {
+  "id": "L561",
+  "verdict": "keep",
+  "evidence": "sweep.py _live_remote_heads docstring and code (568-): head with unknown SHA dropped, so a tree can read unpushed then reach merged read. Unchanged; harmless as noted."
+ },
+ {
+  "id": "L562",
+  "verdict": "keep",
+  "evidence": "sweep.py _fetch_prune (4314): timeout min(10, deadline left); failed fetch returns False; no measurement of slow remotes found on main."
+ },
+ {
+  "id": "holders-exit-one-reads-clear",
+  "verdict": "keep",
+  "evidence": "sweep.py _open_file_holders (2191) accepts returncode in (0,1) with no stderr check; _open_files_under (2219) returns None for exit 1 plus stderr. Still differs."
+ },
+ {
+  "id": "junction-clear-py39-unrun",
+  "verdict": "keep",
+  "evidence": "sweep.py clear_tree_leftover (3240) docstring relies on shutil.rmtree not following junctions, as reap_husk does; no 3.9 run record on main. Unmeasured claim stands."
+ },
+ {
+  "id": "leftover-lsof-path-untested",
+  "verdict": "keep",
+  "evidence": "sweep.py _open_file_holders darwin branch (~2211) passes path unresolved to lsof +D; git grep of test_sweep.py finds no test calling _open_file_holders."
+ },
+ {
+  "id": "leftover-reap-not-merge-holder",
+  "verdict": "keep",
+  "evidence": "sweep.py find_leftover_temp (2296) uses _owner_dead and _busy_reasons (via processes_in/_open_file_holders); merge.py sweep_dead_folders (3772) calls held_by_live_process. Still separate (helper na..."
+ },
+ {
+  "id": "lsof-batch-timeout-whole-read",
+  "verdict": "keep",
+  "evidence": "sweep.py _open_files_under (2219) runs one lsof with timeout=60 for all roots; _busy_reasons (2268) retries per folder only when table is None and several folders waited."
+ },
+ {
+  "id": "pr-3724-closed-superseded",
+  "verdict": "keep",
+  "evidence": "A closure record. sweep.py processes_in (2860) still reads cwd only; merge.py has own held_by_live_process (3702); no run-dir-wide open-files read in sweep.py. Follow-up lane not found."
+ },
+ {
+  "id": "sim-lease-second-device-reader",
+  "verdict": "keep",
+  "evidence": "bin/sim-lease read_devices (126) and janitor/sweep.py sim_read_devices (2003) both still run xcrun simctl list devices separately, no import."
+ },
+ {
+  "id": "sweep-leftover-never-printed",
+  "verdict": "keep",
+  "evidence": "sweep.py remove_worktree sets decision['leftover'] (3326); report line at 2144 prints only d['error']; merge.py 3141 keeps with 'the folder is still there'. find_strays (3898) lists stray folders."
+ }
+]

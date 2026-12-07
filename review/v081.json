@@ -1,0 +1,14 @@
+[
+{"id":"L227","verdict":"keep","evidence":"lint/check_ruling_kind.py: only the build branch reads Plan (field(lines,'Plan')); a process record's Plan line is never checked. Still true."},
+{"id":"L1064","verdict":"keep","evidence":"lint/check_silent_undo.py lost_in_parent: `if any(l in c for c in in_b): continue` skip still present (line ~614)."},
+{"id":"L1065","verdict":"keep","evidence":"lint/check_silent_undo.py lost_in_parent reads base via from_base rename map only; renamed() uses git's own pairing, no pair for a re-added old name. Unchanged."},
+{"id":"L1681","verdict":"keep","evidence":"lint/check_silent_undo.py retire_excuses returns {} on any failure and carries no reason text; debt-close check is the one that prints reasons."},
+{"id":"L343","verdict":"keep","evidence":"check_silent_undo.py changed() now splits on \n, but git() runs text mode (encoding=) so universal newlines still turn a lone CR into a break; claim plausibly holds."},
+{"id":"L479","verdict":"keep","evidence":"check_silent_undo.py generated_page: _nowindow.run(...) has no timeout argument; failure becomes a finding without the generator's stderr in the docstring-described path."},
+{"id":"L541","verdict":"keep","evidence":"docs/decisions/silent-undo-check-design.md has no 'print every flagged line, no cap' sentence (grep on main found none); the choice is still unrecorded."},
+{"id":"L545","verdict":"keep","evidence":"check_silent_undo.py renamed() docstring: git's own 50 percent similarity, a file below it stays a delete and an add."},
+{"id":"L546","verdict":"keep","evidence":"check_silent_undo.py raw_files uses diff-tree --no-renames (line ~258) for the earlier commits; the module docstring confirms."},
+{"id":"L547","verdict":"keep","evidence":"check_silent_undo.py lost_in_parent builds from_base via renamed(b,p) and filters by refs; history-mode behaviour not re-run, code path unchanged."},
+{"id":"undo-docs-say-every-read-shared","verdict":"keep","evidence":"check_silent_undo.py class Blobs docstring still says 'every read of the run shares it'; check() docstring says 'answers every rev and file read'; module docstring lists three git show reads."},
+{"id":"undo-drops-regex-three-homes","verdict":"keep","evidence":"check_silent_undo.py: excuses (~193), misplaced (~205) and misplaced_body (~220, comment 'the same match as misplaced()') each hold their own Drops-lines regex."}
+]

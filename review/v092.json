@@ -1,0 +1,14 @@
+[
+{"id":"L157","verdict":"keep","evidence":"lint/rule_audit.py on main: kind 'judgment' (KINDS, line 110) shares the 8-word REASON_MIN_WORDS floor and has its own JUDGMENT_EXPECTED pin (30); not counted as debt (docstring line 47-48)."},
+{"id":"L358","verdict":"keep","evidence":"lint/rule_audit.py ~565-600: kind 'guard' branch only checks ref in guard_names; mech.get('test') is read only in the 'check' branch. Row-level test on a guard row is unread."},
+{"id":"L363","verdict":"keep","evidence":"lint/rule_audit.py guard_rule_names (line 437+): name = getattr(node.func,'attr','') so `tracker.record(...)` counts as a record() rule call; no receiver check."},
+{"id":"L364","verdict":"keep","evidence":"lint/rule_audit.py guard_rule_names docstring: a call that passes a variable names no id; only Constant str args are added, so a bare refuse() forwarder's ids stay unlisted."},
+{"id":"L365","verdict":"keep","evidence":"lint/rule_audit.py guard_rule_names: only ast.Constant/JoinedStr args are read; a Name arg (x = rid) is not followed, so the forward names no id."},
+{"id":"L2231","verdict":"keep","evidence":"lint/rule_mechanisms.json line 677-684: style-question-form is kind guard; its reason text lists form checks but never says the softening-option clause is a writing rule only."},
+{"id":"L2284","verdict":"keep","evidence":"lint/rule_mechanisms.json line 244 still cites RedMainBrake.test_a_revert_merged_with_its_tree_proven_lifts_a_red_main (merge/test_merge.py:17823), a lift case, not the refusal case."},
+{"id":"ruled-store-ls-tree-untested","verdict":"keep","evidence":"lint/ruled_store.py 230-231 failed.append and LS_TREE_ARG_CHARS (line 211) on main; git grep finds no test naming LS_TREE_ARG_CHARS or states_at_commit; only hook_catalog.py calls it."},
+{"id":"four-letter-root-claim","verdict":"keep","evidence":"lint/search_claims.py:85 ROOT_MIN comment still says every root has four letters or more; root() ends 'return word' so root('new') is 'new'; decision line 33 repeats the four-letter claim."},
+{"id":"prior-work-dash-qualifier-terms","verdict":"keep","evidence":"lint/search_claims.py none_claim (line 711-720): split only on \u2014; no en dash or hyphen cut; decision spawn-searches-existing-builds line 14 still says words end at paren or em dash."},
+{"id":"prior-work-gh-api-split","verdict":"keep","evidence":"lint/search_claims.py _pr_state_listing (263-277) accepts only gh pr list and gh search prs; gh api gives None. Decision line 42 still says only 'gh' listings split, not naming forms."},
+{"id":"prior-work-grep-v-pattern","verdict":"keep","evidence":"lint/search_claims.py _split_args/_grep_parts (150-188): -v is no value flag so it lands in others; the first positional is the pattern. No invert handling anywhere in the file."}
+]

@@ -1,0 +1,14 @@
+[
+{"id":"L1078","verdict":"keep","evidence":"hooks/git_reads.py:638 is_shallow still exists; janitor/mutate_sweep.py mutates only a caller (branch_is_ancestor line), not is_shallow itself. Still true; rare, harmless."},
+{"id":"isolation-metadata-refused-once","verdict":"keep","evidence":"git grep 'git metadata' / 'protected checkout' over hooks, bin, merge, lint on origin/main: no hit. Cause still unexplained; single sighting, not a debt."},
+{"id":"item-542-close-button-ask","verdict":"delete-obsolete","evidence":"Superseded: docs/notes/item-542-v2-no-close-button.md on main records item 542 reworded 15:51 CST with the answer and options; the 15:47 ask holds no fact v2 lacks."},
+{"id":"item-542-v2-no-close-button","verdict":"keep","evidence":"skills/waiting-page/SKILL.md:166 has only the Mark read 'dismissed' mark; no Close now button on main, so option c is still unbuilt and the item unanswered on main."},
+{"id":"item-606-guard-skill-ask","verdict":"delete-obsolete","evidence":"Superseded: docs/notes/item-606-v3-rules-global.md on main records the retrospective's read and the reworded item 606 v3 (15:51); the 15:47 ask holds no fact v3 lacks."},
+{"id":"item-606-v3-rules-global","verdict":"keep","evidence":"CLAUDE.md still holds both guard rules; git ls-tree skills/ shows no guard-building skill, so option c's how-to skill is not built and no answer is filed on main."},
+{"id":"item-671-past-ruling-miss","verdict":"delete-obsolete","evidence":"hooks/call_judge.py:35,145 item 8 past-ruling check runs on questions before they reach the owner; docs/notes/withdrawal-missed-r18.md and item-671-settled-by-r18.md cover the incident."},
+{"id":"item-703-none-of-these","verdict":"delete-obsolete","evidence":"Outcome done: root CLAUDE.md still holds both guard rules (global, as the pick said); hooks/call_judge.py:289 is_reask and :542 reask path exist, the guard the note names."},
+{"id":"item-727-owner-none","verdict":"delete-obsolete","evidence":"docs/concepts/install-stable.md:34,62: owner picked option a on item 727 at 11:57 CST Nov 15 (ruling own-727-a-pin-tree-drop-pinned). 'Open' is stale."},
+{"id":"item-728-owner-none","verdict":"delete-obsolete","evidence":"docs/notes/pick-first-red-job-read.md on main: item 728 rewritten and picked 12:03 CST Nov 13 (build B now, A after #2980). 'Open' is stale."},
+{"id":"item-738-none-of-these","verdict":"unsure","evidence":"docs/notes/silent-undo-routes-18-37.md shows item 738 later got options a-d; no answer for 738 found on main (grep own-738 none). Could not tell if closed."},
+{"id":"item-818-mailbox-path","verdict":"delete-obsolete","evidence":"docs/concepts/owner-grants.md:40,118: owner answered item 818 with C at 00:21 CST Nov 14 (own-818-c-owner-edit); the inbox-path plan is answered."}
+]

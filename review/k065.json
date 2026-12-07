@@ -1,0 +1,5 @@
+[
+ {"id":"start-short-prompt-shadows","final":"keep","reason":"start_check.py find_start_call l.179-182: any contained prompt matches; latest wins unless result names id; no length floor or longest pick."},
+ {"id":"method-of-last-flag-wins","final":"keep","reason":"test_ci_wake.py method_of l.221-237: first loop returns at first -X/--method hit, so first flag wins; confirmed."},
+ {"id":"L2207","final":"keep","reason":"test_feedback_inbox.py l.1819-1829 'page filing cost' and l.2547 'repo cost' checks still exist beside class CostTests l.6454."}
+]

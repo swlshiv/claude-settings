@@ -1,0 +1,124 @@
+[
+ {
+  "id": "rerun-line-tests-pin-little",
+  "src": "note",
+  "text": "- rerun-line-tests-pin-little: `test_the_preview_line_names_the_rerun_beside_a_red_run` (merge/test_merge.py) has `assertTrue(merge.RERUN_REMEDY)`, which passes on the constant's value and goes red only if someone blanks it (merge/merge.py:391). No test pins \"Cancelled beside it:\" (merge/merge.py:5494). Seen: 2026-12-01 x1",
+  "paths_on_main": [
+   "merge/merge.py",
+   "merge/test_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "retry-net-option-c-checks",
+  "src": "note",
+  "text": "- retry-net-option-c-checks: retry-net-method-safe 15:39 CST Nov 12: Lane 15:34 CST Nov 12, option c checked per write in merge/merge.py: merge PUT (resend while PR open; touches code near \"lost\" that other lanes edit), lock ref POST (read the ref), create_pr POST (look for an open PR with that head), DELETE (gone() already reads it) all work; lock commit POST and set_body PATCH need none; comment POST only by matching body text; lock PATCH swap stays send-once. If picked: retry_net takes a landed() check, merge PUT and lock ref POST land first in one PR, the rest as new steps. Item 650 option c reworded with this. #2964 stays as is until the pick.",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "revert-remedy-push-refused",
+  "src": "note",
+  "text": "- revert-remedy-push-refused: the revert remedy that `merge/merge.py` `revert_claim` prints (`git push origin <branch>`) is refused by the ready-pr-push guard under the first-proof pin (any pin but `none`) while the branch's ready pull request shows a run pending or green. The remedy defeats itself. It should name the return-to-draft step first. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "review-family-3185-handed",
+  "src": "note",
+  "text": "- review-family-3185-handed: 12:34 CST Nov 13, lane review-record-family: #3185 (past-head core of #2365) handed to the batch runner at 5102495fe; lane lint PASS, round 1 and fix check PASS. Follow-up notes: (1) merge/merge.py:5539 state read lacks grant=a.grant, so a granted round-4 all-FAIL past-head record is refused; (2) the past-head stderr line says --reviewed reads the record stale, false after clean merges of main only; (3) README line 173 omits \"no Fix check line\"; (4) merge.py docstring lines 24-25 still say exit 1 whenever the live head differs. #2326 stays held (WIDE no home; 356 a unruled) and also ports the #1828 slice #3185 carries: whichever merges second needs re-pointing. Open: the lane-touched-tests Windows and macOS matrix was SKIPPED at this head (touched job green); is a skipped matrix acceptable?",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "review-log-notes-2542",
+  "src": "note",
+  "text": "- review-log-notes-2542: Notes from PR #2542's record 6792623026, all with no incident yet. (1) A ready mark on a closed PR with a deleted head branch refuses as unknown. A `state != OPEN` skip would fix it. (2) `-R` or cross-repo is refused as unknown. (3) A timed-out worktree add leaves a locked temp tree. (4) The hang case has no max_seconds. (5) The record tool refuses \"Round 3\" after \"Round 1\", so a fresh full review after a fix verifier is numbered Round 2, while the message in merge/merge.py calls it \"the final round\". Check the wording against rule roles-review-cap-three.",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "status-hold-test-no-read-check",
+  "src": "note",
+  "text": "- status-hold-test-no-read-check: StatusWriteHeld (merge/test_merge.py) asserts a non-zero exit, no label write, and a refusal that names question 37 only, with no target. It never asserts that no read ran, so a hold moved below audit_pulls (merge/merge.py) would still pass. Seen: 2026-12-02 x1",
+  "paths_on_main": [
+   "merge/merge.py",
+   "merge/test_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "sweep-quiet-when-nothing-removed",
+  "src": "note",
+  "text": "- sweep-quiet-when-nothing-removed: No test covers the no-line case when nothing was removed. sweep_dead_folders (merge/merge.py line 3369) checks os.path.exists. sweep_dead_trees (merge/merge.py line 3392) gets True from drop_worktree. Seen: 2026-12-01 x1",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "train-scope-all-unused",
+  "src": "note",
+  "text": "- train-scope-all-unused: `merge/merge.py` clash scope `all` is used by no command; the pre-ready run uses `ready` (`PRE_READY_CLASH_SCOPE`) and lane lint uses scope `lane` plus `--with`. Decision: session-tiers.",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "wide-plain-copy-unpinned",
+  "src": "note",
+  "text": "- wide-plain-copy-unpinned: (outbox labels it debt) no test pins a WIDE plain copy, so the mutant `!= \"PASS\"` to `== \"FAIL\"` at merge/merge.py 3974 survives.",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1972",
+  "src": "old",
+  "text": "- lint-mutate-timing-claim: the \"10 cases took 3.7 s to 3.8 s\" claim in `merge/test_lane_lint.py` is gone. Its header now says the shard cases' time and lint-run count are unmeasured since. Fix: measure the suite on CI and put the figure in the header, or drop the note.",
+  "paths_on_main": [
+   "merge/test_lane_lint.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2034",
+  "src": "old",
+  "text": "- lint-worktree-name-in-tests: the test file merge/test_lane_lint.py and the identifiers `LINT_TREE_FILES` and `missing_from_lint_tree` still say \"lint tree\", not \"lint worktree\". Decision: lanes-run-no-full-ci-job. Fix: none \u2014 rename when next touched.",
+  "paths_on_main": [
+   "merge/test_lane_lint.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2220",
+  "src": "old",
+  "text": "- lane-lint-stale-wording: the MergedLintTree docstring in merge/test_lane_lint.py says HEAD stays the head, and the cost line of decision lanes-run-no-full-ci-job says one ls-tree and a head-only lint. The lint now runs on a merge commit, with two ls-tree calls and CI_JOB_HEAD_SHA. Rewrite both. (PR 3402, round 3)",
+  "paths_on_main": [
+   "merge/test_lane_lint.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

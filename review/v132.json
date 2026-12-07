@@ -1,0 +1,14 @@
+[
+{"id":"cdvar-command-text-redundant","verdict":"unsure","evidence":"_command_text still at hooks/guard_core.py:1647, called by _read_cd_variable. Redundancy needs a mutant run; not run, so unmeasured."},
+{"id":"cdvar-glob-cd-stays","verdict":"keep","evidence":"hooks/guard_core.py dir_before_segment/_walk_dirs: no glob expansion anywhere in the cd walk; a nonexistent cd target stays under failed_cd_stays."},
+{"id":"chain-with-and-not-semicolon","verdict":"keep","evidence":"hooks/guard_stream.py CHECK_FLAGS only covers pipes; no guard refuses ';' after --review-record. Advice note, seen x1 on 2026-11-29."},
+{"id":"L1465","verdict":"keep","evidence":"skills/waiting-page/page.html pictureProblem: withPic filters options with no designs, so an item with none returns no problem; check_designs.mjs judge() passes it."},
+{"id":"L1043","verdict":"delete-obsolete","evidence":"hooks/test_prose_judge.py:~510-524 asserts the judge asks no Kind line for an added section and does not refuse folding away the second Kind line (DELETE_DEMAND absent). Fixed."},
+{"id":"check-staged-copy-carried","verdict":"unsure","evidence":"No origin/main commit mentions #2878 and skills/roadmap/build.py has no check-staged. PR state needs the GitHub API, not read here."},
+{"id":"check-tail-scope","verdict":"keep","evidence":"hooks/guard_stream.py: CHECK_COMMANDS=(ci-job); ste-changed is named nowhere in guard code; _is_lint_file covers only lint scripts."},
+{"id":"L1467","verdict":"keep","evidence":"page.html problem(): pictureProblem only inside it.kind===decision; check_designs.mjs judge() and page_check.pictured_items apply to any kind, so the mismatch stands."},
+{"id":"L2183","verdict":"keep","evidence":"hooks/guard_stream.py check_timeout_hit walks split_segments only: no nested $(...), bash -c or sh -c read. Same limit as check-tail-no-nested-read in docs/debts/notes.md:1548."},
+{"id":"L732","verdict":"keep","evidence":"install.sh checkout_at reads config remote.origin.url raw (comment: get-url applies insteadOf), then origin_matches_repo requires exact github.com form, so an alias origin fails."},
+{"id":"child-branch-protection-set","verdict":"unsure","evidence":"Retrospective relay about other repos; main holds only skills/project-ops/scripts/protect.py. Child repo state can't be read from main."},
+{"id":"child-record-branches-set","verdict":"unsure","evidence":"Status relay about other repos' branches (joyous, ios-adblock) and a claude.ai project. None of it is readable on claude-settings main."}
+]

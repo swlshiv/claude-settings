@@ -1,0 +1,123 @@
+[
+ {
+  "id": "walker-zsh-dash-prose-reads",
+  "src": "note",
+  "text": "- walker-zsh-dash-prose-reads: `zsh` and `dash` are command words in `INVOKE` (:580) of `lint/test_checks_step_scope.py`, so prose that names them on a line with a code name counts as a read. About 25 lines in `hooks/test_install_src.sh` trip it. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "hooks/test_install_src.sh",
+   "lint/test_checks_step_scope.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "compile-queue-win-one-slot",
+  "src": "note",
+  "text": "- compile-queue-win-one-slot: the Windows one-slot test case in hooks/test_lease.py gets one slot only by setting COMPILE_QUEUE_CPUS=1, so it does not prove the slot count a Windows host with COMPILE_SLOTS set would get. Seen: 2026-12-03 x1",
+  "paths_on_main": [
+   "hooks/test_lease.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "limits-leading-space-untested",
+  "src": "note",
+  "text": "- limits-leading-space-untested: From PR #4207's fix verifier, F6 [Nit] Tests: hooks/test_limits.py:425-446. The no-space-at-the-start rule has no red case. A mutant that allows a leading space (`\"[^\"\\s]+(?:` changed to `\"[^\"]+(?:`) ran 65 tests, all OK. Seen: 2026-12-03 x1",
+  "paths_on_main": [
+   "hooks/test_limits.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "ci-monitor-fixture-closed",
+  "src": "note",
+  "text": "- ci-monitor-fixture-closed: Decision: owner-override (an owner override lets a refused or asked act through). hooks/test_local_time.py lines 1249-1250 say a real ci-monitor frame has no closing tag, and the fixture (line 1251) models only that shape. Whether real frames close is unmeasured on this branch. A closed frame at a prompt's start grants nothing. A closed frame mid-prompt does not stop a keyword line after it: a prompt of `Plan.`, a closed side-sessions frame, then `override 15m` grants. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "hooks/test_local_time.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1420",
+  "src": "old",
+  "text": "- changed-log-case-misses-git: the `--changed` log case in `hooks/test_mutate_ci.py` compares the tree and status only, so a no-op `_drop_checkout` keeps it green; the replay suite covers the shared helper. Decision: mutation-ci-report-and-replay. Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [
+   "hooks/test_mutate_ci.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1169",
+  "src": "old",
+  "text": "- budget-s-flake-margin: `BUDGET_S = 5.0` leaves about 1 s above the first mutant's start, so a slow machine can flake (hooks/test_mutate_replay.py). Decision: mutation-report-scores-suites. Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "hooks/test_mutate_replay.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "install-win-branches-dead",
+  "src": "note",
+  "text": "- install-win-branches-dead: From PR 4388 (Windows process listing for hooks/test_mutate_replay.py), round 1 and round 2 reviews. Three Windows-only branches of `InstallTimeoutTests.test_an_install_that_times_out_leaves_no_process_alive` (`hooks/test_mutate_replay.py`) cannot run while its skip (:2228) stands: the winpid read in the Git Bash shim (:2243), the alive check by logged Windows pid (:2255), and the SIGTERM fallback in the cleanup (:2262). Debt `win-orphans-dead-parent` (Windows processes left alive after their parent ends) holds the leak and names this case as its Windows red run. The branches stay. No run reaches them while the skip stands, and whether they pass on Windows once the leak is fixed is unmeasured. Fix: when that debt closes, drop the skip and run the case on Windows. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "hooks/test_mutate_replay.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "tests-layout-temp-path-standin",
+  "src": "note",
+  "text": "- tests-layout-temp-path-standin: From PR 4371 (short Windows mutation names), round 1 and round 2 reviews. The tests' own guard-root path in the case at `hooks/test_mutate_shared.py` (:488-495) runs to 250 of the 259 limit, a 9-character margin. It holds only while the temp path is 45 characters or less. The case reads a stand-in temp of 36 (`TEMP_STANDIN`, :433), so a longer real temp goes unseen, and on Windows the suite's guard mutants then fail with WinError 206. The docstring names the limit, so the limit is recorded; nothing measures the real temp path, so the gap stays open. Fix: measure the real temp path in the case. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "hooks/test_mutate_shared.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L380",
+  "src": "old",
+  "text": "- precompact-date-strip-untested: no test row catches a date regex that also strips a version tail, such as `-4-5`, so `claude-opus-4-5` could match key `claude-opus-4-1` (hooks/test_precompact_handoff.py) Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [
+   "hooks/test_precompact_handoff.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "test-stale-94b-and-timeout",
+  "src": "note",
+  "text": "- test-stale-94b-and-timeout: PR 4326 fix check, F13. hooks/test_prose_judge.py lines 20-22 and 41 still name MODEL_TIMEOUT and \"no margin\". On main, 16 test comments and messages in 6 files still cite \"pick 94b\" for the judge-call line. That line rests on ruling 107a, not pick 94b (decision outsider-fixed-numbers). Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "hooks/test_prose_judge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1623",
+  "src": "old",
+  "text": "- why-cited-red-no-fragment: the task-why-cited red cases assert the rule only, not the matched cause, and no case covers a wrapped line, a backtick id or an ISO date (hooks/test_question_form.py). Decision: test-practices.",
+  "paths_on_main": [
+   "hooks/test_question_form.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1487",
+  "src": "old",
+  "text": "- refusal-note-route-docstring: the docstring at hooks/test_refusal_note_route.py:22 still says key `note`. Decision: claims-carry-backing (the claim-backing record).",
+  "paths_on_main": [
+   "hooks/test_refusal_note_route.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

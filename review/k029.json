@@ -1,0 +1,6 @@
+[
+ {"id":"L942","final":"delete","reason":"Refute failed: guard.py:212 trust-card text matches guard_merge.trust_card_hit; 6a2 cost comment (3327-3331) matches the rev-parse, rev-list --parents, diff-tree --stdin, symbolic-ref calls."},
+ {"id":"L90","final":"keep","reason":"guard_paths.py:41 XCODE_TEST_DIR (capital letter, word chars, Tests) matches ABTests; mutate_guard.py:2590-2591 pins abTests only. Still true."},
+ {"id":"L747","final":"keep","reason":"guard_checkout.py:822-826 session_home_agent_tree is startswith agent- plus AGENT_ID match, so an agent-named lane reads as an agent tree. Still true."},
+ {"id":"L962","final":"keep","reason":"skills/roadmap/build.py:1931 CLAIM gap [^.newline]{0,40}? stops at a dot, so hooks/guard.py and Oct. 28 miss. Still true."}
+]

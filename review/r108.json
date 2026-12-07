@@ -1,0 +1,122 @@
+[
+ {
+  "id": "L2160",
+  "src": "old",
+  "text": "- lock-debt-suites-past-extension: The debt-check lock extension covers one suite's timeout (1800 s) though `check_debt_retire.check` runs one suite per closed debt. Three or more slow passing suites can outlast the undo-check extension. The lock then lapses before the merge call (`extend_lock`, `confirm`, `prove`, merge/merge.py). Found in review round 3 of lane merge-tool-audit-fixes. Unmeasured; a timeout reads Unknown and refuses. Decision: merge-lock (the merge lock: one merge at a time, and its expiry).",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2161",
+  "src": "old",
+  "text": "- lint-fail-ignored-on-green-rollup: A lane-lint `Result: FAIL` posted by hand at the live head is ignored when the head's rollup is green, by `lint_check` and `reviewed_read` (merge/merge.py). The tool posts only PASS. Open owner question: should a hand-posted FAIL block a green-rollup merge. Decision: lanes-run-no-full-ci-job (a lane never runs a full CI job; \"A FAIL refuses\"). Found in review rounds 1 and 3 of lane merge-tool-audit-fixes.",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2192",
+  "src": "old",
+  "text": "- fix-check-source-gate-unpinned: no test has a PR with its own earlier review log and also a `Replaces #M` line. So the `if not earlier` gate on the `--fix-check` start from a source's log in merge/merge.py (PR #3388, the replacement-PR carry) is unpinned. A mutant took the source's log although the PR had its own, and the 79 ReviewFix tests stayed green (round 3 reviewer, 2026-11-14). The code is correct today. Decision: roles-findings-are-debts-or-notes.",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2229",
+  "src": "old",
+  "text": "- wrong-pr-number-lane-lint: Mistake: lane lint ran on PR 2829, not on the draft PR 2841, a run of minutes that proves nothing about the draft. No guard exists: `lane_lint` (merge/merge.py:3226) prints no PR title or head ref before its checks run. `merge --lane-lint` could print both first, so a wrong number shows at once. Found in review of draft PR 2841 (branch model-auth-key-build). Decision: lanes-run-no-full-ci-job.",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2264",
+  "src": "old",
+  "text": "- temp-tree-leaks-on-spent-deadline: `add_worktree` has no catch, so a spent deadline there can leak the temp folder and let TimeoutExpired escape. `drop_worktree` stops after a timed-out unlock and leaves the locked worktree registration in `.git/worktrees`. Leak only, no verdict change (merge/merge.py `add_worktree`, `drop_worktree`). (PR 3432 round 1)",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2278",
+  "src": "old",
+  "text": "- revert-lift-line-start-false-refusal: `revert_proven` (merge/merge.py) needs exactly one commit with `This reverts commit <blamed sha>` as a line. A landing merge whose body also has that line at a line start counts as a second one, so the lift refuses a proven revert. Fails closed; pinned by a RedMainBrake case. A reason-flag merge text puts the line mid-line, which still lifts. Decision: no-merge-onto-red-main. Fix: none \u2014 rare and harmless. Until: 2026-11-30",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2280",
+  "src": "old",
+  "text": "- revert-lift-passes-silently: a lift prints nothing and writes no merge-commit trailer, so the preview reads green and a merge on a lift looks like a merge on green (merge/merge.py `base_verdict`). The flag path says and records its reason. Decision: no-merge-onto-red-main. Fix: none \u2014 rare and harmless. Until: 2026-11-30",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2281",
+  "src": "old",
+  "text": "- revert-lift-needs-merge-commit-landing: a squash or rebase landing never lifts, since the tree compare needs the PR head in the local clone and the PR number comes from a `Merge pull request #N` or `(#N)` title. The tool lands merge commits by default (merge/merge.py `MERGE_DEFAULTS`). Decision: no-merge-onto-red-main. Fix: none \u2014 rare and harmless. Until: 2026-11-30",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2285",
+  "src": "old",
+  "text": "- merge-usage-cost-names-confirm: the `merge/merge.py` usage block under `--confirm` says \"Cost per draft-step ready ... a head that lacks the default base's tip adds one merge commit\". A reader takes that to mean `--confirm` on a draft merges main. Only `--ready` does. Fix: say \"Cost per `--ready` draft step\". (PR 3440 round 3, decision records-index-at-merge)",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L420",
+  "src": "old",
+  "text": "- ci-secondary-limit-unmeasured: GitHub's per-minute REST cap shared by several sessions' watchers is unmeasured; merge waits 60/300/900 s on it (merge/merge.py). Decision: ci-wait-reads-run-status (CI waits read the run status) Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L423",
+  "src": "old",
+  "text": "- merge-wait-poll-rate-unmeasured: a merge wait reads checks and runs every 30 s, about 6 calls a minute, unmeasured on a real run (merge/merge.py). Decision: ci-wait-reads-run-status Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L451",
+  "src": "old",
+  "text": "- claude-md-flag-unenforced: the bold rule-file flag in the Done line is not enforced; a crash between merge and print loses it; a gh pr merge or web merge is not flagged (merge/merge.py). Decision: claude-md-change-is-flagged (a CLAUDE.md change is flagged) Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

@@ -1,0 +1,7 @@
+[
+ {"id":"record-tool-current-head-only","final":"keep","reason":"Overturned: merge.py still stops when live head differs from the record SHA; older_start_record covers only fix-check starts. Note's exact claim not shown gone."},
+ {"id":"records-page-first-parent-case","final":"delete","reason":"Verified: tests/guard/s16689-records-page.py ~926 records_refuse(REC_NOORIGIN_LANE) pins the failed first-parent read; mutate_guard.py 3793 mutant covers it."},
+ {"id":"red-job-not-in-glossary","final":"keep","reason":"GLOSSARY.md on main has no 'red job' row; line 89 'red run' is the test-author proof, as the note says."},
+ {"id":"red-run-add-copies-links","final":"keep","reason":"bin/red-run line 106 shutil.copytree(src, dest, dirs_exist_ok=True), no symlinks=True; still follows links."},
+ {"id":"record-model-from-report","final":"keep","reason":"merge.py --round takes MODEL as typed; agent-model-cap.md line 122 only checks agent files, not the review log against the report header."}
+]

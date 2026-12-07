@@ -1,0 +1,5 @@
+[
+ {"id":"export-scan-limit-5","final":"keep","reason":"Re-ran main's kinds_in: secret= and clientSecret=automations_v3_review return credential-name; false alarm persists."},
+ {"id":"export-scan-limit-8","final":"keep","reason":"Re-ran main's kinds_in: password=!0 returns []; still passes."},
+ {"id":"L1348","final":"keep","reason":"Main test_export_page.py assert_refused (line 985) checks verdict and exit code only, not kind; Until 2026-11-21 passed."}
+]

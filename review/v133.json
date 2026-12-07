@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L1869",
+  "verdict": "keep",
+  "evidence": "Degen-repo incident; no path on main to check. docs/decisions/refusals-reach-the-owner.md and docs/concepts/guard-overrides.md still carry the decision; note says Fix: none."
+ },
+ {
+  "id": "L421",
+  "verdict": "keep",
+  "evidence": "hooks/guard_stream.py waiter_verdict still allows gh pr checks --watch under run_in_background; refuses only gh run watch (decision ci-wait-reads-run-status). Cost still unmeasured."
+ },
+ {
+  "id": "ci-checkout-cut-prose-uncited",
+  "verdict": "keep",
+  "evidence": "docs/decisions/ci-checkout-cut.md line 11 still says the saving after the cut is unmeasured; the note file docs/notes/ci-checkout-cut-prose-uncited.md is on main."
+ },
+ {
+  "id": "ci-hygiene-gh-pr-ready-cloud",
+  "verdict": "keep",
+  "evidence": "skills/ci-hygiene/snippets.md lines 198 and 260 still say bare gh pr ready, no cloud/update_pull_request mention (SKILL.md lines 180/203 were fixed, snippets not)."
+ },
+ {
+  "id": "L1232",
+  "verdict": "keep",
+  "evidence": "skills/ci-hygiene/SKILL.md line 222 still says 'with no env override'; .github/workflows/checks.yml sets GUARD_SHARD env (lines 1831, 3117) on guard shards."
+ },
+ {
+  "id": "L2112",
+  "verdict": "delete",
+  "evidence": "bin/ci-job preamble_marked (line 1658) returns None when the line before the suite ends in && (before[-1].endswith(('\\','&&','|'))), so no marker is joined; the described bug is fixed."
+ },
+ {
+  "id": "ci-job-cr-no-posix-case",
+  "verdict": "keep",
+  "evidence": "bin/ci-job could_not_start (line 603) still strips \r? with the 'ends CRLF on Windows' comment; I found no test fixture writing CRLF into a stub log; debt ci-job-no-windows-ci still in docs/debts/no..."
+ },
+ {
+  "id": "L872",
+  "verdict": "keep",
+  "evidence": "bin/ci-job runs each step with cwd=top (line 1241 Popen cwd=os.path.join(top,cwd) or top), the working tree; no clean copy of the head is made."
+ },
+ {
+  "id": "ci-job-foreign-job-two-lines",
+  "verdict": "unsure",
+  "evidence": "bin/ci-job line 2029 excludes FOREIGN steps from tell_owed, which suggests one line per step, but I could not run a probe to prove it; the note itself says not probed."
+ },
+ {
+  "id": "ci-job-hang-reads-log-fail",
+  "verdict": "keep",
+  "evidence": "bin/ci-job lines 1276-1290: dead verdict is FAIL only if rc and (errored or install or not preamble_ran), else unknown; hang line read at 1268 (HANG_EXIT 124); matches the note."
+ },
+ {
+  "id": "L869",
+  "verdict": "keep",
+  "evidence": "bin/ci-job has no KeyboardInterrupt or signal handling (grep found none); steps run via verdict Popen at line ~1241, so Ctrl-C leaves verdict running as described."
+ },
+ {
+  "id": "L1386",
+  "verdict": "keep",
+  "evidence": "bin/ci-job LINT_CMD (line 457) lists only python3 lint/actions, bin/ste-changed and pinned pipx run; no make step is run under --lint. The degen 1-of-11 figure is unchecked."
+ }
+]

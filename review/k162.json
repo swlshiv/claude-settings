@@ -1,0 +1,6 @@
+[
+ {"id":"ledger-draft-age-resets","final":"delete","reason":"pr-ledger.md:119 records 38a: a draft with no hold label shows no red; merge.py:7996 PR_STATE_AGE_HOURS limits only batch acts, draft act 'lane round 1' has none."},
+ {"id":"L165","final":"keep","reason":"merge.py:562 SETTLE_SECONDS=30 still the single settle read; note's claim holds."},
+ {"id":"L989","final":"keep","reason":"guard_simulator.py:224-226 returns when sim_read_devices() is None, so cap and reuse rules fail open; holds."},
+ {"id":"ledger-invalid-key-untested","final":"keep","reason":"test_lost_work.py:907-910 invalid-key case calls reviewed_block only; no invalid key in the --ledger tests (grep finds one site)."}
+]

@@ -1,0 +1,62 @@
+[
+ {
+  "id": "mutate-env-function-families",
+  "verdict": "keep",
+  "evidence": "hooks/mutate_guard.py GUARD_MODULE_FAMILIES row for guard_env.py is still [\"env\",\"git-env\"] (~l.4216); no measurement of the families guard_env.py calls found on main."
+ },
+ {
+  "id": "mutate-merge-substring-anchor",
+  "verdict": "keep",
+  "evidence": "hooks/mutate_guard.py main(): non-guard targets check only `elif old not in sources[target]` (~l.5875) and apply replace(old,new,1); no uniqueness or substring report for merge target."
+ },
+ {
+  "id": "mutation-budget-600-measure",
+  "verdict": "delete-obsolete",
+  "evidence": "Landed: docs/decisions/mutation-ci-report-and-replay.md l.45 has budget 1800 s, the 905 s measure table; hooks/mutate_guard.py l.5561 timeout=3600; commit c5526fb438."
+ },
+ {
+  "id": "mutation-lint-unknown-unliftable",
+  "verdict": "delete-obsolete",
+  "evidence": "merge/merge.py lane_lint ~l.5065: mutation run also fires when `liftable and unknown_ok.strip()`, and ~l.5120 returns 0 on a lifted unknown with mutate shown; claim 'no case lifts' is false."
+ },
+ {
+  "id": "L800",
+  "verdict": "delete-obsolete",
+  "evidence": "settings.json l.4 CLAUDE_CODE_SUBAGENT_MODEL=sonnet; hooks/guard.py opus_without_grant l.2815 refuses opus spawns; docs/decisions/agent-model-cap.md enforces the all-roles table. Fix landed."
+ },
+ {
+  "id": "narrow-breaks-not-on-main",
+  "verdict": "unsure",
+  "evidence": "Cannot check: #2347/#2982 state needs gh (none merged on main by git log --grep); step page-narrow-word-breaks exists nowhere on main; which page the note means is unclear."
+ },
+ {
+  "id": "narrow-ci-file-scope-refuted",
+  "verdict": "keep",
+  "evidence": ".github/scripts/ci-scope.sh l.75: an edit to checks.yml/ci-scope.sh still turns on $ALL; push-run CI-file scope not narrowed, so refuted-proposal record stands (n=60 itself unmeasured here)."
+ },
+ {
+  "id": "narrow-draft-2982-handed",
+  "verdict": "unsure",
+  "evidence": "Handoff status line; step names page-narrow-overflow-rest and page-narrow-breaks-cases not on main, #2982 not merged per git log; PR state needs gh, which the brief does not allow."
+ },
+ {
+  "id": "L195",
+  "verdict": "keep",
+  "evidence": "README.md l.409-413 tells a repo to raise MAX_SUBAGENT_SPAWN_DEPTH and record the risk itself; only hooks/test_wrappers.py l.1269 pins this repo's value to 1; no check prompts a risk record elsewhere."
+ },
+ {
+  "id": "own-session-tags-replay",
+  "verdict": "unsure",
+  "evidence": "hooks/own_session.py on main has no `applied` parameter; _scan only flags tagged_after, and precompact_handoff.py owner_waits_scan replays in result order. Cannot map the claim to main code."
+ },
+ {
+  "id": "L977",
+  "verdict": "keep",
+  "evidence": "lint/layout.py artifact_id (l.289) compares only the last path segment across /artifact/ and /code/artifact/ forms; no measure of differing ids on main, so unmeasured stands."
+ },
+ {
+  "id": "L785",
+  "verdict": "keep",
+  "evidence": "hooks/feedback_guard.py _proves l.1002 calls lint/_transcript.py writes_n -> _has_n, which needs a key n == n; a write or a status close carrying no n still proves no send."
+ }
+]

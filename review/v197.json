@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L791",
+  "verdict": "keep",
+  "evidence": "skills/roadmap/build.py has no completeness field for the sessions copy; SKILL.md:101 still says every page; hooks/session-tiers decision notes has_more chain only for guard."
+ },
+ {
+  "id": "L1644",
+  "verdict": "keep",
+  "evidence": "lint/stale_cites.py:1537 (judge) prints STALE009 unknown for foreign cites; lint/test_stale_cites.py ForeignFileTests:1525 covers STALE002 only, no decision-claim case."
+ },
+ {
+  "id": "stamp-docstring-handoff",
+  "verdict": "keep",
+  "evidence": "hooks/guard_handoff.py:63 docstring says the handoff itself is no evidence; hooks/precompact_handoff.py backed_premises:1200 skips only a Read of it."
+ },
+ {
+  "id": "L511",
+  "verdict": "unsure",
+  "evidence": "hooks/guard_shared_tree.py STASH_TREE_ACTIONS refuses push/save, but the harness reminder text is outside the repo, so the first half could not be checked."
+ },
+ {
+  "id": "L1485",
+  "verdict": "keep",
+  "evidence": "No pruning of per-session state/ files found in janitor/session_end_sweep.py or janitor/*.py; hooks/shared_names.py:280 still writes state/route-flags/<id>.json."
+ },
+ {
+  "id": "L751",
+  "verdict": "keep",
+  "evidence": "bin/ste-changed find_root: except ImportError sets pointed='' then exits 'no checkout found' (lines 41-47); the missing-module cause is still hidden."
+ },
+ {
+  "id": "L1075",
+  "verdict": "keep",
+  "evidence": "bin/ste-changed:108-112 prints 'shallow clone' whenever branch_is_ancestor is None; hooks/git_reads.py:648-664 returns None for a failed run too, not only shallow."
+ },
+ {
+  "id": "L506",
+  "verdict": "keep",
+  "evidence": "lint/ste_lint.py:513 gloss collapse exists; lint/test_report_guard.py DecisionGlossCollapseTests (5010+) has no inline-code title case."
+ },
+ {
+  "id": "ste-lint-import-dir-unpinned",
+  "verdict": "keep",
+  "evidence": "actions/ste-lint/run.sh:190-208 writes ste_emit.py into EMIT_DIR on PYTHONPATH; test_action.py:1264 plants files in the linted repo, none asserts EMIT_DIR contents."
+ },
+ {
+  "id": "ste-lint-no-mac-ci-run",
+  "verdict": "keep",
+  "evidence": ".github/workflows/checks.yml:526 runs ste-lint/test_action.py only in the ubuntu checks job; macOS jobs (shell-macos, checks-macos) do not call it; run.sh:18 has the bash 3.2 check."
+ },
+ {
+  "id": "ste-lint-unset-case-comment",
+  "verdict": "keep",
+  "evidence": "actions/ste-lint/test_action.py:2011-2013 comment still says the SCOPE-unset case runs on macOS; checks.yml runs the suite only on ubuntu."
+ },
+ {
+  "id": "ste-on-object-commits",
+  "verdict": "keep",
+  "evidence": "No guard or githook on main reads commit-tree/hash-object commits (githooks/, hooks/guard*.py grep); docs/notes/ste-on-object-commits.md still holds the note."
+ }
+]

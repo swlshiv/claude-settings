@@ -1,0 +1,14 @@
+[
+ {"id":"protected-path-slash-spelling","verdict":"keep","evidence":"hooks/guard_frozen.py _protected_why: norm (guard_core.py) only swaps backslashes; strip('/') leaves 'sub//deep'. docs/decisions/protected-path.md says one bad entry drops the list."},
+ {"id":"L1507","verdict":"keep","evidence":"lint/prove_route_judge.py score(): rate is alarms/len(holds) formatted '0.0%' whenever holds is non-empty, printed beside unknown count. No change."},
+ {"id":"L1506","verdict":"keep","evidence":"lint/prove_route_judge.py score(): scored keeps only labels in HOLDS+FLAGGED; others only add to skipped, never refused."},
+ {"id":"L1509","verdict":"keep","evidence":"lint/prove_route_judge.py judge_group(): readable_verdicts None returns error only if one exists; group path not named in output line; unknown stays a bare count."},
+ {"id":"L1508","verdict":"keep","evidence":"lint/prove_route_judge.py score(): first_error = first_error or error, one text printed for the whole unknown count."},
+ {"id":"L1512","verdict":"keep","evidence":"merge/merge.py prose_judge_prompt and hooks/decision_watch.py invoke_model: prompt has no no-tools wording (only --tools '' flag). No candidate step found on main. Until 2026-11-26 passed."},
+ {"id":"L371","verdict":"keep","evidence":"hooks/test_install_src.sh lines ~160-175: SYMLINK_CAPABLE probe unchanged; Windows-run proof still needed. Cannot show a privileged run exists."},
+ {"id":"L2066","verdict":"keep","evidence":"lint/test_push_skip.py:1081 pins push-skip job's own steps only; no test asserts a ready batch-* PR runs every step a push runs (searched lint/, hooks/, .github/)."},
+ {"id":"qform-wrapper-flags-deferred","verdict":"keep","evidence":"docs/notes/qform-wrapper-flags-deferred.md exists on main; grep for qform-wrapper on main finds only this note, no landing of the deferred carry."},
+ {"id":"rebuild-lane-cites-code","verdict":"unsure","evidence":"docs/notes/rebuild-lane-cites-code.md is only a lane-start log with a session id; no commit or record on main shows whether the lane landed or ended."},
+ {"id":"rebuild-lane-provenance","verdict":"unsure","evidence":"docs/notes/rebuild-lane-provenance.md is only a lane-start log; git log -S finds only the outbox drain commit 31a587ed8f; outcome of the lane unknown."},
+ {"id":"rebuild-lane-spawn-model","verdict":"unsure","evidence":"docs/notes/rebuild-lane-spawn-model.md is only a lane-start log; no main record shows the lane outcome; cannot judge moot."}
+]

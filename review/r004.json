@@ -1,0 +1,143 @@
+[
+ {
+  "id": "L578",
+  "src": "old",
+  "text": "- pointer-windows-eol-step-cap-unmeasured: the 3 min cap on the pointer-windows step \"Install bin eol test, Windows PowerShell 5.1\" has no measured step time; decision ci-job-caps (CI job caps) measures whole jobs only (.github/workflows/checks.yml). Unmeasured: no CI step read was made. Decision: ci-job-caps Fix: none \u2014 needs a Windows run. Until: 2026-11-24",
+  "paths_on_main": [
+   ".github/workflows/checks.yml"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "checks-hooks-lint-prose",
+  "src": "note",
+  "text": "- checks-hooks-lint-prose: Nit. Found by the round 3 reviewer (claude-sonnet-5-5) on PR #3678 (skip suites on record-only changes), reviewed head b6f638a22e. The lines `.github/workflows/checks.yml:776` and `:1002`, and `docs/decisions/push-skip-on-proven-tree.md:42`, say that checks-hooks and checks-rest start \"to read the lints\". On a record-folder delta, checks-hooks runs no step, because every step carries the clause. checks-rest runs only the Map check. Decision: push-skip-on-proven-tree (a push to main skips its checks when a passing PR run proved its tree). Seen: 2026-11-19 x1",
+  "paths_on_main": [
+   ".github/workflows/checks.yml",
+   "docs/decisions/push-skip-on-proven-tree.md"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "ci-wake-arm-rows-widen-mac",
+  "src": "note",
+  "text": "- ci-wake-arm-rows-widen-mac: The three rows for stall_watch's ps readers in MACOS_REACH (hooks/test_guard.py around :496-498) name the merge family. So every merge case joins the macOS slice that the step \"Guard fixture suite (macOS slice)\" runs (.github/workflows/checks.yml). The rows are picked by hand, as the old-notes line mac-slice-reach-unmeasured says. Counts not re-counted when filed: 915 merge cases are tagged, and 715 of them are new to the slice (1104 tagged before, 1819 after). The cost on the macOS job is unmeasured. The comment around :493-495 says no guard case calls these readers, so the new cases add run time and reach none of the three arms. Harm: more macOS run time, with no added proof for those arms. A narrower family or session test would keep the slice small. The arm check around :586-588 needs only one matching case or log check per row. Read from code. Seen: 2026-12-06 x1",
+  "paths_on_main": [
+   ".github/workflows/checks.yml",
+   "hooks/test_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "fixture-suite-no-if-every-run",
+  "src": "note",
+  "text": "- fixture-suite-no-if-every-run: PR #3769 (pins the guard-set list check to job checks), review finding F4. At PR #3769's head (784253eb78), the step Guard-set list fixture suite (.github/workflows/checks.yml, lines 643-644) has no if:. It runs on every checks run, docs-only PRs included, unless the records-only shortcut in ci-scope.sh skips the job. The review gives 8.8 s per run; not re-measured here. Some neighbour fixture suites also have no if: (Layout at line 516, Debt retire at line 601, Comment narration at line 626), while the Guard-set lists step at line 647 has one for code changes. Seen: 2026-11-21 x1",
+  "paths_on_main": [
+   ".github/workflows/checks.yml"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "guard-beat-suite-ci-time",
+  "src": "note",
+  "text": "- guard-beat-suite-ci-time: A local run of hooks/test_guard_beat.py took 744 s on PR 4069 (reap hardening). The CI step Guard progress beat suite (.github/workflows/checks.yml) has an 8-minute cap. Its 10 measured CI runs took 188-306 s. The new hangup cases add about 80-90 s. Watch the beat step's time on CI. Seen: 2026-11-29 x1",
+  "paths_on_main": [
+   ".github/workflows/checks.yml",
+   "hooks/test_guard_beat.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "hang-wrap-bare-exit-124",
+  "src": "note",
+  "text": "- hang-wrap-bare-exit-124: In `.github/workflows/lane-touched-tests.yml`, each leg prints HANG when a wrapped file exits 124, but bin/verdict prints FAIL rc=124 when the file itself exits 124 with no hang. The leg stays red either way. No case runs a bare file to its own exit 124, so the `[ -n \"$wrapped\" ]` test on that branch is unpinned (PR 4306, the hang-stop wrap, review finding F4). Seen: 2026-12-04 x1",
+  "paths_on_main": [
+   ".github/workflows/lane-touched-tests.yml"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "hang-wrap-empty-skip-unpinned",
+  "src": "note",
+  "text": "- hang-wrap-empty-skip-unpinned: Each leg of `.github/workflows/lane-touched-tests.yml` fails its step when HANG_DEFAULT_SKIP, read from bin/ci-job, comes back empty, since an empty skip would match every path and run every file bare. No test makes that read empty and expects the red, so the guard line is unpinned (PR 4306, the hang-stop wrap). Seen: 2026-12-04 x1",
+  "paths_on_main": [
+   ".github/workflows/lane-touched-tests.yml"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "mutate-shared-no-windows-job",
+  "src": "note",
+  "text": "- mutate-shared-no-windows-job: From PR 4371 (short Windows mutation names), round 1 and round 2 reviews. `hooks/test_mutate_shared.py` runs in `.github/workflows/checks.yml` only on ubuntu-latest (job `checks-rest`, :1354; step at :1388-1390). That run covers the Windows cap of `safe_name` only under a mock of `os.name` (`SafeNameTests`), so it builds no real Windows path past 259 characters. `.github/workflows/lane-touched-tests.yml` runs the file on Windows only on a draft whose change selects it, and it skips a ready PR. Fix: add a standing Windows run of the case. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   ".github/workflows/checks.yml",
+   ".github/workflows/lane-touched-tests.yml",
+   "hooks/test_mutate_shared.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "pointer-windows-5s-pin-flake",
+  "src": "note",
+  "text": "- pointer-windows-5s-pin-flake: install-no-gap.test.ps1 (line 929 on main) pins \"every mixed-id window clears within 5 s\", and the pointer-windows job (.github/workflows/checks.yml, about line 1828) flaked on it in Nov 24 runs (reported 04:41-04:59 CST). Measure before changing the pin. Seen: 2026-11-24 x1",
+  "paths_on_main": [
+   ".github/workflows/checks.yml"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "stale-merge-ref-ready-red",
+  "src": "note",
+  "text": "- stale-merge-ref-ready-red: What: a ready run can test a merge ref on a base older than main (a revert and two merges behind), so it goes red on text main already fixed. Seen on #3341's ready run 43771227899: merge ref \"Merge ec3aa9a22 into 685fa1631\", while main was 0b4244712; red on checks-windows-merge and all-jobs-passed (the two reverted #3542 `merge --ready` allow rules); runner 10 set it back to draft at 17:41. Where: hooks/guard.py:6915-6916 (an MCP ready mark goes to a records-page check only), .github/workflows/checks.yml:61 and :84 (checkout with no ref input), merge/merge.py (reads no refs/pull/N/merge); read by agent, not run. Decision: none found (git-never-merge-failing-ci is the nearest rule); read by agent, not run. Retire: a mark-time check that the PR's merge ref first parent is main's head. Follow-up (owner 18:18 CST, relayed: a PR for this already exists): Read-only search result (agent, 18:4x CST Nov 15, relayed by the coordinator; code read by agent, not run): not covered as a check. Partly: #3440 (merged 2907012f4a; `merge --ready` pushes main into a head lacking its tip; misses the MCP ready mark and a main move during the run) and #3552 (open draft; lane lint pushes main into a lane head on PASS; lint only). Not: #3156, #3420, #3346, #3535, #3520, #3299, #3019. Code read: hooks/guard.py:6915-6916 sends an MCP ready mark to a records-page check only; .github/workflows/checks.yml:61,84 checks out with no ref input; merge/merge.py reads no refs/pull/N/merge. Unknown: how #3341 was marked ready. Home to extend: #3552 plus a mark-time check. Ruling own-search-before-spawn.",
+  "paths_on_main": [
+   ".github/workflows/checks.yml",
+   "hooks/guard.py",
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "touched-cap-report-guard-set",
+  "src": "note",
+  "text": "- touched-cap-report-guard-set: the `run` job of .github/workflows/lane-touched-tests.yml ended two Windows jobs at its 30 min cap with no failed test (runs 46824444982 and 46828454697, pull request 4145). Each was cut inside a test file that was not past its usual time: run 46824444982 in lint/test_report_guard.py, 266 s in, where the other run took 286 s in full; run 46828454697 in lint/test_report_guard_remedy.py, 39 s in, 144 s whole (local). The set is that pull request's touched set: hooks/_nowindow.py, lint/report_guard.py, merge/merge.py, bin/ste-changed and lint/test_report_guard_review.py changed. The selector picked 20 files at 92a3231c29 and 22 at a10a0904b2. Run 46828454697 (92a3231c29) spent the full 30 min in CI and finished 15 of the 20 files (the 16th was entered and cut). Per-file CI seconds: hooks/test_session_start.py about 500, hooks/test_wrappers.py about 460, lint/test_report_guard.py about 280, hooks/test_feedback_inbox.py 193, lint/test_report_guard_cannot.py 134. The rest, timed locally on Windows (local Windows time, not CI): lint/test_report_guard_remedy.py 144 s (105 s after the cut), lint/test_report_guard_route.py 27, lint/test_report_guard_stamped.py 19, lint/test_verdict.py 263, merge/test_launch.py 153. The five files after the cut took about 567 s when timed locally (local Windows time, not CI). Run 46860352719 (head 17ae500e43, PR 4145's whole touched set) took 31.7 min green on Windows and 18.1 min on macOS. The cap is 60, provisional, and 31.7 min is 53% of it. The label drops after 5 green runs under the 60 min cap (How to measure again, rule 6, decision ci-job-caps). Seen: 2026-12-02 x1",
+  "paths_on_main": [
+   ".github/workflows/lane-touched-tests.yml",
+   "hooks/_nowindow.py",
+   "hooks/test_feedback_inbox.py",
+   "hooks/test_session_start.py",
+   "hooks/test_wrappers.py",
+   "lint/report_guard.py",
+   "lint/test_report_guard.py",
+   "lint/test_report_guard_cannot.py",
+   "lint/test_report_guard_remedy.py",
+   "lint/test_report_guard_review.py",
+   "lint/test_report_guard_route.py",
+   "lint/test_report_guard_stamped.py",
+   "lint/test_verdict.py",
+   "merge/merge.py",
+   "merge/test_launch.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "touched-env-export-unpinned",
+  "src": "note",
+  "text": "- touched-env-export-unpinned: From PR 4344. The step \"Export the entry's env\" in `.github/workflows/lane-touched-tests.yml` (lines 259 to 271) exports only the name `GUARD_SHARD`, with a value `i/n`, and refuses other names and values with exit 1. No test pins that allow pattern, `^[0-9]+/[0-9]+$`, or those refusals. The lint tests read the selector's entries, not this step. Input: an entry env with a second name, or the value `1/4;x`. Harm: a later edit could loosen the pattern or drop the name check, and no test would go red. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   ".github/workflows/lane-touched-tests.yml"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ }
+]

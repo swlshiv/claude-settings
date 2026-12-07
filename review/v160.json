@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L1969",
+  "verdict": "keep",
+  "evidence": "merge/merge.py mutate_report_counts: `re.search(r\"^(\\d+) of \\d+ mutations killed\"...)` reads only the first tally line; no loop over all lines. Still true."
+ },
+ {
+  "id": "lane-lint-guessed-pr",
+  "verdict": "keep",
+  "evidence": "merge/merge.py lane_lint/host.pr(n): no check that the PR head branch is the caller's; lane_head_and_base has none either. Guard idea still unbuilt, still read-only."
+ },
+ {
+  "id": "L2219",
+  "verdict": "keep",
+  "evidence": "merge/merge.py lane_lint: ci_job_run passes `--base origin/{base}` after cross_measure fetched, while commit-tree first parent is merged[1]. Gap still there."
+ },
+ {
+  "id": "lane-lint-main-push-no-rollup",
+  "verdict": "delete-obsolete",
+  "evidence": "merge/merge.py lane_lint: 'A PASS pushes no merge of the base into the branch' (owner Nov 28); 'nothing is pushed in any case'. The push it describes is gone."
+ },
+ {
+  "id": "L2218",
+  "verdict": "keep",
+  "evidence": "merge/merge.py lane_lint commit-tree `-p merged[1] -p head`: no equal-parent guard; head==base tip gives duplicate parents, checkout fails to UnknownStop (fails closed)."
+ },
+ {
+  "id": "L1970",
+  "verdict": "keep",
+  "evidence": "merge/merge.py lane_lint: `raise Stop(... FAILs: the diff touches a mutation test file ...)` after finally, not LintFail. Still Stop."
+ },
+ {
+  "id": "L1971",
+  "verdict": "unsure",
+  "evidence": "merge.py mutate_run_check now uses sh(tree=True) and janitor RUN_FOLDER sweeps mutate_guard_ folders; checks.yml shard caps 60 min. Could not read the suite's own cap or a lane-cap folder delete."
+ },
+ {
+  "id": "lane-lint-passed-red-tests",
+  "verdict": "unsure",
+  "evidence": "Names PR 2112 and no mechanism; no record on main explains the miss, and I cannot read that PR. Lint since gained touched tests and ci-job lint, so current effect unknown."
+ },
+ {
+  "id": "lane-lint-push-owner-unchecked",
+  "verdict": "delete-obsolete",
+  "evidence": "merge/merge.py lane_lint: `held = ancestor(root, head, \"HEAD\")` now only sets main_in_skip text; nothing is pushed. The 'wrong PR number pushes nothing' comment is gone too."
+ },
+ {
+  "id": "lane-lint-restart-20-40",
+  "verdict": "delete-obsolete",
+  "evidence": "One-time Nov 13 session status. The work landed: commits ecb3feefff (lint ends its whole tree on timeout) and 5360458dae (lane lint with no timeout) are on main."
+ },
+ {
+  "id": "lane-lint-too-complex-fa",
+  "verdict": "keep",
+  "evidence": "hooks/probe.py docstring still treats a harness refusal 'too complex' as a known event; no fix on main for isolated-session lane lint. Sibling note probe-py-too-complex exists."
+ },
+ {
+  "id": "lane-lint-wake-any-os",
+  "verdict": "keep",
+  "evidence": "hooks/ci_wake.py first_failed_job covers any job (wake done), but no workflow cancels on first failed job: checks.yml steps use !cancelled(). The cancel half is unbuilt."
+ }
+]

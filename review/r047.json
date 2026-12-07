@@ -1,0 +1,126 @@
+[
+ {
+  "id": "archive-ref-prefix-copy",
+  "src": "note",
+  "text": "- archive-ref-prefix-copy: From PR 4281. `ARCHIVE_REF_PREFIX` in hooks/ruling_home.py repeats `ARCHIVE_PREFIX` of hooks/guard_push_delete.py. The two are not imported, and no test pins them equal. Seen: 2026-12-04 x1",
+  "paths_on_main": [
+   "hooks/guard_push_delete.py",
+   "hooks/ruling_home.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "colon-less-push-extra-git-read",
+  "src": "note",
+  "text": "- colon-less-push-extra-git-read: the clause `or (current() is not None and source == current())` in hooks/guard_push_delete.py changes no verdict and costs one git read (symbolic-ref) per colon-less push. The push cost table in tests/guard/s13406-merge.py pins that read. Seen: 2026-11-23 x1",
+  "paths_on_main": [
+   "hooks/guard_push_delete.py",
+   "tests/guard/s13406-merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "fixed-number-accumulator-starts",
+  "src": "note",
+  "text": "- fixed-number-accumulator-starts: The scan flags accumulator starts, such as `total_bytes = 0` and `lines = 0`. Three of 21 existing non-constant hits are this kind: hooks/guard_rm_var.py:179, lint/guard_log_report.py:229 and merge/combine_train.py:252. The `time-pinned-ok:` marker clears each. Seen: 2026-12-02 x1",
+  "paths_on_main": [
+   "hooks/guard_rm_var.py",
+   "lint/guard_log_report.py",
+   "merge/combine_train.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1136",
+  "src": "old",
+  "text": "- checkout-f-cluster: `git checkout -fb x` passes while `git switch -fc x` is read as a force; checkout reads -f exactly and switch reads clusters (hooks/guard_shared_tree.py). Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [
+   "hooks/guard_shared_tree.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1137",
+  "src": "old",
+  "text": "- switch-clean-cluster-false-alarm: `git switch -Cf x` asks or denies, and `git clean -fdn` or `-nfd` in a lost primary is refused, though a dry run deletes nothing (hooks/guard_shared_tree.py).",
+  "paths_on_main": [
+   "hooks/guard_shared_tree.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1387",
+  "src": "old",
+  "text": "- shared-tree-scratch-repo-false-alarm: the shared-tree guard (hooks/guard_shared_tree.py) refused `git reset --hard` and `git reset --merge` in a throwaway repo that this session created under its scratchpad. The refusal came after a `cd` into that repo, in one Bash call. The repo is no shared tree. Seen 2026-11-04 07:59 CST, lane guard-reset-merge-keep. Decision: agent-worktree-discard-is-noted. Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [
+   "hooks/guard_shared_tree.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1388",
+  "src": "old",
+  "text": "- shared-tree-script-file-unread: the same reset commands, written into a script file and run as `bash <file>`, passed the shared-tree guard (hooks/guard_shared_tree.py) unread. Seen 2026-11-04 07:59 CST, lane guard-reset-merge-keep. Decision: agent-worktree-discard-is-noted. Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [
+   "hooks/guard_shared_tree.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1708",
+  "src": "old",
+  "text": "- checkout-glob-pathspec-variable-operands: a `git checkout` operand that is a glob (`tools/*`), pathspec magic (`:/Makefile`) or a variable (`$f`) discards a dirty file and passes, on main and in `lone_operand_is_dirty_file` (hooks/guard_shared_tree.py). Fix: none \u2014 Claude does not write glob, pathspec-magic or variable operands to git checkout in normal work. Until: 2026-11-21. Decision: agent-worktree-discard-is-noted.",
+  "paths_on_main": [
+   "hooks/guard_shared_tree.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1862",
+  "src": "old",
+  "text": "- stash-option-before-action-word: `stash_action` reads option-before-action shapes, such as `git stash -u create` or `-u list`, as the action word. Git may run them as a push with that word as a pathspec (from reading builtin/stash.c, not run). Harm needs a changed file named after the word and a reversed option order (hooks/guard_shared_tree.py `stash_action`). Decision: stash-stack-is-a-shared-subject (the stash stack is a shared subject)",
+  "paths_on_main": [
+   "hooks/guard_shared_tree.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1864",
+  "src": "old",
+  "text": "- stash-export-print-unmeasured: `git stash export --print` (git 2.51+) probably writes only objects, as create does, and is still refused (hooks/guard_shared_tree.py). Unmeasured. Decision: stash-stack-is-a-shared-subject (the stash stack is a shared subject)",
+  "paths_on_main": [
+   "hooks/guard_shared_tree.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L322",
+  "src": "old",
+  "text": "- stash-all-ignored-tree-passes: git stash -a over a tree of only ignored files passes the guard (hooks/guard_shared_tree.py _tree_subject) Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [
+   "hooks/guard_shared_tree.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L323",
+  "src": "old",
+  "text": "- stash-allow-any-linked-worktree: the allow passes any linked worktree, not only the caller's own (hooks/guard_shared_tree.py) Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [
+   "hooks/guard_shared_tree.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

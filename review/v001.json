@@ -1,0 +1,14 @@
+[
+ {"id":"L1252","verdict":"keep","evidence":"ci-scope.sh line 130 arm `actions/playwright-setup/*|.github/shoot/*` sets code shoot checks_guard with no .md carve-out; only line 129 playwright-setup/*.md has one. .github/shoot has 2 non-md files."},
+ {"id":"L1632","verdict":"keep","evidence":".github/scripts/mod-tests.sh skill_files lists only cjs/mjs/js names; ls-tree of main shows no .test.ts/.mts/.cts file (only fixture .spec.ts). Still unlisted, still harmless."},
+ {"id":"L1784","verdict":"delete-obsolete","evidence":"touched-tests.py candidates now maps x.ps1 to x.test.ps1 and x-*.test.ps1, and x.sh to test_x.sh AND x.test.sh; install.test.ps1 and tools/mem-monitor.test.ps1 exist on main."},
+ {"id":"L1785","verdict":"delete-obsolete","evidence":"touched-tests.py candidates: a mods/<mod>/ source path now selects every .test.mjs/.test.js and MOD_CHECK under that mod folder, so no mods source maps to no test."},
+ {"id":"L1786","verdict":"delete-obsolete","evidence":"touched-tests.py one_line_scalar handles a quoted scalar followed by whitespace and a # comment (returns the quoted text), so `runs-on: \"windows-latest\" # c` reads as a runner."},
+ {"id":"L1787","verdict":"keep","evidence":"ci_jobs now fails loud on a flow-style step (not 'no CI job runs it'), but name_match's lookbehind still rejects a backslash path outside powershell/pwsh steps, so that half holds."},
+ {"id":"L1794","verdict":"keep","evidence":"touched-tests.py line_command still fail()s on a chain before the path or a non-interpreter first word; /bin/bash part is fixed (INTERPRETER_DIRS), comment/echo/quote part remains."},
+ {"id":"L1795","verdict":"keep","evidence":"touched-tests.py ci_jobs converts backslashes only when step shell is in POWERSHELLS; name_match lookbehind excludes backslash, so a default/cmd Windows step naming a backslash path is unmatched."},
+ {"id":"L1796","verdict":"keep","evidence":"touched-tests.py line_command returns only the interpreter word (or 'node --test'), dropping flags such as -File; INTERPRETERS has no flag handling."},
+ {"id":"L2032","verdict":"keep","evidence":"merge/merge.py line 4708: TOUCHED_SELECTOR = \".github/scripts/touched-tests.py\" is the lint worktree's own selector, so the head's rules choose its tests."},
+ {"id":"L2063","verdict":"keep","evidence":"touched-tests.py:145 MACOS_WORDS = darwin|macos|launchd|xcrun, no uname; lint/test_touched_tests.py:604 comment still lists `uname -s`, fixture line 622 also holds Darwin."},
+ {"id":"L544","verdict":"keep","evidence":"install.ps1 land_guard_set globs flat \"$1\"/guard_*.py; test_install_src.sh uses flat hooks/guard_*.py; ci-scope.sh line 82 hooks/guard_*.py. Subfolder guard code still unlanded."}
+]

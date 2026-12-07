@@ -1,0 +1,7 @@
+[
+{"id":"L275","final":"delete","reason":"Re-ran origin/main frozen_shell_hit with abs ~/.claude paths: \"$( echo a > settings.json)\" and CLAUDE.md hit; /tmp control no hit. Gap closed."},
+{"id":"L282","final":"delete","reason":"Re-ran origin/main frozen_shell_hit: (echo a > P) and ( echo a > P ) hit for settings.json, CLAUDE.md, hooks/guard.py; /tmp control no hit. Gap closed."},
+{"id":"L29","final":"keep","reason":"Re-ran origin/main frozen_shell_hit on sed -n 'w settings.json' x: no hit; sed -i control hits. Gap still open."},
+{"id":"L30","final":"keep","reason":"Re-ran origin/main frozen_shell_hit on pytest --basetemp=<frozen>: no hit; sed -i control hits. Gap still open."},
+{"id":"L278","final":"keep","reason":"Re-ran origin/main frozen_shell_hit on git diff --output=<frozen>: no hit; sed -i control hits. Gap still open."}
+]

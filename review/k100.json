@@ -1,0 +1,8 @@
+[
+{"id":"L51","final":"delete","reason":"Confirmed: lint/test_settings_matcher.py script_names regex matches quoted or bare path; decision_watch_stop_rows docstring says so and is used by the test."},
+{"id":"L1788","final":"delete","reason":"Confirmed: test_touched_tests.py covers matrix, list, no runs-on, no jobs, tab indent, missing checks.yml; touched-tests.py:698 'if not jobs' is pinned by a test."},
+{"id":"L887","final":"delete","reason":"Confirmed: every TemporaryDirectory( in lint/test_verdict.py uses dir=RUN_FOLDER; only gettempdir at :987 is a subprocess probe, not a temp dir."},
+{"id":"L755","final":"keep","reason":"Evidence holds: test_shoot.mjs:50 connecting(10000) still a setTimeout wall-clock swap with a comment accepting it."},
+{"id":"L326","final":"keep","reason":"Evidence holds: checks.yml:730 runs test_ste_autofix.py on Linux; test_windows_split.py:201 maps it (LINUX_CODE, None)."},
+{"id":"L1004","final":"keep","reason":"Evidence holds: bin/sim-test stop_child has TERM, 10 s wait, KILL; test_sim_test.sh has no TERM-ignoring child case and no SIM_TEST_WINDOW case."}
+]

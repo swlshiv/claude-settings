@@ -1,0 +1,98 @@
+[
+ {
+  "id": "cull-prs-to-runner-10",
+  "src": "note",
+  "text": "- cull-prs-to-runner-10: Coordinator 20:14 CST Nov 12: the cull lane handed 11 draft PRs to runner 10 (#3028-#3037, #3043); its docs PR follows after #3043 merges.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L522",
+  "src": "old",
+  "text": "- cwd-under-checkout-realpath-error: `sweep._cwd_under_checkout` returns False when realpath raises, which reads as \"no process\" in the worktree and build checks. Decision: build-dirs-reaped-at-agent-end Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L2205",
+  "src": "old",
+  "text": "- daily-job-saving-unmeasured: the daily job's install cost is pinned, but its saving is not measured. So the timer condition of rule `outcomes-mechanize-rules` is not shown. Decision: the-janitor-is-one-machine-wide-sweep.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "daily-sweep-archive-unbounded",
+  "src": "note",
+  "text": "- daily-sweep-archive-unbounded: the daily launchd sweep runs archive with no outside time bound on its push and ls-remote after PR 4191; no session waits on it (ruling r3 keeps no arbitrary limit). Seen: 2026-12-02 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "dead-wait-repoints-11-58",
+  "src": "note",
+  "text": "- dead-wait-repoints-11-58: Dead-wait re-point 11:58 CST Nov 12 (step dead-pr-waits part a; triage Explore Sonnet audit, PR states read through GitHub): batch-push-runs-full-checks: drop the wait on #2551 (closed unmerged); its work landed in #2553 (merged Nov 10). comment-check-scans-shell: drop the wait on #1736 (void); #1834 merged Nov 9. idle-lane-steps-unknown: wait on #2694 (open; carries closed #1846 and #1851) instead of #1846, #1851 and #1889; #1861's \"Merge after: #1851\" also moves to #2694. mixed-merge-resolver: its \"done when #1521 merges\" is met: #1521 merged Nov 9; #1683 and #1675 are void. The live lane checks what is left. pr-backlog-clear: wait on #2674 (open; carries #1768) instead of #1768 (closed unmerged today); #2160 sits on that closed base. record-claim-cites-code: wait on #2687 (open; \"Carried onto main as #2687\") instead of #1893; #2063's \"Merge after: #1893\" also moves to #2687. review-record-parse-warn: #2337, #2219 and #2161 were closed unmerged by the 10:10 CST stale-draft close (branches kept); no carry found; reopen or carry when a lane takes this step. time-from-one-helper: drop the waits: #2153 was replaced by #2258 (merged Nov 10), #2038 merged Nov 10, #2264 merged Nov 11.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L42",
+  "src": "old",
+  "text": "- debt-decision-link-unchecked: no check confirms that a debt's decision still names its finding (docs/debts/, the decisions' safety-hole sections)",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "debt-retire-names-green-suite",
+  "src": "note",
+  "text": "- debt-retire-names-green-suite: The debts `pre-slot-reach-map-in-prose` and `merge-only-no-class-units` name Retire suites that already pass. So a close check cannot show the gap closed. Found in PR 4324 (the Linux draft leg for reached test classes), round 3, finding F4. Seen: 2026-12-05 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "debt-retire-selector-not-small",
+  "src": "note",
+  "text": "- debt-retire-selector-not-small: 12:43 CST Nov 13, lane debt-retire-names-test: PR #3174, head b527ea3eb, lane lint PASS, handed to the batch runner. Selecting the Retire-named test in the touched check is not a small change: a deleted debt file is dropped before the selector reads it (candidates() maps by name; run_touched_tests drops paths not in the tree), so it needs a second Retire reader or an import of check_debt_retire into the stdlib-only selector. Not built. The selector has no \"pin\", so the remedy says touch. Round 3 findings: (1) 86 of 132 current debts name no runnable test in Retire; 25 of 50 debt deletes on main since 2026-10-23 would have been refused; (3) the new decision bullet has no Source line naming its ruling and time.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "degen-702-mac-rerun",
+  "src": "note",
+  "text": "- degen-702-mac-rerun: 18:33 CST Nov 13, runner 11 (18:32): degen #702 Mac leg re-run once on the GitHub-hosted runner, run 43534814910, head 4a40bb58; the first run 43472967936 did use self-hosted macbook-pro-2 (dispatched with suite_runner=degen-mac after the owner's 11:27 CST words). It reads the new run in 30 minutes. #702 merge still needs the owner's grant or a repo grant.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "delete-case-asserts-nonzero",
+  "src": "note",
+  "text": "- delete-case-asserts-nonzero: PR 4075 (concept records stable), finding F5 (nit): the committed-delete case asserts a nonzero exit only. The page and the slug in its message are untested. Seen: 2026-11-29 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L626",
+  "src": "old",
+  "text": "- design-review-context-autoload: design-review Reviewer B: a 'Design Context' section in a repo's CLAUDE.md still auto-loads into Reviewer B (from c68, Oct 26). A note until it causes a real incident. Decision: none Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1091",
+  "src": "old",
+  "text": "- design-round-alone-done: `--round 1:design-reviewer:...:PASS` alone reads done with no code reviewer. That is a lane claim. Decision: pr-review-record. Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ }
+]

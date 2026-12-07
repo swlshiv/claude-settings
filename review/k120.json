@@ -1,0 +1,5 @@
+[
+{"id":"L1888","final":"keep","reason":"hooks/guard_frozen.py _js_hit on main scans body with _JS_ONE/_JS_TWO regexes via finditer; no comment masking, so the note holds."},
+{"id":"term-inside-judge-is-swallowed","final":"keep","reason":"tests/guard/s21304-diff.py line 451 on main still has except SystemExit: pass around guard.judge in _judge_bash_here."},
+{"id":"unknown-pin-remedy-untested","final":"keep","reason":"s43821-pinned-string-unknown.py on main has no --confirm or lacks= check; 'lacks' appears only in header comments."}
+]

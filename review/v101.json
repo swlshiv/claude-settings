@@ -1,0 +1,14 @@
+[
+{"id":"L1272","verdict":"keep","evidence":"lint/test_windows_split.py eval_value swaps draft for repr(draft) then eval()s; `draft == false` hits an undefined name and raises. Until 2026-11-26 has passed but defect still present."},
+{"id":"L1633","verdict":"keep","evidence":"mod-tests.sh skill_files still lists '*-test' stem and cjs ext; test_windows_split.py planted fixture (l.4411) holds b_test, test-e, test.mjs, c.js but no -test or .cjs file."},
+{"id":"L1634","verdict":"keep","evidence":"test_windows_split.py runs_collector: `command.strip() == MOD_CMD` exact match; docstring says list/mods/echo do not count. Still true."},
+{"id":"L1635","verdict":"keep","evidence":"test_windows_split.py:3843 TEST_FILE = ^(?:test_.*.(py|sh|mjs)|.*.test.(mjs|js|ps1))$ ; `_test_x.py` does not match, so a rename leaves scope."},
+{"id":"L1636","verdict":"keep","evidence":"test_windows_split.py:564-569 SHARD_JOB_IF = event != pull_request && != push; shard jobs skip PRs, and CiCoverage names_path/runs_collector do not read job events."},
+{"id":"L1766","verdict":"keep","evidence":"test_windows_split.py:3843 TEST_FILE has no test_*.js, test_*.ps1, *.test.cjs, *-test.mjs, *_test.mjs, test-*.mjs or test.mjs alternative outside the collector."},
+{"id":"L1767","verdict":"keep","evidence":"test_windows_split.py:3895 names_path matches the path as a whole word in any command line; no echo or py_compile exclusion. Example path lint/test_x.py is only an illustration."},
+{"id":"L1768","verdict":"keep","evidence":"test_windows_split.py names_path (3895) is a regex on repo-path words, with PATH_PREFIX dropping only ./ and $VAR/; cd+python, -m unittest forms are not read."},
+{"id":"L1769","verdict":"keep","evidence":"test_windows_split.py:3646 test_a_mod_test_that_reads_stdin... plants files in the order `list` printed (listed[0] is the reader); order depends on find/filesystem order."},
+{"id":"L1803","verdict":"keep","evidence":"lint/workflow_steps.py:175 GATING_KEYS and :190 gating_text exist; test_windows_split.py:4206 class CiCoverageGating still uses the gating name."},
+{"id":"L2065","verdict":"delete-obsolete","evidence":"Premise false on main: test_windows_split.py:7 says slice runs only on pull_request (matches :564-569 comment); shard skip of pull_request is true via SHARD_JOB_IF (:569). No stale text left."},
+{"id":"L2069","verdict":"keep","evidence":"test_windows_split.py:1535 is_macos uses `MAC_PICK in runs_on` substring; :303 MAC_PICK_RUNS_ON still a local copy (:301 comment); no mac-runner module on main holding RUNS_ON."}
+]

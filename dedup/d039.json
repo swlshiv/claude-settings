@@ -1,0 +1,4 @@
+[
+ {"id": "L1693", "final": "keep", "keeper": "", "reason": "Distinct gap: Write judges only updatedAt, so blocked.at and bare Edit fragments pass. Not the mixed-quote case."},
+ {"id": "L1727", "final": "keep", "keeper": "", "reason": "Distinct gap: mixed-quote updatedAt literals, only the last is judged. Different from the other-fields and fragment gap."}
+]

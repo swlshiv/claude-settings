@@ -1,0 +1,123 @@
+[
+ {
+  "id": "L215",
+  "src": "old",
+  "text": "- plain-diff-limiter-slot-early: a call outliving the 25 s limiter timeout frees its slot while the host call may still run (mods/plain-diff hooks/lib.mjs) Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [],
+  "paths_missing": [
+   "hooks/lib.mjs"
+  ],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L216",
+  "src": "old",
+  "text": "- plain-diff-long-line-anchor: on lines over 3000 characters the end anchor can match at a chunk end, a false positive only (mods/plain-diff hooks/lib.mjs) Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [],
+  "paths_missing": [
+   "hooks/lib.mjs"
+  ],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L217",
+  "src": "old",
+  "text": "- plain-diff-quoted-path-label: a git-quoted path with an emoji shows a wrong label, so no turn note matches (mods/plain-diff hooks/lib.mjs) Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [],
+  "paths_missing": [
+   "hooks/lib.mjs"
+  ],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L219",
+  "src": "old",
+  "text": "- plain-diff-trimnote-regex: trimNote table-row regex is quadratic on absurd input and was not re-timed after round 3 (mods/plain-diff hooks/lib.mjs) Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [],
+  "paths_missing": [
+   "hooks/lib.mjs"
+  ],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L270",
+  "src": "old",
+  "text": "- sb-safe-stop-origin: /safe-stop origin check is a refusal list; an unclassified origin still runs it (mods/session-board hooks/lib.mjs) Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [],
+  "paths_missing": [
+   "hooks/lib.mjs"
+  ],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L271",
+  "src": "old",
+  "text": "- sendmessage-judge-dup-names: same-name sessions, an unmatched [ref], or near-equal names make receiverState read the wrong row or none (mods/session-board hooks/lib.mjs) Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [],
+  "paths_missing": [
+   "hooks/lib.mjs"
+  ],
+  "first_pass": "keep"
+ },
+ {
+  "id": "limits-row-version-in-source",
+  "src": "note",
+  "text": "- limits-row-version-in-source: a row of hooks/limits.json names its verified app version only in its `source` text. Decision outsider-fixed-numbers names no version field. Seen: 2026-12-02 x1",
+  "paths_on_main": [
+   "hooks/limits.json"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "limits-nested-quotes-refused",
+  "src": "note",
+  "text": "- limits-nested-quotes-refused: From PR #4207's fix verifier, F7 [Nit] other: hooks/limits.py:30. A passage with nested straight double quotes is refused when no 3-word span avoids the inner quote. Probe: `\"He said \"stop now\" to me\"` is refused. Remedy: quote a different span or use single quotes inside. Seen: 2026-12-03 x1",
+  "paths_on_main": [
+   "hooks/limits.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "limits-quote-pair-across-labels",
+  "src": "note",
+  "text": "- limits-quote-pair-across-labels: From PR #4207's fix verifier, F5 [Nit] other: hooks/limits.py:30. The regex can pair two quote marks that belong to two separate labels, when the first closing quote is followed by punctuation and the next opening quote follows `(`. Probe: `\"timeout\", capped at 5 seconds (\"max\")` passes. Every form with a space after the closing quote still refuses. Seen: 2026-12-03 x1",
+  "paths_on_main": [
+   "hooks/limits.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "limits-self-pick-wording-edges",
+  "src": "note",
+  "text": "- limits-self-pick-wording-edges: PR 4198 (2f17ee4353) `NAMES_SELF_PICK` in hooks/limits.py refuses a quoted owner ruling that says \"I chose\", \"I decided\", \"I picked\" or \"my pick/choice\" (F5: re-word to third person clears it), and refuses outside prose like \"when the session selected a model\" (F6). No row on main hits either. Seen: 2026-12-03 x1",
+  "paths_on_main": [
+   "hooks/limits.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L173",
+  "src": "old",
+  "text": "- local-time-hard-coded-dst: the US DST rule is coded in the hook; a US rule change needs an edit; zoneinfo upgrade not built (hooks/local_time.py) Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [
+   "hooks/local_time.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1777",
+  "src": "old",
+  "text": "- mail-lines-docstring-process: the `mail_lines` docstring says it starts no process, yet it starts up to four git processes through hooks/mail.py (hooks/local_time.py `mail_lines`). Decision: session-messages.",
+  "paths_on_main": [
+   "hooks/local_time.py",
+   "hooks/mail.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

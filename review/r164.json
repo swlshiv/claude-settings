@@ -1,0 +1,98 @@
+[
+ {
+  "id": "live-json-rebuild-pending",
+  "src": "note",
+  "text": "- live-json-rebuild-pending: Rebuild of the live file started 22:47 CST Nov 13 by a Sonnet agent, into scratchpad file live_new.json (read-only). Triage commits it after reading the agent's counts.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "live-unknown-strays-zero",
+  "src": "note",
+  "text": "- live-unknown-strays-zero: (#2534) Strays and the \"entries skipped\" row read 0 when the whole live read is unknown; they should read unknown.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "llrcc-claim-only-keyerror",
+  "src": "note",
+  "text": "- llrcc-claim-only-keyerror: (#2382) duplicate trailer ids, still open (the review of #2382 named them; the claim_only KeyError on a folderless kind is fixed).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "llrcc-lint-check-hides-cause",
+  "src": "note",
+  "text": "- llrcc-lint-check-hides-cause: (#2382) lint_check reports `no lane-lint PASS names this head` when the branch fetch or the claim_only read failed; the cause is hidden.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "llrcc-reviewed-usage-states",
+  "src": "note",
+  "text": "- llrcc-reviewed-usage-states: (#2382, decision pr-review-record) the `--reviewed` usage text (merge.py:25) and merge/README (~line 146) omit the states `no lint`, `lint fail`, `lint unknown`.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "load-brake-no-cpu-read",
+  "src": "note",
+  "text": "- load-brake-no-cpu-read: the load brake reads CPU on darwin for Agent, Task and Workflow starts (decision machine-load-brake, line 10, Busy, under the owner's 2026-12-03 18:02 CST ruling, line 5). A background lint start is not refused on CPU: `bin/ci-job --lint` and `merge --lane-lint` refuse only at a full machine (line 9 says the decision calls this an open step the owner has not ruled). Decision: machine-load-brake. Seen: 2026-11-24 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1134",
+  "src": "old",
+  "text": "- load-brake-skips-create-session: guard rule load-brake does not read `create_session`. A cloud session runs in its own container and adds no load here. Test that claim if a local environment id is ever used. Decision: machine-load-brake. Fix: none \u2014 needs the Mac. Until: 2026-11-21",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "loader-compile-fail-no-verdict",
+  "src": "note",
+  "text": "- loader-compile-fail-no-verdict: A launcher that fails to compile exits 1 and prints no verdict. Seen: 2026-11-25 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "loading-line-ten-seconds-hang",
+  "src": "note",
+  "text": "- loading-line-ten-seconds-hang: while `meta` is held, up to 10 s of \"Loading the items waiting on you\u2026\" with the tab count showing N items can read as a hang. The design reviewer suggests a hint at about 3 s. Real store timing is unmeasured. Found in the waiting-page-sorting lane. Decision: roles-findings-are-debts-or-notes.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "local-checks-deleted-source-pass",
+  "src": "note",
+  "text": "- local-checks-deleted-source-pass: (same source, #2536 PR body) a deleted source file whose test is left reads PASS.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "local-checks-per-os-table-unread",
+  "src": "note",
+  "text": "- local-checks-per-os-table-unread: (same source, #2536 PR body) the per-OS table is not read.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "local-checks-sh-timeout-child",
+  "src": "note",
+  "text": "- local-checks-sh-timeout-child: (#2536 PR body, coordinator 07:12 CST Nov 10) on a timeout, `sh` kills only its direct child, so a grandchild process can live on.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

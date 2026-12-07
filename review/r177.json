@@ -1,0 +1,98 @@
+[
+ {
+  "id": "protected-path-slash-spelling",
+  "src": "note",
+  "text": "- protected-path-slash-spelling: an entry spelled `sub//deep/` is not normalised and protects nothing; one entry with no why drops the whole list, extras-file protection included (documented fail-open). Decision: protected-path. Seen: 2026-11-18 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1507",
+  "src": "old",
+  "text": "- prove-judge-all-unknown-rate: an all-failed run prints false alarms 0/N (0.0%) next to its unknown count. Decision: claims-carry-backing (the claim-backing record). Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1506",
+  "src": "old",
+  "text": "- prove-judge-label-typo-skipped: a label outside the known set is skipped, not refused. Decision: claims-carry-backing (the claim-backing record). Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1509",
+  "src": "old",
+  "text": "- prove-judge-no-json-unknown: in the first real run, 4 rows came back unknown because the model result carried no JSON verdict; the group is not named. Decision: claims-carry-backing (the claim-backing record). Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1508",
+  "src": "old",
+  "text": "- prove-judge-one-error-line: one first error line is attached to every unknown, whatever its cause. Decision: claims-carry-backing (the claim-backing record). Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1512",
+  "src": "old",
+  "text": "- prove-judge-unknown-narrates-tools: 10 of the 34 scored rows came back unknown because the model narrated tool use (\"I'll check whether the file...\"), not a verdict. Candidate step: prompt wording that says no tools are available. Decision: claims-carry-backing (the claim-backing record). Fix: none \u2014 owner decides. Until: 2026-11-26",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L371",
+  "src": "old",
+  "text": "- prune-symlink-probe-negative-only: the SYMLINK_CAPABLE probe and early-return are proven only on the no-privilege branch Decision: none Fix: none \u2014 needs a Windows run. Until: 2026-11-23",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2066",
+  "src": "old",
+  "text": "- push-skip-premise-unpinned: no test pins that a ready batch-* PR runs every step a push runs. A future push-only step would hide behind push-skip. Found in R62 review round 3. Decision: roles-findings-are-debts-or-notes.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "qform-wrapper-flags-deferred",
+  "src": "note",
+  "text": "- qform-wrapper-flags-deferred: (plan) qform-wrapper-flags 14:37 CST Nov 12: Deferred (coordinator 14:35 CST Nov 12): needs a carry of #1785 (about 275 lines), #2024 (about 330, on #1785) and #2293 (about 160, on #2024); #2293's diff does not apply to main; about 900 lines and fresh reviews. Rank against the stability work at the next triage review. Lane ended, no branch.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "rebuild-lane-cites-code",
+  "src": "note",
+  "text": "- rebuild-lane-cites-code: Rebuild lane started (coordinator 11:32 CST Nov 13, from backlog-drain's START list): session_013NEJKzdPkE6jyZTb1SnESP.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "rebuild-lane-provenance",
+  "src": "note",
+  "text": "- rebuild-lane-provenance: Rebuild lane started (coordinator 11:32 CST Nov 13, from backlog-drain's START list): session_013NEJKyj7W9KzfTxBFwwmuL.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "rebuild-lane-spawn-model",
+  "src": "note",
+  "text": "- rebuild-lane-spawn-model: Rebuild lane started (coordinator 11:32 CST Nov 13, from backlog-drain's START list): session_013NEJL3XFjYe673XyGPoHnS.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ }
+]

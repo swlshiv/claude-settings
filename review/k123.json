@@ -1,0 +1,7 @@
+[
+ {"id":"L1688","final":"delete","reason":"guard_core.segment_tokens decodes $'..' via decode_ansi_c (skips backslash-quote, ANSI_C_SIMPLE has quote); guard_merge _unproved_confirm uses segment_tokens. Claim gone."},
+ {"id":"L1280","final":"delete","reason":"page.html freezeSunk reads feed.receipts (lines 1332, 1336) and onSnapshot sets it (3633); 'no product reader' is false."},
+ {"id":"L1274","final":"keep","reason":"all_jobs_passed_rules: all_problems has no CRLF replace; only child_problems (395) and workflow_text do. Evidence holds."},
+ {"id":"answered-rail-plan-dropped","final":"keep","reason":"page.html 2434 plans over all lines; 2651 plans over list filtered by itemDropped. Divergence still in code."},
+ {"id":"anchor-cut-keeps-first-words","final":"keep","reason":"stale_cites.anchor_sentences cuts words[:budget] (1681-1683), first words kept; holds."}
+]

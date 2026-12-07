@@ -1,0 +1,8 @@
+[
+ {"id":"checks-hooks-lint-prose","final":"delete","reason":"'read the lints' absent from checks.yml and push-skip-on-proven-tree.md on main (git grep no hit); prose the note called wrong is gone."},
+ {"id":"stale-merge-ref-ready-red","final":"keep","reason":"Overturned: checks.yml still has no checkout ref input; guard only demands a prior merge --ready run; a main move during the run stays open (decision calls it residual)."},
+ {"id":"touched-cap-report-guard-set","final":"delete","reason":"lane-touched-tests.yml run job has no cap (ruling 102a, ci-job-caps.md:100); all figures live there. That decision still cites this note slug; fix the cite."},
+ {"id":"ci-wake-arm-rows-widen-mac","final":"keep","reason":"hooks/test_guard.py:498-500 rows still use family == 'merge' with the same comment; evidence holds."},
+ {"id":"hang-wrap-bare-exit-124","final":"keep","reason":"lint/test_lane_touched_fetch.py only exits 124 via STUB_HANG_FILE (:245-248); no bare-124 case. Evidence holds."},
+ {"id":"touched-env-export-unpinned","final":"keep","reason":"lane-touched-tests.yml:259-271 still has the pattern; no test under lint/hooks/tests names it. Evidence holds."}
+]

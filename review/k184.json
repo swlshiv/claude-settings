@@ -1,0 +1,6 @@
+[
+{"id":"ruling-ow-13-rewritten","final":"delete","reason":"Event log only. The rewrite, git home and PR #3212 cite sit in the ow-13 ruling record (origin/roadmap roadmap/rulings/ow-13-q-max-past-rates-a.json); no open problem."},
+{"id":"L2002","final":"keep","reason":"Confirmed: protect.py main() matches held only on exact refs/heads/<branch>; differences() compares no conditions."},
+{"id":"L1898","final":"keep","reason":"Confirmed: the cd-chain half remains; note text still on main in docs/debts/notes.md and guard_core._run_dir exists; verifier's run reproduced it."},
+{"id":"run-cancel-skipped-run-join","final":"keep","reason":"Confirmed: skills/ci-hygiene/SKILL.md says the page does not say whether a skipping run joins its group; assumption unmeasured."}
+]

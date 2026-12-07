@@ -1,0 +1,126 @@
+[
+ {
+  "id": "L395",
+  "src": "old",
+  "text": "- builders-squash-cherry-pick-n: a committed squash merge or `cherry-pick -n` is a plain own commit, so its test change is refused at push and stop (hooks/guard.py own_changes). Decision: builders-cannot-edit-tests Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L417",
+  "src": "old",
+  "text": "- home-tree-payload-unmeasured: worktree-home rule unmeasured on Windows and for Write/Edit payload shapes (fixture only); reopen if the harness drops agent_id, changes cwd, or names worktrees other than agent-<agent_id> (hooks/guard.py). Decision: an-agent-outside-its-home-tree-must-stop (an agent outside its home tree must stop) Fix: none \u2014 needs a Windows run. Until: 2026-11-25",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L419",
+  "src": "old",
+  "text": "- bare-merge-chain-overdenies: a bare gh pr merge chained after a non-harmless command (ls && gh pr merge 12) is refused as ask-alone, stricter than main; split the command (hooks/guard.py). Decision: bare-merge-asks Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L450",
+  "src": "old",
+  "text": "- graphql-merge-unread: a `gh api graphql` merge mutation is not read as a merge, since only `gh pr merge` is (hooks/guard.py silent_write_hit). Fix: none \u2014 rare, since the cloud proxy refuses GraphQL calls (hooks/test_ci_wake.py) and merges use gh pr merge. Until: 2026-11-21",
+  "paths_on_main": [
+   "hooks/guard.py",
+   "hooks/test_ci_wake.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L455",
+  "src": "old",
+  "text": "- lane-number-unread-acts: old history is not checked, only new acts; reopen when a session number reaches main through an act the guard does not read, then widen the scan (hooks/guard.py LANE_NUMBER). Decision: lane-by-slug (a lane is named by its branch slug) Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L478",
+  "src": "old",
+  "text": "- split-reader-misses-cd-forms: split_segments misses $'...', $(...), backticks, cd \"$DIR\" and previous-folder forms (cd ~-, cd -, Set-Location +/-), so a hidden cd is skipped (hooks/guard.py, hooks/guard_core.py). Decision: none Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "hooks/guard.py",
+   "hooks/guard_core.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L622",
+  "src": "old",
+  "text": "- kill-tag-agent-flag-widened: hooks/guard.py judge counts a truthy agent_type alone as an agent (read hooks/guard.py). That flag also feeds playwright_install_hit (read hooks/guard_kill.py playwright_install_hit) and the scratchpad-commit-msg-owner refusal, so a main session started with `--agent` (unmeasured) loses the tag kill and the main-session Playwright install. It is also refused a `commit -F` of a scratchpad file. Fails closed. Decision: a-kill-by-pid-needs-an-owned-pid (a kill by pid needs an owned pid). Fix: none \u2014 owner decides. Until: 2026-11-21",
+  "paths_on_main": [
+   "hooks/guard.py",
+   "hooks/guard_kill.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L659",
+  "src": "old",
+  "text": "- port-question-url-forms: the guard matches the waiting-page url as an exact string, so a query string, a fragment or the claude.ai/code/artifact form is not judged (hooks/guard.py port-question; decision port-keeps-behaviour) Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L666",
+  "src": "old",
+  "text": "- red-run-root-lone-amp: `cp x y & rm -rf <own red>` passes, because `split_segments` does not cut on a lone `&`, so the whole segment reads as the `cp` root carve-out (hooks/guard_core.py split_segments, hooks/guard.py `RED_RUN_ROOT_VERBS`). Decision: an-agent-outside-its-home-tree-must-stop Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [
+   "hooks/guard.py",
+   "hooks/guard_core.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L669",
+  "src": "old",
+  "text": "- red-run-powershell-stranded: after `Set-Location <own red>` in PowerShell the cwd stays there, and every later call is refused except a lone move home (hooks/guard.py worktree_home_hit). Decision: an-agent-outside-its-home-tree-must-stop Fix: none \u2014 needs a Windows run. Until: 2026-11-25",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L670",
+  "src": "old",
+  "text": "- red-run-clone-order-unpinned: in `elsewhere` the separate-clone test runs before the red-run exemption. No test or mutant pins that order: no clone case carries an `agent_id`, and no red-run case sets `CLAUDE_PROJECT_DIR`. With the order swapped, a stranded cwd's write into its own red-run folder would pass (hooks/guard.py other_checkout_hit). Decision: an-agent-outside-its-home-tree-must-stop Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L746",
+  "src": "old",
+  "text": "- session-home-unknown-dir-write: under a lost session-home record, `cd \"$WT\" && echo x > f` is refused while `cd \"$WT\" && git commit` passes; an unknown folder counts as the primary for shell writes only (hooks/guard.py session_home_hit). Decision: an-agent-outside-its-home-tree-must-stop Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

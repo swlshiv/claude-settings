@@ -1,0 +1,6 @@
+[
+{"id":"L2065","final":"keep","reason":"Refuted: checks.yml:3123,3307 still run windows-slice, test_windows_split.py:7 still says slice runs only on pull_request, and L1636 still says shards skip PRs; premise unproven."},
+{"id":"L1635","final":"keep","reason":"Checked: test_windows_split.py:3843 TEST_FILE regex has no leading-underscore alternative, so _test_x.py escapes scope."},
+{"id":"L1636","final":"keep","reason":"Checked: test_windows_split.py SHARD_JOB_IF skips pull_request and push for shard jobs; shard-only names read as covered."},
+{"id":"L2069","final":"keep","reason":"Checked: test_windows_split.py:1538 substring MAC_PICK test; :301-303 comment says the RUNS_ON constant is not on this base, local copy kept."}
+]

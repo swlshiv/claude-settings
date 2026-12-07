@@ -1,0 +1,5 @@
+[
+{"id":"L1956","final":"keep","reason":"lint/_guard_sections.py from_texts/read skip non-.py with no message; load_sections at hooks/test_guard.py:721 calls it. Claim holds."},
+{"id":"L783","final":"keep","reason":"IF_REQUIRED in tests/guard/s27394-item-field-rendered.py:19-22 has no arbiter or ruled; grep finds neither in that file. Claim holds."},
+{"id":"L596","final":"unsure","reason":"Runner now uses _test_temp.run_folder (test_guard.py:100-106); only s00442-misc.py has own TEMP_ROOT. Note says test_guard.py keeps its own; partly stale, scope unclear."}
+]

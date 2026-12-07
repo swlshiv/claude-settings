@@ -1,0 +1,98 @@
+[
+ {
+  "id": "L224",
+  "src": "old",
+  "text": "- posix-normcase-identity: on posix, os.path.normcase is identity, so a case-variant path on a case-insensitive macOS volume may pass pointer-edit. Shared with the other path rules. Unmeasured. Fix: none yet. Decision: pointer-edit (a write into the pointer checkout is refused)",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "pr-2737-cites-items",
+  "src": "note",
+  "text": "- pr-2737-cites-items: 13:47 CST Nov 13, lane fan-code-workflows: PR #2737 (head 133f9bf1e9) is built to the three picks, lint PASS, round 3 record posted. It cites items 664 to 666 with answer ids, not the new ruling ids. Triage pick (undoable): leave the cites; a re-point costs a new head and a new review round on a guard path. The rulings name the items, so the link holds both ways.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "pr-backlog-lane",
+  "src": "note",
+  "text": "- pr-backlog-lane: 11:52 CST Nov 13 (coordinator): doing, lane session_013NEJL4Lqx759D54GPKCSc2.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "pr-body-ps-vars-unmeasured",
+  "src": "note",
+  "text": "- pr-body-ps-vars-unmeasured: Unmeasured whether a PowerShell call keeps variables from an earlier call (lane pr-body-placeholder-check).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1330",
+  "src": "old",
+  "text": "- pr-files-api-first-page: the GitHub PR files API returns 30 files per page. Batch runner 9 read only page 1 of banchi #1042, missed a deletion, and reported a script as left behind (2026-11-03 22:44 CST). A batch runner that reads a PR's files pages through them or reads git. Decision: none yet.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "delete-obsolete"
+ },
+ {
+  "id": "pr-lane-from-cs-step-tag",
+  "src": "note",
+  "text": "- pr-lane-from-cs-step-tag: the coordinator misrouted a fix brief by reading a PR's lane from handoff text. Fix: find a PR's lane from its cs-step tag.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2188",
+  "src": "old",
+  "text": "- pr-review-record-cost-stale: the cost lines of decision pr-review-record (a review log names the head it reviewed) are not updated for PR #3388 (the replacement-PR carry). The restart refusal makes two commit reads when a PR has an earlier review log. A `--fix-check` on a replacement with no log of its own adds one read of the source's comments. Decision: pr-review-record.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1268",
+  "src": "old",
+  "text": "- precommit-merge-old-offender: during a conflict-resolving merge, `githooks/pre-commit/pre-commit` diffs the index against HEAD. So it refuses a symlink or env file the other branch already committed. Its printed `git rm --cached` would drop that branch's file. Hits only a repo that already tracks an offender. Fix if it fires: when MERGE_HEAD exists, keep only paths that also differ from MERGE_HEAD. Decision: opt-in-ci-templates-composite. Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L377",
+  "src": "old",
+  "text": "- precompact-compaction-before-checkpoint-small-model: the hook reads the window from env CLAUDE_CODE_AUTO_COMPACT_WINDOW, then modelSettings.<model>.autoCompactWindow, then top-level autoCompactWindow in settings.json, then the default. It cannot see the model's own window, so a smaller model can compact before a checkpoint. Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L376",
+  "src": "old",
+  "text": "- precompact-digest-60k-loses-detail: the digest keeps the last 60,000 characters, so a long talk-heavy gap since the last checkpoint can lose detail after compaction Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "precompact-late-nudge-25k",
+  "src": "note",
+  "text": "- precompact-late-nudge-25k: Built as PR #3110 (head 1276503fc). Triage 01:41 CST Nov 13 accepted its departure from item 676 a: the late nudge fires when it sits 25k or more past the first (the 75k gap rule never fires, since the first sits 50k under the line). No owner item: 676 a was triage's pick. Runner 10 told to batch it.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L379",
+  "src": "old",
+  "text": "- precompact-rewrite-vs-append-unchecked: nothing checks that a session rewrote the handoff and did not append; the prompt asks and the owner reads the result Fix: none \u2014 owner decides. Until: 2026-11-24",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

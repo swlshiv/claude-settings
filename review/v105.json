@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L1371",
+  "verdict": "keep",
+  "evidence": "merge/merge.py GitLock.acquire (l.1115): after a failed push it re-reads via ls-remote; an unmoved stale read gives Stop, not Held. Still as the note says."
+ },
+ {
+  "id": "L1380",
+  "verdict": "delete-obsolete",
+  "evidence": "merge/merge.py review_state docstring (l.7511-7524): longest line is 180 chars; no 233-char line remains. The claimed line is gone."
+ },
+ {
+  "id": "L1459",
+  "verdict": "keep",
+  "evidence": "merge/merge.py Host.diff_files l.1750 holds the no-count Stop; merge/test_merge.py has no case that drops changed_files (fake host defaults None to len(files))."
+ },
+ {
+  "id": "L1488",
+  "verdict": "unsure",
+  "evidence": "merge/merge.py has no wait_checks now; logic moved to required_only/settle (l.2047, 2218, 2273). Cannot map the claim to current code."
+ },
+ {
+  "id": "L1489",
+  "verdict": "keep",
+  "evidence": "merge/merge.py workflow_name (l.3275) adds literal job ids/names only; required_only (l.2047) drops a run when no scanned job matches the wanted names."
+ },
+ {
+  "id": "L1491",
+  "verdict": "keep",
+  "evidence": "merge/merge.py workflow_name l.3275 still uses name regexes with #-strip and quote-strip; no test names workflow_name in merge/test*.py."
+ },
+ {
+  "id": "L1511",
+  "verdict": "keep",
+  "evidence": "merge/merge.py read_backing (l.5184) reads whole file; the size check stale_cites.named_too_large runs on the read text (l.5212). Lines moved, claim holds."
+ },
+ {
+  "id": "L1514",
+  "verdict": "delete-obsolete",
+  "evidence": "merge/merge.py ~l.7226: base rev-parse now runs before host.merge, not between merge and ff_main (l.7258). The post-merge window is gone."
+ },
+ {
+  "id": "L1516",
+  "verdict": "keep",
+  "evidence": "merge/merge.py lane_lint l.5126-5129: the non-liftable Stop omits *log; the Liftable raise at l.5130 includes *log. Gap still present."
+ },
+ {
+  "id": "L1571",
+  "verdict": "keep",
+  "evidence": "merge/merge.py kind_misfits (l.9378): delete-only misfit needs add>0 or added/renamed/copied status; a binary replace (modified, 0 additions) passes."
+ },
+ {
+  "id": "L171",
+  "verdict": "keep",
+  "evidence": "merge/merge.py l.471-472: GUARD_PATHS = RULE_DIRS+merge/+githooks/, GUARD_FILES settings.json; .ste-lint-exclude, .code-check.json, ruff.toml exist at root and are in neither."
+ },
+ {
+  "id": "L1720",
+  "verdict": "unsure",
+  "evidence": "Cannot find the carried-run shallow message of PR 1512 at the cited spot; merge/merge.py l.1834 lacks unshallow while l.3002/3171/3207 name it. Which is the carried-run one is unclear."
+ }
+]

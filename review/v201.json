@@ -1,0 +1,14 @@
+[
+{"id":"track-variables-misreads","verdict":"keep","evidence":"hooks/guard_core.py _track_variables (l.1616): X=$((R=1)) pops X only, R stays known; _variable_text now filters names (quadratic part eased). Mutant counts not rechecked."},
+{"id":"trailer-id-near-miss-1","verdict":"keep","evidence":"origin/main git grep for Claude-Session in hooks finds no check that a trailer id equals the attribution id (only lint/check_silent_undo.py trailer layout); guard still unbuilt."},
+{"id":"train-bullet-three-names","verdict":"keep","evidence":"docs/decisions/session-tiers.md Rolling combine train bullets still say 'fold round', 'Dry rounds' and 'seconds-long checks'/'fast checks'; one name not picked."},
+{"id":"train-members-vs-lane-prs","verdict":"keep","evidence":"session-tiers.md l.123 says 'lane PRs in'; merge/combine_train.py l.438 prints 'members in'. Terms still differ."},
+{"id":"train-seconds-long-unmeasured","verdict":"keep","evidence":"session-tiers.md Fold checks bullet still reads 'a batch runner's message ... measured by that runner ... not checked by the lane' and 'seconds-long checks'."},
+{"id":"transcript-line-term","verdict":"unsure","evidence":"Cannot find the #2561 comments or a 'transcript line' term in GLOSSARY.md on main (grep empty); the glossary may live outside the repo. Could not check."},
+{"id":"trash-clean-after-restore","verdict":"unsure","evidence":"Note names no file or symbol and refers to 'this change' and a gone session record; I found no matching trash-folder code on main (janitor/agent_end_reap.py trash is a different thing)."},
+{"id":"tree-switch-edge-forms","verdict":"keep","evidence":"hooks/guard_stream.py: TREE_WORDS=checkout,switch,reset only (no pull/merge/rebase); _names_ref used only in _tree_reset_moves; _tree_job_hit calls fg_long_segment merge_exempt=False."},
+{"id":"triage-blank-time-from-cut","verdict":"keep","evidence":"hooks/guard_merge.py written_time_hit judges only ISO instants and time fragments ahead of the clock; no check refuses a blank slot before ' CST'. Guard still unbuilt."},
+{"id":"L342","verdict":"keep","evidence":"docs/decisions/hold-unsafe-after-round-3.md l.40 guard list names settings.json permissions and agents/*.md tools/disallowedTools lines only; env caps and model:/effort: omitted."},
+{"id":"L840","verdict":"keep","evidence":"hooks/guard_merge.py trust_card_hit swallows Exception with pass and returns the tool name; refuse() at guard.py l.3910 passes no cause, so none is logged."},
+{"id":"L839","verdict":"keep","evidence":"hooks/own_session.py l.176-198: a set_session_tags tool_use sets tagged_after, a later get_session result resets it; same-message order can misread. Decision session-tiers l.227."}
+]

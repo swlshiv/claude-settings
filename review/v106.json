@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L1722",
+  "verdict": "unsure",
+  "evidence": "merge/merge.py on main has moved far from ~:3288 (10046 lines); I found no message naming a carried-run comment read, so I could not check the claim."
+ },
+ {
+  "id": "L1739",
+  "verdict": "keep",
+  "evidence": "merge/merge.py main(): relayed_head_holds(root, branch, a.head, info['head']) tests relayed vs live; help text 'a moved head is refused' still binds only to the --head passed. Tool cannot see the rela"
+ },
+ {
+  "id": "L174",
+  "verdict": "keep",
+  "evidence": "merge/merge.py GhLock.read: a non-net commit-read failure still returns (sha, float('inf'), ''), so the lock never expires. Fix none, as the note says."
+ },
+ {
+  "id": "L1746",
+  "verdict": "keep",
+  "evidence": "merge/merge.py __getattr__ still defines REVIEW_FIX_GUARD_MODEL (the fix verifier model for every record); no REVIEW_FIX_MODEL exists, so the naming nit holds."
+ },
+ {
+  "id": "L1782",
+  "verdict": "delete-obsolete",
+  "evidence": "No small_base_move or small-move run in merge/merge.py on main; removed in d8c16a7711 'no small-move run'. Pin notes now print in the lane-lint PASS line (pin_notes)."
+ },
+ {
+  "id": "L1792",
+  "verdict": "keep",
+  "evidence": "merge/merge.py Host.classify: 'Every check on the head counts, required or not'; red entry is red until a new push. lane-touched-tests.yml exists, is not required, and is not in ignore."
+ },
+ {
+  "id": "L1859",
+  "verdict": "delete-obsolete",
+  "evidence": "actions/ste-lint/run.sh line ~275: unknown read sets STALE_EXIT=1 (decision ci-unknown-is-red, 49786805ef), so ci-job sees exit 1 = FAIL, not PASS."
+ },
+ {
+  "id": "L1926",
+  "verdict": "delete-obsolete",
+  "evidence": "hooks/guard.py on main has no pending-reviewer-report push gate; decision push-needs-review-record is absent from docs/decisions. Only on unmerged branches (combine-d2)."
+ },
+ {
+  "id": "L1930",
+  "verdict": "delete-obsolete",
+  "evidence": "merge/merge.py ci_job_run: sh(..., tree=True), 'no time limit', ci-job's own hang stop ends silent steps. No 1200 s merge cap on ci-job remains (only LOCK_TTL_SECONDS)."
+ },
+ {
+  "id": "L196",
+  "verdict": "keep",
+  "evidence": "merge/merge.py NET_ERROR keeps the alternative (?:^|: )HTTP 5xx ... (https?://...) at line end, so refusal text ending ': HTTP 5xx (url)' still matches is_net."
+ },
+ {
+  "id": "L1968",
+  "verdict": "delete-obsolete",
+  "evidence": "merge/merge.py has no --batch-build or batch ready route; lane_lint is called once (main, --lane-lint, passes a.touched_tests). The batch-route gap is gone."
+ },
+ {
+  "id": "L1976",
+  "verdict": "keep",
+  "evidence": "merge/merge.py mutate_run_check: shard_step.fullmatch(step_key(...)); lint/workflow_steps.py step_key returns raw text, so a quoted or '# note' name reads no shard. No such cases in test_lane_lint.py."
+ }
+]

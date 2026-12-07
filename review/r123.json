@@ -1,0 +1,98 @@
+[
+ {
+  "id": "L1274",
+  "src": "old",
+  "text": "- all-jobs-passed-cs-crlf: the cs rules read a CRLF checks.yml as 0 steps. checks.yml is LF; `child_problems` normalizes CRLF. Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1273",
+  "src": "old",
+  "text": "- all-jobs-passed-job-continue-on-error: a job-level `continue-on-error` on all-jobs-passed or on a needed job is unread by both rule sets, as on main. Claude is unlikely to write it. Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L504",
+  "src": "old",
+  "text": "- allow-list-constant-unchecked: check_landed_dirs catches a directory added to one side only, never one that neither side holds. the three patterns (import, emit, pin) are now unwritten guidance. Decision: none Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "anchor-cut-keeps-first-words",
+  "src": "note",
+  "text": "- anchor-cut-keeps-first-words: anchor_sentences keeps a paragraph's first words up to the budget, not the words nearest the anchor. No test pins which words survive the cut; the long fixture repeats one sentence. From PR 4329 (brief pointer resolver), round 1 nit F5. Seen: 2026-12-05 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "anchor-one-side-no-budget-pin",
+  "src": "note",
+  "text": "- anchor-one-side-no-budget-pin: a mutant that drops budget=None on one side of the anchor_report reads stays green, because a cut side differs from an uncut side anyway. The pinned case does not catch it, and that mutant would report an unchanged long anchor as changed. From the fix verifier on PR 4329 (brief pointer resolver), nit F4. Seen: 2026-12-05 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1688",
+  "src": "old",
+  "text": "- ansi-c-quote-escape-unread: shlex cannot read `$'\u2026'`, so a `\\'` inside one makes the merge-confirm-repo clause skip the segment, as `role_call_of` does on main. Example: `merge 5 --base-red-ok $'did\\'nt' -C /other --confirm`. Decision: merge-confirm-repo",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "answered-draw-loop-repeats",
+  "src": "note",
+  "text": "- answered-draw-loop-repeats: `answeredEl` repeats `renderList`'s plan-to-DOM loop; one drawing helper would be the single home. Step answered-sections-by-repo.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1280",
+  "src": "old",
+  "text": "- answered-feed-receipts-test-only: `feed.receipts` has no product reader; one test waits on it. Re-point that test to wait on `state.receipts[<id>]` and drop the field (skills/waiting-page/page.html feed). Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "answered-no-answers-file",
+  "src": "note",
+  "text": "- answered-no-answers-file: 252 of 827 closed items have no answers file, so a true claim on an old item refuses (filed 2026-11-15 14:58 CST, round 3 review). Decision: `answered-claims-match-page` (a claim that a waiting-page item is answered matches the page).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "answered-rail-plan-dropped",
+  "src": "note",
+  "text": "- answered-rail-plan-dropped: `answeredEl` plans over all lines (dropped ones too); the rail row plans over non-dropped lines, so a repo head or its count can differ between the section and the rail. Step answered-sections-by-repo; seen in round 2 review, unprobed.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1281",
+  "src": "old",
+  "text": "- answered-refold-unprobed: answered-sink notes pick 4 says a sunk card folds again after Change and Send; the code reads it stays open until reload. No test covers it; unknown, not clear. Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "answers-guard-pr-2971",
+  "src": "note",
+  "text": "- answers-guard-pr-2971: answers-session-write-guard 15:35 CST Nov 12: Lane 15:24 CST Nov 12: item 648 was already done; draft PR #2971 (head cc5538c74) handed to runner 10 at 15:23 CST, held on items 635 and 636.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

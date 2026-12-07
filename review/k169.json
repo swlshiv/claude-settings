@@ -1,0 +1,5 @@
+[
+{"id":"L190","final":"keep","reason":".tool-versions on main lists only python and git; no setup-node or node-version in .github; mod-tests.sh runs node --test. Still true."},
+{"id":"L189","final":"keep","reason":"settings.json on main: claude-settings marketplace is github swlshiv/claude-settings, no ref, autoUpdate true. Still true."},
+{"id":"L185","final":"keep","reason":"hooks/reply_judge.py:149 REPLY_MAX=12000 marked unmeasured; hooks/decision_watch.py:130 PROMPT_MAX_LEN=20000. Still true."}
+]

@@ -1,0 +1,7 @@
+[
+ {"id":"lane-touched-fetch-win-bash","final":"delete","reason":"main lint/test_lane_touched_fetch.py with_this_python (l.199-201) shlex-quotes sys.executable and is used at l.213, l.302; the unquoted-path cause is gone."},
+ {"id":"L2057","final":"delete","reason":"main lint/test_layout.py has no 'holds today' text and no PR-template copy or CRLF case; both claims moot. Templates differ and the .github copy is an OWN_FILES entry."},
+ {"id":"L1253","final":"keep","reason":"Confirmed: ci-scope.sh line 3 still names no .md exception; it sits at line 129 (actions/playwright-setup/*.md) ;;). test_ci_scope.py l.44 same gap."},
+ {"id":"L762","final":"keep","reason":"Confirmed: test_layout.py l.1849 runs git -C REPO worktree prune; Identity (l.1852) registers drop_worktree at l.1888."},
+ {"id":"names-test-indent-unpinned","final":"keep","reason":"Confirmed: test_mutation_names.py forms list (l.174) has only ok/PASS/PASS: forms; grep for indent finds nothing."}
+]

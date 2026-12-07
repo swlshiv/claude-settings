@@ -1,0 +1,124 @@
+[
+ {
+  "id": "protected-path-named-misses",
+  "src": "note",
+  "text": "- protected-path-named-misses: named-path writes pass: pandas `to_csv('fixtures/a')`, `curl -o`, `wget -O`, `dd of=`, `patch`, `git apply`, `tar -C`, `unzip -d`, `awk -i inplace`. Becomes a debt if a repo's tests regenerate fixtures this way (hooks/guard_frozen.py). Decision: protected-path. Seen: 2026-11-18 x1",
+  "paths_on_main": [
+   "hooks/guard_frozen.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "protected-path-restore-from-head",
+  "src": "note",
+  "text": "- protected-path-restore-from-head: `git restore fixtures/a` and `git checkout -- fixtures/a` are refused even from HEAD, so a fixture a generator dirtied cannot be put back by a session (hooks/guard_frozen.py `writes_to`). Decision: protected-path. Seen: 2026-11-18 x1",
+  "paths_on_main": [
+   "hooks/guard_frozen.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "resolver-case-paren-restores",
+  "src": "note",
+  "text": "- resolver-case-paren-restores: in hooks/guard_frozen.py `_resolve_into` (about lines 596-602), a case-pattern `)` inside a `( ... )` group pops the nearest `(` and restores the table early, so an earlier assignment in the group is forgotten. `( D=T; case x in a) echo hi;; esac; echo y > $D )` is refused on main and allowed on #2374's head; real bash writes T. Rare: it needs a frozen assignment and a case in one group. File after #2374 merges. Decision: frozen-path-resolves-shell-vars.",
+  "paths_on_main": [
+   "hooks/guard_frozen.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "run-folder-bare-import",
+  "src": "note",
+  "text": "- run-folder-bare-import: `from _test_temp import run_folder` followed by `run_folder()` still reads as a repo path, so a builder gets a false refusal: `_py_temp_head` in `hooks/guard_frozen.py` takes `run_folder` as a temp call only as `_test_temp.run_folder()`. It has no repo caller. Seen: 2026-12-02 x1",
+  "paths_on_main": [
+   "hooks/guard_frozen.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "silent-undo-rewrap-reads-drop",
+  "src": "note",
+  "text": "- silent-undo-rewrap-reads-drop: lint/check_silent_undo.py compares whole lines, so a merge that re-wraps a `from guard_core import (...)` list in hooks/guard_frozen.py to add _walk_wrappers and LOOP_KEYWORDS reads as dropping 1 line main added, though every name main added is still there. The lane uses the Drops-lines trailer. Fix: for a dropped line inside a bracketed import list, compare the names in the list, not the lines. Becomes a debt on a second sighting.",
+  "paths_on_main": [
+   "hooks/guard_frozen.py",
+   "lint/check_silent_undo.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L159",
+  "src": "old",
+  "text": "- kill-guard-word-only: kill_hit reads only the command word; gtimeout 5 pkill -f node and watch pkill pass (hooks/guard_kill.py)",
+  "paths_on_main": [
+   "hooks/guard_kill.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L470",
+  "src": "old",
+  "text": "- cmd-c-script-skips-kill: The kill rule judges segment words, not the script cmd /c runs, so cmd /c taskkill /F /IM node.exe and cmd /c cd C:\\x\\& taskkill /F /IM node.exe pass. same on main (hooks/guard_kill.py). Decision: guard-command-position Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [
+   "hooks/guard_kill.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L909",
+  "src": "old",
+  "text": "- kill-stub-subreaper-foreign: a stranded job whose stub a subreaper adopted (PPID above 1, such as `systemd --user`) reads foreign, so a main-session kill of it stays refused; unmeasured (hooks/guard_kill.py foreign_pid_kill). Decision: a-kill-by-pid-needs-an-owned-pid. Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [
+   "hooks/guard_kill.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "kill-commit-overclaims-mutants",
+  "src": "note",
+  "text": "- kill-commit-overclaims-mutants: The kill commit 51cd95f56d (on main) says a hidden-as-owned mutant \"turns both rows red\". That holds only for a guard-side mutant (hooks/guard_kill.py:431). A mutant in hooks/proc_env.py:113 is caught by test_proc_env U1 and U2 instead. On main; no PR head. Seen: 2026-12-03 x1",
+  "paths_on_main": [
+   "hooks/guard_kill.py",
+   "hooks/proc_env.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1263",
+  "src": "old",
+  "text": "- lane-one-topic-slug-dots: rule lane-one-topic reads step and topic slugs as letters, digits, `_` and `-`; a dotted slug such as `v1.2` reads as no topic and is refused (hooks/guard_merge.py brief_hit). Decision: session-tiers Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [
+   "hooks/guard_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1264",
+  "src": "old",
+  "text": "- lane-one-topic-new-step-reread: adding a cs-step tag by set_session_tags before a brief makes the brief refused once as stale; one get_session clears it (hooks/guard_merge.py brief_hit). Decision: session-tiers Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [
+   "hooks/guard_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1541",
+  "src": "old",
+  "text": "- written-time-file-path-read-twice: an ArtifactData items write through `file_path` is read twice, once by `_document_added` and once by question_form `_write_data`, with no stated reason (hooks/guard_merge.py `_document_added`). Fix: none \u2014 one extra local read, only on a rare call; no incident. Until: 2026-11-21. Decision: local-time-central.",
+  "paths_on_main": [
+   "hooks/guard_merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

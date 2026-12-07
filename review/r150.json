@@ -1,0 +1,98 @@
+[
+ {
+  "id": "L403",
+  "src": "old",
+  "text": "- guard-denies-unjudged: unjudged whether silent-write (git -q), test-author-scope and detached-launch earn their refusals. Decision: guard-log-read-weekly Fix: none \u2014 owner decides. Until: 2026-11-25",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "guard-escape-homes-texts",
+  "src": "note",
+  "text": "- guard-escape-homes-texts: 11:36 CST Nov 13: homes for two texts only in #2097's body (lane session_013NEJL2TXiTWybT3h86WJyd, 11:35 CST). (1) Owner item 410 a (page item hold-which-fixes-start, owner 06:11 CST Nov 8; home: record lane-inflow-hold, step pr-backlog-clear): during the hold on new lanes, a lane may start for any fix for a found gap. (2) Incident, lane ste-pin-note-fails-lint through the coordinator, 2026-11-08 08:01 CST: the other-checkout rule refused a shell append into a sibling worktree, while a python write and an agent git -C write into the same sibling passed. One act, three forms, three verdicts. #2097's fix: a python write (-c or heredoc, modes w, a, r+, x, literal path) refused for every session; an agent-only file-changing git -C refused; SESSION_HOME_GIT_VERBS gains add, rm, mv.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "guard-escape-lane-changed",
+  "src": "note",
+  "text": "- guard-escape-lane-changed: 11:34 CST Nov 13 (coordinator): lane changed. Session session_013NEJL2TXiTWybT3h86WJyd carries #2691 and rebuilds #2197 and #2234; old lane fan-code-agents closed. It will send owner item 410 a and the 08:01 CST Nov 8 incident report from #2097's body (no other home), plus debts other-git-option-unread and other-python-dynamic-unread, to file before #2097 closes.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L81",
+  "src": "old",
+  "text": "- guard-exit-7-unprobed: exit 7 under onFailure block was never probed; a timeout was measured to refuse the call (guard wrappers) Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L95",
+  "src": "old",
+  "text": "- guard-first-c-reads-wrong-tree: rules other than discard take the first -C in a command, so a verdict can name the wrong checkout (guard_shared_tree.py)",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L96",
+  "src": "old",
+  "text": "- guard-glob-three-tools: rule_audit, check_landed_dirs and mutate_shared each glob hooks/guard*.py; they cannot share a helper (lint/, hooks/) Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L97",
+  "src": "old",
+  "text": "- guard-heredoc-os-system: a python heredoc body calling os.system(\"git stash\") is allowed; the guard does not read python bodies (guard_core, guard.py) Owner, 2026-11-07 15:01 CST (page item 366 b): keep the gap. Fix: none \u2014 owner decides. Until: 2026-11-24",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "guard-inputs-trace-dir-opens",
+  "src": "note",
+  "text": "- guard-inputs-trace-dir-opens: the traced seed holds absolute file opens from a Linux strace; it has no directory listings or git-object reads (package-lock.json was one such read, found in review). A new listing of a real-repo folder outside hooks/, agents/ and tests/guard/ would go unseen. No Windows trace exists. Round 3 review, 2026-11-15.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L99",
+  "src": "old",
+  "text": "- guard-interp-heredoc-lone-quote: a lone ' in an interpreter heredoc body makes a later cited commit run unjudged (guard)",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L101",
+  "src": "old",
+  "text": "- guard-log-lines-lost: record() locks writes, but after 2 s of contention or a lock error it writes unlocked, and the crash path never locks (guard_core, guard.py) Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L402",
+  "src": "old",
+  "text": "- guard-log-one-machine: guard.log is one machine per log; a count is a lower bound (verdicts, not harm or false alarms). Decision: guard-log-read-weekly Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L102",
+  "src": "old",
+  "text": "- guard-log-one-reader-gaps: OneReaderTests flags only a literal .split(tab); partition, re.split, csv or readers in merge/ janitor/ bin/ pass (lint test) Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

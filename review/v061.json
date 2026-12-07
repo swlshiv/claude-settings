@@ -1,0 +1,14 @@
+[
+{"id":"audit-hold-gone-clause-unpinned","verdict":"keep","evidence":"hooks/reread_check.py audit_state ~645 still has `seen[\"answered\"] and not seen[\"agent\"]`; tests/guard/s43741-compaction-audit-hold.py gone case (_ah_gone_no_report_opens) is a background notice only."},
+{"id":"blob-import-fail-turns-gone","verdict":"keep","evidence":"hooks/reread_check.py:86-89 still sets BLOB_TYPE=None on import failure with one stderr line; line 575 gates blob skip on BLOB_TYPE."},
+{"id":"handoff-flag-write-silent","verdict":"keep","evidence":"hooks/reread_check.py agent_rewrite (~272-290) ends `except Exception: pass` around write_flag; too_big_estimate (~127) returns 0 on error; no guard.log line."},
+{"id":"handoff-other-owner-bare-name","verdict":"keep","evidence":"hooks/reread_check.py repo_names (~822) lists only own[0] owner's repos via gh repo list; names_a_repo checks that set only."},
+{"id":"hold-notice-skips-keep-waiting","verdict":"keep","evidence":"hooks/reread_check.py:606 calls stall.closed_by_notice(text) with no keep_waiting; hooks/stall_watch.py scan_jobs still takes keep_waiting (907,933)."},
+{"id":"rewrite-keeps-read-mark-no-case","verdict":"keep","evidence":"hooks/reread_check.py:962-964 keeps mark on block re-stamp; only R5 test (s43741 line 544) exists, which runs no Stop block, so the re-stamp has no case."},
+{"id":"rm-prompt-docstring-exit-zero","verdict":"keep","evidence":"hooks/rm_prompt_answer.py:19 docstring still says `Any error gives no output and exit 0`; lines 112-121 print a deny refusal on import failure."},
+{"id":"L259","verdict":"keep","evidence":"hooks/ruling_home.py:465 _screen still refuses every absolute path (value_resolves); no Linux measurement found; harmless. Until passed but claim holds."},
+{"id":"windows-fixture-git-timeout","verdict":"keep","evidence":"hooks/ruling_home.py:91 GIT_TIMEOUT = 10 still default for _run_git (380); note says note until a flake costs work; no flake evidence read."},
+{"id":"L272","verdict":"keep","evidence":"hooks/sendmessage_state.py:98 MESSAGE_MAX = 4000 still clips message[:MESSAGE_MAX] (163), comment says unmeasured."},
+{"id":"L273","verdict":"keep","evidence":"hooks/sendmessage_state.py main still runs wording judge per plain send; busy call only for state busy (369); override only lifts a refusal after the call (302-313)."},
+{"id":"L480","verdict":"keep","evidence":"hooks/sendmessage_state.py:136 receiver state is busy/idle/waiting else unseen; only busy gets a model call (369), so ids/uds/main/* fall to wording judge alone."}
+]

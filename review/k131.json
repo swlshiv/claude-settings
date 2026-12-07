@@ -1,0 +1,6 @@
+[
+{"id":"casetmp1-name-and-remedy","final":"delete","reason":"Not refuted: caseTmp absent on origin/main (only the note hits); test_install_src.sh has no /tmp-scan case, no fixed-/tmp match or message remains."},
+{"id":"L851","final":"keep","reason":"Verified: page.html:3480 still has const pw = Math.min(Math.ceil(bw * sc), room) with the float-error comment; untested-clamp claim not contradicted."},
+{"id":"cd-oldpwd-pwd-assigned","final":"keep","reason":"Verified: grep OLDPWD on main hooks finds nothing; PWD hits are only rm-var rules, so no post-cd drop of tracked OLDPWD/PWD is built."},
+{"id":"L908","final":"keep","reason":"Verified: settings.json:608 still enables frontend-design@claude-code-plugins; held-ref claim lines were read in first pass; Until 2026-11-20 is past but the ref hold stands."}
+]

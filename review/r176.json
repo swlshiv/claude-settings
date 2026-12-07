@@ -1,0 +1,98 @@
+[
+ {
+  "id": "L378",
+  "src": "old",
+  "text": "- precompact-stop-block-skips-other-guards: the reply after a checkpoint block runs with stop_hook_active set so other Stop guards skip it, and when another Stop hook refuses first the checkpoint fires one stop later Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1140",
+  "src": "old",
+  "text": "- press-label-verb-only: the press-link label excusal reads the verb only, so label \"Approve on GitHub\" beside \"The session approves PR #5.\" passes. Decision: act-in-place Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "priority-lane-drain-later",
+  "src": "note",
+  "text": "- priority-lane-drain-later: 15:38 CST Nov 13 (owner 15:37 through retro, relayed by the coordinator 15:38): #3211 and #2890 leave the priority lane; they drain later. Gap measured by runner 10: no tool route or written recipe for a combined PR; step combined-pr-recipe.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "priority-row-form",
+  "src": "note",
+  "text": "- priority-row-form: Lane note of 22:30 CST Nov 13 (relayed by the coordinator, unchecked; the step note is over the 250-word cap, so the note lives here): on PR #3337 (head aabb9966ce5f) the row form is `priority: <slug> | pr: <owner>/<repo>#<N>` or `| branch: <name>` (optional `repo:`); the tool is `merge --priority-rows FILE|-`; the row home is the batch runner's handoff `## Priorities` section.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "probe-name-that-cannot-exist",
+  "src": "note",
+  "text": "- probe-name-that-cannot-exist: a probe for a missing-program message must name a program that cannot exist; on 2026-12-06 one probe ran the real pipx and made a pipx run cache folder (removed by its absolute path), and a reviewer's probe ran a real npx (npm cache outside the repo, git status clean). Seen: 2026-12-06 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1922",
+  "src": "old",
+  "text": "- process-args-false-alarms: `ps aux | wc -l` and `ps -ef | wc -l` (count only), `ps -p $(pgrep node)` (the space inside the substitution makes `node)` a BSD operand) and PowerShell `ps node` (alias of Get-Process) are refused. Each costs one retry; the safe forms are `pgrep -c`, `ps -p <pid>` and `Get-Process node`. Decision: process-args-guard.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1893",
+  "src": "old",
+  "text": "- process-args-leading-redirect: `2>/dev/null ps aux` passes, because a leading redirect hides the command word; `ps aux 2>/dev/null` is refused. Low likelihood. Also open: `$(which ps) -ef`, `busybox ps aux`, a `python3 -c` subprocess call. Decision: process-args-guard.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1921",
+  "src": "old",
+  "text": "- process-args-systemctl-status: `systemctl status <unit> -l` prints the unit's process command lines and passes. Low to moderate likelihood. Not read by the rule. Decision: process-args-guard.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "prompt-const-not-a-string",
+  "src": "note",
+  "text": "- prompt-const-not-a-string: a prompt constant refactored from a string into a call with no string literal makes the lint read nothing for it, and the lint still passes. Decision: `prompt-rule-ids-have-anchors` (prompt rule ids need an anchor). Seen: 2026-11-25 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1331",
+  "src": "old",
+  "text": "- prose-judge-decisions-folder-fixture: prose_judge refuses any file in a folder named `decisions` that has no Kind line, test fixtures included. Lane map-skill-banchi-gains moved its fixture to `docs/records/` through the config key (2026-11-03 23:53 CST). Decision: none yet. Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2009",
+  "src": "old",
+  "text": "- protect-read-failure-untested: no case in `test_scaffold.py` covers a failed ruleset list or detail read in `protect.py` `main` (:112-114, :122-124). Each such read exits 1 and refuses, so the direction is safe. Decision: main-branch-protection.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "protected-path-scanner-gaps",
+  "src": "note",
+  "text": "- protected-path-scanner-gaps: the shell scanner misses a path only in a loop header (`for f in fixtures/*.csv; do rm $f`), `$PWD/fixtures/a`, `sort --output=` and `sort -ofixtures/a`, `>|`, `git -C fixtures checkout a`, a repo-root `git checkout .` or `rsync --delete`, and node removals (`fs.unlinkSync`, `rmSync`). Main allows the same. Found in round 2 of the port. Decision: protected-path. Seen: 2026-11-18 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

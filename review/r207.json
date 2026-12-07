@@ -1,0 +1,98 @@
+[
+ {
+  "id": "wake-step-macos-never-runs",
+  "src": "note",
+  "text": "- wake-step-macos-never-runs: On main, the wake step's `if: failure() && github.event_name == 'pull_request'` on shell-macos, shell-macos-2, checks-macos, checks-macos-b and checks-macos-sweep never runs, because each job-level `if:` excludes pull_request. A lint requires the step on each job, so it stays. Seen: 2026-12-03 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "wake-step-no-timeout",
+  "src": "note",
+  "text": "- wake-step-no-timeout: the red-job wake steps in `checks.yml` set no timeout-minutes, so a hung PR-comment post holds a red job to its cap. Found in PR 2860. Decision: ci-wait-reads-run-status. Seen: 2026-11-17 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "wake-step-windows-unexercised",
+  "src": "note",
+  "text": "- wake-step-windows-unexercised: the red-job wake step has not run on a windows-latest job; it is the first `$/` action there. Found in PR 2860. Decision: ci-wait-reads-run-status. Seen: 2026-11-17 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1456",
+  "src": "old",
+  "text": "- wake-thread-kept-across-visits: the page keeps the wake thread id in localStorage across visits, where the comments contract says to keep a `threadId` for this visit only. One thread then fills to the comment limit (skills/waiting-page/page.html `notifyClaude`). Decision: questions-go-to-owner. Fix: none \u2014 owner decides. Until: 2026-11-25",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1454",
+  "src": "old",
+  "text": "- wake-undo-withdraw-silent: Undo and withdraw drop `notifyClaude`'s result, so a failed wake from them shows no line on the page (skills/waiting-page/page.html `undoSend` tell, `undoAsk` withdrawn notice). Main behaves the same. Decision: questions-go-to-owner. Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "walker-multiline-subst-cut",
+  "src": "note",
+  "text": "- walker-multiline-subst-cut: the case-arm cut at `CASE_PATTERN` (:585) eats a bare path that closes a multi-line `$(`. No such line exists in the repo today. Seen: 2026-11-25 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2195",
+  "src": "old",
+  "text": "## Watcher cost and test-proxy notes",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "watcher-survey-lane-id",
+  "src": "note",
+  "text": "- watcher-survey-lane-id: 11:43 CST Nov 13 (coordinator): lane session_013NEJL3aauY5YN8U2U2ybYV.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "whole-script-frozen-false-alarm",
+  "src": "note",
+  "text": "- whole-script-frozen-false-alarm: (#1186 released) guard_env.py `_whole_script` now denies a node script that holds a frozen-path literal beside an exec it cannot read, even when the script only reads or logs; main allows it.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "whole-script-join-untested",
+  "src": "note",
+  "text": "- whole-script-join-untested: no allow-case test and no mutant for the string-join write-target fix in #1186.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "widening-question-pr-2929",
+  "src": "note",
+  "text": "- widening-question-pr-2929: Owner item 643 (14:24 CST Nov 12): PR #2929 (lane widening-question-not-asked) refuses a question that revisits uniform-over-variants; archive/widening-question-not-asked at 17c6ceb5c, old branch delete waits on a local session.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "widening-rests-on-plan-a2-10",
+  "src": "note",
+  "text": "- widening-rests-on-plan-a2-10: The widening of lane-brief-from-step rests on plan A2.10 (ledger agent-brief-templates-plan), which is not on main and carries no owner words. Seen: 2026-12-05 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

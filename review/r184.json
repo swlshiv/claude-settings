@@ -1,0 +1,98 @@
+[
+ {
+  "id": "ruled-store-git-timeout-2",
+  "src": "note",
+  "text": "- ruled-store-git-timeout-2: GIT_TIMEOUT is 30 s but the hook timeout is 10 s (ruled store reads).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "ruled-store-no-git-refuses",
+  "src": "note",
+  "text": "- ruled-store-no-git-refuses: A store-only unreadable read refuses a question main passes (no git on PATH and a non-git folder).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2002",
+  "src": "old",
+  "text": "- ruleset-held-by-exact-ref: `protect.py` `main` finds the held ruleset only by an exact `refs/heads/<branch>` include condition, so a `~DEFAULT_BRANCH` ruleset gets a second POST. `differences()` compares no conditions, so a ruleset that excludes `main` reads as in form. Decision: main-branch-protection. Fix: none, since no repo has a ruleset yet.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1119",
+  "src": "old",
+  "text": "- ruling-kind-first-section-stub: an Edit that adds the first ruling section, with no Kind line, to a record with no Kind line passes the judge. The lint catches it at pull request time. Decision: rulings-declare-kind Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1118",
+  "src": "old",
+  "text": "- ruling-kind-judge-live-unmeasured: the Edit judge's refusal of an added second ruling section is pinned as prompt text only, with the model stubbed. Whether the live model refuses it, or also refuses a legitimate added subsection, is unmeasured. Decision: rulings-declare-kind Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1120",
+  "src": "old",
+  "text": "- ruling-kind-lint-no-remedy: the lint's \"found N\" message for two Kind lines does not name the remedy, a second ruling's own record. Only the judge and the record name it. Decision: rulings-declare-kind Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L513",
+  "src": "old",
+  "text": "- ruling-kind-lint-scope: The lint checks each Plan line present and that a Home exists, not which platforms a ruling needs nor that the home enforces it. Decision: rulings-declare-kind Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L514",
+  "src": "old",
+  "text": "- ruling-kind-write-judge-misses: The Write and Edit prompt judges are models and can miss a case. only the Write judge and the lint check a whole record. Decision: rulings-declare-kind Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "ruling-ow-13-rewritten",
+  "src": "note",
+  "text": "- ruling-ow-13-rewritten: 13:27 CST Nov 13 (coordinator): ruling ow-13 rewritten in place: git home, database live view, timely export; decision page-one-store, PR #3212 replaces #2829.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "run-cancel-own-branch-unknown",
+  "src": "note",
+  "text": "- run-cancel-own-branch-unknown: Unmeasured whether the classifier allows a cancel of a run on the session's own pushed branch. No such refusal is on record (route_rows.json row run-cancel-gh-api-cloud) (#1983 round 3; decision auto-mode-owner-acts).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "run-cancel-skipped-run-join",
+  "src": "note",
+  "text": "- run-cancel-skipped-run-join: Unmeasured: whether a workflow run that skips every job still joins its concurrency group. GitHub's concurrency docs (https://docs.github.com/en/actions/writing-workflows/choosing-what-your-workflow-does/control-the-concurrency-of-workflows-and-jobs) do not say it. The page was read through a summarizing fetch, not the raw page. The CI hygiene skill's draft-run rule assumes it joins; that assumption is unmeasured. This is the Sim Manager's pick, not an owner ruling: leave it as an assumption with no test run, because it changes no verdict of the cancel guard (the cancel guard decision, rule `run-cancel`). Seen: 2026-12-04 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1898",
+  "src": "old",
+  "text": "- run-dir-relative-cd-chain: a relative `cd` after an unreadable move, or a second relative `cd`, joins onto the shell cwd, not the folder the first `cd` left: `cd a && cd b && env -C c git status` reads LANE/b/c where the real folder is LANE/a/b/c; `cd PRIM && env -C sub1 git a && env -C sub2 git b` reads PRIM/sub1/sub2, real PRIM/sub2. The first is the older `cd`-chain flaw; the second is new with env. Decision: an-agent-outside-its-home-tree-must-stop.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

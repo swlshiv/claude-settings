@@ -1,0 +1,5 @@
+[
+ {"id": "L875", "final": "keep", "keeper": "", "reason": "Distinct gap: no assertNotIn for GREEN in the deadline case."},
+ {"id": "L876", "final": "keep", "keeper": "", "reason": "Distinct gap: no base or ignoreChecks case."},
+ {"id": "L877", "final": "keep", "keeper": "", "reason": "Distinct gap: asserts whole constants, not the cite text."}
+]

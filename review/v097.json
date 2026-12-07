@@ -1,0 +1,14 @@
+[
+{"id":"walker-wrapped-runs-missed","verdict":"keep","evidence":"lint/test_checks_step_scope.py:634 COMMAND_PATH allows only . exec then do else before the path; no env, sudo, time, xargs or quote handling, and invoke_lines (:793) uses it."},
+{"id":"L1202","verdict":"keep","evidence":"bin/ci-job:99-100 says no file or >1 file is unknown; lint/test_ci_job.py has no test for default discovery (every run passes --workflow; grep for no-file/more-than-one cases found none)."},
+{"id":"L1931","verdict":"keep","evidence":"lint/test_ci_job.py check_cap (:2499) docstring calls the red a race; cap cases (:2590-2594) call check_cap once; fresh_run (:2512) only used in the worker-count loop (:2600)."},
+{"id":"L1932","verdict":"keep","evidence":"lint/test_ci_job.py ParallelLint docstring (:2461-2467): no wait has a bound, a wrong build blocks until CI timeout; rv.wait_for used in rendezvous steps (:2425-2436)."},
+{"id":"L873","verdict":"keep","evidence":"lint/test_ci_job.py:3141-3142 subprocess.run pipx run ruff --version with capture_output and timeout=60, as the note says; Windows pipe hang is not testable here."},
+{"id":"L874","verdict":"keep","evidence":"lint/test_ci_job.py:3217 runs git archive --format=tar HEAD in the in-repo code-check case, so only committed bin/ edits are tested."},
+{"id":"code-check-name-windows-only","verdict":"keep","evidence":"actions/code-check/code_check.py:416-419 except FileNotFoundError appends program only when e.filename is empty; test_the_code_check_with_no_pipx_is_unknown at lint/test_ci_job.py:2959."},
+{"id":"later-line-weak-assert","verdict":"keep","evidence":"lint/test_ci_job.py:840-843 reads Later only via assertNotEqual and assertNotIn; by_step is read for Cheap and First (:838-839), never for Later."},
+{"id":"lint-covers-class-pin","verdict":"unsure","evidence":"PR 3860 merged (5fb6620f04). The named test (lint/test_ci_job.py:5412, class ScopeLint) has no class-body checks_step now; claim is vague and marked unverified, so I cannot judge it."},
+{"id":"pin-tests-say-red-now","verdict":"keep","evidence":"lint/test_ci_job.py LintPythonPin docstrings still say 'Red now' at :6278, :6289, :6300, :6312 (lines moved from the note's :5573-5607)."},
+{"id":"windows-test-ci-job-reds","verdict":"delete-obsolete","evidence":"Commits 33fafc2420 and 57a12a5711 (2026-12-06) fixed or skipped these Windows reds; I ran the two no_pipx LintTools cases on Windows at origin/main 49104a9431: OK."},
+{"id":"L124","verdict":"delete-obsolete","evidence":"mods_step_problems is no longer in lint/test_ci_scope.py; now lint/test_windows_split.py:3522 has no pipe regex; script_problems (:3534) skips comment lines and case patterns."}
+]

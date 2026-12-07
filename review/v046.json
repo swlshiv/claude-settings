@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L223",
+  "verdict": "keep",
+  "evidence": "hooks/guard_pointer.py pointer_edit_hit: only resolved path vs pointer/.git/.claude/worktrees is tested, no linked-worktree lookup, so shape-only pass holds."
+ },
+ {
+  "id": "pointer-edit-hit-silent-skip",
+  "verdict": "keep",
+  "evidence": "hooks/guard_pointer.py pointer_edit_hit still has `except Exception: continue` around _resolved(target, cwd), with no log."
+ },
+ {
+  "id": "L166",
+  "verdict": "keep",
+  "evidence": "guard_push_delete.py npm_prefix walks up to ancestor package.json/node_modules; ran linked_nm_hit on a child folder: refused ('npm ci ... link'). Still true."
+ },
+ {
+  "id": "L167",
+  "verdict": "keep",
+  "evidence": "Ran linked_nm_hit on main: `echo npm ci` still refused (bare word). `git rm -r --cached node_modules/x` now passes, so that half is fixed; main point holds."
+ },
+ {
+  "id": "L168",
+  "verdict": "keep",
+  "evidence": "Ran linked_nm_hit on main: find -delete, gci|Remove-Item, rmdir /s, rimraf, cd nm && rm, -Recurse:$true all return ''. DELETE_WORDS lacks find/rimraf."
+ },
+ {
+  "id": "L169",
+  "verdict": "keep",
+  "evidence": "guard_push_delete.py linked_nm_hit judges only npm/npm.cmd; ran pnpm, yarn, bun, npx, npm.exe against a linked node_modules: all ''."
+ },
+ {
+  "id": "L170",
+  "verdict": "keep",
+  "evidence": "Ran linked_nm_hit: bash -c 'cd <linked> && npm ci' from a clean outer folder returns ''; outer linked + inner cd clean still refused. Outer folder wins."
+ },
+ {
+  "id": "L1750",
+  "verdict": "keep",
+  "evidence": "_push_goes_to_network reads config --get-regexp, setdefault keeps first url; _PUSH_REMOTE_KEYS has no url.*insteadOf. Ran: first local url, second https -> push_ask_hit ''."
+ },
+ {
+  "id": "L1751",
+  "verdict": "keep",
+  "evidence": "Ran push_ask_hit(['origin','main']) from a non-git folder on main: returns ''. _push_goes_to_network treats config rc 1 as no network url."
+ },
+ {
+  "id": "L575",
+  "verdict": "keep",
+  "evidence": "guard_push_delete.py _quotes_are_text/_TEXT_COMMANDS: only echo, printf, Write-Host, Write-Output, git commit. Ran: gh pr create --body \"rm -r -f /\" matches; echo and git commit do not."
+ },
+ {
+  "id": "L576",
+  "verdict": "keep",
+  "evidence": "Ran on main: parent_delete_hit(['rm -r C:/Users'],0,'D:/proj') returns ''; guard_rm_var._rm_target_bad('C:/Users','D:/proj') True. Gap holds."
+ },
+ {
+  "id": "archive-dry-run-delete-denied",
+  "verdict": "keep",
+  "evidence": "guard_push_delete.py has no dry-run/-n handling in _push_parse or _delete_walk (only npm dry-run lines), so archive_copy_hits still counts a dry-run delete."
+ }
+]

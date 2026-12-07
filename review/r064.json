@@ -1,0 +1,123 @@
+[
+ {
+  "id": "L437",
+  "src": "old",
+  "text": "- ci-wait-agent-ready-passes-parent-stop: an agent's own `gh pr ready` sits in its transcript, and SubagentStop is another hook, so the parent's Stop never sees it (hooks/stall_watch.py module docstring; rare, the parent marks ready). Decision: ci-wait-reads-run-status",
+  "paths_on_main": [
+   "hooks/stall_watch.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L438",
+  "src": "old",
+  "text": "- ci-wait-merge-preview-closes: `merge 5` (a preview that presses nothing) and `merge --release-check 5` (read-only) close a numbered wait for 5, and `merge --unlock main` closes a bare wait, one with no PR number (missed block) (hooks/stall_watch.py ci_events, open_ci_wait). Decision: ci-wait-reads-run-status",
+  "paths_on_main": [
+   "hooks/stall_watch.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L439",
+  "src": "old",
+  "text": "- ci-wait-branch-merge-stays-open: `gh pr merge feature-x` names a branch, so it closes no numbered wait, though gh resolves the branch to a PR; a merge by branch name leaves a numbered wait open (false block, one extra turn; test CI76 pins it) (hooks/stall_watch.py pr_ref, open_ci_wait). Decision: ci-wait-reads-run-status",
+  "paths_on_main": [
+   "hooks/stall_watch.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L440",
+  "src": "old",
+  "text": "- ci-wait-command-substitution-pr: `gh pr merge $(gh pr view ... -q .number)` and its backtick form read `pr` or a backtick word as a branch, so a numbered wait stays open (false block) (hooks/stall_watch.py pr_ref, shell_calls). Decision: ci-wait-reads-run-status",
+  "paths_on_main": [
+   "hooks/stall_watch.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L441",
+  "src": "old",
+  "text": "- ci-wait-gh-pr-flag-before-subcommand: `gh pr -R o/r ready 5` and `gh pr --repo o/r merge 5` give no event; whether gh accepts that order is unverified (hooks/stall_watch.py gh_pr_call). Decision: ci-wait-reads-run-status",
+  "paths_on_main": [
+   "hooks/stall_watch.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L442",
+  "src": "old",
+  "text": "- ci-wait-bin-merge-dollar-var-no-event: `bin/merge $N --confirm` and `bin/merge --confirm` give no event, so a wait for N stays open after the main merge path (false block) (hooks/stall_watch.py ci_events). Decision: ci-wait-reads-run-status",
+  "paths_on_main": [
+   "hooks/stall_watch.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L443",
+  "src": "old",
+  "text": "- ci-wait-bin-merge-free-text-flags: an unlisted bin/merge flag (`--base-red-ok 12 5`, `--run`, `--blame`, `--head`) lets its digit value read as the PR (false block, low risk) (hooks/stall_watch.py CI_VALUE_FLAGS, pr_ref). Decision: ci-wait-reads-run-status",
+  "paths_on_main": [
+   "hooks/stall_watch.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "closed-by-notice-scans-result",
+  "src": "note",
+  "text": "- closed-by-notice-scans-result: `hooks/stall_watch.py`: `closed_by_notice` and `waiting_ids` split the notice text on the tag and search each piece whole, `<result>` included (:920-928, :937-939). So in the Stop check, a completed notice whose result quotes the waiting text never closes its agent, and marks it waiting. Decision: stall-watch. Seen: 2026-11-25 x1",
+  "paths_on_main": [
+   "hooks/stall_watch.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "expand-home-msys-home-untested",
+  "src": "note",
+  "text": "- expand-home-msys-home-untested: hooks/stall_watch.py expand_home (:242-251). When HOME is in MSYS form (`/c/Users/x`), the `~` branch (:244-245) and the `$HOME` branch (:247-250) return a path that starts `/c/`, which Python on Windows reads as a path on the current drive, not C:. No test calls expand_home. From PR 4319 (stall-watch-windows) round 1 review. Seen: 2026-12-04 x1",
+  "paths_on_main": [
+   "hooks/stall_watch.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "posix-wrapper-skip-worktree",
+  "src": "note",
+  "text": "- posix-wrapper-skip-worktree: hooks/test_stall_watch.py POSIX_WRAPPER_SKIP (:1698) says that on Windows the hook gives the shell-job keeper, never the wrapper. hooks/stall_watch.py hook() (:801-803) says a Windows call from a worktree agent gets neither: it is left unchanged and unmarked. The skip reason leaves that case out. From PR 4319 (stall-watch-windows) round 1 review. Seen: 2026-12-04 x1",
+  "paths_on_main": [
+   "hooks/stall_watch.py",
+   "hooks/test_stall_watch.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "restart-id-window-runs-on",
+  "src": "note",
+  "text": "- restart-id-window-runs-on: PR #3767 (closes background jobs that restart and queued notices name), guard rule fg-bash-while-bg (refuses a long foreground call while background work runs). At PR #3767's head, closed_by_notice in hooks/stall_watch.py reads ids to the end of the text after \"are now stopped\", and after a stopped notice with no task id (lines 919-920, 929). A later \"(task B) still running\" in the same text therefore closes B. Bound each id window to its own list. Seen: 2026-11-21 x1",
+  "paths_on_main": [
+   "hooks/stall_watch.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "restart-reminder-match-loose",
+  "src": "note",
+  "text": "- restart-reminder-match-loose: PR #3767 (closes background jobs that restart and queued notices name), guard rule fg-bash-while-bg (refuses a long foreground call while background work runs). At PR #3767's head, closed_by_notice in hooks/stall_watch.py (line 919) matches the words \"are now stopped\" alone, not the full reminder sentence. A quoted reminder therefore closes the ids it names. Match the full reminder sentence. Seen: 2026-11-21 x1",
+  "paths_on_main": [
+   "hooks/stall_watch.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

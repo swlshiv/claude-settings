@@ -1,0 +1,98 @@
+[
+ {
+  "id": "cloud-bin-rc-shell-mismatch",
+  "src": "note",
+  "text": "- cloud-bin-rc-shell-mismatch: the install writes the PATH block only to the rc of $SHELL. With a zsh SHELL and a bash Bash tool, bin stays off PATH. Unmeasured.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "cloud-bin-rc-symlink-untested",
+  "src": "note",
+  "text": "- cloud-bin-rc-symlink-untested: (#2528 round 3) no test case covers a symlinked rc file or a failed rc write, so a mutant that drops readlink -f passes.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1679",
+  "src": "old",
+  "text": "- cloud-comment-edit-refused: in a cloud lane session, the auto-mode classifier refused `Bash` running `gh api -X PATCH` on an existing issue comment (\"External System Writes\"). So a lane cannot edit its own posted PR comment (PRs #1472, #1512, 2026-11-07 17:57 CST). The owner decides whether to allow it. Decision: refusals-reach-the-owner.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1990",
+  "src": "old",
+  "text": "- cloud-detached-no-main-fallback: the detached-checkout arm of the cloud block has no main fallback, so a detached checkout with no stable keeps its old WARN path. Found in PR 2819. Decision: merge-reinstalls-from-main (each merge reinstalls from main).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1368",
+  "src": "old",
+  "text": "- cloud-released-lock-stuck: in a cloud session, a released merge lock ref (refs/heads/merge-lock/main, q_max, 2026-11-04 03:44 CST) blocked every later merge with \"another run took the merge lock first\". The cloud lock (GitLock) re-takes a released lock with a leased push and no delete. But it read every failed push as a rival run and dropped the push output. So the cause is unmeasured. A lease push of an orphan commit to a session branch lands through the proxy (probe, 2026-11-04 03:58 CST). The auto-mode classifier refused both clears, `gh api -X DELETE .../git/refs/heads/merge-lock/main` and `merge --unlock main`. Fixed in part by PR merge-lock-retake: a failed push with the ref unchanged now stops and prints the push output. Read that output on the next refusal. Decision: merge-lock.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1303",
+  "src": "old",
+  "text": "- cloud-resume-only-hook-stale: a SessionStart entry that fires on resume but not on startup stays in the cloud settings.json and runs the stale snapshot copy. None exists. Decision: cloud-start-hooks-run-fresh Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L856",
+  "src": "old",
+  "text": "- cloud-setup-origin-copy: `origin_is_repo` in cloud-setup.sh is a looser copy of install.sh's `origin_matches_repo`, because install.sh runs on load and cannot be sourced. It differs only on contrived URLs, and no test pins the two together (lane setup-script-install). Decision: agent-model-cap. Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1302",
+  "src": "old",
+  "text": "- cloud-setup-runs-start-hooks: the cloud setup script runs `install.sh --cloud` with no `CS_HOOK_INPUT`, so the startup entries run at snapshot build, and `daily_note.py` stamps that day. Decision: cloud-start-hooks-run-fresh Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "cloud-setup-suite-mac-fails",
+  "src": "note",
+  "text": "- cloud-setup-suite-mac-fails: 2026-11-28: on the Mac, 15 cases of `test_cloud_setup.sh` fail on main (086b7c8a98), the same names and messages as on the branch. CI runs the suite on Linux. Seen: 2026-11-28 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L855",
+  "src": "old",
+  "text": "- cloud-setup-timeout-orphan: when `cloud-setup.sh` hits its 240 s cap, the kill may not reach install.sh's inner `timeout 40 git`. That git can run up to 40 s on, and install.sh's lock may stay, so the next install within 10 minutes fails. Found by code reading, never run (lane setup-script-install, review round 1). Decision: agent-model-cap. Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L857",
+  "src": "old",
+  "text": "- cloud-setup-zombie-step: before its group kill, cloud-setup.sh first sends TERM to each child of the install, then waits 1 s. The step is there for test c2 only, because this sandbox's pid 1 never clears dead children, so a dead child still looks alive. The better fix is for c2 to count a dead child (state Z) as gone, and then drop the step (lane setup-script-install, review round 2). Decision: agent-model-cap. Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1988",
+  "src": "old",
+  "text": "- cloud-stable-fail-wrong-warn: when stable exists, the checkout holds no origin/stable record, and its fetch fails once, install.sh (about lines 526-532) falls back to main. The WARN then says \"origin has no stable branch\", the wrong cause for a transient failure. No test pins this case. Found in PR 2819. Decision: merge-reinstalls-from-main (each merge reinstalls from main).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

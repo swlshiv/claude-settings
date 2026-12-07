@@ -1,0 +1,122 @@
+[
+ {
+  "id": "L25",
+  "src": "old",
+  "text": "- builder-fstring-path-unread: an f-string path, such as `open(f'tests/x_{n}.py','w')` in a python body, is not read (hooks/guard_frozen.py _py_hit) Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [
+   "hooks/guard_frozen.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L27",
+  "src": "old",
+  "text": "- builder-path-forms-unread: `Path('tests').joinpath(...)`, string `+` paths, `dd of=`, `sort -o` and `touch` of a test path are not read (hooks/guard_frozen.py _py_paths, _shell_write_hit) Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "hooks/guard_frozen.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L275",
+  "src": "old",
+  "text": "- shell-write-miss-dq-substitution: a write inside \"$( ... > P)\" to a frozen path is not seen (hooks/guard_frozen.py _shell_write_hit) Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "hooks/guard_frozen.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L277",
+  "src": "old",
+  "text": "- shell-write-miss-git-config-file: git config --file P writes P, but the flag value is not read as a target (hooks/guard_frozen.py writes_to) Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "hooks/guard_frozen.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L278",
+  "src": "old",
+  "text": "- shell-write-miss-git-diff-output: git diff --output=P writes P, but the flag value is not read as a target (hooks/guard_frozen.py writes_to) Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "hooks/guard_frozen.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L281",
+  "src": "old",
+  "text": "- shell-write-miss-sort-output: sort -o P writes P, but sort is not a mutating command and -o is not a redirect (hooks/guard_frozen.py). Fix: none \u2014 a review finding with no incident. Until: 2026-11-22",
+  "paths_on_main": [
+   "hooks/guard_frozen.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L282",
+  "src": "old",
+  "text": "- shell-write-miss-subshell: a write inside ( ... > P) is not seen; the closing parenthesis stays glued to the path (hooks/guard_frozen.py) Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "hooks/guard_frozen.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L29",
+  "src": "old",
+  "text": "- shell-write-sed-w: `sed -n 'w F' x` writes F and is not read as a write (hooks/guard_frozen.py _shell_write_hit). Fix: none \u2014 a review finding with no incident. Until: 2026-11-22",
+  "paths_on_main": [
+   "hooks/guard_frozen.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L30",
+  "src": "old",
+  "text": "- shell-write-basetemp: `python3 -m pytest --basetemp=F` writes F and is not read as a write (hooks/guard_frozen.py _shell_write_hit). Fix: none \u2014 a review finding with no incident. Until: 2026-11-22",
+  "paths_on_main": [
+   "hooks/guard_frozen.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L35",
+  "src": "old",
+  "text": "- cap-write-by-python-unseen: a cap write made by a Python script, or text piped or written to a script and run later, is not asked (hooks/guard_frozen.py)",
+  "paths_on_main": [
+   "hooks/guard_frozen.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L355",
+  "src": "old",
+  "text": "- frozen copy-out after cd: `cd <frozen dir> && cp <frozen abs> rel` is allowed, because the guard does not track cd (hooks/guard_frozen.py _copy_reads). Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "hooks/guard_frozen.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L356",
+  "src": "old",
+  "text": "- frozen folder name copied into the config root: `cp -r <src named hooks|lint> ~/.claude/` is allowed on main too (hooks/guard_frozen.py). Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "hooks/guard_frozen.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ }
+]

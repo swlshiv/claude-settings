@@ -1,0 +1,22 @@
+[
+ {
+  "id": "L352",
+  "src": "old",
+  "text": "- wsl-wslenv-false-alarms: echo \"WSLENV=x\", ${env:WSLENV} reads and grep \"WSLENV\" in a command that also runs wsl give false alarms (hooks/guard_wsl.py) Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "hooks/guard_wsl.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L353",
+  "src": "old",
+  "text": "- wsl-wslenv-no-equals-unrefused: a WSLENV set with no =, such as New-Item Env:, Set-Item after cd env:, read, ${WSLENV:=x}, printf -v, is not refused (hooks/guard_wsl.py) Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "hooks/guard_wsl.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

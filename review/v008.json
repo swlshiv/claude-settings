@@ -1,0 +1,14 @@
+[
+{"id":"glossfirstuse-refusal-untested","verdict":"keep","evidence":"stamp.mjs checkGlossFirstUseConfig still throws on non-array; test_stamp.mjs grep finds only the null-loads case (:1908), no throws test for the refusal."},
+{"id":"guard-inputs-scan-repo-joins","verdict":"keep","evidence":"report_guard.py:3942 (HERE-joined build.py), merge.py:320 stamp.mjs, merge.py:2951 ci-job still HERE-joined; none in .github/guard-inputs.txt (grep empty). Line numbers moved."},
+{"id":"kept-name-row-overstates-scope","verdict":"keep","evidence":"GLOSSARY.md:104 still says stamp stays 'in actions/stamp'; lint/check_glossary.py:252 still has `text in kept`; stamp.mjs:728 exports stamp."},
+{"id":"kind-location-unknown-reads-fm","verdict":"keep","evidence":"stamp.mjs:65 kind.location ??= 'frontmatter'; only :73 checks 'frontmatter+filename'; no refusal of other words found."},
+{"id":"listed-real-markers-unpinned","verdict":"keep","evidence":"SUBJECT_UNDER_TEST grep: only synthetic marker pinned at lint/test_ci_job.py:6163; test_ci_job.py:6125 unparseable-config test asserts line text, no rc. Real markers unpinned."},
+{"id":"pathcite-stemlines-refusal-gap","verdict":"keep","evidence":"stamp.mjs:77,:81 pathCite and checkStemLinesConfig refusals exist; test_stamp.mjs has no throws test for them, only regenerate :958 and unclaimed :1888-1904."},
+{"id":"suite-marker-omits-run-sh","verdict":"keep","evidence":"actions/stamp/test_action.sh:15 marker still names only actions/stamp/stamp.mjs; RUN_SH=$HERE/run.sh is tested by the suite."},
+{"id":"L1855","verdict":"keep","evidence":"actions/ste-lint/run.sh: failed stash create sets UNKNOWN and STALE_RANGE=''; FILES stays empty so the committed range is still not linted (now red, but still skipped)."},
+{"id":"L1856","verdict":"delete-obsolete","evidence":"actions/ste-lint/run.sh scope all now writes git ls-files -z to $READ_DIR files in an && chain; failure sets UNKNOWN (red), not 'no markdown changed'. No < <(...) read left."},
+{"id":"L1857","verdict":"keep","evidence":"actions/ste-lint/run.sh adds git ls-files --others --exclude-standard to FILES and lints the stash-create snapshot, so untracked and rewritten .md are linted as the note says."},
+{"id":"L1858","verdict":"keep","evidence":"actions/ste-lint/run.sh prints only 'N file(s) in scope' and the file list; no line says the working tree was linted (only the unknown path mentions the tree)."},
+{"id":"L2193","verdict":"keep","evidence":"bin/ste-changed find_root() still returns its own clone (os.path.dirname of __file__) and run.sh sets LINTER from its own dir, so the merge tool's checkout linter judges the PR."}
+]

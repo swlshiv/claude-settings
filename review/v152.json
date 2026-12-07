@@ -1,0 +1,14 @@
+[
+{"id":"L113","verdict":"keep","evidence":"hooks/guard_core.py command_indexes now reads glued $( (GLUED_OPEN), but no test or code on main for inner cd vs session root or rm-after-cd in $( ); those parts stay open."},
+{"id":"L468","verdict":"delete-obsolete","evidence":"Ruled: docs/decisions/guard-hooks-fail-closed.md says no guard carries onFailure, ruling 58b sets 600 s timeout; recheck is debt docs/debts/guard-hook-600s-recheck.md. Until 11-19 passed."},
+{"id":"L116","verdict":"keep","evidence":"hooks/guard_core.py COMMAND_WRAPPERS lacks chrt (stdbuf now handled via wrapped_commands, line ~2832); list still closed, so unlisted wrapper gap stands."},
+{"id":"guard-yes-by-path","verdict":"keep","evidence":"merge/merge.py lines 469-472: GUARD_PATHS includes merge/ and githooks/, GUARD_FILES settings.json; --guard no is refused by path. Brief advice still applies."},
+{"id":"L118","verdict":"keep","evidence":"hooks/reply_judge.py count_this_stop writes state/reply-judge/<sha>.count per session; lint/report_guard.py:126 says nothing prunes state/ per session; no janitor purge found."},
+{"id":"L119","verdict":"keep","evidence":"hooks/reply_judge.py count_this_stop reads then writes the counter unlocked; a lost update errs toward judging (decision reply-judge-samples-never-refuses). Still true, harmless."},
+{"id":"L384","verdict":"delete-obsolete","evidence":"settings.json on main has no type prompt hook; the Stop judge is the command hook hooks/reply_judge.py (docs/decisions/reply-judge-samples-never-refuses.md), so the prompt-hook test gap is moot."},
+{"id":"haiku-round1-cull-branches","verdict":"delete-obsolete","evidence":"docs/decisions/agent-model-cap.md lines 31 and 103: Haiku at xhigh runs round 1 of every change (owner ruling 2026-11-17); the sighting is now the rule."},
+{"id":"haiku-round1-merge-skip-lint","verdict":"delete-obsolete","evidence":"docs/decisions/agent-model-cap.md line 103 rules haiku round 1 for guard changes too (2026-11-17); merge/test_merge.py accepts a haiku round-1 PASS. Question answered."},
+{"id":"L120","verdict":"keep","evidence":"hooks/reply_judge.py:350 builds sha256 key path itself, same as hooks/decision_watch.py _seen_store_path line 472; still a copy with no stated reason."},
+{"id":"hand-edited-records-page-carries","verdict":"keep","evidence":"merge/merge.py ~2612 comment: head_under_claims and proven_head carry a page commit by shape; three control tests still exist in merge/test_merge.py (lines 12359, 28423, 28471)."},
+{"id":"hand-made-worktree-sighting-2","verdict":"unsure","evidence":"hooks/guard_checkout.py _own_red_run allows an agent-<id>- folder under .claude/worktrees; could not tell if the note's refused full scratch path now passes. Blocked: no repro."}
+]

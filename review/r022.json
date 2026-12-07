@@ -1,0 +1,122 @@
+[
+ {
+  "id": "pre-main-time-uncounted",
+  "src": "note",
+  "text": "- pre-main-time-uncounted: each judge hook starts its clock at the top of `main()`, so interpreter start and the module imports before it are in no margin row. The imports at the top of hooks/feedback_guard.py (lines 184-197) are one such part; unmeasured. The past-ruling margin (90 s) keeps 30 s past its budget (50 s of git reads, 10 s of log lock waits, 60 s in all). The question margin (30 s) keeps 26 s after its two lock waits (4 s), and the repeat-check margin (90 s) keeps 36 s after its 54 s budget. These margins are the Sim Manager's numbers under the owner's generous-margin word (question 109, 2026-12-05 00:28 CST), unmeasured. Time before main() is in no row, so it can eat that slack. Seen: 2026-12-04 x1",
+  "paths_on_main": [
+   "hooks/feedback_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1073",
+  "src": "old",
+  "text": "- shallow-probe-fails-allows: if `rev-parse --is-shallow-repository` fails (git older than 2.15, or a 10 s timeout), `branch_is_ancestor` gives None, and the guard allows `branch -D` over an only copy with a subject-unread note; main denies it. Only an environment fault reaches this, not a Claude act (`hooks/git_reads.py` `is_shallow`). Step: ste-changed-shallow-clone (shallow-clone ancestry reads unknown). Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [
+   "hooks/git_reads.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L1113",
+  "src": "old",
+  "text": "- base-copies-delete-refused: a staged or unstaged delete of a file whose content sits in pushed HEAD keeps `git worktree remove` refused, though nothing is lost (hooks/git_reads.py dirty_paths_are_pushed_copies). Decision: when-a-worktree-may-be-removed. Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "hooks/git_reads.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1114",
+  "src": "old",
+  "text": "- base-copies-old-ancestor-refused: An index matches a pushed ancestor outside HEAD, its merge-base and HEAD's last 20 reflog entries. That match keeps the remove refused. The candidate set is bounded by design, with no history walk (hooks/git_reads.py). Decision: when-a-worktree-may-be-removed. Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "hooks/git_reads.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L668",
+  "src": "old",
+  "text": "- red-run-bare-clone-primary: in a bare clone `clone_checkouts` drops the bare entry, so `roots[0]`, which the red-run match takes as the primary, is the first linked worktree (hooks/git_reads.py clone_checkouts). Decision: an-agent-outside-its-home-tree-must-stop Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [
+   "hooks/git_reads.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L894",
+  "src": "old",
+  "text": "- process-start-lc-all-unpinned: no test covers `LC_ALL=C` on the `ps -o lstart=` call; the fake ps ignores locale, so a mutant that drops it survives; no mutate_guard mutant covers the `env=` line or `calendar.timegm` (hooks/git_reads.py _process_start_ms). Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "hooks/git_reads.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L895",
+  "src": "old",
+  "text": "- ps-lstart-tz-macos-unmeasured: unmeasured: does real macOS BSD `ps` honour `TZ=UTC0` for lstart? macOS CI runners run in UTC, so they cannot show a non-UTC read; procps was measured and it does (hooks/git_reads.py _process_start_ms). Fix: none \u2014 needs the Mac. Until: 2026-11-24",
+  "paths_on_main": [
+   "hooks/git_reads.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "archive-default-base-local-main",
+  "src": "note",
+  "text": "- archive-default-base-local-main: On main, `resolve_default_base` (`hooks/git_reads.py` line 312) falls back to local `main` when `<remote>/main` is absent. The archive-copy check reads the remote-tracking main, so with no `<remote>/main` the default arm never covers, and a merged branch is refused. That check is PR 4355's code (head 7ff421abf0). PR 4355's copy of decision `archive-then-delete-join` names this limit. Main's copy does not yet. The harm starts when PR 4355 merges. Input: a clone with no `<remote>/main` ref, and a merged lane branch to delete. Harm: a safe delete is refused until the branch is archived first. The archive-first remedy still works. The code gap is open. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "hooks/git_reads.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "config-include-not-read",
+  "src": "note",
+  "text": "- config-include-not-read: hooks/git_reads.py `_config_keys` reads one config file and follows no `[include]`, so a layout key set in an included file is not seen. In a scratch repo, an include that sets `core.bare = true` made `git worktree list --porcelain` mark the checkout `bare`, while `clone_worktrees` listed it with its branch. Git's own `rev-parse --is-bare-repository` said false, so git's answers differ too. `includeIf` is not tested. Seen: 2026-12-06 x1",
+  "paths_on_main": [
+   "hooks/git_reads.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "config-reparsed-per-checkout",
+  "src": "note",
+  "text": "- config-reparsed-per-checkout: hooks/git_reads.py `_worktrees_from_files` calls `_config_names_other_layout` once per checkout, and each call parses the common config again. With extensions.worktreeConfig set, a clone of 172 checkouts makes 347 `_config_keys` calls (5 plus 2 per linked checkout; a scratch clone with two linked checkouts made 9). Round 2 measured the file read at a median of 292 ms against git's 272 ms on that clone, with these calls about 65% of it (not re-measured here). Pass the keys already read. Seen: 2026-12-06 x1",
+  "paths_on_main": [
+   "hooks/git_reads.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "head-ok-accepts-bare-ref",
+  "src": "note",
+  "text": "- head-ok-accepts-bare-ref: hooks/git_reads.py `_head_ok` accepts any HEAD line that starts `ref: `, so `ref: foo`, a ref that names no branch, passes, and no test in hooks/, janitor/ or tests/ writes such a HEAD. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "hooks/git_reads.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "loose-ref-not-object-id",
+  "src": "note",
+  "text": "- loose-ref-not-object-id: hooks/git_reads.py `_head_branch` returns the branch a HEAD names when its loose ref file does not start with `ref:`, even when the file holds no object id. An empty refs/heads/main gives `refs/heads/main`. `git worktree list --porcelain -z` lists that checkout with no `branch` line, while `clone_worktrees` lists it with `refs/heads/main`. Needs a damaged repo. Seen: 2026-12-06 x1",
+  "paths_on_main": [
+   "hooks/git_reads.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L934",
+  "verdict": "keep",
+  "evidence": "lint/report_guard.py:497-506 `not any(arg in no_write for arg in rest[2:])` skips no value flags; PR_CREATE_VALUE_FLAGS is hooks/guard_merge.py:376. Rare, so keep, not debt."
+ },
+ {
+  "id": "cite-parser-paren-wrapped-lists",
+  "verdict": "unsure",
+  "evidence": "Read lint/report_guard.py input_needed_item_starts and cite regexes; cannot tell which function the note means or reproduce the miss. Note text is too vague."
+ },
+ {
+  "id": "n32-triage-hold-cost-line",
+  "verdict": "keep",
+  "evidence": "lint/report_guard.py module docstring cost sentence (~l.115-118) lists build import, log read, override read; no guard_core or guard.log. triage_hold (l.4009+) does both."
+ },
+ {
+  "id": "prior-work-listing-tests-gap",
+  "verdict": "keep",
+  "evidence": "lint/search_claims.py:263 _pr_state_listing has gh search prs branch; lint/test_report_guard_sheet_check.py and test_item_search.py hold no search prs, -s or merged case."
+ },
+ {
+  "id": "report-guard-three-findings",
+  "verdict": "delete",
+  "evidence": "lint/report_guard.py:1055 ROLE_MODEL_RE has no lookbehind now; ran it: design-reviewer opus, second-reviewer opus, 'design  reviewer opus' all match reviewer. All 3 findings gone."
+ },
+ {
+  "id": "review-state-name-stale",
+  "verdict": "keep",
+  "evidence": "lint/report_guard.py:3433 comment still says merge's review_state while guard reads live_review_state (l.3567); test_report_guard_review.py:15 still says review_state. Both exist in merge/merge.py."
+ },
+ {
+  "id": "rg-flat-reuse-symlink",
+  "verdict": "keep",
+  "evidence": "lint/report_guard.py:228-241 _loaded_hooks_dir compares realpath(origin dir) to realpath(HOOKS_DIR), returns None otherwise; code unchanged, extra read remains."
+ },
+ {
+  "id": "rg-gh-target-joined-r",
+  "verdict": "keep",
+  "evidence": "lint/report_guard.py:3068 _gh_target: flags dict has only exact -R/--repo; token '-Ro/r' starts with '-' and is skipped, so repo is dropped. Unchanged."
+ },
+ {
+  "id": "spawn-models-attachment-restart",
+  "verdict": "keep",
+  "evidence": "lint/report_guard.py:1129 calls _closed_by_notice on attachment prompts; lint/test_report_guard.py only has background_agent_done (task-id notice), no restart-notice case."
+ },
+ {
+  "id": "triage-hold-local-role-file",
+  "verdict": "delete",
+  "evidence": "hooks/guard_merge.py:3037 _own_role_proved now reads a lease only, no role file or tag; premise gone. remedy test l.316 builds lease_clone holder, not a tag-only record."
+ },
+ {
+  "id": "unstarted-file-alarms-misses",
+  "verdict": "keep",
+  "evidence": "lint/report_guard.py:1243 _PR_REF_RE counts #N; _MERGE_WORD_RE excludes a following '/'; _UNSTARTED_NONE_RE only none|nothing. All three behaviors still hold."
+ },
+ {
+  "id": "unstarted-stoplist-untested",
+  "verdict": "keep",
+  "evidence": "lint/report_guard.py:1266 _NOT_A_FILE and _names_a_file digits rule; lint/test_report_guard.py Unstarted cases pin only 'e.g' (l.1907, 1946); no case for the other entries."
+ }
+]

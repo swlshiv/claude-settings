@@ -1,0 +1,7 @@
+[
+{"id":"mac-item-802-session-facts","final":"keep","reason":"Unverified: the sibling docs/notes/mac-item-802-start-session-logs.md holds different facts (part 2), not these; the note is the only copy of the id and symlink facts."},
+{"id":"L1721","final":"delete","reason":"docs/debts/carried-run-reedit-false-alarm.md never existed on main (log -S shows only the notes add); no other file carries the overstated claim."},
+{"id":"L1814","final":"keep","reason":"guard_frozen.py on main has no ToLower/TrimEnd handling (grep empty); the method-on-literal allow still holds."},
+{"id":"child-file-case-duplicate","final":"keep","reason":"lint/children.py parse() (lines 80-93) has no duplicate check; only add (line 152) casefolds."},
+{"id":"guard-gh-auth-token-no-rule","final":"keep","reason":"grep of hooks/guard*.py and question_form.py on main finds no auth token rule."}
+]

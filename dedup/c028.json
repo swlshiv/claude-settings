@@ -1,0 +1,20 @@
+[
+ {
+  "id": "ready-mark-edge-notes",
+  "src": "note",
+  "text": "- ready-mark-edge-notes: Notes from #2542's record 6792623026: (1) a ready mark on a closed PR with a deleted head branch refuses as unknown; a `state != OPEN` skip would fix it. (2) `-R` / cross-repo is denied as unknown. (3) a timed-out worktree add leaves a locked temp tree. (4) the hang case has no max_seconds. (5) the record tool refuses \"Round 3\" after \"Round 1\", so a fresh full review after a fix check is numbered Round 2, while merge.py's message calls it \"the final round\"; check the wording against roles-review-cap-three.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "review-log-notes-2542",
+  "src": "note",
+  "text": "- review-log-notes-2542: Notes from PR #2542's record 6792623026, all with no incident yet. (1) A ready mark on a closed PR with a deleted head branch refuses as unknown. A `state != OPEN` skip would fix it. (2) `-R` or cross-repo is refused as unknown. (3) A timed-out worktree add leaves a locked temp tree. (4) The hang case has no max_seconds. (5) The record tool refuses \"Round 3\" after \"Round 1\", so a fresh full review after a fix verifier is numbered Round 2, while the message in merge/merge.py calls it \"the final round\". Check the wording against rule roles-review-cap-three.",
+  "paths_on_main": [
+   "merge/merge.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

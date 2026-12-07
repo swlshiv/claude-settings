@@ -1,0 +1,4 @@
+[
+ {"id": "verdict-windows-skips-untraced", "final": "keep", "keeper": "", "reason": "Same finding as windows-verdict-test-skips, but it alone holds the 873264b645 run and the 2026-12-04 claim that 4 of 22 skips lack a trace."},
+ {"id": "windows-verdict-test-skips", "final": "keep", "keeper": "", "reason": "Fullest of the pair, but the other note's 873264b645 run and 12-04 untraced-4 claim are not in it, so no delete yet."}
+]

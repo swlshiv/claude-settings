@@ -1,0 +1,14 @@
+[
+ {"id": "L1977", "verdict": "keep", "evidence": "merge/merge.py:4897 lane_lint(..., mutate_run=True, ...); only caller (:9849) passes pre_join, no call or test passes mutate_run=False; docstring :4920 still claims the skip."},
+ {"id": "L2004", "verdict": "keep", "evidence": "merge/merge.py Host.ruleset_names reads rules/branches/<base> via pages and raises Stop on any failed read; no record on main measures the scope (git grep docs: none). Still unmeasured."},
+ {"id": "L2005", "verdict": "keep", "evidence": "merge/test_merge.py: refuse_pinned_mismatch tests use ProtectionHost (classic only); RulesHost always required='protection', so no pinned-list vs ruleset mismatch test. Code at merge.py refuse_pinned_mismatch."},
+ {"id": "L2006", "verdict": "delete-obsolete", "evidence": "git grep origin/main: unprotected_counts_all exists only in docs/debts/notes.md; merge.py Host.batch_running now calls protection_names (ruleset first), which test_merge.py RulesetFirst covers."},
+ {"id": "L2008", "verdict": "keep", "evidence": "merge/merge.py Host.protection_names: returns ruleset_names() when non-empty and reads classic protection only when the ruleset names nothing."},
+ {"id": "L2030", "verdict": "delete-obsolete", "evidence": "merge/merge.py draft_step (--ready) now Stops unless draft_run_verdict (lane-touched-tests run on the head) passes, and runs readyChecks; the touched-tests gap the note names is gated."},
+ {"id": "L2031", "verdict": "keep", "evidence": "merge/merge.py run_touched_tests: .ps1 with no pwsh gets why='no pwsh on this runner', appended to skips; lane_lint PASS line prints 'N run, M skipped'."},
+ {"id": "L2068", "verdict": "keep", "evidence": "merge/merge.py main: fix-check branch `elif not last[\"fix\"]: ok = True` reads parse_review bodies only; release_check (:8976) flags 'edited after it was posted'."},
+ {"id": "L2153", "verdict": "delete-obsolete", "evidence": "'the breaking merge named above' phrase absent from merge/merge.py (grep); base_state builds one breaking_line segment per file and group, naming run id and commit, beside red entries naming the workflow."},
+ {"id": "L2157", "verdict": "keep", "evidence": "actions/ci-alarm/clear_rule.py breaking_run walks older same-group runs by conclusion only, never consulting cleared(); judge's order holds only newest red per group. Logic moved from base_state."},
+ {"id": "L2158", "verdict": "keep", "evidence": "clear_rule.judge skips a run whose jobs timed out (TIMED_OUT, `continue`, not red) while clear_rule.breaking_run treats any conclusion outside skipped/neutral/cancelled as red."},
+ {"id": "L2159", "verdict": "keep", "evidence": "clear_rule.judge line 437: judged keeps completed runs or run_attempt>1 only; a first-attempt in-flight run is dropped so breaking_run never sees it."}
+]

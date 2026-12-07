@@ -1,0 +1,14 @@
+[
+{"id":"L128","verdict":"keep","evidence":"hooks/guard_core.py is_move_into: shlex of an escaped-space path yields 3 tokens, so len(tokens)!=2 returns False (fails closed). Until 2026-11-25 passed but code unchanged."},
+{"id":"L899","verdict":"keep","evidence":"install.sh:612 clone_mirror(\"$HOME/claude-settings\") under CLOUD=1 and no .git; no marker check there. Until 2026-11-20 passed, but the unfrozen behaviour is unchanged."},
+{"id":"L1960","verdict":"keep","evidence":"hooks/stale_install.py: GIT_TIMEOUT 10, INSTALL_TIMEOUT 60, TERM_GRACE 5, 8 git reads vs settings.json timeout 120; comment admits budget can pass the limit. Note's 105 s figure is dated."},
+{"id":"L1269","verdict":"keep","evidence":"docs/decisions/commit-hook-bypass-refused.md lines 18-19 list --config-env and cross-segment env as known limits; guard.py:81-88 rule text covers commit/merge/push only, not rebase/am/cherry-pick."},
+{"id":"hook-cap-stop-reason-unjudged","verdict":"keep","evidence":"bin/hook-cap-test _model_seen only returns user/api-request-blob and hook_additional_context records; its docstring says blocking-error attachments are left out, so classify cannot see a Stop reason."},
+{"id":"hook-text-import-fail-silent","verdict":"keep","evidence":"start_check.py:85, start_session_audit.py:124, local_time.py:281, feedback_guard.py:1929 all use bare except Exception with a plain join and no stderr; agent_brief.py:138 prints one."},
+{"id":"hooks-lag-shallow-count","verdict":"keep","evidence":"hooks/session_start.sh:556-566 prints rev-list --count as \"%s commits behind\" with no shallow check; grep for shallow in stale_install.py and session_start.sh finds none."},
+{"id":"L2074","verdict":"keep","evidence":"lint/compliance_probes.py:1331 prints indented \"  trusts:\" line; FINDING_LINE (1210) matches any indented \"x: y\" so scorecard (1215) makes a finding row; diff lines too."},
+{"id":"hooks-stamp-local-untested","verdict":"keep","evidence":"install.sh:1580 record_install gated on CLOUD=1; hooks/test_install_src.sh install-record cases R1,R2,R3,R4,R5 and cloud_stale are cloud only; no local no-record case found."},
+{"id":"hooks-stamp-parent-head","verdict":"keep","evidence":"install.sh record_install (~1559) runs git -C \"$SRC\" rev-parse HEAD with only an install.sh file check; no toplevel check; GIT_SRC (line 660) not used there."},
+{"id":"L1279","verdict":"keep","evidence":"skills/waiting-page/stale_pages.py:328 def hub_clone() still exists; GLOSSARY.md has no hub term. Until 2026-11-26 passed but code unchanged."},
+{"id":"iceberg-prose-rules","verdict":"keep","evidence":"docs/notes/iceberg-prose-rules.md exists on main; grep of lint, hooks, docs/decisions finds no condition-first or numbers-not-fast rule or iceberg port; no incident recorded."}
+]

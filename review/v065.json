@@ -1,0 +1,62 @@
+[
+ {
+  "id": "unread-row-repeats-every-stop",
+  "verdict": "keep",
+  "evidence": "origin/main hooks/stall_watch.py read_job: the 'background agent, <unread>' row append (comment 'once') has no prev_stop gate; test_stall_watch_stop.py:2713 only checks it appears."
+ },
+ {
+  "id": "start-short-prompt-shadows",
+  "verdict": "keep",
+  "evidence": "origin/main hooks/start_check.py find_start_call: returns first backward hit where said.strip() in prompt; no longest-match or min length."
+ },
+ {
+  "id": "L1292",
+  "verdict": "keep",
+  "evidence": "origin/main hooks/test_agent_brief.py write_names/can_write: scoped entry reads as bare name; WRITE_FORMS row Write(**) in disallowedTools expects False."
+ },
+ {
+  "id": "L1669",
+  "verdict": "keep",
+  "evidence": "origin/main hooks/test_blind_brief.py:581-588: regex r'\b(?:informed|directed)\b' accepts either word alone, so a one-kind sentence passes."
+ },
+ {
+  "id": "L777",
+  "verdict": "keep",
+  "evidence": "origin/main hooks/test_blind_brief.py orders_critique (l.549): needs run, impeccable and critique words in one sentence, not negated, not Setup; unchanged."
+ },
+ {
+  "id": "L1036",
+  "verdict": "keep",
+  "evidence": "origin/main hooks/call_judge.py:206 NONE_DIRECTION_RULE ends 'names no target'; line 153 says reason names listed id. test_call_judge.py re-ask cases use PAGE_REPO, none with candidates."
+ },
+ {
+  "id": "ci-wake-rows-miss-short-flags",
+  "verdict": "keep",
+  "evidence": "origin/main hooks/test_ci_wake.py case_api_reads_are_gets (~l.2990): posts rows are -F, -Ffield, --field=, --input, -X POST; no -f, --raw-field or spaced --field post row."
+ },
+ {
+  "id": "fake-gh-never-checks-method",
+  "verdict": "keep",
+  "evidence": "origin/main hooks/test_stall_watch_stop.py ci_wake_gh (l.4501): gh() never reads the method. POST coverage sits in test_ci_wake.py case_pr_file_list_read_as_get (l.2419)."
+ },
+ {
+  "id": "method-of-last-flag-wins",
+  "verdict": "keep",
+  "evidence": "origin/main hooks/test_ci_wake.py method_of (l.221-237): first loop returns at the first -X/--method hit, so the first flag wins where gh keeps the last."
+ },
+ {
+  "id": "L1060",
+  "verdict": "keep",
+  "evidence": "origin/main hooks/test_decision_watch.py:1919-1926 and decision-watch.test.mjs:1105 still use the literal +05:00 early line built from now-2h; design unchanged."
+ },
+ {
+  "id": "sweep-young-folder-half-age",
+  "verdict": "keep",
+  "evidence": "origin/main hooks/test_decision_watch.py judge_ages (l.2093-2096) returns row//2; decision_watch.py:654 sweeps older than the row. Only one young age is tested."
+ },
+ {
+  "id": "L2207",
+  "verdict": "keep",
+  "evidence": "origin/main hooks/test_feedback_inbox.py still has old 'page filing cost' (l.1819-1829) and 'repo cost' (l.2547) checks beside class CostTests (l.6454)."
+ }
+]

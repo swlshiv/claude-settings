@@ -1,0 +1,14 @@
+[
+{"id":"L1572","verdict":"keep","evidence":"guard_merge.py _stranded_branch reads only current_branches and slug forms (matching-refs), so an unseen name is still missed. The 404 retry half is fixed (_ATTACH_STATUSES names add_repo)."},
+{"id":"L1685","verdict":"delete-obsolete","evidence":"reviewed_head_push_hit is absent from origin/main (git grep, log -S); guard commit bf2dfbae7c is not an ancestor of main, only on archive/reviewed-head-push branches. Guard never landed."},
+{"id":"L1686","verdict":"delete-obsolete","evidence":"_sends_nothing is absent from origin/main hooks/guard_merge.py (git grep); the reviewed-head-push guard (bf2dfbae7c) is not on main. Nothing to misfire."},
+{"id":"L1689","verdict":"keep","evidence":"guard_merge.py _document_added catches (OSError, ValueError) only; _written_texts has no try and iterates writes/edits unguarded. Until 2026-11-21 passed but code unchanged."},
+{"id":"L1690","verdict":"keep","evidence":"guard_merge.py line 4285 WRITTEN_ITEMS = \"items\" duplicates question_form.py WAITING_ITEMS; _written_texts line 4355 judges any items collection with no URL check."},
+{"id":"L1691","verdict":"keep","evidence":"guard_merge.py _document_added: json.load/json.loads inside try catching only OSError, ValueError; RecursionError is not caught."},
+{"id":"L1692","verdict":"keep","evidence":"guard_merge.py _ISO_INSTANT (line 4279) requires a zone group (Z|+-HH:MM), so an added with no offset never matches and passes."},
+{"id":"L1693","verdict":"keep","evidence":"guard_merge.py _written_texts: step Write yields only _UPDATED_AT matches; fragments (_TIME_FRAGMENT) are judged only for items added, not step edits."},
+{"id":"L1694","verdict":"keep","evidence":"guard_merge.py WRITTEN_REASON line 4286 still says write the current time ({now}) for every judged value; no fixture or prose carve-out."},
+{"id":"L1727","verdict":"keep","evidence":"guard_merge.py _written_texts shell branch: `for last in _UPDATED_AT.finditer(command): pass` judges only the last literal, so an earlier ahead value passes."},
+{"id":"L1734","verdict":"keep","evidence":"guard_merge.py _UPDATED_AT line 4281 matches only a quoted literal after updatedAt; a value held in a shell variable is never matched, so it passes."},
+{"id":"L1760","verdict":"unsure","evidence":"_push_calls recurses into inner_commands for bash -c, but I found no test or code showing the ask-alone deny verdict for cd+push in bash -c; claim not checkable without running the guard."}
+]

@@ -1,0 +1,4 @@
+[
+ {"id": "record-check-amend-force-push", "final": "keep", "keeper": "", "reason": "Same four findings as review-log-check-gaps, but only this one names the source lane (review-rounds-rework); the other is not a superset."},
+ {"id": "review-log-check-gaps", "final": "keep", "keeper": "", "reason": "Same four findings, but only this one cites #1789 and #1773; the other lacks them, so neither carries all facts of the other."}
+]

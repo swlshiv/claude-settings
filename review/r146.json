@@ -1,0 +1,98 @@
+[
+ {
+  "id": "fan-prose-unmapped-4-final",
+  "src": "note",
+  "text": "- fan-prose-unmapped-4-final: Lane fan-prose-unmapped-4 final: #2762, #2763, #2764, #2826, #2781 at runner 10; closed #1969, #2056, #1911; #2765 closes after #2826 merges. Debts filed: pe-claim-ref-in-later-clause, pe-yet-that-bare-noun-refuses (builder owed: report_guard.py ~828, _clause.py ~288). Mutation scores unknown for question_form.py, report_guard.py, check_comment_narration.py.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "fast-checks-skip-count-varies",
+  "src": "note",
+  "text": "- fast-checks-skip-count-varies: `merge --fast-checks` printed \"1 skipped\" on some heads and \"8 skipped\" on others. The skipped items in its log were Windows-only cases of the guard split check: rm-parent and push cases that need POSIX paths, and one symlink case. None of them checks the pull request. Samples 2026-12-06: 1 skipped on three heads, 8 skipped on one head (the notes pull request). One sample each. Source: fast-checks logs. Seen: 2026-12-06 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "fb-2056-mailbox-waits-3261",
+  "src": "note",
+  "text": "- fb-2056-mailbox-waits-3261: The lane inbox edit for fb-2056-1 (item 818) is still with the owner, and lane part 2 waits on #3261 (coordinator 01:19 CST Nov 14, relayed; no owner question).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L391",
+  "src": "old",
+  "text": "- feedback-burst-thresholds-unmeasured: the burst rule (two messages in a turn, three non-blank lines, two bullets) is the owner's ruling, not measured against real sessions. Decision: owner-feedback-inbox Fix: none \u2014 owner decides. Until: 2026-11-24",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "feedback-counts-differ",
+  "src": "note",
+  "text": "- feedback-counts-differ: decision owner-feedback-inbox (near line 74) gives \"15 records\" for the cron-fired check-in markers and \"69\" scheduled-prompt records for the file-order count (near line 90), both from one session's transcript on 2026-12-06, with no line saying why the counts differ (the marker read was taken earlier, on fewer check-ins). A reader takes them as one sample. Fix: say the 15 is the marker sample and the 69 is the later order sample, or re-measure both on one transcript state. Step inbox-skips-scheduled-prompts (merged). Seen: 2026-12-06 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "feedback-guard-after-compact",
+  "src": "note",
+  "text": "- feedback-guard-after-compact: after a compaction, the Stop feedback guard said \"page sends not checked (the transcript has no owner record 1 for the message at 10:55 CST)\", though the inbox holds fb-1055-1 -> page:486, so the send happened; the guard read only the post-compaction transcript. Possible false alarm; a debt only after a real incident.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L392",
+  "src": "old",
+  "text": "- feedback-inbox-selfattested: a [closed] mark waives the handoff check and nothing checks the item's home; the guard checks items exist and are homed, not that work is done. Decision: owner-feedback-inbox Fix: none \u2014 owner decides. Until: 2026-11-24",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "feedback-readback-query-ignored",
+  "src": "note",
+  "text": "- feedback-readback-query-ignored: The feedback Stop hook counts a read-back only from the page copy, so an ArtifactData `query` with no out_dir is not counted. It refused page items 496 and 499 after the coordinator read each back in an earlier turn. It seems to read only the current turn for a read-back. Possible false alarm. Overlaps degen-d1-d2-mailbox-read-backs.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "feedback-repeat-mark-false-alarm",
+  "src": "note",
+  "text": "- feedback-repeat-mark-false-alarm: The Stop hook feedback mailbox check marked fb-0433-1, fb-0433-2 and fb-0440-1 as repeats of roadmap step findings-ride-in-lane. Each is a particular gap (a stall beat, a duplicate notes slug, a mutant-anchor sweep), not where findings ride. Three false alarms in 10 minutes. Fix: the repeat match keys on the step slug, not on shared words such as 'lane' and 'findings'.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L390",
+  "src": "old",
+  "text": "- feedback-turn-state-index-drift: the turn state stores block indexes, so deleting or reordering inbox blocks points them at other messages. Decision: owner-feedback-inbox Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L389",
+  "src": "old",
+  "text": "- feedback-untagged-relays-count: a scheduled, PR-activity or relayed prompt with no shared_names.MACHINE_TAGS tag counts as an owner message toward a burst; which sources carry a tag is unchecked. Decision: owner-feedback-inbox Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1987",
+  "src": "old",
+  "text": "- ff-tracked-change-warns: a tracked change in a tree that holds main no longer skips the fast-forward in the SessionStart hook or in sync_main. Overlapping edits now warn instead of refusing. Git still blocks overlapping edits, so no data is lost. It rests on an orchestrator pick, not an owner ruling; see install-from-main-picks-unruled. Found in PR 2819. Decision: merge-reinstalls-from-main.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

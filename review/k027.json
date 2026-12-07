@@ -1,0 +1,5 @@
+[
+{"id":"L394","final":"keep","reason":"guard_paths.py:1006 'len(parents) > 2: return None'; guard_paths.py:1712 records role-diff-unread. Still true."},
+{"id":"L26","final":"keep","reason":"builder_shell_test_hit (guard_paths.py:596) calls _shell_write_hit/interpreter_write_hit only; no patch, black or ruff form in guard_paths.py or guard_frozen.py."},
+{"id":"L2121","final":"unsure","reason":"Evidence cites old keying; main's merge_test_issue now has _removed_on_purpose, _union_keys, base-aware _edit_dropped. Current one-sided edit behavior not run or shown."}
+]

@@ -1,0 +1,125 @@
+[
+ {
+  "id": "L747",
+  "src": "old",
+  "text": "- session-home-agent-named-lane: a worktree named `agent-<x>` by EnterWorktree is read as an agent tree, so the session gets no record and stays unguarded (hooks/guard.py session_home_agent_tree). Decision: an-agent-outside-its-home-tree-must-stop Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L748",
+  "src": "old",
+  "text": "- session-home-worktrees-folder: a git verb run from `<primary>/.claude/worktrees` itself, outside any lane, acts on the primary and passes (hooks/guard.py session_home_hit `in_primary`). Decision: an-agent-outside-its-home-tree-must-stop Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L90",
+  "src": "old",
+  "text": "- guard-abtests-test-path: native/ABTests/ reads as a test folder, so a builder cannot edit product code there (hooks/guard.py)",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L903",
+  "src": "old",
+  "text": "- ln-over-directory-no-record: refusal ln-over-directory has no guard record, so the read-the-record duty cannot be met for it; Claude rarely hits it (review round 1 of PR #939) (hooks/guard.py). Decision: guard-that-cries-wolf-is-spent. Fix: none \u2014 owner decides. Until: 2026-11-23",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L91",
+  "src": "old",
+  "text": "- guard-audit-agent-stop-open: SubagentStop fails open on a missing guard module, on purpose, with one log line (hooks/guard.py) Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L912",
+  "src": "old",
+  "text": "- explore-audit-marker-word-boundary: the Explore audit marker match in hooks/guard.py (EXPLORE_AUDIT_MARKER) uses `\\b` before `Audit:`, so `xAudit:` or `_Audit:` ahead of it is refused. The record says any text ahead counts. The refusal names the marker, so one retry fixes it. Decision: agent-model-cap. Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L92",
+  "src": "old",
+  "text": "- guard-bash-c-silent-write: a silent git write inside bash -c '...' is allowed; the check reads only the outer command (hooks/guard.py)",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L942",
+  "src": "old",
+  "text": "- guard-comments-stale-wording: the hooks/guard.py comments at the rule catalogue (~line 85, trust-card) and at clause 6a2 (cost) still give the old wording. Fix them in the next lane that edits hooks/guard.py. Decision: session-tiers. Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L962",
+  "src": "old",
+  "text": "- dated-claim-dot-stops: that row stops at any \".\", so \"Checked hooks/guard.py on main Oct 20\", \"Oct. 28\" and \"Sept 28\" are misses (skills/roadmap/build.py, CLAIM). Fix: none \u2014 rare and harmless. Until: 2026-11-26",
+  "paths_on_main": [
+   "hooks/guard.py",
+   "skills/roadmap/build.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L972",
+  "src": "old",
+  "text": "- lifted-row-refusal-skips-load-brake: in hooks/guard.py, a lifted above-row refusal (step 9b3, the role model row) exits refuse() at once, so the load brake (9c) is skipped. Only under an owner override. The 9c comment names this hazard for the Opus refusal only (found in lane model-above-row-refused). Decision: agent-model-cap (agent model cap). Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L974",
+  "src": "old",
+  "text": "- model-cap-mutants-missing: hooks/mutate_guard.py has no mutant for the never_lifted no-model split, the Explore Audit: Opus grant, Explore leaving OPUS_STANDING_ROLES, or the literal-brief remedy lines (`BRIEF_LITERAL_REMEDY`, hooks/guard.py ~2206 role row and ~3416 Opus refusal). The tests in hooks/test_guard.py cover them. The mutant label at line ~862 says \"denial\" (glossary term: refuse) (found in lane model-above-row-refused). Decision: agent-model-cap (agent model cap). Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [
+   "hooks/guard.py",
+   "hooks/mutate_guard.py",
+   "hooks/test_guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L979",
+  "src": "old",
+  "text": "- builders-reset-soft-refused: `reset --soft` to a cut point or to HEAD~N, then a commit, is refused; the squash and `cherry-pick -n` gap covers two of these forms (hooks/guard.py own_changes). Decision: builders-cannot-edit-tests (builders cannot edit tests). Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [
+   "hooks/guard.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

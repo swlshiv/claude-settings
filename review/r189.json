@@ -1,0 +1,98 @@
+[
+ {
+  "id": "L2085",
+  "src": "old",
+  "text": "- scratchpad-folder-python-rmtree: `python -c 'import shutil; shutil.rmtree(...)'` on a scratchpad folder is not read, as the guard cannot see a path inside program text. Decision: scratchpad-owner.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2089",
+  "src": "old",
+  "text": "- scratchpad-folder-records-rm: an agent's `rm -rf S/.writers` is skipped by the folder walk, so it passes. It wipes every record, and a later overwrite of another agent's file then passes. Decision: scratchpad-owner.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2084",
+  "src": "old",
+  "text": "- scratchpad-folder-rmdir: `rmdir` of a scratchpad folder is judged as a write to the folder itself, which has no record. It only removes an empty folder, so nothing is lost. Decision: scratchpad-owner.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2098",
+  "src": "old",
+  "text": "- scratchpad-folder-wrapped-rm: the folder walk runs only when a segment's command word is `rm` or `mv`. So `bash -c 'rm -rf S/sub'`, `sh -c`, `( rm -rf S/sub )`, `echo $(rm -rf S/sub)` and `eval 'rm -rf S/sub'` pass. A single-file rm in the same wrappers is refused. Decision: scratchpad-owner (an agent never removes another agent's file).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1701",
+  "src": "old",
+  "text": "- scratchpad-owner-cd-in-subst: a `cd` inside an unquoted `$(...)` or backtick substitution does not carry, so `out=$(cd S && python3 s.py)` runs another agent's file unrefused; the double-quoted form is refused (`scratchpad_command_words`, `scratchpad_run_files`). Decision: scratchpad-owner (an agent runs only its own read copy of a scratchpad file, and never overwrites another agent's)",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "scratchpad-owner-cp-mv-dest",
+  "src": "note",
+  "text": "- scratchpad-owner-cp-mv-dest: Debt scratchpad-owner-cp-mv-dest: name the sequence \"a refused overwrite, then a write the guard cannot see (cp, touch, dd of=, curl -o)\", so A's run passes where main asked. Round 3 (reviewer sonnet), comment 6802189443.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1697",
+  "src": "old",
+  "text": "- scratchpad-owner-false-refusals: rule scratchpad-owner refuses acts that run nothing (`bash -n F`, `node --check F`, `chmod +x F`, `ln -s F x`, `bash -s -- F`), and lets `bash - F` and `sh - F` run F unrefused, because the lone-`-` stdin skip applies to every interpreter (fix: python and node only). Rare forms (review round 3 of PR #2023, the scratchpad-owner guard). The harm rose: the rule once asked on these acts, and now it refuses them, so the owner has no prompt to approve and must type an override. Decision: scratchpad-owner (an agent runs only its own read copy of a scratchpad file, and never overwrites another agent's)",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1699",
+  "src": "old",
+  "text": "- scratchpad-owner-globs: rule scratchpad-owner expands no glob or loop, so `python3 probe*.py`, `for f in S/*.py; do python3 \"$f\"; done`, `find S -exec python3 {} \\;` and `ls S/*.py | xargs python3` run another agent's file unrefused (`scratchpad_run_files`). Decision: scratchpad-owner (an agent runs only its own read copy of a scratchpad file, and never overwrites another agent's)",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1700",
+  "src": "old",
+  "text": "- scratchpad-owner-more-runners: `python3 -m cProfile F`, `-m pdb F`, `-m unittest F`, `go run F` and `php F` run another agent's file unrefused (`SCRATCHPAD_RUNNER`, `WORKFLOW_RUNNER_MODULES`). Decision: scratchpad-owner (an agent runs only its own read copy of a scratchpad file, and never overwrites another agent's)",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1698",
+  "src": "old",
+  "text": "- scratchpad-owner-rare-writes: rule scratchpad-owner neither judges nor records a write by `echo x >| F`, `touch`, `dd of=`, `curl -o`, `wget -O`, `perl -pi`, `unlink` or `shred -u`. So B may overwrite, remove or run such a file of A's unrefused. It reads `make -f F` as no run too (`deno run F` is read). Fix: none, rare forms in an agent's scratchpad work. Until: 2026-11-21. Decision: scratchpad-owner (an agent runs only its own read copy of a scratchpad file, and never overwrites another agent's)",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1704",
+  "src": "old",
+  "text": "- scratchpad-owner-runner-named-file: a scratchpad file named like a runner word and run by path, such as `S/py`, is read as the runner and not as the file. The words are `py`, `uv`, `bun`, `npx`, `tsx`, `ts-node`, `pytest`, `stdbuf` and `ionice`. So it runs unrefused (`scratchpad_script`). Main refuses it, and has the same blind spot for `env`, `time` and `source`. Decision: scratchpad-owner (an agent runs only a file it wrote)",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1705",
+  "src": "old",
+  "text": "- scratchpad-owner-unwrap-mutant: the script-word unwrap line in `scratchpad_script` (env, timeout, nice) has no mutant of its own; the case `arg-pin-timeout` kills a deletion, so the gap is small. Decision: scratchpad-owner (an agent runs only a file it wrote).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

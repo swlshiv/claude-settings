@@ -1,0 +1,98 @@
+[
+ {
+  "id": "L784",
+  "src": "old",
+  "text": "- reviewer-model-claim: two lane reviewers reported themselves as haiku, though the spawn calls set model sonnet (Oct 30; lane coord-other-repo-compliance was round 1, so the frontmatter model may have won; lane wp-fit-w-one-home round unknown); whether the spawn's model held is unverified. Decision: agent-model-cap. Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1563",
+  "src": "old",
+  "text": "- reviewer-no-session-tools-general-purpose-spawn: a spawn with no agents/ file (general-purpose, or a Workflow agent() with no agentType) keeps the claude-code-remote server, measured 2026-11-07 15:42 CST: a general-purpose agent in a cloud session held all 32 of its tools, create_session among them. Guard rule agent-no-remote-tools, in PR #1674 (stacked on this one), refuses those calls.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L251",
+  "src": "old",
+  "text": "- reviewer-rm-outside-scratch: a reviewer agent ran `rm -f /tmp/x` on a shared /tmp path it had not written (its write was refused), and its report claimed it \"filed a debt\" it could not write (reviewer agent on PR #1604, 2026-11-07). Fix: none \u2014 rare and harmless. Until: 2026-11-21",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1041",
+  "src": "old",
+  "text": "- rewrite-unfetched-lane-refused: a true report about a lane branch that is not fetched is refused until the branch is fetched; cost one turn. Decision: rewrite-cite-predates-ruling. Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "rg-lazy-sites-no-stamp-case",
+  "src": "note",
+  "text": "- rg-lazy-sites-no-stamp-case: the lazy load sites question_form, route_match and _load_guard in report_guard have no stamped test case.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L409",
+  "src": "old",
+  "text": "- rm-shim-bypass-forms: shim skipped by /bin/rm, command rm, env -i rm, a shell with no rc PATH line, and find -delete (bin/rm). Decision: rm-path-wrapper",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L253",
+  "src": "old",
+  "text": "- rm-shim-call-cost: a recursive rm costs about 40 ms, and the marker search reads byte by byte (bin/rm)",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L412",
+  "src": "old",
+  "text": "- rm-shim-flag-reading: flags read anywhere before --; macOS 'rm dir -rf' is refused though BSD rm would not run it recursive; GNU abbreviations such as --rec pass unjudged (bin/rm). Decision: rm-path-wrapper Fix: none \u2014 rare and harmless. Until: 2026-11-25",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L411",
+  "src": "old",
+  "text": "- rm-shim-glob-passes: the shell expands globs first, so rm -rf * in the cwd arrives as a list of children and passes (bin/rm). Decision: rm-path-wrapper",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "rsg3-held-state-untested",
+  "src": "note",
+  "text": "- rsg3-held-state-untested: No held-state test covers the report-guard refusal (PR #2252).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "ruled-ref-key-skips-colon-end",
+  "src": "note",
+  "text": "- ruled-ref-key-skips-colon-end: PR 4065 (concept superseded), finding F5 (pre-existing): `_ref_key` misses refs whose first token ends in \":\". The ruled store check exits 1 on the store. Seen: 2026-11-29 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "ruled-store-check-unrun",
+  "src": "note",
+  "text": "- ruled-store-check-unrun: Nothing runs the store `check` yet.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

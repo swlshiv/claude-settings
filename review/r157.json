@@ -1,0 +1,98 @@
+[
+ {
+  "id": "L1078",
+  "src": "old",
+  "text": "- is-shallow-no-mutant: `is_shallow` has no mutant, because the git_reads shallow case loads `git_reads.py` from its own folder, not from the tree under test. Step: ste-changed-shallow-clone (shallow-clone ancestry reads unknown). Fix: none \u2014 rare and harmless. Until: 2026-11-19",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "isolation-metadata-refused-once",
+  "src": "note",
+  "text": "- isolation-metadata-refused-once: an Agent spawn with worktree isolation, about 01:41 CST on Dec 6, was refused with \"the protected checkout ... has git metadata that could not be resolved\", while `git rev-parse --git-dir` from that checkout worked. The same spawn succeeded on an immediate retry. The cause is not verified: guard.log has no refusal line for it near 01:41, and that wording is not in hooks/ on the PR branch. Seen: 2026-12-06 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "item-542-close-button-ask",
+  "src": "note",
+  "text": "- item-542-close-button-ask: item-reply-back 15:47 CST Nov 12: Owner page save 15:46 CST Nov 12: item 542 none: \"is there a button ill be able to click that closes it faster than 7 days\". Coordinator asked 15:47 CST whether #2778 gives a close button before the 7 days; item stays open for a reword.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "item-542-v2-no-close-button",
+  "src": "note",
+  "text": "- item-542-v2-no-close-button: item-reply-back 15:51 CST Nov 12: Lane fan-prose-unmapped-2 15:48 CST Nov 12: no close button in #2778; the hold lasts only while the owner's own reply is unanswered, ending when the closing session answers it or after 7 days; Mark read is off meanwhile. Item 542 reworded 15:51 CST: c = keep the hold and add a Close now button as a new step after #2778 (recommended).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "item-606-guard-skill-ask",
+  "src": "note",
+  "text": "- item-606-guard-skill-ask: global-claude-md-scope-audit 15:47 CST Nov 12: Owner page save 15:46 CST Nov 12: item 606 none: \"message retrospective for its thoughts on this i lean towards C maybe?\" (c: a guard-building skill holding both guard rules). Retrospective asked 15:47 CST; item stays open for a reword.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "item-606-v3-rules-global",
+  "src": "note",
+  "text": "- item-606-v3-rules-global: global-claude-md-scope-audit 15:51 CST Nov 12: Retrospective 15:48 CST Nov 12: both guard rules are still global on main (the 11:59 move never landed); no skill covers guard building; a skill loads only when matched, and trust-after-red also covers reading checks. Item 606 v3 (15:51 CST): c = keep both rules global plus a how-to skill (recommended), with the retrospective's read.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "item-671-past-ruling-miss",
+  "src": "note",
+  "text": "- item-671-past-ruling-miss: Triage 18:52 CST Nov 12: item 671 posted although decision relayed-grant-read-from-page already settled it; the past-ruling check caught it only at the report, after the page write. Third such miss today (651, 662).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "item-703-none-of-these",
+  "src": "note",
+  "text": "- item-703-none-of-these: Owner 11:13 CST Nov 13, item 703 \"none of these\" after asks 606 and 701: triage took the pick his questions point to (11:17 CST): both guard rules stay in the global CLAUDE.md; #2852 does not move them. Undo: reopen 703. Guard: step reask-reads-owner-notes.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "item-727-owner-none",
+  "src": "note",
+  "text": "- item-727-owner-none: 12:14 CST Nov 13: item 727 (#1938 pin design): the owner answered none, \"did retro agree with this too?\". Not asked of retro before; asked 12:14 CST Nov 13. Open.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "item-728-owner-none",
+  "src": "note",
+  "text": "- item-728-owner-none: 12:14 CST Nov 13: item 728 (route 1 now, route 2 after #2980): the owner answered none, \"explain the tradeoff more\"; the item was rewritten in plain words 12:14 CST Nov 13. Open.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "item-738-none-of-these",
+  "src": "note",
+  "text": "- item-738-none-of-these: 14:31 CST Nov 13: owner 14:28 CST on item 738 (411 a, body from the event file): \"none of these\" - \"is the real answer here neither of these? like is there something that makes it even faster that is not brought to me here\". Triage knows no third route yet; the owner asked for the lane's best other routes (for example read the body inside the check itself, one source everywhere). Item 738 stays open for new options. No lane on this step yet.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "item-818-mailbox-path",
+  "src": "note",
+  "text": "- item-818-mailbox-path: The coordinator will send the inbox path and the one-line change for item 818, and triage puts it on the page for the owner (coordinator 00:23 CST Nov 14, relayed).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

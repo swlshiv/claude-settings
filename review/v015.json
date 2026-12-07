@@ -1,0 +1,14 @@
+[
+{"id":"uncited-load-brake-busy-line","verdict":"keep","evidence":"origin/main docs/decisions/machine-load-brake.md line 10 (Busy) still states 85%/disk/CPU thresholds, run_in_background rule and 2026-10-22 owner choice with no file or test cite."},
+{"id":"uncited-retire-decision-line-15","verdict":"keep","evidence":"origin/main docs/decisions/debt-close-runs-retire.md line 15 still describes push-before-ready-check and Retire-run with only an owner quote, no cite to backing text."},
+{"id":"waits-read-grows-with-draft-age","verdict":"keep","evidence":"origin/main merge/merge.py line 564 PAGE_CEILING = 500 and pages loop at 1498; docs/decisions/pr-ledger.md line 148 Cost note still holds the 53 pages, 5293 comments, 34 s measure."},
+{"id":"L1407","verdict":"keep","evidence":"origin/main skills/waiting-page/SKILL.md lines 174 and 482 show stale_pages.py --items still names ended waits for the writer's wake; docs/design/page-item-waits-notes.md section 5 says the page cannot read run end."},
+{"id":"L736","verdict":"keep","evidence":"origin/main skills/waiting-page/page.html line 1785 keeps `c.detail === 0` pass; skills/waiting-page/tests/page.test.mjs (gutter press tests ~1102-1130) has no detail 0 or keyboard-click case."},
+{"id":"L737","verdict":"keep","evidence":"origin/main skills/waiting-page/page.html lines 1781-1787: cancel armed on pointerdown, ends on next click or pointerdown; stop swallows any click with detail > 0, as the note says."},
+{"id":"L1651","verdict":"keep","evidence":"origin/main lint/stale_cites.py line 624 in_tracked_top still gates STALE003/010 cites (lines 70, 1492, 1885); the doc-relative cite asymmetry the note describes remains."},
+{"id":"fan-code-lint-1-notes","verdict":"keep","evidence":"origin/main docs/plans/debate-model-tiers.md line 32 (check-line-reader, close read) still says Opus; docs/notes/fan-code-lint-1-notes.md present. Dirty worktree part unchecked."},
+{"id":"L1105","verdict":"keep","evidence":"origin/main hooks/guard_core.py line 894 _interpreter_header regex matches `sh` after '.' or '/' (start.sh, docs/sh/x.md) before `<<`; line 989 _INTERPRETER_FIRST is built from it."},
+{"id":"todo-two-kinds-of-undo","verdict":"keep","evidence":"origin/main docs/todo.md line 20 still says the lane-undo check reads two shapes of undo; lint/check_silent_undo.py line 7 says Four reads."},
+{"id":"mac-postgres-installed-22-03","verdict":"delete-obsolete","evidence":"paths_missing harness/local-postgres.sh; origin/main has no harness/ folder (0 files), no setup:db or agent_q use outside this note. One-time Mac install record from another repo, moot."},
+{"id":"L1165","verdict":"delete-obsolete","evidence":"paths_missing harness/tests/t7_box_map.py; origin/main has no harness/ folder (0 files). hooks/test_mutate_replay.py 790-802 only holds it as fixture text. Point moot."}
+]

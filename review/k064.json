@@ -1,0 +1,6 @@
+[
+ {"id":"closed-by-notice-scans-result","final":"delete","reason":"stall_watch.py closed_by_notice calls says_waiting, which reads only notice_summary; waiting_ids does too. Tests A19/A19a pin it. Note's claim is gone."},
+ {"id":"L443","final":"keep","reason":"--base-red-ok/--run/--head are in merge_options.MERGE_OPTIONS so merge_can_merge passes; pr_ref flag_free skips only CI_VALUE_FLAGS, so a digit value reads as PR."},
+ {"id":"expand-home-msys-home-untested","final":"keep","reason":"expand_home (242-251) still returns HOME+path unconverted on nt; git grep finds no test naming expand_home."},
+ {"id":"L437","final":"keep","reason":"settings.json wires stall_watch.py only under Stop (line 135); SubagentStop (299) runs agent_end_reap.py, not stall_watch, so the gap holds."}
+]

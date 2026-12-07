@@ -1,0 +1,5 @@
+[
+ {"id":"L34","final":"keep","reason":"guard_model_cap.py CAP_ASK_REASON omits _agentCapUntil; config_watch.py:160 and guard.py:2788 name it only after a bad or expired lift. Still taught late."},
+ {"id":"compile-queue-host-hash-fallback","final":"keep","reason":"compile_queue.py:211-212 ioreg regex, else socket.gethostname() when no match. Fallback still present."},
+ {"id":"L1540","final":"keep","reason":"daily_note.py fit(): short_head swaps in past MAX_LINE; heads at lines 127,161,186,224 end 'its state is unknown.' Cap logic still as described."}
+]

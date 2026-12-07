@@ -1,0 +1,14 @@
+[
+{"id":"L2279","verdict":"keep","evidence":"merge/merge.py revert_proven (l.5664) returns bare False at each failed condition (cap, tree, line, check); no message names which. Still true; rare."},
+{"id":"L2267","verdict":"keep","evidence":"docs/debts/notes.md l.2267 heads live child notes (l.2272 review-stops-untested and others still on main); section header stays while they do."},
+{"id":"L1090","verdict":"unsure","evidence":"docs/decisions/pr-review-record.md 'The cost' now names git fetch origin main and local reads (fixed part); could not confirm the pinned-list five-call test claim in merge/test_merge.py."},
+{"id":"review-log-after-head-move","verdict":"keep","evidence":"docs/notes/review-log-after-head-move.md exists on main; no step review-record-after-head-move found by grep on main; no fix located."},
+{"id":"review-log-after-push","verdict":"keep","evidence":"docs/notes/review-log-after-push.md exists on main; names PR 2121 as the guard; no evidence on main that it is resolved or moot."},
+{"id":"review-log-check-gaps","verdict":"keep","evidence":"docs/notes/review-log-check-gaps.md on main says no fix proposed; lint/report_guard.py review_record_problem unchanged in kind; no fix found for (a)-(d)."},
+{"id":"review-log-needs-git-cwd","verdict":"keep","evidence":"README.md l.238-241 and merge/merge.py main keep the 'not in a git checkout' stop; read still depends on cwd. Same fact in docs/notes/merge-flag-cwd-not-checkout.md."},
+{"id":"review-log-stop-guard-lint-fa","verdict":"unsure","evidence":"lint/report_guard.py docstring l.166-168 now needs 'round <N>' or 'reviewer' with PASS to claim; could not confirm whether a lint PASS line still trips it."},
+{"id":"review-model-from-agent-record","verdict":"keep","evidence":"docs/notes/review-model-from-agent-record.md on main; a dropped-step note with no incident, still open for the owner to revive; no step of that slug in docs on main."},
+{"id":"L1870","verdict":"unsure","evidence":"Auto-mode classifier refusal; no file on main shows the classifier's current verdict on a print-only merge --review-record with $(...). Cannot check without running it."},
+{"id":"L1723","verdict":"unsure","evidence":"pr-review-record.md no longer says 'It writes nothing' and now names merge-tree writes (fixed); could not confirm whether a test pins a carried run's fetch or gh call count."},
+{"id":"L2272","verdict":"keep","evidence":"merge/merge.py round_three_refusal l.7570 and pr_had_head l.7616 exist; grep of merge/test_merge.py finds no pr_had_head test; hooks/guard.py review_policy_row l.2355 has no direct test found."}
+]

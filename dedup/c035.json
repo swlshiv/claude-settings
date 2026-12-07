@@ -1,0 +1,18 @@
+[
+ {
+  "id": "L2097",
+  "src": "old",
+  "text": "- scratchpad-folder-mv-named-twice: an `mv` into a folder agent A wrote in is refused when the same call names that folder again and another agent's file sits in it. Examples are `mkdir -p S/sub && mv own S/sub/` and `mv own S/sub/ && ls S/sub`. The remedy text says to remove only your own files, which does not fit a move. Fix: split the call. Decision: scratchpad-owner (an agent never removes another agent's file).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2098",
+  "src": "old",
+  "text": "- scratchpad-folder-wrapped-rm: the folder walk runs only when a segment's command word is `rm` or `mv`. So `bash -c 'rm -rf S/sub'`, `sh -c`, `( rm -rf S/sub )`, `echo $(rm -rf S/sub)` and `eval 'rm -rf S/sub'` pass. A single-file rm in the same wrappers is refused. Decision: scratchpad-owner (an agent never removes another agent's file).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L632",
+  "verdict": "keep",
+  "evidence": "hooks/blind_brief.py PATTERNS keep/current: keep needs that/its/this/our/current/existing + look/layout etc; \"Keep the app's layout\", \"Match the app\", \"Keep the three views\" match none."
+ },
+ {
+  "id": "L633",
+  "verdict": "keep",
+  "evidence": "hooks/blind_brief.py blind_designers_ok/run_faults: count header is now `Blind designers:`; only >=1 checked, never compared with blind briefs spawned. Header name changed, gap holds."
+ },
+ {
+  "id": "L676",
+  "verdict": "keep",
+  "evidence": "hooks/blind_brief.py PATTERNS: token-font regex \\s+ spans newline; colour-word #hex branch has no _NOT_ID; _NOT_ID lookbehinds need one space; px|rem|dp skip \"pixels\"."
+ },
+ {
+  "id": "L686",
+  "verdict": "keep",
+  "evidence": "hooks/blind_brief.py ios_skill_faults(text, devices) tests duo_poses(devices) and IOS_SKILL only; reads no screen type. Unchanged."
+ },
+ {
+  "id": "L687",
+  "verdict": "keep",
+  "evidence": "hooks/blind_brief.py PATTERNS current: the pattern for 'the (web|native|ios|android) (app|client|version)' still matches 'the iOS app'."
+ },
+ {
+  "id": "L690",
+  "verdict": "keep",
+  "evidence": "hooks/blind_brief.py _order_word_between traced on the sample: \"after\" then only filler flips order, so duo-order fires; check_ios_mockup.py duo-frames (line 157-159) still backs it."
+ },
+ {
+  "id": "L691",
+  "verdict": "keep",
+  "evidence": "hooks/blind_brief.py _order_word_between traced: \"new\" before folded is not ORDER_FILLER, so no flip and no duo-order; check_ios_mockup.py duo-frames backs it."
+ },
+ {
+  "id": "L1035",
+  "verdict": "keep",
+  "evidence": "lint/report_guard.py rewrite_relay except returns []; call_judge.py main outer except returns 0; question_form.py _read_steps proc.stdout.readline() has no timeout. Harness-kill timings unverified."
+ },
+ {
+  "id": "L1037",
+  "verdict": "keep",
+  "evidence": "hooks/call_judge.py past_ruling_context unreadable branch (main: `if unreadable: return unvetted`); hooks/test_call_judge.py has no case naming it (grep unreadable/Unvetted hits other branches)."
+ },
+ {
+  "id": "guard-log-rule-shift",
+  "verdict": "delete-obsolete",
+  "evidence": "Change landed on main 2026-11-25 (02c29a6025); hooks/call_judge.py main now keeps form refusals under rule question-judge. A one-time transition, not a live defect."
+ },
+ {
+  "id": "judge-line-raise-path",
+  "verdict": "delete-obsolete",
+  "evidence": "hooks/decision_watch.py invoke_model docstring now says an escaping exception writes no line; the false claim is fixed. Raise path still unlogged but documented; call_judge.py main still Unvetted/fail"
+ },
+ {
+  "id": "judge-misread-writes-hold",
+  "verdict": "delete-obsolete",
+  "evidence": "hooks/override.py grant_model_ask: a yes the words negate writes nothing (model_mentions); docstring cites \"Do not use haiku\". MODEL_ASK_PROMPT also lists negation."
+ }
+]

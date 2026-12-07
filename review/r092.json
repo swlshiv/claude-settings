@@ -1,0 +1,124 @@
+[
+ {
+  "id": "L157",
+  "src": "old",
+  "text": "- judgment-exits-debt-count: re-kinding an unmechanized rule to judgment takes it off the waiting list; only the 8-word reason floor and two pins stand in the way (lint/rule_audit.py) Fix: none \u2014 rare and harmless. Until: 2026-11-20",
+  "paths_on_main": [
+   "lint/rule_audit.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L358",
+  "src": "old",
+  "text": "- rule-audit-row-test-field-unread: lint/rule_audit.py does not read a guard row's row-level test field; such a check needs loop-built case-name support (lint/rule_audit.py) Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "lint/rule_audit.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L363",
+  "src": "old",
+  "text": "- rule-audit-attr-record: the reader counts an attribute call such as `tracker.record` as a rule call, a false alarm (open PR #1623, lint/rule_audit.py guard_rule_names). Fix: none \u2014 a lint reader gap in open PR code; no incident. Until: 2026-11-22",
+  "paths_on_main": [
+   "lint/rule_audit.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L364",
+  "src": "old",
+  "text": "- rule-audit-bare-forwarder: a bare refuse() forwarder is missed, so the ids it hands on stay unlisted (open PR #1623, lint/rule_audit.py guard_rule_names; lint/test_guard_log_report.py). Fix: none \u2014 a lint reader gap in open PR code; no incident. Until: 2026-11-22",
+  "paths_on_main": [
+   "lint/rule_audit.py",
+   "lint/test_guard_log_report.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L365",
+  "src": "old",
+  "text": "- rule-audit-rid-assign: an id held in `x = rid` before a forward is not followed, so the forward names no id (open PR #1623, lint/rule_audit.py guard_rule_names). Fix: none \u2014 a lint reader gap in open PR code; no incident. Until: 2026-11-22",
+  "paths_on_main": [
+   "lint/rule_audit.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2231",
+  "src": "old",
+  "text": "- rule-mechanisms-softening-clause: lint/rule_mechanisms.json marks the whole style-question-form anchor as a guard; its softening-option clause (pick 743 a) is a writing rule only, so the reason text does not say so.",
+  "paths_on_main": [
+   "lint/rule_mechanisms.json"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L2284",
+  "src": "old",
+  "text": "- rule-mechanism-points-at-lift-case: lint/rule_mechanisms.json entry `git-red-main-reverts` names `RedMainBrake.test_a_revert_merged_with_its_tree_proven_lifts_a_red_main`, which stays green after the red-main check is deleted. Fix: name the refusal case `RedMainBrake.test_a_merge_titled_as_a_revert_onto_a_red_main_is_refused_when_it_reverts_nothing`, or both. Decision: no-merge-onto-red-main.",
+  "paths_on_main": [
+   "lint/rule_mechanisms.json"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "ruled-store-ls-tree-untested",
+  "src": "note",
+  "text": "- ruled-store-ls-tree-untested: No test covers the failed ls-tree line in lint/ruled_store.py (lines 229 to 230). A mutant with `if False:` there survived, 104 of 105 killed. No test covers the 20,000-character ls-tree chunk loop (LS_TREE_ARG_CHARS, line 209); that gap is latent. Decision hook-catalog-page. Seen: 2026-12-01 x1",
+  "paths_on_main": [
+   "lint/ruled_store.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "four-letter-root-claim",
+  "src": "note",
+  "text": "- four-letter-root-claim: `lint/search_claims.py` (~:78) and decision `search-claim-matches-search` (~:33) say every root has four letters or more. That is false for short words: `root(\"new\")` is \"new\". Seen: 2026-12-03 x1",
+  "paths_on_main": [
+   "lint/search_claims.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "prior-work-dash-qualifier-terms",
+  "src": "note",
+  "text": "- prior-work-dash-qualifier-terms: F12. `none found for prune \u2013 checked open PRs` (en dash) and `none found for prune - checked` (hyphen) still refuse an honest search. `none_claim` (lint/search_claims.py line 671) cuts at an em dash only (line 678), so the words after an en dash or a hyphen become terms: prune, checked, open, PRs. Every term needs its own backing search, so the line is refused. Probe at a29a664ee confirmed. The em dash form passes, as tests/guard/s40805-role-model.py line 1620 and its case at line 1825 show. Fix: end the words at an en dash and at a spaced hyphen, as the em dash does. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "lint/search_claims.py",
+   "tests/guard/s40805-role-model.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "prior-work-gh-api-split",
+  "src": "note",
+  "text": "- prior-work-gh-api-split: F13. Decision spawn-searches-existing-builds, line 15, says \"An open `gh` listing and a closed `gh` listing\" together count as every state. The code counts only `gh pr list` and `gh search prs` (`_pr_state_listing`, lint/search_claims.py line 262; `_pr_every_state`, line 663). A `gh api` open listing plus a `gh api` closed listing does not count: the probe gives false. Two `gh pr list` listings, one `--state open` and one `--state closed`, each with `--search prune`, do count: the probe gives true. Fix: name the two forms in the decision (`gh pr list`, `gh search prs`), and state that a `gh api` split is not every state. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "lint/search_claims.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "prior-work-grep-v-pattern",
+  "src": "note",
+  "text": "- prior-work-grep-v-pattern: F7. `git branch -a | grep -v prune` counts as a search for prune, though `grep -v` prints the lines that do not match. `_grep_parts` (lint/search_claims.py line 185) takes the first word after the flags as the pattern, and `-v` is not a value flag, so `prune` is the pattern. Probe at a29a664ee: the words are prune only, the same as `grep prune`. So a none for prune passes its branch half on a search that shows the other lines. Fix: a grep with `-v` backs no found-line claim. Seen: 2026-12-05 x1",
+  "paths_on_main": [
+   "lint/search_claims.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

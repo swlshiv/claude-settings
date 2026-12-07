@@ -1,0 +1,14 @@
+[
+{"id":"L1445","verdict":"keep","evidence":"lint/report_guard.py:3957 VERDICT_LOG_RE still `^(?:PASS|FAIL|SKIP) .* log=(S+)s*$`; S+ cannot span a space. Note's Until 2026-11-24 has passed, claim still true."},
+{"id":"L1451","verdict":"keep","evidence":"lint/report_guard.py triage_hold except branch (~4045) only prints 'triage hold failed open' to stderr, no guard_core.record call there."},
+{"id":"L1469","verdict":"keep","evidence":"lint/report_guard.py header lines 14-21: rewrite recheck covers only names, Unstarted, answered, recovered, plain-form faults; marker leaves none after a correction. Mistake/Done/Departs not rechecked."},
+{"id":"L1474","verdict":"keep","evidence":"report_guard.py 1770-1788: _BROKE_INTO passes only count/parts nouns (no pieces/groups/halves); MISTAKE_CLAUSE_SPLIT_RE has no paren/that/when split. Matches note."},
+{"id":"L1493","verdict":"keep","evidence":"report_guard.py _CAPABILITY_CORE (~2400): `bblockedb(?!s+untilb)` and bare `bunavailableb` match 'blocked on/pending', 'unavailable until'; only 'blocked until' is exempt."},
+{"id":"L1495","verdict":"keep","evidence":"report_guard.py names_tool (2137) matches by tool name; _cited_refusal (2440) uses it; _CAPABILITY_CORE has `b403b`, so 'PR #403' matches."},
+{"id":"L1497","verdict":"keep","evidence":"report_guard.py report_section (1543) breaks only when name in LABEL_ORDER; other bold lines stay inside the item. Unchanged."},
+{"id":"L1527","verdict":"keep","evidence":"report_guard.py SESSION_IMPERATIVES (363, no longer :222) lacks or/otherwise/just/use/provide/explain/try/skip/avoid; _WORD lacks curly quote, 're-send' not 'resend'."},
+{"id":"L1575","verdict":"keep","evidence":"report_guard.py CANNOT_ACTS github-reach (2650-2660): `(?:reach|use|access|connect to)s+(?:thes+)?githubb` matches 'use GitHub Actions' and web UI."},
+{"id":"L1578","verdict":"keep","evidence":"report_guard.py _blocker_res (2614): reason regex `[^;]{0,60}?` before state; after_re/_joined_blocker (2872) take a bare state after ;:-. Matches note."},
+{"id":"L1579","verdict":"keep","evidence":"report_guard.py _BLOCKER_STATES (2604) holds 'hold is on', 'under the hold', 'no grant' (None=all acts); CANNOT_RULE_RE (2634) includes grant. Behavior as noted."},
+{"id":"L1581","verdict":"keep","evidence":"report_guard.py CANNOT_SCRIPT_ACTS (2692): merge/push regexes match merge-readiness.sh, no-push-lint.sh; _backed (3249) requires the line to name the script."}
+]

@@ -1,0 +1,7 @@
+[
+{"id":"lint-bg-timeout-recur","final":"delete","reason":"hooks/guard_stream.py check_timeout_hit refuses any limit on merge --lane-lint; ci-job-caps removes the lint bound. Shell timeout wrapper is a separate debt."},
+{"id":"live-hooks-lag-folded","final":"delete","reason":"git grep live-hooks-lag on main hits only this note; it is a fold pointer with no finding of its own."},
+{"id":"line-reply-drops-date","final":"keep","reason":"page.html:2377 lineReply uses fmt(rc.filed,false); fmt at 1256 drops month/day when withDay false. Still true."},
+{"id":"L1933","final":"keep","reason":"bin/ci-job:868-869 reads CI_JOB_LINT_WORKERS; no hint text for it found in bin or merge by grep."},
+{"id":"list-lines-python-append-passes","final":"keep","reason":"check_list_lines.py docstring names only shell NAME+=(...); no AugAssign handling by grep, .append hits are internal."}
+]

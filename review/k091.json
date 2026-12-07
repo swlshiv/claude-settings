@@ -1,0 +1,7 @@
+[
+ {"id":"report-guard-three-findings","final":"delete","reason":"report_guard.py:1055 ROLE_MODEL_RE has no lookbehind; required (l.1204) and named both match design-reviewer, so no false alarm remains. All 3 findings gone."},
+ {"id":"triage-hold-local-role-file","final":"delete","reason":"guard_merge.py:3037 _own_role_proved reads a lease only, no role file; test_report_guard_remedy.py:316 triage_hold builds lease_clone. Premise gone."},
+ {"id":"n32-triage-hold-cost-line","final":"keep","reason":"report_guard.py docstring l.105-117 cost sentence names build import and log/override reads, no guard_core import or guard.log line; triage_hold l.4018 imports guard_merge."},
+ {"id":"rg-gh-target-joined-r","final":"keep","reason":"report_guard.py:3068 _gh_target flags dict holds exact -R/--repo only; '-Ro/r' partitions to name '-Ro/r', hits the startswith('-') skip, repo dropped. Holds."},
+ {"id":"unstarted-stoplist-untested","final":"keep","reason":"report_guard.py:1266 _NOT_A_FILE and l.1293 digit rule exist; grep of test_report_guard.py shows no test of these entries in the Unstarted check (N/A hits are other checks)."}
+]

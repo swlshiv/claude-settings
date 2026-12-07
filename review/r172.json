@@ -1,0 +1,98 @@
+[
+ {
+  "id": "pass-144edb866-missed-handins",
+  "src": "note",
+  "text": "- pass-144edb866-missed-handins: 12:00 CST Nov 13, incident (retro 11:53 CST Nov 13): the pass at 144edb866 (\"closed 73, R45 part 2 re-run\", 23:49 CST Nov 12) missed runner 10's hand-ins, and lanes archived after hand-in read as no live lane. Linked to step bulk-close-needs-ledger; the per-batch close is stopped until it lands. Later passes only list.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "pass-or-fix-verifier-is-done",
+  "src": "note",
+  "text": "- pass-or-fix-verifier-is-done: 14:03 CST Nov 13, lane reply (matches the 14:01 CST correction the coordinator relayed): building: a pass at round 1 or 2, or a PASS fix verifier, is done for every change (guard yes included); the round-2 FAIL path, round 3 and its net-value test are unchanged; the writer still stops at 3; a further fix verifier after a PASS fix is accepted (#3185); a record ending at round 1 or a fix verifier is accepted on guard yes (#3023, #3111, #2783). Dropped from its plan: \"writer stops at 2\" and removing the round-3 path. Triage has not checked the \"PASS fix verifier = done\" line against r9 and the owner's 14:01 words.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "past-ruling-248-undated",
+  "src": "note",
+  "text": "- past-ruling-248-undated: 248 of 514 records (270 decisions, 244 debts) carry no date stamp in their index line. Among equal scores, an undated line sorts after the dated ones and keeps source order among themselves, so the newest-first tie-break cannot order them. Seen: 2026-11-25 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "past-ruling-ack-folds-in",
+  "src": "note",
+  "text": "- past-ruling-ack-folds-in: pick-ack-past-ruling 14:35 CST Nov 12: Coordinator 14:34 CST Nov 12: page-item-past-ruling folds in here; this lane took the retrospective's three asks (read origin/restart-plan, cite the later ruling, word a hit \"a past ruling to weigh\"). Page answers: the lane can read them from the waiting copy on origin/roadmap (waiting/answers, waiting/items), exported after each batch of page writes.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "past-ruling-hook-item-662",
+  "src": "note",
+  "text": "- past-ruling-hook-item-662: guard-reads-ruled-store 16:09 CST Nov 12: Sighting 16:09 CST Nov 12: page write of item 662 passed the past-ruling hook though R55 and batch-freeze-lane-set settle it; only the report-time guard caught it (second case after item 651).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "past-ruling-only-rulings",
+  "src": "note",
+  "text": "- past-ruling-only-rulings: Retrospective 22:36 CST Nov 12, note: the past-ruling check reads only rulings, not facts the owner told a session (the D3/D25 re-ask tonight).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "past-ruling-relay-test-pin",
+  "src": "note",
+  "text": "- past-ruling-relay-test-pin: The past-ruling relay test pins only the no-store cost (2 git starts).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L460",
+  "src": "old",
+  "text": "- path-identity-windows-unverified: the fallback tests stub _path_identity. os.stat st_dev/st_ino agreement on subst and mapped drives is unverified. A recycled pid with startedAt far behind real creation time is kept, not reaped. Decision: none Fix: none \u2014 needs a Windows run. Until: 2026-11-26",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "pcap-budget-no-override",
+  "src": "note",
+  "text": "- pcap-budget-no-override: The 60 s check budget has no override (PRs #1367 and #2009).",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "pcap-republish-hold-stale",
+  "src": "note",
+  "text": "- pcap-republish-hold-stale: the waiting-page SKILL.md republish hold can be stale when the live page lags.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "persist-step-size-edge-untested",
+  "src": "note",
+  "text": "- persist-step-size-edge-untested: the exact size where the app's persist step starts is untested: 10,000 against 10,001, and UTF-16 units against bytes. No test pins either side. Seen: 2026-12-03 x1",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1928",
+  "src": "old",
+  "text": "- pfr-inner-commands-untested: no case has `bash -c`, `sh -c`, `timeout .. bash -c` or `env` around a `gh pr create`, so a mutant that empties the inner-command read survives. Decision: push-needs-review-record.",
+  "paths_on_main": [],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

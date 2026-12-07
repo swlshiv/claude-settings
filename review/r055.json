@@ -1,0 +1,125 @@
+[
+ {
+  "id": "L1170",
+  "src": "old",
+  "text": "- mutate-js-linecount-per-site: `lineOf` in hooks/mutate_js.mjs splits the source from its start for each site, so the cost is O(n) per site. Decision: mutation-report-scores-suites. Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "hooks/mutate_js.mjs"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1171",
+  "src": "old",
+  "text": "- mutate-js-multiline-site-first-line: a multi-line site is keyed by its first line (`lineOf(node)`, hooks/mutate_js.mjs). Decision: mutation-report-scores-suites. Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "hooks/mutate_js.mjs"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "lane-mutate-js-only",
+  "src": "note",
+  "text": "- lane-mutate-js-only: hooks/mutate_js.mjs is reached only by --report, so a lane touching only it pays the run for nothing. Fix: leave mutate_js.mjs out of the trigger, or run --report for it.",
+  "paths_on_main": [
+   "hooks/mutate_js.mjs"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1164",
+  "src": "old",
+  "text": "- defines-checks-misses-augassign: `defines_checks` reads only a top-level `CHECKS =` or annotated `CHECKS:`, so `CHECKS +=` and other forms are missed (hooks/mutate_shared.py). Decision: mutation-report-scores-suites. Fix: none \u2014 rare and harmless. Until: 2026-11-22",
+  "paths_on_main": [
+   "hooks/mutate_shared.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L1167",
+  "src": "old",
+  "text": "- playwright-closed-title-crash: `_PW_NOT_ASSERT` reads \"has been closed\" in a test title as a crash, which undercounts kills (hooks/mutate_shared.py). Decision: mutation-report-scores-suites. Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "hooks/mutate_shared.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1168",
+  "src": "old",
+  "text": "- pr-budget-restarts-per-part: `--pr-budget` restarts for each banchi profile part, since `replay_pr` counts from its own start (hooks/mutate_shared.py). Decision: mutation-report-scores-suites. Fix: none \u2014 rare and harmless. Until: 2026-11-23",
+  "paths_on_main": [
+   "hooks/mutate_shared.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1430",
+  "src": "old",
+  "text": "- known-defects-deps-argv: `--known-defects` never fills `{deps}` in a defect's argv (hooks/mutate_shared.py _known_defect), so a part with `\"link\": None` (banchi py, degen) installs into a folder no catcher can name and reads UNKNOWN. Seen 2026-11-05, lane known-defects-install. Decision: mutation-ci-report-and-replay. Fix: none \u2014 rare and harmless. Until: 2026-11-24",
+  "paths_on_main": [
+   "hooks/mutate_shared.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1431",
+  "src": "old",
+  "text": "- known-defects-install-false-red: a failed install or link in `--known-defects` turns every defect UNKNOWN and the job red, even when no catcher needs a package (hooks/mutate_shared.py run_known_defects). The action takes a profile name only, so a caller cannot opt out; banchi, ios-adblock and joyous are exposed (review round 3 of lane known-defects-install). Decision: mutation-ci-report-and-replay.",
+  "paths_on_main": [
+   "hooks/mutate_shared.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1744",
+  "src": "old",
+  "text": "- mutate-anchor-files-scope: hooks/shared_names.py joined `mutate_shared.anchor_files` for one mutant, but the list applies to every guard mutant (hooks/mutate_shared.py `anchor_files`). Decision: agent-model-cap.",
+  "paths_on_main": [
+   "hooks/mutate_shared.py",
+   "hooks/shared_names.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L1973",
+  "src": "old",
+  "text": "- mutate-tally-no-shared-home: the mutation tally format has no shared home. `merge.py` reads its labels, and `hooks/mutate_shared.py` `run_mutants` is the only printer. `merge/test_lane_lint.py` pins the format against the real printer through `real_tally`. Fix: put the labels in one constant that both import. Decision: lanes-run-no-full-ci-job.",
+  "paths_on_main": [
+   "hooks/mutate_shared.py",
+   "merge/test_lane_lint.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "L2221",
+  "src": "old",
+  "text": "- mutate-js-engine-mjs-only-head: `JS_ENGINE` in hooks/mutate_shared.py is read only in `_replay_in`, so a head that changes only hooks/mutate_*.mjs pays the full mutation run (about 39 min measured, 1 sample) for no coverage of that file. (PR 3413 round 1, decision lanes-run-no-full-ci-job)",
+  "paths_on_main": [
+   "hooks/mutate_shared.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "unsure"
+ },
+ {
+  "id": "s43200-cap-copy-claim-stale",
+  "src": "note",
+  "text": "- s43200-cap-copy-claim-stale: From PR 4277. The header of tests/guard/s43200-ci-wait-cap.py (lines 19 and 20) says a `guard_tree` copy carries no data file. `guard_tree` now copies every data file beside the hooks (hooks/mutate_shared.py), so the header is stale. Decision `ci-wait-cap-guard` holds the CI wait cap. Seen: 2026-12-04 x1",
+  "paths_on_main": [
+   "hooks/mutate_shared.py",
+   "tests/guard/s43200-ci-wait-cap.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

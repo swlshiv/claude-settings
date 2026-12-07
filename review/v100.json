@@ -1,0 +1,14 @@
+[
+{"id":"L51","verdict":"delete-obsolete","evidence":"lint/test_settings_matcher.py:664 decision_watch_stop_rows now uses script_names (regex at :660) and its docstring says 'quoted path or bare'; test at :677 uses it."},
+{"id":"L755","verdict":"keep","evidence":"lint/test_shoot.mjs:50 connecting(10000) still swaps on a setTimeout after load; used at :369 with no steps. Comment at :48-49 accepts the wall-clock reliance."},
+{"id":"L1004","verdict":"keep","evidence":"bin/sim-test:164-174 stop_child TERM, 10 s wait, KILL; lint/test_sim_test.sh has no TERM-ignoring child case and no SIM_TEST_WINDOW case (grep empty); only KILLs at :338-345 are the suite watchdog."},
+{"id":"sim-test-110-111-127-flake","verdict":"keep","evidence":"lint/test_sim_test.sh still has the start_tool STUB_WAIT lines at :1612 and :1628 and a note file docs/notes/sim-test-110-111-127-flake.md on main; no fix or repeat read."},
+{"id":"L326","verdict":"keep","evidence":".github/workflows/checks.yml:730 runs test_ste_autofix.py in job checks-2 (Linux); lint/test_windows_split.py:201 maps it to (LINUX_CODE, None), no Windows/macOS leg."},
+{"id":"test-symlink-exit-mode-windows","verdict":"keep","evidence":"lint/test_test_temp.py:227,240 still chmod and assert file mode 0o555; only skip is require_symlinks (:210) on symlink failure, no Windows mode skip. Windows run itself not re-run."},
+{"id":"L1788","verdict":"delete-obsolete","evidence":".github/scripts/touched-tests.py:698 'if not jobs'; lint/test_touched_tests.py has test_exit_1_when_checks_yml_has_no_jobs (:798), matrix runs-on (:~760), list runs-on (:~776), missing checks.yml (:814)."},
+{"id":"L887","verdict":"delete-obsolete","evidence":"lint/test_verdict.py: git grep of every TemporaryDirectory( call not using dir=RUN_FOLDER returns none; RUN_FOLDER set at :16; no mkdtemp or NamedTemporary calls."},
+{"id":"verdict-windows-skips-untraced","verdict":"keep","evidence":"lint/test_verdict.py skipIf nt at :143,:161,:245,:265,:320,:336 with bare POSIX reasons, :806, UV_WIN_SKIP :23, HANG_SKIP :24, WindowsTreeKill :2470 still present. EXE_SHIM_SKIP now :1339."},
+{"id":"windows-verdict-test-skips","verdict":"keep","evidence":"lint/test_verdict.py skip decorators at :143,:161,:245,:265,:320,:336,:806 unchanged; WindowsTreeKill :2470; HANG_SKIP :24 and UV_WIN_SKIP :23 present. Some other line numbers drifted. Overlaps the other skips note."},
+{"id":"L1399","verdict":"unsure","evidence":"lint/test_wait_pid.py reworked since Nov 4 (504a574cb9 counts polls; fake clock :72) but elapsed asserts remain (:321,:504,:533). The note does not name which check flaked."},
+{"id":"L1235","verdict":"keep","evidence":"lint/test_windows_split.py still has 'step parser' :43, 'its step's' :115/:4485, 'a full step's' :1256/:1944; checks.yml:578,580 keep 'Last step', 'The same step ends'. 'moved steps', 'their steps' not found."}
+]

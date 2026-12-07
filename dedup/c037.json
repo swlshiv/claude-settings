@@ -1,0 +1,22 @@
+[
+ {
+  "id": "L467",
+  "src": "old",
+  "text": "- stall-message-delivery-unproven: No run shows a Stop systemMessage reaches the model, so the stall alarm may never reach it. decision_watch uses the same channel (hooks/stall_watch.py). Decision: stall-watch",
+  "paths_on_main": [
+   "hooks/stall_watch.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ },
+ {
+  "id": "L476",
+  "src": "old",
+  "text": "- stall-message-delivery-unproven: decision_watch's Stop report is a systemMessage only, which reaches the owner and not the model (hooks/decision_watch.py run). Its record does not say whether the model must see it, so it may be correct. The stall alarm now also reaches the model (PR #1596). Fix: step:notes-reverify-flags. Decision: decision-watch-mod-limits",
+  "paths_on_main": [
+   "hooks/decision_watch.py"
+  ],
+  "paths_missing": [],
+  "first_pass": "keep"
+ }
+]

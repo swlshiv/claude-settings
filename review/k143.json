@@ -1,0 +1,5 @@
+[
+{"id":"L2304","final":"keep","reason":"Checked: export_page.py on main has no withdraw handling for copy answers; no test covers it. Evidence holds."},
+{"id":"export-scan-limit-1","final":"keep","reason":"Re-ran scan_text from main export_page.py: password:!0)abc and password:!0}hunter2 return no finding."},
+{"id":"export-overturn-path-unpinned","final":"keep","reason":"test_export_page.py arbiter=False cases (1595-1607) use closed_two only; no open-row Overturn test on main."}
+]

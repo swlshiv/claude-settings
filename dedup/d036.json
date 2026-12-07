@@ -1,0 +1,4 @@
+[
+ {"id": "L277", "final": "keep", "keeper": "", "reason": "Covers git config --file; a different command from L278, so not the same finding."},
+ {"id": "L278", "final": "keep", "keeper": "", "reason": "Covers git diff --output; a different command from L277, so not the same finding."}
+]

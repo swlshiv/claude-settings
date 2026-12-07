@@ -1,0 +1,5 @@
+[
+ {"id":"L284","final":"keep","reason":"check_skill_model_rows.py live_lines:54-58 strips the line, so an indented fence mark of equal char and length still closes a fence. Holds."},
+ {"id":"L344","final":"keep","reason":"check_unknown_reads_contract.py main:142-149 prints SKIP for any ok that is not True or False. Holds."},
+ {"id":"L1020","final":"keep","reason":"git grep -i debt on origin/main lint/compliance_probes.py finds no match, so the probe has no debt check. Holds."}
+]

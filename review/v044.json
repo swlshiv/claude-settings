@@ -1,0 +1,14 @@
+[
+{"id":"L965","verdict":"delete-obsolete","evidence":"hooks/guard_merge.py:3247 ARCHIVE_STEP_PREFIX, ARCHIVE_REPO_PREFIX = STEP_TAG, REPO_TAG from hooks/shared_names.py; skills/roadmap/build.py imports the same. No repeated literals."},
+{"id":"L966","verdict":"keep","evidence":"hooks/guard_merge.py archive_hit passes an open draft only when _head_landed (head in base); a rebased lane head is not landed, so still refused. session-tiers.md:98 states the pass."},
+{"id":"agent-path-stale-flag-or","verdict":"delete-obsolete","evidence":"hooks/guard_merge.py brief_hit (3695) reads tags_after via _own_session_read(transcript,...) on the one transcript only; no agent-file OR of the stale flag exists."},
+{"id":"agent-path-tags-join","verdict":"unsure","evidence":"_deciding_tags is gone from guard_merge.py; _archive_tags (3544) still joins lane tags across main and agent records, but archive judges no topic. Note's claim no longer maps; unclear if moot."},
+{"id":"batch-brake-on-every-guard-merge","verdict":"keep","evidence":"guard_merge.py:257 merge_check sets host.batch_brake on every guard merge; merge/merge.py:1379 Host.batch_brake=None. Still true (the 'main has no batch_brake' clause is now stale)."},
+{"id":"glossary-old-role-word","verdict":"keep","evidence":"GLOSSARY.md:74 lists `tier` as not-used for session role; guard_merge.py:2368 still says 'tier', RECORD_WRITER_TIER at 3199; tests/guard/s13410-local-role.py:2 'Local tier'."},
+{"id":"guard-merge-three-low-notes","verdict":"keep","evidence":"hooks/guard_merge.py:268 and :366 remedies still name `merge <pr> --confirm` with no merge-tool-absent branch; --subject is in MERGE_VALUE_FLAGS (149). Other two claims are judgments."},
+{"id":"hat-tests-no-record-tag","verdict":"delete-obsolete","evidence":"tests/guard/s13410-local-role.py:612-623 hat_cost_check now has a coordinator-lease --confirm row with HAT_STANDING_BOUND=13, so the standing cost is pinned."},
+{"id":"item-7-unsourced-carried-ruling","verdict":"delete-obsolete","evidence":"hooks/guard_review_log.py:173 review_log_hit judges only review-log comment calls (form, sha); it refuses no send. 'carried ruling' has no hit in hooks. Claim gone."},
+{"id":"lane-text-says-takes-no-hat","verdict":"keep","evidence":"hooks/guard_merge.py:2942 RECORD_LANE_STEP says 'A lane takes no hat'; :3011 _lease_proves reads the lease alone, so a lane holding the lease passes."},
+{"id":"lease-show-triage-reads-free","verdict":"delete-obsolete","evidence":"guard_merge.py:3037 _own_role_proved: triage proved by lease only, cs-build tag is no proof (ruling 992a), transcript unread. The tag/role-file-proved-without-lease case is gone."},
+{"id":"lease-unknown-read-says-no-hat","verdict":"keep","evidence":"hooks/guard_merge.py:3011-3040 _lease_proves docstring and code return False on any failed read (lease.Unknown) and on except Exception."}
+]

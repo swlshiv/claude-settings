@@ -1,0 +1,4 @@
+[
+ {"id": "L225", "final": "keep", "keeper": "", "reason": "Same topic as L421 but carries unique facts: wrapped/captured gh run watch forms unread, guard_stream.py, decision agents-wait-with-monitor."},
+ {"id": "L421", "final": "keep", "keeper": "", "reason": "Same topic as L225 but carries unique facts: ruling names only gh run watch, decision ci-wait-reads-run-status; L225 lacks them."}
+]

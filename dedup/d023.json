@@ -1,0 +1,4 @@
+[
+ {"id": "L1519", "final": "keep", "keeper": "", "reason": "Distinct finding: bare number after override is minutes in the judged route; not the judge-timing finding."},
+ {"id": "L1520", "final": "keep", "keeper": "", "reason": "Distinct finding: judge runs inside the 30 s hook and falls back to the keyword route; not the length parsing finding."}
+]

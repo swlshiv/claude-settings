@@ -1,0 +1,62 @@
+[
+ {
+  "id": "sweep-real-ignored-folder-pin",
+  "verdict": "keep",
+  "evidence": "sweep.py _links_outside_tree returns False for non-link (l.3995); test_sweep.py has only link_* trees and UnreadableLinkTests; no test of a real folder named like a link found."
+ },
+ {
+  "id": "win-cleaners-settled-review-nits",
+  "verdict": "keep",
+  "evidence": "sweep.py _parent_pid_windows (l.1561) still returns None for a pid absent from the table, no empty vs unreadable split (F8); test_find_copies.py a/b still lack asked-pid asserts."
+ },
+ {
+  "id": "L588",
+  "verdict": "keep",
+  "evidence": "janitor/temp_sweep.py live_session_ids: a ValueError record is skipped by `continue`, its id never added, so an idle folder of that session is not protected. Still true."
+ },
+ {
+  "id": "L858",
+  "verdict": "keep",
+  "evidence": "test_session_end_sweep.py l.1242 only has a comment 'No / in this text' above HOLDER; no assert pins it. Still unpinned."
+ },
+ {
+  "id": "L2024",
+  "verdict": "delete",
+  "evidence": "Commit 01907692cd is an ancestor of origin/main and janitor/test_sweep.py now has one `import _test_temp` (l.53). Import-only fix landed."
+ },
+ {
+  "id": "L24",
+  "verdict": "delete",
+  "evidence": "test_sweep.py make_blind_git (l.110) docstring cites the PATH shim decision; both users (l.1205, l.1337) are skipIf nt. Same in test_install_schtasks.py l.205. Audited."
+ },
+ {
+  "id": "L335",
+  "verdict": "keep",
+  "evidence": "test_sweep.py l.3880 (HuskTests symlinked-base) and l.8724 (BuildDirReapTests) call os.symlink with no skip guard; WinError 1314 still errors there."
+ },
+ {
+  "id": "L336",
+  "verdict": "delete",
+  "evidence": "test_sweep.py _peak_concurrency (l.4341) no longer uses a 0.2 s sleep; it waits on an overlapped Event bound (hold=1.0). The named mechanism is gone."
+ },
+ {
+  "id": "L583",
+  "verdict": "keep",
+  "evidence": "test_sweep.py l.65 run_vcs still uses subprocess.run(..., timeout=10) for fixture git. Still true."
+ },
+ {
+  "id": "L864",
+  "verdict": "keep",
+  "evidence": "test_sweep.py l.5238 limit = BOUND_DONE_BY(3.0) + BOUND_BUDGET/2 = 4.0; 1 s slack as noted. Still true."
+ },
+ {
+  "id": "L904",
+  "verdict": "keep",
+  "evidence": "test_sweep.py test_a_live_lock_taken_before_the_unlock (l.8462) asserts kept and lock_reason == live, never that the row starts with 'locked:'. Still true."
+ },
+ {
+  "id": "build-dirs-setup-system-tmp",
+  "verdict": "keep",
+  "evidence": "test_sweep.py l.8620 BuildDirReapTests.setUp uses tempfile.mkdtemp(prefix='bdr_cases_') with no dir=; other roots use ROOT/run_folder (l.4923). Still true."
+ }
+]
