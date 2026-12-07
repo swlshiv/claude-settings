@@ -32,6 +32,19 @@ CNS_LINT_TEST_OUT = ("lint/test_check_red_run.py:1061: # a new case is pinned by
 CNS_LINT_NO_TEST_OUT = ("docs/decisions/case-new-searched.md:18: a new case is pinned by the guard\n"
                         "lint/check_red_run.py:77: a new case line of the commit message\n"
                         "2 hits in docs/decisions, docs/debts, docs/notes, docs/todo.md, lint for new case")
+# A checkout in miniature, read as the cwd of a commit: lint holds a test file, and the docs hold none.
+CNS_REPO = os.path.join(ROOT, "cns-repo")
+CNS_REPO_TEST = os.path.join(CNS_REPO, "lint", "test_x.py")
+CNS_REPO_SRC = os.path.join(CNS_REPO, "lint", "x.py")
+CNS_REPO_DOC = os.path.join(CNS_REPO, "docs", "decisions", "x.md")
+CNS_CAP_LINT = os.path.join(CNS_DIR, "capped-lint.jsonl")  # an item-search over lint, capped: its shown hits are all docs
+CNS_CAP_DOCS = os.path.join(CNS_DIR, "capped-docs.jsonl")  # the whole phrase over the decision stores, capped the same way
+# item-search shows at most SHOWN_MAX (40) hit lines across its stores, then `(N more hits not shown)`, then the count line.
+CNS_CAP_HITS = "\n".join("docs/decisions/case-new-searched.md:%d: a new case is pinned by the guard" % n for n in range(1, 41))
+CNS_CAP_LINT_OUT = (CNS_CAP_HITS + "\n(12 more hits not shown)\n"
+                    "52 hits in docs/decisions, docs/debts, docs/notes, docs/todo.md, lint for new case")
+CNS_CAP_DOCS_OUT = (CNS_CAP_HITS + "\n(12 more hits not shown)\n"
+                    "52 hits in docs/decisions, docs/debts, docs/notes, docs/todo.md for search the suite before a new case")
 
 
 def cns_searched(tool_id, command, text):
@@ -41,6 +54,11 @@ def cns_searched(tool_id, command, text):
 
 def write_cns_transcripts():
     os.makedirs(os.path.dirname(CNS_AGENT_FILE), exist_ok=True)
+    os.makedirs(os.path.dirname(CNS_REPO_TEST), exist_ok=True)
+    os.makedirs(os.path.dirname(CNS_REPO_DOC), exist_ok=True)
+    for path, text in ((CNS_REPO_TEST, "def test_x():\n    pass\n"), (CNS_REPO_SRC, "X = 1\n"), (CNS_REPO_DOC, "# x\n")):
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
     unsearched = [role_said("Commit the new case."), role_use("u1", "Bash", {"command": "git status"}), role_result("u1", "")]
     for path, lines in ((CNS_UNSEARCHED, unsearched), (CNS_AGENT, unsearched),
                         (CNS_DOCS, cns_searched("d1", CNS_DOCS_CMD, CNS_DOCS_OUT)),
@@ -48,12 +66,15 @@ def write_cns_transcripts():
                         (CNS_HITS, cns_searched("h1", CNS_TESTS_CMD, CNS_TESTS_OUT)),
                         (CNS_AGENT_FILE, cns_searched("a1", CNS_TESTS_CMD, CNS_TESTS_OUT)),
                         (CNS_LINT_TEST, cns_searched("l1", CNS_LINT_CMD, CNS_LINT_TEST_OUT)),
-                        (CNS_LINT_NO_TEST, cns_searched("l2", CNS_LINT_CMD, CNS_LINT_NO_TEST_OUT))):
+                        (CNS_LINT_NO_TEST, cns_searched("l2", CNS_LINT_CMD, CNS_LINT_NO_TEST_OUT)),
+                        (CNS_CAP_LINT, cns_searched("c1", CNS_LINT_CMD, CNS_CAP_LINT_OUT)),
+                        (CNS_CAP_DOCS, cns_searched("c2", CNS_DOCS_CMD, CNS_CAP_DOCS_OUT))):
         with open(path, "w", encoding="utf-8") as handle:
             handle.write("\n".join(lines) + "\n")
 
 
-lazy_fixture([CNS_UNSEARCHED, CNS_AGENT, CNS_DOCS, CNS_NOROOT, CNS_HITS, CNS_AGENT_FILE, CNS_LINT_TEST, CNS_LINT_NO_TEST],
+lazy_fixture([CNS_UNSEARCHED, CNS_AGENT, CNS_DOCS, CNS_NOROOT, CNS_HITS, CNS_AGENT_FILE, CNS_LINT_TEST, CNS_LINT_NO_TEST,
+              CNS_CAP_LINT, CNS_CAP_DOCS, CNS_REPO, CNS_REPO_TEST, CNS_REPO_SRC, CNS_REPO_DOC],
              write_cns_transcripts)
 
 
@@ -62,16 +83,18 @@ def cns_commit(line):
     return VCS + ' commit -m "add the search check" -m "%s"' % line
 
 
-def cns_refuse(name, transcript, line, command=None):
+def cns_refuse(name, transcript, line, command=None, cwd=NOGIT):
     """A commit the rule refuses: its line claims a new case, and the transcript backs no search of a test folder for it.
-    `command` is the whole commit call when the message is not a -m line (default: cns_commit(line))."""
-    add("case-new-searched: " + name, "deny", rule=CNS_RULE, carries=("item-search",), tool="Bash", cwd=NOGIT,
+    `command` is the whole commit call when the message is not a -m line (default: cns_commit(line)). `cwd` is the commit's
+    folder, which a capped search reads its tree from."""
+    add("case-new-searched: " + name, "deny", rule=CNS_RULE, carries=("item-search",), tool="Bash", cwd=cwd,
         transcript=transcript, command=cns_commit(line) if command is None else command)
 
 
-def cns_allow(name, transcript, line, command=None):
-    """A commit the rule passes: no new-case line, or a line that a search of a test folder backs. `command` as in cns_refuse."""
-    add("case-new-searched: " + name, "allow", silent=True, tool="Bash", cwd=NOGIT, transcript=transcript,
+def cns_allow(name, transcript, line, command=None, cwd=NOGIT):
+    """A commit the rule passes: no new-case line, or a line that a search of a test folder backs. `command` and `cwd` as in
+    cns_refuse."""
+    add("case-new-searched: " + name, "allow", silent=True, tool="Bash", cwd=cwd, transcript=transcript,
         command=cns_commit(line) if command is None else command)
 
 
@@ -107,6 +130,14 @@ cns_allow("a -m with a #, a ; and an apostrophe in the behaviour is allowed with
           CNS_PUNCT_LINE)
 cns_allow("an item-search over lint whose hit lines name a test file, with the behaviour's words, is allowed", CNS_LINT_TEST,
           CNS_NEW_LINE)
+# A capped search printed at most 40 hit lines, so the test-folder hit may be one it left out: the folder is read from the tree.
+cns_allow("a capped item-search over lint, whose shown hits are all docs, is allowed when lint holds a test file", CNS_CAP_LINT,
+          CNS_NEW_LINE, cwd=CNS_REPO)
+cns_refuse("a capped item-search over the decision stores, where no folder holds a test file, is refused", CNS_CAP_DOCS,
+           CNS_NEW_LINE, cwd=CNS_REPO)
+# A cwd that is not an absolute folder gives no root to read the tree from. A missing cwd does not: the guard then reads its own folder.
+cns_refuse("a capped item-search over lint is refused when its cwd is not an absolute folder", CNS_CAP_LINT, CNS_NEW_LINE,
+           cwd="cns-repo")
 
 
 def cns_opens(line, transcript):
