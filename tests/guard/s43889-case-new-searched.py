@@ -5,7 +5,8 @@ FAMILY = "case-new-searched"  # the commit-time check on a `Case: new: none cove
 # agent it spawned, holds an item-search whose printed stores line names a test folder and whose words share a root with
 # <behaviour>. A search over the decision stores alone, a search whose words share no root, and a grep do not back the line.
 # A `Case: extended` commit passes with no search. The guard never judges whether the case is new. Each DENY row is refused
-# on this rule, and each ALLOW row passes with nothing printed.
+# on this rule, and each ALLOW row passes with nothing printed. A commit with two `Case: new` lines needs an item-search for
+# each behaviour.
 CNS_RULE = "case-new-searched"
 CNS_BEHAVIOUR = "search the suite before a new case"  # the <behaviour> the commits below name
 CNS_NEW_LINE = "Case: new: none covers " + CNS_BEHAVIOUR
@@ -54,6 +55,12 @@ CNS_CAP_LINT_OUT = (CNS_CAP_HITS + "\n(12 more hits not shown)\n"
 CNS_CAP_DOCS_OUT = (CNS_CAP_HITS + "\n(12 more hits not shown)\n"
                     "52 hits in docs/decisions, docs/debts, docs/notes, docs/todo.md for search the suite before a new case")
 CNS_CAP_LINT_CRLF = os.path.join(CNS_DIR, "capped-lint-crlf.jsonl")  # the capped lint search again, its printed lines CRLF as on Windows
+CNS_PIPE_BEHAVIOUR = "refuse a piped git write"  # the second behaviour of a two-line commit: no root in common with "new case"
+CNS_PIPE_LINE = "Case: new: none covers " + CNS_PIPE_BEHAVIOUR
+CNS_PIPE_CMD = 'bin/item-search --in tests/guard "piped git"'
+CNS_PIPE_OUT = ("tests/guard/s42841-readonly-shell-write.py:7: a piped git write is refused\n"
+                "2 hits in docs/decisions, docs/debts, docs/notes, docs/todo.md, tests/guard for piped git")
+CNS_TWO = os.path.join(CNS_DIR, "two-searches.jsonl")  # the "new case" search, then a "piped git" search: each behaviour backed
 
 
 def cns_searched(tool_id, command, text, eol="\n"):
@@ -83,19 +90,21 @@ def write_cns_transcripts():
                         (CNS_CAP_LINT, cns_searched("c1", CNS_LINT_CMD, CNS_CAP_LINT_OUT)),
                         (CNS_CAP_LINT_CRLF, cns_searched("c3", CNS_LINT_CMD, CNS_CAP_LINT_OUT, eol="\r\n")),
                         (CNS_ABS_LINT, cns_searched("b1", CNS_ABS_LINT_CMD, CNS_ABS_LINT_OUT)),
-                        (CNS_CAP_DOCS, cns_searched("c2", CNS_DOCS_CMD, CNS_CAP_DOCS_OUT))):
+                        (CNS_CAP_DOCS, cns_searched("c2", CNS_DOCS_CMD, CNS_CAP_DOCS_OUT)),
+                        (CNS_TWO, cns_searched("h1", CNS_TESTS_CMD, CNS_TESTS_OUT) + cns_searched("p1", CNS_PIPE_CMD, CNS_PIPE_OUT))):
         with open(path, "w", encoding="utf-8") as handle:
             handle.write("\n".join(lines) + "\n")
 
 
 lazy_fixture([CNS_UNSEARCHED, CNS_AGENT, CNS_DOCS, CNS_NOROOT, CNS_HITS, CNS_AGENT_FILE, CNS_LINT_TEST, CNS_LINT_NO_TEST, CNS_LINT_TEST_CRLF,
-              CNS_CAP_LINT, CNS_CAP_LINT_CRLF, CNS_CAP_DOCS, CNS_ABS_LINT, CNS_REPO, CNS_REPO_TEST, CNS_REPO_SRC, CNS_REPO_DOC],
+              CNS_CAP_LINT, CNS_CAP_LINT_CRLF, CNS_CAP_DOCS, CNS_TWO, CNS_ABS_LINT, CNS_REPO, CNS_REPO_TEST, CNS_REPO_SRC, CNS_REPO_DOC],
              write_cns_transcripts)
 
 
-def cns_commit(line):
-    """A commit whose -m holds `line`. The word git is assembled from parts, as the other section files do."""
-    return VCS + ' commit -m "add the search check" -m "%s"' % line
+def cns_commit(line, *more):
+    """A commit whose -m values hold `line`, then each of `more`, one -m each. The word git is assembled from parts, as the
+    other section files do."""
+    return VCS + ' commit -m "add the search check"' + "".join(' -m "%s"' % text for text in (line,) + more)
 
 
 def cns_refuse(name, transcript, line, command=None, cwd=NOGIT):
@@ -162,6 +171,12 @@ cns_refuse("a capped item-search over the decision stores, where no folder holds
 # A cwd that is not an absolute folder gives no root to read the tree from. A missing cwd does not: the guard then reads its own folder.
 cns_refuse("a capped item-search over lint is refused when its cwd is not an absolute folder", CNS_CAP_LINT, CNS_NEW_LINE,
            cwd="cns-repo")
+# Two `Case: new` lines in one commit: each behaviour needs an item-search of its own. CNS_HITS backs only the first, so the
+# commit is refused. The control holds a second search for the second behaviour, so the same commit is allowed.
+cns_refuse("two Case: new lines, an item-search backs only the first, is refused", CNS_HITS, CNS_NEW_LINE,
+           command=cns_commit(CNS_NEW_LINE, CNS_PIPE_LINE))
+cns_allow("two Case: new lines, an item-search backs each, is allowed", CNS_TWO, CNS_NEW_LINE,
+          command=cns_commit(CNS_NEW_LINE, CNS_PIPE_LINE))
 
 
 def cns_opens(line, transcript):
