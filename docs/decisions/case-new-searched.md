@@ -38,7 +38,7 @@ This is a text proxy for the search that decision `test-practices` P12 asks for 
 - The tree listing for a capped search starts at the repo that holds the call's `cwd`: the folder with `.git` at or above it, or the `cwd` itself when there is none. That can differ from the checkout the search ran in. A `cwd` that is not an absolute path lists no tree.
 - A capped search with hits counts when its store's tree holds any test file, even when no printed hit is a test path. So a capped search of `.`, with one shared word, passes in a repo that has test files.
 - The sibling check `suite_none_backed`, which checks Prior-work claims, still reads only the bare stores label. It reads no hit path and no tree.
-- A search of a mixed folder is refused when its printed hit lines name no test file, even for an honest search; search the test folder itself instead.
+- A search of a mixed folder is refused when its printed hit lines name no test file and the tool did not cap them, even for an honest search; search the test folder itself instead.
 
 ## Cost
 
