@@ -1,0 +1,497 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waiting card, directed 2</title>
+<style>
+/* Tokens: skills/waiting-page/page.html :root, word for word. The selectors also match a frame, so one mockup page can draw light and dark side by side. */
+:root, .frame[data-theme="light"] {
+  --surface: #ffffff; --ink: #161b22; --muted: #565f6b; --faint: #5b6470; --line: #d9dee5; --chip: #eef1f4;
+  --holds: var(--r-holds-l, #b3261e); --on-holds: var(--r-on-holds-l, #ffffff); --due: var(--r-due-l, #8a5300); --due-soft: #fbefd9; --calm: #56606e;
+  --good: var(--r-good-l, #1d7445); --good-soft: #e0f2e7; --gold-soft: #fbf3d6; --gold-ink: #6b5000;
+  --ground: var(--r-ground-l, #f3f4f6); --hdr: var(--r-hdr-l, #4b5a6b); --on-hdr: var(--r-on-hdr-l, #ffffff);
+  --acc: var(--r-ink-l, #4b5a6b); --on-acc: #ffffff; --acc-soft: var(--r-soft-l, #eceff3);
+  --body: "Atkinson Hyperlegible Next", "Atkinson Hyperlegible", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --wm: system-ui, sans-serif; --r: 10px;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --surface: #191e26; --ink: #e8ecf1; --muted: #a3adba; --faint: #8b95a2; --line: #2c3440; --chip: #222a35;
+  --holds: var(--r-holds-d, #ff8b7f); --on-holds: var(--r-on-holds-d, #11151b); --due: var(--r-due-d, #f2b55c); --due-soft: #35270f; --calm: #a3adba;
+  --good: var(--r-good-d, #6fcf98); --good-soft: #15301f; --gold-soft: #2f2a14; --gold-ink: #ecd37a;
+  --ground: var(--r-ground-d, #11151b); --hdr: var(--r-hdr-d, #2b3440); --on-hdr: var(--r-on-hdr-d, #ffffff);
+  --acc: var(--r-ink-d, #9fb0c2); --on-acc: #11151b; --acc-soft: var(--r-soft-d, #222a35); color-scheme: dark } }
+:root[data-theme="dark"], .frame[data-theme="dark"] {
+  --surface: #191e26; --ink: #e8ecf1; --muted: #a3adba; --faint: #8b95a2; --line: #2c3440; --chip: #222a35;
+  --holds: var(--r-holds-d, #ff8b7f); --on-holds: var(--r-on-holds-d, #11151b); --due: var(--r-due-d, #f2b55c); --due-soft: #35270f; --calm: #a3adba;
+  --good: var(--r-good-d, #6fcf98); --good-soft: #15301f; --gold-soft: #2f2a14; --gold-ink: #ecd37a;
+  --ground: var(--r-ground-d, #11151b); --hdr: var(--r-hdr-d, #2b3440); --on-hdr: var(--r-on-hdr-d, #ffffff);
+  --acc: var(--r-ink-d, #9fb0c2); --on-acc: #11151b; --acc-soft: var(--r-soft-d, #222a35); color-scheme: dark }
+:root { --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-6: 24px; }
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 16px/1.5 var(--body); }
+button, input, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ---------- Mockup chrome (not the product) ---------- */
+.sample { background: var(--ink); color: var(--surface); padding: var(--space-2) var(--space-4); font-weight: 700; }
+.tool { padding: var(--space-4); display: grid; gap: var(--space-3); max-width: 1320px; }
+.tool h1 { margin: 0; font-size: 20px; }
+.tool .kind { margin: 0; color: var(--muted); }
+.tool .kind b { color: var(--ink); }
+.ctl { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.ctl > span { min-width: 64px; color: var(--muted); font-size: 14px; }
+.ctl a, .ctl button { min-height: 36px; display: inline-flex; align-items: center; gap: var(--space-1); padding: 0 var(--space-3); border: 1.5px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); text-decoration: none; font-size: 14px; cursor: pointer; }
+.ctl a[aria-current="true"] { border-color: var(--acc); background: var(--acc); color: var(--on-acc); }
+.ctl .hide { border-style: dashed; color: var(--muted); }
+.stagehead { margin: 0; padding: 0 var(--space-4); font-size: 15px; max-width: 1320px; }
+.stagehead b { font-weight: 700; }
+#stage { display: flex; flex-wrap: wrap; gap: var(--space-6); padding: var(--space-4); align-items: flex-start; }
+.frame { flex: none; display: grid; gap: var(--space-2); }
+.frame > .cap { font: 600 13px var(--mono); color: var(--muted); }
+.dev { container-type: inline-size; background: var(--ground); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; overflow: clip; position: relative; }
+.ann { display: inline-block; border: 1.5px dashed var(--acc); color: var(--acc); background: var(--surface); border-radius: 6px; padding: 0 var(--space-2); font: 600 12px/20px var(--body); }
+.ann.today { border-color: var(--faint); color: var(--muted); }
+body.nolab .ann { display: none; }
+
+/* ---------- The page frame (today's, kept) ---------- */
+.hdr { background: var(--hdr); color: var(--on-hdr); padding: var(--space-2) var(--space-4); display: flex; align-items: center; gap: var(--space-3); min-height: 44px; }
+.mark { width: 28px; height: 28px; border-radius: 7px; background: var(--on-hdr); color: var(--hdr); display: grid; place-items: center; font: 800 15px/1 var(--wm); }
+.hdr .repo { font: 700 18px/1.2 var(--wm); }
+.tabs { display: flex; gap: var(--space-1); border-bottom: 1px solid var(--line); padding: var(--space-2) var(--space-4) 0; }
+.tabs span { padding: var(--space-2) var(--space-3); border-radius: 8px 8px 0 0; color: var(--muted); font-weight: 600; border: 1px solid transparent; border-bottom: none; margin-bottom: -1px; min-height: 44px; display: inline-flex; align-items: center; gap: 6px; }
+.tabs span.on { color: var(--ink); background: var(--surface); border-color: var(--line); }
+.tabs .cnt { font: 600 12px/1 var(--mono); color: var(--muted); }
+.main { padding: var(--space-4); display: grid; gap: var(--space-6); grid-template-columns: minmax(0, 1fr); }
+.rail { display: none; }
+@container (min-width: 961px) {
+  .main { grid-template-columns: 220px minmax(0, 1fr); padding: var(--space-6); }
+  .rail { display: grid; align-content: start; gap: var(--space-2); padding: var(--space-4); border: 1.5px dashed var(--faint); border-radius: 12px; color: var(--muted); font-size: 14px; min-height: 280px; }
+}
+
+/* ---------- The list ---------- */
+.list { display: grid; gap: var(--space-4); min-width: 0; }
+.lhead { display: grid; gap: var(--space-1); }
+.lhead h2 { margin: 0; font-size: 19px; line-height: 1.25; display: flex; align-items: baseline; gap: var(--space-2); }
+.lhead h2 .ct { font: 600 13px var(--mono); color: var(--muted); }
+.lhead .key { margin: 0; font-size: 14px; color: var(--muted); max-width: 70ch; }
+.rows { container-type: inline-size; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: clip; }
+.tierhead { margin: 0; padding: var(--space-4) 0 0; font-size: 17px; display: flex; align-items: center; gap: var(--space-2); }
+.tierhead .ct { font: 600 13px var(--mono); color: var(--muted); }
+.tierkey { margin: 0; font-size: 14px; color: var(--muted); }
+.divider { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-4); background: var(--chip); font-size: 13px; font-weight: 600; color: var(--muted); border-top: 1px solid var(--line); }
+.divider:first-child { border-top: 0; }
+.seenline { padding: var(--space-1) var(--space-4); font-size: 13px; color: var(--muted); border-top: 1px solid var(--line); background: var(--surface); }
+
+/* State shapes, as today: shape and word, never colour alone. */
+.g { display: inline-block; flex: none; width: 12px; height: 12px; }
+.g.holds { background: var(--holds); border-radius: 2px; }
+.g.due { width: 0; height: 0; border-left: 7px solid transparent; border-right: 7px solid transparent; border-bottom: 12px solid var(--due); }
+.g.calm { border: 2px solid var(--calm); border-radius: 50%; }
+
+/* ---------- One row: one item ---------- */
+.row { position: relative; display: grid; gap: var(--space-2) var(--space-6); padding: var(--space-3) var(--space-4) var(--space-3) var(--space-4); border-top: 1px solid var(--line);
+  grid-template-columns: minmax(0, 1fr); grid-template-areas: "meta" "title" "earlier" "answer" "acts" "det"; }
+.rows > .row:first-child { border-top: 0; }
+.row::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 4px; }
+.row.holds::before { background: var(--holds); }
+.row.due::before { background: var(--due); }
+@container (min-width: 720px) {
+  .row { grid-template-columns: minmax(0, 1fr) minmax(300px, 400px); grid-template-rows: auto auto auto 1fr auto; grid-template-areas: "meta answer" "title answer" "earlier answer" "acts answer" "det det"; align-content: start; padding-block: var(--space-4); }
+  .row > .answer { align-self: start; }
+  .row > .acts { align-self: end; }
+}
+.meta { grid-area: meta; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); font-size: 13.5px; color: var(--muted); min-width: 0; }
+.meta .num { font: 600 14px var(--mono); color: var(--acc); }
+.meta .stops { font-weight: 700; color: var(--holds); }
+.meta .due { font-weight: 700; color: var(--due); }
+.meta .newmark { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; color: var(--ink); }
+.meta .newmark::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--acc); }
+.meta .repo { border: 1px solid var(--line); border-radius: 999px; padding: 0 var(--space-2); }
+.title { grid-area: title; margin: 0; font: 700 17px/1.3 var(--body); max-width: 52ch; text-wrap: pretty; overflow-wrap: anywhere; }
+
+/* The earlier answer and reply, one line, opens in place. */
+.earlier { grid-area: earlier; justify-self: start; max-width: 100%; display: flex; align-items: center; gap: var(--space-2); min-height: 32px; padding: var(--space-1) var(--space-2); border: 0; border-radius: 6px; background: var(--chip); color: var(--ink); font-size: 14px; text-align: left; cursor: pointer; }
+.earlier .tx { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.earlier b { font-weight: 700; }
+.earlier .chev { flex: none; width: 8px; height: 8px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg) translate(-2px, -2px); }
+.earlier[aria-expanded="true"] { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
+.earlier[aria-expanded="true"] .tx { white-space: normal; }
+.earlier[aria-expanded="true"] .chev { transform: rotate(-135deg) translate(-2px, -2px); margin-top: 8px; }
+@media (pointer: coarse) { .earlier { min-height: 44px; } }
+
+/* The answer: options as compact rows, tap anywhere on the row. */
+.answer { grid-area: answer; display: grid; gap: var(--space-2); min-width: 0; }
+.opts { margin: 0; padding: 0; border: 0; display: grid; gap: var(--space-1); min-width: 0; }
+.opt { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px var(--space-2); align-items: start; min-height: 44px; padding: var(--space-2) var(--space-3) var(--space-2) var(--space-2); border: 1.5px solid var(--line); border-radius: var(--r); background: var(--surface); cursor: pointer; }
+.opt:hover { border-color: var(--faint); }
+.opt input { position: absolute; opacity: 0; pointer-events: none; }
+.opt:has(input:focus-visible) { outline: 2px solid var(--acc); outline-offset: 2px; }
+.opt .k { width: 26px; height: 26px; border-radius: 7px; border: 1.5px solid var(--line); display: grid; place-items: center; font: 600 13px var(--mono); color: var(--muted); }
+.opt.multi .k { border-radius: 4px; }
+.opt .lab { font-weight: 600; line-height: 1.35; padding-top: 2px; overflow-wrap: anywhere; }
+.opt .rec { display: inline-flex; align-items: center; gap: var(--space-1); padding: 2px var(--space-2) 2px var(--space-1); border-radius: 6px; background: var(--gold-soft); color: var(--gold-ink); font-size: 13px; font-weight: 700; white-space: nowrap; }
+.opt .rec svg { flex: none; }
+.opt .why { grid-column: 2 / 4; margin: 0; font-size: 13.5px; color: var(--muted); line-height: 1.4; }
+.opt:has(input:checked) { border-color: var(--acc); background: var(--acc-soft); box-shadow: inset 0 0 0 1px var(--acc); }
+.opt:has(input:checked) .k { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
+.opt.ghost { cursor: default; border-style: dashed; }
+
+/* The acts row: None of these, a note, Park, Details. */
+.acts { grid-area: acts; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.btn { min-height: 44px; padding: var(--space-2) var(--space-3); border-radius: var(--r); border: 1.5px dashed var(--faint); background: transparent; color: var(--muted); font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; gap: var(--space-2); }
+.btn[aria-pressed="true"] { border-style: solid; border-color: var(--ink); color: var(--ink); font-weight: 600; }
+.btn.quiet { border-color: transparent; padding-inline: var(--space-2); }
+.btn.solid { border: 1.5px solid var(--acc); background: var(--acc); color: var(--on-acc); font-weight: 600; }
+.btn.line { border-style: solid; border-color: var(--acc); color: var(--acc); font-weight: 600; }
+.acts .det-btn { margin-inline-start: auto; padding-inline: var(--space-2); border-color: transparent; color: var(--acc); font-weight: 600; }
+.det-btn .chev { width: 8px; height: 8px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg) translateY(-2px); }
+.det-btn[aria-expanded="true"] .chev { transform: rotate(-135deg) translateY(-1px); }
+.ready { margin: 0; font-size: 14px; color: var(--good); font-weight: 600; }
+.ready::before { content: "\2713  "; }
+.note { flex: 1 1 100%; display: grid; gap: var(--space-1); }
+.note label { font-size: 14px; color: var(--muted); }
+.note.need label { color: var(--due); font-weight: 600; }
+.note textarea { width: 100%; min-height: 64px; resize: vertical; padding: var(--space-2) var(--space-3); border: 1.5px solid var(--line); border-radius: var(--r); background: var(--ground); }
+.note.need textarea { border-color: var(--due); }
+
+/* Task answer */
+.steps { margin: 0; padding-left: 20px; display: grid; gap: 2px; font-size: 15px; }
+.cmds { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+
+/* Details: everything else, folded. */
+.det { grid-area: det; display: grid; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-radius: 8px; background: var(--ground); font-size: 14.5px; min-width: 0; }
+.det p { margin: 0; max-width: 70ch; overflow-wrap: anywhere; }
+.det .lead { font-weight: 700; }
+.det .stake { display: flex; gap: var(--space-2); align-items: baseline; }
+.det .ctx { white-space: pre-line; }
+.det .muted { color: var(--muted); }
+.cmp { display: grid; gap: var(--space-2); }
+.cmp .co { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 2px var(--space-2); padding-top: var(--space-2); border-top: 1px solid var(--line); }
+.cmp .co .k { font: 600 13px/26px var(--mono); color: var(--muted); text-align: center; }
+.cmp .co p { grid-column: 2; }
+.cmp .s { display: inline-block; width: 16px; font: 600 15px var(--mono); }
+.cmp .gain .s { color: var(--good); }
+.cmp .lose .s { color: var(--holds); }
+.cmpgrid { display: grid; gap: var(--space-2); }
+@container (min-width: 720px) { .cmpgrid { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); } .cmp .co { border-top: 0; border-left: 1px solid var(--line); padding: 0 0 0 var(--space-3); grid-template-columns: 20px minmax(0, 1fr); } }
+
+/* Answered, folded to one line, as today's sink. */
+.answered { display: grid; gap: var(--space-2); }
+.answered h3 { margin: 0; font-size: 17px; }
+.arow { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--space-2) var(--space-3); align-items: center; padding: var(--space-2) var(--space-4); background: color-mix(in srgb, var(--good-soft) 45%, var(--surface)); border: 1px solid var(--line); border-radius: 12px; font-size: 14.5px; }
+.arow .tick { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--good); }
+.arow .tx { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arow .num { font: 600 14px var(--mono); color: var(--acc); margin-right: var(--space-2); }
+
+.empty { display: grid; gap: var(--space-3); justify-items: start; padding: var(--space-6) var(--space-4); background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+.empty p { margin: 0; }
+
+/* The send bar: fixed to the screen's bottom in the product, as today; drawn at the frame's foot here so a full-page capture shows it once. */
+.bar { position: relative; background: color-mix(in srgb, var(--surface) 94%, transparent); border-top: 1px solid var(--line); padding: var(--space-3) var(--space-4); display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
+.bar .st { flex: 1 1 0; min-width: 0; font-size: 14.5px; color: var(--muted); }
+.bar .st b { color: var(--ink); }
+.bar .btn.solid:disabled { opacity: .45; cursor: default; }
+@media (forced-colors: active) { .opt:has(input:checked) { outline: 3px solid Highlight; } .row::before { background: CanvasText; } }
+</style>
+</head>
+<body>
+<div class="sample" id="sampleBanner" role="note">Sample. No item, number, name, time or figure on this page is real.</div>
+<div class="tool">
+  <h1>Waiting card and list order, directed designer 2</h1>
+  <p class="kind"><b>Designer kind: directed.</b> Direction: dense triage list, answerable in place, phone first.</p>
+  <div class="ctl" id="rowS" aria-label="State"></div>
+  <div class="ctl" id="rowW" aria-label="Width"></div>
+  <div class="ctl" id="rowT" aria-label="Theme"></div>
+  <div class="ctl"><span>Labels</span><button type="button" id="labBtn"></button></div>
+</div>
+<p class="stagehead" id="stagehead"></p>
+<main id="stage"></main>
+
+<script>
+/* Sample items. Field names are the database's (skills/waiting-page/SKILL.md, "The database"). */
+const NOW = Date.parse("2026-12-07T11:00:00-06:00");
+const ITEMS = [
+  { id: "q-ruleset", n: 912, kind: "decision", repo: "swlshiv/claude-settings", added: "2026-12-05T09:10:00-06:00",
+    title: "Should the merge tool read main's ruleset before each merge?", short: "Merge reads ruleset",
+    holds: "Lane merge-reads-ruleset and PR #4440 wait on this.", stops: ["lane merge-reads-ruleset", "PR #4440"],
+    rank: 2, rankWhy: "Stops two things; nothing else stops more.",
+    context: "The merge tool reads branch protection today. Protection is removed next week.\nDeparts from: merge/merge.py reads protection — it would read the ruleset.\nWaiting on: lane merge-reads-ruleset; the batch runner acts next.",
+    ref: "step merge-reads-ruleset (the merge tool reads rulesets)", home: "merge-reads-ruleset",
+    options: [
+      { key: "a", label: "Read the ruleset each merge", how: "One API read per merge, cached for the run.", gain: "Matches what GitHub enforces.", lose: "One more API call per merge." },
+      { key: "b", label: "Read both, the ruleset wins", how: "Two reads until protection is gone.", gain: "Safe during the switch.", lose: "Two code paths to keep." },
+      { key: "c", label: "Keep reading protection", how: "No change.", gain: "No work now.", lose: "Wrong once protection is removed." } ],
+    recommended: "a", why: "Protection is removed next week, so only the ruleset will be true.",
+    lastAnswer: { choice: "none", note: "Can it cache the read?", at: "2026-12-05T10:00:00-06:00" },
+    reply: "Yes. It caches the read for one run, so a batch of five merges makes one call.", replied: "2026-12-06T18:20:00-06:00", newReply: true },
+  { id: "q-winlint", n: 915, kind: "decision", repo: "swlshiv/claude-settings", added: "2026-12-06T16:40:00-06:00",
+    title: "Which checks should lane-lint run on Windows?", multi: true,
+    holds: "Lane windows-lane-lint waits on this.", stops: ["lane windows-lane-lint"], rank: 1, rankWhy: "The only lane on Windows is stopped.",
+    context: "Lane-lint runs no check on Windows today.\nDeparts from: merge/lane_lint.py skips Windows — it would run the ticked checks.\nWaiting on: lane windows-lane-lint; the lane acts next.",
+    ref: "step windows-lane-lint (lane-lint on Windows)", home: "windows-lane-lint",
+    options: [
+      { key: "a", label: "Guard cases", how: "Run the guard cases under Git Bash.", gain: "Catches a guard that breaks on Windows.", lose: "Adds 3 minutes." },
+      { key: "b", label: "Page tests", how: "Run the page tests in Edge.", gain: "Catches a page bug on Windows.", lose: "Needs Edge on the runner." },
+      { key: "c", label: "Markdown lint", how: "Run the markdown lint.", gain: "Fast.", lose: "Rarely differs from the Mac." } ],
+    recommended: ["a", "c"], why: "A and C both run with no new tool on the runner." },
+  { id: "q-timeout", n: 918, kind: "decision", repo: "swlshiv/claude-settings", added: "2026-12-06T19:00:00-06:00",
+    title: "Raise the hook timeout from 45 s to 60 s?", by: "2026-12-09T17:00:00-06:00", rank: 1, rankWhy: "Due Wednesday.",
+    context: "Two hook runs a day time out at 45 s.\nDeparts from: settings.json hook timeout 45 s — 60 s.\nWaiting on: nothing stopped; triage acts next.",
+    ref: "step guard-timeout (hook time limit)", home: "guard-timeout",
+    options: [
+      { key: "a", label: "60 s", how: "Change one number.", gain: "Fewer timeouts.", lose: "A hung hook fails 15 s later." },
+      { key: "b", label: "Keep 45 s", how: "No change.", gain: "A hung hook fails fast.", lose: "About two timeouts a day." } ],
+    recommended: "a", why: "A timeout costs a rerun; 15 s costs nothing." },
+  { id: "t-ghlogin", n: 920, kind: "task", repo: "swlshiv/claude-settings", added: "2026-12-07T09:00:00-06:00",
+    title: "Sign in to gh on the Windows computer", minutes: 3, rank: 1, rankWhy: "Three minutes, and it lets a lane push.",
+    context: "Why yours: the sign-in needs your password (measured 2026-12-07, gh auth status: not signed in).",
+    steps: ["Open PowerShell.", "Paste the command below and follow the prompts."], command: { powershell: "gh auth login --web", mac: "gh auth login --web" },
+    links: [{ label: "GitHub device page", url: "https://github.com/login/device" }], home: "windows-gh-login", ref: "step windows-gh-login (gh on Windows)" },
+  { id: "q-icons", n: 905, kind: "decision", repo: "swlshiv/claude-settings", added: "2026-12-03T14:00:00-06:00", seen: true,
+    title: "Show the repo icon in the tab title?", rank: 2, rankWhy: "Small, no lane waits.",
+    context: "The tab shows the repo name only.\nDeparts from: page.html setTitle — adds the icon.\nWaiting on: nothing stopped; triage acts next.",
+    ref: "step page-tab-icon (icon in the tab)", home: "page-tab-icon",
+    options: [ { key: "a", label: "Show the icon", how: "Set the favicon from identity.icon.", gain: "Find the tab faster.", lose: "One more thing to load." },
+      { key: "b", label: "Name only", how: "No change.", gain: "Nothing new.", lose: "Tabs look alike." } ],
+    recommended: "a", why: "The icon is already on the page." },
+  { id: "q-homecal", n: 899, kind: "decision", repo: "swlshiv/home", checked_with: "sample-session", added: "2026-12-02T10:00:00-06:00", seen: true,
+    title: "Keep the calendar sync on the home repo hourly?",
+    context: "The sync runs hourly.\nDeparts from: home sync.yml hourly — daily.\nWaiting on: nothing stopped; home's triage acts next.",
+    ref: "step home-cal-sync (calendar sync)", home: "home-cal-sync",
+    options: [ { key: "a", label: "Hourly", how: "No change.", gain: "Fresh events.", lose: "24 runs a day." },
+      { key: "b", label: "Daily", how: "Change the schedule.", gain: "One run a day.", lose: "Events up to a day old." } ],
+    recommended: "b", why: "No event in the sample changed within a day." } ];
+
+const STATES = [
+  { k: "list", name: "Most at stake first", head: "The pick. One list. The page orders it: what stops the most work, then the nearest deadline, then the page writer's rank, then the oldest.", focus: "orderStake" },
+  { k: "picked", name: "Two answers ready", head: "The pick, after two taps: No. 912 option A and No. 918 option A. Nothing was picked before the taps.", focus: "pickedRow" },
+  { k: "none", name: "None of these", head: "None of these is pressed on No. 912. The note box opens and says it is needed.", focus: "noneRow" },
+  { k: "open", name: "Details open", head: "Details open on No. 912, and its earlier answer opened to full text. Every other field of the item lives here.", focus: "detailsOpen" },
+  { k: "sent", name: "After Send", head: "After Send: the two sent rows sink to Answered, folded to one line; the next row takes each slot.", focus: "sentRows" },
+  { k: "empty", name: "Nothing waits", head: "Every item is answered. One sentence and one control.", focus: "emptyState" },
+  { k: "writer", name: "Writer's order", alt: true, head: "Other order: the page writer sets one rank across the whole list. The page draws that order and adds nothing.", focus: "orderWriter" },
+  { k: "tiers", name: "Today's tiers", alt: true, head: "Other order: today's three tiers, each with its own heading and key, and the new row form inside them.", focus: "orderTiers" },
+  { k: "whyfold", name: "Why in Details", alt: true, head: "Other place for the recommendation's reason: the star stays on the option, and the reason moves into Details.", focus: "whyFolded" } ];
+const WIDTHS = [{ k: "1280", px: 1280 }, { k: "390", px: 390 }];
+
+const q = new URLSearchParams(location.hash.slice(1));
+const S = { s: q.get("s") || "list", w: q.get("w") || "all", t: q.get("t") || "both", lab: q.get("lab") !== "off", hide: (q.get("hide") || "").split(",").filter(Boolean) };
+const href = (p) => { const o = { s: S.s, w: S.w, t: S.t, lab: S.lab ? null : "off", hide: S.hide.join(",") || null, ...p }; return "#" + Object.entries(o).filter(([, v]) => v).map(([k, v]) => k + "=" + v).join("&"); };
+
+function h(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) { if (v == null || v === false) continue; if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else if (k === "html") e.innerHTML = v; else e.setAttribute(k, v === true ? "" : v); }
+  for (const c of kids.flat(Infinity)) if (c != null && c !== false) e.append(c.nodeType ? c : String(c));
+  return e;
+}
+const STAR = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M10 4c.7 4.6 2.9 6.8 7.5 7.5-4.6.7-6.8 2.9-7.5 7.5-.7-4.6-2.9-6.8-7.5-7.5C7.1 10.8 9.3 8.6 10 4z"/><path d="M19 2.5c.3 1.8 1 2.5 2.8 2.8-1.8.3-2.5 1-2.8 2.8-.3-1.8-1-2.5-2.8-2.8 1.8-.3 2.5-1 2.8-2.8z"/></svg>';
+const tierOf = (it) => (it.holds ? "holds" : it.by ? "due" : "calm");
+const TIERWORD = { holds: "Stops work", due: "Due soon", calm: "Whenever" };
+const ts = (s) => Date.parse(s);
+const ago = (iso) => { const d = Math.round((NOW - ts(iso)) / 36e5); return d < 24 ? "asked " + d + " h ago" : "asked " + Math.round(d / 24) + " d ago"; };
+const fmt = (iso) => new Date(iso).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit", timeZone: "America/Chicago" });
+const letter = (it, k) => String.fromCharCode(65 + it.options.findIndex((o) => o.key === k));
+const recs = (it) => (Array.isArray(it.recommended) ? it.recommended : it.recommended ? [it.recommended] : []);
+
+/* Orders. "stake" is the pick; "writer" and "tiers" are the others. */
+const STAKE = (a, b) => { const T = { holds: 0, due: 1, calm: 2 }; return T[tierOf(a)] - T[tierOf(b)] || (b.stops || []).length - (a.stops || []).length || (ts(a.by) || Infinity) - (ts(b.by) || Infinity) || (a.rank ?? 1e9) - (b.rank ?? 1e9) || ts(a.added) - ts(b.added); };
+const WRITER_RANK = { "q-timeout": 1, "q-ruleset": 2, "t-ghlogin": 3, "q-winlint": 4, "q-icons": 5, "q-homecal": 6 };
+const WRITER = (a, b) => WRITER_RANK[a.id] - WRITER_RANK[b.id];
+const TODAY = (a, b) => { const T = { holds: 0, due: 1, calm: 2 }; const x = tierOf(a), y = tierOf(b); if (x !== y) return T[x] - T[y];
+  const seen = (a.seen ? 1 : 0) - (b.seen ? 1 : 0); if (seen) return seen;
+  if (x === "holds") return (b.stops || []).length - (a.stops || []).length || (a.rank ?? 1e9) - (b.rank ?? 1e9) || ts(b.added) - ts(a.added);
+  const rk = (a.rank ?? 1e9) - (b.rank ?? 1e9); if (rk) return rk;
+  if (x === "due") return ts(a.by) - ts(b.by) || ts(b.added) - ts(a.added);
+  return (a.kind === "decision" ? 0 : 1) - (b.kind === "decision" ? 0 : 1) || ts(b.added) - ts(a.added); };
+
+let uid = 0;
+let firstRec = true, firstNew = true;
+
+function optRow(it, o, ctx) {
+  const id = "f" + ctx.f + "-" + it.id + "-" + o.key, multi = it.multi === true, isRec = recs(it).includes(o.key);
+  const checked = (ctx.picks[it.id] || []).includes(o.key);
+  const input = h("input", { type: multi ? "checkbox" : "radio", name: "f" + ctx.f + "-" + it.id, id, value: o.key, checked: checked || null, onchange: () => ctx.onPick(it) });
+  // The word shows once per frame; each later star carries it for a screen reader only (ux-label-once).
+  const rec = isRec ? h("span", { class: "rec", title: "Recommended" }, h("span", { html: STAR }), ctx.recWord ? "Recommended" : h("span", { class: "sr" }, "Recommended")) : null;
+  if (isRec) ctx.recWord = false;
+  // One reason per item: under the first starred option. On a multi item it names the starred set ("Both", "All").
+  const whyHere = isRec && !ctx.whyFold && recs(it)[0] === o.key && it.why;
+  return h("label", { class: "opt" + (multi ? " multi" : ""), for: id }, input, h("span", { class: "k", "aria-hidden": "true" }, letter(it, o.key)),
+    h("span", { class: "lab" }, h("span", { class: "sr" }, letter(it, o.key) + ": "), o.label), rec || h("span"),
+    whyHere ? h("p", { class: "why" }, it.why) : null);
+}
+
+function earlierEl(it, ctx, open) {
+  if (!it.lastAnswer && !it.reply) return null;
+  const la = it.lastAnswer, what = la.choice === "none" ? "None of these" : letter(it, la.choice);
+  const btn = h("button", { type: "button", class: "earlier", "aria-expanded": String(!!open), title: "Your last answer and the reply" },
+    // The reply is the new part, so it leads; the owner's own earlier answer follows and is the part a one-line cut hides.
+    h("span", { class: "tx" }, h("b", {}, "Reply: "), it.reply + " ", h("b", {}, "You, " + fmt(la.at) + ": "), what + (la.note ? ", “" + la.note + "”" : ".")),
+    h("span", { class: "chev", "aria-hidden": "true" }));
+  btn.addEventListener("click", () => btn.setAttribute("aria-expanded", String(btn.getAttribute("aria-expanded") !== "true")));
+  return btn;
+}
+
+function detailsEl(it, ctx) {
+  const parts = [];
+  const lines = it.context.split("\n"), wait = lines.find((l) => l.startsWith("Waiting on:")), body = lines.filter((l) => l !== wait).join("\n");
+  if (it.holds) parts.push(h("p", { class: "stake" }, h("span", { class: "g holds", "aria-hidden": "true" }), h("span", {}, h("span", { class: "lead" }, "Stops until you answer: "), it.holds)));
+  if (it.by) parts.push(h("p", { class: "stake" }, h("span", { class: "g due", "aria-hidden": "true" }), h("span", {}, h("span", { class: "lead" }, "Answer by "), fmt(it.by) + ", 2 days from now.")));
+  if (wait) parts.push(h("p", {}, h("span", { class: "lead" }, "Waiting on: "), wait.replace("Waiting on: ", "")));
+  parts.push(h("p", { class: "ctx" }, body));
+  if (it.kind === "decision") {
+    parts.push(h("div", { class: "cmp" }, h("p", { class: "lead" }, "The options compared"),
+      h("div", { class: "cmpgrid" }, it.options.map((o) => h("div", { class: "co" }, h("span", { class: "k", "aria-hidden": "true" }, letter(it, o.key)),
+        h("p", {}, h("b", {}, o.label)), h("p", { class: "muted" }, o.how), h("p", { class: "gain" }, h("span", { class: "s", "aria-label": "You gain" }, "+"), o.gain), h("p", { class: "lose" }, h("span", { class: "s", "aria-label": "You lose" }, "−"), o.lose))))));
+    if (ctx.whyFold && it.why) parts.push(h("p", {}, h("span", { class: "lead" }, "Why the starred option: "), it.why));
+  } else {
+    parts.push(h("p", {}, h("span", { class: "lead" }, "Mac: "), h("code", {}, it.command.mac)), h("p", {}, h("span", { class: "lead" }, "PowerShell: "), h("code", {}, it.command.powershell)));
+    parts.push(h("p", {}, (it.links || []).map((l) => h("a", { href: l.url, target: "_blank", rel: "noopener" }, l.label + " ↗"))));
+  }
+  parts.push(h("p", { class: "muted" }, it.rankWhy ? "Why here: " + it.rankWhy + " " : "Not placed by the page writer. ", "About " + it.ref + ". Lands in " + it.home + ". Added " + fmt(it.added) + "."));
+  parts.push(h("div", { class: "acts", style: "grid-area:auto" }, h("button", { type: "button", class: "btn", "aria-pressed": "false" }, "Park"), h("span", { class: "muted", style: "font-size:14px" }, "Sets this item aside until you unpark it.")));
+  return h("div", { class: "det", id: "det-f" + ctx.f + "-" + it.id }, parts);
+}
+
+function rowEl(it, ctx) {
+  const T = tierOf(it), open = ctx.open === it.id, noneOn = ctx.none === it.id;
+  const meta = h("div", { class: "meta" }, h("span", { class: "g " + T, "aria-hidden": ctx.tierWords ? null : "true" }, ctx.tierWords ? h("span", { class: "sr" }, TIERWORD[T]) : null), h("span", { class: "num" }, "No. " + it.n));
+  if (it.stops) meta.append(h("span", { class: "stops", title: "Stops until you answer: " + it.stops.join(" and ") }, "stops " + it.stops.length));
+  if (it.by) meta.append(h("span", { class: "due" }, "due " + new Date(it.by).toLocaleDateString("en-US", { weekday: "short", timeZone: "America/Chicago" })));
+  if (it.newReply) { meta.append(h("span", { class: "newmark" }, firstNew ? "New reply" : h("span", { class: "sr" }, "New reply"))); firstNew = false; }
+  if (it.minutes) meta.append(h("span", {}, "about " + it.minutes + " min"));
+  meta.append(h("span", {}, ago(it.added)));
+  if (it.repo !== "swlshiv/claude-settings") meta.append(h("span", { class: "repo" }, "about " + it.repo.split("/")[1]));
+  const row = h("article", { class: "row " + T, id: "r-f" + ctx.f + "-" + it.id, "aria-labelledby": "t-f" + ctx.f + "-" + it.id });
+  const title = h("h3", { class: "title", id: "t-f" + ctx.f + "-" + it.id }, it.title);
+  const answer = h("div", { class: "answer" });
+  if (it.kind === "decision") {
+    answer.append(h("fieldset", { class: "opts", role: it.multi ? "group" : "radiogroup", "aria-labelledby": "t-f" + ctx.f + "-" + it.id },
+      it.multi ? h("legend", { class: "sr" }, "Tick any that apply") : null, it.options.map((o) => optRow(it, o, ctx))));
+    if (it.multi) answer.prepend(h("p", { class: "muted", style: "margin:0;font-size:13.5px;color:var(--muted)" }, "Tick any that apply."));
+  } else {
+    answer.append(h("ol", { class: "steps" }, it.steps.map((s) => h("li", {}, s))),
+      h("div", { class: "cmds" }, h("button", { type: "button", class: "btn line" }, "Copy Mac command"), h("button", { type: "button", class: "btn line" }, "Copy PowerShell command")));
+  }
+  if ((ctx.picks[it.id] || []).length) answer.append(h("p", { class: "ready" }, "Ready: " + (ctx.picks[it.id]).map((k) => letter(it, k) + ", " + it.options.find((o) => o.key === k).label).join("; ")));
+  const detBtn = h("button", { type: "button", class: "btn det-btn", "aria-expanded": String(open), "aria-controls": "det-f" + ctx.f + "-" + it.id }, "Details", h("span", { class: "chev", "aria-hidden": "true" }));
+  const acts = h("div", { class: "acts" },
+    it.kind === "decision" ? h("button", { type: "button", class: "btn", "aria-pressed": String(noneOn) }, "None of these") : h("button", { type: "button", class: "btn", "aria-pressed": "false" }, "Mark done"),
+    h("button", { type: "button", class: "btn quiet", "aria-expanded": String(noneOn) }, "Add note"), detBtn);
+  const note = h("div", { class: "note" + (noneOn ? " need" : ""), hidden: !noneOn }, h("label", { for: "n-f" + ctx.f + "-" + it.id }, noneOn ? "What do you want instead? (needed)" : "Note to the session (optional)"), h("textarea", { id: "n-f" + ctx.f + "-" + it.id }));
+  acts.append(note);
+  const det = detailsEl(it, ctx); det.hidden = !open;
+  detBtn.addEventListener("click", () => { const o = det.hidden; det.hidden = !o; detBtn.setAttribute("aria-expanded", String(o)); });
+  acts.children[1].addEventListener("click", (e) => { note.hidden = !note.hidden; e.currentTarget.setAttribute("aria-expanded", String(!note.hidden)); });
+  acts.children[0].addEventListener("click", (e) => { const on = e.currentTarget.getAttribute("aria-pressed") !== "true"; e.currentTarget.setAttribute("aria-pressed", String(on)); });
+  const lab912 = ctx.lab && it.id === "q-ruleset", ear = earlierEl(it, ctx, open);
+  row.append(meta, title, lab912 ? h("div", { style: "grid-area:earlier;display:flex;flex-wrap:wrap;gap:4px;min-width:0" }, ear, h("span", { class: "ann" }, "New: earlier answer and reply, one line")) : ear || "", answer, acts, det);
+  if (lab912) {
+    meta.append(h("span", { class: "ann" }, "New: the row; Today: a card with 12 parts"));
+    answer.append(h("span", { class: "ann", style: "justify-self:start" }, "New: star and reason on the option; Today: a gold Recommended panel too"));
+    acts.insertBefore(h("span", { class: "ann" }, "New: Details holds the rest"), detBtn);
+  }
+  return row;
+}
+
+function listEl(S2, f, lab) {
+  // Tier words show once, on the divider or the tier head. With no divider (the writer's order), each row's shape carries them for a screen reader only.
+  const ctx = { f, lab, picks: {}, tierWords: S2 === "writer", recWord: true, whyFold: S2 === "whyfold", open: S2 === "open" ? "q-ruleset" : null, none: S2 === "none" ? "q-ruleset" : null, onPick: () => {} };
+  firstNew = true;
+  if (S2 === "picked") ctx.picks = { "q-ruleset": ["a"], "q-timeout": ["a"] };
+  const list = h("section", { class: "list", "aria-label": "Waiting on you" });
+  const st = STATES.find((x) => x.k === S2);
+  const all = ITEMS.slice();
+  if (S2 === "empty") {
+    list.append(h("div", { class: "lhead" }, h("h2", {}, "Waiting on you", h("span", { class: "ct" }, "0"))),
+      h("div", { class: "empty", id: f === 0 ? st.focus : null }, h("p", {}, "Nothing waits on you. A session adds an item here when it needs your word."), h("button", { type: "button", class: "btn line" }, "Ask a session something")));
+    return { list, ctx };
+  }
+  const sentIds = S2 === "sent" ? ["q-ruleset", "q-timeout"] : [];
+  const openItems = all.filter((it) => !sentIds.includes(it.id));
+  const order = S2 === "writer" ? WRITER : S2 === "tiers" ? TODAY : STAKE;
+  openItems.sort(order);
+  const keyLine = S2 === "writer" ? "In the page writer's order, best first. The writer set it at Sun 9:40 AM." : S2 === "tiers" ? null
+    : "Most stopped work first, then the nearest deadline, then the page writer's rank, then the oldest.";
+  list.append(h("div", { class: "lhead" }, h("h2", {}, "Waiting on you", h("span", { class: "ct" }, String(openItems.length))), keyLine ? h("p", { class: "key" }, keyLine) : null));
+  if (S2 === "tiers") {
+    const keys = { holds: "Most stopped work first, then triage's order, then newest.", due: "Triage's order first, then nearest deadline, then newest.", calm: "Triage's order first, then decisions, then newest." };
+    const names = { holds: "Blocking", due: "Upcoming", calm: "Whenever" };
+    let first = true;
+    ["holds", "due", "calm"].forEach((T) => {
+      const xs = openItems.filter((it) => tierOf(it) === T); if (!xs.length) return;
+      const wrap = h("div", { style: "display:grid;gap:8px", id: first && f === 0 ? st.focus : null });
+      first = false;
+      wrap.append(h("h3", { class: "tierhead" }, h("span", { class: "g " + T }), names[T], h("span", { class: "ct" }, String(xs.length))), h("p", { class: "tierkey" }, keys[T]));
+      const rows = h("div", { class: "rows" });
+      let seenDone = false;
+      xs.forEach((it) => { if (it.seen && !seenDone) { rows.append(h("div", { class: "seenline" }, "Asked before")); seenDone = true; } rows.append(rowEl(it, ctx)); });
+      wrap.append(rows); list.append(wrap);
+    });
+  } else {
+    const rows = h("div", { class: "rows", id: f === 0 ? st.focus : null });
+    let last = null;
+    openItems.forEach((it) => {
+      const T = tierOf(it);
+      if (S2 !== "writer" && T !== last) rows.append(h("div", { class: "divider" }, h("span", { class: "g " + T, "aria-hidden": "true" }), TIERWORD[T]));
+      last = T;
+      rows.append(rowEl(it, ctx));
+    });
+    if (lab && S2 === "list") list.append(h("span", { class: "ann", style: "justify-self:start" }, "New: one list, the page orders it; Today: three tier sections, each with its own order"));
+    if (lab && S2 === "writer") list.append(h("span", { class: "ann", style: "justify-self:start" }, "New: the writer's one rank orders every row; no divider"));
+    list.append(rows);
+  }
+  if (sentIds.length) {
+    list.append(h("section", { class: "answered", id: f === 0 ? st.focus : null }, h("h3", {}, "Answered"),
+      sentIds.map((id) => { const it = ITEMS.find((x) => x.id === id); return h("div", { class: "arow" }, h("span", { class: "tick", "aria-hidden": "true" }),
+        h("span", { class: "tx" }, h("span", { class: "num" }, "No. " + it.n), h("b", {}, it.title + " "), "You chose A, " + it.options[0].label + ". Filing pending, sent 11:02 AM."), h("button", { type: "button", class: "btn quiet" }, "Change")); })));
+  }
+  return { list, ctx };
+}
+
+function frameEl(S2, w, theme, f) {
+  const { list } = listEl(S2, f, S.lab && f === 0);
+  const ready = S2 === "picked" ? 2 : 0, open = S2 === "empty" ? 0 : S2 === "sent" ? 4 : 6;
+  const bar = h("div", { class: "bar" }, h("p", { class: "st", style: "margin:0" }, ready ? [h("b", {}, String(ready)), " ready. ", h("b", {}, String(open - ready)), " stay open."] : open ? [h("b", {}, String(open)), " stay open."] : h("b", {}, "All answered.")),
+    h("button", { type: "button", class: "btn solid", disabled: !ready || null }, ready ? "Send " + ready + " answers" : "Send answers"));
+  const dev = h("div", { class: "dev", style: "width:" + w.px + "px" },
+    h("header", { class: "hdr" }, h("span", { class: "mark", "aria-hidden": "true" }, "c"), h("span", { class: "repo" }, "claude-settings")),
+    h("nav", { class: "tabs" }, h("span", { class: "on" }, "Waiting", h("span", { class: "cnt" }, String(open))), h("span", {}, "Status"), h("span", {}, "Ask")),
+    h("div", { class: "main" }, h("aside", { class: "rail" }, h("b", {}, "Today: overview"), "Unchanged by this design: the counts and the number chips. Each chip jumps to its row."), list),
+    bar);
+  return h("section", { class: "frame", "data-theme": theme }, h("p", { class: "cap", style: "margin:0" }, w.px + " px, " + theme), dev);
+}
+
+function render() {
+  document.body.classList.toggle("nolab", !S.lab);
+  if (S.t !== "both") document.documentElement.setAttribute("data-theme", S.t); else document.documentElement.removeAttribute("data-theme");
+  const shown = STATES.filter((x) => !S.hide.includes(x.k));
+  if (!shown.some((x) => x.k === S.s)) S.s = "list";
+  const rowS = document.getElementById("rowS"); rowS.replaceChildren(h("span", {}, "State"));
+  shown.forEach((x) => { rowS.append(h("a", { href: href({ s: x.k }), "aria-current": x.k === S.s ? "true" : null }, x.name));
+    if (x.alt) rowS.append(h("a", { class: "hide", href: href({ hide: [...S.hide, x.k].join(","), s: S.s === x.k ? "list" : S.s }), "aria-label": "Hide the option " + x.name }, "Hide " + x.name)); });
+  if (S.hide.length) rowS.append(h("a", { class: "hide", href: href({ hide: null }) }, "Show hidden options"));
+  const rowW = document.getElementById("rowW"); rowW.replaceChildren(h("span", {}, "Width"));
+  [["all", "1280 and 390"], ["1280", "1280"], ["390", "390"]].forEach(([k, n]) => rowW.append(h("a", { href: href({ w: k }), "aria-current": S.w === k ? "true" : null }, n)));
+  const rowT = document.getElementById("rowT"); rowT.replaceChildren(h("span", {}, "Theme"));
+  [["both", "Light and dark"], ["light", "Light"], ["dark", "Dark"]].forEach(([k, n]) => rowT.append(h("a", { href: href({ t: k }), "aria-current": S.t === k ? "true" : null }, n)));
+  const lb = document.getElementById("labBtn"); lb.textContent = S.lab ? "Hide Today and New labels" : "Show Today and New labels";
+  lb.onclick = () => { location.hash = href({ lab: S.lab ? "off" : null }); };
+  const st = STATES.find((x) => x.k === S.s);
+  document.getElementById("stagehead").replaceChildren(h("b", {}, st.name + ". "), st.head);
+  const stage = document.getElementById("stage"); stage.replaceChildren();
+  const ws = WIDTHS.filter((w) => S.w === "all" || S.w === w.k), themes = S.t === "both" ? ["light", "dark"] : [S.t];
+  let f = 0;
+  ws.forEach((w) => themes.forEach((t) => stage.append(frameEl(S.s, w, t, f++))));
+}
+addEventListener("hashchange", () => { const q2 = new URLSearchParams(location.hash.slice(1)); S.s = q2.get("s") || "list"; S.w = q2.get("w") || "all"; S.t = q2.get("t") || "both"; S.lab = q2.get("lab") !== "off"; S.hide = (q2.get("hide") || "").split(",").filter(Boolean); render(); });
+render();
+</script>
+</body>
+</html>
