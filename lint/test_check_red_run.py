@@ -321,8 +321,8 @@ class CheckCase(Fixture):
 
     def test_extended_case_that_is_missing_is_flagged(self):
         """A Case trailer that names no case is flagged over a parent whose check file holds the Case rollout marker.
-        A parent that predates the marker is not judged (the second row). Nor is one when HEAD lacks the marker (the
-        third row): the head's check file decides too, as the Verified read's does."""
+        The second and third rows have a HEAD that lacks the marker, so the HEAD gate answers them. The parent gate's
+        own row is in test_new_case_with_none_is_flagged."""
         rows = ((CASE_ROLLOUT_CHECK, None, True, "a Case trailer that names no case passed"),
                 (PRE_ROLLOUT_CHECK, None, False, "a Case trailer that names no case over a parent without the Case marker was flagged"),
                 (CASE_ROLLOUT_CHECK, PRE_ROLLOUT_CHECK, False,
@@ -348,17 +348,21 @@ class CheckCase(Fixture):
 
     def test_new_case_with_none_is_flagged(self):
         """`Red-run: none` is refused beside a new case, and beside no Case trailer when it changes test code (not a document).
-        The parent's check file decides the last two rows: a parent that lacks the Case rollout marker is not judged."""
+        A commit is judged only when its parent and HEAD both hold the Case rollout marker. The fifth row's HEAD lacks
+        it, so the HEAD gate answers that row. The last row's HEAD holds it, so only the parent gate can skip it."""
         # The third row: a Markdown file under a test folder is a document, not test code, so no Case trailer is owed.
-        rows = (("Case: new: none covers widget resolution", None, TEST_TEXT, True, "a new case with Red-run none passed", None),
-                (None, None, TEST_TEXT, True, "a Red-run none with no Case trailer passed", None),
+        rows = (("Case: new: none covers widget resolution", None, TEST_TEXT, True, "a new case with Red-run none passed", None, None),
+                (None, None, TEST_TEXT, True, "a Red-run none with no Case trailer passed", None, None),
                 (None, "tests/fixture/notes.md", "# Fixture notes\n\nfixture text\n", False,
-                 "a Markdown file under a test folder with Red-run none and no Case trailer failed", None),
+                 "a Markdown file under a test folder with Red-run none and no Case trailer failed", None, None),
                 (None, None, TEST_TEXT, True,
-                 "a Red-run none with no Case trailer over a parent that holds the Case marker passed", CASE_ROLLOUT_CHECK),
+                 "a Red-run none with no Case trailer over a parent that holds the Case marker passed", CASE_ROLLOUT_CHECK, None),
                 (None, None, TEST_TEXT, False,
-                 "a Red-run none with no Case trailer over a parent without the Case marker failed", PRE_ROLLOUT_CHECK))
-        for case, rel, text, must_fail, cause, parent in rows:
+                 "a Red-run none with no Case trailer over a parent without the Case marker failed", PRE_ROLLOUT_CHECK, None),
+                (None, None, TEST_TEXT, False,
+                 "a Red-run none with no Case trailer over a parent without the Case marker was flagged while HEAD held the marker",
+                 PRE_ROLLOUT_CHECK, CASE_ROLLOUT_CHECK))
+        for case, rel, text, must_fail, cause, parent, head in rows:
             with self.subTest(case=case, rel=rel, cause=cause):
                 self.base(check_text=parent)
                 if parent is not None:
@@ -367,6 +371,9 @@ class CheckCase(Fixture):
                 rel = rel or self.new_test_path()
                 sha = self.commit("add widget tests", {rel: text},
                                   red="Red-run: none: skipped the red run", case=case)
+                if head is not None:
+                    self.commit("land the Case rollout", {CHECK_REL: head})
+                    self.assertIn(CASE_ROLLOUT_MARKER, self.git("show", "HEAD:" + CHECK_REL), "scope: HEAD holds the Case marker")
                 rc, out = self.lint(script=MODULE)
                 self.assertNotIn("Traceback", out, out)
                 flagged = any("FAIL" in line and sha[:7] in line and "Case" in line for line in out.splitlines())
