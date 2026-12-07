@@ -1795,6 +1795,24 @@ add("prior-work: a builder spawn whose first line is a Blind tag is allowed with
 # The tag counts only on the first non-blank line: a `Blind:` line after the brief's first line exempts nothing.
 add("prior-work: a builder spawn with Blind: on a later line and no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
     config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("builder", "sonnet", PW_BUILD + "\nBlind: owner asked a blind build"))
+# `Designer kind: blind` exempts a designer only. A builder, a test-author or a Plan spawn that opens with it is judged like
+# any maker (decision spawn-searches-existing-builds, the blind tag).
+add("prior-work: a builder spawn whose first line is Designer kind: blind and has no Prior work line is refused", "deny", PW_RULE,
+    carries=PW_LINE, config=ROLE_REAL_CFG, tool="Agent",
+    raw=pw_raw_spawn("builder", "sonnet", "Designer kind: blind\n" + PW_BUILD))
+add("prior-work: a test-author spawn whose first line is Designer kind: blind and has no Prior work line is refused", "deny", PW_RULE,
+    carries=PW_LINE, config=ROLE_REAL_CFG, tool="Agent",
+    raw=pw_raw_spawn("test-author", "haiku", "Designer kind: blind\nWrite the failing cases."))
+add("prior-work: a Plan spawn whose first line is Designer kind: blind and has no Prior work line is refused", "deny", PW_RULE,
+    carries=PW_LINE, config=ROLE_REAL_CFG, tool="Agent",
+    raw=pw_raw_spawn("Plan", "opus", "Designer kind: blind\nPlan the change."))
+# A `Blind:` tag needs a reason. `n/a` and `tbd` name nothing, as they name nothing on a Prior work line.
+add("prior-work: a builder spawn whose Blind: line says n/a and has no Prior work line is refused", "deny", PW_RULE,
+    carries=PW_LINE, config=ROLE_REAL_CFG, tool="Agent",
+    raw=pw_raw_spawn("builder", "sonnet", "Blind: n/a\n" + PW_BUILD))
+add("prior-work: a builder spawn whose Blind: line says tbd and has no Prior work line is refused", "deny", PW_RULE,
+    carries=PW_LINE, config=ROLE_REAL_CFG, tool="Agent",
+    raw=pw_raw_spawn("builder", "sonnet", "Blind: tbd\n" + PW_BUILD))
 # A Workflow agent() call that builds is judged as an Agent spawn is. The prompt's Prior work line sits on its own line inside a
 # template literal, so the line is read at a line start. A reviewer call is a reader's and passes with no line.
 PW_WF_BUILDER = 'await agent({agentType: "builder", model: "sonnet", prompt: "Build the widget."})'
