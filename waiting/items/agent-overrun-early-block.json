@@ -30,8 +30,8 @@
       "lose": "A larger build (a cancel path), and still one block per Stop with a new agent."
     }
   ],
-  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
-  "rank": 27,
+  "owner": "ac076a47-3c5d-4d70-90a5-af23e78b68c9",
+  "rank": 8,
   "recommended": "a",
   "ref": "Windows roles lane (planner), relayed by the Windows Sim Manager 09:39 CST Dec 7",
   "repo": "swlshiv/claude-settings",

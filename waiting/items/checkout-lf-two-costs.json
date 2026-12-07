@@ -22,8 +22,8 @@
       "lose": "Every new reader can repeat the bug, and the failing suites stay failing until each is patched."
     }
   ],
-  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
-  "rank": 26,
+  "owner": "ac076a47-3c5d-4d70-90a5-af23e78b68c9",
+  "rank": 1,
   "recommended": "a",
   "ref": "Windows Sim Manager question Q118 (LF line endings)",
   "repo": "swlshiv/claude-settings",

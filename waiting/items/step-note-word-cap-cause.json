@@ -1,7 +1,7 @@
 {
   "added": "2026-12-06T22:42:21-06:00",
   "context": "Goal: a step's note on the roadmap record stays useful to its reader and carries the evidence a decision needs, without a number that cuts facts at random.\nProblem (rule): you said any word limit is probably too arbitrary here and covers a root cause, so the commit refusal at 250 words needs your word on whether it stays, goes, or becomes a check on the cause.\nBased on (ruling): decisions/outsider-fixed-numbers (2026-12-02 10:27), may be stale: it says a fixed number may refuse a run only when an outsider imposes it or the owner picked it, but the 250-word refusal is older (Oct 28), was never checked against it, and no record I read shows you picked 250; and your 22:4x CST Dec 6 words typed in this chat: \"i think any word limit is probably too arbitrary here and is a bandaid covering a root cause\".\nBased on (notes): the limit came in two steps. On Oct 26 an audit found most note edits were appends and no step was ever rewritten, and you agreed the triage thread is the gatekeeper. On Oct 28 the note-cap step added the commit refusal because other threads pushed over-long notes five times in one hour and each one blocked triage's next commit; I have not re-read either record. The number 250 has no recorded measure behind it.\nBased on (measured): the 22:12 CST roadmap build lists 7 open steps with notes over 250 words (the largest 295), and today I cut two notes to fit, dropping relayed evidence each time. What the cap saves is unmeasured.\nDeparts from: main, where the record branch's pre-commit hook refuses a commit that grows an open step's note past 250 words \u2014 option a leaves the refusal as is, option b drops it, option c replaces it with a check on appending, option d moves the cut to what the Status tab shows.\nWaiting on: nothing stopped; I keep trimming notes to 250 words until you answer, and a builder takes the option you pick.",
-  "home": "step c138",
+  "home": "step step-note-cap-cause",
   "kind": "decision",
   "n": 1053,
   "options": [
@@ -39,7 +39,7 @@
     }
   ],
   "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
-  "rank": 23,
+  "rank": 18,
   "recommended": "b",
   "ref": "Roadmap record pre-commit hook; build.py NOTE_WORDS; step c138 (Oct 28 note-cap step)",
   "replied": "2026-12-06T22:43:51-06:00",

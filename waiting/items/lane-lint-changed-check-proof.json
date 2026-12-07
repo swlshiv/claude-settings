@@ -4,6 +4,11 @@
   "group": "lane-lint-proof",
   "home": "step check-judged-by-main-copy",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-06T20:28:48.415Z",
+    "choice": "none",
+    "note": "isn't A the only correct answer but it needs planning first to verify it's gonna go down well?"
+  },
   "n": 1004,
   "options": [
     {
@@ -48,11 +53,11 @@
     }
   ],
   "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
-  "rank": 12,
+  "rank": 9,
   "recommended": "e",
   "ref": "Replaces stale item 952 (lane-lint-main-copy); audit read of origin/main c2448fea at 23:21 CST Dec 5; owner chat 19:45 CST Nov 17 (relayed by the consultant)",
-  "replied": "2026-12-06T12:46:00-06:00",
-  "reply": "12:46 CST: you said the source line (\"19:45 CST Nov 17 chat (relayed by the consultant)\") is old and long enough that the premise may be stale. I asked the Sim Manager to review this question first; I bring it back rewritten or closed. Nothing is stopped meanwhile. Earlier answer (00:05 CST): you asked why that goal. It came from your 19:45 CST Nov 17 chat (relayed by the consultant): land the findings of the Claude Code team's verification blog, whose finding is that if a change can modify the check that judges it, the check is broken. Triage read the blog through a page summary, not word for word, and wrote the Goal line from that: the line was triage's phrasing, not your words, and I rewrote it above. The harm is unmeasured: the step says \"not measured yet\" and neither it nor this item names a lane that edited a check to pass it. My recommendation is option d, close as unmeasured and reopen on the first incident. Your pick is still yours.",
+  "replied": "2026-12-07T11:14:42-06:00",
+  "reply": "I added option E on Dec 6 but never put this back in your list; my miss. My reading: yes, only A holds up, and E plans it before anything is built.",
   "repo": "swlshiv/claude-settings",
   "short": "Lane lint and changed checks",
   "shown": [

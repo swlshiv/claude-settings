@@ -33,7 +33,7 @@
     }
   ],
   "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
-  "rank": 15,
+  "rank": 10,
   "recommended": "a",
   "ref": "step repo-item-counts-queued-send; lint/report_guard.py:1879; hooks/feedback_guard.py:856; message-guards plan v2",
   "repo": "swlshiv/claude-settings",
