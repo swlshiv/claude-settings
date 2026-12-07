@@ -175,8 +175,8 @@ def is_blind(text, role=""):
             tag = BLIND_TAG_LINE.match(line.lstrip())
             if not tag:
                 return False
-            from guard_merge import PRIOR_WORK_LINE, prior_work_lines  # lazy: guard_merge imports this module, so a top import would loop
-            return any(kind != "empty" for kind, _ in prior_work_lines("%s %s" % (PRIOR_WORK_LINE, tag.group(1))))
+            from guard_merge import PRIOR_WORK_LINE, prior_work_lines  # lazy: a top import would make the standalone hook load all of guard_merge
+            return any(kind == "named" for kind, _ in prior_work_lines("%s %s" % (PRIOR_WORK_LINE, tag.group(1))))
     return False
 
 
