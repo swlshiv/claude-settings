@@ -1,5 +1,5 @@
 #!/bin/sh
-# Prints "checkout <toplevel> on <branch>, <n> dirty files" on start, resume, compact, clear and fork, after one origin fetch per checkout. It prints the grant lines first, so a killed hook delivers them. On resume it says when the recorded worktree is gone. Names the clone to cd to when the checkout is the live pin. Also warns on: core.worktree set in the shared git config; global rules that differ from this checkout; the claude-settings clone off main or behind origin; the default branch or local main behind or off origin; more than 50 agent worktrees; a check or fetch that could not run; a waiting page or grant file that differs from main's; a disarmed or unknown SessionEnd sweep. Prints the caution level, or says it is unknown.
+# Prints "checkout <toplevel> on <branch>, <n> dirty files" on start, resume, compact, clear and fork, after one origin fetch per git store (the folders that share one clone's .git, such as the session's folder and the pin, count once; each distinct folder costs one cached local git rev-parse --git-common-dir to tell). It prints the grant lines first, so a killed hook delivers them. On resume it says when the recorded worktree is gone. Names the clone to cd to when the checkout is the live pin. Also warns on: core.worktree set in the shared git config; global rules that differ from this checkout; the claude-settings clone off main or behind origin; the default branch or local main behind or off origin; more than 50 agent worktrees; a check or fetch that could not run; a waiting page or grant file that differs from main's; a disarmed or unknown SessionEnd sweep. Prints the caution level, or says it is unknown.
 # In a git tree it also patches the platform's Stop-hook script once so its unpushed nudge skips a merged branch; it says so when the patch is not applied.
 # Outside a git tree or without git, prints only the tier line. Always exits 0, nothing on stderr.
 
@@ -328,11 +328,11 @@ default_branch="${default_branch#origin/}"
 # so an uncommitted edit prints nothing. Local main is counted against origin/main with one rev-list and never
 # moved; the line prints only when they differ, and not when the default-branch check above already said behind.
 # Cost: once per SessionStart event (start, resume or compaction), never per prompt (the hook is wired to SessionStart only): one git ls-remote and
-# at most one git fetch of this checkout (shared with the later freshness checks, so at most one each per checkout),
+# at most one git fetch of this git store (shared with the later freshness checks, so at most one each per store),
 # whose own writes are refs, objects and FETCH_HEAD, plus one git update-ref when the remote has no main; one temp
 # file for the ls-remote answer, removed in the same call; one git remote read, one git cat-file --batch-check and one git rev-list, plus, only
 # when local main differs, one git config read and, when the pointer clone printed behind, two git rev-parse
-# reads, all local. The ls-remote and the fetch are each bounded by a watchdog (bounded_git): a short-lived subshell and
+# reads, plus one cached git rev-parse --git-common-dir per distinct folder asked about (about two), all local. The ls-remote and the fetch are each bounded by a watchdog (bounded_git): a short-lived subshell and
 # a sleep of at most CLAUDE_SETTINGS_FETCH_TIMEOUT seconds; the sleep is killed when git returns first. When the bound
 # hits, the kill reaches only the subshell that runs git, so on bash the git child may finish after the hook
 # exits. It is bounded by git's own run (an ls-remote, or a fetch of up to three refs) and is never a daemon. No other

@@ -401,7 +401,9 @@ the roster, a brief and a role handoff note. A repo adopts it only on the owner'
   move, skip or pin install writes one line to the install log, with its own reason.
   Cost, per session start or resume: one detached child, one network fetch that names `main`, `stable` and `roadmap`,
   each only when `origin` still has it, and one `git ls-remote` that asks first which of the three it has (also with
-  `CLAUDE_SETTINGS_REF=main`, where the old hook ran no ls-remote). A local
+  `CLAUDE_SETTINGS_REF=main`, where the old hook ran no ls-remote). The start report (`hooks/session_start.sh`) fetches
+  once per git store, not per folder, at the price of one cached local `git rev-parse --git-common-dir` per distinct
+  folder it asks about (about two). A local
   `git fetch .` runs only when `main` moves by ref because no tree holds it. The helper and the
   installer start only when the pin is not at `origin/stable` (local `main` with no `stable`). Files written: the lock directory, made and removed each time.
   The install-log lines are written only on a failure or a missing `stable`, plus the start and end lines of the
