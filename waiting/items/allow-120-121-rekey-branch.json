@@ -1,0 +1,46 @@
+{
+  "added": "2026-12-06T19:50:38-06:00",
+  "context": "Goal: the auto-mode allow text matches what proves a lane after hats part 3b-2 (a lane proves itself by the local branch check, your ruling 998 b).\nProblem (rule): two grant lines in settings.json still say a lane is proved by a session tag, which you ruled proves nothing (992 a), and a standing note says you must rule before any allow text is re-keyed.\nBased on (notes): Windows Sim Manager's read, not read by me: settings.json autoMode.allow lines 120-121 name the tag (mail 063af426aac1, 19:46 CST Dec 6).\nDeparts from: main \u2014 entries 120 and 121 name the lane tag; they would name \"a session whose checkout is on one of its step's lane branches\".\nWaiting on: nothing stopped; Windows puts the wording change in the 3b-2 PR on a yes. If you choose to hold part 3b-2 on the cloud lane branch question, the tag stays.",
+  "home": "step hats-code-build",
+  "kind": "decision",
+  "n": 1052,
+  "options": [
+    {
+      "gain": "The allow text and the guard agree; no stale grant.",
+      "how": "The wording of the two allow entries changes in the 3b-2 PR, the same PR that changes the guard.",
+      "id": "rekey-in-3b2",
+      "key": "a",
+      "label": "Yes: re-key settings.json autoMode.allow entries 120 (Merge Review Record) and 121 (Lane Own Merge) to the lane branch, in the 3b-2 PR",
+      "lose": "Nothing beyond the wording change."
+    },
+    {
+      "gain": "No grant text changes without a separate look.",
+      "how": "The entries keep their text; a separate look comes later.",
+      "id": "hold-entries",
+      "key": "b",
+      "label": "No: hold settings.json autoMode.allow entries 120 and 121 as they are",
+      "lose": "The entries keep naming a tag that no longer proves anything."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "rank": 23,
+  "recommended": "a",
+  "ref": "Windows mail 063af426aac1; settings.json autoMode.allow 120-121; note rekey-grant-lines-to-leases",
+  "repo": "swlshiv/claude-settings",
+  "short": "Re-key allow 120, 121",
+  "shown": [
+    {
+      "id": "rekey-in-3b2",
+      "key": "a",
+      "label": "Yes: re-key settings.json autoMode.allow entries 120 (Merge Review Record) and 121 (Lane Own Merge) to the lane branch, in the 3b-2 PR"
+    },
+    {
+      "id": "hold-entries",
+      "key": "b",
+      "label": "No: hold settings.json autoMode.allow entries 120 and 121 as they are"
+    }
+  ],
+  "status": "open",
+  "title": "May settings.json allow entries 120 (Merge Review Record) and 121 (Lane Own Merge) be re-keyed from the lane tag to the lane branch?",
+  "why": "The allow text and the guard stay in agreement and nothing is lost but a wording change; say b to look at the grant lines separately."
+}
