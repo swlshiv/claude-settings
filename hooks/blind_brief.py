@@ -155,18 +155,27 @@ def kind_of(text):
     return None
 
 
-BLIND_TAG_LINE = re.compile(r"^blind\s*:\**\s*\S", re.I)
+BLIND_TAG_LINE = re.compile(r"^blind\s*:\**\s*(\S.*?)\s*$", re.I)
 
 
-def is_blind(text):
-    """True when the brief's first non-blank line tags it blind: `Designer kind: blind` for a designer, or `Blind: <reason>`
-    for any other agent. A tag on a later line does not count (rule spawn-searches-existing-builds, the blind tag)."""
+def is_blind(text, role=""):
+    """True when the brief's first non-blank line tags it blind. `Designer kind: blind` counts only for a designer `role`.
+    `Blind: <reason>` counts for any agent, and its reason must name something: an empty, n/a, tbd or dash reason is refused
+    by the same pattern a Prior work line is (rule spawn-searches-existing-builds, the blind tag). A tag on a later line does
+    not count."""
     if not isinstance(text, str):
         return False
     for line in text.splitlines():
         if line.strip():
             line = LEADING_MARKS.sub("", line)
-            return bool(BLIND_KIND_ONLY.match(line) or BLIND_TAG_LINE.match(line))
+            if BLIND_KIND_ONLY.match(line):
+                from guard_core import DESIGNER_ROLE  # lazy: the hook's own run reads no guard module
+                return str(role or "").strip().lower().rsplit(":", 1)[-1] == DESIGNER_ROLE
+            tag = BLIND_TAG_LINE.match(line)
+            if not tag:
+                return False
+            from guard_merge import _PRIOR_WORK_NOTHING  # lazy: guard_merge imports this module, so a top import would loop
+            return not _PRIOR_WORK_NOTHING.match(tag.group(1).strip("* \t").lower())
     return False
 
 

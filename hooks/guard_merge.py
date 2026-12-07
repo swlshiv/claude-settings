@@ -3825,7 +3825,7 @@ def step_pr_hit(tool: str, tool_input, transcript: str):
 # item-search of a test suite with 0 hits. An unreadable or missing transcript lets the spawn through, as a hook timeout
 # does (decision guard-hooks-fail-closed). A line inside a ``` fence is a quoted example and does not count. The marker
 # matches without case, after optional markdown lead characters. A blind brief skips the check: its first non-blank line is
-# `Designer kind: blind` (a designer) or `Blind: <reason>` (any other agent); blind_brief.is_blind reads it.
+# `Designer kind: blind` (a designer only) or `Blind: <reason>` (any agent, with a reason that names something); blind_brief.is_blind reads it.
 PRIOR_WORK_LINE = "Prior work:"
 PRIOR_WORK_REASON = (
     "this is a spawn not on the exempt list, and it has no `Prior work:` line that names anything. Search the open and closed pull requests, the "
@@ -3943,7 +3943,7 @@ def prior_work_agent_hit(tool: str, tool_input, exempt_roles, transcript=""):
     if role in exempt_roles:
         return None
     from blind_brief import is_blind  # the one home of the blind tag
-    if is_blind(tool_input.get("prompt")):
+    if is_blind(tool_input.get("prompt"), role):
         return None
     return _prior_work_verdict(tool_input.get("prompt"), "spawn not on the exempt list", transcript,
                                role == TEST_AUTHOR_ROLE)
