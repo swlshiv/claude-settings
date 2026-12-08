@@ -31,11 +31,12 @@ def round_four_text(verdict="PASS"):
     return tm.REVIEW_FAILED_THREE + (f"Round 4: reviewer, opus, {verdict}",)
 
 def body_with_grant(test, rounds, net, grant):
-    """review_body for pull request 7 at REVIEW_HEAD, a normal change with guard no, with the Grant text `grant`. A merge.py that takes no grant argument fails here by name."""
+    """review_body for pull request 7 at REVIEW_HEAD, a change with no kind line, with the Grant text `grant`. A merge.py that takes no grant argument fails here by name."""
     fn = tm.review_fn(test, "review_body")
     if "grant" not in inspect.signature(fn).parameters:
         test.fail("merge.review_body takes no grant argument")
-    return fn(7, tm.REVIEW_HEAD, "normal", "no", rounds, net, grant=grant)
+    test.assertNotIn("guard", inspect.signature(fn).parameters, "merge.review_body still takes a guard argument, so it prints the old form")
+    return fn(7, tm.REVIEW_HEAD, rounds, net, grant=grant)
 
 def ruled_entry(rid, **fields):
     """The entry of ruling `rid` as the ruled store reads it: the file tm.ruling_files writes for it, parsed back. `fields` replace its keys."""
@@ -43,7 +44,7 @@ def ruled_entry(rid, **fields):
 
 class ReviewGrantForm(unittest.TestCase):
     """A record with a Grant line may hold a fourth round, the one round past the usual limit, and no more. The Grant
-    line follows Guard or check and comes before the rounds, and its text is `#<pr>, <cite>`: the PR must be the record's own PR. parse_review
+    line comes directly after Head and before the rounds, and its text is `#<pr>, <cite>`: the PR must be the record's own PR. parse_review
     returns its text as rec["grant"], and None without the line. Each refusal sits beside a well-formed sibling that must parse, so the case
     is red until the parser knows the line."""
 
@@ -124,14 +125,14 @@ class ReviewGrantForm(unittest.TestCase):
         rec = tm.parse_text(self, text)
         self.assertEqual(tm.review_fn(self, "review_body")(**rec).splitlines(), text.splitlines())
 
-    def test_review_body_prints_the_grant_line_after_guard_and_before_the_rounds(self):
+    def test_review_body_prints_the_grant_line_directly_after_head_and_before_the_rounds(self):
         body = body_with_grant(self, REVIEW_FOUR_ROUNDS, "not owed", REVIEW_GRANT)
-        self.assertEqual(body.splitlines(), [tm.REVIEW_MARKER, "PR: #7", f"Head: {tm.REVIEW_HEAD}", "Kind: normal", "Guard or check: no",
+        self.assertEqual(body.splitlines(), [tm.REVIEW_MARKER, "PR: #7", f"Head: {tm.REVIEW_HEAD}",
                                              f"Grant: {REVIEW_GRANT}", *round_four_text(), "Net value: not owed", tm.REVIEW_CI_LINE])
 
     def test_a_record_with_no_grant_line_has_a_none_grant_and_round_trips_unchanged(self):
         # the form on main: no Grant line gives grant None, and the body is byte-identical to the record
-        cases = (tm.record_text(rounds=tm.REVIEW_PASS), tm.record_text(rounds=tm.REVIEW_FAILED_THREE, guard="yes", net="zero"),
+        cases = (tm.record_text(rounds=tm.REVIEW_PASS), tm.record_text(rounds=tm.REVIEW_FAILED_THREE, net="zero"),
                  tm.record_text(rounds=(), kind="docs-only"), tm.record_text(rounds=tm.REVIEW_PASS, fix=(tm.fix_verifier_line(),)))
         for i, text in enumerate(cases):
             with self.subTest(case=i):
@@ -178,41 +179,39 @@ class ReviewGrantRules(unittest.TestCase):
         self.assertIn("round 4", why, f"the why does not name round 4: {why!r}")
         self.assertNotIn("round 3", why, f"the why names round 3, not round 4: {why!r}")
 
-    def test_round_four_with_guard_no_is_done_whatever_its_verdict(self):
-        for verdict in ("PASS", "FAIL", "PARTIAL"):
-            with self.subTest(verdict=verdict):
-                state, why = self.granted_state(verdict, guard="no")
-                self.assertEqual(state, "done", "round 4 is the final round, and with guard no it is done whatever its verdict")
-                self.assert_names_round_four(why)
+    def test_round_four_pass_is_done_with_no_net_value_written(self):
+        state, why = self.granted_state("PASS", net="not owed")
+        self.assertEqual(state, "done", "round 4 is the final round, and a passing round 4 is done with no net value written")
+        self.assert_names_round_four(why)
 
-    def test_round_four_with_guard_yes_is_done_when_net_value_is_zero_or_positive(self):
+    def test_round_four_fail_with_zero_or_positive_net_value_is_done(self):
         # the fourth round's verdict is FAIL, so the net value alone decides done
         for net in ("zero", "positive"):
             with self.subTest(net=net):
-                state, why = self.granted_state("FAIL", guard="yes", net=net)
+                state, why = self.granted_state("FAIL", net=net)
                 self.assertEqual(state, "done", f"round 4 with net value {net} is done")
                 self.assert_names_round_four(why)
 
-    def test_round_four_with_guard_yes_is_held_when_net_value_is_negative(self):
-        self.assertEqual(self.granted_state("FAIL", guard="yes", net="negative")[0], "held")
+    def test_round_four_fail_with_negative_net_value_is_held(self):
+        self.assertEqual(self.granted_state("FAIL", net="negative")[0], "held")
 
-    def test_round_four_with_guard_yes_is_open_when_net_value_is_not_written(self):
-        # a FAIL final round owes its net value, so a guard change with none written stays open
-        state, why = self.granted_state("FAIL", guard="yes", net="not owed")
-        self.assertEqual(state, "open", "a net value the guard change owes is not settled by round 4")
+    def test_round_four_fail_with_no_net_value_written_is_open(self):
+        # a FAIL final round owes its net value for every change (record hold-unsafe-after-round-3), so a change with none written stays open
+        state, why = self.granted_state("FAIL", net="not owed")
+        self.assertEqual(state, "open", "a net value a failed round 4 owes is not settled by round 4")
         self.assert_names_round_four(why)
 
-    def test_a_round_four_pass_with_guard_yes_is_done_whatever_the_net_value_but_negative(self):
+    def test_a_round_four_pass_is_done_whatever_the_net_value_but_negative(self):
         # owner, page item 741: a passing final round reads done with net "not owed"; a negative net value still holds it
         for net, want in (("not owed", "done"), ("zero", "done"), ("positive", "done"), ("negative", "held")):
             with self.subTest(net=net):
-                self.assertEqual(self.granted_state("PASS", guard="yes", net=net)[0], want)
+                self.assertEqual(self.granted_state("PASS", net=net)[0], want)
 
     def test_a_granted_fourth_round_with_a_fix_check_reads_the_fix_on_the_fourth_round(self):
         # the allowed case: a granted record with a valid Fix check line parses, and its PASS is read on the fourth round
-        for guard, net in (("no", "not owed"), ("yes", "zero")):
-            with self.subTest(guard=guard, net=net):
-                text = tm.record_text(rounds=round_four_text("PASS"), grant=(f"Grant: {REVIEW_GRANT}",), guard=guard, net=net, fix=(tm.fix_verifier_line(),))
+        for net in ("not owed", "zero"):
+            with self.subTest(net=net):
+                text = tm.record_text(rounds=round_four_text("PASS"), grant=(f"Grant: {REVIEW_GRANT}",), net=net, fix=(tm.fix_verifier_line(),))
                 rec = tm.parse_text(self, text)
                 self.assertEqual(rec.get("fix"), tm.REVIEW_FIX_PASS, f"the fix line did not parse on a granted record: {rec.get('fix')!r}")
                 state, why = tm.review_fn(self, "review_state")(rec, tm.REVIEW_HEAD)
@@ -229,8 +228,8 @@ class ReviewGrantFlag(tm.ReviewEnv):
     OPUS_FOUR = (*THREE, "--round", "4:reviewer:opus:PASS")  # a granted last round on opus: refused, since the row runs it on sonnet
 
     def granted(self, *tail, rounds=FOUR, pr="7"):
-        """The review flags for a normal change with guard no at the live head, for pull request `pr`, with `rounds`, then `tail`."""
-        return (pr, "--review-record", "--kind", "normal", "--guard", "no", "--head", self.head(), *rounds, *tail)
+        """The review flags for a change at the live head, for pull request `pr`, with `rounds`, then `tail`."""
+        return (pr, "--review-record", "--head", self.head(), *rounds, *tail)
 
     def test_a_grant_naming_another_pr_is_a_usage_error(self):
         # A merge run for one pull request, with a grant cite copied from another, is refused. The control, with the grant for its
@@ -242,16 +241,16 @@ class ReviewGrantFlag(tm.ReviewEnv):
         self.assertNotIn(tm.REVIEW_MARKER, out)
 
     def expected_body(self, grant):
-        """The record the granted run prints for FOUR, with guard no and net value not owed, with `grant` as its Grant text, line by line."""
-        return [tm.REVIEW_MARKER, "PR: #7", f"Head: {self.head()}", "Kind: normal", "Guard or check: no", f"Grant: {grant}",
+        """The record the granted run prints for FOUR, with net value not owed, with `grant` as its Grant text, line by line."""
+        return [tm.REVIEW_MARKER, "PR: #7", f"Head: {self.head()}", f"Grant: {grant}",
                 "Round 1: reviewer, sonnet, FAIL", "Round 2: reviewer, sonnet, FAIL", "Round 3: reviewer, sonnet, FAIL",
                 "Round 4: reviewer, sonnet, PASS", "Net value: not owed", tm.REVIEW_CI_LINE]
 
-    def test_round_four_with_a_grant_passes_and_prints_the_grant_line_after_guard(self):
+    def test_round_four_with_a_grant_passes_and_prints_the_grant_line_directly_after_head(self):
         rc, out, err = self.run_args(*self.granted("--grant", REVIEW_GRANT))
         self.assertEqual(rc, 0, "merge refused --round 4 with --grant:\n" + out + err)
         body = tm.posted_body(self, out)
-        self.assertEqual(body.splitlines()[4:6], ["Guard or check: no", f"Grant: {REVIEW_GRANT}"], "the Grant line is not after Guard or check:\n" + body)
+        self.assertEqual(body.splitlines()[3:4], [f"Grant: {REVIEW_GRANT}"], "the Grant line is not directly after Head:\n" + body)
         self.assertEqual(body.splitlines(), self.expected_body(REVIEW_GRANT), "the record of the item-form grant is not the record main prints:\n" + body)
         self.assertEqual(tm.parse_text(self, body).get("grant"), REVIEW_GRANT)
 
@@ -343,8 +342,8 @@ class ReviewGrantFlag(tm.ReviewEnv):
         rc, out, err = self.run_args("7", "--head", tm.REVIEW_HEAD)
         self.assertEqual(rc, 2, out + err)
         messages = [line.split(": error: ", 1)[1] for line in err.splitlines() if ": error: " in line]
-        self.assertIn("--head, --kind, --guard, --round, --fix-check and --net-value go with --review-record (--head also goes with --confirm)", messages,
-                      "the usage line changed:\n" + err)
+        self.assertTrue(any("go with --review-record" in m and "--head" in m for m in messages), "the usage line does not name --head with --review-record:\n" + err)
+        self.assertFalse(any("--guard" in m for m in messages), "the usage line still names --guard, which --review-record no longer takes:\n" + err)
 
     def test_a_grant_on_an_impossible_date_is_a_usage_error(self):
         rc, out, err = self.run_args(*self.granted("--grant", REVIEW_GRANT))  # the sibling: a real date passes
