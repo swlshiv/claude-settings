@@ -1,0 +1,11 @@
+{
+  "id": "own-1072-skip-main-in-clean-merge",
+  "at": "2026-12-07T23:40:54-06:00",
+  "title": "Skip merging main into the head on every clean merge; a conflict still stops merge --ready (widens own-1072-a-build-overlap-only-merge)",
+  "ruling": "Owner, typed 21:53 CST Dec 7 in the chat of lane remerge-overlap and relayed by the Coordinator: 'yes, skip main-in on every clean merge'. It widens ruling own-1072-a-build-overlap-only-merge: main is merged into no head when the merge is clean, and a conflict still stops `merge --ready`. Lane remerge-overlap (PR 4532, review passed round 3) cites this record in its decision text.",
+  "quote": "\"yes, skip main-in on every clean merge\"",
+  "source": "Owner, 21:53 CST Dec 7, typed in lane remerge-overlap's chat (local_590166d3-a659-4392-97f7-94d15d6f5dc0), relayed by the Coordinator local_072434c6-b316-4775-a642-90bebfd0e80a (message to triage, 23:40 CST).",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "remerge-only-on-overlap"
+}
