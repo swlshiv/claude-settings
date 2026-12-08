@@ -5073,6 +5073,8 @@ def desktop_remedy_problems(out, pr=CI_PR, not_named=()):
     check-in tool the reason names is create_trigger. The one absent mention, "no send_later", is not a check-in. Any
     other mention of send_later fails. A block that does not mention send_later passes."""
     problems = block_problems(out, pr, not_named, must_name=DESKTOP_GREEN_CHECKIN)
+    if out.strip() == "":
+        return problems  # no block printed: that one cause is the whole report
     reason = block_reason(out, problems)
     if reason is None:
         return problems
@@ -5090,11 +5092,35 @@ def desktop_remedy_problems(out, pr=CI_PR, not_named=()):
     return problems
 
 
-def desktop_block(source, pr=CI_PR, not_named=()):
+def covers_red(reason):
+    """True when one sentence of the reason names Auto-fix and red together. Sentences end at a ., ! or ? followed by a
+    space, so a colon or a semicolon does not split one."""
+    return any("Auto-fix" in sentence and re.search(r"\bred\b", sentence)
+               for sentence in re.split(r"(?<=[.!?])\s+", reason))
+
+
+def covers_red_problems(out):
+    """The problems with the block's reason saying Auto-fix covers red. The detector's scope is checked first, on two
+    literals: a good sentence passes, and today's unwatched remedy text does not. Then the reason itself."""
+    good = "Auto-fix is on for this PR: it covers red CI, merge conflicts and review comments, with no timer."
+    unwatched = ("First turn on Auto-fix for this PR: call mcp__ccd_pr__set_monitor with auto_fix true. It arms no timer, "
+                 "so the app still takes start_session, and it wakes this session on a red check, a merge conflict or a "
+                 "review comment. A push that Auto-fix makes is a new head.")
+    problems = expect(covers_red(good) and not covers_red(unwatched),
+                      "scope: covers_red does not tell a sentence that names Auto-fix covers red from the unwatched text")
+    reason = block_reason(out, [])
+    if reason is None:
+        return problems
+    return problems + expect(covers_red(reason), f"block reason does not say Auto-fix covers red: {reason!r}")
+
+
+def desktop_block(source, pr=CI_PR, not_named=(), watched=False):
     """The one block of a desktop session: ci_run, then the remedy checks of desktop_remedy_problems. Every desktop
-    wait in this file reads its block through here, so none requires send_later."""
+    wait in this file reads its block through here, so none requires send_later. watched: the app watches this PR
+    (Auto-fix on), so the reason must also say Auto-fix covers red (covers_red_problems)."""
     run_problems, out = ci_run(source)
-    return run_problems + desktop_remedy_problems(out, pr, not_named)
+    problems = run_problems + desktop_remedy_problems(out, pr, not_named)
+    return problems + (covers_red_problems(out) if watched else [])
 
 
 @case
@@ -5106,12 +5132,15 @@ def CI128_bind_of_this_pr_alone_still_blocks():
 
 
 @case
-def CI129_set_monitor_of_this_pr_in_a_desktop_session_asks_no_timer():
-    """CI129. a desktop session whose app turns on Auto-fix for this PR (mcp__ccd_pr__set_monitor, no error) has the
-    app watch it, so the Stop asks for no timer and prints nothing. Control: the same desktop session with no watcher
-    call blocks, and its reason gives the new remedy (desktop_block)"""
+def CI129_set_monitor_of_this_pr_in_a_desktop_session_still_blocks_for_green():
+    """CI129. a desktop session whose app turns on Auto-fix for this PR (mcp__ccd_pr__set_monitor, no error) still
+    blocks: Auto-fix covers red, but green needs one create_trigger check-in. The block's reason names create_trigger for
+    green and says Auto-fix covers red (covers_red_problems). Once a create_trigger check-in exists, the Stop passes.
+    Control: with no watcher call, the same session gives the plain desktop block (desktop_block)"""
     inp = {"url": PR_URL, "auto_fix": True, "address_comments": True}
-    problems = expect_silent(desktop_wait(*app_call("set_monitor", inp, monitor_text(PR_REF))))
+    problems = desktop_block(desktop_wait(*app_call("set_monitor", inp, monitor_text(PR_REF))), pr=CI_PR, watched=True)
+    checked = desktop_wait(*app_call("set_monitor", inp, monitor_text(PR_REF)), checkin(CREATE_TRIGGER))
+    problems += ["after create_trigger: " + p for p in expect_silent(checked)]
     return problems + ["control, no watcher call: " + p for p in desktop_block(desktop_wait())]
 
 
@@ -5145,11 +5174,14 @@ def CI130_pr_merged_by_hand_closes_the_wait_before_the_ask():
 
 
 @case
-def CI131_get_status_bound_and_monitored_asks_no_timer():
+def CI131_get_status_bound_and_monitored_still_blocks_for_green():
     """CI131. a desktop session whose get_status (mcp__ccd_pr__get_status, no error) reports this PR bound with
-    monitor.auto_fix on has the app watch it, so the Stop prints nothing. Control: the same desktop session with no
-    watcher call blocks, and its reason gives the new remedy (desktop_block)"""
-    problems = expect_silent(desktop_wait(*app_call("get_status", {}, status_text(True))))
+    monitor.auto_fix on still blocks: Auto-fix covers red, but green needs one create_trigger check-in. The block's reason
+    names create_trigger for green and says Auto-fix covers red (covers_red_problems). Once a create_trigger check-in
+    exists, the Stop passes. Control: with no watcher call, the same session gives the plain desktop block"""
+    problems = desktop_block(desktop_wait(*app_call("get_status", {}, status_text(True))), pr=CI_PR, watched=True)
+    checked = desktop_wait(*app_call("get_status", {}, status_text(True)), checkin(CREATE_TRIGGER))
+    problems += ["after create_trigger: " + p for p in expect_silent(checked)]
     return problems + ["control, no watcher call: " + p for p in desktop_block(desktop_wait())]
 
 
@@ -5287,7 +5319,8 @@ def CI143_app_watch_of_another_repos_pr_with_the_same_number_does_not_silence_a_
     """CI143. a desktop session whose ready call names its repo (gh pr ready N -R owner/repo, or an MCP
     update_pull_request with owner and repo) and whose app watches another repo's PR with the same number (set_monitor
     or get_status of other-org/other-repo#N, auto_fix on) does not watch this repo's PR, so the Stop still blocks for
-    this PR. Control: the same set_monitor for this repo's PR is silent"""
+    this PR. Control: this repo's own set_monitor (auto_fix on) makes the reason say Auto-fix covers red, and a
+    create_trigger check-in after it passes"""
     other_url = "https://github.com/other-org/other-repo/pull/%s" % CI_PR
     other_ref = "other-org/other-repo#%s" % CI_PR
     inp = {"url": other_url, "auto_fix": True, "address_comments": True}
@@ -5305,9 +5338,12 @@ def CI143_app_watch_of_another_repos_pr_with_the_same_number_does_not_silence_a_
         problems += ["%s, get_status: %s" % (label, p)
                      for p in desktop_block(desktop_wait(*app_call("get_status", {}, status), ready_rec=rec), pr=CI_PR)]
     own = {"url": PR_URL, "auto_fix": True, "address_comments": True}
-    return problems + ["control, this repo's PR: " + p
-                       for p in expect_silent(desktop_wait(*app_call("set_monitor", own, monitor_text(PR_REF)),
-                                                           ready_rec=named[0][1]))]
+    problems += ["control, this repo's PR: " + p
+                 for p in desktop_block(desktop_wait(*app_call("set_monitor", own, monitor_text(PR_REF)),
+                                                     ready_rec=named[0][1]), pr=CI_PR, watched=True)]
+    checked = desktop_wait(*app_call("set_monitor", own, monitor_text(PR_REF)), checkin(CREATE_TRIGGER),
+                           ready_rec=named[0][1])
+    return problems + ["control, this repo's PR with create_trigger: " + p for p in expect_silent(checked)]
 
 
 @case
@@ -5326,13 +5362,13 @@ def CI144_cron_delete_after_the_merge_ends_the_cancel_line():
 @case
 def CI145_bare_ready_call_matches_the_number_in_any_repo():
     """CI145. a bare gh pr ready N names no repo, so the app's set_monitor of another repo's PR with the same number
-    (auto_fix on) matches it and the Stop prints nothing for this PR. This is the known gap of decision
-    ci-wait-reads-run-status, pinned so that a change to it is a deliberate one. Control: the same bare ready call
-    with no watcher call blocks"""
+    (auto_fix on) matches it, and the block's reason says Auto-fix covers red for this PR. The Stop still blocks for
+    green. This is the known gap of decision ci-wait-reads-run-status, pinned so that a change to it is a deliberate
+    one. Control: the same bare ready call with no watcher call gives the plain desktop block"""
     other_url = "https://github.com/other-org/other-repo/pull/%s" % CI_PR
     other_ref = "other-org/other-repo#%s" % CI_PR
     inp = {"url": other_url, "auto_fix": True, "address_comments": True}
-    problems = expect_silent(desktop_wait(*app_call("set_monitor", inp, monitor_text(other_ref))))
+    problems = desktop_block(desktop_wait(*app_call("set_monitor", inp, monitor_text(other_ref))), pr=CI_PR, watched=True)
     return problems + ["control, no watcher call: " + p for p in desktop_block(desktop_wait())]
 
 
