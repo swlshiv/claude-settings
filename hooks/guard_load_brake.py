@@ -20,7 +20,7 @@ from guard_checkout import AGENT_ID
 from guard_core import SHELL_TOOLS, WRITE_TOOLS, is_cloud, split_segments, strip_heredoc_bodies
 from guard_handoff import AUDIT_SPAWN_PASSED
 from guard_rule9 import SESSION_TOOL, SPAWN_TOOLS
-from guard_stream import cpu_heavy_hit, lint_start_hit
+from guard_stream import CHECK_COMMANDS, cpu_heavy_hits, lint_start_hit
 from shared_names import LANE_TAG
 
 
@@ -483,11 +483,11 @@ LOAD_CPU_SHELL_REASON = ("the CPU is busy (%s) and this command is heavy (%s). W
 
 
 # A `ci-job <job>` run is the one heavy command whose remedy is not the compile queue: the web CI runs the same job, so the
-# remedy is to push and let CI run it there (owner, 22:05 CST Dec 6 2026, "every heavy command"; decision machine-load-brake).
+# remedy is to push and let CI run it there, but only when every heavy part of the call is such a run (CHECK_COMMANDS names
+# the matched text; `--lint` and `--plan` are never heavy). Any other heavy part gets the compile-queue remedy (owner, 22:05 CST Dec 6 2026, "every heavy command"; decision machine-load-brake).
 LOAD_CPU_CI_JOB_REASON = ("the CPU is busy (%s) and this command is heavy (%s). Push the branch and let CI run this job on the web, "
                           "or wait for the load to drop, then retry. "
                           "(decision machine-load-brake, a busy CPU holds a heavy shell command)")
-CPU_CI_JOB_HEAVY = "ci-job"   # the matched text cpu_heavy_hit gives for a `ci-job <job>` run (`--lint` and `--plan` are never heavy)
 
 
 def cpu_shell_hit(tool: str, tool_input) -> tuple:
@@ -496,16 +496,18 @@ def cpu_shell_hit(tool: str, tool_input) -> tuple:
     if tool not in SHELL_TOOLS or not isinstance(tool_input, dict) or is_cloud():   # a cloud host is Linux: no CPU row
         return "", ""
     try:
-        heavy = cpu_heavy_hit(split_segments(strip_heredoc_bodies(tool_input.get("command") or "")))
-        if not heavy:
+        hits = cpu_heavy_hits(split_segments(strip_heredoc_bodies(tool_input.get("command") or "")))
+        if not hits:
             return "", ""
+        heavy = next((hit for hit in hits if hit not in CHECK_COMMANDS), hits[0])   # name a local suite part first
+        ci_only = all(hit in CHECK_COMMANDS for hit in hits)
         reading = read_load()
         if judge_reading(reading, "heavy-shell")["action"] != "refuse":
             return "", ""
         text = "CPU load %.1f per CPU over 5 minutes, limit %.1f" % (_load_value(reading, "load_per_cpu"), _load_value(reading, "cpu_limit"))
     except Exception:
         return "", ""
-    return (LOAD_CPU_CI_JOB_REASON if heavy == CPU_CI_JOB_HEAVY else LOAD_CPU_SHELL_REASON) % (text, heavy), text
+    return (LOAD_CPU_CI_JOB_REASON if ci_only else LOAD_CPU_SHELL_REASON) % (text, heavy), text
 
 
 # THE AUDIT'S DISK CLEANUP (decision machine-load-brake, with precompact-handoff). The owed audit refuses every shell call

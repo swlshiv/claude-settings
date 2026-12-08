@@ -1856,7 +1856,12 @@ def cpu_heavy_hit(segments) -> str:
     """The matched text when a shell call runs a heavy command, one the CPU brake holds while the CPU is Busy, else ''.
     The foreground long list (fg_long_hit) read in `cpu` mode: the same programs, installers and test files, with no timeout
     clause, and with recovery commands (merge, git, `ci-job --lint` and `--plan`, and the verdict wrapper's sweep) never heavy."""
-    return next((hit for hit in (fg_long_segment(segment, cpu=True) for segment in segments) if hit), "")
+    return next(iter(cpu_heavy_hits(segments)), "")
+
+
+def cpu_heavy_hits(segments) -> list:
+    """The matched text of each segment that runs a heavy command (cpu_heavy_hit's read), in order; [] when none."""
+    return [hit for hit in (fg_long_segment(segment, cpu=True) for segment in segments) if hit]
 
 
 def fg_long_hit(segments, timeout_ms=None) -> str:
