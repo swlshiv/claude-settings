@@ -192,7 +192,7 @@ import time
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 from _transcript import (  # noqa: E402
-    ARTIFACT_DATA, SEND_TOOLS, delivered_tool_use_ids, failed_tool_use_ids, inactive_tool_use_ids, is_incoming, is_last_human, is_stop_feedback, items_write, last_incoming_index, last_reply, page_read_ran, page_writer_id, peer_sender, queued_tool_use_ids, tool_verb, undelivered_tool_use_ids,
+    ARTIFACT_DATA, SEND_TOOLS, delivered_tool_use_ids, failed_tool_use_ids, inactive_tool_use_ids, is_incoming, is_last_human, is_stop_feedback, items_write, last_incoming_index, last_reply, page_read_ran, page_writer_id, peer_sender, queued_tool_use_ids, one_time_checkin, replied_after, tool_verb, undelivered_tool_use_ids,
     read_transcript, records_after_last_human, send_targets, tool_results, tool_uses)
 import layout  # noqa: E402
 import _clause  # noqa: E402
@@ -1857,26 +1857,6 @@ def _turn_acts(records, turn, acks):
     return uses, [send_targets(u) for u in uses]
 
 
-def _one_time_checkin(use, failed):
-    """True for a check-in call (CI_CHECKIN_TOOLS) that did not fail and fires once. CronCreate repeats unless its
-    `recurring` input is false (the tool's default is true); another check-in tool is one-shot unless `recurring` is true."""
-    name = str(use.get("name", "")).rsplit("__", 1)[-1]
-    inp = use.get("input")
-    if name not in CI_CHECKIN_TOOLS or use.get("id") in failed or not isinstance(inp, dict):
-        return False
-    return inp.get("recurring") is False or (name != "CronCreate" and inp.get("recurring") is not True)
-
-
-def _replied_after(records, use_id, sender):
-    """True when a record after the tool call `use_id` is a peer message from `sender`."""
-    seen = False
-    for rec in records:
-        if seen and peer_sender(rec) == sender:
-            return True
-        seen = seen or any(u.get("id") == use_id for u in tool_uses(rec))
-    return False
-
-
 def _queued_to(records, uses, sends, writer):
     """(queued, confirmed): the ids of this turn's non-failed queued desktop sends to `writer`, and those among them that
     count. A queued send says only that the target holds the message and has not run it, so it counts only when the same
@@ -1888,8 +1868,8 @@ def _queued_to(records, uses, sends, writer):
     if not at:
         return set(), set()
     failed = failed_tool_use_ids(records)
-    last_checkin = max((n for n, u in enumerate(uses) if _one_time_checkin(u, failed)), default=-1)
-    return set(at), {i for i, n in at.items() if n < last_checkin or _replied_after(records, i, writer)}
+    last_checkin = max((n for n, u in enumerate(uses) if one_time_checkin(u, failed, CI_CHECKIN_TOOLS)), default=-1)
+    return set(at), {i for i, n in at.items() if n < last_checkin or replied_after(records, i, writer)}
 
 
 QUEUED_FACT = ("its send was only queued, and a queued send counts once the same turn also sets a one-time check-in "

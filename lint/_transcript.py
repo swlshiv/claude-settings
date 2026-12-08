@@ -372,15 +372,91 @@ def _record_text(rec):
 
 def peer_sender(rec):
     """The id of the session that sent a peer message record, else None. A cloud record names it in
-    origin.fromSession; a desktop record names it in the `from` attribute of its cross-session-message tag."""
-    origin = rec.get("origin")
+    origin.fromSession; a desktop record names it in the `from` attribute of its cross-session-message tag. A
+    queued_command attachment carries the same origin under attachment.origin (fromSession or from) and its words in
+    attachment.prompt."""
+    origin, text = rec.get("origin"), None
     if not _is_peer(origin):
-        return None
-    found = origin.get("fromSession")
+        att = rec.get("attachment")
+        if not (isinstance(att, dict) and att.get("type") == "queued_command" and _is_peer(att.get("origin"))):
+            return None
+        origin, text = att["origin"], att.get("prompt")
+    found = origin.get("fromSession") or origin.get("from")
     if not (isinstance(found, str) and found):
-        match = CROSS_SESSION_FROM.search(_record_text(rec))
+        match = CROSS_SESSION_FROM.search(text if isinstance(text, str) else _record_text(rec))
         found = match.group(1) if match else None
     return found if isinstance(found, str) and found else None
+
+
+def replied_after(records, use_id, sender):
+    """True when a record after the tool call `use_id` is a peer message from `sender`, a session id or a set of them."""
+    senders = {sender} if isinstance(sender, str) else set(sender)
+    seen = False
+    for rec in records:
+        if seen and peer_sender(rec) in senders:
+            return True
+        seen = seen or any(u.get("id") == use_id for u in tool_uses(rec))
+    return False
+
+
+def one_time_checkin(use, failed, checkin_tools):
+    """True for a check-in call (a tool named in `checkin_tools`, shared_names.CI_CHECKIN_TOOLS) that did not fail and
+    fires once. CronCreate repeats unless its `recurring` input is false (the tool's default is true); another
+    check-in tool is one-shot unless `recurring` is true."""
+    name = str(use.get("name", "")).rsplit("__", 1)[-1]
+    inp = use.get("input")
+    if name not in checkin_tools or use.get("id") in failed or not isinstance(inp, dict):
+        return False
+    return inp.get("recurring") is False or (name != "CronCreate" and inp.get("recurring") is not True)
+
+
+def checkin_delay(use):
+    """The seconds a check-in call waits before it fires, read from its own input (ScheduleWakeup delaySeconds,
+    send_later delay_minutes), else None: a check-in whose delay the input does not give (a cron expression, an `at`
+    time) has no readable fire time."""
+    inp = use.get("input")
+    if not isinstance(inp, dict):
+        return None
+    for key, unit in (("delaySeconds", 1), ("delay_minutes", 60)):
+        value = inp.get(key)
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0:
+            return value * unit
+    return None
+
+
+def queued_send_cleared(records, use_id, failed, checkin_tools):
+    """True when the queued desktop send `use_id` is shown to have reached a live session: a later record is a peer
+    message from the send's target; or a one-time check-in set after the send has fired (a later record whose time is the
+    check-in's time plus its own delay) and, in a record after that, a send that did not fail goes to a session other than
+    the target and its message names the target (the escalation). A target is a session id the send's `to` or `session_id`
+    names. One forward pass over the records; the caller asks only for a queued send."""
+    targets, fire_times, fired = None, [], False
+    for rec in records:
+        if targets is None:
+            send = next((u for u in tool_uses(rec) if u.get("id") == use_id), None)
+            if send is not None:
+                targets = send_targets(send)
+                if not targets:
+                    return False
+            continue
+        if peer_sender(rec) in targets:
+            return True
+        if rec.get("isSidechain"):
+            continue
+        uses = list(tool_uses(rec))
+        if fired and any(send_targets(u) and not send_targets(u) & targets and u.get("id") not in failed
+                         and any(t in str((u.get("input") or {}).get("message") or "") for t in targets)
+                         for u in uses):
+            return True
+        at = parse_utc_timestamp(rec.get("timestamp"))
+        if at is None:
+            continue
+        fired = fired or any(at >= t for t in fire_times)
+        for use in uses:
+            delay = checkin_delay(use)
+            if delay is not None and one_time_checkin(use, failed, checkin_tools):
+                fire_times.append(at + delay)
+    return False
 
 
 def last_incoming_index(records, acks=None):
@@ -556,10 +632,11 @@ def undelivered_tool_use_ids(records):
     return undelivered
 
 
-def queued_tool_use_ids(records):
+def queued_tool_use_ids(records, failed=None):
     """The tool_use ids of desktop sends whose result carries the queued state and is no failure (by
-    `failed_tool_use_ids`). Only the result counts, never the send's input."""
-    failed = failed_tool_use_ids(records)
+    `failed_tool_use_ids`, which a caller that has it passes as `failed`). Only the result counts, never the send's
+    input."""
+    failed = failed_tool_use_ids(records) if failed is None else failed
     queued = set()
     for r in records:
         if r.get("type") != "user":
