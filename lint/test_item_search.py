@@ -27,6 +27,7 @@ Run with:
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -589,6 +590,21 @@ def run_with(repo, env, *args):
     return done.returncode, [line for line in done.stdout.splitlines() if line.strip()], done.stderr
 
 
+def piped_run(repo, env, pipe=""):
+    """(command, stdout) of the --prior-work run in `repo` with `pipe` (such as ` | tail -20`) after it, run by a shell as an
+    agent runs it. `command` is the command a transcript records; `stdout` is the text its tool result holds: the pipe's output."""
+    line = "%s %s --prior-work %s%s" % (shlex.quote(sys.executable), shlex.quote(TOOL), PRIOR_WORD, pipe)
+    done = subprocess.run(["sh", "-c", line], cwd=repo, capture_output=True, text=True, env=env, timeout=120)
+    return "bin/item-search --prior-work %s%s" % (PRIOR_WORD, pipe), done.stdout
+
+
+def bash_transcript(command, text):
+    """The transcript records of one Bash call of `command` and its result `text`, as `search_claims.searches` reads them."""
+    use = {"type": "tool_use", "id": "run1", "name": "Bash", "input": {"command": command}}
+    result = {"type": "tool_result", "tool_use_id": "run1", "content": text}
+    return [{"type": "assistant", "message": {"content": [use]}}, {"type": "user", "message": {"content": [result]}}]
+
+
 def logged(log, tool):
     """The argv lists of each `tool` call (`gh` or `git`) the stand-ins logged, in order. No log file is no call."""
     calls = []
@@ -787,6 +803,25 @@ class PriorWorkTests(unittest.TestCase):
         self.assertTrue(capped, "a pull-request read at its 5000 cap printed no `unknown ... (capped)` line: %s" % lines[:3])
         searched, total = self.sources_line(lines)
         self.assertLess(searched, total, "the sources line reads %d/%d for a pull-request list cut at its cap" % (searched, total))
+
+    def test_prior_work_run_piped_through_tail_20_still_backs_its_line(self):
+        # Catches: a --prior-work run of more than 20 lines whose output a pipe into `tail -20` cuts. The sources line prints first,
+        # so the tail loses it, and the guard pairs no sources line with the call: a Prior work line that names this run backs
+        # nothing. The controls, the same run with no pipe and with `tail -100`, back the line, so the cut is the one cause.
+        self.assert_tool()
+        env, _, folder = stub_env(gh_rows=50)
+        self.addCleanup(shutil.rmtree, folder, True)
+        _, whole = piped_run(self.repo, env)
+        self.assertGreater(len(whole.splitlines()), 20, "the run printed %d lines, not more than 20" % len(whole.splitlines()))
+        for pipe in ("", " | tail -100", " | tail -20"):
+            with self.subTest(pipe=pipe or "no pipe"):
+                command, text = piped_run(self.repo, env, pipe)
+                found = search_claims.searches(bash_transcript(command, text))
+                self.assertEqual(len(found), 1, "the call pairs with %d searches, not its one last line: %r" % (len(found), text[-80:]))
+                self.assertTrue(any(SOURCES.match(line) for line in text.splitlines()),
+                                "the output of `%s` holds no `sources searched: N/N` line, so no run backs the line" % command)
+                gap = search_claims.prior_run_gap(found, [PRIOR_WORD])
+                self.assertIsNone(gap, "the run through `%s` backs no line: %s" % (command, gap))
 
 
 def hit_count(lines):
