@@ -18,14 +18,14 @@ import override as _override  # noqa: E402  the one home of NO_OVERRIDE (hooks/o
 AGENT_ID = "cap-agent-sub1"
 # A cap write is in never_lifted (hooks/guard.py), so no override lifts it, for an agent or the owner. The refusal
 # therefore ends with NO_OVERRIDE, never with an override line for this rule.
-CAP_DENY_CARRIES = (_override.NO_OVERRIDE,)
+CAP_REFUSE_CARRIES = (_override.NO_OVERRIDE,)
 # The refusal never invites an approval the agent cannot give.
-CAP_DENY_LACKS = ("Approve it",)
+CAP_REFUSE_LACKS = ("Approve it",)
 
 # THE SHELL ROUTE. A Bash call by an agent that writes the cap into a project settings file is denied.
 sh("cap agent: a Bash redirect writing the cap into .claude/settings.json by an agent is denied, not asked",
    "echo '{\"env\":{\"" + CAP_KEY + "\":\"" + OPUS + "\"}}' > .claude/settings.json",
-   "deny", "agent-model-cap", cwd=PROJ, agent_id=AGENT_ID, carries=CAP_DENY_CARRIES, lacks=CAP_DENY_LACKS)
+   "deny", "agent-model-cap", cwd=PROJ, agent_id=AGENT_ID, carries=CAP_REFUSE_CARRIES, lacks=CAP_REFUSE_LACKS)
 sh("cap agent: the same Bash redirect with no agent_id still asks [green control]",
    "echo '{\"env\":{\"" + CAP_KEY + "\":\"" + OPUS + "\"}}' > .claude/settings.json",
    "ask", "agent-model-cap", cwd=PROJ, carries=(CAP_KEY,))
@@ -34,7 +34,7 @@ sh("cap agent: the same Bash redirect with no agent_id still asks [green control
 # quoted argument, so the redirect is the write that names the file.
 sh("cap agent: a quoted probe.py argument holding the cap, redirected into a settings file, by an agent is denied",
    "python3 probe.py '{\"env\":{\"" + CAP_KEY + "\":\"" + OPUS + "\"}}' > .claude/settings.json",
-   "deny", "agent-model-cap", cwd=PROJ, agent_id=AGENT_ID, carries=CAP_DENY_CARRIES, lacks=CAP_DENY_LACKS)
+   "deny", "agent-model-cap", cwd=PROJ, agent_id=AGENT_ID, carries=CAP_REFUSE_CARRIES, lacks=CAP_REFUSE_LACKS)
 sh("cap agent: the same probe.py call with no agent_id still asks [green control]",
    "python3 probe.py '{\"env\":{\"" + CAP_KEY + "\":\"" + OPUS + "\"}}' > .claude/settings.json",
    "ask", "agent-model-cap", cwd=PROJ, carries=(CAP_KEY,))
@@ -43,15 +43,15 @@ sh("cap agent: the same probe.py call with no agent_id still asks [green control
 # itself, not as an ask-alone chain: the ask is never held for an agent.
 sh("cap agent: a cap write with an && echo tail, by an agent, is denied as agent-model-cap",
    "printf '%s' '" + cap_settings(compact=True) + "' > .claude/settings.json && echo done",
-   "deny", "agent-model-cap", cwd=PROJ, agent_id=AGENT_ID, carries=CAP_DENY_CARRIES, lacks=CAP_DENY_LACKS)
+   "deny", "agent-model-cap", cwd=PROJ, agent_id=AGENT_ID, carries=CAP_REFUSE_CARRIES, lacks=CAP_REFUSE_LACKS)
 
 # THE WRITE AND EDIT ROUTE. A Write of a project settings file that sets an opus model, by an agent, is denied.
 add("cap agent: a Write of a project local settings file setting an opus model by an agent is denied",
     "deny", "agent-model-cap", tool="Write", cwd=NOGIT, file_path=PROJ_LOCAL, content=cap_settings(),
-    agent_id=AGENT_ID, carries=CAP_DENY_CARRIES, lacks=CAP_DENY_LACKS)
+    agent_id=AGENT_ID, carries=CAP_REFUSE_CARRIES, lacks=CAP_REFUSE_LACKS)
 
 # An Edit that turns the force flag off, by an agent, is denied.
 add("cap agent: an Edit turning the force flag off by an agent is denied",
     "deny", "agent-model-cap", tool="Edit", cwd=NOGIT, file_path=PROJ_SETTINGS,
     old_string='"' + CAP_FORCE + '": "1"', new_string='"' + CAP_FORCE + '": "0"',
-    agent_id=AGENT_ID, carries=CAP_DENY_CARRIES, lacks=CAP_DENY_LACKS)
+    agent_id=AGENT_ID, carries=CAP_REFUSE_CARRIES, lacks=CAP_REFUSE_LACKS)
