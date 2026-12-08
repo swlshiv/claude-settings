@@ -579,7 +579,7 @@ class RoundRowDrift(unittest.TestCase):
         self.assertIn("agent-model-cap.md", out, "the check does not name the record it flags: %r" % out)
 
     def test_the_real_record_round_table_holds_the_round_one_row(self):
-        # Control: the guard reads the real record's round table, and its one reviewer row for round 1 is the shipped one.
+        # Control: the guard reads the real record's round table, and its one reviewer row for the first round is the shipped one.
         self.assertIsNotNone(C._guard.role_round_table(C.ROOT), "the real record holds no round table, so this case proves nothing")
         with open(os.path.join(C.ROOT, RECORD_RELPATH), encoding="utf-8") as handle:
             lines = handle.read().split("\n")
