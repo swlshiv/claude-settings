@@ -28,7 +28,7 @@
       "source": "https://code.claude.com/docs/en/hooks.md, Common fields, row timeout: \"Defaults: 600 for command, http, and mcp_tool; 30 for prompt; 60 for agent.\"",
       "date": "2026-12-02",
       "source_kind": "outside-doc",
-      "note": "The default timeout of a command hook. The PreToolUse guard hook in settings.json carries it (ruling 58b), and so does each command hook that makes a model-judge call (ruling 86e, owner, 01:38 CST Dec 4 2026: \"86e approved and we follow up later\"), except local_time on UserPromptSubmit, which keeps its present 30 s (the Mac lane's pick 93a of 02:57 CST Dec 4, 2026, not an owner ruling; the owner was told and may overrule). The reply judge waits it whole. The question and page reviewer, the prose judge, the Agent spawn check, the past-ruling vetter and the feedback repeat check wait it less their judge-margin row and the time since their hook started (limits.judge_seconds_left). The SendMessage judges wait until a deadline of it less judge-margin-send-busy, the wording call ending judge-margin-send-wording earlier. Each refusal so prints before the app's cut (owner, 09:26 CST Dec 4, 2026, ruling 92: \"just ensure they're not timing out as in bandaid for now and then we measure and cut as we can\"; the flat 600 s is pick 92b, not an owner ruling). A stuck judge call can hold one Stop or one tool call for up to this many seconds."
+      "note": "The default timeout of a command hook. The PreToolUse guard hook in settings.json carries it (ruling 58b), and so does each command hook that makes a model-judge call (ruling 86e, owner, 01:38 CST Dec 4 2026: \"86e approved and we follow up later\"), except local_time on UserPromptSubmit, which has its own row, local-time-hook-timeout (60 s, owner, 13:56 CST Dec 7, 2026; question Q122 asks whether it should be 600 s and is still open). The reply judge waits it whole. The question and page reviewer, the prose judge, the Agent spawn check, the past-ruling vetter and the feedback repeat check wait it less their judge-margin row and the time since their hook started (limits.judge_seconds_left). The SendMessage judges wait until a deadline of it less judge-margin-send-busy, the wording call ending judge-margin-send-wording earlier. Each refusal so prints before the app's cut (owner, 09:26 CST Dec 4, 2026, ruling 92: \"just ensure they're not timing out as in bandaid for now and then we measure and cut as we can\"; the flat 600 s is pick 92b, not an owner ruling). A stuck judge call can hold one Stop or one tool call for up to this many seconds."
     },
     {
       "id": "compaction-blocking-margin",
@@ -271,6 +271,61 @@
       "date": "2026-12-06",
       "source_kind": "owner-ruling",
       "note": "The 5-minute load average per CPU at which a running agent's or a lane's shell and file-write calls stop (hooks/guard_load_brake.py running_agent_hit, lane_session_hit). At or above the limit. Windows and Linux have no row, so they judge no CPU."
+    },
+    {
+      "id": "local-time-hook-timeout",
+      "value": 60,
+      "unit": "s",
+      "imposer": "owner",
+      "owner_picked": true,
+      "source": "owner, 13:56 CST Dec 7 2026, typed: \"approved raise it to 60\". Question Q122 asks whether it should be 600 s like the row command-hook-timeout, and is still open.",
+      "date": "2026-12-07",
+      "source_kind": "owner-ruling",
+      "note": "The timeout in settings.json of the hook entry that runs hooks/local_time.py on UserPromptSubmit. A typed prompt waits up to this long if the hook hangs. The app's own default for the event is 30 s."
+    },
+    {
+      "id": "mail-fetch-seconds",
+      "value": 10,
+      "unit": "s",
+      "imposer": "owner",
+      "owner_picked": true,
+      "source": "owner, 13:00 CST Dec 7 2026, typed in the Sim Manager's chat: \"approved, land the cache now and then also bump its time limit to 10s for now rather than the arbitrary 3s limit, nothing shd be limited so low for now (bandaid fix) land it now with subagents\". Then 13:30 CST Dec 7 2026, \"ok do so\", said on the Sim Manager's proposal of 10, 10, 5 and 5 (the proposal is not his words). Then 11:20 CST Dec 7 2026, \"add those into the table?\".",
+      "date": "2026-12-07",
+      "source_kind": "owner-ruling",
+      "note": "Seconds the fetch step of the mail check at a prompt may run (hooks/mail.py FETCH_BOUND). The four mail rows (remote read, fetch, grep, log) are 10, 10, 5 and 5 and sum to 30 s, so a hung remote holds a prompt for at most 30 s. A bandaid: ls-remote measured 2.3 to 3.9 s against the old 3 s. No error rate is measured."
+    },
+    {
+      "id": "mail-grep-seconds",
+      "value": 5,
+      "unit": "s",
+      "imposer": "owner",
+      "owner_picked": true,
+      "source": "owner, 13:00 CST Dec 7 2026, typed in the Sim Manager's chat: \"approved, land the cache now and then also bump its time limit to 10s for now rather than the arbitrary 3s limit, nothing shd be limited so low for now (bandaid fix) land it now with subagents\". Then 13:30 CST Dec 7 2026, \"ok do so\", said on the Sim Manager's proposal of 10, 10, 5 and 5 (the proposal is not his words). Then 11:20 CST Dec 7 2026, \"add those into the table?\".",
+      "date": "2026-12-07",
+      "source_kind": "owner-ruling",
+      "note": "Seconds the grep step of the mail check at a prompt may run (hooks/mail.py GREP_BOUND). The four mail rows (remote read, fetch, grep, log) are 10, 10, 5 and 5 and sum to 30 s, so a hung remote holds a prompt for at most 30 s. A bandaid: ls-remote measured 2.3 to 3.9 s against the old 3 s. No error rate is measured."
+    },
+    {
+      "id": "mail-log-seconds",
+      "value": 5,
+      "unit": "s",
+      "imposer": "owner",
+      "owner_picked": true,
+      "source": "owner, 13:00 CST Dec 7 2026, typed in the Sim Manager's chat: \"approved, land the cache now and then also bump its time limit to 10s for now rather than the arbitrary 3s limit, nothing shd be limited so low for now (bandaid fix) land it now with subagents\". Then 13:30 CST Dec 7 2026, \"ok do so\", said on the Sim Manager's proposal of 10, 10, 5 and 5 (the proposal is not his words). Then 11:20 CST Dec 7 2026, \"add those into the table?\".",
+      "date": "2026-12-07",
+      "source_kind": "owner-ruling",
+      "note": "Seconds the log step of the mail check at a prompt may run (hooks/mail.py LOG_BOUND). The four mail rows (remote read, fetch, grep, log) are 10, 10, 5 and 5 and sum to 30 s, so a hung remote holds a prompt for at most 30 s. A bandaid: ls-remote measured 2.3 to 3.9 s against the old 3 s. No error rate is measured."
+    },
+    {
+      "id": "mail-remote-seconds",
+      "value": 10,
+      "unit": "s",
+      "imposer": "owner",
+      "owner_picked": true,
+      "source": "owner, 13:00 CST Dec 7 2026, typed in the Sim Manager's chat: \"approved, land the cache now and then also bump its time limit to 10s for now rather than the arbitrary 3s limit, nothing shd be limited so low for now (bandaid fix) land it now with subagents\". Then 13:30 CST Dec 7 2026, \"ok do so\", said on the Sim Manager's proposal of 10, 10, 5 and 5 (the proposal is not his words). Then 11:20 CST Dec 7 2026, \"add those into the table?\".",
+      "date": "2026-12-07",
+      "source_kind": "owner-ruling",
+      "note": "Seconds the remote read (ls-remote) of the mail check at a prompt may run (hooks/mail.py REMOTE_BOUND). The four mail rows (remote read, fetch, grep, log) are 10, 10, 5 and 5 and sum to 30 s, so a hung remote holds a prompt for at most 30 s. A bandaid: ls-remote measured 2.3 to 3.9 s against the old 3 s. No error rate is measured."
     },
     {
       "id": "prompt-cache-ttl",

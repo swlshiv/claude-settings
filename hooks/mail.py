@@ -25,11 +25,14 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import _nowindow  # noqa: E402  the one home of a no-window child start
+import limits  # noqa: E402  the one home of the limit rows
 
 REF = "refs/heads/mail"
-# The git bounds of one moved turn start, in seconds. They sum to 30: each step may run its full bound. Bandaid: the owner
-# picked these (13:00 and 13:30 CST Dec 7, 2026) after ls-remote measured 2.3-3.9 s against the old 3 s; no error rate is measured.
-REMOTE_BOUND, FETCH_BOUND, GREP_BOUND, LOG_BOUND = 10, 10, 5, 5
+# The git bounds of one moved turn start, in seconds, read from the owner's rows mail-remote-seconds, mail-fetch-seconds,
+# mail-grep-seconds and mail-log-seconds. Each step may run its full bound, so the four sum to the longest a hung remote can
+# hold a prompt. A bandaid: ls-remote measured above the old 3 s, and no error rate is measured.
+REMOTE_BOUND, FETCH_BOUND, GREP_BOUND, LOG_BOUND = (
+    limits.limit(row) for row in ("mail-remote-seconds", "mail-fetch-seconds", "mail-grep-seconds", "mail-log-seconds"))
 TRANSFER_BOUND = 30  # every git call of bin/mail send, read, take and wait, and the grep and log of open_messages for read and wait: no prompt waits on them. The turn start passes GREP_BOUND and LOG_BOUND
 LOG_LIMIT = "200"  # commits the age lookup may walk
 HEADER = re.compile(r"^Msg (\S+) from (\S+) to (\S+) kind (\S+) re (\S+) try (\d+)")
