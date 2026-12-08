@@ -2,11 +2,11 @@
   "repo": "swlshiv/claude-settings",
   "phase": "now",
   "blockedBy": [],
-  "status": "doing",
-  "updatedAt": "2026-12-07T11:13:51-06:00",
+  "status": "done",
+  "updatedAt": "2026-12-07T18:52:57-06:00",
   "id": "lucidity-page-slice-2",
   "title": "Waiting page: show unplaced items, the placing line, and a Step and Repo filter",
   "why": "The owner cannot tell which items triage has placed, and the older sort controls do not narrow by step or repo.",
   "source": "Lane lucidity message to triage, 02:58 CST Dec 7, and PR 4494",
-  "note": "PR 4494 merged as 72849ccfe at 10:52 CST Dec 7, built by lane lucidity; triage republished the live waiting page on that code the same day. Slice 2 of decision lucidity-design: an item with no rank and reason shows as not placed, the page says when the list was placed, and a Step and Repo filter replaces the older sort controls. Kept open on purpose: page item 1054 is not picked yet (filter bar and arrived-since-placed line stay until reload, as built, or hide at once with a scroll correction). A pick against the built form reopens the work; a pick for it closes this step. Slices 3 and 4 follow."
+  "note": "PR 4494 merged as 72849ccfe at 10:52 CST Dec 7, built by lane lucidity; triage republished the live waiting page on that code the same day. Slice 2 of decision lucidity-design: an item with no rank and reason shows as not placed, the page says when the list was placed, and a Step and Repo filter replaces the older sort controls. Kept open on purpose: page item 1054 is not picked yet (filter bar and arrived-since-placed line stay until reload, as built, or hide at once with a scroll correction). A pick against the built form reopens the work; a pick for it closes this step. Slices 3 and 4 follow. Closed 18:5x CST Dec 7 on lane:lucidity's word (local_0a80cf52-6db9-4c4b-a7e3-870470edd3e5) that slices 2 to 4 are done; read by triage from the REST API: PR 4494 (slice 2), PR 4509 (slice 3, merged 810a2000f at 18:44 CST) and PR 4502 (slice 4, merged 78f153df7 at 18:49 CST) are merged. Page item 1054 closed on option A (ruling own-1054-a-filter-bar-until-reload). Slice 5 waits on step group-plans-to-record-branch."
 }

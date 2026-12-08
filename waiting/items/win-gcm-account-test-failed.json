@@ -1,0 +1,60 @@
+{
+  "added": "2026-12-07T18:53:40-06:00",
+  "context": "Goal: a git call from a hook on Windows either works or fails quietly, and never opens a sign-in window.\nProblem (rule): the Windows consultant's test shows that naming shivinate7 made git fail where it worked before, and the next move changes how git behaves on your PC, so the pick is yours.\nBased on (measured): the Windows consultant at 18:15 to 18:16 CST Dec 7, relayed: from a shell with prompts off, plain git worked (0.9 s), naming shivinate7 failed with exit 128 ('could not read Password'), and the gh helper worked (0.7 s); 2 runs each, one machine, one shell.\nBased on (measured): that shell did not reproduce the hook's own exit 128, so the test shows the naming breaks a call, not that it would have fixed the hooks.\nBased on (ruling): your 18:13 CST Dec 7 note that all hooks belong to shivinate7, may be stale: it assumed naming the account would end the failure, and the test did not support that.\nDeparts from: main \u2014 hooks on Windows call git with the manager on, and only the mail check uses the gh helper \u2014 option b moves every hook git call to the gh helper, option a adds a hook-start test before any change, and option c drops the account naming.\nWaiting on: nothing stopped; the Windows consultant acts next and rolls out nothing until you pick.",
+  "home": "step win-gcm-prompt-in-hooks",
+  "kind": "decision",
+  "n": 1062,
+  "options": [
+    {
+      "gain": "The pick rests on the hooks' own failure, not a shell that does not fail.",
+      "how": "The Windows consultant reruns plain, named-account and gh-helper calls the way a hook runs them (manager prompts on), and reports which fail.",
+      "id": "test-from-hook-start",
+      "key": "a",
+      "label": "First run the same three calls from a hook-like start, then decide",
+      "lose": "One more round before anything changes; the failure stays until then."
+    },
+    {
+      "gain": "It worked in the test and in the merged mail check; no window can open.",
+      "how": "Hook git calls run with the manager off and the gh login as their credential helper.",
+      "id": "gh-helper-for-hooks",
+      "key": "b",
+      "label": "Make every Windows hook git call use the gh helper, as the mail check does",
+      "lose": "Hooks depend on the gh login being valid; the hook-start failure is still not reproduced."
+    },
+    {
+      "gain": "No change to the PC's git setup.",
+      "how": "Only the mail check uses the gh helper; every other hook call keeps the manager.",
+      "id": "leave-as-is",
+      "key": "c",
+      "label": "Drop the account naming and leave hooks as they are",
+      "lose": "The exit 128 in hook runs stays."
+    }
+  ],
+  "owner": "ac076a47-3c5d-4d70-90a5-af23e78b68c9",
+  "rank": 3,
+  "rankWhy": "Your last pick did not hold in the test; the Windows lane rolls out nothing until you say.",
+  "recommended": "a",
+  "ref": "Windows consultant, relayed (test run 18:15 to 18:16 CST Dec 7)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Windows git: account test failed",
+  "shown": [
+    {
+      "id": "test-from-hook-start",
+      "key": "a",
+      "label": "First run the same three calls from a hook-like start, then decide"
+    },
+    {
+      "id": "gh-helper-for-hooks",
+      "key": "b",
+      "label": "Make every Windows hook git call use the gh helper, as the mail check does"
+    },
+    {
+      "id": "leave-as-is",
+      "key": "c",
+      "label": "Drop the account naming and leave hooks as they are"
+    }
+  ],
+  "status": "open",
+  "title": "The Windows test of naming shivinate7 for hooks failed: test from a hook start first, switch hooks to the gh helper, or leave it?",
+  "why": "It is the Windows consultant's suggestion and the only read that tests the hooks' own failure."
+}

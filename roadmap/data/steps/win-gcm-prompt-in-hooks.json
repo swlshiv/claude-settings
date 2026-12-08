@@ -2,11 +2,11 @@
   "repo": "swlshiv/claude-settings",
   "phase": "next",
   "blockedBy": [],
-  "status": "ready",
-  "updatedAt": "2026-12-07T18:13:50-06:00",
+  "status": "todo",
+  "updatedAt": "2026-12-07T18:52:57-06:00",
   "id": "win-gcm-prompt-in-hooks",
   "title": "Git Credential Manager tries to open a sign-in window inside Windows hooks and fails: name the account, disable it for hooks, or skip it per check",
   "why": "Each git call from a hook on Windows tries a sign-in window and fails in 0.7 s with exit 128.",
   "source": "Windows Sim Manager mail 4a25dd3f2989, 13:38 CST Dec 7 (measured 13:34 CST)",
-  "note": "Owner, page answer 18:13 CST Dec 7 (ruling own-1059-name-shivinate7-for-hooks): all hooks belong to shivinate7, so name that account for hooks. Triage's reading: git config credential.username = shivinate7 for hook git calls on Windows, manager left on; he chose none of the listed options, so the reading is unconfirmed. Windows lane: first test that naming the account ends the exit-128 failure (the account-picker cause is unchecked, an inference), then roll it out; if it does not end it, bring the result back to triage. Facts (Windows Sim Manager, measured 14:29 CST Dec 7 by `git credential-manager github list`): GCM holds three stored GitHub accounts; it is set only in Git for Windows' system gitconfig; hook calls failed in 0.7 s with exit 128. PR 4508 skips GCM for the mail check only and stays."
+  "note": "Owner, page answer 18:13 CST Dec 7 (ruling own-1059-name-shivinate7-for-hooks): all hooks belong to shivinate7, so name that account for hooks (triage's reading: credential.username = shivinate7, manager on). Windows consultant's test, mail e5e903bac71f, measured 18:15-18:16 CST, headless, `git ls-remote` on the mailbox repo, 2 runs each, one machine, one shell: baseline rc 0 (did NOT reproduce the hook's exit 128); `-c credential.username=shivinate7` rc 128 'could not read Password'; gh helper (what PR 4508 does) rc 0. So naming the account failed here, and the hook's own failure is not reproduced; the hook's environment was not the one tested. Nothing is rolled out. Next, not started: run the same three calls from a hook-like start (hook wrapper environment, GCM_INTERACTIVE unset). The owner is told (page item 1062). PR 4508 stays merged (a5ed1ddf6f)."
 }
