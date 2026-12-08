@@ -24,7 +24,7 @@
     }
   ],
   "owner": "ac076a47-3c5d-4d70-90a5-af23e78b68c9",
-  "rank": 5,
+  "rank": 2,
   "rankWhy": "One draft pull request waits on it, and it clears ten old pull requests at once.",
   "recommended": "a",
   "ref": "Messaging lane, relayed; the ten are PRs 1805, 1849, 3328, 2010, 2428, 3206, 3197, 3215, 4130 and 3635",

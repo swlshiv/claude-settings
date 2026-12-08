@@ -32,7 +32,7 @@
     }
   ],
   "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
-  "rank": 2,
+  "rank": 6,
   "rankWhy": "The tagging run waits on the tagging questions; start here.",
   "recommended": "c",
   "ref": "step ledger-tag-prs-haiku-sets-of-100; decision pr-ledger; items 1005, 1018, 1019, 1026",

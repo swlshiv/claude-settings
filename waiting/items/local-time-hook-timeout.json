@@ -23,7 +23,8 @@
     }
   ],
   "owner": "ac076a47-3c5d-4d70-90a5-af23e78b68c9",
-  "rank": 1,
+  "rank": 12,
+  "rankWhy": "Nothing is stopped; the Windows change ships with 60 s meanwhile and a one-line change follows if you pick 600 s.",
   "recommended": "a",
   "ref": "Windows Sim Manager, relayed (question 122 in its chat)",
   "repo": "swlshiv/claude-settings",

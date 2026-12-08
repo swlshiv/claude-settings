@@ -23,7 +23,7 @@
     }
   ],
   "owner": "ac076a47-3c5d-4d70-90a5-af23e78b68c9",
-  "rank": 29,
+  "rank": 18,
   "rankWhy": "Part 1 is built either way; this only sets whether an agent can ever write the cap.",
   "recommended": "a",
   "ref": "Lane agent-spawn-prompts, relayed",

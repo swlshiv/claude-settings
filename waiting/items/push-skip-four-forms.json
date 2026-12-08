@@ -44,7 +44,7 @@
     }
   ],
   "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
-  "rank": 18,
+  "rank": 26,
   "rankWhy": "Another repo's test work stays parked meanwhile.",
   "recommended": "a",
   "ref": "Replaces item 1006; steps push-skip-main-run and push-skip-needs-constant-job-names",
