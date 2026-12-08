@@ -4,8 +4,8 @@
 
 Verdicts: `delete-dup` (a named keeper carries every term of it), `delete-obsolete` (the problem is fixed or moot on main, with evidence), `keep`, `unsure` (kept), `debt` (flagged, not moved), `unreviewed` (arrived after the reviews).
 
-How a delete was reached: a weaker model (Haiku) proposed it; a second Haiku pass on the owner's word re-checked each part against main; the lane then read twenty of the confirmed deletes itself against main and kept the rest of the set only where two or more parts were checked, or a dup's keeper covered the terms. A keep row from the first reviews was not re-checked. Unsure means keep. Git history holds every deleted line and file.
+How a delete was reached: a weaker model (Haiku) proposed it; a second Haiku pass re-checked each part against main; then a separate reviewer read a set of the confirmed deletes (every dup, every old-file line citing a PR, and a random set) against main, and each failure was kept. A delete the reviewer did not read is held: its row says so. A keep row from the first reviews was not re-checked. Unsure means keep. Git history holds every deleted line and file.
 
-Not deleted on purpose: two sighting lines of the lease-push debt (`classifier-refuses-lease-push, third` and `, fourth`), and seven batches whose re-check output was missing.
+Not deleted on purpose: two sighting lines of the lease-push debt (`classifier-refuses-lease-push, third` and `, fourth`), the deletes the reviewer failed, the deletes it did not read, one note whose slug a decision still cites, and seven batches whose re-check output was missing.
 
 Source of the proposals: branch `archive/notes-sweep-out` (Windows run, Dec 7).
