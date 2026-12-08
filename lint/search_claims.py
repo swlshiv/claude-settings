@@ -522,20 +522,21 @@ def _item_searches(command, text):
     printed = ITEM_LAST_RE.findall(text)
     if not calls or len(calls) != len(printed):
         return []
-    # The sources lines of the --prior-work calls pair with those calls in order; a count that does not pair proves nothing.
-    sources = SOURCES_RE.findall(text)
-    prior_calls = [call for call in calls if call and call[1]]
-    paired = len(sources) == len(prior_calls)
+    # Each --prior-work call pairs with the last sources line printed before its last line (the run prints it first and again
+    # before the last line, so a `tail -N` keeps one); a call with none proves nothing.
+    sources, at = [], 0
+    for last in ITEM_LAST_RE.finditer(text):
+        seen = SOURCES_RE.findall(text, at, last.start())
+        sources.append(seen[-1] if seen else None)
+        at = last.end()
     unknown = tuple(m.group("label").strip() for m in UNKNOWN_RE.finditer(text))
-    found, nth = [], 0
-    for call, (count, stores, _) in zip(calls, printed):
-        if call and call[1]:
-            nth += 1
+    found = []
+    for call, (count, stores, _), source in zip(calls, printed, sources):
         if not call or not call[0]:
             continue
         words, prior = call
         labels = tuple(w.strip() for w in stores.split(", "))
-        run = {"sources": (int(sources[nth - 1][0]), int(sources[nth - 1][1])), "unknown": unknown} if prior and paired else {}
+        run = {"sources": (int(source[0]), int(source[1])), "unknown": unknown} if prior and source else {}
         found.append(Search(words_of(" ".join(words)), _names_sheet(labels), False, False,
                             roots_of(words_of(" ".join(words), True)), int(count) == 0, labels, **run))
     return found
@@ -1297,8 +1298,8 @@ def main(argv):
 
 def _print_prior(words, repo, stores, covered, failed, shown, total):
     """Print a --prior-work run: `sources searched: N/N` first, then each `unreadable:` and `unknown:` line, then up to
-    PRIOR_HITS_MAX hit lines and `... N more`, then the last line. The sources line comes first so a reader that cuts a long
-    output from either end keeps it."""
+    PRIOR_HITS_MAX hit lines and `... N more`, then the sources line again, then the last line. The sources line comes first
+    and again just before the last line, so a reader that cuts a long output from the top (`tail -N`) or the bottom keeps it."""
     others = prior_sources(words, repo)
     gaps = [(s.label, "a file of it could not be read") for s in stores if s.path in {st.path for st, _ in failed}]
     gaps += [(o.label, o.why) for o in others if o.why]
@@ -1307,7 +1308,8 @@ def _print_prior(words, repo, stores, covered, failed, shown, total):
         hits += other.hits
         total += other.total
     count = len(stores) + len(others)
-    print("sources searched: %d/%d" % (count - len(gaps), count))
+    sources_line = "sources searched: %d/%d" % (count - len(gaps), count)
+    print(sources_line)
     for _, path in failed:
         print("unreadable: %s" % path)
     for label, why in gaps:
@@ -1317,5 +1319,6 @@ def _print_prior(words, repo, stores, covered, failed, shown, total):
     if total > min(len(hits), PRIOR_HITS_MAX):
         print("... %d more" % (total - min(len(hits), PRIOR_HITS_MAX)))
     labels = [s.label for s in covered] + [o.label for o in others if not o.why]
+    print(sources_line)
     print("%d hits in %s for %s" % (total, ", ".join(labels), " ".join(words)))
     return 0
