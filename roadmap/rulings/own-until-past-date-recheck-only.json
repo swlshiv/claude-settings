@@ -1,0 +1,11 @@
+{
+  "id": "own-until-past-date-recheck-only",
+  "at": "2026-12-07T18:58:25-06:00",
+  "title": "A past Until date on a note means re-check, not delete",
+  "ruling": "Owner, typed in the notes-sweep-b lane's chat (session local_01f9338a-c357-49d7-8be9-1c00f9c784bd) at 18:57 CST Dec 7 2026, relayed by that lane to lane:backlog-health, which relayed it to triage (second-hand relay): 'agreed', answering the lane's recommendation that a past `Until:` date on a note or old-file line means re-check, not delete. A past Until date deletes nothing on its own. Scope: the 1,440 lines of docs/debts/notes.md (for example 'Fix: none, rare and harmless. Until: Nov 19-26 2026') and the 11 note files that hold the marker; docs/notes/README.md and decision notes-merge-union only say a note 'may hold' the marker. The 30-day Seen expiry (SEEN_EXPIRY_DAYS) is untouched. A session that wants a past-Until note gone needs its own proof, as for any delete. Suggested home: a line in docs/notes/README.md plus this ruling. Home: step until-past-date-means-recheck.",
+  "quote": "\"agreed\"",
+  "source": "Owner, 18:57 CST Dec 7, typed in the notes-sweep-b lane's chat; relayed by that lane, then by lane:backlog-health (local_efd14eb2-ce68-4dc3-aab2-3cc8a831d149).",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "until-past-date-means-recheck"
+}

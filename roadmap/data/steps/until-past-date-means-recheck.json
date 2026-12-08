@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-07T18:58:25-06:00",
+  "id": "until-past-date-means-recheck",
+  "title": "docs/notes/README.md says a past Until date on a note means re-check, not delete",
+  "why": "Notes and old-file lines carry an Until date; without a stated meaning, a sweep may delete a note only because its date passed.",
+  "source": "Owner 'agreed' 18:57 CST Dec 7 (relayed by lane:backlog-health)",
+  "note": "Not started; no builder. Ruling own-until-past-date-recheck-only (owner 'agreed', 18:57 CST Dec 7, relayed twice): a past `Until:` date on a note or old-file line means re-check, not delete; a past Until date deletes nothing on its own; the 30-day Seen expiry (SEEN_EXPIRY_DAYS) stays; a session that wants a past-Until note gone needs its own proof, as for any delete. Build (a record-writer's job, docs only): one line in docs/notes/README.md saying this, citing the ruling; decision notes-merge-union says only that a note 'may hold' the marker, so check whether it needs the same line. Scope read by lane:backlog-health: 1,440 lines of docs/debts/notes.md and 11 note files hold the marker; unchecked by triage."
+}
