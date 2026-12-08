@@ -115,12 +115,12 @@ Stop: stall_watch.py --stop
   `CI red` line keeps it open and voids the check-ins before it. A later send_later, create_trigger,
   CronCreate or ScheduleWakeup call covers it, unless its tool_result has is_error true. An open wait with no check-in prints
   {"decision": "block", "reason": ...} naming the PR (the systemMessage of any stale job rides in the same
-  line). Rule git-ci-wait-checks-in. The block names every tool in CI_CHECKIN_TOOLS (CI_REMEDY is built from it).
-  A desktop session's block (CI_REMEDY_DESKTOP) names Auto-fix first, then the one green check-in.
-  A desktop session (records with "entrypoint": "claude-desktop") whose app has Auto-fix on for the waited PR still
-  gets the block, for the green check-in (create_trigger): Auto-fix wakes on failures, conflicts and comments, and green
-  comes from that check-in (owner, 00:36 CST Dec 8, 2026, option a). Its reason says Auto-fix covers red
-  (CI_REMEDY_DESKTOP_WATCHED). Auto-fix is on by a non-error mcp__ccd_pr__set_monitor whose input turns auto_fix on for that PR, or a non-error
+  line). Rule git-ci-wait-checks-in. The block names every tool in CI_CHECKIN_TOOLS (CI_REMEDY is built from it),
+  except a desktop session's: CI_REMEDY_DESKTOP names Auto-fix first, then create_trigger as the one green check-in.
+  A desktop session (records with "entrypoint": "claude-desktop") whose app has Auto-fix on for the waited PR gets the
+  block too, for the green check-in: Auto-fix wakes on failures, conflicts and comments, and green comes from that
+  check-in (owner, 00:36 CST Dec 8, 2026, option a). Its reason says Auto-fix covers red (CI_REMEDY_DESKTOP_WATCHED).
+  Auto-fix is on by a non-error mcp__ccd_pr__set_monitor whose input turns auto_fix on for that PR, or a non-error
   mcp__ccd_pr__get_status that reports it bound with monitor.auto_fix on, the last such call of the PR winning
   (a get_status that reports nothing bound clears them all). The PR is its repo and its number. bind_pr alone,
   auto_fix off, an errored call and another PR (or the same number in another repo) change nothing; a wait that
@@ -1728,7 +1728,7 @@ def scan_ci_wait(transcript):
     A red verdict keeps it open and voids the check-ins before it. A check-in after the anchor
     covers it, unless its result was an error. A ready call that a PreToolUse hook refused
     never marked anything: it opens no wait and leaves the wait it found. One streamed read, records in file order.
-    A wait whose PR the desktop app has on Auto-fix (app_watches) is still a wait with no check-in: Auto-fix wakes the
+    A wait whose PR the desktop app has on Auto-fix (app_watches) is a wait with no check-in: Auto-fix wakes the
     session on red, conflicts and comments, not on green.
 
     A merge that took effect in the current turn (since the last user prompt) hands the check-ins its wait held to
