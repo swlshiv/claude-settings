@@ -13,7 +13,9 @@ FAMILY = "owner-judge"   # the family the cases after this section have always r
 # The lane reading is the guard's own (shared_names.is_lane_create_session), so the default follows the guard exactly.
 from shared_names import LANE_GRANT_MARKER, is_lane_create_session  # noqa: E402  the one reading of the lane tag and the Grant line
 from guard import SPAWN_TOOLS, role_key  # noqa: E402  the guard's own spawn tools and role reader
-from guard_core import PRIOR_WORK_EXEMPT_ROLES  # noqa: E402  the one home of the roles that make nothing and name no prior work
+from guard_core import PRIOR_WORK_EXEMPT_ROLES, SHELL_TOOLS, split_segments, strip_heredoc_bodies  # noqa: E402  the one home of the roles that make nothing and name no prior work, and the shell tools and the heredoc and segment splits the brake reads
+from guard_load_brake import RUNNING_AGENT_TOOLS, cpu_full_limit, cpu_limit  # noqa: E402  the brake's own agent and shell tools, and its CPU rows (one per platform, none on Linux)
+from guard_stream import cpu_heavy_hit  # noqa: E402  the one reader of a heavy shell command (cpu_shell_hit reads the same)
 from guard_merge import BRIEF_TOOL, PRIOR_WORK_LINE, _BRIEF_MARKER_LINE  # noqa: E402  the guard's own lane brief tool, lane brief line and marker word
 from probe import crash_reason  # noqa: E402  the one reader of a guard-crash row, whichever writer logged it (hooks/probe.py)
 import shutil  # noqa: E402
@@ -165,6 +167,26 @@ def backed_transcript(path, brief):
     return backed
 
 
+def _reads_the_cpu(case):
+    """True when the brake may read the CPU on this call, so it runs under the neutral reading. A start call (LB_TOOLS) and a
+    case that names its own reading (`load`) always do. A platform with no CPU row (Linux and Windows have none) judges no
+    CPU, so nothing else does there. On a row platform the reads are the brake's own: a heavy shell command (cpu_shell_hit),
+    and a running agent's or a lane's shell and write at CPU Full (running_agent_hit, lane_session_hit). A lane is named
+    by the remote session id the case's env sets; decide() drops the runner's own id."""
+    tool = case.get("tool")
+    if case.get("load") is not None or tool in dict(LB_TOOLS).values():
+        return True
+    if cpu_limit() is None and cpu_full_limit() is None:
+        return False
+    lane = (case.get("env") or {}).get("CLAUDE_CODE_REMOTE_SESSION_ID")
+    if tool in RUNNING_AGENT_TOOLS and (case.get("agent_id") or lane):
+        return True
+    if tool in SHELL_TOOLS:
+        command = (case.get("tool_input") or {}).get("command")
+        return isinstance(command, str) and bool(cpu_heavy_hit(split_segments(strip_heredoc_bodies(command))))
+    return False
+
+
 def decide(case):
     """Return (decision, reason) for one case."""
     materialize_for(case)
@@ -231,11 +253,10 @@ def decide(case):
         env["PATH"] = case["env_path"]
     guard_file = case.get("guard") or GUARD
     command = guard_start(guard_file)
-    if case.get("tool") in dict(LB_TOOLS).values():
-        # A start call makes the guard read the machine's load. A case about another rule must
-        # not meet this host's load, or a busy host turns it red (the load brake refuses a
-        # background lane). The lane call runs in the load-brake probe with a neutral reading, unless
-        # the case names one (`load`). Only the load-brake family sets a busy or full reading.
+    if case.get("raw") is None and _reads_the_cpu(case):
+        # A call the brake may judge by the CPU runs in the load-brake probe with a neutral reading (CPU normal: no CPU key),
+        # unless the case names its own (`load`), so a busy host cannot turn another rule's case red. Every other call starts
+        # the guard as settings.json does: the launcher's loader cache is what those calls test (hooks/test_guard_beat.py).
         command = [sys.executable, "-c", LB_PROBE, guard_file, os.devnull,
                    json.dumps({"mode": "judge", "reading": case.get("load") or LB_NORMAL})]
     # A crash row this run appended to its config's guard.log is a failure, unless the case declares one (`crash=True`).

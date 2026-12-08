@@ -16,7 +16,10 @@ It also runs lint/check_comment_narration.py (rule building-comments-say-why) on
 since --base, minus the exclude folders. It reads the lint/ and hooks/ folders of the repo the action is pinned to,
 which GitHub fetches whole at the pinned sha.
 --list-lines (off by default; decision source-prose-lint-ships-dark) also runs lint/check_list_lines.py on the Python and shell
-lists the change adds an item to, against --base, minus the exclude folders. The action.yml has no input for it yet."""
+lists the change adds an item to, against --base, minus the exclude folders. The action.yml has no input for it yet.
+The .code-check.json key "scope_before_subject": true (off by default) runs the P7 check (decision test-practices P7) on the
+JS/TS test lines the change adds: an `if` or `for` that probes whether the subject is there (count, isVisible, querySelector) and
+holds the only assert is a row `<path>:<line>: scope-before-subject: ...`. `// scope-ok: <reason>` on the line keeps it."""
 import argparse, json, os, re, shutil, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -91,6 +94,210 @@ def list_lines_check(root, base, exclude):
         return hits
     err = (p.stderr.strip().splitlines() or ["exit %d" % p.returncode])[-1]
     return hits + ["list-lines check could not run: %s" % err]
+
+
+SCOPE_KEY = "scope_before_subject"
+SCOPE_MARK = re.compile(r"//\s*scope-ok:\s*\S")
+SCOPE_PROBE = re.compile(r"\.(?:count|all)\s*\(\s*\)|\.(?:isVisible|isHidden)\s*\(|(?<![\w$])querySelector\s*\(")
+SCOPE_ABSENT_COUNT = re.compile(r"\.count\s*\(\s*\)\s*\)?\s*(?:(?:===?|<=)\s*0(?![\w.])|<\s*1(?![\w.]))")
+SCOPE_CONTROL = {"if", "for", "while", "switch", "catch", "with"}
+SCOPE_RETURN = re.compile(r"\{?\s*return\b[^;{}]*;?\s*\}?\Z")
+SCOPE_WORD = re.compile(r"[A-Za-z_$][\w$]*")
+SCOPE_EXIT = re.compile(r"(?<![\w$.])(?:return|throw)\b[^;{}]*;?\s*\}?\Z")
+SCOPE_RECEIVER = re.compile(r"([A-Za-z_$][\w$]*)\s*\.\s*(?:count|all|isVisible|isHidden)\s*\(|"
+                            r"(?<![\w$])querySelector\s*\(\s*([A-Za-z_$][\w$]*)")
+SCOPE_LITERAL = re.compile(r"""\(\s*(['"`])(.+?)\1""")
+
+
+def lint_homes():
+    """(find_time_pinned, check_comment_narration) from the lint/ of the repo this action is pinned to, or None when
+    that copy lacks them. They hold the JS masker and test-path rule, and the added-line reader, so this check has no scanner copy."""
+    lint = os.path.join(HERE, "..", "..", "lint")
+    for p in (os.path.join(lint, "..", "hooks"), lint):
+        if p not in sys.path:
+            sys.path.insert(0, p)
+    try:
+        import find_time_pinned, check_comment_narration
+    except ImportError:
+        return None
+    return find_time_pinned, check_comment_narration
+
+
+def match_close(text, i):
+    """Index of the bracket that closes the one at text[i], or -1. text is masked, so no string or comment holds one."""
+    pairs, stack = {"(": ")", "[": "]", "{": "}"}, []
+    for k in range(i, len(text)):
+        c = text[k]
+        if c in pairs:
+            stack.append(pairs[c])
+        elif c in ")]}":
+            if not stack or stack.pop() != c:
+                return -1
+            if not stack:
+                return k
+    return -1
+
+
+def statement_end(text, i):
+    """Index after the statement that starts at or after text[i]: a block, an if with its else, a loop, or up to `;`."""
+    i = len(text) - len(text[i:].lstrip())
+    if text.startswith("{", i):
+        close = match_close(text, i)
+        return len(text) if close < 0 else close + 1
+    head = SCOPE_WORD.match(text, i)
+    if head and head.group() in ("if", "for", "while"):
+        paren = text.find("(", i)
+        close = match_close(text, paren) if paren >= 0 else -1
+        if close < 0:
+            return len(text)
+        end = statement_end(text, close + 1)
+        rest = text[end:].lstrip()
+        if head.group() == "if" and re.match(r"else(?![\w$])", rest):
+            return statement_end(text, len(text) - len(rest) + 4)
+        return end
+    depth = 0
+    for k in range(i, len(text)):
+        c = text[k]
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+            if depth < 0:
+                return k
+        elif c == ";" and depth == 0:
+            return k + 1
+    return len(text)
+
+
+def enclosing_function(text, at):
+    """(start, end) of the body of the innermost function around text[at], or the whole text."""
+    stack = []
+    for k in range(at):
+        if text[k] == "{":
+            stack.append(k)
+        elif text[k] == "}" and stack:
+            stack.pop()
+    for b in reversed(stack):
+        before = text[:b].rstrip()
+        if before.endswith("=>"):
+            return b + 1, match_close(text, b)
+        if before.endswith(")"):
+            k, depth = len(before) - 1, 0
+            while k >= 0:
+                depth += (before[k] == ")") - (before[k] == "(")
+                if depth == 0:
+                    break
+                k -= 1
+            word = re.search(r"([A-Za-z_$][\w$]*)\s*\Z", before[:k])
+            if not (word and word.group(1) in SCOPE_CONTROL):
+                return b + 1, match_close(text, b)
+    return 0, len(text)
+
+
+def guard_subject(src, header_at, close, header):
+    """(label, pattern) for the subject a guard probes, or ("", None). The selector literal is the subject when the header has
+    one; else the receiver of the probe (`rows` in `rows.count()`), or the variable handed to querySelector. The pattern finds
+    that subject in an assert: the exact quoted selector, or the whole variable name, never a part of a longer name."""
+    arg = SCOPE_LITERAL.search(src, header_at, close)
+    if arg:
+        return arg.group(2), re.compile(r"""(['"`])%s\1""" % re.escape(arg.group(2)))
+    named = SCOPE_RECEIVER.search(src[header_at:close])
+    word = named.group(1) or named.group(2) if named else ""
+    return word, re.compile(r"(?<![\w$])%s(?![\w$])" % re.escape(word)) if word else None
+
+
+def scope_findings(src, added, masker, assert_call):
+    """[(line, why)] for each `if` (an `else if` too) or `for` on an added line that makes an assert depend on the subject
+    being present. The guard is a probe (count, isVisible, isHidden, querySelector, all) in the header. Flagged: the body
+    asserts and nothing on the probe-false path asserts, and no assert earlier in the same function names the guard's
+    subject. The probe-false path is the else branch; with no else it runs on to the code after, which counts only when the
+    body returns or throws (the either/or shape), since an assert after on another subject is no scope assert. An absent
+    form (`=== 0`, `!count`) has its body as the absent path: it is flagged when that body asserts nothing and the present
+    path does (the else branch, or the code after a bare `return`)."""
+    comments = []
+    text = masker(src, comments)
+    starts = [m.end() for m in re.finditer(r"\n", src)]
+    line_of = lambda k: sum(1 for s in starts if s <= k) + 1
+    marked = {line_of(a) for a, b in comments if SCOPE_MARK.match(src, a, b)}
+    out = []
+    for m in re.finditer(r"(?<![\w$.])(if|for)\s*\(", text):
+        line = line_of(m.start())
+        if line not in added or line in marked:
+            continue
+        close = match_close(text, m.end() - 1)
+        header = text[m.end():close] if close > 0 else ""
+        probe = SCOPE_PROBE.search(header)
+        if close < 0 or not probe:
+            continue
+        body_start = close + 1
+        end = statement_end(text, body_start)
+        body = text[body_start:end]
+        else_at = re.match(r"\s*else(?![\w$])", text[end:]) if m.group(1) == "if" else None
+        if else_at:
+            else_end = statement_end(text, end + else_at.end())
+            elsepart, end = text[end + else_at.end():else_end], else_end
+        else:
+            elsepart = None
+        lo, hi = enclosing_function(text, m.start())
+        lead = header.lstrip("( ")
+        parity = (lead.startswith("!") and not lead.startswith("!=")) + bool(SCOPE_ABSENT_COUNT.search(header)) \
+            + bool(re.search(r"\.isHidden\s*\(", header))
+        after = text[end:hi]
+        if m.group(1) == "if" and parity % 2 == 1:
+            if assert_call.search(body):
+                continue
+            if elsepart is None:
+                if not SCOPE_RETURN.match(body.strip()) or not assert_call.search(after):
+                    continue
+            elif not assert_call.search(elsepart):
+                continue
+        else:
+            either_or = m.group(1) == "if" and SCOPE_EXIT.search(body.strip()) and assert_call.search(after)
+            if not assert_call.search(body) or (elsepart and assert_call.search(elsepart)) or either_or:
+                continue
+        key, named = guard_subject(src, m.end(), close, header)
+        if named and any(named.search(src[a.start():match_close(text, a.end() - 1) + 1])
+                         for a in assert_call.finditer(text, lo, m.start()) if match_close(text, a.end() - 1) > 0):
+            continue
+        out.append((line, "the %s tests whether %s is there, so its assert is skipped when it is absent; assert it first "
+                          "(count > 0, mustHave), or mark the line `// scope-ok: <reason>`" % (m.group(1), key or "the subject")))
+    return out
+
+
+def scope_before_subject_check(root, base, exclude):
+    """Failures from the scope-before-subject check (decision test-practices P7: assert the scope before the subject), behind
+    the `scope_before_subject` key of .code-check.json (off by default). It reads the JS and TS test files for an added `if`
+    or `for` whose header probes the subject and whose assert the absent subject skips. An `if` line that ends
+    `// scope-ok: <reason>` is kept. Python and Swift are not read. No base is a skip; a base or file that cannot be read is
+    unknown and fails nothing."""
+    if not base or base == ZERO:
+        print("scope-before-subject check: skipped, no base to diff against")
+        return []
+    homes = lint_homes()
+    if homes is None:
+        print("scope-before-subject check: unknown, lint/ is not in this copy of the action")
+        return []
+    pinned, narration = homes
+    assert_call = re.compile(pinned.JS_ASSERT.pattern + r"|(?<![\w$.])mustHave\s*\(")
+    try:
+        added = narration.added_lines(base, None, tuple(e for e in exclude if e.strip().strip("/")), cwd=root,
+                                      classify=lambda rel: "js" if pinned.kind_of(rel) == "js" else None)
+    except narration.Unread as e:
+        print("scope-before-subject check: unknown, %s" % " ".join(str(e).split()))
+        return []
+    rows = []
+    for rel in sorted(added):
+        try:
+            with open(os.path.join(root, rel), encoding="utf-8") as f:
+                src = f.read()
+        except (OSError, UnicodeDecodeError) as e:
+            print("scope-before-subject check: unknown, %s: %s" % (rel, e))
+            continue
+        rows += ["%s:%d: scope-before-subject: %s" % (rel, n, why)
+                 for n, why in scope_findings(src, added[rel][1], pinned.mask_js, assert_call)]
+    if not rows:
+        print("scope-before-subject check: pass")
+    return rows
 
 
 def load_standard():
@@ -491,6 +698,8 @@ def main(argv):
     failures += comment_check(root, args.base, cfg.get("exclude", []))
     if args.list_lines:
         failures += list_lines_check(root, args.base, cfg.get("exclude", []))
+    if cfg.get(SCOPE_KEY):
+        failures += scope_before_subject_check(root, args.base, cfg.get("exclude", []))
     return report(failures)
 
 

@@ -1,0 +1,1 @@
+- cpu-heavy-list-gaps: the CPU brake's heavy-command reader misses `stdbuf`, `gtimeout`, `caffeinate`, `arch`, `xcrun swift test` and `bundle exec rspec` forms, and counts `pytest --collect-only` as heavy at Busy (`hooks/guard_stream.py`). Seen: 2026-12-07 x1
