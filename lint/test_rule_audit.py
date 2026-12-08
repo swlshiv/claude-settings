@@ -774,6 +774,23 @@ class CitationTests(unittest.TestCase):
             ("lb_add's %-label, cited without its prefix",
              lb_add + 'for cmd in ("swift test",):\n    lb_add("foreground %r at 5.1 per CPU: refused" % cmd, "ls")\n',
              "foreground 'swift test' at 5.1 per CPU: refused", ast.BinOp),
+            # Rendered text may hold a % and a letter, as `94% ignored` does; the cite still names its case.
+            ("a %s loop value renders '12% free'",
+             'for n in ("12% free",):\n    add("case %s is refused" % n, "ls", "refuse")\n',
+             "case 12% free is refused", ast.BinOp),
+            ("a %s loop value renders '100%'",
+             'for n in ("100%",):\n    add("case %s is refused" % n, "ls", "refuse")\n',
+             "case 100% is refused", ast.BinOp),
+            ("a %s loop value renders '91% of 926 GB'",
+             'for n in ("91% of 926 GB",):\n    add("case %s" % n, "ls", "refuse")\n',
+             "case 91% of 926 GB", ast.BinOp),
+            ("a template holding 91.7%% renders '91.7% idle'",
+             'for cmd in ("swift test",):\n    add("case 91.7%% idle is refused" % (), cmd, "refuse")\n',
+             "case 91.7% idle is refused", ast.BinOp),
+            ("a template with a %s and %% renders the disk-and-CPU shape",
+             'for short in ("Agent",):\n    add("%s, memory 70%%, disk 463 of 926 GB free, CPU 94%% ignored, '
+             'run_in_background true: allowed" % short, "ls", "allow")\n',
+             "Agent, memory 70%, disk 463 of 926 GB free, CPU 94% ignored, run_in_background true: allowed", ast.BinOp),
         )
         for label, src, cite, kind in rows:
             with self.subTest(case=label):
@@ -788,10 +805,17 @@ class CitationTests(unittest.TestCase):
         # foreground label. A changed number matches no template, so that cite stays a problem.
         path = "tests/guard/s39497-load-brake.py"
         with open(os.path.join(rule_audit.ROOT, path), encoding="utf-8") as f:
-            self.assertIn("lb_add(", f.read(), "scope: the suite file must register its labels through lb_add")
+            text = f.read()
+        self.assertIn("lb_add(", text, "scope: the suite file must register its labels through lb_add")
+        self.assertIn("memory 70%%, disk 463 of 926 GB free, CPU 94%% ignored, run_in_background true: allowed", text,
+                      "scope: the suite registers the 70% label as this template")
         cites = (
             ("a loop's %r label", "load-brake: foreground 'swift test' at 5.1 per CPU (15 CPUs): refused by load-brake, names compile-queue run"),
             ("an lb_add label with the prefix", "load-brake: probe control: a child process the probe starts is counted"),
+            ("an lb_add label whose rendered text holds '94% ignored', with the prefix",
+             "load-brake: Agent, memory 70%, disk 463 of 926 GB free, CPU 94% ignored, run_in_background true: allowed"),
+            ("the same label without the prefix",
+             "Agent, memory 70%, disk 463 of 926 GB free, CPU 94% ignored, run_in_background true: allowed"),
         )
         for label, name in cites:
             with self.subTest(case=label):
