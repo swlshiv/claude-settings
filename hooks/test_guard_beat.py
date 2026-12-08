@@ -1828,9 +1828,13 @@ class CrashScan(unittest.TestCase):
                         "the refusal that declares its crash failed beside its row")
 
 
+REG_CASES = 3  # the cases the registration-lines section adds under REG_PROOF: one, two, wrong input
+
+
 class RegistrationHygiene(unittest.TestCase):
     """L7: a second case under one name stops the run before any case, and a FAIL line names the case's section line and
-    its input. Controls: distinct names run, and the merge tool's FAIL-line parser still reads the case name alone."""
+    its input. Controls: distinct names run, and the merge tool's FAIL-line parser still reads the case name alone. The
+    count line of its MUTATE_ONLY run (REG_PROOF) says the cases that run, after the name filter."""
 
     @classmethod
     def setUpClass(cls):
@@ -1863,6 +1867,18 @@ class RegistrationHygiene(unittest.TestCase):
         self.assertTrue(lines, "no FAIL line to parse")
         self.assertEqual(merge.failing_line(lines[0])[1], REG_PROOF + " wrong input",
                          "the merge tool reads a different case name from the FAIL line: %s" % lines[0])
+
+    def test_control_a_mutate_only_run_prints_the_cases_its_text_names(self):
+        ran = [line for line in case_lines(self.lines.out) if REG_PROOF in line]
+        self.assertEqual(len(ran), REG_CASES, "the run printed %d case lines for MUTATE_ONLY=%r, want %d"
+                         % (len(ran), REG_PROOF, REG_CASES))
+
+    def test_count_line_says_the_cases_the_run_ran(self):
+        ran = [line for line in case_lines(self.lines.out) if REG_PROOF in line]
+        counts = re.findall(r"(\d+) cases selected to run", self.lines.out)
+        self.assertTrue(counts, "the run printed no 'cases selected to run' count line")
+        self.assertEqual(int(counts[0]), len(ran), "the count line says %s cases selected to run, but MUTATE_ONLY=%r ran %d"
+                         % (counts[0], REG_PROOF, len(ran)))
 
 
 if __name__ == "__main__":
