@@ -3,10 +3,10 @@
   "phase": "next",
   "blockedBy": [],
   "status": "todo",
-  "updatedAt": "2026-12-07T10:55:19-06:00",
+  "updatedAt": "2026-12-07T20:26:15-06:00",
   "id": "guard-test-single-case-selector",
   "title": "hooks/test_guard.py runs one case by name, so a test author can red-run a changed case",
   "why": "Without a single-case run, a guard test author cannot show one changed case red, and the merge family takes 35 minutes or more locally.",
   "source": "Windows Sim Manager mails bb902145212d and df59172d03e4, 10:12 and 10:16 CST Dec 7; owner words 10:15 CST Dec 7 typed in its chat",
-  "note": "Not started; no builder. hooks/test_guard.py has no single-case selector, only GUARD_FAMILY, so a test author cannot red-run one changed case; the merge family (tests/guard/s13406) takes 35+ min locally. Add for example GUARD_CASE=<name substring>. Incident: hats 3b-2 test author a53affe51ca6e0001, branch hats-3b2-lane-branch. Meanwhile family-level red runs are the record (the Windows Sim Manager's pick, not an owner ruling). Placement (the Windows Sim Manager): in the guard-split lane, first after PR 4476 merges, before step guard-split-now. Owner, 10:15 CST Dec 7, typed in the Windows Sim Manager's chat (relayed), on why guard tests cannot run a single case: \"i thought that's the whole point of your guard-split lane? shouldnt these be split out?\" This is his question, not a ruling. Near: step:guard-split-now, step:test-guard-split-per-rule."
+  "note": "Not started; no builder. Correction 20:23 CST Dec 7 (guard-split lane's read of main, relayed by the Windows consultant, not checked by triage): a selector, MUTATE_ONLY, exists and is documented (docs PR 4523, draft, in review); per-case cost remains, so a test author still cannot red-run one changed case cheaply; the merge family (tests/guard/s13406) takes 35+ min locally. Add for example GUARD_CASE=<name substring>. Incident: hats 3b-2 test author a53affe51ca6e0001, branch hats-3b2-lane-branch. Meanwhile family-level red runs are the record (the Windows Sim Manager's pick, not an owner ruling). Placement (the Windows Sim Manager): in the guard-split lane, first after PR 4476 merges, before step guard-split-now. Owner, 10:15 CST Dec 7, typed in the Windows Sim Manager's chat (relayed), on why guard tests cannot run a single case: \"i thought that's the whole point of your guard-split lane? shouldnt these be split out?\" This is his question, not a ruling. Near: step:guard-split-now, step:test-guard-split-per-rule."
 }

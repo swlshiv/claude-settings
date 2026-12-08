@@ -1,0 +1,11 @@
+{
+  "id": "own-1067-a-keep-deny-no-override-lift",
+  "at": "2026-12-07T20:23:53-06:00",
+  "title": "Agent cap write: keep the deny, no override lift (page item 1067)",
+  "ruling": "Option a of page item 1067: an agent's write to the model-cap setting is denied outright, and no typed override lifts it; he writes the cap himself. This does not touch a typed-words spawn of an Opus builder or a Haiku workflow for one spawn: that stays on his typed words (he asked; answered on the item).",
+  "quote": "\"A: Keep the deny, with no override lift\"",
+  "source": "Owner, saved on the waiting page at 20:22 CST Dec 7 (answer agent-cap-write-lift, choice a, after his question on the same item was answered).",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "agent-cap-write-lift"
+}
