@@ -217,6 +217,8 @@ ID_CHAR = r"[\w.-]"  # the characters of a session id, for a reader that finds o
 SESSION_ID = re.compile(ID_CHAR + "{1,128}")  # the id names a file: no separator, no leading dot
 ONCE_RULE, TIMED_RULE = "once-rule", "timed-rule"  # the file kinds of a scoped grant; an older reader does not know them
 REFUSALS = ("deny", "ask")  # the guard.log decisions of a refusal (refuse() records one when no override lifts the act)
+WAITS = ("wait",)  # the decision of a wait's own row (guard_load_brake.wait_for_cpu): read only when a rule is named, never by a plain `override`
+AGENT_SOURCES = ("agent",)  # the payload `source` of words an agent sent: the first-word route grants nothing for them
 LOG_TAIL_MAX = 1 << 18  # bytes of the guard.log tail the refusal read takes
 FUTURE_SLACK = timedelta(seconds=60)  # a log stamp this far ahead of the prompt's clock still counts as recent
 RULE_TOKEN = re.compile(r"[A-Za-z][\w.-]*")  # a word that may name a rule
@@ -328,10 +330,11 @@ def _log_reader():
     return _lint_module("guard_log_report")
 
 
-def _refusal_rows(session_id, at):
-    """(rule, by_agent) of each refusal this session's guard.log holds within ONCE_WINDOW before `at`, newest first, each
-    pair once. `by_agent` is true when the line's seventh field names an agent (guard_core.log_line). Each line is read by
-    guard_log_report.parse_line, the one reader. It reads the log's tail. A log that cannot be read, or a line that is no
+def _refusal_rows(session_id, at, decisions=REFUSALS):
+    """(rule, by_agent) of each row of a decision in `decisions` this session's guard.log holds within ONCE_WINDOW before `at`,
+    newest first, each pair once. The decisions are the refusals' unless a caller adds the wait's. `by_agent` is true when
+    the line's seventh field names an agent (guard_core.log_line). Each line is read by guard_log_report.parse_line, the one
+    reader. It reads the log's tail. A log that cannot be read, or a line that is no
     refusal of this session, adds nothing."""
     path = os.path.join(config_dir(), "guard.log")
     try:
@@ -354,7 +357,7 @@ def _refusal_rows(session_id, at):
     found = []
     for line in reversed(text.split("\n")):
         row = reader.parse_line(line)
-        if row is None or row.session != session_id or row.decision not in REFUSALS:
+        if row is None or row.session != session_id or row.decision not in decisions:
             continue
         pair = (row.rule, bool(row.agent))
         if pair in found:
@@ -378,10 +381,12 @@ def _recent_refusal(session_id, at, rule=None):
     """The rule a typed `override` binds to, or with `rule` that rule as the log spells it, else None. The one home of the
     choice of refusal (owner, "the targeted bypass of the specific blocker im encountering"): with `rule` named, a refusal
     of it by the session or by an agent. With none named, the newest refusal made by the session's own calls, else the
-    newest made by an agent, else None."""
-    rows = _refusal_rows(session_id, at)
+    newest made by an agent, else None. A rule named also binds to the rule's own `wait` row (WAITS), which a lint writes while
+    the CPU holds it: the owner's `override load-brake` is typed in answer to that wait, with no refusal behind it."""
     if rule is not None:
+        rows = _refusal_rows(session_id, at, REFUSALS + WAITS)
         return next((r for r, _ in rows if r.lower() == rule.lower()), None)
+    rows = _refusal_rows(session_id, at)
     return next((r for r, by_agent in rows if not by_agent), rows[0][0] if rows else None)
 
 
@@ -921,7 +926,7 @@ def grant(session_id, prompt, at, defer=True, transcript=None, source=None):
     the plain asks' gates (_owner_ask) refuse a notice, a fired task, an agent's `source`, and in a cloud session the
     seed brief, which its coordinator wrote. Only the line route reads the transcript."""
     typed = _typed(prompt)
-    got = _grant_first_word(session_id, typed, at, defer)
+    got = _grant_first_word(session_id, typed, at, defer, source)
     if got is None:
         got = _grant_end_word(session_id, typed)
         if got is not None:
@@ -938,14 +943,15 @@ def grant(session_id, prompt, at, defer=True, transcript=None, source=None):
     return got
 
 
-def _grant_first_word(session_id, prompt, at, defer=True):
-    """Write, replace or remove the session's override for one owner prompt. Returns (kind, until) for a
+def _grant_first_word(session_id, prompt, at, defer=True, source=None):
+    """Write, replace or remove the session's override for one owner prompt. An agent's `source` (AGENT_SOURCES) grants nothing:
+    the words are the agent's, and this route reads no other gate. Returns (kind, until) for a
     new override, ("off", None) when `override off` removed one, else None: the prompt is not a word. With `defer`, a
     first word `override` whose rest is no whole keyword form and holds a length returns None too, so the plain ask (grant_override_ask) judges it; grant_override_ask calls again
     with `defer` False for main's result."""
     said = PROMPT.match(prompt) if isinstance(prompt, str) else None
     path = _path(session_id)
-    if not said or path is None:
+    if not said or path is None or source in AGENT_SOURCES:
         return None
     reason = " ".join(said.group(1).split())  # one log line: newlines and tabs fold to spaces
     word = WORD.fullmatch(reason)
@@ -1028,10 +1034,10 @@ def grant_override_ask(session_id, prompt, at, judge=None, transcript=None, sour
     keyword = first is not None
     form = _scoped_form(" ".join(first.group(1).split())) if first else None
     if form and form[3]:  # a hyphenated id grant() did not grant is no plain ask: no judge may widen it to a blanket grant
-        return _grant_first_word(session_id, prompt, at, defer=False)
+        return _grant_first_word(session_id, prompt, at, defer=False, source=source)
 
     def main():
-        return _grant_first_word(session_id, prompt, at, defer=False) if keyword else None
+        return _grant_first_word(session_id, prompt, at, defer=False, source=source) if keyword else None
 
     try:  # a gate that raises (a transcript read, an import) leaves main's result standing
         gated = _owner_ask(prompt, source, transcript, _override_wanted)
@@ -1166,14 +1172,31 @@ def _sweep_claims(folder):
 
 
 def _claim(path, raw):
-    """True for the one call that creates this override's claim marker, else False."""
+    """True for the one call that creates this override's claim marker, else False. The marker holds the pid of the process that
+    made it (_spent_by_parent reads it); a marker an older grant left empty still claims."""
     marker = "%s.%s.claim" % (path, hashlib.sha256(raw).hexdigest()[:32])
     try:
-        os.close(os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+        fd = os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
     except OSError:
         return False  # another call claimed it first, or the marker cannot be made: no override
+    try:
+        os.write(fd, str(os.getpid()).encode("ascii"))
+    except OSError:
+        pass  # the claim stands with no pid: the spender's own children lift nothing
+    finally:
+        os.close(fd)
     _claimed_here.add(marker)
     return True
+
+
+def _spent_by_parent(path, raw, parent):
+    """True when this override's claim marker names the pid `parent`: the process that spent the grant is this call's parent."""
+    marker = "%s.%s.claim" % (path, hashlib.sha256(raw).hexdigest()[:32])
+    try:
+        with open(marker, encoding="ascii") as handle:
+            return handle.read().strip() == str(parent)
+    except (OSError, ValueError):
+        return False
 
 
 def _claimed_by_this_call(path, raw):
@@ -1597,7 +1620,11 @@ def timed_live(session_id, at, rule=None):
     return read[0] == TIMED_RULE and rule is not None and read[3].lower() == rule.lower()
 
 
-def _take_override(session_id, agent_id, at, rule=None, lifted=()):
+def _take_override(session_id, agent_id, at, rule=None, lifted=(), scoped_only=False, parent=None):
+    """LIFTED when the session's override lifts a refusal of `rule` (a one-act override is spent), UNREAD when its file cannot
+    be read, else None. With `scoped_only` a blanket override lifts nothing and is left unspent: the CPU wait's lift
+    (guard_load_brake._owner_lift) takes only a grant the owner scoped to the rule. With `parent`, a scoped one-act grant
+    that the process with that pid spent lifts too (_spent_by_parent): the spender's own child waits under the same grant."""
     path = _path(session_id)
     if path is None:
         return None
@@ -1609,6 +1636,8 @@ def _take_override(session_id, agent_id, at, rule=None, lifted=()):
         return None
     if scope is not None and (rule is None or rule.lower() != scope.lower()):
         return None  # a scoped grant lifts its own rule only, and a refusal of another rule leaves it unspent
+    if scoped_only and scope is None:
+        return None
     if kind in ("timed", TIMED_RULE):
         return LIFTED
     if kind == "once" and agent_id:
@@ -1616,5 +1645,5 @@ def _take_override(session_id, agent_id, at, rule=None, lifted=()):
     if scope is not None and rule in lifted and _claimed_by_this_call(path, raw):
         return LIFTED
     if not _claim(path, raw):
-        return None
+        return LIFTED if parent is not None and _spent_by_parent(path, raw, parent) else None
     return LIFTED
