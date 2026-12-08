@@ -60,7 +60,7 @@ p, ol { margin: 0; }
 
 /* Sidebar primitive: the list of questions on a wide window, a top strip on a narrow one. */
 .main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 12px 16px 24px; max-width: 1160px; margin: 0 auto; align-items: start; }
-@container app (min-width: 961px) { .main { grid-template-columns: 232px minmax(0, 1fr); gap: 24px; padding-top: 16px; } }
+@container app (min-width: 961px) { .main { grid-template-columns: 232px minmax(0, 1fr); gap: 24px; padding-top: 16px; } .main.norail { grid-template-columns: minmax(0, 1fr); } }
 
 /* Tier shapes: a tier shows by shape, and its word shows once, on its band. */
 .g { display: inline-block; flex: none; width: 12px; height: 12px; }
@@ -198,7 +198,7 @@ p, ol { margin: 0; }
 .og.pics .oc.sel::after { border-radius: var(--r); }
 /* The picture scales as a whole with its card (em units on a cqi font size), so a thumbnail is the full picture made small. */
 .c-pic { grid-area: var(--a-pic); display: grid; gap: 6px; justify-items: end; padding-bottom: 6px; container-type: inline-size; }
-.pic { justify-self: stretch; aspect-ratio: 16 / 10; border: 1px solid var(--line); border-radius: 8px; background: var(--ground); overflow: hidden; padding: .6em; display: grid; align-content: start; gap: .35em; font-size: 4.2cqi; }
+.pic { justify-self: stretch; aspect-ratio: 16 / 10; border: 1px solid var(--line); border-radius: 8px; background: var(--ground); overflow: hidden; padding: .6em; display: grid; align-content: start; gap: .35em; font-size: max(8px, 4.2cqi); }
 .pic .r { display: flex; gap: .5em; align-items: center; padding: .25em .5em; border-radius: .45em; background: var(--surface); border: 1px solid var(--line); min-width: 0; }
 .pic .r b { font: 600 .95em var(--mono); color: var(--acc); }
 .pic .r span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
@@ -401,7 +401,7 @@ const FICON = {
   goes: fi('<path d="M4 12h12M12 6l6 6-6 6M20 4v16"/>'),
   why: fi('<path d="M4 6h16M4 12h11M4 18h6"/>'),
 };
-let recWordShown, factShown;
+let recWordShown, factShown, yoursShown;
 
 function picFor(o) {
   if (o.pic === "one") return `<div class="pic" aria-hidden="true"><div class="r"><b>912</b><span>Merge queue shape</span></div><div class="r"><b>921</b><span>Lease self-renew</span></div><div class="r"><b>915</b><span>Sign gh in again</span></div><div class="r"><b>924</b><span>CI minutes cap</span></div></div>`;
@@ -422,7 +422,8 @@ function options(it) {
     }
     const why = isRec && ri === 0 ? `<p class="w">${STAR}<span><span class="sr">Why it is recommended: </span>${ranked ? "In this order: " + recs.map(L).join(", then ") + ". " : ""}${esc(it.why)}</span></p>` : "";
     const pos = on && ranked ? pick.indexOf(o.key) : -1;
-    const rank = ranked && on ? `<span>Yours:</span><span class="ord">${ordinal(pos)}</span>${pos > 0 ? `<button type="button" data-act="earlier" data-n="${it.n}" data-k="${o.key}" aria-label="Move ${esc(o.label)} earlier">Earlier</button>` : ""}${pos < pick.length - 1 ? `<button type="button" data-act="later" data-n="${it.n}" data-k="${o.key}" aria-label="Move ${esc(o.label)} later">Later</button>` : ""}` : "";
+    const yoursWord = ranked && on && !yoursShown; if (yoursWord) yoursShown = true;
+    const rank = ranked && on ? `${yoursWord ? "<span>Yours:</span>" : ""}<span class="ord">${ordinal(pos)}</span>${pos > 0 ? `<button type="button" data-act="earlier" data-n="${it.n}" data-k="${o.key}" aria-label="Move ${esc(o.label)} earlier">Earlier</button>` : ""}${pos < pick.length - 1 ? `<button type="button" data-act="later" data-n="${it.n}" data-k="${o.key}" aria-label="Move ${esc(o.label)} later">Later</button>` : ""}` : "";
     const id = `o${it.n}${o.key}`;
     return `<div class="oc${on ? " sel" : ""}">
       ${pics ? `<div class="c-pic">${picFor(o)}<button class="view" type="button" data-act="viewpic" data-n="${it.n}" data-k="${o.key}" aria-label="View ${esc(o.label)} full size">View full size</button></div>` : ""}
@@ -584,12 +585,12 @@ function sendBar() {
 
 let undoTimer = null;
 function render(focusId) {
-  recWordShown = false; factShown = new Set();
+  recWordShown = false; yoursShown = false; factShown = new Set();
   const openN = S.empty ? 0 : ITEMS.length - S.sunk.length;
   document.getElementById("frame").innerHTML = `<div class="app">
     <header class="hdr"><div class="in"><span class="mark" aria-hidden="true">c</span><h1 class="repo">claude-settings</h1></div></header>
     <div class="tabs" role="tablist" aria-label="Page"><button type="button" role="tab" aria-selected="true">Waiting <span class="cnt">${S.failed ? "?" : openN}</span></button><button type="button" role="tab" aria-selected="false">Status</button></div>
-    <main class="main">${rail()}${sheet()}</main>
+    <main class="main${S.empty || S.failed ? " norail" : ""}">${rail()}${sheet()}</main>
     ${sendBar()}
   </div>`;
   if (focusId) { const el = document.getElementById(focusId) || document.querySelector(`[data-focus-key="${focusId}"]`); if (el) el.focus({ preventScroll: true }); }
