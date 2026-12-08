@@ -586,9 +586,10 @@ JUDGE_INSTRUCTIONS = (
 # shape list that can only grow. `JUDGE_ENV_ALLOWLIST` inverts it: the child's environment
 # holds only the named variables the runtime genuinely needs to execute and reach the API
 # host, built fresh, never copied from the parent and never carrying a name this list does
-# not say. A session authenticated by `ANTHROPIC_API_KEY` rather than the OAuth credential
-# file will see the isolated call fail closed, reported as UNKNOWN like any other model-
-# call failure, never silently allowed through with the key attached.
+# not say. A session authenticated only by its own `ANTHROPIC_API_KEY`
+# will see the isolated call fail closed, reported as UNKNOWN like any other model-
+# call failure, never silently allowed through with that key attached; the hook's own key
+# is stored apart (`_hook_key`).
 #
 # WHAT REMAINS. `_judge_isolation`'s `cwd`/`CLAUDE_CONFIG_DIR` is the layer that does not
 # depend on any flag or env entry being right at all: there is no `.claude/settings.json`
@@ -598,34 +599,68 @@ JUDGE_INSTRUCTIONS = (
 # `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` counts `Task`-tool spawns (a raw `subprocess.run`
 # is neither a `Task` spawn nor governed by that cap).
 
-# THE TOKEN FILE. The copied credentials file never renews: its access token expires and
-# the child cannot refresh it (measured expiry 2026-09-23). `state/hook-token` in the config
-# directory holds a one-year token. `_hook_token` reads it; the child gets it as
-# `CLAUDE_CODE_OAUTH_TOKEN`. No file, an empty one, or one that cannot be opened means the old
-# path. A file that opens but is not text fails closed: no call is made. The
-# parent's own env token is never passed (the allowlist stays closed), and `invoke_model`
-# scrubs the token from any error text it returns. See docs/decisions/reply-judge-samples-never-refuses.md.
+# THE STORED CREDENTIALS. The copied credentials file never renews: its access token expires and
+# the child cannot refresh it. Two stored secrets replace it, and the
+# child gets exactly one auth variable, in this order. First, the API key: `HOOK_API_KEY` in the
+# environment (the cloud route), else the file `state/hook-api-key` in the config directory; the
+# child gets it as `ANTHROPIC_API_KEY`, billed per token, and no credentials file is copied. Second,
+# the one-year token in `state/hook-token`; the child gets it as `CLAUDE_CODE_OAUTH_TOKEN`. Third,
+# the copied credentials file. `_stored_secret` is the one reader of both files. No file, an empty
+# one, or one that cannot be opened means the next route. A file that opens but is not text fails
+# closed: no call is made. The parent's own `ANTHROPIC_API_KEY` and `CLAUDE_CODE_OAUTH_TOKEN` are
+# never passed (the allowlist stays closed), and `_scrubber` removes each stored secret from any
+# error text `_run_model` returns. See docs/decisions/reply-judge-samples-never-refuses.md.
 CREDENTIALS_FILENAME = ".credentials.json"
 TOKEN_ENV = "CLAUDE_CODE_OAUTH_TOKEN"
+KEY_ENV = "ANTHROPIC_API_KEY"  # the name the child reads; the parent's value under this name is never copied
+HOOK_KEY_ENV = "HOOK_API_KEY"  # where the key is stored in the parent's environment, so the parent's own key is never taken for it
 
 
 class TokenUnreadable(Exception):
-    """The token file exists but cannot be decoded. Carries no file bytes."""
+    """A stored secret file exists but cannot be decoded. Carries no file bytes, only the label of the file
+    (`token file` unless the key file)."""
+
+    def __init__(self, label="token file"):
+        super().__init__()
+        self.label = label
 
 
-def _hook_token():
-    """Return the stripped token from `<config dir>/state/hook-token`, or '' if none.
-    Raise `TokenUnreadable` when the file opens but does not decode as text."""
+def _stored_secret(filename, label):
+    """Return the stripped content of `<config dir>/state/<filename>`, or '' if none.
+    Raise `TokenUnreadable(label)` when the file opens but does not decode as text."""
     try:
-        with open(os.path.join(guard.config_dir(), "state", "hook-token"), "rb") as f:
+        with open(os.path.join(guard.config_dir(), "state", filename), "rb") as f:
             raw = f.read()
     except Exception:
-        return ""  # a read error (absent, a directory) means no token file
+        return ""  # a read error (absent, a directory) means no file
     enc = "utf-16" if raw[:2] in (bytes([0xFF, 0xFE]), bytes([0xFE, 0xFF])) else "utf-8-sig"
     try:
         return raw.decode(enc).replace("\0", "").strip()
     except Exception:
-        raise TokenUnreadable() from None  # not text: fail closed; `from None` drops the bytes
+        raise TokenUnreadable(label) from None  # not text: fail closed; `from None` drops the bytes
+
+
+def _hook_token():
+    """The stored one-year token, or ''."""
+    return _stored_secret("hook-token", "token file")
+
+
+def _hook_key():
+    """The stored API key: `HOOK_API_KEY` from the environment, else `state/hook-api-key`; '' if none."""
+    return os.environ.get(HOOK_KEY_ENV, "").strip() or _stored_secret("hook-api-key", "key file")
+
+
+def _scrubber(env):
+    """Return a function that replaces, in a text, the key and the token that `env` (a child env) holds."""
+    marks = [(env.get(name, ""), mark) for name, mark in ((KEY_ENV, "[key]"), (TOKEN_ENV, "[token]"))]
+
+    def scrub(text):
+        for secret, mark in marks:
+            if secret:
+                text = text.replace(secret, mark)
+        return text
+    return scrub
+
 
 # The only variables the judgment subprocess's environment is built from -- never a copy
 # of the parent's environment with entries removed. `PATH` to find the `claude` binary and
@@ -675,25 +710,29 @@ def _sweep_stale_isolation():
 def _judge_isolation():
     """Return (cwd, env) for the judgment subprocess: an empty directory that is not this
     project, holding only a copy of the login credential, and an environment built from
-    `JUDGE_ENV_ALLOWLIST`, plus `TOKEN_ENV` when the token file holds a readable token, never
+    `JUDGE_ENV_ALLOWLIST`, plus one auth variable (the stored key as `KEY_ENV`, else the stored token as
+    `TOKEN_ENV`, else the copied login credential), never
     copied from this process's own environment, so
     there is nothing here for a tool call to inherit, write into, or signal back to, even
     if one somehow ran, and the call can still authenticate and reach the API host."""
-    token = _hook_token()  # first, so a TokenUnreadable leaves no temp dir behind
+    key = _hook_key()  # first, so a TokenUnreadable leaves no temp dir behind
+    token = "" if key else _hook_token()  # the key wins: the child gets one auth variable
     _sweep_stale_isolation()
     root = tempfile.mkdtemp(prefix=ISOLATION_PREFIX)
     config_dir = os.path.join(root, "config")
     os.makedirs(config_dir, exist_ok=True)
     real_config_dir = guard.config_dir()
     creds = os.path.join(real_config_dir, CREDENTIALS_FILENAME)
-    if os.path.isfile(creds):
+    if not key and not token and os.path.isfile(creds):
         try:
             shutil.copyfile(creds, os.path.join(config_dir, CREDENTIALS_FILENAME))
         except Exception:
             pass  # no credential to copy: the call below fails closed, as an auth error
     env = {name: os.environ[name] for name in JUDGE_ENV_ALLOWLIST if name in os.environ}
     env["CLAUDE_CONFIG_DIR"] = config_dir
-    if token:
+    if key:
+        env[KEY_ENV] = key
+    elif token:
         env[TOKEN_ENV] = token
     return root, env
 
@@ -779,10 +818,9 @@ def _run_model(prompt, model, timeout, shape, effort):
     """The model call itself: (verdict, error), no log line."""
     try:
         root, env = _judge_isolation()
-    except TokenUnreadable:
-        return None, "token file could not be read"
-    token = env.get(TOKEN_ENV, "")
-    scrub = lambda text: text.replace(token, "[token]") if token else text
+    except TokenUnreadable as exc:
+        return None, "%s could not be read" % exc.label
+    scrub = _scrubber(env)
     try:
         run = _nowindow.run(
             [
