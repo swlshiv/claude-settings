@@ -2098,7 +2098,7 @@ def step_up_hit(tool: str, tool_input) -> str:
 def step_up_reason(prompt: str, role, model, rounds=None) -> str:
     """The step-up refusal for a brief whose marker and model disagree, or "". The model each marker needs is its round row
     (role_round_model; `rounds` is role_round_table's read, read here when not given). The second round must name its row's model exactly.
-    A later round, a fix verifier or a guard-marked reviewer brief must not name a model below its row; above it passes here, and the Opus ceiling judges Opus."""
+    A later round or a fix verifier must not name a model below its row; above it passes here, and the Opus ceiling judges Opus."""
     model = str(model or "").strip().lower()
     role = role_key(role)
     if rounds is None:
@@ -2114,13 +2114,19 @@ def step_up_reason(prompt: str, role, model, rounds=None) -> str:
         want = role_round_model(rounds, role, ROLE_ROUND_FIX)
         if want and (not model or (named is not None and named < ROLE_MODEL_RANK.index(want))):
             return "Reviewer fix verifier runs on %s. Spawn it with model %s." % (want.capitalize(), want)
-    if role == "reviewer" and review_guard_marked(prompt):
-        want = role_round_model(rounds, role, "1", "guard")
+    if role == "reviewer" and not fix_check_or_later_round(prompt):
+        want = role_round_model(rounds, role, "1")
         # A blank model runs the reviewer's role row (its agent file pins haiku), so it is below only a row above haiku.
         if want and ((not model and ROLE_MODEL_RANK.index(want) > 0)
                      or (named is not None and named < ROLE_MODEL_RANK.index(want))):
-            return "Reviewer round 1 on a guard or check change runs on %s. Spawn it with model %s." % (want.capitalize(), want)
+            return "Reviewer round 1 runs on %s. Spawn it with model %s." % (want.capitalize(), want)
     return ""
+
+
+def fix_check_or_later_round(prompt) -> bool:
+    """True when the brief is a fix verifier's or names a round after the first, so it is not a first-round brief: any other reviewer brief is the first round's."""
+    return ("fixcheck", None) in marker_hits(prompt) or any(
+        kind.lower() == "round" and n != "1" for kind, n in brief_markers(prompt))
 
 
 # THE ROLE MODEL ROW (rule agent-role-model, decision agent-model-cap). The model per role is read at each spawn from the
@@ -2138,13 +2144,12 @@ ROLE_WORD = re.compile(r"[A-Za-z][A-Za-z-]*$")
 ROLE_FIRST_WORD = re.compile(r"\W*([A-Za-z]+)")
 ROLE_PARENTHETICAL = re.compile(r"\([^)]*\)")
 ROLE_DEFAULT = "general-purpose"
-# A reviewer brief whose round has a round row above the reviewer's row (a `Round N of 3` marker, a guard marker line, a
+# A reviewer brief whose round has a round row above the reviewer's row (a `Round N of 3` marker, a
 # fix verifier brief) may run on that row's model: role_round_table reads the rows, and ROLE_ROUND_FALLBACK stands in for any row the
 # record does not hold. A reviewer whose brief's first non-blank line starts with FIX_CHECK_MARKER (a fix verifier) runs its fix verifier row.
 # An Explore may run Sonnet, above its Haiku row, or Opus (opus_spawn_hit), only when its brief's first non-blank line carries
 # EXPLORE_AUDIT_MARKER (decision agent-model-cap). Case-sensitive, so lowercase prose does not count. It counts on the first line, with anything ahead of it, as BRIEF_MARKERS says; marker_hits reads it.
 from shared_names import EXPLORE_AUDIT_MARKER, FIX_CHECK_MARKER  # noqa: E402  the one home, shared with the spawn judge (hooks/call_judge.py)
-from shared_names import REVIEW_GUARD_MARKER  # noqa: E402  the one home of the guard marker, beside the audit marker
 from shared_names import REPO_TAG  # noqa: E402  the one home of the repo tag, shared with skills/roadmap/build.py
 EXPLORE_ROLE = "Explore"
 ROLE_REVIEWER_FREE_ROUNDS = ("2", "3")  # the rounds of ROLE_ROUND_FALLBACK's reviewer rows, one home for the default
@@ -2156,8 +2161,6 @@ ROLE_MODEL_REASON = (
 )
 # A reviewer has a second way past its row, so only its refusal names it. Rounds come from the constant at call time.
 ROLE_REVIEWER_ROUND_REMEDY = ", or, when this brief is for review round %s, open its first line with a `Round N of 3` marker (%s)"
-# Named only while the `1 guard` row sits above the reviewer's row: at the reviewer's own row the marker lifts nothing.
-ROLE_REVIEWER_GUARD_REMEDY = ", or, when it is for a guard or check diff, start a line with `%s`"
 ROLE_REVIEWER_FIX_CHECK_REMEDY = (", or, when this brief is a fix check, open its first line with the `%s` marker, "
                                   "or with `Round N of 3 (fix check)` (N = %s)")
 # Last sentence of a reviewer's refusal. It says the first review runs on the role's model only while the first round has no row above the reviewer's row.
@@ -2251,16 +2254,15 @@ def role_effort_table(pointer_root):
 
 
 # THE ROUND ROWS (decision agent-model-cap, "The round rows"). A table under the header `Role | Round | Model | Effort` names the
-# model of each round: the key is (role, round, kind), the round a number or "fix verifier", the kind "guard" for a
-# first-round brief with the guard marker and "other" for every other brief. role_round_table is the one reader; the merge tool
+# model of each round: the key is (role, round), the round a number or "fix verifier". role_round_table is the one reader; the merge tool
 # reads it through the guard's helpers. A row the record lacks, or one whose model has no rank, falls back to
-# ROLE_ROUND_FALLBACK (haiku for a reviewer's `1 guard`, sonnet for later rounds and fix verifier, no row for the builder's third try, which runs its role row, sonnet (owner item 893); no `1 other` entry). Cost: one more read of the record per spawn.
+# ROLE_ROUND_FALLBACK (sonnet for a reviewer's later rounds and fix verifier; no row for the reviewer's first round, which runs its role row, nor for the builder's third try, which runs its role row, sonnet (owner item 893)). Cost: one more read of the record per spawn.
 ROLE_ROUND_HEADER = ["role", "round", "model", "effort"]
-ROLE_ROUND_CELL = re.compile(r"(\d+|fix verifier)(?:\s+(guard|other))?$")
+ROLE_ROUND_CELL = re.compile(r"(\d+|fix verifier)$")
 ROLE_ROUND_FIX = "fix verifier"
 ROLE_ROUND_EXACT = ("2",)  # the second round above its row is refused at the step-up, where no override lifts it; a later round above its row falls to the Opus ceiling
-ROLE_ROUND_FALLBACK = dict([(("reviewer", n, "other"), "sonnet") for n in ROLE_REVIEWER_FREE_ROUNDS]
-                           + [(("reviewer", "1", "guard"), "haiku"), (("reviewer", ROLE_ROUND_FIX, "other"), "sonnet")])
+ROLE_ROUND_FALLBACK = dict([(("reviewer", n), "sonnet") for n in ROLE_REVIEWER_FREE_ROUNDS]
+                           + [(("reviewer", ROLE_ROUND_FIX), "sonnet")])
 
 
 def _role_record_text(pointer_root):
@@ -2278,9 +2280,8 @@ def _role_record_text(pointer_root):
 
 
 def role_round_rows(pointer_root):
-    """[(role, round, kind, model word, row text)] for each row of the record's round table, the model word as written (lowercase,
-    ranked or not), or None when the record cannot be read. A row whose Round cell is none of a number, `N guard`, `N other` or
-    `fix verifier` names no round and is left out. Only the table under the round header is read: other four-cell tables are not."""
+    """[(role, round, model word, row text)] for each row of the record's round table, the model word as written (lowercase,
+    ranked or not), or None when the record cannot be read. A row whose Round cell is neither a number nor `fix verifier` names no round and is left out. Only the table under the round header is read: other four-cell tables are not."""
     text = _role_record_text(pointer_root)
     if text is None:
         return None
@@ -2298,44 +2299,41 @@ def role_round_rows(pointer_root):
         cell = ROLE_ROUND_CELL.match(cells[1].lower())
         word = ROLE_FIRST_WORD.match(cells[2])
         if cell and word:
-            rows.append((cells[0].lower(), cell.group(1), cell.group(2) or "other", word.group(1).lower(), line.strip()))
+            rows.append((cells[0].lower(), cell.group(1), word.group(1).lower(), line.strip()))
     return rows
 
 
 def role_round_table(pointer_root):
-    """{(role, round, kind): model word} of the record's round rows, the first row for a key winning, or None when the record
+    """{(role, round): model word} of the record's round rows, the first row for a key winning, or None when the record
     cannot be read or holds no round row. The one reader of the round rows."""
     rows = role_round_rows(pointer_root)
     table = {}
-    for role, n, kind, word, _ in rows or ():
-        table.setdefault((role, n, kind), word)
+    for role, n, word, _ in rows or ():
+        table.setdefault((role, n), word)
     return table or None
 
 
-def role_round_model(rounds, role, n, kind="other"):
-    """The model word the round row (role, n, kind) names, from `rounds` (role_round_table's read, or None) and else from
+def role_round_model(rounds, role, n):
+    """The model word the round row (role, n) names, from `rounds` (role_round_table's read, or None) and else from
     ROLE_ROUND_FALLBACK; None when neither holds a row. A record row whose model has no rank is skipped, as lint reports it."""
-    word = (rounds or {}).get((role, n, kind))
+    word = (rounds or {}).get((role, n))
     if word in ROLE_MODEL_RANK:
         return word
-    return ROLE_ROUND_FALLBACK.get((role, n, kind))
+    return ROLE_ROUND_FALLBACK.get((role, n))
 
 
-# THE REVIEW ROWS (decision agent-model-cap, "The round rows", second table). A table under the header `Kind | Guard or check |
-# Rounds owed after a pass | Last round | Net value owed after a failed last round` gives each change's review policy: the key is
-# (kind, guard), the value (owed, last, net): the round a pass must reach to end the review, the final round, and whether a failed
-# final round still owes its net value. review_policy_table is the one reader; the merge tool and lint read it through the guard.
-# A row the record lacks or cannot read falls back to REVIEW_POLICY_FALLBACK, which equals the shipped rows.
-REVIEW_POLICY_HEADER = ["kind", "guard or check", "rounds owed after a pass", "last round", "net value owed after a failed last round"]
-REVIEW_POLICY_KINDS = ("normal", "delete-only", "docs-only")
+# THE REVIEW ROW (decision agent-model-cap, "The round rows", second table). A table under the header `Rounds owed after a pass |
+# Last round | Net value owed after a failed last round` gives the one review policy, the same for every change: (owed, last, net),
+# the round a pass must reach to end the review, the final round, and whether a failed final round still owes its net value.
+# review_policy_table is the one reader; the merge tool and lint read it through the guard.
+# A row the record lacks or cannot read falls back to REVIEW_POLICY_FALLBACK, which equals the shipped row.
+REVIEW_POLICY_HEADER = ["rounds owed after a pass", "last round", "net value owed after a failed last round"]
 REVIEW_POLICY_CAP = 3  # rule roles-review-cap-three: no row names a last round above this
-REVIEW_POLICY_FALLBACK = {("normal", "no"): (1, 3, False), ("normal", "yes"): (1, 3, True),
-                          ("delete-only", "no"): (1, 1, False), ("delete-only", "yes"): (1, 3, True),
-                          ("docs-only", "no"): (0, 3, False)}  # docs-only has no yes row: it touches no guard or check
+REVIEW_POLICY_FALLBACK = (1, 3, True)
 
 
 def review_policy_rows(pointer_root):
-    """[(cells, row text)] for each row of the record's review rows table, the cells as written (lowercase, backticks dropped), or
+    """[(cells, row text)] for each row of the record's review row table, the cells as written (lowercase, backticks dropped), or
     None when the record cannot be read. Only the table under the review header is read; its separator line is left out."""
     text = _role_record_text(pointer_root)
     if text is None:
@@ -2354,44 +2352,39 @@ def review_policy_rows(pointer_root):
 
 
 def review_policy_row(cells):
-    """((kind, guard), (owed, last, net)) of one review row's cells, or None when the row is malformed: not five cells, a kind outside
-    REVIEW_POLICY_KINDS, a guard word other than yes or no, a round cell that is not a number, a last round outside 1..REVIEW_POLICY_CAP,
-    owed above last, or a net word other than yes or no, or a docs-only row with Guard or check yes (a docs-only change has none)."""
+    """(owed, last, net) of one review row's cells, or None when the row is malformed: not three cells, a round cell that is not a
+    number, a last round outside 1..REVIEW_POLICY_CAP, owed above last, or a net word other than yes or no."""
     if len(cells) != len(REVIEW_POLICY_HEADER):
         return None
-    kind, guard, owed, last, net = cells
-    if kind not in REVIEW_POLICY_KINDS or guard not in ("yes", "no") or net not in ("yes", "no"):
-        return None
-    if kind == "docs-only" and guard == "yes":
+    owed, last, net = cells
+    if net not in ("yes", "no"):
         return None
     if not (re.fullmatch(r"\d+", owed, re.ASCII) and re.fullmatch(r"\d+", last, re.ASCII)):
         return None
     if not 1 <= int(last) <= REVIEW_POLICY_CAP or int(owed) > int(last):
         return None
-    return (kind, guard), (int(owed), int(last), net == "yes")
+    return int(owed), int(last), net == "yes"
 
 
 def review_policy_table(pointer_root):
-    """{(kind, guard): (owed, last, net)} of the record's well-formed review rows, the first row for a key winning, or None when the
-    record cannot be read or holds no well-formed row. The one reader of the review rows."""
-    table = {}
+    """(owed, last, net) of the record's first well-formed review row, or None when the record cannot be read or holds no
+    well-formed row. The one reader of the review row."""
     for cells, _ in review_policy_rows(pointer_root) or ():
         row = review_policy_row(cells)
         if row:
-            table.setdefault(*row)
-    return table or None
+            return row
+    return None
 
 
-def review_policy(rows, kind, guard):
-    """(owed, last, net) for a change of this kind and Guard or check: its row in `rows` (review_policy_table's read, or None), else
-    REVIEW_POLICY_FALLBACK."""
-    return (rows or {}).get((kind, guard)) or REVIEW_POLICY_FALLBACK[(kind, guard)]
+def review_policy(row):
+    """(owed, last, net) for any change: `row` (review_policy_table's read, or None), else REVIEW_POLICY_FALLBACK."""
+    return row or REVIEW_POLICY_FALLBACK
 
 
 def review_policy_drift(pointer_root):
     """One line per problem in the review rows, [] when none or when the record cannot be read (the lint check reports that as unknown):
-    a malformed row, a (kind, guard) key that two well-formed rows hold (the first wins, so the second is dead), and a record that holds no
-    review row at all (a missing table, a renamed header or a header with no row), where the guard runs on REVIEW_POLICY_FALLBACK.
+    a malformed row, a second well-formed row (the first wins, so the second is dead), and a record that holds no review row at all
+    (a missing table, a renamed header or a header with no row), where the guard runs on REVIEW_POLICY_FALLBACK.
     Lint-time only, like role_round_drift."""
     rows = review_policy_rows(pointer_root)
     if rows is None:
@@ -2399,17 +2392,15 @@ def review_policy_drift(pointer_root):
     if not rows:
         return ["the record holds no review row (a missing table, a header other than `%s`, or a header with no row), so the guard runs on "
                 "its built-in fallback" % " | ".join(REVIEW_POLICY_HEADER)]
-    lines, seen = [], set()
+    lines, seen = [], False
     for cells, text in rows:
-        row = review_policy_row(cells)
-        if row is None:
-            lines.append("review row is malformed (a kind of %s, a Guard or check of yes or no, docs-only with Guard or check no, whole-number "
-                         "round cells with a last round of 1 to %d and no more owed than last, and a net value of yes or no): %s"
-                         % (", ".join(REVIEW_POLICY_KINDS), REVIEW_POLICY_CAP, text))
-        elif row[0] in seen:
-            lines.append("review row repeats the key %s, Guard or check %s, which an earlier row holds: %s" % (row[0] + (text,)))
+        if review_policy_row(cells) is None:
+            lines.append("review row is malformed (whole-number round cells with a last round of 1 to %d and no more owed than last, "
+                         "and a net value of yes or no): %s" % (REVIEW_POLICY_CAP, text))
+        elif seen:
+            lines.append("review row repeats the one review row, which an earlier row holds: %s" % text)
         else:
-            seen.add(row[0])
+            seen = True
     return lines
 
 
@@ -2417,7 +2408,7 @@ def role_round_drift(pointer_root):
     """One line per round row whose model the guard cannot rank, [] when none or when the record cannot be read (the lint check
     reports that as unknown). Lint-time only, like role_list_drift."""
     return ["round row names a model the guard cannot rank (%r): %s" % (word, text)
-            for _, _, _, word, text in role_round_rows(pointer_root) or () if word not in ROLE_MODEL_RANK]
+            for _, _, word, text in role_round_rows(pointer_root) or () if word not in ROLE_MODEL_RANK]
 
 
 def frontmatter_scalar(raw):
@@ -2596,41 +2587,21 @@ def role_model_check(tool: str, tool_input, hold=None):
     return unread
 
 
-def review_guard_marked(brief) -> bool:
-    """True when a line of the brief starts with REVIEW_GUARD_MARKER after any leading spaces or tabs, case-sensitive, so mid-line text does not count.
-    A line inside a ``` fence does not count: a quoted brief or example is not the brief's own marker.
-    The marker ends at the end of the line, whitespace or a full stop: a pasted template line `yes|no`, `yesterday`
-    or `yes-ish` is not a choice of yes."""
-    if not isinstance(brief, str):
-        return False
-    fenced = False
-    for line in brief.split("\n"):
-        if line.strip().startswith("```"):
-            fenced = not fenced
-        elif not fenced and line.lstrip(" \t").startswith(REVIEW_GUARD_MARKER):
-            if (line.lstrip(" \t")[len(REVIEW_GUARD_MARKER):] or " ")[0] in " \t\r.":
-                return True
-    return False
-
-
 def reviewer_round_models(rounds, prompt):
-    """The model words of the round rows a reviewer brief invokes: the `other` row of each `Round N of 3` marker, the `1 guard` row
-    when the brief carries the guard marker (on any round), and the fix verifier row on a fix verifier brief. A row the table lacks
-    gives no word, so a brief with no marker gives none."""
+    """The model words of the round rows a reviewer brief invokes: the row of each `Round N of 3` marker, and the fix verifier row
+    on a fix verifier brief. A row the table lacks gives no word, so a brief with no marker gives none."""
     words = [role_round_model(rounds, "reviewer", n) for kind, n in brief_markers(prompt) if kind.lower() == "round"]
-    if review_guard_marked(prompt):
-        words.append(role_round_model(rounds, "reviewer", "1", "guard"))
     if ("fixcheck", None) in marker_hits(prompt):
         words.append(role_round_model(rounds, "reviewer", ROLE_ROUND_FIX))
     return [word for word in words if word]
 
 
 def reviewer_free_rounds(rounds, row):
-    """The rounds whose `other` round row for a reviewer is above `row` (the reviewer's role-row model), in order: the rounds a
-    `Round N of 3` marker lifts a reviewer. The first round is in it only when its `other` row is above the role's row."""
+    """The rounds whose round row for a reviewer is above `row` (the reviewer's role-row model), in order: the rounds a
+    `Round N of 3` marker lifts a reviewer. The first round is in it only when its first-round row is above the role's row."""
     rank = ROLE_MODEL_RANK.index(row)
-    found = {n for role, n, kind in set(ROLE_ROUND_FALLBACK) | set(rounds or ())
-             if role == "reviewer" and kind == "other" and n.isdigit()
+    found = {n for role, n in set(ROLE_ROUND_FALLBACK) | set(rounds or ())
+             if role == "reviewer" and n.isdigit()
              and (word := role_round_model(rounds, role, n)) and ROLE_MODEL_RANK.index(word) > rank}
     return tuple(sorted(found, key=int))
 
@@ -2649,7 +2620,7 @@ def hold_covers_role(hold, role) -> bool:
 
 def hold_exempt(spawn, role, rounds) -> bool:
     """True for a spawn the main rows already free from the row it runs under: a standing Opus role, an Explore on an audit
-    brief, a reviewer whose brief names a later round, a fix check or the guard marker. A hold that names no role leaves
+    brief, a reviewer whose brief names a later round or a fix check. A hold that names no role leaves
     these as they are; a role the hold names is followed, exempt or not."""
     brief = spawn.get("prompt")
     return (spawn.get("subagent_type") in OPUS_STANDING_ROLES
@@ -2729,9 +2700,6 @@ def role_model_one(tool_input, hold=None):
             if role == "reviewer":
                 free = reviewer_free_rounds(rounds, row)
                 extra = ROLE_REVIEWER_ROUND_REMEDY % (" or ".join(free), ", ".join("`Round %s of 3`" % n for n in free))
-                guard_row = role_round_model(rounds, role, "1", "guard")
-                if guard_row and ROLE_MODEL_RANK.index(guard_row) > ROLE_MODEL_RANK.index(row):
-                    extra += ROLE_REVIEWER_GUARD_REMEDY % REVIEW_GUARD_MARKER
                 extra += ROLE_REVIEWER_FIX_CHECK_REMEDY % (FIX_CHECK_MARKER, " or ".join(free))  # glossary-ok: the line keeps its names; only the rounds came from the rows
             if tool_input.get(BRIEF_UNREAD):
                 extra += ", or " + BRIEF_LITERAL_REMEDY

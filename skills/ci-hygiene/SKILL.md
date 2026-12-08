@@ -150,11 +150,10 @@ any, bumps them is set per repo.
       Resolve the conflicted paths only. Never rebase, never force-push, never edit a path git merged
       without conflict. Push the merge. A review log can only name a head that is live.
    2. Spawn a fresh fix verifier on Sonnet. Its brief opens `Fix check`, and gives the reviewed head (the
-      Head of the PR's newest review log), the conflicted paths as the named finding, and that log's
-      `Guard or check:` value. The brief names the read: for each conflicted path, `git diff <merge head>^1
+      Head of the PR's newest review log), the conflicted paths as the named finding. The brief names the read: for each conflicted path, `git diff <merge head>^1
       <merge head> -- <path>` and the same with `^2`. `git show --cc` prints nothing for a conflict that
       took one side whole, and `git diff origin/main...<merge head>` holds the lane's whole diff.
-   3. Print the log with `merge <pr> --review-record --head <merge head> --kind K --guard G`, then the
+   3. Print the log with `merge <pr> --review-record --head <merge head>`, then the
       earlier `--round` lines, and `--net-value` and `--grant` when the earlier log has them, copied in,
       then `--fix-check <reviewed head>:reviewer:sonnet:<PASS|FAIL>`. The tool posts nothing: post the
       printed text as a PR comment. The tool refuses a chain it cannot prove (record
