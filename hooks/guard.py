@@ -1292,6 +1292,7 @@ while True:
             running_agent_hit,
             LOAD_SESSION_FULL_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             lane_session_hit,  # glossary-ok: the pinned name of an existing function
+            cpu_shell_hit,
             load_full,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             AUDIT_CLEANUP_SHELL_BAD,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             AUDIT_CLEANUP_SWEEP_FLAGS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
@@ -4009,6 +4010,8 @@ def judge(payload) -> None:
         load_reason, load_matched = running_agent_hit(payload, tool)
     if not load_reason and not lint_start_hit_of(tool, tool_input):
         load_reason, load_matched = lane_session_hit(payload, tool)
+    if not load_reason:   # a heavy shell command at a busy CPU: any caller, foreground or background (cpu_shell_hit)
+        load_reason, load_matched = cpu_shell_hit(tool, tool_input)
     if load_reason:
         refuse(tool, "deny", "load-brake", load_reason, load_matched)
 

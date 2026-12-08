@@ -51,7 +51,9 @@ folder is a test path but holds no case), are FAIL lines that set exit 1. A comm
 on document test paths only, and no valid Case trailer prints
 `check_red_run: OBSERVE: <sha> <subject>: no valid Case trailer` and fails nothing. The
 cite is resolved by `citation_problem(exists_only=True)` in lint/rule_audit.py, the one home of that read. It judges a commit only
-when its parent's tree and <head>'s tree both hold this file, as `judge` does. `gaps` and `judge` never read a Case trailer.
+when its parent's check file and <head>'s check file both hold CASE_ROLLOUT (the marker, held by that constant's own
+definition), so a commit from before the marker landed is not judged, and a repo copy of the check without the marker
+judges nothing. `gaps` and `judge` never read a Case trailer.
 
 Exit 0: clean. Exit 1: a commit is named with its short sha, subject and test path. Exit 2: UNKNOWN, because git
 could not read the range or no base was given. Unknown is never 0 here: a green exit on an unread range would hide a gap.
@@ -73,6 +75,7 @@ NONE = re.compile(r"^Red-run: none: \s*\S.*$")
 VERIFIED = re.compile(r"^Verified: \S.*? -> \S.*$")
 VERIFIED_NONE = re.compile(r"^Verified: none: \s*\S.*$")
 VERIFIED_ROLLOUT = "verified-trailer-rollout-1"  # a check file that holds this string reads Verified lines (git grep of a rev's file)
+CASE_ROLLOUT = "case-trailer-rollout-1"  # a check file that holds this string reads Case trailers; its own definition holds the string
 CASE_EXTENDED = re.compile(r"^Case: extended (\S+?)::(\S.*?)\s*$")
 CASE_NEW = re.compile(r"^Case: new: none covers \S.*$")
 FIELD = "\x1f"
@@ -91,12 +94,17 @@ REMEDY = (
     "`git cherry-pick <sha>..<old head>`, `git push -u origin <new branch>`, "
     "then open a replacement PR.",
 )
-CASE_REMEDY = ("check_red_run: a Case trailer names a case that exists in the commit's parent: `Case: extended <path>::<case>`, "
+CASE_REMEDY = ("check_red_run: a Case trailer names a case that exists in the commit's parent, or a table a loop there registers cases from: "
+               "`Case: extended <path>::<case-or-table>`, "
                "or `Case: new: none covers <behaviour>` with a real Red-run line.")
 
 
 class Unknown(Exception):
     """A git read failed, so the range is not known."""
+
+
+class Reported(Unknown):
+    """A marker read that already failed once in this process and was reported by the read that hit it first."""
 
 
 def git(root, *args):
@@ -166,13 +174,26 @@ def commits(root, base, head, exclude, is_test_rel, remotes=""):
     return found
 
 
-def rollout_landed(root, rev):
-    """True when the check file at `rev` holds VERIFIED_ROLLOUT. Git's tree is read, never the disk. A missing file is False."""
-    r = _nowindow.run(["git", "grep", "-q", "-F", "-e", VERIFIED_ROLLOUT, rev, "--", SELF_REL],
-                      cwd=root, capture_output=True, encoding="utf-8", errors="replace")
-    if r.returncode > 1:
-        raise Unknown("git grep failed: " + r.stderr.strip())
-    return r.returncode == 0
+_MARKERS_AT = {}  # (root, rev) -> the rollout markers the check file at that rev holds; one git grep per key, so the Verified and Case reads share it
+_UNREAD = set()  # the (root, rev) keys whose git grep failed: the second read of a key raises Reported, never a second grep
+
+
+def rollout_landed(root, rev, marker=VERIFIED_ROLLOUT):
+    """True when the check file at `rev` holds `marker` (VERIFIED_ROLLOUT, or CASE_ROLLOUT for the Case read). Git's tree is
+    read, never the disk. A missing file is False. One git grep per (root, rev) reads both markers and the answer is kept
+    for the rest of the process (the CLI runs once, and a sha or HEAD does not move inside it), because a process start is
+    the expensive part on Windows."""
+    held = _MARKERS_AT.get((root, rev))
+    if held is None and (root, rev) in _UNREAD:
+        raise Reported("git grep failed")
+    if held is None:
+        r = _nowindow.run(["git", "grep", "-h", "-o", "-F", "-e", VERIFIED_ROLLOUT, "-e", CASE_ROLLOUT, rev, "--", SELF_REL],
+                          cwd=root, capture_output=True, encoding="utf-8", errors="replace")
+        if r.returncode > 1:
+            _UNREAD.add((root, rev))
+            raise Unknown("git grep failed: " + r.stderr.strip())
+        held = _MARKERS_AT[(root, rev)] = set(r.stdout.split())
+    return marker in held
 
 
 def verified_gaps(root, rows, head="HEAD"):
@@ -264,17 +285,19 @@ def case_gaps(root, rows, head="HEAD"):
     commit's parent tree lacks, a new case beside `Red-run: none`, or `Red-run: none` with no Case trailer on a commit that
     changes a test path outside `SPEC_DOC_EXTENSIONS`. An observe is a commit with no valid Case trailer that is not that fail
     (a real Red-run, or `Red-run: none` on document test paths only).
-    Judges nothing when head's tree lacks the check file, and skips a commit whose parent's tree lacks it, so a commit from
-    before the check landed is not judged. A revert and a commit with no valid Red-run trailer are not judged. A read git
+    Judges nothing when head's check file lacks CASE_ROLLOUT, and skips a commit whose parent's check file lacks it, so a
+    commit from before the marker landed is not judged (a repo copy of the check without the marker judges nothing). A revert and a commit with no valid Red-run trailer are not judged. A read git
     cannot finish (or a copy with no rule_audit or guard, or a file or archive read that fails) stops the loop with one OBSERVE line, and the
-    fails found so far stay. A cite that is absolute, leaves the tree or names a directory is one FAIL. It raises nothing."""
+    fails found so far stay. A marker read the Verified read already reported adds that one line too, but only when `rows` holds a commit
+    this read would judge apart from the marker gate (a parent, test paths, no revert, a valid Red-run trailer), so a range with no such
+    commit prints the Verified read's line alone. A cite that is absolute, leaves the tree or names a directory is one FAIL. It raises nothing."""
     fails, observes = [], []
     try:
-        if not rows or not check_landed(root, head):
+        if not rows or not rollout_landed(root, head, CASE_ROLLOUT):
             return fails, observes
         import guard  # SPEC_DOC_EXTENSIONS is the one home of which test paths are documents (hooks/guard_paths.py)
         for sha, parent, subject, message, paths in rows:
-            if parent is None or not paths or REVERT.search(message) or not has_trailer(message) or not check_landed(root, parent):
+            if parent is None or not paths or REVERT.search(message) or not has_trailer(message) or not rollout_landed(root, parent, CASE_ROLLOUT):
                 continue  # a commit with no valid Red-run trailer is a FAIL already
             extended, new = case_lines(message)
             has_none = any(NONE.match(line.rstrip()) for line in message.splitlines())
@@ -293,6 +316,10 @@ def case_gaps(root, rows, head="HEAD"):
                 if problem:
                     fails.append("check_red_run: FAIL: %s %s: Case extended %s is not in the parent tree: %s"
                                  % (sha[:7], subject, cited, problem))
+    except Reported as err:  # the Verified read printed this failed marker read as its one OBSERVE line; a Case read of its own adds one
+        if any(parent is not None and paths and not REVERT.search(message) and has_trailer(message)
+               for _sha, parent, _subject, message, paths in rows):
+            observes.append("check_red_run: OBSERVE: the Case trailer read could not run, so it is unknown: " + str(err))
     except (Unknown, ImportError, OSError, tarfile.TarError) as err:  # an unread Case trailer fails nothing, as with Verified
         observes.append("check_red_run: OBSERVE: the Case trailer read could not run, so it is unknown: " + str(err))
     return fails, observes

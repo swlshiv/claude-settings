@@ -7,6 +7,8 @@ triage setup is the grant for making the page. No separate grant is needed.
 
 Start step, at start and after each resume: run `~/.claude/bin/lease take triage`. The lease proves the page-writer role and the roadmap push; the tag only names the session for finding it. If the lease reads `held`, run `~/.claude/bin/lease show triage` and tell the coordinator who holds it.
 
+If `lease take` is refused or prompts, post it to the waiting page (skill `waiting-page`).
+
 ## Task
 
 Write the roadmap of {{repo}}. Only triage writes a new step, merges two steps, changes the work order or closes
