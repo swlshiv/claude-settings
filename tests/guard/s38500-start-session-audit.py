@@ -578,7 +578,7 @@ def audit_refused_silent():
     ok, note = audit_silent_case("deny", {"deny": "refused"})
     if not ok:
         return False, "the desktop start: " + note
-    ok, note = audit_silent_case("lane-deny", {"deny": START_LANE_REFUSAL}, tool=AUDIT_LANE_TOOL)
+    ok, note = audit_silent_case("lane-refuse", {"deny": START_LANE_REFUSAL}, tool=AUDIT_LANE_TOOL)
     if not ok:
         return False, "the start-lane refusal: " + note
     return True, "a denied start and a start-lane refusal on an unread handoff print nothing"
