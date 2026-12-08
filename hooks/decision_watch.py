@@ -586,10 +586,10 @@ JUDGE_INSTRUCTIONS = (
 # shape list that can only grow. `JUDGE_ENV_ALLOWLIST` inverts it: the child's environment
 # holds only the named variables the runtime genuinely needs to execute and reach the API
 # host, built fresh, never copied from the parent and never carrying a name this list does
-# not say. A session authenticated only by its own `ANTHROPIC_API_KEY`
-# will see the isolated call fail closed, reported as UNKNOWN like any other model-
-# call failure, never silently allowed through with that key attached; the hook's own key
-# is stored apart (`_hook_key`).
+# not say. A session authenticated only by its own `ANTHROPIC_API_KEY` sees the isolated
+# call fail closed (UNKNOWN, like any model-call failure) when no hook key, token or
+# login copy is stored; with one stored, the call uses that, never the parent's key. The
+# hook's own key is stored apart (`_hook_key`).
 #
 # WHAT REMAINS. `_judge_isolation`'s `cwd`/`CLAUDE_CONFIG_DIR` is the layer that does not
 # depend on any flag or env entry being right at all: there is no `.claude/settings.json`
