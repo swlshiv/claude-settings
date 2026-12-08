@@ -2600,7 +2600,8 @@ class DropsLinesHint(unittest.TestCase):
         self.assertNotIn(self.r.sh("rev-parse", "HEAD")[:7], text)  # the culprit, not the head
 
     def test_a_misplaced_line_in_any_paragraph_is_refused_with_a_hint(self):
-        """Rows: the line in its own paragraph above Co-Authored-By, and a line inside a body paragraph."""
+        """Rows: the line in its own paragraph above Co-Authored-By, and a line inside a body paragraph. Each row holds the
+        hint's wording through both APIs: check()'s refusal names the commit, and misplaced_message() names the message."""
         for msg in (self.ABOVE, self.IN_BODY):
             with self.subTest(msg=msg):
                 self.r = base_repo()
@@ -2608,6 +2609,8 @@ class DropsLinesHint(unittest.TestCase):
                 sha = self.revert_with(msg)
                 got, text = self.said()
                 self.assertRefusedWithHint(sha, got, text)
+                hint = C.misplaced_message(self.r.dir, msg)
+                self.assertTrue(hint and all(self.HINT in h for h in hint), hint)
 
     def test_a_trailer_that_parses_is_excused_with_no_hint(self):
         self.land_pr()
@@ -2987,16 +2990,37 @@ class DropsLinesHint(unittest.TestCase):
 
     def test_the_hint_costs_a_constant_number_of_git_spawns_at_fifty_candidates(self):
         """50 commits each hold a misplaced line. Reading them must not cost a git process per commit: at most 2 in all.
-        A count of spawns, not a time. `misplaced` is the hint's read."""
+        A count of spawns, not a time. `misplaced` is the hint's read. A clean commit at the tip, whose line git reads, is in
+        the same range: the output is exactly the 50 candidates, and the clean commit is not named."""
         r = self.r
         r.sh("checkout", "-q", "-b", "many")
         for i in range(50):
             r.sh("commit", "-q", "--allow-empty", "-m", "Bring Card back %d\n\n%s\n\n%s" % (i, self.WHY, self.CO))
+        r.sh("commit", "-q", "--allow-empty", "-m", self.RIGHT)
+        clean = r.sh("rev-parse", "HEAD")[:9]
         fault = SpawnCount()
         with fault.armed():
             out = C.misplaced(r.dir, "origin/main..HEAD")
         self.assertIn(self.HINT, "\n".join(out), out)  # the read ran, and found the candidates
+        self.assertEqual(len(out), 50, "the hint names %d commits for 50 candidates and one clean commit: %r" % (len(out), out))
+        self.assertFalse(any(clean in h for h in out), "the clean commit is named: %r" % out)
         self.assertLessEqual(fault.n, 2, "git spawns for 50 candidate commits: %d" % fault.n)
+
+    def test_misplaced_message_hints_a_line_sharing_the_last_paragraph_with_prose(self):
+        """Prose in the last paragraph stops git from reading the line, so the line is misplaced too."""
+        hint = C.misplaced_message(self.r.dir, "Bring Card back\n\nWhy the card returns.\n%s" % self.WHY)
+        self.assertTrue(hint and all(self.HINT in h for h in hint), hint)
+
+    def test_misplaced_message_is_empty_for_a_clean_message(self):
+        self.assertEqual(C.misplaced_message(self.r.dir, self.RIGHT), [])
+
+    def test_misplaced_message_starts_no_process_without_a_key_line(self):
+        """A message with no line that starts with the key is not sent to git: zero spawns, and no hint."""
+        fault = SpawnCount()
+        with fault.armed():
+            out = C.misplaced_message(self.r.dir, "Bring Card back\n\nWhy the card returns.\n%s" % self.CO)
+        self.assertEqual(out, [])
+        self.assertEqual(fault.n, 0, "git spawns for a message with no key line: %d" % fault.n)
 
 
 class RecordsPage(unittest.TestCase):
