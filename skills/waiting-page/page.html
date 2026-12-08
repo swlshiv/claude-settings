@@ -381,6 +381,12 @@ ol.steps { margin: 0; padding-left: 22px; display: grid; gap: 4px; min-width: 0;
 .pk-txt { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .pk-txt .ref { font-weight: 600; }
 .pk-txt .nt { color: var(--muted); }
+.pk-body { min-width: 0; display: grid; gap: 4px; }
+.pk-meta { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
+.pk-meta .age { font-variant-numeric: tabular-nums; }
+.pk-sig { color: var(--ink); font-weight: 600; }
+.pk-sig .g { margin-right: 6px; vertical-align: -1px; }
+.pk-sig .why { font-weight: 400; color: var(--muted); }
 /* A staged or sent Drop strikes the line: a shape, so the act does not rest on colour. */
 .pk.drop .pk-txt { text-decoration: line-through; text-decoration-thickness: 1.5px; }
 /* The acts row is one 44px cluster in every state, so a press, a Send or a badge moves nothing. */
@@ -2578,6 +2584,19 @@ function pkToggle(p, it, act, why, key) {
   if (why) { a["aria-disabled"] = "true"; a["aria-describedby"] = "pk-why-" + key; } else { a["aria-pressed"] = String((state.draft[it.id] || {}).act === act); a.onclick = () => pressPark(it, act); }
   return h("button", a, h("span", { class: "off" }, label), h("span", { class: "on", "aria-hidden": "true" }, "✓ " + label));
 }
+// The second row of a parked line: its age, then the writer's signal. The page draws the signal and judges nothing.
+const PK_SIGNALS = new Map([
+  ["parked-pressing", ["due", "Pressing", (s) => "its step" + (s ? ", " + s + "," : "") + " changed after you parked this."]],
+  ["parked-swallowed", ["done", "Covered", (s) => "other work covers this." + (s ? " Its step, " + s + ", is finished or gone." : "")]],
+]);
+function pkMeta(p) {
+  const t = typeof p.at === "string" ? Date.parse(p.at) : NaN, days = Math.max(0, Math.floor((Date.now() - t) / 864e5));
+  const age = isNaN(t) ? null : h("span", { class: "age" }, "Parked " + days + (days === 1 ? " day" : " days") + " (since " + new Date(t).toLocaleDateString("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric" }) + ")");
+  const sig = PK_SIGNALS.get(p.signal);
+  const said = sig ? h("span", { class: "pk-sig" }, glyph(sig[0]), sig[1] + ": ", h("span", { class: "why" }, sig[2](plain(p.step))))
+    : p.signal === "parked-undated" && !age ? h("span", {}, "No date: parked before the page kept dates.") : null;
+  return age || said ? h("p", { class: "pk-meta" }, age, said) : null;
+}
 // One line: the text, then its acts in one row. Off (no id), staged, sent with Change, or routed with a filled badge.
 function pkLine(p, it, routed, index) {
   const key = it || routed ? p.id : "_" + index, sv = it && isSaved(it) ? savedOf(it) : null, act = routed ? routed.act : sv ? sv.act : it ? (state.draft[it.id] || {}).act : null;
@@ -2587,7 +2606,7 @@ function pkLine(p, it, routed, index) {
     h("button", { class: "btn quiet changebtn", type: "button", id: "pk-change-" + key, "aria-label": "Change " + p.ref, onclick: () => changePark(it, sv) }, "Change")];
   else { why = it ? "" : WHY_NOID; acts = ACTS.map((a) => pkToggle(p, it, a, why, key)); }
   return h("li", { class: "pk" + (act === "drop" ? " drop" : "") + (routed ? " routed" : ""), id: "pk-line-" + key },
-    h("p", { class: "pk-txt" }, h("span", { class: "ref" }, p.ref + ":"), " ", h("span", { class: "nt" }, p.note)),
+    h("div", { class: "pk-body" }, h("p", { class: "pk-txt" }, h("span", { class: "ref" }, p.ref + ":"), " ", h("span", { class: "nt" }, p.note)), pkMeta(p)),
     h("div", { class: "pk-acts", id: "pk-acts-" + key }, acts),
     // The reason an act is off is text on the line, so a phone sees it with no hover and nothing clips it.
     why ? h("p", { class: "pk-why", id: "pk-why-" + key }, why) : null,
