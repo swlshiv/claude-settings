@@ -2,7 +2,7 @@
 
 Prior work is what already exists for a job: a test, record, debt, note, step, skill, guard or capability. This record is the concept's one home. The glossary row `prior work` holds the practice: find it with one search, then remold it (reshape, merge or replace it in place). Make a new one only when nothing fits. Say "remold", not "extend", for this idea (owner, 17:57 CST, Dec 5, 2026, below).
 
-The guard covers new gripes only. Notes, debts, decisions and steps are not gated (owner, 15:03 CST, Dec 2, 2026, and 18:16 and 18:17 CST, Dec 5, 2026, below). Notes get a duplicate list at each merge, once built; the rest stay ungated until each has an incident.
+The guard covers new gripes only. The same one-search practice is also checked at commit time for a Case trailer `Case: new` by guard `case-new-searched` (decision `case-new-searched`), in addition to the sheet-gripe check. Notes, debts, decisions and steps are not gated (owner, 15:03 CST, Dec 2, 2026, and 18:16 and 18:17 CST, Dec 5, 2026, below). Notes get a duplicate list at each merge, once built; the rest stay ungated until each has an incident.
 
 ## Ruling
 

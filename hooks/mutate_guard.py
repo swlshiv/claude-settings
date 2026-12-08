@@ -4181,6 +4181,48 @@ MUTATIONS = [
      'def lint_start_hit_of(tool: str, tool_input) -> str:',
      'def lint_start_hit_of(tool: str, tool_input) -> str:\n    return ""',
      "guard", 'bin/ci-job --lint, background, 3.1 GB free of 926 GB: full, refused'),
+    # The drops-lines-trailer push refusal (decision silent-undo-check-design), read by octopus_push_hit in hooks/guard_merge.py.
+    # Each row kills on the case that names its piece, so the case name is the proof of the cause.
+    ('drops-lines-trailer: the push range is read without excluding the remote\'s refs, so a misplaced commit the remote holds is refused',
+     '"--format=" + _RANGE_FORMAT, source, "--not", refs,',
+     '"--format=" + _RANGE_FORMAT, source,',
+     "guard", "drops-lines-trailer: a push of a topic that merges origin/main, whose misplaced commit origin/main already holds is allowed"),
+    ('drops-lines-trailer: a misplaced line whose path a parsed trailer names is still refused, so the same-path exemption is gone',
+     'refused = [path for path in unread if path is None or path not in named]',
+     'refused = list(unread)',
+     "guard", "drops-lines-trailer: a push of a misplaced line whose path a later commit's parsed trailer names is allowed"),
+    ('drops-lines-trailer: a commit made earlier in the same call is not read, so its misplaced line is never judged',
+     'messages = [m for m, _paths in virtual["pending"] if m]',
+     'messages = []',
+     "guard", "drops-lines-trailer: a commit whose line sits in a middle paragraph, then a push, in one call is refused"),
+    ('drops-lines-trailer: a dry run is judged, so a push that sends nothing is refused',
+     'if not read_verb("push", call[1]):',
+     'if True:',
+     "guard", "drops-lines-trailer: a dry run, --dry-run, of a push whose range holds a misplaced line is allowed"),
+    ('drops-lines-trailer: a clean trailer block counts as unread, so a message git reads is refused',
+     'unread = undo.unread_paths(body, parsed)',
+     'unread = undo.unread_paths(body, parsed) or [None]',
+     "guard", "drops-lines-trailer: a push of a commit whose last paragraph is one trailer block with the line and Co-Authored-By is allowed"),
+    ('drops-lines-trailer: a dry run clears the commits made earlier in the call, so a commit, a dry run and a push are allowed',
+     '                virtual = {"tip": None, "pending": [], "unreadable": False}   # this push sent them',
+     '            virtual = {"tip": None, "pending": [], "unreadable": False}   # this push sent them',
+     "guard", "drops-lines-trailer: a commit whose line sits in a middle paragraph, then a dry run and a push, in one call"),
+    ('drops-lines-trailer: a path-less line gets the empty-commit text, which no trailer lets it clear, so the reword fix is never named',
+     '"reword": DROPS_LINES_REWORD_FIX,',
+     '"reword": DROPS_LINES_EMPTY_COMMIT_FIX,',
+     "guard", "drops-lines-trailer: a push of a path-less Drops-lines line is refused, and the refusal says to reword the line"),
+    ('drops-lines-trailer: an unresolved tip sha is judged as a commit again, so a failed read of the amended tip refuses the push',
+     'if tip is not None and not tip_sha:',
+     'if False:',
+     "guard", "drops-lines-trailer: an amend that gives a misplaced tip a clean message, then a push whose tip read does not resolve"),
+    ("drops-lines-trailer: a same-call amend's new message is not judged, so a misplaced new message is allowed",
+     '        messages.append(tip)',
+     '        pass',
+     "guard", "drops-lines-trailer: a same-call amend whose new message has a misplaced line, then a push, is refused"),
+    ("drops-lines-trailer: a PowerShell here-string message is read as text, so its stray @ joins the last paragraph and a clean commit is refused",
+     '    if readable and any(_is_here_string(paragraph) for paragraph in _commit_paragraphs(args, bodies) or ()):',
+     '    if False:',
+     "guard", "drops-lines-trailer: a PowerShell here-string commit with a clean trailer block"),
 ]
 
 
@@ -4223,7 +4265,10 @@ GUARD_MODULE_FAMILIES = {
     "hooks/guard_stream.py": ["stream", "agent-full-lint"],
     "hooks/guard_push_delete.py": ["push-delete"],
     "hooks/guard_branch_worktree.py": ["branch-worktree"],
-    "hooks/guard_merge.py": ["merge", "dispatch-pr-head"],
+    # hooks/guard_merge.py reads the commit message that the case-new-searched check reads (guard_search_claim.case_new_hit).
+    # The octopus-push reader (octopus_push_hit) holds the drops-lines-trailer push refusal too, so its families meet the
+    # guard_merge mutants.
+    "hooks/guard_merge.py": ["merge", "dispatch-pr-head", "case-new-searched", "octopus-push"],
     "hooks/guard_mask_script.py": ["mask-script"],
     "hooks/guard_argv.py": ["argv"],
     "hooks/guard_review_log.py": ["review-log"],
@@ -4259,9 +4304,9 @@ GUARD_MODULE_FAMILIES = {
     "hooks/guard_scratchpad_owner.py": ["scratchpad-owner"],
     # hooks/guard_agent_tree_scratch.py holds the agent-tree-scratch rule. Its mutants meet that family's section.
     "hooks/guard_agent_tree_scratch.py": ["agent-tree-scratch"],
-    # hooks/guard_search_claim.py holds the send-time Sheet check rule and the gripe check rule. Its mutants meet the
-    # search-claim-matches-search and check-before-add sections.
-    "hooks/guard_search_claim.py": ["search-claim-matches-search", "check-before-add"],
+    # hooks/guard_search_claim.py holds the send-time Sheet check rule, the gripe check rule and the case-new-searched rule.
+    # Its mutants meet the search-claim-matches-search, check-before-add and case-new-searched sections.
+    "hooks/guard_search_claim.py": ["search-claim-matches-search", "check-before-add", "case-new-searched"],
     # hooks/guard_run_cancel.py holds the run-cancel rule: a cancel of a CI run is refused while its jobs show it moving,
     # finished, or on the default branch. Its mutants meet that family's section.
     "hooks/guard_run_cancel.py": ["run-cancel"],
