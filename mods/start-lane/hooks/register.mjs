@@ -31,6 +31,13 @@ export const START_KEYS = [
 const BOOLEAN_KEYS = ["use_worktree", "wake_when_done"];
 const STRING_KEYS = START_KEYS.filter((k) => !BOOLEAN_KEYS.includes(k));
 
+// The keys the tool advertises. use_worktree is not one: buildStartArgs forces it true, so an input could not change it.
+const ADVERTISED_BOOLEAN_KEYS = BOOLEAN_KEYS.filter((k) => k !== "use_worktree");
+
+// The answer when a subagent calls the tool: no call is made. A subagent's event carries agentId; the main loop's does not.
+export const SUBAGENT_DENY = "start_lane: a subagent may not start sessions";
+export const isSubagentCall = (e) => Boolean(e && typeof e.agentId === "string" && e.agentId !== "");
+
 // The arguments of one start_session call. In a tool.run hook the tool's arguments sit on the event itself, beside
 // the envelope keys (tool, tool_use_id, consent, agentId, requestMeta), so the event is passed whole; none of the
 // named keys is an envelope key. It keeps only the named keys, none that are undefined, a worktree always
@@ -81,12 +88,12 @@ export function register(on) {
     await $.tool.register({
       name: "start_lane",
       description:
-        "Start a session through installed code. Takes the inputs of the app's start_session tool; initiation is always user_asked. Returns the app's text as it came. A refusal or a failed start comes back as an error with that text. One call, no retry. The Coordinator calls this in place of start_session to start a lane.",
+        "Start a session through installed code. Takes the inputs of the app's start_session tool; initiation is always user_asked. Returns the app's text as it came. A refusal or a failed start comes back as an error with that text. One call, no retry. The Coordinator calls this in place of start_session to start a lane. A subagent may not call it.",
       inputSchema: {
         type: "object",
         properties: Object.fromEntries([
           ...STRING_KEYS.map((k) => [k, { type: "string" }]),
-          ...BOOLEAN_KEYS.map((k) => [k, { type: "boolean" }]),
+          ...ADVERTISED_BOOLEAN_KEYS.map((k) => [k, { type: "boolean" }]),
         ]),
         additionalProperties: false,
       },
@@ -96,6 +103,7 @@ export function register(on) {
   });
 
   on("tool.run", { tool: "mcp__start-lane__start_lane" }, async ($, e) => {
+    if (isSubagentCall(e)) return { deny: SUBAGENT_DENY };
     const { text, isError } = await startLaneResult((server, tool, args) => $.mcp.call(server, tool, args), e);
     return isError ? { deny: text } : { result: text };
   });
