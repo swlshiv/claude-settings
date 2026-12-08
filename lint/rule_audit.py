@@ -270,6 +270,54 @@ def _with_sections(tree, full):
     return ast.Module(body=body, type_ignores=[])
 
 
+# lb_add (tests/guard/s39497-load-brake.py) prepends this to the label it registers; no other helper does.
+LB_ADD_PREFIX = "load-brake: "
+LB_ADD = "lb_add"
+_FORMAT_SPEC = re.compile(r"%(?:\([^)]*\))?[-#0+ ]*(?:\*|\d+)?(?:\.(?:\*|\d+))?[hlL]?([a-zA-Z%])")
+_RENDERED_SPEC = re.compile(r"%[-#0+]*\d*(?:\.\d+)?[sdrfiaxXeEgGc]")
+
+
+def _label_regex(arg):
+    """An anchored regex for the text a registrar's label argument renders to, or None.
+
+    A `%` BinOp whose left operand is a literal string, or an f-string: literal text is escaped,
+    `%%` is `%`, each %-spec or f-string hole is `.*`. Any other argument is no template.
+    """
+    if isinstance(arg, ast.BinOp) and isinstance(arg.op, ast.Mod) and isinstance(arg.left, ast.Constant) \
+            and isinstance(arg.left.value, str):
+        out, pos, text = [], 0, arg.left.value
+        for m in _FORMAT_SPEC.finditer(text):
+            out.append(re.escape(text[pos:m.start()]))
+            out.append("%" if m.group(1) == "%" else ".*")
+            pos = m.end()
+        out.append(re.escape(text[pos:]))
+        return re.compile("".join(out), re.S)
+    if isinstance(arg, ast.JoinedStr):
+        parts = [re.escape(v.value) if isinstance(v, ast.Constant) else ".*" for v in arg.values]
+        return re.compile("".join(parts), re.S)
+    return None
+
+
+def _registers_label(node, cites) -> bool:
+    """True when `node` is a registrar call whose label is one of `cites`, literally or as a rendered template.
+
+    A cite that itself holds a literal %-spec is a template, not a rendered label, and matches no template.
+    """
+    if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.args):
+        return False
+    fn = node.func.id
+    if fn not in CASE_REGISTRARS and fn != LB_ADD:
+        return False
+    cites = {c for c in cites if isinstance(c, str)}
+    if fn == LB_ADD:
+        cites |= {c[len(LB_ADD_PREFIX):] for c in cites if c.startswith(LB_ADD_PREFIX)}
+    arg = node.args[0]
+    if isinstance(arg, ast.Constant):
+        return arg.value in cites
+    rx = _label_regex(arg)
+    return rx is not None and any(rx.fullmatch(c) and not _RENDERED_SPEC.search(c) for c in cites)
+
+
 def citation_problem(test_id: str, root: str = ROOT, exists_only: bool = False):
     """Return why `test_id` names no test that provably runs, or None when it does.
 
@@ -333,9 +381,7 @@ def citation_problem(test_id: str, root: str = ROOT, exists_only: bool = False):
     matches = [(c, n) for c, n in _defs(tree)
                if n.name == func and (not cls_name or (c is not None and c.name == cls_name))]
     if exists_only:
-        registered = any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in CASE_REGISTRARS
-                         and n.args and isinstance(n.args[0], ast.Constant) and n.args[0].value in (name, raw)
-                         for n in ast.walk(tree))
+        registered = any(_registers_label(n, (name, raw)) for n in ast.walk(tree))
         if matches or registered or (not cls_name and func in _loop_tables(tree)):
             return None
         return f"`{path}` has no test, case function, or registered case named {name!r}."
