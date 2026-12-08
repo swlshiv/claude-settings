@@ -231,6 +231,9 @@ def repo_tag_names(tag: object, slug: str) -> bool:
 DATA_TOOL = "ArtifactData"
 # The tool that reads, watches, replies to and resolves comment threads on an artifact (hooks/guard.py rule page-thread-reply).
 COMMENTS_TOOL = "ArtifactComments"
+# The claude-artifacts page db tools' name prefix; the verb is the tool name's tail, never an input action. The one home: lint/_transcript.py
+# maps these calls, and hooks/guard.py and hooks/call_judge.py gate the import of that mapping on it. A guard copy with no lint/ still reads it here.
+CLAUDE_ARTIFACTS_DB = "mcp__claude-artifacts__db_"
 
 # The folder under the config dir that holds per-hook state files.
 STATE_DIR_NAME = "state"

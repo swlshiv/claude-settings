@@ -79,6 +79,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: every temp path comes from this run's folder
+from _test_standin import program_named, write_standin  # noqa: E402  the one home of a stand-in: a .cmd twin on Windows, and of program_named (lint/_test_standin.py)
 sys.path.append(os.path.join(HERE, "..", "testing"))  # append: the signal-test helpers (testing/proc_fixture.py)
 import proc_fixture  # noqa: E402  the one home of the signal-test helpers; this module's wait_for is the rendezvous helper, so call proc_fixture's qualified
 from workflow_steps import job_block, run_body, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the step parser
@@ -102,6 +103,25 @@ ENV.pop("CI_JOB_HEAD_SHA", None)  # the lane lint's pushed head: a case sets it,
 ENV.pop("CI_JOB_NO_CACHE", None)  # the rerun cache's knob: a case sets it, and the cache cases need it absent
 ENV["XDG_CACHE_HOME"] = os.path.join(RUN_FOLDER, "xdg-cache")  # the rerun cache's store: no case writes the real ~/.cache
 ENV.pop("VERDICT_HANG_SECONDS", None)  # ci-job's 600 s default is what the hang-stop cases read: a caller's value, from a CI step, must not leak in
+# THE CPU WAIT, STOOD IN (testing/cpu_wait.py). A --lint run waits for the CPU as the caller `lint`, and a live wait reads this host's
+# load with no time cap. Every run of bin/ci-job that a case starts runs under WAIT_PATCH, whether the case takes a launcher of its
+# own or none: the wait records its caller into the run's cpu-waits.txt and returns at once. A case's own launcher runs after the
+# stand-in, so no launcher drops it. A child process the run starts is not patched, so no step runs the wait.
+TESTING_DIR = os.path.abspath(os.path.join(HERE, "..", "testing"))
+WAITS_FILE = "cpu-waits.txt"
+RUNNER_TAIL = "import runpy, sys; sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name='__main__')\n"  # the script named first, then its argv
+WAIT_PATCH = (
+    "import sys\n"
+    "from unittest import mock\n"
+    "sys.path.insert(0, %r)\n"
+    "import cpu_wait, guard_load_brake\n"
+    "class _Recorder(cpu_wait.Recorder):\n"
+    "    def __call__(self, caller, *args, **kwargs):\n"
+    "        with open(%r, 'a', encoding='utf-8') as f:\n"
+    "            f.write(caller + '\\n')\n"
+    "        return super().__call__(caller, *args, **kwargs)\n"
+    "mock.patch.object(guard_load_brake, 'wait_for_cpu', _Recorder()).start()\n"
+)
 # Windows: a stand-in named with no extension is never run for `git` or `pipx`, since CreateProcess starts only .exe files.
 EXTENSIONLESS_STAND_IN_SKIP = "an extensionless stand-in on PATH cannot shadow git.exe or pipx.exe under CreateProcess"
 
@@ -136,7 +156,33 @@ SUMMARY_ANY = re.compile(r"^(?:summary: )?(?:ran|would run) \d+ of \d+ steps$") 
 NOT_RUN = re.compile(r"^not run(?! locally)\b")  # a step --lint does not run: its own line, never a verdict
 
 
-class Job(unittest.TestCase):
+class CpuWaitRecord:
+    """The CPU wait of a case's ci-job runs, stood in (WAIT_PATCH). A mixin with no test methods, so a class that takes it
+    runs only its own cases: wait_launch is the launcher the runs take, and waits is the callers the wait recorded."""
+
+    def wait_patch(self):
+        """WAIT_PATCH for this case's runs. Its record, WAITS_FILE, sits in a folder of its own, outside the throwaway repo, so no
+        run's diff reads it."""
+        if not hasattr(self, "waits_path"):
+            folder = tempfile.mkdtemp(prefix="cijob_waits_", dir=RUN_FOLDER)
+            self.addCleanup(shutil.rmtree, folder, True)
+            self.waits_path = os.path.join(folder, WAITS_FILE)
+        return WAIT_PATCH % (TESTING_DIR, self.waits_path)
+
+    def wait_launch(self):
+        """The launcher of a run that takes none of its own: the stand-in, then the script."""
+        return ("-c", self.wait_patch() + RUNNER_TAIL)
+
+    def waits(self):
+        """The callers the CPU wait recorded in this case's runs, in call order: [] when no wait ran."""
+        path = getattr(self, "waits_path", None)
+        if path is None or not os.path.exists(path):
+            return []
+        with open(path, encoding="utf-8") as f:
+            return [line.strip() for line in f if line.strip()]
+
+
+class Job(CpuWaitRecord, unittest.TestCase):
     NPM_OK = 'touch installed.marker\necho "$*" >> npm-calls.txt'  # an npm stub that succeeds and records its arguments
 
     def setUp(self):
@@ -158,6 +204,11 @@ class Job(unittest.TestCase):
         before the script, such as `-c` with a launcher's code. job: the job the steps belong to; other: the steps of a second
         job named `other` (by default one step that exits 1), which runs on other_runner; extra: more jobs, each (name, runner,
         steps)."""
+        if not launch:  # the CPU wait is stood in for every run: the run's own launcher, or wait_launch's
+            launch = self.wait_launch()
+        else:  # a case's own launcher is ("-c", code) ending in RUNNER_TAIL; the stand-in runs before its code, so it cannot drop the wait
+            assert launch[0] == "-c", "a case's launcher is ('-c', code): %r" % (launch,)
+            launch = ("-c", self.wait_patch() + launch[1])
         path = os.path.join(self.root, "wf.yml")
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write(workflow(*steps, job=job, other=other, other_runner=other_runner, extra=extra))
@@ -181,10 +232,7 @@ class Job(unittest.TestCase):
         bin_dir = os.path.join(self.root, "stubs")
         os.makedirs(bin_dir, exist_ok=True)
         for name, body in tools.items():
-            path = os.path.join(bin_dir, name)
-            with open(path, "w", encoding="utf-8", newline="\n") as f:
-                f.write("#!/bin/sh\n" + body + "\n")
-            os.chmod(path, 0o755)
+            write_standin(bin_dir, name, "#!/bin/sh\n" + body + "\n")
         rest = os.environ.get("PATH", "") if after is None else after
         return {"PATH": os.pathsep.join([bin_dir, rest])}
 
@@ -1310,7 +1358,7 @@ def merge_config_text(merge):
     return json.dumps({"merge": merge})
 
 
-class LintFamily(Job):
+class LintFamilyFixture(Job):
     """merge.lintJobs in the repo's .github/stamp.json names the lint family. A --lint plan of one family job plans the lint CI steps of
     every family job, so a lint step that checks-2 holds is planned by the checks run and no sibling pass has to drop it. With no lintJobs
     the lint steps of another job stay out of the plan, as they are today. The fixture: checks holds one plain step, other one plain step,
@@ -1349,6 +1397,10 @@ class LintFamily(Job):
         """({step name: verdict word}, output) of `checks --lint --plan` over the fixture."""
         rc, lines, out = self.run_job(self.OWN, args=("--lint", "--plan"), job="checks", other=self.OTHER, extra=self.TWO)
         return by_step(lines), out
+
+class LintFamily(LintFamilyFixture):
+    """The lint family's cases: a lint step of a family job is planned and run by the checks run (the fixture above holds the files
+    and the helpers, and no case in it is run here)."""
 
     def test_a_lint_step_of_a_family_job_is_planned_by_the_checks_run(self):
         self.write_merge_config({"lintJobs": ["checks", "checks-2"]})
@@ -1394,6 +1446,30 @@ class LintFamily(Job):
         unknown = [ln for ln in lines if ln.startswith("unknown") and "merge.lintJobs" in ln]
         self.assertTrue(unknown, "a merge.lintJobs that is no list prints no unknown line that names it\n" + out)
         self.assertEqual(rc, 2, "a merge.lintJobs that is no list did not exit 2: it read the default and passed\n" + out)
+
+
+class CpuWait(LintFamilyFixture):
+    """bin/ci-job --lint waits for the CPU once, as the caller `lint` (owner, 19:01 CST Dec 6 2026, "Lint and ready checks wait on
+    CPU", and "every lint start waits: approved"; decision machine-load-brake). A --plan run and a run with no --lint do not wait.
+    A family run waits once for the whole run, not once per family job. The wait is the stand-in of WAIT_PATCH."""
+
+    def test_a_lint_run_waits_once_as_lint(self):  # red on the old code: ci-job makes no CPU wait
+        rc, lines, out = self.run_job(step("probe", "true"), args=("--lint",))
+        self.assertEqual(self.waits(), ["lint"], "a --lint run did not wait once for the CPU as lint: %r\n%s" % (self.waits(), out))
+
+    def test_a_family_lint_run_waits_once_for_the_whole_run(self):  # red on the old code; the once is the whole family's, not one per job
+        self.write_merge_config({"lintJobs": ["checks", "checks-2"]})
+        rc, lines, out = self.run_job(SuiteSteps.LINT_STEP, args=("--lint",), job="checks", other=self.OTHER,
+                                      extra=(("checks-2", "ubuntu-latest", self.TWO_PASSES),))
+        self.assertEqual(self.waits(), ["lint"], "a family --lint run did not wait once for the whole run: %r\n%s" % (self.waits(), out))
+
+    def test_a_lint_plan_does_not_wait(self):  # the control: a plan starts no lint, so it waits for no CPU
+        rc, lines, out = self.run_job(step("probe", "true"), args=("--lint", "--plan"))
+        self.assertEqual(self.waits(), [], "a --lint --plan run waited for the CPU: %r" % self.waits())
+
+    def test_a_run_without_lint_does_not_wait(self):  # the control: a plain run is no lint start
+        rc, lines, out = self.run_job(step("probe", "true"))
+        self.assertEqual(self.waits(), [], "a run with no --lint waited for the CPU: %r" % self.waits())
 
 
 class OtherJobEnv(unittest.TestCase):
@@ -1490,7 +1566,7 @@ class TokenValue(unittest.TestCase):
 
 def launcher(patch):
     """A `python3 -c` launcher: the code in `patch` runs first, then ci-job runs in this process with the argv it was given."""
-    return patch + "\nimport runpy, sys; sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name='__main__')\n"
+    return patch + "\n" + RUNNER_TAIL
 
 
 # Runs ci-job with tool lookup stubbed to find every command, so a plan reads the same with or without pipx installed.
@@ -2884,9 +2960,7 @@ def stub_pipx():
     """(PATH with a stub pipx first, the stub's argv file). The stub writes its argv, one word a line, to that file. The one home of the stub."""
     bin_dir = tempfile.mkdtemp(prefix="pipx_", dir=RUN_FOLDER)
     argv_file = os.path.join(bin_dir, "argv.txt")
-    with open(os.path.join(bin_dir, "pipx"), "w", encoding="utf-8", newline="\n") as f:
-        f.write("#!/bin/sh\nprintf '%%s\\n' \"$@\" > '%s'\n" % argv_file)
-    os.chmod(os.path.join(bin_dir, "pipx"), 0o755)
+    write_standin(bin_dir, "pipx", "#!/bin/sh\nprintf '%%s\\n' \"$@\" > '%s'\n" % argv_file)
     return os.pathsep.join([bin_dir, os.environ.get("PATH", "")]), argv_file
 
 
@@ -2966,7 +3040,6 @@ class LintTools(Job):
         self.assertEqual((rc, self.verdicts(lines)), (2, ["unknown"]), out)
         self.assertIn("pipx", lines[0])
 
-    @unittest.skipIf(os.name == "nt", EXTENSIONLESS_STAND_IN_SKIP)
     def test_a_code_check_whose_pipx_cannot_fetch_ruff_is_unknown_and_names_ruff(self):
         self.lane({"a.py": 'print("fine")\n'})
         calls = os.path.join(self.root, "pipx-calls.txt")
@@ -2976,7 +3049,6 @@ class LintTools(Job):
         self.assertEqual((rc, self.verdicts(lines)), (2, ["unknown"]), out)
         self.assertIn("ruff", lines[0], out)
 
-    @unittest.skipIf(os.name == "nt", EXTENSIONLESS_STAND_IN_SKIP)
     def test_a_code_check_whose_pipx_runs_ruff_with_a_finding_still_fails(self):  # control
         self.lane({"a.py": 'print("fine")\n'})
         env = self.stub_path(pipx='case "$*" in *--version*) exit 0 ;; esac\necho "a.py:1:1: F401 unused"\nexit 1')
@@ -3154,7 +3226,10 @@ class CodeCheckFromCopiedInstall(Job):
     """A cloud install copies bin/ci-job into ~/.claude/bin, with no symlink and no actions/ beside it. A remote uses:
     reaches code_check.py through the checkout the global rules file names, or reads unknown. A local uses: runs the
     repo under test's own code_check.py: from a copy it never borrows another checkout's, and in the repo under test
-    with no actions/code-check it must FAIL."""
+    with no actions/code-check it must FAIL. The last rows: a remote claude-md-cites or silent-undo uses: runs that action's
+    steps from the copy's own actions/ folder, with the real action.yml and the real probe or script beside it; a uses: of
+    another repo's action, and of a claude-settings action the copy does not carry (all-jobs-passed, push-skip), still
+    prints `not run` and exits 0."""
 
     # The branch builder and the git helper are LintTools' (one home): this class calls them, it does not copy them.
     git = LintTools.git
@@ -3164,6 +3239,18 @@ class CodeCheckFromCopiedInstall(Job):
     LOCAL_DOT = step("Code check", uses="./actions/code-check")
     LOCAL_DOLLAR = step("Code check", uses="$/actions/code-check")  # local: the form checks.yml writes
     LINT = ("--lint", "--base", "origin/main")
+    REMOTE_CITES = step("CLAUDE.md cites", uses="swlshiv/claude-settings/actions/claude-md-cites@stable")
+    REMOTE_UNDO = step("Silent undo", uses="swlshiv/claude-settings/actions/silent-undo@stable")
+    REMOTE_FAN_IN = step("All jobs passed", uses="swlshiv/claude-settings/actions/all-jobs-passed@stable")  # no copy here: not run
+    REMOTE_PUSH_SKIP = step("Push skip", uses="swlshiv/claude-settings/actions/push-skip@stable")  # no copy here: not run
+    LANE_LINT = step("Python lint", "python3 lint/check_clean.py")  # the lane's own lint step: it must stay PASS beside the remote steps
+    OTHER_REPO = step("Check out", uses="actions/checkout@v4")
+    RULES_A = "rule one\nrule two\n"  # rules.md before the reword
+    RULES_B = "rule one\nrule two, reworded\nrule three\n"  # the reword: main's tip
+    # The copied install's own rule text, output style and record: the claude-md-cites probes read them from the copy.
+    COPY_RULES = "**Outcomes first.** Judge every rule by its outcome.<!-- rule:outcomes-judge-by-outcome -->\n"
+    COPY_STYLE = "**Output.** Write plainly.<!-- rule:output-write-in-ste -->\n"
+    COPY_RECORD = "# Fixture record\n\nState: accepted\n"  # no Facts line: the facts probe has no live claim to read
     # The in-repo run's tree: what ci-job imports, plus the root ruff.toml that sets ruff's rules. No actions/ and no
     # shell files, so code_check's run over the tree stays small.
     IN_REPO = ("bin/ci-job", "bin/verdict", "hooks/*.py", "lint/workflow_steps.py", "ruff.toml")
@@ -3229,6 +3316,121 @@ class CodeCheckFromCopiedInstall(Job):
             log = f.read()
         self.assertEqual((rc, self.verdicts(lines)), (1, ["FAIL"]), out + log)
         self.assertNotRegex(log, r"(?m)^code-check: ", out + log)  # the good copy's code_check never ran
+
+    @staticmethod
+    def not_run(lines):
+        """The lines --lint prints as `not run`: a step it does not run, with no verdict."""
+        return [ln for ln in lines if NOT_RUN.match(ln)]
+
+    def read_log(self):
+        """The run's verdict log, or "" when no step wrote one: a step --lint does not run makes no log."""
+        try:
+            with open(self.log, encoding="utf-8") as f:
+                return f.read()
+        except OSError:
+            return ""
+
+    def empty_pointer_install(self):
+        """A copied install whose global rules file names an empty checkout, so only the copy's own actions/ can supply an action.
+        It also holds what the claude-md-cites probes read from the copy: rule text, an output style, the layout extras that
+        put records in docs/decisions, and one record there. A row that adds a record writes beside it, never makes the folder."""
+        os.makedirs(os.path.join(self.root, "empty-checkout"))
+        ci_job, cfg = self.install(os.path.join(self.root, "empty-checkout"))
+        with open(os.path.join(cfg, "CLAUDE.md"), "a", encoding="utf-8", newline="\n") as f:
+            f.write(self.COPY_RULES)  # appended after the pointer, which still names the empty checkout
+        for rel, text in ((("output-styles", "shiv-stylisms.md"), self.COPY_STYLE),
+                          ((".claude", "layout-extras.json"), '{"rolled-out": true, "kinds": {}}\n'),
+                          (("docs", "decisions", "fixture-record.md"), self.COPY_RECORD)):
+            os.makedirs(os.path.join(cfg, *rel[:-1]), exist_ok=True)
+            with open(os.path.join(cfg, *rel), "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+        return ci_job, cfg
+
+    def copied_action(self, cfg, name):
+        """The real actions/<name> folder, copied into the copied install's actions/ (the root tool_roots() finds first)."""
+        shutil.copytree(os.path.join(CHECKOUT, "actions", name), os.path.join(cfg, "actions", name),
+                        ignore=shutil.ignore_patterns("__pycache__"))
+
+    def commit_file(self, rel, text, message):
+        """One commit of `text` at `rel` on the checked-out branch."""
+        os.makedirs(os.path.join(self.root, os.path.dirname(rel) or "."), exist_ok=True)
+        with open(os.path.join(self.root, rel), "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+        self.git("add", rel)
+        self.git("commit", "-qm", message)
+
+    def rules_history(self):
+        """main: rules.md holds RULES_A, then a commit rewords it to RULES_B. origin/main is that tip; the lane branch is cut from it."""
+        self.commit_file("rules.md", self.RULES_A, "A: add the rules")
+        self.commit_file("rules.md", self.RULES_B, "B: reword the rules")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.git("checkout", "-qb", "lane")
+
+    def test_a_remote_claude_md_cites_runs_its_steps_from_the_copy(self):
+        self.lane({"a.py": 'print("fine")\n'})
+        ci_job, cfg = self.empty_pointer_install()
+        self.copied_action(cfg, "claude-md-cites")
+        rc, lines, out = self.run_job(self.REMOTE_CITES, args=self.LINT, script=ci_job, env={"CLAUDE_CONFIG_DIR": cfg})
+        log = self.read_log()
+        self.assertEqual(self.not_run(lines), [], "the remote claude-md-cites step printed not run, so its action did not run\n" + out)
+        self.assertEqual((rc, self.verdicts(lines)), (0, ["PASS"]), out + log)
+        for probe in ("restates", "aligned", "facts", "supersede"):  # each of the action's four steps reached its probe
+            self.assertRegex(log, r"(?m)^%s: in shape" % probe, out + log)
+
+    def test_a_claude_md_cites_fact_that_is_false_fails_the_row(self):
+        self.lane({"a.py": 'print("fine")\n'})
+        ci_job, cfg = self.empty_pointer_install()
+        self.copied_action(cfg, "claude-md-cites")
+        decisions = os.path.join(cfg, "docs", "decisions")  # made by empty_pointer_install; this row adds its record beside it
+        with open(os.path.join(decisions, "fixture-fact.md"), "w", encoding="utf-8", newline="\n") as f:
+            f.write("# Fixture record\n\nState: accepted\nFacts: pr 7 open\n")  # the copy's record says PR 7 is open
+        facts = os.path.join(self.root, "facts.json")
+        with open(facts, "w", encoding="utf-8") as f:
+            json.dump({"pr:7": "merged"}, f)  # the live value: the claim is false, so the facts probe reports a gap
+        rc, lines, out = self.run_job(self.REMOTE_CITES, args=self.LINT, script=ci_job,
+                                      env={"CLAUDE_CONFIG_DIR": cfg, "FACTS_FIXTURE": facts})
+        log = self.read_log()
+        self.assertEqual(self.not_run(lines), [], "the remote claude-md-cites step printed not run, so its action did not run\n" + out)
+        self.assertEqual((rc, self.verdicts(lines)), (1, ["FAIL"]), out + log)
+        self.assertIn("pr 7 open", log, out + log)  # the copy's facts probe named the false claim
+
+    def test_a_remote_silent_undo_runs_its_step_from_the_copy(self):
+        self.rules_history()
+        self.commit_file("notes/unrelated.txt", "an unrelated note\n", "add an unrelated note")
+        ci_job, cfg = self.empty_pointer_install()
+        self.copied_action(cfg, "silent-undo")
+        rc, lines, out = self.run_job(self.REMOTE_UNDO, args=self.LINT, script=ci_job, env={"CLAUDE_CONFIG_DIR": cfg})
+        log = self.read_log()
+        self.assertEqual(self.not_run(lines), [], "the remote silent-undo step printed not run, so its action did not run\n" + out)
+        self.assertEqual((rc, self.verdicts(lines)), (0, ["PASS"]), out + log)
+
+    def test_a_silent_undo_revert_fails_the_row(self):
+        self.rules_history()
+        self.commit_file("rules.md", self.RULES_A, "restore the rules file")  # the lane puts rules.md back to its content before B
+        ci_job, cfg = self.empty_pointer_install()
+        self.copied_action(cfg, "silent-undo")
+        rc, lines, out = self.run_job(self.REMOTE_UNDO, args=self.LINT, script=ci_job, env={"CLAUDE_CONFIG_DIR": cfg})
+        log = self.read_log()
+        self.assertEqual(self.not_run(lines), [], "the remote silent-undo step printed not run, so its action did not run\n" + out)
+        self.assertEqual((rc, self.verdicts(lines)), (1, ["FAIL"]), out + log)
+        self.assertIn("rules.md", out + log, out + log)  # the reversal names the file it puts back
+
+    def test_a_remote_actions_checkout_uses_still_prints_not_run(self):  # the control: no copy of another repo's action or of all-jobs-passed or push-skip
+        os.makedirs(os.path.join(self.root, "lint"))  # in the base, so the lane's own lint step runs and passes
+        with open(os.path.join(self.root, "lint", "check_clean.py"), "w", encoding="utf-8", newline="\n") as f:
+            f.write("print('clean')\n")
+        self.lane({"a.py": 'print("fine")\n'})
+        ci_job, cfg = self.empty_pointer_install()
+        rc, lines, out = self.run_job(self.OTHER_REPO, self.REMOTE_FAN_IN, self.REMOTE_PUSH_SKIP, self.LANE_LINT, args=self.LINT,
+                                      script=ci_job, env={"CLAUDE_CONFIG_DIR": cfg})
+        named = [ln for ln in self.not_run(lines) if "Check out" in ln]
+        self.assertEqual(len(named), 1, "actions/checkout did not print one not-run line of its own\n" + out)
+        for name in ("All jobs passed", "Push skip"):  # each claude-settings action with no copy: its own subtest, so both show
+            with self.subTest(step=name):
+                self.assertEqual(by_step(lines).get(name), "not run",
+                                 "the remote %s uses: did not print not run, so the route ran a claude-settings action with no copy\n" % name + out)
+        self.assertEqual((rc, self.verdicts(lines)), (0, ["PASS"]),
+                         "the remote all-jobs-passed or push-skip uses: took the lane's lint off PASS\n" + out)
 
 
 class ZizmorBranches(Job):
@@ -4209,7 +4411,7 @@ def state_of(lines, name):
     return None
 
 
-class RerunCache(unittest.TestCase):
+class RerunCache(CpuWaitRecord, unittest.TestCase):
     """The rerun cache of the lane job. A step that passed is saved under its name, the files it reads and the tool version,
     and a rerun at the same key runs no saved step and prints PASS (cached). A failed or unknown step is never saved. An edit to
     a script, a rename, or a corrupt saved result misses. A changed ambient variable, a changed tool file ci-job runs, or a changed
@@ -4295,7 +4497,8 @@ class RerunCache(unittest.TestCase):
                "CI_JOB_LINT_WORKERS": self.workers, "HOME": self.home, "XDG_CACHE_HOME": os.path.join(self.home, "cache"),
                "XDG_STATE_HOME": os.path.join(self.home, "state"), "TMPDIR": self.tmp, "TEMP": self.tmp, "TMP": self.tmp,
                **(ambient or {})}
-        done = subprocess.run([sys.executable, script, "lane", "--lint", "--workflow", wf, *args], cwd=root or self.root,
+        launch = self.wait_launch()  # the CPU wait is stood in: a --lint run waits for the CPU as the caller `lint`, as every run here does
+        done = subprocess.run([sys.executable, *launch, script, "lane", "--lint", "--workflow", wf, *args], cwd=root or self.root,
                               capture_output=True, text=True, env=env, timeout=120)
         ran = []
         if os.path.exists(runs):
@@ -4762,7 +4965,7 @@ class RerunCache(unittest.TestCase):
         os.utime(path, (when, when))
 
 
-class SuiteCarry(unittest.TestCase):
+class SuiteCarry(CpuWaitRecord, unittest.TestCase):
     """The carry of a suite step's saved pass across a commit. A suite CI step whose saved pass comes from head A is served at head B
     when no suite that the selector picks for the files changed from A to B is the step's own, so the step prints PASS (carried) and its
     command does not run. Each case runs the step at A, where it passes and is saved, then commits B. Before the carry run, each case checks
@@ -6308,6 +6511,41 @@ class CarryUnmappedDelta(unittest.TestCase):
     # Control: a delta the script maps picks the selector's suite, as before.
     def test_a_mapped_delta_still_carries_the_selector_suite(self):
         self.assertEqual(self.carried(MAPPED_FLAGS), {"hooks/test_tidy.py"}, "a mapped delta no longer carries the selector's suite")
+
+
+class ProgramNamed(unittest.TestCase):
+    """program_named (lint/_test_standin.py): a start names its program by base name, over either path separator, in any letter case,
+    with one trailing .exe, .cmd or .bat. Its three mutants: a split on / only, no lower-casing, no extension strip."""
+
+    def test_the_bare_name_is_claude(self):
+        self.assertTrue(program_named(["claude"], "claude"), "the bare name claude is not claude")
+
+    def test_a_unix_full_path_is_claude(self):
+        self.assertTrue(program_named(["/usr/bin/claude"], "claude"), "/usr/bin/claude is not claude")
+
+    def test_a_windows_full_path_is_claude(self):
+        self.assertTrue(program_named([r"C:\Users\x\claude.exe"], "claude"), r"C:\Users\x\claude.exe is not claude")
+
+    def test_the_name_matches_in_any_letter_case(self):
+        self.assertTrue(program_named([r"C:\Users\x\CLAUDE.EXE"], "claude"), "CLAUDE.EXE is not claude: the match is case-sensitive")
+
+    def test_a_cmd_program_is_claude(self):
+        self.assertTrue(program_named(["claude.cmd"], "claude"), "claude.cmd is not claude")
+
+    def test_a_bat_program_is_claude(self):
+        self.assertTrue(program_named(["claude.bat"], "claude"), "claude.bat is not claude")
+
+    def test_an_upper_case_cmd_path_is_claude(self):
+        self.assertTrue(program_named([r"C:\x\claude.CMD"], "claude"), r"C:\x\claude.CMD is not claude")
+
+    def test_claude_code_is_not_claude(self):
+        self.assertFalse(program_named(["claude-code"], "claude"), "claude-code counts as claude")
+
+    def test_myclaude_is_not_claude(self):
+        self.assertFalse(program_named(["myclaude"], "claude"), "myclaude counts as claude")
+
+    def test_empty_args_name_no_program(self):
+        self.assertFalse(program_named([], "claude"), "empty args name claude")
 
 
 if __name__ == "__main__":

@@ -315,7 +315,8 @@ class RemedyReasons(trg.SameTurnWriter, unittest.TestCase):
             "rewrite_stamp": lambda: self.rewrite_stamp_case(),
             "triage_hold": lambda: case([trg.human("wake"), *trs.own_record(trs.TRIAGE_ID, ["cs-build:triage"]),
                                          *trs.build_run(trs.stalled_lines(steps=["build-stalled-check"]), exit_code=1),
-                                         trg.assistant_text(trs.WELL_FORMED)], "triage", clean,
+                                         trg.assistant_text(trs.WELL_FORMED)], "triage",
+                                        trs.lease_clone(tempfile.mkdtemp(dir=trg.RUN_FOLDER), holder=trs.TRIAGE_ID),
                                         env={"CLAUDE_CODE_REMOTE_SESSION_ID": trs.TRIAGE_ENV},
                                         extra={"session_id": trs.OWNER_SESSION}),
             # Unvetted: a record the past-ruling read cannot decode, so the check cannot run.

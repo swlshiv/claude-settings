@@ -1,33 +1,51 @@
 # section 6591
 FAMILY = "stream"  # the check-timeout rule belongs with check-tail in the stream family
 #
-# A background lane lint with a time limit must set it above its bound (rule check-timeout). The limit is the `timeout`
-# of the Bash or PowerShell tool input, in milliseconds. CHECK_TIMEOUT_MS, the bound, and the trigger constants come
-# from the merge tool, read in section 6590. A foreground call that sets a limit can never reach the bound: its limit is
-# at most FOREGROUND_MAX_MS. A call that sets no limit is not judged: it runs under the tool's default, 120000 ms in the
-# foreground and 1800000 ms in the background (see THE NO LIMIT FORMS below).
+# A lane lint that sets a time limit is refused, in the background and in the foreground, at any limit (rule check-timeout).
+# The merge tool's lint bound is gone (decision ci-job-caps), so no limit is safe to set. The limit is the `timeout` of the
+# Bash or PowerShell tool input, in milliseconds. A call that sets no limit is not judged: it runs under the tool's default,
+# 120000 ms in the foreground and 1800000 ms in the background (see THE NO LIMIT FORMS below).
 FOREGROUND_MAX_MS = 600000  # the Bash tool's foreground limit
-# The refusal names the limit to use and the background form. It never names the refused call's flag, bin/merge, or
-# its own limit: a refusal never names the forbidden target.
+CHECK_TIMEOUT_HIGH_MS = 86400000  # one day: above any bound the merge tool ever had, so a rule that allowed it would fail here
+# The refusal names the remedy: run the lint in the background, with no time limit. It never names the refused call's flag,
+# bin/merge, its own limit, or the merge tool's bound: a refusal never names the forbidden target.
 CHECK_TIMEOUT_REFUSED_NAMES = ("--lane-lint", "bin/merge", str(CHECK_TIMEOUT_LOW_MS))
-CHECK_TIMEOUT_REFUSED_CARRIES = (str(CHECK_TIMEOUT_MS), "background")
+CHECK_TIMEOUT_REFUSED_CARRIES = ("background", "no time limit")
 
-# THE REFUSAL. A background lane lint with a limit under the bound is refused. A foreground lane lint with a limit is
-# refused at the tool maximum and at the bound.
-add("check-timeout: a lane lint under run_in_background with a limit under the bound is refused", "deny",
+# THE REFUSAL. A lane lint with a limit is refused in the background at any limit, and in the foreground at any limit.
+add("check-timeout: a lane lint under run_in_background with a limit under the old bound is refused", "deny",
     CHECK_TIMEOUT_RULE, cwd=NOGIT, run_in_background=True, timeout=CHECK_TIMEOUT_LOW_MS,
+    description=TAIL_BG_UNTIL, carries=CHECK_TIMEOUT_REFUSED_CARRIES, lacks=CHECK_TIMEOUT_REFUSED_NAMES,
+    command=CHECK_TIMEOUT_LINT)
+add("check-timeout: a lane lint under run_in_background with a limit above the old bound is refused", "deny",
+    CHECK_TIMEOUT_RULE, cwd=NOGIT, run_in_background=True, timeout=CHECK_TIMEOUT_HIGH_MS,
+    description=TAIL_BG_UNTIL, carries=CHECK_TIMEOUT_REFUSED_CARRIES, lacks=CHECK_TIMEOUT_REFUSED_NAMES,
+    command=CHECK_TIMEOUT_LINT)
+add("check-timeout: a lane lint under run_in_background with a limit of one ms is refused", "deny",
+    CHECK_TIMEOUT_RULE, cwd=NOGIT, run_in_background=True, timeout=1,
     description=TAIL_BG_UNTIL, carries=CHECK_TIMEOUT_REFUSED_CARRIES, lacks=CHECK_TIMEOUT_REFUSED_NAMES,
     command=CHECK_TIMEOUT_LINT)
 add("check-timeout: a lane lint in the foreground at the tool maximum is refused", "deny",
     CHECK_TIMEOUT_RULE, cwd=NOGIT, timeout=FOREGROUND_MAX_MS, carries=CHECK_TIMEOUT_REFUSED_CARRIES,
     lacks=CHECK_TIMEOUT_REFUSED_NAMES, command=CHECK_TIMEOUT_LINT)
-add("check-timeout: a lane lint in the foreground at the bound is refused", "deny",
-    CHECK_TIMEOUT_RULE, cwd=NOGIT, timeout=CHECK_TIMEOUT_MS, carries=CHECK_TIMEOUT_REFUSED_CARRIES,
+add("check-timeout: a lane lint in the foreground with a limit under the old bound is refused", "deny",
+    CHECK_TIMEOUT_RULE, cwd=NOGIT, timeout=CHECK_TIMEOUT_LOW_MS, carries=CHECK_TIMEOUT_REFUSED_CARRIES,
     lacks=CHECK_TIMEOUT_REFUSED_NAMES, command=CHECK_TIMEOUT_LINT)
-add("check-timeout: a PowerShell lane lint under run_in_background with a limit under the bound is refused", "deny",
+add("check-timeout: a lane lint in the foreground with a limit above the old bound is refused", "deny",
+    CHECK_TIMEOUT_RULE, cwd=NOGIT, timeout=CHECK_TIMEOUT_HIGH_MS, carries=CHECK_TIMEOUT_REFUSED_CARRIES,
+    lacks=CHECK_TIMEOUT_REFUSED_NAMES, command=CHECK_TIMEOUT_LINT)
+add("check-timeout: a PowerShell lane lint under run_in_background with a limit under the old bound is refused", "deny",
     CHECK_TIMEOUT_RULE, tool="PowerShell", cwd=NOGIT, run_in_background=True, timeout=CHECK_TIMEOUT_LOW_MS,
     description=TAIL_BG_UNTIL, carries=CHECK_TIMEOUT_REFUSED_CARRIES, lacks=CHECK_TIMEOUT_REFUSED_NAMES,
     command=CHECK_TIMEOUT_LINT)
+add("check-timeout: a PowerShell lane lint under run_in_background with a limit above the old bound is refused", "deny",
+    CHECK_TIMEOUT_RULE, tool="PowerShell", cwd=NOGIT, run_in_background=True, timeout=CHECK_TIMEOUT_HIGH_MS,
+    description=TAIL_BG_UNTIL, carries=CHECK_TIMEOUT_REFUSED_CARRIES, lacks=CHECK_TIMEOUT_REFUSED_NAMES,
+    command=CHECK_TIMEOUT_LINT)
+add("check-timeout: the lane lint through verdict with a limit above the old bound under run_in_background is refused", "deny",
+    CHECK_TIMEOUT_RULE, cwd=NOGIT, run_in_background=True, timeout=CHECK_TIMEOUT_HIGH_MS,
+    description=TAIL_BG_UNTIL, carries=CHECK_TIMEOUT_REFUSED_CARRIES, lacks=CHECK_TIMEOUT_REFUSED_NAMES,
+    command="verdict " + CHECK_TIMEOUT_LINT)
 
 # THE NO LIMIT FORMS. Ruling own-896-897-glued-amp-b, option b, loosens the refusals main added since Nov 11. A lane
 # lint with no `timeout` is not refused, in the foreground or in the background: the call runs under the tool's
@@ -36,24 +54,48 @@ add("check-timeout: a lane lint in the foreground with no limit is allowed", "al
     cwd=NOGIT, command=CHECK_TIMEOUT_LINT)
 add("check-timeout: a lane lint under run_in_background with no limit is allowed", "allow",
     cwd=NOGIT, run_in_background=True, description=TAIL_BG_UNTIL, command=CHECK_TIMEOUT_LINT)
+add("check-timeout: the lane lint through verdict under run_in_background with no limit is allowed", "allow",
+    cwd=NOGIT, run_in_background=True, description=TAIL_BG_UNTIL, command="verdict " + CHECK_TIMEOUT_LINT)
+add("check-timeout: a PowerShell lane lint under run_in_background with no limit is allowed", "allow",
+    tool="PowerShell", cwd=NOGIT, run_in_background=True, description=TAIL_BG_UNTIL, command=CHECK_TIMEOUT_LINT)
 
-# THE BOUND. The limit is read against CHECK_TIMEOUT_MS: one ms under is refused; at it, and one ms above, the run is
-# allowed; a verdict wrapper keeps the same limit.
-add("check-timeout: a limit one ms under the bound under run_in_background is refused", "deny",
-    CHECK_TIMEOUT_RULE, cwd=NOGIT, run_in_background=True, timeout=CHECK_TIMEOUT_MS - 1,
+# THE MERGE TOOL'S BOUND IS NOT READ. A copy of the guard whose merge tool assigns no LINT_SECONDS still refuses a lane
+# lint with a limit, in the foreground and in the background: the rule reads no bound to decide. The copy is the guard
+# family with its merge tool beside it, the tool's own imports, and the bound's line replaced by a no-op.
+CHECK_TIMEOUT_NOBOUND_FOLDER = os.path.join(ROOT, "guard-no-lint-bound")
+CHECK_TIMEOUT_NOBOUND_GUARD = os.path.join(CHECK_TIMEOUT_NOBOUND_FOLDER, "hooks", "guard.py")
+
+
+import re  # the copy's bound line is edited below
+
+
+def _build_no_lint_bound():
+    folder = CHECK_TIMEOUT_NOBOUND_FOLDER
+    hooks = os.path.join(folder, "hooks")
+    os.makedirs(hooks, exist_ok=True)
+    copy_guard_family(hooks)
+    os.makedirs(os.path.join(folder, "merge"), exist_ok=True)
+    with open(os.path.join(REPO, "merge", "merge.py"), encoding="utf-8") as handle:
+        text = handle.read()
+    edited = re.sub(r'^(\s*)LINT_SECONDS = limits\.limit\("merge-lint-seconds"\)\s*$', r"\1pass", text, flags=re.M)
+    with open(os.path.join(folder, "merge", "merge.py"), "w", encoding="utf-8") as handle:
+        handle.write(edited)
+    shutil.copytree(os.path.join(REPO, "actions", "ci-alarm"), os.path.join(folder, "actions", "ci-alarm"),
+                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "test_*"))
+    shutil.copytree(os.path.join(REPO, "lint"), os.path.join(folder, "lint"),
+                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "test_*"))
+
+
+lazy_fixture([CHECK_TIMEOUT_NOBOUND_GUARD], _build_no_lint_bound)
+add("check-timeout: a lane lint in the foreground with a limit is refused when the merge tool has no lint bound", "deny",
+    CHECK_TIMEOUT_RULE, cwd=NOGIT, timeout=CHECK_TIMEOUT_LOW_MS, carries=CHECK_TIMEOUT_REFUSED_CARRIES,
+    lacks=CHECK_TIMEOUT_REFUSED_NAMES, command=CHECK_TIMEOUT_LINT, guard=CHECK_TIMEOUT_NOBOUND_GUARD)
+add("check-timeout: a lane lint under run_in_background with a limit is refused when the merge tool has no lint bound", "deny",
+    CHECK_TIMEOUT_RULE, cwd=NOGIT, run_in_background=True, timeout=CHECK_TIMEOUT_HIGH_MS,
     description=TAIL_BG_UNTIL, carries=CHECK_TIMEOUT_REFUSED_CARRIES, lacks=CHECK_TIMEOUT_REFUSED_NAMES,
-    command=CHECK_TIMEOUT_LINT)
-for _name, _limit in (("at the bound", CHECK_TIMEOUT_MS), ("one ms above the bound", CHECK_TIMEOUT_MS + 1)):
-    add("check-timeout: a lane lint with a limit %s under run_in_background is allowed" % _name, "allow",
-        cwd=NOGIT, run_in_background=True, timeout=_limit, description=TAIL_BG_UNTIL, command=CHECK_TIMEOUT_LINT)
-add("check-timeout: the lane lint at the bound, wrapped in verdict under run_in_background, is allowed", "allow",
-    cwd=NOGIT, run_in_background=True, timeout=CHECK_TIMEOUT_MS, description=TAIL_BG_UNTIL,
-    command="verdict " + CHECK_TIMEOUT_LINT)
-add("check-timeout: a PowerShell lane lint at the bound under run_in_background is allowed", "allow",
-    tool="PowerShell", cwd=NOGIT, run_in_background=True, timeout=CHECK_TIMEOUT_MS, description=TAIL_BG_UNTIL,
-    command=CHECK_TIMEOUT_LINT)
+    command=CHECK_TIMEOUT_LINT, guard=CHECK_TIMEOUT_NOBOUND_GUARD)
 
-# THE SPELLINGS THAT COUNT. Each is refused in the background under a limit under the bound. The roster is the one
+# THE SPELLINGS THAT COUNT. Each is refused in the background under a limit. The roster is the one
 # check_stage reads: merge, merge.cmd, the merge script run by python, and each of them behind a wrapper.
 for _name, _command in (
     ("the bin path", "~/.claude/bin/merge --lane-lint 3270"),
@@ -65,13 +107,13 @@ for _name, _command in (
     ("merge behind verdict with no pipe", "verdict merge --lane-lint 3270"),
     ("the incident line behind the bin path verdict", "~/.claude/bin/verdict ~/.claude/bin/merge --lane-lint 1476 2>&1"),
 ):
-    add("check-timeout: %s under run_in_background with a limit under the bound is refused" % _name, "deny",
+    add("check-timeout: %s under run_in_background with a limit is refused" % _name, "deny",
         CHECK_TIMEOUT_RULE, cwd=NOGIT, run_in_background=True, timeout=CHECK_TIMEOUT_LOW_MS,
         description=TAIL_BG_UNTIL, carries=CHECK_TIMEOUT_REFUSED_CARRIES, lacks=CHECK_TIMEOUT_REFUSED_NAMES,
         command=_command)
 
 # THE RUNS NOT JUDGED. The rule reads only a lane lint. The other merge verbs, a check that is not the merge tool, and
-# an ordinary command pass at a limit under the bound.
+# an ordinary command pass at a limit.
 for _name, _command in (
     ("merge --review-record", "merge --review-record 3270"),
     ("merge --release-check", "merge --release-check 3270"),
@@ -79,7 +121,7 @@ for _name, _command in (
     ("ci-job checks --lint, which is not the merge tool", "~/.claude/bin/ci-job checks --lint --base origin/main"),
     ("an ordinary command", "make check"),
 ):
-    add("check-timeout: %s under run_in_background with a limit under the bound is allowed" % _name, "allow",
+    add("check-timeout: %s under run_in_background with a limit is allowed" % _name, "allow",
         cwd=NOGIT, run_in_background=True, timeout=CHECK_TIMEOUT_LOW_MS, description=TAIL_BG_UNTIL, command=_command)
 
 # SCANNER PINS (rule building-scanner-respects-strings). A mention of the run in a comment, a quote, a heredoc, a commit
@@ -113,21 +155,24 @@ for _name, _command in (
 
 
 # THE REMEDY NAMES NO TARGET (the stack refusal's style: stack_reason_hygiene_case). The guard's printed reason is read
-# for each refusal form, not the constant alone: the reason names the limit to use and the background form, and it
-# names none of the three parts of the refused call (its flag, bin/merge, its limit). Each problem names one cause.
+# for each refusal form, not the constant alone: the reason names the background form and that no time limit is set,
+# and it names none of the parts of the refused call (its flag, bin/merge, its limit) or the merge tool's bound. Each
+# problem names one cause.
 CHECK_TIMEOUT_HYGIENE_REFUSALS = (
-    ("a background lane lint with a limit under the bound", "Bash", CHECK_TIMEOUT_LINT, True, CHECK_TIMEOUT_LOW_MS),
+    ("a background lane lint with a limit under the old bound", "Bash", CHECK_TIMEOUT_LINT, True, CHECK_TIMEOUT_LOW_MS),
     ("a PowerShell lane lint in the background", "PowerShell", CHECK_TIMEOUT_LINT, True, CHECK_TIMEOUT_LOW_MS),
     ("a verdict-wrapped lane lint in the background", "Bash", "verdict " + CHECK_TIMEOUT_LINT, True,
      CHECK_TIMEOUT_LOW_MS),
 )
+CHECK_TIMEOUT_HYGIENE_NAMED_BOUND = ("LINT_SECONDS", "PUSHED_HEAD_WAIT_MINUTES", str(CHECK_TIMEOUT_HIGH_MS))
 
 
 def check_timeout_hygiene_case():
     """CLAUDE.md: "A refusal's printed remedy never names the forbidden target."
 
-    The refused call is the forbidden target here: its flag, bin/merge and its own limit. The remedy must point at
-    the limit to use and at the background run instead, so an agent that reads it runs the lint correctly.
+    The refused call is the forbidden target here: its flag, bin/merge and its own limit. The bound is the merge tool's
+    and no part of the remedy. The remedy must point at the background run with no time limit, so an agent that reads
+    it runs the lint correctly.
     """
     problems = []
     for label, tool, command, background, timeout in CHECK_TIMEOUT_HYGIENE_REFUSALS:
@@ -143,14 +188,14 @@ def check_timeout_hygiene_case():
             continue
         if CHECK_TIMEOUT_RULE not in reason:
             problems.append("%s: the refusal does not name rule %s" % (label, CHECK_TIMEOUT_RULE))
-        if str(CHECK_TIMEOUT_MS) not in reason:
-            problems.append("%s: the refusal does not name the limit to use" % label)
         if "background" not in reason:
             problems.append("%s: the refusal does not say to run in the background" % label)
-        for fragment in CHECK_TIMEOUT_REFUSED_NAMES:
+        if "no time limit" not in reason:
+            problems.append("%s: the refusal does not say to run with no time limit" % label)
+        for fragment in CHECK_TIMEOUT_REFUSED_NAMES + CHECK_TIMEOUT_HYGIENE_NAMED_BOUND:
             if fragment in reason:
-                problems.append("%s: the refusal names %r, part of the refused call" % (label, fragment))
+                problems.append("%s: the refusal names %r, part of the refused call or the bound" % (label, fragment))
     if problems:
         return False, "; ".join(problems)
-    return True, "%d refusals name the limit to use and the background run, and none names the refused call" % len(
+    return True, "%d refusals name the background run with no time limit, and none names the refused call or the bound" % len(
         CHECK_TIMEOUT_HYGIENE_REFUSALS)
