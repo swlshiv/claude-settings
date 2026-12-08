@@ -69,6 +69,16 @@ const SAMPLE = {
   wake_when_done: false,
 }
 
+// What a tool.run hook gets for one start_lane call: the envelope keys, with the tool's arguments beside them.
+const ENVELOPE_KEYS = ['tool', 'tool_use_id', 'consent', 'agentId', 'requestMeta']
+const eventOf = args => ({ tool: 'mcp__start-lane__start_lane', tool_use_id: 'x', consent: true, agentId: 'a', requestMeta: {}, ...args })
+
+// The arguments one start call sent for a tool.run event: every start input reaches the call with its value, and no envelope key does.
+function assertArgsFromEvent(args) {
+  for (const k of START_KEYS) assert.equal(args[k], SAMPLE[k], `${k} did not reach the call from the event`)
+  for (const k of ENVELOPE_KEYS) assert.ok(!(k in args), `envelope key ${k} reached the call`)
+}
+
 await test('buildStartArgs: the twelve start keys pass with their values; any other key is dropped', () => {
   assert.equal(START_KEYS.length, 12, `START_KEYS holds ${START_KEYS.length} keys, want 12`)
   const args = buildStartArgs({ ...SAMPLE, bogus: 'x', tools: ['Bash'], cwd: '/tmp' })
@@ -159,7 +169,7 @@ for (const row of RUN_ROWS) {
     const h = hooksOf(register)['tool.run'][0]
     assert.equal(h.matcher.tool, 'mcp__start-lane__start_lane', 'the hook is not on start_lane')
     const rec = recorder(row.reply)
-    const out = await h.hook({ mcp: { call: rec.call } }, { input: { ...SAMPLE } })
+    const out = await h.hook({ mcp: { call: rec.call } }, eventOf(SAMPLE))
     assert.ok(out && typeof out === 'object' && !Array.isArray(out), 'the answer is not an object')
     if (row.want === 'result') {
       assert.equal(typeof out.result, 'string', 'the answer result is not a string')
@@ -169,16 +179,27 @@ for (const row of RUN_ROWS) {
       assert.equal(out.deny, row.text, 'the deny text is not the app text')
     }
     assert.equal(rec.calls.length, 1, `calls: ${rec.calls.length}, want 1`)
+    assertArgsFromEvent(rec.calls[0].args)
   })
 }
 
-await test('register: the tool.run hook starts with initiation user_asked, whatever the input says', async () => {
+await test('register: the tool.run hook sends the event start inputs, with initiation user_asked whatever the event says', async () => {
   const h = hooksOf(register)['tool.run'][0]
   const rec = recorder({ content: [text('ok')], isError: false })
-  await h.hook({ mcp: { call: rec.call } }, { input: { title: 'T', initiation: 'own_initiative', bogus: 1 } })
+  await h.hook({ mcp: { call: rec.call } }, eventOf({ ...SAMPLE, initiation: 'own_initiative', bogus: 1 }))
   assert.equal(rec.calls.length, 1, `calls: ${rec.calls.length}, want 1`)
-  assert.equal(rec.calls[0].args.initiation, 'user_asked', 'the hook sent an input initiation')
+  assertArgsFromEvent(rec.calls[0].args)
+  assert.equal(rec.calls[0].args.initiation, 'user_asked', 'the hook sent an event initiation')
   assert.ok(!('bogus' in rec.calls[0].args), 'a key outside the twelve reached the call')
+})
+
+await test('register: a tool.run event that carries the arguments only under input sends no title or prompt', async () => {
+  const h = hooksOf(register)['tool.run'][0]
+  const rec = recorder({ content: [text('ok')], isError: false })
+  await h.hook({ mcp: { call: rec.call } }, { tool: 'mcp__start-lane__start_lane', tool_use_id: 'x', input: { title: 'T', prompt: 'P' } })
+  assert.equal(rec.calls.length, 1, `calls: ${rec.calls.length}, want 1`)
+  assert.ok(!('title' in rec.calls[0].args), 'a title under input reached the call')
+  assert.ok(!('prompt' in rec.calls[0].args), 'a prompt under input reached the call')
 })
 
 await test('register: session.start registers start_lane with the twelve start inputs and no initiation', async () => {
