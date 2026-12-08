@@ -1298,7 +1298,7 @@ ROLE_ONE_SONNET_CFG = role_config("onesonnet", role_table(
     "onesonnet", ROLE_TABLE_RULES + "\n" + ROUND_TABLE_HEAD + "| reviewer | 1 | sonnet | xhigh |\n"))
 GUARD_LINE_YES = "Guard or check: yes"  # a literal brief line: the guard reads no such line as a lift, or as a remedy
 GUARD_LINE_NO = "Guard or check: no"
-GUARD_STEP_UP_SONNET = "Reviewer round 1 on a guard or check change runs on Sonnet. Spawn it with model sonnet."
+GUARD_STEP_UP_SONNET = "Reviewer round 1 runs on Sonnet. Spawn it with model sonnet."
 
 
 def one_row_allow(name, role, model, prompt, tool="Agent", env=None):
