@@ -605,7 +605,7 @@ class PlatformLimitTest(ReaderCase):
                           "platform_limit gives the darwin row's limit on win32: a Windows machine would judge its CPU")
 
 
-# The mail bounds (hooks/mail.py) and the local_time hook timeout (settings.json): each is an owner ruling, read from its row.
+# The mail bounds (hooks/mail.py) and the local_time hook timeout (settings.json) are read from these rows, with the expected values.
 OWNER_ROWS = {"local-time-hook-timeout": 60, "mail-fetch-seconds": 10, "mail-grep-seconds": 5, "mail-log-seconds": 5,
               "mail-remote-seconds": 10}
 
