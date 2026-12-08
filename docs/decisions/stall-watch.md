@@ -275,7 +275,7 @@ Status: the fix is built on branch `stall-watch-summary-only` and is not merged 
 The one-week count is not built, so the guard's false alarms after the fix are unmeasured.
 Its form when built: an on-demand reader over transcripts already written, with no new log, timer or process (rule `outcomes-mechanize-rules`).
 Its named reader is the consultant, who runs it once, on Dec 2, 2026.
-Its todo line is `stall-watch-week-count` in docs/todo.md.
+Its roadmap step is `stall-week-count-run`.
 
 ## Worktree agents get the marker only: skip approved, marker form unruled, Nov 29, 2026
 
