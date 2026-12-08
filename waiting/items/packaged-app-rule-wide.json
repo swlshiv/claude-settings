@@ -27,8 +27,8 @@
   "rankWhy": "Nothing is stopped; one file moves after your yes.",
   "recommended": "a",
   "ref": "Rule file this-machine-msix-appdata.md (one Windows machine)",
-  "replied": "2026-12-07T20:17:20-06:00",
-  "reply": "Your instruction, saved on the page at 20:12 CST Dec 7: ask the Windows lane to verify whether the rule needs to hold for all Windows devices or is unique to that machine. I mailed the Windows consultant. The item stays open until it answers; nothing is moved meanwhile.",
+  "replied": "2026-12-07T20:26:40-06:00",
+  "reply": "Answer from the Windows consultant, 20:21 CST Dec 7: read on one machine only. On that PC the Claude app is installed as a packaged app (an MSIX), and its private AppData copy exists; the rule's incident from Sep 30 is the evidence, and no write test was rerun today. A check that works on any Windows device: the command Get-AppxPackage -Name '*Claude*'; a result means packaged and the rule applies, no result means a classic install and it does not. It cannot read other devices, so whether any other one is packaged is unknown. Suggested shape if you want it wide: keep the rule, add 'applies when that command returns a package', and add one hook check running that command. Nothing moved. Still open for your yes or a change.",
   "repo": "swlshiv/claude-settings",
   "short": "Packaged-app rule, wide",
   "shown": [

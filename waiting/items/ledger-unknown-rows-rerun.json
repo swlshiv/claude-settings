@@ -49,8 +49,8 @@
   "rankWhy": "Waits on the tagging questions, so it comes last.",
   "recommended": "c",
   "ref": "Replaces stale item 962 (ledger-unknown-rows); audit read of origin/main c2448fea at 23:21 CST Dec 5; coordinator relay 05:43 CST Nov 18",
-  "replied": "2026-12-07T20:22:40-06:00",
-  "reply": "Not rerunning. I read the record branch and the two ledger branches by file name: they hold the plan (pr-tags-haiku-plan.md, Dec 6) and no tag files. An earlier read found no pull request carrying a status label (not rechecked). I asked the Windows consultant whether anyone ran it there. Nothing runs until it answers; if a run is still needed, I bring you a token-efficient plan. Still open.",
+  "replied": "2026-12-07T20:26:40-06:00",
+  "reply": "Answer from the Windows consultant, 20:26 CST Dec 7: no one on Windows has run the tagging run. Its plan files are the only trace (the Dec 6 plan and the month plan), with no tag rows on any branch; a search of its own transcript and the one other Windows transcript that mentions tagging shows no run, but it cannot see the Mac side or another Windows session whose transcript lacks those words. Type labels landed on Nov 29; status labels were never run. The only Haiku sweep it knows of was the notes sweep, which is closed. So nothing was run, as far as it and I can read. I run nothing until you say. If you want a run, I bring you a token-efficient plan first. Still open.",
   "repo": "swlshiv/claude-settings",
   "short": "Ledger with unknown rows",
   "shown": [

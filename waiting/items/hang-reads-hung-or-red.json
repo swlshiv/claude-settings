@@ -6,28 +6,29 @@
   "n": 1049,
   "options": [
     {
-      "gain": "One rule that matches your form-confirmed 14:10 CST Nov 10 ruling.",
-      "how": "R3 part 2 stands: a hang stop reads 'hung' and is never red. Decision hang-stop.md line 22 and ruling 557a are rewritten to agree.",
+      "gain": "One rule that matches your Nov 10 rule, which you confirmed at 14:10 CST.",
+      "how": "Your Nov 10 rule stands: a hang stop reads hung and is never red. The hang-stop record and your Nov 12 pick are rewritten to agree.",
       "id": "hung-never-red",
       "key": "a",
-      "label": "A hang reads hung and is never red, never a merge refusal (your R3 ruling stands)",
+      "label": "A hang reads hung and is never red, never a merge refusal (your Nov 10 rule stands)",
       "lose": "A repeated hang no longer turns the merge check red, so it could be missed."
     },
     {
       "gain": "A job that hangs twice cannot merge unseen.",
-      "how": "A first hang reads hung and is retried once; a second turns all-jobs-passed red. R3 part 2 is narrowed to the first hang.",
+      "how": "A first hang reads hung and is retried once; a second turns the merge check red. Your Nov 10 rule is narrowed to the first hang.",
       "id": "second-hang-red",
       "key": "b",
-      "label": "A second hang turns all-jobs-passed red (ruling 557a stands)",
-      "lose": "It narrows your R3 ruling and a hang can block a merge."
+      "label": "A second hang turns the merge check red (your Nov 12 pick stands)",
+      "lose": "It narrows your Nov 10 rule, and a hang can block a merge."
     },
     {
       "gain": "The most-used check is never silently skipped.",
-      "how": "Only touched-tests stays red on a hang; other jobs read hung. R3 part 2 is narrowed to the other jobs.",
+      "how": "Only the tests that cover the changed files stay red on a hang; other jobs read hung. Your Nov 10 rule is narrowed to the other jobs.",
       "id": "touched-tests-stays-red",
       "key": "c",
-      "label": "Touched-tests stays red on a hang (hang-stop.md line 22 stands)",
-      "lose": "Two different rules for hangs."
+      "label": "Withdrawn at your word: touched-tests stays red on a hang",
+      "lose": "Two different rules for hangs.",
+      "note": "Withdrawn at your word, 20:22 CST Dec 7 ('C is for sure not the right option'). It is not a pick."
     }
   ],
   "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
@@ -35,25 +36,25 @@
   "rankWhy": "A rule record is written after your answer.",
   "recommended": "a",
   "ref": "Records R3, ruling 557a, hang-stop.md line 22; Windows mail bbbb06458c03",
-  "replied": "2026-12-07T20:17:20-06:00",
-  "reply": "Answer from the Windows roles lane (a read-only agent read the records; the consultant relayed it, not re-read by me). Today a hang never reads hung. A CI step that hangs is stopped and stays red. A lane-lint hang reads unknown and you re-run it by hand. Nobody retries it automatically: no code was found that does, and the 'retried once' line in the records is a goal, not built. No record says bounced back, hang found and fixed, job resumed in place, and nothing opens a fix on a hang. Resume in place exists only for lane lint, which keeps passed steps; CI reruns whole failed jobs. So your idea is a fourth way and a new build. Say if you want it written as option d; the item stays open.",
+  "replied": "2026-12-07T20:25:20-06:00",
+  "reply": "Option c is withdrawn at your word; it stays shown, marked withdrawn, because option letters cannot move. I asked the Windows consultant to search its transcripts for the earlier talk about resuming hung tests, jobs and CI, and bring what it finds. Your other question: no record says a hang should break main; under a a hang never refuses a merge, under b only a second hang does. Still open for your pick.",
   "repo": "swlshiv/claude-settings",
   "short": "Hang: hung or red?",
   "shown": [
     {
       "id": "hung-never-red",
       "key": "a",
-      "label": "A hang reads hung and is never red, never a merge refusal (your R3 ruling stands)"
+      "label": "A hang reads hung and is never red, never a merge refusal (your Nov 10 rule stands)"
     },
     {
       "id": "second-hang-red",
       "key": "b",
-      "label": "A second hang turns all-jobs-passed red (ruling 557a stands)"
+      "label": "A second hang turns the merge check red (your Nov 12 pick stands)"
     },
     {
       "id": "touched-tests-stays-red",
       "key": "c",
-      "label": "Touched-tests stays red on a hang (hang-stop.md line 22 stands)"
+      "label": "Withdrawn at your word: touched-tests stays red on a hang"
     }
   ],
   "status": "open",

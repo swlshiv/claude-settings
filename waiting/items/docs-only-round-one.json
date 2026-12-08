@@ -27,6 +27,8 @@
   "rankWhy": "The lane builds the rest meanwhile; this is a one-row pick.",
   "recommended": "a",
   "ref": "Lane uniform-review, relayed",
+  "replied": "2026-12-07T20:25:20-06:00",
+  "reply": "Your question: is the exemption there because docs get their review in CI anyway? The item does not say so. The lane found no reason for it beyond cost, since a review run is saved. I have not read what CI runs on a docs-only pull request; I asked the lane to read that and tell me. Still open.",
   "repo": "swlshiv/claude-settings",
   "short": "Docs-only review round",
   "shown": [

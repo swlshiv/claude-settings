@@ -28,8 +28,8 @@
   "rankWhy": "Nothing is stopped; the Windows change ships with 60 s meanwhile and a one-line change follows if you pick 600 s.",
   "recommended": "a",
   "ref": "Windows Sim Manager, relayed (question 122 in its chat)",
-  "replied": "2026-12-07T20:17:20-06:00",
-  "reply": "Closed on your note, saved on the page at 20:12 CST Dec 7: you think you already told Windows to raise it to 600 s for now. You picked none of the listed options, so I read it as option a, 600 s, and I asked the Windows Sim Manager what it holds. Say so if you meant 60 s.",
+  "replied": "2026-12-07T20:26:40-06:00",
+  "reply": "Update from the Windows consultant, 20:21 CST Dec 7: Windows holds 60 s today; it never saw you type 600 in its chat, so your 'i alrdy told windows' is not on record there. The 600 s change is ordered and rides in the roles lane's open pull request 4517; the live value stays 60 s until it merges, and the consultant mails me the merge hash. Your 600 s reading stands as filed.",
   "repo": "swlshiv/claude-settings",
   "short": "Prompt hook timeout",
   "shown": [

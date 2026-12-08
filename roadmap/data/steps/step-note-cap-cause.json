@@ -3,10 +3,10 @@
   "phase": "next",
   "blockedBy": [],
   "status": "todo",
-  "updatedAt": "2026-12-07T11:13:51-06:00",
+  "updatedAt": "2026-12-07T20:27:58-06:00",
   "id": "step-note-cap-cause",
   "title": "Find what makes step notes outgrow the 250-word cap, and keep, change or drop the cap",
   "why": "The owner called the cap a bandaid over a root cause and asked for options.",
   "source": "Owner in triage's chat, Dec 6; page item 1053",
-  "note": "Not started; waits on the owner's pick on page item 1053. His words: \"i think any word limit is probably too arbitrary here and is a bandaid covering a root cause\". Step c138 built the refusal and is done, so the question lives here. Options on the page: keep the cap, drop the refusal (recommended), refuse pure appends only, or cut only what the page displays."
+  "note": "Not started; waits on the owner's pick on page item 1053. His words: \"i think any word limit is probably too arbitrary here and is a bandaid covering a root cause\". Step c138 built the refusal and is done, so the question lives here. Options on the page: keep the cap, drop the refusal (recommended), refuse pure appends only, or cut only what the page displays. Owner pick, saved on the page 20:23 CST Dec 7 (ruling own-1053-a-all-three-note-cap): drop the 250-word refusal, refuse pure appends, cut only the Status tab display."
 }

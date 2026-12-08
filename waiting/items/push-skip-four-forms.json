@@ -49,8 +49,8 @@
   "rankWhy": "Another repo's test work stays parked meanwhile.",
   "recommended": "a",
   "ref": "Replaces item 1006; steps push-skip-main-run and push-skip-needs-constant-job-names",
-  "replied": "2026-12-07T20:09:10-06:00",
-  "reply": "Closed on your pick, saved on the page at 20:05 CST Dec 7: option d. Every repo gets one named job per test piece, as claude-settings does, and the skip tool does not change. Your two questions, from the item's own text and not rechecked: q_max's way does shard, since its twelve pieces run side by side; what it lacks is one job name per piece, which the skip tool needs to find a piece. Option d keeps the sharding, as twelve named jobs instead of one split made by GitHub. Whether a repo keeps a test map, I have not read; I sent that question to the mailaudit lane and the q_max owner, and their answer lands here.",
+  "replied": "2026-12-07T20:26:40-06:00",
+  "reply": "Closed on your pick, saved on the page at 20:05 CST Dec 7: option d. Every repo gets one named job per test piece, as claude-settings does, and the skip tool does not change. Answer from the mailaudit lane (read only, 20:25 CST Dec 7): mailaudit does keep a hand-written test map, one test job run three times as shards, with each test step carrying its shard number and a comment saying to add a new step to exactly one shard; there is no separate map file. So it is sharded today. Option d turns that one job into three named jobs, one per piece, with the same steps in each; the required check name stays, since the roll-up check needs all three. Not checked: the other mailaudit workflows that might read the shard names. The test lane starts the build, not the page lane. Your sharding question: q_max's way does shard; what it lacks is one job name per piece.",
   "repo": "swlshiv/claude-settings",
   "short": "How tests are named",
   "shown": [
