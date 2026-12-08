@@ -865,7 +865,7 @@ class LeaseCommandTest(LeaseCase):
 # when its wait starts. The queue is strict FIFO, except that a ticket holds back a free slot only while its run is live and waits:
 # a ticket whose run holds a slot, or whose pid has ended, holds back nothing. Liveness of a holder: its pid is alive and its start time
 # (git_reads._process_start_ms) is the one its record holds. Module hooks/compile_queue.py: slot_count(env, cpus) ->
-# int, and main(argv) -> int, which reads the brake's disk floor as guard.read_load()["disk_free_gb"].
+# int, and main(argv) -> int, which reads the brake's disk floor through guard_load_brake.disk_floor().
 # A simulator boot (`xcrun simctl boot`) or a test on an iOS Simulator destination exits 2 with one stderr line that names sim-test,
 # unless COMPILE_QUEUE_FROM_SIM_TEST=1: bin/sim-test sets that marker on the queue run it starts, and no other caller does.
 # The cases that pass --repo-dir and --remote are remote-only (drop them when the home is not the remote).
@@ -1831,11 +1831,15 @@ class CompileSlotCountTest(CompileCase):
 
 
 class CompileDiskTest(CompileCase):
-    """The brake's disk floor is read through guard.read_load()["disk_free_gb"]. Each case runs the command path (q.main) in a child,
-    with that one read patched, so the full-disk refusal is probed in a process of its own."""
+    """The brake's disk floor is read through guard_load_brake.disk_floor(), which reads the home drive through
+    guard_load_brake._read_disk. Each case runs the command path (q.main) in a child, with that one read patched: the home drive
+    (path None) carries the case's reading and the temp drive reads healthy, so the full-disk refusal is probed in a process of its own."""
 
     def run_main(self, reading, args, cmd):
-        body = host_body("Darwin") + "\nimport guard\nguard.read_load = lambda *a, **k: %r" % (reading,)
+        body = host_body("Darwin") + (
+            "\nimport guard_load_brake"
+            "\nguard_load_brake._read_disk = lambda path=None: %r if path is None else (400.0, 500.0)"
+        ) % ((reading["disk_free_gb"], reading["disk_total_gb"]),)
         return self.child(body, "sys.exit(q.main(%r))" % (["run", *args, "--", *cmd],), **self.queue_env())
 
     def test_a_full_disk_refuses_and_the_command_does_not_run(self):

@@ -122,7 +122,7 @@ OLD_WIDENS_CARD = "uniform ruling (t18)"
 
 # Waiting item 92 as the writer sent it (Oct 30): a decision with a Goal line and no Problem line, no Based
 # on line, and a widening option 'b' not marked widens. It holds no personal data.
-ITEM92 = json.loads(r'''{"n":928,"kind":"decision","title":"Let the batch runner merge each batch on its own?","context":"Goal: the batch runner merges each batch with no help from the coordinator or you. Today auto mode refuses the runner's `merge --role batch-runner` (03:04 CDT, main d545baf4): the cloud allow rules from #841 cover only `merge N --confirm`. The lane that would widen them was refused as a change to the sessions' own rules, so it needs your word. Asked in chat 03:05 CDT, no answer. Task home: docs/todo.md line fb-0303-1 (#845).","options":[{"gain":"No new form on the shared allow list.","how":"The coordinator merges each batch the runner builds.","key":"a","label":"Keep it as is","lose":"Each batch waits until the coordinator wakes."},{"gain":"The runner merges alone, so batches land sooner.","how":"Lane merge-role-allow adds `merge --role` to the auto-mode allow list, for the coordinator and batch-runner tiers only.","key":"b","label":"Allow merge --role","lose":"A second merge form on the shared allow list, against your one-form ruling (t18)."}],"pick":"a","why":"Your 16:54 CDT ruling (no owner step per merge) holds either way; a keeps the allow list to one form.","status":"open"}''')
+ITEM92 = json.loads(r'''{"added":"2026-11-01T09:00:00-06:00","n":928,"kind":"decision","title":"Let the batch runner merge each batch on its own?","context":"Goal: the batch runner merges each batch with no help from the coordinator or you. Today auto mode refuses the runner's `merge --role batch-runner` (03:04 CDT, main d545baf4): the cloud allow rules from #841 cover only `merge N --confirm`. The lane that would widen them was refused as a change to the sessions' own rules, so it needs your word. Asked in chat 03:05 CDT, no answer. Task home: docs/todo.md line fb-0303-1 (#845).","options":[{"gain":"No new form on the shared allow list.","how":"The coordinator merges each batch the runner builds.","key":"a","label":"Keep it as is","lose":"Each batch waits until the coordinator wakes."},{"gain":"The runner merges alone, so batches land sooner.","how":"Lane merge-role-allow adds `merge --role` to the auto-mode allow list, for the coordinator and batch-runner tiers only.","key":"b","label":"Allow merge --role","lose":"A second merge form on the shared allow list, against your one-form ruling (t18)."}],"pick":"a","why":"Your 16:54 CDT ruling (no owner step per merge) holds either way; a keeps the allow list to one form.","status":"open"}''')
 
 # The form lines of the rewrite. Item 92's subject, in the owner's terms; no web marker, no press verb.
 GOAL = "Goal: the batch runner merges each batch with no help from the coordinator or you."
@@ -171,7 +171,8 @@ TASK_WHY = "Why yours: a session on your computer was asked first and none could
 def task_item(steps, **over):
     """A waiting-page task with these steps and the Why yours line in `context`, so only the rule a case
     names judges it (task-names-check reads that line). `over` sets or replaces any field."""
-    item = {"n": 928, "kind": "task", "title": "Merge the batch", "status": "open", "steps": list(steps), "context": TASK_WHY}
+    item = {"n": 928, "kind": "task", "title": "Merge the batch", "status": "open", "added": tcj.FIXTURE_ADDED,
+            "steps": list(steps), "context": TASK_WHY}
     item.update(over)
     return item
 
@@ -200,9 +201,9 @@ def call(name, *args):
         return ("RAISED", "%s: %s" % (type(exc).__name__, exc))
 
 
-def guard_hit(op, entry):
+def guard_hit(op, entry, cwd=PAGE_REPO):
     try:
-        return guard.data_tool_hit(dict(entry, url=PAGE_URL, action=op), PAGE_REPO)
+        return guard.data_tool_hit(dict(entry, url=PAGE_URL, action=op), cwd)
     except Exception as exc:  # a crash is a wrong verdict, shown by name, as call() shows it
         return ("RAISED", "%s: %s" % (type(exc).__name__, exc))
 
@@ -218,10 +219,12 @@ def verdict(name, got, want):
     check(name, ok, "want %s naming %r, got %r" % ("/".join(rules), fragment, got))
 
 
-def page(name, op, entry, want):
-    """One page write judged by item_hit and by the guard. Both must give the verdict."""
-    verdict("page item_hit: " + name, call("item_hit", op, entry), want)
-    verdict("page guard: " + name, guard_hit(op, entry), want)
+def page(name, op, entry, want, cwd=None):
+    """One page write judged by item_hit and by the guard. Both must give the verdict. `cwd` is the checkout the write is judged
+    at (the steps a home is read from); None is the page's fixture repo, as before."""
+    args = (op, entry) if cwd is None else (op, entry, cwd)
+    verdict("page item_hit: " + name, call("item_hit", *args), want)
+    verdict("page guard: " + name, guard_hit(op, entry, PAGE_REPO if cwd is None else cwd), want)
 
 
 def chat(name, box, want):
@@ -401,7 +404,8 @@ def case_closed_stood_and_updates():
     page("an item with no form lines is refused", "set",
          entry_of(dict(ITEM92, context="No form here.")), (FORM_RULE, None))
     page("an update of the status only passes", "update", entry_of({"status": "closed"}), None)
-    page("an update of the rank only passes", "update", entry_of({"rank": 3}), None)
+    # Placed by rank plus a non-blank rankWhy (own-1036-a-placed-rank-plus-reason, 17:27 CST Dec 6).
+    page("an update of the rank and its reason passes", "update", entry_of({"rank": 3, "rankWhy": "Blocks the release."}), None)
     page("an update that carries kind decision and a title only passes", "update",
          entry_of({"kind": "decision", "title": "Let the runner merge alone?"}), None)
     page("an update that carries kind decision, status closed and a context with no form passes", "update",
@@ -1117,11 +1121,11 @@ def case_chat_reasons_name_a_remedy_and_no_page_field():
 # One table of page reasons: guard.py prints the text of question_form.PAGE_REASONS, so a change to the
 # table shows in the refusal. The guard runs in this process with the table's text marked, and the mark
 # must reach the printed reason; a guard that prints its own copy of the text does not show it.
-def printed_reason(tool_input):
+def printed_reason(tool_input, cwd=PAGE_REPO):
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         try:
-            guard.judge({"tool_name": "ArtifactData", "tool_input": tool_input, "cwd": PAGE_REPO})
+            guard.judge({"tool_name": "ArtifactData", "tool_input": tool_input, "cwd": cwd})
         except SystemExit:
             pass
     text = out.getvalue().strip()
@@ -1175,7 +1179,7 @@ GH_WHY = "Why yours: a session on your computer was asked first and none could r
 
 def gh_task(mac, ps, **over):
     """A task whose command is {powershell, mac}. `mac` is bash and `ps` its PowerShell 5.1-safe twin."""
-    task = {"n": 928, "kind": "task", "title": "Protect main on claude-settings", "status": "open",
+    task = {"n": 928, "kind": "task", "title": "Protect main on claude-settings", "status": "open", "added": tcj.FIXTURE_ADDED,
             "steps": ["Open Terminal", "Paste the command below and run it"], "context": GH_WHY,
             "command": {"powershell": ps, "mac": mac}}
     task.update(over)
@@ -1718,7 +1722,7 @@ def case_departs_out_of_scope_passes():
     one = tcj.good_box(departs=None)
     one["questions"][0].update(question="Ship it?", options=[{"label": "Yes", "description": "go"}])
     chat("a one-option question with no Departs from line passes", one, None)
-    task = {"n": 928, "kind": "task", "title": "Merge the batch", "status": "open", "steps": ["Open Terminal"],
+    task = {"n": 928, "kind": "task", "title": "Merge the batch", "status": "open", "added": tcj.FIXTURE_ADDED, "steps": ["Open Terminal"],
             "context": "Why yours: a session on your computer was asked first and none could reach the remote"}
     page("a task with a Why yours line and no Departs from line passes", "set", entry_of(task), None)
     page("a closed decision with no form lines and no Departs from line passes", "set",
@@ -1876,7 +1880,7 @@ PORT_BAD_LINES = [
 
 def port_task(departs):
     """A port task with a Why yours line, so only the port and departs checks can refuse it."""
-    return {"n": 928, "kind": "task", "port": True, "title": "Merge the batch", "status": "open",
+    return {"n": 928, "kind": "task", "port": True, "title": "Merge the batch", "status": "open", "added": tcj.FIXTURE_ADDED,
             "context": "Why yours: a session on your computer was asked first and none could reach the remote\n"
                        + departs}
 
@@ -3614,6 +3618,92 @@ def case_item_stray_field_refused_from_a_record_branch_checkout():
     verdict("control: the same stray field at the page's own checkout is refused", control[0], ("item-field-rendered", "focus"))
 
 
+# ------------------------------------------------------------------ a parked line's id (rule parked-line-id)
+#
+# The page turns off Unpark and Drop on a parked line with no id, and the owner reported it on the page.
+# A write of meta/page carries the parked list. page_item_hit passes only the items collection, so such a write
+# reaches the guard only through the rule's own filter on meta/page.
+PARK_RULE = "parked-line-id"
+
+
+def meta_page_set(parked, op="set"):
+    """A set (or an update) of meta/page on this repo's waiting page, carrying the parked list."""
+    return {"action": op, "collection": "meta", "doc_id": "page", "data": {"writer": "triage", "parked": parked}}
+
+
+def case_parked_line_with_no_id_is_refused_on_meta_page():
+    """A set or an update of meta/page whose parked line has no id is refused as parked-line-id, by the filter and by the guard."""
+    lines = [{"ref": "Debt label-once-js, the label check reads script text", "note": "Look again in December."}]
+    write = dict(meta_page_set(lines), url=PAGE_URL)
+    scope = call("is_waiting_page", write, PAGE_REPO) is True
+    check("scope: the meta/page write names this repo's waiting page", scope, "the page url does not name this repo's waiting page, so no page check runs")
+    if not scope:
+        return
+    verdict("page_item_hit: a meta/page set with an id-less parked line is refused as parked-line-id",
+            call("page_item_hit", write, PAGE_REPO)[0], (PARK_RULE, "no id"))
+    verdict("guard: a meta/page set with an id-less parked line is refused as parked-line-id", guard_hit("set", write), (PARK_RULE, "no id"))
+    update = dict(meta_page_set(lines, "update"), url=PAGE_URL)
+    verdict("page_item_hit: a meta/page update with an id-less parked line is refused as parked-line-id",
+            call("page_item_hit", update, PAGE_REPO)[0], (PARK_RULE, "no id"))
+    verdict("guard: a meta/page update with an id-less parked line is refused as parked-line-id",
+            guard_hit("update", meta_page_set(lines, "update")), (PARK_RULE, "no id"))
+
+
+def case_parked_line_with_no_id_is_refused_in_a_batch_on_meta_page():
+    """A batch whose one write sets meta/page with an id-less parked line is refused as parked-line-id."""
+    # A batch entry takes `op` (as the batch cases above do), not `action`.
+    write = {"op": "set", "collection": "meta", "doc_id": "page",
+             "data": {"writer": "triage", "parked": [{"ref": "Debt label-once-js, the label check reads script text", "note": "Look again in December."}]}}
+    verdict("guard: a batch with an id-less parked line on meta/page is refused as parked-line-id", page_batch([write]), (PARK_RULE, "no id"))
+
+
+def case_parked_line_with_a_slug_id_passes_on_meta_page():
+    """Control: a meta/page set whose every parked line has its own slug id passes the filter and the guard."""
+    lines = [{"id": "ci-cap-raise", "ref": "Step ci-cap-raise, a 20-minute cap for one CI job", "note": "Wait until the mutation job is split."},
+             {"id": "rail-filed-count", "ref": "D41, a count of filed answers on the rail", "note": "Wait for a month of use first."}]
+    write = dict(meta_page_set(lines), url=PAGE_URL)
+    verdict("control: page_item_hit passes a meta/page set whose lines all have a slug id", call("page_item_hit", write, PAGE_REPO)[0], None)
+    verdict("control: the guard passes it too", guard_hit("set", meta_page_set(lines)), None)
+
+
+def case_parked_line_with_a_repeated_id_is_refused_on_meta_page():
+    """A set of meta/page whose two parked lines share an id is refused as parked-line-id, by the filter and by the guard."""
+    lines = [{"id": "ci-cap-raise", "ref": "Step ci-cap-raise, a 20-minute cap for one CI job", "note": "Wait until the mutation job is split."},
+             {"id": "ci-cap-raise", "ref": "D41, a count of filed answers on the rail", "note": "Wait for a month of use first."}]
+    write = dict(meta_page_set(lines), url=PAGE_URL)
+    scope = call("is_waiting_page", write, PAGE_REPO) is True
+    check("scope: the meta/page write names this repo's waiting page", scope, "the page url does not name this repo's waiting page, so no page check runs")
+    if not scope:
+        return
+    verdict("page_item_hit: a meta/page set whose parked lines share an id is refused as parked-line-id",
+            call("page_item_hit", write, PAGE_REPO)[0], (PARK_RULE, "repeats"))
+    verdict("guard: a meta/page set whose parked lines share an id is refused as parked-line-id", guard_hit("set", meta_page_set(lines)), (PARK_RULE, "repeats"))
+
+
+def case_parked_list_delete_passes_on_meta_page():
+    """An update of meta/page whose parked list is `__delete__` passes the filter and the guard: it removes the list, so no line is left to judge."""
+    delete = {"action": "update", "collection": "meta", "doc_id": "page", "data": {"parked": {"__delete__": True}}}
+    write = dict(delete, url=PAGE_URL)
+    scope = call("is_waiting_page", write, PAGE_REPO) is True
+    check("scope: the meta/page write names this repo's waiting page", scope, "the page url does not name this repo's waiting page, so no page check runs")
+    if not scope:
+        return
+    verdict("page_item_hit: an update that deletes the parked list passes", call("page_item_hit", write, PAGE_REPO)[0], None)
+    verdict("guard: an update that deletes the parked list passes", guard_hit("update", delete), None)
+
+
+def case_parked_list_null_passes_on_meta_page():
+    """A set or an update of meta/page whose parked list is null passes the filter and the guard: the page reads null as no lines."""
+    for op in ("set", "update"):
+        write = dict(meta_page_set(None, op), url=PAGE_URL)
+        scope = call("is_waiting_page", write, PAGE_REPO) is True
+        check("scope: the meta/page %s names this repo's waiting page" % op, scope, "the page url does not name this repo's waiting page, so no page check runs")
+        if not scope:
+            return
+        verdict("page_item_hit: a meta/page %s with a null parked list passes" % op, call("page_item_hit", write, PAGE_REPO)[0], None)
+        verdict("guard: a meta/page %s with a null parked list passes" % op, guard_hit(op, meta_page_set(None, op)), None)
+
+
 # ------------------------------------------------------------------ a decision on another repo is checked with that repo
 #
 # Rule question-checked-with-repo (CROSS_REPO_RULE). An open decision or task set that names a `repo` other than the
@@ -4256,6 +4346,363 @@ def case_stops_str_replace_on_holds_is_a_known_gap():
     page("KNOWN GAP: a str_replace that drops PR #1201 from holds passes while stops still lists it", "str_replace",
          {"collection": "items", "doc_id": DOC, "field": "holds", "old_str": STOPS_HOLDS,
           "new_str": "Lane fix-proxy waits on your word."}, None)
+# ------------------------------------------------------------------ an open item is placed (rule item-placed)
+#
+# Rule item-placed (decision lucidity-design, Placement; the Q1, Q6 and Q10 rulings). An open item needs its own `rank` and
+# a non-blank `rankWhy`. `group` and `alone` are optional. A closed item and an arbiter ruling are never asked to be placed.
+# A `set` is judged only when its `added` is after a cutoff set at merge, so a rebuild or merge of old items passes. An
+# `update` is judged by the fields it carries, as stops_hit judges one: a rank with no reason is refused, and so is an update
+# that deletes rank or rankWhy, since only those two place an item (Q10). A delete of group or alone passes. The shared case file skills/waiting-page/tests/placement_cases.json is the one
+# rule for this guard and the page's placementProblem; each of its rows is judged here as the page item it stands for.
+#
+# The clock: guard.py refuses an `added` more than a minute ahead of the clock, a rule of its own. Each case here pins
+# LOCAL_TIME_NOW (local_time.clock reads it), so that rule stays out and only item-placed can refuse. The cutoff's value is
+# not read: PLACED_OLD is before any cutoff set at merge, and PLACED_NEW is after one.
+
+PLACED_RULE = "item-placed"
+PLACED_NOW = "2030-01-01T12:00:00+00:00"  # the synthetic clock, LOCAL_TIME_NOW
+PLACED_OLD = "2026-11-01T09:00:00-06:00"  # added before the design, so before any cutoff set at merge
+PLACED_NEW = "2029-12-31T09:00:00-06:00"  # added after any cutoff set at merge, and still before PLACED_NOW
+PLACED_KEYS = ("status", "arbiter", "rank", "rankWhy", "group", "alone")
+PLACED_HOME = "decision lucidity-design"  # a record home: the page's checkout has no roadmap, so item-home-step passes it
+PLACEMENT_CASES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                               "skills", "waiting-page", "tests", "placement_cases.json")
+
+
+def placed_item(added=PLACED_NEW, **placement):
+    """Item 92 in the form, with `added` set and a record `home`. The page item's own placement fields are left out, and the placement
+    given here is set in their place, so each case sets exactly the fields it means. The home is there so that item-home-step passes
+    the item, and only item-placed judges it."""
+    item = page_item(added=added, home=PLACED_HOME)
+    for key in PLACED_KEYS:
+        item.pop(key, None)
+    item.update(placement)
+    return item
+
+
+def placed(name, op, data, want, doc_id=DOC):
+    """One item write judged by item_hit and by the guard, on the synthetic clock. `want` as page(): None passes,
+    or (PLACED_RULE, fragment) refuses."""
+    with mock.patch.dict(os.environ, {"LOCAL_TIME_NOW": PLACED_NOW}):
+        page(name, op, entry_of(data, doc_id=doc_id), want)
+
+
+def case_item_placed_refuses_an_unplaced_new_set():
+    """A new open item with no rank is refused. So is a rank with no rankWhy, or with a blank one. Each refusal names the part missing."""
+    placed("item-placed: a new open item with no rank", "set", placed_item(status="open"), (PLACED_RULE, "rank"))
+    placed("item-placed: a new open rank with no rankWhy", "set", placed_item(status="open", rank=3), (PLACED_RULE, "rankWhy"))
+    placed("item-placed: a new open rank with a blank rankWhy", "set", placed_item(status="open", rank=3, rankWhy="  "),
+           (PLACED_RULE, "rankWhy"))
+
+
+def case_item_placed_passes_a_placed_new_set():
+    """Controls: an open item with its own rank and a reason passes, with no group, with a group whose priority its reason
+    shares, and as alone with no group."""
+    placed("item-placed: a rank and a reason, no group", "set", placed_item(status="open", rank=1, rankWhy="Blocks the release."), None)
+    placed("item-placed: a rank and a reason that shares its group's priority", "set",
+           placed_item(status="open", group="release", rank=2, rankWhy="Shares the release group's priority."), None)
+    placed("item-placed: alone, with a rank and a reason", "set",
+           placed_item(status="open", alone=True, rank=1, rankWhy="Blocks the release."), None)
+
+
+def case_item_placed_passes_an_old_unplaced_set():
+    """Controls: a rebuild or merge sends an old item as a set. Added before the cutoff, it is not judged, so an unplaced one
+    passes, and so does one with a rank and no reason."""
+    placed("item-placed: an old unplaced item from a rebuild passes", "set", placed_item(added=PLACED_OLD, status="open"), None)
+    placed("item-placed: an old rank with no reason from a merge passes", "set", placed_item(added=PLACED_OLD, status="open", rank=2), None)
+
+
+def case_item_placed_passes_a_closed_item_and_an_arbiter_ruling():
+    """Controls: a closed item with no rank, and an arbiter ruling with no rank, are never asked to be placed."""
+    placed("item-placed: a closed item with no rank passes", "set", placed_item(status="closed"), None)
+    placed("item-placed: an arbiter ruling with no rank passes", "set", placed_item(status="closed", arbiter=True), None)
+
+
+def case_item_placed_update_judged_by_the_fields_it_carries():
+    """An update is judged by the fields it carries, as stops_hit judges one. A rank with no reason is refused. So is an update
+    that deletes rank or rankWhy: only those two place an item (Q10). A delete of group or alone passes, and so does a rank with
+    its reason. A reopen, an update that sets status open with added, is judged whole: it needs rank and a non-blank rankWhy.
+    An update that sets status open with no added is unchanged, and passes."""
+    placed("item-placed: an update that sets rank with no rankWhy", "update", {"rank": 2}, (PLACED_RULE, "rankWhy"))
+    placed("item-placed: an update that sets rank with a blank rankWhy", "update", {"rank": 2, "rankWhy": "  "}, (PLACED_RULE, "rankWhy"))
+    placed("item-placed: an update that deletes rank", "update", {"rank": {"__delete__": True}}, (PLACED_RULE, ""))
+    placed("item-placed: an update that deletes rankWhy", "update", {"rankWhy": {"__delete__": True}}, (PLACED_RULE, ""))
+    placed("item-placed: an update that sets rank and its reason passes", "update", {"rank": 2, "rankWhy": "Blocks the release."}, None)
+    placed("item-placed: an update that deletes group passes", "update", {"group": {"__delete__": True}}, None)
+    placed("item-placed: an update that deletes alone passes", "update", {"alone": {"__delete__": True}}, None)
+    placed("item-placed: an update that sets status open with no added is unchanged", "update", {"status": "open"}, None)
+    placed("item-placed: a reopen with added and no rank or rankWhy is refused", "update",
+           {"status": "open", "added": PLACED_NEW}, (PLACED_RULE, "rank"))
+    placed("item-placed: a reopen with added and rank but no rankWhy is refused", "update",
+           {"status": "open", "added": PLACED_NEW, "rank": 2}, (PLACED_RULE, "rankWhy"))
+    placed("item-placed: a reopen with added and a blank rankWhy is refused", "update",
+           {"status": "open", "added": PLACED_NEW, "rank": 2, "rankWhy": "  "}, (PLACED_RULE, "rankWhy"))
+    placed("item-placed: a reopen with added, rank and its reason passes", "update",
+           {"status": "open", "added": PLACED_NEW, "rank": 2, "rankWhy": "Blocks the release."}, None)
+
+
+def placed_edit(name, fields, want):
+    """One str_replace of an item's text, judged by item_hit and by the guard on the synthetic clock. `fields` are the
+    str_replace's own: field, old_str and new_str."""
+    with mock.patch.dict(os.environ, {"LOCAL_TIME_NOW": PLACED_NOW}):
+        page(name, "str_replace", entry_of(None, **fields), want)
+
+
+def case_item_placed_str_replace_on_rankwhy():
+    """A str_replace that leaves rankWhy blank is refused, and one that rewords it passes. The stored reason is unseen, so the
+    edit is judged by the text it puts in."""
+    placed_edit("item-placed: a str_replace that blanks rankWhy is refused",
+                {"field": "rankWhy", "old_str": "Blocks the release.", "new_str": ""}, (PLACED_RULE, "rankWhy"))
+    placed_edit("item-placed: a str_replace that rewords rankWhy passes",
+                {"field": "rankWhy", "old_str": "Blocks the release.", "new_str": "Shares the release group's priority."}, None)
+
+
+def case_item_placed_set_without_added_is_judged():
+    """A set with no added at all is judged: an open item with no rank and reason is refused, and a placed one passes. Old items
+    from a rebuild carry added and are judged by the cutoff instead (case_item_placed_passes_an_old_unplaced_set)."""
+    unadded = placed_item(status="open")
+    unadded.pop("added")
+    placed("item-placed: a set with no added and no placement is refused", "set", unadded, (PLACED_RULE, "rank"))
+    placed_unadded = placed_item(status="open", rank=1, rankWhy="Blocks the release.")
+    placed_unadded.pop("added")
+    placed("item-placed: a set with no added that is placed passes", "set", placed_unadded, None)
+
+
+def case_item_placed_batch_judged_per_write():
+    """A rebuild batch of old items passes whole. A batch that holds one new unplaced item is refused, and the refusal names
+    that write, by its item id, not the placed write beside it."""
+    def batch(writes):
+        with mock.patch.dict(os.environ, {"LOCAL_TIME_NOW": PLACED_NOW}):
+            return page_batch(writes)
+
+    def write(doc_id, data):
+        return {"op": "set", "collection": "items", "doc_id": doc_id, "data": data}
+    ranked = placed_item(status="open", rank=1, rankWhy="Blocks the release.")
+    verdict("item-placed: a rebuild batch of old items passes", batch([
+        write("placed-old-open", placed_item(added=PLACED_OLD, status="open")),
+        write("placed-old-ranked", placed_item(added=PLACED_OLD, status="open", rank=1, rankWhy="Blocks the release."))]), None)
+    verdict("item-placed: a batch with a new unplaced item is refused, and names it", batch([
+        write("placed-new-good", ranked), write("placed-new-bad", placed_item(status="open"))]),
+        (PLACED_RULE, "placed-new-bad"))
+
+
+def case_item_placed_refusal_text():
+    """The refusal is item-placed, its text is in PAGE_REASONS and printed, and it names the rank and rankWhy to write. It names
+    no page URL and no repo path, the write's own target (as case_wire_reason_names_no_target checks the frozen wire)."""
+    tool_input = {"url": PAGE_URL, "action": "set", "collection": "items", "doc_id": DOC, "data": placed_item(status="open")}
+    table = getattr(question_form, "PAGE_REASONS", None) or {}
+    with mock.patch.dict(os.environ, {"LOCAL_TIME_NOW": PLACED_NOW}):
+        rule = guard.data_tool_hit(tool_input, PAGE_REPO)[0]
+        check("item-placed reason: the refusal is item-placed", rule == PLACED_RULE, "rule %r" % (rule,))
+        check("item-placed reason: item-placed has its text in PAGE_REASONS", bool(table.get(PLACED_RULE)),
+              "PAGE_REASONS has no item-placed text")
+        printed = printed_reason(tool_input)
+        check("item-placed reason: the refusal prints a reason", bool(printed), "nothing printed")
+        check("item-placed reason: it names rank and rankWhy as the remedy", "rank" in printed and "rankWhy" in printed, printed[:200])
+        check("item-placed reason: it names no page URL and no repo path", PAGE_URL not in printed and PAGE_REPO not in printed,
+              printed[:200])
+        if table.get(PLACED_RULE):
+            check("item-placed reason: the refusal prints the table text", table[PLACED_RULE] in printed, printed[:200])
+
+
+def case_item_placed_agrees_with_the_shared_case_file():
+    """Each row of placement_cases.json, the one case file that the page's placementProblem and this guard both read, is judged
+    here as a new set of the page item it stands for. A row that is not placed is refused by item-placed; a placed one passes."""
+    with open(PLACEMENT_CASES, encoding="utf-8") as f:
+        rows = json.load(f)
+    check("item-placed cases: the case file holds rows", isinstance(rows, list) and bool(rows), "placement_cases.json holds no rows")
+    for row in rows if isinstance(rows, list) else []:
+        item = row.get("item") if isinstance(row, dict) else None
+        if not isinstance(item, dict) or not item.get("id"):
+            check("item-placed cases: a row has an item with an id", False, repr(row)[:120])
+            continue
+        want = (PLACED_RULE, "") if row.get("expect") == "not placed" else None
+        placed("placement_cases.json %s (expect %s)" % (item["id"], row.get("expect")), "set",
+               placed_item(**{k: v for k, v in item.items() if k != "id"}), want, doc_id=str(item["id"]))
+
+
+# ------------------------------------------------------------------ item-home-step: an open item's home names a roadmap step
+#
+# Rule item-home-step (HOME_RULE), beside stops_hit. An open decision or task `set` is refused when its `home` names no step of the
+# checkout's roadmap and its `added` is after the cutoff. An `added` that is present but unreadable, or valid ISO without seconds, is
+# parsed as an instant and judged as new. A `set` with no `added` key passes: a known gap, since the writer's skill step names `added`
+# on every set and no rule requires it (recorded as a note, not a debt). An update that carries `home` is judged only when its `added`
+# is after the cutoff; an update with no `added` passes, since the stored `added` is unseen. `added` is compared as an instant, so an
+# offset form (`-06:00`) counts. The steps are the ones the `roadmap` ref holds at
+# roadmap/data/steps, read at the checkout the write is judged at (cwd). A home names a step as stale_pages.py reads it: `step <id>` (the
+# keyword in any case), a bare step id, or a mixed home (`decision X; step Y`) with one step in it. A repo with no roadmap takes a
+# `decision <slug>`, `debt <slug>` or `todo <slug>` home. An item added before the cutoff is never judged, so export_page.py --rebuild
+# of old items passes. The fixture is home_repo(steps): its origin is the page's repo, so an item that names PAGE_REPO_NAME
+# passes the cross-repo rule, and the only refusal a case sees is this rule's.
+# An item whose `repo` is another repo is not judged here: its home names a step of THAT repo's roadmap, which this checkout does not
+# read. The rule judges an item whose `repo` is this page's repo (compared in lower case), or one with no `repo` (the cross-repo rule
+# refuses that one). Decision cross-repo-question-checked; SKILL.md, the `repo` and `checked_with` bullets.
+
+HOME_RULE = "item-home-step"
+HOME_NEW = "2099-01-01T00:00:00Z"  # after any cutoff the rule uses, so the item is judged
+HOME_OLD = "2000-01-01T00:00:00Z"  # before any cutoff, so the item is not judged
+HOME_PLACEMENT = {"rank": 1, "rankWhy": "Blocks the release."}  # the placement item-placed needs, so only item-home-step judges a home case
+HOME_REMEDY = ("file the step first", "name the record", "no roadmap")  # what the refusal's remedy says
+HOME_STEPS = {"live-step": "A step that is open.", "done-step": "A step that is done."}  # step id -> note, as make_repo writes it
+HOME_NOW = "2026-12-07T01:00:00+00:00"  # LOCAL_TIME_NOW, the clock the guard reads: after HOME_CUTOFF, so no case reads the real date
+HOME_NOW_ADDED = "2026-12-07T01:00:00Z"  # an item added at HOME_NOW, in the form the page writes
+OTHER_HOME_REPO = "swlshiv/banchi"  # another repo, whose roadmap names the step below; this checkout has no such step
+OTHER_HOME = "step adopt-shared-cite-checks"
+
+
+def home_repo(steps=None):
+    """A checkout whose `roadmap` ref holds `steps` (id -> note). No steps makes a repo with no roadmap. Its origin is the page's repo
+    (tcj.PAGE_ORIGIN_URL, which names PAGE_REPO_NAME), so `_page_repo` reads it: without an origin the page's repo is unknown, and
+    an item of this repo is not told from another."""
+    repo = tcj.make_repo("home-steps" if steps else "home-no-roadmap", steps=steps)
+    if not tcj.git(repo, "remote").stdout.strip():
+        tcj.git(repo, "remote", "add", "origin", tcj.PAGE_ORIGIN_URL)
+    return repo
+
+
+def home_item(home=None, added=HOME_NEW, repo=PAGE_REPO_NAME, **over):
+    """An open decision as the page holds it. `home` is set when given and left out when None. Its `repo` is the page's repo unless
+    a case names another (`repo` is a parameter, so `over` never repeats it)."""
+    item = page_item(repo=repo, added=added, **{**HOME_PLACEMENT, **over})
+    if home is None:
+        item.pop("home", None)
+    else:
+        item["home"] = home
+    return item
+
+
+def without_added(item):
+    """The item with no `added` key: a set as a writer sends it before the time is stamped."""
+    item.pop("added", None)
+    return item
+
+
+def case_home_step_refused_when_the_home_names_no_step():
+    """On a roadmap repo, an open decision or task set whose home names no step is refused, and so is an update that sets such a
+    home on a new item. The live step is the scope: a home that names it passes in the same case."""
+    repo = home_repo(HOME_STEPS)
+    page("scope: a home that names a live step passes on a roadmap repo", "set", entry_of(home_item("step live-step")), None, cwd=repo)
+    homes = [("an empty home", ""), ("no home", None), ("a missing step as step <id>", "step no-such"),
+             ("a bare id that is no step", "no-such"), ("a step id that starts a real one", "step live"),
+             ("prose naming no step", "see the waiting page"), ("a decision id", "decision quartz-slug"),
+             ("a debt id", "debt quartz-debt"), ("a todo id", "todo quartz-todo"),
+             ("a mixed home with no step in it", "decision quartz-slug; step no-such")]
+    for label, home in homes:
+        page("open decision, %s, is refused" % label, "set", entry_of(home_item(home)), (HOME_RULE, None), cwd=repo)
+    page("open task with a missing step is refused", "set",
+         entry_of(task_item(["Merge the batch"], repo=PAGE_REPO_NAME, added=HOME_NEW, home="step no-such", **HOME_PLACEMENT)),
+         (HOME_RULE, None), cwd=repo)
+    page("update that sets a missing step on a new item is refused", "update",
+         entry_of({"home": "step no-such", "added": HOME_NEW}), (HOME_RULE, None), cwd=repo)
+    # A set with an `added` that is present but unreadable is judged as new (the no-`added` set is a known gap, pinned as a pass in
+    # case_home_step_passes_when_the_home_names_a_step).
+    page("open decision with an unreadable added, a prose home, is refused", "set",
+         entry_of(home_item("see the waiting page", added="garbage")), (HOME_RULE, None), cwd=repo)
+    page("open decision with an added that has no seconds, a prose home, is refused", "set",
+         entry_of(home_item("see the waiting page", added="2026-12-07T01:00Z")), (HOME_RULE, None), cwd=repo)
+    # The control for the cross-repo pass in case_home_step_passes_when_the_home_names_a_step: the same home on this page's own repo,
+    # written in another case, is refused in this run.
+    page("own repo: the other repo's home, on this page's repo, is refused", "set",
+         entry_of(home_item(OTHER_HOME)), (HOME_RULE, None), cwd=repo)
+    page("own repo written in capitals is still this page's repo: the home is refused", "set",
+         entry_of(home_item(OTHER_HOME, repo="Swlshiv/Claude-Settings")), (HOME_RULE, None), cwd=repo)
+
+
+def case_home_step_passes_when_the_home_names_a_step():
+    """A home that names a step in the roadmap passes in each form: `step <id>` in any case, a bare id, a done step, a mixed home with
+    a step in it, and a task. A closed item, and an update that carries no home, are not judged."""
+    repo = home_repo(HOME_STEPS)
+    for label, home in (("step <id>", "step live-step"), ("the keyword in capitals", "Step live-step"), ("a bare step id", "live-step"),
+                        ("a done step", "step done-step"), ("a mixed home with a step in it", "decision quartz-slug; step live-step"),
+                        ("a mixed home with the step second", "step no-such; live-step")):
+        page("open decision, %s, passes" % label, "set", entry_of(home_item(home)), None, cwd=repo)
+    page("open task whose home names a step passes", "set",
+         entry_of(task_item(["Merge the batch"], repo=PAGE_REPO_NAME, added=HOME_NEW, home="step live-step", **HOME_PLACEMENT)),
+         None, cwd=repo)
+    page("closed item whose home names no step passes", "set",
+         entry_of(home_item("step no-such", status="closed", closed=HOME_NEW)), None, cwd=repo)
+    page("update that carries no home passes", "update", entry_of({"title": "Reworded"}), None, cwd=repo)
+    page("open decision with no added and a live step passes", "set", entry_of(without_added(home_item("step live-step"))), None, cwd=repo)
+    # An item on another repo is not judged for its home here: its home names that repo's step, so a step this checkout lacks passes.
+    # The cross-repo rule still judges its checked_with (CHECKED is session-shaped, so it passes too).
+    for label, home in (("a step of that repo, which this checkout lacks", OTHER_HOME), ("a bare id that is no step here", "adopt-shared-cite-checks"),
+                        ("prose", "see the banchi roadmap")):
+        page("open decision on another repo, %s, passes" % label, "set",
+             entry_of(home_item(home, repo=OTHER_HOME_REPO, checked_with=CHECKED)), None, cwd=repo)
+    page("open task on another repo whose home names no step here passes", "set",
+         entry_of(task_item(["Merge the batch"], repo=OTHER_HOME_REPO, checked_with=CHECKED, added=HOME_NEW, home=OTHER_HOME,
+                            **HOME_PLACEMENT)), None, cwd=repo)
+    page("update that carries another repo, checked_with and a home naming no step here passes", "update",
+         entry_of({"repo": OTHER_HOME_REPO, "checked_with": CHECKED, "home": OTHER_HOME, "added": HOME_NEW}), None, cwd=repo)
+    # KNOWN GAP, pinned so it is on record: a set with no `added` key passes even with a prose home. The writer's skill step names
+    # `added` on every set and no rule requires it, so the item is not judged. Recorded as a note, not a debt. A fix that judges such a
+    # set turns this case red, and it is then re-pointed.
+    page("KNOWN GAP: an open decision with no added key and a prose home passes", "set",
+         entry_of(without_added(home_item("see the waiting page"))), None, cwd=repo)
+
+
+def case_home_step_judges_only_items_added_after_the_cutoff():
+    """An item added before the cutoff is not judged: an export of old items with no home, or a missing step, passes. The new item
+    with a missing step is the scope of the case, refused in the same run."""
+    repo = home_repo(HOME_STEPS)
+    page("scope: a new item with a missing step is refused", "set", entry_of(home_item("step no-such")), (HOME_RULE, None), cwd=repo)
+    page("an item added before the cutoff with no home passes", "set", entry_of(home_item(None, added=HOME_OLD)), None, cwd=repo)
+    page("an item added before the cutoff with a missing step passes", "set",
+         entry_of(home_item("step no-such", added=HOME_OLD)), None, cwd=repo)
+    page("an update that sets a missing step and an old added passes", "update",
+         entry_of({"home": "step no-such", "added": HOME_OLD}), None, cwd=repo)
+    page("an update that sets a prose home and no added passes, since the stored added is unseen", "update",
+         entry_of({"home": "see the waiting page"}), None, cwd=repo)
+    # An offset form is an instant: 2026-12-06T19:00:28-06:00 is 01:00:28Z, after the cutoff, and 2026-12-06T17:00:00-06:00 is 23:00Z, before it.
+    page("an item added after the cutoff in a -06:00 offset, with a missing step, is refused", "set",
+         entry_of(home_item("step no-such", added="2026-12-06T19:00:28-06:00")), (HOME_RULE, None), cwd=repo)
+    page("an item added before the cutoff in a -06:00 offset, with a missing step, passes", "set",
+         entry_of(home_item("step no-such", added="2026-12-06T17:00:00-06:00")), None, cwd=repo)
+
+
+def case_home_step_no_roadmap_takes_the_record_forms():
+    """A repo with no roadmap takes a decision, debt or todo home, read as the record name `<word> <slug>` whole: a home with more
+    words around it is no record. An empty home and prose that names no step are refused there too, and so is prose that starts with
+    a record word. The refused prose is the scope of the case."""
+    repo = home_repo(None)
+    page("no roadmap: prose naming no step is refused", "set", entry_of(home_item("see the waiting page")), (HOME_RULE, None), cwd=repo)
+    page("no roadmap: an empty home is refused", "set", entry_of(home_item("")), (HOME_RULE, None), cwd=repo)
+    for label, home in (("decision needed from owner", "decision needed from owner"), ("the debt review", "waiting on the debt review"),
+                        ("the todo list", "todo list from the chat")):
+        page("no roadmap: prose with a record word, %s, is refused" % label, "set", entry_of(home_item(home)), (HOME_RULE, None), cwd=repo)
+    page("no roadmap: a decision home passes", "set", entry_of(home_item("decision quartz-slug")), None, cwd=repo)
+    page("no roadmap: a debt home passes", "set", entry_of(home_item("debt quartz-debt")), None, cwd=repo)
+    page("no roadmap: a todo home passes", "set", entry_of(home_item("todo quartz-todo")), None, cwd=repo)
+    # The absent branch of home_step_hit judges the same way: an item on another repo is not judged for its home, prose included.
+    page("no roadmap: prose on an item of another repo passes", "set",
+         entry_of(home_item("see the banchi roadmap", repo=OTHER_HOME_REPO, checked_with=CHECKED)), None, cwd=repo)
+    page("no roadmap: prose on this page's repo is still refused", "set", entry_of(home_item("see the banchi roadmap")), (HOME_RULE, None), cwd=repo)
+    for label, home in (("decision lease", "decision lease"), ("debt notes-sweep", "debt notes-sweep"), ("todo port", "todo port")):
+        page("no roadmap: the record %s passes" % label, "set", entry_of(home_item(home)), None, cwd=repo)
+
+
+def case_home_step_reason_names_the_remedy():
+    """The refusal's remedy says to file the step first, or to name the record where the repo has no roadmap. It names no step file
+    path: roadmap/data/steps is a guarded write (rule git-remedy-never-names-target). guard.py prints the table's text."""
+    table = getattr(question_form, "PAGE_REASONS", None) or {}
+    text = table.get(HOME_RULE)
+    check("home reason: PAGE_REASONS holds the item-home-step text", isinstance(text, str) and bool(text),
+          "no PAGE_REASONS entry for %s" % HOME_RULE)
+    if not isinstance(text, str):
+        return
+    for fragment in HOME_REMEDY:
+        check("home reason: the text says %r" % fragment, fragment in text.lower(), text)
+    check("home reason: the text names no step file path", "data/steps" not in text and "roadmap/data" not in text, text)
+    repo = home_repo(HOME_STEPS)
+    tool_input = {"url": PAGE_URL, "action": "set", "collection": "items", "doc_id": DOC,
+                  "data": home_item("step no-such", added=HOME_NOW_ADDED)}
+    with mock.patch.dict(os.environ, {"LOCAL_TIME_NOW": HOME_NOW}):  # the clock rule reads this: `added` is not ahead of it
+        rule = guard.data_tool_hit(dict(tool_input), repo)[0]
+        check("home reason: the refused home has the item-home-step rule", rule == HOME_RULE, "rule %r" % (rule,))
+        printed = printed_reason(tool_input, repo)
+    check("home reason: the refusal prints the table's text", text in printed, printed[:200])
+
+
 # ------------------------------------------------------------------ a decision states its recommendation, why, and what waits
 #
 # Rule question-form (decision question-form, the page's card). An open decision set or update shows a
@@ -5061,9 +5508,25 @@ def main():
                  case_stops_needs_holds_and_a_list, case_stops_refusal_prints_its_table_text,
                  case_stops_update_judged_by_the_fields_it_carries, case_stops_batch_judged_per_write,
                  case_stops_str_replace_on_holds_is_a_known_gap,
+                 case_item_placed_refuses_an_unplaced_new_set, case_item_placed_passes_a_placed_new_set,
+                 case_item_placed_passes_an_old_unplaced_set, case_item_placed_passes_a_closed_item_and_an_arbiter_ruling,
+                 case_item_placed_update_judged_by_the_fields_it_carries, case_item_placed_batch_judged_per_write,
+                 case_item_placed_refusal_text, case_item_placed_agrees_with_the_shared_case_file,
+                 case_item_placed_str_replace_on_rankwhy, case_item_placed_set_without_added_is_judged,
+
+
+                 case_home_step_refused_when_the_home_names_no_step, case_home_step_passes_when_the_home_names_a_step,
+                 case_home_step_judges_only_items_added_after_the_cutoff, case_home_step_no_roadmap_takes_the_record_forms,
+                 case_home_step_reason_names_the_remedy,
                  case_git_read_makes_one_git_call_with_a_timeout, case_git_read_ends_the_whole_tree_on_timeout,
                  case_fetch_remote_makes_one_fetch_with_a_timeout, case_fetch_remote_ends_the_whole_tree_on_timeout,
-                 case_git_read_on_the_fallback_passes_no_tree_key):
+                 case_git_read_on_the_fallback_passes_no_tree_key,
+                 case_parked_line_with_no_id_is_refused_on_meta_page,
+                 case_parked_line_with_no_id_is_refused_in_a_batch_on_meta_page,
+                 case_parked_line_with_a_slug_id_passes_on_meta_page,
+                 case_parked_line_with_a_repeated_id_is_refused_on_meta_page,
+                 case_parked_list_delete_passes_on_meta_page,
+                 case_parked_list_null_passes_on_meta_page):
         try:
             case()
         except Exception as exc:
