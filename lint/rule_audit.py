@@ -289,13 +289,13 @@ def _label_template(arg):
         out, pos, text = [], 0, arg.left.value
         for m in _FORMAT_SPEC.finditer(text):
             out.append(re.escape(text[pos:m.start()]))
-            out.append("%" if m.group(1) == "%" else ".*")
+            out.append("%" if m.group(1) == "%" else "(.*)")
             pos = m.end()
         out.append(re.escape(text[pos:]))
         return text, re.compile("".join(out), re.S)
     if isinstance(arg, ast.JoinedStr):
         head = arg.values[0].value if arg.values and isinstance(arg.values[0], ast.Constant) else ""
-        parts = [re.escape(v.value) if isinstance(v, ast.Constant) else ".*" for v in arg.values]
+        parts = [re.escape(v.value) if isinstance(v, ast.Constant) else "(.*)" for v in arg.values]
         return head, re.compile("".join(parts), re.S)
     return None
 
@@ -303,7 +303,8 @@ def _label_template(arg):
 def _registers_label(node, cites) -> bool:
     """True when `node` is a registrar call whose label is one of `cites`, literally or as a rendered template.
 
-    A cite that itself holds a literal %-spec is a template, not a rendered label, and matches no template.
+    A cite whose slot opens with a %-spec shows the template unrendered, not a rendered label, and
+    matches no template. Rendered text that holds a percent sign, as `94% ignored` does, still matches.
     `lb_add` renders `load-brake: ` before its label, so a cite may omit that prefix, except for a label
     that already starts with it: that label renders the prefix twice and only the doubled cite names it.
     """
@@ -326,7 +327,12 @@ def _registers_label(node, cites) -> bool:
         pats = [re.compile(re.escape(LB_ADD_PREFIX) + rx.pattern, re.S)]
         if not head.startswith(LB_ADD_PREFIX):
             pats.append(rx)
-    return any(p.fullmatch(c) and not (is_template and _FORMAT_SPEC.search(c)) for p in pats for c in cites)
+    for p in pats:
+        for c in cites:
+            m = p.fullmatch(c)
+            if m and not (is_template and any(_FORMAT_SPEC.match(g) for g in m.groups())):
+                return True
+    return False
 
 
 def citation_problem(test_id: str, root: str = ROOT, exists_only: bool = False):
@@ -340,9 +346,12 @@ def citation_problem(test_id: str, root: str = ROOT, exists_only: bool = False):
     `exists_only` asks a weaker question: does the name exist in the file. Any def or literal
     `add`/`sh`/`check` registration of it passes, and so does a module-level tuple, list or dict
     literal that a top-level loop registers cases from (the table a test-author extends). No "runs"
-    proof is made. A slot of a formatted label matches any text, so a typo inside a slot is not caught. It also takes the
-    pytest forms `path::Class::test_m` and `path::test_f[param]`. An id whose file is not .py
-    passes when the file exists and holds the literal case name, and starts no node.
+    proof is made. It also takes the pytest forms `path::Class::test_m` and `path::test_f[param]`.
+    An id whose file is not .py passes when the file exists and holds the literal case name, and
+    starts no node.
+
+    A case registered by a formatted label (`%` or f-string) resolves by its rendered text. A slot of
+    a formatted label matches any text, so a typo inside a slot is not caught.
     """
     path, sep, name = test_id.partition("::")
     if not sep or not name:
