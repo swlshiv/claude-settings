@@ -48,6 +48,8 @@ P7. Assert the scope before the subject: prove the test reached the thing under 
 - degen 6e016862 — asserts the files are clean before the mutation and that the mutation applied.
 Applies to: UI and browser tests; any test with a probe or a branch on whether the subject is present.
 
+The Code check holds part of P7 behind a switch: the `scope_before_subject` key in `.code-check.json`. The key is off by default, and claude-settings sets it true. The check reads the added lines of JS and TS test files only. It flags an `if` or `for` whose header probes the subject (`count`, `all`, `isVisible`, `isHidden`, `querySelector`) when the body asserts and nothing asserts on the path where the subject is absent. An earlier assert or `mustHave` in the same function that names the guard's subject clears a finding. The subject is the exact quoted selector, or the receiver variable (or the variable passed to `querySelector`) as a whole word. A later assert clears a guard only in the either/or shape: the body asserts, then returns or throws, and an assert follows in the function. An else path that asserts clears a guard that is not an absent form (`=== 0`, `!count`). An absent form clears when its absent body asserts. A `// scope-ok: <reason>` comment on the line keeps one. Not covered: Swift and Python; a selector built from a template string, which an earlier assert clears only when it repeats the exact quoted text; and a guard with no recognised subject, such as `page.locator(sel).count()`, which no earlier assert can clear.
+
 P8. Build fixtures that reach the states real use reaches, the empty and full-size ones included, from real data where the repo has it.
 - mailaudit 8e94d76 — every test booted a store with data; the empty-store defect was found in live use.
 - mailaudit 2ebc855 — a real export exposed a parser gap that a pre-parsed fixture hid.
@@ -78,10 +80,10 @@ Applies to: every test-author case that adds or remolds a test.
 
 P2 (red on a named old commit) is held by lint/check_red_run.py (decision red-run-trailer-on-test-commits).
 
-### Checks that could hold these (P7 not built)
+### Checks that could hold these (P7 built in part)
 
 - P5 (a verdict that depends on elapsed time uses a synthetic clock): built in part as lint/find_time_pinned.py, which lists sleep, elapsed-assert, test-cap and wait-cap. It lists no date or time-zone read as its own kind.
-- P7 (scope first): a lint for an assert inside a conditional on the subject's presence, such as `if (await x.count())`.
+- P7 (scope first): built in part, as the Code check's `scope_before_subject` switch, for JS and TS locator probes such as `if (await x.count())`. Not built: Swift and Python, and a probe the switch does not name.
 - P3 (named cause): the mutation report already counts a crash as no kill (hooks/mutate_shared.py).
 
 Kind: process

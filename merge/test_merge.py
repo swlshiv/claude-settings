@@ -25,8 +25,11 @@ sys.path.append(os.path.join(os.path.dirname(HERE), "lint"))  # append: no lint 
 import hook_catalog  # noqa: E402  the generator's concept markers and its path names (lint/hook_catalog.py, one home for the concept fixtures)
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: the run folder's one home (lint/_test_temp.py)
+import _test_standin  # noqa: E402  the one home of a stand-in program and of program_named (lint/_test_standin.py)
 sys.path.append(os.path.join(os.path.dirname(HERE), "testing"))  # append: no testing module shadows one this suite imports
 import shallow_clone  # noqa: E402  the one shallow-clone fixture (testing/shallow_clone.py)
+import cpu_wait  # noqa: E402  the one stand-in for the CPU wait (testing/cpu_wait.py)
+import disk_floor  # noqa: E402  the one stand-in for the disk floor (testing/disk_floor.py): run_ready_checks reads the drives first
 from shards import iter_tests, select_shard as select_named_shard, shard_loader  # noqa: E402  the one shard helper (testing/shards.py)
 from proc_fixture import stop_group, wait_for  # noqa: E402  the one home of the process helpers (testing/proc_fixture.py)
 from batch_history import expected_reason, folding_history, head_of, load_at, served_history  # noqa: E402  the batch-verdict fakes (testing/batch_history.py)
@@ -9416,8 +9419,10 @@ class ReadyChecksRun(unittest.TestCase):
         cls.run_dir = _test_temp.run_folder()  # test-temp-standard: the plain repo below is made in this run's folder
         cls.addClassCleanup(shutil.rmtree, cls.run_dir, True)
 
-    def ci_job_calls(self, checks):
-        """Runs run_ready_checks on a plain repo, with ci-job stubbed to a pass. -> the argv of each ci-job call."""
+    def ci_job_calls(self, checks, events=None):
+        """Runs run_ready_checks on a plain repo, with ci-job stubbed to a pass. -> the argv of each ci-job call. `events`, when given,
+        takes "ci-job" at each ci-job call and ("wait", caller) at each CPU wait, in the order they happen."""
+        events = [] if events is None else events
         wt = tempfile.mkdtemp(dir=self.run_dir)
         sh(wt, "git", "init", "-q")
         sh(wt, "git", "checkout", "-q", "-B", "main")
@@ -9426,16 +9431,30 @@ class ReadyChecksRun(unittest.TestCase):
         def stub(args, *a, **k):
             if args[1:2] == [merge.CI_JOB]:
                 calls.append(list(args))
+                events.append("ci-job")
                 return 0, "\n".join("PASS " + c for c in checks)  # a step with no line reads unknown (step_verdicts)
             return real(args, *a, **k)
-        with unittest.mock.patch.object(merge, "sh", stub):
-            merge.run_ready_checks(wt, 7, "main", checks)
+        with unittest.mock.patch.object(merge, "sh", stub), cpu_wait.patched(cpu_wait.Recorder(events)):
+            try:
+                merge.run_ready_checks(wt, 7, "main", checks)
+            except merge.Stop as e:  # a refusal fails the case with its text, as an assert, never as an error with a traceback
+                self.fail("run_ready_checks refused before its checks ran: %s" % e)
         return calls
 
     def test_the_ready_checks_run_ci_job_with_pinned(self):
         calls = self.ci_job_calls(["check invariants"])
         self.assertEqual(len(calls), 1, calls)  # precondition: one ci-job run for the one ready check
         self.assertIn("--pinned", calls[0], "the ready checks did not pass --pinned to ci-job: %s" % calls[0])
+
+    def test_the_ready_checks_wait_for_the_cpu_as_ready_checks_before_the_first_ci_job_run(self):
+        """The ready checks wait while the CPU is over the brake's limit, as the caller `ready-checks`, and the wait comes before the
+        first ci-job run: a loaded machine starts no check (decision machine-load-brake)."""
+        events = []
+        self.ci_job_calls(["check invariants"], events=events)
+        self.assertIn("ci-job", events, "precondition: the ready checks ran ci-job: %s" % (events,))
+        self.assertIn(("wait", "ready-checks"), events, "the ready checks did not wait for the CPU as ready-checks: %s" % (events,))
+        self.assertLess(events.index(("wait", "ready-checks")), events.index("ci-job"),
+                        "the ready checks ran ci-job before the CPU wait: %s" % (events,))
 
     def test_the_ready_checks_keep_their_step_names_and_base(self):  # the control: the argv --pinned joins is unchanged
         calls = self.ci_job_calls(["check invariants", "records page"])
@@ -12113,9 +12132,13 @@ class RecordsEnv(Env):
         changed = sh(self.co, "git", "diff-tree", "--no-commit-id", "--name-only", "-r", sha).split()
         self.assertEqual(sorted(changed), sorted(files or [merge.RECORDS_PAGE]), "fixture: the page commit changes other files than it should")
 
-    def kinds_off(self):
-        """The base holds claude-settings' own config: no stamp kinds, so no claim."""
-        self.on("main", {".github/stamp.json": json.dumps(dict(CONFIG, kinds=[]))}, "no stamp kinds")
+    def kinds_off(self, ready_checks=None):
+        """The base holds claude-settings' own config: no stamp kinds, so no claim. `ready_checks` names merge.readyChecks on the base, when
+        given: the draft step then runs its ready checks, and so their CPU wait."""
+        config = dict(CONFIG, kinds=[])
+        if ready_checks:
+            config["merge"] = dict(CONFIG["merge"], readyChecks=ready_checks)
+        self.on("main", {".github/stamp.json": json.dumps(config)}, "no stamp kinds")
         sh(self.co, "git", "pull", "-q", "--ff-only")
         head_takes_base(self)
 
@@ -14069,32 +14092,53 @@ class RecordsRebuild(RecordsEnv):
         self.assertEqual(self.head(), before, "pushed a page commit on top of the claim")
         self.assertEqual(self.host.readies, [], "marked ready on a refusal")
 
-    def test_prepare_under_the_lock_extends_it_and_releases_it(self):
-        # A PR that turns draft once the lock is held: the draft step runs under confirm's lock, and its ready call runs with the
-        # lock's own extend_for as before_wait, so a rate wait there extends the lock. Without it a rate wait could outlive the lock.
-        self.kinds_off()
-        self.on("feat", {"debts/gap-one.md": DEBT_TEXT})
-        lock = merge.GitLock(self.co, now=lambda: self.now, pause=lambda s: None)
-        real_acquire, real_ready, seen = lock.acquire, self.host.ready, []
-        drafted = []
+    def turn_draft_once_locked(self, lock):
+        """main's read sees a ready PR; the read under the lock of the claim run sees a draft. The first take of `lock` turns the host's PR draft."""
+        real_acquire, drafted = lock.acquire, []
         def acquire(*a, **k):
             token = real_acquire(*a, **k)
-            if not drafted:  # main's read saw a ready PR; the read under the lock of the claim run sees a draft
+            if not drafted:
                 drafted.append(True)
                 self.host.draft = True
             return token
+        lock.acquire = acquire
+
+    def test_prepare_under_the_lock_releases_it_before_the_draft_step(self):
+        # A PR that turns draft once the lock is held: confirm releases the lock before the draft step, so the draft step's ready call runs
+        # with no lock held and no before_wait. The CPU wait has no time cap, so none may run under the lock.
+        self.kinds_off()
+        self.on("feat", {"debts/gap-one.md": DEBT_TEXT})
+        lock = merge.GitLock(self.co, now=lambda: self.now, pause=lambda s: None)
+        self.turn_draft_once_locked(lock)
+        real_ready, seen, held = self.host.ready, [], []
         def ready(n):
             seen.append(self.host.before_wait)
+            held.append(self.lock_ref())
             return real_ready(n)
-        lock.acquire = acquire
         self.host.ready = ready
         rc, out = self.run_merge("7", "--confirm", lock=lock)
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.host.readies, [7], out)  # the draft step readies once: the merge run's head is ready already
-        self.assertEqual(seen, [lock.extend_for], "the draft step's ready call did not run under the lock's extend_for")
+        self.assertEqual(seen, [None], "the draft step's ready call ran with a before_wait, not None: %s" % (seen,))
+        self.assertEqual(held, [False], "the merge lock was held when the draft step's ready call ran: %s" % (held,))
         self.assertFalse(self.lock_ref(), "the lock was not released")
         self.assertEqual(len(self.run_texts), 2, out)  # the claim run stops; the merge run merges the claim
         self.assertTrue(getattr(self.host, "merged", False), out)
+
+    def test_no_merge_lock_is_held_during_the_draft_steps_cpu_wait(self):
+        # The draft step's ready checks wait on the CPU first, with no time cap, so the merge lock must be released before that wait.
+        self.kinds_off(ready_checks=["check invariants"])
+        self.on("feat", {"debts/gap-one.md": DEBT_TEXT})
+        lock = merge.GitLock(self.co, now=lambda: self.now, pause=lambda s: None)
+        self.turn_draft_once_locked(lock)
+        waits = []
+        def wait(caller, *args, **kwargs):
+            waits.append((caller, self.lock_ref()))
+        with unittest.mock.patch.object(merge, "ci_job_run", return_value=LINT_STATES["fail"]), cpu_wait.patched(wait):
+            rc, out = self.run_merge("7", "--confirm", lock=lock)
+        ready = [locked for caller, locked in waits if caller == "ready-checks"]
+        self.assertEqual(len(ready), 1, "setup: the draft step did not wait for the CPU once, as ready-checks: %s\n%s" % (waits, out))
+        self.assertEqual(ready, [False], "the merge lock was held while the draft step waited for the CPU: %s" % (waits,))
 
     def test_the_draft_preview_hints_the_push_when_the_head_holds_the_base_tip(self):
         self.kinds_off()
@@ -26002,6 +26046,36 @@ class ReviewRoundModel(ReviewEnv):
         self.assertIn("unknown", err, "the refusal of rounds that start at 2 does not say unknown when the model is not known:\n" + err)
         self.assertNotIn("Traceback", err)
 
+    # A fourth review pass needs a grant (--grant). With a grant, its model may be the round row's model or the haiku floor; without one,
+    # the pass is refused on any model. The model check reads the round rows through the guard (decision agent-model-cap, the round rows).
+    THREE_SONNET_FAILS = ("1:reviewer:sonnet:FAIL", "2:reviewer:sonnet:FAIL", "3:reviewer:sonnet:FAIL")
+
+    def round_four_run(self, model, *grant):
+        """-> (rc, out, err) of --review-record for the three failed sonnet passes, then a fourth pass on `model`, with `grant` (the --grant flag, or nothing)."""
+        return self.run_args("7", "--review-record", *self.round_flags(*self.THREE_SONNET_FAILS, f"4:reviewer:{model}:PASS"), *grant)
+
+    def test_a_granted_round_four_on_haiku_is_accepted(self):
+        rc, out, err = self.round_four_run("haiku", "--grant", REVIEW_GRANT_TEXT)
+        self.assertEqual(rc, 0, "a granted round 4 on haiku was refused, though a granted round past 3 takes the haiku floor:\n" + out + err)
+        self.assertNotIn("Traceback", err)
+        parse_text(self, posted_body(self, out))
+
+    def test_a_granted_round_four_on_sonnet_is_accepted(self):
+        # Control: the row's model, sonnet, prints a record with the same grant and the same three failed passes.
+        rc, out, err = self.round_four_run("sonnet", "--grant", REVIEW_GRANT_TEXT)
+        self.assertEqual(rc, 0, "a granted round 4 on sonnet was refused:\n" + out + err)
+        self.assertNotIn("Traceback", err)
+        parse_text(self, posted_body(self, out))
+
+    def test_a_round_four_without_a_grant_is_refused_on_haiku_and_on_sonnet(self):
+        # Control: without the grant a fourth pass is refused on any model, so the haiku floor never lifts an ungranted pass.
+        for model in ("haiku", "sonnet"):
+            with self.subTest(model=model):
+                rc, out, err = self.round_four_run(model)
+                self.assertEqual(rc, 2, f"an ungranted round 4 on {model} was accepted:\n" + out + err)
+                self.assertNotIn(REVIEW_MARKER, out, f"a refused ungranted round 4 on {model} still printed a record")
+                self.assertNotIn("Traceback", err)
+
 class ReviewNoRestart(ReviewEnv):
     """`merge <pr> --review-record` refuses a record whose rounds restart on a pull request that already holds rounds (decision pr-review-record;
     rule roles-review-cap-three). The earlier records are the pull request's review comments, oldest first, as review_comments reads them. A
@@ -30144,9 +30218,15 @@ class ModelStarted(BaseException):
     """Raised when a test would start `claude -p`. A BaseException, so the judge's `except Exception` cannot turn it into UNKNOWN."""
 
 
+def is_claude_start(args):
+    """True when args starts `claude`, judged by the program's base name: decision_watch._program hands a full path when claude is on PATH,
+    and a bare-name match misses that start."""
+    return _test_standin.program_named(args, "claude")
+
+
 def guarded_run(args, **kwargs):
     """decision_watch._nowindow.run with `claude` refused: a test that tries it fails with ModelStarted."""
-    if args and os.path.splitext(os.path.basename(str(args[0])))[0] == "claude":
+    if is_claude_start(args):
         raise ModelStarted("a test started `claude -p`: patch decision_watch.invoke_model, or opt in to REAL_INVOKE_MODEL")
     return REAL_RUN(args, **kwargs)
 
@@ -30161,6 +30241,8 @@ def install_model_guard():
 
 def setUpModule():
     install_model_guard()
+    cpu_wait.start_quiet()  # the ready checks' CPU wait returns at once here: a live wait reads this host's load and has no time cap
+    disk_floor.start_clear()  # the ready checks refuse a full disk: a live floor reads this host's drives, so the module stands it in
 
 
 class ProseJudgeFixture(Env):
@@ -30245,7 +30327,7 @@ class ProseJudgeFixture(Env):
         real_run, claude_calls = decision_watch._nowindow.run, []
 
         def run(args, **kwargs):
-            if args and args[0] == "claude":
+            if is_claude_start(args):
                 claude_calls.append(args)
                 return answer(args)
             return real_run(args, **kwargs)
@@ -30514,7 +30596,7 @@ class ProseJudge(ProseJudgeFixture):
         seen, scratch = [], tempfile.mkdtemp(dir=self.t)
 
         def run(args, **kwargs):
-            if args and args[0] == "claude":
+            if is_claude_start(args):
                 seen.append(kwargs.get("timeout"))
                 return types.SimpleNamespace(returncode=0, stdout=json.dumps({"result": '{"verdict": "ALLOW"}'}), stderr="")
             return REAL_RUN(args, **kwargs)
@@ -30523,6 +30605,22 @@ class ProseJudge(ProseJudgeFixture):
             REAL_INVOKE_MODEL("probe")
         self.assertEqual(decision_watch.MODEL_TIMEOUT, 120, "decision_watch.MODEL_TIMEOUT is not 120 s")
         self.assertEqual(seen, [120], "the caller with no timeout ran claude under %s s, want MODEL_TIMEOUT 120 s" % seen)
+
+    def test_a_claude_start_by_full_path_is_answered_by_the_fake(self):
+        # decision_watch._program hands a full path when claude is on PATH, so the fake must answer that start too. Scope first: under
+        # the patch, _program returns the full path for claude; then the case reads what the fake answered.
+        full = os.path.join(self.t, "bin", "claude")
+        real_program = decision_watch._program
+        reply = json.dumps({"verdicts": [{"path": PROSE, "line": 3, "verdict": "holds", "why": "the cited file agrees"}]})
+        self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
+        with unittest.mock.patch.object(decision_watch, "_program", lambda name, env: full if name == "claude" else real_program(name, env)):
+            self.assertEqual(decision_watch._program("claude", {}), full, "scope: _program does not return the full path for claude")
+            try:
+                claude_calls, rc, out = self.real_judge(reply)
+            except ModelStarted as refused:  # the guard refused the start: the fake did not answer it
+                self.fail("the fake did not answer a claude start by full path: the guard refused it (%s)" % refused)
+        self.assertEqual(len(claude_calls), 1, "claude starts: %d, want 1: the fake did not answer the full-path start" % len(claude_calls))
+        self.assertEqual(claude_calls[0][0], full, "the fake answered a start that is not the full path")
 
     def test_two_lines_that_name_the_same_window_show_it_once_in_one_call(self):
         # Two lines of PROSE name run_all in NAMED, the same window of that file. One call holds both lines, and the window's row xs012
@@ -35245,6 +35343,8 @@ if __name__ == "__main__":
                 time.sleep(60)
                 return None, "slept"
         install_model_guard()
+        cpu_wait.start_quiet()  # a child: a patch in the test process does not reach it, and a confirm may reach the ready checks
+        disk_floor.start_clear()  # a child: the floor is stood in here too, for the same reason
         os.chdir(sys.argv[2])
         host, lock = Sleep(sys.argv[2], None), merge.GitLock(sys.argv[2])
         if merge.main(["7", "--confirm"], host=host, lock=lock):  # the first confirm pushes the claim and stops
@@ -35256,6 +35356,8 @@ if __name__ == "__main__":
             def merge(self, n, method, sha):
                 os._exit(9)
         install_model_guard()
+        cpu_wait.start_quiet()  # a child: a patch in the test process does not reach it, and a confirm may reach the ready checks
+        disk_floor.start_clear()  # a child: the floor is stood in here too, for the same reason
         os.chdir(sys.argv[2])
         host, lock = Die(sys.argv[2], None), merge.GitLock(sys.argv[2])
         if merge.main(["7", "--confirm"], host=host, lock=lock):  # the first confirm pushes the claim and stops

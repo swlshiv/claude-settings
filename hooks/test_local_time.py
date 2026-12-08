@@ -3437,7 +3437,7 @@ def case_opus_model_ask_typed_forms_write_the_held_file():
 
 
 # THE EVERY-ROLE FILE FIRST (decision owner-override). The prompt hook can be killed while the scope read runs: its timeout
-# is 30 s in settings.json. With no scope the grant is every role, so the every-role file is written before the read, and
+# is 60 s in settings.json. With no scope the grant is every role, so the every-role file is written before the read, and
 # a valid answer then narrows it. A kill during the read leaves the every-role file.
 def case_opus_scope_read_sees_every_role_before_it_runs():
     cfg = ov_cfg()

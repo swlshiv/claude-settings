@@ -138,6 +138,9 @@ def _guard_constant(name):
 # `env`, so no verdict depends on the shell that starts the run.
 os.environ.pop(_guard_constant("ROLE_WORKFLOW_MODEL_ENV"), None)
 
+# An `added` before the placement cutoff, so a section's item is not judged as a new set (rule item-placed). The sections run
+# in this module's globals, and test_guard does not import test_call_judge (an import there makes and sweeps a run folder).
+FIXTURE_ADDED = "2026-11-01T09:00:00-06:00"
 CASES = []
 
 # GUARD_TESTS=windows-slice keeps only the cases tagged "windows": the ones that reach Windows-only
@@ -176,6 +179,7 @@ FAMILIES = {
     "git-env": "a command that sets GIT_DIR, GIT_WORK_TREE or GIT_INDEX_FILE",
     "hook-bypass": "a git commit, merge or push that skips the git hooks: core.hooksPath on the command or in the environment, --no-verify, and -n on commit; the mutation tool's own exemption",
     "merge": "merge into main, draft pull requests and the merge guard",
+    "merge-bare-call": "a bare script call of merge/merge.py is refused; run the merge tool `merge <pr> ...`",
     "lane-may-mark-ready": "a lane marks its own lane PR ready with --role lane --step <its step> <pr> --ready: allowed when the head is the step's branch, refused for another branch or an unreadable pull request; the --confirm rules pass or refuse as before",
     "lane-closes-after-records": "archive_session of a lane: refused while the lane's repo has an open pull request on its step slug, while a branch of the lane is ahead of its repo's default branch with no pull request, or when the lane's record cannot be read",
     "lane-one-topic": "one lane, one topic: a send_message brief whose Topic differs from the lane's cs-topic, or names none, is refused; an older lane with no cs-topic is judged by its cs-step tags; a message without the marker passes unread",
@@ -228,6 +232,7 @@ FAMILIES = {
     "reload-stamp": "a hook file broken, missing or mis-stamped: the guard waits and reloads, then refuses, never allows",
     "override": "the owner override: one act or a timed override, one session, the exclusions it never lifts",
     "handoff-unread": "after compaction, the guard refuses each call it judges until the session reads its handoff: the refusals, the allows, the cost, the copies without reread_check.py or precompact_handoff.py (refused, never allowed), and the override",
+    "handoff-plan-unread": "after compaction, a main-session Agent or Task spawn that names a plan the handoff points at is refused until the session reads the plan's text on the record branch: the refusal, the allows (agent_id, no plan named, a plan the branch does not give)",
     "handoff-item-desc": "a write to a session handoff whose line holds a step: or lane: token with fewer than 4 words beside its tokens and no pointer (a tracked path, #N, page:N, or a step blob) is refused, naming the rule and a remedy of a 4-word description or a pointer; a line with 4 words or a pointer passes, and so does a line of several step: ids that share one description; a write to a file that is not a session handoff is not judged",
     "handoff-sections": "a write that leaves a session's handoff without a section the prompt's marker names is refused, naming the sections; the marker is the one list; the fail-open copies; and the cost",
     "handoff-checked-stamp": "a write to a session handoff that restamps a premise's Checked value is refused without evidence in the session's transcript after its last compact boundary: the incident, the evidence forms, the boundary, the agent and handoff reads, the fail-open copies, the non-handoff files, and the cost",
@@ -236,7 +241,7 @@ FAMILIES = {
     "layout-reach": "lint/layout.py is reached from the install's guard.d set (the installed guard's own path to guard_core), from the hooks folder, and from agent_brief; an installed guard's Audit: spawn clears the flag through that path",
     "wsl": "the WSL launch allow list, the refused WSL forms, and quoted or commented text",
     "browser-keychain": "a Chromium launched with no mock keychain: a shell command, a script a command runs or writes, the Playwright CLI and a Chromium binary are refused without both switches; a Write, Edit or MultiEdit of a script is judged on the launches it adds; the flagged, other-browser, --version, commented and quoted forms pass",
-    "load-brake": "the machine-load brake: busy and full on start calls, full on an agent's or a lane session's shell or file write (a lane session's own record tags cs-build:lane), the reader seam, no child process, no per-call read, no CPU read or wait, the cloud full-disk refusal of a start (CLAUDE_CODE_REMOTE=true reads the disk once at a start, and nothing on a running agent or lane), the neutral load every other family's lane call meets",
+    "load-brake": "the machine-load brake: busy and full on start calls, full on an agent's or a lane session's shell or file write (a lane session's own record tags cs-build:lane), the reader seam, no child process, no per-call read, the CPU at busy (5.0 per CPU: a heavy shell and an agent start) and at full (10.0 per CPU: an agent's or a lane's shell or write), the cloud full-disk refusal of a start (CLAUDE_CODE_REMOTE=true reads the disk once at a start, and nothing on a running agent or lane), the neutral load every other family's lane call meets",
     "agent-remote-tools": "an agent's call to an outward claude-code-remote tool is refused; the session's own call, an agent_type with no agent_id, and the read tools keep their verdict",
     "agent-browser-file-open": "an agent's call (a non-empty agent_id) that opens a file: URL through mcp__Claude_Browser__ or mcp__remote-devices__Claude_Browser__ navigate, preview_start, or a browser_batch item of navigate or preview_start is refused, naming `shoot --file <path>`; the main session's call, an empty agent_id, a localhost, https or back URL, and a batch of https items keep their verdict",
     "agent-no-mcp-tools": "an agent's call to an MCP tool that the settings.json allow list does not cover is refused by agent-no-mcp-tools, with the reason that an agent cannot answer a permission prompt; the session's own call, a covered tool, and an outward claude-code-remote tool keep their verdict",

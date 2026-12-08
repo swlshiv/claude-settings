@@ -35,7 +35,7 @@ def ol_opt(index, **over):
 
 
 def ol_item(**over):
-    item = {"id": OL_DOC, "n": 928, "kind": "decision", "status": "open", "title": "Which CI job runs the stamp check?",
+    item = {"id": OL_DOC, "n": 928, "kind": "decision", "status": "open", "added": FIXTURE_ADDED, "title": "Which CI job runs the stamp check?",
             "context": OL_CTX, "options": ol_keyed("a", "b", "c"), "pick": "a",
             "why": "The lint job already holds the other format checks."}
     item.update(over)
@@ -68,6 +68,80 @@ ol("an option whose key is null is denied", "deny", ol_item(options=ol_opt(0, ke
 ol("a multi item keyed a, b and c with a list pick is allowed", "allow", ol_item(multi=True, pick=["a", "c"]))
 ol("a multi item keyed e2, a and c with a list pick is denied", "deny",
    ol_item(multi=True, options=ol_keyed("e2", "a", "c"), pick=["a", "c"]))
+
+# The claude-artifacts db tools write the same items as ArtifactData, under their own names. Each row below is the twin of an
+# ArtifactData row above: the same item, sent as a db_write (or db_str_replace) call with the captured shape, `slug` and `ops`,
+# each op's `path` `items/<doc id>` and its `data`. DB_PAGE is the slug the fixture's page registers. DB_UUID is the slug a real
+# Mac call carries, which no registry link holds: in a repo with a page it is that page (ruling mac-db-unknown-artifact-id).
+DB_PAGE = "pqpage"
+DB_UUID = "72d0bdb1-284a-4557-a80f-e8952f39d3b6"
+# A repo with a git folder and no page: its items are judged by the none key alone (page_item_hit).
+OL_NOPAGE_REPO = os.path.join(ROOT, "ol-nopage")
+os.makedirs(os.path.join(OL_NOPAGE_REPO, ".git"), exist_ok=True)
+# A repo with a page that also registers a non-page artifact, DB_REG. A db call whose slug names DB_REG is that artifact's
+# write, not the page's (waiting_page_root, names_a_registered_artifact), so the page's item rules do not judge it. The page
+# stays on the old waiting-page key; the registry holds DB_REG with export false, so it needs no collections.
+DB_REG = "regnotes"
+OL_REG_REPO = os.path.join(ROOT, "ol-regrepo")
+os.makedirs(os.path.join(OL_REG_REPO, ".git"), exist_ok=True)
+os.makedirs(os.path.join(OL_REG_REPO, ".claude"), exist_ok=True)
+with open(os.path.join(OL_REG_REPO, ".claude", "layout-extras.json"), "w", encoding="utf-8") as _reg_file:
+    json.dump({"kinds": {}, "waiting-page": PQ_URL,
+               "artifacts": [{"id": DB_REG, "role": "notes", "export": False,
+                              "links": [{"account": "owner", "url": "https://claude.ai/artifact/" + DB_REG}]}]}, _reg_file)
+
+
+def ol_op(path, data, op="set", **extra):
+    """One op of a db call: its path, its data as the ArtifactData twin carries it (with_shown), and any extra field."""
+    return dict({"op": op, "path": path, "data": with_shown(data)}, **extra)
+
+
+def dbw(name, expected, slug, ops, cwd=PQ_REPO):
+    """One claude-artifacts db_write call, as the page writer sends it. The rule is named on a deny only."""
+    add("option letter keys: " + name, expected, "option-letter-keys" if expected == "deny" else None,
+        tool="mcp__claude-artifacts__db_write", cwd=cwd, slug=slug, ops=ops)
+
+
+# The page writer's ops are set, update, merge and delete. A merge writes an item's fields as an update does, so each write
+# op of the deny row is judged the same way: the set row keeps its name, and the update and merge rows are its twins.
+for db_op in ("set", "update", "merge"):
+    dbw("a db_write %s of items/letter-keys keyed e2, a and c is denied, on the page's slug" % db_op, "deny", DB_PAGE,
+        [ol_op("items/" + OL_DOC, ol_item(options=ol_keyed("e2", "a", "c")), op=db_op)])
+# The control for the merge deny: a merge of keyed items is allowed, so a fix that refuses every merge fails here.
+dbw("a db_write merge of items/letter-keys keyed a, b and c is allowed, on the page's slug", "allow", DB_PAGE,
+    [ol_op("items/" + OL_DOC, ol_item(), op="merge")])
+dbw("the same set on the captured UUID slug, which no registry link holds, is denied as this repo's page", "deny", DB_UUID,
+    [ol_op("items/" + OL_DOC, ol_item(options=ol_keyed("e2", "a", "c")))])
+dbw("a db_write set keyed a, b and c on the captured UUID slug is allowed", "allow", DB_UUID,
+    [ol_op("items/" + OL_DOC, ol_item())])
+dbw("a rebuild batch of current open items, receipts beside an update with ifVersion, is allowed", "allow", DB_UUID,
+    [ol_op("receipts/" + OL_DOC, {"read": "2026-12-06T16:50:00Z"}),
+     ol_op("items/" + OL_DOC, ol_item(), op="update", ifVersion=7)])
+dbw("the same item keyed e2, a and c, on the UUID slug of a repo with no page, is allowed: no page judges it", "allow",
+    DB_UUID, [ol_op("items/" + OL_DOC, ol_item(options=ol_keyed("e2", "a", "c")))], cwd=OL_NOPAGE_REPO)
+dbw("an empty ops list is allowed", "allow", DB_UUID, [])
+
+
+def dbsr(name, expected, field, old_str, new_str):
+    """One claude-artifacts db_str_replace call on the page's item, as the page writer sends it: one edit with no ops list
+    and no op key, its input the captured shape (slug, path, field, old_str, new_str, ifVersion)."""
+    add("option letter keys: " + name, expected, "option-letter-keys" if expected == "deny" else None,
+        tool="mcp__claude-artifacts__db_str_replace", cwd=PQ_REPO, slug=DB_PAGE, path="items/" + OL_DOC,
+        field=field, old_str=old_str, new_str=new_str, ifVersion=7)
+
+
+# The one-edit shape has no ops list, so the db rows above never reach it: a db_str_replace is judged on its new_str, as a
+# str_replace, through as_artifact_data's str_replace branch. The allow row is the control on the same call.
+dbsr("a db_str_replace that adds Option e2 wins. to context on the page's slug is denied", "deny", "context",
+     "The test job could run it too.", "Option e2 wins.")
+dbsr("a db_str_replace that adds Option b wins. to context on the page's slug is allowed", "allow", "context",
+     "The test job could run it too.", "Option b wins.")
+# A registered non-page artifact in a repo with a page: its write is allowed, and the same item on a slug no link holds is
+# still the page's, so it is denied (the control: the page is live in this repo).
+dbw("a db_write set keyed e2, a and c on a registered non-page artifact is allowed, in a repo with a page", "allow", DB_REG,
+    [ol_op("items/" + OL_DOC, ol_item(options=ol_keyed("e2", "a", "c")))], cwd=OL_REG_REPO)
+dbw("the same set on the UUID slug, which no registry link holds, is denied in a repo that registers another artifact",
+    "deny", DB_UUID, [ol_op("items/" + OL_DOC, ol_item(options=ol_keyed("e2", "a", "c")))], cwd=OL_REG_REPO)
 
 # Item text: an option named by a letter-and-digit key, after option, options, pick or key.
 ol("a context that says option e2 is safer, keys a, b and c, is denied", "deny", ol_item(context="option e2 is safer"))
