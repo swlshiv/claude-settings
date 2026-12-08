@@ -320,6 +320,7 @@ def _judged(case, command, payload, env):
         if not limit:
             raise
         return "slow", "still judging after %s s, over the %s s limit" % (limit + 1, limit)
+    case["stderr"] = result.stderr or ""  # what the run printed to stderr: a case's stderr_carries reads it (see add)
     elapsed = time.monotonic() - started
     if case.get("max_seconds") and elapsed > case["max_seconds"]:
         return "slow", "judged in %.2f s, over the %s s limit" % (elapsed, case["max_seconds"])

@@ -1663,6 +1663,7 @@ PW_SEARCH_LINES = pw_bash("pw1", PW_PR_LIST, "[]") + pw_bash("pw2", PW_LOG, "")
 # is the line before the last, and N/N names the sources that ran. Each run's words share a root with the brief it is judged with.
 PW_BUILD_PRUNE = "Round 1 of 3. Prune the stale feed."
 PW_BUILD_MQ = "Round 1 of 3. Prune the stale merge queue."  # a brief that shares a word with each term of a two-term none
+PW_BRIEF_ONE_ROOT = "Prune."  # a brief with one non-stop root: a one-word none passes on a run that holds that word
 PW_OUT_PRIOR = "sources searched: 9/9\n0 hits in docs/decisions for prior work"
 PW_OUT_PRUNE = "docs/decisions/feed.md:1: Prune the feed.\nsources searched: 9/9\n1 hits in docs/decisions for prune"
 PW_OUT_GAP = "unknown: pull requests (gh not logged in)\nsources searched: 8/9\n0 hits in docs/decisions for prune"
@@ -2079,10 +2080,10 @@ add("prior-work: a builder spawn whose none found for its words is allowed when 
 # of each term, so a none for `prune` alone is never backed.
 add("prior-work: a builder spawn whose none found for prune, with a parenthesised qualifier, is allowed when an every-state listing, a branch search and a --prior-work run of two roots ran",
     "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-all-branch-two"),
-    **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_PRUNE_PAREN))
+    **role_input("builder", "sonnet", PW_BRIEF_ONE_ROOT + "\n" + PW_NONE_PRUNE_PAREN))
 add("prior-work: a builder spawn whose none found for prune, with an em dash before its qualifier, is allowed when an every-state listing, a branch search and a --prior-work run of two roots ran",
     "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-all-branch-two"),
-    **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_PRUNE_DASH))
+    **role_input("builder", "sonnet", PW_BRIEF_ONE_ROOT + "\n" + PW_NONE_PRUNE_DASH))
 # A none's words run on past a parenthesised qualifier when a comma follows it. Each term needs its own search: a search of
 # `prune` alone does not back the second term, `merge queue`.
 add("prior-work: a builder spawn whose none found for prune, with a second term after its parenthesised qualifier, is refused when only the first term was searched",
@@ -2098,7 +2099,7 @@ add("prior-work: a builder spawn whose none found for prune, with a parenthesise
 # of two roots of the brief, so the listings and the run allow it.
 add("prior-work: a builder spawn whose none found for prune is allowed when the open and closed pull-request listings, a branch search and a --prior-work run of two roots ran",
     "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-open-closed-two"),
-    **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_PRUNE))
+    **role_input("builder", "sonnet", PW_BRIEF_ONE_ROOT + "\n" + PW_NONE_PRUNE))
 add("prior-work: a builder spawn whose none found for prune is refused when only the open pull-request listing and a branch search ran",
     "deny", PW_RULE, carries=PW_SEARCHES, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-open-branch"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_PRUNE))
@@ -2266,12 +2267,13 @@ add("prior-work: a builder spawn whose none found for two three-root terms is re
 add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its --prior-work run holds stop words and one root the brief shares",
     "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("stop-root-run"),
     **role_input("builder", "sonnet", PW_BUILD_STOP + "\n" + PW_PR))
-# A transcript that exists and cannot be opened: the spawn is allowed, and the reason notes that the transcript was unknown.
+# A transcript that exists and cannot be opened: the spawn is allowed, and the note (on stderr: an allow prints no reason on
+# stdout) says the check failed open, unknown and not refused.
 add("prior-work: a builder spawn whose Prior work line names a pull request is allowed, with an unknown note, when its transcript cannot be opened",
-    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("unreadable-file"), carries=("unknown",),
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("unreadable-file"), stderr_carries=("unknown, not refused",),
     **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
 add("prior-work: a builder spawn whose none found for prune, stale is allowed, with an unknown note, when its transcript cannot be opened",
-    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("unreadable-file"), carries=("unknown",),
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("unreadable-file"), stderr_carries=("unknown, not refused",),
     **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_NONE_PRUNE_STALE))
 
 
