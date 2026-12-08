@@ -21,6 +21,7 @@ from guard_core import SHELL_TOOLS, WRITE_TOOLS, is_cloud, split_segments, strip
 from guard_handoff import AUDIT_SPAWN_PASSED
 from guard_rule9 import SESSION_TOOL, SPAWN_TOOLS
 from guard_stream import cpu_heavy_hit, lint_start_hit
+from override import WAIT_RULE
 from shared_names import LANE_TAG
 
 
@@ -75,7 +76,7 @@ CPU_ACTIONS = {"agent": "refuse", "heavy-shell": "refuse", "combine": "merge alo
 CPU_NO_ACTION = "none"
 CPU_POLL_S = 30.0         # time-pinned-ok: only how soon a waiting run sees the load fall; it bounds and refuses nothing
 CPU_SAY_EVERY_S = 300.0   # time-pinned-ok: only how often a waiting run prints a line a person reads
-LOAD_BRAKE_RULE = "load-brake"  # the rule id the owner's `override load-brake` names; the wait's row and its lift carry it
+LOAD_BRAKE_RULE = WAIT_RULE  # the rule id the owner's `override load-brake` names; the wait's row and its lift carry it
 WAIT_DECISION, WAIT_TOOL = "wait", "wait_for_cpu"  # the guard.log decision and tool of a wait's own row
 
 

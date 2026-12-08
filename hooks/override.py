@@ -218,7 +218,8 @@ SESSION_ID = re.compile(ID_CHAR + "{1,128}")  # the id names a file: no separato
 ONCE_RULE, TIMED_RULE = "once-rule", "timed-rule"  # the file kinds of a scoped grant; an older reader does not know them
 REFUSALS = ("deny", "ask")  # the guard.log decisions of a refusal (refuse() records one when no override lifts the act)
 WAITS = ("wait",)  # the decision of a wait's own row (guard_load_brake.wait_for_cpu): read only when a rule is named, never by a plain `override`
-AGENT_SOURCES = ("agent",)  # the payload `source` of words an agent sent: the first-word route grants nothing for them
+FIRST_WORD_SOURCES = OPUS_ASK_SOURCES + ("system",)  # the payload `source` values the first-word route grants for: the owner's, and the system's blanket `override 15m`
+WAIT_RULE = "load-brake"  # the rule whose CPU wait (guard_load_brake.wait_for_cpu) the owner lifts: no refusal stands behind it
 LOG_TAIL_MAX = 1 << 18  # bytes of the guard.log tail the refusal read takes
 FUTURE_SLACK = timedelta(seconds=60)  # a log stamp this far ahead of the prompt's clock still counts as recent
 RULE_TOKEN = re.compile(r"[A-Za-z][\w.-]*")  # a word that may name a rule
@@ -259,6 +260,8 @@ def offer(rule, spawn_role=None, agent_id=None, spawn_model=None):
     refusal of a spawn above its role's model, the line also offers the owner's own words that name the model for this
     work. `spawn_model` is accepted the same way; the line is the same for every model."""
     word = "override " + rule
+    if rule == WAIT_RULE:
+        return "To allow this act, type `%s`: it lifts the next refusal or CPU wait of this rule, once." % word
     if rule == OPUS_RULE and spawn_role is not None:
         return ("The owner lifts this by naming the model for this work in his own words, or by typing `%s` for this "
                 "one act." % word)
@@ -944,14 +947,15 @@ def grant(session_id, prompt, at, defer=True, transcript=None, source=None):
 
 
 def _grant_first_word(session_id, prompt, at, defer=True, source=None):
-    """Write, replace or remove the session's override for one owner prompt. An agent's `source` (AGENT_SOURCES) grants nothing:
-    the words are the agent's, and this route reads no other gate. Returns (kind, until) for a
+    """Write, replace or remove the session's override for one owner prompt. A `source` outside FIRST_WORD_SOURCES (an agent's,
+    a loop or schedule wakeup's, a poll event's, the SDK's) grants nothing: the words are not the owner's, and this route reads
+    no other gate. Returns (kind, until) for a
     new override, ("off", None) when `override off` removed one, else None: the prompt is not a word. With `defer`, a
     first word `override` whose rest is no whole keyword form and holds a length returns None too, so the plain ask (grant_override_ask) judges it; grant_override_ask calls again
     with `defer` False for main's result."""
     said = PROMPT.match(prompt) if isinstance(prompt, str) else None
     path = _path(session_id)
-    if not said or path is None or source in AGENT_SOURCES:
+    if not said or path is None or source not in FIRST_WORD_SOURCES:
         return None
     reason = " ".join(said.group(1).split())  # one log line: newlines and tabs fold to spaces
     word = WORD.fullmatch(reason)
