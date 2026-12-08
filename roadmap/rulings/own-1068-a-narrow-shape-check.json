@@ -1,0 +1,11 @@
+{
+  "id": "own-1068-a-narrow-shape-check",
+  "at": "2026-12-07T19:35:53-06:00",
+  "title": "Guard case proof: the narrowed generated shape check (option a of page item 1068, the lane's B-narrow)",
+  "ruling": "Owner, typed in lane guard-case-practices' chat (local_5fef721c-e7e2-455d-b187-1f5a34743233) at 19:35 CST Dec 7, relayed by that lane: 'ok go B for now'. The lane reads it as option a of page item 1068, its narrowed B: one helper in hooks/test_guard.py takes one canonical deny row per rule and builds variants from the shape lists in hooks/guard_core.py plus a bash -c wrap and a harmless chain neighbour; each variant must print the same rule name. 'For now' leaves it open to change. The lane starts the build. Home: step guard-shape-coverage.",
+  "quote": "\"ok go B for now\"",
+  "source": "Owner, 19:35 CST Dec 7, typed in the guard-case-practices lane's chat; relayed by that lane.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "guard-shape-coverage"
+}

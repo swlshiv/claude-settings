@@ -1,5 +1,6 @@
 {
   "added": "2026-12-07T19:20:07-06:00",
+  "closed": "2026-12-07T19:35:55-06:00",
   "context": "Goal: prove that a guard's cases run each bypass shape Claude could write by mistake.\nProblem (rule): the load brake missed `python3 bin/ci-job` until a review found it by hand, and the red-run check had no way to see it, so how guard cases are proved needs your word.\nBased on (measured): the lane read that the missing interpreter handling was missing, not broken, so a mutant could not have exposed it; the guard mutation tool (it breaks a guard on purpose and requires a named test to fail) already makes a mutant name the case that must go red; its audit counted 70 near-duplicate case clusters. Triage did not re-read them.\nBased on (notes): a refuter read the options and advised switching from the lane's first lean to a narrowed generated check.\nDeparts from: main \u2014 each guard rule has only the cases someone wrote by hand \u2014 option a adds a generated shape check beside them, option b adds shape mutants, option c adds a reviewer checklist.\nWaiting on: nothing stopped; the lane builds nothing for this part until you pick.",
   "home": "step guard-shape-coverage",
   "kind": "decision",
@@ -35,6 +36,8 @@
   "rankWhy": "Nothing waits on it; the lane builds parts 1 and 2 meanwhile.",
   "recommended": "a",
   "ref": "Lane guard-case-practices, relayed",
+  "replied": "2026-12-07T19:35:55-06:00",
+  "reply": "Closed on your words, typed in the guard-case-practices lane's chat at 19:35 CST Dec 7 and relayed by the lane: ok go B for now. Read as option a, the narrowed generated shape check. The lane starts the build now; for now leaves it open to change.",
   "repo": "swlshiv/claude-settings",
   "short": "Guard case shape proof",
   "shown": [
@@ -54,7 +57,7 @@
       "label": "A reviewer checklist only"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "How should a guard's cases be proved to cover its bypass shapes: a generated shape check, shape mutants, or a reviewer checklist?",
   "why": "It catches a rule that skips the shared resolver, with no hand list and no copy of the shape constants."
 }
