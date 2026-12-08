@@ -31923,6 +31923,23 @@ class DraftReady(CloudSession):
         rc, out, err = self.run_args("101", "--ready")
         return rc, out + err
 
+    # The merge overlap cases. The lane edits the top line of shared.txt, which main holds before the lane branches; main then edits the
+    # bottom line. The two edits merge cleanly, and main's new commit touches a file the pull request touches. A main move with
+    # elsewhere.txt alone touches no file the pull request touches, so --ready keeps the head there (no merge).
+    SHARED = "shared.txt"
+    SHARED_LANE = "TOP\nmiddle\nbottom\n"
+    SHARED_MAIN = "top\nmiddle\nBOTTOM\n"
+
+    def shared_lane(self, n=101, page=False, debt=False):
+        """Lane #n, which edits the top line of shared.txt. main holds the file before the lane branches off it. -> the lane's head."""
+        self.main_moves({self.SHARED: "top\nmiddle\nbottom\n"})
+        return self.lane(n, files={self.SHARED: self.SHARED_LANE}, page=page, debt=debt)
+
+    def main_shares_a_file(self):
+        """main gains a commit that edits the bottom line of shared.txt, the file the lane edits, and adds elsewhere.txt: a clean merge
+        with the lane, and a path the pull request touches."""
+        self.main_moves({self.SHARED: self.SHARED_MAIN, "elsewhere.txt": "main moved\n"})
+
     def refuse_merge_commits(self):
         """git's pre-merge-commit hook in the clone the run merges in, which every worktree of it shares: it refuses after git has made the
         merge, so the merge fails on a read that was clean. -> the log path the hook writes to: one line per file it finds with conflict
@@ -32586,8 +32603,8 @@ class DraftReady(CloudSession):
     # tip), then the records page commit when the page is stale. The merge is git's own, so the tip adds nothing to the pushed tree.
 
     def test_a_draft_that_lacks_the_tip_with_a_stale_page_pushes_a_merge_then_the_page(self):
-        old = self.lane(101, debt=True)
-        self.main_moves()  # main moves on: the lane no longer holds the tip, and its merge with the tip is clean
+        old = self.shared_lane(101, debt=True)
+        self.main_shares_a_file()  # main moves on: the lane no longer holds the tip, and its merge with the tip is clean
         self.host.batch_pulls[101]["draft"] = True
         tip = self.rev("origin/main")
         rc, text = self.ready_run()
@@ -32602,9 +32619,9 @@ class DraftReady(CloudSession):
                          "main's tip changes the pushed tree, so the pushed head does not hold main's current tree:\n" + text)
         self.assertEqual(self.lane_pushes(), [pushed], "the run pushed the lane other than once:\n" + text)
 
-    def test_a_draft_that_lacks_the_tip_with_a_current_page_pushes_only_the_merge(self):
-        old = self.lane(101, page=True, debt=True)
-        self.main_moves()
+    def test_a_draft_that_lacks_the_tip_when_main_shares_a_file_with_it_pushes_only_the_merge(self):
+        old = self.shared_lane(101, page=True, debt=True)
+        self.main_shares_a_file()
         self.host.batch_pulls[101]["draft"] = True
         tip = self.rev("origin/main")
         rc, text = self.ready_run()
@@ -32615,10 +32632,31 @@ class DraftReady(CloudSession):
                          "the pushed tree is not git's clean merge of the head and main's tip:\n" + text)
         self.assertEqual(self.lane_pushes(), [pushed], "the run pushed the lane other than once:\n" + text)
 
+    def test_a_draft_that_lacks_the_tip_when_main_touches_none_of_its_files_keeps_the_head(self):
+        # The preview line is draft_step's say(f"merge: {stands}. The green run stands.") in merge/merge.py, which today goes on to merge.
+        # Under this rule the line says the green draft run stands, and the head is kept as it is.
+        old = self.lane(101, page=True, debt=True)
+        self.main_moves()  # main gains elsewhere.txt, a path no file the pull request touches
+        tip = self.rev("origin/main")
+
+        def touched(base, head):
+            return set(sh(self.co, "git", "diff", "--name-only", base, head).split())
+        base = sh(self.co, "git", "merge-base", old, tip)
+        self.assertTrue(touched(base, old) and not touched(base, old) & touched(base, tip),  # scope before the subject
+                        "scope: the pull request's files and main's new files are not disjoint: %s / %s" % (sorted(touched(base, old)), sorted(touched(base, tip))))
+        self.host.batch_pulls[101]["draft"] = True
+        rc, text = self.ready_run()
+        self.assertEqual(self.head("lane-101"), old, "a draft that lacks main's tip was pushed a merge of main, though main's new commit touches none of the pull request's files:\n" + text)
+        self.assertEqual(self.lane_pushes(), [], "the run pushed to the lane:\n" + text)
+        self.assertNotIn("is merged into lane-101", text)  # merge.READY_MERGED_FMT, the line a merge prints
+        self.assertIn("The green draft run stands.", text, "the preview does not say the green draft run stands:\n" + text)
+        self.assertEqual(self.host.readies, [101], "the draft was not marked ready once:\n" + text)
+        self.assertEqual(rc, 0, text)
+
     def test_the_ready_checks_of_a_draft_that_lacks_the_tip_read_the_merged_tree_before_any_push(self):
         self.ready_checks_on_main()
-        self.lane(101, debt=True)
-        self.main_moves()
+        self.shared_lane(101, debt=True)
+        self.main_shares_a_file()
         self.host.batch_pulls[101]["draft"] = True
         with self.ready_check_answers("pass") as ran:
             rc, text = self.ready_run()
@@ -32752,8 +32790,8 @@ class DraftReady(CloudSession):
         self.assertEqual(self.host.readies, [])
 
     def test_a_refused_push_of_the_merge_leaves_the_draft_unmarked(self):  # control: green on the old code
-        old = self.lane(101, debt=True)
-        self.main_moves()
+        old = self.shared_lane(101, debt=True)
+        self.main_shares_a_file()
         self.refuse_pushes()  # every push to origin is refused from here on
         self.host.batch_pulls[101]["draft"] = True
         rc, text = self.ready_run()
@@ -32764,8 +32802,8 @@ class DraftReady(CloudSession):
         self.assertTrue(self.host.batch_pulls[101]["draft"], "a draft whose push was refused went ready:\n" + text)
 
     def test_a_merge_that_cannot_be_read_stops_and_pushes_nothing(self):  # control: green on the old code
-        old = self.lane(101)
-        self.main_moves()
+        old = self.shared_lane(101)
+        self.main_shares_a_file()
         self.merge_tree_faults((128, "fatal: simulated merge-tree failure"))  # every merge-tree call of the run exits 128
         self.host.batch_pulls[101]["draft"] = True
         rc, text = self.ready_run()
@@ -32816,8 +32854,8 @@ class DraftReady(CloudSession):
     # the failed merge. Each is green on the current code and red under the named mutant.
 
     def test_a_pull_request_that_turns_draft_after_its_preview_read_pushes_no_merge_of_main(self):  # mutant: merge_main=True on the turned-draft call
-        old = self.lane(101, page=True, debt=True)
-        self.main_moves()
+        old = self.shared_lane(101, page=True, debt=True)
+        self.main_shares_a_file()  # an overlap: the mutant's merge would go up, so the case stays a guard for it
         self.host.batch_pulls[101]["draft"] = False  # ready at the preview read, a draft from the read after the lock on
         real, reads = self.host.pr, []
 
@@ -32836,7 +32874,7 @@ class DraftReady(CloudSession):
 
     def test_a_head_that_is_an_ancestor_of_main_gets_a_merge_commit_not_a_fast_forward(self):  # mutant: --no-ff dropped from merge_base_in
         old = self.lane(101, page=True, debt=True)
-        self.main_moves(start="origin/lane-101")  # main moves on from the lane's own commit, so a fast-forward is possible
+        self.main_moves({"lanes/101.txt": "lane 101\nmore\n"}, start="origin/lane-101")  # main moves on from the lane's own commit and edits its file, so a fast-forward is possible
         tip = self.rev("origin/main")
         self.assertEqual(self.parents(tip), [old], "setup: main's tip is not a child of the head")
         self.host.batch_pulls[101]["draft"] = True
@@ -32847,8 +32885,8 @@ class DraftReady(CloudSession):
         self.assertEqual(rc, 0, text)
 
     def test_a_merge_that_fails_after_a_clean_read_stops_the_draft_step_and_pushes_nothing(self):  # mutant: the failed-merge check dropped
-        old = self.lane(101, debt=True)
-        self.main_moves()  # the lane lacks main's tip; the merge with it reads clean, then git refuses to commit it
+        old = self.shared_lane(101, debt=True)
+        self.main_shares_a_file()  # the lane lacks main's tip; the merge with it reads clean, then git refuses to commit it
         markers = self.refuse_merge_commits()
         self.host.batch_pulls[101]["draft"] = True
         real, calls = merge.git, []
