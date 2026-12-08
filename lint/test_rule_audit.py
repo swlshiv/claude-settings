@@ -687,6 +687,8 @@ class CitationTests(unittest.TestCase):
         # The label rows each break the text: a cite that matches no such template is still a problem.
         formats = 'ROWS = (("alpha",),)\nfor name in ROWS:\n    add("case %s is refused" % name)\n'
         foreground = 'for cmd in ("swift test",):\n    add("foreground %r at 5.1 per CPU: refused" % cmd, "ls", "refuse")\n'
+        lb_prefixed = ('def lb_add(label, check):\n    LOG.append(("load-brake: " + label, check))\n'
+                       'for cmd in ("swift test",):\n    lb_add("load-brake: probe control: a child process is counted", cmd)\n')
         rows = (
             ("an unbound name that a loop reads", 'for name in NOPE:\n    add("case %s is refused" % name)\n', "NOPE"),
             ("a name bound to a non-literal", 'ROWS = (("alpha",),)\nROWS2 = ROWS + (("beta",),)\n'
@@ -703,6 +705,14 @@ class CitationTests(unittest.TestCase):
             ("a table iterated only inside an if", 'ROWS = (("alpha",),)\nif __name__ == "__main__":\n'
              '    for name in ROWS:\n        add("case %s is refused" % name)\n', "ROWS"),
             ("a bare format string", formats, "case %s is refused"),
+            # A cite that holds a %-spec is a template, not a rendered label, whatever spec it holds.
+            ("a cite with a named-key spec", formats, "case %(n)s is refused"),
+            ("a cite with a star-width spec", formats, "case %*r is refused"),
+            ("a cite with a length-modifier spec", formats, "case %ld is refused"),
+            ("a cite with an unsigned spec", formats, "case %u is refused"),
+            ("a cite with an escaped percent", formats, "case %% is refused"),
+            ("an lb_add label that holds the prefix, cited with one prefix", lb_prefixed,
+             "load-brake: probe control: a child process is counted"),
             ("a %-label whose literal number differs", foreground, "foreground 'swift test' at 5.2 per CPU: refused"),
             ("a %-label whose dot matches any character", foreground, "foreground 'swift test' at 5x1 per CPU: refused"),
             ("a %-label cited short", foreground, "foreground 'swift test' at 5.1 per CPU"),
@@ -725,7 +735,12 @@ class CitationTests(unittest.TestCase):
             with self.subTest(case=label):
                 self.assertIn("for ", src, "scope: the row has a loop")
                 problem = self.problem(src, cite, exists_only=True)
-                self.assertIn("no test", problem or "", "exists_only passed %r, which is no table: %s" % (cite, label))
+                self.assertIn("no test", problem or "", "exists_only passed %r, which names no test: %s" % (cite, label))
+        # The same lb_add row: its label already holds the prefix, so lb_add renders it twice and only the doubled cite names it.
+        with self.subTest(case="an lb_add label that holds the prefix, cited with two prefixes"):
+            self.assertIn("lb_add(", lb_prefixed, "scope: the row registers its label through lb_add")
+            problem = self.problem(lb_prefixed, "load-brake: load-brake: probe control: a child process is counted", exists_only=True)
+            self.assertIsNone(problem, "exists_only refused the doubled-prefix cite of an lb_add label: %s" % problem)
 
     def test_exists_only_resolves_a_label_built_by_a_format(self):
         # A registration whose label is a constant %-format or an f-string names its rendered text, each %-spec a wildcard.
