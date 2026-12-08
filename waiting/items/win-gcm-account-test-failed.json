@@ -35,6 +35,8 @@
   "rankWhy": "Your last pick did not hold in the test; the Windows lane rolls out nothing until you say.",
   "recommended": "a",
   "ref": "Windows consultant, relayed (test run 18:15 to 18:16 CST Dec 7)",
+  "replied": "2026-12-07T19:09:30-06:00",
+  "reply": "Option a's test is run (the Windows consultant, 19:07 CST Dec 7, started the way a hook starts, 2 runs per case, one machine). Plain git worked in all runs. Naming shivinate7 failed in all 4 runs per condition (exit 128). The gh helper worked in all runs. The hook's own old failure (exit 128 in 0.7 s) still did not reproduce, so what differs in the real hook is not isolated. The consultant's read: naming the account is the wrong fix on this evidence; whether option b is needed rests on a failure it cannot reproduce now. Nothing is rolled out. Your pick is still open: b (gh helper on every hook git call) or c (leave it).",
   "repo": "swlshiv/claude-settings",
   "short": "Windows git: account test failed",
   "shown": [
