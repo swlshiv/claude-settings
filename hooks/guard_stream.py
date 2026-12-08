@@ -1735,6 +1735,12 @@ FG_CPU_CI_JOB_EXEMPT = ("--lint", "--plan")
 def _fg_word_hit(tokens, at: int, cpu: bool = False) -> str:
     """The matched text when the command at `tokens[at]` can run long, else ''. `cpu`: see FG_CPU_RECOVERY_WORDS."""
     word, args = program_name(tokens[at]), tokens[at + 1:]
+    if cpu and word not in CHECK_COMMANDS:
+        # An interpreter that runs the ci-job script (`python3 bin/ci-job x`, `bash bin/ci-job x`) is a ci-job run. _script_run
+        # reads the python spellings; a shell or other fg interpreter runs its first non-flag operand.
+        script = _script_run(tokens, at) or (_script_operand(tokens, at) if word in FG_INTERPRETERS else "")
+        if script.replace("\\", "/").endswith(CHECK_SCRIPT_TAIL):
+            word = CHECK_COMMANDS[0]
     positional = _fg_positional(args)
     if _fg_info_read(word, args) or _fg_lookup(tokens, at):
         return ""
