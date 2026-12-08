@@ -3,7 +3,7 @@
 The coordinator sent this brief to the real lane. The text is word for word, so it sits in a code block.
 
 ```text
-Lane brief: questions-reach-page. You are a lane session (one lane, Opus). Coordinator: session_013NEJL2pASwRjgJDnsvnpNe. Batch runner 7: session_013NEJKyjt96cx7d1uCdtb8U. Page writer (triage 5): session_013NEJL1qEunLpTi68de3Jrv.
+Lane brief: questions-reach-page. You are a lane session (one lane, Opus). Your coordinator, the batch runner and the page writer (whoever holds the triage lease) are named by role; look up each one's id in the roster your session gets at start.
 
 Incident (owner, 2026-11-01 23:26 CST): "this problem needs to be solved. along with that, tons of sessions have questions in their own and arent making it to the artifact. not sure how after it working for so long the ball got dropped without anything catching it except me".
 What happened: the coordinator asked 5+ questions in chat from 22:25 on, wrote "send to triage after 5 min" in each report, and sent none until 23:25. Lane sessions put picks under Input Needed in their own chat; nothing forwarded them to the coordinator or the page writer.
