@@ -232,7 +232,7 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
   An ask is never a grant: an act that needs one becomes an item.
 - `meta/page`: `writer` (the one session that writes the page's items, see "The writer"),
   `checked` (what the items were measured against), `parked` (a list of
-  `{id, ref, note}`: `id` is a slug of 32 characters or fewer, unique in the list, that you set; a line with no `id` has its acts off) and `identity` (`{name, mark, brand, face, icon}`). The field `woke` is optional.
+  `{id, ref, note, at, step, signal}`: `id` is a slug of 32 characters or fewer, unique in the list, that you set; the guard refuses a line with no `id` or a repeated one (rule `parked-line-id`). `at` is the ISO UTC time it was parked. `step` is the line's roadmap step id, only when its step file exists. `signal` is `parked-pressing`, `parked-swallowed` or `parked-undated`, from `stale_pages.py --parked` ("Route and close"), else absent) and `identity` (`{name, mark, brand, face, icon}`). The field `woke` is optional.
   - `woke` is the ISO UTC time of the writer's previous wake, with a trailing `Z`. Only the writer writes it. At a comment wake the writer runs `--unread` ("Read the answers"), then writes `woke` at the end of that wake. With no `woke`: the first run; every answer with no receipt is listed. An answer still in its 10 s wait may be listed once. The cost is one message with no answer text.
   - `repo` (`owner/name`) is this page's repo, which the page sorts first inside each tier. With none, the page takes the repo whose name part matches `name`.
   - `name` is the repo's name. It shows on the colour bar and in the tab title.
@@ -537,7 +537,7 @@ A park answer (`answers/<item id>` with `act: "park"`): the same wait and re-rea
 the writer finds the receiver by the lookup in "Never-ending wait", before any update. It sends it by `send_message` only the page URL,
 the item id and that the act is withdrawn. If that lookup finds no session or cannot run (status `unknown`), the close still goes
 ahead and the writer names the miss in its report. `page_grant.py` counts a closed item only as a routed close, one whose `lastAnswer.at` is the answer's `at` and whose `lane` equals the receiver's `--as-lane`. An item with no `lane` gets no tell.
-The writer adds `{id, ref, note}` to
+The writer adds `{id, ref, note, at}`, and `step` when its step file exists, to
 `meta/page.parked` in one update pinned with `if_version`. `id` is the item's id when it is a slug of 32 characters or fewer and
 unique in the list, else a new slug. `ref` is the item's home and title in plain words, and `note` is the answer's note.
 Then it closes the item with `lastAnswer` `{act: "park", note, at}`, so the page writer sees at its wake that the item is parked and stops
@@ -545,5 +545,6 @@ waiting, and it deletes the answer. When the item has `lane`, that close update 
 withdraws the item, so no card says it waits on a lane. The page writer sends no second tell. It does not reopen or
 re-route the item. Unpark (an `unpark` answer on that line) reopens `items/<id>` (status `open`, `added` now, a new `n`, no `lane`, no `holdsLane`: no lane waits on it any more).
 In the same wake it removes the entry and deletes the answer. At each wake while `meta/page.parked` is not empty, the writer
-saves `meta/page`, `items` and `answers` to a folder and runs `stale_pages.py --parked <folder>`.
+saves `meta/page`, `items` and `answers` to a folder and runs `stale_pages.py --parked <folder>`, with the env `ROADMAP_STEPS_FOLDER` naming the record's `roadmap/data/steps`.
+A `parked-swallowed`, `parked-pressing` or `parked-undated` line is written to that entry's `signal`; an entry the run does not name keeps no `signal`.
 It then finishes what that names: `parked-open <id>` is an entry to remove, and `park-answer-old <key>` is an answer to route or delete.
