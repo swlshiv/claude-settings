@@ -426,8 +426,9 @@ def _local_tzinfo():
 def checkin_wait_minutes(inp, when, default_tz=None):
     """How many minutes ahead a check-in set at epoch seconds `when` asks to wake: the larger of its delay_minutes (a number
     or a string of digits), its delaySeconds / 60 and its `at` time (ISO-8601) minus `when`. `inp` is the check-in's input
-    dict. An `at` with no offset reads in `default_tz`, and is skipped when that is None. None when no field reads. The one
-    home of this reader: hooks/stall_watch.py checkin_minutes_ahead calls it."""
+    dict. An `at` with no offset reads in `default_tz`, and is skipped when that is None. None when no field reads. The home of
+    this reader for transcript scans: hooks/stall_watch.py checkin_minutes_ahead calls it. hooks/guard_ci_wait.py
+    ci_wait_minutes keeps its own reader, because its clock reads "now"."""
     if not isinstance(inp, dict):
         return None
     waits = []
@@ -457,7 +458,8 @@ def checkin_wait_minutes(inp, when, default_tz=None):
 def checkin_delay(use, when):
     """The seconds a check-in call set at epoch seconds `when` waits before it fires, from its own input (checkin_wait_minutes:
     delaySeconds, delay_minutes as a number or a string of digits, an `at` time), never below 0; else None. A check-in whose
-    input gives none of these (a cron expression, say) has no readable fire time and never counts as fired."""
+    input gives none of these (a cron expression, say) has no readable fire time here; queued_send_cleared reads a one-time
+    CronCreate's fire time from its result (cron_fire_time)."""
     inp = use.get("input")
     if not isinstance(inp, dict):
         return None
@@ -465,13 +467,31 @@ def checkin_delay(use, when):
     return None if minutes is None else max(minutes, 0) * 60
 
 
+def cron_fire_time(rec, pending):
+    """The fire time, in epoch seconds, a tool-result record `rec` gives for a CronCreate call whose id is in `pending`: the
+    record's toolUseResult.nextFireAt (epoch milliseconds), the only place a CronCreate's fire time appears. None when the
+    record answers none of them, is an error result, or gives no number there."""
+    res = rec.get("toolUseResult")
+    content = (rec.get("message") or {}).get("content")
+    if not isinstance(res, dict) or not isinstance(content, list):
+        return None
+    ms = res.get("nextFireAt")
+    if isinstance(ms, bool) or not isinstance(ms, (int, float)):
+        return None
+    if any(isinstance(b, dict) and b.get("type") == "tool_result" and b.get("tool_use_id") in pending
+           and b.get("is_error") is not True for b in content):
+        return ms / 1000
+    return None
+
+
 def queued_send_cleared(records, use_id, failed, checkin_tools):
     """True when the queued desktop send `use_id` is shown to have reached a live session: a later record is a peer
     message from the send's target; or a one-time check-in set after the send has fired (a later record whose time is the
     check-in's time plus its own delay) and, in a record after that, a send that did not fail goes to a session other than
     the target and its message names the target (the escalation). A target is a session id the send's `to` or `session_id`
-    names. One forward pass over the records; the caller asks only for a queued send."""
-    targets, fire_times, fired = None, [], False
+    names. A one-time CronCreate fires at the nextFireAt its result gives; a recurring one, or one whose result gives none,
+    never fires. One forward pass over the records; the caller asks only for a queued send."""
+    targets, fire_times, fired, crons = None, [], False, set()
     for rec in records:
         if targets is None:
             send = next((u for u in tool_uses(rec) if u.get("id") == use_id), None)
@@ -493,6 +513,12 @@ def queued_send_cleared(records, use_id, failed, checkin_tools):
                          and any(t in str((u.get("input") or {}).get("message") or "") for t in targets)
                          for u in uses):
             return True
+        for use in uses:
+            if str(use.get("name", "")).rsplit("__", 1)[-1] == "CronCreate" and one_time_checkin(use, failed, checkin_tools):
+                crons.add(use.get("id"))
+        cron_at = cron_fire_time(rec, crons)
+        if cron_at is not None:
+            fire_times.append(cron_at)
         if at is None:
             continue
         for use in uses:
