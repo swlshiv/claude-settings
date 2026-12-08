@@ -1160,8 +1160,22 @@ def owner_rec(text, at=None):
     return rec
 
 
-def peer_rec(text):
-    return {"type": "user", "origin": {"kind": "peer"}, "message": {"content": text}}
+def peer_rec(text, sender=None, shape="top"):
+    """A peer message record. Without `sender` it is the bare peer record, which names no sender. With `sender`, the
+    record names the session that sent it, in one of three shapes: "top", a top-level record whose origin.fromSession
+    names it (a cloud peer); "desktop", a top-level record with no fromSession whose text holds a cross-session tag with
+    `from` (the desktop peer, lint/test_report_guard_page_writer.py); "attachment", a queued_command attachment whose
+    origin names it, the shape _transcript.owner_text reads as a peer's words."""
+    if sender is None:
+        return {"type": "user", "origin": {"kind": "peer"}, "message": {"content": text}}
+    if shape == "top":
+        return {"type": "user", "origin": {"kind": "peer", "fromSession": sender}, "message": {"content": text}}
+    if shape == "desktop":
+        tag = '<cross-session-message from="%s" from-name="triage">%s</cross-session-message>' % (sender, text)
+        return {"type": "user", "origin": {"kind": "peer"}, "message": {"content": tag}}
+    return {"type": "attachment", "isSidechain": False,
+            "attachment": {"type": "queued_command", "prompt": text,
+                           "origin": {"kind": "peer", "fromSession": sender}}}
 
 
 def queued_rec(text):
@@ -1184,8 +1198,12 @@ def result_rec(tool_id="t1", content="ok", is_error=False, tool_use_result=None)
     return rec
 
 
-def said_rec(text):
-    return {"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}}
+def said_rec(text, at=None):
+    """An assistant text record. `at`, a transcript timestamp, is set only when a case reads the record's time."""
+    rec = {"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}}
+    if at is not None:
+        rec["timestamp"] = at
+    return rec
 
 
 def used_rec(name, tool_input, tool_id=None, at=None):
@@ -1262,6 +1280,72 @@ def expect_stand_down(name, p, word, prefix=PAGE_FAIL_OPEN):
     check(name + ": exit 0, no block", p.code == 0 and not is_block(obj), p.desc())
     check("%s: a systemMessage starts with %r and names the %s" % (name, prefix, word),
           msg.startswith(prefix) and word in msg.lower(), p.desc())
+
+
+# A queued send's clearing reads record times from this fixed base, never from the clock: stamp_at(s) is s seconds after it.
+QUEUED_BASE = datetime.datetime(2026, 12, 7, 20, 0, 0, tzinfo=datetime.timezone.utc)
+OTHER_SESSION = "local_0a4e5c6d-7f8e-4a9b-8c1d-2e3f4a5b6c7d"  # a second desktop session that no case's target names
+
+
+def stamp_at(seconds):
+    return (QUEUED_BASE + datetime.timedelta(seconds=seconds)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def item_kinds():
+    """The three kinds a desktop send can prove, each a row of (kind, owner text, the inbox items, the send's message,
+    the session's cwd). A case loops over the rows, so the page, repo and answer items behave alike."""
+    return (
+        ("page", "98: a", (PAGE_ITEM,), "Ruling on page item 98: a", None),
+        ("repo", "rename", (REPO_ITEM,), "Filed the rename in `acme/widgets`", None),
+        ("pick", "143 b", (), "Ruling on page item 143: b", waiting_repo()),
+    )
+
+
+def expect_kind_refused(name, kind, p):
+    """A block that leaves the kind's item unproved, by that kind's own check."""
+    if kind == "page":
+        expect_send_missing(name, p, "fb-0958-7", "98")
+    elif kind == "repo":
+        expect_repo_unsent(name, p, "fb-0958-21", REPO_SLUG)
+    else:
+        expect_numbers_named(name, p, ("143",))
+
+
+def desktop_sends(message, target=DESKTOP_SESSION):
+    """The input of each desktop send tool, each naming `target` in its own target field: (tool name, input) pairs."""
+    return (
+        ("SendMessage", {"to": target, "summary": "ruling", "message": message}),
+        ("mcp__ccd_session_mgmt__send_message", {"session_id": target, "message": message}),
+    )
+
+
+def queued_send(name, tool_input, tool_id="q1"):
+    """A desktop send whose result says queued: its session holds the message and has not run it."""
+    return [used_rec(name, tool_input, tool_id=tool_id), result_rec(tool_id, desktop_result("queued"))]
+
+
+def checkin_recs(tool_input, at, tool_id="c1", name="ScheduleWakeup"):
+    """A check-in call set at the transcript time `at`, with its result. Its input carries its own delay (delaySeconds)."""
+    return [used_rec(name, tool_input, tool_id=tool_id, at=at), result_rec(tool_id, "scheduled")]
+
+
+def escalation(target=DESKTOP_SESSION):
+    """One send to the parent that names the stuck `target` and no item number, so it proves no item on its own."""
+    return [used_rec(SEND, {"to": "coordinator",
+                            "message": "The queued message to %s has no reply; escalating." % target},
+                     tool_id="e1"), result_rec("e1", "ok")]
+
+
+def expect_queued_refusal(name, reason):
+    """A queued send's refusal: it says to send once and not to resend, names each one-time check-in tool (the one
+    home is shared_names.CI_CHECKIN_TOOLS), and names the escalation route, the parent and then the owner."""
+    low = reason.lower()
+    check("%s: says to send once" % name, "send once" in low, reason)
+    check("%s: says not to resend" % name, "do not resend" in low, reason)
+    for tool in shared_names.CI_CHECKIN_TOOLS:
+        check("%s: names check-in tool %s" % (name, tool), tool in reason, reason)
+    check("%s: names the escalation route" % name, "escalat" in low, reason)
+    check("%s: names the parent, then the owner" % name, re.search(r"parent[^.]*\bowner", low) is not None, reason)
 
 
 def case_page_send_message_proof_passes():
@@ -2347,6 +2431,9 @@ def case_page_desktop_send_must_be_delivered_to_prove_the_item():
                                 p, "fb-0958-7", "98")
             expect_names_send_tools("page desktop: the refusal for a %s %s naming 98" % (delivery, label),
                                     block_reason(p) or "")
+            if delivery == "queued":
+                expect_queued_refusal("page desktop: the refusal for a queued %s naming 98" % label,
+                                      block_reason(p) or "")
 
 
 # --------------------------------------------------------------------------- repo cases
@@ -2397,6 +2484,9 @@ def case_repo_desktop_send_must_be_delivered_to_prove_the_repo():
                                p, "fb-0958-21", REPO_SLUG)
             expect_names_send_tools("repo desktop: the refusal for a %s %s naming the repo" % (delivery, label),
                                     block_reason(p) or "")
+            if delivery == "queued":
+                expect_queued_refusal("repo desktop: the refusal for a queued %s naming the repo" % label,
+                                      block_reason(p) or "")
 
 
 def case_send_remedy_names_every_send_tool_and_no_other():
@@ -2845,6 +2935,9 @@ def case_chat_pick_desktop_send_must_be_delivered_to_prove_the_item():
                           result_rec("d1", desktop_result(delivery))], cwd=repo)
             expect_numbers_named("pick desktop: a %s %s naming 143 does not prove the pick" % (delivery, label),
                                  p, ("143",))
+            if delivery == "queued":
+                expect_queued_refusal("pick desktop: the refusal for a queued %s naming 143" % label,
+                                      block_reason(p) or "")
 
 
 def case_chat_multi_pick_partial_send_blocks():
