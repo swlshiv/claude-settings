@@ -31,7 +31,7 @@ The open sheet and the done sheet: `ledger/claude-settings-open-work.md` and `le
 
 ## Status
 
-Not built. There is no port yet. PR 4347 (branch `ledger-push-timely`) closed unmerged at 18:25 CST Dec 5, 2026, after its branch was archived as `archive/ledger-push-timely` (e0fcf7169f). Until the port lands, the sheets and the rules that read them stay as their records say: decision `gripe-loop`, decision `check-before-add` and decision `search-claim-matches-search`. The Sim Manager's and Windows' archive plan is not an owner ruling. It is in note `windows-archive-plan`. The owner-decisions sheet is retired (21:46 CST, above). The archive push of the ledger sheets still waits on waiting-page item 991.
+Built in part. The open sheet is ported: commit fb809fe8db on the `roadmap` ref (19:20 CST Dec 5, 2026) wrote it into 572 roadmap steps. Unchecked: whether the done sheet is archived. PR 4347 (branch `ledger-push-timely`) closed unmerged at 18:25 CST Dec 5, 2026, after its branch was archived as `archive/ledger-push-timely` (e0fcf7169f). The sheets and the rules that read them stay as their records say, until their own steps retire them: decision `gripe-loop`, decision `check-before-add` and decision `search-claim-matches-search`. The Sim Manager's and Windows' archive plan is not an owner ruling. It is in note `windows-archive-plan`. The owner-decisions sheet is retired (21:46 CST, above). The archive push of the ledger sheets still waits on waiting-page item 991.
 
 ## Open point
 
