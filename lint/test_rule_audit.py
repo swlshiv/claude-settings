@@ -682,8 +682,11 @@ class CitationTests(unittest.TestCase):
         with self.subTest(case="a name the file does not define"):
             problem = self.problem("def test_f(x):\n    assert x\n", "test_g", exists_only=True)
             self.assertIn("no test", problem or "", "exists_only passed a name the file does not define")
-        # A cite is a problem unless it names a literal table that a top-level loop registers from. Each row breaks one clause.
+        # A cite is a problem unless it names a literal table that a top-level loop registers from, or a label a
+        # registration builds from a constant %-format or an f-string (test_exists_only_resolves_a_label_built_by_a_format).
+        # The label rows each break the text: a cite that matches no such template is still a problem.
         formats = 'ROWS = (("alpha",),)\nfor name in ROWS:\n    add("case %s is refused" % name)\n'
+        foreground = 'for cmd in ("swift test",):\n    add("foreground %r at 5.1 per CPU: refused" % cmd, "ls", "refuse")\n'
         rows = (
             ("an unbound name that a loop reads", 'for name in NOPE:\n    add("case %s is refused" % name)\n', "NOPE"),
             ("a name bound to a non-literal", 'ROWS = (("alpha",),)\nROWS2 = ROWS + (("beta",),)\n'
@@ -700,13 +703,89 @@ class CitationTests(unittest.TestCase):
             ("a table iterated only inside an if", 'ROWS = (("alpha",),)\nif __name__ == "__main__":\n'
              '    for name in ROWS:\n        add("case %s is refused" % name)\n', "ROWS"),
             ("a bare format string", formats, "case %s is refused"),
-            ("a row's built name", formats, "case alpha is refused"),
+            ("a %-label whose literal number differs", foreground, "foreground 'swift test' at 5.2 per CPU: refused"),
+            ("a %-label whose dot matches any character", foreground, "foreground 'swift test' at 5x1 per CPU: refused"),
+            ("a %-label cited short", foreground, "foreground 'swift test' at 5.1 per CPU"),
+            ("a %-label cited with a longer tail", foreground, "foreground 'swift test' at 5.1 per CPU: refused, and more"),
+            ("an f-string label whose literal number differs",
+             'for cmd in ("swift test",):\n    add(f"foreground {cmd} at 5.1 per CPU: refused", "ls", "refuse")\n',
+             "foreground swift test at 5.2 per CPU: refused"),
+            ("a %-template held in a name",
+             'TEMPLATE = "foreground %r at 5.1 per CPU: refused"\nfor cmd in ("swift test",):\n    add(TEMPLATE % cmd, "ls", "refuse")\n',
+             "foreground 'swift test' at 5.1 per CPU: refused"),
+            ("another name with lb_add's shape",
+             'def lb_other(label, check):\n    LOG.append(label)\nfor cmd in ("swift test",):\n'
+             '    lb_other("probe control: a child process is counted", cmd)\n',
+             "probe control: a child process is counted"),
+            ("lb_add's prefix on a label add registers",
+             'for cmd in ("swift test",):\n    add("probe control: a child process is counted", cmd, "allow")\n',
+             "load-brake: probe control: a child process is counted"),
         )
         for label, src, cite in rows:
             with self.subTest(case=label):
                 self.assertIn("for ", src, "scope: the row has a loop")
                 problem = self.problem(src, cite, exists_only=True)
                 self.assertIn("no test", problem or "", "exists_only passed %r, which is no table: %s" % (cite, label))
+
+    def test_exists_only_resolves_a_label_built_by_a_format(self):
+        # A registration whose label is a constant %-format or an f-string names its rendered text, each %-spec a wildcard.
+        # lb_add adds the prefix "load-brake: " at run time, so a cite of its label resolves with the prefix or without it.
+        lb_add = 'def lb_add(label, check):\n    LOG.append(("load-brake: " + label, check))\n'
+        rows = (
+            ("a loop's %r label, one row per command",
+             'for cmd in ("swift test", "pytest -q"):\n    add("foreground %r at 5.1 per CPU (15 CPUs): refused" % cmd, "ls", "refuse")\n',
+             "foreground 'pytest -q' at 5.1 per CPU (15 CPUs): refused", ast.BinOp),
+            ("a %s label whose constant template holds a literal %%",
+             'for short, say in (("normal", "bg"),):\n    add("%s, memory 91.7%%, %s: busy" % (short, say), "ls", "refuse")\n',
+             "normal, memory 91.7%, bg: busy", ast.BinOp),
+            ("a %d label",
+             'for n in (3,):\n    add("pass %d of 10" % n, "ls", "refuse")\n', "pass 3 of 10", ast.BinOp),
+            ("an f-string label",
+             'for cmd in ("swift test",):\n    add(f"foreground {cmd} at 5.1 per CPU (15 CPUs): refused", "ls", "refuse")\n',
+             "foreground swift test at 5.1 per CPU (15 CPUs): refused", ast.JoinedStr),
+            ("an f-string label with a format spec",
+             'for pct in (91.7,):\n    add(f"memory {pct:.1f}%: busy", "ls", "refuse")\n', "memory 91.7%: busy", ast.JoinedStr),
+            ("a loop's row, the name a %-format builds from it",
+             'ROWS = (("alpha",),)\nfor name in ROWS:\n    add("case %s is refused" % name)\n', "case alpha is refused", ast.BinOp),
+            ("lb_add's literal label, cited with its prefix",
+             lb_add + 'lb_add("probe control: a child process is counted", "ls")\n',
+             "load-brake: probe control: a child process is counted", ast.Constant),
+            ("lb_add's literal label, cited without its prefix",
+             lb_add + 'lb_add("probe control: a child process is counted", "ls")\n',
+             "probe control: a child process is counted", ast.Constant),
+            ("lb_add's %-label, cited with its prefix",
+             lb_add + 'for cmd in ("swift test",):\n    lb_add("foreground %r at 5.1 per CPU: refused" % cmd, "ls")\n',
+             "load-brake: foreground 'swift test' at 5.1 per CPU: refused", ast.BinOp),
+            ("lb_add's %-label, cited without its prefix",
+             lb_add + 'for cmd in ("swift test",):\n    lb_add("foreground %r at 5.1 per CPU: refused" % cmd, "ls")\n',
+             "foreground 'swift test' at 5.1 per CPU: refused", ast.BinOp),
+        )
+        for label, src, cite, kind in rows:
+            with self.subTest(case=label):
+                self.assertTrue(any(isinstance(n, ast.Call) and n.args and isinstance(n.args[0], kind)
+                                    for n in ast.walk(ast.parse(src))),
+                                "scope: the row registers a label whose first argument is a %s" % kind.__name__)
+                problem = self.problem(src, cite, exists_only=True)
+                self.assertIsNone(problem, "exists_only refused %r, a label the file registers: %s" % (cite, problem))
+
+    def test_exists_only_resolves_the_load_brake_labels_the_suite_cites(self):
+        # The real suite: lb_add registers the probe control label, and a %-format in a top-level loop registers each
+        # foreground label. A changed number matches no template, so that cite stays a problem.
+        path = "tests/guard/s39497-load-brake.py"
+        with open(os.path.join(rule_audit.ROOT, path), encoding="utf-8") as f:
+            self.assertIn("lb_add(", f.read(), "scope: the suite file must register its labels through lb_add")
+        cites = (
+            ("a loop's %r label", "load-brake: foreground 'swift test' at 5.1 per CPU (15 CPUs): refused by load-brake, names compile-queue run"),
+            ("an lb_add label with the prefix", "load-brake: probe control: a child process the probe starts is counted"),
+        )
+        for label, name in cites:
+            with self.subTest(case=label):
+                problem = rule_audit.citation_problem(path + "::" + name, rule_audit.ROOT, exists_only=True)
+                self.assertIsNone(problem, "exists_only refused a label the suite registers: %s" % problem)
+        with self.subTest(case="a changed number in a %-label matches no template"):
+            name = "load-brake: foreground 'swift test' at 5.2 per CPU (15 CPUs): refused by load-brake, names compile-queue run"
+            problem = rule_audit.citation_problem(path + "::" + name, rule_audit.ROOT, exists_only=True)
+            self.assertIn("no test", problem or "", "exists_only passed a changed-number label the suite does not register")
 
     def test_exists_only_accepts_a_table_a_loop_reaches(self):
         # P12 extends a table: the cite names a module-level literal, and a top-level loop registers each row of it.
