@@ -35,6 +35,8 @@
   "rankWhy": "The Windows lane builds nothing on hung agents until you pick.",
   "recommended": "a",
   "ref": "Windows roles lane (planner), relayed by the Windows Sim Manager 09:39 CST Dec 7",
+  "replied": "2026-12-07T20:28:10-06:00",
+  "reply": "Fair point; I think it is partly misguided too. Your Dec 6 ruling set the goal: wake a spawner when any background agent hangs. This item only asks how to build that: block young agents at the first Stop, once per agent, or cancel on finish. It also showed that the rule behind your Dec 6 pick was wrong, and it trades 90.9 percent of agents finishing inside 30 minutes against wakes that find nothing. That is a build trade-off, not your call. If you say withdraw, the Windows roles lane picks the build by its measured wasted wakes and tells you the cost afterwards; your goal ruling stands either way. Still open until you say.",
   "repo": "swlshiv/claude-settings",
   "short": "Early wake for hung agents",
   "shown": [

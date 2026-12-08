@@ -27,8 +27,8 @@
   "rankWhy": "The lane builds the rest meanwhile; this is a one-row pick.",
   "recommended": "a",
   "ref": "Lane uniform-review, relayed",
-  "replied": "2026-12-07T20:25:20-06:00",
-  "reply": "Your question: is the exemption there because docs get their review in CI anyway? The item does not say so. The lane found no reason for it beyond cost, since a review run is saved. I have not read what CI runs on a docs-only pull request; I asked the lane to read that and tell me. Still open.",
+  "replied": "2026-12-07T20:28:10-06:00",
+  "reply": "Answer from the review lane, read from the test file and the scope script on main: no, CI does not review docs for being right; it checks their form only. On a docs-only pull request most test and build jobs skip. The jobs that still read the text check sentence length, that a changed decision declares its kind, that a record and the rules citing it change together, and links, glossary homes and cost lines. None judges meaning, and no CI step calls a model. The only meaning check is a local hook on a session's own edits to decisions, which a session can skip. So the exemption rests on cost alone, plus those form checks. The lane still recommends a; if you pick b, docs pull requests would get the only meaning check besides the local hook. Still open.",
   "repo": "swlshiv/claude-settings",
   "short": "Docs-only review round",
   "shown": [
