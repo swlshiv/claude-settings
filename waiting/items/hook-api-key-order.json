@@ -1,0 +1,60 @@
+{
+  "added": "2026-12-07T19:25:18-06:00",
+  "context": "Goal: every claude -p hook call keeps working across account swaps, on an API key.\nProblem (money): putting a key first moves hook model calls onto per-token billing and supersedes two of your earlier rulings, so the order is yours to set.\nBased on (ruling): your two earlier rulings on model calls: use the setup token everywhere, and a key only when no token file exists (the second is already yours).\nBased on (notes): the lane read that main passes no key to the hook's child call; triage did not re-read it. The key would sit in ~/.claude/state/hook-api-key (Mac, Windows) or the env var HOOK_API_KEY (cloud), never under the name your own sessions see.\nBased on (notes): per-token cost is unmeasured (some judges run on Opus, and the reply judge runs at every Stop); no one has measured whether a cloud env secret reaches a hook's child call.\nDeparts from: main \u2014 hook calls pass no key to the child call \u2014 option a passes the key first, option b passes it only when no token file exists, option c adds no key and you re-make the token per machine at each swap.\nWaiting on: the build waits for your pick; you create the key yourself in a dedicated Console workspace with a spend limit and write it to the file, and Claude never sees it.",
+  "home": "step headless-api-key",
+  "kind": "decision",
+  "n": 1071,
+  "options": [
+    {
+      "gain": "It survives an account swap with no step of yours, and a stale token never bills the old account.",
+      "how": "The key is passed whenever it exists, whatever token file is there.",
+      "id": "key-first",
+      "key": "a",
+      "label": "Key first: the key wins over the token file",
+      "lose": "It supersedes your two rulings, and every judge call bills per token (unmeasured)."
+    },
+    {
+      "gain": "No new ruling; the same result once the token file is gone.",
+      "how": "The key is used only after you delete the hook token file on each machine, one time.",
+      "id": "key-when-no-token-file",
+      "key": "b",
+      "label": "Key only when no token file exists (your earlier ruling)",
+      "lose": "A token file left behind silently wins."
+    },
+    {
+      "gain": "No new secret and no per-token billing.",
+      "how": "Nothing new is stored; you sign in again at each swap.",
+      "id": "no-key-remint-token",
+      "key": "c",
+      "label": "No key: re-make the setup token on each machine after each swap",
+      "lose": "Hooks break at every account swap."
+    }
+  ],
+  "owner": "ac076a47-3c5d-4d70-90a5-af23e78b68c9",
+  "rank": 32,
+  "rankWhy": "The lane builds nothing on it until you pick; it also touches billing.",
+  "recommended": "b",
+  "ref": "Lane api-key-claude-p, relayed (plan and refute round done)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Hook API key order",
+  "shown": [
+    {
+      "id": "key-first",
+      "key": "a",
+      "label": "Key first: the key wins over the token file"
+    },
+    {
+      "id": "key-when-no-token-file",
+      "key": "b",
+      "label": "Key only when no token file exists (your earlier ruling)"
+    },
+    {
+      "id": "no-key-remint-token",
+      "key": "c",
+      "label": "No key: re-make the setup token on each machine after each swap"
+    }
+  ],
+  "status": "open",
+  "title": "In which order should hook model calls use an API key and the setup token: key first, key only when no token file exists, or no key?",
+  "why": "It is the lane's pick after its refute round: it keeps your ruling and gives the same result once the old token file is deleted."
+}

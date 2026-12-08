@@ -1,0 +1,51 @@
+{
+  "added": "2026-12-07T19:25:18-06:00",
+  "context": "Goal: close out past messaging work, so the final messaging design starts from a clean list.\nProblem (goal): ten closed or draft pull requests have no clear verdict, and only you can say whether any is still wanted.\nBased on (notes): the messaging lane's ledger in docs/plans/messaging-prs.md on the draft ledger pull request gives each one's reason; triage did not re-read it. Two add a message-role guard that alone refused 136 of 204 messages; one holds busy-state guards that a newer guard change turns off; one conflicts with a pinned test on main; one is listed as tried and dropped in the Nov 23 gripes list; two are moot under the triage lease writer; one holds the file lock you did not opt in to on Dec 1; two are asked for by no step or ruling.\nBased on (notes): the lane says you did not opt in to the file lock on Dec 1; triage did not re-read that.\nDeparts from: main \u2014 two messaging steps stay open (one starts a spawn window when a peer hand-back wakes an idle session, the other checks a question against past rulings before it is sent to the page writer) \u2014 option a closes both and drops all ten.\nWaiting on: PR 4442 stays a draft until you answer; the lane only reads meanwhile.",
+  "holds": "PR 4442 (the messaging PR ledger, a draft) stays a draft until you answer.",
+  "home": "step messaging-via-git-goes-to-the-ro",
+  "kind": "decision",
+  "n": 1070,
+  "options": [
+    {
+      "gain": "Old work that newer rulings replace is cleared.",
+      "how": "The ten pull requests are closed; the two steps (spawn window on a peer wake-up, past-ruling check before a send) close with them.",
+      "id": "drop-all-ten",
+      "key": "a",
+      "label": "Drop all ten, and close the two open messaging steps",
+      "lose": "Those designs stay in closed pull requests only."
+    },
+    {
+      "gain": "You keep any you still want.",
+      "how": "You name the pull requests to keep; the rest close.",
+      "id": "drop-except-named",
+      "key": "b",
+      "label": "Drop all ten except the ones you name",
+      "lose": "Each one you keep needs a lane to revive it."
+    }
+  ],
+  "owner": "ac076a47-3c5d-4d70-90a5-af23e78b68c9",
+  "rank": 5,
+  "rankWhy": "One draft pull request waits on it, and it clears ten old pull requests at once.",
+  "recommended": "a",
+  "ref": "Messaging lane, relayed; the ten are PRs 1805, 1849, 3328, 2010, 2428, 3206, 3197, 3215, 4130 and 3635",
+  "repo": "swlshiv/claude-settings",
+  "short": "Drop 10 messaging PRs",
+  "shown": [
+    {
+      "id": "drop-all-ten",
+      "key": "a",
+      "label": "Drop all ten, and close the two open messaging steps"
+    },
+    {
+      "id": "drop-except-named",
+      "key": "b",
+      "label": "Drop all ten except the ones you name"
+    }
+  ],
+  "status": "open",
+  "stops": [
+    "PR 4442"
+  ],
+  "title": "Drop all ten unknown messaging pull requests, or keep the ones you name?",
+  "why": "Newer rulings and changes replace the old designs, and the lane found no step or ruling that asks for any of the ten."
+}
