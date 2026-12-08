@@ -5,8 +5,8 @@
   "phase": "next",
   "blockedBy": [],
   "repo": "swlshiv/claude-settings",
-  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "updatedAt": "2026-12-07T20:15:26-06:00",
   "why": "Messaging via git goes to the role lane; overlaps N23, N24, N25, Platform table and the 20-message mail trial [gate: after current items clear]",
-  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none. Owner pick, saved on the page 20:14 CST Dec 7 (ruling own-1070-a-drop-all-ten-tag-closes): A: Drop all ten, and close the two open messaging steps.",
   "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 245, row id step:messaging-via-git-goes-to-the-ro"
 }

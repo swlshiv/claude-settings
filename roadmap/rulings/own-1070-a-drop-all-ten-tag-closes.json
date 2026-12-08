@@ -1,0 +1,11 @@
+{
+  "id": "own-1070-a-drop-all-ten-tag-closes",
+  "at": "2026-12-07T20:15:26-06:00",
+  "title": "Messaging: drop all ten PRs and close the two open messaging steps; close with the PR tagging system where newer work supersedes (page item 1070)",
+  "ruling": "Option a of page item 1070: drop all ten messaging PRs and close the two open messaging steps. His note with it: use our PR tagging system; if the lane found that all of those were superseded by newer work, they can be closed. PR 4442 stops waiting.",
+  "quote": "\"A: Drop all ten, and close the two open messaging steps\"",
+  "source": "Owner, saved on the waiting page at 20:14 CST Dec 7 (answer messaging-ten-unknowns, choice a).",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "messaging-via-git-goes-to-the-ro"
+}

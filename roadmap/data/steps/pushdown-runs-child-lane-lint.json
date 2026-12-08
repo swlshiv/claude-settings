@@ -3,10 +3,10 @@
   "phase": "next",
   "blockedBy": [],
   "status": "todo",
-  "updatedAt": "2026-12-06T14:09:04-06:00",
+  "updatedAt": "2026-12-07T20:15:26-06:00",
   "id": "pushdown-runs-child-lane-lint",
   "title": "A push-down lane runs `ci-job checks --lint` on the child's head and merges only on PASS",
   "why": "Coordinator, 13:2x CST Dec 6 (its own mistake): joyous PR 101 moved the claude-settings pins to @stable, and joyous has no .github/zizmor.yml. Its lane lint now FAILs step 7 with 10 high unpinned-uses findings. The five other children carry the ref-pin policy. The joyous lane is fixing it now.",
-  "note": "Guard (the Coordinator's): a push-down lane runs `ci-job checks --lint` on the child head and merges only on PASS, so a pin change that a child's lint refuses never reaches main. Related: step:child-ci-actions-follow-stable (the push-down itself) and step:ci-job-runs-remote-cites (what ci-job runs in a private child). Open for the builder: where the rule lives (the push-down lane brief or the merge tool's gate for a child repo). Guard or check: yes. Not started, no builder. NOT BUILD-READY (refuter, opus, 14:08 CST Dec 6, relayed by the Coordinator): it may be replaced entirely by moving private child repos to stamp merge.requiredChecks \"first-proof\" (page item 1025); wait for that answer before a builder starts.",
+  "note": "Guard (the Coordinator's): a push-down lane runs `ci-job checks --lint` on the child head and merges only on PASS, so a pin change that a child's lint refuses never reaches main. Related: step:child-ci-actions-follow-stable (the push-down itself) and step:ci-job-runs-remote-cites (what ci-job runs in a private child). Open for the builder: where the rule lives (the push-down lane brief or the merge tool's gate for a child repo). Guard or check: yes. Not started, no builder. NOT BUILD-READY (refuter, opus, 14:08 CST Dec 6, relayed by the Coordinator): it may be replaced entirely by moving private child repos to stamp merge.requiredChecks \"first-proof\" (page item 1025); wait for that answer before a builder starts. Owner pick, saved on the page 20:12 CST Dec 7 (ruling own-1025-b-existing-lane-lint-none-stamp): B: Call the merge tool's existing lane-lint check under a \"none\" stamp too (no stamp change).",
   "source": "Coordinator message to triage, 13:2x CST Dec 6 (relayed; the joyous lint read is the Coordinator's)."
 }

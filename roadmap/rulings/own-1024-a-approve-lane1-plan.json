@@ -1,0 +1,11 @@
+{
+  "id": "own-1024-a-approve-lane1-plan",
+  "at": "2026-12-07T20:15:26-06:00",
+  "title": "Message guards: approve lane 1's plan, escalation to the parent first, then the owner (page item 1024)",
+  "ruling": "Option a of page item 1024: approve lane 1's plan for the send-time checks, with the escalation going to the parent session first and then to the owner. Lane message-guards builds it.",
+  "quote": "\"A: Approve lane 1's plan, with the escalation going to the parent first, then the owner\"",
+  "source": "Owner, saved on the waiting page at 20:12 CST Dec 7 (answer message-guards-send-checks, choice a).",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "repo-item-counts-queued-send"
+}

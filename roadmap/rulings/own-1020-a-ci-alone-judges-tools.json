@@ -1,0 +1,11 @@
+{
+  "id": "own-1020-a-ci-alone-judges-tools",
+  "at": "2026-12-07T20:15:26-06:00",
+  "title": "Tool pins: keep the 11:05 CST ruling, CI alone judges tools; close PR 3975 (page item 1020)",
+  "ruling": "Option a of page item 1020: keep the 11:05 CST ruling that CI alone judges tools; add the required-tools list, a CI first-step probe and installers that install or stop loudly; close PR 3975.",
+  "quote": "\"A: Keep the 11:05 CST ruling: CI alone judges tools; add the required-tools list, a CI first-step probe and installers that install or stop loudly; close PR 3975\"",
+  "source": "Owner, saved on the waiting page at 20:12 CST Dec 7 (answer tool-pins-3975-conflict, choice a).",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "windows-arms-derive-reach-table"
+}

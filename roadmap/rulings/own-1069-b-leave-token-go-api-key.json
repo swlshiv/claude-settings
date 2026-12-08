@@ -1,0 +1,11 @@
+{
+  "id": "own-1069-b-leave-token-go-api-key",
+  "at": "2026-12-07T20:15:26-06:00",
+  "title": "Headless token: leave it and go to the API-key route (page item 1069)",
+  "ruling": "Option b of page item 1069: leave the re-minted token as it is and go to the API-key route for headless runs. Lane api-key-claude-p builds it.",
+  "quote": "\"B: Leave the token and go to the API-key route\"",
+  "source": "Owner, saved on the waiting page at 20:12 CST Dec 7 (answer headless-token-reminted, choice b).",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "headless-api-key"
+}

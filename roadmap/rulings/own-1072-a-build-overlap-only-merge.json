@@ -1,0 +1,11 @@
+{
+  "id": "own-1072-a-build-overlap-only-merge",
+  "at": "2026-12-07T20:15:26-06:00",
+  "title": "Re-merge only on overlap: start a builder lane now (page item 1072)",
+  "ruling": "Option a of page item 1072: a builder lane starts on step remerge-only-on-overlap, so the merge tool merges main into a head only when main's new commits touch a file the pull request touches. The stable branch and a revert stay the only guard for a break through untouched files.",
+  "quote": "\"A: Start a builder lane now, so main joins a head only on file overlap\"",
+  "source": "Owner, saved on the waiting page at 20:14 CST Dec 7 (answer remerge-only-on-overlap-build, choice a).",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "remerge-only-on-overlap"
+}

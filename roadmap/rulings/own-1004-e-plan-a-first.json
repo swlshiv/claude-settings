@@ -1,0 +1,11 @@
+{
+  "id": "own-1004-e-plan-a-first",
+  "at": "2026-12-07T20:15:26-06:00",
+  "title": "Lane-lint changed-check proof: plan option a first, bring the plan back before any build (page item 1004)",
+  "ruling": "Option e of page item 1004: a planning lane plans option a first and brings him the plan before anything is built. Nothing is built until he approves the plan.",
+  "quote": "\"E: Plan option a first, then bring you the plan before anything is built\"",
+  "source": "Owner, saved on the waiting page at 20:12 CST Dec 7 (answer lane-lint-changed-check-proof, choice e).",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "check-judged-by-main-copy"
+}

@@ -1,0 +1,11 @@
+{
+  "id": "own-1060-read-as-a-600s-for-now",
+  "at": "2026-12-07T20:15:26-06:00",
+  "title": "Local-time hook time-out: read as 600 s for now (page item 1060)",
+  "ruling": "Page item 1060, none of these with the note: i think i told windows alrdy to raise it to 600s for now. Read as option a, 600 s, for now; he hedged ('i think'), so the item says so and the Windows Sim Manager is asked what it holds. Say-so wins over this reading.",
+  "quote": "\"none of these (i think i told windows alrdy to raise it to 600s for now)\"",
+  "source": "Owner, saved on the waiting page at 20:12 CST Dec 7 (answer local-time-hook-timeout, choice none with a note).",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "local-time-hook-timeout"
+}

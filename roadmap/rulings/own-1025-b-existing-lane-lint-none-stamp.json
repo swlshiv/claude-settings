@@ -1,0 +1,11 @@
+{
+  "id": "own-1025-b-existing-lane-lint-none-stamp",
+  "at": "2026-12-07T20:15:26-06:00",
+  "title": "Child-repo proof: call the merge tool's existing lane-lint check under a none stamp (page item 1025)",
+  "ruling": "Option b of page item 1025: call the merge tool's existing lane-lint check under a 'none' stamp too, with no stamp change.",
+  "quote": "\"B: Call the merge tool's existing lane-lint check under a \"none\" stamp too (no stamp change)\"",
+  "source": "Owner, saved on the waiting page at 20:12 CST Dec 7 (answer private-child-first-proof, choice b).",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "pushdown-runs-child-lane-lint"
+}

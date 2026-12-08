@@ -1,0 +1,11 @@
+{
+  "id": "own-1071-a-key-first",
+  "at": "2026-12-07T20:15:26-06:00",
+  "title": "Hook API key order: the key wins over the token file (page item 1071)",
+  "ruling": "Option a of page item 1071: in the hooks, the API key comes first and wins over the token file. Lane api-key-claude-p builds it.",
+  "quote": "\"A: Key first: the key wins over the token file\"",
+  "source": "Owner, saved on the waiting page at 20:12 CST Dec 7 (answer hook-api-key-order, choice a).",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "headless-api-key"
+}
