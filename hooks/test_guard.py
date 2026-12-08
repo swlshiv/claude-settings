@@ -138,6 +138,9 @@ def _guard_constant(name):
 # `env`, so no verdict depends on the shell that starts the run.
 os.environ.pop(_guard_constant("ROLE_WORKFLOW_MODEL_ENV"), None)
 
+# An `added` before the placement cutoff, so a section's item is not judged as a new set (rule item-placed). The sections run
+# in this module's globals, and test_guard does not import test_call_judge (an import there makes and sweeps a run folder).
+FIXTURE_ADDED = "2026-11-01T09:00:00-06:00"
 CASES = []
 
 # GUARD_TESTS=windows-slice keeps only the cases tagged "windows": the ones that reach Windows-only
@@ -194,7 +197,7 @@ FAMILIES = {
     "dispatch-pr-head": "a gh workflow run whose ref, or a local branch at its commit, is the head of an open pull request that already shows a completed run is refused, naming the empty-commit route and why a new branch at the same commit does not help, and never the branch; a dispatch with no ref, the default branch, a ref with no open pull request, a head with no completed run, a fork's pull request on the same branch name, an echo, a quoted string, a view or a repo with no merge tool is allowed; a pull request read that cannot run is allowed, with one stderr line that names the read; a matched dispatch makes at most two gh calls",
     "pr-create-session-link": "an MCP create_pull_request call in a merge-tool repo, from a cloud session with a known id, is refused unless its body holds this session's Session link; a draft false create still gets the draft-pr refusal first; a local session, a repo with no merge tool and the update tool pass; an override lifts the refusal once",
     "conflict-markers": "a git commit or --continue judged on the index and the files its adds or paths name, and a git push judged on the net change it sends: all three markers in one file's added lines are refused; a blind step before a commit, with a push after it, is refused only when the commit covers a triplet already in the tree; a chain that makes a conflict is refused, and a clean, whitespace-only, unstaged or half-marked file is allowed",
-    "octopus-push": "a git push whose range adds a merge commit of more than two parents is refused, with a two-parent remedy; a push that writes main is denied by force-push",
+    "octopus-push": "a git push whose range adds a merge commit of more than two parents is refused, with a two-parent remedy; a push that writes main is denied by force-push; a push whose unsent range, or a message from the same call, holds a Drops-lines: line that git does not read as a trailer is refused (drops-lines-trailer), with the empty-commit remedy",
     "red-run": "a git push judged on the test commits it sends: a test commit with no valid Red-run trailer (missing, malformed, or a none trailer with no colon) is refused; a valid red-run or none trailer, a push of docs only, a merge or rebase onto main, an empty push and an unreadable range pass; the refusal names only commit and push, and the check runs one git log and no diff per push",
     "cite": "cite by id",
     "scratchpad-message": "a git commit whose -F message file sits in a session scratchpad: an agent's call is refused in every flag form, through a link into the scratchpad, and an orchestrator's call, a heredoc, -m and a gh body file pass",
