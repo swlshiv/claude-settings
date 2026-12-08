@@ -273,8 +273,8 @@ class SessionStartAgentWorktreeNoticeTests(unittest.TestCase):
         """Kills the process group a case started with start_new_session, so no shim sleep outlives the case."""
         try:
             os.killpg(proc.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+        except (ProcessLookupError, PermissionError):
+            pass  # macOS answers EPERM, not ESRCH, for a group with no live members
 
 class SessionStartCautionTests(SessionStartAgentWorktreeNoticeTests):
     """The repo's caution level prints once at session start (decision repo-kind-and-caution)."""
@@ -1881,7 +1881,7 @@ class GitFixtureMixin:
         every other call. The refresh fails as a killed refresh does, with no timer involved."""
         return self.make_git_stub("fetch-killed-shim", 'if [ "$1" = fetch ]; then exit 143; fi')
 
-    def run_to_slow_step(self, path_dir=None, stop=signal.SIGKILL, tmpdir=None):
+    def run_to_slow_step(self, path_dir=None, stop=None, tmpdir=None):
         """The hook's stdout lines kept when its slow step is cut off, and whether the step was reached.
 
         The slow step is the caution call. The hook makes it after the grant block and before the wp and rs steps. The hook's
@@ -1892,6 +1892,7 @@ class GitFixtureMixin:
         before the line means the hook ended without reaching the step, so reached is False. `tmpdir` is the hook's TMPDIR,
         or None for the runner's own. The call returns once the hook has exited.
         """
+        stop = signal.SIGKILL if stop is None else stop  # resolved here: Windows has no SIGKILL at class definition
         self.point_at()
         folder = os.path.join(self.root, "slow-step")
         os.makedirs(folder)
@@ -1930,7 +1931,7 @@ class GitFixtureMixin:
             marker.close()
             try:
                 os.killpg(proc.pid, stop)
-            except ProcessLookupError:
+            except (ProcessLookupError, PermissionError):
                 pass
         try:
             out, err = proc.communicate(timeout=HOOK_WAIT)
