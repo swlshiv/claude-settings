@@ -18,7 +18,7 @@
                           Record-claim head). A FAIL or an unknown stops the step with the step lines and the log: nothing pushed, not
                           marked ready, and no flag lifts it. A repo with no list runs no ready check, and one line says so.
                           Cost per draft-step ready: one ci-job run per job of the list, and one worktree; the run time is unmeasured for a step subset
-                          (each ci-job step has only the hang stop, no time limit from merge), and a head that lacks the default base's tip adds one merge commit, one more local `git merge` start and one push even when its page is current (a head that holds the tip with a current page pushes none; any head pushes at most once). No new file but ci-job's own log.
+                          (each ci-job step has only the hang stop, no time limit from merge), and a stale page adds one commit and one push (a head with a current page pushes none; any head pushes at most once; the step merges no base into the head). No new file but ci-job's own log.
                           After a landed merge onto the default branch (never a refused one, never a merge onto another base) it fetches origin/roadmap and reads
                           roadmap/live/live.json. A readAt later than the merge commit's time prints the `merge --idle-lanes` report. A report with a lane line
                           (a lane to archive, a joint line, or a lane flagged HOLD) beside an unknown line, and a stale file (read before the merge) whose report holds a lane line, then print one line that
@@ -275,10 +275,10 @@
                           A session in the live file's keepSessions ([{id, reason}]) prints a `hold (kept: ...)` line, never a lane line, and is not counted among the
                           lanes to archive; a keepSessions that is not a list of rows with an id reads unknown (exit 1), as does an int unarchived_epoch below 0.
                           Each `unknown (` line ends with "Fix what it names, then read the live file again." unless it already says to read it again.
-  merge <pr> --ready      a lane's one act on its own draft: the draft step of --confirm (on the default branch, merge origin/<base> into
-                          the head when the head lacks its tip and the merge is clean; rebuild the records page; run the repo's ready checks: the ci-job
-                          steps on that final tree, the debt-close lint and the open-PR clash on the pre-merge head; one plain push of the merge commit and
-                          the page commit, either one alone, or no push when the head holds the tip and its page is current; ask the host to mark the PR
+  merge <pr> --ready      a lane's one act on its own draft: the draft step of --confirm (merges origin/<base> into no head: a head that lacks its tip but merges
+                          cleanly is kept and the green draft run stands; rebuild the records page; run the repo's ready checks: the ci-job
+                          steps on that head, the debt-close lint and the open-PR clash on the head; one plain push of the page commit,
+                          or no push when its page is current; ask the host to mark the PR
                           ready) and nothing more. A PR that is ready already is left as it is. It
                           merges no pull request, takes no lock and needs no merge role. A red head or a head that conflicts with the base is not marked ready.
                           The step also closes each open PR the body names as replaced, after the checks and the push and before the ready mark.
@@ -6635,7 +6635,7 @@ def closes_a_debt(wt, base, info):
 def draft_step(root, cfg, n, host, info, merge_main=False):
     """`merge <pr> --confirm` on a draft: rebuild the generated pages on the head (the records page, the catalog, the concept pages: rebuild_pages), push the one commit, mark the pull request ready, and
     stop. So the branch is final at ready, and the ready confirm pushes nothing (decision records-index-at-merge).
-    merge_main (only `merge <pr> --ready` passes it): on the default base, a head that lacks the tip but merges cleanly with it first gets a merge commit of origin/<base>: the page is rebuilt on the merged tree, a stale page is one more commit, the ready checks run once (the ci-job steps on that final tree; the debt-close lint and the open-PR clash on the pre-merge head info["head"]), and one plain push sends the merge commit and any page commit. Without it, as on `--confirm`, a head that lacks the tip pushes no merge.
+    merge_main (only `merge <pr> --ready` passes it): the step merges main into no head. A head that lacks the tip but merges cleanly with it keeps its head and the green draft run stands; the page is rebuilt on that head, a stale page is one more commit, the ready checks run once on it, and one plain push sends any page commit. The flag also turns on the queue hint after the ready mark. A conflict stops, as holds_base reads it.
     A conflict, a Record-claim head and a base other than the default push no merge. A failed merge, check or push leaves the pull request a draft.
     First check: draft_run_verdict must read pass for the head, before any merge of main moves it; any other state stops, and the pull request stays a draft.
     Takes no lock, claims no number and merges no pull request: a claim stays at the ready confirm.
@@ -6689,22 +6689,19 @@ def draft_step(root, cfg, n, host, info, merge_main=False):
                 stale, stands = holds_base(wt, f"origin/{base}", info["head"])
                 if stale:  # holds_base ends with the remedy
                     raise Stop(("BEHIND: " if "does not hold" in stale else "UNKNOWN: ") + stale + " Nothing was pushed.")
-                merged = None
                 if stands:
-                    say(f"merge: {stands}. The green run stands.")
-                    if merge_main:
-                        merged = merge_base_in(wt, base, info["branch"])  # the clean merge holds_base read; the page and the checks below read its tree
-                        say(READY_MERGED_FMT.format(base=base, branch=info["branch"], sha=merged[:9]))
+                    if merge_main:  # only `--ready`: the head is kept as it is, since the green draft run stands on it
+                        say(f"merge: {stands}. The green draft run stands. The head is kept: {base} is not merged into {info['branch']}.")
+                    else:
+                        say(f"merge: {stands}. The green run stands.")
                 rebuilt, ran, dropped = rebuild_pages(wt)  # the changed generated pages, one commit; the call site rebuild_records had (decision records-index-at-merge)
                 sha = commit_claim(wt, None, pages=rebuilt, ran=ran, base_ref=f"origin/{base}", dropped=dropped) if rebuilt else None
                 sent = False
 
-                def send():  # the one push of the step: HEAD holds the tool's own commits only (the merge of the base, the page), in a worktree cut from the head
+                def send():  # the one push of the step: HEAD holds the tool's own commit only (the page), in a worktree cut from the head
                     nonlocal sent
                     push_branch(wt, info["branch"], cite=DEBT_CITE)
                     sent = True
-                    if merged:
-                        say(f"merge: the merge of {base} pushed to {info['branch']}.")
                     if rebuilt:
                         say(READY_RECORDS_PUSHED_FMT.format(branch=info["branch"], sha=sha[:9]))
 
@@ -6712,10 +6709,10 @@ def draft_step(root, cfg, n, host, info, merge_main=False):
                 if first:
                     send()
                 if checks:
-                    run_ready_checks(wt, n, base, checks, pre=pre, pushed=READY_PAGE_FIRST_FMT.format(branch=info["branch"], sha=sha[:9]) if first else None)  # the ci-job steps read the final tree in wt; the debt-close lint (its diff and each Retire test's scratch worktree) and the open-PR clash read the pre-merge head in info
-                if (rebuilt or merged) and not sent:
+                    run_ready_checks(wt, n, base, checks, pre=pre, pushed=READY_PAGE_FIRST_FMT.format(branch=info["branch"], sha=sha[:9]) if first else None)  # the ci-job steps read the final tree in wt; the debt-close lint (its diff and each Retire test's scratch worktree) and the open-PR clash read the head in info
+                if rebuilt and not sent:
                     send()
-                elif not (rebuilt or merged):
+                elif not rebuilt:
                     say(READY_RECORDS_CURRENT_FMT.format(branch=info["branch"], sha=info["head"][:9]))
         finally:
             drop_worktree(root, tmp, wt)
@@ -9597,7 +9594,7 @@ def build_parser():
     p.add_argument("--touched-tests", action="store_true", help="with --lane-lint: after the lint passes, run the test files the diff touches in the lint worktree; a failing test refuses, a timeout is unknown (lifted by --lint-unknown-ok)")
     p.add_argument("--role", metavar="TIER", help="cloud only: record this session's lane merge role (lane, with --step); a batch runner's or a standing session's role is its hat lease")  # glossary-ok: existing name
     p.add_argument("--step", metavar="SLUG", help="with --role lane: the cs-step slug of this session's own record; the lane's confirm runs only on a pull request whose head is that step's lane branch")
-    p.add_argument("--ready", action="store_true", help="mark a lane's draft pull request ready (after its review, and again after any return to draft): on the default branch a merge of origin/<base> into a head that lacks its tip, the records step and the repo's ready checks, then close each open pull request the body names as replaced, then the host's mark; a ready pull request is left as it is; merges no pull request, takes no lock")
+    p.add_argument("--ready", action="store_true", help="mark a lane's draft pull request ready (after its review, and again after any return to draft): on the default branch the records step and the repo's ready checks, then close each open pull request the body names as replaced, then the host's mark; a ready pull request is left as it is; merges no pull request, takes no lock")
     p.add_argument("--fast-checks", action="store_true", help="the pre-ready run on a dry merge of the pull request onto its base, read-only: one pass, fail or unknown line per check; takes no lock, pushes nothing, marks nothing ready, posts nothing")
     p.add_argument("--unlock", nargs="?", const=True, metavar="BRANCH")
     p.add_argument("--undo-check-unknown-ok", default="", metavar="REASON", help="go on when the silent-undo check cannot read the history; logged")
