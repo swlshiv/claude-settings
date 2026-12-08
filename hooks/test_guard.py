@@ -36,9 +36,13 @@ before a case runs.
 
 MUTATE_ONLY=<case text> runs only the cases whose name holds the text: a substring, with commas part of the
 name and no list syntax. It combines with GUARD_FAMILY and GUARD_SHARD in that order: family, then shard, then
-name. It builds fixtures only for the cases it runs, fails with `ran 0 cases` when nothing matches, and prints
-the selected names, one `selected: <name>` line each. The "cases selected to run" count and the "case N of M"
-beat count the cases left after the name filter.
+name. It builds the lazy fixtures only for the cases it runs. The eager fixtures (build_fixtures() and
+_start_ghdev_check(), run at import) are built on every run. A name that matches a log check's label builds
+every lazy fixture except the diff and conflict-markers repos, unless that check is in FIXTURELESS_CHECKS. It
+fails with `ran 0 cases` when nothing matches, and prints the selected names, one `selected: <name>` line each.
+The "cases selected to run" count and the "case N of M" beat count the cases left after the name filter. With
+GUARD_SHARD, that count is the shard's share of the named cases, and a shard that holds none of them fails with
+`ran 0 cases`.
 
 GUARD_SECTION_DIR=<folder> reads the section files from that folder instead of tests/guard/. A folder with no
 section file, or with a set that lint/_guard_sections.py faults (two files that share a `# section <n>` number,

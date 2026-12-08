@@ -1834,7 +1834,7 @@ REG_CASES = 3  # the cases the registration-lines section adds under REG_PROOF: 
 class RegistrationHygiene(unittest.TestCase):
     """L7: a second case under one name stops the run before any case, and a FAIL line names the case's section line and
     its input. Controls: distinct names run, and the merge tool's FAIL-line parser still reads the case name alone. The
-    count line of its MUTATE_ONLY run (REG_PROOF) says the cases that run, after the name filter."""
+    count line and the selected: lines of its MUTATE_ONLY run (REG_PROOF) say the cases that run, after the name filter."""
 
     @classmethod
     def setUpClass(cls):
@@ -1875,6 +1875,11 @@ class RegistrationHygiene(unittest.TestCase):
 
     def test_count_line_says_the_cases_the_run_ran(self):
         ran = [line for line in case_lines(self.lines.out) if REG_PROOF in line]
+        selected = [line for line in self.lines.out.splitlines() if "selected: " in line and REG_PROOF in line]
+        bad = [line for line in selected if line.startswith(CASE_START)]
+        self.assertFalse(bad, "a selected: line starts with a result prefix: %s" % bad[:1])
+        self.assertEqual(len(selected), len(ran), "the run printed %d selected: lines for %d cases, want one each"
+                         % (len(selected), len(ran)))
         counts = re.findall(r"(\d+) cases selected to run", self.lines.out)
         self.assertTrue(counts, "the run printed no 'cases selected to run' count line")
         self.assertEqual(int(counts[0]), len(ran), "the count line says %s cases selected to run, but MUTATE_ONLY=%r ran %d"
