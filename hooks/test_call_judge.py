@@ -2503,7 +2503,7 @@ class CostTests(unittest.TestCase):
                         "the two reads, back to back, end before the row's hook timeout")
 
     def test_the_local_time_asks_keep_their_twenty_and_eight_seconds(self):
-        # Control (pick 93a). The typed-prompt hook keeps its 30 s row, so its two asks keep their inner limits. The question
+        # Control (pick 93a). The typed-prompt hook keeps its 60 s row, so its two asks keep their inner limits. The question
         # and page calls moved to their row's time left: test_a_judged_question_costs_one_model_call_and_two_git_reads and
         # test_a_judged_page_write_costs_one_model_call_and_two_git_reads hold that.
         import call_judge
