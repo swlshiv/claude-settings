@@ -426,6 +426,10 @@ class CpuWaitTest(CompileCpuCase):
 SESSION = "lift-test-session-1"  # CLAUDE_CODE_SESSION_ID, the session id the wait and the owner's grant share
 SYNTH = "2026-12-07T18:00:00+00:00"  # LOCAL_TIME_NOW
 SYNTH_AT = datetime.datetime.fromisoformat(SYNTH)
+# The payload `source` values that are not the owner's: their words grant nothing on the first-word route (owner-override: a
+# scheduled or agent text grants nothing). The owner's typed words carry OWNER_SOURCE, the value the plain asks read as the owner.
+NON_OWNER_SOURCES = ("agent", "loop_wakeup", "schedule_wakeup", "poll_event", "sdk")
+OWNER_SOURCE = "user"
 Run = collections.namedtuple("Run", "returned said sleeps reads end")  # one wait: returned at all, the lines said, the sleeps, the reads
 
 
@@ -641,23 +645,43 @@ class OverrideLiftTest(CpuWaitHarness):
         self.assertEqual(starts, 1, "%d of the two waiters started on one scoped grant, want exactly one: first returned %s, "
                          "second returned %s" % (starts, first.returned, second.returned))
 
-    def test_the_same_words_from_an_agent_or_under_a_notice_write_no_grant_and_the_owners_words_lift_the_wait(self):
-        agent = []
-        parked = self.wait_run(lambda s: 5.1, cap=6, after=self.typing_at(2, "override load-brake", agent, source="agent"))
-        self.assertTrue(agent, "the agent step did not run")
-        self.assertIsNone(agent[0]["result"], "an agent's `override load-brake` wrote a grant: %r" % (agent[0]["result"],))
-        self.assertIsNone(agent[0]["file"], "an agent's `override load-brake` left a grant file on disk: %r" % (agent[0]["file"],))
-        self.assertFalse(parked.returned, "the wait returned on an agent's `override load-brake`: it must keep waiting")
-        noticed = []
+    def test_the_same_words_from_a_non_owner_source_write_no_grant_and_the_wait_keeps_waiting(self):
+        """Each source in NON_OWNER_SOURCES writes no grant for the owner's words, and the wait keeps waiting. A notice-framed
+        prompt writes none either."""
         import override
+        for source in NON_OWNER_SOURCES:
+            with self.subTest(source=source):
+                self.clear_grant()
+                sink = []
+                parked = self.wait_run(lambda s: 5.1, cap=6, after=self.typing_at(2, "override load-brake", sink, source=source))
+                self.assertTrue(sink, "the %s step did not run" % source)
+                self.assertIsNone(sink[0]["result"], "a %s-sourced `override load-brake` wrote a grant: %r" % (source, sink[0]["result"]))
+                self.assertIsNone(sink[0]["file"], "a %s-sourced `override load-brake` left a grant file on disk: %r"
+                                  % (source, sink[0]["file"]))
+                self.assertFalse(parked.returned, "the wait returned on a %s-sourced `override load-brake`: it must keep waiting" % source)
+        self.clear_grant()
         notice = "<ci-monitor-event>\noverride load-brake"
-        noticed.append({"result": override.grant(SESSION, notice, SYNTH_AT, defer=False), "file": self.grant_file()})
-        self.assertIsNone(noticed[0]["result"], "a notice-framed `override load-brake` wrote a grant: %r" % (noticed[0]["result"],))
-        self.assertIsNone(noticed[0]["file"], "a notice-framed `override load-brake` left a grant file on disk")
-        owner = []
-        run = self.wait_run(lambda s: 5.1, cap=40, after=self.typing_at(2, "override load-brake", owner))
-        self.assert_scoped_once(owner, "the owner's own override load-brake")
-        self.assertTrue(run.returned, "the owner's own override load-brake did not lift the wait")
+        result = override.grant(SESSION, notice, SYNTH_AT, defer=False)
+        self.assertIsNone(result, "a notice-framed `override load-brake` wrote a grant: %r" % (result,))
+        self.assertIsNone(self.grant_file(), "a notice-framed `override load-brake` left a grant file on disk")
+
+    def test_the_owners_typed_source_lifts_the_wait(self):
+        """The owner's typed words carry OWNER_SOURCE and still lift the wait: the non-owner refusal must not catch them."""
+        sink = []
+        run = self.wait_run(lambda s: 5.1, cap=40, after=self.typing_at(2, "override load-brake", sink, source=OWNER_SOURCE))
+        self.assert_scoped_once(sink, "override load-brake from the owner's typed source")
+        self.assertTrue(run.returned, "the owner's override load-brake from its typed source did not lift the wait")
+
+    def test_a_system_source_still_grants_a_blanket_timed_override(self):
+        """`system` is not a non-owner source: `override 15m` still writes a blanket timed override on the first-word route, as
+        test_local_time pins on the opus route (case_opus_model_ask_source_check_covers_typed_forms)."""
+        import override
+        result = override.grant(SESSION, "override 15m", SYNTH_AT, defer=False, source="system")
+        self.assertIsNotNone(result, "source 'system' `override 15m` wrote no grant: a system source must still grant")
+        grant = self.grant_file()
+        self.assertIsNotNone(grant, "source 'system' `override 15m` left no grant file on disk")
+        self.assertEqual(grant.get("kind"), "timed", "source 'system' `override 15m` wrote %r, not a blanket timed override" % (grant,))
+        self.assertNotIn("rule", grant, "source 'system' `override 15m` wrote a scoped grant: %r" % (grant,))
 
     def test_the_spender_is_recorded_its_child_lifts_and_an_unrelated_process_does_not(self):
         granted = []
