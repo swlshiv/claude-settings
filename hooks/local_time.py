@@ -174,10 +174,10 @@ def override_line(result):
     if kind in ("opus", "model"):
         roles = " and ".join(result[2]) if isinstance(result[2], list) else result[2]  # one role, or a list of 2 or more
         held = result[4]
-        ends = ("the next report or %s, whichever comes first" if result[3] else "%s") % central_hhmm(until)
+        ends = ("the next report or your next prompt, at %s at the latest" if result[3] else "%s") % central_hhmm(until)
         who = "%s agents" % roles if roles else "every agent"
-        return ("Model override: %s run on %s until %s. Each reply until then carries the line `Model %s is on for "
-                "<why>; say \"no %s\" to end it.` (the turn-end check)." % (who, held, ends, held, held))
+        return ("Model override: %s run on %s until %s. Each reply that starts agents until then carries the line `Model %s "
+                "is on for <why>; say \"no %s\" to end it.` (the turn-end check)." % (who, held, ends, held, held))
     rule = result[2] if len(result) > 2 else None  # a scoped grant names its rule
     if kind == "once":
         if rule:
@@ -449,7 +449,9 @@ def grant_override(raw, at):
     override that`): one model call, only for an owner prompt that holds the whole word `override` outside code spans and
     passes its gates, none otherwise. It also gives the result of a first-word `override` prompt that grant() deferred
     because its rest holds a length. At most one judge call per prompt, bar that scope read. Those calls are why the
-    settings.json row has "timeout": 30. Any failure is one stderr line, no override."""
+    settings.json row has "timeout": 60: the judge asks (up to 28 s) and then the mail check (up to 30 s: bounds 10, 10, 5,
+    5) run in one hook. 60 s is a bandaid the owner picked, and may be raised.
+    Any failure is one stderr line, no override."""
     try:
         hook = json.loads(raw.decode("utf-8"))
         import override

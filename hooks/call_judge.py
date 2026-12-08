@@ -67,6 +67,7 @@ if HERE not in sys.path:
 # The audit marker comes from shared_names, the home guard.py also imports it from (rule
 # building-allow-list-is-the-constant). Cost: importing guard.py for it measured about 120 ms per Agent spawn;
 # shared_names is standard library only and adds about 2 ms.
+import shared_names  # noqa: E402
 from shared_names import EXPLORE_AUDIT_MARKER  # noqa: E402
 from shared_names import DATA_TOOL, MODEL_FAMILIES, SETTINGS_REPO  # noqa: E402  stdlib only: the one home of the tool name, the model list and the settings repo
 
@@ -85,7 +86,7 @@ QUESTION_MODEL = "claude-opus-5-5"  # at the model's default effort
 QUESTION_MARGIN_ROW = "judge-margin-question"
 SPAWN_MARGIN_ROW = "judge-margin-spawn-check"
 
-# The plain asks' time budget. The prompt hook's settings.json row carries "timeout": 30, so OPUS_ASK_TIMEOUT plus
+# The plain asks' time budget. The prompt hook's settings.json row carries "timeout": 60, so OPUS_ASK_TIMEOUT plus
 # start-up fits. The owner's text follows the last line of each prompt.
 OPUS_ASK_TIMEOUT = 20
 
@@ -114,7 +115,7 @@ OVERRIDE_ASK_PROMPT = (
 )
 
 # The scope read (opus_scope). It follows model_ask in the same hook run, so its timeout is short. Unmeasured: the worst
-# case, OPUS_ASK_TIMEOUT + OPUS_SCOPE_TIMEOUT plus two `claude -p` starts, may pass the prompt hook's "timeout": 30.
+# case, OPUS_ASK_TIMEOUT + OPUS_SCOPE_TIMEOUT plus two `claude -p` starts, may pass the prompt hook's "timeout": 60.
 OPUS_SCOPE_TIMEOUT = 8
 OPUS_SCOPE_PROMPT = (
     "A coding assistant's owner typed the ask below, which names a model above Sonnet for agents but names no agent "
@@ -489,13 +490,26 @@ def past_ruling_context(payload, units):
             question_form.unreadable_sources(unknown), candidates)
 
 
+def _artifact_data(tool, args):
+    """as_artifact_data from lint/_transcript.py, the one home of the db_write mapping, imported the way decision_watch and
+    feedback_guard import it. Only a call the matcher sends here pays it, and it never imports guard_core (about 60 ms)."""
+    lint = os.path.join(shared_names.install_root(HERE), "lint")
+    if lint not in sys.path:
+        sys.path.insert(0, lint)
+    import _transcript
+    return _transcript.as_artifact_data(tool, args)
+
+
 def main():
     started = time.monotonic()
     try:
         payload = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
         tool, args = payload.get("tool_name"), payload.get("tool_input")
-        if tool not in JUDGES:
-            return 0
+        if tool not in JUDGES:  # a claude-artifacts db_write reads as the ArtifactData write it stands for
+            if isinstance(tool, str) and tool.startswith(shared_names.CLAUDE_ARTIFACTS_DB):
+                tool, args = _artifact_data(tool, args)
+            if tool not in JUDGES:
+                return 0
         if not isinstance(args, dict):
             raise ValueError("tool_input is not an object")
         prompt, model, timeout, rule, fallback = JUDGES[tool]
