@@ -1,0 +1,1 @@
+- inherit-cmd-refuses-own-handoff: PR 4466 review, finding F7. When the new session's own handoff already exists, the handoff-inherit command the precompact hook prints refuses again ("already exists; it is left as it is"). Decision precompact-handoff (the precompact handoff decision). Seen: 2026-12-07 x1
