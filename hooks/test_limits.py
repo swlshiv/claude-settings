@@ -607,8 +607,14 @@ class PlatformLimitTest(ReaderCase):
 
 
 # The mail bounds (hooks/mail.py) and the local_time hook timeout (settings.json) are read from these rows, with the expected values.
-OWNER_ROWS = {"local-time-hook-timeout": 60, "mail-fetch-seconds": 10, "mail-grep-seconds": 5, "mail-log-seconds": 5,
+OWNER_ROWS = {"local-time-hook-timeout": 600, "mail-fetch-seconds": 10, "mail-grep-seconds": 5, "mail-log-seconds": 5,
               "mail-remote-seconds": 10}
+# The owner's words that settled the local_time row, each of which the row's source must cite: the page save that settled
+# Q122 (20:12 CST Dec 7, 2026) and the earlier typed approval (13:56 CST Dec 7). Each quote is kept whole, typos included.
+OWNER_SOURCE_CITES = {
+    "local-time-hook-timeout": ("20:12 CST Dec 7", "i think i told windows alrdy to raise it to 600s for now",
+                                "13:56 CST Dec 7", "approved raise it to 60"),
+}
 
 
 class OwnerRowsTest(ReaderCase):
@@ -625,6 +631,13 @@ class OwnerRowsTest(ReaderCase):
                                  "row '%s' carries kind %r, not owner-ruling" % (row_id, row.get("source_kind")))
                 self.assertIs(row.get("owner_picked"), True, "row '%s' is not owner_picked: true" % row_id)
                 self.assertEqual(row.get("value"), value, "row '%s' holds %r, not %r" % (row_id, row.get("value"), value))
+        for row_id, cites in sorted(OWNER_SOURCE_CITES.items()):
+            if row_id not in by_id:
+                continue  # the loop above names the missing row
+            source = by_id[row_id].get("source") or ""
+            for cite in cites:
+                with self.subTest(row=row_id, cite=cite):
+                    self.assertIn(cite, source, "row '%s' source does not cite %r" % (row_id, cite))
         refused = self.refusal(main_rows)
         self.assertIsNone(refused, "rows() refuses hooks/limits.json: %s" % (refused,))
 
