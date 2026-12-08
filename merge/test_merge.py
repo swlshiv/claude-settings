@@ -23155,7 +23155,7 @@ class ReviewLogDraws(Env):
                 return False, f"round {n} names a model other than its row's"
         if fields["grant"] is not None and review_fn(self, "grant_pr")(fields["grant"])[0] != 7:
             return False, "the grant names another pull request"
-        # The stand-in holds each field round_three_refusal reads. guard is one the merge tool still reads, and a normal change holds no guard.
+        # The stand-in holds each field round_three_refusal reads: the rounds, the head, the kind and the net value.
         shown = types.SimpleNamespace(round=fields["rounds"], head=d["head"], kind=d.get("kind") or "normal", net_value=d["net"])
         if review_fn(self, "round_three_refusal")(shown, []):  # the round chain, read from the draw alone: this fixture holds no earlier record
             return False, "round_three_refusal: a round 3 follows a round 2 that reads done"
@@ -23277,48 +23277,48 @@ class ReviewRecordRules(unittest.TestCase):
                 self.assertIsNone(rec, f"parse_review accepted the role {role!r}")
                 self.assertEqual(review_fn(self, "review_state")(rec, REVIEW_HEAD)[0], "bad", f"a record with the role {role!r} did not read bad")
 
-    def test_a_round_three_guard_no_with_a_design_fail_in_round_one_is_done_and_names_round_one(self):
+    def test_a_round_three_with_a_design_fail_in_round_one_is_done_and_names_round_one(self):
         rounds = ("Round 1: reviewer, sonnet, FAIL", "Round 1: design-reviewer, opus, FAIL", "Round 2: reviewer, sonnet, FAIL", "Round 3: reviewer, opus, PASS")
         state, why = record_verdict(self, record_text(rounds=rounds))
         self.assertEqual(state, "done", "round 3 is done whatever its verdict, so the state must stay done")
         self.assertIn("in round 1 is FAIL", why, f"why does not name the design reviewer's round 1 FAIL: {why!r}")
 
-    def test_a_round_three_guard_yes_net_positive_with_a_design_partial_in_round_one_is_done_and_names_round_one(self):
+    def test_a_round_three_net_positive_with_a_design_partial_in_round_one_is_done_and_names_round_one(self):
         rounds = ("Round 1: reviewer, sonnet, FAIL", "Round 1: design-reviewer, opus, PARTIAL", "Round 2: reviewer, sonnet, FAIL", "Round 3: reviewer, opus, FAIL")
         state, why = record_verdict(self, record_text(rounds=rounds, net="positive"))
         self.assertEqual(state, "done", "round 3 with a net value of positive is done, so the state must stay done")
         self.assertIn("in round 1 is PARTIAL", why, f"why does not name the design reviewer's round 1 PARTIAL: {why!r}")
 
-    def test_a_pass_in_round_three_with_guard_yes_is_done_whatever_the_net_value_but_negative(self):
+    def test_a_pass_in_round_three_is_done_whatever_the_net_value_but_negative(self):
         # owner, page item 741: a passing final round reads done with net "not owed", and a negative net value still holds it
         rounds = REVIEW_FAILED_THREE[:2] + ("Round 3: reviewer, opus, PASS",)
         for net, want in (("not owed", "done"), ("zero", "done"), ("positive", "done"), ("negative", "held")):
             with self.subTest(net=net):
                 self.assertEqual(record_state(self, record_text(rounds=rounds, net=net)), want)
 
-    def test_a_pass_in_the_second_round_with_guard_yes_is_done_with_no_fix_check(self):
-        # owner, page item 471 a: a guard or check change whose second round passes, with no fix check, reads done before the final round
+    def test_a_pass_in_the_second_round_is_done_with_no_fix_check(self):
+        # owner, page item 471 a: a change whose second round passes, with no fix check, reads done before the final round
         rounds = ("Round 1: reviewer, sonnet, FAIL", "Round 2: reviewer, sonnet, PASS")
         state, why = record_verdict(self, record_text(rounds=rounds, net="not owed"))
-        self.assertEqual(state, "done", f"a guard or check change whose second round passes, with no fix check, must read done: {why!r}")
+        self.assertEqual(state, "done", f"a change whose second round passes, with no fix check, must read done: {why!r}")
 
-    def test_a_guard_yes_change_that_passes_before_the_final_round_is_done_whatever_the_net_value(self):
+    def test_a_change_that_passes_before_the_final_round_is_done_whatever_the_net_value(self):
         # owner, page item 471 a: a passing first or second round with no fix check reads done before the final round, whatever the net value
         cases = (REVIEW_PASS, ("Round 1: reviewer, sonnet, PASS", "Round 2: reviewer, sonnet, PASS"))
         for rounds in cases:
             for net in ("not owed", "zero", "positive"):
                 with self.subTest(rounds=rounds, net=net):
                     state, why = record_verdict(self, record_text(rounds=rounds, net=net))
-                    self.assertEqual(state, "done", f"a guard or check change whose rounds pass, with no fix check, must read done: {why!r}")
+                    self.assertEqual(state, "done", f"a change whose rounds pass, with no fix check, must read done: {why!r}")
 
-    def test_a_full_size_guard_yes_record_with_passing_rounds_one_and_two_is_done(self):
+    def test_a_full_size_record_with_passing_rounds_one_and_two_is_done(self):
         # Full size: both earlier rounds have a reviewer and a design reviewer, all PASS, and a positive net value. No fix check is recorded.
         rounds = ("Round 1: reviewer, sonnet, PASS", "Round 1: design-reviewer, opus, PASS",
                   "Round 2: reviewer, sonnet, PASS", "Round 2: design-reviewer, opus, PASS")
         state, why = record_verdict(self, record_text(rounds=rounds, net="positive"))
         self.assertEqual(state, "done", f"a passing second round with no fix check must read done, design reviewer included: {why!r}")
 
-    def test_a_guard_yes_record_with_no_round_is_open(self):
+    def test_a_record_with_no_round_is_open(self):
         # control: the empty state. No round is recorded, so the net value settles nothing.
         self.assertEqual(record_state(self, record_text(rounds=(), net="positive")), "open")
 
@@ -23330,8 +23330,8 @@ class ReviewRecordRules(unittest.TestCase):
 
 class ReviewFixRules(unittest.TestCase):
     """review_state with a fix verifier (decision hold-unsafe-after-round-3). A fix verifier is not a review of its own. A FAIL is
-    open, whatever the rounds say. A PASS counts as the round it follows passing. For Guard or check no, when that round is the first or the second
-    allowed one, the record is done whatever that round's verdict, and owes no net value yet. For Guard or check yes, a fix verifier PASS after a
+    open, whatever the rounds say. A PASS counts as the round it follows passing. When that round is the first or the second
+    allowed one, the record is done whatever that round's verdict, and owes no net value yet. A fix verifier PASS after a
     passed or failed first or second round reads done whatever the net value, since one fix verifier ends the review. After a failed final round it
     reads done unless the net value is negative. A last design-reviewer line of FAIL or PARTIAL keeps the record open, and the why names the design
     reviewer. With no round recorded the record is open. The rule cases build their record with fix_state(); the last case reads the fix line from the text."""
@@ -23348,70 +23348,70 @@ class ReviewFixRules(unittest.TestCase):
         self.assertIn("fix verifier failed", why)
 
     def test_a_fix_pass_after_round_one_is_done_whatever_round_one_said(self):
-        # A fix PASS after the first round counts as that round passing, for a normal change with guard no
+        # A fix PASS after the first round counts as that round passing, and owes no net value
         for verdict in ("PASS", "FAIL"):
             with self.subTest(verdict=verdict):
                 rounds = (f"Round 1: reviewer, sonnet, {verdict}",)
                 state, why = fix_state(self, REVIEW_FIX_PASS, rounds=rounds, net="not owed")
-                self.assertEqual(state, "done", f"a fix check PASS after round 1 {verdict}, guard no, must read done: {why!r}")
+                self.assertEqual(state, "done", f"a fix check PASS after round 1 {verdict}, must read done: {why!r}")
 
-    def test_a_fix_pass_after_a_passed_round_one_with_guard_yes_is_done(self):
-        # A passing first round, and a fix check PASS after it, end a guard or check change whatever its net value
+    def test_a_fix_pass_after_a_passed_round_one_is_done(self):
+        # A passing first round, and a fix check PASS after it, end a change whatever its net value
         for net in ("not owed", "positive"):
             with self.subTest(net=net):
                 state, why = fix_state(self, REVIEW_FIX_PASS, rounds=REVIEW_PASS, net=net)
-                self.assertEqual(state, "done", f"a fix check PASS after a passed round 1, guard yes, net {net}, must read done: {why!r}")
+                self.assertEqual(state, "done", f"a fix check PASS after a passed round 1, net {net}, must read done: {why!r}")
 
-    def test_a_fix_verifier_pass_after_a_failed_first_round_with_guard_yes_is_done(self):
-        # One fix verifier PASS ends a guard or check change after a failed first round, whatever its net value
+    def test_a_fix_verifier_pass_after_a_failed_first_round_is_done(self):
+        # One fix verifier PASS ends a change after a failed first round, whatever its net value
         for net in ("not owed", "positive"):
             with self.subTest(net=net):
                 rounds = ("Round 1: reviewer, sonnet, FAIL",)
                 state, why = fix_state(self, REVIEW_FIX_PASS, rounds=rounds, net=net)
-                self.assertEqual(state, "done", f"a fix verifier PASS after a failed first round, guard yes, net {net}, must read done: {why!r}")
+                self.assertEqual(state, "done", f"a fix verifier PASS after a failed first round, net {net}, must read done: {why!r}")
 
-    def test_a_fix_verifier_pass_after_a_failed_first_round_with_guard_yes_and_a_negative_net_value_is_held(self):
+    def test_a_fix_verifier_pass_after_a_failed_first_round_and_a_negative_net_value_is_held(self):
         # control: the negative net value is read first, so a failed first round with a fix verifier PASS still reads held
         rounds = ("Round 1: reviewer, sonnet, FAIL",)
         state, why = fix_state(self, REVIEW_FIX_PASS, rounds=rounds, net="negative")
-        self.assertEqual(state, "held", f"a negative net value must hold a guard change after a failed first round and a fix verifier PASS: {why!r}")
+        self.assertEqual(state, "held", f"a negative net value must hold a change after a failed first round and a fix verifier PASS: {why!r}")
 
-    def test_a_full_size_fix_verifier_pass_after_failed_rounds_with_guard_yes_is_done(self):
+    def test_a_full_size_fix_verifier_pass_after_failed_rounds_is_done(self):
         # Full size: both earlier rounds have a reviewer and a design reviewer. The reviewers FAIL and the design reviewers PASS, so no design hold applies.
         rounds = ("Round 1: reviewer, sonnet, FAIL", "Round 1: design-reviewer, opus, PASS",
                   "Round 2: reviewer, sonnet, FAIL", "Round 2: design-reviewer, opus, PASS")
         state, why = fix_state(self, REVIEW_FIX_PASS, rounds=rounds, net="not owed")
-        self.assertEqual(state, "done", f"a fix verifier PASS after failed rounds with a passing design reviewer, guard yes, must read done: {why!r}")
+        self.assertEqual(state, "done", f"a fix verifier PASS after failed rounds with a passing design reviewer, must read done: {why!r}")
 
     def test_a_fix_pass_after_round_two_is_done_whatever_round_two_said(self):
-        # For guard no, a fix PASS after the second round counts as that round passing, and owes no net value
+        # A fix PASS after the second round counts as that round passing, and owes no net value
         for verdict in ("PASS", "FAIL"):
             with self.subTest(verdict=verdict):
                 rounds = ("Round 1: reviewer, sonnet, FAIL", f"Round 2: reviewer, sonnet, {verdict}")
                 state, why = fix_state(self, REVIEW_FIX_PASS, rounds=rounds, net="not owed")
-                self.assertEqual(state, "done", f"a fix check PASS after round 2 {verdict}, guard no, must read done: {why!r}")
+                self.assertEqual(state, "done", f"a fix check PASS after round 2 {verdict}, must read done: {why!r}")
 
-    def test_a_fix_pass_after_a_passed_round_two_with_guard_yes_is_done(self):
-        # A passing second round, and a fix check PASS after it, end a guard or check change whatever its net value
+    def test_a_fix_pass_after_a_passed_round_two_is_done(self):
+        # A passing second round, and a fix check PASS after it, end a change whatever its net value
         for net in ("not owed", "positive"):
             with self.subTest(net=net):
                 rounds = ("Round 1: reviewer, sonnet, FAIL", "Round 2: reviewer, sonnet, PASS")
                 state, why = fix_state(self, REVIEW_FIX_PASS, rounds=rounds, net=net)
-                self.assertEqual(state, "done", f"a fix check PASS after round 2 PASS, guard yes, net {net}, must read done: {why!r}")
+                self.assertEqual(state, "done", f"a fix check PASS after round 2 PASS, net {net}, must read done: {why!r}")
 
-    def test_a_fix_verifier_pass_after_a_failed_second_round_with_guard_yes_is_done(self):
-        # One fix verifier PASS ends a guard or check change after a failed second round, whatever its net value
+    def test_a_fix_verifier_pass_after_a_failed_second_round_is_done(self):
+        # One fix verifier PASS ends a change after a failed second round, whatever its net value
         for net in ("not owed", "positive"):
             with self.subTest(net=net):
                 rounds = ("Round 1: reviewer, sonnet, FAIL", "Round 2: reviewer, sonnet, FAIL")
                 state, why = fix_state(self, REVIEW_FIX_PASS, rounds=rounds, net=net)
-                self.assertEqual(state, "done", f"a fix verifier PASS after a failed second round, guard yes, net {net}, must read done: {why!r}")
+                self.assertEqual(state, "done", f"a fix verifier PASS after a failed second round, net {net}, must read done: {why!r}")
 
-    def test_a_round_two_fail_with_a_fix_verifier_pass_on_a_guard_change_is_done_and_names_the_failed_round(self):
+    def test_a_round_two_fail_with_a_fix_verifier_pass_on_a_change_is_done_and_names_the_failed_round(self):
         # The fix verifier ends the review, so the why keeps the failed second round in view and does not call it passed
         rounds = ("Round 1: reviewer, sonnet, FAIL", "Round 2: reviewer, sonnet, FAIL")
         state, why = fix_state(self, REVIEW_FIX_PASS, rounds=rounds, net="not owed")
-        self.assertEqual(state, "done", f"a fix verifier PASS after a failed second round must end a guard or check change: {why!r}")
+        self.assertEqual(state, "done", f"a fix verifier PASS after a failed second round must end a change: {why!r}")
         self.assertIn("FAIL", why, f"the why does not name the failed second round: {why!r}")
         self.assertNotIn("round 2 passed", why, f"the why reads the failed second round as passed: {why!r}")
         self.assertNotIn("final round", why, f"the why still says a final round is owed: {why!r}")
@@ -23430,19 +23430,19 @@ class ReviewFixRules(unittest.TestCase):
                 self.assertIn("design reviewer", why, f"why does not name the design reviewer: {why!r}")
                 self.assertIn(note, why, f"why does not name the design reviewer's round line: {why!r}")
 
-    def test_a_fix_pass_after_round_three_with_guard_yes_is_done_for_a_zero_or_positive_net_value(self):
+    def test_a_fix_pass_after_round_three_is_done_for_a_zero_or_positive_net_value(self):
         for net in ("zero", "positive"):
             with self.subTest(net=net):
                 state, why = fix_state(self, REVIEW_FIX_PASS, rounds=REVIEW_FAILED_THREE, net=net)
                 self.assertEqual(state, "done", f"round 3's net value {net} must carry through the fix check: {why!r}")
 
-    def test_a_fix_pass_after_round_three_with_guard_yes_is_done_whatever_the_net_value(self):
+    def test_a_fix_pass_after_round_three_is_done_whatever_the_net_value(self):
         # A passing fix check after a failed final round reads done whatever its net value, since no round is owed after it. Only a negative
         # net value holds it (the case below)
         state, why = fix_state(self, REVIEW_FIX_PASS, rounds=REVIEW_FAILED_THREE, net="not owed")
         self.assertEqual(state, "done", f"a passing fix check after round 3 must read done whatever the net value: {why!r}")
 
-    def test_a_fix_pass_after_round_three_with_guard_yes_is_held_for_a_negative_net_value(self):
+    def test_a_fix_pass_after_round_three_is_held_for_a_negative_net_value(self):
         state, why = fix_state(self, REVIEW_FIX_PASS, rounds=REVIEW_FAILED_THREE, net="negative")
         self.assertEqual(state, "held", f"a negative net value must hold through the fix check: {why!r}")
 
@@ -23480,26 +23480,26 @@ class ReviewFixRules(unittest.TestCase):
         self.assertNotIn("round 1 passed", why, f"the why reads as a passed round: {why!r}")
 
 class ReviewPassEndsChange(unittest.TestCase):
-    """review_state for a guard or check change whose passing round, or passing fix verifier after a passed round, ends the review, so the rounds after
-    it are skipped. Each case is Guard or check yes. A negative net value still holds, a fix verifier FAIL stays open, and a
+    """review_state for a change whose passing round, or passing fix verifier after a passed round, ends the review, so the rounds after
+    it are skipped. A negative net value still holds, a fix verifier FAIL stays open, and a
     design-reviewer FAIL or PARTIAL keeps a PASS open."""
 
     def test_a_round_one_pass_with_a_fix_pass_reads_done_with_net_not_owed(self):
-        # A first-round PASS and a fix verifier PASS on Guard or check yes, with the net value not owed, read done
+        # A first-round PASS and a fix verifier PASS, with the net value not owed, read done
         state, why = record_verdict(self, record_text(rounds=REVIEW_PASS, net="not owed", fix=(fix_verifier_line(),)))
-        self.assertEqual(state, "done", f"a guard change whose round 1 and fix check pass must read done (item 741): {why!r}")
+        self.assertEqual(state, "done", f"a change whose round 1 and fix check pass must read done (item 741): {why!r}")
 
     def test_a_round_three_pass_with_a_design_fail_stays_open_and_names_the_design_reviewer(self):
         rounds = REVIEW_FAILED_THREE[:2] + ("Round 3: reviewer, opus, PASS", "Round 3: design-reviewer, opus, FAIL")
         state, why = record_verdict(self, record_text(rounds=rounds, net="not owed"))
-        self.assertEqual(state, "open", f"a design reviewer FAIL in round 3 must keep a guard change's PASS open: {why!r}")
+        self.assertEqual(state, "open", f"a design reviewer FAIL in round 3 must keep a change's PASS open: {why!r}")
         self.assertIn("in round 3 is FAIL", why, f"why does not name the design reviewer's round 3 FAIL: {why!r}")
 
     def test_a_failed_round_three_with_a_design_fail_and_a_fix_pass_stays_open_and_does_not_read_as_passed(self):
         # the top round's reviewer line is FAIL, so a PASS fix check and a design reviewer FAIL must not make the why call that round passed
         rounds = (*REVIEW_FAILED_THREE, "Round 3: design-reviewer, opus, FAIL")
         state, why = record_verdict(self, record_text(rounds=rounds, net="not owed", fix=(fix_verifier_line(),)))
-        self.assertEqual(state, "open", f"a failed top round with a design reviewer FAIL must keep a guard change open: {why!r}")
+        self.assertEqual(state, "open", f"a failed top round with a design reviewer FAIL must keep a change open: {why!r}")
         self.assertNotIn("round 3 passed", why, f"the why calls round 3 passed, but its reviewer line is FAIL: {why!r}")
         self.assertIn("round 3 is FAIL", why, f"the why does not say that round 3 is FAIL: {why!r}")
         self.assertIn("design reviewer", why, f"the why does not name the design reviewer: {why!r}")
@@ -23509,26 +23509,26 @@ class ReviewPassEndsChange(unittest.TestCase):
         rounds = (*REVIEW_FAILED_THREE, "Round 4: reviewer, opus, FAIL", "Round 4: design-reviewer, opus, FAIL")
         text = record_text(rounds=rounds, net="not owed", fix=(fix_verifier_line(),), grant=(f"Grant: {REVIEW_GRANT_TEXT}",))
         state, why = record_verdict(self, text)
-        self.assertEqual(state, "open", f"a failed granted round four with a design reviewer FAIL must keep a guard change open: {why!r}")
+        self.assertEqual(state, "open", f"a failed granted round four with a design reviewer FAIL must keep a change open: {why!r}")
         self.assertNotIn("round 4 passed", why, f"the why calls round 4 passed, but its reviewer line is FAIL: {why!r}")
         self.assertIn("round 4 is FAIL", why, f"the why does not say that round 4 is FAIL: {why!r}")
         self.assertIn("design reviewer", why, f"the why does not name the design reviewer: {why!r}")
 
-    def test_a_fix_pass_with_a_design_fail_on_a_guard_change_stays_open_and_names_the_design_reviewer(self):
+    def test_a_fix_pass_with_a_design_fail_on_a_change_stays_open_and_names_the_design_reviewer(self):
         rounds = ("Round 1: reviewer, sonnet, PASS", "Round 1: design-reviewer, opus, FAIL")
         state, why = fix_state(self, REVIEW_FIX_PASS, rounds=rounds, net="not owed")
-        self.assertEqual(state, "open", f"a fix check PASS must not clear the design reviewer's round 1 FAIL on a guard change: {why!r}")
+        self.assertEqual(state, "open", f"a fix check PASS must not clear the design reviewer's round 1 FAIL on a change: {why!r}")
         self.assertIn("in round 1 is FAIL", why, f"why does not name the design reviewer's round 1 FAIL: {why!r}")
 
-    def test_a_negative_net_value_holds_a_guard_change_through_a_round_one_pass_and_a_fix_pass(self):
+    def test_a_negative_net_value_holds_a_change_through_a_round_one_pass_and_a_fix_pass(self):
         # control: the negative net value is read first, so a passing round and fix check do not clear it
         state, why = fix_state(self, REVIEW_FIX_PASS, rounds=REVIEW_PASS, net="negative")
-        self.assertEqual(state, "held", f"a negative net value must hold a guard change through its passing fix check: {why!r}")
+        self.assertEqual(state, "held", f"a negative net value must hold a change through its passing fix check: {why!r}")
 
-    def test_a_fix_fail_on_a_guard_change_after_a_passing_round_one_stays_open(self):
+    def test_a_fix_fail_on_a_change_after_a_passing_round_one_stays_open(self):
         # control: a failed fix check holds the record open whatever the round said
         state, why = fix_state(self, REVIEW_FIX_FAIL, rounds=REVIEW_PASS, net="not owed")
-        self.assertEqual(state, "open", f"a failed fix check must hold a guard change open: {why!r}")
+        self.assertEqual(state, "open", f"a failed fix check must hold a change open: {why!r}")
         self.assertIn("fix verifier failed", why, f"why does not name the failed fix verifier: {why!r}")
 
 class ReviewEnv(Env):
@@ -23796,7 +23796,7 @@ class ReviewEnv(Env):
 # A change with Net value negative is held (decision hold-unsafe-after-round-3). The owner can accept that loss in the record: one line
 # `Owner accepted: <ruling id>, <YYYY-MM-DD HH:MM CST|CDT>`, directly before Net value. parse_review reads it into rec["accepted"]. Only
 # live_review_state reads the ruling: one git read of origin/roadmap at merge.RULED_STORE_PATH, whose own id must be the cited one.
-# review_state stays pure, so it holds a negative record whatever the line says. The cases use a guard change's shape: Guard or check yes,
+# review_state stays pure, so it holds a negative record whatever the line says. The cases use a change with
 # three FAIL rounds, Net value negative.
 
 ACCEPT_PR = 3381
@@ -24662,26 +24662,26 @@ class ReviewFixBase(ReviewEnv):
         self.assertIn("is unknown", err, "the refusal does not name the unread carry:\n" + err)
 
 class ReviewRoundOneCompletes(ReviewEnv):
-    """--review-record accepts a record that ends at a passing first round, alone or with a fix verifier, on a guard or check change, and its printed body
+    """--review-record accepts a record that ends at a passing first round, alone or with a fix verifier, on a change, and its printed body
     parses. parse_review still reads a final round in a record posted before the rule."""
 
-    def yes_argv(self, *rounds, fix=None):
-        """The argv of --review-record for a normal change with Guard or check yes at the live head, with the --round values given in order."""
+    def round_one_argv(self, *rounds, fix=None):
+        """The argv of --review-record for a normal change at the live head, with the --round values given in order."""
         argv = ["7", "--review-record", "--head", self.head()]
         argv += [flag for r in rounds for flag in ("--round", r)]
         if fix is not None:
             argv += ["--fix-check", fix]
         return argv
 
-    def test_a_guard_change_whose_round_one_passes_is_accepted_alone_and_with_a_fix_verifier(self):
+    def test_a_change_whose_round_one_passes_is_accepted_alone_and_with_a_fix_verifier(self):
         # control: the record ends at the first round, with and without a fix verifier, and the printed body parses back
         earlier = self.record_host(review_comment(1, 7, record_text(head=REVIEW_OLD_HEAD, rounds=REVIEW_PASS)), head=self.head())
-        cases = ((self.yes_argv("1:reviewer:sonnet:PASS"), None, "alone"),
-                 (self.yes_argv("1:reviewer:sonnet:PASS", fix=f"{REVIEW_OLD_HEAD}:reviewer:{merge.REVIEW_FIX_GUARD_MODEL}:PASS"), earlier, "with a fix check"))
+        cases = ((self.round_one_argv("1:reviewer:sonnet:PASS"), None, "alone"),
+                 (self.round_one_argv("1:reviewer:sonnet:PASS", fix=f"{REVIEW_OLD_HEAD}:reviewer:{merge.REVIEW_FIX_GUARD_MODEL}:PASS"), earlier, "with a fix check"))
         for argv, host, label in cases:
             with self.subTest(label=label):
                 rc, out, err = self.run_args(*argv, host=host)
-                self.assertEqual(rc, 0, f"a guard change whose round 1 passes was refused {label}:\n" + out + err)
+                self.assertEqual(rc, 0, f"a change whose round 1 passes was refused {label}:\n" + out + err)
                 parse_text(self, posted_body(self, out))
 
     def test_parse_review_still_accepts_a_posted_round_three_record(self):
@@ -25810,18 +25810,8 @@ class ReviewRoundModel(ReviewEnv):
         parse_text(self, haiku)
         self.assertEqual(record_state(self, haiku), record_state(self, sonnet), "a posted round 2 on haiku reads a different state from its sonnet twin")
 
-    def test_a_round_one_on_sonnet_is_accepted_with_guard_yes_as_with_guard_no(self):
-        # Control: the --round check floors sonnet at the second round, never at the first, so a first-round reviewer on sonnet is
-        # accepted with the guard flag yes as with it no (decision agent-model-cap, the reviewer row).
-        for guard in ("yes", "no"):
-            with self.subTest(guard=guard):
-                flags = ("--kind", "normal", "--guard", guard, "--head", self.head(), "--round", "1:reviewer:sonnet:PASS")
-                rc, out, err = self.run_args("7", "--review-record", *flags)
-                self.assertEqual(rc, 0, f"round 1 on sonnet with --guard {guard} was refused:\n" + out + err)
-                parse_text(self, posted_body(self, out))
-
     def test_round_two_on_opus_is_accepted_when_the_record_round_row_names_opus(self):
-        # One home (decision agent-model-cap): the --round check reads the round rows of the record the guard reads, so a changed row
+        # One home (decision agent-model-cap): the --round check reads the round rows of the record the merge tool reads, so a changed row
         # changes this verdict with no code edit. Without a second-round row, the --round check refuses an opus reviewer, so this case
         # passes only because the record's row lifts that refusal.
         config = self.round_row_config(("| reviewer | 2 | opus | high |",))
@@ -25844,7 +25834,7 @@ class ReviewRoundModel(ReviewEnv):
         self.assertNotIn("Traceback", err)
 
     # The round rows of decision agent-model-cap, as its table writes them. One home: a case that needs other rows passes its own to round_row_config.
-    ROUND_ROWS = ("| reviewer | 1 guard | sonnet | xhigh |", "| reviewer | 1 other | haiku | xhigh |", "| reviewer | 2 | sonnet | high |",
+    ROUND_ROWS = ("| reviewer | 1 | sonnet | xhigh |", "| reviewer | 2 | sonnet | high |",
                   "| reviewer | 3 | sonnet | xhigh |", "| reviewer | fix verifier | sonnet | xhigh |")
 
     def round_row_config(self, rows=ROUND_ROWS):
@@ -25860,55 +25850,43 @@ class ReviewRoundModel(ReviewEnv):
             handle.write("@%s/CLAUDE.md\n" % pointer.replace(os.sep, "/"))
         return config
 
-    def round_one_flags(self, guard, model, verdict="FAIL"):
-        """The review flags for a record whose only round is the first round on `model`, with Guard or check `guard`, at the live head."""
-        return ("--kind", "normal", "--guard", guard, "--head", self.head(), "--round", f"1:reviewer:{model}:{verdict}")
+    def round_one_flags(self, model, verdict="FAIL"):
+        """The review flags for a record whose only round is the first round on `model`, at the live head. One round 1 row, so no flag names a kind."""
+        return ("--head", self.head(), "--round", f"1:reviewer:{model}:{verdict}")
 
     def round_one_flag_lines(self, err):
         """The stderr lines that name the first round: the flag a first-round model earns against its row (decision agent-model-cap, the round rows)."""
         return [line for line in err.splitlines() if "round 1" in line.lower()]
 
-    def test_a_round_one_on_haiku_with_guard_no_prints_unchanged_and_flags_nothing(self):
-        # Control: the `1 other` row is haiku, so haiku with Guard or check no matches its row. The record prints as given, with no flag.
+    def test_a_round_one_on_haiku_is_printed_unchanged_and_flagged_not_refused(self):
+        # The one `1` row is sonnet, so haiku sits below its row: the record still prints, unchanged, and exits 0, with a stderr flag that names both.
         config = self.round_row_config()
         with unittest.mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": config}):
-            rc, out, err = self.run_args("7", "--review-record", *self.round_one_flags("no", "haiku"))
-        self.assertEqual(rc, 0, "round 1 on haiku with --guard no was refused:\n" + out + err)
-        self.assertIn("Round 1: reviewer, haiku, FAIL", out.splitlines(), "round 1 on haiku with --guard no is not printed unchanged:\n" + out)
-        self.assertEqual(self.round_one_flag_lines(err), [], "round 1 on haiku with --guard no was flagged, though haiku is its row")
-
-    def test_a_round_one_on_haiku_with_guard_yes_is_printed_and_flagged_not_refused(self):
-        # The `1 guard` row is sonnet, so haiku on a guard or check change is a flag: the record still prints, unchanged, and exits 0.
-        config = self.round_row_config()
-        with unittest.mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": config}):
-            rc, out, err = self.run_args("7", "--review-record", *self.round_one_flags("yes", "haiku"))
-        self.assertEqual(rc, 0, "round 1 on haiku with --guard yes was refused, but a mismatch with the row is a flag:\n" + out + err)
-        self.assertIn("Round 1: reviewer, haiku, FAIL", out.splitlines(), "round 1 on haiku with --guard yes is not printed unchanged:\n" + out)
+            rc, out, err = self.run_args("7", "--review-record", *self.round_one_flags("haiku"))
+        self.assertEqual(rc, 0, "round 1 on haiku was refused, but a first-round model below its row is a flag:\n" + out + err)
+        self.assertIn("Round 1: reviewer, haiku, FAIL", out.splitlines(), "round 1 on haiku is not printed unchanged:\n" + out)
         flags = self.round_one_flag_lines(err)
-        self.assertTrue(flags, "round 1 on haiku with --guard yes is not flagged against its sonnet row:\n" + err)
+        self.assertTrue(flags, "round 1 on haiku is not flagged against the sonnet row:\n" + err)
         self.assertTrue(any("haiku" in line and "sonnet" in line for line in flags),
                         "the round 1 flag does not name the model given (haiku) and the row's model (sonnet):\n" + "\n".join(flags))
 
-    def test_a_round_one_on_sonnet_with_guard_yes_prints_with_no_flag(self):
-        # Control: sonnet is the `1 guard` row, so the same record with sonnet has no flag.
+    def test_a_round_one_on_sonnet_prints_with_no_flag(self):
+        # Control: sonnet is the one `1` row, so the same record with sonnet has no flag.
         config = self.round_row_config()
         with unittest.mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": config}):
-            rc, out, err = self.run_args("7", "--review-record", *self.round_one_flags("yes", "sonnet", "PASS"))
-        self.assertEqual(rc, 0, "round 1 on sonnet with --guard yes was refused:\n" + out + err)
-        self.assertIn("Round 1: reviewer, sonnet, PASS", out.splitlines(), "round 1 on sonnet with --guard yes is not printed unchanged:\n" + out)
-        self.assertEqual(self.round_one_flag_lines(err), [], "round 1 on sonnet with --guard yes was flagged, though sonnet is its row")
+            rc, out, err = self.run_args("7", "--review-record", *self.round_one_flags("sonnet", "PASS"))
+        self.assertEqual(rc, 0, "round 1 on sonnet was refused:\n" + out + err)
+        self.assertIn("Round 1: reviewer, sonnet, PASS", out.splitlines(), "round 1 on sonnet is not printed unchanged:\n" + out)
+        self.assertEqual(self.round_one_flag_lines(err), [], "round 1 on sonnet was flagged, though sonnet is the row")
 
     def test_a_round_one_with_an_unknown_model_is_printed_as_unknown_and_never_filled_in(self):
-        # A model the lane does not know reads `unknown`: it is accepted for the first round with either guard flag, and no row model replaces it.
+        # A model the lane does not know reads `unknown`: it is accepted for the first round, and no row model replaces it.
         config = self.round_row_config()
         with unittest.mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": config}):
-            for guard in ("no", "yes"):
-                with self.subTest(guard=guard):
-                    rc, out, err = self.run_args("7", "--review-record", *self.round_one_flags(guard, "unknown"))
-                    self.assertEqual(rc, 0, f"round 1 on unknown with --guard {guard} was refused:\n" + out + err)
-                    self.assertIn("Round 1: reviewer, unknown, FAIL", out.splitlines(),
-                                  f"round 1 on unknown with --guard {guard} is not printed as unknown:\n" + out)
-                    parse_text(self, posted_body(self, out))
+            rc, out, err = self.run_args("7", "--review-record", *self.round_one_flags("unknown"))
+        self.assertEqual(rc, 0, "round 1 on unknown was refused:\n" + out + err)
+        self.assertIn("Round 1: reviewer, unknown, FAIL", out.splitlines(), "round 1 on unknown is not printed as unknown:\n" + out)
+        parse_text(self, posted_body(self, out))
 
     def test_parse_review_reads_a_round_row_whose_model_is_unknown(self):
         text = record_text(rounds=("Round 1: reviewer, unknown, FAIL", "Round 2: reviewer, sonnet, PASS"))
@@ -25990,9 +25968,9 @@ class ReviewNoRestart(ReviewEnv):
         """A host whose pull request 7 is at the live head, with the review comments `bodies`, oldest first."""
         return self.record_host(*(review_comment(i, 7, body) for i, body in enumerate(bodies, 1)), head=self.head())
 
-    def review_argv(self, *rounds, fix=None, grant=None, kind="normal"):
-        """The argv of `--review-record` for the live head: the --round values in order, then --fix-check and --grant when given."""
-        argv = ["7", "--review-record", "--kind", kind, "--guard", "no", "--head", self.head()]
+    def review_argv(self, *rounds, fix=None, grant=None):
+        """The argv of `--review-record` for the live head: the --round values in order, then --fix-check and --grant when given. No --kind: a normal change."""
+        argv = ["7", "--review-record", "--head", self.head()]
         argv += [flag for r in rounds for flag in ("--round", r)]
         if fix is not None:
             argv += ["--fix-check", fix]
@@ -26370,7 +26348,7 @@ class ReviewNoRestart(ReviewEnv):
         self.assert_accepted(rc, out, err)
 
 class ReviewFixAfterRoundThree(ReviewEnv):
-    """The chain of a Guard or check change: a failed first round (haiku), a failed second round (sonnet), a passing third round (sonnet, net value
+    """The chain of one change: a failed first round (haiku), a failed second round (sonnet), a passing third round (sonnet, net value
     zero), then a sonnet fix check that PASSes at a later head. A fix check after a passing last round is accepted, as a fix after a merge of main
     is (owner, page item 741, 14:01 CST). Each record is built with record_text() and read back by review_state at its own head."""
 
@@ -26394,7 +26372,7 @@ class ReviewFixAfterRoundThree(ReviewEnv):
         return self.record_host(*(review_comment(i, 7, body) for i, body in enumerate(bodies, 1)), head=head, commits=commits or {})
 
     def record_argv(self, head, *extra):
-        """The argv of `--review-record` on a Guard or check change: the head, then `extra`."""
+        """The argv of `--review-record` for this change: the head, then `extra`."""
         return ["7", "--review-record", "--head", head, *extra]
 
     def fix_argv(self, reviewed, verdict="PASS", head=FIX):
@@ -26803,8 +26781,9 @@ class ReviewedList(ReviewEnv):
         body = record_text(rounds=REVIEW_PASS).replace(REVIEW_CI_LINE, "Reviewed by hand, see the thread.\n" + REVIEW_CI_LINE)
         self.assert_unparsed_case(body, ("Reviewed by hand, see the thread.", "CI line"))
 
-    def test_unparsed_record_missing_its_kind_line_is_named_by_reviewed(self):
-        self.assert_unparsed_case(record_text(rounds=REVIEW_PASS).replace("Kind: normal\n", ""), ("Kind",))
+    def test_unparsed_record_with_a_kind_line_that_does_not_parse_is_named_by_reviewed(self):
+        # a Kind value no record holds: the cause names the Kind line. A record with no Kind line is a normal change, so it parses.
+        self.assert_unparsed_case(record_text(kind="bogus", rounds=REVIEW_PASS), ("Kind",))
 
     def test_unparsed_record_with_only_its_marker_is_named_by_reviewed(self):
         # the empty state: the marker and no field after it, so the first field, PR, is the missing one
@@ -26816,14 +26795,10 @@ class ReviewedList(ReviewEnv):
         parse_text(self, full)
         self.assert_unparsed_case(full + "Thanks for the review.\n", ("Thanks for the review.", "CI line"))
 
-    # Each case below holds valid Kind and Guard or check lines, so the cause it names is the line that breaks.
+    # Each case below holds valid header lines, so the cause it names is the line that breaks.
     def test_unparsed_record_bad_round_line_is_named_by_reviewed(self):
         # a Round line whose verdict is none of PASS, FAIL or PARTIAL: the cause names that line
         self.assert_unparsed_case(record_text(rounds=("Round 1: reviewer, sonnet, MAYBE",)), ("Round 1: reviewer, sonnet, MAYBE",))
-
-    def test_unparsed_record_docs_only_with_guard_yes_is_named_by_reviewed(self):
-        # a docs-only record touches no guard or check (decision docs-only-prs-skip-review, docs-only PRs skip review): the cause names that pairing
-        self.assert_unparsed_case(record_text(kind="docs-only"), ("a docs-only record cannot be Guard or check: yes",))
 
     def test_unparsed_record_stray_line_mid_record_is_named_by_reviewed(self):
         # a line between the rounds and Net value: the cause names that line
@@ -26867,7 +26842,7 @@ class UnparsedRecordStanding(CloudSession, ReviewEnv):
         with self.cloud():
             return self.run_args("7", "--confirm", "--head", REVIEW_HEAD, host=host)
 
-    def guard_reason(self, *comments):
+    def gate_reason(self, *comments):
         """-> the reason standing_refusal gives for pull request 7 at REVIEW_HEAD, with `comments` as its records: "" when the gate lets it through.
         The gate reads the pull request as main does (Host.pr), then stops: no claim, no lock and no merge follow."""
         host = self.standing_host(*comments)
@@ -26893,8 +26868,8 @@ class UnparsedRecordStanding(CloudSession, ReviewEnv):
         body = record_text(rounds=REVIEW_PASS).replace(REVIEW_CI_LINE, "Reviewed by hand, see the thread.\n" + REVIEW_CI_LINE)
         self.assert_refusal_names(body, ("Reviewed by hand, see the thread.", "CI line"))
 
-    def test_unparsed_record_missing_its_kind_line_is_named_by_confirm(self):
-        self.assert_refusal_names(record_text(rounds=REVIEW_PASS).replace("Kind: normal\n", ""), ("Kind",))
+    def test_unparsed_record_with_a_kind_line_that_does_not_parse_is_named_by_confirm(self):
+        self.assert_refusal_names(record_text(kind="bogus", rounds=REVIEW_PASS), ("Kind",))
 
     def test_unparsed_record_with_only_its_marker_is_named_by_confirm(self):
         # the empty state: the marker and no field after it, so the first field, PR, is the missing one
@@ -26903,13 +26878,10 @@ class UnparsedRecordStanding(CloudSession, ReviewEnv):
     def test_unparsed_record_bad_round_line_is_named_by_confirm(self):
         self.assert_refusal_names(record_text(rounds=("Round 1: reviewer, sonnet, MAYBE",)), ("Round 1: reviewer, sonnet, MAYBE",))
 
-    def test_unparsed_record_docs_only_with_guard_yes_is_named_by_confirm(self):
-        self.assert_refusal_names(record_text(kind="docs-only"), ("a docs-only record cannot be Guard or check: yes",))
-
     def test_unparsed_record_stray_line_mid_record_is_named_by_confirm(self):
         self.assert_refusal_names(record_text(rounds=(*REVIEW_PASS, "Thanks for the review.")), ("Thanks for the review.",))
 
-    def test_unparsed_record_control_well_formed_failing_keeps_the_guard_words(self):
+    def test_unparsed_record_control_well_formed_failing_keeps_the_gate_words(self):
         # Control: a record that parses and fails gets the gate's own words. The same fixture then shows the naming above comes from the unparsed text.
         body = record_text(head=REVIEW_HEAD, rounds=("Round 1: reviewer, sonnet, FAIL",))
         parse_text(self, body)
@@ -26932,7 +26904,7 @@ class UnparsedRecordStanding(CloudSession, ReviewEnv):
         self.assertIsNone(review_fn(self, "parse_review")(newest), "fixture: the newest body parses, so the case tests nothing")
         parse_text(self, older)
         self.assertEqual(record_state(self, older, REVIEW_HEAD), "done", "fixture: the older record is not a passing record on the head")
-        why = self.guard_reason(review_comment(PASS_CID, 7, older, created="2026-10-02T00:00:00Z"), review_comment(UNPARSED_CID, 7, newest, created="2026-10-03T00:00:00Z"))
+        why = self.gate_reason(review_comment(PASS_CID, 7, older, created="2026-10-02T00:00:00Z"), review_comment(UNPARSED_CID, 7, newest, created="2026-10-03T00:00:00Z"))
         self.assertTrue(why, "the gate let the pull request through on an older pass, over a newer record that does not parse")
         self.assertIn(str(UNPARSED_CID), why, "the gate's refusal does not name the newest unparsed comment by its id:\n" + why)
         self.assertTrue(any(cause in why for cause in ("Thanks for the review.", "CI line")), "the gate's refusal does not name the cause:\n" + why)
@@ -26944,7 +26916,7 @@ class UnparsedRecordStanding(CloudSession, ReviewEnv):
         self.assertIsNone(review_fn(self, "parse_review")(older), "fixture: the older body parses, so the case tests nothing")
         parse_text(self, newest)
         self.assertEqual(record_state(self, newest, REVIEW_HEAD), "done", "fixture: the newest record is not a passing record on the head")
-        why = self.guard_reason(review_comment(UNPARSED_CID, 7, older, created="2026-10-02T00:00:00Z"), review_comment(PASS_CID, 7, newest, created="2026-10-03T00:00:00Z"))
+        why = self.gate_reason(review_comment(UNPARSED_CID, 7, older, created="2026-10-02T00:00:00Z"), review_comment(PASS_CID, 7, newest, created="2026-10-03T00:00:00Z"))
         self.assertEqual(why, "", "the gate refused a pull request whose newest record passes:\n" + why)
 
 class ReleaseHost(PullsHost):
@@ -28420,14 +28392,16 @@ class PageOnlyRecordCarry(ReviewEnv, RecordsEnv):
 
 class ReviewKindMisfits(unittest.TestCase):
     """merge.kind_misfits(kind, files): the sorted paths that break the kind, over the (path, status, additions) triples of the diff. docs-only:
-    each path that is not a doc, a .md under docs/ or a .md at the root (merge.is_doc). normal and no kind: none."""
+    each path that is not a doc, a .md under docs/ or the root README.md (merge.is_doc). Any other root .md, CLAUDE.md included, is no doc.
+    normal and no kind: none."""
 
     def test_normal_owes_no_kind_check(self):
         self.assertEqual(review_fn(self, "kind_misfits")("normal", [("hooks/a.py", "modified", 4), ("x.py", "removed", 0)]), [])
 
     def test_docs_only_names_each_path_that_is_not_a_doc_sorted(self):
-        files = [("lint/x.py", "modified", 2), ("docs/a.md", "modified", 1), ("hooks/y.txt", "modified", 0), ("docs/b.md", "removed", 0)]
-        self.assertEqual(review_fn(self, "kind_misfits")("docs-only", files), ["hooks/y.txt", "lint/x.py"])
+        files = [("lint/x.py", "modified", 2), ("docs/a.md", "modified", 1), ("hooks/y.txt", "modified", 0), ("docs/b.md", "removed", 0),
+                 ("CLAUDE.md", "modified", 1), ("GLOSSARY.md", "modified", 2), ("README.md", "modified", 0)]
+        self.assertEqual(review_fn(self, "kind_misfits")("docs-only", files), ["CLAUDE.md", "GLOSSARY.md", "hooks/y.txt", "lint/x.py"])
 
     def test_a_clean_diff_and_an_empty_one_name_nothing(self):
         kind_misfits = review_fn(self, "kind_misfits")
@@ -28452,9 +28426,9 @@ class ReviewKindEnv(ReviewEnv):
         self.assertIn(holds, err)
 
 class ReviewDocsOnlyDiff(ReviewKindEnv):
-    """`--kind docs-only` prints the record only when every changed path is a doc: a .md under docs/, or a .md at the root, matched without
-    regard to letter case and never stripped (decision docs-only-prs-skip-review). Any other path, a rule, skill or agent file included, refuses
-    the record and is named, whatever folder it is in. The refusal is the one check: no guard path list is read."""
+    """`--kind docs-only` prints the record only when every changed path is a doc: a .md under docs/, or the root README.md, matched without
+    regard to letter case and never stripped (decision docs-only-prs-skip-review). Any other path, a rule, skill or agent file and any other root
+    .md included, refuses the record and is named, whatever folder it is in. The refusal is the one check: no guard path list is read."""
 
     def run_docs(self, *paths):
         """-> (rc, stdout, stderr) of a docs-only record for pull request 7 whose changed paths are `paths`, each modified with no added line."""
@@ -28474,11 +28448,13 @@ class ReviewDocsOnlyDiff(ReviewKindEnv):
         self.assertEqual(rc, 0, out + err)
         self.assertEqual(parse_text(self, posted_body(self, out))["kind"], "docs-only", "the printed record is not docs-only")
 
-    def test_a_root_markdown_file_is_a_doc_and_prints_the_docs_only_record(self):
-        # A .md at the root is a doc (the root README.md is one case of it). CLAUDE.md is named by no refusal here.
-        self.assert_docs_printed(*self.run_docs("docs/a.md", "CLAUDE.md"))
-        rc, out, err = self.run_docs("GLOSSARY.md")
-        self.assert_docs_printed(rc, out, err)
+    def test_a_root_markdown_file_other_than_the_readme_refuses_the_docs_only_record(self):
+        # The one root .md that is a doc is README.md (merge.is_doc). CLAUDE.md, a rules file, and GLOSSARY.md are non-docs, so each is named.
+        for root in ("CLAUDE.md", "GLOSSARY.md"):
+            with self.subTest(path=root):
+                rc, out, err = self.run_docs("docs/a.md", root)
+                self.assert_docs_refused(rc, out, err, root)
+                self.assertNotIn("docs/a.md", err, "the refusal names a doc, which is no offending path")
 
     def test_a_rule_file_under_a_folder_refuses_the_docs_only_record(self):
         self.assert_docs_refused(*self.run_docs(".claude/CLAUDE.md"), ".claude/CLAUDE.md")
@@ -29538,122 +29514,91 @@ PROSE_CAP = 2
 
 
 class ReviewFixSonnet(ReviewEnv):
-    """Every fix check runs on Sonnet, whatever the change's Guard or check value (owner item 444 a). That widens
-    owner item 351 a, which covered a change with Guard or check yes only. A fix check on another model, such as
-    Haiku, reads open on every record, and `--review-record` refuses to write one (exit 2) with a remedy that names sonnet. A Sonnet fix
-    check, whatever its letter case, reads as it always has. Records are built with record_text() and read with record_verdict(); the write
-    path runs through merge.main, so each case reaches the rule in the real code."""
+    """Every fix check runs on Sonnet, on every change (owner item 444 a). A fix check on another model, such as Haiku, reads open
+    on every record, and `--review-record` refuses to write one (exit 2) with a remedy that names sonnet. A Sonnet fix check, whatever its
+    letter case, reads as it always has. Records are built with record_text() and read with record_verdict(); the write path runs through
+    merge.main, so each case reaches the rule in the real code."""
 
     OTHER_MODEL = "haiku"  # a fix check model that is not merge.REVIEW_FIX_GUARD_MODEL, so it is refused on every record
     LOOKALIKE_MODEL = "claude-sonnet-5-5"  # contains the sonnet name, so a substring match passes it and only the exact compare refuses it
-    REFUSED_MODELS = (OTHER_MODEL, LOOKALIKE_MODEL)  # each is refused on every record, guard yes and no alike
+    REFUSED_MODELS = (OTHER_MODEL, LOOKALIKE_MODEL)  # each is refused on every record
     MODEL_REFUSAL = f"must run on {merge.REVIEW_FIX_GUARD_MODEL}"  # the phrase review_state gives as the why of a model refusal
+    ROUND_SETS = (("Round 1: reviewer, sonnet, FAIL",), ("Round 1: reviewer, sonnet, FAIL", "Round 2: reviewer, sonnet, FAIL"),
+                  REVIEW_PASS, REVIEW_FAILED_THREE)  # the record shapes a fix check can follow, each with net value not owed
 
-    def guard_yes_verdict(self, rounds, fix_model, net="not owed"):
-        return record_verdict(self, record_text(rounds=rounds, guard="yes", net=net, fix=(fix_verifier_line(model=fix_model),)))
+    def fix_verdict(self, rounds, fix_model, net="not owed"):
+        return record_verdict(self, record_text(rounds=rounds, net=net, fix=(fix_verifier_line(model=fix_model),)))
 
-    def guard_flags(self, fix_model, guard="yes"):
-        """The review flags for a normal change with `guard`, a failed first review, and a fix check PASS on `fix_model` from the earlier head."""
-        return ("--kind", "normal", "--guard", guard, "--round", "1:reviewer:sonnet:FAIL", "--head", self.head(),
+    def review_flags(self, fix_model):
+        """The review flags for a normal change with a failed first review, and a fix check PASS on `fix_model` from the earlier head."""
+        return ("--round", "1:reviewer:sonnet:FAIL", "--head", self.head(),
                 "--fix-check", f"{REVIEW_OLD_HEAD}:reviewer:{fix_model}:PASS")
 
     def earlier_host(self):
         """ReviewFixFlag's shared step: the live head, with one earlier record that reviewed the fix base and has no fix line."""
         return ReviewFixFlag.earlier_host(self)
 
-    def test_a_fix_pass_on_another_model_on_a_guard_change_reads_open_not_done(self):
-        # The model refusal is asserted in the why, not only the open state. Without the model rule, a guard-yes change with this PASS reads done,
+    def test_a_fix_pass_on_another_model_reads_open_not_done(self):
+        # The model refusal is asserted in the why, not only the open state. Without the model rule, this PASS reads done,
         # so the state also catches the rule being deleted.
         for model in self.REFUSED_MODELS:
-            for rounds in (("Round 1: reviewer, sonnet, FAIL",), ("Round 1: reviewer, sonnet, FAIL", "Round 2: reviewer, sonnet, FAIL")):
+            for rounds in self.ROUND_SETS:
                 with self.subTest(model=model, rounds=rounds):
-                    state, why = self.guard_yes_verdict(rounds, model)
-                    self.assertEqual(state, "open", f"a {model} fix check PASS on a guard or check change must not read done: {why!r}")
-                    self.assertIn(self.MODEL_REFUSAL, why, f"a {model} fix check PASS on a guard or check change is not refused on its model: {why!r}")
+                    state, why = self.fix_verdict(rounds, model)
+                    self.assertEqual(state, "open", f"a {model} fix check PASS must not read done: {why!r}")
+                    self.assertIn(self.MODEL_REFUSAL, why, f"a {model} fix check PASS is not refused on its model: {why!r}")
 
-    def test_a_sonnet_fix_pass_on_a_guard_change_is_not_refused_by_the_model_rule(self):
+    def test_a_sonnet_fix_pass_is_not_refused_by_the_model_rule(self):
         # Pins the model part only, so the state is not asserted here. The haiku verdict is the control: it must carry the model refusal,
         # or the sonnet check proves nothing.
-        for rounds in (("Round 1: reviewer, sonnet, FAIL",), ("Round 1: reviewer, sonnet, FAIL", "Round 2: reviewer, sonnet, FAIL")):
+        for rounds in self.ROUND_SETS:
             with self.subTest(rounds=rounds):
-                _, haiku_why = self.guard_yes_verdict(rounds, self.OTHER_MODEL)
+                _, haiku_why = self.fix_verdict(rounds, self.OTHER_MODEL)
                 self.assertIn(self.MODEL_REFUSAL, haiku_why, "the haiku control lost the model refusal, so this case proves nothing:\n" + haiku_why)
-                _, why = self.guard_yes_verdict(rounds, merge.REVIEW_FIX_GUARD_MODEL)
-                self.assertNotIn(self.MODEL_REFUSAL, why, f"a sonnet fix check on a guard or check change gets the model refusal: {why!r}")
+                _, why = self.fix_verdict(rounds, merge.REVIEW_FIX_GUARD_MODEL)
+                self.assertNotIn(self.MODEL_REFUSAL, why, f"a sonnet fix check gets the model refusal: {why!r}")
 
-    def test_a_fix_pass_on_another_model_on_a_change_with_no_guard_reads_open_not_done(self):
-        # owner item 444 a: Guard or check no owes the same sonnet fix check as yes, so another model's PASS reads open after each round
-        for model in self.REFUSED_MODELS:
-            for rounds in (("Round 1: reviewer, sonnet, FAIL",), REVIEW_PASS, REVIEW_FAILED_THREE):
-                with self.subTest(model=model, rounds=rounds):
-                    state, why = record_verdict(self, record_text(rounds=rounds, guard="no", fix=(fix_verifier_line(model=model),)))
-                    self.assertEqual(state, "open", f"a {model} fix check PASS on a change with no guard or check must not read done: {why!r}")
-                    self.assertIn(self.MODEL_REFUSAL, why, f"a {model} fix check PASS on a change with no guard or check is not refused on its model: {why!r}")
-
-    def test_a_sonnet_fix_pass_on_a_change_with_no_guard_still_reads_done(self):
+    def test_a_sonnet_fix_pass_reads_done(self):
         # control: the same record on Sonnet reads done, so the open state above comes from the model and not the record
-        state, why = record_verdict(self, record_text(rounds=("Round 1: reviewer, sonnet, FAIL",), guard="no",
-                                                      fix=(fix_verifier_line(model=merge.REVIEW_FIX_GUARD_MODEL),)))
-        self.assertEqual(state, "done", f"a Sonnet fix check PASS on a change with no guard or check must read done: {why!r}")
+        state, why = self.fix_verdict(("Round 1: reviewer, sonnet, FAIL",), merge.REVIEW_FIX_GUARD_MODEL)
+        self.assertEqual(state, "done", f"a Sonnet fix check PASS must read done: {why!r}")
 
     def remedy_names_sonnet(self, model, text):
         # The refused model's own name holds "sonnet", so it is taken out before the check: only the remedy can satisfy it.
         return merge.REVIEW_FIX_GUARD_MODEL in text.replace(model, "")
 
-    def test_a_fix_check_on_another_model_on_a_guard_change_is_refused_and_names_sonnet(self):
+    def test_a_fix_check_on_another_model_is_refused_and_names_sonnet(self):
         for model in self.REFUSED_MODELS:
             with self.subTest(model=model):
-                rc, out, err = self.run_args("7", "--review-record", *self.guard_flags(model), host=self.earlier_host())
-                self.assertEqual(rc, 2, f"a {model} fix check on a guard or check change was written, not refused:\n" + out + err)
+                rc, out, err = self.run_args("7", "--review-record", *self.review_flags(model), host=self.earlier_host())
+                self.assertEqual(rc, 2, f"a {model} fix check was written, not refused:\n" + out + err)
                 self.assertNotIn("Traceback", err)
                 self.assertNotIn(REVIEW_MARKER, out, f"a refused {model} fix check still printed a record")
                 self.assertTrue(self.remedy_names_sonnet(model, out + err), "the refusal does not name sonnet as the model to use:\n" + out + err)
 
-    def test_a_sonnet_fix_check_on_a_guard_change_prints_the_record(self):
+    def test_a_sonnet_fix_check_prints_the_record(self):
         # control: the same flags on Sonnet are written, with the fix line the record reads back
-        rc, out, err = self.run_args("7", "--review-record", *self.guard_flags(merge.REVIEW_FIX_GUARD_MODEL), host=self.earlier_host())
-        self.assertEqual(rc, 0, "a Sonnet fix check on a guard or check change was refused:\n" + out + err)
-        self.assertIn(fix_verifier_line(model=merge.REVIEW_FIX_GUARD_MODEL), posted_body(self, out).splitlines())
-
-    def test_a_fix_check_on_another_model_on_a_change_with_no_guard_is_refused_and_names_sonnet(self):
-        # owner item 444 a: the refusal does not turn on Guard or check, so the same flags with guard no are refused too
-        for model in self.REFUSED_MODELS:
-            with self.subTest(model=model):
-                rc, out, err = self.run_args("7", "--review-record", *self.guard_flags(model, guard="no"), host=self.earlier_host())
-                self.assertEqual(rc, 2, f"a {model} fix check on a change with no guard or check was written, not refused:\n" + out + err)
-                self.assertNotIn(REVIEW_MARKER, out, f"a refused {model} fix check still printed a record")
-                self.assertNotIn("Traceback", err)
-                self.assertTrue(self.remedy_names_sonnet(model, out + err), "the refusal does not name sonnet as the model to use:\n" + out + err)
-
-    def test_a_sonnet_fix_check_on_a_change_with_no_guard_prints_the_record(self):
-        # control: the same flags on Sonnet are written on Guard or check no, with the fix line the record reads back
-        rc, out, err = self.run_args("7", "--review-record", *self.guard_flags(merge.REVIEW_FIX_GUARD_MODEL, guard="no"), host=self.earlier_host())
-        self.assertEqual(rc, 0, "a Sonnet fix check on a change with no guard or check was refused:\n" + out + err)
+        rc, out, err = self.run_args("7", "--review-record", *self.review_flags(merge.REVIEW_FIX_GUARD_MODEL), host=self.earlier_host())
+        self.assertEqual(rc, 0, "a Sonnet fix check was refused:\n" + out + err)
         self.assertIn(fix_verifier_line(model=merge.REVIEW_FIX_GUARD_MODEL), posted_body(self, out).splitlines())
 
     # The model in the spelling a person may type. Built from the constant, so the cases follow the model name when it changes.
     MIXED_CASE_MODEL = merge.REVIEW_FIX_GUARD_MODEL.capitalize()
 
-    def test_a_mixed_case_sonnet_fix_pass_on_a_guard_change_reads_like_lowercase(self):
-        # Pins letter case only. The state is not asserted: owner item 402 a owes a third review on a guard or check change.
+    def test_a_mixed_case_sonnet_fix_pass_reads_like_lowercase(self):
+        # Pins letter case only. The state is not asserted: owner item 402 a owes a third review on a change.
         rounds = ("Round 1: reviewer, sonnet, FAIL",)
-        lower = self.guard_yes_verdict(rounds, merge.REVIEW_FIX_GUARD_MODEL)  # control: the lowercase model is not refused
+        lower = self.fix_verdict(rounds, merge.REVIEW_FIX_GUARD_MODEL)  # control: the lowercase model is not refused
         self.assertNotIn(self.MODEL_REFUSAL, lower[1], f"the lowercase control is refused on the model, so the case proves nothing: {lower[1]!r}")
-        mixed = self.guard_yes_verdict(rounds, self.MIXED_CASE_MODEL)
-        self.assertEqual(mixed, lower, f"a {self.MIXED_CASE_MODEL} fix check PASS on a guard or check change reads differently from lowercase")
+        mixed = self.fix_verdict(rounds, self.MIXED_CASE_MODEL)
+        self.assertEqual(mixed, lower, f"a {self.MIXED_CASE_MODEL} fix check PASS reads differently from lowercase")
 
-    def test_a_mixed_case_sonnet_fix_check_on_a_guard_change_is_accepted_and_printed(self):
-        rc, out, err = self.run_args("7", "--review-record", *self.guard_flags(self.MIXED_CASE_MODEL), host=self.earlier_host())
-        self.assertEqual(rc, 0, f"--review-record refused a {self.MIXED_CASE_MODEL} fix check on a guard or check change:\n" + out + err)
-        self.assertIn(fix_verifier_line(model=self.MIXED_CASE_MODEL), posted_body(self, out).splitlines())
-
-    def test_a_mixed_case_sonnet_fix_check_on_a_change_with_no_guard_reads_done_and_is_printed(self):
-        # control: the letter-case match holds on Guard or check no too, as it does on yes
-        state, why = record_verdict(self, record_text(rounds=("Round 1: reviewer, sonnet, FAIL",), guard="no",
-                                                      fix=(fix_verifier_line(model=self.MIXED_CASE_MODEL),)))
-        self.assertEqual(state, "done", f"a {self.MIXED_CASE_MODEL} fix check PASS on a change with no guard or check must read done: {why!r}")
-        rc, out, err = self.run_args("7", "--review-record", *self.guard_flags(self.MIXED_CASE_MODEL, guard="no"), host=self.earlier_host())
-        self.assertEqual(rc, 0, f"--review-record refused a {self.MIXED_CASE_MODEL} fix check on a change with no guard or check:\n" + out + err)
+    def test_a_mixed_case_sonnet_fix_check_is_accepted_and_printed(self):
+        # control: the letter-case match reads done as the lowercase model does, and the record is printed
+        state, why = self.fix_verdict(("Round 1: reviewer, sonnet, FAIL",), self.MIXED_CASE_MODEL)
+        self.assertEqual(state, "done", f"a {self.MIXED_CASE_MODEL} fix check PASS must read done: {why!r}")
+        rc, out, err = self.run_args("7", "--review-record", *self.review_flags(self.MIXED_CASE_MODEL), host=self.earlier_host())
+        self.assertEqual(rc, 0, f"--review-record refused a {self.MIXED_CASE_MODEL} fix check:\n" + out + err)
         self.assertIn(fix_verifier_line(model=self.MIXED_CASE_MODEL), posted_body(self, out).splitlines())
 
 class JudgeStub:
@@ -32867,7 +32812,7 @@ class TouchesRead(Env):
                      ("--touches", "--file", TOUCH_GUARD, "--confirm"),
                      ("--touches", "--file", TOUCH_GUARD, "--unlock"),
                      ("--touches", "--file", TOUCH_GUARD, "--role", "coordinator"),
-                     ("7", "--touches", "--file", TOUCH_GUARD, "--review-record", "--head", REVIEW_HEAD, "--kind", "normal", "--guard", "no"),
+                     ("7", "--touches", "--file", TOUCH_GUARD, "--review-record", "--head", REVIEW_HEAD),
                      ("7", "--touches", "--file", TOUCH_GUARD, "--lane-lint"),
                      ("--touches", "--file", TOUCH_GUARD, "--idle-lanes")):
             with self.subTest(argv=argv):
