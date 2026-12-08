@@ -805,6 +805,16 @@ class Env(unittest.TestCase):
         put(hook, f"#!/bin/sh\necho '{text}' >&2\nexit 1\n")
         os.chmod(hook, 0o755)
 
+    def refuse_merge_commits(self):
+        """git's pre-merge-commit hook in the clone the run merges in, which every worktree of it shares: it refuses after git has made a merge
+        commit, so the merge fails on a read that was clean. -> the log path the hook writes to: one line per file it finds with conflict markers
+        in the tree it merged. The shell creates the log on its redirect, so the file exists once a merge reached its commit."""
+        log = os.path.join(self.t, "merge-markers.log").replace("\\", "/")  # a forward-slash path reads the same in the hook's shell
+        put_lf(os.path.join(self.co, ".git", "hooks", "pre-merge-commit"),
+               f"#!/bin/sh\ngrep -rl '^<<<<<<< ' . >> \"{log}\" 2>/dev/null\necho 'refused by the test' >&2\nexit 1\n")
+        os.chmod(os.path.join(self.co, ".git", "hooks", "pre-merge-commit"), 0o755)
+        return log
+
 class Flow(Env):
     def test_preview_presses_nothing(self):
         before = self.refs()
@@ -12779,6 +12789,26 @@ class RecordsRebuild(RecordsEnv):
         rc, out = self.run_merge_once("7", "--confirm")
         self.assertEqual(rc, 0, "under none a base that gained a record did not merge in one confirm:\n" + out)
         self.assert_healed_merge(out, main_tip, before)
+
+    def test_under_none_a_base_that_gained_a_record_whose_merge_a_hook_refuses_stops_and_pushes_nothing(self):  # control: green on the old code
+        _, before = self.main_gains_a_record_under_none()
+        markers = self.refuse_merge_commits()  # the heal's merge: git makes it clean, then the hook refuses the merge commit
+        real, calls = merge.git, []
+
+        def recording(cwd, *a, **k):
+            calls.append(a)
+            return real(cwd, *a, **k)
+        with unittest.mock.patch.object(merge, "git", recording):
+            rc, out = self.run_merge_once("7", "--confirm")
+        self.assertEqual(rc, 1, "a heal whose merge a hook refused did not stop the confirm:\n" + out)
+        self.assertIn("failed, so nothing was pushed", out, "the stop does not name the failed merge:\n" + out)
+        self.assertEqual(self.head(), before, "a heal whose merge was refused moved the head:\n" + out)
+        self.assertFalse(getattr(self.host, "merged", False), "a confirm whose heal was refused merged the pull request:\n" + out)
+        self.assertTrue(any("--abort" in a for a in calls), "the refused merge was not aborted:\n" + out)
+        self.assertTrue(os.path.exists(markers), "setup: the merge never reached its commit, so the pre-merge-commit hook did not run:\n" + out)
+        with open(markers, encoding="utf-8") as f:  # the hook's shell creates the file on its redirect: a file with no lines is no marker
+            marked = f.read()
+        self.assertEqual(marked, "", "the merged tree holds conflict markers, so the refusal is not the hook's:\n" + marked)
 
     def test_under_none_a_stale_own_page_and_a_base_that_gained_a_record_heal_in_one_confirm(self):
         # Both heals at once: the head's own page is stale, and main gained a record. The refusal for the own page must not stand in the way.
@@ -32618,7 +32648,7 @@ class DraftReady(CloudSession):
         self.assertEqual(self.host.readies, [101], "the draft was not marked ready once:\n" + text)
         self.assertEqual(rc, 0, text)
 
-    def test_a_draft_that_lacks_the_tip_keeps_the_head_when_main_moves_on_other_files(self):  # control: green on the old code
+    def test_a_draft_that_lacks_the_tip_keeps_the_head_when_main_moves_on_other_files(self):
         old = self.lane(101, page=True, debt=True)
         self.main_moves()  # main gains elsewhere.txt, a file the pull request does not touch
         tip = self.rev("origin/main")
@@ -32773,8 +32803,8 @@ class DraftReady(CloudSession):
         self.assertEqual(self.host.readies, [])
 
     def test_a_refused_push_of_the_records_page_leaves_the_draft_unmarked(self):  # control: green on the old code
-        old = self.shared_lane(101, debt=True)
-        self.main_shares_a_file()  # the head is kept, and its stale page is the one push the run makes
+        old = self.lane(101, debt=True)
+        self.main_moves()  # main moves on; the head is kept, and its stale page is the one push the run makes
         self.refuse_pushes()  # every push to origin is refused from here on
         self.host.batch_pulls[101]["draft"] = True
         rc, text = self.ready_run()
@@ -32785,8 +32815,8 @@ class DraftReady(CloudSession):
         self.assertTrue(self.host.batch_pulls[101]["draft"], "a draft whose push was refused went ready:\n" + text)
 
     def test_a_merge_that_cannot_be_read_stops_and_pushes_nothing(self):  # control: green on the old code
-        old = self.shared_lane(101)
-        self.main_shares_a_file()
+        old = self.lane(101)
+        self.main_moves()
         self.merge_tree_faults((128, "fatal: simulated merge-tree failure"))  # every merge-tree call of the run exits 128
         self.host.batch_pulls[101]["draft"] = True
         rc, text = self.ready_run()
@@ -32837,8 +32867,8 @@ class DraftReady(CloudSession):
     # main is kept. The turned-draft case is green on the current code and red under its named mutant.
 
     def test_a_pull_request_that_turns_draft_after_its_preview_read_pushes_no_merge_of_main(self):  # mutant: merge_main=True on the turned-draft call
-        old = self.shared_lane(101, page=True, debt=True)
-        self.main_shares_a_file()  # a clean merge, which the mutant would push as a merge of main
+        old = self.lane(101, page=True, debt=True)
+        self.main_moves()  # main moves on, and the merge with the tip is clean: the confirm's preview says the green run stands
         self.host.batch_pulls[101]["draft"] = False  # ready at the preview read, a draft from the read after the lock on
         real, reads = self.host.pr, []
 
@@ -32854,6 +32884,7 @@ class DraftReady(CloudSession):
         self.assertEqual(self.lane_pushes(), [], "a confirm of a pull request that turned draft pushed to the lane:\n" + text)
         self.assertEqual(rc, 0, text)
         self.assertIn("is current. Nothing was pushed.", text)
+        self.assertIn("The green run stands.", text, "the confirm's draft step did not print its own preview line, so it ran with the --ready flag:\n" + text)
 
     def test_a_head_that_is_an_ancestor_of_main_is_kept_not_fast_forwarded(self):
         old = self.lane(101, page=True, debt=True)
