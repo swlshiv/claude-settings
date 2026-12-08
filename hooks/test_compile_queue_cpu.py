@@ -676,6 +676,7 @@ class OverrideLiftTest(CpuWaitHarness):
 
     def test_an_empty_marker_from_an_older_grant_still_claims_that_grant(self):
         import override
+        self.wait_run(lambda s: 5.1, cap=2)  # a wait writes its `wait` row before the owner types: the grant binds to that row
         result = override.grant(SESSION, "override load-brake", SYNTH_AT, defer=False)
         self.assert_scoped_once([{"result": result, "file": self.grant_file()}], "override load-brake, the older grant")
         with open(self.grant_path(), "rb") as handle:
