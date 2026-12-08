@@ -20,7 +20,7 @@ agent-worktree-refused	note	unsure	Could not find the step 'agent-worktree-add-i
 agents-html-comments-unmeasured	note	keep	git grep on main for HTML comment handling in agents/*.md finds no measurement record; only docs/notes/agents-html-comments-unmeas
 agents-stall-mid-call	note	keep	Guard bcbf2541e8 is now on main (age rule, stall-watch.md:198), so 'not merged' is stale; but stall-watch.md:240 says an agent stu
 alarm-window-shorter-in-flight	note	keep	actions/ci-alarm/alarm.sh line 16-18 fetches in-flight runs with no --status and --limit 100, as the note says.
-all-jobs-red-nightly-skip	note	delete-obsolete	reviewed ok by an independent reviewer; checks.yml scope if has !cancelled() and nightly-skip skip != true; fix a is in place
+all-jobs-red-nightly-skip	note	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 all-jobs-rules-red-on-main	note	keep	delete proposed and rechecked, but not reviewed: held
 anchor-cut-keeps-first-words	note	keep	lint/stale_cites.py anchor_sentences keeps words[:budget]; lint/test_stale_cites.py ~4266-4282 checks word count only, fixture rep
 anchor-map-get-in-silent	note	keep	lint/stale_cites.py:1660 AnchorMap raises Unknown only via __missing__; docstring says in and .get behave as dict. Latent, as note
@@ -112,13 +112,13 @@ brief-header-names-unpinned	note	keep	hooks/test_shared_names.py:597 comment sti
 brief-marker-sentence-dropped	note	keep	skills/project-ops/templates/brief.md l56 says only 'first line holds a marker alone'; hooks/shared_names.py BRIEF_MARKERS line-st
 brief-merge-route-test-author	note	keep	skills/project-ops/templates/brief.md line 20 only says read merge-practices; no line saying a test+product conflict merge goes to
 brief-names-every-reader	note	keep	skills/project-ops/templates/brief.md has no line naming every reader test file in the done check; grep for 'reads the changed' on
-brief-path-one-home	note	delete-obsolete	reviewed ok by an independent reviewer; brief_path_of absent in repo; guard_merge, guard_kill, stall_watch use own_session.agent_transcript_path
+brief-path-one-home	note	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 brief-pin-cherry-picks-word	note	keep	docs/notes/brief-pin-cherry-picks-word.md on main; no pin or fix found in hooks/lint by grep for cherry-picks; builder-refuse test
 brief-pin-test-change-sentence	note	keep	Haiku proposed delete; skeptic or recheck did not confirm. no sentence about the builder reporting a test change exists in skills/
 brief-quotes-ruling-text	note	keep	Proposed check (brief citing ruling id quotes store text) not found in hooks/guard.py or lint; note file docs/notes/brief-quotes-r
 brief-report-cap-fragment	note	keep	main skills/project-ops/templates/brief.md:49-50 still reads 'Succinct, big rocks{{cap}}:'; the five brief-*.md role templates car
 brief-ruling-has-source	note	keep	origin/roadmap-guards-degen and archive/roadmap-guards-degen branches still exist; docs/notes/brief-ruling-has-source.md, lane-def
-brief-scope-glob-stem	note	delete-obsolete	reviewed ok by an independent reviewer; git grep brief-scope/brief_scope outside docs/notes on main: no hit. The check the note wants to fix does not exist, so the point 
+brief-scope-glob-stem	note	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 brief-scope-no-mutant	note	keep	delete proposed and rechecked, but not reviewed: held
 browser-spawn-reader-limits	note	keep	hooks/guard_browser.py:158 _statement_end loop has no length cap; render-browser-no-keychain.md:41 still says chromedriver/Edge/al
 buckets-read-checkout-caps	note	keep	merge/merge.py cap_minutes (2023-2027) reads job caps from the checkout's workflow files; Host.buckets (2031) uses it; base_job_ca
@@ -162,7 +162,7 @@ cd-oldpwd-pwd-assigned	note	keep	hooks/guard_core.py _walk_dirs/_track_variables
 cdvar-command-text-redundant	note	unsure	_command_text still at hooks/guard_core.py:1647, called by _read_cd_variable. Redundancy needs a mutant run; not run, so unmeasure
 cdvar-glob-cd-stays	note	keep	hooks/guard_core.py dir_before_segment/_walk_dirs: no glob expansion anywhere in the cd walk; a nonexistent cd target stays under 
 cdvar-stale-847-reason	note	keep	hooks/test_dir_before_segment.py:97 still skips citing step 847; whether 847 landed unmeasured
-cdvar-track-variables-perf	note	delete-obsolete	reviewed ok by an independent reviewer; hooks/guard_core.py _variable_text returns early when no dollar sign, and passes only names used in the text to the resolver; docs
+cdvar-track-variables-perf	note	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 chain-glossary-unread-row	note	keep	GLOSSARY.md has no review-chain entry on main
 chain-with-and-not-semicolon	note	keep	hooks/guard_stream.py CHECK_FLAGS only covers pipes; no guard refuses ';' after --review-record. Advice note, seen x1 on 2026-11-2
 check-allow-empty-silent	note	keep	export_page.py:1218 only validates names; no refusal of --allow-empty with --check
@@ -196,7 +196,7 @@ ci-job-selector-limit-env-nits	note	keep	Checked on main; claim still holds or u
 ci-linux-safety-holes-r62-part3	note	unsure	docs/plans/restart-plan.md on main has no R62 or safety-hole text; cited commit 352e35f1 is not on main, so the plan claim could n
 ci-linux-windows-r63-open	note	keep	docs/decisions/test-strategy-reset.md on main still has no 'Linux and macOS' text, so R63 is still not on main; 3004 and combine-c
 ci-mac-reopened-3005	note	keep	checks.yml:2542 job checks-macos (runs-on macos-latest) still runs lint/check_unknown_reads_contract.py, so the unknown-reads lint
-ci-mac-safety-holes-r62-part3	note	delete-dup	reviewed ok by an independent reviewer; keeper ci-linux-safety-holes-r62-part3 covers 0.9 of its terms
+ci-mac-safety-holes-r62-part3	note	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 ci-monitor-fixture-closed	note	keep	hooks/test_local_time.py:1833-1835 ci-monitor fixture is a bare tag, docstring says a real frame has no closing tag; closed-frame 
 ci-scope-comment-omits-lease	note	keep	main .github/scripts/ci-scope.sh:177 lists guard_merge imports, no lease.py; hooks/guard_merge.py:3021 lazy 'import lease' in _lea
 ci-scope-comment-only-stderr	note	keep	main .github/scripts/ci-scope.sh:334 still runs lint/comment_only.py with 2>/dev/null in the delta_ok block; no reason reaches the
@@ -228,7 +228,7 @@ claude-name-refusal-untested	note	keep	hooks/test_reply_judge.py:2397 started_on
 claude-name-set-two-copies	note	keep	test_call_judge.py:264 and test_sendmessage_state.py:109 still hold the copy
 close-comment-done-check	note	keep	No close-comment done check or 12 h cutoff in merge/, hooks/, lint/ on main (grep); the step lives only on origin/roadmap. docs/no
 closed-2771-not-in-ledger	note	unsure	Cannot confirm #2771's commits reached main: no gh/REST allowed and git log origin/main --grep for #3248 and #2771 found nothing. 
-closed-by-notice-scans-result	note	delete-obsolete	reviewed ok by an independent reviewer; hooks/stall_watch.py says_waiting reads only notice_summary; closed_by_notice and waiting_ids use it. Tests A19/A19a in hooks/test
+closed-by-notice-scans-result	note	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 closed-note-ledger-clause-all	note	keep	feedback_guard.py:728-731 _closed_reason always adds the ledger sentence
 closes-debt-folder-renames	note	keep	lint/check_debt_retire.py closes() counts R with debt(new) and new != old as closed; SKIP only in judge_close. merge/merge.py clos
 cloud-allow-literal-hat-names	note	keep	merge/cloud_allow.json lists the hat names as literals; hooks/lease.py:63-64 still define BATCH_HAT, STANDING_HATS; merge/test_mer
@@ -311,7 +311,7 @@ dead-wait-repoints-11-58	note	keep	recheck kept: Step wait re-points live on a r
 dead-wait-row-misses-forms	note	keep	build.py:1698 WAIT_ON_PULL regex still needs phrase then #N
 debate-model-levels-critic	note	keep	docs/plans/debate-model-tiers.md:5 still says Critic:; check is lint/check_plan_refuter.py reading Refuter:
 debt-branch-pointer	note	keep	docs/debts/agent-reports-with-live-watcher.md still names branch stop-blocks-live-tasks; only archive/ copy on origin
-debt-retire-names-green-suite	note	delete-obsolete	reviewed ok by an independent reviewer; docs/debts has no pre-slot-reach-map-in-prose; merge-only-no-class-units.md Retire says the test is not yet written, so it names n
+debt-retire-names-green-suite	note	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 debt-retire-selector-not-small	note	keep	.github/scripts/touched-tests.py has no docs/debts or check_debt_retire handling (grep empty); candidates() at 569 unchanged in ki
 decision-watch-merge-tools-copy	note	keep	hooks/decision_watch.py:1007 still own MERGE_TOOLS; guard_merge.py:127 has another
 default-branch-export-page-id	note	keep	hooks/feedback_guard.py export_check passes waiting[0]['id'] if waiting else '' to _cleared; layout.artifacts reads extras only, s
@@ -348,7 +348,7 @@ done-models-peer-only-skip	note	keep	Not shown fixed on origin/main; still true 
 draft-batch-macos-jobs-claim	note	keep	Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions).
 draft-checks-name-copied	note	keep	Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions).
 draft-cut-same-second-untested	note	keep	Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions).
-draft-merge-voids-lane-lint	note	delete-obsolete	reviewed ok by an independent reviewer; merge/merge.py claim_only sets kinds = kinds or [] and carries generated page-only commits before the kinds test; the note itself 
+draft-merge-voids-lane-lint	note	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 draft-pr-gh-api-limits	note	keep	Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions).
 draft-select-non-dict-raises	note	keep	Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions).
 draft-skip-failed-run-untested	note	keep	Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions).
@@ -453,10 +453,10 @@ fix-verifier-after-main-merge	note	keep	merge/merge.py ~9936-9960: after a PASS 
 fix-verifier-brief-merge-base	note	unsure	agents/reviewer.md:80 says a fix check reads git diff <reviewed-head>..<head>, not a merge base; no 'merge base' text on main for 
 fix-verifier-cites-unpinned	note	keep	dup cover 0.83 under 0.9 vs doc-cites-of-literal-unpinned
 fix-verifier-docs-pick-b	note	keep	merge/merge.py ~9934-9939: a fix after a FAIL Fix check line is refused, matching the standing no-change default the note records.
-fix-verifier-draft-2903	note	delete-obsolete	reviewed ok by an independent reviewer; merge.py L9914 and L9922 allow --fix-check without --round; pr-review-record.md says round 4 runs round 3 rules unchanged (item 62
+fix-verifier-draft-2903	note	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 fix-verifier-fail-no-record-form	note	keep	hold-unsafe-after-round-3.md:"FAIL ... starts a new lane at round 1"; merge/merge.py restart_remedies (7788) offers only last reso
-fix-verifier-remedy-text-lane	note	delete-obsolete	reviewed ok by an independent reviewer; No only way out text in merge/ or docs/decisions on main; step docs-only-record-after-round exists on origin/roadmap; round number
-fix-verifier-round-split	note	delete-obsolete	reviewed ok by an independent reviewer; merge.py has --round, --fix-check, --grant; pr-review-record.md has the Grant line; split-scope snapshot, nothing open
+fix-verifier-remedy-text-lane	note	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
+fix-verifier-round-split	note	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 fix-verifier-round2-debts	note	keep	(a) fixed: merge.py:7803 now says 'last resort'. (b),(c) unverified as fixed: merge.py:9908 refuses a lower top round without --fi
 fixed-limits-census-count	note	unsure	hooks/limits.json now holds only outsider limits; the 63-count census and page item 554 are not on main, so I could not check the 
 fixed-number-accumulator-starts	note	keep	lint/find_time_pinned.py fixed-number scan lists `lines` etc. literals; time-pinned-ok clears. Cited line numbers drifted (combine
@@ -564,7 +564,7 @@ guardset-doc-names-one-job	note	keep	lint/check_guardset_lists.py:17 and test_ch
 guardset-lists-crlf-fail-all	note	keep	main .gitattributes still forces LF only for bin/, githooks/, *.sh, impeccable; no global eol rule yet.
 guardset9-dead-route-rows-copy	note	keep	hooks/guard-set.txt:38 route_rows.json and test_install_src.sh:4994 sidecar pair still present.
 haiku-round1-cull-branches	note	keep	obsolete claim with under 2 parts checked, or Until later
-haiku-round1-merge-skip-lint	note	delete-obsolete	reviewed ok by an independent reviewer; agent-model-cap.md l103 haiku round 1 incl guard changes; merge.py l9799 only warns below row model; test_merge.py l20860 accepts 
+haiku-round1-merge-skip-lint	note	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 hand-edited-records-page-carries	note	keep	merge/merge.py ~2612 comment: head_under_claims and proven_head carry a page commit by shape; three control tests still exist in m
 hand-made-worktree-sighting-2	note	unsure	hooks/guard_checkout.py _own_red_run allows an agent-<id>- folder under .claude/worktrees; could not tell if the note's refused fu
 handback-blocked-bypass-mode	note	unsure	Harness gate (Claude Code), not in repo: no classifierOnly in hooks/docs on main beyond docs/notes/handback-*.md. Cannot check if 
@@ -592,7 +592,7 @@ hang-wrap-bare-exit-124	note	keep	lint/test_lane_touched_fetch.py:1203-1217 pins
 hang-wrap-empty-skip-unpinned	note	keep	lane-touched-tests.yml:172 fails on empty skip; lint/test_lane_touched_fetch.py sets skip only to 'zzskip' or real value (:267, :1
 harness-copies-lack-limits-json	note	keep	guard_tree now copies data files, but tests/guard/s00442-misc.py copy_guard_family still copies modules only
 hat-lease-glossary-name	note	keep	hooks/guard_merge.py still says hat lease (lines 2183, 3000)
-hat-tests-no-record-tag	note	delete-obsolete	reviewed ok by an independent reviewer; tests/guard/s13410-local-role.py hat_cost_check has a coordinator-lease --confirm row with HAT_STANDING_BOUND=13; the docstring bo
+hat-tests-no-record-tag	note	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 head-check-unknown-marks-ready	note	keep	merge/merge.py head_check_red returns None for non-red; draft_step now stops on 'unknown' but a 'pending: ...' state still passes 
 head-config-default-path-warning	note	keep	merge/merge.py head_config_refusal(root, head, base, path=DEFAULT_CONFIG): 3 callers (4968, 6671, 7029) pass no path; sh() joins s
 head-ignore-unnamed-rerun-loops	note	keep	merge.py parse_config line 3466 calls ignore_checks, which raises plain Stop; head_config_refusal's `except Stop` turns it into un
@@ -600,14 +600,14 @@ head-ok-accepts-bare-ref	note	keep	git_reads.py _head_ok returns head.startswith
 head-rows-no-getattr-guard	note	keep	merge/merge.py Host.head_state still does self.head_rows[sha] = got unguarded (~line 2267); ran_job (~5976) still reads it via get
 heal-and-repair-one-act	note	keep	merge/merge.py still has heal_page(page_conflict), page_repair, repair_shape and REPAIR_UNCHANGED; the two names remain unrenamed.
 heavy-lock-dead-pid	note	keep	delete proposed and rechecked, but not reviewed: held
-heavy-lock-tmpdir-split	note	delete-obsolete	reviewed ok by an independent reviewer; same grep: no heavy lock or TMPDIR lock path in bin, merge, hooks, lint; the premise is gone
+heavy-lock-tmpdir-split	note	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 heredoc-python-remove-test	note	keep	hooks/guard_paths.py builder_shell_test_hit calls interpreter_write_hit without protected=True; guard_frozen.py counts os.remove o
 hold-missed-before-close	note	unsure	One-off incident (#1755, #1725). Main holds no PR state, so I could not check the claimed no-harm, or whether triage still bulk-cl
 hold-negation-misfires	note	keep	hooks/override.py:170 NEGATIONS holds not/no/skip/ignore etc. with no avoid/drop/forget; model_mentions (:452) still negates by cl
 hold-notice-skips-keep-waiting	note	keep	hooks/reread_check.py:606 calls stall.closed_by_notice(text) with no keep_waiting; hooks/stall_watch.py scan_jobs still takes keep
 hold-on-batch-only-picks	note	keep	delete proposed and rechecked, but not reviewed: held
 hold-read-step-cannot-go-red	note	keep	origin/main hooks/guard.py:3839 'if tool in READ_ONLY_TOOLS' returns before the audit hold at line 3862; tests/guard/s43741 Read s
-hold-unsafe-net-sentence-uncited	note	delete-obsolete	reviewed ok by an independent reviewer; Decision file rewritten: line 13 now a round-pass rule; net-value sentence at line 16 sits under the cited owner 2026-11-10 15:44 
+hold-unsafe-net-sentence-uncited	note	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 holder-ended-ps-exit-misread	note	keep	hooks/test_guard.py:779-797 holder_ended reads ps stdout only, never returncode; `return not state or state.startswith("Z")` still
 holder-start-needs-ps-lstart	note	keep	hooks/test_guard.py:764-776 holder_start ends `return done.stdout.strip() if done.returncode == 0 else ""`; reap_holders skips on 
 holders-exit-one-reads-clear	note	keep	sweep.py _open_file_holders (2191) accepts returncode in (0,1) with no stderr check; _open_files_under (2219) returns None for exi
@@ -635,7 +635,7 @@ iceberg-prose-rules	note	keep	docs/notes/iceberg-prose-rules.md exists on main; 
 idle-feedback-waits-for-stop	note	keep	Not shown fixed on main; code/files named still exist or claim unmeasured.
 idle-lane-live-file-fresh	note	keep	Not shown fixed on main; code/files named still exist or claim unmeasured.
 idle-lanes-line-80-clash	note	keep	session-tiers l.99 still lists five tests with no replaced-pull case; skills/roadmap/SKILL.md l.330 says listed whatever its step 
-idle-lanes-merge-by-hand	note	delete-obsolete	reviewed ok by an independent reviewer; merge/merge.py line 7261 calls idle_lanes_after_merge (def at 9462) after each landed merge; no longer hand-run only
+idle-lanes-merge-by-hand	note	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 idle-red-reready-comments-twice	note	keep	Not shown fixed on main; code/files named still exist or claim unmeasured.
 idle-resume-autocompact-line	note	keep	Not shown fixed on main; code/files named still exist or claim unmeasured.
 idle-sweep-no-author-filter	note	keep	Not shown fixed on main; code/files named still exist or claim unmeasured.
@@ -665,7 +665,7 @@ item-542-close-button-ask	note	keep	delete proposed and rechecked, but not revie
 item-542-v2-no-close-button	note	keep	skills/waiting-page/SKILL.md:166 has only the Mark read 'dismissed' mark; no Close now button on main, so option c is still unbuil
 item-606-guard-skill-ask	note	keep	delete proposed and rechecked, but not reviewed: held
 item-606-v3-rules-global	note	keep	CLAUDE.md still holds both guard rules; git ls-tree skills/ shows no guard-building skill, so option c's how-to skill is not built
-item-671-past-ruling-miss	note	delete-obsolete	reviewed ok by an independent reviewer; hooks/call_judge.py item 8 past-ruling check runs on questions before they reach the owner; withdrawal-missed-r18 and item-671-set
+item-671-past-ruling-miss	note	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 item-671-settled-by-r18	note	keep	delete proposed and rechecked, but not reviewed: held
 item-7-unsourced-carried-ruling	note	keep	recheck kept: review_log_hit still exists in hooks/guard_review_log.py:173; historical lane record; unsure so keep
 item-703-none-of-these	note	keep	recheck kept: CLAUDE.md pick still true; step reask-reads-owner-notes not found by grep on main; guard status unverified
@@ -693,7 +693,7 @@ judge-brace-not-json-error	note	keep	hooks/decision_watch.py parse_verdict: brac
 judge-calls-raise-uncounted	note	keep	merge/merge.py prose_judge_run: import decision_watch sits in the outer try; a raise goes to the plan_failures line and counts no 
 judge-item8-regex-gaps	note	keep	Haiku proposed delete; skeptic or recheck did not confirm. call_judge.py 443-445 now use  b so 'Item 18' no longer reads as 1 or 8
 judge-line-raise-path	note	keep	recheck kept: decision_watch.py docstring now says escaping exception writes no line, but the gap itself (raise writes no line) re
-judge-misread-writes-hold	note	delete-obsolete	reviewed ok by an independent reviewer; override.py grant_model_ask: a yes whose every mention is negated writes no hold (model_mentions); tests/guard/s43720-owner-model-
+judge-misread-writes-hold	note	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 judge-replay-2737-handed	note	delete-obsolete	reviewed ok by an independent reviewer; Handoff snapshot; unruled points ruled in docs/concepts/hook-plumbing.md:50-52 (own-664/665/666, step judge-replay-corpus)
 judge-replay-items-664-666	note	keep	delete proposed and rechecked, but not reviewed: held
 judge-timeout-served-2910	note	unsure	Cannot tell whether draft #2910 merged (no gh call allowed; git log has no #2910 merge). Step judge-timeout-retries-once has no re
@@ -723,7 +723,7 @@ lane-default-checks-rulings	note	keep	origin/roadmap-guards-degen still holds ro
 lane-ended-check-not-in-skill	note	unreviewed	arrived after the Windows run or not in its batches
 lane-lint-foreground-no-case	note	keep	tests/guard/s39497-load-brake.py has no foreground 'python3 bin/merge --lane-lint' case (only merge form, line 1211). Main's check
 lane-lint-guessed-pr	note	keep	merge/merge.py lane_lint/host.pr(n): no check that the PR head branch is the caller's; lane_head_and_base has none either. Guard i
-lane-lint-main-push-no-rollup	note	delete-obsolete	reviewed ok by an independent reviewer; merge/merge.py lane_lint docstring line 4881: a PASS pushes no merge of base; line 4959 nothing is pushed in any case
+lane-lint-main-push-no-rollup	note	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 lane-lint-passed-red-tests	note	unsure	Names PR 2112 and no mechanism; no record on main explains the miss, and I cannot read that PR. Lint since gained touched tests an
 lane-lint-push-owner-unchecked	note	keep	delete proposed and rechecked, but not reviewed: held
 lane-lint-restart-20-40	note	keep	delete proposed and rechecked, but not reviewed: held
@@ -758,7 +758,7 @@ lease-host-is-hostname	note	keep	hooks/lease.py:262-263 _host() returns only _li
 lease-push-never-other-repos	note	keep	settings.json l.117 'Own Branch Lease Push' Never covers names no repo limit. 'Own CI Run Cancel' is absent from settings.json now
 lease-read-before-lane-handoff	note	keep	hooks/guard_merge.py origin/main: _own_role_proved at 3199 still runs before _lane_handoff_holds at 3211
 lease-repo-dir-defaults-to-cwd	note	keep	hooks/lease.py:580 p.add_argument('--repo-dir', default=os.getcwd()) still in main().
-lease-show-triage-reads-free	note	delete-obsolete	reviewed ok by an independent reviewer; hooks/guard_merge.py _own_role_proved proves triage by lease only, tag no proof; RECORD_LEASE_STEP now says session holds no triag
+lease-show-triage-reads-free	note	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 lease-standin-windows-ci-only	note	keep	hooks/lease.py:442-460 STAND_IN_CODE has the nt branch (msvcrt) and line 476 uses CREATE_NEW_PROCESS_GROUP; local Windows run unme
 lease-test-names-glossary	note	keep	merge/test_lost_work.py:96 LEASE_BRANCH and :803/:812 'lease branch' wording remain on main.
 lease-unknown-read-says-no-hat	note	keep	hooks/guard_merge.py:3011-3040 _lease_proves docstring and code return False on any failed read (lease.Unknown) and on except Exce
@@ -781,7 +781,7 @@ limits-row-version-in-source	note	keep	hooks/limits.json has no 'version' key (0
 limits-self-pick-wording-edges	note	keep	hooks/limits.py NAMES_SELF_PICK still has I picked/chose/selected/decided and my pick/choice; ran it on main hooks/limits.json: 0 
 line-28-stale-head-only	note	unsure	docs/decisions/local-time-central.md line 28 now reads the --fill paragraph; step names exist on main only inside this note, so wh
 line-reply-drops-date	note	keep	origin/main:skills/waiting-page/page.html:2373 lineReply still calls fmt(rc.filed, false) for "Filed ... ."; fmt(iso, withDay) at 
-lint-bg-timeout-recur	note	delete-obsolete	reviewed ok by an independent reviewer; hooks/guard_stream.py check_timeout_hit refuses any time limit on merge --lane-lint; ci-job-caps l.13 removes lint bound; shell-ti
+lint-bg-timeout-recur	note	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 lint-covers-class-pin	note	unsure	PR 3860 merged (5fb6620f04). The named test (lint/test_ci_job.py:5412, class ScopeLint) has no class-body checks_step now; claim i
 lint-covers-env-value-unknown	note	unsure	Cites bin/ci-job on the PR 3860 branch line 377; PR 3860 merge state unknown and the claim is marked unverified; could not map to 
 lint-covers-silent-forms	note	keep	origin/main:bin/ci-job shell_commands (line 1381) only splits on punctuation and tracks cd; it unwraps no subshell, timeout or pus
@@ -804,7 +804,7 @@ llrcc-claim-only-rules-untested	note	keep	merge/test_lane_lint.py has no test fo
 llrcc-lint-check-hides-cause	note	keep	merge/merge.py lint_carried (~l.7915-7940) swallows Stop/OSError from claim_only and fetch with `pass`; lint_check then raises LIN
 llrcc-revert-claim-relint	note	keep	merge/merge.py claim_only requires head_claim (Record-claim trailer) per commit; relayed_head_holds via proven_head(claims=True) s
 llrcc-reviewed-usage-states	note	keep	merge/merge.py l.81 and README.md l.181 name only `bad` and `no record`; LINT_NOT_READY (merge.py l.7328) emits `no lint`/`lint fa
-load-and-leases-r43-unbacked	note	delete-obsolete	reviewed ok by an independent reviewer; docs/concepts/load-and-leases.md has no r43; roadmap/rulings dir absent; fix commit 45a431272d is an ancestor of HEAD and dropped 
+load-and-leases-r43-unbacked	note	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 loader-compile-fail-no-verdict	note	keep	hooks/launch_guard.py main(): final compile(handle.read(), path, 'exec') has no try, so a guard.py SyntaxError tracebacks and exit
 loading-line-ten-seconds-hang	note	keep	skills/waiting-page/page.html META_WAIT_MS = 10000 (l.1303); renderList l.2507 shows the bare loading line while holdingForMeta; n
 local-checks-deleted-source-pass	note	keep	merge/merge.py run_touched_tests: candidates() runs only for diff paths in `tracked`; a lane-deleted source is not tracked, gets n
@@ -816,7 +816,7 @@ lone-quote-record-gap	note	keep	main lint/test_hook_catalog.py l.2870 test only 
 loop-body-cd-last-item	note	unsure	No loop-unroll code on main (git grep unroll in hooks finds none; PR #2123 not in main log), so the claim cannot be checked there.
 loop-clears-known-vars	note	unsure	hooks/guard_frozen.py has _assign/_resolve_vars but no for/if loop-unroll path on main; claimed behaviour cannot be reproduced fro
 loop-var-literal-idioms	note	unsure	_resolve_loops exists nowhere in main code (git grep; only notes name it), so 'as on main' cannot be confirmed or refuted. Blocked
-loop-while-until-dead	note	delete-obsolete	reviewed ok by an independent reviewer; _LOOP_OPENERS found only in this note; hooks/guard_frozen.py has no done handling; hooks/guard_core.py l.1790-1795 pushes while/un
+loop-while-until-dead	note	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 loose-ref-not-object-id	note	keep	git_reads.py _head_branch ends 'return "refs/heads/" + name' after only checking the loose file does not start with 'ref:'; no obj
 lost-lane-draft-3020	note	unsure	Dated status event (Nov 13) about draft 3020; no main file or commit shows its state, and GitHub reads were not allowed in the bri
 lpfib-all-moves-silent	note	unsure	_all_moves is not in main code (git grep hooks lint janitor finds only the note); hooks/git_reads.py for-each-ref is a different p
@@ -827,7 +827,7 @@ mac-item-802-start-session-logs	note	delete-obsolete	reviewed ok by an independe
 mac-job-name-hides-runner	note	keep	docs/decisions/mac-runner-try.md:46 still cites it; .github/workflows/lane-touched-tests.yml matrix os macos-latest runs-on MAC_RU
 mac-mailbox-host-slug-local	note	keep	hooks/mail.py host_slug() turns the hostname into [a-z0-9-], so macbook-pro-2.local gives -local; the app-name match is still unme
 mac-once-3021-on-main	note	keep	delete proposed and rechecked, but not reviewed: held
-mac-once-widened-f2-f3	note	delete-obsolete	reviewed ok by an independent reviewer; push-skip-on-proven-tree.md exists; test-strategy-reset.md line 24 records macOS once per batch and push skips macOS jobs. Dated s
+mac-once-widened-f2-f3	note	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 mac-postgres-installed-22-03	note	keep	review failed: delete held
 mac-probe-card-prompt	note	keep	docs/decisions/lanes-start-as-agents.md still says a Mac start is one press until the probe answers; the Dec 3 test was desktop ap
 mac-runner-no-setup-prompt	note	keep	delete proposed and rechecked, but not reviewed: held
@@ -843,7 +843,7 @@ mailbox-login-needs-add-repo	note	keep	still true or unmeasured on origin/main; 
 main-push-2875-handed	note	keep	still true or unmeasured on origin/main; no proof of fix
 main-run-revert-quote-unpinned	note	keep	still true or unmeasured on origin/main; no proof of fix
 map-debts-cite-path-form	note	keep	still true or unmeasured on origin/main; no proof of fix
-margin-rows-name-no-chooser	note	delete-obsolete	reviewed ok by an independent reviewer; hooks/limits.json: all 7 judge-margin rows have imposer owner, owner_picked true, source quotes owner question 109.
+margin-rows-name-no-chooser	note	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 md-mention-hyphen-false-alarm	note	keep	still true or unmeasured on origin/main; no proof of fix
 md-mention-misses-rule-forms	note	keep	still true or unmeasured on origin/main; no proof of fix
 members-stay-drafts-text	note	keep	still true or unmeasured on origin/main; no proof of fix
@@ -1061,7 +1061,7 @@ persist-step-size-edge-untested	note	keep	docs/plans/hook-cap-test-1202.md:38 st
 pick-check-round-1-fail	note	keep	delete proposed and rechecked, but not reviewed: held
 pick-claim-misses-owner-quotes	note	keep	delete proposed and rechecked, but not reviewed: held
 pick-claim-misses-quoted-picks	note	keep	delete proposed and rechecked, but not reviewed: held
-pick-claim-owner-picked-a-lane	note	delete-obsolete	reviewed ok by an independent reviewer; no pick-claim reader on main; hooks/answered_claims.py CLAIM_WORD matches only answered|approved|ruled; rg pick-claim finds none o
+pick-claim-owner-picked-a-lane	note	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 pick-claim-quoted-word-no-item	note	keep	delete proposed and rechecked, but not reviewed: held
 pick-claim-underscore-key	note	keep	delete proposed and rechecked, but not reviewed: held
 pick-first-red-job-read	note	keep	Haiku proposed delete; skeptic or recheck did not confirm. Both picks shipped: merge/merge.py has run-state; decision ci-wait-read
@@ -1080,10 +1080,10 @@ pinned-tools-worktree-docstrings	note	keep	merge/merge.py draft_step docstring (
 pipe-record-pwsh-gap	note	keep	docs/decisions/pipe-hides-git-failure.md:5 says Bash or PowerShell; tests/guard/s43850-pipe-hides-git-failure.py has no PowerShell
 piped-shell-scope	note	unsure	No piped-shell debt file in docs/debts on main. guard_core.py:974 _PIPED_SHELL now covers heredoc into xargs/shell; could not find
 pipx-found-on-windows-path	note	keep	bin/ci-job:643-644 still returns unknown 'tool missing: pipx' on shutil.which miss; note's 'unchanged' claim is now stale (file ch
-pipx-test-needs-host-tool	note	delete-obsolete	reviewed ok by an independent reviewer; rg finds no test_the_suites_a_doc_hits_come_from_the_checks_jobs and no batch-build-log-kept-r2 on main; SmallBaseMove lacks it; t
+pipx-test-needs-host-tool	note	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 placeless-none-pin-open	note	keep	lint/test_report_guard_sheet_check.py:~358 test_sc_green_incident_wording_naming_no_place_passes_at_end_of_turn pins pass; its com
 placement-pr-word	note	keep	Haiku proposed delete; skeptic or recheck did not confirm. skills/roadmap/build.py WAIT_ON_PULL (line ~1696) takes an optional 'PR
-plain-merge-forms-span	note	delete-obsolete	reviewed ok by an independent reviewer; rg finds no plain_merge_forms anywhere on main outside the note; helper gone
+plain-merge-forms-span	note	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 plain-prose-lint-exit-zero	note	keep	dup cover 0.89 under 0.9 vs qmax-prose-lint-fail-safe
 plan-2974-items-658-659	note	keep	delete proposed and rechecked, but not reviewed: held
 plan-step-cites-notes	note	keep	review failed: delete held
@@ -1332,7 +1332,7 @@ review-log-reversal-cite	note	keep	Haiku proposed delete; skeptic or recheck did
 review-log-stop-guard-lint-fa	note	unsure	lint/report_guard.py docstring l.166-168 now needs 'round <N>' or 'reviewer' with PASS to claim; could not confirm whether a lint 
 review-model-from-agent-record	note	keep	docs/notes/review-model-from-agent-record.md on main; a dropped-step note with no incident, still open for the owner to revive; no
 review-state-name-stale	note	keep	lint/report_guard.py:3433 comment still says merge's review_state while guard reads live_review_state (l.3567); test_report_guard_
-reviewer-md-pins-haiku	note	delete-obsolete	reviewed ok by an independent reviewer; reviewer.md line 4 pins haiku, line 89 says orchestrator sets sonnet per spawn for fix checks; CLAUDE.md roles-third-round-steps-u
+reviewer-md-pins-haiku	note	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 reviewer-md-round3-r9	note	keep	delete proposed and rechecked, but not reviewed: held
 rewrite-keeps-read-mark-no-case	note	keep	hooks/reread_check.py:962-964 keeps mark on block re-stamp; only R5 test (s43741 line 544) exists, which runs no Stop block, so th
 rg-cost-tests-set-count	note	keep	lint/test_report_guard.py:7394 assertEqual(set(opened), {transcript, GUARD_PY}) uses a set; lint/test_report_guard_stamped.py:55-7
@@ -1365,8 +1365,8 @@ roster-guard-silent-no-layout	note	keep	recheck kept: keeper roster-except-silen
 roster-term-in-child-tests	note	keep	still true or unmeasured on origin/main
 roster-timing-tests-no-triage	note	keep	still true or unmeasured on origin/main
 roster-two-lanes-no-triage	note	keep	still true or unmeasured on origin/main
-round-two-skip-misread	note	delete-obsolete	reviewed ok by an independent reviewer; premise gone: reviewer.md line 89 says first passing round ends review for a guard change; no 3-round-always rule
-round2-fail-next-step-pick	note	delete-obsolete	reviewed ok by an independent reviewer; CLAUDE.md roles-review-cap-three holds small fix gets fix verifier, FAIL or wider diff starts new lane at round 1
+round-two-skip-misread	note	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
+round2-fail-next-step-pick	note	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 round2-fail-who-answered	note	keep	delete proposed and rechecked, but not reviewed: held
 round3-stale-rules-list	note	keep	still true or unmeasured on origin/main
 rounds-step-split-13-33	note	keep	delete proposed and rechecked, but not reviewed: held
@@ -1395,7 +1395,7 @@ run-cancel-skipped-run-join	note	keep	skills/ci-hygiene/SKILL.md:42-43 still say
 run-folder-bare-import	note	keep	hooks/guard_frozen.py _py_temp_head ~L1424: run_folder is temp only if func.value.id == '_test_temp' with no args; bare run_folder
 run-folder-hardlink-windows	note	keep	lint/_test_temp.py _clear_read_only_and_retry: on nt it chmods any non-symlink with no st_nlink check, so a hard link's shared fla
 runner10-close-rows-cleared	note	unsure	Coordination status from Nov 13. Steps it cites are not on main and PR states (#2750 etc.) need gh; main only has docs/decisions/d
-runner10-round3-owed-fixcheck	note	delete-obsolete	reviewed ok by an independent reviewer; merge.py review_state counts a fix PASS as last round passing; parse_review and round_three_refusal accept a record opening at rou
+runner10-round3-owed-fixcheck	note	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 s08204-write-comment-stale	note	keep	tests/guard/s08204-write.py l527 says 'A last pipe stage'; l554 comment and be820d2d0d say any stage is judged; guard.py l76 'a pi
 s25354-port-question-no-os	note	keep	delete proposed and rechecked, but not reviewed: held
 s43200-cap-copy-claim-stale	note	keep	tests/guard/s43200-ci-wait-cap.py:19-20 still says guard_tree copy carries no data file; mutate_shared.py:152-158 guard_tree copie
@@ -1436,7 +1436,7 @@ seed-turn-origin-only	note	keep	hooks/override.py _seed_turn (line 724) still re
 send-to-page-writer-unguarded	note	keep	hooks/call_judge.py judges only AskUserQuestion (:518) and the page ArtifactData write (:531); no send_message-to-page-writer bran
 sendmessage-lift-context-line	note	keep	hooks/sendmessage_state.py line 3 'as it lifts every guard' and set_override_veto(lambda: False) still on main; no decision read t
 sendmessage-limits-refuse-cite	note	keep	hooks/sendmessage_state.py line 31 still says 'Fail open'; limits refusal at line 356 uses default rule.
-sendmessage-test-pr1-narration	note	delete-obsolete	reviewed ok by an independent reviewer; git grep on main: keep_main_inner_limits_on_every_platform and PR 1 scope appear only in the note; hooks/test_sendmessage_state.py
+sendmessage-test-pr1-narration	note	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 session-board-count-nits	note	unsure	Cited lines moved (register.mjs now 643 lines); no CPU text now in desktop-statusline register.tsx, but overcount and the three om
 session-end-keeps-dirty-untested	note	keep	janitor/sweep.py:4417 archive_dirty = mode==full and _DEADLINE is None; janitor/test_sweep.py and test_session_end_sweep.py never 
 session-home-import-subprocess	note	keep	tests/guard/s33527-session-home.py line 2 `import subprocess` still present; hooks/test_guard.py:69 imports subprocess; section fi
@@ -1494,7 +1494,7 @@ source-chain-dead-non-carry	note	keep	obsolete claim with under 2 parts checked,
 source-chain-problem-cost	note	keep	obsolete claim with under 2 parts checked, or Until later
 span-delete-after-edit-verb	note	keep	Read hooks/question_form.py SPAN_EDIT_VERB l526 (find/edit, no delete) and _RUN_VERB l470 (no delete) at l869: earlier Find makes 
 span-flag-prose-refused	note	keep	Read hooks/question_form.py _shell_line l745-748: CHAIN_COMMAND l517 matches any lowercase word, so `retry -n 3` after a non-edit 
-spawn-guard-test-author-opus	note	delete-obsolete	reviewed ok by an independent reviewer; tests/guard/s40805-role-model.py l.249 test-author opus denied, l.267 builder Round 3 opus denied; guard.py opus_without_grant ign
+spawn-guard-test-author-opus	note	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 spawn-model-any-earlier-match	note	keep	lint/report_guard.py done_models_problem: `ran` unions every.get(role); lint/test_report_guard.py test_dm_limit_earlier_spawn_mode
 spawn-model-env-order-unmeasured	note	keep	dup cover 0.75 under 0.9 vs spawn-model-env-read-order
 spawn-model-env-read-order	note	keep	hooks/guard.py role_model_check reads model, then ROLE_MODEL_ENV (~2749), then role_has_model_pin; decisions/agent-model-cap.md:15
@@ -1507,7 +1507,7 @@ spsm-silent-fail-closed	note	keep	hooks/session_start.sh ~757-770: Stop-hook pat
 spsm-symlink-follow	note	keep	hooks/session_start.sh ~746: guard uses [ -f ] and [ -w ] (follow symlinks) and the patch ends with mv -f, which replaces a symlin
 spy-rebuilds-unbound-cross-call	note	keep	merge/test_merge.py:13734 still calls DraftReady.spy_rebuilds(self, [], runs) unbound; def at 31952. Line moved from 13731, claim 
 stable-ref-startswith-untested	note	keep	lint/test_all_jobs_passed.py ActionPinForm (l.668) tests tag, main, short sha, branch, 40-hex; no @stable-old style prefix case, s
-stack-base-merge-of-main	note	delete-obsolete	reviewed ok by an independent reviewer; git grep on main: stacked_without_base and holds a commit of appear only in docs/notes; refusing code gone, false alarm moot
+stack-base-merge-of-main	note	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 stack-lane-retired-18-10	note	keep	delete proposed and rechecked, but not reviewed: held
 stack-lane-retired-push-skip	note	delete-obsolete	reviewed ok by an independent reviewer; actions/push-skip/push-skip.py and decision push-skip-on-proven-tree on main; both retired session ids and ci-speed-stack-4 appear
 staged-note-cap-nonstring	note	keep	origin/roadmap roadmap/build.py:105 still does (d.get("note") or "").split(): non-string crashes
@@ -1892,7 +1892,7 @@ L100	oldline	keep	.github/scripts/ci-scope.sh:101-102 maps lint/guard_log_report
 L101	oldline	keep	hooks/guard_core.py append_log_line/_log_lock: LOG_LOCK_WAIT 2.0 then writes unlocked; hooks/guard.py:1346 crash path handle.write
 L102	oldline	keep	lint/test_guard_log_report.py reads_guard_log (line 388) flags only a call .split with a literal tab; partition, re.split and csv 
 L103	oldline	keep	lint/guard_log_report.py render(): table() joins keys with ' | ' and does no pipe or backtick escaping for session labels in the -
-L104	oldline	delete-obsolete	reviewed ok by an independent reviewer; lint/guard_log_report.py:157 all_rules() rewritten with setdefault; test_guard_log_report.py:1256 runs --all-rules
+L104	oldline	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 L105	oldline	keep	hooks/guard_core.py log_line: matched goes through log_cut (whitespace folded) but `tool or ""` is joined raw by " ", so a tab in 
 L106	oldline	unsure	Could not reproduce the lone-quote plus two-heredoc refusal; read only hooks/guard_core.py heredoc readers (heredoc_heads, line 10
 L107	oldline	unsure	Could not run the commit -m with ; | newline case; read hooks/guard_core.py heredoc section (837-1060) only. Behaviour unverified.
@@ -1944,7 +1944,7 @@ L152	oldline	keep	delete proposed and rechecked, but not reviewed: held
 L153	oldline	keep	delete proposed and rechecked, but not reviewed: held
 L154	oldline	keep	install.ps1 line 65 still has the empty `} catch { }` closing the worktree check (lines 36-66). Other three gaps not individually 
 L155	oldline	keep	install.ps1 writes settings.json in place with [IO.File]::WriteAllBytes (~line 1126) and Install-Dir refreshes skills in place; no
-L156	oldline	delete-obsolete	reviewed ok by an independent reviewer; bin/claude-janitor is a shim exec'ing janitor/sweep.py; old loop gone. Until 2026-11-19 passed.
+L156	oldline	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 L157	oldline	keep	lint/rule_audit.py on main: kind 'judgment' (KINDS, line 110) shares the 8-word REASON_MIN_WORDS floor and has its own JUDGMENT_EX
 L158	oldline	keep	lint/ste_lint.py:1772 FIXABLE = _fixable() still used at l.1845; no corpus audit of kept BLOAT rows found. Claim is 'unmeasured', 
 L159	oldline	keep	hooks/guard_core.py COMMAND_WRAPPERS L379 lists timeout only, no gtimeout anywhere in hooks; hooks/guard_kill.py kill_hit L54 judg
@@ -2043,7 +2043,7 @@ L251	oldline	unsure	guard.py scratchpad-owner (line ~392) refuses rm of another 
 L252	oldline	keep	dup cover 0.88 under 0.9 vs L409
 L253	oldline	unsure	bin/rm find_real now reads two lines with read -r, not byte by byte, so half the note is stale; the 40 ms cost is unmeasured here.
 L254	oldline	keep	dup cover 0.45 under 0.9 vs L412
-L255	oldline	delete-dup	reviewed ok by an independent reviewer; keeper L411 covers 1.0 of its terms
+L255	oldline	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 L256	oldline	keep	dup cover 0.82 under 0.9 vs L413
 L257	oldline	keep	dup cover 0.43 under 0.9 vs L410
 L258	oldline	keep	delete proposed and rechecked, but not reviewed: held
@@ -2124,7 +2124,7 @@ L332	oldline	keep	origin/main lint/compliance_probes.py departs(): SHARED_RULE+O
 L333	oldline	keep	delete proposed and rechecked, but not reviewed: held
 L334	oldline	keep	main janitor/sweep.py:4228-4236 deadline is a budget plus 7.5s tail, not a hard cap; a tree judged late still runs on, and session
 L335	oldline	keep	test_sweep.py l.3880 (HuskTests symlinked-base) and l.8724 (BuildDirReapTests) call os.symlink with no skip guard; WinError 1314 s
-L336	oldline	delete-obsolete	reviewed ok by an independent reviewer; test_sweep.py _peak_concurrency (l4341) waits on overlap Event with hold=1.0; no 0.2 s sleep in it (other 0.2 sleeps are unrelated
+L336	oldline	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 L337	oldline	keep	install-no-gap.test.ps1:438-460 symrun case still exists, with a SKIP when no symlink rights; no Windows-run measurement of the li
 L338	oldline	keep	hooks/test_guard.py:992 'if os.name != nt' block and :890 still platform-only blocks; SKIP rows only via skip_case (l.397). Lines 
 L339	oldline	keep	Nov 7 sort kept; still unmeasured/no evidence of fix
@@ -2211,11 +2211,11 @@ L422	oldline	keep	Ran main's waiter_verdict: 'gh run watch 7' refused; bash -c, 
 L423	oldline	keep	delete proposed and rechecked, but not reviewed: held
 L424	oldline	keep	Same behavior in hooks/ci_wake.py; related debt open; not re-measured
 L425	oldline	keep	recheck kept: keeper L420 says Fix rare and harmless; text asks owner decides, Until 2026-11-19; not every fact held, strict keep
-L426	oldline	delete-dup	reviewed ok by an independent reviewer; keeper L421 covers 1.0 of its terms
-L427	oldline	delete-dup	reviewed ok by an independent reviewer; keeper L422 covers 1.0 of its terms
+L426	oldline	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
+L427	oldline	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 L428	oldline	keep	delete proposed and rechecked, but not reviewed: held
 L429	oldline	keep	hooks/stall_watch.py:1151 CI_VERDICT captures only the word (green|red...); ci_events emits ('verdict', word) with no sha, so a la
-L430	oldline	delete-obsolete	reviewed ok by an independent reviewer; stall_watch.py scan_ci_wait: undo event closes the wait (line ~1813, ev undo hits target, wait set None); docstring line 102 says 
+L430	oldline	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 L431	oldline	keep	hooks/stall_watch.py header ~102: only a PreToolUse hook refusal opens no wait; 'a ready call that ran and then exited non-zero st
 L432	oldline	keep	Ran origin/main stall_watch.ci_events: `env X=1 gh pr ready 5` now yields ready (partly fixed), but `(gh pr ready 5)`, `bash -c '.
 L433	oldline	keep	hooks/stall_watch.py header ~99: 'stop_hook_active true prints nothing and exits 0', so the Stop after one block passes with a wai
@@ -2229,7 +2229,7 @@ L440	oldline	keep	stall_watch.py pr_ref: '$(gh' starts with '$' so skipped, next
 L441	oldline	keep	stall_watch.py gh_sub skips only flags before the group word; 'gh pr -R o/r ready 5' finds rest[1]='-R' not in subs, returns None,
 L442	oldline	keep	stall_watch.py pr_ref gives '' for '$N' or no PR word so ci_events adds no merge event; module docstring and ci-wait-reads-run-sta
 L443	oldline	keep	stall_watch.py CI_VALUE_FLAGS lacks --base-red-ok/--run/--head/--blame; merge_can_merge passes them; pr_ref(words[1:]) reads digit
-L444	oldline	delete-dup	reviewed ok by an independent reviewer; keeper L424 covers 1.0 of its terms
+L444	oldline	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 L445	oldline	keep	Ran exported_repo on main: ['rm','Env:GH_REPO'] and ['del',...] give None; only remove-item/ri clear (hooks/ci_wake.py:234).
 L446	oldline	keep	Ran triggers on main: GH_REPO=(Get-Repo) gives repo '(Get-Repo)' (hooks/ci_wake.py exported_repo value() only checks $ and backtic
 L447	oldline	keep	hooks/ci_wake.py wait_for docstring: a run that first shows after the re-list is not judged (debt ci-wake-lists-runs-once, still o
@@ -2254,7 +2254,7 @@ L465	oldline	keep	mods/session-board/README.md line 76 states auto-approve can a
 L466	oldline	keep	README.md:80 (shared store unknown) and :90 (--plugin-dir store file session-board_inline-<hash>.json, sessions loaded two ways do
 L467	oldline	keep	Not shown fixed on origin/main; unmeasured or still true.
 L468	oldline	keep	recheck kept: 600 s timeout and no onFailure are ruled, but the odd-apostrophe guard doubling claim found no fix or record on main
-L469	oldline	delete-obsolete	reviewed ok by an independent reviewer; probed guard_frozen.shell_write_hit with guard_model_cap.is_settings_file: double and single quoted spaced settings path now retur
+L469	oldline	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 L470	oldline	keep	review failed: delete held
 L471	oldline	keep	Still true or unmeasured on main (origin/main 5c8d60de20).
 L472	oldline	keep	Ran main's background_end_hit on jest --watchAll, mocha -w, vitest -w, ng serve, runserver, gunicorn, docker compose up, bundle ex
@@ -2327,7 +2327,7 @@ L538	oldline	keep	Cited code still on main (hooks/guard_*.py, question_form.py, 
 L539	oldline	keep	hooks/git_reads.py dirty_paths_are_pushed_copies: '?? ' lines return False and _worktree_entries returns False on a link, so a lin
 L540	oldline	keep	checks.yml:540-541 only run ci-alarm test scripts; no workflow uses actions/ci-alarm as a wrapper. all-jobs-passed is used at l.40
 L541	oldline	keep	docs/decisions/silent-undo-check-design.md has no 'print every flagged line, no cap' sentence (grep on main found none); the choic
-L542	oldline	delete-obsolete	reviewed ok by an independent reviewer; sweep.py decide_agent_end_worktree passes finished flag to decide_worktree finished_host_lock (l.925,1057) so a live host lock no 
+L542	oldline	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 L543	oldline	keep	Not shown fixed on origin/main; unmeasured or still true.
 L544	oldline	keep	install.ps1 land_guard_set globs flat "$1"/guard_*.py; test_install_src.sh uses flat hooks/guard_*.py; ci-scope.sh line 82 hooks/g
 L545	oldline	keep	check_silent_undo.py renamed() docstring: git's own 50 percent similarity, a file below it stays a delete and an add.
@@ -2489,7 +2489,7 @@ L700	oldline	keep	Cited code still on main (hooks/guard_*.py, question_form.py, 
 L701	oldline	keep	origin/main hooks/question_form.py press_link_hit passes title as context to _press_field_ok; page falls back to title when steps 
 L702	oldline	keep	origin/main hooks/question_form.py _press_field_ok counts a link only with str url and str label; skills/waiting-page/page.html is
 L703	oldline	keep	origin/main lint/compliance_probes.py probe_ios diag: only f=='Makefile' root, *.sh, WORKFLOW; expand_make_vars docstring says tar
-L704	oldline	delete-dup	reviewed ok by an independent reviewer; keeper L710 covers 0.93 of its terms
+L704	oldline	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 L705	oldline	keep	not rechecked: batch output missing
 L706	oldline	keep	not rechecked: batch output missing
 L707	oldline	keep	splice.py scan(): `if not close: return found` stops the scan at an unclosed <script>; block_span then raises no-block. Still true
@@ -2677,7 +2677,7 @@ L888	oldline	keep	hooks/session_start.sh ~l.390-393 matches -live-<12hex> by nam
 L889	oldline	keep	session_start.sh 384-397 pin line only when wl_ok=1; the failed-listing line at ~635 names only the agent worktree count.
 L890	oldline	keep	install.sh:161 says four pin-name copies and omits install.ps1, which still builds <clone>-live.
 L891	oldline	keep	hooks/stall_watch.py docstring ~line 88: Stop scans a foreground call moved to background 'which --hook never sees'; so no beat fi
-L892	oldline	delete-obsolete	reviewed ok by an independent reviewer; stall-watch.md l65-77: merge beat goes to STALL_WATCH_BEAT file so stdout redirect hides only scan line; merge.py phase_beat exist
+L892	oldline	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 L893	oldline	keep	bin/verdict:300-305 still prints each heartbeat to stderr and appends it to STALL_WATCH_BEAT; ci-job:152 notes the heartbeat relay
 L894	oldline	keep	git_reads.py _process_start_ms l.1012 env=dict(..., LC_ALL="C") and timegm l.1027; hooks/mutate_guard.py ps mutant (l.1685-1695) c
 L895	oldline	keep	git_reads.py _process_start_ms l.989-1027 still relies on TZ=UTC0 for ps lstart; no macOS measurement recorded on main. Needs the 
@@ -2847,7 +2847,7 @@ L1058	oldline	keep	hooks/question_form.py form_str_replace_hit (1211) has no por
 L1059	oldline	keep	hooks/question_form.py DEPARTS rules unchanged; not re-probed
 L1060	oldline	keep	origin/main hooks/test_decision_watch.py:1919-1926 and decision-watch.test.mjs:1105 still use the literal +05:00 early line built 
 L1061	oldline	keep	hooks/feedback_guard.py GRANT regex lists approval/approve/grant/authorize/go ahead/permission to only; 'ok to merge' and 'you can
-L1062	oldline	delete-obsolete	reviewed ok by an independent reviewer; lint/test_guard_log_report.py:934 BRAKE_WINDOW and :988 call --between via CLI; guard_log_report.py main requires UTC offset
+L1062	oldline	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 L1063	oldline	keep	hooks/decision_watch.py has 154-char comment lines at 991; cosmetic
 L1064	oldline	keep	lint/check_silent_undo.py lost_in_parent: `if any(l in c for c in in_b): continue` skip still present (line ~614).
 L1065	oldline	keep	lint/check_silent_undo.py lost_in_parent reads base via from_base rename map only; renamed() uses git's own pairing, no pair for a
@@ -2868,7 +2868,7 @@ L1079	oldline	keep	main skills/waiting-page/tests/page.test.mjs:4134-4146 over-l
 L1080	oldline	keep	origin/main GLOSSARY.md has no row starting with ask (grep of ^| ask found none); guard row line 39 uses ask for a permission ask.
 L1081	oldline	keep	actions/ci-alarm/clear_rule.py:549-564 alarm_runs maps action_required/stale to neutral (never alarms); judge treats any other non
 L1082	oldline	keep	actions/ci-alarm/alarm.sh:18 --limit 100; merge/merge.py:414 MAIN_RUNS_READ = 50 (per_page). Window sizes still differ.
-L1083	oldline	delete-obsolete	reviewed ok by an independent reviewer; actions/ci-alarm/clear_rule.py:552-559 alarm_runs sorts createdAt desc then calls judge (l.617); merge.py loads same clear_rule; o
+L1083	oldline	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 L1084	oldline	keep	actions/ci-alarm/alarm.sh:15 unknown() prints unknown plus ::warning:: and exits 0; issue.sh:6 does the same, so a failed read or 
 L1085	oldline	keep	clear_rule.py judge: a cancelled run with a red job goes through cleared(r) cross-group like a failed run (l.520-523); alarm heade
 L1086	oldline	keep	clear_rule.py passed_in/clears/needed_names (l.233,288-314) compare job names and conclusions only, no steps; used by both merge b
@@ -2924,7 +2924,7 @@ L1135	oldline	keep	guard_push_delete.py RM_PARENT_RAW has no $(pwd) form; _pwd_a
 L1136	oldline	keep	hooks/guard_shared_tree.py checkout_names_a_path reads -f only exact (loop end); switch_discards flags 'f' in any short cluster; G
 L1137	oldline	keep	hooks/guard_shared_tree.py switch_discards flags -Cf; clean_deletes_files flags any 'f' cluster, no -n check (only worktree-prune 
 L1138	oldline	keep	Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured.
-L1139	oldline	delete-obsolete	reviewed ok by an independent reviewer; check_silent_undo.unrestored() clears a loss when head holds the lines again, so a later commit can clear it; settings.json Own Br
+L1139	oldline	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 L1140	oldline	keep	hooks/question_form.py _owner_press_text (l.591-610): label_ok matches verb stems (re.search(r''+v, done)) only, so 'Approve on G
 L1141	oldline	keep	hooks/question_form.py:709 _chain_command needs args>=1 for non-listed words (CHAIN_COMMAND); whoami/pwd/date with no args and not
 L1142	oldline	keep	hooks/question_form.py:717 guard_core.basename lowercases (guard_core.py:106), so 'Option A; Option B' matches CHAIN_COMMAND (:517
@@ -2948,7 +2948,7 @@ L1159	oldline	keep	hooks/route_rows.json run-cancel-gh-api-cloud still cites not
 L1160	oldline	keep	session_start.sh bounded_run kills the process tree only where ps has pid/ppid columns; Git Bash kills only the command's own pid,
 L1161	oldline	keep	hooks/guard_paths.py diff_refusal (1704) and judge_stop log role-diff-unread and allow when diff_violation returns None; still fai
 L1162	oldline	keep	cause of select exit 1 still unread; mutate_shared.py _select_suites only prints the exit code
-L1163	oldline	delete-obsolete	reviewed ok by an independent reviewer; mutation-report-scores-suites.md:76 holds the identical sentence on main; t7/cli_identify.py absent here. Note adds nothing beyond
+L1163	oldline	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 L1164	oldline	keep	hooks/mutate_shared.py:1222 defines_checks tests only ast.Assign and ast.AnnAssign in tree.body; ast.AugAssign (CHECKS +=) is not 
 L1165	oldline	keep	recheck kept: harness/ absent here, but hooks/mutate_guard.py still has a t-digit-underscore regex over harness/tests that would m
 L1166	oldline	keep	hooks/mutate_guard.py:4505,4572,4668 --suite-timeout default=120 still set; T7 group runner at 4328-4355 still exists. The 94 s fi
@@ -3067,7 +3067,7 @@ L1278	oldline	keep	skills/waiting-page/stale_pages.py refile_target returns the 
 L1279	oldline	keep	skills/waiting-page/stale_pages.py:328 def hub_clone() still exists; GLOSSARY.md has no hub term. Until 2026-11-26 passed but code
 L1280	oldline	keep	recheck kept: page.html:1332,1336 freezeSunk reads feed.receipts; note claim false but not a dup or fixed ask; keep
 L1281	oldline	keep	docs/design/answered-sink-notes.md line 83 says folds again after Send; page.test.mjs has no Change-then-Send refold case (tests ~
-L1282	oldline	delete-obsolete	reviewed ok by an independent reviewer; settings.json:117-118 Own Branch Lease Push entries allow the exact refused forms; auto-mode-owner-acts.md:144 records it
+L1282	oldline	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 L1283	oldline	keep	No evidence of a fix found on origin/main; kept
 L1284	oldline	keep	No evidence of a fix found on origin/main; kept
 L1285	oldline	keep	bin/verdict test_argv (l.56-59) still tests any argv token in (test, test-without-building) for xcodebuild and SWIFT_INFO.intersec
@@ -3342,7 +3342,7 @@ L1555	oldline	keep	hooks/guard.py frontmatter_scalar cuts at the first closing q
 L1556	oldline	keep	session_tools_problem: `tools: Bash, mcp__*` is flagged for non-keeping roles (mcp__ prefix) but passes for MCP_KEEPING_ROLES (onl
 L1557	oldline	keep	hooks/tool_lists_test.py unread_list flags an empty-value key (wrapped or block list); a '>' block scalar tokenises to ['>'] and f
 L1558	oldline	keep	lint/test_check_agent_models.py:916 defines its own server_withheld; SessionToolsRepo (l.1038) uses it on real agents/ files, not 
-L1559	oldline	delete-obsolete	reviewed ok by an independent reviewer; hooks/guard.py ~3955 rule agent-no-remote-tools refuses agent calls to REMOTE_OUTWARD_TOOLS (shared_names.py); ROLE_DEFAULT guard 
+L1559	oldline	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 L1560	oldline	keep	hooks/shared_names.py REMOTE_OUTWARD_TOOLS still a hand list; test pins the set, not new tools
 L1561	oldline	keep	tests/guard/s29526-agent-remote-tools.py has no override case
 L1562	oldline	keep	hooks/guard_merge.py:3217,3245,3622 still hold literal tool names
@@ -3528,7 +3528,7 @@ L1741	oldline	keep	merge/merge.py HEAD_MOVED still says A new yes from the owner
 L1742	oldline	keep	Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured.
 L1743	oldline	keep	tests/guard/s30130-rule9.py:653 _load_guard_module pops only guard_* and git_reads, not shared_names; test_guard.py:95 puts repo h
 L1744	oldline	keep	mutate_shared.py:76-84 anchor_files returns guard_files plus a fixed list incl. shared_names.py; find_anchor (:170) applies it to 
-L1745	oldline	delete-obsolete	reviewed ok by an independent reviewer; merge/merge.py:9789 now reads every fix check runs on fix_model, so give fix_model as MODEL; rg finds no bare give sonnet as MODEL
+L1745	oldline	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 L1746	oldline	keep	merge/merge.py __getattr__ still defines REVIEW_FIX_GUARD_MODEL (the fix verifier model for every record); no REVIEW_FIX_MODEL exi
 L1747	oldline	keep	hooks/mutate_guard.py main() (~5827) dispatches only on --report/--replay/--changed/--known-defects/--tests-for/--lint-suites; no 
 L1748	oldline	delete-obsolete	reviewed ok by an independent reviewer; plain-push-asks.md: stray-branch push allowed since 2026-11-23; guard.py 3273 says stray is allowed, so no ask and no ref read rem
@@ -3573,13 +3573,13 @@ L1786	oldline	keep	delete proposed and rechecked, but not reviewed: held
 L1787	oldline	keep	ci_jobs now fails loud on a flow-style step (not 'no CI job runs it'), but name_match's lookbehind still rejects a backslash path 
 L1788	oldline	keep	delete proposed and rechecked, but not reviewed: held
 L1790	oldline	keep	delete proposed and rechecked, but not reviewed: held
-L1791	oldline	delete-obsolete	reviewed ok by an independent reviewer; lane-touched-tests.yml pick_cmd takes the command from commands_windows/macos; touched-tests.py line 14 says interpreter of the ch
+L1791	oldline	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 L1792	oldline	keep	merge/merge.py Host.classify: 'Every check on the head counts, required or not'; red entry is red until a new push. lane-touched-t
 L1793	oldline	keep	delete proposed and rechecked, but not reviewed: held
 L1794	oldline	keep	touched-tests.py line_command still fail()s on a chain before the path or a non-interpreter first word; /bin/bash part is fixed (I
 L1795	oldline	keep	touched-tests.py ci_jobs converts backslashes only when step shell is in POWERSHELLS; name_match lookbehind excludes backslash, so
 L1796	oldline	keep	touched-tests.py line_command returns only the interpreter word (or 'node --test'), dropping flags such as -File; INTERPRETERS has
-L1797	oldline	delete-obsolete	reviewed ok by an independent reviewer; draft-until-reviewed.md line 33 names test.mjs, test.js, check.mjs, chain exit 1, backslash and backtick line joins
+L1797	oldline	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 L1798	oldline	keep	Checked on main; claim still holds or unmeasured.
 L1799	oldline	keep	lint/workflow_steps.py:56-64 step_blocks splits on '^(?=      - )' (dash plus space), so a lone '      -' line is not a step start
 L1800	oldline	keep	lint/workflow_steps.py:18-19 job_re needs a line ending at the colon; a trailing comment on the header fails it, so the job is hid
@@ -3767,18 +3767,18 @@ L1982	oldline	keep	Not shown fixed on main; code/files named still exist or clai
 L1983	oldline	keep	install.sh:263 pin_off_main and callers :280,:375 still exist; race not measured
 L1984	oldline	keep	Not shown fixed on main; code/files named still exist or claim unmeasured.
 L1985	oldline	keep	merge/launch.py main(): a failed stable fetch sets ref='main' and runs origin/main with only a WARN; settings.json SessionStart st
-L1986	oldline	delete-obsolete	reviewed ok by an independent reviewer; origin/stable exists (ls-remote); docs/decisions/stable-fallback-warn.md: PR 2819 merged 2026-11-13, so act-order hazard past; WAR
+L1986	oldline	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 L1987	oldline	keep	Haiku proposed delete; skeptic or recheck did not confirm. No sync_main or SessionStart fast-forward code on main (grep hooks, bin
 L1988	oldline	keep	install.sh:571 fetch failure calls fall_back_to_main (line 478) whose WARN reads 'origin has no $REF branch' even for a transient 
 L1989	oldline	keep	Not shown fixed on main; code/files named still exist or claim unmeasured.
 L1990	oldline	keep	install.sh ~590-608: detached arm (elif ! cloud_git fetch ... WARN) never calls fall_back_to_main; only the branch arm (~571) and 
 L1991	oldline	keep	recheck kept: Identical to L2153, but keeper_also_deleted is true; deleting both would lose the note.
-L1992	oldline	delete-obsolete	reviewed ok by an independent reviewer; merge/merge.py base_state builds one breaking_line segment per red run (line 2178 over judgment.order); red_base has no broke/firs
+L1992	oldline	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 L1993	oldline	keep	Named code or file still on origin/main and behaves as the note says (read in this batch).
 L1994	oldline	keep	Named code or file still on origin/main and behaves as the note says (read in this batch).
-L1995	oldline	delete-dup	reviewed ok by an independent reviewer; keeper L2157 covers 1.0 of its terms
-L1996	oldline	delete-dup	reviewed ok by an independent reviewer; keeper L2158 covers 1.0 of its terms
-L1997	oldline	delete-dup	reviewed ok by an independent reviewer; keeper L2159 covers 1.0 of its terms
+L1995	oldline	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
+L1996	oldline	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
+L1997	oldline	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 L1998	oldline	keep	actions/stable-mover/run.sh:50 still does push+=(-c "http.extraheader=AUTHORIZATION: basic $auth"), token in argv.
 L1999	oldline	keep	run.sh:40 exits 2 on failed main fetch; grep of test_action.sh and test_proof_step.py finds no case for a failing main fetch. ls-r
 L2000	oldline	keep	lint/test_stable_workflow.py job_concurrency (l.48) and test_concurrency_is_on_the_move_job (l.118) assert only the key exists; no
@@ -3793,9 +3793,9 @@ L2008	oldline	keep	merge/merge.py Host.protection_names: returns ruleset_names()
 L2009	oldline	keep	skills/project-ops/scripts/protect.py reads fail with return 1 (list None, ruleset detail unreadable); test_scaffold.py run_protec
 L2010	oldline	keep	skills/project-ops/scripts/protect.py:29 says 5 is unconfirmed against a live ruleset
 L2011	oldline	delete-dup	reviewed ok by an independent reviewer; keeper L1998 covers 1.0 of its terms
-L2012	oldline	delete-dup	reviewed ok by an independent reviewer; keeper L1999 covers 1.0 of its terms
-L2013	oldline	delete-dup	reviewed ok by an independent reviewer; keeper L2000 covers 1.0 of its terms
-L2014	oldline	delete-dup	reviewed ok by an independent reviewer; keeper L2001 covers 1.0 of its terms
+L2012	oldline	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
+L2013	oldline	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
+L2014	oldline	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 L2015	oldline	keep	Named code or file still on origin/main and behaves as the note says (read in this batch).
 L2016	oldline	keep	Named code or file still on origin/main and behaves as the note says (read in this batch).
 L2017	oldline	keep	Named code or file still on origin/main and behaves as the note says (read in this batch).
@@ -3988,7 +3988,7 @@ L2207	oldline	keep	origin/main hooks/test_feedback_inbox.py still has old 'page 
 L2208	oldline	keep	Not shown fixed on origin/main; unmeasured or still true.
 L2209	oldline	keep	Still true or unmeasured on main (origin/main 5c8d60de20).
 L2210	oldline	keep	still true or unmeasured on origin/main
-L2211	oldline	delete-obsolete	reviewed ok by an independent reviewer; lint/all_jobs_passed_rules.py:304 scope_skips_problems requires the empty map; checks.yml:4058 scope-skips is '{}'. Any entry is l
+L2211	oldline	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 L2212	oldline	keep	push-skip.py still reads workflow file twice and has name != ROLLUP guard; lows not re-verified one by one
 L2213	oldline	keep	lint/all_jobs_passed_rules.py: scope_skips_map (l.290) has no caller; child_problems (l.393) calls only child_if/needs/child_actio
 L2214	oldline	keep	lint/check_debt_retire.py:40 TIMEOUT=1800 stopgap still there; slug step:ready-step-hang-no-timeout found only in docs/debts/notes
@@ -3997,7 +3997,7 @@ L2216	oldline	keep	hooks/stall_watch.py shell_calls splits only ;&| and unquoted
 L2217	oldline	keep	hooks/stall_watch.py:1606-1612 gh merge with no PR number gives mergeany (closes any wait); bin/merge with $var gives pr '' so no 
 L2218	oldline	keep	merge/merge.py lane_lint commit-tree `-p merged[1] -p head`: no equal-parent guard; head==base tip gives duplicate parents, checko
 L2219	oldline	keep	merge/merge.py lane_lint: ci_job_run passes `--base origin/{base}` after cross_measure fetched, while commit-tree first parent is 
-L2220	oldline	delete-obsolete	reviewed ok by an independent reviewer; merge/test_lane_lint.py:7013 MergedLintTree docstring says HEAD is a commit on the merge; lanes-run-no-full-ci-job.md has no head-
+L2220	oldline	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 L2221	oldline	keep	mutate_shared.py:805 JS_ENGINE used only in js_mutants, called at :1485 inside _replay_in; merge.py:4535 MUTATE_TEST_FILE includes
 L2222	oldline	keep	merge/merge.py:4535 MUTATE_TEST_FILE matches only hooks/mutate_*; docs/decisions/lanes-run-no-full-ci-job.md:17 names the exclusio
 L2223	oldline	unsure	Concerns the PR 3413 body text and one timing sample (565 s vs 400 s); a PR body is not readable on main and I may make no gh call
@@ -4005,7 +4005,7 @@ L2224	oldline	keep	Checked on origin/main where the named code exists; still tru
 L2225	oldline	keep	hooks/question_form.py:1727 _cited_ids still has no caller (git grep: def only)
 L2226	oldline	keep	question_form.py:1724 _chat_short_form still uses isalnum boundary
 L2227	oldline	keep	still true or unmeasured on origin/main; no fix found
-L2228	oldline	delete-obsolete	reviewed ok by an independent reviewer; rg for option goes / next Send in skills/waiting-page finds no such wording in page.html or tests; wording-only point is moot.
+L2228	oldline	keep	delete proposed and reviewed ok by a Haiku reviewer, but not confirmed by the lane read: held
 L2229	oldline	keep	merge/merge.py lane_lint (line 4897): digit target reads host.pr and builds the worktree with no print of PR title or head ref bef
 L2230	oldline	keep	mods-no-cli-key-headless.md line 1 title holds. CLAUDE.md rule still names no guard; hooks/reply_judge.py MAIN_CLAIM judges main-c
 L2231	oldline	keep	lint/rule_mechanisms.json line 677-684: style-question-form is kind guard; its reason text lists form checks but never says the so
