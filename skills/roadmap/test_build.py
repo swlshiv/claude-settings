@@ -7209,12 +7209,33 @@ class LaneBoard(UpkeepFixture):
         self.assertEqual(self.nudge(sessions, steps, pulls=pulls), ["s_a (c1; express; PR #5)"],
                          "an express step is not nudged, a step with express false is, or a blocked lane is")
 
-    def test_a_done_step_is_never_waited_on(self):
+    def test_a_closed_step_is_never_waited_on(self):
+        # Closed is done or folded: the two statuses lanes_to_nudge's blocker loop skips. The done step is the control for
+        # each folded case, which differs from it only in status. s_b stays listed so no empty result is vacuous.
         steps = {"c1": self.lane_step("done", "s_a", express=True), "c2": self.lane_step("todo", blockedBy=["c1"]),
                  "c3": self.lane_step("doing", "s_b", express=True)}
         sessions = [self.session("s_a", BUCKET_WORKING, self.at(7200)), self.session("s_b", BUCKET_WORKING, self.at(7200))]
         self.assertEqual(self.nudge(sessions, steps), ["s_b (c3; express; no PR)"],
                          "a done express step is waited on and nudged")
+        folded = {"c1": self.lane_step("folded", "s_a", express=True), "c3": self.lane_step("doing", "s_b", express=True)}
+        blocker = {"c1": self.lane_step("folded", "s_a"), "c2": self.lane_step("todo", blockedBy=["c1"]),
+                   "c3": self.lane_step("doing", "s_b", express=True)}
+        # Each check is a subtest, so each red cause reports on its own.
+        for name, fixture, expect, message in (
+                ("folded express", folded, ["s_b (c3; express; no PR)"], "a folded express step's lane is nudged"),
+                ("folded blocker", blocker, ["s_b (c3; express; no PR)"],
+                 "a folded step that an open step is blocked on has its lane nudged")):
+            with self.subTest(name):
+                self.assertEqual(self.nudge(sessions, fixture), expect, message)
+        # Controls, green on the old code: a folded waiter counts for nothing, while an open waiter lists its lane.
+        waiter = {"c1": self.lane_step("doing", "s_a"), "c2": self.lane_step("folded", blockedBy=["c1"])}
+        open_waiter = {"c1": self.lane_step("doing", "s_a"), "c2": self.lane_step("todo", blockedBy=["c1"])}
+        with self.subTest("folded waiter control"):
+            self.assertEqual(self.nudge(sessions[:1], waiter), [],
+                             "a folded step blocked on another step makes that step's lane a waited-on lane")
+        with self.subTest("open waiter control"):
+            self.assertEqual(self.nudge(sessions[:1], open_waiter), ["s_a (c1; blocks c2; no PR)"],
+                             "control: an open step blocked on a working lane's step does not list that lane")
 
     def test_a_lane_is_nudged_when_its_update_is_at_or_before_the_last_read(self):
         steps = {"c1": self.lane_step(lane="s_before", express=True), "c2": self.lane_step(lane="s_equal", express=True),
@@ -7236,12 +7257,20 @@ class LaneBoard(UpkeepFixture):
         self.assertEqual(self.nudge(sessions, steps, last_read="2026-12-07T11:50:00"), [self.NUDGE_UNKNOWN],
                          "a lastReadAt with no time zone does not read the whole row unknown")
 
-    def test_a_waited_on_lane_with_no_updated_at_reads_the_row_unknown(self):
+    def test_a_waited_on_lane_with_an_unusable_updated_at_reads_the_row_unknown(self):
         sessions = [self.session("s_a", BUCKET_WORKING)]  # no updated_at
         self.assertEqual(self.nudge(sessions, {"c1": self.lane_step(lane="s_a")}), [],
                          "control: a lane nobody waits on, with no updated_at, is not nudged or unknown")
         self.assertEqual(self.nudge(sessions, {"c1": self.lane_step(lane="s_a", express=True)}), [self.NUDGE_UNKNOWN],
                          "a waited-on lane with no updated_at does not read the whole row unknown")
+        # The board's future allowance (FUTURE_MINUTES, from the clock): five minutes ahead is usable, one second more is not.
+        steps = {"c1": self.lane_step(lane="s_ahead", express=True)}
+        with self.subTest("at the allowance"):
+            self.assertEqual(self.nudge([self.session("s_ahead", BUCKET_WORKING, self.at(-300))], steps), [],
+                             "control: a waited-on lane at the future allowance is read unknown")
+        with self.subTest("one second past the allowance"):
+            self.assertEqual(self.nudge([self.session("s_ahead", BUCKET_WORKING, self.at(-301))], steps), [self.NUDGE_UNKNOWN],
+                             "a waited-on lane one second past the future allowance is silently not listed, not read unknown")
 
 
 class SharedTagNames(unittest.TestCase):
