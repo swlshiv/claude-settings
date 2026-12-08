@@ -2285,8 +2285,18 @@ class CarriesData(unittest.TestCase):
 # not a list, meta not a dict), or a park answer with no readable `at`, prints `unknown: <what>` and exits 2: the mode
 # never calls such a thing clean or stale. Times are ISO strings with a Z, as the store writes them.
 NOW = "2026-11-05T13:10:00Z"
-PARKED_W = {"id": "windows-live-checks", "ref": "Step windows-live-checks, the Windows live checks", "note": "Triage removes this line."}
-PARKED_GONE = {"id": "no-such-item", "ref": "Step no-such-item, a line whose item is gone", "note": "Gone."}
+PARKED_W = {"id": "windows-live-checks", "ref": "Step windows-live-checks, the Windows live checks", "note": "Triage removes this line.", "at": "2026-10-20T09:00:00Z"}
+PARKED_GONE = {"id": "no-such-item", "ref": "Step no-such-item, a line whose item is gone", "note": "Gone.", "at": "2026-10-20T09:00:00Z"}
+# A parked line that names its step (`step`), parked on PARKED_AT. The steps folder gives the step's status and updatedAt.
+SYNC_LINE = {"id": "windows-live-checks", "ref": "Step sync-step, the sync", "note": "Wait for the sync.", "at": "2026-10-20T09:00:00Z", "step": "sync-step"}
+BEFORE_PARK = "2026-10-01T00:00:00Z"  # a step changed before SYNC_LINE was parked
+AFTER_PARK = "2026-11-01T09:00:00Z"  # a step changed after SYNC_LINE was parked
+OLD_PARK = "2025-06-01T09:00:00Z"  # 17 months before NOW: an old line, whose step has not changed since
+
+
+def undated(line):
+    """The same parked line with no `at`: a line written before the page kept dates."""
+    return {k: v for k, v in line.items() if k != "at"}
 
 
 def item_entry(item_id, status, **extra):
@@ -2411,10 +2421,20 @@ class ParkedStale(FolderCase):
         answers = [] if answers is None else answers
         self.write_store({"meta": meta, "items": items, "answers": answers})
 
-    def run_parked(self, now=NOW, codes=(0, 1)):
+    def write_steps(self, steps):
+        """The roadmap's steps folder: one <step id>.json per entry of `steps` ({step id: {"status", "updatedAt"}}). Returns its path."""
+        folder = os.path.join(self.tmp.name, "steps")
+        os.makedirs(folder, exist_ok=True)
+        for step_id, data in steps.items():
+            write_text(os.path.join(folder, step_id + ".json"), json.dumps(data))
+        return folder
+
+    def run_parked(self, now=NOW, codes=(0, 1), steps=None):
         """Runs the mode on the folder. Stale.run_script is the one runner of CMD in this file; it reads no state of its case.
+        `steps` is the folder the run reads through ROADMAP_STEPS_FOLDER; None names no folder, so no step is read.
         Without the mode, the script runs its batch mode on the folder, so that output is named as the cause."""
-        r = Stale.run_script(self, "--parked", self.folder, "--now", now)
+        extra = {} if steps is None else {FOUND_ENV: self.write_steps(steps)}
+        r = Stale.run_script(self, "--parked", self.folder, "--now", now, extra_env=extra)
         self.assertNotIn("waiting pages:", r.stdout + r.stderr, "the --parked mode did not run: stale_pages.py ran its batch mode")
         self.assertIn(r.returncode, codes, "the --parked mode exited %d, want one of %s: %s" % (r.returncode, codes, r.stdout + r.stderr))
         return r.returncode, r.stdout
@@ -2520,6 +2540,86 @@ class ParkedStale(FolderCase):
         self.assertEqual(r.stderr, "", "the --parked mode wrote to stderr, so it needs a process it does not own: " + r.stderr)
         self.assertEqual(output_lines(r.stdout), ["parked-open windows-live-checks"], "the mode did not read its three files")
         self.assertEqual(self.tree(), before, "the --parked mode wrote or removed a file")
+
+    # A park closes its item (SKILL.md, "Route and close": the park answer closes the item with lastAnswer act park). So a signal
+    # judges a parked line whose item is closed or missing. A line whose item is open carries only its parked-open line.
+    def test_a_parked_line_whose_step_is_done_is_named_parked_swallowed(self):
+        self.store(meta={"writer": "triage", "parked": [SYNC_LINE]}, items=[item_entry("windows-live-checks", "closed")])
+        rc, out = self.run_parked(steps={"sync-step": {"status": "done", "updatedAt": BEFORE_PARK}})
+        self.assertEqual(output_lines(out), ["parked-swallowed windows-live-checks"],
+                         "a parked line whose step is done was not named parked-swallowed: " + out)
+
+    def test_a_parked_line_whose_step_is_gone_is_named_parked_swallowed(self):
+        self.store(meta={"writer": "triage", "parked": [SYNC_LINE]}, items=[item_entry("windows-live-checks", "closed")])
+        # The folder holds other steps, not sync-step: a step missing from a folder that holds steps is gone.
+        rc, out = self.run_parked(steps={"other-step": {"status": "open", "updatedAt": BEFORE_PARK}})
+        self.assertEqual(output_lines(out), ["parked-swallowed windows-live-checks"],
+                         "a parked line whose step file is gone was not named parked-swallowed: " + out)
+
+    def test_a_steps_folder_with_no_step_file_is_unknown_not_swallowed(self):
+        # An empty folder says nothing about the step: the read is unknown, as for a missing folder.
+        self.store(meta={"writer": "triage", "parked": [SYNC_LINE]}, items=[item_entry("windows-live-checks", "closed")])
+        rc, out = self.run_parked(codes=(0, 1, 2), steps={})
+        self.assert_unknown(rc, out, "sync-step")
+        self.assertNotIn("parked-swallowed", out, "an empty steps folder read the step as gone: " + out)
+
+    def test_a_parked_line_naming_a_step_with_no_steps_folder_is_unknown(self):
+        # ROADMAP_STEPS_FOLDER unset: the step cannot be read, so the read is unknown, never clean.
+        self.store(meta={"writer": "triage", "parked": [SYNC_LINE]}, items=[item_entry("windows-live-checks", "closed")])
+        rc, out = self.run_parked(codes=(0, 1, 2))
+        self.assert_unknown(rc, out, "sync-step")
+
+    def test_a_parked_line_whose_step_changed_after_it_was_parked_is_named_parked_pressing(self):
+        self.store(meta={"writer": "triage", "parked": [SYNC_LINE]}, items=[item_entry("windows-live-checks", "closed")])
+        rc, out = self.run_parked(steps={"sync-step": {"status": "open", "updatedAt": AFTER_PARK}})
+        self.assertEqual(output_lines(out), ["parked-pressing windows-live-checks"],
+                         "a parked line whose step changed after it was parked was not named parked-pressing: " + out)
+
+    def test_a_closed_item_with_an_unchanged_step_names_no_signal_however_old_the_line_is(self):
+        # Age is plain information, never a signal: an old line whose step has not changed is named by nothing.
+        old = dict(SYNC_LINE, at=OLD_PARK)
+        self.store(meta={"writer": "triage", "parked": [old]}, items=[item_entry("windows-live-checks", "closed")])
+        rc, out = self.run_parked(steps={"sync-step": {"status": "open", "updatedAt": "2025-05-01T00:00:00Z"}})
+        self.assertEqual(output_lines(out), ["parked: clean"],
+                         "an old line whose step is unchanged was named by a signal, so its age decided it: " + out)
+
+    def test_a_parked_line_with_no_at_is_named_parked_undated(self):
+        self.store(meta={"writer": "triage", "parked": [undated(SYNC_LINE)]}, items=[item_entry("windows-live-checks", "closed")])
+        rc, out = self.run_parked()
+        self.assertEqual(output_lines(out), ["parked-undated windows-live-checks"],
+                         "a parked line with no at was not flagged parked-undated: " + out)
+
+    def test_a_parked_line_whose_item_is_missing_is_named_by_its_signal(self):
+        self.store(meta={"writer": "triage", "parked": [undated(SYNC_LINE)]}, items=[])  # no item doc at all
+        rc, out = self.run_parked()
+        self.assertEqual(output_lines(out), ["parked-undated windows-live-checks"],
+                         "a parked line whose item is missing was not named by its signal: " + out)
+
+    def test_an_open_item_keeps_only_its_parked_open_line_whatever_its_signal(self):
+        # An open item's parked lines print parked-open and nothing else: an undated line, and a dated line whose step is done.
+        open_undated = {"id": "open-undated", "ref": "Step open-undated, a line with no date", "note": "Wait."}
+        self.store(meta={"writer": "triage", "parked": [open_undated, SYNC_LINE]},
+                   items=[item_entry("open-undated", "open"), item_entry("windows-live-checks", "open")])
+        rc, out = self.run_parked(steps={"sync-step": {"status": "done", "updatedAt": BEFORE_PARK}})
+        self.assertEqual(sorted(output_lines(out)), ["parked-open open-undated", "parked-open windows-live-checks"],
+                         "an open item's parked line printed a signal besides its parked-open line: " + out)
+
+    def test_an_undated_open_line_still_prints_its_parked_open_line(self):
+        # Old data: a line with id, ref and note only. Its parked-open line is printed as before; the undated flag comes beside it.
+        self.store(meta={"writer": "triage", "parked": [undated(SYNC_LINE)]}, items=[item_entry("windows-live-checks", "open")])
+        rc, out = self.run_parked()
+        self.assertIn("parked-open windows-live-checks", output_lines(out), "the undated line lost its parked-open line: " + out)
+
+    def test_an_undated_line_still_lets_an_old_park_answer_print_park_answer_old(self):
+        self.store(meta={"writer": "triage", "parked": [undated(SYNC_LINE)]}, items=[item_entry("windows-live-checks", "open")],
+                   answers=[park_answer_entry("ci-cap-raise", "2026-11-05T12:59:59Z")])
+        rc, out = self.run_parked()
+        self.assertIn("park-answer-old park.ci-cap-raise", output_lines(out), "the old park answer was not named beside an undated line: " + out)
+
+    def test_old_data_with_nothing_parked_still_prints_parked_clean(self):
+        self.store(meta={"writer": "triage", "parked": []}, items=[item_entry("windows-live-checks", "open")])
+        rc, out = self.run_parked()
+        self.assertEqual((rc, output_lines(out)), (0, ["parked: clean"]), "a store with nothing parked was not clean: " + out)
 
 
 # --unread: the on-demand pass over the answers the writer has not read back (waiting-page SKILL.md). It reads four saved

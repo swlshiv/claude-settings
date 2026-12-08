@@ -79,7 +79,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: every temp path comes from this run's folder
-from _test_standin import write_standin  # noqa: E402  the one home of a stand-in: a .cmd twin on Windows (lint/_test_standin.py)
+from _test_standin import program_named, write_standin  # noqa: E402  the one home of a stand-in: a .cmd twin on Windows, and of program_named (lint/_test_standin.py)
 sys.path.append(os.path.join(HERE, "..", "testing"))  # append: the signal-test helpers (testing/proc_fixture.py)
 import proc_fixture  # noqa: E402  the one home of the signal-test helpers; this module's wait_for is the rendezvous helper, so call proc_fixture's qualified
 from workflow_steps import job_block, run_body, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the step parser
@@ -6511,6 +6511,41 @@ class CarryUnmappedDelta(unittest.TestCase):
     # Control: a delta the script maps picks the selector's suite, as before.
     def test_a_mapped_delta_still_carries_the_selector_suite(self):
         self.assertEqual(self.carried(MAPPED_FLAGS), {"hooks/test_tidy.py"}, "a mapped delta no longer carries the selector's suite")
+
+
+class ProgramNamed(unittest.TestCase):
+    """program_named (lint/_test_standin.py): a start names its program by base name, over either path separator, in any letter case,
+    with one trailing .exe, .cmd or .bat. Its three mutants: a split on / only, no lower-casing, no extension strip."""
+
+    def test_the_bare_name_is_claude(self):
+        self.assertTrue(program_named(["claude"], "claude"), "the bare name claude is not claude")
+
+    def test_a_unix_full_path_is_claude(self):
+        self.assertTrue(program_named(["/usr/bin/claude"], "claude"), "/usr/bin/claude is not claude")
+
+    def test_a_windows_full_path_is_claude(self):
+        self.assertTrue(program_named([r"C:\Users\x\claude.exe"], "claude"), r"C:\Users\x\claude.exe is not claude")
+
+    def test_the_name_matches_in_any_letter_case(self):
+        self.assertTrue(program_named([r"C:\Users\x\CLAUDE.EXE"], "claude"), "CLAUDE.EXE is not claude: the match is case-sensitive")
+
+    def test_a_cmd_program_is_claude(self):
+        self.assertTrue(program_named(["claude.cmd"], "claude"), "claude.cmd is not claude")
+
+    def test_a_bat_program_is_claude(self):
+        self.assertTrue(program_named(["claude.bat"], "claude"), "claude.bat is not claude")
+
+    def test_an_upper_case_cmd_path_is_claude(self):
+        self.assertTrue(program_named([r"C:\x\claude.CMD"], "claude"), r"C:\x\claude.CMD is not claude")
+
+    def test_claude_code_is_not_claude(self):
+        self.assertFalse(program_named(["claude-code"], "claude"), "claude-code counts as claude")
+
+    def test_myclaude_is_not_claude(self):
+        self.assertFalse(program_named(["myclaude"], "claude"), "myclaude counts as claude")
+
+    def test_empty_args_name_no_program(self):
+        self.assertFalse(program_named([], "claude"), "empty args name claude")
 
 
 if __name__ == "__main__":
