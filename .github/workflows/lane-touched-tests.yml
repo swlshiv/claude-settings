@@ -86,7 +86,8 @@ jobs:
       # The head of this pull request's newest earlier green draft run, for the selector below: a change since it that maps to no test
       # selects none. The reader is the BASE branch's copy of green-head.sh, never the pull request's, because this step holds the token and
       # the PR's own copy could print any sha. A base copy without the draft parameters reads checks.yml, where a draft run skips its jobs,
-      # and prints an empty line: the selector then keeps the whole-diff pick. An empty line is also what every failed read prints.
+      # so it prints an empty line, or the sha of a green run the PR had while ready: that run ran the Windows and macOS suites, so the
+      # skip stays sound. An empty line keeps the whole-diff pick, and so does every failed read.
       - name: Find the newest green draft head
         id: green
         shell: bash

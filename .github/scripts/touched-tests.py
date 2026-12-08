@@ -924,7 +924,7 @@ def green_head_skip(tracked, cache):
 
 
 def main():
-    base =os.environ.get("BASE_SHA", "").strip()
+    base = os.environ.get("BASE_SHA", "").strip()
     if not base:
         fail("BASE_SHA is not set: the diff is unknown, so no test list can be trusted")
     fields = git("diff", "--name-status", "--no-renames", "-z", f"{base}...HEAD").split("\0")  # status, path, status, path, ...
