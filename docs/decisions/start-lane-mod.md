@@ -4,7 +4,7 @@
 
 The start-lane mod (`mods/start-lane`, tool `start_lane`) gives the Coordinator one tool that starts a session by calling the desktop app's `start_session` tool through `$.mcp.call`, from installed code. The Coordinator calls `start_lane` in place of `start_session` to start a lane.
 
-- Inputs: The same as `start_session`: title, prompt, background, context, use_worktree, branch_name, source_branch, model, effort, name, permission_mode, wake_when_done. Any other key is dropped.
+- Inputs: The same as `start_session`: title, prompt, background, context, use_worktree, branch_name, source_branch, model, effort, name, permission_mode, wake_when_done. Any other key is dropped. In the `tool.run` hook the tool's arguments sit on the event `e` itself, beside the envelope keys `tool`, `tool_use_id`, `consent`, `agentId` and `requestMeta`; there is no `e.input` (measured 19:05 CST Dec 7, 2026, with a probe mod). The twelve-key list is the filter, and none of the twelve is an envelope key.
 - Initiation: Always `user_asked`. It is not an input, and no input can change it.
 - Result: A started session returns the app's text, as it came, as `{ result: <string> }`. An error returns `{ deny: <text> }`, which the model reads as an error result, so the audit and the session board count it as a failed call. An error is a result the app marks `isError`, a result text that begins "Not started:", or a thrown error (text "start_lane: the call threw: <message>. A session may have started; check the session list before you call again.").
 - One call: The tool never retries on a refusal, and never retries after an error, because an error can follow a start. It never throws.

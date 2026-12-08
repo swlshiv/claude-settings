@@ -31,7 +31,9 @@ export const START_KEYS = [
 const BOOLEAN_KEYS = ["use_worktree", "wake_when_done"];
 const STRING_KEYS = START_KEYS.filter((k) => !BOOLEAN_KEYS.includes(k));
 
-// The arguments of one start_session call: only the named keys, none that are undefined, a worktree always
+// The arguments of one start_session call. In a tool.run hook the tool's arguments sit on the event itself, beside
+// the envelope keys (tool, tool_use_id, consent, agentId, requestMeta), so the event is passed whole; none of the
+// named keys is an envelope key. It keeps only the named keys, none that are undefined, a worktree always
 // (the own-worktree rule: a lane never shares the caller's checkout), and initiation last, so no input can change it.
 export function buildStartArgs(input) {
   const src = input && typeof input === "object" ? input : {};
@@ -94,7 +96,7 @@ export function register(on) {
   });
 
   on("tool.run", { tool: "mcp__start-lane__start_lane" }, async ($, e) => {
-    const { text, isError } = await startLaneResult((server, tool, args) => $.mcp.call(server, tool, args), e.input);
+    const { text, isError } = await startLaneResult((server, tool, args) => $.mcp.call(server, tool, args), e);
     return isError ? { deny: text } : { result: text };
   });
 }
