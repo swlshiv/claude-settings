@@ -410,18 +410,59 @@ def one_time_checkin(use, failed, checkin_tools):
     return inp.get("recurring") is False or (name != "CronCreate" and inp.get("recurring") is not True)
 
 
-def checkin_delay(use):
-    """The seconds a check-in call waits before it fires, read from its own input (ScheduleWakeup delaySeconds,
-    send_later delay_minutes), else None: a check-in whose delay the input does not give (a cron expression, an `at`
-    time) has no readable fire time."""
+def _local_tzinfo():
+    """The tzinfo of hooks/local_time.py's clock (the one home of the clock, which LOCAL_TIME_NOW replaces in tests), loaded
+    by path as _db_prefix loads shared_names; None when it cannot be read."""
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks", "local_time.py")
+    try:
+        spec = importlib.util.spec_from_file_location("_transcript_local_time", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.clock().tzinfo
+    except Exception:  # no readable clock: an `at` with no offset has no readable time
+        return None
+
+
+def checkin_wait_minutes(inp, when, default_tz=None):
+    """How many minutes ahead a check-in set at epoch seconds `when` asks to wake: the larger of its delay_minutes (a number
+    or a string of digits), its delaySeconds / 60 and its `at` time (ISO-8601) minus `when`. `inp` is the check-in's input
+    dict. An `at` with no offset reads in `default_tz`, and is skipped when that is None. None when no field reads. The one
+    home of this reader: hooks/stall_watch.py checkin_minutes_ahead calls it."""
+    if not isinstance(inp, dict):
+        return None
+    waits = []
+    delay = inp.get("delay_minutes")
+    if isinstance(delay, str) and re.fullmatch(r"\d+(?:\.\d+)?", delay.strip()):
+        waits.append(float(delay))
+    elif isinstance(delay, (int, float)) and not isinstance(delay, bool):
+        waits.append(delay)
+    seconds = inp.get("delaySeconds")  # a ScheduleWakeup check-in
+    if isinstance(seconds, (int, float)) and not isinstance(seconds, bool):
+        waits.append(seconds / 60)
+    at = inp.get("at")
+    if isinstance(at, str) and when is not None:
+        from datetime import datetime
+        raw = at.strip()
+        try:
+            target = datetime.fromisoformat(raw[:-1] + "+00:00" if raw[-1:] in ("Z", "z") else raw)
+        except ValueError:  # an `at` that does not read leaves the waits already read standing
+            target = None
+        if target is not None and target.tzinfo is None and default_tz is not None:
+            target = target.replace(tzinfo=default_tz)
+        if target is not None and target.tzinfo is not None:
+            waits.append((target.timestamp() - when) / 60)
+    return max(waits) if waits else None
+
+
+def checkin_delay(use, when):
+    """The seconds a check-in call set at epoch seconds `when` waits before it fires, from its own input (checkin_wait_minutes:
+    delaySeconds, delay_minutes as a number or a string of digits, an `at` time), never below 0; else None. A check-in whose
+    input gives none of these (a cron expression, say) has no readable fire time and never counts as fired."""
     inp = use.get("input")
     if not isinstance(inp, dict):
         return None
-    for key, unit in (("delaySeconds", 1), ("delay_minutes", 60)):
-        value = inp.get(key)
-        if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0:
-            return value * unit
-    return None
+    minutes = checkin_wait_minutes(inp, when, _local_tzinfo() if isinstance(inp.get("at"), str) else None)
+    return None if minutes is None else max(minutes, 0) * 60
 
 
 def queued_send_cleared(records, use_id, failed, checkin_tools):
@@ -444,16 +485,18 @@ def queued_send_cleared(records, use_id, failed, checkin_tools):
         if rec.get("isSidechain"):
             continue
         uses = list(tool_uses(rec))
+        at = parse_utc_timestamp(rec.get("timestamp"))
+        # The record's own time can fire a check-in set earlier, so a send in this record can be the escalation; a check-in
+        # set in this record is added below, after the test, and never fires for itself.
+        fired = fired or (at is not None and any(at >= t for t in fire_times))
         if fired and any(send_targets(u) and not send_targets(u) & targets and u.get("id") not in failed
                          and any(t in str((u.get("input") or {}).get("message") or "") for t in targets)
                          for u in uses):
             return True
-        at = parse_utc_timestamp(rec.get("timestamp"))
         if at is None:
             continue
-        fired = fired or any(at >= t for t in fire_times)
         for use in uses:
-            delay = checkin_delay(use)
+            delay = checkin_delay(use, at)
             if delay is not None and one_time_checkin(use, failed, checkin_tools):
                 fire_times.append(at + delay)
     return False

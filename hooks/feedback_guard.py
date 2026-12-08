@@ -914,7 +914,7 @@ class Pages:
 
     def __init__(self, path):
         self.path, self.records, self.owners, self.unread, self.skip = path, None, None, None, {}
-        self.failed, self.queued, self.cleared = set(), set(), {}
+        self.failed, self.queued, self.delivered, self.cleared = set(), set(), set(), {}
 
     def _load(self):
         if self.records is None:
@@ -931,6 +931,7 @@ class Pages:
             self.failed = errored | undelivered
             # The queued ids are read only when a desktop send reports a state other than delivered: one more pass, once.
             self.queued = _transcript.queued_tool_use_ids(self.records, errored) if undelivered else set()
+            self.delivered = _transcript.delivered_tool_use_ids(self.records) if undelivered else set()
             for i, rec in enumerate(self.records):
                 text = _transcript.owner_text(rec, MACHINE_TAGS)
                 if text is not None:
@@ -963,17 +964,18 @@ class Pages:
         """(use, state) for each tool_use after `start` that did not fail, in order. State "ok" counts. "held" is a queued
         desktop send that nothing yet clears (its target has sent nothing later and no fired check-in has led to an
         escalation): a queued send says only that the target holds the message, so it proves nothing by itself.
-        "resend" is a send of the same text to the same target after a held send. A failed or undelivered send proves
-        nothing and is not yielded. A send with no result yet still counts."""
+        "resend" is a send of the same text to the same target after a held send, and is itself not delivered: a delivered
+        resend keeps its own verdict. Only a send (a call `_send_key` reads) enters the held or resend state, never a
+        call whose result merely quotes a queued state. A failed or undelivered send proves nothing and is not yielded. A send with no result yet still counts."""
         held = set()
         for r in self.records[start:]:
             if r.get("type") != "assistant":
                 continue
             for use in _transcript.tool_uses(r):
                 use_id, sent = use.get("id"), _send_key(use)
-                if sent in held:
+                if sent is not None and sent in held and use_id not in self.delivered:
                     yield use, "resend"
-                elif use_id in self.queued:
+                elif sent is not None and use_id in self.queued:
                     if self._cleared(use_id):
                         yield use, "ok"
                     else:
