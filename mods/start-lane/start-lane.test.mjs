@@ -1,6 +1,6 @@
 // Pins for start-lane. Run: node mods/start-lane/start-lane.test.mjs  (stdlib only)
 // Seams the mod exposes (hooks/register.mjs): START_KEYS, buildStartArgs, resultText, startLane, startLaneResult,
-// register. register is driven through its real session.start and tool.run hooks. $.mcp.call is a stand-in that
+// SUBAGENT_DENY, register. register is driven through its real session.start and tool.run hooks. $.mcp.call is a stand-in that
 // records each call, so no host is needed.
 // The tool.run answer is { result: <string> } for a started session and { deny: <string> } for an error, a refusal
 // or a thrown call. Whether the desktop app accepts that shape is unmeasured.
@@ -201,6 +201,25 @@ await test('register: a tool.run event that carries the arguments only under inp
   assert.equal(rec.calls.length, 1, `calls: ${rec.calls.length}, want 1`)
   assert.ok(!('title' in rec.calls[0].args), 'a title under input reached the call')
   assert.ok(!('prompt' in rec.calls[0].args), 'a prompt under input reached the call')
+})
+
+await test('register: the tool.run hook answers { deny: SUBAGENT_DENY } for a subagent call (agentId set) and runs no call', async () => {
+  const h = hooksOf(register)['tool.run'][0]
+  const rec = recorder({ content: [text('Started local_x')], isError: false })
+  const out = await h.hook({ mcp: { call: rec.call } }, { ...eventOf(SAMPLE), agentId: 'sub-1' })
+  assert.ok(out && typeof out.deny === 'string', 'a subagent call did not answer { deny: text }')
+  assert.equal(out.deny, reg.SUBAGENT_DENY, 'the subagent deny text is not SUBAGENT_DENY')
+  assert.equal(rec.calls.length, 0, `calls: ${rec.calls.length}, want 0 (a subagent call started a session)`)
+})
+
+await test('register: a main-loop call (no agentId on the event) still starts: one call, the app text as the result', async () => {
+  const h = hooksOf(register)['tool.run'][0]
+  const rec = recorder({ content: [text('Started local_x')], isError: false })
+  const ev = eventOf(SAMPLE)
+  assert.ok(!('agentId' in ev), 'the main-loop event carries agentId')
+  const out = await h.hook({ mcp: { call: rec.call } }, ev)
+  assert.deepEqual(out, { result: 'Started local_x' }, 'the main loop did not get its started session')
+  assert.equal(rec.calls.length, 1, `calls: ${rec.calls.length}, want 1`)
 })
 
 await test('register: session.start registers start_lane with eleven advertised inputs; use_worktree is not one', async () => {
