@@ -1336,16 +1336,22 @@ def escalation(target=DESKTOP_SESSION):
                      tool_id="e1"), result_rec("e1", "ok")]
 
 
+def expect_escalation_route(name, reason):
+    """A refusal that names the escalation route: the parent first, then the owner, in one sentence."""
+    low = reason.lower()
+    check("%s: names the escalation route" % name, "escalat" in low, reason)
+    check("%s: names the parent, then the owner" % name, re.search(r"parent[^.]*\bowner", low) is not None, reason)
+
+
 def expect_queued_refusal(name, reason):
     """A queued send's refusal: it says to send once and not to resend, names each one-time check-in tool (the one
-    home is shared_names.CI_CHECKIN_TOOLS), and names the escalation route, the parent and then the owner."""
+    home is shared_names.CI_CHECKIN_TOOLS), and names the escalation route."""
     low = reason.lower()
     check("%s: says to send once" % name, "send once" in low, reason)
     check("%s: says not to resend" % name, "do not resend" in low, reason)
     for tool in shared_names.CI_CHECKIN_TOOLS:
         check("%s: names check-in tool %s" % (name, tool), tool in reason, reason)
-    check("%s: names the escalation route" % name, "escalat" in low, reason)
-    check("%s: names the parent, then the owner" % name, re.search(r"parent[^.]*\bowner", low) is not None, reason)
+    expect_escalation_route(name, reason)
 
 
 def case_page_send_message_proof_passes():
@@ -2938,6 +2944,108 @@ def case_chat_pick_desktop_send_must_be_delivered_to_prove_the_item():
             if delivery == "queued":
                 expect_queued_refusal("pick desktop: the refusal for a queued %s naming 143" % label,
                                       block_reason(p) or "")
+
+
+ONE_TIME_WAKEUP = {"delaySeconds": 600, "prompt": "check whether the queued message was run"}
+
+
+def case_queued_send_clears_on_a_later_peer_message_from_the_target():
+    """A queued send counts once its target sends a later peer message. The sender of that message must be the send's
+    target, in any of three shapes: a top-level cloud record, a top-level desktop record whose cross-session tag names it,
+    or a queued_command attachment. The controls run first and each leaves the send unproven: a later peer message from
+    another session, and a peer message from the target that came before the send. Each runs for the page, repo and
+    answer kinds, under each desktop send tool."""
+    for kind, owner, items, message, cwd in item_kinds():
+        for name, tool_input in desktop_sends(message):
+            send = [owner_rec(owner)] + queued_send(name, tool_input)
+            p = page_run(new_cfg(), "queued-peer-other-%s-%s" % (kind, name), [(owner, items)],
+                         send + [peer_rec("Done.", sender=OTHER_SESSION)], cwd=cwd)
+            expect_kind_refused("queued peer: scope, a later peer message from another session leaves the %s send "
+                                "to %s unproven" % (kind, name), kind, p)
+            p = page_run(new_cfg(), "queued-peer-before-%s-%s" % (kind, name), [(owner, items)],
+                         [owner_rec(owner), peer_rec("Done.", sender=DESKTOP_SESSION)] + queued_send(name, tool_input),
+                         cwd=cwd)
+            expect_kind_refused("queued peer: scope, a peer message from the target before the send leaves the %s "
+                                "send to %s unproven" % (kind, name), kind, p)
+            for shape in ("top", "desktop", "attachment"):
+                p = page_run(new_cfg(), "queued-peer-%s-%s-%s" % (shape, kind, name), [(owner, items)],
+                             send + [peer_rec("Done, ruling applied.", sender=DESKTOP_SESSION, shape=shape)], cwd=cwd)
+                expect_silent("queued peer: a later %s-shaped peer message from the target clears the %s send to %s"
+                              % (shape, kind, name), p)
+
+
+def case_queued_send_clears_after_a_fired_checkin_and_an_escalation():
+    """A queued send with no reply from its target clears once a one-time check-in set after the send has fired (a later
+    record whose time is the check-in's time plus its input's delaySeconds) and the sender has sent one message to its
+    parent that names the stuck target. The controls run first, and each leaves the send unproven: an escalation that
+    names another session; an escalation sent before the check-in fires; a check-in set before the queued send; a check-in
+    with recurring true, which repeats and is not one-time. The subject is a one-time check-in set after the send, fired,
+    then the escalation that names the target. Each runs for the page, repo and answer kinds, under each desktop tool."""
+    for kind, owner, items, message, cwd in item_kinds():
+        for name, tool_input in desktop_sends(message):
+            sent = [owner_rec(owner)] + queued_send(name, tool_input)
+            set_at = stamp_at(60)
+            fired = said_rec("Checking in.", at=stamp_at(661))
+            prefix = "queued escalation, %s to %s" % (kind, name)
+            p = page_run(new_cfg(), "queued-esc-other-" + kind + name, [(owner, items)],
+                         sent + checkin_recs(ONE_TIME_WAKEUP, set_at) + [fired] + escalation(target=OTHER_SESSION),
+                         cwd=cwd)
+            expect_kind_refused("%s: scope, an escalation that names another session does not clear it" % prefix,
+                                kind, p)
+            p = page_run(new_cfg(), "queued-esc-early-" + kind + name, [(owner, items)],
+                         sent + checkin_recs(ONE_TIME_WAKEUP, set_at)
+                         + [said_rec("Still waiting.", at=stamp_at(300))] + escalation(), cwd=cwd)
+            expect_kind_refused("%s: an escalation sent before the check-in fires does not clear it" % prefix,
+                                kind, p)
+            p = page_run(new_cfg(), "queued-esc-before-" + kind + name, [(owner, items)],
+                         [owner_rec(owner)] + checkin_recs(ONE_TIME_WAKEUP, stamp_at(0)) + queued_send(name, tool_input)
+                         + [said_rec("Checking in.", at=stamp_at(661))] + escalation(), cwd=cwd)
+            expect_kind_refused("%s: a check-in set before the queued send does not clear it" % prefix, kind, p)
+            p = page_run(new_cfg(), "queued-esc-recurring-" + kind + name, [(owner, items)],
+                         sent + checkin_recs(dict(ONE_TIME_WAKEUP, recurring=True), set_at) + [fired]
+                         + escalation(), cwd=cwd)
+            expect_kind_refused("%s: a recurring check-in is not one-time and does not clear it" % prefix, kind, p)
+            p = page_run(new_cfg(), "queued-esc-clears-" + kind + name, [(owner, items)],
+                         sent + checkin_recs(ONE_TIME_WAKEUP, set_at) + [fired] + escalation(), cwd=cwd)
+            expect_silent("%s: a fired one-time check-in then the escalation that names the target clears it"
+                          % prefix, p)
+
+
+def case_queued_send_fired_checkin_without_an_escalation_refuses_with_the_route():
+    """A queued send whose one-time check-in has fired, with no reply and no escalation, stays refused, and the refusal
+    names the escalation route: the parent, then the owner. The refusal is the red: its block already stands on the old
+    code, its route text does not."""
+    for kind, owner, items, message, cwd in item_kinds():
+        for name, tool_input in desktop_sends(message):
+            p = page_run(new_cfg(), "queued-fired-no-esc-%s-%s" % (kind, name), [(owner, items)],
+                         [owner_rec(owner)] + queued_send(name, tool_input)
+                         + checkin_recs(ONE_TIME_WAKEUP, stamp_at(60))
+                         + [said_rec("Checking in.", at=stamp_at(661))], cwd=cwd)
+            expect_kind_refused("queued fired, no escalation: the %s send to %s stays refused" % (kind, name), kind, p)
+            expect_escalation_route("queued fired, no escalation: the %s refusal for the send to %s" % (kind, name),
+                                    block_reason(p) or "")
+
+
+def case_queued_send_resent_to_the_same_target_is_refused_as_queued_once_already():
+    """The same text resent to the same target after a queued send is refused as "queued once already", even when the
+    resend is delivered. The control runs first: the same text delivered to another session proves the item, since a
+    queued send names only its own target."""
+    for kind, owner, items, message, cwd in item_kinds():
+        for (name, tool_input), (_, other_input) in zip(desktop_sends(message),
+                                                        desktop_sends(message, target=OTHER_SESSION)):
+            queued = [owner_rec(owner)] + queued_send(name, tool_input)
+            p = page_run(new_cfg(), "queued-resend-other-%s-%s" % (kind, name), [(owner, items)],
+                         queued + [used_rec(name, other_input, tool_id="d2"),
+                                   result_rec("d2", desktop_result("delivered"))], cwd=cwd)
+            expect_silent("queued resend: scope, the same text delivered to another session proves the %s item "
+                          "for %s" % (kind, name), p)
+            p = page_run(new_cfg(), "queued-resend-same-%s-%s" % (kind, name), [(owner, items)],
+                         queued + [used_rec(name, tool_input, tool_id="d2"),
+                                   result_rec("d2", desktop_result("delivered"))], cwd=cwd)
+            expect_kind_refused("queued resend: the same text resent to the same target is refused for the %s item "
+                                "of %s" % (kind, name), kind, p)
+            check("queued resend: the %s refusal for %s says queued once already" % (kind, name),
+                  "queued once already" in (block_reason(p) or "").lower(), block_reason(p) or "")
 
 
 def case_chat_multi_pick_partial_send_blocks():
@@ -6474,6 +6582,10 @@ CASES = (
     case_pick_letters_a_to_h_passes,
     case_chat_pick_with_a_send_passes,
     case_chat_pick_desktop_send_must_be_delivered_to_prove_the_item,
+    case_queued_send_clears_on_a_later_peer_message_from_the_target,
+    case_queued_send_clears_after_a_fired_checkin_and_an_escalation,
+    case_queued_send_fired_checkin_without_an_escalation_refuses_with_the_route,
+    case_queued_send_resent_to_the_same_target_is_refused_as_queued_once_already,
     case_chat_prose_and_no_waiting_page_pass,
     case_grant_without_a_home_blocks,
     case_grant_with_a_home_passes,
