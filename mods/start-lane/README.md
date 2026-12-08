@@ -11,7 +11,7 @@ Why: the app refuses `mcp__ccd_session__start_session` on a turn the owner's own
 - `initiation` is always `user_asked`. It is not an input.
 - It makes one `$.mcp.call("ccd_session", "start_session", args)` and returns the app's text as it came as `{ result }`. A refusal (`isError`, or text that begins "Not started:") or a thrown error comes back as `{ deny: text }`, an error result.
 - It never retries. It never throws: a thrown error returns `{ deny }` with text that says a session may have started and to check the session list before a second call.
-- A subagent's call is refused: the `tool.run` hook returns `{ deny }` and no start is made (per host types, unmeasured live).
+- An agent's call is refused: the `tool.run` hook returns `{ deny }` and no start is made (per host types, unmeasured live).
 - `use_worktree` is always `true`. `permission_mode` passes through unchanged; whether the app caps it is unmeasured.
 
 ## Not covered
