@@ -25,7 +25,7 @@ key. It never reuses main's.
 4. Set the URL: `python3 ~/.claude/lint/layout.py set-waiting-page <repo root> <url> <label>`. `label` is a
    required, plain name for your Claude account, such as `current`, never an email. When the repo's extras file,
    `.claude/layout-extras.json`, has a `waiting-page` role entry in `artifacts`, it sets that account's link in the
-   entry's `links`: it replaces the account's link, or adds one beside the others. With no such entry, it writes the
+   entry's `links`: it replaces the account's link, or adds a new one first (the newest account's link is the one a read with no account returns). With no such entry, it writes the
    old `waiting-page` key once. Exit 0 wrote it. Exit 1 means nothing changed: the account's link names the same
    artifact, or the old key is already set. It prints the URL and writes nothing. Exit 2 means the URL is not an
    artifact link, the account is not a plain label, or the extras file cannot be read or written. The file alone
