@@ -29,8 +29,8 @@
   "rankWhy": "Last tagging question: the words come after the purpose.",
   "recommended": "a",
   "ref": "step ledger-tag-prs-haiku-sets-of-100; decision pr-ledger; items 1005, 1018, 1019, 1026",
-  "replied": "2026-12-06T17:29:32-06:00",
-  "reply": "Rewrote the context in plain words: what each of the four built words means, what `lost` would add, and what option a and option b each do. Option a no longer drops `live`; item 1030 decides that. Still open.",
+  "replied": "2026-12-07T20:22:40-06:00",
+  "reply": "Your point: an untagged pull request is the same as lost or unknown, and should be resolved. For closed ones, yes: unknown already means nobody wrote why, and your earlier ruling leaves pull requests closed before Nov 14 as unknown. An open pull request with no tag is just open work. Tagging an old open one unknown and closing it is the old-drafts close pass, not this item. Say if you want unknown pull requests kept as a list that must be resolved. Still open.",
   "repo": "swlshiv/claude-settings",
   "short": "Tagging 4: the words",
   "shown": [

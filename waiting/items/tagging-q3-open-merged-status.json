@@ -36,8 +36,8 @@
   "rankWhy": "Third tagging question, same group.",
   "recommended": "c",
   "ref": "step ledger-tag-prs-haiku-sets-of-100; decision pr-ledger; items 1005, 1018, 1019, 1026",
-  "replied": "2026-12-06T17:29:32-06:00",
-  "reply": "Added option c from your note: `live` for open PRs being worked on, the existing type labels for merged PRs, the reason words for closed PRs. It is recommended. Options a and b stay. Still open.",
+  "replied": "2026-12-07T20:22:40-06:00",
+  "reply": "Your question: does a tag carry the type of pull request (design, plumbing, prose) and whether it landed? In option c, yes for merged ones: the merge tool already writes the type label from the files the pull request changed, and merged is the landed state. Open pull requests being worked on carry live, and closed ones carry their reason word, with no type. If you want a type and a landed yes or no on every pull request, open, merged and closed, say so and I add it as an option. Still open.",
   "repo": "swlshiv/claude-settings",
   "short": "Tagging 3: open, merged",
   "shown": [

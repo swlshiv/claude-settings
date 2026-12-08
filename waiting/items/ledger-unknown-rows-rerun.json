@@ -49,8 +49,8 @@
   "rankWhy": "Waits on the tagging questions, so it comes last.",
   "recommended": "c",
   "ref": "Replaces stale item 962 (ledger-unknown-rows); audit read of origin/main c2448fea at 23:21 CST Dec 5; coordinator relay 05:43 CST Nov 18",
-  "replied": "2026-12-07T11:14:42-06:00",
-  "reply": "Item 1019 is closed on your Dec 6 pick. This one still waits on the tagging questions, so there is nothing to pick here yet.",
+  "replied": "2026-12-07T20:22:40-06:00",
+  "reply": "Not rerunning. I read the record branch and the two ledger branches by file name: they hold the plan (pr-tags-haiku-plan.md, Dec 6) and no tag files. An earlier read found no pull request carrying a status label (not rechecked). I asked the Windows consultant whether anyone ran it there. Nothing runs until it answers; if a run is still needed, I bring you a token-efficient plan. Still open.",
   "repo": "swlshiv/claude-settings",
   "short": "Ledger with unknown rows",
   "shown": [

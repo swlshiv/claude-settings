@@ -1,5 +1,6 @@
 {
   "added": "2026-12-06T16:02:57-06:00",
+  "closed": "2026-12-07T20:22:40-06:00",
   "context": "Goal: tagging closed pull requests lands once, for every repo, so a reader can find lost work.\nProblem (rule): you asked at 15:52 CST Dec 6 to be asked the remaining tagging questions one at a time; this is question 1 of the seven still open (question 6 was answered by your 1019 A). The purpose sets every other answer, and it is your rule for every repo.\nBased on (ruling): your 14:28 CST Dec 6 pick own-1019-a-pointer-on-superseded answered question 6 only; decision pr-ledger (questions 36 to 38: no label from idle time; PRs closed before Nov 14 stay unknown; a draft with no hold label shows no label); your 13:28 CST rulings own-1018-a-one-home-pr-tagging and own-1019-research-tagging-first.\nBased on (read): my lean, from the 13:36 CST Sonnet audit of origin/main, origin/roadmap and PRs by number; not re-read since. Child-repo prose for degen, joyous, banchi, q_max, home and ios-adblock was not read.\nDeparts from: main's decision pr-ledger lists statuses but gives a tag no single purpose \u2014 option a gives it one question to answer.\nWaiting on: item 1005 (the Windows haiku tagging run) and the one decision wait for these seven answers; Mailaudit Triage keeps to tag files only; nothing else is stopped; a record-writer files the decision after the seven picks.\nGrouped with items 1005 and 1018: one rule for tagging pull requests in every repo.\nYour note, 17:27 CST Dec 6: 'prs can close for tons of reasons and they're all different and maybe there's some that are useful to reference while others aren't? i think there was already plans on here btw'. You are right: decision pr-ledger already plans the words wrapped, superseded, dead-end and unknown (from your 12:11 CST Nov 29 ask), each read from a pointer line on the closed PR. Options a and b are my first two drafts; option c is the plan that already exists.",
   "group": "pr-tagging-one-rule",
   "home": "step ledger-tag-prs-haiku-sets-of-100",
@@ -36,8 +37,8 @@
   "rankWhy": "The tagging run waits on the tagging questions; start here.",
   "recommended": "c",
   "ref": "step ledger-tag-prs-haiku-sets-of-100; decision pr-ledger; items 1005, 1018, 1019, 1026",
-  "replied": "2026-12-06T17:29:32-06:00",
-  "reply": "Added option c and made it the recommended one: the reason words already planned in decision pr-ledger, where wrapped and superseded point to the PR worth opening. Options a and b stay as they were. Still open.",
+  "replied": "2026-12-07T20:22:40-06:00",
+  "reply": "Closed on your pick, saved on the page at 20:18 CST Dec 7: option c. A tag says why a closed pull request closed, using the planned reason words (wrapped, superseded, dead-end, unknown); the reasons that point to another pull request carry its number. Tagging questions 2 to 4 and the tagging run (item 1005) still wait on you.",
   "repo": "swlshiv/claude-settings",
   "short": "Tagging 1: purpose",
   "shown": [
@@ -57,7 +58,7 @@
       "label": "A tag says why a PR closed, using the reason words already planned (wrapped, superseded, dead-end, unknown); the reasons that point to another PR carry that PR's number"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "What is a tag on a closed pull request for?",
   "why": "You said PRs close for many reasons and only some are worth referencing, and that plans for this already exist; they do (decision pr-ledger, your Nov 29 words on the words), and this option uses them."
 }

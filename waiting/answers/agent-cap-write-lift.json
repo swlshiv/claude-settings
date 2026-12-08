@@ -1,8 +1,9 @@
 {
-  "at": "2026-12-08T02:12:39.509Z",
-  "choice": "none",
+  "at": "2026-12-08T02:22:04.574Z",
+  "choice": "a",
   "item": "agent-cap-write-lift",
-  "label": "none of these",
+  "label": "A: Keep the deny, with no override lift",
   "n": 1067,
-  "note": "does this mean if i say send a opus builder this time or send a haiku workflow they'd be banned? or that's separate?"
+  "note": "",
+  "optionId": "keep-deny-no-lift"
 }

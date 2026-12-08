@@ -1,8 +1,8 @@
 {
-  "at": "2026-12-08T02:05:34.421Z",
+  "at": "2026-12-08T02:22:04.574Z",
   "choice": "none",
   "item": "ready-stage-two-keep",
   "label": "none of these",
   "n": 1063,
-  "note": "Can we trial a merge queue on a subset of sessions or it's an all or nothing thing for the repo? if it's an all or nothing thing, maybe we test it on a child repo since they've got less work going on?"
+  "note": "oH WAIT IT'S OFF A BRANCH OF A REPO? then can't it just be the tons of prs that usually come form a pretty active branch that has sub branches or such within it? or u mean all of these branches are sub to main and that's whats being referred? I personally think a repo like degen or home would be best to try merge queue, let's say Degen?"
 }

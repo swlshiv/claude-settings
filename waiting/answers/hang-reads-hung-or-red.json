@@ -1,8 +1,8 @@
 {
-  "at": "2026-12-08T02:05:34.421Z",
+  "at": "2026-12-08T02:22:04.574Z",
   "choice": "none",
   "item": "hang-reads-hung-or-red",
   "label": "none of these",
   "n": 1049,
-  "note": "i thought the move is that if the run reads hang then it's bounced back, the hang is found, fixed, and the job is resumed in place?"
+  "note": "I'm 9 million % certain that if windows greps it's transcripts files it will find the discussions of resuming hung tests resuming hung jobs resuming CI resuming any sort of thing. Hang still needs to be resolved, but it's not supposed to break main?\n\nC is for sure not the right optoin btw eliminate it "
 }

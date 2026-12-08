@@ -28,8 +28,8 @@
   "rankWhy": "Second tagging question: it follows what a tag is for.",
   "recommended": "a",
   "ref": "step ledger-tag-prs-haiku-sets-of-100; decision pr-ledger; items 1005, 1018, 1019, 1026",
-  "replied": "2026-12-06T20:50:44-06:00",
-  "reply": "Yes, tagging is mostly planned: the plan, five rulings and the label code already exist. Only this question (file or labels as the truth) is undecided. I added the facts to the item. Still open.",
+  "replied": "2026-12-07T20:22:40-06:00",
+  "reply": "Your question: are tags on option b irreversible? No, by GitHub's own rules, from general behaviour and not checked here: a label can be removed or changed on each pull request, one at a time or in a batch. What stays is history: each add and each removal shows in the pull request's timeline. The write is public on each pull request, which is why the write gate is shut today. Still open for your pick.",
   "repo": "swlshiv/claude-settings",
   "short": "Tagging 2: truth",
   "shown": [
