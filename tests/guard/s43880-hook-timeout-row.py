@@ -8,7 +8,8 @@
 # Ruling 86e (owner, 01:38 CST Dec 4, 2026, "86e approved and we follow up later"): every judge hook goes to the app's 600 s.
 # The judge scope is every settings.json command hook whose (script, event) has a row in the model table, read through
 # lint/hook_catalog.py model_table, so the allow list is that constant and never a copy. One hook is left out by name,
-# JUDGE_EXCLUDED: local_time on UserPromptSubmit keeps its present value until the owner answers question Q2.
+# JUDGE_EXCLUDED: local_time on UserPromptSubmit keeps its own value, the row `local-time-hook-timeout`, while question Q122
+# (60 or 600 s) is open.
 #
 # SCOPE FIRST. The case counts the PreToolUse guard hooks before it reads the row, so a settings.json with no guard entry
 # fails on that named cause. It also counts the judge hooks, so an empty model-table scope fails on its own named cause.
@@ -21,10 +22,10 @@ TIMEOUT_GUARD_SCRIPT = '/hooks/guard.py"'  # the guard's script as a hook comman
 
 # The judge hooks the scope leaves out, by (script, event), each with its reason. Its timeout is not read here.
 JUDGE_EXCLUDED = {
-    ("hooks/local_time.py", "UserPromptSubmit"): "the app's own default for this event is 30 s, and the owner has not "
-                                                 "answered Q2: a typed prompt would be held for 600 s",
+    ("hooks/local_time.py", "UserPromptSubmit"): "the app's own default for this event is 30 s, and question Q122 (60 or "
+                                                 "600 s) is still open: a typed prompt would be held for 600 s",
 }
-EXCLUDED_PRESENT_TIMEOUT = 60  # the excluded hook's value: the owner approved 60 s at 13:56 CST Dec 7 (control); Q122 asks 600 s, still open
+EXCLUDED_ROW = "local-time-hook-timeout"  # the excluded hook's value; the owner approved 60 s at 13:56 CST Dec 7, Q122 asks 60 or 600 s
 
 
 def timeout_guard_hooks():
@@ -77,7 +78,7 @@ def excluded_timeouts():
 def timeout_row_case():
     """The PreToolUse guard.py hook's timeout, and each judge hook's timeout, equal the command-hook-timeout row. The guard
     is one hook (ruling 58b); the judge hooks are every command hook the model table names (ruling 86e). The excluded
-    hook keeps its present value (control)."""
+    hook takes its own row, local-time-hook-timeout."""
     import limits  # the one reader of hooks/limits.json (hooks/limits.py)
     timeouts = timeout_guard_hooks()
     if len(timeouts) != 1:
@@ -96,11 +97,15 @@ def timeout_row_case():
         if timeout != want:
             return False, ("the %s %s hook's timeout is %r in settings.json, not the %s row's %r (ruling 86e)"
                            % (script, event, timeout, TIMEOUT_ROW, want))
+    try:
+        excluded_want = limits.limit(EXCLUDED_ROW)
+    except (KeyError, limits.LimitsError):
+        return False, "hooks/limits.json has no %s row for the excluded local_time hook (Q122 is open)" % EXCLUDED_ROW
     for script, event, timeout in excluded_timeouts():
-        if timeout != EXCLUDED_PRESENT_TIMEOUT:
-            return False, ("the %s %s hook is excluded from the row and keeps its present %r s, but settings.json has %r s "
-                           "(the owner approved 60 s at 13:56 CST Dec 7; Q122 asks 600 s and is still open)"
-                           % (script, event, EXCLUDED_PRESENT_TIMEOUT, timeout))
+        if timeout != excluded_want:
+            return False, ("the %s %s hook's timeout is %r in settings.json, not the %s row's %r s (the owner approved 60 s at "
+                           "13:56 CST Dec 7; Q122 asks 60 or 600 s and is still open)"
+                           % (script, event, timeout, EXCLUDED_ROW, excluded_want))
     return True, ("the PreToolUse guard.py hook and the %d judge hooks take the %s row, %r s"
                   % (len(judges), TIMEOUT_ROW, want))
 

@@ -97,6 +97,7 @@ import os
 import shutil
 import subprocess
 import sys
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -108,6 +109,8 @@ import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 sys.path.insert(0, os.path.join(REPO, "testing"))
 import tracked_tree  # noqa: E402  rm_tree clears the read-only bit of git objects (testing/tracked_tree.py)
+sys.path.insert(0, HERE)
+import limits  # noqa: E402  the one reader of hooks/limits.json (hooks/limits.py)
 
 ROOT = _test_temp.run_folder()
 MAIL_CLI = os.path.join(REPO, "bin", "mail")
@@ -948,7 +951,19 @@ class PcCommands(MailCase):
         self.assertEqual(store.files("mail/" + addr + "/"), [], "mail take --addr left the message open")
 
 
+# The four mail bound rows of hooks/limits.json, in the order a moved turn start runs its git calls (hooks/mail.py).
+REMOTE_ROW, FETCH_ROW, GREP_ROW, LOG_ROW = "mail-remote-seconds", "mail-fetch-seconds", "mail-grep-seconds", "mail-log-seconds"
+TURN_ROWS = (REMOTE_ROW, FETCH_ROW, GREP_ROW, LOG_ROW)
+
+
 class TurnBound(MailCase):
+    def bound_row(self, row_id):
+        """The value of row `row_id` in hooks/limits.json, read through hooks/limits.py. A missing row fails the case by
+        name before limit() runs, so it never raises KeyError."""
+        if row_id not in [row["id"] for row in limits.rows()]:
+            self.fail("scope: hooks/limits.json has no %s row, so the bound is not read from a row" % row_id)
+        return limits.limit(row_id)
+
     def seeded_receiver(self, store=None):
         store = self.store() if store is None else store
         store.seed("cloud/sess-b", "0a1b2c3d4e71", "request", "cloud/sess-a", "Body marker: bound\n")
@@ -963,10 +978,11 @@ class TurnBound(MailCase):
         self.assertEqual(len(moved.git_bounds()), 4, "control: the moved turn ran %d git calls, not the four of a moved turn: %r"
                          % (len(moved.git_bounds()), moved.calls))
         self.assertNotIn(None, moved.git_bounds(), "a git start in the turn has no timeout: %r" % moved.git_bounds())
-        # Literal 30: hooks/mail.py REMOTE 10 + FETCH 10 + GREP 5 + LOG 5. A moved turn runs all four.
+        # The sum of the four rows (hooks/mail.py REMOTE_BOUND, FETCH_BOUND, GREP_BOUND, LOG_BOUND). A moved turn runs all four.
+        want = sum(self.bound_row(row) for row in TURN_ROWS)
         total = sum(moved.git_bounds())
-        self.assertEqual(total, 30, "the moved turn's git timeouts %r sum to %s s, not the 30 s the four bounds name"
-                         % (moved.git_bounds(), total))
+        self.assertEqual(total, want, "the moved turn's git timeouts %r sum to %s s, not the %s s of its four rows"
+                         % (moved.git_bounds(), total, want))
 
     def test_hung_fetch_prints_mail_unknown_timeout(self):
         receiver = self.seeded_receiver()
@@ -1042,9 +1058,10 @@ class TurnBound(MailCase):
         self.assertTrue(listed_with(lines, "0a1b2c3d4e71"), "control: the turn does not list the message: %r" % lines)
         remote = turning.bounds_of("ls-remote")
         self.assertTrue(remote, "control: the turn made no ls-remote call, so its remote read is not measured")
-        # Literal 10: hooks/mail.py REMOTE_BOUND. The prompt waits on it.
-        self.assertEqual(remote, [10] * len(remote), "turn start's ls-remote got timeouts %r, not the 10 s turn-start bound"
-                         % remote)
+        # The value of the REMOTE row (hooks/mail.py REMOTE_BOUND). The prompt waits on it.
+        want = self.bound_row(REMOTE_ROW)
+        self.assertEqual(remote, [want] * len(remote), "turn start's ls-remote got timeouts %r, not the %s s %s row"
+                         % (remote, want, REMOTE_ROW))
 
     def test_turn_start_fetch_keeps_the_ten_second_bound(self):
         receiver = self.seeded_receiver()
@@ -1053,8 +1070,10 @@ class TurnBound(MailCase):
         self.assertTrue(listed_with(lines, "0a1b2c3d4e71"), "control: the turn does not list the message: %r" % lines)
         fetch = turning.bounds_of("fetch")
         self.assertTrue(fetch, "control: the turn made no git fetch, so its fetch bound is not measured: %r" % turning.calls)
-        # Literal 10: hooks/mail.py FETCH_BOUND. The prompt waits on it.
-        self.assertEqual(fetch, [10] * len(fetch), "turn start's git fetch got timeouts %r, not the 10 s FETCH_BOUND" % fetch)
+        # The value of the FETCH row (hooks/mail.py FETCH_BOUND). The prompt waits on it.
+        want = self.bound_row(FETCH_ROW)
+        self.assertEqual(fetch, [want] * len(fetch), "turn start's git fetch got timeouts %r, not the %s s %s row"
+                         % (fetch, want, FETCH_ROW))
 
     def test_mail_read_with_no_id_lists_open_mail_on_a_six_second_git(self):
         # A read with no id runs the grep and the log of the open messages. Each git run takes 6-10 s on the slow PC.
@@ -1122,11 +1141,57 @@ class TurnBound(MailCase):
         grep, log = turning.bounds_of("grep"), turning.bounds_of("log")
         self.assertTrue(grep, "control: the turn made no git grep, so its grep bound is not measured: %r" % turning.calls)
         self.assertTrue(log, "control: the turn made no git log, so its log bound is not measured: %r" % turning.calls)
-        # Literal 5: hooks/mail.py GREP_BOUND and LOG_BOUND, the owner's 5 s stopgap pick. The prompt waits on both.
+        # The values of the GREP and LOG rows (hooks/mail.py GREP_BOUND and LOG_BOUND). The prompt waits on both.
+        want_grep, want_log = self.bound_row(GREP_ROW), self.bound_row(LOG_ROW)
         with self.subTest(git="grep"):
-            self.assertEqual(grep, [5] * len(grep), "turn start's git grep got timeouts %r, not the 5 s GREP_BOUND" % grep)
+            self.assertEqual(grep, [want_grep] * len(grep), "turn start's git grep got timeouts %r, not the %s s %s row"
+                             % (grep, want_grep, GREP_ROW))
         with self.subTest(git="log"):
-            self.assertEqual(log, [5] * len(log), "turn start's git log got timeouts %r, not the 5 s LOG_BOUND" % log)
+            self.assertEqual(log, [want_log] * len(log), "turn start's git log got timeouts %r, not the %s s %s row"
+                             % (log, want_log, LOG_ROW))
+
+    def test_mail_bounds_are_the_values_of_their_rows(self):
+        # Each module constant equals its row's value. The row is read first, so a missing row fails by name.
+        for name, row in (("REMOTE_BOUND", REMOTE_ROW), ("FETCH_BOUND", FETCH_ROW),
+                          ("GREP_BOUND", GREP_ROW), ("LOG_BOUND", LOG_ROW)):
+            with self.subTest(constant=name):
+                want = self.bound_row(row)
+                self.assertEqual(getattr(MAIL_MODULE, name), want, "hooks/mail.py %s is %r, not the %s row's %r s"
+                                 % (name, getattr(MAIL_MODULE, name), row, want))
+
+    def test_mail_bounds_are_read_through_limit_not_copied(self):
+        # Distinct values, so a literal that happens to equal its row cannot pass. The module loads under a stub `limits`
+        # whose rows hold 11, 12, 6 and 7: a constant still written as a literal keeps its literal and fails here.
+        stub_values = {REMOTE_ROW: 11, FETCH_ROW: 12, GREP_ROW: 6, LOG_ROW: 7}
+        read = []
+
+        def limit(row_id, path=None):
+            read.append(row_id)
+            if row_id not in stub_values:
+                raise KeyError(row_id)
+            return stub_values[row_id]
+
+        stub = types.ModuleType("limits")
+        stub.limit = limit
+        stub.rows = lambda path=None: [{"id": row_id, "value": value} for row_id, value in stub_values.items()]
+        saved, sys.modules["limits"] = sys.modules.get("limits"), stub
+        try:
+            spec = importlib.util.spec_from_file_location("mail_from_rows", MAIL_HOOK)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+        finally:
+            if saved is None:
+                sys.modules.pop("limits", None)
+            else:
+                sys.modules["limits"] = saved
+        self.assertEqual(sorted(set(read)), sorted(stub_values),
+                         "scope: hooks/mail.py read %r through limit(), not the four bound rows" % sorted(set(read)))
+        for name, row in (("REMOTE_BOUND", REMOTE_ROW), ("FETCH_BOUND", FETCH_ROW),
+                          ("GREP_BOUND", GREP_ROW), ("LOG_BOUND", LOG_ROW)):
+            with self.subTest(constant=name):
+                self.assertEqual(getattr(module, name), stub_values[row],
+                                 "hooks/mail.py %s is %r, not the stub row %s's %r: the constant is copied, not read"
+                                 % (name, getattr(module, name), row, stub_values[row]))
 
     def silent_git(self, bounds):
         """A stand-in for mail.git: it records each timeout and answers an empty store, so the case runs no real git."""
