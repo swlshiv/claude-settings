@@ -73,7 +73,7 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
     `stops` entry that `holds` does not name. It does not see a later reword of `holds` alone (debt `stops-holds-reword-gap`). Blocking sorts by the count; the card shows "stops N". A group counts each entry once across its members.
     An update that sets `stops` carries `holds` too.
   - `rank` (an integer, lower first) orders items inside a tier. Only the page's writer sets it
-    (see "The writer"). It never moves an item to another tier. In Blocking, `rank` follows `stops`. An item with no `rank` follows the
+    (see "The writer"), except that a session that reopens an item sends it in that write. It never moves an item to another tier. In Blocking, `rank` follows `stops`. An item with no `rank` follows the
     ranked items, newest first. A group sits together at its best member's `rank`. Inside a tier,
     new items come first, then seen ones, each part in that order. Inside each tier, one sub-group per repo, this repo first. Seen: the item is open, has no
     `answers/<id>`, and was `added` before the owner's last Send (the newest `answers/<id>.at` or
@@ -81,7 +81,7 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
     never seen. The page works this out once at load and keeps it; a reload works it out again. A seen card keeps every answer part open (options, or steps, command and links; the ready
     line; Mark done; None of these; the note box), under a divider that reads "Asked before". An item the owner
     still owes never folds. It folds only once answered (see "Answered" below).
-  - `rankWhy` (one plain sentence) is the reason for the item's `rank`. An open item is placed when it has its own `rank` and a `rankWhy` that is not blank; the reason may say the item shares its group's priority. The page draws `rankWhy` as a muted line under the title ("Why here"). An open item with no rank, or a rank with no reason, shows a dashed "Not placed" box on its card that names what is missing. The box blocks nothing, and Send still works. A closed item and an arbiter ruling are never asked to be placed. The one rule is `placementProblem` in `page.html`; its cases are in `tests/placement_cases.json`.
+  - `rankWhy` (one plain sentence) is the reason for the item's `rank`. An open item is placed when it has its own `rank` and a `rankWhy` that is not blank; the reason may say the item shares its group's priority. The page draws `rankWhy` as a muted line under the title ("Why here"). An open item with no rank, or a rank with no reason, shows a dashed "Not placed" box on its card that names what is missing. The box blocks nothing, and Send still works. A closed item and an arbiter ruling are never asked to be placed. The page's rule is `placementProblem` in `page.html`. The write guard (rule `item-placed`) reads the `placementForms` block there and refuses a new or reopened open item with no placement, an update that sets `rank` without `rankWhy` or removes or blanks either, and a `str_replace` that blanks `rankWhy`. Both pass the cases in `tests/placement_cases.json`. Not built: an export note that counts unplaced items, and a `db_write` case row.
   - `alone` (boolean `true`) marks an item that goes with no group, so a reader can tell "judged, and it stands alone" from "never judged". `group` and `alone` are optional: placement needs `rank` with `rankWhy` only. The page marks the card "Stands alone".
     An item that arrives after load is new, and so is any group that gains a member after load. It sorts first in its
     tier, ahead of the other new items. A group is an arrival while any member is. The page keeps the set of ids
@@ -263,7 +263,7 @@ extras key `page-writer`; the pick guard uses it when the transcript has no `met
   to its parent in the same turn, and the page writer writes the item ("Add an item", step 0). Not built: the route from a lane to triage.
   The page writer reads the answer at its wake and files it at `home`, the step the answer feeds. No session stores its own id as the reader, and nobody relays answer text.
 - The writer ranks. The fact tiers are the base: Blocking, Upcoming and Whenever. Never
-  write a tier. Inside a tier the writer sets `rank` on each item, judged against every open item on
+  write a tier. Inside a tier the writer sets `rank` and `rankWhy` on each item (a write that sets `added` carries both), judged against every open item on
   the page, not only its own. It re-ranks when it adds, updates or closes an item. A close by
   another session needs no re-rank. The writer re-ranks at its next add or update.
 
@@ -453,7 +453,7 @@ report (see the park branch below). A `none` answer on this path gets no new opt
 - Changed. A kept answer with no `act: "park"` and a new `at` is a new answer: the owner changed it. Route it again, relay it with the new `at`,
   and rewrite `lastAnswer`.
 - Withdrawn. The owner withdraws a routed answer in chat. The writer then reopens the item (`status` open, `closed`, `lane` and `holdsLane` dropped with
-  `{"__delete__": true}`, `added` now, a new `n`), deletes `answers/<id>` in the same `batch` call as that update, and tells the receiver the act is withdrawn. For an older open item, if a kept answer
+  `{"__delete__": true}`, `added` now, a new `n`, `rank` and `rankWhy`), deletes `answers/<id>` in the same `batch` call as that update, and tells the receiver the act is withdrawn. The guard (rule `item-placed`) refuses a reopen without `rank` and `rankWhy`. For an older open item, if a kept answer
   is gone at the page writer's re-read, the owner withdrew it: the session drops `lane` and `holdsLane` (`{"lane": {"__delete__": true}, "holdsLane": {"__delete__": true}}`), since no lane waits on the item any more. It changes nothing else, leaves the item open as unanswered, and tells the receiver.
 - Chat answer. A chat answer closes the item (decision questions-go-to-owner, and the busy-lane rule), so no page answer
   can follow. Steps 2 to 4 skip their delete, and the writer sets `lastAnswer` from it. It has no `answers/<id>`, so
@@ -513,6 +513,7 @@ While an item has `waits`, steps 2 to 4 and the busy-lane path never delete `ans
    Delete `answers/<id>` (pinned to its version) in the same `batch` call as that update, and leave the item open. Put what was not clear in the item's `reply`, not in the terminal.
 5. An `overturn` answer: the page writer reopens the ruling's item in one update to `items/<id>`:
    - `kind` `decision`, `status` `open`, `arbiter` false (the page tests `=== true`; an update merges and cannot drop a field), and `added` now.
+   - `rank` and `rankWhy` in this same update. The guard (rule `item-placed`) refuses a reopen without both.
    - `home` the roadmap step the new answer feeds (`step <id>`; file the step first when none fits), never the ruling's record id: the reopened item is a new open decision, and guard rule `item-home-step` refuses an update that carries a home naming no step.
    - A new `recommended` and `why`: its own recommendation. Never keep the arbiter's pick and why as the page's
      recommendation.
@@ -543,7 +544,7 @@ unique in the list, else a new slug. `ref` is the item's home and title in plain
 Then it closes the item with `lastAnswer` `{act: "park", note, at}`, so the page writer sees at its wake that the item is parked and stops
 waiting, and it deletes the answer. When the item has `lane`, that close update also drops it (`{"lane": {"__delete__": true}}`): a Park
 withdraws the item, so no card says it waits on a lane. The page writer sends no second tell. It does not reopen or
-re-route the item. Unpark (an `unpark` answer on that line) reopens `items/<id>` (status `open`, `added` now, a new `n`, no `lane`, no `holdsLane`: no lane waits on it any more).
+re-route the item. Unpark (an `unpark` answer on that line) reopens `items/<id>` (status `open`, `added` now, a new `n`, no `lane`, no `holdsLane`: no lane waits on it any more). The same write sends `rank` and `rankWhy`. The guard (rule `item-placed`) refuses a reopen without both.
 In the same wake it removes the entry and deletes the answer. At each wake while `meta/page.parked` is not empty, the writer
 saves `meta/page`, `items` and `answers` to a folder and runs `stale_pages.py --parked <folder>`, with the env `ROADMAP_STEPS_FOLDER` naming the record's `roadmap/data/steps`.
 A `parked-swallowed`, `parked-pressing` or `parked-undated` line is written to that entry's `signal`; an entry the run does not name keeps no `signal`.
