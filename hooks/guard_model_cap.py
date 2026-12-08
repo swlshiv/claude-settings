@@ -61,12 +61,22 @@ CAP_MAX_VALUE = 60
 CAP_MAX_CHANGE = 300
 CAP_MAX_PATH = 200
 
+CAP_REASON_HEAD = "Rule (configuration): this write sets the agent model cap, which the owner's user settings hold. "
+CAP_REASON_CITE = "(decision agent-model-cap, the owner's cap on the agent model lifts only with his word)"
+
 CAP_ASK_REASON = (
-    "Rule (configuration): this write sets the agent model cap, which the owner's user settings "
-    "hold. A project settings file overrides user settings, so the write lifts the cap for every "
+    CAP_REASON_HEAD +
+    "A project settings file overrides user settings, so the write lifts the cap for every "
     "agent started there. Requested: {change}. File: {where}. "
-    "Approve it only when a model above Sonnet is wanted for this project. "
-    "(decision agent-model-cap, the owner's cap on the agent model lifts only with his word)"
+    "Approve it only when a model above Sonnet is wanted for this project. " + CAP_REASON_CITE
+)
+
+# An agent's cap write is refused, never asked: a permission prompt cannot time out, so an ask stalled the agent
+# (decision agent-model-cap, "Reason the ceiling is a refusal and no ask"). refuse() ends it with the override line, or
+# with NO_OVERRIDE: the veto (`never_lifted`, decision owner-override) covers this write, so no override lifts it.
+CAP_AGENT_REASON = (
+    CAP_REASON_HEAD +
+    "An agent may not lift it: only the owner's own write does. Requested: {change}. File: {where}. " + CAP_REASON_CITE
 )
 
 
@@ -213,16 +223,21 @@ def write_content_parts(tool_input):
     return parts
 
 
-def cap_ask_reason(change: str, where: str) -> str:
-    """Build the printed ask, BOUNDED BY CONSTRUCTION.
+def cap_verdict(payload) -> str:
+    """The cap write's verdict: "deny" for an agent (the payload carries a non-empty agent_id), else "ask"."""
+    return "deny" if isinstance(payload, dict) and payload.get("agent_id") else "ask"
+
+
+def cap_ask_reason(change: str, where: str, verdict: str = "ask") -> str:
+    """Build the printed ask (or, for an agent, the printed refusal), BOUNDED BY CONSTRUCTION.
 
     The template is fixed, the change holds at most the cap's two keys with a value of at most
     CAP_MAX_VALUE characters each, and the path is cut at CAP_MAX_PATH. So the reason cannot run
     past roughly 800 characters however long the value or the path a tool passed. `cap_safe` does
     the cleaning and marks each cut.
     """
-    return CAP_ASK_REASON.format(change=cap_safe(change, CAP_MAX_CHANGE),
-                                 where=cap_safe(where, CAP_MAX_PATH))
+    template = CAP_AGENT_REASON if verdict == "deny" else CAP_ASK_REASON
+    return template.format(change=cap_safe(change, CAP_MAX_CHANGE), where=cap_safe(where, CAP_MAX_PATH))
 
 
 # THE LIFT PAST ITS DEADLINE, read before a spawn. `_agentCapUntil` is the field config_watch judges (its module doc says why it
@@ -274,7 +289,7 @@ ASK_ALONE_REASON = ("this shell call chains a command that needs the owner's ans
 
 def ask_command(rule: str, reason: str, matched: str, command: str, verdict: str = "ask") -> None:
     """Hold one refusal until the other rules have run, so a deny anywhere still wins. `verdict` is what it
-    prints at the end: "ask" only for the cap write (rule agent-model-cap), "deny" for the rules that once asked
+    prints at the end: "ask" only for the owner's own cap write (rule agent-model-cap; an agent's is "deny"), "deny" for the rules that once asked
     (decision guard-remedy-not-to-owner). A held deny prints its own reason, chained or not; only the held ask
     turns into the run-alone deny when the call chains other commands (settle_ask)."""
     if not PENDING_ASK:

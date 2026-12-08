@@ -365,7 +365,7 @@ Shell tools (Bash, PowerShell), in judge_shell order:
   config-edit          noted. A write to a project's own settings or hooks. See below.
   agent-model-cap   ask. A write to a settings file that sets or changes
                        `CLAUDE_CODE_SUBAGENT_MODEL`, `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` or the `_FORCE` form.
-                       (agent-model-cap)
+                       deny, not ask, when the payload carries a non-empty agent_id: an agent cannot answer a prompt. (agent-model-cap)
                        deny. An Agent or Task spawn that sets model opus, unless Plan, designer,
                        design-reviewer, refuter or an Explore's `Audit:` marker
                        covers it, or sets model fable (no standing role covers Fable). The owner's typed model name lifts agent-model-floor only (owner_names_model). The general override,
@@ -540,8 +540,8 @@ are not frozen. They are allowed, and the guard logs one `config-edit` line, so 
 Stop hook can show the edit at turn end. `subject-unread` is logged the same way: an allow that a
 person still gets to see.
 
-`agent-model-cap` asks on a settings write and never refuses it, because that same write is how an Opus agent is
-enabled on purpose. It stands after `frozen-path`, so only a project-scoped write reaches it. Its
+`agent-model-cap` asks on the owner's own settings write, because that same write is how an Opus agent is
+enabled on purpose. An agent's settings write is denied instead (payload agent_id, `cap_verdict`): a prompt it cannot answer never times out. It stands after `frozen-path`, so only a project-scoped write reaches it. Its
 ask names the requested value and the file, which is not an exception to the remedy rule below:
 the ask tells the approver what is turned on and where. That text comes from a tool call, so the
 value and the path are cleaned of control characters and cut at a bound.
@@ -561,7 +561,7 @@ Every refusal names its rule and says what to do instead. The remedy never names
 command or path, because Claude would copy it as the way round (`git-remedy-never-names-target`).
 The matched text goes to the log, so a person can still see what fired.
 
-Only the agent-model cap write still asks: that decision puts the answer in the owner's hands. The one lift is the owner override
+Only the owner's own agent-model cap write still asks: that decision puts the answer in the owner's hands. The one lift is the owner override
 (decision owner-override): the owner types `override` as a whole prompt, and refuse() lets the
 next refused act through, or every refused act for a time. The narrower lift, the owner's typed words that name the
 model for a spawn (a held model), lifts only the refusal of a spawn on that model, and so does a step grant on the lane's
@@ -847,6 +847,7 @@ while True:
             cap_change,
             write_content_parts,
             cap_ask_reason,
+            cap_verdict,
             lift_past_deadline,
             PENDING_ASK,
             FORCED_PUSH_LABEL,
@@ -3453,8 +3454,9 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     if matched:
         change = cap_change(raw)
         if change:
-            ask_command("agent-model-cap", cap_ask_reason(change, matched),
-                     log_path_and_text(matched, change), "settings write")
+            cap_decision = cap_verdict(payload)
+            ask_command("agent-model-cap", cap_ask_reason(change, matched, cap_decision),
+                     log_path_and_text(matched, change), "settings write", cap_decision)
     guard_core.run_family_hits(_FAMILY_MODULES, "shell_hit", payload, tool, (payload or {}).get("tool_input") or {},
                                cwd, session_id, role, transcript, raw, stripped, cmd)
     # The bare merge script call runs last, so a call a family above refuses keeps that family's rule id (rule merge-bare-call).
@@ -4302,7 +4304,8 @@ def judge(payload) -> None:
         if is_settings_file(target, cwd):
             change = cap_change_parts(write_content_parts(tool_input))
             if change:
-                refuse(tool, "ask", "agent-model-cap", cap_ask_reason(change, target),
+                cap_decision = cap_verdict(payload)
+                refuse(tool, cap_decision, "agent-model-cap", cap_ask_reason(change, target, cap_decision),
                        log_path_and_text(target, change))
     scratchpad_owner_write(payload, tool, tool_input, cwd)   # every refusal above passed: refuse an overwrite, else record the writer
 
