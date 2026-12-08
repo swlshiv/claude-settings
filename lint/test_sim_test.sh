@@ -32,7 +32,7 @@
 #    holder of that device's lock is waited for (SIM_TEST_LOCK_WAIT seconds, then refused). A dead holder is taken over.
 #    A lock folder with no pid file counts as held for 60 s, then it is taken over.
 #  - Its own boot takes the lease for its role (`sim-lease take --device duo|pro --udid`) before simctl boot. At a 5-minute
-#    load per CPU of 4.0 or more (the per-CPU limit, judge_cpu in hooks/guard_load_brake.py) it waits, then exits 1 with no
+#    load per CPU of 5.0 or more (the per-CPU limit, judge_cpu in hooks/guard_load_brake.py) it waits, then exits 1 with no
 #    boot. The 1-minute load is not judged. The lease is released on every exit, INT and
 #    TERM too. The reuse path takes no lease.
 #  - Every xcodebuild call carries `-collect-test-diagnostics never`, so a failed UI test starts no simctl diagnose

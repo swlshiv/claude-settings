@@ -24,9 +24,9 @@ Load and leases covers the caps on how much machine, usage or API budget a sessi
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 5ff6d5f6cb1598671dc9815abcfbc7392d8803a6
+Built from store commit 08f170ee823a9dd3b2e434f2f218d78a6ab0019c
 
-Built from records commit 1d478dd460274b8c6560c306963b55d50cbb9ec1
+Built from records commit ade87a9780c4059cd09e333cba33ee329e5d88b1
 
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
 - owner, 2026-11-12T21:59:00-06:00: `"q1 d22 - there shud be as many sims there needs to be it shudnt be hard coded to a certain sim just load related brake"` — store sims-load-brake-only, step sim-lease-load-brake
@@ -50,13 +50,14 @@ Built from records commit 1d478dd460274b8c6560c306963b55d50cbb9ec1
 - record, no date: "Not covered for lane sessions." — machine-load-brake, no step
 - record, no date: "Full only." — machine-load-brake, no step
 - record, no date: "Rule exception." — machine-load-brake, no step
-- record, no date: "The orchestrator is never braked on its own shell or writes, except a background lint start." — machine-load-brake, no step
+- record, 2026-12-06: "A heavy shell command at a busy CPU." — machine-load-brake, no step
+- record, no date: "The orchestrator is never braked on its own shell or writes, except a background lint start and a heavy shell command at a busy CPU." — machine-load-brake, no step
 - record, no date: "Which calls read." — machine-load-brake, no step
 - record, 2026-11-18: "Cloud sessions." — machine-load-brake, no step
 - record, 2026-11-17: "Lane lint at the full point, cloud too." — machine-load-brake, no step
 - record, no date: "How it reads." — machine-load-brake, no step
-- record, no date: "An owner override lifts a refusal." — machine-load-brake, no step
-- record, 2026-12-06: Usage brake: 88% no big work, 90% no new sessions, 92% wind-down, 95% hard stop, ruling text: `Owner, 2026-12-06 14:51 CST, typed in the usage-brake lane: "thresholds lik 85%, 88%, 90%, 92%, and 95%".` — usage-brake, no step
+- record, no date: "An owner override lifts a refusal, except that the lift for an in-process CPU wait is a follow-up" — machine-load-brake, no step
+- record, 2026-11-26: Usage at 90% is cautious, 93% starts wind-down, 97% is a hard stop, ruling text: `Owner, 2026-11-26 13:57 CST, the newest words on the thresholds.` — usage-brake, no step
 - record, no date: "One lease family" — lease, no step
 - record, no date: "Triage is a lease" — lease, no step
 - record, no date: "The page writer holds the triage lease" — lease, no step

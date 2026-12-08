@@ -58,9 +58,12 @@ from shared_names import GH_DEFAULT_LOGIN  # noqa: E402  the owner's login (hook
 sys.path.append(os.path.join(HERE, "..", "janitor"))  # noqa: E402  janitor/sweep.py: the sweep a lane lint runs under a full floor
 import sweep  # noqa: E402
 REAL_SWEEP_REPO = sweep.sweep_repo  # read before any case patches it: the real-sweep case puts it back
+REAL_REFUSE_FULL_DISK = merge.refuse_full_disk  # read before setUpModule stands the floor in: the cases that test the floor put it back
 import guard  # noqa: E402  the full-disk floor's constants: hooks/guard_load_brake.py LOAD_FULL_DISK_SHARE and LOAD_FULL_DISK_GB, re-exported by guard
 import guard_load_brake  # noqa: E402  the load brake's memory reader: hooks/guard_load_brake.py _read_memory
 import shallow_clone  # noqa: E402  the one shallow-clone fixture (testing/shallow_clone.py)
+import cpu_wait  # noqa: E402  the one stand-in for the CPU wait (testing/cpu_wait.py)
+import disk_floor  # noqa: E402  the one stand-in for the disk floor (testing/disk_floor.py): the lane lint reads the drives first
 from pin_note import MARKER as PIN_NOTE_MARKER  # noqa: E402  the one home of the pin note's marker (hooks/pin_note.py)
 import _nowindow  # noqa: E402  the one home of the hang stop's default (HANG_SECONDS_DEFAULT, hooks/_nowindow.py)
 from workflow_steps import CHECKS_SUITE_JOBS, job_block, run_body, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the step parser
@@ -73,6 +76,8 @@ atexit.register(shutil.rmtree, RUN_FOLDER, True)
 
 def setUpModule():
     tm.install_model_guard()  # the test base of test_merge: a join here runs the prose judge, and no case starts `claude -p`
+    cpu_wait.start_quiet()  # the lint's CPU wait returns at once here: a live wait reads this host's load and has no time cap
+    disk_floor.start_clear()  # the lane lint and the ready checks refuse a full disk first: a live floor reads this host's drives, so the module stands it in
 
 PASSING = [("PASS", "record slugs"), ("PASS", "ste lint")]
 FAILING = [("PASS", "record slugs"), ("FAIL", "comment narration")]
@@ -138,6 +143,11 @@ sys.exit(RC)
 # merge.py fixes CI_JOB at import, so a subprocess run names the stub here, before main runs. Same argv and exit code as merge.py's __main__.
 RUNNER_SCRIPT = '''import sys
 sys.path.insert(0, __HERE__)
+sys.path.insert(0, __TESTING__)
+import cpu_wait
+cpu_wait.start_quiet()  # the lint's CPU wait returns at once in this child too: a patch in the test process does not reach it
+import disk_floor
+disk_floor.start_clear()  # the child's floor reads clear too, for the same reason
 import merge
 merge.CI_JOB = __STUB__
 sys.exit(merge.main(sys.argv[1:]))
@@ -740,7 +750,7 @@ class LaneLint(LaneFixture):
         text = self.stub_text(steps, rc)
         tm.put(self.stub, text.replace("lines = [", PROGRESS.replace("__GO__", repr(go)) + "lines = [", 1))
         runner = os.path.join(self.t, "lane_lint_progress.py")
-        tm.put(runner, RUNNER_SCRIPT.replace("__HERE__", repr(HERE)).replace("__STUB__", repr(self.stub)))
+        tm.put(runner, RUNNER_SCRIPT.replace("__HERE__", repr(HERE)).replace("__TESTING__", repr(os.path.join(HERE, "..", "testing"))).replace("__STUB__", repr(self.stub)))
         env = {**os.environ, "CLAUDE_CONFIG_DIR": self.cfg}
         env.pop("CLAUDE_CODE_REMOTE", None)
         proc = subprocess.Popen([sys.executable, runner, *argv], cwd=self.co, env=env,
@@ -857,6 +867,30 @@ class LaneLint(LaneFixture):
         self.assertFalse(getattr(self.host, "merged", False))
         self.assertEqual(self.host.readies, [])
         self.assertEqual(self.host.waits, [])
+
+    def test_the_lane_lint_waits_for_the_cpu_as_lint_after_the_disk_floor_and_before_its_tree(self):
+        """A lane lint waits while the CPU is over the brake's limit, as the caller `lint` (decision machine-load-brake). The wait
+        comes after the full-disk floor and before the lint tree is made, and the floor is read again after the wait, since the
+        wait has no time cap and a drive may fill meanwhile. So the events are the floor, the wait, the floor, then the tree."""
+        events = []
+        real_floor, real_tree = merge.refuse_full_disk, merge.add_lane_lint_worktree
+
+        def floor(root):
+            events.append("disk")
+            return real_floor(root)
+
+        def tree(*args, **kwargs):
+            events.append("tree")
+            return real_tree(*args, **kwargs)
+
+        self.use_ci_job(PASSING, 0)
+        with cpu_wait.patched(cpu_wait.Recorder(events)), \
+                unittest.mock.patch.object(merge, "refuse_full_disk", floor), \
+                unittest.mock.patch.object(merge, "add_lane_lint_worktree", tree):
+            rc, out = self.lint_run("--lane-lint", "7")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(events, ["disk", ("wait", "lint"), "disk", "tree"],
+                         "the lane lint did not wait as caller lint between the disk floor and its tree: %s" % (events,))
 
     def test_a_failed_step_refuses_names_each_failing_step_and_gives_the_remedy(self):
         self.use_ci_job(FAILING, 1)
@@ -1258,7 +1292,7 @@ class LaneLint(LaneFixture):
     def test_a_sigterm_during_the_lint_removes_the_lint_tree_and_its_temp_dir(self):
         self.write_stub(PASSING, 0, sleep=120)
         runner = os.path.join(self.t, "lane_lint_run.py")
-        tm.put(runner, RUNNER_SCRIPT.replace("__HERE__", repr(HERE)).replace("__STUB__", repr(self.stub)))
+        tm.put(runner, RUNNER_SCRIPT.replace("__HERE__", repr(HERE)).replace("__TESTING__", repr(os.path.join(HERE, "..", "testing"))).replace("__STUB__", repr(self.stub)))
         tmp_root = tempfile.mkdtemp(dir=self.run_dir, prefix="sigterm-")  # the lint tree's temp dir lands here, not in the system temp dir
         env = {**os.environ, "CLAUDE_CONFIG_DIR": self.cfg, "TMPDIR": tmp_root, "TMP": tmp_root, "TEMP": tmp_root}
         env.pop("CLAUDE_CODE_REMOTE", None)
@@ -3901,6 +3935,18 @@ def missing_from_lint_tree(rels):
     return unittest.mock.patch.object(merge, "add_worktree", add_worktree_without)
 
 
+# The file merge starts for a real ci-job copy: the copy runs under the CPU wait's stand-in (testing/cpu_wait.py start_quiet), which
+# a child process needs for itself, since a patch in the test process does not reach it. %s: testing/, the copy, the copy again.
+CI_JOB_STAND_IN = (
+    "import runpy, sys\n"
+    "sys.path.insert(0, %r)\n"
+    "import cpu_wait\n"
+    "cpu_wait.start_quiet()\n"
+    "sys.argv = [%r, *sys.argv[1:]]\n"
+    "runpy.run_path(%r, run_name='__main__')\n"
+)
+
+
 class BatchLintFlags(tm.Env):
     """`merge --lane-lint <batch>` runs the real bin/ci-job on the batch's checks job: each of its four lint CI steps runs once, with the argv checks.yml gives it."""
 
@@ -3924,7 +3970,8 @@ class BatchLintFlags(tm.Env):
 
     def copy_ci_job(self):
         """A copy of bin/ci-job in <t>/ci/bin, with a logging ste-changed beside it: ci-job runs its STE CI step as the file beside its
-        own BIN, never the one in the fixture. ci-job imports hooks and lint from the folder above BIN, and runs verdict beside itself."""
+        own BIN, never the one in the fixture. ci-job imports hooks and lint from the folder above BIN, and runs verdict beside itself.
+        -> a file that runs the copy under the CPU wait's stand-in (CI_JOB_STAND_IN): merge starts it as a child, where a patch here does not reach."""
         bin_dir = os.path.join(self.t, "ci", "bin")
         os.makedirs(bin_dir)
         shutil.copy2(os.path.join(REPO, "bin", "ci-job"), bin_dir)
@@ -3934,7 +3981,11 @@ class BatchLintFlags(tm.Env):
         self.ste_path = os.path.join(bin_dir, "ste-changed")
         tm.put(self.ste_path, "#!/usr/bin/env python3\n" + CALL_STUB % self.call_log("ste-changed"))
         os.chmod(self.ste_path, 0o755)
-        return os.path.join(bin_dir, "ci-job")
+        copy = os.path.join(bin_dir, "ci-job")
+        standin = os.path.join(self.t, "stand-in", "ci-job")
+        os.makedirs(os.path.dirname(standin))
+        tm.put(standin, CI_JOB_STAND_IN % (os.path.join(REPO, "testing"), copy, copy))
+        return standin
 
     def push_batch(self, branch, skip=(), found=None):
         """Push `branch` to origin: one commit on main holding checks.yml's checks job (`found`, else the four lint CI steps) and a
@@ -8016,6 +8067,12 @@ class LaneLintDiskFloor(LaneFixture):
     """`merge --lane-lint` on a drive under the guard's full floor. The refusal comes before any worktree is made, in a cloud session and in a
     local one, and it names the full sweep of the lane's checkout. The reading is shutil.disk_usage, the reader the guard and the janitor use."""
 
+    def setUp(self):
+        super().setUp()
+        floor = unittest.mock.patch.object(merge, "refuse_full_disk", REAL_REFUSE_FULL_DISK)  # these cases test the floor: setUpModule's stand-in is put back here
+        floor.start()
+        self.addCleanup(floor.stop)
+
     @contextlib.contextmanager
     def disk_reading(self, free_gib=None, total_gib=DISK_GIB, error=None, tmp=None):
         """Patch shutil.disk_usage for every path: `free_gib` free of `total_gib` GiB, or `error` raised on each read. `tmp` = (folder, free_gib)
@@ -8138,6 +8195,26 @@ class LaneLintDiskFloor(LaneFixture):
                 unittest.mock.patch.object(shutil, "disk_usage", side_effect=usage):
             merge.refuse_full_disk(self.co)
         return read
+
+    def test_a_full_temp_drive_alone_refuses_the_lane_lint_and_runs_one_sweep(self):  # a pin: main reads the temp drive too; its mutant is red
+        """The disk floor reads the home drive and the temp drive (the lint tree and its logs land in the temp folder). A full temp drive
+        with the home drive clear refuses the lane lint, and the safe sweep runs once for it. The drives are stood in through shutil."""
+        temp, sweeps = tempfile.gettempdir(), []
+
+        def usage(path):
+            free = REFUSE_GIB if path == temp else 50.0
+            return types.SimpleNamespace(total=int(DISK_GIB * GIB), used=int((DISK_GIB - free) * GIB), free=int(free * GIB))
+
+        def sweep_stand_in(root):
+            sweeps.append(root)
+            return True
+        with unittest.mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE": "true"}), \
+                unittest.mock.patch.object(shutil, "disk_usage", side_effect=usage), \
+                unittest.mock.patch.object(merge, "run_safe_sweep", sweep_stand_in):
+            with self.assertRaises(merge.Stop, msg="refuse_full_disk let the lane lint go ahead with a full temp drive") as got:
+                merge.refuse_full_disk(self.co)
+        self.assertEqual(len(sweeps), 1, "the safe sweep ran %d time(s) for a full temp drive, want one" % len(sweeps))
+        self.assertRegex(str(got.exception), r"(?i)\bdisk\b", "the refusal does not name the disk: %s" % got.exception)
 
     def test_a_cloud_lane_lint_reads_the_home_drive_first_as_main_does_and_never_the_root(self):
         """The lane lint's guard reader reads the home folder's drive in a cloud session, as on main. The root folder is the cloud read
@@ -8790,7 +8867,8 @@ class LintResumesPassedJobs(LaneFixture):
         self.push_second_lane_commit()
         full = types.SimpleNamespace(total=int(DISK_GIB * GIB), used=int((DISK_GIB - REFUSE_GIB) * GIB), free=int(REFUSE_GIB * GIB))
         ran = self.ran()
-        with unittest.mock.patch.object(shutil, "disk_usage", return_value=full):
+        with unittest.mock.patch.object(merge, "refuse_full_disk", REAL_REFUSE_FULL_DISK), \
+                unittest.mock.patch.object(shutil, "disk_usage", return_value=full):
             rc, out = self.lint_at(self.DATE_A)
         self.assertEqual(rc, 1, "precondition: the full disk did not stop the lint: " + out)
         self.assertEqual(self.ran(), ran, "precondition: the lint ran its job on a full disk: " + out)
