@@ -661,14 +661,16 @@ class PriorWorkTests(unittest.TestCase):
         self.addCleanup(shutil.rmtree, folder, True)
         code, lines, _ = run_with(self.repo, env, "--prior-work", PRIOR_WORD)
         self.sources_line(lines)
-        more = [i for i, line in enumerate(lines) if re.match(r"^\.\.\. \d+ more$", line)]
-        self.assertTrue(more, "no `... N more` line follows the hits of a run with 150 pull-request hits: %s" % lines[:3])
-        self.assertEqual(more[0], len(lines) - 2, "the `... N more` line is not the line before the last: %r" % lines[more[0]:])
-        rows = lines[1:more[0]]
+        # A sources line printed again near the end is no hit row: the rows, the `... N more` line and the last line are read without it.
+        body = [line for line in lines if not SOURCES.match(line)]
+        more = [i for i, line in enumerate(body) if re.match(r"^\.\.\. \d+ more$", line)]
+        self.assertTrue(more, "no `... N more` line follows the hits of a run with 150 pull-request hits: %s" % body[:3])
+        self.assertEqual(more[0], len(body) - 2, "the `... N more` line is not the line before the last: %r" % body[more[0]:])
+        rows = body[:more[0]]
         self.assertEqual(len(rows), 100, "the run printed %d hit rows after the sources line, not 100" % len(rows))
-        shown_more = int(re.match(r"^\.\.\. (\d+) more$", lines[more[0]]).group(1))
-        self.assertEqual(shown_more, hit_count(lines) - 100,
-                         "the `... N more` line counts %d rows, not the %d rest of the count" % (shown_more, hit_count(lines) - 100))
+        shown_more = int(re.match(r"^\.\.\. (\d+) more$", body[more[0]]).group(1))
+        self.assertEqual(shown_more, hit_count(body) - 100,
+                         "the `... N more` line counts %d rows, not the %d rest of the count" % (shown_more, hit_count(body) - 100))
 
     def test_prior_work_lists_pull_requests_in_every_state(self):
         # Catches: a pull-request listing of open pull requests only: the spawn check needs every state, so the run reads all.
