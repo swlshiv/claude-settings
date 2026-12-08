@@ -5059,28 +5059,62 @@ def desktop_wait(*app, ready_rec=None):
     return desktop([prompt("merge when green"), ready() if ready_rec is None else ready_rec] + list(app))
 
 
+# The check-ins a desktop session falls back to for the green wake. CronCreate and ScheduleWakeup make the desktop app
+# refuse start_session, so the block names them after these, if at all (decision ci-wait-reads-run-status).
+DESKTOP_FALLBACKS = ("send_later", "create_trigger")
+
+
+def desktop_remedy_problems(out, pr=CI_PR):
+    """The problems with the one block a desktop session prints, read for the remedy: block_problems (one block that
+    names pr), then the reason names Auto-fix, and Auto-fix comes before any check-in tool. The first check-in tool it
+    names is a DESKTOP_FALLBACKS one, and each fallback is named."""
+    problems = block_problems(out, pr)
+    reason = block_reason(out, problems)
+    if reason is None:
+        return problems
+    tools = load_module("stall_watch_names").CI_CHECKIN_TOOLS
+    auto = reason.find("Auto-fix")
+    problems += expect(auto >= 0, f"desktop block reason does not name Auto-fix: {reason!r}")
+    named = sorted((reason.find(tool), tool) for tool in tools if tool in reason)
+    problems += expect(bool(named) and named[0][1] in DESKTOP_FALLBACKS,
+                       f"desktop block reason does not name a send_later or create_trigger check-in first: {reason!r}")
+    if auto >= 0 and named:
+        problems += expect(auto < named[0][0], f"desktop block reason names a check-in tool before Auto-fix: {reason!r}")
+    for fallback in DESKTOP_FALLBACKS:
+        problems += expect(fallback in reason, f"desktop block reason does not keep the {fallback} fallback: {reason!r}")
+    return problems
+
+
+def desktop_block(source, pr=CI_PR):
+    """expect_block for a desktop session, plus the remedy checks of desktop_remedy_problems."""
+    run_problems, out = ci_run(source)
+    return run_problems + desktop_remedy_problems(out, pr)
+
+
 @case
 def CI128_bind_of_this_pr_alone_still_blocks():
     """CI128. a desktop session whose app binds this PR (mcp__ccd_pr__bind_pr, no error) and turns nothing on has no
-    watcher: the bind's own result says Auto-fix needs set_monitor. So the Stop still blocks for this PR"""
-    return expect_block(desktop_wait(*app_call("bind_pr", {"url": PR_URL}, bind_text(PR_REF))), pr=CI_PR)
+    watcher: the bind's own result says Auto-fix needs set_monitor. So the Stop still blocks for this PR, and its reason
+    names Auto-fix before any check-in tool (desktop_remedy_problems)"""
+    return desktop_block(desktop_wait(*app_call("bind_pr", {"url": PR_URL}, bind_text(PR_REF))), pr=CI_PR)
 
 
 @case
 def CI129_set_monitor_of_this_pr_in_a_desktop_session_asks_no_timer():
     """CI129. a desktop session whose app turns on Auto-fix for this PR (mcp__ccd_pr__set_monitor, no error) has the
     app watch it, so the Stop asks for no timer and prints nothing. Control: the same desktop session with no watcher
-    call blocks"""
+    call blocks, and its reason gives the new remedy (desktop_block)"""
     inp = {"url": PR_URL, "auto_fix": True, "address_comments": True}
     problems = expect_silent(desktop_wait(*app_call("set_monitor", inp, monitor_text(PR_REF))))
-    return problems + ["control, no watcher call: " + p for p in expect_block(desktop_wait())]
+    return problems + ["control, no watcher call: " + p for p in desktop_block(desktop_wait())]
 
 
 @case
 def CI130_pr_merged_by_hand_closes_the_wait_before_the_ask():
     """CI130. the owner merged the PR by hand, so no merge is in the transcript. A wait with an unfired check-in reads
     the PR's state once (pr_state, injected here): merged closes the wait, so no block prints and the check-in gets the
-    cancel line. Control: a wait with no check-in starts no read, and its block prints"""
+    cancel line. Control: a desktop wait with no check-in starts no read, and its one block names Auto-fix before any
+    check-in tool (desktop_remedy_problems)"""
     recs, call_id = cron_set(RET_A)
     reads = []
 
@@ -5098,8 +5132,8 @@ def CI130_pr_merged_by_hand_closes_the_wait_before_the_ask():
         bare_reads.append(str(number))
         return "open"
 
-    _, bare_out, _, _ = stop_in_process(transcript([ready()]), patch={"pr_state": still_open})
-    problems += ["control, no check-in: " + p for p in block_problems(bare_out, pr=CI_PR)]
+    _, bare_out, _, _ = stop_in_process(transcript(desktop([ready()])), patch={"pr_state": still_open})
+    problems += ["control, desktop with no check-in: " + p for p in desktop_remedy_problems(bare_out, pr=CI_PR)]
     problems += expect(bare_reads == [], f"a wait with no check-in read the PR state: {bare_reads!r}")
     return problems
 
@@ -5108,9 +5142,9 @@ def CI130_pr_merged_by_hand_closes_the_wait_before_the_ask():
 def CI131_get_status_bound_and_monitored_asks_no_timer():
     """CI131. a desktop session whose get_status (mcp__ccd_pr__get_status, no error) reports this PR bound with
     monitor.auto_fix on has the app watch it, so the Stop prints nothing. Control: the same desktop session with no
-    watcher call blocks"""
+    watcher call blocks, and its reason gives the new remedy (desktop_block)"""
     problems = expect_silent(desktop_wait(*app_call("get_status", {}, status_text(True))))
-    return problems + ["control, no watcher call: " + p for p in expect_block(desktop_wait())]
+    return problems + ["control, no watcher call: " + p for p in desktop_block(desktop_wait())]
 
 
 @case
