@@ -1,0 +1,11 @@
+{
+  "id": "own-1064-tag-not-close-old-drafts",
+  "at": "2026-12-07T20:35:26-06:00",
+  "title": "Old drafts (backlog-health Q6): tag the 15 with the PR tagging system, do not close them (page item 1064)",
+  "ruling": "Owner, typed in lane backlog-health's chat at 19:31 CST Dec 7 on its question 6 (close 15 old drafts after a strict recheck), relayed by that lane at 20:3x CST: 'oh yes just tag them though we have a tagging system now for prs tag them correctly'. Read as: tag, do not close. The lane labelled the 15 per decision pr-ledger: 10 replaced (3421, 3489, 2928, 3231, 3270, 3304, 3471, 3478, 3959, 3973) and 5 parked (3328, 3380, 3458, 3617, 3751). Page item 1064 was closed at 20:09 CST on his page note 'i alrdy answered the lane that asked this'.",
+  "quote": "\"oh yes just tag them though we have a tagging system now for prs tag them correctly\"",
+  "source": "Owner, typed 19:31 CST Dec 7 in the backlog-health lane's chat, relayed by that lane (message to triage, about 20:33 CST Dec 7); page note at 20:05 CST Dec 7 (answer close-old-drafts-q6, choice none).",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "close-old-drafts-q6"
+}
