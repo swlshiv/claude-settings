@@ -1,0 +1,60 @@
+{
+  "added": "2026-12-07T19:20:07-06:00",
+  "context": "Goal: dead drafts stop cluttering the list without hiding live work.\nProblem (cannot undo): closing a draft is hard to undo and a wrong close hides live work, so the list of 15 needs your word before anything closes.\nBased on (measured): one Sonnet agent sorted the 60 drafts last committed over 7 days before 18:21 CST Dec 6, from symbol searches, not a diff replay; the same method wrongly closed about 20 percent of steps in a first pass. The list is in the Coordinator's notes folder, file drafts-close-list.md.\nBased on (ruling): your ruling own-backlog-q5-a-approve-all-acts: the list comes to you first; the stalled-steps rule has triage close stale drafts.\nBased on (notes): your 19:15 CST Dec 7 words 'yes and land asap?', relayed by the Coordinator; they name no option, so triage does not read them as a pick.\nDeparts from: main \u2014 no list of these 15 exists and the stale drafts stay on the list \u2014 option a closes the ones that pass a strict recheck, option b closes all 15 in one pass.\nWaiting on: nothing stopped; the 5 stale drafts are archived to a branch before any close.",
+  "home": "step close-old-drafts-q6",
+  "kind": "decision",
+  "n": 1064,
+  "options": [
+    {
+      "gain": "A wrong close is caught before it hides live work.",
+      "how": "One more read-only pass, then triage closes the passes and archives the 5 stale ones to archive/<branch> first.",
+      "id": "recheck-then-close",
+      "key": "a",
+      "label": "Strictly recheck the 15 first, then close those that pass",
+      "lose": "One more read-only pass before anything closes."
+    },
+    {
+      "gain": "Faster.",
+      "how": "Triage closes the 15 in one pass.",
+      "id": "close-all-now",
+      "key": "b",
+      "label": "Close all 15 now, archiving the 5 stale ones first",
+      "lose": "A wrong close may hide live work; one of them holds two bullets with your words and no home."
+    },
+    {
+      "gain": "Nothing is lost.",
+      "how": "The 15 stay open.",
+      "id": "close-none",
+      "key": "c",
+      "label": "Close none",
+      "lose": "15 dead drafts stay on the list."
+    }
+  ],
+  "owner": "ac076a47-3c5d-4d70-90a5-af23e78b68c9",
+  "rank": 27,
+  "rankWhy": "A wrong close cannot be undone; a recheck is one read-only pass.",
+  "recommended": "a",
+  "ref": "Lane backlog-health Q6, relayed by the Coordinator",
+  "repo": "swlshiv/claude-settings",
+  "short": "Close 15 old drafts",
+  "shown": [
+    {
+      "id": "recheck-then-close",
+      "key": "a",
+      "label": "Strictly recheck the 15 first, then close those that pass"
+    },
+    {
+      "id": "close-all-now",
+      "key": "b",
+      "label": "Close all 15 now, archiving the 5 stale ones first"
+    },
+    {
+      "id": "close-none",
+      "key": "c",
+      "label": "Close none"
+    }
+  ],
+  "status": "open",
+  "title": "Close 15 old draft pull requests: recheck them strictly first, close all now, or close none?",
+  "why": "A wrong close is the one cost you cannot undo, and the sort was a read, not a diff replay."
+}

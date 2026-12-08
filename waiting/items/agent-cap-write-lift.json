@@ -1,0 +1,47 @@
+{
+  "added": "2026-12-07T19:20:07-06:00",
+  "context": "Goal: an agent's call never raises a permission prompt to you.\nProblem (rule): a ruled veto blocks your typed override from lifting an agent's cap write, so an agent can never get a cap write through even if you want one, and lifting it reopens that veto.\nBased on (ruling): your 'go yes' at 18:51 CST Dec 7 on part 1: deny, not ask, for an agent's cap write; built and in test.\nBased on (ruling): the override rules' 'Outside every override' section (2026-10-18 16:25 CDT), may be stale for agents: it vetoes the cap settings write whoever makes it.\nDeparts from: main \u2014 an agent's cap write asks you for a prompt \u2014 option a denies it with 'No override lifts this refusal', option b lets your typed override lift it for an agent.\nWaiting on: nothing stopped; part 2 (a false alarm on a redirect inside a quoted argument) is lane work and not yet a pick.",
+  "home": "step agent-cap-write-lift",
+  "kind": "decision",
+  "n": 1067,
+  "options": [
+    {
+      "gain": "No prompt reaches you and nothing stalls.",
+      "how": "An agent's cap write is denied outright; you write the cap yourself.",
+      "id": "keep-deny-no-lift",
+      "key": "a",
+      "label": "Keep the deny, with no override lift",
+      "lose": "An agent can never write the cap."
+    },
+    {
+      "gain": "You lift it from chat when you want it.",
+      "how": "The two cap clauses leave the veto for calls from an agent.",
+      "id": "override-lifts-agent-cap",
+      "key": "b",
+      "label": "Let your typed override lift an agent's cap write",
+      "lose": "It reopens a ruled veto."
+    }
+  ],
+  "owner": "ac076a47-3c5d-4d70-90a5-af23e78b68c9",
+  "rank": 29,
+  "rankWhy": "Part 1 is built either way; this only sets whether an agent can ever write the cap.",
+  "recommended": "a",
+  "ref": "Lane agent-spawn-prompts, relayed",
+  "repo": "swlshiv/claude-settings",
+  "short": "Agent cap-write override",
+  "shown": [
+    {
+      "id": "keep-deny-no-lift",
+      "key": "a",
+      "label": "Keep the deny, with no override lift"
+    },
+    {
+      "id": "override-lifts-agent-cap",
+      "key": "b",
+      "label": "Let your typed override lift an agent's cap write"
+    }
+  ],
+  "status": "open",
+  "title": "Should your typed override be able to lift an agent's write to the model cap, or should the deny stay final?",
+  "why": "It is the lane's pick, and it keeps the cap in your hands without a prompt."
+}

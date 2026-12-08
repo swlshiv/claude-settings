@@ -1,0 +1,47 @@
+{
+  "added": "2026-12-07T19:20:07-06:00",
+  "context": "Goal: one review path for every change, with one net-benefit measure.\nProblem (rule): the docs-only row of the review table exempts a whole class of change from the first review round, and the lane found no reason for it beyond cost, so the exemption needs your word.\nBased on (ruling): your 2026-12-06 21:08 CST words, typed in the Coordinator's chat: no Kind or Guard-or-check split, one net-benefit measure.\nBased on (ruling): decision docs-only-prs-skip-review (2026-09-26), may be stale: its only reason is cost, and the new rule is round 1 for every change.\nDeparts from: main \u2014 the table row docs-only owes 0 rounds \u2014 option a moves the exemption into its own ruling outside the table, option b gives docs-only round 1.\nWaiting on: nothing stopped; the lane keeps docs-only behaviour unchanged and builds the rest.",
+  "home": "step docs-only-round-one",
+  "kind": "decision",
+  "n": 1065,
+  "options": [
+    {
+      "gain": "No new review cost on docs pull requests.",
+      "how": "The table has one path for every change; docs-only stays exempt by a separate ruling.",
+      "id": "keep-exemption-outside-table",
+      "key": "a",
+      "label": "Keep the exemption, as its own ruling outside the review table",
+      "lose": "One change type still skips round 1."
+    },
+    {
+      "gain": "One path, no exemption.",
+      "how": "The docs-only row goes; a reviewer reads each docs pull request.",
+      "id": "docs-only-gets-round-one",
+      "key": "b",
+      "label": "Give docs-only changes round 1 like every other change",
+      "lose": "A reviewer run on every docs pull request."
+    }
+  ],
+  "owner": "ac076a47-3c5d-4d70-90a5-af23e78b68c9",
+  "rank": 28,
+  "rankWhy": "The lane builds the rest meanwhile; this is a one-row pick.",
+  "recommended": "a",
+  "ref": "Lane uniform-review, relayed",
+  "repo": "swlshiv/claude-settings",
+  "short": "Docs-only review round",
+  "shown": [
+    {
+      "id": "keep-exemption-outside-table",
+      "key": "a",
+      "label": "Keep the exemption, as its own ruling outside the review table"
+    },
+    {
+      "id": "docs-only-gets-round-one",
+      "key": "b",
+      "label": "Give docs-only changes round 1 like every other change"
+    }
+  ],
+  "status": "open",
+  "title": "Should docs-only changes keep their exemption from the first review round, or get round 1 like every change?",
+  "why": "It is the lane's pick: the exemption saves a review run, and the other rows already use the same cost lens."
+}

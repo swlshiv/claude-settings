@@ -1,0 +1,51 @@
+{
+  "added": "2026-12-07T19:20:07-06:00",
+  "context": "Goal: the coordinator role is defined and mechanized: lane board, nudge, role text delivery, archive, spawn, report checks.\nProblem (rule): the plan is drafted and no build starts until you approve it.\nBased on (notes): the plan is docs/plans/coordinator-role.md on branch claude/coordinator-role-566345 (no pull request); it has 8 items: fix stale sentences, role text by three paths, a lane board built fresh from the ruling that covers it, the nudge you ruled earlier, one archive section, spawn intake plus a refused-start procedure, five open report-check steps folded in, and three old drafts closed.\nBased on (ruling): your picks in the lane's chat, 17:19 to 17:48 CST Dec 6: all checks in one plan; all three delivery paths; board built fresh from that earlier ruling; an ad hoc lane files a step first.\nDeparts from: main \u2014 the coordinator role is partly prose and has no lane board \u2014 approving starts the build of the 8 items.\nAlso open (the lane leans keep both): does the lane board's done flag stay beside the merge tool's list of idle lanes, or replace the Coordinator's own copy of that list?\nWaiting on: the coordinator-role lane builds nothing until you approve.",
+  "holds": "The coordinator-role lane builds nothing until you approve the plan.",
+  "home": "step coordinator-role-plan",
+  "kind": "decision",
+  "n": 1066,
+  "options": [
+    {
+      "gain": "Work starts.",
+      "how": "The lane starts the build of the 8 items.",
+      "id": "approve-plan",
+      "key": "a",
+      "label": "Approve the plan as written",
+      "lose": "Nothing beyond the cost of reverting a build."
+    },
+    {
+      "gain": "The plan fits your intent.",
+      "how": "You name the edits in chat; the lane revises the plan.",
+      "id": "change-plan",
+      "key": "b",
+      "label": "Change the plan first",
+      "lose": "Delay before any build."
+    }
+  ],
+  "owner": "ac076a47-3c5d-4d70-90a5-af23e78b68c9",
+  "rank": 2,
+  "rankWhy": "A lane builds nothing until you approve.",
+  "recommended": "a",
+  "ref": "Lane coordinator-role, relayed by the Coordinator",
+  "repo": "swlshiv/claude-settings",
+  "short": "Coordinator role plan",
+  "shown": [
+    {
+      "id": "approve-plan",
+      "key": "a",
+      "label": "Approve the plan as written"
+    },
+    {
+      "id": "change-plan",
+      "key": "b",
+      "label": "Change the plan first"
+    }
+  ],
+  "status": "open",
+  "stops": [
+    "lane coordinator-role"
+  ],
+  "title": "Approve the coordinator-role plan so the lane can build it, or change it first?",
+  "why": "You already gave the plan's four main picks in the lane's chat, so approval starts work."
+}

@@ -1,0 +1,47 @@
+{
+  "added": "2026-12-07T19:20:07-06:00",
+  "context": "Goal: every claude -p hook call keeps working after the Dec 7 account swap.\nProblem (goal): the hook token was made before the swap and probably bills the old account, which cannot be read from the token, and re-making it needs your browser sign-in.\nBased on (measured): the lane's one Haiku call with the token answered ok at 18:5x CST Dec 7, so it still works; the token file dates from 2026-10-10.\nBased on (notes): you said you prefer an API key route (relayed by the lane); where the key would live is a second question the lane brings after a plan and a refute round.\nDeparts from: main \u2014 one token file per machine, made before the swap \u2014 option a re-makes it under your new login, option b leaves it and moves toward an API key.\nWaiting on: nothing stopped; the lane keeps working on the API-key route.",
+  "home": "step headless-api-key",
+  "kind": "decision",
+  "n": 1069,
+  "options": [
+    {
+      "gain": "It bills the new account, with no per-token cost.",
+      "how": "You sign in in a browser, and the new token goes into the token file; only you can do it.",
+      "id": "remint-setup-token",
+      "key": "a",
+      "label": "Re-make the token with claude setup-token under your new login",
+      "lose": "It breaks again at the next account swap."
+    },
+    {
+      "gain": "Account swaps never touch it.",
+      "how": "Nothing changes now; the lane plans where an API key lives.",
+      "id": "leave-token-go-api-key",
+      "key": "b",
+      "label": "Leave the token and go to the API-key route",
+      "lose": "Per-token billing on top of the plan, which is unmeasured."
+    }
+  ],
+  "owner": "ac076a47-3c5d-4d70-90a5-af23e78b68c9",
+  "rank": 31,
+  "rankWhy": "Nothing is stopped; the token still works.",
+  "recommended": "b",
+  "ref": "Lane api-key-claude-p, relayed by the Coordinator",
+  "repo": "swlshiv/claude-settings",
+  "short": "Hook token account",
+  "shown": [
+    {
+      "id": "remint-setup-token",
+      "key": "a",
+      "label": "Re-make the token with claude setup-token under your new login"
+    },
+    {
+      "id": "leave-token-go-api-key",
+      "key": "b",
+      "label": "Leave the token and go to the API-key route"
+    }
+  ],
+  "status": "open",
+  "title": "Should the hook token be re-minted under the new account, or left while the lane moves to an API key?",
+  "why": "It is the lane's pick and matches your stated preference for an API key route."
+}
