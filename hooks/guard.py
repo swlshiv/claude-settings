@@ -693,7 +693,7 @@ while True:
         _loading = "guard_core"
         import guard_core
         from guard_core import (
-            AUTHOR_ROLE, BUILDER_ROLE, DESIGNER_ROLE, GIT_WORK_TREE_RE, POWERSHELL_CALL, PRIOR_WORK_EXEMPT_ROLES, READ_ONLY_TOOLS, REDIRECTION, REFUTER_ROLE, SHELL_TOOLS,
+            AUTHOR_ROLE, BUILDER_ROLE, DESIGNER_ROLE, GIT_WORK_TREE_RE, POWERSHELL_CALL, PRIOR_WORK_EXEMPT_ROLES, READ_ONLY_TOOLS, REDIRECTION, SHELL_TOOLS,
             WRITER_ROLE, WRITE_TOOLS, _absolute, _force_utf8_streams,
             _expanded,  # noqa: F401  re-export: tests patch and read guard._expanded
             _resolved,  # noqa: F401  re-exported: hooks/config_watch.py calls guard._resolved
@@ -720,7 +720,7 @@ while True:
         )
         _loading = "guard_pointer"
         from guard_pointer import (
-            POINTER_EDIT_REASON, POINTER_HEAD_REASON, head_root, pointer_checkout, pointer_edit_hit, pointer_head_hit,
+            POINTER_EDIT_REASON, POINTER_HEAD_REASON, head_root, pointer_edit_hit, pointer_head_hit,
         )
         _loading = "guard_push_delete"
         from guard_push_delete import (
@@ -854,7 +854,6 @@ while True:
             cap_change,
             write_content_parts,
             cap_ask_reason,
-            lift_past_deadline,
             PENDING_ASK,
             FORCED_PUSH_LABEL,
             ASK_ALONE_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding
