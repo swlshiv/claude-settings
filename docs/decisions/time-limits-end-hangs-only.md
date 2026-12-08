@@ -113,7 +113,7 @@ Basis kinds used in the table:
 | Janitor idle ages | `janitor/sweep.py` `STRICT_IDLE_SECONDS`, `STRICT_UNMERGED_IDLE_SECONDS`, `AGENT_IDLE_SECONDS`, `AGENT_END_IDLE_SECONDS` and `SIM_IDLE_SECONDS`; `janitor/temp_sweep.py` `IDLE_SECONDS` | NONE: flagged | They decide when a tree is removed, not when a run stops. No basis found. |
 | `DEFAULT_WAIT_S` | `hooks/compile_queue.py` `cmd_run`: the default `--wait`; env `COMPILE_QUEUE_WAIT_S` overrides it. The `RUN_WAIT_S` constant in `hooks/test_lease.py` repeats it | NONE: flagged. Its comment places it inside one 600 s foreground call (row `bash-call-seconds`). Decision `outsider-fixed-numbers`, section Not decided here, says a margin under an outsider number waits | Ends the wait for a CPU slot with exit 1 and a "no slot within" line when the wait runs out. Not a hang stop. No basis found. Open question G. |
 
-Not sorted, examples. The author checked these four time names against the code with `git grep` on HEAD. They are examples of names the grep matched and the table does not hold. They are not the whole set. `hooks/mutate_shared.py` `INSTALL_TIMEOUT` and `JS_ENGINE_TIMEOUT`; `hooks/stale_install.py` `INSTALL_TIMEOUT`; `hooks/wait_common.py` `DEFAULT_TIMEOUTS`.
+Not sorted, examples. The author checked these three time names against the code with `git grep` on HEAD. They are examples of names the grep matched and the table does not hold. They are not the whole set. `hooks/mutate_shared.py` `INSTALL_TIMEOUT` and `JS_ENGINE_TIMEOUT`; `hooks/wait_common.py` `DEFAULT_TIMEOUTS`.
 
 Notes on the table:
 
