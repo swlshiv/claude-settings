@@ -174,7 +174,7 @@ any, bumps them is set per repo.
    The lint step (`merge --lane-lint`) pushes no merge of main into a lane's branch. It lints the merged tree of
    the head and main's tip, a conflict still stops it, and its PASS names the head the branch holds (owner,
    23:31 CST Nov 28, 2026, question 20, option 20a, "approved"; decision `merge-needs-current-base`). The
-   `--ready` step merges main when main's new commits touch a file the PR touches, or when the file sets cannot be read; with no overlap it keeps the head (owner pick 1072 a, Dec 7, 2026; decision `merge-needs-current-base`).
+   `--ready` step merges main into no head: a clean head is kept and the green draft run stands (owner, 21:53 CST Dec 7, 2026, extending pick 1072 a; decision `merge-needs-current-base`).
    Until the cutover, every repo except degen and home batches across sessions too (`git-integration-branch-merge`).
 9. **Wait without loops.** Wait for the CI-wake notice that follows `gh pr ready`. A push starts no
    notice. Where the lane lint is likely to finish before CI, wait on its PASS rather than on CI (decision `draft-until-reviewed`, ruling Q2; owner, 12:44 CST Dec 1, 2026: "correct"). Run `merge <pr> --ready` first. When it exits 0 with the line "stays a draft (", in cloud mark ready by MCP `update_pull_request` `draft: false` (route
