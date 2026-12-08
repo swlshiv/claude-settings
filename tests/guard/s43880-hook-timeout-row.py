@@ -24,7 +24,7 @@ JUDGE_EXCLUDED = {
     ("hooks/local_time.py", "UserPromptSubmit"): "the app's own default for this event is 30 s, and the owner has not "
                                                  "answered Q2: a typed prompt would be held for 600 s",
 }
-EXCLUDED_PRESENT_TIMEOUT = 30  # the excluded hook's present value, kept until the owner answers Q2 (control)
+EXCLUDED_PRESENT_TIMEOUT = 60  # the excluded hook's value: the owner approved 60 s at 13:56 CST Dec 7 (control); Q122 asks 600 s, still open
 
 
 def timeout_guard_hooks():
@@ -99,7 +99,8 @@ def timeout_row_case():
     for script, event, timeout in excluded_timeouts():
         if timeout != EXCLUDED_PRESENT_TIMEOUT:
             return False, ("the %s %s hook is excluded from the row and keeps its present %r s, but settings.json has %r s "
-                           "(kept until the owner answers Q2)" % (script, event, EXCLUDED_PRESENT_TIMEOUT, timeout))
+                           "(the owner approved 60 s at 13:56 CST Dec 7; Q122 asks 600 s and is still open)"
+                           % (script, event, EXCLUDED_PRESENT_TIMEOUT, timeout))
     return True, ("the PreToolUse guard.py hook and the %d judge hooks take the %s row, %r s"
                   % (len(judges), TIMEOUT_ROW, want))
 

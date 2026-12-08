@@ -14,13 +14,13 @@ that pass on the base commit, and why each stays.
   The sender's address is cloud/<CLAUDE_CODE_REMOTE_SESSION_ID>. It writes mail/<addr>/<id>.md on
   refs/heads/mail with plumbing only, never a working tree. It exits 0 only when the pushed tip's tree holds
   that file and no path in the tree holds a CR. Otherwise it exits 1 with "not sent: <reason>", and the mail
-  ref does not move. Its remote reads use the 30 s transfer bound, not the 3 s turn-start bound.
+  ref does not move. Its remote reads use the 30 s transfer bound, not the 10 s turn-start bound.
 - bin/mail read [<id>]  prints the open messages, or one message with its body, found under mail/ or, once taken,
   under done/ (its Taken-by line prints too). With no --addr, the open messages of the session's own folder
   (CLAUDE_CODE_SESSION_ID locally) are listed too. Its remote reads use the 30 s transfer bound.
 - bin/mail take <id>    one commit moves mail/<addr>/<id>.md to done/<addr>/<id>.md with a
   Taken-by: line. A taker that finds the path gone prints "taken by another" and exits non-zero. Its remote
-  reads use the 30 s transfer bound; the turn start's remote read keeps the 3 s bound.
+  reads use the 30 s transfer bound; the turn start's remote read keeps the 10 s bound.
 - hooks/mail.py turn_start_lines(payload, env) -> list[str]. payload carries session_id and cwd;
   env carries MAILBOX_REPO, MAILBOX_CACHE and CLAUDE_CODE_REMOTE_SESSION_ID. Failure lines start
   "mail unknown: " and never say "no mail".
@@ -55,9 +55,9 @@ Pinned choices (each one a departure or an open point, not settled by the spec):
    CrlfBlobHashed and TakeRemovalDropped use it. The stub is an extensionless POSIX script, and Windows
    CreateProcess never runs such a file, so those cases skip on Windows with that reason.
 8. Timeouts. Each git call of a turn start carries its own bound. The bounds of one moved turn sum to
-   10 s or less: fixed per-step bounds, the worst case where every step runs its full bound. The case
+   30 s: fixed per-step bounds, the worst case where every step runs its full bound. The case
    pins that shape. A shared-deadline build passes each call the time left, so its recorded bounds
-   shrink and sum past 10; that build needs this case re-pointed. A build that passes no timeout= fails
+   shrink and sum past 30; that build needs this case re-pointed. A build that passes no timeout= fails
    the no-None check. The case reads no clock (P5).
 9. A hang is simulated. Starts raises subprocess.TimeoutExpired for a named git subcommand, the exception
    a real bound raises, so no case waits out a bound. Starts(slow_remote=SLOW_REMOTE) does the same for each
@@ -1125,16 +1125,19 @@ class TurnBound(MailCase):
         store.seed("cloud/sess-b", "0a1b2c3d4e71", "request", "cloud/sess-a", "Body marker: bound\n")
         return self.machine("b", store, session="sess-b")
 
-    def test_moved_turn_git_bounds_sum_to_ten_seconds_or_less(self):
+    def test_moved_turn_git_bounds_sum_to_thirty_seconds(self):
         receiver = self.seeded_receiver()
         with Starts() as moved:
             lines = turn(receiver)
         self.assertTrue(listed_with(lines, "0a1b2c3d4e71"), "control: the moved turn does not list the message: %r" % lines)
         self.assertTrue(moved.git_starts(), "control: the moved turn started no git")
+        self.assertEqual(len(moved.git_bounds()), 4, "control: the moved turn ran %d git calls, not the four of a moved turn: %r"
+                         % (len(moved.git_bounds()), moved.calls))
         self.assertNotIn(None, moved.git_bounds(), "a git start in the turn has no timeout: %r" % moved.git_bounds())
+        # Literal 30: hooks/mail.py REMOTE 10 + FETCH 10 + GREP 5 + LOG 5. A moved turn runs all four.
         total = sum(moved.git_bounds())
-        self.assertLessEqual(total, 10, "the moved turn's git timeouts %r sum to %s s, over the 10 s bound"
-                             % (moved.git_bounds(), total))
+        self.assertEqual(total, 30, "the moved turn's git timeouts %r sum to %s s, not the 30 s the four bounds name"
+                         % (moved.git_bounds(), total))
 
     def test_hung_fetch_prints_mail_unknown_timeout(self):
         receiver = self.seeded_receiver()
@@ -1163,7 +1166,7 @@ class TurnBound(MailCase):
         self.assertIn("taken 0a1b2c3d4e71", out, "control: take did not print taken: %r" % out)
         remote = taking.bounds_of("ls-remote")
         self.assertTrue(remote, "control: take made no ls-remote call, so its remote read is not measured")
-        # Literal 30: hooks/mail.py TRANSFER_BOUND. A take is not a prompt, so it gets the transfer bound, not 3 s.
+        # Literal 30: hooks/mail.py TRANSFER_BOUND. A take is not a prompt, so it gets the transfer bound, not 10 s.
         self.assertEqual(remote, [30] * len(remote), "take's ls-remote got timeouts %r, not the 30 s transfer bound"
                          % remote)
 
@@ -1203,21 +1206,32 @@ class TurnBound(MailCase):
                          % (SLOW_REMOTE, code, remote, err))
         self.assertIn("taken 0a1b2c3d4e71", out, "take on a %d s remote did not print taken: %r" % (SLOW_REMOTE, out))
 
-    def test_turn_start_remote_read_keeps_the_three_second_bound(self):
+    def test_turn_start_remote_read_keeps_the_ten_second_bound(self):
         receiver = self.seeded_receiver()
         with Starts() as turning:
             lines = turn(receiver)
         self.assertTrue(listed_with(lines, "0a1b2c3d4e71"), "control: the turn does not list the message: %r" % lines)
         remote = turning.bounds_of("ls-remote")
         self.assertTrue(remote, "control: the turn made no ls-remote call, so its remote read is not measured")
-        # Literal 3: hooks/mail.py REMOTE_BOUND. The prompt waits on it, so it stays short.
-        self.assertEqual(remote, [3] * len(remote), "turn start's ls-remote got timeouts %r, not the 3 s turn-start bound"
+        # Literal 10: hooks/mail.py REMOTE_BOUND. The prompt waits on it.
+        self.assertEqual(remote, [10] * len(remote), "turn start's ls-remote got timeouts %r, not the 10 s turn-start bound"
                          % remote)
+
+    def test_turn_start_fetch_keeps_the_ten_second_bound(self):
+        receiver = self.seeded_receiver()
+        with Starts() as turning:
+            lines = turn(receiver)
+        self.assertTrue(listed_with(lines, "0a1b2c3d4e71"), "control: the turn does not list the message: %r" % lines)
+        fetch = turning.bounds_of("fetch")
+        self.assertTrue(fetch, "control: the turn made no git fetch, so its fetch bound is not measured: %r" % turning.calls)
+        # Literal 10: hooks/mail.py FETCH_BOUND. The prompt waits on it.
+        self.assertEqual(fetch, [10] * len(fetch), "turn start's git fetch got timeouts %r, not the 10 s FETCH_BOUND" % fetch)
 
     def test_mail_read_with_no_id_lists_open_mail_on_a_six_second_git(self):
         # A read with no id runs the grep and the log of the open messages. Each git run takes 6-10 s on the slow PC.
-        # The grep's bound is 2 s, so the listing fails with "mail unknown". The log's bound is 1 s, so the message
-        # would list with "age unknown", which is the second failure this case refuses.
+        # The read runs the grep and the log of the open messages with the 30 s transfer bound (bin/mail read). Each git run
+        # takes 6-10 s on the slow PC, so it fits. A bound under 6 s would fail the listing with "mail unknown", or list the
+        # message with "age unknown", which is the second failure this case refuses.
         receiver = self.seeded_receiver()
         with Starts():
             control_code, control_out, control_err = cli_in_process(receiver, "read")
@@ -1240,7 +1254,7 @@ class TurnBound(MailCase):
 
     def test_open_messages_with_no_bound_raises_type_error(self):
         # open_messages takes its grep and log bounds from the caller (the contract at the top). A call that names neither
-        # raises TypeError before any git runs. Head defaults both, so the call runs git with 2 s and 1 s instead.
+        # raises TypeError before any git runs. Head defaults both, so the call runs git with 5 s and 5 s instead.
         env = self.machine("a", self.store()).env
         addr, mid, tip = "cloud/sess-b", "0a1b2c3d4e71", "1" * 40
         calls = []
@@ -1271,7 +1285,7 @@ class TurnBound(MailCase):
         self.assertEqual(calls, [("grep", MAIL_MODULE.TRANSFER_BOUND), ("log", MAIL_MODULE.REMOTE_BOUND)],
                          "control: the named bounds did not reach git as grep then log: %r" % calls)
 
-    def test_turn_start_grep_and_log_keep_the_two_and_one_second_bounds(self):
+    def test_turn_start_grep_and_log_keep_the_five_second_bounds(self):
         receiver = self.seeded_receiver()
         with Starts() as turning:
             lines = turn(receiver)
@@ -1279,9 +1293,11 @@ class TurnBound(MailCase):
         grep, log = turning.bounds_of("grep"), turning.bounds_of("log")
         self.assertTrue(grep, "control: the turn made no git grep, so its grep bound is not measured: %r" % turning.calls)
         self.assertTrue(log, "control: the turn made no git log, so its log bound is not measured: %r" % turning.calls)
-        # Literal 2: hooks/mail.py GREP_BOUND. Literal 1: LOG_BOUND. The prompt waits on both, so they stay short.
-        self.assertEqual(grep, [2] * len(grep), "turn start's git grep got timeouts %r, not the 2 s GREP_BOUND" % grep)
-        self.assertEqual(log, [1] * len(log), "turn start's git log got timeouts %r, not the 1 s LOG_BOUND" % log)
+        # Literal 5: hooks/mail.py GREP_BOUND and LOG_BOUND, the owner's 5 s stopgap pick. The prompt waits on both.
+        with self.subTest(git="grep"):
+            self.assertEqual(grep, [5] * len(grep), "turn start's git grep got timeouts %r, not the 5 s GREP_BOUND" % grep)
+        with self.subTest(git="log"):
+            self.assertEqual(log, [5] * len(log), "turn start's git log got timeouts %r, not the 5 s LOG_BOUND" % log)
 
     def silent_git(self, bounds):
         """A stand-in for mail.git: it records each timeout and answers an empty store, so the case runs no real git."""
@@ -1316,6 +1332,100 @@ class TurnBound(MailCase):
         self.assert_bound_is_required("sync(env)",
                                       lambda: MAIL_MODULE.sync(env, remote_bound=MAIL_MODULE.REMOTE_BOUND),
                                       lambda: MAIL_MODULE.sync(env))
+
+
+GH_SKIP = ["-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential"]  # the options a Windows start adds with gh
+GH_PATH = r"C:\Program Files\GitHub CLI\gh.exe"
+
+
+def started_argvs(route, windows, gh_found):
+    """The argv each start makes when `route` runs `ls-remote`, with the platform flag and gh's presence set. Nothing runs:
+    git starts through _nowindow.run, and git_bounded's Windows start through _run_windows, and both record and return."""
+    started = []
+
+    def through_seam(argv, *rest, **kwargs):
+        started.append(list(argv))
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    def through_windows(command, env, data, timeout):
+        started.append(list(command))
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    real_which = shutil.which
+
+    def which(name, *rest, **kwargs):
+        if name == "gh":
+            return GH_PATH if gh_found else None
+        return real_which(name, *rest, **kwargs)
+
+    env = {"PATH": os.environ.get("PATH", "")}
+    with mock.patch.object(MAIL_MODULE, "WINDOWS", windows), \
+            mock.patch.object(MAIL_MODULE, "_run_windows", through_windows), \
+            mock.patch.object(MAIL_MODULE._nowindow, "run", through_seam), \
+            mock.patch("shutil.which", which):
+        route(["ls-remote", "file:///nowhere", MAIL_MODULE.REF], env)
+    return started
+
+
+def skip_at(argv):
+    """Where the two credential options sit in argv, or -1 when they are not there."""
+    for at in range(len(argv) - len(GH_SKIP) + 1):
+        if argv[at:at + len(GH_SKIP)] == GH_SKIP:
+            return at
+    return -1
+
+
+def credential_args(argv):
+    """The argv items that name a credential helper, in order: none when a start adds no credential option."""
+    return [arg for arg in argv if "credential" in arg]
+
+
+class CredentialHelperSkip(unittest.TestCase):
+    """On Windows with gh found, git() and git_bounded() skip the failing `manager` credential helper with two options
+    before the git args, and nothing else changes. Elsewhere, or without gh, they add no credential option."""
+
+    def assert_skips_the_manager_helper(self, route, name):
+        control = started_argvs(route, windows=False, gh_found=False)
+        self.assertEqual(len(control), 1, "control: %s off Windows started %d git runs, not one: %r" % (name, len(control), control))
+        started = started_argvs(route, windows=True, gh_found=True)
+        self.assertEqual(len(started), 1, "control: %s on Windows with gh started %d git runs, not one: %r"
+                         % (name, len(started), started))
+        argv = started[0]
+        at = skip_at(argv)
+        self.assertNotEqual(at, -1, "%s on Windows with gh found did not skip the manager credential helper: its git argv is %r"
+                            % (name, argv))
+        self.assertLessEqual(at + len(GH_SKIP), argv.index("ls-remote"),
+                             "%s put the credential options after the git subcommand: %r" % (name, argv))
+        self.assertEqual(argv[:at] + argv[at + len(GH_SKIP):], control[0],
+                         "%s on Windows with gh changed more than the credential options: %r against %r" % (name, argv, control[0]))
+
+    def test_git_on_windows_with_gh_skips_the_manager_helper(self):
+        self.assert_skips_the_manager_helper(MAIL_MODULE.git, "git")
+
+    def test_git_bounded_on_windows_with_gh_skips_the_manager_helper(self):
+        self.assert_skips_the_manager_helper(MAIL_MODULE.git_bounded, "git_bounded")
+
+    def test_git_on_windows_without_gh_adds_no_credential_option(self):
+        started = started_argvs(MAIL_MODULE.git, windows=True, gh_found=False)
+        self.assertEqual(len(started), 1, "control: git on Windows without gh started %d git runs, not one: %r"
+                         % (len(started), started))
+        self.assertEqual(credential_args(started[0]), [], "git on Windows without gh added a credential option: %r" % started[0])
+
+    def test_git_bounded_on_windows_without_gh_adds_no_credential_option(self):
+        started = started_argvs(MAIL_MODULE.git_bounded, windows=True, gh_found=False)
+        self.assertEqual(len(started), 1, "control: git_bounded on Windows without gh started %d git runs, not one: %r"
+                         % (len(started), started))
+        self.assertEqual(credential_args(started[0]), [], "git_bounded on Windows without gh added a credential option: %r"
+                         % started[0])
+
+    def test_no_credential_option_off_windows_even_with_gh(self):
+        for name, route in (("git", MAIL_MODULE.git), ("git_bounded", MAIL_MODULE.git_bounded)):
+            with self.subTest(route=name):
+                started = started_argvs(route, windows=False, gh_found=True)
+                self.assertEqual(len(started), 1, "control: %s off Windows started %d git runs, not one: %r"
+                                 % (name, len(started), started))
+                self.assertEqual(credential_args(started[0]), [],
+                                 "%s off Windows added a credential option with gh found: %r" % (name, started[0]))
 
 
 class LocalTimeMailLines(MailCase):

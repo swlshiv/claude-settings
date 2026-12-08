@@ -9,8 +9,7 @@ that waits on the owner. Its Status tab shows the repo's roadmap, read only. Onl
 In a larger build the owner talks in two places: the page for anything waiting on the owner, and the coordinator's chat for anything new, never a lane (decision `session-tiers`, the session roles; owner, 2026-11-10 16:46 CST, G15, the two-places ruling).
 
 A lane writes an item only as the page writer, when it holds the triage lease. When no triage session runs, a lane may take `lease/triage` with a plain take, write, and give it back (owner, 2026-12-05 22:28 CST, "a: one lease", relayed by the Mac lane; gloss is the Mac lane's; owner, 2026-12-05 22:05 CST, typed on the waiting page, ruling own-994; decision `lease`). A lane puts its
-question in its report, and sends it to its parent in the same turn. The page writer writes the item with the asking session as `owner`, and routes the
-answer back to the lane or its next try. Not built: the route from a lane to triage.
+question in its report, and sends it to its parent in the same turn. The page writer writes the item with `home` set to the roadmap step the answer feeds (the receiver), and reads the answer at its wake. At that wake it tells the lane that holds the step ("Read the answers"). That lane, or its next try, takes the answer from the step's note and its brief. Not built: the route from a lane to triage.
 
 Every repo's page is the same template. The page is fixed. All content lives in its database,
 through the ArtifactData tool. Two exceptions are stored in the page itself: a design mockup (see
@@ -56,18 +55,17 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
 - `items/<id>`: one per waiting item. The database key is the item's id. The `id` field is optional
   and ignored: the page, the guard and the tools read the key. Fields: `n` (a stable number the owner answers by),
   `kind` (`decision` or `task`), `status` (`open` or `closed`), `added` (ISO time), `ref` (each id
-  with its plain name), `title`, `short` (optional, 24 characters or fewer: the name on the wide left list; longer or missing, the list shows `title` cut with an ellipsis), `owner` (the session that reads the answer at its wake), `home` (the step, PR or
-  record the answer goes to; a step is its bare step id, so the roadmap upkeep row can match it; the found-false check reads `step <id>` too), `context` (plain text, line breaks kept).
+  with its plain name), `title`, `short` (optional, 24 characters or fewer: the name on the wide left list; longer or missing, the list shows `title` cut with an ellipsis), `home` (the receiver: the roadmap step the answer feeds. A step is its bare step id, so the roadmap upkeep row can match it, or `step <id>`, which the found-false check reads too. In a repo with no roadmap, the record the answer goes to: `decision <slug>`, `debt <slug>` or `todo <slug>`. Guard rule `item-home-step` refuses a new open decision or task whose `home` names no step; `stale_pages.py --items` prints `home-not-step` for one that is already on the page), `owner` (retired: a new item stores no session id in it. The reader of an answer is whoever holds `lease/triage` at the wake, the page writer; the receiver is the item's `home`. An older item may still carry one, which no check reads as the receiver), `context` (plain text, line breaks kept).
   - The page derives the tier from these fields. Never write a tier.
     - `holds` (one plain sentence: what is stopped until the answer) puts the item in Blocking.
-    - `holdsLane` (boolean `true`) says a lane waits on the item. It does not move the tier. A merge or PR wait sets `holds` only. See `lane`. The page lists it in `itemFields` so a write passes, and never draws it. Drop it with `lane` when no lane waits on the item any more (the withdrawn path and unpark).
+    - `holdsLane` (boolean `true`) retires: the writer sets it on no new item. A lane that waits is named in `holds` and in `stops` (`lane <slug>`). It does not move the tier. See `lane`. The page lists it in `itemFields` so a write passes, and never draws it. An older item that carries it keeps it until the withdrawn path or unpark drops it with `lane`.
     - `by` (an ISO deadline) puts an item with no `holds` in Upcoming.
     - An item with neither is in Whenever.
   - `arbiter: true` marks a ruling: an item the arbiter decided (decision `session-tiers`, Arbiter, "On the page").
     The arbiter hands each ruling to the writer. The writer writes it closed, with the item's `status` `closed`,
     `home` the ruling's record id, `recommended` (old name `pick`) the ruled option's key, `why`, and `ruled` (an ISO time). It cites the ruling.
     The page shows it in "Arbiter rulings", newest first, with one Overturn button. Every other closed item with a `closed` time stays as one line in "Answered" until the owner marks it read. A closed item with no `closed` time counts as read and stays hidden.
-    A ruling is never in a tier and never counts as open. It keeps `owner`, `n`, `title` and `options`:
+    A ruling is never in a tier and never counts as open. It keeps `n`, `title` and `options` (and `owner`, on an older ruling that has one):
     the card names the ruled option from `options`. Write a ruling only on a page that `stale_pages.py` reports
     current (see "Update a repo's pages"). An older page hides closed items, so the ruling would not show.
   - `stops` (a list of strings, each once) names what the answer stops: `"lane <slug>"`, `"PR #<n>"` or `"step <id>"`. `holds` carries each entry's slug (the entry
@@ -75,7 +73,7 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
     `stops` entry that `holds` does not name. It does not see a later reword of `holds` alone (debt `stops-holds-reword-gap`). Blocking sorts by the count; the card shows "stops N". A group counts each entry once across its members.
     An update that sets `stops` carries `holds` too.
   - `rank` (an integer, lower first) orders items inside a tier. Only the page's writer sets it
-    (see "The writer"). It never moves an item to another tier. In Blocking, `rank` follows `stops`. An item with no `rank` follows the
+    (see "The writer"), except that a session that reopens an item sends it in that write. It never moves an item to another tier. In Blocking, `rank` follows `stops`. An item with no `rank` follows the
     ranked items, newest first. A group sits together at its best member's `rank`. Inside a tier,
     new items come first, then seen ones, each part in that order. Inside each tier, one sub-group per repo, this repo first. Seen: the item is open, has no
     `answers/<id>`, and was `added` before the owner's last Send (the newest `answers/<id>.at` or
@@ -83,6 +81,8 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
     never seen. The page works this out once at load and keeps it; a reload works it out again. A seen card keeps every answer part open (options, or steps, command and links; the ready
     line; Mark done; None of these; the note box), under a divider that reads "Asked before". An item the owner
     still owes never folds. It folds only once answered (see "Answered" below).
+  - `rankWhy` (one plain sentence) is the reason for the item's `rank`. An open item is placed when it has its own `rank` and a `rankWhy` that is not blank; the reason may say the item shares its group's priority. The page draws `rankWhy` as a muted line under the title ("Why here"). An open item with no rank, or a rank with no reason, shows a dashed "Not placed" box on its card that names what is missing. The box blocks nothing, and Send still works. A closed item and an arbiter ruling are never asked to be placed. The page's rule is `placementProblem` in `page.html`. The write guard (rule `item-placed`) reads the `placementForms` block there and refuses a new or reopened open item with no placement, an update that sets `rank` without `rankWhy` or removes or blanks either, and a `str_replace` that blanks `rankWhy`. Both pass the cases in `tests/placement_cases.json`. Not built: an export note that counts unplaced items, and a `db_write` case row.
+  - `alone` (boolean `true`) marks an item that goes with no group, so a reader can tell "judged, and it stands alone" from "never judged". `group` and `alone` are optional: placement needs `rank` with `rankWhy` only. The page marks the card "Stands alone".
     An item that arrives after load is new, and so is any group that gains a member after load. It sorts first in its
     tier, ahead of the other new items. A group is an arrival while any member is. The page keeps the set of ids
     present at load. An open card sits above an answered one: a Send moves the sent card out of its tier (see "Answered"),
@@ -156,10 +156,9 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
     The card shows it above the reply, as "Your last answer, <time>". The writer copies it from `answers/<id>` before it
     deletes that record (steps 2 to 4 of "Route and close"), and from a chat answer. When the item carries `shown`,
     each shown option keeps its key, so `lastAnswer` keeps its `choice`. An item with no `shown` may have moved its keys: write `lastAnswer` again without `choice`.
-  - `lane` (the receiver's branch slug, or its tier, such as `batch-runner` from its `cs-build:` tag, when it has no branch) is set when the item is posted
-    for a lane wait, and when an answer takes the busy-lane path. A lane wait sets `holdsLane` true and `lane` at posting; a merge or PR wait sets `holds` only. An item with `holdsLane` true and no `lane` routes its answer to `owner` only, so `--unread` names it `lane-missing`. An open item with `lane` shows "waits on lane <slug>" in its top row.
+  - `lane` (the older "receiver": the branch slug of the lane that holds the step, or its tier, such as `batch-runner` from its `cs-build:` tag, when it has no branch) retires as a posting field: the writer sets no `lane` and no `holdsLane` when it writes an item, since the receiver is the item's `home` step and the lane that holds that step takes the answer. Not built: the busy-lane path by step. Until it is built, an answer that takes that path still sets `lane` on the closed item at routing, and an older open item that carries `holdsLane` and no `lane` is named `lane-missing` by `--unread`. An open item with `lane` shows "waits on lane <slug>" in its top row.
     An answer on the busy-lane path closes the item at routing, with `home` the step or debt that carries the work. The item keeps `lane`, `lastAnswer` and
-    `answers/<id>` until the receiver reports the act done. Then the owning session drops `lane` and deletes `answers/<id>` (see "Route and close", the busy-lane path).
+    `answers/<id>` until the receiver reports the act done. Then the page writer drops `lane` and deletes `answers/<id>` (see "Route and close", the busy-lane path).
     The page shows no "waits on lane" row for that closed item.
   - `closed` (an ISO UTC time with a trailing `Z`) is when the item closed. The session that closes the item writes it in the same `update` as `status: "closed"`
     (step 2 of "Route and close"; the writer does the same for a chat answer). The page shows a closed item that has a `closed` time as one line in "Answered" until the owner marks it read.
@@ -174,7 +173,7 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
     with `waits` and `lastAnswer` reads as answered on the page.
     `stale_pages.py --items` names each open item's wait `ended`, `waiting` or `unknown` (see "Route and close").
   - `repo` (`owner/name`, as in `waits`) is the repo the question is about. It is required on every open decision and task. A page's own repo writes its own name.
-  - `checked_with` is the session id of the triage, coordinator or owner's-computer session of that repo that said the owner has not ruled on it. It is required when `repo` is not this page's repo. It is never the session in the item's `owner` or, in a cloud session, the session that writes the item. To change `repo` or `checked_with`, send an `update` that carries both; a `str_replace` on either, or an `update` with `checked_with` and no `repo`, is refused. The writer refuses an item without it (guard rule `question-checked-with-repo`).
+  - `checked_with` is the session id of the triage, coordinator or owner's-computer session of that repo that said the owner has not ruled on it. It is required when `repo` is not this page's repo. It is never the session in the item's `owner` (an older item that has one) or, in a cloud session, the session that writes the item. To change `repo` or `checked_with`, send an `update` that carries both; a `str_replace` on either, or an `update` with `checked_with` and no `repo`, is refused. The writer refuses an item without it (guard rule `question-checked-with-repo`).
   - Before writing `reply`, `replied`, `lastAnswer`, `lane`, `waits` or `recommended`, the writer checks that the page is current with `stale_pages.py`, the same
     check as `multi` and `ranked` (see "Update a repo's pages"). An older page draws none of the six. A page published before the `recommended` change reads only `pick`, so it shows no star for `recommended`: after the change merges, the writer republishes the page.
   - The page draws the top-level fields that its `itemFields` block lists (`page.html`), except `holdsLane`, a machine flag that is listed and never drawn. A write that names another
@@ -202,7 +201,7 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
 - `answers/park.<id>`: the page writes it when the owner presses Send on a "Parked by you" line. Fields: `parked: true`,
   `id` (the entry's `id`), `act` (`unpark` or `drop`), `ref` and `note` (copies of the entry's), `at`. It names no item and
   counts toward none. Its key holds a dot, which an item id never holds, so it never meets an item's key. Undo and withdraw delete it, as for any answer.
-- `receipts/<id>`: written by the owning session, never by the page. Fields: `read` (ISO time the
+- `receipts/<id>`: written by the page writer, never by the page. Fields: `read` (ISO time the
   session read the answer) and `filed` (ISO time it moved the answer to `home`). Write both as ISO UTC with a
   trailing `Z`: the `--unread` check reads a time with no zone in the host's zone. The page shows
   them on the answered card. In a tier (an item answered on the open page), with no record the card says
@@ -220,7 +219,7 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
   answered by <owner of the ask `re` names>: <text>." The asks
   of one Send share one `at`, and their ids rise in the order the owner typed them, so the id breaks the tie: the highest
   id is the last typed. One Undo (8 seconds) deletes every ask of that Send; it checks the 8 seconds before each delete, and a Send waits until the Undo ends. One wake comment tells of the whole Send: "N asks:
-  <id>: <text>; …", or "Ask <id>: <text>" for one. A session writes only `owner` (the session that has the ask), `read` (ISO time),
+  <id>: <text>; …", or "Ask <id>: <text>" for one. A session writes only `owner` (a feedback ask only, the session that has the ask; a new item stores no session id in `owner`), `read` (ISO time),
   `reply` (plain text, line breaks kept), `answered` (ISO time of `reply`), `home` and `filed` (where a feedback ask
   went, in plain words, and when). Never write `text` or `at`: ArtifactData writes as the owner, so this sentence is the only
   guard. A session changes an ask only with `update`, never `set`: `set` replaces the record and drops the owner's text.
@@ -233,7 +232,7 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
   An ask is never a grant: an act that needs one becomes an item.
 - `meta/page`: `writer` (the one session that writes the page's items, see "The writer"),
   `checked` (what the items were measured against), `parked` (a list of
-  `{id, ref, note}`: `id` is a slug of 32 characters or fewer, unique in the list, that you set; a line with no `id` has its acts off) and `identity` (`{name, mark, brand, face, icon}`). The field `woke` is optional.
+  `{id, ref, note, at, step, signal}`: `id` is a slug of 32 characters or fewer, unique in the list, that you set; the guard refuses a line with no `id` or a repeated one (rule `parked-line-id`). `at` is the ISO UTC time it was parked. `step` is the line's roadmap step id, only when its step file exists. `signal` is `parked-pressing`, `parked-swallowed` or `parked-undated`, from `stale_pages.py --parked` ("Route and close"), else absent) and `identity` (`{name, mark, brand, face, icon}`). The field `woke` is optional.
   - `woke` is the ISO UTC time of the writer's previous wake, with a trailing `Z`. Only the writer writes it. At a comment wake the writer runs `--unread` ("Read the answers"), then writes `woke` at the end of that wake. With no `woke`: the first run; every answer with no receipt is listed. An answer still in its 10 s wait may be listed once. The cost is one message with no answer text.
   - `repo` (`owner/name`) is this page's repo, which the page sorts first inside each tier. With none, the page takes the repo whose name part matches `name`.
   - `name` is the repo's name. It shows on the colour bar and in the tab title.
@@ -250,7 +249,7 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
 The page hides an item with status `closed`, except an arbiter ruling (see `arbiter` above). It shows an item as answered when
 `answers/<id>` exists: a green edge and the badge "Filing pending, sent" or "Filed
 in <home>" in the Answered section (see `rank` above), never "waited". An item answered on the open page goes where `SENT_MOVE` says (see "Answered" above); while it keeps its tier it
-carries the badge "Answered, filing pending" or "Answered, filed in <home>". It stays on the page until the owning session closes the item.
+carries the badge "Answered, filing pending" or "Answered, filed in <home>". It stays on the page until the page writer closes the item.
 
 ## The writer
 
@@ -262,9 +261,9 @@ extras key `page-writer`; the pick guard uses it when the transcript has no `met
 
 - Every other session sends its question to the writer, which writes the item. A lane sends its question
   to its parent in the same turn, and the page writer writes the item ("Add an item", step 0). Not built: the route from a lane to triage.
-  `owner` stays the session that asked. It reads its own answer at its wake, so nobody relays answers.
+  The page writer reads the answer at its wake and files it at `home`, the step the answer feeds. No session stores its own id as the reader, and nobody relays answer text.
 - The writer ranks. The fact tiers are the base: Blocking, Upcoming and Whenever. Never
-  write a tier. Inside a tier the writer sets `rank` on each item, judged against every open item on
+  write a tier. Inside a tier the writer sets `rank` and `rankWhy` on each item (a write that sets `added` carries both), judged against every open item on
   the page, not only its own. It re-ranks when it adds, updates or closes an item. A close by
   another session needs no re-rank. The writer re-ranks at its next add or update.
 
@@ -295,12 +294,12 @@ writer writes the item, and "Add an item" step 3 tells the owner where it is.
   (`hooks/feedback_guard.py`) blocks until the transcript shows that send. The writer puts the item's
   `n` in every items write, set or update, so the guard can match it.
   - Not written yet: the writer writes the item closed (`status: "closed"` and `closed` set to now), with the answer and its
-    time in `context`. The asking session (`owner`) then files the answer to `home` ("Route and
+    time in `context`. The page writer then files the answer to `home` ("Route and
     close" step 1) and writes `receipts/<id>` in the close batch of step 1 of "Route and close". The writer writes none at this close. A chat answer has no `answers/<id>`, which `--close-batch` needs, so write that receipt with a plain `ArtifactData set receipts/<id>` (`read` and `filed`).
-  - Written: the writer closes the item (`status: "closed"` and `closed` set to now), with the answer and its time in `context`. The owning
-    session then files the answer to `home`, as "Route and close" step 1 says. Either way, every
+  - Written: the writer closes the item (`status: "closed"` and `closed` set to now), with the answer and its time in `context`. The page writer
+    then files the answer to `home`, as "Route and close" step 1 says. Either way, every
     question and answer ends in the page's record.
-- An item found false (its `home` is a bare step id or reads `step <id>`, and that step is done, dropped or done-obsolete, which `stale_pages.py --items` prints as `found-false:` when the env `ROADMAP_STEPS_FOLDER` names roadmap/data/steps) is closed the same turn with a reply naming the record that shows it false; the owner is never asked. A folded step waits on purpose, so its items stay open. A bare id may also be a decision or debt id: the bare-id line says "if <id> is a decision or debt id, leave it open", and then the item stays open.
+- An item found false (its `home` is a bare step id or reads `step <id>`, and that step is done, dropped or done-obsolete, which `stale_pages.py --items` prints as `found-false:` when the env `ROADMAP_STEPS_FOLDER` names roadmap/data/steps) is closed the same turn with a reply naming the record that shows it false; the owner is never asked. A folded step waits on purpose, so its items stay open. A bare id may also be a decision or debt id: the bare-id line says "if <id> is a decision or debt id, leave it open", and then the item stays open. An open decision or task whose `home` names no step is the opposite flaw, printed as `home-not-step` when the same env is set (`stale_pages.py` `home_names_step` reads the forms: `step <id>`, a bare id, or one such part of a home split on `;` or `,`). The writer files the step first, then writes its id in `home`: the item stays open. With no env (a repo with no roadmap), no home is flagged there, and the guard accepts a `decision`, `debt` or `todo` record.
 - A lane has no chat with the owner. Its question goes in its report, and a lane also sends it
   to its parent with `send_message` in the same turn. The Stop report guard blocks a lane reply whose
   Input Needed asks a pick or a yes/no unless the same turn sent it to its parent or the writer. A box,
@@ -311,8 +310,7 @@ writer writes the item, and "Add an item" step 3 tells the owner where it is.
 
 ## Add an item
 
-0. A lane's question comes in the lane's report. Write the item from that report, with yourself as
-   `owner`. Never tell a lane to write an item: it has no wake after it ends, so it cannot read the
+0. A lane's question comes in the lane's report. Write the item from that report, with `home` the step the lane's work is filed under (file the step first when none fits). Never tell a lane to write an item: it has no wake after it ends, so it cannot read the
    answer, and two writers clash on the design republish (see "Add a design").
 1. Only the writer does this step. Read the open items with `ArtifactData list items`. Take the next free `n`. Never reuse an `n`
    while its item is open.
@@ -325,6 +323,7 @@ writer writes the item, and "Add an item" step 3 tells the owner where it is.
    - To build the chat question and the item from one spec, run `question_source.py`. The spec carries an `id`. An existing item carries its own non-empty `shown`, with `"existing": true`. On a look question, check that each option has its own mockup
    drawing that option's state, and that each `focus` names an element in its mockup. If a check
    fails, fix the item at once. The page refuses to send an answer to a broken item.
+   - Set `home` to the roadmap step the answer feeds: its bare step id, or `step <id>`. Where the repo has no roadmap, name the record: `decision <slug>`, `debt <slug>` or `todo <slug>`. File the step first when none fits (guard rule `item-home-step` refuses a new open decision or task whose home names no step). On an item whose `repo` is not this page's repo, `home` names a step of that repo's roadmap, which the rule and `stale_pages.py --items` do not read, so they judge it neither way.
    - Set `repo`. When it is not this page's repo, ask that repo's triage, coordinator or owner's-computer session whether the owner has ruled, and write its session id as `checked_with` (rule `question-checked-with-repo`).
    - Before you write a decision, run the owner-judge test: can the owner judge it from what he already knows?
      An undoable choice on internals he has no stake in is not asked. Take your own pick and say it in the reply.
@@ -340,7 +339,7 @@ writer writes the item, and "Add an item" step 3 tells the owner where it is.
      `request_computer_folder`), and name that outcome in the line. The writer refuses a task without it. A capability reason in the line ends with `(route <id>)` or `(measured <YYYY-MM-DD>, <check and result>)`; the writer refuses it otherwise.
      Carry `kind: task` again on a `context` update: the guard cannot see the stored field.
    - Fill `holds` (never on a port item) whenever a lane, a merge or a PR waits on the answer. Never guess an urgency:
-     with nothing waiting, leave `holds` out. List each lane, PR or step it names in `stops`. When a lane waits, also set `holdsLane` true and `lane`; a merge or PR wait sets `holds` only.
+     with nothing waiting, leave `holds` out. List each lane, PR or step it names in `stops`. A lane that waits is named there as `lane <slug>`; set neither `holdsLane` nor `lane`.
    - Fill `by` when something reads the answer at a set time.
    - Set `group` on an item that relates to an open one, and write `groups/<slug>` with a `title`
      and a one-sentence `why`. Set `group` on both items.
@@ -356,7 +355,7 @@ writer writes the item, and "Add an item" step 3 tells the owner where it is.
 ## Read the answers
 
 A save on the page sends a comment to Claude when the page allows it. The comment wakes the
-sessions that watch the page. Only the owning session reads, routes and closes its items, except that the writer closes an item on a park answer. On a `lane` item, the park branch has it tell first. It reads
+sessions that watch the page. Only the page writer reads, routes and closes items. On a `lane` item, the park branch has it tell first. It reads
 the answers at each wake, and at the start of each turn while it has an item open (the writer also
 while `meta/page.parked` is not empty): `ArtifactData list answers`. The writer also runs `mail read --addr repo/<owner>-<repo>` at each turn start and before each doorbell start, since its doorbell is `mail wait --also repo/<owner>-<repo>` and only that read lists the page address's mail. That read is the fallback when no wake comes. A peer session never
 relays an answer's text. It sends only the page URL, the item id and the act, and the receiver checks the answer itself (decision relayed-grant-read-from-page). An answer typed in the chat counts the same. A chat answer to an open item: the
@@ -365,14 +364,15 @@ written to `answers/`, so steps 2 to 4 of "Route and close" skip their delete.
 The writer also sets `lastAnswer` from the chat answer, with the time the owner gave it.
 
 - A session watches the page first (`ArtifactComments` action `watch` with the page URL) when it
-  adds an item, takes the writer role, or inherits open items. A writer gets the URL from
+  adds an item, takes the writer role, or inherits the writer role. A writer gets the URL from
   `meta/page`, or from the `Watch:` line of the project-ops role handoff
   (`templates/role-handoff.md`), which names the watch for its successor. A session that inherits
-  items also rewrites each item's `owner` to itself: `owner` is the session that reads the answer.
+  the role rewrites no item: the reader of an answer is whoever holds `lease/triage`, and the receiver is the item's `home`.
   It stops watching (`ArtifactComments` action `watch` with `on: false` and the page URL) when it
   has no open item and is not the writer, and at step 1 of a project-ops rotation.
-- At a comment wake, never at turn start, the writer saves `ArtifactData list receipts`, `answers` and `items`, and `meta/page`, to a folder. It lists `answers`, `items` and `receipts` in full: `query.limit` 1000, follow `next_cursor` until it is empty, as the export flow does. A cut list gives wrong lines. It runs `python3 ~/.claude/skills/waiting-page/stale_pages.py --unread <dir>`. An answer already routed (its item has `lane`, a `lastAnswer.at` equal to the answer's `at`, and a receipt with `read` at or after that `at`) is not listed, so the lane is not messaged twice. A routed answer with no such receipt is listed. For each `answer-unread` line it sends the session in the item's `owner` a `send_message` with the page URL, the item id and the act, never the answer text. When the line ends `, lane <slug>)`, it sends the same message to that lane too, found as "Never-ending wait" says.
-  Two more lines need the writer's own act in the same wake. `lane-missing <id>`: an open item with `holdsLane` true and no `lane`, whatever its `waits`. Find the lane that waits on it (ask the item's `owner`). If the lane still waits, write `lane`. If no lane waits any more, drop `holdsLane`. Never drop `holds`. `answer-needs-reply <id>`: a `none` answer with a note and no item `reply` newer than the answer. On an item with `waits`, `replied` is not trusted, since a wait moves it too: the line clears when a receipt with `read` at or after the answer's `at` exists, so write the reply and that receipt in one wake. Write the `reply` and `replied` now (steps 1, 3 and 4 of "Route and close" carry them), a receipt with `read`, and the pinned delete of `answers/<id>`, all in one `batch` call: a reply that lands while the answer is kept makes the page read the question as the owner's again, and `kept_answer_lines` then names the item ("is open and its reply is newer"), but only when the answer asked something back (a `none` note, or a task note with `done` not true). A plain pick and a task note marked done are never named. A reply that asks again moves the card to its tier. Both lines list every item, whatever its `owner`.
+- At a comment wake, never at turn start, the writer saves `ArtifactData list receipts`, `answers` and `items`, and `meta/page`, to a folder. It lists `answers`, `items` and `receipts` in full: `query.limit` 1000, follow `next_cursor` until it is empty, as the export flow does. A cut list gives wrong lines. It runs `ROADMAP_STEPS_FOLDER=<roadmap checkout>/roadmap/data/steps python3 ~/.claude/skills/waiting-page/stale_pages.py --unread <dir>`, where `<roadmap checkout>` holds the record branch, freshly fetched. An answer already routed (its item has `lane`, a `lastAnswer.at` equal to the answer's `at`, and a receipt with `read` at or after that `at`) is not listed, so the lane is not messaged twice. A routed answer with no such receipt is listed. For each `answer-unread` line it sends the session in the item's `owner`, when an older item carries one, a `send_message` with the page URL, the item id and the act, never the answer text. When the line ends `, lane <slug>)` and no `notify-step-lane` line names the item, it sends the same message to that lane too, found as "Never-ending wait" says.
+  Tell the step's lane. For each `notify-step-lane <addr> (item <n>, <id>, step <step>)` line, mail `<addr>` the page URL, the item id and the act, never the answer text: `mail send --to cloud/<addr> --kind inform --body-file <file>` for a `session_<id>`, and the desktop `mcp__ccd_session_mgmt__send_message` tool for a `local_<id>`. Then record the send: add `--delivered-to <addr> --msg <id>` to the item's `--close-batch`, with the id that the send printed. A `note:` line means the env was unset and no step lane was checked: run it again with the env. For an `unknown:` line on a step file, fetch the record branch or fix the file, run it again, and write no `woke` until it passes. For an `answer-undelivered` line, an ended lane, or an answer that gets no close batch, see `reference/routing-and-sessions.md`, "Tell the step's lane".
+  Two more lines need the writer's own act in the same wake. `lane-missing <id>`: an open item with `holdsLane` true and no `lane`, whatever its `waits`. Find the lane that waits on it (ask the session in the item's `owner`, or read the lane that holds its `home` step). If the lane still waits, write `lane`. If no lane waits any more, drop `holdsLane`. Never drop `holds`. `answer-needs-reply <id>`: a `none` answer with a note and no item `reply` newer than the answer. On an item with `waits`, `replied` is not trusted, since a wait moves it too: the line clears when a receipt with `read` at or after the answer's `at` exists, so write the reply and that receipt in one wake. Write the `reply` and `replied` now (steps 1, 3 and 4 of "Route and close" carry them), a receipt with `read`, and the pinned delete of `answers/<id>`, all in one `batch` call: a reply that lands while the answer is kept makes the page read the question as the owner's again, and `kept_answer_lines` then names the item ("is open and its reply is newer"), but only when the answer asked something back (a `none` note, or a task note with `done` not true). A plain pick and a task note marked done are never named. A reply that asks again moves the card to its tier. Both lines list every item.
   At the end of that wake it writes `woke`. It uses `ArtifactData update meta/page` with only `woke`, never `set`: `set` drops `parked`, `identity` and `checked`. The value is the time now, ISO UTC with a trailing `Z`. On exit 2 it does not write `woke`.
   The check reads only the receipt field `read`. It does not use `filed`. It adds no store.
   At the same wake the writer lists the awaiting threads. A thread is awaiting when it is open and its last comment is not Claude's. The tool prints no "awaiting reply" marker.
@@ -385,10 +385,10 @@ The writer also sets `lastAnswer` from the chat answer, with the time the owner 
 - The owner can Undo a Send for 8 seconds, and Undo deletes the answers. Wait 10 seconds after an
   answer's `at` before you route it. An "Undone on the waiting page" notice withdraws the items it
   names.
-- On a comment wake, read `answers/` for your own items only (by `owner` and `n`). Route them as
-  below. The writer also reads each `answers/park.<id>` whenever `meta/page.parked` is not empty. At each wake it also reads each item answer
-  with `act: "park"`, whoever owns the item. It routes both by the parked branch below, and the item's owner skips a park answer.
-  If no item in the comment is yours and you are not the writer, stay silent.
+- On a comment wake, the page writer reads `answers/` and routes them as
+  below. It also reads each `answers/park.<id>` whenever `meta/page.parked` is not empty, and each item answer
+  with `act: "park"`. It routes both by the parked branch below.
+  A session that is not the writer stays silent.
 - Never reply in a comment thread: a rebuilt page drops its threads (decision
   questions-go-to-owner, "Answer on the page, not in a comment thread"). When a comment or an
   answer's note adds something to an item, rewrite that item with what the reply would have said.
@@ -401,7 +401,7 @@ The writer also sets `lastAnswer` from the chat answer, with the time the owner 
 
 - An answer saved on the page counts as the owner's grant for the item it names (ruling 2a). The same answer in the terminal box counts the same. If the two disagree,
   the later one wins: compare the answer's `at` with the time of the terminal answer.
-- A session that acts on an answer it did not route checks it first. Make the fetch folder with `python3 ~/.claude/skills/waiting-page/page_grant.py --new-fetch <scratch dir>`; it prints `fetch <dir>`. Fetch `answers/<id>` and `items/<id>` with `ArtifactData get` and `out_dir` set to that `<dir>`. Then run `python3 ~/.claude/skills/waiting-page/page_grant.py --root <repo> --page-url <url> --item <id> --fetched <dir> --pick <key> [--as-lane <slug>]`. `--root` is a checkout of the page's repo, the one whose extras register the page (in a cloud session, `/home/user/claude-settings`). `--pick` is required and must equal the page's choice. `--as-lane` is the receiver's own lane slug. A routed close (a closed item with `lane` and `home`) counts only with it, equal to the item's `lane`. A receiver whose lane is a tier passes the tier, the `lane` value the owning session wrote. An open item and an arbiter overturn need no `--as-lane`. The checker counts only a folder `--new-fetch` made, checked once, holding only those two files, none older than its stamp: an absent doc saves no file, so a reused folder could hold a withdrawn answer. A check uses the folder up as its first step, so every verdict uses it up: a retry fetches again into a new folder. The `counted` line is `counted item=<id> n=<n> choice=<key> at=<time> label=<label> [note=<json>]`. `label=` is the picked option's label as one JSON string, a JSON list for a multi item, or `null` for an overturn. Act only on `counted`, and only on the act that label names. A settings change counts only when the label names `settings.json` and the entry by its exact title or key, one entry per grant. Quote its page, item id, n, choice, `at` and label. Decision relayed-grant-read-from-page holds the relay rules.
+- A session that acts on an answer it did not route checks it first. Make the fetch folder with `python3 ~/.claude/skills/waiting-page/page_grant.py --new-fetch <scratch dir>`; it prints `fetch <dir>`. Fetch `answers/<id>` and `items/<id>` with `ArtifactData get` and `out_dir` set to that `<dir>`. Then run `python3 ~/.claude/skills/waiting-page/page_grant.py --root <repo> --page-url <url> --item <id> --fetched <dir> --pick <key> [--as-lane <slug>]`. `--root` is a checkout of the page's repo, the one whose extras register the page (in a cloud session, `/home/user/claude-settings`). `--pick` is required and must equal the page's choice. `--as-lane` is the own lane slug of the session that acts (the older "receiver": the lane the item's `lane` names). A routed close (a closed item with `lane` and `home`) counts only with it, equal to the item's `lane`. A session whose lane is a tier passes the tier, the `lane` value the page writer wrote. An open item and an arbiter overturn need no `--as-lane`. The checker counts only a folder `--new-fetch` made, checked once, holding only those two files, none older than its stamp: an absent doc saves no file, so a reused folder could hold a withdrawn answer. A check uses the folder up as its first step, so every verdict uses it up: a retry fetches again into a new folder. The `counted` line is `counted item=<id> n=<n> choice=<key> at=<time> label=<label> [note=<json>]`. `label=` is the picked option's label as one JSON string, a JSON list for a multi item, or `null` for an overturn. Act only on `counted`, and only on the act that label names. A settings change counts only when the label names `settings.json` and the entry by its exact title or key, one entry per grant. Quote its page, item id, n, choice, `at` and label. Decision relayed-grant-read-from-page holds the relay rules.
 - A withdrawn answer is no answer. Read `answers/<id>` again just before you route it. If it is gone,
   the owner withdrew it: the item is still open, and nothing is ruled. That re-read also saves the
   answer's note to your feedback inbox (`local_time.py --page-note`), so jot it like a chat message.
@@ -424,7 +424,7 @@ The writer also sets `lastAnswer` from the chat answer, with the time the owner 
 
 ## Route and close
 
-Sort the answer first. An answer with `parked: true`, or with `act: "park"`, goes to the page's writer, not to an item's owner, and takes the
+Sort the answer first. An answer with `parked: true`, or with `act: "park"`, goes to the page's writer, and takes the
 parked branch below only. An `overturn` answer on an arbiter ruling takes step 5 only. A `none` answer with no clear
 direction takes step 3 only. A task answer with no `done` is a question
 or a comment. It is never a done mark and never a grant. It takes step 4 only: answer it in the
@@ -435,11 +435,11 @@ The busy-lane rule: a clear page answer (a `none` answer with a clear direction 
 is busy or its act is another session's (a relay). Otherwise, and for every clear chat answer, it takes steps 1 and 2 in the turn
 it is read, and closes that turn.
 
-Busy-lane path. The routing session files the
+Busy-lane path. Interim, until this path routes by step (see the `lane` bullet): in this path and the lookups below, "the receiver" is the older meaning, the lane an item's `lane` names; elsewhere the receiver is the step. The routing session files the
 answer at once as a note on its step (the item's home, step 1), never held for the receiver. It closes the item in that turn (step 2's
-close update, pinned to the version it read), with `home` set to the step or debt that carries the work. In the same update it sets `lane` (the receiver's
+close update, pinned to the version it read), with `home` set to the step or debt that carries the work. In the same update it sets `lane` (the older receiver's
 branch slug, or its tier, such as `batch-runner` from its `cs-build:` tag, when it has no branch) and `lastAnswer`. It keeps `answers/<id>` in place.
-It also writes the receipt at routing time, which is step 1's first half: `ArtifactData set receipts/<id>` with `read` at the time now (ISO UTC, trailing `Z`) and no `filed`. `filed` comes at the done-report close (step 1).
+It also writes the receipt at routing time, which is step 1's first half: `ArtifactData set receipts/<id>` with `read` at the time now (ISO UTC, trailing `Z`) and no `filed`. `filed` comes at the done-report close (step 1). When the home step has a `lane`, the relay goes to it first ("Tell the step's lane" in `reference/routing-and-sessions.md`), and the same receipt records it: `delivered` holds `{addr: <the step's lane>, msg: <the send's id>, at}` after any entry already there. The done-report close passes `--receipt`, so the entry stays.
 It never sets `added` here: rule 5 of `page_grant.py` needs the answer's `at` later than
 `added`. A relay sends the receiver only the page URL, the item id and the act. The routing session drops `lane` and deletes
 `answers/<id>` only when the receiver reports the act done. An older open item with a `lane` whose lane is gone (no open pull on
@@ -448,13 +448,13 @@ tab. The roadmap build exits 1 on it until the session re-routes it or closes it
 exception: on an item with `lane`, the writer tells the receiver the act is withdrawn and then closes the item, with no done
 report (see the park branch below). A `none` answer on this path gets no new options.
 
-- Already routed. The owning session reads `answers/` at each turn start, so a kept answer looks new. An answer whose item
+- Already routed. The page writer reads `answers/` at each turn start, so a kept answer looks new. An answer whose item
   already has `lane` and a `lastAnswer` with the same `at` is routed, open or closed. Skip it until the done report.
 - Changed. A kept answer with no `act: "park"` and a new `at` is a new answer: the owner changed it. Route it again, relay it with the new `at`,
   and rewrite `lastAnswer`.
 - Withdrawn. The owner withdraws a routed answer in chat. The writer then reopens the item (`status` open, `closed`, `lane` and `holdsLane` dropped with
-  `{"__delete__": true}`, `added` now, a new `n`), deletes `answers/<id>` in the same `batch` call as that update, and tells the receiver the act is withdrawn. For an older open item, if a kept answer
-  is gone at the owning session's re-read, the owner withdrew it: the session drops `lane` and `holdsLane` (`{"lane": {"__delete__": true}, "holdsLane": {"__delete__": true}}`), since no lane waits on the item any more. It changes nothing else, leaves the item open as unanswered, and tells the receiver.
+  `{"__delete__": true}`, `added` now, a new `n`, `rank` and `rankWhy`), deletes `answers/<id>` in the same `batch` call as that update, and tells the receiver the act is withdrawn. The guard (rule `item-placed`) refuses a reopen without `rank` and `rankWhy`. For an older open item, if a kept answer
+  is gone at the page writer's re-read, the owner withdrew it: the session drops `lane` and `holdsLane` (`{"lane": {"__delete__": true}, "holdsLane": {"__delete__": true}}`), since no lane waits on the item any more. It changes nothing else, leaves the item open as unanswered, and tells the receiver.
 - Chat answer. A chat answer closes the item (decision questions-go-to-owner, and the busy-lane rule), so no page answer
   can follow. Steps 2 to 4 skip their delete, and the writer sets `lastAnswer` from it. It has no `answers/<id>`, so
   `page_grant.py` can never count it for a receiver. The routing session tells the owner in its reply that the receiver needs
@@ -466,10 +466,10 @@ A closed item with `waits` is named too ("is closed with waits"), since a chat a
 An item named "is open" has an `answers/<id>` older than its `added`: delete it. The page already shows that item open. An update that bumps `added` deletes the record in the same `batch` call, never in a second call.
 A `kept-answer: unknown` line means that the check did not run: fetch again.
 
-Never-ending wait. The owning session checks the receiver at each turn start while it holds a lane item. It reads every page
+Never-ending wait. The page writer checks the receiver at each turn start while it holds a closed item that carries `lane`. It reads every page
 of `list_sessions`, with no `tags` argument, and picks the row whose `tags` hold `cs-step:<lane>`, or for a standing session
 `cs-build:<tier>` and the same `cs-repo:` tag. Then it reads the receiver with `get_session`. Cost: every page once per turn
-start, shared by all lane items, and one `get_session` per lane item, with no timer. The page-side sign is the home step's stalled row. If the owning session itself ended, the
+start, shared by all lane items, and one `get_session` per lane item, with no timer. The page-side sign is the home step's stalled row. If the page writer itself ended, the
 inherit rule applies (see "Read the answers", the watch bullet). The receiver's status is `ended` when it ended, failed or was
 archived, and `unknown` when the read cannot run or finds no session, never `ended`. For either status with no done report,
 never re-run or re-route the act on the kept answer. Check whether the act landed (for example, the PR merged or the setting
@@ -486,10 +486,10 @@ While an item has `waits`, steps 2 to 4 and the busy-lane path never delete `ans
 1. Move the answer to the item's home first: the
    decision entry, the roadmap step or the PR, as rule `output-answer-has-a-home` (an answer has a
    home). Steps 1 and 2 are then one write, never two: fetch `items/<id>` and `answers/<id>` (and `receipts/<id>`, if it exists) with `ArtifactData get` and `out_dir`, then run
-   `python3 ~/.claude/skills/waiting-page/stale_pages.py --close-batch --item <file> --answer <file> [--receipt <file>] [--reply <text>] [--item-version <n>] [--answer-version <n>] [--receipt-version <n>] [--done]`
+   `python3 ~/.claude/skills/waiting-page/stale_pages.py --close-batch --item <file> --answer <file> [--receipt <file>] [--reply <text>] [--item-version <n>] [--answer-version <n>] [--receipt-version <n>] [--done] [--delivered-to <addr> --msg <message id>]`
    and pass its `writes` to one `ArtifactData batch`. That batch sets `receipts/<id>` (`read` and `filed`, ISO UTC with a trailing `Z`), closes the item and deletes `answers/<id>`.
    Pass each `version` from your `ArtifactData get` results in the version flags, so each write is pinned. With a doc unpinned, the helper still prints the payload, but its first stderr line is `unpinned: <docs>` and the payload says `"pinned": false`: get the version and run it again before the batch.
-   An open item with `waits`, or an older open item with `lane` and a `lastAnswer.at` equal to the answer's `at` (routed, awaiting the done report), stays open: the helper exits 2 (`item waits for a done report`) unless the item is already closed (a chat answer closed it) or you pass `--done`, which you do only once the report or the wait's end is in. An item with `lane` and a plain pick closes without `--done`. The helper then prints `notify-lane <slug>` on stderr and `"notify": "<slug>"` in the payload: before the batch runs and the answer is gone, in the same turn, message that lane with the page URL, the item id and the act, never the answer text.
+   An open item with `waits`, or an older open item with `lane` and a `lastAnswer.at` equal to the answer's `at` (routed, awaiting the done report), stays open: the helper exits 2 (`item waits for a done report`) unless the item is already closed (a chat answer closed it) or you pass `--done`, which you do only once the report or the wait's end is in. An item with `lane` and a plain pick closes without `--done`. The helper then prints `notify-lane <slug>` on stderr and `"notify": "<slug>"` in the payload: before the batch runs and the answer is gone, in the same turn, message that lane with the page URL, the item id and the act, never the answer text. When `--unread` printed a `notify-step-lane` line for the item, message that line's address instead: the step's lane wins over the item's.
    A closed item with no receipt reads "Filing pending" on the page, so never close with a plain `update`. A `none` answer with a note is a question: `--reply` carries the written reply, and the helper refuses without it. A `none` answer with a clear
    direction becomes a roadmap step, sent to triage, if the repo has a roadmap (its record branch exists:
    `git rev-parse --verify --quiet origin/<branch>^{commit}` succeeds, with `<branch>` from `record_branch()` in `~/.claude/lint/layout.py`, default `roadmap`). Otherwise it becomes a todo record
@@ -511,8 +511,10 @@ While an item has `waits`, steps 2 to 4 and the busy-lane path never delete `ans
    enough to write the options, ask what the owner wants as the item's `reply`, in the same `batch` call, not in the terminal.
 4. If any other answer is not clear, rewrite the item's `context`, write `lastAnswer` from the answer (and, for a `none` note, a `reply` with `replied` now), write `receipts/<id>` with `read` now.
    Delete `answers/<id>` (pinned to its version) in the same `batch` call as that update, and leave the item open. Put what was not clear in the item's `reply`, not in the terminal.
-5. An `overturn` answer: the item's `owner` session reopens the ruling's item in one update to `items/<id>`:
+5. An `overturn` answer: the page writer reopens the ruling's item in one update to `items/<id>`:
    - `kind` `decision`, `status` `open`, `arbiter` false (the page tests `=== true`; an update merges and cannot drop a field), and `added` now.
+   - `rank` and `rankWhy` in this same update. The guard (rule `item-placed`) refuses a reopen without both.
+   - `home` the roadmap step the new answer feeds (`step <id>`; file the step first when none fits), never the ruling's record id: the reopened item is a new open decision, and guard rule `item-home-step` refuses an update that carries a home naming no step.
    - A new `recommended` and `why`: its own recommendation. Never keep the arbiter's pick and why as the page's
      recommendation.
    - `context` with this line first: "The arbiter ruled <label>; you overturned it at <time>." Then a
@@ -536,13 +538,14 @@ A park answer (`answers/<item id>` with `act: "park"`): the same wait and re-rea
 the writer finds the receiver by the lookup in "Never-ending wait", before any update. It sends it by `send_message` only the page URL,
 the item id and that the act is withdrawn. If that lookup finds no session or cannot run (status `unknown`), the close still goes
 ahead and the writer names the miss in its report. `page_grant.py` counts a closed item only as a routed close, one whose `lastAnswer.at` is the answer's `at` and whose `lane` equals the receiver's `--as-lane`. An item with no `lane` gets no tell.
-The writer adds `{id, ref, note}` to
+The writer adds `{id, ref, note, at}`, and `step` when its step file exists, to
 `meta/page.parked` in one update pinned with `if_version`. `id` is the item's id when it is a slug of 32 characters or fewer and
 unique in the list, else a new slug. `ref` is the item's home and title in plain words, and `note` is the answer's note.
-Then it closes the item with `lastAnswer` `{act: "park", note, at}`, so the owning session sees at its wake that the item is parked and stops
+Then it closes the item with `lastAnswer` `{act: "park", note, at}`, so the page writer sees at its wake that the item is parked and stops
 waiting, and it deletes the answer. When the item has `lane`, that close update also drops it (`{"lane": {"__delete__": true}}`): a Park
-withdraws the item, so no card says it waits on a lane. The owning session sends no second tell. It does not reopen or
-re-route the item. Unpark (an `unpark` answer on that line) reopens `items/<id>` (status `open`, `added` now, a new `n`, no `lane`, no `holdsLane`: no lane waits on it any more).
+withdraws the item, so no card says it waits on a lane. The page writer sends no second tell. It does not reopen or
+re-route the item. Unpark (an `unpark` answer on that line) reopens `items/<id>` (status `open`, `added` now, a new `n`, no `lane`, no `holdsLane`: no lane waits on it any more). The same write sends `rank` and `rankWhy`. The guard (rule `item-placed`) refuses a reopen without both.
 In the same wake it removes the entry and deletes the answer. At each wake while `meta/page.parked` is not empty, the writer
-saves `meta/page`, `items` and `answers` to a folder and runs `stale_pages.py --parked <folder>`.
+saves `meta/page`, `items` and `answers` to a folder and runs `stale_pages.py --parked <folder>`, with the env `ROADMAP_STEPS_FOLDER` naming the record's `roadmap/data/steps`.
+A `parked-swallowed`, `parked-pressing` or `parked-undated` line is written to that entry's `signal`; an entry the run does not name keeps no `signal`.
 It then finishes what that names: `parked-open <id>` is an entry to remove, and `park-answer-old <key>` is an answer to route or delete.
