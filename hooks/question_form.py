@@ -7,7 +7,7 @@ question-form holds the ruling; rule `style-question-form` holds the text.
     item_hit(op, entry, cwd) -> (rule, matched)   one waiting-page write: set, update or str_replace
 
 ("", "") is a pass. hooks/call_judge.py calls chat_hit and page_item_hit; hooks/guard.py data_tool_hit calls
-page_item_hit, which filters the ArtifactData writes by collection and url and then calls item_hit; a write to another page gets only the check for an option keyed none. Nothing here writes a file. The only processes it starts are the git reads of past_rulings (the roadmap step notes, and the ruled store: one ls-tree, one cat-file, and one more when an entry names `lands_in`), for a caller that makes a model call anyway.
+page_item_hit, which filters the ArtifactData writes by collection and url and then calls item_hit; a write to another page gets only the check for an option keyed none. Nothing here writes a file. The only processes it starts are the git reads of past_rulings (the roadmap step notes, and the ruled store: one ls-tree, one cat-file, and one more when an entry names `lands_in`), for a caller that makes a model call anyway, and the one `git cat-file --batch` of the roadmap steps that rule `item-home-step` starts for an open decision or task added after HOME_CUTOFF.
 
     past_rulings(text, repo_root) -> (candidates, unknown)   the decision, debt and step rulings the judge reads
     named_rulings(text, ids)      -> ids named by a `Based on (ruling):` line: the code allow of item 8
@@ -29,8 +29,9 @@ THE FORM. A decision on the page (in `context`), or a chat question with 2+ opti
 chat `Gain:` and `Lose:` in the option's description. Only a line at a line start counts.
 
 THE OLDER RULES keep their ids and run first, in this order, then the form:
-`item-field-rendered` (a field the page draws, and an `n` that is a number: item_n_hit), `port-question`, `uniform-pick`, `press-link`, `command-in-item`,
-`gh-login-switch`, `task-names-check`, `task-why-cited` (page items), then the form. A missing Goal, Problem or Based on line, a
+`item-field-rendered` (a field the page draws, and an `n` that is a number: item_n_hit), `stops-named-in-holds` (stops_hit), `item-home-step` (home_step_hit: a new open decision or task's `home` names a roadmap step, or a record where the repo has no roadmap), `port-question`, `uniform-pick`, `press-link`, `command-in-item`,
+`gh-login-switch`, `task-names-check`, `task-why-cited` (page items), then the form. `parked-line-id` (park_id_hit) is
+separate: it judges a write of meta/page, not an item. A missing Goal, Problem or Based on line, a
 Based on count outside 1-3, a kind outside
 PREMISE_KINDS and an option with no gain or no loss refuse as `question-form`, and so does a Goal, Problem or
 Based on line whose text is only an angle-bracket placeholder (the template copied; `<Button>` inside real
@@ -51,6 +52,7 @@ An update is judged only for the fields it carries. A closed item passes the for
 nothing, and the chat-answer flow writes one. A str_replace on `context` that removes a form line is
 refused.
 """
+import datetime
 import json
 import math
 import os
@@ -1257,6 +1259,9 @@ def item_hit(op, entry, cwd="", session_id=None):
     if op == "str_replace":
         if entry.get("field") in CROSS_REPO_FIELDS:
             return CROSS_REPO_RULE, CROSS_REPO_EDIT_REASON
+        hit = placed_edit_hit(entry)
+        if hit:
+            return PLACED_RULE, hit
         hit = task_str_replace_hit(entry)
         if hit[0]:
             return hit
@@ -1281,6 +1286,12 @@ def item_hit(op, entry, cwd="", session_id=None):
     hit = stops_hit(op, data)
     if hit:
         return STOPS_RULE, hit
+    hit = placed_hit(op, entry, data)
+    if hit:
+        return PLACED_RULE, hit
+    hit = home_step_hit(op, data, cwd)
+    if hit:
+        return HOME_RULE, hit
     hit = port_item_hit(op, data)
     if hit:
         return "port-question", hit
@@ -1349,10 +1360,18 @@ def _layout():
 def waiting_page_root(tool_input, cwd, any_form=False):  # glossary-ok: the name main already uses
     """The git root of cwd's repo when the call's url is that repo's waiting page (lint/layout.py, the one
     home), else None. A repo with no page reads as unknown; only the none-key check judges its calls.
-    `any_form` is layout.is_waiting_page_url's: the page's id in any url form."""
+    `any_form` is layout.is_waiting_page_url's: the page's id in any url form. A claude-artifacts db call carries its `slug`
+    beside the url made from it: a slug that names no artifact the repo registers counts as the repo's page when it has one
+    (ruling mac-db-unknown-artifact-id, owner, Nov 10)."""
     layout = _layout()
     root = _git_root_of(cwd)
-    return root if root and layout.is_waiting_page_url(root, tool_input.get("url"), any_form) else None
+    if not root:
+        return None
+    if layout.is_waiting_page_url(root, tool_input.get("url"), any_form):
+        return root
+    slug = tool_input.get("slug")
+    unmatched = isinstance(slug, str) and slug and not layout.names_a_registered_artifact(root, slug)
+    return root if unmatched and layout.waiting_page(root) != "unknown" else None
 
 
 def names_no_artifact(url):
@@ -1388,10 +1407,43 @@ def is_waiting_page(tool_input, cwd, any_form=False) -> bool:  # glossary-ok: th
     return waiting_page_root(tool_input, cwd, any_form) is not None  # glossary-ok: the name main already uses
 
 
+# ------------------------------------------------------------------ a parked line's id (decision parked-line-id)
+#
+# The page turns off Unpark and Drop on a `meta/page.parked` line with no id of its own (page.html parkItems).
+PARK_RULE = "parked-line-id"
+PARK_REASON = ("The page turns off Unpark and Drop on a parked line with no id, or with an id that another "
+               "line has. Give every line in this write its own slug id; a write that removes one line carries the "
+               "ids of all the rest. (decision parked-line-id, a parked line carries its own id)")
+
+
+def park_id_hit(op, data) -> str:
+    """The matched text when this set or update of meta/page carries a `parked` list with a line the page cannot
+    act on. A write with no `parked` or a null one, and an update that deletes the list, pass."""
+    if not isinstance(data, dict) or data.get("parked") is None:
+        return ""
+    parked = data["parked"]
+    if op == "update" and isinstance(parked, dict) and parked.get("__delete__") is True:
+        return ""
+    if not isinstance(parked, list):
+        return "parked is not a list"
+    seen = set()
+    for i, line in enumerate(parked):
+        if not isinstance(line, dict):
+            return "parked line %d is not an object" % i
+        pid = line.get("id")
+        if not isinstance(pid, str) or not pid:
+            return "parked line %d has no id" % i
+        if pid in seen:
+            return "parked id %r repeats" % pid
+        seen.add(pid)
+    return ""
+
+
 def page_item_hit(tool_input, cwd="", session_id=None):
     """((rule, matched), writes) for one ArtifactData call. `writes` are the (op, entry) item writes of
     this repo's waiting page, empty for a read, another collection or another page (such a write still gets the check for an option keyed none). The hit is the first
-    write that a rule refuses, else ("", "")."""
+    write that a rule refuses, else ("", ""). A write of meta/page is judged for its parked list only; it is no
+    item write, so it is never in `writes`."""
     if not isinstance(tool_input, dict):
         return PASS, []
     if tool_input.get("action") == "batch":
@@ -1399,12 +1451,18 @@ def page_item_hit(tool_input, cwd="", session_id=None):
     else:
         entries = [(tool_input.get("action"), tool_input)]
     writes = [(op, e) for op, e in entries if op in ITEM_OPS and e.get("collection") == WAITING_ITEMS]
-    if not writes:  # a read or another collection loads nothing more
+    metas = [(op, e) for op, e in entries
+             if op in ("set", "update") and e.get("collection") == "meta" and e.get("doc_id") == "page"]
+    if not (writes or metas):  # a read or another collection loads nothing more
         return PASS, []
     if not is_waiting_page(tool_input, cwd):
         # The cwd's page is unknown, or the url is another's: only the option-key check still reads the
         # write, and refuses only a key none. No writes return, so no other check or model review follows.
         return keyed_options_hit(writes, cwd), []
+    for op, entry in metas:
+        matched = park_id_hit(op, _write_data(entry, cwd))
+        if matched:
+            return (PARK_RULE, matched), writes
     for op, entry in writes:
         hit = item_hit(op, entry, cwd, session_id)
         if hit[0]:
@@ -1933,15 +1991,14 @@ ITEM_FIELD_REASON = ("The waiting page draws only the top-level item fields that
                      "(decision item-field-rendered, a waiting item names only fields the page draws)")
 
 
-def _item_fields(path):
-    """The list in the page's itemFields block, found with an HTML parser (script text is data, so a
-    string or a template literal holds no block). None when the file, the block or the list does not read,
-    and when the list is empty: a block that names no field is not a list to judge by."""
+def _page_block(path, block_id):
+    """The JSON in the page's <script> block `block_id`, found with an HTML parser (script text is data, so a
+    string or a template literal holds no block). None when the file, the block or its JSON does not read."""
     class Block(HTMLParser):
         text, done = None, False
 
         def handle_starttag(self, tag, attrs):
-            if tag == "script" and self.text is None and dict(attrs).get("id") == "itemFields":
+            if tag == "script" and self.text is None and dict(attrs).get("id") == block_id:
                 self.text = []
 
         def handle_data(self, data):
@@ -1957,9 +2014,15 @@ def _item_fields(path):
             block = Block()
             block.feed(f.read())
             block.close()
-        fields = json.loads("".join(block.text or []))
+        return json.loads("".join(block.text or []))
     except Exception:
         return None
+
+
+def _item_fields(path):
+    """The list in the page's itemFields block. None when it does not read, and when the list is empty: a block
+    that names no field is not a list to judge by."""
+    fields = _page_block(path, "itemFields")
     return fields if isinstance(fields, list) and fields and all(isinstance(x, str) for x in fields) else None
 
 
@@ -2008,8 +2071,8 @@ N_REASON = ("An item's `n` is a number such as 929, not the text \"929\". The pa
 
 
 def n_lead(matched) -> str:
-    """The write to fix first, ahead of the n correction: the item id and what its n is, from `matched`. A batch holds
-    up to 50 writes, so the posted reason must say which one. guard.py joins it to PAGE_REASONS["item-n-number"], so
+    """The write to fix first, ahead of a correction: the item id and what is wrong in it, from `matched`. A batch holds
+    up to 50 writes, so the posted reason must say which one. guard.py joins it to a PAGE_REASONS text, so
     the refusal audit still reads that subscript at the call."""
     found = str(matched)
     if found.endswith(N_MARK):
@@ -2106,7 +2169,7 @@ CROSS_REPO_REASON = ("An open decision or task on the waiting page names its `re
                      "the page's own needs `checked_with`: the session id of that repo's triage, coordinator or "
                      "owner's-computer session that said the owner has not ruled. "
                      "(decision cross-repo-question-checked, a question on another repo is checked with that repo)")
-_WAITING_PAGE_DIR = os.path.join(HERE, "..", "skills", "waiting-page")
+_PAGE_SKILL_DIR = os.path.join(HERE, "..", "skills", "waiting-page")
 
 
 def _page_repo(cwd):
@@ -2123,6 +2186,13 @@ CROSS_REPO_UPDATE_REASON = ("An update that carries `checked_with` and no `repo`
                             "is unseen. Send an update that carries both `repo` and `checked_with`.")
 
 
+def off_page_repo(repo, page_repo) -> bool:
+    """True when `repo` is a string that differs from the page's repo (compared in lower case) and the page's repo is known. An unknown
+    page repo, or a `repo` that is no string, is not told apart. The one comparison of an item's repo to the page's:
+    cross_repo_hit, home_step_hit and stale_pages.found_false_lines call it."""
+    return bool(page_repo) and isinstance(repo, str) and repo.lower() != page_repo.lower()
+
+
 def cross_repo_hit(op, data, page_repo, session_id=None):
     """The reason when this write of an open decision or task names no repo, a repo that is not owner/name, a repo
     off the page's own without a session-shaped `checked_with`, or a `checked_with` that is the session in its
@@ -2134,8 +2204,8 @@ def cross_repo_hit(op, data, page_repo, session_id=None):
         return None
     if op == "update" and "repo" not in data:
         return CROSS_REPO_UPDATE_REASON if "checked_with" in data else None
-    if _WAITING_PAGE_DIR not in sys.path:
-        sys.path.append(_WAITING_PAGE_DIR)
+    if _PAGE_SKILL_DIR not in sys.path:
+        sys.path.append(_PAGE_SKILL_DIR)
     from stale_pages import REPO_NAME
     repo = data.get("repo")
     own = "Add `repo`: \"%s\" for a question on this page's own repo, or the repo the question is about." % page_repo \
@@ -2144,7 +2214,7 @@ def cross_repo_hit(op, data, page_repo, session_id=None):
         return "`repo` is missing. " + own
     if not (isinstance(repo, str) and REPO_NAME.fullmatch(repo) and not repo.lower().endswith(".git")):
         return "`repo` is not owner/name. " + own
-    if not page_repo or repo.lower() == page_repo.lower():
+    if not off_page_repo(repo, page_repo):
         return None
     checked = data.get("checked_with")
     if not (isinstance(checked, str) and SESSION_ID.fullmatch(checked)):
@@ -2207,14 +2277,160 @@ def stops_hit(op, data) -> str:
     return ""
 
 
+# ------------------------------------------------------------------ an open item is placed
+#
+# Decision lucidity-design (Placement): an open item says where it sits and why, at the write. The page's
+# placementForms block is the one list of the fields that place an item; tests/placement_cases.json ties this
+# rule to the page's placementProblem.
+PLACED_RULE = "item-placed"
+# Set at merge. A `set` of an item added at or before this is not judged: `export_page.py --rebuild` and
+# `--merge` send stored items as `set`, and page recovery must not depend on items written before the rule.
+# For the same reason an `update` that carries an older `added` is no reopen: a real reopen sends `added` now.
+PLACED_FROM = "2026-12-07T00:23:00-06:00"
+PLACED_REASON = ("An open item on the page is placed by its own `rank`, a number, and `rankWhy`, one "
+                 "sentence that says why it sits there (it may say it shares its group's priority). Write both in "
+                 "the same call. (decision lucidity-design, an open item is placed)")
+_PLACEMENT_KINDS = {"number": page_number, "text": _filled}
+
+
+def _placement_forms(path):
+    """The forms in the page's placementForms block, each {field: kind}. None when the block does not read or
+    names a kind this rule cannot judge."""
+    forms = _page_block(path, "placementForms")
+    if not (isinstance(forms, list) and forms and all(
+            isinstance(f, dict) and f and all(k in tuple(_PLACEMENT_KINDS) for k in f.values()) for f in forms)):
+        return None
+    return forms
+
+
+def _added_after_cutoff(added, unreadable=False) -> bool:
+    """True when `added` is an ISO time after PLACED_FROM, and `unreadable` for a time that does not read. The
+    stdlib parses it here, since a judged item write must not need the skills folder."""
+    try:
+        at = datetime.datetime.fromisoformat(str(added).replace("Z", "+00:00")).timestamp()
+    except (ValueError, OverflowError, OSError):
+        return unreadable
+    return at > datetime.datetime.fromisoformat(PLACED_FROM).timestamp()
+
+
+def _page_placement_forms():
+    return _placement_forms(os.environ.get(ITEM_FIELDS_SEAM) or install_path(*ITEM_FIELDS_PAGE_PARTS))
+
+
+def _not_placed(entry, needs) -> str:
+    return "item %s: not placed, needs %s" % (str(entry.get("doc_id") or "?")[:80], needs)
+
+
+def placed_edit_hit(entry) -> str:
+    """The matched text when a str_replace puts blank text into a reason field. The stored reason is unseen, so the
+    edit is judged by the text it puts in."""
+    field = entry.get("field")
+    if _filled(entry.get("new_str")) or not isinstance(field, str):
+        return ""
+    if not any(form.get(field) == "text" for form in _page_placement_forms() or []):
+        return ""
+    return _not_placed(entry, field)
+
+
+def placed_hit(op, entry, data) -> str:
+    """The matched text when this write leaves an open item unplaced, else "". A closed item and an arbiter ruling
+    pass. A `set` is the whole item, so it fills one form, and so does a reopen (an `update` with status open and
+    an `added` after PLACED_FROM, or one that does not read). Any other `update` is judged by the fields it
+    carries, since the stored item is unseen: none is removed or blanked, and a new number carries its reason. A
+    page with no readable block reads as unknown, and the write passes."""
+    if op not in ("set", "update") or not isinstance(data, dict):
+        return ""
+    if data.get("status") == "closed" or data.get("arbiter") is True:
+        return ""
+    if op == "set" and data.get("added") not in (None, "") and not _added_after_cutoff(data["added"]):
+        return ""
+    new_item = op == "set" or (data.get("status") == "open" and "added" in data
+                               and _added_after_cutoff(data["added"], unreadable=True))
+    forms = _page_placement_forms()
+    if forms is None:
+        return ""
+    misses = []
+    for form in forms:
+        if not new_item and not any(field in data for field in form):
+            return ""
+        whole = new_item or any(kind == "number" and field in data for field, kind in form.items())
+        miss = [field for field, kind in form.items()
+                if (whole or field in data) and not _PLACEMENT_KINDS[kind](data.get(field))]
+        if not miss:
+            return ""
+        misses.append(" and ".join(miss))
+    return _not_placed(entry, ", or ".join(misses))
+
+
+# ------------------------------------------------------------------ home: an open item's home names a roadmap step
+#
+# An answer goes back to the step its item's `home` names, so a new open decision or task whose home names no step has no receiver
+# (decision questions-go-to-owner, "An answer goes to the step its item names"). On a repo with a roadmap (the `roadmap` ref holds steps) the home names a step
+# (stale_pages.home_names_step, the one reader of the forms); on a repo with no roadmap it names a record: `decision <slug>`,
+# `debt <slug>` or `todo <slug>`. Only an item `added` after HOME_CUTOFF is judged, so export_page.py --rebuild of old items passes.
+# A write with no `added` is not judged (a set or an update that carries `home` with no `added`: the stored `added` is unseen; a known gap, note
+# home-step-no-added-gap). An `added` that is present but unreadable is judged as new (home_judged).
+# An update is judged only when it carries `home`. A closed item, an arbiter ruling and a str_replace pass. A roadmap
+# that cannot be read is unknown: it passes, as past_rulings does.
+HOME_RULE = "item-home-step"
+HOME_CUTOFF = "2026-12-06T23:58:00Z"  # 17:58 CST Dec 6, the owner approving the plan: an item added after it must name a step; older items are never judged
+HOME_REASON = ("A new open decision or task needs a `home` that names the roadmap step its answer feeds: `step <id>`, or the bare id of a step "
+               "that exists. This home names none. File the step first, then write its id in `home`. Where the repo has no roadmap, "
+               "name the record instead: `decision <slug>`, `debt <slug>` or `todo <slug>`. "
+               "(decision questions-go-to-owner, a question's home is the step its answer feeds)")
+_HOME_RECORD = re.compile(r"(?:decision|debt|todo)\s+\S+", re.IGNORECASE)  # the whole home, matched with fullmatch: `decision lease`, never `decision needed from owner`
+
+
+def _instant(text):
+    """The aware instant of an ISO time with `Z` or an offset, with or without seconds (no offset reads as UTC), else None."""
+    try:
+        at = datetime.datetime.fromisoformat(text.replace("Z", "+00:00")) if isinstance(text, str) else None
+    except ValueError:
+        return None
+    return at if at is None or at.tzinfo else at.replace(tzinfo=datetime.timezone.utc)
+
+
+def home_judged(added) -> bool:
+    """True when an item `added` at this time is judged by the home rule: its instant is after HOME_CUTOFF, or it cannot be read (a bad stamp is
+    judged as new, so it is no way past the rule). An instant is compared, never the text. Whether a write with no `added` at all is judged is the
+    caller's choice. The one home of the cutoff test: stale_pages.py home-not-step calls it too."""
+    at = _instant(added)
+    return at is None or at > _instant(HOME_CUTOFF)
+
+
+def home_step_hit(op, data, cwd="") -> str:
+    """The matched text when this write of an open decision or task, added after HOME_CUTOFF, has a `home` that names no step of the
+    checkout at `cwd` (a record on a repo with no roadmap), else "". An item whose `repo` is not the checkout's repo is not judged.
+    Judged as the block above says. The one git read of the roadmap
+    steps starts only after every cheaper test passes."""
+    if op not in ("set", "update") or not _open_decision(data, ("decision", "task")) or data.get("arbiter") is True:
+        return ""
+    if data.get("added") is None or not home_judged(data["added"]) or (op == "update" and "home" not in data):
+        return ""
+    home = data.get("home")
+    home = home if isinstance(home, str) else ""
+    root = _git_root_of(cwd) if cwd else None
+    if root is None or off_page_repo(data.get("repo"), _page_repo(root)):  # another repo's home names a step of that repo's roadmap
+        return ""
+    steps, state = _read_steps(root)
+    if state == "ok":
+        if _PAGE_SKILL_DIR not in sys.path:
+            sys.path.append(_PAGE_SKILL_DIR)
+        from stale_pages import home_names_step
+        return "" if home_names_step(home, steps) else "home %r names no roadmap step" % home
+    if state != "absent":
+        return ""
+    return "" if _HOME_RECORD.fullmatch(home.strip()) else "home %r names no step and no record" % home
+
+
 # ------------------------------------------------------------------ the reasons, one table per surface
 
-PAGE_REASONS = {STOPS_RULE: STOPS_REASON,"port-question": PORT_REASON, "uniform-pick": WIDENS_REASON, "press-link": PRESS_LINK_REASON,
+PAGE_REASONS = {STOPS_RULE: STOPS_REASON, PLACED_RULE: PLACED_REASON, HOME_RULE: HOME_REASON, "port-question": PORT_REASON, "uniform-pick": WIDENS_REASON, "press-link": PRESS_LINK_REASON,
                 "command-in-item": COMMAND_REASON, "gh-login-switch": GH_LOGIN_REASON,
                 "task-names-check": TASK_REASON, WHY_RULE: WHY_CITED_REASON, CROSS_REPO_RULE: CROSS_REPO_REASON,
                 FORM_RULE: PAGE_FORM_REASON, STAKE_RULE: STAKE_REASON, "item-field-rendered": ITEM_FIELD_REASON,
                 "item-field-page-only": PAGE_ONLY_REASON, "item-n-number": N_REASON,
-                DEPARTS_RULE: PAGE_DEPARTS_REASON,
+                DEPARTS_RULE: PAGE_DEPARTS_REASON, PARK_RULE: PARK_REASON,
                 "option-letter-keys": LETTER_KEYS_REASON, "rework-off-page": REWORK_REASON,
                 LABELS_RULE: LABELS_REASON, FROZEN_RULE: FROZEN_REASON}
 CHAT_STAKE_REASON = ("A question is the owner's only when he can judge it. Write the Problem line as "

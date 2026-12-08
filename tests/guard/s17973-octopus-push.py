@@ -18,10 +18,14 @@ def _oct_branch(where, name, rel, text):
     _cmk_commit(where, rel, text, "change on " + name)
 
 
-def _oct_merge(where, into, names):
-    """Merge `names` into branch `into` as one merge commit. --no-ff keeps a fast-forward from hiding it."""
+def _oct_merge(where, into, names, message=None):
+    """Merge `names` into branch `into` as one merge commit. --no-ff keeps a fast-forward from hiding it. `message`, when
+    given, is the merge commit's whole message (one string, its paragraphs joined by blank lines)."""
     _cmk_run(where, "checkout", "-q", into)
-    _cmk_run(where, "merge", "-q", "--no-ff", "--no-edit", *names)
+    if message is None:
+        _cmk_run(where, "merge", "-q", "--no-ff", "--no-edit", *names)
+    else:
+        _cmk_run(where, "merge", "-q", "--no-ff", "-m", message, *names)
 
 
 def _oct_parents(where, rng):
@@ -173,8 +177,10 @@ def oct_allow(name, command, cwd):
     sh("octopus-push: %s is allowed" % name, command, "allow", cwd=cwd)
 
 
-# A push is refused when a commit it would send is a merge of more than two parents, whatever the refspec.
-oct_refuse("a push of a three-parent merge in the range", VCS + " push", OCT_THREE)
+# A push is refused when a commit it would send is a merge of more than two parents, whatever the refspec. Its fetch of
+# origin succeeds, so the refusal does not tell the user to fetch: the fetch step shows only when a fetch failed.
+sh("octopus-push: a push of a three-parent merge in the range is refused", VCS + " push", "deny", OCT_RULE, cwd=OCT_THREE,
+   lacks="`git fetch <remote>` and push again")
 oct_refuse("a push by an explicit refspec of a three-parent merge in the range",
            VCS + " push origin HEAD:refs/heads/topic", OCT_THREE)
 oct_refuse("a push of a four-parent merge in the range", VCS + " push", OCT_FOUR)

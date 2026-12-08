@@ -8,6 +8,7 @@
 _nowindow.py
 agent_brief.py
 answered_claims.py
+blind_brief.py
 call_judge.py
 cap_deadline.py
 ci_wait_cap.json

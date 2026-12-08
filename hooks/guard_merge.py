@@ -21,9 +21,10 @@ from guard_core import (
     is_cloud, lint_dir, shell_abs, strip_heredoc_bodies, strip_redirections,
 )
 import guard_core  # attribute call keeps `refuse` readable by rule_audit; a nested `refuse` below keeps its own name
+import lease  # hooks/lease.py: the one home of a lease and its hat names
 import own_session  # the one home of the own get_session read, small so report_guard imports it too
 from required_check import REQUIRED_CHECK  # the one home of the rollup job's name
-from shared_names import opens_fence, BUILD_TAG, CONSULTANT_TAG, CREATE_SESSION_TOOL, DATA_TOOL, LANE_BRIEF_MARKER, LANE_GRANT_MARKER, LANE_TAG, REPO_TAG, SETTINGS_REPO, STEP_TAG, TASK_NOTIFICATION_TAG, TOPIC_TAG, grant_line_holds_words, is_lane_create_session, lane_head_refs, lane_tags, repo_tag_names  # the one home of the lane tags and head refs, shared with the roadmap build
+from shared_names import opens_fence, BUILD_TAG, CREATE_SESSION_TOOL, DATA_TOOL, LANE_BRIEF_MARKER, LANE_GRANT_MARKER, LANE_TAG, REPO_TAG, SETTINGS_REPO, STEP_TAG, TASK_NOTIFICATION_TAG, TOPIC_TAG, grant_line_holds_words, is_lane_create_session, lane_head_refs, lane_tags, repo_tag_names  # the one home of the lane tags and head refs, shared with the roadmap build
 from guard_pointer import (
     pointer_checkout,
 )
@@ -1328,6 +1329,34 @@ OCTOPUS_PUSH_REASON = (
 )
 OCTOPUS_PUSH_STALE = (" The remote's tracking refs could not be refreshed, so a merge the remote already holds may show as new."
                       " Run `git fetch <remote>` and push again. If that merge is still listed, redo it as two-parent merges.")
+# {hint} is check_silent_undo's own hint line (`hint_line`), so the wording lives in that one home. The remedy is a new commit
+# or a reworded message that is not pushed yet: no session rewrites a commit it has pushed. A key line with no ` -- <reason>`
+# names no path, so no trailer excuses it and an empty commit cannot clear it: only rewording its own message can.
+DROPS_LINES_PUSH_REASON = (
+    "Rule (Git, drops-lines-trailer; decision silent-undo-check-design): this push would send a commit with a Drops-lines line git does not read. "
+    "{hint} The silent-undo check reads only a trailer, so that line excuses nothing, and the silent-undo check may fail in CI. Remedy: {remedy} Retry the push."
+)
+DROPS_LINES_EMPTY_COMMIT_FIX = (
+    "add one empty commit (`git commit --allow-empty`) whose message is a subject, then one last paragraph holding the Drops-lines line "
+    "and the Co-Authored-By line together, with no blank line between them. A path that a trailer names is then not refused."
+)
+DROPS_LINES_REWORD_FIX = (
+    "reword the commit's message, which is not pushed yet, so that no line starts with `Drops-lines:`. A line with no ` -- <reason>` "
+    "names no path, so no trailer excuses it."
+)
+DROPS_LINES_BOTH_FIXES = ("for a line that names a path, " + DROPS_LINES_EMPTY_COMMIT_FIX + " For a line with no ` -- <reason>`, "
+                          + DROPS_LINES_REWORD_FIX)
+DROPS_LINES_PUSH_STALE = (" The remote's tracking refs could not be refreshed, so a commit the remote already holds may show as new."
+                          " Run `git fetch <remote>` and push again. If that commit is still listed, apply the remedy above.")
+
+
+def drops_lines_reason(found, stale):
+    """The refusal text of rule `drops-lines-trailer` for `found` as `_push_range_hit` gives it: the hint line and the fix
+    that clears the refused lines (an empty commit for a line that names a path, a reworded message for one with no path)."""
+    # A function the guard calls never raises: a value that is not the (short, hint, fix) tuple, or a fix kind not named here, gets the empty-commit text.
+    hint, kind = (found[1], found[2]) if isinstance(found, tuple) and len(found) >= 3 else ("", "")
+    remedy = {"reword": DROPS_LINES_REWORD_FIX, "both": DROPS_LINES_BOTH_FIXES}.get(kind, DROPS_LINES_EMPTY_COMMIT_FIX) if isinstance(kind, str) else DROPS_LINES_EMPTY_COMMIT_FIX
+    return DROPS_LINES_PUSH_REASON.format(hint=hint, remedy=remedy) + (DROPS_LINES_PUSH_STALE if stale else "")
 _READ_VERBS = ("status", "diff", "log", "show")
 _CONTINUE_VERBS = ("merge", "rebase", "cherry-pick")
 _CONFLICT_VERBS = ("merge", "pull", "rebase", "cherry-pick", "am")
@@ -1669,61 +1698,196 @@ def _remote_refs(where, remote):
     return "--remotes=" + remote
 
 
-def _octopus_in_range(where, source, refs):
-    """The short sha of the first merge of more than two parents in `source` less `refs`, else ''. A failed read is ''."""
-    done = _git(where, "rev-list", "--merges", "--parents", source, "--not", refs, "--")
+def _silent_undo_module():
+    """lint/check_silent_undo.py, imported as `_red_run_module` imports its home: from the lint folder beside the hooks,
+    on the first push that holds a `Drops-lines` word, and an ImportError in a copy with no lint folder. The caller
+    reads that as no hit."""
+    lint = lint_dir()
+    if lint not in sys.path:
+        sys.path.append(lint)
+    import check_silent_undo
+    return check_silent_undo
+
+
+# sha, parents, parsed Drops-lines trailers (unfolded), body. NUL splits the fields, as in check_silent_undo.misplaced.
+# The key is a literal here, not check_silent_undo.TRAILER: this read runs on every push, and the constant would import that
+# module on a push that holds no Drops-lines word.
+_RANGE_FORMAT = "%H%x00%P%x00%(trailers:key=Drops-lines,unfold)%x00%B"
+
+
+def _range_records(where, source, refs, live=()):
+    """[(sha, parents, parsed trailers, body)] of the commits in `source` less `refs` and less each sha in `live` (live remote
+    heads the clone holds), merges included, newest first, from one `git log -z`. None for a failed read."""
+    done = _git(where, "log", "-z", "--no-show-signature", "--format=" + _RANGE_FORMAT, source, "--not", refs,
+                *(["--stdin"] if live else []), "--", stdin="".join("^" + sha + "\n" for sha in live) if live else None)
     if done is None or done.returncode != 0:
-        return ""
-    for line in done.stdout.splitlines():
-        fields = line.split()
-        if len(fields) > 3:
-            return fields[0][:12]
-    return ""
+        return None
+    f = done.stdout.split("\0")
+    return list(zip(f[0::4], f[1::4], f[2::4], f[3::4]))  # the closing NUL leaves a short last record, which drops out
 
 
-def _octopus_hit(segment, stripped, cwd, args):
-    """Return `(sha, stale)`: the short sha of the first merge of more than two parents that a `git push` would send,
-    else `("", False)`. The range is what the push adds to the remote: the source ref, less every ref of the pushed
-    remote, so an octopus that a remote ref already holds (a merge of origin/main brings one in) is not
-    sent. A clone's tracking refs can lag the remote, and a lagging ref hides an octopus the remote holds. So on a
-    hit, and only then, the tracking refs of a configured remote are refreshed once (`git_reads.fetch_remote`, once per
+def _unjudged_slot(virtual, args):
+    """Marks the message that a `git commit` the guard cannot read leaves behind as unjudged (False): an amend's own
+    commit, else a new commit that no pending entry has. The commit is never refused or used to excuse."""
+    if "--amend" not in args:
+        virtual["pending"].append((False, []))
+    elif virtual["pending"]:
+        virtual["pending"][-1] = (False, [])
+    else:
+        virtual["tip"] = (False, [])
+
+
+def _is_here_string(text):
+    """True for a PowerShell here-string message: `guard_core.segment_tokens` reads `@'`...`'@` as one token that starts and
+    ends with `@` and holds a newline, so the delimiters are still in the text and the last paragraph is not the message's."""
+    return text[:1] == text[-1:] == "@" and "\n" in text
+
+
+def _note_drops_commit(virtual, args, bodies):
+    """Records a `git commit` of this call in `virtual` through `_note_commit`, the red-run tracker. A message the guard
+    cannot read (`_commit_message`, an `-m` with a `$` or a backtick but no heredoc body, which is a substitution, or a
+    PowerShell here-string) leaves that commit unjudged, and no other commit of the call. Only this path reads a here-string
+    as unreadable: red-run's `_commit_red_run` keeps its own read of the message."""
+    readable, message = _commit_message(args, bodies)
+    if readable and message is not None and not bodies and set(message) & set("$`"):
+        readable = False
+    if readable and any(_is_here_string(paragraph) for paragraph in _commit_paragraphs(args, bodies) or ()):
+        readable = False
+    if readable:
+        _note_commit(virtual, args, [], bodies)
+    else:
+        _unjudged_slot(virtual, args)
+    virtual["unreadable"] = False  # red-run's whole-push flag: here only the one commit is unjudged
+
+
+def _push_range_hit(where, source, refs, virtual, reads, live=()):
+    """`(rule, found, in_range)` for the first thing wrong in what a push sends, else None. The range is `source` less
+    `refs`, plus the commits of the same call that have not landed (`virtual`). Rule `octopus-push` (found: the short
+    sha) wins over rule `drops-lines-trailer` (found: `(short sha or '', hint line, fix)`: the first refused commit, and the
+    fix that clears every refused line, "empty-commit", "reword" or "both"). `in_range` is False when the
+    only hit is a message of the same call: a refresh of the remote's refs cannot change that. A failed read of the range
+    is None. `reads` keeps each message's read for the call, so a second read of the range starts no second process."""
+    records = _range_records(where, source, refs, live)
+    if records is None:
+        return None
+    for sha, parents, _parsed, _body in records:
+        if len(parents.split()) > 2:
+            return "octopus-push", sha[:12], True
+    messages = [m for m, _paths in virtual["pending"] if m]
+    tip = virtual["tip"][0] if virtual["tip"] else None   # the new message of the range's own tip (an amend); None: kept, False: unjudged
+    if tip:
+        messages.append(tip)
+    # The key as a literal, for the reason `_RANGE_FORMAT` gives: a push with no such word imports nothing, and
+    # check_silent_undo judges the rest.
+    if not any("drops-lines" in text.lower() for text in [body for _s, _p, _t, body in records] + messages):
+        return None
+    try:
+        undo = _silent_undo_module()
+    except ImportError:
+        return None
+    tip_sha = _ref_sha(where, source) if tip is not None else ""
+    if tip is not None and not tip_sha:
+        return None   # the amended commit cannot be told apart from the range's, and a failed read of the guard's own never refuses
+    named, hits = set(), []   # paths a parsed trailer names anywhere in what is sent; (short sha or '', unread paths) per commit
+    for sha, _parents, parsed, body in records:
+        if tip_sha and sha == tip_sha:
+            continue   # an amend of this call rewrites it: its message is judged below
+        named.update(path for path in map(undo.path_of, undo.KEY_LINE.findall(parsed)) if path)
+        unread = undo.unread_paths(body, parsed)
+        if unread:
+            hits.append((sha[:9], unread))
+    for message in messages:
+        if (where, message) not in reads:
+            try:
+                reads[(where, message)] = undo.read_message(where, message)
+            except undo.Unknown:
+                reads[(where, message)] = ([], [])
+        unread, named_here = reads[(where, message)]
+        named.update(named_here)
+        if unread:
+            hits.append(("", unread))
+    first, pathless, pathed = None, False, False
+    for short, unread in hits:
+        refused = [path for path in unread if path is None or path not in named]
+        if refused:
+            first = first or (short, undo.hint_line(short or undo.MESSAGE_SUBJECT))
+            pathless = pathless or None in refused
+            pathed = pathed or any(path is not None for path in refused)
+    if first is None:
+        return None
+    return "drops-lines-trailer", first + ("both" if pathless and pathed else "reword" if pathless else "empty-commit",), bool(first[0])
+
+
+def _octopus_hit(segment, stripped, cwd, args, virtual=None):
+    """Return `(rule, found, stale)` for the first thing a `git push` would send that rule `octopus-push` or rule
+    `drops-lines-trailer` refuses, else `("", "", False)`. `found` is the short sha of the first merge of more than two
+    parents, else `(short sha or '', hint line, fix)` of a commit whose `Drops-lines` line git does not read as a trailer
+    (`_push_range_hit`). The range is what the push adds to the remote: the source ref, less every ref of the pushed
+    remote, so a commit that a remote ref already holds (a merge of origin/main brings some in) is not
+    sent. A clone's tracking refs can lag the remote, and a lagging ref hides a commit the remote holds. So on a
+    hit from the range, and only then, the tracking refs of a configured remote are refreshed once (`git_reads.fetch_remote`, once per
     directory and remote in the call) and the range is read again; the refusal stands only when the hit survives. A
-    refresh that fails or times out keeps the refusal, with `stale` True so the reason says so. A destination named
+    refresh that fails or times out reads the remote's live branch heads instead (`git_reads.ls_remote_heads`): the
+    range is read once more less each live head the clone holds, so a commit that is an ancestor of one is not sent.
+    That read decides whether the push is refused; when it fails too, the refusal stands. Either way a failed fetch
+    leaves `stale` True, so a refusal then carries the fetch step; a successful fetch leaves it False. A destination named
     like the default branch is skipped before any read: force-push refuses that push, and a deny from here would
-    win over the ask. One `git rev-list` for each ref, one `git config` more for a remote named by a URL or a path
-    (`_remote_refs`), and on a hit one `git fetch` of a plain remote name (a URL or a path has no tracking refs)."""
-    refreshed = {}
+    win over the ask. One `git log` for each ref, one `git config` more for a remote named by a URL or a path
+    (`_remote_refs`), and on a hit one `git fetch` of a plain remote name (a URL or a path has no tracking refs). A fetch
+    that failed adds one `git ls-remote` and one `git cat-file`. A message of the same call is read by one
+    `git interpret-trailers` when it holds a key line. `virtual` holds the commits of the same call that have not landed
+    (`_note_drops_commit`)."""
+    virtual = virtual or {"tip": None, "pending": [], "unreadable": False}
+    refreshed, reads = {}, {}
     for where, source, _dest, _tracking, remote, _memo in _push_refs(
             segment, stripped, cwd, args, DEFAULT_BRANCH_FALLBACK):
         refs = _remote_refs(where, remote)
-        sha = _octopus_in_range(where, source, refs)
-        if not sha:
+        hit = _push_range_hit(where, source, refs, virtual, reads)
+        if not hit:
             continue
-        if refs == "--remotes":
-            return sha, False
+        if refs == "--remotes" or not hit[2]:
+            return hit[0], hit[1], False
         key = (where, remote)
         if key not in refreshed:
             import git_reads  # the one home of a git call and its timeout
-            refreshed[key] = git_reads.fetch_remote(where, remote)
-            sha = _octopus_in_range(where, source, refs)
-            if not sha:
-                continue
-        return sha, not refreshed[key]
-    return "", False
+            fetched = git_reads.fetch_remote(where, remote)
+            heads = None if fetched else git_reads.ls_remote_heads(where, remote)
+            # (live heads the clone holds, whether the fetch failed: the reason then carries the fetch step)
+            refreshed[key] = ([] if heads is None else git_reads.held_commits(where, heads), not fetched)
+        live, dead = refreshed[key]
+        hit = _push_range_hit(where, source, refs, virtual, reads, live)
+        if not hit:
+            continue
+        return hit[0], hit[1], dead
+    return "", "", False
 
 
-def octopus_push_hit(stripped: str, cwd: str, read_verb):
-    """Return `(sha, stale)` as `_octopus_hit` does for the first merge of more than two parents that a `git push` in
-    the command would send, else `("", False)`. Each segment is judged from its own command word. A push whose
+def octopus_push_hit(stripped: str, cwd: str, read_verb, raw=None):
+    """Return `(rule, found, stale)` as `_octopus_hit` does for the first push in the command that rule `octopus-push` or
+    rule `drops-lines-trailer` refuses, else `("", "", False)`. Each segment is judged from its own command word. A push whose
     destination is unnamed reads its source's range all the same. `read_verb("push", args)` is true for a dry run,
-    which sends nothing."""
+    which sends nothing. A `git commit` earlier in the call is read from its message (`_note_drops_commit`); a step
+    between that is no read, no add and no commit (`_chain_safe`) may change which commits the push sends, so the
+    messages before it are not judged. `raw` is the command before the heredoc strip, where a commit's heredoc message is read."""
+    virtual = {"tip": None, "pending": [], "unreadable": False}   # commits of this call that have not landed
+    heads_before = 0                    # heredoc headers in the segments ahead, which picks a segment's own bodies in `raw`
     for segment in split_segments(stripped):
-        call = git_call_of(segment) if segment.strip() else None
-        if call is not None and call[0] == "push" and not read_verb("push", call[1]):
-            sha, stale = _octopus_hit(segment, stripped, cwd, call[1])
-            if sha:
-                return sha, stale
-    return "", False
+        if not segment.strip():
+            continue
+        before, heads_before = heads_before, heads_before + len(heredoc_heads(segment)[0])
+        call = git_call_of(segment)
+        if call is not None and call[0] == "commit":
+            bodies = own_heredoc_bodies(segment, raw, before) if raw and "<<" in segment else ()
+            _note_drops_commit(virtual, call[1], bodies)
+        elif call is not None and call[0] == "push":
+            if not read_verb("push", call[1]):   # a dry run sends nothing, so it leaves the call's commits for the next push
+                rule, found, stale = _octopus_hit(segment, stripped, cwd, call[1], virtual)
+                if rule:
+                    return rule, found, stale
+                virtual = {"tip": None, "pending": [], "unreadable": False}   # this push sent them
+        elif not _chain_safe(segment):
+            virtual = {"tip": None, "pending": [], "unreadable": False}   # a step that may move HEAD: nothing before it is judged
+    return "", "", False
 
 
 def _untracked_names(where, specs):
@@ -2163,18 +2327,45 @@ def conflict_markers_hit(stripped: str, cwd: str, is_test_rel=None, raw=None, wr
 
 # ---- merge --role: the role is read from this session's own get_session record
 ROLE_TIERS = ("batch-runner", "lane", "standing")  # glossary-ok: ROLE_TIERS is the existing name; merge.py MERGE_ROLES names the same roles
-LEASE_BATCH = "batch-runner"  # the hat whose lease proves the batch merge (decision lease); the one lease the confirm arm reads
+LEASE_BATCH = lease.BATCH_HAT  # the hat whose lease proves the batch merge (decision lease; hooks/lease.py, the one home of the hat names)
 ROLE_WITH_STEP = "lane"  # the role whose call also names a step (--step), proved by a cs-step tag of the own record
 STANDING_ROLE = "standing"  # ruling own-tiny-fixes-b: a standing session, not a batch runner, merges its own pull request
-STANDING_HOLDERS = ("coordinator", "triage", CONSULTANT_TAG.split(":", 1)[1])  # the cs-build tags that prove the standing session role (decision session-tiers)  # glossary-ok: session-tiers is the decision
+STANDING_HOLDERS = lease.STANDING_HATS  # the hats whose lease proves the standing session role (decision session-tiers; hooks/lease.py, the one home of the hat names)  # glossary-ok: session-tiers is the decision
 LANE_MERGE_REPO = SETTINGS_REPO  # the one repo whose lanes hold the lane merge role; merge.py LANE_MERGE_REPO reads the same constant
 ROLE_TAG_PREFIX = BUILD_TAG
 ROLE_REASON = (
-    "merge-role-proof: this session's own record does not prove the merge tier it claims. "
-    "If this session is the batch runner: run get_session (no argument) alone in its own "
-    "turn, then retry. Any other session, the coordinator too: post the review record on the PR for your branch; the batch runner finds it "
+    "merge-role-proof: this session's own record does not prove the merge role it claims. "
+    "A batch runner, a coordinator, a triage and a consultant prove their merge right with the hat lease each holds, which the merge tool reads itself, so none of them records a role. "
+    "A lane: run get_session (no argument) alone in its own turn, then retry; or post the review log on the PR for your branch, and the batch runner finds it "
     "(list_sessions, tag cs-build:batch-runner, same cs-repo, names the runner)."
 )
+
+
+PYTHON_VALUE_FLAGS = ("-X", "-W")  # interpreter flags whose next word is a value, never the script (`-m` runs a module, so `python3 -m merge.merge` is not read here; note merge-bare-call-dash-m)
+
+
+def _merge_tool_call(tokens, index: int, in_merge_dir: bool = False):
+    """(the script's file name, the arguments after it) when the command word at `index` is python on `merge/merge.py` or `merge/launch.py`, or the
+    script itself run directly (`./merge/merge.py`), or ("", the arguments) when it is the shim `merge`, else None. `in_merge_dir` is True after a
+    `cd merge` in the same command, where a script with no folder is the merge folder's. The one reader of the tool's call shapes."""
+    word = basename(tokens[index])
+    rest = tokens[index + 1:]
+
+    def in_merge_folder(path: str) -> bool:
+        folder = basename(os.path.dirname(path.replace("\\", "/")))
+        return folder == "merge" or (in_merge_dir and not folder)
+
+    if word.startswith("python"):
+        at = 0
+        while at < len(rest) and rest[at].startswith("-"):
+            at += 2 if rest[at] in PYTHON_VALUE_FLAGS else 1
+        script = rest[at] if at < len(rest) else None
+        if script is None or basename(script) not in ("merge.py", "launch.py") or not in_merge_folder(script):
+            return None
+        return basename(script), rest[at + 1:]
+    if word == "merge.py" and in_merge_folder(tokens[index]):   # the script run directly, not through an interpreter
+        return word, rest
+    return ("", rest) if word == "merge" else None
 
 
 def merge_tool_args(segment: str):
@@ -2187,17 +2378,63 @@ def merge_tool_args(segment: str):
     if not tokens:
         return None
     index = resolve_command(tokens)
+    found = _merge_tool_call(tokens, index) if index is not None else None
+    return found[1] if found else None
+
+
+# ---- a bare call of the merge script (rule merge-bare-call)
+# `python merge/merge.py` runs this checkout's own copy of the merge tool, so a lane worktree cut from an old base runs old code. The shims
+# (`merge`, `~/.claude/bin/merge`, `bin/merge`) run the stable copy, and `merge --dev` runs the checkout's own copy on purpose.
+UV_VALUE_FLAGS = ("--with", "--with-editable", "--with-requirements", "--python", "-p", "--project", "--directory", "--env-file",
+                  "--extra", "--group", "--package", "--index", "--index-url")
+BARE_CALL_REASON = (
+    "Rule (Git): a bare call of the merge tool's script runs this checkout's own copy, which in a lane worktree cut from an old "
+    "base is old code that can print a removed cap or skip a current check. "
+    "Remedy: run the merge tool through its shim, `merge <pr> ...` (the stable copy), and add `merge --dev <pr> ...` only when you mean to run "
+    "this checkout's own copy (decision stable-branch)."
+)
+
+
+def bare_merge_call(segment: str, in_merge_dir: bool = False) -> bool:
+    """True when the segment's command word is python, or `uv run` (with or without python), on the merge folder's merge.py. The shims, `merge --dev`,
+    launch.py, the test files beside the script and a grep of it are no hit. The call shapes are _merge_tool_call's. The script run directly
+    (`./merge/merge.py`) is a hit too, and so is a bare `merge.py` when `in_merge_dir` says an earlier `cd merge` of the command is in force."""
+    tokens = segment_tokens(segment)
+    index = resolve_command(tokens) if tokens else None
     if index is None:
-        return None
-    word = basename(tokens[index])
-    rest = tokens[index + 1:]
-    if word.startswith("python"):
-        script = next((t for t in rest if not t.startswith("-")), None)
-        if script is None or basename(script) not in ("merge.py", "launch.py") \
-                or basename(os.path.dirname(script.replace("\\", "/"))) != "merge":
-            return None
-        return rest[rest.index(script) + 1:]
-    return rest if word == "merge" else None
+        return False
+    if basename(tokens[index]) == "uv":
+        at = index + 1
+        if at >= len(tokens) or tokens[at] != "run":
+            return False
+        at += 1
+        while at < len(tokens) and tokens[at].startswith("-"):
+            at += 2 if tokens[at] in UV_VALUE_FLAGS else 1
+        if at >= len(tokens):
+            return False
+        # `uv run merge/merge.py` runs the script with python: read it as the python call it stands for
+        tokens, index = (tokens[:at] + ["python"] + tokens[at:], at) if not basename(tokens[at]).startswith("python") else (tokens, at)
+    found = _merge_tool_call(tokens, index, in_merge_dir)
+    return bool(found) and found[0] == "merge.py"
+
+
+def last_shell_hit(call):
+    """Refuse a bare call of the merge script (rule merge-bare-call). It runs after every other shell family, so a call another rule refuses keeps that
+    rule's id. A script a wrapper hands on (`bash -c`, `$(...)`) is read as role_proof_hit reads it. Cost: one substring test per call, then the tokens of
+    each segment of a call that names merge.py."""
+    stripped = getattr(call, "stripped", None)
+    if not stripped or "merge.py" not in stripped:
+        return
+    in_merge_dir = False   # an earlier `cd merge` of the command: a bare `merge.py` after it is the merge folder's
+    for segment, too_deep in _nested_segments(stripped):
+        if too_deep:
+            continue
+        tokens = segment_tokens(segment)
+        index = resolve_command(tokens) if tokens else None
+        if index is not None and basename(tokens[index]) == "cd" and len(tokens) > index + 1:
+            in_merge_dir = basename(tokens[-1].rstrip("/")) == "merge"
+        if bare_merge_call(segment, in_merge_dir):
+            guard_core.refuse(call.tool, "deny", "merge-bare-call", BARE_CALL_REASON, "python merge script")
 
 
 def role_call_of(segment: str):
@@ -2273,20 +2510,19 @@ def _tags_name_lane_merge_repo(tags) -> bool:
 def _lease_names_for(role: str):
     """The lease names whose live hold by this session proves the merge role `role`: the batch runner's lease alone for the batch role (the
     one lease that proves the batch merge), any role lease for the standing role (the STANDING_HOLDERS leases and the batch runner's;
-    ruling 96b), none for any other role."""
+    ruling 96b), none for any other role. The confirm lease arm reads the standing role's names (ruling 992a), since merge.py judges all four."""
     if role == LEASE_BATCH:
         return (LEASE_BATCH,)
     return STANDING_HOLDERS + (LEASE_BATCH,) if role == STANDING_ROLE else ()
 
 
 def role_proof_hit(stripped: str, transcript: str, cwd: str = "") -> str:
-    """Return the matched call when a segment runs the merge tool with a role the own record does not
-    prove, else ''. Fails closed inside the clause: any error in the reads is a refusal, because the
-    allow rule has no classifier behind it and the guard-wide crash path fails open.
-    A cloud session's role is also proved by a live hat lease it holds on the origin of the checkout at `cwd` (_lease_proves; the batch
-    runner's lease for the batch role, the STANDING_HOLDERS leases or the batch runner's for the standing role), read last and only when no tag proved the role and
-    no set_session_tags call follows the record. The lease arm needs no get_session record. Cost: none unless the tag fails; then one
-    rev-parse and a lease read (at most 4 git starts for one lease; for the standing role 1 ls-remote plus 3 per present lease of its four, at most 13, one 10 s budget).
+    """Return the matched call when a segment runs the merge tool with a role the own record does not prove, else ''. Fails closed inside the
+    clause: any error in the reads is a refusal, because the allow rule has no classifier behind it and the guard-wide crash path fails open.
+    Only the lane role is recorded now (ruling 992a): a batch runner's or a standing session's role is the hat lease it holds, which merge/merge.py
+    reads, so the role flag is refused for every other tier whatever tag or lease the session has. A lane's call is proved by a cs-build:lane tag of the own
+    newest record with the cs-step tag of its --step and a cs-repo tag naming the lane-merge repo. `cwd` is kept for the callers' signature.
+    Cost: none for a call with no role flag; else, for a lane call, one transcript read, and no lease is read.
     A script a wrapper hands on (`bash -c`, `$(...)`: _nested_segments) is judged as a top-level call is; one nested deeper than
     MERGE_NEST_DEPTH that holds a role flag is refused."""
     if "--role" not in stripped:   # the cheap filter: every spelling of the flag holds this text, so no other call is cut or read
@@ -2299,24 +2535,17 @@ def role_proof_hit(stripped: str, transcript: str, cwd: str = "") -> str:
         role = role_call_of(segment)
         if role is None:
             continue
-        try:  # cost: one transcript read, only on a role-flag call
-            from override import remote_session_id
-            own_id = remote_session_id()
-            tags, tagged_after = _own_session_read(transcript, own_id) if own_id and transcript else (None, False)
-            if role == STANDING_ROLE:  # a tag set after the record may have changed the role, so that record proves nothing
-                if tags is not None and not tagged_after and any(ROLE_TAG_PREFIX + r in tags for r in STANDING_HOLDERS):
-                    continue
-            elif role in ROLE_TIERS and tags is not None and ROLE_TAG_PREFIX + role in tags:  # glossary-ok: ROLE_TIERS is the existing name
+        if role == ROLE_WITH_STEP:
+            try:  # cost: one transcript read, only on a lane's role-flag call
+                from override import remote_session_id
+                own_id = remote_session_id()
+                tags, _tagged_after = _own_session_read(transcript, own_id) if own_id and transcript else (None, False)
                 step = role_step_of(segment)
                 # a lane's step must be a cs-step tag of its own record, exactly, and its record must name the lane-merge repo
-                if role != ROLE_WITH_STEP or (step and STEP_TAG + step in tags and _tags_name_lane_merge_repo(tags)):
+                if tags is not None and ROLE_TAG_PREFIX + role in tags and step and STEP_TAG + step in tags and _tags_name_lane_merge_repo(tags):
                     continue
-            # The lease arm: a cloud session only (the merge tool judges a local session by its lease), outside the record read, so a session with no record is judged.
-            names = _lease_names_for(role)
-            if names and is_cloud() and own_id and not tagged_after and _lease_proves(names, own_id, _checkout_top(cwd)):
-                continue
-        except Exception:
-            pass
+            except Exception:
+                pass
         return "merge role " + role
     return ""
 
@@ -2441,10 +2670,10 @@ def _unproved_confirm(text: str, cwd: str, transcript: str, depth: int) -> bool:
             tags, tagged_after = _own_session_read(transcript, own_id) if own_id and transcript else (None, False)
             if repo and tags is not None and not tagged_after and any(repo_tag_names(tag, repo) for tag in tags):
                 continue
-            # The lease arm, read after the tag: a live lease/batch-runner this session holds on the origin of the target checkout proves the
-            # confirm. No record is needed; a set_session_tags call voids the arm.
-            if own_id and not tagged_after and repo and _lease_proves((LEASE_BATCH,), own_id,
-                                                                       _checkout_top(_merge_target_dir(segments, number, cwd, ends, flags.repo_dir))):
+            # The lease arm, read after the tag: a live lease of any standing hat or of the batch runner that this session holds on the origin of the
+            # target checkout proves the confirm (ruling 992a). No record is needed, and a set_session_tags call does not void it: a tag proves nothing.
+            if own_id and repo and _lease_proves(_lease_names_for(STANDING_ROLE), own_id,
+                                                 _checkout_top(_merge_target_dir(segments, number, cwd, ends, flags.repo_dir))):
                 continue
         except Exception:
             pass
@@ -2961,22 +3190,16 @@ def _lease_proves(names, holder: str, root) -> bool:
 
 
 def _own_role_proved(transcript: str, role: str, session_id: str = "", root=None) -> bool:
-    """True when the own newest get_session record lists cs-build:<role> and no set_session_tags call
-    follows it. A local session (no cloud id) has no tag. Triage is also proved by a live lease/triage on the checkout's
-    origin that holds the payload's id (_lease_proves), read last and only when the tag did not prove it and no set_session_tags call follows the record.
-    Fails closed: no id, no transcript or any read error is False."""
+    """True when a live lease/<role> on the checkout's origin is held by this session (_lease_proves), for the triage role only: a cs-build tag is no proof
+    of a role (ruling 992a), so the transcript is not read (it stays a parameter for the callers). The holder is the cloud session's own id, session_<x> for
+    the cloud id cse_<x> (hooks/override.py remote_session_id), else the hook payload's `session_id`, a local session's. A set_session_tags call does not void the lease.
+    Fails closed: no id, no checkout or any read error is False. Cost: one lease read, at most 4 git starts."""
     try:
-        from override import remote_session_id
-        own_id = remote_session_id()
-        if own_id and transcript:
-            tags, tagged_after = _own_session_read(transcript, own_id)
-            if tags is not None and tagged_after:
-                return False  # tags set after the record are no proof, and no lease makes them one
-            if tags is not None and ROLE_TAG_PREFIX + role in tags:
-                return True
+        from override import LANE_ENV, remote_session_id
+        holder = remote_session_id() if os.environ.get(LANE_ENV) else session_id
     except Exception:
-        pass
-    return role == RECORD_WRITER_TIER and _lease_proves(role, session_id, root)  # glossary-ok: RECORD_WRITER_TIER is the existing name
+        return False
+    return role == RECORD_WRITER_TIER and _lease_proves(role, holder, root)  # glossary-ok: RECORD_WRITER_TIER is the existing name
 
 
 def _open_substitutions(text: str) -> int:
@@ -3124,7 +3347,11 @@ def record_writer_hit(stripped: str, cwd: str, transcript: str, record_branch_of
             destinations = push_destinations(args, where, overrides)
             if not {record, DEFAULT_RECORD_BRANCH} & set(destinations):
                 continue
-            if _own_role_proved(transcript, RECORD_WRITER_TIER, session_id, root):  # glossary-ok: RECORD_WRITER_TIER is the existing name
+            # The lease is read at the folder the push acts in. A session with a cloud id, when it cannot read that folder (an unassigned variable), falls back to the
+            # session's own checkout, as the old tag proof, which was session-wide, covered it. A local session's unreadable folder is read as before: no proof.
+            from override import remote_session_id
+            proof_root = root if root and os.path.isdir(root) else (_checkout_top(cwd) if remote_session_id() else root)
+            if _own_role_proved(transcript, RECORD_WRITER_TIER, session_id, proof_root):  # glossary-ok: RECORD_WRITER_TIER is the existing name
                 continue
             unread = _unread_folder_names(where)
             if unread and DEFAULT_RECORD_BRANCH in destinations:
@@ -3824,7 +4051,10 @@ def step_pr_hit(tool: str, tool_input, transcript: str):
 # builder or a lane needs an every-state pull-request listing and one branch or main search of the words, a test-author an
 # item-search of a test suite with 0 hits. An unreadable or missing transcript lets the spawn through, as a hook timeout
 # does (decision guard-hooks-fail-closed). A line inside a ``` fence is a quoted example and does not count. The marker
-# matches without case, after optional markdown lead characters.
+# matches without case, after optional markdown lead characters. A blind brief skips the check: its first non-blank line is
+# `Designer kind: blind` (a designer only) or `Blind: <reason>` (any agent, with a reason this module's prior_work_lines reads as
+# named, and no quote or heading mark in front); blind_brief.is_blind reads it. A blind_brief that cannot load or run refuses the
+# spawn (PRIOR_WORK_BLIND_REASON), as the guard fails closed on a missing part.
 PRIOR_WORK_LINE = "Prior work:"
 PRIOR_WORK_REASON = (
     "this is a spawn not on the exempt list, and it has no `Prior work:` line that names anything. Search the open and closed pull requests, the "
@@ -3845,6 +4075,12 @@ PRIOR_WORK_NONE_TEST_REASON = (
     "with 0 hits that backs it. Run `bin/item-search --in <the test suite> <words>`, read its last line "
     "(`0 hits in <suite> for <words>`), then write the line as `Prior work: none found for <words>`. A bare `none found` "
     "does not count. (decision spawn-searches-existing-builds, a build spawn names the prior work it searched)"
+)
+PRIOR_WORK_BLIND_REASON = (
+    "this spawn is not on the exempt list, and the guard cannot read whether its brief is tagged blind, because the part that "
+    "reads the tag is missing or broken. It refuses the spawn rather than skip the prior-work check. Remedy: run "
+    "install.sh from the claude-settings checkout in your own terminal, outside any Claude session (Windows: install.ps1), then retry. "
+    "(decision spawn-searches-existing-builds, a build spawn names the prior work it searched)"
 )
 TEST_AUTHOR_ROLE = "test-author"  # the role whose none means no covering case, so an item-search of the suite backs it
 # The colon may sit outside bold (`**Prior work**: x`), and a numbered-list lead (`1. `) may come before the marker.
@@ -3940,6 +4176,13 @@ def prior_work_agent_hit(tool: str, tool_input, exempt_roles, transcript=""):
         return None
     role = str(tool_input.get("subagent_type") or "").strip().lower().rsplit(":", 1)[-1]  # plugin prefix: my-plugin:reviewer
     if role in exempt_roles:
+        return None
+    try:
+        from blind_brief import is_blind  # the one home of the blind tag
+        blind = is_blind(tool_input.get("prompt"), role)
+    except Exception:  # a stale or missing blind_brief: judge() fails open on a raise, which would skip every spawn rule
+        return "spawn whose blind tag cannot be read", PRIOR_WORK_BLIND_REASON
+    if blind:
         return None
     return _prior_work_verdict(tool_input.get("prompt"), "spawn not on the exempt list", transcript,
                                role == TEST_AUTHOR_ROLE)

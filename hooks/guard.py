@@ -35,6 +35,7 @@ set_override_veto and session_home_keep):
                        `agent_id` passes. An override lifts it. A failed import of reread_check, or of its sibling precompact_handoff, refuses as guard-crash at load.
                        (precompact-handoff, item 9)
   compaction-audit     deny. Text: hooks/guard_handoff.py
+  handoff-plan-unread  deny. Text: hooks/guard_handoff.py
 
 Shell tools (Bash, PowerShell), in judge_shell order:
   builder-diff         deny. A builder commit or push whose diff holds a test path, judged
@@ -114,8 +115,8 @@ Shell tools (Bash, PowerShell), in judge_shell order:
   check-tail           deny. A named check piped into any filter after the run, or a lint piped into
                        any later command with a commit or push later in the call.
                        (background-check-through-verdict)
-  check-timeout        deny. A `merge --lane-lint` run in the foreground with a time limit set, or in the
-                       background under a time limit below its bound. A run with no limit passes.
+  check-timeout        deny. A `merge --lane-lint` run that sets a time limit, in the foreground or in the
+                       background. A run with no limit passes.
                        (background-check-through-verdict)
   agent-full-lint      deny. A call from an agent that runs a full local check: `cheap-lints` with no `--diff`
                        (also `.cmd`, `python bin/cheap-lints`, chained, in the background or inside `verdict`),
@@ -181,16 +182,21 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        heredoc body pass. (process-args-guard)
   merge-checks         deny. A merge while the head has a check pending or red, while another
                        ready PR on the base runs CI, or when the read could not run. `--auto` too.
-  merge-role-proof     deny. A merge-tool call with a role flag whose tier the session's own get_session
-                       record (read from the transcript) does not show in its cs-build tags. The standing tier
-                       needs the own newest record to show a coordinator, triage or consultant tag, with no set_session_tags after it.
-                       For the lane tier, also a `--step` that is no cs-step tag of that record, or a record with no cs-repo
-                       tag for swlshiv/claude-settings. Read inside wrappers
+  merge-role-proof     deny. A merge-tool call with a role flag other than the lane's: the batch-runner and
+                       standing roles are the hat lease the session holds, which the merge tool reads, so the flag is
+                       refused whatever tag or lease the session has (ruling 992a). The lane tier needs the own
+                       get_session record (read from the transcript) to show a cs-build:lane tag, a `--step` that is a
+                       cs-step tag of that record, and a cs-repo tag for swlshiv/claude-settings. Read inside wrappers
                        (`bash -c`, `$(...)`) too. Also a cloud `merge <pr> --ready` from a session whose own
                        record carries cs-build:lane and that cs-repo tag, or an MCP update_pull_request with draft false from
                        one, except a lane's own: `merge --role lane --step <its step> <pr> --ready`, where the
                        step is a cs-step tag of that record and the pull request's head is that step's lane branch
                        (a pull request read that fails refuses). A lane of another repo is not judged.
+  merge-bare-call      deny. A shell call whose command word is python, or `uv run`, on merge/merge.py: it runs this checkout's
+                       own copy of the merge tool, old code in a lane worktree cut from an old base. The shims (`merge`,
+                       `~/.claude/bin/merge`, `bin/merge`), `merge --dev`, merge/launch.py, the test files beside the script
+                       and a grep of it pass. Judged last, after every other family, so a call another rule refuses keeps
+                       that rule's id. Text: hooks/guard_merge.py (BARE_CALL_REASON). (merge-bare-call)
   merge-confirm-repo   deny. In a cloud session, a merge-tool call with --confirm whose checkout (the -C or
                        --repo-dir value as the merge tool's own parser reads it, else the `cd X &&` directory, else
                        the working directory) has a repo (`git_reads.github_repo`) that no cs-repo tag of the
@@ -351,9 +357,16 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        left out; force-push refuses the latter. A remote named by a URL or a path
                        counts every remote's refs. A range that shows an octopus is read again after one `git
                        fetch` of the remote, so a lagging tracking ref cannot hide a merge the remote holds; a
-                       failed fetch keeps the refusal and says so. Cost: one `git rev-list` per pushed ref, one
+                       failed fetch keeps the refusal and says so. Cost: one `git log` per pushed ref, one
                        `git config` more per pushed ref for a URL or path remote, and on a hit one `git fetch`
                        (10 s at most). (octopus-push-refused)
+  drops-lines-trailer  deny. A `git push` whose range (octopus-push's), or a `git commit` made earlier in the same call
+                       (only `git add`, `git status`, `git diff`, `git log`, `git show`, `cd`, `mkdir`, `true`, `false` or a plain `VAR=value` may sit
+                       between it and the push; any other step, such as a `merge` or an `echo`, clears it), holds a line that starts
+                       `Drops-lines:` that git does not read as a trailer, so the silent-undo check excuses nothing.
+                       A path that a parsed trailer in the range or the call names is not refused. Same skips, refresh and
+                       reader as octopus-push; a message the guard cannot read leaves its commit unjudged.
+                       Cost: see the decision. (silent-undo-check-design)
   frozen-path          deny. A write to the settings, hooks or global CLAUDE.md under
                        `${CLAUDE_CONFIG_DIR:-$HOME/.claude}`. (frozen-path-resolves-shell-vars)
   config-edit          noted. A write to a project's own settings or hooks. See below.
@@ -722,7 +735,7 @@ while True:
         from guard_merge import (
             gh_call_of, git_call_of,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             BARE_MERGE_REASON, CONFLICT_MARKERS_CD_REASON, CONFLICT_MARKERS_CHAIN_REASON, CONFLICT_MARKERS_PUSH_REASON, CONFLICT_MARKERS_REASON,
-            DRAFT_PR_REASON, GH_WRITE_CLOUD_REASON, MERGE_TOOLS, OCTOPUS_PUSH_REASON, OCTOPUS_PUSH_STALE, RECORDS_PAGE_REASON, REPO_REASON, ROLE_REASON, LANE_READY_REASON,
+            DRAFT_PR_REASON, drops_lines_reason, GH_WRITE_CLOUD_REASON, MERGE_TOOLS, OCTOPUS_PUSH_REASON, OCTOPUS_PUSH_STALE, RECORDS_PAGE_REASON, REPO_REASON, ROLE_REASON, LANE_READY_REASON,
             HOOK_BYPASS_REASON, conflict_markers_hit, hook_bypass_hit, octopus_push_hit, red_run_reason, _push_calls, gh_write_of, merge_call_of, merge_check, merge_check_reason, merge_tool_merges, merge_tool_target, record_writer_hit,
             records_page_hit, repo_proof_hit, role_proof_hit, lane_ready_hit, lane_mcp_ready_hit,
             settings_roots,  # noqa: F401  re-export: tests patch guard.settings_roots
@@ -756,9 +769,9 @@ while True:
         from guard_argv import PROCESS_ARGS_REASON, process_args_hit
         _loading = "guard_stream"
         from guard_stream import (
-            BACKGROUND_END_REASON, CHECK_TAIL_REASON, CHECK_TIMEOUT_TEMPLATE, FG_BACKGROUND_REASON, LIVE_STREAM_REASON, LN_DESCENDS_REASON,
+            BACKGROUND_END_REASON, CHECK_TAIL_REASON, CHECK_TIMEOUT_REASON, FG_BACKGROUND_REASON, LIVE_STREAM_REASON, LN_DESCENDS_REASON,
             NARRATED_TAIL_REASON, PATTERN_POLLER_REASON, PIPE_HIDES_GIT_FAILURE_REASON, VERDICT_PIPE_REASON, WAITER_REASON,
-            agent_full_lint_hit, agent_full_lint_reason, background_end_hit, background_work_running, check_tail_hit, check_timeout_hit, check_timeout_limit_text, fg_long_hit,
+            agent_full_lint_hit, agent_full_lint_reason, background_end_hit, background_work_running, check_tail_hit, check_timeout_hit, fg_long_hit,
             live_stream_hit, ln_descends_hit,
             loop_condition_polls_a_pattern, narrated_tail_hit, pipe_hides_git_failure_hit, verdict_pipe_hit, waiter_verdict,
         )
@@ -1279,6 +1292,7 @@ while True:
             running_agent_hit,
             LOAD_SESSION_FULL_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             lane_session_hit,  # glossary-ok: the pinned name of an existing function
+            cpu_shell_hit,
             load_full,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             AUDIT_CLEANUP_SHELL_BAD,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             AUDIT_CLEANUP_SWEEP_FLAGS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
@@ -1984,7 +1998,7 @@ def _brief_spawns(tool: str, tool_input):
     """Yield each spawn whose brief this rule reads, as (`subagent_type`, `prompt`). Unlike spawn_inputs, a Workflow
     agent() call counts whatever its model (none, or held in a variable). An agentType the scan cannot read is the
     default role, which writes, so its brief is judged. A prompt the scan cannot read yields nothing."""
-    if tool == "Workflow" and isinstance(tool_input.get("script"), str):
+    if tool == WORKFLOW_TOOL and isinstance(tool_input.get("script"), str):
         for prompt, bodies in script_agent_calls(tool_input["script"]):
             keys, unseen = {}, set()
             for k, u, _ in bodies:
@@ -2073,7 +2087,7 @@ def step_up_hit(tool: str, tool_input) -> str:
     passes here and is refused by the Opus ceiling (opus_spawn_hit), so the remedy names Sonnet only (decision agent-model-cap)."""
     if tool in SPAWN_TOOLS and isinstance(tool_input.get("prompt"), str):
         return step_up_reason(tool_input["prompt"], tool_input.get("subagent_type"), tool_input.get("model"))
-    if tool == "Workflow" and isinstance(tool_input.get("script"), str):
+    if tool == WORKFLOW_TOOL and isinstance(tool_input.get("script"), str):
         for prompt, bodies in script_agent_calls(tool_input["script"]):
             keys, unseen = {}, set()
             for k, u, _ in bodies:
@@ -2552,7 +2566,7 @@ def spawn_inputs(tool: str, tool_input, roleless=False):
     model such a call is served; every other caller leaves it out."""
     if tool in SPAWN_TOOLS:
         yield tool_input
-    elif tool == "Workflow" and isinstance(tool_input.get("script"), str):
+    elif tool == WORKFLOW_TOOL and isinstance(tool_input.get("script"), str):
         for prompt, bodies in script_agent_calls(tool_input["script"]):
             keys, unseen = {}, set()
             for k, u, _ in bodies:
@@ -2776,6 +2790,8 @@ def model_spawn_reason(model: str) -> str:
     return MODEL_SPAWN_HEAD % model + standing + MODEL_SPAWN_TAIL
 
 
+WORKFLOW_TOOL = "Workflow"  # the script tool that starts agents; with SPAWN_TOOLS, the call names that spawn one (lint/report_guard.py reads it too)
+
 LIFT_PASSED_REASON = (
     "Rule (configuration): a project settings file (%s) sets the agent model above Sonnet and its _agentCapUntil "
     "deadline has passed, so this spawn would run on an expired lift. Remedy: take the lift out of that file, or "
@@ -2786,7 +2802,7 @@ LIFT_PASSED_REASON = (
 def lift_passed_hit(tool: str, cwd: str) -> str:
     """The settings file whose cap lift is past its deadline, for an Agent, Task or Workflow spawn, else "". The reader is
     guard_model_cap's lift_past_deadline; a file it cannot read gives "" and leaves the call to config_watch's own sweep."""
-    return lift_past_deadline(cwd) if tool in SPAWN_TOOLS or tool == "Workflow" else ""
+    return lift_past_deadline(cwd) if tool in SPAWN_TOOLS or tool == WORKFLOW_TOOL else ""
 
 
 def opus_spawn_hit(tool: str, tool_input) -> tuple:
@@ -3161,9 +3177,9 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
         matched = fg_long_hit(split_segments(stripped), timeout_ms)
         if matched and background_work_running(transcript):
             refuse(tool, "deny", "fg-bash-while-bg", FG_BACKGROUND_REASON, matched)
-    matched = check_timeout_hit(stripped, background, timeout_ms)
+    matched = check_timeout_hit(stripped, timeout_ms)
     if matched:
-        refuse(tool, "deny", "check-timeout", CHECK_TIMEOUT_TEMPLATE % check_timeout_limit_text(), matched)
+        refuse(tool, "deny", "check-timeout", CHECK_TIMEOUT_REASON, matched)
     # 3b'. An agent's full local check: cheap-lints with no --diff, merge --fast-checks, ci-job --lint, a HEAVY suite run whole (decision lanes-run-no-full-ci-job). The session's own call passes.
     matched = agent_full_lint_hit(stripped, cwd) if agent else ""
     if matched:
@@ -3379,13 +3395,16 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
                           CONFLICT_MARKERS_PUSH_REASON if kind == "push" else CONFLICT_MARKERS_REASON)
         refuse(tool, "deny", "conflict-markers", markers_reason.format(file=matched), matched)
 
-    # 6c3. A push whose range adds a merge of more than two parents (rule octopus-push).
-    # Cost: one `git rev-list` per pushed ref, plus one `git config` for a remote named by a URL or a path, plus one
-    # `git fetch` (10 s at most) only when a range first shows an octopus; none for a dry run, a main or master
-    # destination, or a command with no push.
-    matched, stale = octopus_push_hit(stripped, cwd, read_verb)
-    if matched:
+    # 6c3. A push whose range adds a merge of more than two parents (rule octopus-push), or a commit with a Drops-lines line that
+    # git does not read as a trailer (rule drops-lines-trailer). Both sit here because one range read serves both.
+    # Cost: one `git log` per pushed ref, plus one `git config` for a remote named by a URL or a path, plus one
+    # `git fetch` (10 s at most) only when a range first shows a hit; none for a dry run, a main or master destination, or a
+    # command with no push. The decision silent-undo-check-design holds the rest.
+    rule, matched, stale = octopus_push_hit(stripped, cwd, read_verb, raw)
+    if rule == "octopus-push":
         refuse(tool, "deny", "octopus-push", OCTOPUS_PUSH_REASON.format(sha=matched) + (OCTOPUS_PUSH_STALE if stale else ""), matched)
+    elif rule:
+        refuse(tool, "deny", "drops-lines-trailer", drops_lines_reason(matched, stale), matched[0] or matched[1])
 
     # 6c4. A git write piped into another command with a later command after it (rule pipe-hides-git-failure). It is read
     # after the push and commit rules, so a piped push that one of them refuses is named by that rule first. Parsing only.
@@ -3448,6 +3467,9 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
                      log_path_and_text(matched, change), "settings write")
     guard_core.run_family_hits(_FAMILY_MODULES, "shell_hit", payload, tool, (payload or {}).get("tool_input") or {},
                                cwd, session_id, role, transcript, raw, stripped, cmd)
+    # The bare merge script call runs last, so a call a family above refuses keeps that family's rule id (rule merge-bare-call).
+    guard_core.run_family_hits(("guard_merge",), "last_shell_hit", payload, tool, (payload or {}).get("tool_input") or {},
+                               cwd, session_id, role, transcript, raw, stripped, cmd)
     judge_inline_lines(tool, inline_texts, cwd, session_id, role, transcript, agent, background, description,
                        payload, timeout_ms)
     if typed:
@@ -3459,7 +3481,7 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
 # `command-in-item`, `gh-login-switch`, `task-names-check`, `task-why-cited`, `owner-judge`, `question-form`, `question-departs`, `option-letter-keys`, `option-letters-frozen`). This check runs them only for a
 # write to this repo's waiting page. `option-labels-match-chat` runs after them (data_tool_label_hit): it
 # reads the transcript, and starts that read only for a write that carries options.
-from shared_names import COMMENTS_TOOL, DATA_TOOL  # noqa: E402  the one home of the tool name, shared with hooks/call_judge.py
+from shared_names import CLAUDE_ARTIFACTS_DB, COMMENTS_TOOL, DATA_TOOL  # noqa: E402  the one home of the tool name, shared with hooks/call_judge.py
 
 
 def data_tool_judge(tool_input, cwd="", session_id=None):
@@ -3820,6 +3842,8 @@ def judge(payload) -> None:
     tool_input = payload.get("tool_input", {}) or {}
     if not isinstance(tool_input, dict):
         return
+    if tool.startswith(CLAUDE_ARTIFACTS_DB):  # a claude-artifacts db_write is the ArtifactData write it stands for; no other tool pays the import (a guard copy with no lint/ cannot make it)
+        tool, tool_input = guard_core.transcript_module().as_artifact_data(tool, tool_input)
     # Read and Grep: no rule judges them, so the guard leaves at once and spends no git call.
     # worktree-home never judged them, the settings deny list owns the env files (Read and Edit of
     # `.env*` at any depth, `.env.example` carved out), and a frozen path stays readable.
@@ -3856,6 +3880,9 @@ def judge(payload) -> None:
             transcript = payload.get("transcript_path")
             note = COMPACTION_AUDIT_TRANSCRIPT + transcript if isinstance(transcript, str) and transcript else ""
             refuse(tool, "deny", "compaction-audit", COMPACTION_AUDIT_REASON % pending + note, pending)
+    # 0, handoff-plan-unread. A spawn that names a plan the handoff points at needs a read of the plan since the
+    # compaction. Not in never_lifted: the owner may mean the spawn.
+    guard_handoff.plan_unread_judge(payload, tool)
     # 0. Each agent stays inside its own worktree.
     home_hit = worktree_home_hit(payload, tool, tool_input, cwd)
     if home_hit:
@@ -3969,7 +3996,7 @@ def judge(payload) -> None:
     # An unread table or agent folder passes and logs one line. Opus is judged at 9d.
     # The owner's model hold (his judged word for a model, held_model) is read for a spawn call only, and replaces the row
     # of the roles it covers with his model as the ceiling (role_hold_verdict).
-    hold = held_model(payload) if tool in SPAWN_TOOLS or tool == "Workflow" else None
+    hold = held_model(payload) if tool in SPAWN_TOOLS or tool == WORKFLOW_TOOL else None
     role_reason, role_matched, role_unread = role_model_check(tool, tool_input, hold)
     if role_unread:
         record(tool, "noted", "agent-role-model-unread", role_matched)
@@ -3983,6 +4010,8 @@ def judge(payload) -> None:
         load_reason, load_matched = running_agent_hit(payload, tool)
     if not load_reason and not lint_start_hit_of(tool, tool_input):
         load_reason, load_matched = lane_session_hit(payload, tool)
+    if not load_reason:   # a heavy shell command at a busy CPU: any caller, foreground or background (cpu_shell_hit)
+        load_reason, load_matched = cpu_shell_hit(tool, tool_input)
     if load_reason:
         refuse(tool, "deny", "load-brake", load_reason, load_matched)
 
@@ -4110,6 +4139,8 @@ def judge(payload) -> None:
         if rule:
             question_form = _question_form_module()
         # One literal refuse() per rule: lint/rule_audit.py reads only string-literal rule ids.
+        if rule == "parked-line-id":
+            refuse(tool, "deny", "parked-line-id", question_form.PAGE_REASONS["parked-line-id"], matched)
         if rule == "port-question":
             refuse(tool, "deny", "port-question", question_form.PAGE_REASONS["port-question"], matched)
         if rule == "uniform-pick":
@@ -4144,6 +4175,10 @@ def judge(payload) -> None:
             refuse(tool, "deny", "item-field-rendered", question_form.PAGE_REASONS["item-field-rendered"], matched)
         if rule == "stops-named-in-holds":
             refuse(tool, "deny", "stops-named-in-holds", question_form.PAGE_REASONS["stops-named-in-holds"], matched)
+        if rule == "item-placed":
+            refuse(tool, "deny", "item-placed", question_form.n_lead(matched) + question_form.PAGE_REASONS["item-placed"], matched)
+        if rule == "item-home-step":
+            refuse(tool, "deny", "item-home-step", question_form.PAGE_REASONS["item-home-step"], matched)
         if rule == "question-checked-with-repo":
             refuse(tool, "deny", "question-checked-with-repo", question_form.PAGE_REASONS["question-checked-with-repo"], matched)
         if rule == "option-labels-match-chat":
