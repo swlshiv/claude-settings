@@ -1,0 +1,11 @@
+{
+  "id": "own-ci-wait-green-checkin-kept",
+  "at": "2026-12-08T00:37:09-06:00",
+  "title": "Desktop session waiting on CI: Auto-fix covers red CI, conflicts and comments, but one green check-in via create_trigger stays (owner option a, typed approved)",
+  "ruling": "Owner, 00:36 CST Dec 8, in the Coordinator's chat, option a, typed 'approved', relayed by the Coordinator. On a desktop session, after a ready call, with Auto-fix on, the Stop hook still demands one green check-in via create_trigger; Auto-fix covers red CI, conflicts and comments with no timer. This changes the owner's 2026-11-23 14:07 CST option a silence in decision ci-wait-reads-run-status. Measured by the Coordinator and not re-read by triage: Auto-fix did not wake the session on green in a draft run (23:08 CST Dec 7) nor on a plain PR comment (23:46 to 00:01 CST); send_later is absent on this desktop (probe 23:18 CST); gh event listen is 403 until the Event Streams wait list lets the account in (https://gh.io/event-streams-signup). Home of the build: draft PR 4534. It builds on own-ci-wait-autofix-default.",
+  "quote": "approved",
+  "source": "Owner, 00:36 CST Dec 8, typed 'approved' (option a) in the Coordinator's chat, relayed by the Coordinator local_072434c6-b316-4775-a642-90bebfd0e80a (message to triage, 00:36 CST).",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "ci-wait-autofix-remedy"
+}
