@@ -1138,8 +1138,8 @@ def _git_base(word):
 
 
 def _shown(lines):
-    """(shown lines, total): up to SHOWN_MAX of `lines`."""
-    return lines[:SHOWN_MAX], len(lines)
+    """(shown lines, total): up to PRIOR_HITS_MAX of `lines`, the most a --prior-work run prints; _print_prior cuts the whole."""
+    return lines[:PRIOR_HITS_MAX], len(lines)
 
 
 def _prior_pull_requests(words, repo):
@@ -1237,8 +1237,8 @@ def _split_in(argv):
 def main(argv):
     """bin/item-search [--prior-work] [--in <path>]... <words...>: print each hit, then always the last line `N hits in
     <stores> for <words>`. With --prior-work the run also reads every other source of prior work (prior_sources, and the
-    concept pages, the glossary and the child list as stores), prints `unknown: <source> (<why>)` for each source that could
-    not run, then `sources searched: N/N` before the last line; its N counts the hits of every source that ran, and its stores
+    concept pages, the glossary and the child list as stores), prints `sources searched: N/N` first, then `unknown: <source> (<why>)` for each source that could
+    not run, before the last line; its N counts the hits of every source that ran, and its stores
     line names each of them (decision shared-savings-every-surface, Read A).
     Each `--in` path (a file or a folder) is searched after the stores and named in the stores line, so a
     session with no stores file can name the file it needs. A path that does not exist prints `absent: <path>`, and a store
@@ -1296,9 +1296,9 @@ def main(argv):
 
 
 def _print_prior(words, repo, stores, covered, failed, shown, total):
-    """Print a --prior-work run: each `unreadable:` and `unknown:` line, `sources searched: N/N`, then up to PRIOR_HITS_MAX hit
-    lines and `... N more`, then the last line. The sources line comes before the hits so a reader that cuts a long output keeps
-    it and the last line."""
+    """Print a --prior-work run: `sources searched: N/N` first, then each `unreadable:` and `unknown:` line, then up to
+    PRIOR_HITS_MAX hit lines and `... N more`, then the last line. The sources line comes first so a reader that cuts a long
+    output from either end keeps it."""
     others = prior_sources(words, repo)
     gaps = [(s.label, "a file of it could not be read") for s in stores if s.path in {st.path for st, _ in failed}]
     gaps += [(o.label, o.why) for o in others if o.why]
@@ -1306,12 +1306,12 @@ def _print_prior(words, repo, stores, covered, failed, shown, total):
     for other in others:
         hits += other.hits
         total += other.total
+    count = len(stores) + len(others)
+    print("sources searched: %d/%d" % (count - len(gaps), count))
     for _, path in failed:
         print("unreadable: %s" % path)
     for label, why in gaps:
         print("unknown: %s (%s)" % (label, why))
-    count = len(stores) + len(others)
-    print("sources searched: %d/%d" % (count - len(gaps), count))
     for line in hits[:PRIOR_HITS_MAX]:
         print(line)
     if total > min(len(hits), PRIOR_HITS_MAX):
