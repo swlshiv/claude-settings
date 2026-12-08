@@ -1,1 +1,0 @@
-- margin-rows-name-no-chooser: PR 4326 fix check, F12. All 7 judge-margin rows in hooks/limits.json say the value is "set generously under that word" and cite the owner's question 109. None names who chose 30 or 90 seconds. PR 4326's body says the Sim Manager made the margins. The fix is in hooks/limits.json, which is not Markdown, so a builder takes it. Seen: 2026-12-05 x1

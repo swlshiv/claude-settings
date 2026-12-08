@@ -1,1 +1,0 @@
-- queue-test-edits-fail-windows: Skip, comment and pin edits in hooks/test_compile_queue_cpu.py cannot pass on Windows. The Darwin case at line 155 uses skipUnless, and the file has no skipIf. Seen: 2026-12-01 x1

@@ -1,1 +1,0 @@
-- term-gap-skips-holder-reap: `stop_holders` in hooks/test_guard.py sets HOLDERS_STOPPED before it ignores TERM. A TERM that lands between the two runs `_on_term`, whose `stop_holders` call returns at once, so the reap is skipped. A holder then lives until it ends by itself, up to 300 s for PY_SLEEP in hooks/test_guard_beat.py. Seen: 2026-11-28 x1
