@@ -1,0 +1,796 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waiting questions, three concepts</title>
+<style>
+/* House tokens: 4 px step, 8 px radius, colour by role, system font for chrome. */
+:root {
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px;
+  --space-6: 24px; --space-8: 32px; --space-10: 40px; --space-12: 48px;
+  --radius: 8px;
+  --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-read: ui-serif, "Iowan Old Style", "Charter", Georgia, serif;
+  --font-code: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --text-xs: 0.75rem; --text-s: 0.8125rem; --text-m: 0.875rem; --text-b: 1rem;
+  --text-read: 1.0625rem; --text-l: 1.25rem; --text-xl: 1.625rem;
+
+  --surface: #f4f6f5; --raised: #ffffff; --sunk: #e9edeb;
+  --text: #17211d; --muted: #56625c; --faint: #86918b; --line: #d3d9d6; --line-strong: #b4bdb8;
+  --accent: #1c5d86; --accent-text: #ffffff; --accent-soft: #dceaf3;
+  --stop: #b02a1f; --stop-soft: #f8e1de;
+  --due: #8a5600; --due-soft: #f6ead2;
+  --wait: #6b7771;
+  --flow: #1c7f5a; --flow-soft: #d9efe5;
+  --note: #7a4fb0; --note-bg: #f3ecfb;
+  --focus: #1c5d86;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --surface: #101513; --raised: #171d1a; --sunk: #0b0f0d;
+    --text: #e3e9e6; --muted: #a2aea8; --faint: #76827c; --line: #2a3330; --line-strong: #3e4945;
+    --accent: #7db8e0; --accent-text: #0b1a24; --accent-soft: #1b3344;
+    --stop: #ff8f84; --stop-soft: #3d1b18;
+    --due: #e8b860; --due-soft: #3a2c12;
+    --wait: #8f9a95;
+    --flow: #6fd3a8; --flow-soft: #15362a;
+    --note: #c4a2f0; --note-bg: #2a2138;
+    --focus: #7db8e0;
+  }
+}
+:root[data-theme="dark"] {
+  --surface: #101513; --raised: #171d1a; --sunk: #0b0f0d;
+  --text: #e3e9e6; --muted: #a2aea8; --faint: #76827c; --line: #2a3330; --line-strong: #3e4945;
+  --accent: #7db8e0; --accent-text: #0b1a24; --accent-soft: #1b3344;
+  --stop: #ff8f84; --stop-soft: #3d1b18;
+  --due: #e8b860; --due-soft: #3a2c12;
+  --wait: #8f9a95;
+  --flow: #6fd3a8; --flow-soft: #15362a;
+  --note: #c4a2f0; --note-bg: #2a2138;
+  --focus: #7db8e0;
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--surface); color: var(--text); font: 400 var(--text-b)/1.45 var(--font-ui); }
+button, input, textarea, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+h1, h2, h3, h4, p, ul, ol, dl, dd, figure, fieldset, pre { margin: 0; }
+ul, ol { padding: 0; }
+fieldset { border: 0; padding: 0; min-width: 0; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* Layout primitives */
+.stack { display: flex; flex-direction: column; gap: var(--gap, var(--space-3)); }
+.cluster { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap, var(--space-2)); }
+
+/* ---------- Mockup chrome (not product) ---------- */
+.sample { background: var(--note-bg); color: var(--text); border-bottom: 1px dashed var(--note); padding: var(--space-2) var(--space-4); font-size: var(--text-s); }
+.sample strong { color: var(--note); }
+.review { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-6); align-items: center; padding: var(--space-3) var(--space-4); border-bottom: 1px dashed var(--line-strong); font-size: var(--text-s); background: var(--sunk); }
+.review .grp { display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: center; }
+.review .grp > span { color: var(--muted); padding-inline-end: var(--space-1); }
+.seg { border: 1px solid var(--line-strong); background: var(--raised); border-radius: var(--radius); padding: var(--space-1) var(--space-2); min-height: 32px; }
+.seg[aria-pressed="true"] { background: var(--text); color: var(--surface); border-color: var(--text); }
+.ctab { display: inline-flex; align-items: center; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--raised); }
+.ctab[data-on="true"] { border-color: var(--text); box-shadow: inset 0 -2px 0 var(--text); }
+.ctab button { border: 0; background: none; padding: var(--space-1) var(--space-2); min-height: 32px; }
+.ctab .x { color: var(--muted); border-inline-start: 1px solid var(--line); }
+.hidden-list { color: var(--muted); }
+
+.stage { padding: var(--space-6) var(--space-4) var(--space-12); display: flex; justify-content: center; }
+.device { container: app / inline-size; width: 100%; max-width: 1440px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); position: relative; }
+.device[data-d="phone"] { width: 390px; min-height: 780px; border-radius: 24px; border-width: 1px; overflow: clip; }
+.devlabel { font-size: var(--text-xs); color: var(--muted); text-align: center; padding-block-end: var(--space-2); }
+.stagecol { display: flex; flex-direction: column; align-items: center; width: 100%; }
+
+/* "New:" marks, shown when the notes switch is on */
+body.marks [data-new] { outline: 1px dashed var(--note); outline-offset: 3px; position: relative; }
+body.marks [data-new]::after {
+  content: "New: " attr(data-new); position: absolute; inset-block-start: -1.1rem; inset-inline-end: 0;
+  font: 500 0.6875rem/1.4 var(--font-ui); color: var(--note); background: var(--note-bg);
+  border: 1px dashed var(--note); border-radius: 4px; padding: 0 var(--space-1); white-space: nowrap; z-index: 3; pointer-events: none;
+}
+
+/* ---------- Shared product parts ---------- */
+.app { display: flex; flex-direction: column; min-height: 100%; }
+.topbar { display: flex; align-items: center; gap: var(--space-4); padding: var(--space-4) var(--space-6); border-bottom: 1px solid var(--line); background: var(--raised); border-radius: var(--radius) var(--radius) 0 0; }
+.topbar h1 { font-size: var(--text-l); font-weight: 650; letter-spacing: -0.01em; }
+.topbar .sum { color: var(--muted); font-size: var(--text-m); }
+.topbar .end { margin-inline-start: auto; display: flex; align-items: center; gap: var(--space-3); }
+
+.btn { border: 1px solid var(--line-strong); background: var(--raised); border-radius: var(--radius); padding: var(--space-2) var(--space-3); min-height: 36px; font-size: var(--text-m); font-weight: 500; }
+.btn:hover { border-color: var(--text); }
+.btn.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
+.btn.primary:disabled { background: var(--sunk); color: var(--faint); border-color: var(--line); cursor: not-allowed; }
+.btn.quiet { border-color: transparent; background: transparent; color: var(--accent); padding-inline: var(--space-2); }
+.btn.quiet:hover { text-decoration: underline; }
+
+/* Urgency shapes. The word shows once per screen (ux-label-once); rows show the shape. */
+.mk { display: inline-block; width: 10px; height: 10px; flex: none; }
+.mk.stop { background: var(--stop); border-radius: 2px; }
+.mk.due { background: var(--due); transform: rotate(45deg) scale(0.85); border-radius: 1px; }
+.mk.wait { border: 2px solid var(--wait); border-radius: 50%; }
+.mk.chore { width: 12px; height: 12px; border: 2px solid currentColor; border-radius: 3px; background: none; }
+.mk.done { background: var(--flow); border-radius: 50%; }
+
+/* Question block: one home, used by every concept. Question above its answers. */
+.qb { display: flex; flex-direction: column; gap: var(--space-5); max-width: 46rem; }
+.qb-head { display: flex; flex-direction: column; gap: var(--space-2); }
+.qb-head h3 { font-size: var(--text-xl); line-height: 1.2; font-weight: 650; letter-spacing: -0.015em; text-wrap: balance; }
+.qb .problem { font-size: var(--text-l); line-height: 1.35; color: var(--text); }
+.qb .meta { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); font-size: var(--text-m); color: var(--muted); align-items: center; }
+.qb .meta .mi { display: inline-flex; align-items: center; gap: var(--space-2); }
+.qb .meta .stopline { color: var(--stop); font-weight: 600; }
+.qb .meta .dueline { color: var(--due); font-weight: 600; }
+.bg { display: flex; flex-direction: column; gap: var(--space-2); }
+.prose { font: 400 var(--text-read)/1.62 var(--font-read); display: flex; flex-direction: column; gap: var(--space-3); max-width: 66ch; }
+.prose ul { padding-inline-start: 1.25rem; display: flex; flex-direction: column; gap: var(--space-1); }
+.prose pre { font: 400 var(--text-m)/1.5 var(--font-code); background: var(--sunk); border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space-3); overflow-x: auto; white-space: pre; }
+.prose.clamp { max-height: 9.8em; overflow: hidden; -webkit-mask-image: linear-gradient(#000 60%, transparent); mask-image: linear-gradient(#000 60%, transparent); }
+.facts { display: flex; flex-direction: column; gap: var(--space-2); font-size: var(--text-m); }
+.facts h4, .opts legend, .thread h4 { font-size: var(--text-m); font-weight: 650; color: var(--muted); }
+.facts ul { list-style: none; display: flex; flex-direction: column; gap: var(--space-1); }
+.facts li { display: flex; gap: var(--space-2); }
+.facts li::before { content: ""; flex: none; width: 4px; height: 4px; border-radius: 50%; background: var(--muted); margin-block-start: 0.6em; }
+.thread { display: flex; flex-direction: column; gap: var(--space-2); font-size: var(--text-m); }
+.msg { border-inline-start: 3px solid var(--line-strong); padding: var(--space-1) var(--space-3); display: flex; flex-direction: column; gap: var(--space-1); }
+.msg.me { border-color: var(--accent); }
+.msg b { font-weight: 600; }
+.msg span { color: var(--muted); font-size: var(--text-xs); }
+
+.opts { display: flex; flex-direction: column; gap: var(--space-2); }
+.opts legend { padding-block-end: var(--space-2); }
+.optlist { display: flex; flex-direction: column; gap: var(--space-2); }
+.opt { display: grid; grid-template-columns: 20px 1fr; gap: var(--space-1) var(--space-3); padding: var(--space-3) var(--space-4); border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); cursor: pointer; }
+.opt:hover { border-color: var(--line-strong); }
+.opt input { margin: 3px 0 0; accent-color: var(--accent); width: 18px; height: 18px; }
+.opt.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--accent-soft); }
+.opt .oname { font-weight: 650; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.opt .obody { grid-column: 2; display: flex; flex-direction: column; gap: var(--space-2); font-size: var(--text-m); }
+.opt .gl { display: grid; grid-template-columns: 1rem 1fr; gap: var(--space-1) var(--space-2); }
+.opt .gl dt { font-weight: 700; text-align: center; }
+.opt .gl dt.g { color: var(--flow); }
+.opt .gl dt.l { color: var(--stop); }
+.rec { font-size: var(--text-xs); font-weight: 600; color: var(--flow); border: 1px solid var(--flow); border-radius: 999px; padding: 0 var(--space-2); }
+.recwhy { color: var(--muted); font-style: italic; }
+.star { color: var(--flow); }
+.opt .pic { width: 100%; max-width: 16rem; aspect-ratio: 16 / 10; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); }
+.opt.none .obody { color: var(--muted); }
+.notefield { display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--text-m); color: var(--muted); }
+.notefield textarea { min-height: 4.5rem; resize: vertical; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--raised); padding: var(--space-2) var(--space-3); color: var(--text); font-size: var(--text-m); }
+.qb-foot { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.qb-foot .said { font-size: var(--text-s); color: var(--flow); }
+
+/* Chore */
+.chore-b ol { padding-inline-start: 1.25rem; display: flex; flex-direction: column; gap: var(--space-2); font-size: var(--text-b); }
+.cmd { display: flex; align-items: stretch; border: 1px solid var(--line-strong); border-radius: var(--radius); overflow: hidden; background: var(--sunk); }
+.cmd code { flex: 1; font: 400 var(--text-m)/1.4 var(--font-code); padding: var(--space-2) var(--space-3); overflow-x: auto; white-space: nowrap; }
+.cmd button { border: 0; border-inline-start: 1px solid var(--line-strong); background: var(--raised); padding: 0 var(--space-3); font-size: var(--text-s); font-weight: 600; min-width: 5.5rem; }
+.links { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); font-size: var(--text-m); }
+.links a { color: var(--accent); }
+
+/* States shared by concepts */
+.state { display: flex; flex-direction: column; gap: var(--space-3); align-items: flex-start; padding: var(--space-12) var(--space-6); max-width: 40rem; }
+.state p { font-size: var(--text-b); }
+.state details { font-size: var(--text-s); color: var(--muted); }
+.state details pre { font: var(--text-xs)/1.5 var(--font-code); white-space: pre-wrap; padding-block-start: var(--space-2); }
+.skel { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-4) var(--space-6); }
+.skel i { display: block; height: 36px; border-radius: 6px; background: linear-gradient(90deg, var(--sunk), var(--line), var(--sunk)); background-size: 200% 100%; animation: sh 1.4s linear infinite; }
+@keyframes sh { to { background-position: -200% 0; } }
+
+/* Send tray: sticky to the bottom of the screen in every concept */
+.tray { position: sticky; bottom: 0; z-index: 4; display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-6); background: var(--raised); border-top: 1px solid var(--line-strong); border-radius: 0 0 var(--radius) var(--radius); }
+.tray .picks { display: flex; gap: var(--space-2); flex: 1; overflow-x: auto; min-width: 0; scrollbar-width: thin; }
+.pchip { display: inline-flex; align-items: center; gap: var(--space-1); flex: none; border: 1px solid var(--accent); background: var(--accent-soft); border-radius: 999px; padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3); font-size: var(--text-s); max-width: 22rem; }
+.pchip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pchip button { border: 0; background: none; width: 24px; height: 24px; border-radius: 50%; color: var(--muted); }
+.tray .none-yet { color: var(--muted); font-size: var(--text-m); }
+.sendwrap { display: flex; align-items: center; gap: var(--space-3); flex: none; }
+.sent-note { font-size: var(--text-m); color: var(--flow); font-weight: 600; }
+
+/* Phone frame: bottom tab bar under the tray */
+.tabbar { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border-top: 1px solid var(--line); background: var(--raised); }
+.tabbar button { border: 0; background: none; padding: var(--space-2) var(--space-1) var(--space-3); min-height: 52px; font-size: var(--text-xs); color: var(--muted); display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.tabbar button b { font-size: var(--text-b); font-weight: 650; color: var(--text); }
+.tabbar button[aria-current="page"] { color: var(--accent); box-shadow: inset 0 2px 0 var(--accent); }
+.tabbar button[aria-current="page"] b { color: var(--accent); }
+.foot { position: sticky; bottom: 0; z-index: 4; display: flex; flex-direction: column; }
+.foot .tray { position: static; border-radius: 0; padding: var(--space-2) var(--space-4); }
+
+/* ---------- Concept: Sheet ---------- */
+.sheet { display: flex; flex-direction: column; }
+.sec { display: flex; flex-direction: column; }
+.sec-h { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-4) var(--space-6) var(--space-2); font-size: var(--text-s); font-weight: 650; color: var(--muted); position: sticky; top: 0; background: var(--surface); z-index: 2; }
+.sec-h .n { font-weight: 500; color: var(--faint); }
+.sec-h .mk { margin-inline-end: 2px; }
+.rows { display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+.row { display: grid; grid-template-columns: 16px minmax(0, 1fr) 12.5rem 27rem 3rem; gap: var(--space-3); align-items: center; padding: 0 var(--space-6); min-height: 38px; border-bottom: 1px solid var(--line); background: var(--raised); font-size: var(--text-m); }
+.row:hover { background: color-mix(in srgb, var(--raised) 85%, var(--accent-soft)); }
+.row.cur { box-shadow: inset 3px 0 0 var(--accent); }
+.row.ready { background: color-mix(in srgb, var(--raised) 70%, var(--accent-soft)); }
+.row .tt { display: flex; gap: var(--space-3); min-width: 0; align-items: baseline; border: 0; background: none; padding: var(--space-2) 0; text-align: start; }
+.row .tt b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; max-width: 70%; }
+.row .tt span { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1 1 0; min-width: 4rem; }
+.row .st { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--text-s); }
+.row .st.blk { color: var(--stop); }
+.row .st.dl { color: var(--due); }
+.row .qp { display: flex; gap: var(--space-1); min-width: 0; }
+.qchip { flex: 0 1 auto; min-width: 0; max-width: 11rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border: 1px solid var(--line); background: var(--surface); border-radius: 6px; padding: 2px var(--space-2); font-size: var(--text-s); min-height: 26px; }
+.qchip.r { border-color: color-mix(in srgb, var(--flow) 55%, var(--line)); }
+.qchip.r::before { content: "\2605  "; color: var(--flow); font-size: 0.7rem; }
+.qchip[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.qchip[aria-pressed="true"]::before { color: inherit; }
+.row .age { color: var(--faint); font-size: var(--text-s); text-align: end; }
+.row-x { background: var(--raised); border-bottom: 1px solid var(--line); padding: var(--space-6) var(--space-6) var(--space-8) calc(var(--space-6) + 16px + var(--space-3)); box-shadow: inset 3px 0 0 var(--accent); }
+.keys { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); padding: var(--space-4) var(--space-6); font-size: var(--text-s); color: var(--muted); }
+.keys kbd { font: 600 var(--text-xs) var(--font-code); border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: 4px; padding: 0 var(--space-1); background: var(--raised); }
+.ans .row { background: transparent; }
+.ans .row .tt b { font-weight: 500; color: var(--muted); }
+.ans-pick { font-size: var(--text-s); display: flex; gap: var(--space-2); align-items: center; min-width: 0; }
+.ans-pick span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- Concept: Gates ---------- */
+.gates { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-4) var(--space-6) var(--space-6); }
+.g-intro { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-6); align-items: baseline; padding-block-end: var(--space-2); font-size: var(--text-m); color: var(--muted); }
+.g-intro b { color: var(--text); font-size: var(--text-b); }
+.tracks { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); overflow: hidden; }
+.track { display: grid; grid-template-columns: 13rem minmax(0, 1fr); align-items: center; gap: var(--space-4); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line); }
+.track:last-child { border-bottom: 0; }
+.tname { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tname b { font-weight: 650; font-size: var(--text-b); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tname span { font-size: var(--text-s); color: var(--muted); }
+.rail { position: relative; display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.rail::before { content: ""; position: absolute; inset-inline: 0; top: 50%; height: 2px; background: var(--line-strong); z-index: 0; }
+.rail.flowing::before { background: linear-gradient(90deg, var(--flow) var(--flowto, 0%), var(--line-strong) var(--flowto, 0%)); }
+.gate { position: relative; z-index: 1; display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto; column-gap: var(--space-2); align-items: center; text-align: start; max-width: 15rem; min-width: 9rem; padding: var(--space-2) var(--space-3); border: 2px solid var(--stop); border-radius: var(--radius); background: var(--raised); font-size: var(--text-s); }
+.gate.d { border-color: var(--due); }
+.gate.w { border-color: var(--line-strong); }
+.gate .mk { grid-row: span 2; }
+.gate b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gate small { color: var(--muted); font-size: var(--text-xs); }
+.gate.open { border-style: dashed; border-color: var(--flow); background: var(--flow-soft); }
+.gate.open .mk { background: var(--flow); border-color: var(--flow); transform: none; border-radius: 50%; }
+.gate[aria-expanded="true"] { box-shadow: 0 0 0 3px var(--accent-soft), 0 0 0 4px var(--accent); }
+.pieces { position: relative; z-index: 1; display: flex; align-items: center; gap: var(--space-2); background: var(--raised); padding-inline: var(--space-2); margin-inline-start: auto; min-width: 0; font-size: var(--text-s); color: var(--muted); }
+.pieces .sq { display: flex; gap: 3px; flex: none; }
+.pieces .sq i { width: 10px; height: 14px; border-radius: 2px; background: var(--text); opacity: 0.75; }
+.pieces.go .sq i { background: var(--flow); opacity: 1; }
+.pieces span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 18rem; }
+.g-open { grid-column: 1 / -1; padding: var(--space-5) 0 var(--space-3) calc(13rem + var(--space-4)); }
+.pool { display: flex; flex-direction: column; gap: var(--space-2); }
+.pool-h { font-size: var(--text-s); font-weight: 650; color: var(--muted); display: flex; gap: var(--space-2); align-items: center; padding-block-start: var(--space-4); }
+.pool-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr)); gap: var(--space-2); }
+.pool-grid .gate { max-width: none; border-width: 1px; }
+.pool-open { grid-column: 1 / -1; background: var(--raised); border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space-5); }
+.g-ans { display: flex; flex-direction: column; gap: var(--space-2); padding-block-start: var(--space-4); }
+.g-ans summary { font-size: var(--text-s); font-weight: 650; color: var(--muted); cursor: pointer; }
+
+/* ---------- Concept: Sitting ---------- */
+.sit { display: flex; flex-direction: column; gap: var(--space-6); padding: var(--space-6); }
+.budget { display: flex; flex-direction: column; gap: var(--space-3); }
+.budget h2 { font-size: var(--text-xl); font-weight: 650; letter-spacing: -0.015em; }
+.budget .b-opts { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.bopt { border: 1px solid var(--line-strong); background: var(--raised); border-radius: var(--radius); padding: var(--space-3) var(--space-4); min-width: 8rem; text-align: start; display: flex; flex-direction: column; gap: 2px; }
+.bopt b { font-size: var(--text-l); font-weight: 650; }
+.bopt span { font-size: var(--text-s); color: var(--muted); }
+.bopt[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--accent-soft); }
+.queue { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); overflow: hidden; }
+.qrow { display: grid; grid-template-columns: 16px minmax(0, 1fr) 16rem 4rem; gap: var(--space-3); align-items: center; min-height: 36px; padding: 0 var(--space-4); border-bottom: 1px solid var(--line); font-size: var(--text-m); }
+.qrow b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qrow .tbar { height: 8px; border-radius: 4px; background: var(--accent); opacity: 0.85; }
+.qrow .tm { color: var(--muted); font-size: var(--text-s); text-align: end; font-variant-numeric: tabular-nums; }
+.qrow.out { opacity: 0.45; }
+.qrow.out .tbar { background: var(--line-strong); }
+.cut { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-1) var(--space-4); font-size: var(--text-s); font-weight: 600; color: var(--accent); background: var(--accent-soft); border-bottom: 1px solid var(--line); }
+.cut::before, .cut::after { content: ""; flex: 1; border-top: 2px dashed var(--accent); }
+.sit-go { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+.strip { display: flex; gap: 2px; height: 10px; border-radius: 5px; overflow: hidden; }
+.strip i { background: var(--line); }
+.strip i.done { background: var(--accent); }
+.strip i.now { background: var(--text); }
+.reader { display: flex; flex-direction: column; gap: var(--space-4); align-items: center; padding: var(--space-6) var(--space-6) var(--space-8); }
+.reader > * { width: 100%; max-width: 46rem; }
+.rd-top { display: flex; flex-direction: column; gap: var(--space-2); }
+.rd-top .where { display: flex; justify-content: space-between; font-size: var(--text-s); color: var(--muted); }
+.rd-nav { display: flex; gap: var(--space-2); align-items: center; }
+.rd-nav .next { margin-inline-start: auto; }
+.review-list { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); overflow: hidden; }
+.rv { display: grid; grid-template-columns: 16px minmax(0, 1fr) minmax(0, 16rem) auto; gap: var(--space-3); align-items: center; padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--line); font-size: var(--text-m); min-height: 44px; }
+.rv .pk { font-weight: 600; color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rv .skip { color: var(--muted); font-style: italic; }
+.left { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-5); border: 1px solid var(--flow); background: var(--flow-soft); border-radius: var(--radius); }
+
+/* ---------- Phone: each concept reads its box ---------- */
+@container app (max-width: 600px) {
+  .topbar { padding: var(--space-3) var(--space-4); border-radius: 0; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
+  .topbar .end { display: none; }
+  .sec-h { padding: var(--space-3) var(--space-4) var(--space-2); }
+  .row { grid-template-columns: 14px minmax(0, 1fr) auto; grid-template-rows: auto auto; padding: var(--space-2) var(--space-4); gap: 2px var(--space-3); min-height: 56px; align-items: start; }
+  .row .mk { margin-block-start: 6px; grid-row: span 2; }
+  .row .tt { padding: 0; flex-direction: column; gap: 2px; }
+  .row .tt b { max-width: 100%; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .row .tt span { display: none; }
+  .row .st { grid-column: 2; grid-row: 2; }
+  .row .qp { display: none; }
+  .row .age { grid-column: 3; grid-row: 1; }
+  .row .ans-pick { grid-column: 2; }
+  .keys { display: none; }
+  .row-x { padding: var(--space-4); }
+  .qb-head h3 { font-size: var(--text-l); }
+  .qb .problem { font-size: var(--text-b); }
+  .prose { font-size: var(--text-b); }
+  .opt { padding: var(--space-3); }
+  .push { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-3) var(--space-4) var(--space-6); }
+  .back { align-self: flex-start; }
+  .gates { padding: var(--space-3) var(--space-4) var(--space-6); }
+  .track { grid-template-columns: 1fr; gap: var(--space-2); padding: var(--space-3); }
+  .rail { flex-direction: column; align-items: stretch; gap: var(--space-2); }
+  .rail::before { inset-inline: auto; left: 10px; top: 0; bottom: 0; width: 2px; height: auto; }
+  .rail.flowing::before { background: var(--flow); }
+  .gate { max-width: none; min-height: 48px; margin-inline-start: 0; }
+  .pieces { margin-inline-start: 0; padding: var(--space-1) 0; background: none; }
+  .pieces span { max-width: 100%; white-space: normal; }
+  .g-open { padding: var(--space-3) 0; }
+  .sit { padding: var(--space-4); gap: var(--space-4); }
+  .bopt { min-width: 0; flex: 1 1 40%; }
+  .qrow { grid-template-columns: 14px minmax(0, 1fr) 4.5rem 3rem; padding: var(--space-1) var(--space-3); }
+  .reader { padding: var(--space-4); }
+  .rv { grid-template-columns: 14px minmax(0, 1fr) auto; }
+  .rv .pk { grid-column: 2; grid-row: 2; }
+  .rv button { grid-column: 3; grid-row: 1 / span 2; }
+  .tray .picks { display: none; }
+  .tray { justify-content: space-between; }
+  .sendwrap { flex: 1; justify-content: space-between; }
+  .sendwrap .btn.primary { min-height: 44px; padding-inline: var(--space-6); }
+}
+</style>
+</head>
+<body class="marks">
+<div class="sample" role="note"><strong>Sample.</strong> No figure, name, stream or question on this page is real. Designer kind: blind. Designer: waiting-card-r2-blind-1. Three concepts: Sheet, Gates (the bold one) and Sitting.</div>
+
+<div class="review" aria-label="Mockup controls (not part of the product)">
+  <div class="grp" id="concepts"><span>Concept</span></div>
+  <div class="grp" id="states"><span>State</span></div>
+  <div class="grp" id="devices"><span>Device</span></div>
+  <div class="grp" id="themes"><span>Theme</span></div>
+  <div class="grp"><span>Marks</span><button class="seg" id="marks" aria-pressed="true">New: labels</button></div>
+  <div class="grp hidden-list" id="hiddenlist"></div>
+</div>
+
+<div class="stage"><div class="stagecol">
+  <div class="devlabel" id="devlabel"></div>
+  <div class="device" id="device"></div>
+</div></div>
+
+<script>
+"use strict";
+/* ---------------- Sample data (not real) ---------------- */
+const OPEN = [
+  { id: "carts", kind: "q", urg: "stop", age: "2h", min: 3,
+    title: "Keep old saved carts after the checkout move?",
+    problem: "Saved carts with no account cannot move to the new store as they are.",
+    stream: "Checkout rewrite", pieces: ["cart move", "sale reminder", "old store shutdown"],
+    bg: `<p>The checkout rewrite moves carts from the old store to the new one. The old store holds about 41,200 saved carts. Most were last opened more than a year ago.</p>
+<p>The new store keys a cart by account, not by browser. A cart saved from a signed-out browser has no account, so it cannot move as it is. About a third of the saved carts are like that.</p>
+<ul><li>Carts with an account: about 27,000</li><li>Carts with no account: about 14,000</li><li>Carts opened in the last 30 days: about 2,100</li></ul>
+<p>Support says people do write in when a cart disappears, mostly in the week of a sale. The spring sale reminder reads saved carts to pick who gets the email.</p>
+<pre>cart-move --from old-store --to new-store \\
+  --only-with-account --dry-run
+# 27,118 carts would move, 14,086 skipped</pre>
+<p>The move runs once. A cart that is dropped now cannot come back later.</p>`,
+    facts: ["The move runs once and cannot be undone.", "About 14,000 saved carts have no account."],
+    options: [
+      { k: "carry", name: "Carry them over", what: "Move every cart. A cart with no account gets a temporary holder until someone signs in.", gain: "Nobody loses a cart.", loss: "About 14,000 holder records to clean up by hand later." },
+      { k: "drop", name: "Drop the old ones", what: "Move only carts with an account. Drop the rest.", gain: "The move is simple and ends this week.", loss: "About 14,000 carts are gone for good." },
+      { k: "thirty", name: "Carry for 30 days", what: "Move every cart, then drop any cart with no account that nobody opens within 30 days.", gain: "Carts in use survive, and the clean-up runs by itself.", loss: "Two more days of work on the move." }
+    ], rec: "thirty", why: "It keeps the carts people still use and removes the rest with no clean-up by hand." },
+  { id: "search", kind: "q", urg: "stop", age: "5h", min: 2,
+    title: "Which result wins when two search matches tie?",
+    problem: "Two results with the same score show in a random order, and people notice.",
+    stream: "Search index", pieces: ["ranking change", "index rebuild"],
+    bg: `<p>The new index scores each result from 0 to 100. On short queries such as "invoice" many results score the same, and the order between them changes on each search.</p>
+<p>Three ways to break a tie have been tried on last month's queries:</p>
+<ul><li>Exact title match first: the top result changed on 9% of queries.</li><li>Most opened first: the top result changed on 14% of queries.</li><li>Newest first: the top result changed on 22% of queries.</li></ul>
+<p>The index rebuild waits for this, because the tie-break is stored in the index.</p>`,
+    facts: ["The tie-break is stored in the index, so a change later needs a rebuild."],
+    options: [
+      { k: "exact", name: "Exact title first", what: "A result whose title matches the query exactly goes first.", gain: "Smallest change from today's order.", loss: "Old pages with short titles can float up." },
+      { k: "opened", name: "Most opened first", what: "The result opened most in the last 90 days goes first.", gain: "Popular pages are one click away.", loss: "New pages take weeks to rise." },
+      { k: "newest", name: "Newest first", what: "The most recently changed result goes first.", gain: "Fresh pages show at once.", loss: "The order changes the most." }
+    ], rec: "exact", why: "It changes the fewest top results and needs no usage data." },
+  { id: "photos", kind: "q", urg: "stop", age: "1d", min: 2, pics: true,
+    title: "Which empty screen for the photo library?",
+    problem: "A new person with no photos sees a blank screen with no way on.",
+    stream: "Photo sync", pieces: ["first-run screen"],
+    bg: `<p>On first run the library is empty until the first sync ends, which can take several minutes on a large phone. Today the screen is blank in that time.</p>
+<p>Each option below was drawn on the same phone size. All three keep the Add button in the same place.</p>`,
+    facts: ["The first sync can take up to 6 minutes."],
+    options: [
+      { k: "plain", name: "One sentence", what: "A single sentence: photos show here once they sync, with an Add button under it.", gain: "Quiet and quick to build.", loss: "Gives no sense of what the library will look like.", pic: "plain" },
+      { k: "grid", name: "Sentence and faded grid", what: "The sentence over a faded grid of empty tiles in the size photos will take.", gain: "Shows the shape of what is coming.", loss: "Can read as photos that failed to load.", pic: "grid" },
+      { k: "arrow", name: "Sentence and a pointer", what: "The sentence with a pointer to the Add button.", gain: "The way on is plain.", loss: "The pointer must move if the button ever moves.", pic: "arrow" }
+    ], rec: "plain", why: "The sync usually ends in under a minute, so the screen should stay quiet." },
+  { id: "paykey", kind: "chore", urg: "stop", age: "3h", min: 4,
+    title: "Add the payment test key to the staging build settings",
+    stream: "Checkout rewrite", pieces: ["staging payments"],
+    steps: ["Open the payment dashboard and copy the test key (it starts with “test”).", "Open the staging build settings and paste it into “Payment test key”.", "Run the command below. It prints one line that says the key works."],
+    cmd: "checkout-ci verify-settings --env staging",
+    links: ["Payment dashboard", "Staging build settings"] },
+  { id: "price", kind: "q", urg: "due", due: "today 17:00", age: "4h", min: 2,
+    title: "Send the price-change email today or on Monday?",
+    problem: "The notice must reach people 30 days before the new price, and today is the last day for the 1 March date.",
+    stream: "Billing", pieces: ["price change notice"],
+    bg: `<p>The new price starts on 1 March. The law in two of our markets asks for 30 days of notice. If the email goes on Monday, the new price must start on 4 March instead.</p>
+<p>The email is written and checked. Support has asked for Monday so they can staff up first.</p>`,
+    facts: ["30 days of notice is required in two markets.", "Support asked for Monday."],
+    options: [
+      { k: "today", name: "Send today", what: "Send at 16:00 today. The new price starts on 1 March.", gain: "The price date holds.", loss: "Support gets replies over the weekend with fewer people." },
+      { k: "monday", name: "Send Monday", what: "Send on Monday at 09:00. The new price starts on 4 March.", gain: "Support is ready.", loss: "Three days of revenue at the old price." }
+    ], rec: "today", why: "The date is in the signed plan, and support can take the weekend with two people." },
+  { id: "export", kind: "q", urg: "due", due: "Friday", age: "2d", min: 2,
+    title: "Retire the old export format?",
+    problem: "Two formats cost a day of upkeep each month, and two customers still use the old one.",
+    stream: "Data export", pieces: ["export clean-up", "docs update"],
+    bg: `<p>The new export format has been out for four months. All but two customers moved on their own.</p>
+<p>Keeping both formats means every change to the export is made twice.</p>`,
+    facts: ["Two customers still use the old format.", "Each format change is made twice today."],
+    thread: [{ me: true, who: "You", when: "Tue", text: "What do the two customers on the old format say?" }, { who: "Data export stream", when: "Wed", text: "Both said they can switch within two weeks. One asked for a written notice first." }],
+    options: [
+      { k: "now", name: "Retire now", what: "Turn the old format off on Friday and send both customers a notice today.", gain: "Upkeep stops this month.", loss: "One customer gets less than the two weeks they asked for." },
+      { k: "later", name: "Retire after the next release", what: "Send the written notice now; turn the old format off in three weeks.", gain: "Both customers have time.", loss: "One more release with two formats." },
+      { k: "keep", name: "Keep both", what: "Leave both formats on.", gain: "No customer is touched.", loss: "A day of upkeep each month goes on." }
+    ], rec: "later", why: "Both customers asked for two weeks, and three weeks covers it with room." },
+  { id: "rename", kind: "q", urg: "wait", age: "3d", min: 1,
+    title: "Rename the “Workspace” menu to “Team”?",
+    problem: "People search help for “team” far more than for “workspace”.",
+    bg: `<p>Help searches for “team settings” outnumber “workspace settings” about four to one.</p>`,
+    facts: ["The word shows on 14 screens and in 30 help pages."],
+    options: [
+      { k: "team", name: "Rename to Team", what: "Change the word everywhere in one release.", gain: "Matches the word people use.", loss: "30 help pages to update." },
+      { k: "keep", name: "Keep Workspace", what: "Leave it as is.", gain: "No work.", loss: "The search gap stays." }
+    ], rec: "team", why: "The help pages are already due for a pass." },
+  { id: "digest", kind: "q", urg: "wait", age: "4d", min: 1,
+    title: "Turn the weekly digest on by default for new people?",
+    problem: "Most people who turn it on keep it, but few find the switch.",
+    bg: `<p>Of the people who turned the digest on, 81% still have it on after two months.</p>`,
+    facts: ["About 6% of people find the switch today."],
+    options: [
+      { k: "on", name: "On by default", what: "New people get the digest; one click turns it off.", gain: "More people see it.", loss: "Some will mark it as spam." },
+      { k: "off", name: "Off by default", what: "Leave it off; add a hint on the home screen.", gain: "Nobody gets mail they did not ask for.", loss: "Few will find it." }
+    ], rec: "off", why: "Mail people did not ask for hurts every other email we send." },
+  { id: "notes", kind: "q", urg: "wait", age: "6d", min: 1,
+    title: "Split the release notes by platform?",
+    problem: "Phone readers scroll past desktop changes to find theirs.",
+    bg: `<p>Each release note now lists web, desktop and phone changes in one page.</p>`,
+    facts: ["Phone readers are 60% of release-note visits."],
+    options: [
+      { k: "split", name: "One page per platform", what: "Three pages, linked from one index.", gain: "Each reader sees only theirs.", loss: "Three pages to write each release." },
+      { k: "one", name: "One page with jump links", what: "Keep one page; add links to each platform's part.", gain: "One page to write.", loss: "Still a long page on a phone." }
+    ], rec: "one", why: "Jump links solve most of it for a tenth of the work." },
+  { id: "listing", kind: "chore", urg: "wait", age: "5d", min: 3,
+    title: "Approve the new app store listing text",
+    steps: ["Read the draft listing, about 180 words.", "Press Approve in the draft, or leave a comment on the line you would change."],
+    links: ["Store listing draft"] }
+];
+const ANSWERED = [
+  { id: "icons", urg: "wait", title: "Use the new icon set in settings?", pick: "Use the new set", when: "Mon" },
+  { id: "limit", urg: "stop", title: "Keep the free plan at 3 projects?", pick: "Keep 3", when: "Mon" },
+  { id: "crash", urg: "due", title: "Turn on crash reports for the beta?", pick: "Turn on", when: "Sun" }
+];
+const FILL = [
+  ["Allow two-step sign-in by text message?", "stop", "Sign-in", 2], ["Show prices with tax on the plans page?", "due", "Billing", 1],
+  ["Keep the old dashboard for one more month?", "wait"], ["Which date format for the export file?", "stop", "Data export", 1],
+  ["Move the help button to the top bar?", "wait"], ["Cap uploads at 2 GB or 5 GB?", "stop", "Photo sync", 2],
+  ["Email a receipt for free orders?", "wait"], ["Hide archived projects from search?", "wait"],
+  ["Retry failed syncs every 5 or 15 minutes?", "stop", "Photo sync", 1], ["Ship dark mode to all, or beta first?", "due", "Release train", 2],
+  ["Keep the referral credit at 10?", "wait"], ["Which three languages come next?", "wait"],
+  ["Let guests comment without an account?", "stop", "Comments", 2], ["Freeze the release on Thursday or Friday?", "due", "Release train", 1],
+  ["Rotate the staging database password", "stop", "Sign-in", 1, true], ["Drop support for the 2019 phone models?", "wait"],
+  ["Round totals to the cent or the unit?", "stop", "Billing", 1], ["Run the welcome tour on second visit too?", "wait"],
+  ["Confirm the new support hours in the help centre", "wait", null, 0, true], ["Limit search history to 30 days?", "wait"]
+];
+function busyItems() {
+  return OPEN.concat(FILL.map(([t, u, s, n, chore], i) => {
+    const base = { id: "f" + i, urg: u, age: (i % 5 + 1) + "d", min: 1 + (i % 3), title: t, stream: s || undefined, pieces: s ? Array.from({ length: n }, (_, j) => "piece " + (j + 1)) : undefined };
+    if (u === "due") base.due = ["Thursday", "today 18:00", "Friday"][i % 3];
+    if (chore) return Object.assign(base, { kind: "chore", steps: ["Open the settings page.", "Make the change.", "Press Save."], links: ["Settings page"] });
+    return Object.assign(base, { kind: "q", problem: "A short sample problem sentence for this question.", bg: "<p>Sample background text for a filler row in the busy-day state.</p>", facts: ["A sample fact."],
+      options: [{ k: "yes", name: "Yes, as planned", what: "Do it.", gain: "Sample gain.", loss: "Sample loss." }, { k: "no", name: "Not now", what: "Leave it.", gain: "Sample gain.", loss: "Sample loss." }], rec: "yes", why: "Sample reason." });
+  }));
+}
+
+/* ---------------- View state, kept in the URL hash ---------------- */
+const CONCEPTS = [["sheet", "Sheet"], ["gates", "Gates"], ["sitting", "Sitting"]];
+const STATES = [["normal", "Normal day, 10"], ["busy", "Busy day, 30"], ["sent", "After send"], ["loading", "Loading"], ["error", "Failed read"], ["empty", "Nothing open"]];
+const DEVICES = [["desktop", "Desktop"], ["phone", "Phone 390"]];
+const THEMES = [["auto", "Auto"], ["light", "Light"], ["dark", "Dark"]];
+const V = { c: "sheet", s: "normal", d: "desktop", t: "auto", q: "", v: "", tab: "", h: "", m: "1" };
+const UI = { picks: {}, notes: {}, done: {}, sentNow: 0, budget: 15, readAll: {}, copied: "", changed: {} };
+
+function readHash() {
+  const p = new URLSearchParams(location.hash.slice(1));
+  for (const k of Object.keys(V)) if (p.has(k)) V[k] = p.get(k);
+  if (!p.has("d") && window.innerWidth < 640) V.d = "phone";
+}
+function writeHash() {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(V)) if (v && !(k === "m" && v === "1") && !(k === "t" && v === "auto") && !(k === "d" && v === "desktop") && !(k === "s" && v === "normal")) p.set(k, v);
+  history.replaceState(null, "", "#" + p.toString());
+}
+function set(patch) { Object.assign(V, patch); writeHash(); render(); }
+
+/* Preset picks so the tray and the after-send state show real content. */
+function presetPicks() {
+  UI.picks = {}; UI.sentNow = 0;
+  if (V.s === "normal" || V.s === "busy") { UI.picks.search = "exact"; UI.picks.price = "today"; }
+}
+function itemsNow() {
+  if (V.s === "busy") return busyItems();
+  if (V.s === "sent") return OPEN.filter(i => !["carts", "search", "price"].includes(i.id));
+  return OPEN;
+}
+function answeredNow() {
+  if (V.s === "sent") return [
+    { id: "carts", urg: "stop", title: OPEN[0].title, pick: "Carry for 30 days", when: "14:31", fresh: true },
+    { id: "search", urg: "stop", title: OPEN[1].title, pick: "Exact title first", when: "14:31", fresh: true },
+    { id: "price", urg: "due", title: OPEN[4].title, pick: "Send today", when: "14:31", fresh: true }].concat(ANSWERED);
+  return ANSWERED;
+}
+
+/* ---------------- Shared parts ---------------- */
+const URG = { stop: "Stops work", due: "Has a deadline", wait: "Can wait" };
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const mk = (u, kind) => kind === "chore" ? `<span class="mk chore" style="color:var(--${u === "wait" ? "wait" : u})" aria-label="Chore"></span>` : `<span class="mk ${u}" aria-hidden="true"></span>`;
+const optName = (it, k) => (it.options || []).find(o => o.k === k)?.name || (k === "none" ? "None of these" : k);
+function picCode(kind) {
+  const f = "var(--faint)", t = "var(--muted)", a = "var(--accent)";
+  const phone = `<rect x="58" y="6" width="44" height="88" rx="6" fill="var(--raised)" stroke="${f}"/>`;
+  const line = `<rect x="64" y="40" width="32" height="3" rx="1.5" fill="${t}"/><rect x="68" y="46" width="24" height="3" rx="1.5" fill="${f}"/>`;
+  const btn = `<rect x="70" y="80" width="20" height="7" rx="3.5" fill="${a}"/>`;
+  let extra = "";
+  if (kind === "grid") { for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) extra += `<rect x="${63 + c * 12}" y="${14 + r * 12}" width="10" height="10" rx="1" fill="${f}" opacity=".35"/>`; }
+  if (kind === "arrow") extra = `<path d="M80 54 C 80 64, 80 68, 80 74" stroke="${a}" stroke-width="1.6" fill="none"/><path d="M76 70 L80 76 L84 70" stroke="${a}" stroke-width="1.6" fill="none"/>`;
+  return `<svg class="pic" viewBox="0 0 160 100" role="img" aria-label="Sketch of the option on a phone">${phone}${extra}${line}${btn}</svg>`;
+}
+
+function qBlock(it, ctx) {
+  if (it.kind === "chore") return choreBlock(it);
+  const pick = UI.picks[it.id] || "";
+  const long = it.bg.length > 600, open = UI.readAll[it.id] || !long;
+  const stopline = it.stream ? `<span class="mi ${it.urg === "due" ? "" : "stopline"}">${mk(it.urg === "due" ? "stop" : it.urg)} Stops ${esc(it.stream)}: ${it.pieces.length} piece${it.pieces.length > 1 ? "s" : ""} (${esc(it.pieces.join(", "))})</span>` : `<span class="mi">${mk("wait")} Stops nothing</span>`;
+  const dueline = it.due ? `<span class="mi dueline">${mk("due")} Answer by ${esc(it.due)}</span>` : "";
+  const opts = it.options.map(o => `
+    <label class="opt ${pick === o.k ? "on" : ""}" ${o.k === it.rec && ctx !== "plain" ? 'data-new="recommended option carries its reason"' : ""}>
+      <input type="radio" name="p-${it.id}-${ctx}" value="${o.k}" ${pick === o.k ? "checked" : ""} data-pick="${it.id}">
+      <span class="oname">${esc(o.name)}${o.k === it.rec ? ' <span class="rec">Recommended</span>' : ""}</span>
+      <span class="obody"><span>${esc(o.what)}</span>
+        <dl class="gl"><dt class="g" aria-label="Gain">+</dt><dd>${esc(o.gain)}</dd><dt class="l" aria-label="Loss">−</dt><dd>${esc(o.loss)}</dd></dl>
+        ${o.k === it.rec ? `<span class="recwhy">${esc(it.why)}</span>` : ""}
+        ${o.pic ? picCode(o.pic) : ""}</span>
+    </label>`).join("");
+  const thread = it.thread ? `<section class="thread"><h4>Earlier</h4>${it.thread.map(m => `<div class="msg ${m.me ? "me" : ""}"><b>${esc(m.who)}</b> <span>${esc(m.when)}</span><div>${esc(m.text)}</div></div>`).join("")}</section>` : "";
+  return `<article class="qb" id="qb-${it.id}" aria-labelledby="h-${it.id}">
+    <header class="qb-head"><h3 id="h-${it.id}">${esc(it.title)}</h3>
+      <p class="problem">${esc(it.problem)}</p>
+      <div class="meta">${dueline}${stopline}<span class="mi">About ${it.min} min to read</span></div></header>
+    <section class="bg" aria-label="Background">
+      <div class="prose ${open ? "" : "clamp"}">${it.bg}</div>
+      ${long ? `<button class="btn quiet" data-readall="${it.id}" style="align-self:flex-start" aria-expanded="${open}">${open ? "Show less" : "Read all of it"}</button>` : ""}
+    </section>
+    <section class="facts"><h4>Rests on</h4><ul>${it.facts.map(f => `<li>${esc(f)}</li>`).join("")}</ul></section>
+    ${thread}
+    <fieldset class="opts"><legend>Your answer</legend><div class="optlist">${opts}
+      <label class="opt none ${pick === "none" ? "on" : ""}"><input type="radio" name="p-${it.id}-${ctx}" value="none" ${pick === "none" ? "checked" : ""} data-pick="${it.id}"><span class="oname">None of these</span><span class="obody">Say what you want instead in the note.</span></label></div>
+      <label class="notefield">Note to the stream, optional<textarea data-note="${it.id}" placeholder="Anything the stream should know">${esc(UI.notes[it.id] || "")}</textarea></label>
+    </fieldset>
+    <div class="qb-foot">${pick ? `<span class="said">Ready to send with the others.</span> <button class="btn quiet" data-clear="${it.id}">Clear answer</button>` : ""}</div>
+  </article>`;
+}
+function choreBlock(it) {
+  const done = UI.done[it.id];
+  return `<article class="qb chore-b" id="qb-${it.id}" aria-labelledby="h-${it.id}">
+    <header class="qb-head"><h3 id="h-${it.id}">${esc(it.title)}</h3>
+      <div class="meta">${it.stream ? `<span class="mi stopline">${mk("stop")} Stops ${esc(it.stream)}: ${esc(it.pieces.join(", "))}</span>` : ""}<span class="mi">${mk(it.urg, "chore")} Only you can do this. About ${it.min} minutes.</span></div></header>
+    <ol>${it.steps.map(s => `<li>${esc(s)}</li>`).join("")}</ol>
+    ${it.cmd ? `<div class="cmd" data-new="copy the one command"><code>${esc(it.cmd)}</code><button data-copy="${it.id}">${UI.copied === it.id ? "Copied" : "Copy"}</button></div>` : ""}
+    <div class="links">${it.links.map(l => `<a href="#" onclick="return false">${esc(l)}</a>`).join("")}</div>
+    <div class="qb-foot"><button class="btn ${done ? "" : "primary"}" data-done="${it.id}" aria-pressed="${!!done}">${done ? "Marked done. Undo" : "Mark done"}</button></div>
+  </article>`;
+}
+function stateBlock() {
+  if (V.s === "loading") return `<div class="skel" aria-busy="true" aria-label="Reading the open questions">${"<i></i>".repeat(9)}</div>`;
+  if (V.s === "error") return `<div class="state" role="alert"><p><b>Could not read the open questions.</b> What waits on you is unknown until a read works.</p><button class="btn primary">Try again</button><details><summary>What the server said</summary><pre>read failed: timeout after 10 s</pre></details></div>`;
+  if (V.s === "empty") return `<div class="state"><p>Nothing waits on you. A question shows here when a stream stops for your word.</p><button class="btn" data-go-answered>Look at your answers</button></div>`;
+  return "";
+}
+function sendCount() { return Object.keys(UI.picks).length + Object.keys(UI.done).length; }
+function tray(items) {
+  const picks = Object.entries(UI.picks).map(([id, k]) => { const it = items.find(i => i.id === id) || OPEN.find(i => i.id === id); return it ? `<span class="pchip"><span>${esc(shortT(it.title))}: <b>${esc(optName(it, k))}</b></span><button aria-label="Remove this answer" data-clear="${id}">×</button></span>` : ""; }).join("");
+  const n = sendCount();
+  const sent = V.s === "sent" || UI.sentNow;
+  const left = items.filter(i => !UI.picks[i.id] && !UI.done[i.id]).length;
+  return `<div class="tray"><div class="picks" aria-label="Answers ready to send" data-new="answers wait here until one Send">${picks || `<span class="none-yet">${sent ? "" : "Pick an answer and it waits here."}</span>`}</div>
+    <div class="sendwrap">${sent ? `<span class="sent-note" role="status">Sent ${UI.sentNow || 3}. ${left} open.</span>` : `<span class="none-yet">${left} open</span>`}
+      <button class="btn primary" data-send ${n ? "" : 'disabled title="Pick at least one answer first"'}>Send ${n || ""}</button></div></div>`;
+}
+const shortT = t => t.length > 34 ? t.slice(0, 32).replace(/\s\S*$/, "") + "…" : t;
+function phoneFoot(items, tabs) {
+  return `<div class="foot">${tray(items)}<nav class="tabbar" aria-label="Sections">${tabs.map(([k, label, n]) => `<button data-tab="${k}" ${(V.tab || tabs[0][0]) === k ? 'aria-current="page"' : ""}><b>${n}</b>${label}</button>`).join("")}</nav></div>`;
+}
+const phone = () => V.d === "phone";
+
+/* ---------------- Concept: Sheet ---------------- */
+function sheet() {
+  const items = itemsNow(), st = stateBlock();
+  const top = `<header class="topbar"><h1>Waiting on you</h1><span class="sum">${st ? "" : `${items.length} open, ${answeredNow().length} answered`}</span>
+    <div class="end"><span class="sum">Updated 14:28</span></div></header>`;
+  if (st) return `<div class="app" id="concept-sheet">${top}${st}</div>`;
+  if (phone() && V.q) { const it = items.find(i => i.id === V.q); if (it) return `<div class="app" id="concept-sheet">${top}<div class="push"><button class="btn quiet back" data-q="">‹ All open</button>${qBlock(it, "sheet")}</div>${phoneFoot(items, sheetTabs(items))}</div>`; }
+  const groups = ["stop", "due", "wait"].map(u => [u, items.filter(i => i.urg === u)]);
+  const tab = V.tab || "open";
+  let body = "";
+  if (!phone() || tab === "open") body = groups.map(([u, list]) => list.length ? `<section class="sec" aria-labelledby="sh-${u}"><h2 class="sec-h" id="sh-${u}">${mk(u)} ${URG[u]} <span class="n">${list.length}</span></h2><div class="rows">${list.map(sheetRow).join("")}</div></section>` : "").join("");
+  if (!phone() || tab === "answered") body += answeredSec();
+  const keys = `<div class="keys" data-new="keyboard: move, open, pick, send"><span><kbd>J</kbd> <kbd>K</kbd> move</span><span><kbd>Enter</kbd> open or close</span><span><kbd>1</kbd>–<kbd>4</kbd> pick an answer</span><span><kbd>N</kbd> note</span><span><kbd>⌘</kbd> <kbd>Enter</kbd> send</span><span>${mk("stop", "chore")} a chore only you can do</span><span><span class="star">★</span> recommended</span></div>`;
+  return `<div class="app" id="concept-sheet">${top}<div class="sheet" data-new-wrap>${body}${phone() ? "" : keys}</div>${phone() ? phoneFoot(items, sheetTabs(items)) : tray(items)}</div>`;
+}
+function sheetTabs(items) { return [["open", "Open", items.length], ["answered", "Answered", answeredNow().length]]; }
+function sheetRow(it, idx) {
+  const open = V.q === it.id && !phone();
+  const pick = UI.picks[it.id];
+  const st = it.stream ? `<span class="st ${it.urg === "due" ? "dl" : "blk"}">${it.due ? esc(it.due) + ", " : ""}${esc(it.stream)}, ${it.pieces.length}</span>` : `<span class="st">${it.due ? esc(it.due) : "–"}</span>`;
+  const qp = it.kind === "chore"
+    ? `<div class="qp">${it.cmd ? `<button class="qchip" data-copy="${it.id}">${UI.copied === it.id ? "Copied" : "Copy command"}</button>` : ""}<button class="qchip" data-done="${it.id}" aria-pressed="${!!UI.done[it.id]}">${UI.done[it.id] ? "Done" : "Mark done"}</button><span class="qchip" style="border:0;background:none;color:var(--muted)">${it.min} min</span></div>`
+    : `<div class="qp" role="group" aria-label="Quick pick" ${idx === 0 && it.urg === "stop" ? 'data-new="pick from the row"' : ""}>${it.options.map(o => `<button class="qchip ${o.k === it.rec ? "r" : ""}" aria-pressed="${pick === o.k}" data-qpick="${it.id}" data-k="${o.k}" title="${esc(o.name)}">${esc(o.name)}</button>`).join("")}</div>`;
+  return `<div class="row ${open ? "cur" : ""} ${pick || UI.done[it.id] ? "ready" : ""}" id="row-${it.id}">${mk(it.urg, it.kind)}
+    <button class="tt" data-q="${open ? "" : it.id}" aria-expanded="${open}"><b>${esc(it.title)}</b><span>${esc(it.problem || it.steps[0])}</span></button>${st}${qp}<span class="age">${it.age}</span></div>
+    ${open ? `<div class="row-x" data-new="opens in place, question above answers">${qBlock(it, "sheet")}</div>` : ""}`;
+}
+function answeredSec() {
+  const a = answeredNow();
+  return `<section class="sec ans" aria-labelledby="sh-ans"><h2 class="sec-h" id="sh-ans"><span class="mk done" aria-hidden="true"></span> Answered <span class="n">${a.length}</span></h2><div class="rows">${a.map(x => `<div class="row">${mk(x.urg)}<button class="tt" data-change="${x.id}"><b>${esc(x.title)}</b></button><span class="st">${x.fresh ? "Sent " : ""}${esc(x.when)}</span><span class="ans-pick"><span>${esc(x.pick)}</span><button class="btn quiet" data-change="${x.id}">Change</button></span><span class="age"></span></div>`).join("")}</div></section>`;
+}
+
+/* ---------------- Concept: Gates (bold) ---------------- */
+function gates() {
+  const items = itemsNow(), st = stateBlock();
+  const top = `<header class="topbar"><h1>Waiting on you</h1><span class="sum" id="g-sum"></span><div class="end"><span class="sum">Updated 14:28</span></div></header>`;
+  if (st) return `<div class="app" id="concept-gates">${top}${st}</div>`;
+  const streams = {};
+  items.filter(i => i.stream).forEach(i => (streams[i.stream] = streams[i.stream] || []).push(i));
+  const order = Object.entries(streams).sort((a, b) => rank(a[1]) - rank(b[1]));
+  const pool = items.filter(i => !i.stream);
+  const piecesAll = order.reduce((n, [, l]) => n + l.reduce((m, i) => m + i.pieces.length, 0), 0);
+  const freed = order.reduce((n, [, l]) => n + l.filter(i => UI.picks[i.id] || UI.done[i.id]).reduce((m, i) => m + i.pieces.length, 0), 0);
+  if (phone() && V.q) { const it = items.find(i => i.id === V.q); if (it) return `<div class="app" id="concept-gates">${top}<div class="push"><button class="btn quiet back" data-q="">‹ ${esc(it.stream || "Stops nothing")}</button>${qBlock(it, "gates")}</div>${phoneFoot(items, gateTabs(order, pool))}</div>`; }
+  const tab = V.tab || "stopped";
+  const tracks = order.map(([name, list]) => track(name, list)).join("");
+  const intro = `<div class="g-intro" data-new="work you hold up, counted"><b>${order.length} streams stopped on you, ${piecesAll} pieces of work wait.</b><span>${freed ? `Your ${Object.keys(UI.picks).length + Object.keys(UI.done).length} answers ready to send restart ${freed} pieces.` : "Answer a gate to see what it restarts."}</span></div>`;
+  const poolHtml = `<section class="pool" aria-labelledby="pool-h"><h2 class="pool-h" id="pool-h">${mk("wait")} ${URG.wait}: stops nothing <span class="n" style="font-weight:500;color:var(--faint)">${pool.length}</span></h2><div class="pool-grid">${pool.map(i => gateBtn(i) + (V.q === i.id && !phone() ? `<div class="pool-open">${qBlock(i, "gates")}</div>` : "")).join("")}</div></section>`;
+  const ans = `<details class="g-ans" ${V.s === "sent" || tab === "answered" ? "open" : ""}><summary>Answered ${answeredNow().length}</summary>${answeredSec()}</details>`;
+  let body;
+  if (phone()) body = tab === "stopped" ? intro + `<div class="tracks">${tracks}</div>` : tab === "pool" ? poolHtml : answeredSec();
+  else body = intro + `<div class="tracks" id="tracks" data-new="one row per stopped stream; each question is a gate">${tracks}</div>` + poolHtml + ans;
+  return `<div class="app" id="concept-gates">${top.replace('<span class="sum" id="g-sum"></span>', `<span class="sum">${items.length} open</span>`)}<div class="gates">${body}</div>${phone() ? phoneFoot(items, gateTabs(order, pool)) : tray(items)}</div>`;
+}
+function gateTabs(order, pool) { return [["stopped", "Stopped work", order.length], ["pool", "Stops nothing", pool.length], ["answered", "Answered", answeredNow().length]]; }
+function rank(list) { const d = list.some(i => i.due) ? 0 : 1; return d * 100 - list.reduce((n, i) => n + i.pieces.length, 0); }
+function gateBtn(it) {
+  const ready = UI.picks[it.id] || UI.done[it.id];
+  const cls = it.urg === "stop" ? "" : it.urg === "due" ? "d" : "w";
+  const sub = ready ? (it.kind === "chore" ? "Done, sends with the others" : "Answer: " + optName(it, UI.picks[it.id])) : `${it.due ? esc(it.due) + ", " : ""}${it.kind === "chore" ? "chore, " : ""}${it.min} min`;
+  return `<button class="gate ${cls} ${ready ? "open" : ""}" data-q="${V.q === it.id ? "" : it.id}" aria-expanded="${V.q === it.id}" id="gate-${it.id}" title="${esc(it.title)}">${mk(it.urg, it.kind)}<b>${esc(it.title)}</b><small>${esc(sub)}</small></button>`;
+}
+function track(name, list) {
+  const total = list.reduce((n, i) => n + i.pieces.length, 0);
+  const readyN = list.filter(i => UI.picks[i.id] || UI.done[i.id]).length;
+  const allReady = readyN === list.length;
+  const flowto = Math.round(readyN / list.length * 100);
+  const openIt = list.find(i => i.id === V.q);
+  return `<div class="track" id="track-${name.replace(/\W/g, "")}">
+    <div class="tname"><b>${esc(name)}</b><span>${list.length} gate${list.length > 1 ? "s" : ""}</span></div>
+    <div class="rail ${readyN ? "flowing" : ""}" style="--flowto:${flowto}%">${list.map(gateBtn).join("")}
+      <div class="pieces ${allReady ? "go" : ""}"><span class="sq" aria-hidden="true">${"<i></i>".repeat(total)}</span><span>${allReady ? "Restart on send: " : ""}${esc(list.flatMap(i => i.pieces).join(", "))}</span></div></div>
+    ${openIt && !phone() ? `<div class="g-open" data-new="the gate opens under its row, question above answers">${qBlock(openIt, "gates")}</div>` : ""}
+  </div>`;
+}
+
+/* ---------------- Concept: Sitting ---------------- */
+function sitting() {
+  const items = itemsNow(), st = stateBlock();
+  const top = `<header class="topbar"><h1>Waiting on you</h1><span class="sum">${st ? "" : `${items.length} open, about ${items.reduce((n, i) => n + i.min, 0)} min to read them all`}</span><div class="end"><span class="sum">Updated 14:28</span></div></header>`;
+  if (st) return `<div class="app" id="concept-sitting">${top}${st}</div>`;
+  const ordered = ["stop", "due", "wait"].flatMap(u => items.filter(i => i.urg === u));
+  const all = ordered.reduce((n, i) => n + i.min, 0);
+  const budget = UI.budget === 0 ? all : UI.budget;
+  let acc = 0; const inS = [];
+  ordered.forEach(i => { if (acc + i.min <= budget || !inS.length) { inS.push(i); acc += i.min; } });
+  const stage = V.v || (V.s === "sent" ? "review" : "pick");
+  let body = "";
+  if (stage === "pick") {
+    const rows = []; let cutDone = false;
+    ordered.forEach(i => {
+      const inside = inS.includes(i);
+      if (!inside && !cutDone) { rows.push(`<div class="cut">${budget} min ends here</div>`); cutDone = true; }
+      rows.push(`<div class="qrow ${inside ? "" : "out"}">${mk(i.urg, i.kind)}<b title="${esc(i.title)}">${esc(i.title)}</b><span class="tbar" style="width:${Math.min(100, i.min * 22)}%" aria-hidden="true"></span><span class="tm">${i.min} min</span></div>`);
+    });
+    body = `<div class="sit"><div class="budget" data-new="start from the time you have"><h2>How long do you have?</h2>
+      <div class="b-opts" role="group" aria-label="Time for this sitting">${[5, 15, 30].map(m => `<button class="bopt" aria-pressed="${UI.budget === m}" data-budget="${m}"><b>${m} min</b><span>${countFor(ordered, m)} questions</span></button>`).join("")}<button class="bopt" aria-pressed="${UI.budget === 0}" data-budget="0"><b>All</b><span>about ${all} min</span></button></div></div>
+      <div class="sit-go"><button class="btn primary" data-v="read" style="min-height:44px;padding-inline:var(--space-6)">Start: ${inS.length} questions, about ${acc} min</button><span class="sum" style="color:var(--muted);font-size:var(--text-m)">Work that is stopped comes first, then deadlines, then the rest.</span></div>
+      <div class="queue" aria-label="Order of this sitting" data-new="the queue, with reading time per question">${rows.join("")}</div></div>`;
+  } else if (stage === "read") {
+    const cur = items.find(i => i.id === V.q) || inS[0];
+    const idx = inS.indexOf(cur);
+    body = `<div class="reader"><div class="rd-top" data-new="progress, each part sized by reading time"><div class="where"><span>Question ${idx + 1} of ${inS.length}</span><span>about ${inS.slice(idx).reduce((n, i) => n + i.min, 0)} min left</span></div>
+      <div class="strip">${inS.map((i, j) => `<i class="${j < idx ? "done" : j === idx ? "now" : ""}" style="flex:${i.min}"></i>`).join("")}</div></div>
+      ${qBlock(cur, "sitting")}
+      <div class="rd-nav"><button class="btn" ${idx ? `data-q="${inS[idx - 1].id}"` : "disabled title=\"This is the first question\""}>Back</button><button class="btn quiet" data-q="${(inS[idx + 1] || {}).id || ""}" ${inS[idx + 1] ? "" : 'data-v="review"'}>Skip for now</button>
+      <button class="btn primary next" ${inS[idx + 1] ? `data-q="${inS[idx + 1].id}"` : 'data-v="review"'}>${inS[idx + 1] ? "Next question" : "Review answers"}</button></div></div>`;
+  } else {
+    const sent = V.s === "sent" || UI.sentNow;
+    const list = sent ? answeredNow().filter(a => a.fresh || UI.sentNow) : inS;
+    const leftItems = items.filter(i => !UI.picks[i.id] && !UI.done[i.id] && (!sent || true));
+    body = `<div class="reader">${sent ? `<div class="left" role="status" data-new="what is left, after send"><b>Sent ${list.length} answers.</b><span>${leftItems.length} open, about ${leftItems.reduce((n, i) => n + i.min, 0)} min to read. ${leftItems.filter(i => i.urg === "stop").length} of them stop work.</span><div class="cluster"><button class="btn primary" data-v="pick">Start another sitting</button><button class="btn" data-tab="answered">Look at your answers</button></div></div>` : `<h2 style="font-size:var(--text-xl);font-weight:650">Your answers in this sitting</h2>`}
+      <div class="review-list">${list.map(i => { const p = i.pick || (UI.picks[i.id] ? optName(i, UI.picks[i.id]) : UI.done[i.id] ? "Done" : ""); return `<div class="rv">${mk(i.urg, i.kind)}<span>${esc(i.title)}</span><span class="pk ${p ? "" : "skip"}">${p ? esc(p) : "Skipped, stays open"}</span><button class="btn quiet" data-q="${i.id}" data-v="read">Change</button></div>`; }).join("")}</div>
+      ${sent ? "" : `<p style="color:var(--muted);font-size:var(--text-m)">Nothing is sent until you press Send. Skipped questions stay open.</p>`}</div>`;
+  }
+  const tabs = [["sitting", "Sitting", inS.length], ["all", "All open", items.length], ["answered", "Answered", answeredNow().length]];
+  if (V.tab === "answered" || (phone() && V.tab === "answered")) body = `<div class="sheet">${answeredSec()}</div>`;
+  return `<div class="app" id="concept-sitting">${top}${body}${phone() ? phoneFoot(items, tabs) : tray(items)}</div>`;
+}
+function countFor(ordered, m) { let a = 0, n = 0; ordered.forEach(i => { if (a + i.min <= m || !n) { a += i.min; n++; } }); return n; }
+
+/* ---------------- Render ---------------- */
+function render() {
+  const root = document.documentElement;
+  if (V.t === "auto") root.removeAttribute("data-theme"); else root.setAttribute("data-theme", V.t);
+  document.body.classList.toggle("marks", V.m === "1");
+  document.getElementById("marks").setAttribute("aria-pressed", V.m === "1");
+  const hidden = V.h ? V.h.split(",") : [];
+  if (hidden.includes(V.c)) V.c = (CONCEPTS.find(([k]) => !hidden.includes(k)) || CONCEPTS[0])[0];
+  const segs = (id, list, key) => document.getElementById(id).innerHTML = `<span>${document.getElementById(id).firstElementChild.textContent}</span>` + list.map(([k, l]) => `<button class="seg" aria-pressed="${V[key] === k}" data-set="${key}:${k}">${l}</button>`).join("");
+  document.getElementById("concepts").innerHTML = `<span>Concept</span>` + CONCEPTS.filter(([k]) => !hidden.includes(k)).map(([k, l]) => `<span class="ctab" data-on="${V.c === k}"><button data-set="c:${k}" aria-pressed="${V.c === k}">${l}${k === "gates" ? " (bold)" : ""}</button><button class="x" data-hide="${k}" aria-label="Hide the ${l} concept" title="Hide this concept">×</button></span>`).join("");
+  segs("states", STATES, "s"); segs("devices", DEVICES, "d"); segs("themes", THEMES, "t");
+  document.getElementById("hiddenlist").innerHTML = hidden.length ? `<span>Hidden: ${hidden.map(h => CONCEPTS.find(c => c[0] === h)[1]).join(", ")}</span><button class="seg" data-unhide>Show all</button>` : "";
+  const dev = document.getElementById("device");
+  dev.dataset.d = V.d;
+  document.getElementById("devlabel").textContent = V.d === "phone" ? "Phone, 390 px wide, height drawn to content (the brief gives no height)" : "Desktop browser, drawn up to 1440 px wide (the brief gives no size)";
+  dev.innerHTML = V.c === "gates" ? gates() : V.c === "sitting" ? sitting() : sheet();
+}
+
+document.addEventListener("click", e => {
+  const b = e.target.closest("button,[data-q]"); if (!b) return;
+  const d = b.dataset;
+  if (d.set) { const [k, v] = d.set.split(":"); const patch = { [k]: v }; if (k === "c" || k === "s") Object.assign(patch, { q: "", v: "", tab: "" }); if (k === "s") { Object.assign(V, patch); presetPicks(); } set(patch); return; }
+  if (d.hide !== undefined) { const h = new Set(V.h ? V.h.split(",") : []); h.add(d.hide); if (h.size >= CONCEPTS.length) return; set({ h: [...h].join(",") }); return; }
+  if (d.unhide !== undefined) { set({ h: "" }); return; }
+  if (b.id === "marks") { set({ m: V.m === "1" ? "0" : "1" }); return; }
+  if (d.budget !== undefined) { UI.budget = +d.budget; render(); return; }
+  if (d.qpick) { UI.picks[d.qpick] === d.k ? delete UI.picks[d.qpick] : (UI.picks[d.qpick] = d.k); UI.sentNow = 0; render(); return; }
+  if (d.clear) { delete UI.picks[d.clear]; render(); return; }
+  if (d.readall) { UI.readAll[d.readall] = !UI.readAll[d.readall]; render(); return; }
+  if (d.copy) { UI.copied = d.copy; render(); return; }
+  if (d.done) { UI.done[d.done] ? delete UI.done[d.done] : (UI.done[d.done] = 1); render(); return; }
+  if (d.send !== undefined) { UI.sentNow = sendCount(); UI.picks = {}; UI.done = {}; render(); return; }
+  if (d.tab) { set({ tab: d.tab, q: "" }); return; }
+  if (d.change) { set({ tab: "", q: "" }); return; }
+  if (d.v !== undefined || d.q !== undefined) { const p = {}; if (d.q !== undefined) p.q = d.q; if (d.v !== undefined) p.v = d.v; set(p); return; }
+});
+document.addEventListener("change", e => { const t = e.target; if (t.dataset.pick) { UI.picks[t.dataset.pick] = t.value; UI.sentNow = 0; render(); } });
+document.addEventListener("input", e => { const t = e.target; if (t.dataset.note) UI.notes[t.dataset.note] = t.value; });
+document.addEventListener("keydown", e => {
+  if (V.c !== "sheet" || phone() || /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
+  const items = itemsNow(); const order = ["stop", "due", "wait"].flatMap(u => items.filter(i => i.urg === u));
+  const at = Math.max(0, order.findIndex(i => i.id === (V.q || UI.cursor)));
+  if (e.key === "j" || e.key === "k") { const n = order[Math.min(order.length - 1, Math.max(0, at + (e.key === "j" ? 1 : -1)))]; UI.cursor = n.id; if (V.q) set({ q: n.id }); else { render(); document.querySelector(`#row-${n.id} .tt`)?.focus(); } }
+  if (/^[1-4]$/.test(e.key)) { const it = order[at]; const o = it && it.options && it.options[+e.key - 1]; if (o) { UI.picks[it.id] = o.k; render(); } }
+});
+window.addEventListener("hashchange", () => { readHash(); render(); });
+readHash(); presetPicks(); render();
+</script>
+</body>
+</html>
