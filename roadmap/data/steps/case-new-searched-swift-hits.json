@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-07T23:03:39-06:00",
+  "id": "case-new-searched-swift-hits",
+  "title": "Guard case-new-searched refused a Swift test commit after five searches found no older case",
+  "why": "A guard that refuses an honest search teaches lanes to route around it, and the commit stays blocked until the owner types an override.",
+  "source": "Home Coordinator via the Resource Manager (local_cfb9b242-2890-40cf-a028-0c2c846955d9), 23:02 CST Dec 7; possible false alarm, unverified by triage",
+  "note": "Not started; no builder. Incident, relayed and UNVERIFIED (I read no guard code): about 23:00 CST Dec 7, Home lane suggest-build had its commit of 13 new and 5 remolded Swift tests refused by guard case-new-searched. Five item-search runs, by the lane and by the committing test-author, found no older case; the only hits were the new cases themselves. Pick c's test commit is blocked until the owner types an override. Related, as the Resource Manager reports it (I did not find the file on main at 22:24 CST): debt case-new-mixed-folder-refused covers an honest zero-hit search of a mixed folder; its working remedy is --in on one test file or a test-only folder. Home's case differs: there were hits, all new cases, in a Swift repo. Two guesses, neither confirmed: the guard counts the commit's own new cases as the search result, or it does not read a Swift test folder as a test folder (is_test_rel in hooks/guard_paths.py). See also step p12-search-suite-first-check, debt p12-guard-open-doubts, step red-run-none-new-case-refused. First act: reproduce the refusal on a copy of Home's commit, red, then read the guard's search-result count. Record a guard-outcome false-alarm once it is shown."
+}
