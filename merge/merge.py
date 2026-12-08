@@ -7327,7 +7327,7 @@ REVIEW_FIX_ROW = "fix verifier"  # the round cell of a fix verifier's row in the
 
 def review_round_model(n, guard=False):
     """-> the model word a reviewer's round `n` (a number, or REVIEW_FIX_ROW) runs: the model record's round row, read through the guard's
-    reader (hooks/guard.py role_round_table), else the guard's fallback. A round past REVIEW_LAST_ROUND reads its own row when the record holds
+    reader (hooks/guard_agent_spawn.py role_round_table), else the guard's fallback. A round past REVIEW_LAST_ROUND reads its own row when the record holds
     one (the guard reads the same row for a `Round N of 3` brief), else the last round's row.
     `guard` (a guard or check change) makes the first round read the `1 guard` row, the only round whose row differs by kind.
     Reads the record once per call; the guard is imported here for the reason guard_hits gives."""
