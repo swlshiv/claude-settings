@@ -276,7 +276,7 @@
                           lanes to archive; a keepSessions that is not a list of rows with an id reads unknown (exit 1), as does an int unarchived_epoch below 0.
                           Each `unknown (` line ends with "Fix what it names, then read the live file again." unless it already says to read it again.
   merge <pr> --ready      a lane's one act on its own draft: the draft step of --confirm (on the default branch, merge origin/<base> into
-                          the head when the head lacks its tip and the merge is clean; rebuild the records page; run the repo's ready checks: the ci-job
+                          the head when the head lacks its tip, the merge is clean and main's new commits touch a file the PR touches, else keep the head; rebuild the records page; run the repo's ready checks: the ci-job
                           steps on that final tree, the debt-close lint and the open-PR clash on the pre-merge head; one plain push of the merge commit and
                           the page commit, either one alone, or no push when the head holds the tip and its page is current; ask the host to mark the PR
                           ready) and nothing more. A PR that is ready already is left as it is. It
@@ -4156,6 +4156,17 @@ def changed_paths(root, base, head):
     c, out = git(root, "diff", "--name-only", "--no-renames", "-z", f"refs/remotes/origin/{base}...{head}")
     return None if c else {p for p in out.split("\0") if p}
 
+def main_touches_the_pr(wt, base, head):
+    """True when `merge <pr> --ready` should merge origin/<base> into `head`: main's new commits (merge base to the tip) touch a path the pull request touches
+    (paths_meet, as the open-PR clash reads it). False only when both path sets were read, the pull request's is not empty, and they are disjoint. An unread set,
+    or an empty pull request set (the head is an ancestor of the tip, no merge base to cut from), reads True: the merge goes on as before. Two pull requests with
+    disjoint files can still break each other, a case this read does not see (decision merge-needs-current-base)."""
+    mine = changed_paths(wt, base, head)
+    c, out = git(wt, "diff", "--name-only", "--no-renames", "-z", f"{head}...refs/remotes/origin/{base}")
+    if mine is None or c or not mine:
+        return True
+    return paths_meet(mine, {p for p in out.split("\0") if p})
+
 def paths_meet(a, b):
     """True when path sets `a` and `b` share a path, or one holds a path that is a directory of the other's (a file against a folder of the same
     name is a conflict whose two sides name different paths). The open-PR clash reads it before any merge-tree."""
@@ -6635,7 +6646,7 @@ def closes_a_debt(wt, base, info):
 def draft_step(root, cfg, n, host, info, merge_main=False):
     """`merge <pr> --confirm` on a draft: rebuild the generated pages on the head (the records page, the catalog, the concept pages: rebuild_pages), push the one commit, mark the pull request ready, and
     stop. So the branch is final at ready, and the ready confirm pushes nothing (decision records-index-at-merge).
-    merge_main (only `merge <pr> --ready` passes it): on the default base, a head that lacks the tip but merges cleanly with it first gets a merge commit of origin/<base>: the page is rebuilt on the merged tree, a stale page is one more commit, the ready checks run once (the ci-job steps on that final tree; the debt-close lint and the open-PR clash on the pre-merge head info["head"]), and one plain push sends the merge commit and any page commit. Without it, as on `--confirm`, a head that lacks the tip pushes no merge.
+    merge_main (only `merge <pr> --ready` passes it): on the default base, a head that lacks the tip but merges cleanly with it, and whose pull request touches a path main's new commits touch (main_touches_the_pr), first gets a merge commit of origin/<base>; when main's new commits touch none of the pull request's paths the head is kept and no merge is made. After a merge: the page is rebuilt on the merged tree, a stale page is one more commit, the ready checks run once (the ci-job steps on that final tree; the debt-close lint and the open-PR clash on the pre-merge head info["head"]), and one plain push sends the merge commit and any page commit. Without it, as on `--confirm`, a head that lacks the tip pushes no merge.
     A conflict, a Record-claim head and a base other than the default push no merge. A failed merge, check or push leaves the pull request a draft.
     First check: draft_run_verdict must read pass for the head, before any merge of main moves it; any other state stops, and the pull request stays a draft.
     Takes no lock, claims no number and merges no pull request: a claim stays at the ready confirm.
@@ -6691,10 +6702,13 @@ def draft_step(root, cfg, n, host, info, merge_main=False):
                     raise Stop(("BEHIND: " if "does not hold" in stale else "UNKNOWN: ") + stale + " Nothing was pushed.")
                 merged = None
                 if stands:
-                    say(f"merge: {stands}. The green run stands.")
-                    if merge_main:
-                        merged = merge_base_in(wt, base, info["branch"])  # the clean merge holds_base read; the page and the checks below read its tree
-                        say(READY_MERGED_FMT.format(base=base, branch=info["branch"], sha=merged[:9]))
+                    if merge_main and not main_touches_the_pr(wt, base, info["head"]):
+                        say(f"merge: {stands}, and they touch none of the files #{n} touches. The green draft run stands. The head is kept: {base} is not merged into {info['branch']}.")
+                    else:
+                        say(f"merge: {stands}. The green run stands.")
+                        if merge_main:
+                            merged = merge_base_in(wt, base, info["branch"])  # the clean merge holds_base read; the page and the checks below read its tree
+                            say(READY_MERGED_FMT.format(base=base, branch=info["branch"], sha=merged[:9]))
                 rebuilt, ran, dropped = rebuild_pages(wt)  # the changed generated pages, one commit; the call site rebuild_records had (decision records-index-at-merge)
                 sha = commit_claim(wt, None, pages=rebuilt, ran=ran, base_ref=f"origin/{base}", dropped=dropped) if rebuilt else None
                 sent = False
