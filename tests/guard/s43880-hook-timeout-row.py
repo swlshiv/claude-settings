@@ -5,6 +5,11 @@
 # through hooks/limits.py limit(), never copied. The timeout is read from the PreToolUse command that runs hooks/guard.py.
 # The SubagentStop guard.py entry has its own timeout and is not judged here.
 #
+# The stale-install hook (hooks/stale_install.py) has no row in the model table, so the judge scope does not reach it. It
+# has its own check, stale_install_timeout_case, below: its timeout takes the command-hook-timeout row, and that value
+# exceeds the hook's budget: the stale-install-run-seconds row (300 s), up to 9 local git reads of 10 s each (decision
+# stale-install-cost, a pin with no origin ref), and TERM_GRACE (5 s): 395 s in all, read from the module and the limits file.
+#
 # Ruling 86e (owner, 01:38 CST Dec 4, 2026, "86e approved and we follow up later"): every judge hook goes to the app's 600 s.
 # The judge scope is every settings.json command hook whose (script, event) has a row in the model table, read through
 # lint/hook_catalog.py model_table, so the allow list is that constant and never a copy. One hook is left out by name,
@@ -110,3 +115,77 @@ TIMEOUT_ROW_LABEL = "hook-timeout: the guard hook and each judge hook take the c
 LOG_FAMILY[TIMEOUT_ROW_LABEL] = FAMILY
 LOG_CHECKS = LOG_CHECKS + ((TIMEOUT_ROW_LABEL, timeout_row_case),)
 FIXTURELESS_CHECKS.add(timeout_row_case)
+
+
+# The stale-install hook's budget, the cost its timeout must cover: the installer bound (row stale-install-run-seconds), then
+# up to STALE_GIT_READS local git reads of GIT_TIMEOUT each, then TERM_GRACE. The bound comes from the limits file and the
+# two times from the module's assignments. The read count is no module constant: it is the count decision stale-install-cost
+# gives for one turn, which is 8 on a trigger prompt and 9 with a pin that has no origin ref.
+STALE_INSTALL_HOOK = os.path.join(REPO, "hooks", "stale_install.py")
+STALE_INSTALL_ROW = "stale-install-run-seconds"
+STALE_GIT_READS = 9  # decision stale-install-cost: 8 reads on a trigger prompt, plus 1 for a pin with no origin ref
+
+
+def stale_install_constant(path, name):
+    """The literal a module assigns to `name` at its top level, read from its source with ast, so the module is not imported.
+    None when it assigns no such name."""
+    import ast
+    with open(path, encoding="utf-8") as handle:
+        tree = ast.parse(handle.read())
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == name for t in node.targets):
+            return ast.literal_eval(node.value)
+    return None
+
+
+def stale_install_timeouts():
+    """(event, timeout) of each settings.json command hook that runs hooks/stale_install.py, in file order. A hook with no
+    timeout gives None."""
+    with open(os.path.join(REPO, "settings.json"), encoding="utf-8") as handle:
+        hooks = json.load(handle)["hooks"]
+    found = []
+    for event, entries in hooks.items():
+        for entry in entries:
+            for hook in entry.get("hooks", []):
+                if hook.get("type") == "command" and "stale_install.py" in (hook.get("command") or ""):
+                    found.append((event, hook.get("timeout")))
+    return found
+
+
+def stale_install_timeout_case():
+    """The one settings.json hook that runs hooks/stale_install.py takes the command-hook-timeout row, and that value exceeds
+    the hook's budget (stale_install_constant reads the module, the limits file reads the rows). A missing row or constant
+    names itself; it never raises."""
+    import limits  # the one reader of hooks/limits.json (hooks/limits.py)
+    found = stale_install_timeouts()
+    if len(found) != 1:
+        return False, "the scope: %d settings.json command hooks run hooks/stale_install.py, not one" % len(found)
+    event, timeout = found[0]
+    try:
+        want = limits.limit(TIMEOUT_ROW)
+    except (KeyError, limits.LimitsError):
+        return False, "hooks/limits.json has no %s row" % TIMEOUT_ROW
+    if timeout != want:
+        return False, ("the stale_install hook (%s) has timeout %r in settings.json, not the %s row's %r"
+                       % (event, timeout, TIMEOUT_ROW, want))
+    try:
+        bound = limits.limit(STALE_INSTALL_ROW)
+    except (KeyError, limits.LimitsError):
+        return False, "hooks/limits.json has no %s row, so the stale_install budget has no installer bound" % STALE_INSTALL_ROW
+    git_timeout = stale_install_constant(STALE_INSTALL_HOOK, "GIT_TIMEOUT")
+    grace = stale_install_constant(STALE_INSTALL_HOOK, "TERM_GRACE")
+    if git_timeout is None or grace is None:
+        return False, "the scope: hooks/stale_install.py assigns no GIT_TIMEOUT or no TERM_GRACE constant"
+    budget = bound + STALE_GIT_READS * git_timeout + grace
+    if not timeout > budget:
+        return False, ("the stale_install hook's timeout %r s does not exceed its budget %r s: the %s row's %r s, %d git reads "
+                       "of %r s each, and TERM_GRACE %r s" % (timeout, budget, STALE_INSTALL_ROW, bound, STALE_GIT_READS,
+                                                              git_timeout, grace))
+    return True, ("the stale_install hook takes the %s row, %r s, above its %r s budget" % (TIMEOUT_ROW, want, budget))
+
+
+STALE_TIMEOUT_LABEL = ("hook-timeout: the stale_install hook takes the command-hook-timeout row, above its installer bound, "
+                       "git reads and TERM_GRACE")
+LOG_FAMILY[STALE_TIMEOUT_LABEL] = FAMILY
+LOG_CHECKS = LOG_CHECKS + ((STALE_TIMEOUT_LABEL, stale_install_timeout_case),)
+FIXTURELESS_CHECKS.add(stale_install_timeout_case)
