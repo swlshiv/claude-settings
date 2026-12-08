@@ -911,7 +911,7 @@ class SpawnBriefHead(BriefCase):
 
     def test_spawn_brief_from_the_block_passes_the_real_guard_with_each_marker(self):
         block = self.block()
-        # A guard-marked reviewer runs the round-1 model, per decision `agent-model-cap`; a sonnet spawn with only that marker is refused.
+        # A round 1 reviewer runs the round 1 row's model, per decision `agent-model-cap`; a guard line lifts no row, so a sonnet spawn with only that line is refused.
         for marker, model in (("Guard or check: yes", "haiku"), ("Fix check", "sonnet"), ("Round 2 of 3", "sonnet")):
             with self.subTest(marker=marker, model=model):
                 reason = guard_reason(self.config, spawn_brief(block, marker), model=model)
@@ -921,7 +921,7 @@ class SpawnBriefHead(BriefCase):
     def test_the_real_guard_refuses_a_sonnet_reviewer_whose_first_line_is_the_guard_marker(self):
         reason = guard_reason(self.config, spawn_brief(self.block(), "Guard or check: yes"), model="sonnet")
         self.assertTrue(reason.startswith("agent-role-model:"),
-                        "the guard marker lifted a sonnet reviewer above the `1 guard` row, which is haiku: %r"
+                        "the guard line lifted a sonnet reviewer above the round 1 row, which is haiku: %r"
                         % reason[:200])
 
     def test_the_real_guard_refuses_the_same_spawn_without_a_marker(self):
