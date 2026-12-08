@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-07T22:44:29-06:00",
+  "id": "ci-wait-autofix-remedy",
+  "title": "In a desktop session, name Auto-fix as the first remedy for waiting on CI, not a timer",
+  "why": "A timer tool in a desktop session blocks starting other sessions; the owner picked Auto-fix as the default remedy.",
+  "source": "Owner pick 22:43 CST Dec 7, relayed by the Coordinator (ruling own-ci-wait-autofix-default)",
+  "note": "Not started; no builder yet: the owner's 22:11 CST pause holds, and a builder starts on his resume word. His words: \"Auto fix is by far the best route then\". Plan (Plan agent opus; refuter opus said revise): in a desktop session the Stop block names mcp__ccd_pr__set_monitor with auto_fix true first and says CronCreate and ScheduleWakeup block lane starts; all four timer tools still count. Files: hooks/shared_names.py, hooks/stall_watch.py (ci_events, scan_ci_wait, stop, CI_REMEDY), docs/decisions/ci-wait-reads-run-status.md lines 55 and 56, tests CI128 to CI131 and test_stall_watch.py line 2159. The builder must settle the refuter's open points: comment-started pushes against the three-round review cap and the fix-verifier-per-new-head grant; whether Auto-fix ever wakes on green (unchecked); the app's own background_task start refusal (untraced). The refuter's simpler route is a text-only variant. Nearest debt: docs/debts/ci-wait-checkin-wrong-pr.md. Relayed by the Coordinator, not re-read by triage."
+}

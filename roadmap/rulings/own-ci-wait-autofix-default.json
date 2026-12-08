@@ -1,0 +1,11 @@
+{
+  "id": "own-ci-wait-autofix-default",
+  "at": "2026-12-07T22:44:29-06:00",
+  "title": "How a desktop session waits on CI: Auto-fix is the default remedy, not a timer (his pick of option b)",
+  "ruling": "Owner pick 22:43 CST Dec 7, relayed by the Coordinator in its message to triage with his words quoted. Question: how a desktop session waits on CI without a timer that blocks start_session. Option a was a text-only fix naming send_later and create_trigger; option b made Auto-fix the default remedy. He chose b. Plan (Plan agent opus; refuter opus said revise): in a desktop session the Stop block names mcp__ccd_pr__set_monitor with auto_fix true first and says CronCreate and ScheduleWakeup block lane starts; all four timer tools still count. No builder until his resume word, because the 22:11 CST pause holds.",
+  "quote": "\"Auto fix is by far the best route then\"",
+  "source": "Owner, 22:43 CST Dec 7, relayed by the Coordinator local_072434c6-b316-4775-a642-90bebfd0e80a (message to triage, 22:44 CST).",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "ci-wait-autofix-remedy"
+}
