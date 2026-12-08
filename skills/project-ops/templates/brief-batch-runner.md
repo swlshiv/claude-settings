@@ -6,6 +6,8 @@ and `cs-build:batch-runner`, set by the coordinator at spawn. It holds no grant 
 
 Start step, at start and after each resume: run `~/.claude/bin/lease take batch-runner`. The lease proves the merge role; the tag only names the session for finding it. If the lease reads `held`, run `~/.claude/bin/lease show batch-runner` and tell the coordinator who holds it.
 
+If `lease take` is refused or prompts, post it to the waiting page (skill `waiting-page`).
+
 ## Task
 
 Run the merge tool (`merge`) for {{repo}}. Each wake, run `merge --reviewed` once, with one `--root` per checkout

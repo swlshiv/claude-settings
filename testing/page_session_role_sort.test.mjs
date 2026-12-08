@@ -249,9 +249,9 @@ test("a group shows its count once, in its head, and no member card shows one", 
 });
 
 test("each tier head has one line that names its key, and the line shows once on the page", async (t) => {
-  const held = blk("key-held", 1, { added: at(1), stops: ["lane a"] });
-  const due = mk("key-due", 2, { added: at(2), by: LATER });
-  const calm = mk("key-calm", 3, { added: at(3) });
+  const held = blk("key-held", 1, { added: at(1), rank: 1, stops: ["lane a"] });
+  const due = mk("key-due", 2, { added: at(2), by: LATER, rank: 1 });
+  const calm = mk("key-calm", 3, { added: at(3), rank: 1 });
   const page = await open(t, { items: [held, due, calm] }); if (!page) return;
   const keys = [
     ["holds", /Most stopped work first, then triage['’]s order, then newest\./i],
