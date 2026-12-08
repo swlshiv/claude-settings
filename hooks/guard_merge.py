@@ -3898,8 +3898,8 @@ def step_pr_hit(tool: str, tool_input, transcript: str):
 # payload's session_id, else the id the transcript's head holds) and no older than the transcript's first timestamp. A
 # test-author's none is the exception: it needs an item-search of a test suite with 0 hits. An unreadable or missing
 # transcript lets the spawn through, as a hook timeout does (decision guard-hooks-fail-closed). A line inside a ``` fence is a
-# quoted example and does not count. The marker matches without case, after optional markdown lead characters.
-# A blind brief skips the check: its first non-blank line is
+# quoted example and does not count. The marker
+# matches without case, after optional markdown lead characters. A blind brief skips the check: its first non-blank line is
 # `Designer kind: blind` (a designer only) or `Blind: <reason>` (any agent, with a reason this module's prior_work_lines reads as
 # named, and no quote or heading mark in front); blind_brief.is_blind reads it. A blind_brief that cannot load or run refuses the
 # spawn (PRIOR_WORK_BLIND_REASON), as the guard fails closed on a missing part.
