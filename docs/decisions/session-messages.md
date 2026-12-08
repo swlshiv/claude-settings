@@ -171,6 +171,9 @@ Design:
     `pc/<host-slug>/<owner>-<repo>`. The host slug is the lower-case hostname, with each run of other
     characters as `-`. The repo slug is `<owner>-<repo>` from the origin URL in `.git/config`, found by
     walking up.
+  - Page address: `repo/<owner>-<repo>`, with no host. Its reader is the page writer, which starts its doorbell as
+    `mail wait --also repo/<owner>-<repo>` and runs `mail read --addr repo/<owner>-<repo>` at each turn start. No
+    session lists it as its own address.
   A hook cannot read session tags (`hooks/session_start.sh`). So an address uses only what the hook gets
   from the payload and the environment.
 - Send. `mail send --to <addr> --kind request|inform|reply [--re <id>] --body-file <file|->`, in
