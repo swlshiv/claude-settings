@@ -5,8 +5,8 @@
   "phase": "next",
   "blockedBy": [],
   "repo": "swlshiv/claude-settings",
-  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "updatedAt": "2026-12-07T20:54:25-06:00",
   "why": "[T2] red-run \"crash\" label: red-run labels Swift Testing failures \"crash\"",
-  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR none.",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR none. Incident 20:50 CST Dec 7 (Home lane suggest-build, relayed by the Resource Manager, not re-read): three Swift red runs each failed on their named XCTest assert and bin/red-run read all three as crash, which blocks honest test commits behind the commit guard. The step names Swift Testing; this one is XCTest, so the scope may need widening. Resource Manager read of origin/main, nothing run: bin/red-run line 8 classes a run as pass, assert (a FAIL line), crash (red with no FAIL line) or timeout; XCTest prints no bare FAIL line, which fits the misread, unconfirmed. Related: PR 3813 (merged Nov 23, 2026, red tests XCTest and build labels) touched the same area. Slug unchanged.",
   "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 430, row id step:red-run-crash-label"
 }
