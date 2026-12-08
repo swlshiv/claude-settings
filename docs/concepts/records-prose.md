@@ -82,9 +82,9 @@ Records and prose covers how written records and prose are shaped, placed, cited
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit a99f6ab77ea655fdcb2961beb522b1cf1de08380
+Built from store commit 26300381e70e44bb33231bc5daf16d3df3b3b0a5
 
-Built from records commit b74bd5fb941cd820e94843df3f2b3c223dce4590
+Built from records commit ec2c591055f51705598c9e37a19cd9061f5bede6
 
 - owner, 2026-11-16T14:34:28-06:00: `"whatever is faster -- ask consultant to decide off that outcome"` — store own-926-a-merge-writes-records-page, step records-page-before-ready
 - owner, 2026-11-15T19:13:00-06:00: `"Freeze the old file; new notes only get their own files"` — store own-notes-new-only, step notes-new-only-layout
@@ -150,7 +150,7 @@ Built from records commit b74bd5fb941cd820e94843df3f2b3c223dce4590
 - record, 2026-11-02: A child repo names a claude-settings record and never copies it, ruling text: `Owner, 2026-11-02 10:41 CST, ruling fb-1041-2 ("Stop rule churn and drift in the other repos"):` — child-cites-not-copies, no step
 - record, 2026-10-17: cite-by-id refuses a message file the guard cannot read, ruling text: `` Owner, 2026-10-17 11:40 CDT (guard audit, finding 7): the guard refuses `git commit -F <file>` when it cannot read the file at hook time. `` — cite-by-id-refuses-unread-file, no step
 - record, 2026-11-06: Records in the plans home need a refuter line, ruling text: `Ruling: coordinator, 2026-11-06 12:37 CST, pick a.` — plan-needs-refuter, no step
-- record, 2026-11-14: One records index page, rebuilt by the merge tool before ready, ruling text: `` Each repo that keeps records has one generated index page, `docs/records.md`. `` — records-index-at-merge, no step
+- record, 2026-11-15: One records index page, rebuilt by the merge tool before ready, ruling text: `` Each repo that keeps records has one generated index page, `docs/records.md`. `` — records-index-at-merge, no step
 - record, no date: The merge asks where else a landed ruling applies, ruling text: `When a pull request lands a ruling, rule or guard, the merge tool asks the model once where else in the repo the same mistake class or principle applies.` — where-else-judge-prints-places, no step
 - record, 2026-11-07: A brief's claim about main carries the probe that showed it, ruling text: `` Rule `brief-claim-has-probe` in `hooks/guard.py` refuses an Agent or Task brief to a builder or a test-author that claims what main passes or refuses for an inp… `` — brief-claim-has-probe, no step
 - record, 2026-10-16: Audit findings are reworked in a fixed order, ruling text: `Owner, 2026-10-16 10:50 CDT.` — audit-rework-order, no step
