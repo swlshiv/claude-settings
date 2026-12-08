@@ -12,7 +12,7 @@ Why: each Claude account sees only its own artifacts, so a switch of account bre
 
 - The page code (`skills/waiting-page/page.html`) is served by GitHub Pages. The page's data and the owner's answers live in the private repo `swlshiv/session-mailbox`.
 - Send writes the answer as one mail file, `mail/<address>/<id>.md` on the `mail` branch, with the Contents API. The existing `mail wait` then wakes the session. No change to `mail wait`.
-- The address is the repo base address `pc/<host>/<owner>-<repo>`, which `own_addrs` already reads (`hooks/mail.py`). It is not a per-item address: a dead session's address is invisible to `open_messages`.
+- The address is the host-less repo address `repo/<owner>-<repo>`, not a per-item address (a dead session's address is invisible to `open_messages`) and not the host-bearing `pc/<host>/...` (it wakes one machine only). See round 3 for who reads it.
 - Items, meta and the Status JSON for every repo go to a separate ref, `refs/heads/pages`, so `mail wait` never fetches them.
 - The phone holds one fine-grained token for the mailbox only. A box on the page takes it once per device. It is stored on the device, never in a commit.
 - Designs stay in each repo's `docs/design` (decision `mockup-home`), not on the pages ref. The `waiting/` copies on each `roadmap` branch are retired or justified in a later slice.
@@ -66,7 +66,7 @@ Also found: every Pages site under one account's `github.io` shares one origin, 
 - The Worker reads `skills/waiting-page/page.html` from `stable` at request and caches it, so a page edit needs no deploy and the repo file is the page's one home.
 - The Worker writes mail with a GitHub App installation token, so page answers carry a `[bot]` committer that `page_grant.py` can check. Open: the owner creates the App.
 - The phone holds a device key (hash on the Worker), pasted by hand: a QR scan reaches Safari, not the home-screen app. A leaked key can still post answers, so it can forge grants; the Worker only stops reading and rewriting mail.
-- Address: page answers go to a host-less address added once in `own_addrs`, read only by the page writer (the triage lease holder), because a host-bearing address wakes one machine and a repo-wide address wakes and races every session.
+- Address: page answers go to `repo/<owner>-<repo>`. The page writer (the triage lease holder) adds it to its own doorbell with `mail wait --also` and reads it with `mail read --addr`; `own_addrs` is unchanged and no session reads a lease. Landed in PR 4484 (commit 0277420653), after a first design that read the lease at every turn failed review rounds 1 and 2 on cost (about 3 git starts per turn in every session) and false alarms. Known gap: a session whose plain doorbell still runs when it becomes the writer gets exit 2 from `mail wait --also` (note `mail-wait-also-nits`); page mail is still read at the next turn start.
 - Needs a GET route for items and Status in slice 2. mailaudit's Worker holds no token and writes no git, so this pattern has not run before.
 - Unknown: whether the saved wrangler login works, deploys from cloud or Windows, free-tier limits.
 
