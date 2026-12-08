@@ -1,0 +1,11 @@
+{
+  "id": "own-1035-d-one-job-per-piece",
+  "at": "2026-12-07T20:07:51-06:00",
+  "title": "Push skip: one named job per piece in every repo, as claude-settings does (page item 1035)",
+  "ruling": "Option d of page item 1035: every repo uses claude-settings' way, one named job per test piece, no split made by GitHub; no change to the skip tool. He asked with it: the problem with q_max's way is that it doesn't allow sharding right? also, realistically you keep a test matrix / test map no? Those two questions are answered on the item; the pick stands.",
+  "quote": "\"D: Use claude-settings' way everywhere: one named job per piece, no split by GitHub\"",
+  "source": "Owner, saved on the waiting page at 20:05 CST Dec 7 (answer push-skip-four-forms, choice d, sent together with eight other answers).",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "push-skip-main-run"
+}

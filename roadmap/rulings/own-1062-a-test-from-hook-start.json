@@ -1,0 +1,11 @@
+{
+  "id": "own-1062-a-test-from-hook-start",
+  "at": "2026-12-07T20:07:51-06:00",
+  "title": "Windows hook git: run the three calls from a hook-like start first, then decide (page item 1062)",
+  "ruling": "Option a of page item 1062: the Windows consultant first runs the same three calls (plain git, credential.username=shivinate7, gh helper) from a hook-like start, then the pick between b and c is made on that result.",
+  "quote": "\"A: First run the same three calls from a hook-like start, then decide\"",
+  "source": "Owner, saved on the waiting page at 20:05 CST Dec 7 (answer win-gcm-account-test-failed, choice a, sent together with eight other answers).",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "win-gcm-prompt-in-hooks"
+}

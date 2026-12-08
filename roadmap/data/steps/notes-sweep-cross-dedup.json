@@ -3,10 +3,10 @@
   "phase": "next",
   "blockedBy": [],
   "status": "todo",
-  "updatedAt": "2026-12-07T13:57:41-06:00",
+  "updatedAt": "2026-12-07T20:07:51-06:00",
   "id": "notes-sweep-cross-dedup",
   "title": "After notes sweep pass 2, run one cross-dedup over all survivors on Haiku, or skip it",
   "why": "The notes sweep is paused until the owner types his word for one more Haiku fan-out.",
   "source": "Windows Sim Manager mail 4a25dd3f2989, 13:38 CST Dec 7 (Q121, asked in its chat at 13:19)",
-  "note": "Not started; waits on the owner (page item filed). Q121: after notes sweep pass 2 (results on origin archive/notes-sweep-out 241a47aa60), run one cross-dedup over all survivors on Haiku (p), or skip it (q). A new fan-out needs his typed \"haiku\" (ruling own-notes-sweep-haiku-typed-line, step:model-floor-ignores-ruling). The Windows Sim Manager keeps the work paused until he answers."
+  "note": "Not started; waits on the owner (page item filed). Q121: after notes sweep pass 2 (results on origin archive/notes-sweep-out 241a47aa60), run one cross-dedup over all survivors on Haiku (p), or skip it (q). A new fan-out needs his typed \"haiku\" (ruling own-notes-sweep-haiku-typed-line, step:model-floor-ignores-ruling). The Windows Sim Manager keeps the work paused until he answers. Owner pick 20:05 CST Dec 7, saved on the page (ruling own-1058-b-skip-cross-dedup): B: Skip it and leave the survivors as pass 2 left them."
 }

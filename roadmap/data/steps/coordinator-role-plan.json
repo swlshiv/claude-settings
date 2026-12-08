@@ -3,10 +3,10 @@
   "phase": "next",
   "blockedBy": [],
   "status": "todo",
-  "updatedAt": "2026-12-07T19:17:51-06:00",
+  "updatedAt": "2026-12-07T20:07:51-06:00",
   "id": "coordinator-role-plan",
   "title": "Approve the coordinator-role plan before any build",
   "why": "The coordinator role is partly prose; the plan defines and mechanizes it and waits on the owner's approval.",
   "source": "lane:coordinator-role (local_12ce42be-f511-4857-942f-6cc01fa2bbd9), 19:15 CST Dec 7, relayed by the Coordinator",
-  "note": "Waits on the owner (page item 1066); the lane builds nothing until he approves. Plan: docs/plans/coordinator-role.md on branch claude/coordinator-role-566345 (commit 6ab8c67c0f, no PR). Eight items: fix stale sentences ('never merges' three times, lane writer, lane questions to parent); role text by all three paths (lease take print, role-word match, wider skill description); lane board fresh from R54; R56 nudge as ruled; one archive section; spawn intake plus a refused start_session procedure; fold in five open report-check steps; close PRs 3959, 3709, 3459. Owner picks already given in the lane's chat (17:19 to 17:48 CST Dec 6): all checks in one plan; all three delivery paths; board fresh from R54; an ad hoc lane files a step first. Open sub-question, lane leans keep both: does the board's done flag stay beside merge --idle-lanes, or replace its coordinator copy?"
+  "note": "Waits on the owner (page item 1066); the lane builds nothing until he approves. Plan: docs/plans/coordinator-role.md on branch claude/coordinator-role-566345 (commit 6ab8c67c0f, no PR). Eight items: fix stale sentences ('never merges' three times, lane writer, lane questions to parent); role text by all three paths (lease take print, role-word match, wider skill description); lane board fresh from R54; R56 nudge as ruled; one archive section; spawn intake plus a refused start_session procedure; fold in five open report-check steps; close PRs 3959, 3709, 3459. Owner picks already given in the lane's chat (17:19 to 17:48 CST Dec 6): all checks in one plan; all three delivery paths; board fresh from R54; an ad hoc lane files a step first. Open sub-question, lane leans keep both: does the board's done flag stay beside merge --idle-lanes, or replace its coordinator copy? Owner pick 20:05 CST Dec 7, saved on the page (ruling own-1066-a-approve-coordinator-plan): A: Approve the plan as written."
 }
