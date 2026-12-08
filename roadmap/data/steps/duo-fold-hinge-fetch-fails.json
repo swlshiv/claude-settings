@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-07T23:22:08-06:00",
+  "id": "duo-fold-hinge-fetch-fails",
+  "title": "duo-fold fetches its hinge tool from the network, the fetch fails, and nothing is folded or shot",
+  "why": "A Duo run holds the lease and boots the Duo but folds nothing, and lanes work around it with their own copy of hinge.",
+  "source": "Home Coordinator via the Resource Manager (local_cfb9b242-2890-40cf-a028-0c2c846955d9), 23:21 CST Dec 7; unverified by triage",
+  "note": "Not started; no builder. Gripe, relayed and UNVERIFIED (I read no code): about 23:20 CST Dec 7, Home lane gn-timer-fit took the lease and booted the Duo, but duo-fold folded and shot nothing; the lane worked around it with HINGE=~/.local/bin/hinge. Lane early-tap-mark hit the same earlier tonight and also used a local hinge. Home expected duo-fold to use the installed hinge by default. Resource Manager read of origin/main, nothing run: in bin/duo-fold an unset HINGE means fetch the pinned hinge (repo artemnovichkov/hinge, sha afb8f0bd, v0.3.0), so preferring an installed hinge departs from current behaviour and needs the owner or decision duo-fold-tool (not read). The fetch failure itself is undiagnosed: network, or the work folder ${TMPDIR:-/tmp}/duo-fold. Possible overlap, not read: step duo-fold-broken-work-folder (todo; refuses when the work folder's hinge is not a git repository), step duo-fold-shared-tool; debts duo-fold-pin-bump-stale-clone and duo-fold-test-trips-rm-shim. First act: run bin/duo-fold with HINGE unset on the Mac, capture the fetch error, then read decision duo-fold-tool. If the cause is the work folder, fold this into duo-fold-broken-work-folder. Any default change for the installed hinge goes to the owner as a page item."
+}
