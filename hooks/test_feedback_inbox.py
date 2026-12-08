@@ -33,6 +33,11 @@ Capture: hooks/local_time.py (env LOCAL_TIME_UNDER_TEST overrides the path). A U
   - A lone surrogate in the text (JSON escape `\\ud800`) is either saved with U+FFFD (the
     replacement character) in its place, or stdout carries a line that says `not saved`. Never
     silent. The inbox stays strict UTF-8.
+  - A session's own timed check-in is never saved. Its prompt matches a record of transcript_path that is isMeta, has
+    promptSource "system", or has a turnOrigin other than absent or "human" (the owner check of hooks/override.py). The
+    match is the last record with the same words, after the app block is stripped. Unknown saves: no transcript_path, an
+    unreadable transcript, no matching record, or an error inside the check.
+  - Cost: a notice or a bash-input echo opens no transcript. An ordinary prompt with a transcript_path opens it once.
   - State is per session_id. Another session's prompts are never captured.
   - `--agent` (a SubagentStart payload) prints the hookSpecificOutput JSON and never captures.
   - Fail open: empty stdin, non-JSON stdin, or a payload with no session_id gives exit 0, one
@@ -209,6 +214,7 @@ Page note: hooks/local_time.py `--page-note`, a mode of the same file. A PostToo
 The expected strings are hardcoded here. The reader in this file follows the format above.
 """
 import contextlib
+import datetime
 import importlib.util
 import json
 import os
@@ -1146,8 +1152,12 @@ def write_transcript(cfg, sid, records):
     write_file(transcript_of(cfg, sid), "".join(json.dumps(rec) + "\n" for rec in records))
 
 
-def owner_rec(text):
-    return {"type": "user", "message": {"content": text}}
+def owner_rec(text, at=None):
+    """An owner message record. `at`, a transcript timestamp, is set only when a case reads the message's time."""
+    rec = {"type": "user", "message": {"content": text}}
+    if at is not None:
+        rec["timestamp"] = at
+    return rec
 
 
 def peer_rec(text):
@@ -1578,22 +1588,23 @@ def copy_files(items):
     return {"waiting/items/%s.json" % item_id: json.dumps({"id": item_id, "n": n}) for item_id, n in items}
 
 
-def record_repo(key, files, branch=RECORD_BRANCH, extras=None, torn=False, origin=None):
+def record_repo(key, files, branch=RECORD_BRANCH, extras=None, torn=False, origin=None, history=None):
     """A waiting-page repo. `files` ({path: text}) are committed on `branch` only. The branch's
     remote-tracking ref holds them, as after a fetch, and the local branch is gone. Main holds the
     ruling home and no copy. `torn` points the ref at no object, so git cannot read it. `origin` (a
     URL) is added as the remote named origin, when given: layout.repo_name reads the slug from it.
-    Built once per run for each key."""
+    `history` ((date, {path: text, or None to delete}), ...) is one dated commit each, in order, in place
+    of `files`: a case that reads commit times needs every commit dated (commit_files). Built once per run for each key."""
     def build():
         root = make_repo(key, tracked=("decisions/a-ruling.md",),
                          extras=filing_extras() if extras is None else extras)
         if origin is not None:
             git(root, "remote", "add", "origin", origin)
         git(root, "checkout", "-q", "-b", branch)
-        for rel, text in files.items():
-            write_file(os.path.join(root, *rel.split("/")), text)
-        git(root, "add", "-A")
-        git(root, "commit", "-q", "-m", "record branch")
+        if history is None:
+            commit_files(root, files, "record branch")
+        for when, changes in history or ():
+            commit_files(root, changes, "waiting copy " + when, when)
         git(root, "checkout", "-q", "main")
         if torn:
             write_file(os.path.join(root, ".git", "refs", "remotes", "origin", *branch.split("/")),
@@ -1642,10 +1653,90 @@ def case_page_filed_number_still_needs_its_send():
     expect_send_missing("page filing: n 98 filed, no send, blocks on the send", p, "fb-0958-7", "98")
 
 
+ITEM_398 = "rename-item"  # the waiting item the replay files as n 398; its doc id is a slug, never the number
+FILLER = ("sweep-notes", 99)  # an item the tip keeps, so the copy is not empty (99, not 98: "398" contains "98")
+ADDED_AT = "2026-10-13 14:00:00 +0000"  # git's date format; every history commit is before or after OWNER_AT
+CLOSED_AT = "2026-10-13 14:30:00 +0000"
+BEFORE_OWNER_AT = "2026-10-13 14:45:00 +0000"
+DELETED_AT = "2026-10-13 15:20:00 +0000"
+OWNER_AT = "2026-10-13T15:04:00Z"  # the owner's message: block 0 of page_run, 10:04 CDT
+OWNER_EPOCH = datetime.datetime(2026, 10, 13, 15, 4, tzinfo=datetime.timezone.utc).timestamp()
+NEUTRAL_398 = "rename item 398 now"  # no pick: "398 n" is no answer letter
+SENT_398 = "Ruling on item 398 now"  # a send that names 398 as a whole token
+PAGE_ITEM_398 = "- fb-0958-7 [page] -> page:398"
+
+
+def item_path(doc_id):
+    return "waiting/items/%s.json" % doc_id
+
+
+def full_item(doc_id, n, status="open"):
+    """A waiting item with the keys a full export item has, and synthetic values. The filing read takes n from it,
+    so the file is of real length, not a two-key stub."""
+    return json.dumps({
+        "id": doc_id, "n": n, "kind": "decision", "status": status, "title": "Item %d" % n,
+        "short": "Item %d" % n, "ref": "R-%03d" % n, "home": "queue", "owner": "Test Owner",
+        "added": "2026-10-13T14:00:00Z", "context": "Synthetic item %d." % n, "why": "Synthetic reason %d." % n,
+        "options": [{"key": k, "label": "Option " + k.upper(), "gain": "Gain", "lose": "Loss", "how": "Pick " + k}
+                    for k in "ab"],
+        "links": [{"label": "Record", "url": "https://example.invalid/record"}],
+        "pick": "a", "rank": 4}, indent=2)
+
+
+def replay_history():
+    """Item 398 added, closed, then deleted by an export after the owner's message: the replay of item 398."""
+    item = item_path(ITEM_398)
+    return [
+        (ADDED_AT, {item_path(FILLER[0]): full_item(*FILLER), item: full_item(ITEM_398, 398)}),
+        (CLOSED_AT, {item: full_item(ITEM_398, 398, status="closed")}),
+        (DELETED_AT, {item: None}),
+    ]
+
+
+def untouched_history():
+    """Item 398 added, closed and deleted before the owner's message, so no commit after it touches 398. A commit
+    after the message adds item 3980, whose number starts with 398: a prefix is no filing."""
+    item = item_path(ITEM_398)
+    return [
+        (ADDED_AT, {item_path(FILLER[0]): full_item(*FILLER), item: full_item(ITEM_398, 398)}),
+        (CLOSED_AT, {item: full_item(ITEM_398, 398, status="closed")}),
+        (BEFORE_OWNER_AT, {item: None}),
+        (DELETED_AT, {item_path("item-3980"): full_item("item-3980", 3980)}),
+    ]
+
+
+def in_tree_history():
+    """Item 398 added and still in the tip, beside FILLER."""
+    return [(ADDED_AT, {item_path(FILLER[0]): full_item(*FILLER), item_path(ITEM_398): full_item(ITEM_398, 398)})]
+
+
+def fixture_scope(name, root, item_id, held, touched_after):
+    """Asserts the fixture before the guard runs (P7): the tip holds FILLER, holds item_id's file only when `held`, and
+    the newest commit that touches that file is after the owner's message when `touched_after`, else before it."""
+    ref = "refs/remotes/origin/" + RECORD_BRANCH
+    tip = git(root, "ls-tree", "-r", "--name-only", ref, "waiting/items/").split()
+    newest = int(git(root, "log", "-1", "--format=%ct", ref, "--", item_path(item_id)).strip())
+    check("%s: scope, the tip holds the filler" % name, item_path(FILLER[0]) in tip, " ".join(tip))
+    check("%s: scope, the tip %s %s" % (name, "holds" if held else "holds no", item_path(item_id)),
+          (item_path(item_id) in tip) == held, " ".join(tip))
+    check("%s: scope, the newest commit on the item is %s the owner's message"
+          % (name, "after" if touched_after else "before"), (newest > OWNER_EPOCH) == touched_after, newest)
+
+
+def expect_blocks(name, p, item_id):
+    """The Stop outcome of a refusal: exit 0 and a block that names the item. The wording is not pinned."""
+    reason = block_reason(p) or ""
+    check("%s: blocks" % name, p.code == 0 and block_reason(p) is not None, p.desc())
+    check("%s: the block names %s" % (name, item_id), item_id in reason, reason)
+
+
 def case_page_unfiled_number_refuses_with_the_export_remedy():
-    """A page item whose number the copy does not hold is refused, though the send is there. Numbers 980 and
-    198 do not satisfy 98, so the check is equality, not a prefix or a substring. Red today: no filing check
-    runs, so the send alone passes it."""
+    """A page item's number counts as filed when the waiting copy holds it, or when a commit after the owner's message
+    touched that item's file: an export deletes a closed item, so that delete is the commit that files it. Numbers 980
+    and 198 do not satisfy 98, so the check is equality, not a prefix or a substring. Item 398, added, closed and then
+    deleted by a commit after the owner's message, passes. The same item touched only before the message, and a later
+    commit that adds 3980, still blocks. Item 398 in the tip passes. Red today: the replayed item blocks, as the copy
+    holds no n 398."""
     repo = record_repo("unfiled", copy_files(UNFILED))
     p = page_run(new_cfg(), "page-unfiled", [(NEUTRAL, (PAGE_ITEM,))],
                  [owner_rec(NEUTRAL), send_rec(SENT)], cwd=repo)
@@ -1653,6 +1744,21 @@ def case_page_unfiled_number_refuses_with_the_export_remedy():
     p = page_run(new_cfg(), "page-unfiled-closed", [(NEUTRAL, ("- fb-0958-7 [page] -> page:98 [closed]",))],
                  [owner_rec(NEUTRAL), said_rec("Noted.")], cwd=repo)
     expect_silent("page filing: a closed page item with an unfiled number is never checked", p)
+    records = [owner_rec(NEUTRAL_398, at=OWNER_AT), send_rec(SENT_398)]
+    repo = record_repo("replayed-398", {}, history=replay_history())
+    fixture_scope("page filing: item 398 replayed", repo, ITEM_398, held=False, touched_after=True)
+    p = page_run(new_cfg(), "page-replayed", [(NEUTRAL_398, (PAGE_ITEM_398,))], records, cwd=repo)
+    expect_silent("page filing: n 398 closed and deleted after the owner's message, with its send, passes", p)
+    repo = record_repo("untouched-398", {}, history=untouched_history())
+    fixture_scope("page filing: item 398 untouched since the owner's message", repo, ITEM_398,
+                  held=False, touched_after=False)
+    p = page_run(new_cfg(), "page-untouched", [(NEUTRAL_398, (PAGE_ITEM_398,))], records, cwd=repo)
+    expect_blocks("page filing: n 398 touched only before the owner's message, 3980 after, refuses",
+                  p, "fb-0958-7")
+    repo = record_repo("in-tree-398", {}, history=in_tree_history())
+    fixture_scope("page filing: item 398 in the tip", repo, ITEM_398, held=True, touched_after=False)
+    p = page_run(new_cfg(), "page-in-tree", [(NEUTRAL_398, (PAGE_ITEM_398,))], records, cwd=repo)
+    expect_silent("page filing: n 398 in the tip, with its send, passes", p)
 
 
 def case_page_unreadable_copy_is_unknown_and_checks_the_send():
@@ -1735,12 +1841,19 @@ def case_page_filing_reads_do_not_grow_with_the_copy():
 CORRUPT_ITEM = '{"id": "disk-cleanup", "n": 98'  # an item file cut short: not JSON
 
 
-def commit_files(root, files, message):
-    """Writes {path: text} into `root` and commits them in one commit."""
+def commit_files(root, files, message, when=None):
+    """Writes {path: text} into `root` and commits them in one commit. A text of None deletes the path. `when`
+    (git's date format) is the author and committer date: a history commit takes one, since an undated
+    commit carries the real clock."""
     for rel, text in files.items():
-        write_file(os.path.join(root, *rel.split("/")), text)
+        path = os.path.join(root, *rel.split("/"))
+        if text is None:
+            os.remove(path)
+        else:
+            write_file(path, text)
     git(root, "add", "-A")
-    git(root, "commit", "-q", "-m", message)
+    env = None if when is None else dict(os.environ, GIT_AUTHOR_DATE=when, GIT_COMMITTER_DATE=when)
+    git(root, "commit", "-q", "-m", message, env=env)
 
 
 def stale_origin_repo():
@@ -3811,6 +3924,292 @@ def case_bash_tags_in_owner_text_are_filed():
               captured_texts(cfg, sid))
 
 
+# --------------------------------------------------------------------------- scheduled prompt cases
+
+# A session's own timed check-in, as its transcript holds it: an isMeta record, promptSource "system", turnOrigin
+# "scheduled" and the wakeup fields. The owner never typed it, so capture does not save it (debt inbox-saves-other-notices).
+CHECK_IN = ("Check-in for PR 4428.\n"
+            "Read the PR's checks and reviews, and say which are still open.\n"
+            "Reply with the verdict and the next step.")
+TYPED_NOTE = "please also run the lint"
+# The cloud session variable that makes the owner-turn check read a seed record (hooks/override.py LANE_ENV). Cleared
+# here, so the cost case counts the owner-turn read alone.
+LANE_ENV = "CLAUDE_CODE_REMOTE_SESSION_ID"
+
+
+def scheduled_rec(text):
+    """A session's own cron-fired check-in as the transcript holds it."""
+    return {"type": "user", "isMeta": True, "promptSource": "system", "turnOrigin": "scheduled",
+            "wakeupSource": "schedule_wakeup", "wakeupText": text,
+            "message": {"role": "user", "content": text}}
+
+
+def typed_rec(text, turn_origin="human"):
+    """The owner's typed turn. `turn_origin` None leaves the key out, as an older transcript does."""
+    rec = {"type": "user", "message": {"role": "user", "content": text}}
+    if turn_origin is not None:
+        rec["turnOrigin"] = turn_origin
+    return rec
+
+
+def transcript_lines(cfg, *lines):
+    """A transcript beside the case's config folder: one line per record, a dict dumped as JSON and a str written as it is.
+    No lines make an empty file."""
+    path = os.path.join(os.path.dirname(cfg), "transcript.jsonl")
+    write_file(path, "".join((ln if isinstance(ln, str) else json.dumps(ln)) + "\n" for ln in lines))
+    return path
+
+
+def capture_from(cfg, sid, prompt, transcript=None, extra_env=None, probe=False):
+    """capture() with the payload's transcript_path, left out when `transcript` is None. `probe` runs the hook through the
+    probe, which counts the opens that FG_OPEN_LOG names."""
+    obj = {"hook_event_name": "UserPromptSubmit", "session_id": sid, "prompt": prompt, "cwd": cfg}
+    if transcript is not None:
+        obj["transcript_path"] = transcript
+    if probe:
+        return run(probe_path(), payload(obj), cfg, args=(HERE, LT_PATH), extra_env=extra_env)
+    return run(LT_PATH, payload(obj), cfg, extra_env=extra_env)
+
+
+def owner_turn_opens(cfg, sid, prompt, transcript):
+    """(Proc, the opens of `transcript` made from hooks/override.py during one capture). The cloud seed variable is cleared,
+    so the list holds the owner-turn read alone."""
+    log = os.path.join(os.path.dirname(cfg), "owner-turn-opens.log")
+    env = {"FG_OPEN_LOG": log, "FG_OPEN_NAME": os.path.basename(transcript), "FG_OPEN_FRAME": "override.py",
+           LANE_ENV: ""}
+    p = capture_from(cfg, sid, prompt, transcript, extra_env=env, probe=True)
+    return p, read_or_empty(log).splitlines()
+
+
+def case_scheduled_check_in_is_not_saved():
+    """A session's own cron-fired check-in is a harness record, not the owner's words: capture does not save it, so the
+    Stop check has no message to file an item for."""
+    cfg, sid = new_cfg(), "sched-plain"
+    p = capture_from(cfg, sid, CHECK_IN, transcript_lines(cfg, scheduled_rec(CHECK_IN)))
+    check("scheduled check-in: hook ran", ran_central(p), p.desc())
+    check("scheduled check-in: not saved to the inbox", captured_texts(cfg, sid) == [], captured_texts(cfg, sid))
+
+
+def case_typed_check_in_words_are_saved():
+    """Control: the same words typed by the owner are saved once, whether the record says turnOrigin human or has no
+    turnOrigin. Words that look like a check-in are the owner's when the owner typed them."""
+    for label, rec in (("turnOrigin human", typed_rec(CHECK_IN, "human")),
+                       ("turnOrigin absent", typed_rec(CHECK_IN, None))):
+        cfg, sid = new_cfg(), "typed-check-in"
+        p = capture_from(cfg, sid, CHECK_IN, transcript_lines(cfg, rec))
+        check("typed check-in words, %s: hook ran" % label, ran_central(p), p.desc())
+        check("typed check-in words, %s: saved once" % label, captured_texts(cfg, sid) == [CHECK_IN],
+              captured_texts(cfg, sid))
+
+
+# Unruled, no ruling claimed: capture's prefix test drops any prompt that starts with an app block, whatever its record says.
+# So no case here pins an app-block prompt either way.
+
+
+def case_unknown_check_saves_the_prompt():
+    """Fail safe. No transcript_path, a transcript that cannot be read, no record that matches, a record the check cannot
+    read, or a line cut short: the owner's prompt is saved, as it is today. Unknown never drops the owner's words."""
+    shapes = (
+        ("no transcript_path in the payload", lambda cfg: None),
+        ("a path to a missing file", lambda cfg: os.path.join(os.path.dirname(cfg), "missing.jsonl")),
+        ("an empty file", lambda cfg: transcript_lines(cfg)),
+        ("no record matches the prompt", lambda cfg: transcript_lines(cfg, typed_rec("a different owner message"))),
+        ("a user record whose message is not a dict, after the check-in record",
+         lambda cfg: transcript_lines(cfg, scheduled_rec(CHECK_IN), {"type": "user", "message": "a bare string"})),
+        ("invalid JSON lines, then the check-in record cut short",
+         lambda cfg: transcript_lines(cfg, "{not json", "[1, 2", json.dumps(scheduled_rec(CHECK_IN))[:-25])),
+        ("invalid JSON lines, then the owner's typed record",
+         lambda cfg: transcript_lines(cfg, "{not json", typed_rec(CHECK_IN))),
+    )
+    for label, make in shapes:
+        cfg, sid = new_cfg(), "unknown-check"
+        p = capture_from(cfg, sid, CHECK_IN, make(cfg))
+        check("unknown check, %s: hook ran" % label, ran_central(p), p.desc())
+        check("unknown check, %s: the prompt is saved" % label, captured_texts(cfg, sid) == [CHECK_IN],
+              captured_texts(cfg, sid))
+
+
+def case_other_harness_records_are_not_saved():
+    """Each harness mark alone skips the prompt: isMeta, promptSource system, or turnOrigin scheduled. Each has a control,
+    the same words in the owner's record without that mark."""
+    shapes = (
+        ("isMeta alone", dict(owner_rec(CHECK_IN), isMeta=True), owner_rec(CHECK_IN)),
+        ("promptSource system alone", dict(owner_rec(CHECK_IN), promptSource="system"), owner_rec(CHECK_IN)),
+        ("turnOrigin scheduled alone", dict(owner_rec(CHECK_IN), turnOrigin="scheduled"),
+         typed_rec(CHECK_IN, "human")),
+    )
+    for label, rec, control in shapes:
+        cfg, sid = new_cfg(), "harness-mark"
+        p = capture_from(cfg, sid, CHECK_IN, transcript_lines(cfg, rec))
+        check("harness mark, %s: hook ran" % label, ran_central(p), p.desc())
+        check("harness mark, %s: not saved" % label, captured_texts(cfg, sid) == [], captured_texts(cfg, sid))
+        cfg, sid = new_cfg(), "harness-mark-control"
+        p = capture_from(cfg, sid, CHECK_IN, transcript_lines(cfg, control))
+        check("harness mark, control without it (%s): hook ran" % label, ran_central(p), p.desc())
+        check("harness mark, control without it (%s): saved once" % label, captured_texts(cfg, sid) == [CHECK_IN],
+              captured_texts(cfg, sid))
+
+
+def case_check_in_record_not_last_still_decides():
+    """The check-in's record is followed by an assistant reply, a tool call and its result. Under the settled rule a later
+    user or assistant record makes the check-in an old record, so the owner's prompt is saved, not skipped. Control: the
+    owner's typed record with the same records after it is saved."""
+    after = [said_rec("Checking the PR now."), used_rec("Bash", {"command": "gh pr view 4428"}, tool_id="t9"),
+             result_rec("t9", "open")]
+    cfg, sid = new_cfg(), "not-last"
+    p = capture_from(cfg, sid, CHECK_IN, transcript_lines(cfg, scheduled_rec(CHECK_IN), *after))
+    check("check-in record not last: hook ran", ran_central(p), p.desc())
+    check("check-in record not last: saved once", captured_texts(cfg, sid) == [CHECK_IN], captured_texts(cfg, sid))
+    cfg, sid = new_cfg(), "not-last-control"
+    p = capture_from(cfg, sid, CHECK_IN, transcript_lines(cfg, typed_rec(CHECK_IN), *after))
+    check("typed record not last: hook ran", ran_central(p), p.desc())
+    check("typed record not last: saved once", captured_texts(cfg, sid) == [CHECK_IN], captured_texts(cfg, sid))
+
+
+def case_last_identical_record_decides():
+    """Two records hold the same words: a check-in and the owner's typed turn. The last matching record decides, as
+    _own_record does, and a matched check-in is skipped only when no later user or assistant record follows it. Order
+    typed then check-in: the check-in is the last conversation record, so the words are skipped, though the owner typed
+    them first. Order check-in then typed: the typed record matches last, so the words are saved. Order check-in then an
+    assistant record, with the owner's typed turn not yet written: a conversation record follows the check-in, so the
+    words are saved."""
+    cfg, sid = new_cfg(), "twin-typed-last"
+    p = capture_from(cfg, sid, CHECK_IN, transcript_lines(cfg, scheduled_rec(CHECK_IN), typed_rec(CHECK_IN)))
+    check("identical records, check-in then typed: hook ran", ran_central(p), p.desc())
+    check("identical records, check-in then typed: saved once", captured_texts(cfg, sid) == [CHECK_IN],
+          captured_texts(cfg, sid))
+    cfg, sid = new_cfg(), "twin-scheduled-last"
+    p = capture_from(cfg, sid, CHECK_IN, transcript_lines(cfg, typed_rec(CHECK_IN), scheduled_rec(CHECK_IN)))
+    check("identical records, typed then check-in: hook ran", ran_central(p), p.desc())
+    check("identical records, typed then check-in: not saved", captured_texts(cfg, sid) == [], captured_texts(cfg, sid))
+    cfg, sid = new_cfg(), "twin-late-typed"
+    p = capture_from(cfg, sid, CHECK_IN, transcript_lines(cfg, scheduled_rec(CHECK_IN), said_rec("Checking the PR now.")))
+    check("identical records, check-in then assistant, typed not yet written: hook ran", ran_central(p), p.desc())
+    check("identical records, check-in then assistant, typed not yet written: saved once",
+          captured_texts(cfg, sid) == [CHECK_IN], captured_texts(cfg, sid))
+
+
+def case_check_in_then_an_owner_prompt_files_only_the_owner():
+    """The check-in fires, then the owner types one short line. The inbox holds exactly the typed line, and the Stop check
+    demands no item: the check-in is no message of the turn."""
+    cfg, sid = new_cfg(), "e2e-check-in"
+    p = capture_from(cfg, sid, CHECK_IN, transcript_lines(cfg, scheduled_rec(CHECK_IN)))
+    check("end to end: the check-in's capture ran", ran_central(p), p.desc())
+    transcript = transcript_lines(cfg, scheduled_rec(CHECK_IN), typed_rec(TYPED_NOTE))
+    p = capture_from(cfg, sid, TYPED_NOTE, transcript)
+    check("end to end: the owner's capture ran", ran_central(p), p.desc())
+    check("end to end: the inbox holds exactly the typed line", captured_texts(cfg, sid) == [TYPED_NOTE],
+          captured_texts(cfg, sid))
+    expect_silent("end to end: the Stop check demands no item for the check-in", guard(cfg, sid, transcript=transcript))
+
+
+def case_early_skips_read_no_transcript():
+    """Cost and order. A task notice or a bash-input echo leaves before the owner-turn check, so it opens no transcript.
+    An ordinary typed prompt with a transcript_path opens that transcript once: the check reads it one time."""
+    for label, prompt in (("a task notice", NOTICE_TASK), ("a bash-input echo", "<bash-input>git status</bash-input>")):
+        cfg, sid = new_cfg(), "cost-early"
+        p, opens = owner_turn_opens(cfg, sid, prompt, transcript_lines(cfg, owner_rec(prompt)))
+        check("cost, %s: hook ran" % label, ran_central(p), p.desc())
+        check("cost, %s: the transcript is not opened" % label, opens == [], opens)
+    cfg, sid = new_cfg(), "cost-typed"
+    p, opens = owner_turn_opens(cfg, sid, TYPED_NOTE, transcript_lines(cfg, typed_rec(TYPED_NOTE)))
+    check("cost, a typed prompt: hook ran", ran_central(p), p.desc())
+    check("cost, a typed prompt: its transcript is opened once", len(opens) == 1, opens)
+
+
+# The records a session writes after a check-in, before any later user or assistant record, as measured on a transcript.
+OUTPUT_STYLE_REC = {"type": "attachment", "attachment": {"type": "output_style", "style": "default"}}
+HOOK_SUCCESS_REC = {"type": "attachment", "attachment": {"type": "hook_success", "hookName": "UserPromptSubmit"}}
+QUEUE_REC = {"type": "queue-operation", "operation": "enqueue"}
+HARNESS_TAIL = [OUTPUT_STYLE_REC, HOOK_SUCCESS_REC, QUEUE_REC, HOOK_SUCCESS_REC]
+
+
+def case_check_in_followed_only_by_harness_records_is_skipped():
+    """A check-in followed by attachment, queue-operation and hook_success records, and no later user or assistant record,
+    is still the session's last conversation record when its hook runs: the prompt is skipped. Control: the owner's typed
+    record with the same tail is saved, so the tail alone does not change the result."""
+    cfg, sid = new_cfg(), "harness-tail"
+    p = capture_from(cfg, sid, CHECK_IN, transcript_lines(cfg, scheduled_rec(CHECK_IN), *HARNESS_TAIL))
+    check("check-in with a harness-only tail: hook ran", ran_central(p), p.desc())
+    check("check-in with a harness-only tail: not saved", captured_texts(cfg, sid) == [], captured_texts(cfg, sid))
+    cfg, sid = new_cfg(), "harness-tail-control"
+    p = capture_from(cfg, sid, CHECK_IN, transcript_lines(cfg, typed_rec(CHECK_IN), *HARNESS_TAIL))
+    check("typed record with a harness-only tail: hook ran", ran_central(p), p.desc())
+    check("typed record with a harness-only tail: saved once", captured_texts(cfg, sid) == [CHECK_IN],
+          captured_texts(cfg, sid))
+
+
+FIRED_WORDS = "Check the PR for the fired task."
+FIRED_BLOCK = "<system-reminder>\nThis task fired at 2026-12-06 09:00 CST.\n</system-reminder>"
+
+
+def case_fired_task_record_is_skipped():
+    """A fired scheduled task's block (hooks/override.py FIRED_TASK) marks its record as not the owner's. The block follows
+    owner words here: a prompt that starts with the block is dropped by the prefix test before its record is read, so only
+    this shape reaches the record check. Control: the same words typed with no block are saved."""
+    prompt = FIRED_WORDS + "\n" + FIRED_BLOCK
+    cfg, sid = new_cfg(), "fired-task"
+    p = capture_from(cfg, sid, prompt, transcript_lines(cfg, owner_rec(prompt)))
+    check("fired task record: hook ran", ran_central(p), p.desc())
+    check("fired task record: not saved", captured_texts(cfg, sid) == [], captured_texts(cfg, sid))
+    cfg, sid = new_cfg(), "fired-task-control"
+    p = capture_from(cfg, sid, FIRED_WORDS, transcript_lines(cfg, owner_rec(FIRED_WORDS)))
+    check("fired task control, the words with no block: hook ran", ran_central(p), p.desc())
+    check("fired task control, the words with no block: saved once", captured_texts(cfg, sid) == [FIRED_WORDS],
+          captured_texts(cfg, sid))
+
+
+SUMMARY_TEXT = "This session is being continued from a previous conversation. Carry on with the PR check."
+
+
+def case_compact_summary_record_is_skipped():
+    """A compaction summary record (isCompactSummary) is not the owner's turn, so the prompt that matches it is skipped.
+    Control: the same words in an owner's record without the mark are saved."""
+    cfg, sid = new_cfg(), "compact-summary"
+    p = capture_from(cfg, sid, SUMMARY_TEXT, transcript_lines(cfg, dict(owner_rec(SUMMARY_TEXT), isCompactSummary=True)))
+    check("compaction summary record: hook ran", ran_central(p), p.desc())
+    check("compaction summary record: not saved", captured_texts(cfg, sid) == [], captured_texts(cfg, sid))
+    cfg, sid = new_cfg(), "compact-summary-control"
+    p = capture_from(cfg, sid, SUMMARY_TEXT, transcript_lines(cfg, owner_rec(SUMMARY_TEXT)))
+    check("compaction summary control, no mark: hook ran", ran_central(p), p.desc())
+    check("compaction summary control, no mark: saved once", captured_texts(cfg, sid) == [SUMMARY_TEXT],
+          captured_texts(cfg, sid))
+
+
+COMMAND_TEXT = ("<command-name>/effort</command-name>\n<command-message>effort</command-message>\n"
+                "<command-args>high</command-args>")
+COMMAND_WORDS = "set the effort to high"
+
+
+def case_command_record_is_skipped():
+    """A command record (hooks/override.py COMMAND_RECORDS, a record whose text starts with a command tag) is not the
+    owner's turn: the prompt that matches it is skipped. Control: plain owner words are saved."""
+    cfg, sid = new_cfg(), "command-record"
+    p = capture_from(cfg, sid, COMMAND_TEXT, transcript_lines(cfg, owner_rec(COMMAND_TEXT)))
+    check("command record: hook ran", ran_central(p), p.desc())
+    check("command record: not saved", captured_texts(cfg, sid) == [], captured_texts(cfg, sid))
+    cfg, sid = new_cfg(), "command-record-control"
+    p = capture_from(cfg, sid, COMMAND_WORDS, transcript_lines(cfg, owner_rec(COMMAND_WORDS)))
+    check("command record control, plain words: hook ran", ran_central(p), p.desc())
+    check("command record control, plain words: saved once", captured_texts(cfg, sid) == [COMMAND_WORDS],
+          captured_texts(cfg, sid))
+
+
+def case_non_string_transcript_path_saves():
+    """A transcript_path that is not a string (a number, a list) reads no transcript, so no record matches and the prompt is
+    saved. Control: a string path to a transcript that holds the check-in skips the same prompt."""
+    for label, value in (("a number", 5), ("a list", ["transcript.jsonl"])):
+        cfg, sid = new_cfg(), "non-str-path"
+        p = capture_from(cfg, sid, CHECK_IN, value)
+        check("non-string transcript_path, %s: hook ran" % label, ran_central(p), p.desc())
+        check("non-string transcript_path, %s: saved once" % label, captured_texts(cfg, sid) == [CHECK_IN],
+              captured_texts(cfg, sid))
+    cfg, sid = new_cfg(), "non-str-control"
+    p = capture_from(cfg, sid, CHECK_IN, transcript_lines(cfg, scheduled_rec(CHECK_IN)))
+    check("string transcript_path control: hook ran", ran_central(p), p.desc())
+    check("string transcript_path control: not saved", captured_texts(cfg, sid) == [], captured_texts(cfg, sid))
+
+
 # --------------------------------------------------------------------------- page note cases
 
 PAGE_URL = "https://claude.ai/artifact/3f9c1e2a-5b7d-4e8f-9a1b-2c3d4e5f6a7b"
@@ -4228,17 +4627,19 @@ subprocess.Popen = CountingPopen
 decision_watch.invoke_model = stub
 
 
-# FG_OPEN_LOG names a file. Each open of the file named FG_OPEN_NAME, made from a reread_check.py frame, appends its
-# path to it. The audit hold's transcript read is counted apart from the reads the other Stop checks make.
+# FG_OPEN_LOG names a file. Each open of the file named FG_OPEN_NAME, made from a frame of the file named FG_OPEN_FRAME
+# (default reread_check.py), appends its path to it. The audit hold's transcript read is counted apart from the reads the
+# other Stop checks make. The capture's owner-turn read names hooks/override.py as its frame.
 if os.environ.get("FG_OPEN_LOG"):
     import builtins
     real_open = builtins.open
 
 
-    def from_reread_check():
+    def from_counted_frame():
+        want = os.environ.get("FG_OPEN_FRAME") or "reread_check.py"
         frame = sys._getframe()
         while frame is not None:
-            if os.path.basename(frame.f_code.co_filename) == "reread_check.py":
+            if os.path.basename(frame.f_code.co_filename) == want:
                 return True
             frame = frame.f_back
         return False
@@ -4246,7 +4647,7 @@ if os.environ.get("FG_OPEN_LOG"):
 
     def counting_open(file, *args, **kwargs):
         name = os.environ.get("FG_OPEN_NAME", "")
-        if name and os.path.basename(str(file)) == name and from_reread_check():
+        if name and os.path.basename(str(file)) == name and from_counted_frame():
             with real_open(os.environ["FG_OPEN_LOG"], "a", encoding="utf-8") as log:
                 log.write(str(file) + "\n")
         return real_open(file, *args, **kwargs)
@@ -5834,6 +6235,19 @@ CASES = (
     case_bare_paste_is_filed,
     case_typed_text_around_a_paste_is_filed,
     case_bash_tags_in_owner_text_are_filed,
+    case_scheduled_check_in_is_not_saved,
+    case_typed_check_in_words_are_saved,
+    case_unknown_check_saves_the_prompt,
+    case_other_harness_records_are_not_saved,
+    case_check_in_record_not_last_still_decides,
+    case_last_identical_record_decides,
+    case_check_in_then_an_owner_prompt_files_only_the_owner,
+    case_early_skips_read_no_transcript,
+    case_check_in_followed_only_by_harness_records_is_skipped,
+    case_fired_task_record_is_skipped,
+    case_compact_summary_record_is_skipped,
+    case_command_record_is_skipped,
+    case_non_string_transcript_path_saves,
     case_one_line_messages_never_trigger_the_guard,
     case_two_messages_in_a_turn_are_a_burst,
     case_long_or_bulleted_message_is_a_burst,

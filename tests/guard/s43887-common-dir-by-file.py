@@ -1,5 +1,7 @@
 # section 43887
 FAMILY = "common-dir-by-file"
+# Bound at load: every section shares one globals dict, and a later section rebinds FAMILY, which the family check reads at run.
+CDF_FAMILY = FAMILY
 #
 # The git common directory of a checkout, read by git_reads._read_common_dir (step warm-hook-process, route D1: the guard
 # reads it from files and starts no git on a layout the files cover). A `.git` file names the git directory, and that
@@ -488,17 +490,17 @@ def cdf_family_fixtureless_case():
     """Every log check and case of this family is fixtureless, so a family run builds no fixture folder. A selected log check
     that is not in FIXTURELESS_CHECKS makes the runner build every lazy fixture (materialize_all): 765 folders and over
     12 minutes on this host, for the one SKIP row that the sections loader had tagged with this family."""
-    rows = [label for label, _check in LOG_CHECKS if LOG_FAMILY.get(label) == FAMILY]
+    rows = [label for label, _check in LOG_CHECKS if LOG_FAMILY.get(label) == CDF_FAMILY]
     if not rows:
-        return False, "scope: no log check is in the %s family, so the row proves nothing" % FAMILY
-    lazy = [label for label, check in LOG_CHECKS if LOG_FAMILY.get(label) == FAMILY and check not in FIXTURELESS_CHECKS]
+        return False, "scope: no log check is in the %s family, so the row proves nothing" % CDF_FAMILY
+    lazy = [label for label, check in LOG_CHECKS if LOG_FAMILY.get(label) == CDF_FAMILY and check not in FIXTURELESS_CHECKS]
     if lazy:
         return False, ("a family run builds every fixture: %r is a row of the %s family and is not fixtureless "
-                       "(%d such row(s))" % (lazy[0], FAMILY, len(lazy)))
-    lazy_cases = [case["name"] for case in CASES if case["family"] == FAMILY]
+                       "(%d such row(s))" % (lazy[0], CDF_FAMILY, len(lazy)))
+    lazy_cases = [case["name"] for case in CASES if case["family"] == CDF_FAMILY]
     if lazy_cases:
-        return False, "a family run builds fixtures: case %r is in the %s family" % (lazy_cases[0], FAMILY)
-    return True, "all %d log checks of the %s family are fixtureless, and it has no case" % (len(rows), FAMILY)
+        return False, "a family run builds fixtures: case %r is in the %s family" % (lazy_cases[0], CDF_FAMILY)
+    return True, "all %d log checks of the %s family are fixtureless, and it has no case" % (len(rows), CDF_FAMILY)
 
 
 # LOG_CHECKS_EXTRA was joined in section 40805, so a row registers into LOG_CHECKS with its family, as the later sections
@@ -547,5 +549,5 @@ CDF_LOG_CHECKS = (
 )
 LOG_CHECKS = LOG_CHECKS + CDF_LOG_CHECKS
 for _cdf_label, _cdf_check in CDF_LOG_CHECKS:
-    LOG_FAMILY[_cdf_label] = FAMILY
+    LOG_FAMILY[_cdf_label] = CDF_FAMILY
     FIXTURELESS_CHECKS.add(_cdf_check)

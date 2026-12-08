@@ -79,6 +79,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: every temp path comes from this run's folder
+from _test_standin import program_named, write_standin  # noqa: E402  the one home of a stand-in: a .cmd twin on Windows, and of program_named (lint/_test_standin.py)
 sys.path.append(os.path.join(HERE, "..", "testing"))  # append: the signal-test helpers (testing/proc_fixture.py)
 import proc_fixture  # noqa: E402  the one home of the signal-test helpers; this module's wait_for is the rendezvous helper, so call proc_fixture's qualified
 from workflow_steps import job_block, run_body, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the step parser
@@ -102,6 +103,25 @@ ENV.pop("CI_JOB_HEAD_SHA", None)  # the lane lint's pushed head: a case sets it,
 ENV.pop("CI_JOB_NO_CACHE", None)  # the rerun cache's knob: a case sets it, and the cache cases need it absent
 ENV["XDG_CACHE_HOME"] = os.path.join(RUN_FOLDER, "xdg-cache")  # the rerun cache's store: no case writes the real ~/.cache
 ENV.pop("VERDICT_HANG_SECONDS", None)  # ci-job's 600 s default is what the hang-stop cases read: a caller's value, from a CI step, must not leak in
+# THE CPU WAIT, STOOD IN (testing/cpu_wait.py). A --lint run waits for the CPU as the caller `lint`, and a live wait reads this host's
+# load with no time cap. Every run of bin/ci-job that a case starts runs under WAIT_PATCH, whether the case takes a launcher of its
+# own or none: the wait records its caller into the run's cpu-waits.txt and returns at once. A case's own launcher runs after the
+# stand-in, so no launcher drops it. A child process the run starts is not patched, so no step runs the wait.
+TESTING_DIR = os.path.abspath(os.path.join(HERE, "..", "testing"))
+WAITS_FILE = "cpu-waits.txt"
+RUNNER_TAIL = "import runpy, sys; sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name='__main__')\n"  # the script named first, then its argv
+WAIT_PATCH = (
+    "import sys\n"
+    "from unittest import mock\n"
+    "sys.path.insert(0, %r)\n"
+    "import cpu_wait, guard_load_brake\n"
+    "class _Recorder(cpu_wait.Recorder):\n"
+    "    def __call__(self, caller, *args, **kwargs):\n"
+    "        with open(%r, 'a', encoding='utf-8') as f:\n"
+    "            f.write(caller + '\\n')\n"
+    "        return super().__call__(caller, *args, **kwargs)\n"
+    "mock.patch.object(guard_load_brake, 'wait_for_cpu', _Recorder()).start()\n"
+)
 # Windows: a stand-in named with no extension is never run for `git` or `pipx`, since CreateProcess starts only .exe files.
 EXTENSIONLESS_STAND_IN_SKIP = "an extensionless stand-in on PATH cannot shadow git.exe or pipx.exe under CreateProcess"
 
@@ -136,7 +156,33 @@ SUMMARY_ANY = re.compile(r"^(?:summary: )?(?:ran|would run) \d+ of \d+ steps$") 
 NOT_RUN = re.compile(r"^not run(?! locally)\b")  # a step --lint does not run: its own line, never a verdict
 
 
-class Job(unittest.TestCase):
+class CpuWaitRecord:
+    """The CPU wait of a case's ci-job runs, stood in (WAIT_PATCH). A mixin with no test methods, so a class that takes it
+    runs only its own cases: wait_launch is the launcher the runs take, and waits is the callers the wait recorded."""
+
+    def wait_patch(self):
+        """WAIT_PATCH for this case's runs. Its record, WAITS_FILE, sits in a folder of its own, outside the throwaway repo, so no
+        run's diff reads it."""
+        if not hasattr(self, "waits_path"):
+            folder = tempfile.mkdtemp(prefix="cijob_waits_", dir=RUN_FOLDER)
+            self.addCleanup(shutil.rmtree, folder, True)
+            self.waits_path = os.path.join(folder, WAITS_FILE)
+        return WAIT_PATCH % (TESTING_DIR, self.waits_path)
+
+    def wait_launch(self):
+        """The launcher of a run that takes none of its own: the stand-in, then the script."""
+        return ("-c", self.wait_patch() + RUNNER_TAIL)
+
+    def waits(self):
+        """The callers the CPU wait recorded in this case's runs, in call order: [] when no wait ran."""
+        path = getattr(self, "waits_path", None)
+        if path is None or not os.path.exists(path):
+            return []
+        with open(path, encoding="utf-8") as f:
+            return [line.strip() for line in f if line.strip()]
+
+
+class Job(CpuWaitRecord, unittest.TestCase):
     NPM_OK = 'touch installed.marker\necho "$*" >> npm-calls.txt'  # an npm stub that succeeds and records its arguments
 
     def setUp(self):
@@ -158,6 +204,11 @@ class Job(unittest.TestCase):
         before the script, such as `-c` with a launcher's code. job: the job the steps belong to; other: the steps of a second
         job named `other` (by default one step that exits 1), which runs on other_runner; extra: more jobs, each (name, runner,
         steps)."""
+        if not launch:  # the CPU wait is stood in for every run: the run's own launcher, or wait_launch's
+            launch = self.wait_launch()
+        else:  # a case's own launcher is ("-c", code) ending in RUNNER_TAIL; the stand-in runs before its code, so it cannot drop the wait
+            assert launch[0] == "-c", "a case's launcher is ('-c', code): %r" % (launch,)
+            launch = ("-c", self.wait_patch() + launch[1])
         path = os.path.join(self.root, "wf.yml")
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write(workflow(*steps, job=job, other=other, other_runner=other_runner, extra=extra))
@@ -181,10 +232,7 @@ class Job(unittest.TestCase):
         bin_dir = os.path.join(self.root, "stubs")
         os.makedirs(bin_dir, exist_ok=True)
         for name, body in tools.items():
-            path = os.path.join(bin_dir, name)
-            with open(path, "w", encoding="utf-8", newline="\n") as f:
-                f.write("#!/bin/sh\n" + body + "\n")
-            os.chmod(path, 0o755)
+            write_standin(bin_dir, name, "#!/bin/sh\n" + body + "\n")
         rest = os.environ.get("PATH", "") if after is None else after
         return {"PATH": os.pathsep.join([bin_dir, rest])}
 
@@ -1310,7 +1358,7 @@ def merge_config_text(merge):
     return json.dumps({"merge": merge})
 
 
-class LintFamily(Job):
+class LintFamilyFixture(Job):
     """merge.lintJobs in the repo's .github/stamp.json names the lint family. A --lint plan of one family job plans the lint CI steps of
     every family job, so a lint step that checks-2 holds is planned by the checks run and no sibling pass has to drop it. With no lintJobs
     the lint steps of another job stay out of the plan, as they are today. The fixture: checks holds one plain step, other one plain step,
@@ -1349,6 +1397,10 @@ class LintFamily(Job):
         """({step name: verdict word}, output) of `checks --lint --plan` over the fixture."""
         rc, lines, out = self.run_job(self.OWN, args=("--lint", "--plan"), job="checks", other=self.OTHER, extra=self.TWO)
         return by_step(lines), out
+
+class LintFamily(LintFamilyFixture):
+    """The lint family's cases: a lint step of a family job is planned and run by the checks run (the fixture above holds the files
+    and the helpers, and no case in it is run here)."""
 
     def test_a_lint_step_of_a_family_job_is_planned_by_the_checks_run(self):
         self.write_merge_config({"lintJobs": ["checks", "checks-2"]})
@@ -1394,6 +1446,30 @@ class LintFamily(Job):
         unknown = [ln for ln in lines if ln.startswith("unknown") and "merge.lintJobs" in ln]
         self.assertTrue(unknown, "a merge.lintJobs that is no list prints no unknown line that names it\n" + out)
         self.assertEqual(rc, 2, "a merge.lintJobs that is no list did not exit 2: it read the default and passed\n" + out)
+
+
+class CpuWait(LintFamilyFixture):
+    """bin/ci-job --lint waits for the CPU once, as the caller `lint` (owner, 19:01 CST Dec 6 2026, "Lint and ready checks wait on
+    CPU", and "every lint start waits: approved"; decision machine-load-brake). A --plan run and a run with no --lint do not wait.
+    A family run waits once for the whole run, not once per family job. The wait is the stand-in of WAIT_PATCH."""
+
+    def test_a_lint_run_waits_once_as_lint(self):  # red on the old code: ci-job makes no CPU wait
+        rc, lines, out = self.run_job(step("probe", "true"), args=("--lint",))
+        self.assertEqual(self.waits(), ["lint"], "a --lint run did not wait once for the CPU as lint: %r\n%s" % (self.waits(), out))
+
+    def test_a_family_lint_run_waits_once_for_the_whole_run(self):  # red on the old code; the once is the whole family's, not one per job
+        self.write_merge_config({"lintJobs": ["checks", "checks-2"]})
+        rc, lines, out = self.run_job(SuiteSteps.LINT_STEP, args=("--lint",), job="checks", other=self.OTHER,
+                                      extra=(("checks-2", "ubuntu-latest", self.TWO_PASSES),))
+        self.assertEqual(self.waits(), ["lint"], "a family --lint run did not wait once for the whole run: %r\n%s" % (self.waits(), out))
+
+    def test_a_lint_plan_does_not_wait(self):  # the control: a plan starts no lint, so it waits for no CPU
+        rc, lines, out = self.run_job(step("probe", "true"), args=("--lint", "--plan"))
+        self.assertEqual(self.waits(), [], "a --lint --plan run waited for the CPU: %r" % self.waits())
+
+    def test_a_run_without_lint_does_not_wait(self):  # the control: a plain run is no lint start
+        rc, lines, out = self.run_job(step("probe", "true"))
+        self.assertEqual(self.waits(), [], "a run with no --lint waited for the CPU: %r" % self.waits())
 
 
 class OtherJobEnv(unittest.TestCase):
@@ -1490,7 +1566,7 @@ class TokenValue(unittest.TestCase):
 
 def launcher(patch):
     """A `python3 -c` launcher: the code in `patch` runs first, then ci-job runs in this process with the argv it was given."""
-    return patch + "\nimport runpy, sys; sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name='__main__')\n"
+    return patch + "\n" + RUNNER_TAIL
 
 
 # Runs ci-job with tool lookup stubbed to find every command, so a plan reads the same with or without pipx installed.
@@ -2884,9 +2960,7 @@ def stub_pipx():
     """(PATH with a stub pipx first, the stub's argv file). The stub writes its argv, one word a line, to that file. The one home of the stub."""
     bin_dir = tempfile.mkdtemp(prefix="pipx_", dir=RUN_FOLDER)
     argv_file = os.path.join(bin_dir, "argv.txt")
-    with open(os.path.join(bin_dir, "pipx"), "w", encoding="utf-8", newline="\n") as f:
-        f.write("#!/bin/sh\nprintf '%%s\\n' \"$@\" > '%s'\n" % argv_file)
-    os.chmod(os.path.join(bin_dir, "pipx"), 0o755)
+    write_standin(bin_dir, "pipx", "#!/bin/sh\nprintf '%%s\\n' \"$@\" > '%s'\n" % argv_file)
     return os.pathsep.join([bin_dir, os.environ.get("PATH", "")]), argv_file
 
 
@@ -2966,7 +3040,6 @@ class LintTools(Job):
         self.assertEqual((rc, self.verdicts(lines)), (2, ["unknown"]), out)
         self.assertIn("pipx", lines[0])
 
-    @unittest.skipIf(os.name == "nt", EXTENSIONLESS_STAND_IN_SKIP)
     def test_a_code_check_whose_pipx_cannot_fetch_ruff_is_unknown_and_names_ruff(self):
         self.lane({"a.py": 'print("fine")\n'})
         calls = os.path.join(self.root, "pipx-calls.txt")
@@ -2976,7 +3049,6 @@ class LintTools(Job):
         self.assertEqual((rc, self.verdicts(lines)), (2, ["unknown"]), out)
         self.assertIn("ruff", lines[0], out)
 
-    @unittest.skipIf(os.name == "nt", EXTENSIONLESS_STAND_IN_SKIP)
     def test_a_code_check_whose_pipx_runs_ruff_with_a_finding_still_fails(self):  # control
         self.lane({"a.py": 'print("fine")\n'})
         env = self.stub_path(pipx='case "$*" in *--version*) exit 0 ;; esac\necho "a.py:1:1: F401 unused"\nexit 1')
@@ -4339,7 +4411,7 @@ def state_of(lines, name):
     return None
 
 
-class RerunCache(unittest.TestCase):
+class RerunCache(CpuWaitRecord, unittest.TestCase):
     """The rerun cache of the lane job. A step that passed is saved under its name, the files it reads and the tool version,
     and a rerun at the same key runs no saved step and prints PASS (cached). A failed or unknown step is never saved. An edit to
     a script, a rename, or a corrupt saved result misses. A changed ambient variable, a changed tool file ci-job runs, or a changed
@@ -4425,7 +4497,8 @@ class RerunCache(unittest.TestCase):
                "CI_JOB_LINT_WORKERS": self.workers, "HOME": self.home, "XDG_CACHE_HOME": os.path.join(self.home, "cache"),
                "XDG_STATE_HOME": os.path.join(self.home, "state"), "TMPDIR": self.tmp, "TEMP": self.tmp, "TMP": self.tmp,
                **(ambient or {})}
-        done = subprocess.run([sys.executable, script, "lane", "--lint", "--workflow", wf, *args], cwd=root or self.root,
+        launch = self.wait_launch()  # the CPU wait is stood in: a --lint run waits for the CPU as the caller `lint`, as every run here does
+        done = subprocess.run([sys.executable, *launch, script, "lane", "--lint", "--workflow", wf, *args], cwd=root or self.root,
                               capture_output=True, text=True, env=env, timeout=120)
         ran = []
         if os.path.exists(runs):
@@ -4892,7 +4965,7 @@ class RerunCache(unittest.TestCase):
         os.utime(path, (when, when))
 
 
-class SuiteCarry(unittest.TestCase):
+class SuiteCarry(CpuWaitRecord, unittest.TestCase):
     """The carry of a suite step's saved pass across a commit. A suite CI step whose saved pass comes from head A is served at head B
     when no suite that the selector picks for the files changed from A to B is the step's own, so the step prints PASS (carried) and its
     command does not run. Each case runs the step at A, where it passes and is saved, then commits B. Before the carry run, each case checks
@@ -6438,6 +6511,41 @@ class CarryUnmappedDelta(unittest.TestCase):
     # Control: a delta the script maps picks the selector's suite, as before.
     def test_a_mapped_delta_still_carries_the_selector_suite(self):
         self.assertEqual(self.carried(MAPPED_FLAGS), {"hooks/test_tidy.py"}, "a mapped delta no longer carries the selector's suite")
+
+
+class ProgramNamed(unittest.TestCase):
+    """program_named (lint/_test_standin.py): a start names its program by base name, over either path separator, in any letter case,
+    with one trailing .exe, .cmd or .bat. Its three mutants: a split on / only, no lower-casing, no extension strip."""
+
+    def test_the_bare_name_is_claude(self):
+        self.assertTrue(program_named(["claude"], "claude"), "the bare name claude is not claude")
+
+    def test_a_unix_full_path_is_claude(self):
+        self.assertTrue(program_named(["/usr/bin/claude"], "claude"), "/usr/bin/claude is not claude")
+
+    def test_a_windows_full_path_is_claude(self):
+        self.assertTrue(program_named([r"C:\Users\x\claude.exe"], "claude"), r"C:\Users\x\claude.exe is not claude")
+
+    def test_the_name_matches_in_any_letter_case(self):
+        self.assertTrue(program_named([r"C:\Users\x\CLAUDE.EXE"], "claude"), "CLAUDE.EXE is not claude: the match is case-sensitive")
+
+    def test_a_cmd_program_is_claude(self):
+        self.assertTrue(program_named(["claude.cmd"], "claude"), "claude.cmd is not claude")
+
+    def test_a_bat_program_is_claude(self):
+        self.assertTrue(program_named(["claude.bat"], "claude"), "claude.bat is not claude")
+
+    def test_an_upper_case_cmd_path_is_claude(self):
+        self.assertTrue(program_named([r"C:\x\claude.CMD"], "claude"), r"C:\x\claude.CMD is not claude")
+
+    def test_claude_code_is_not_claude(self):
+        self.assertFalse(program_named(["claude-code"], "claude"), "claude-code counts as claude")
+
+    def test_myclaude_is_not_claude(self):
+        self.assertFalse(program_named(["myclaude"], "claude"), "myclaude counts as claude")
+
+    def test_empty_args_name_no_program(self):
+        self.assertFalse(program_named([], "claude"), "empty args name claude")
 
 
 if __name__ == "__main__":

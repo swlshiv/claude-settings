@@ -13,7 +13,7 @@ TN_COMMAND = CMD_BOTH_SHELLS  # the {powershell, mac} command of the 14:47 rulin
 
 
 def tn_task(**over):
-    task = {"id": "stale-branch-deletes", "n": 928, "kind": "task", "status": "open", "title": "Delete the stale branches",
+    task = {"id": "stale-branch-deletes", "n": 928, "kind": "task", "status": "open", "added": FIXTURE_ADDED, "title": "Delete the stale branches",
             "context": TN_CTX, "steps": TN_STEPS, "command": TN_COMMAND}
     task.update(over)
     return {k: v for k, v in task.items() if v is not None}
@@ -37,7 +37,8 @@ tn("an update that carries kind task and context with no Why yours line is denie
 tn("an update that carries kind task, context and a Why yours line is allowed", "allow",
    {"kind": "task", "context": TN_CTX + "\n" + TN_WHY}, action="update")
 tn("an update of the status only is allowed", "allow", {"status": "closed"}, action="update")
-tn("an update of the rank only is allowed", "allow", {"rank": 3}, action="update")
+# Placed by rank plus a non-blank rankWhy (own-1036-a-placed-rank-plus-reason, 17:27 CST Dec 6).
+tn("an update of the rank and its reason is allowed", "allow", {"rank": 3, "rankWhy": "Blocks the release."}, action="update")
 # The form lines keep this case on the task rule; the question form reads them (OJ_FORM).
 tn("a decision is not judged", "allow",
    with_shown(tn_task(kind="decision", context=OJ_FORM + "\n" + QD_LINE + "\n" + OJ_WAIT + "\n" + TN_CTX,
