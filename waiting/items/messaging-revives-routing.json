@@ -1,0 +1,51 @@
+{
+  "added": "2026-12-07T20:46:52-06:00",
+  "context": "Goal: every still-wanted messaging pull request has one home and one place in the order you set: gaps first, then the chat view, then the cut-over.\nProblem (goal): 22 closed pull requests hold work you said to revive, and each needs an owner before the messaging ledger pull request can leave draft; the messaging lane asks because three of the five groups move work onto other lanes.\nBased on (ruling): your 16:16 CST Dec 6 words \"yes of course we do\" on reviving the messaging work.\nBased on (notes): the messaging lane's table \"Revive: messaging\" in docs/plans/messaging-prs.md on the ledger pull request 4442, which lists the 22 and the five groups; I have not read the table.\nDeparts from: main \u2014 the 22 closed pull requests have no owner \u2014 option a gives each one a home and a place in the order in five groups, option b does the same except the ones you name.\nWaiting on: the messaging ledger pull request 4442 stays a draft until you answer; the lane fixes its two text-only ones meanwhile; the messaging lane acts next.",
+  "holds": "PR 4442 (the messaging pull request ledger, a draft) stays a draft until you answer.",
+  "home": "step messaging-via-git-goes-to-the-ro",
+  "kind": "decision",
+  "n": 1073,
+  "options": [
+    {
+      "gain": "Each pull request gets one home and its place in your order.",
+      "how": "Group 1, mailbox core: this lane's final plan, in your order (the read receipt with the chat view; the two cut-over pull requests after it; the status line fixed now). Group 2: five send-guard pull requests to the message-guards lane. Group 3: two relayed-words pull requests to the relayed-words lane, two page-wake ones to the off-artifacts plan. Group 4: the four push-report and the two CI-alarm pull requests, each revived as its own lane outside messaging. Group 5: three small fixes, one fixed now and two as their own lanes.",
+      "id": "route-all-22",
+      "key": "a",
+      "label": "Route all 22 into the five groups as the lane listed them",
+      "lose": "You will see more pull requests and questions from the other lanes in groups 2 to 4."
+    },
+    {
+      "gain": "You can drop or move any of them.",
+      "how": "You name the pull requests to drop or move in the note box; the lane updates the list with a reason for each change.",
+      "id": "route-except-named",
+      "key": "b",
+      "label": "Route them as listed, except the ones you name",
+      "lose": "You must name each pull request to drop or move yourself, and the ledger stays a draft until the lane has updated the list."
+    }
+  ],
+  "owner": "ac076a47-3c5d-4d70-90a5-af23e78b68c9",
+  "rank": 1,
+  "rankWhy": "It holds the messaging ledger pull request in draft.",
+  "recommended": "a",
+  "ref": "Lane messaging, relayed",
+  "repo": "swlshiv/claude-settings",
+  "short": "Route 22 revived PRs",
+  "shown": [
+    {
+      "id": "route-all-22",
+      "key": "a",
+      "label": "Route all 22 into the five groups as the lane listed them"
+    },
+    {
+      "id": "route-except-named",
+      "key": "b",
+      "label": "Route them as listed, except the ones you name"
+    }
+  ],
+  "status": "open",
+  "stops": [
+    "PR 4442"
+  ],
+  "title": "Should the 22 revived messaging pull requests be routed into the five groups, each with an owner?",
+  "why": "It is the lane's pick: it gives every wanted pull request a home in your order and adds work to other lanes only in groups 2 to 4."
+}

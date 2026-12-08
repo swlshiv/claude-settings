@@ -1,0 +1,60 @@
+{
+  "added": "2026-12-07T20:48:30-06:00",
+  "context": "Goal: a lane that changes a lint check cannot weaken it unnoticed, at the lowest cost to you.\nProblem (rule): the re-run plan you asked for adds a second proof layer against your each-layer-proves-once rule and still lets a weakened check pass, so only you can say how much proof a changed lint check needs.\nBased on (ruling): your earlier word: plan the re-run option first and bring the plan back.\nBased on (notes): the planning lane's counts, not re-read by me: 33 lint checks, all with a test file, 32 of 33 with a failing case in it; the bug-injection check has measured only 1 of 33; 15 of the last 300 merged pull requests changed a lint check, and 49 of the last 50 such pull requests already carried a Red-run line.\nDeparts from: main \u2014 a lint check a lane changed passes on the lane's own copy with no proof a test pins it \u2014 option a adds a re-run of a failing case at merge, and option b adds a rule that the pull request must name the check's test in its Red-run line.\nWaiting on: nothing stopped; the step stays blocked until you pick; the Coordinator acts next.",
+  "home": "step check-judged-by-main-copy",
+  "kind": "decision",
+  "n": 1074,
+  "options": [
+    {
+      "gain": "The proof is re-run, not self-reported.",
+      "how": "A new step in the main test job re-runs a failing case, or a killed bug-injection, for each lint check a pull request changes. It covers lint check files only; widening to the 19 other lint files or the 46 guard files is a later pick.",
+      "id": "rerun-at-merge",
+      "key": "a",
+      "label": "Build the plan as written: re-run a failing test case at merge for each changed lint check",
+      "lose": "You get a second proof layer against your own rule, and a slower merge run whose cost nobody has measured."
+    },
+    {
+      "gain": "One home, near-zero build, and it fits your rule that each layer proves once.",
+      "how": "The existing check that reads the Red-run line learns that a changed lint check needs its test named there. It covers lint check files only.",
+      "id": "red-run-line",
+      "key": "b",
+      "label": "Extend the existing red-run check: a pull request that changes a lint check must name that check's test in its Red-run line",
+      "lose": "The proof stays self-reported, with no bug-injection route."
+    },
+    {
+      "gain": "No build and no new check.",
+      "how": "The step closes with the counts above as its record.",
+      "id": "close-unmeasured",
+      "key": "c",
+      "label": "Close the step as unmeasured and build nothing",
+      "lose": "A lane can still weaken a lint check and nothing at merge catches it."
+    }
+  ],
+  "owner": "ac076a47-3c5d-4d70-90a5-af23e78b68c9",
+  "rank": 12,
+  "rankWhy": "Nothing is stopped; the step waits on one pick.",
+  "recommended": "b",
+  "ref": "Coordinator relay, plan draft pull request 4525",
+  "repo": "swlshiv/claude-settings",
+  "short": "Prove changed lint check",
+  "shown": [
+    {
+      "id": "rerun-at-merge",
+      "key": "a",
+      "label": "Build the plan as written: re-run a failing test case at merge for each changed lint check"
+    },
+    {
+      "id": "red-run-line",
+      "key": "b",
+      "label": "Extend the existing red-run check: a pull request that changes a lint check must name that check's test in its Red-run line"
+    },
+    {
+      "id": "close-unmeasured",
+      "key": "c",
+      "label": "Close the step as unmeasured and build nothing"
+    }
+  ],
+  "status": "open",
+  "title": "How much proof should a changed lint check need before it merges?",
+  "why": "It is the reviewer's simpler route: one existing check, one home, and it fits your each-layer-proves-once rule."
+}

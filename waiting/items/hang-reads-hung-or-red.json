@@ -32,12 +32,12 @@
     }
   ],
   "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
-  "rank": 26,
+  "rank": 27,
   "rankWhy": "A rule record is written after your answer.",
   "recommended": "a",
   "ref": "Records R3, ruling 557a, hang-stop.md line 22; Windows mail bbbb06458c03",
-  "replied": "2026-12-07T20:25:20-06:00",
-  "reply": "Option c is withdrawn at your word; it stays shown, marked withdrawn, because option letters cannot move. I asked the Windows consultant to search its transcripts for the earlier talk about resuming hung tests, jobs and CI, and bring what it finds. Your other question: no record says a hang should break main; under a a hang never refuses a merge, under b only a second hang does. Still open for your pick.",
+  "replied": "2026-12-07T20:46:52-06:00",
+  "reply": "Answer from the Windows consultant (it searched its transcripts, the records and the ledger; I have not re-read its sources). You were right that it exists. Resuming a timed-out run is built for lane lint (it keeps finished steps and reruns the one that timed out) and for the mutation checks (their verdict is saved, so a rerun skips the finished part). CI itself reruns whole failed jobs, and the command for that is only printed as advice, never run automatically. You asked for this on Nov 23, parked it, and released it that evening; on Nov 25 you wrote that the detailed plans just need executing. No record has the full loop of bounce back, find the hang, fix it, resume in place. Your second question: no, a hang is not supposed to break main. On a pull request a job cut at its time cap reads red and refuses the merge. The gap is on main itself: a job cut at its cap there is skipped, neither red nor unknown, so a hang on main's own run does not turn main red. GitHub requires no status check on main; the merge tool does the stopping. Still open for your pick between a and b.",
   "repo": "swlshiv/claude-settings",
   "short": "Hang: hung or red?",
   "shown": [
