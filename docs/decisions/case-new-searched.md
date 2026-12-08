@@ -42,11 +42,11 @@ This is a text proxy for the search that decision `test-practices` P12 asks for 
 
 ## Cost
 
-No new process, file, log or timer. The guard stops at one regex when the call has no `case: new` text (`CASE_CUE` in `hooks/guard_search_claim.py`).
+No new process, file, log or timer. The case-new check runs at most one regex when the call has no `case: new` text (`CASE_CUE`, in the guard's search-claim hook).
 
 - A commit with the line reads the session transcript at most once.
 - A `Case: extended` commit reads no transcript.
-- `cns_bound_check` in `tests/guard/s43889-case-new-searched.py` pins at most one open of the transcript.
+- `cns_bound_check`, a check in the guard's case-new test file, pins at most one open of the transcript.
 - `cns_extended_check` in the same file pins zero opens for a `Case: extended` commit.
 - `cns_control_check` in the same file shows the probe sees the read at all.
 - A capped search with hits may list file names in the repo tree. For each claimed behaviour, each store the printed lines do not settle is listed until a test file is found. A listing with no test file covers its whole store, pruned folders excepted (`.git`, `node_modules`). No file is opened. The check runs again over the agents' searches when the session's own searches leave the claim unbacked.
