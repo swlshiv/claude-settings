@@ -2,11 +2,11 @@
   "repo": "swlshiv/claude-settings",
   "phase": "next",
   "blockedBy": [],
-  "status": "todo",
-  "updatedAt": "2026-12-07T17:38:06-06:00",
+  "status": "ready",
+  "updatedAt": "2026-12-07T18:13:50-06:00",
   "id": "win-gcm-prompt-in-hooks",
   "title": "Git Credential Manager tries to open a sign-in window inside Windows hooks and fails: name the account, disable it for hooks, or skip it per check",
   "why": "Each git call from a hook on Windows tries a sign-in window and fails in 0.7 s with exit 128.",
   "source": "Windows Sim Manager mail 4a25dd3f2989, 13:38 CST Dec 7 (measured 13:34 CST)",
-  "note": "Not started; waits on the owner's call (page item 1059). Correction from the Windows Sim Manager, mail 29ef7d141eaf, 14:30 CST Dec 7, measured 14:29 CST by `git credential-manager github list`: GCM holds three stored GitHub accounts, so 'no stored login' and 'sign in once' were wrong. The 13:34 popup came from its own probe, so the cause (an account picker) is an inference, unchecked. GCM is set only in Git for Windows' system gitconfig. Real options: name the account (credential.username); turn GCM off for hooks only; keep it and skip it per check (PR 4508 does this for the mail check only). The owner has not asked to disable it globally."
+  "note": "Owner, page answer 18:13 CST Dec 7 (ruling own-1059-name-shivinate7-for-hooks): all hooks belong to shivinate7, so name that account for hooks. Triage's reading: git config credential.username = shivinate7 for hook git calls on Windows, manager left on; he chose none of the listed options, so the reading is unconfirmed. Windows lane: first test that naming the account ends the exit-128 failure (the account-picker cause is unchecked, an inference), then roll it out; if it does not end it, bring the result back to triage. Facts (Windows Sim Manager, measured 14:29 CST Dec 7 by `git credential-manager github list`): GCM holds three stored GitHub accounts; it is set only in Git for Windows' system gitconfig; hook calls failed in 0.7 s with exit 128. PR 4508 skips GCM for the mail check only and stays."
 }

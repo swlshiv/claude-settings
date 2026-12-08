@@ -1,0 +1,11 @@
+{
+  "id": "own-1059-name-shivinate7-for-hooks",
+  "at": "2026-12-07T18:13:50-06:00",
+  "title": "Windows hooks: name the shivinate7 account for Git Credential Manager (page item 1059, none of these with a note)",
+  "ruling": "Owner, saved on the waiting page at 18:13 CST Dec 7 (answer win-gcm-sign-in-window, choice none): all hooks belong to shivinate7, so using that account as the name for hooks should be fine. Triage reads this as option a with the account given: git config credential.username = shivinate7 for hook git calls on Windows, manager left on. He picked no listed option, so the reading is triage's; the Windows lane tests that naming the account ends the failure (the account-picker cause is unchecked) before it rolls out. Home: step win-gcm-prompt-in-hooks.",
+  "quote": "\"all hooks are part of shivinate7 so using that account as the name for hooks should be fine\"",
+  "source": "Owner, 18:13 CST Dec 7, page answer on item 1059.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "win-gcm-prompt-in-hooks"
+}
