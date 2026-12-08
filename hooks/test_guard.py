@@ -34,6 +34,12 @@ GUARD_SHARD=<i>/<n> or GUARD_SHARD=<i>-<n> runs every n-th selected case, starti
 every case, so CI can split the suite across jobs and drop none. A malformed value stops the run
 before a case runs.
 
+MUTATE_ONLY=<case text> runs only the cases whose name holds the text: a substring, with commas part of the
+name and no list syntax. It combines with GUARD_FAMILY and GUARD_SHARD in that order: family, then shard, then
+name. It builds fixtures only for the cases it runs, fails with `ran 0 cases` when nothing matches, and prints
+the selected names, one `selected: <name>` line each. The "cases selected to run" count and the "case N of M"
+beat count the cases left after the name filter.
+
 GUARD_SECTION_DIR=<folder> reads the section files from that folder instead of tests/guard/. A folder with no
 section file, or with a set that lint/_guard_sections.py faults (two files that share a `# section <n>` number,
 or a name whose number disagrees with its header), stops the run before any case.
@@ -1225,14 +1231,23 @@ def run_cases():
     if mode and not total:
         say("GUARD_TESTS=%s: no case is tagged. Nothing ran." % mode)
         return 2
-    # One list, so a shard takes its share of the log checks too, and the shards stay disjoint.
-    picked = shard_of(cases + logs, GUARD_SHARD)
+    # MUTATE_ONLY: set by hooks/mutate_shared.py's first stage, run only the named cases.
+    only = os.environ.get("MUTATE_ONLY")
+
+    def named(item):  # a case is named by its name, a log check by its label
+        return not only or only in (item["name"] if isinstance(item, dict) else item[0])
+    # One list, so a shard takes its share of the log checks too, and the shards stay disjoint. The name filter
+    # comes after the shard, so a shard's share does not move when a name is given.
+    picked = [c for c in shard_of(cases + logs, GUARD_SHARD) if named(c)]
     cases = [c for c in picked if isinstance(c, dict)]
     logs = [c for c in picked if not isinstance(c, dict)]
     say("guard cases, %d in all" % (len(CASES) + len(LOG_CHECKS)))
     say("GUARD_TESTS=%s GUARD_FAMILY=%s: %d cases selected to run"
-        % (mode or "(unset)", fam or "(unset)", total))
+        % (mode or "(unset)", fam or "(unset)", len(picked) if only else total))
     say("GUARD_SHARD=%d/%d: %d of those cases run in this shard" % (GUARD_SHARD + (len(picked),)))
+    if only:  # a prefix that is no PASS, FAIL or SKIP, so the case-line count does not read these as results
+        for item in picked:
+            say("selected: " + (item["name"] if isinstance(item, dict) else "log: " + item[0]))
     say("fixtures under " + ROOT)
     say("")
     failed = 0
@@ -1243,11 +1258,7 @@ def run_cases():
             if any(LOG_FAMILY.get(label) == name for label, _ in LOG_CHECKS):
                 skipped += 1
                 say("SKIP  %s  (opt-in family, not run unless named: %s)" % (name, OPT_IN[name]))
-    # MUTATE_ONLY: set by hooks/mutate_shared.py's first stage, run only the named cases.
-    only = os.environ.get("MUTATE_ONLY")
     for case in cases:
-        if only and only not in case["name"]:
-            continue
         ran += 1
         beat("case %d of %d, before it runs" % (ran, len(cases)))
         fixture0, clock0 = _FIXTURE_S[0], time.perf_counter()
@@ -1289,11 +1300,9 @@ def run_cases():
     say("rule-total\t%d mismatches in %d cases with a rule, %d of them on a verdict that was right; "
         "%d deny or ask cases name no rule" % (RULE_EXACT_SEEN["mismatch"], RULE_EXACT_SEEN["rule"],
                                               RULE_EXACT_SEEN["mismatch_right"], RULE_EXACT_SEEN["unset"]))
-    if any((not only or only in label) and check not in FIXTURELESS_CHECKS for label, check in logs):
+    if any(check not in FIXTURELESS_CHECKS for label, check in logs):
         materialize_all()  # a log check names its fixtures in its own code, not in a case's fields
     for label, checker in logs:
-        if only and only not in label:
-            continue
         beat("log check, before it runs")
         fixture0, clock0 = _FIXTURE_S[0], time.perf_counter()
         ok, note = checker()
