@@ -3437,7 +3437,7 @@ def case_opus_model_ask_typed_forms_write_the_held_file():
 
 
 # THE EVERY-ROLE FILE FIRST (decision owner-override). The prompt hook can be killed while the scope read runs: its timeout
-# is 30 s in settings.json. With no scope the grant is every role, so the every-role file is written before the read, and
+# is 60 s in settings.json. With no scope the grant is every role, so the every-role file is written before the read, and
 # a valid answer then narrows it. A kill during the read leaves the every-role file.
 def case_opus_scope_read_sees_every_role_before_it_runs():
     cfg = ov_cfg()
@@ -4439,9 +4439,109 @@ def case_one_rule_opus_builders_hold_is_judged():
           "take() returned %r for a reviewer spawn" % (reviewer,))
 
 
+def stamped(line, when):
+    """A transcript line with the timestamp `when` (an aware datetime): the instant the hold readers compare with a hold's `at`."""
+    rec = json.loads(line)
+    rec["timestamp"] = when.isoformat()
+    return json.dumps(rec)
+
+
+def write_hold(cfg, model, end, role=None, at=OV_NOW, hours=2):
+    """A judged hold for `model`, written to the session's Opus pass file as the judge's yes writes it: `at`, `until` `hours`
+    later, the role, and `end` ("report" for a plain ask; None, no key, for a stated length)."""
+    body = {"kind": "opus", "until": (at + timedelta(hours=hours)).isoformat(), "role": role, "model": model, "at": at.isoformat()}
+    if end:
+        body["end"] = end
+    path = os.path.join(cfg, "state", "override", "opus", OV_SESSION + ".json")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(body, handle)
+    return cfg
+
+
+def hold_readers(cfg, path, at):
+    """What the hold readers say at `at` for the transcript at `path`, as a tuple: model_override read from the parsed records
+    (the turn-end line's reader), model_override read from the path (the guard's held_model), and the Opus take for a builder
+    spawn on opus (the reader the Opus ceiling uses). A reader that holds the hold live answers with the hold, or with a lift."""
+    override, _ = hooks_modules()
+    with open(path, encoding="utf-8") as handle:
+        records = [json.loads(line) for line in handle if line.strip()]
+    with config_dir_env(cfg):
+        by_records = override.model_override(OV_SESSION, records=records, at=at)
+        by_path = override.model_override(OV_SESSION, transcript=path, at=at)
+        taken = override.take(OV_SESSION, None, at, rule=override.OPUS_RULE, spawn_role="builder", cwd=None, transcript=path)
+    return by_records, by_path, taken
+
+
+def case_typed_prompt_after_the_naming_prompt_ends_a_report_hold():
+    """A judged hold that ends at the report (no length) ends when the owner's typed prompt comes after the prompt that named
+    it. The three readers agree: none of them reads the hold as live, so a spawn of that model is refused again."""
+    for model, prompt in (("opus", "Use opus for the builders."), ("haiku", "Run the model audit on haiku.")):
+        cfg, _, _, _ = opus_type(prompt, answer={"ok": True, "model": model}, head=model_head())
+        check("held model ask: setup, `%s` writes a judged %s hold that ends at the report" % (prompt, model),
+              (hold_json(cfg) or {}).get("end") == "report", "pass file %r" % (hold_json(cfg),))
+        path = transcript_file([stamped(owner_turn(prompt), OV_NOW), stamped(owner_turn("Now fix the docs."), OV_NOW + timedelta(minutes=5))])
+        by_records, by_path, taken = hold_readers(cfg, path, OV_NOW + timedelta(minutes=10))
+        check("held model ask: a typed prompt after the naming %s prompt ends the hold for the records reader" % model,
+              by_records is None, "hold still live: %r" % (by_records,))
+        check("held model ask: a typed prompt after the naming %s prompt ends the hold for the path reader" % model,
+              by_path is None, "hold still live: %r" % (by_path,))
+        if model == "opus":
+            check("held model ask: a typed prompt after the naming opus prompt refuses a builder spawn on opus again",
+                  not lifted(taken), "take() lifted the builder spawn: %r" % (taken,))
+
+
+def case_the_naming_prompt_never_ends_its_own_hold_on_either_side_of_at():
+    """The naming prompt's record may be stamped before the hold's `at` or after it. Alone, it leaves the hold live. With a
+    typed prompt after it, the hold ends. The control and the red twin differ only by that later prompt."""
+    for label, naming_at in (("before", OV_NOW - timedelta(minutes=1)), ("after", OV_NOW + timedelta(minutes=1))):
+        cfg, _, _, _ = opus_type("Use opus for the builders.", answer={"ok": True, "model": "opus"}, head=model_head())
+        alone = transcript_file([stamped(owner_turn("Use opus for the builders."), naming_at)])
+        by_records, by_path, taken = hold_readers(cfg, alone, OV_NOW + timedelta(minutes=10))
+        check("held model ask: control, the naming prompt stamped %s the hold's at does not end its hold" % label,
+              by_records is not None and by_path is not None and lifted(taken),
+              "records %r, path %r, take %r" % (by_records, by_path, taken))
+        later = transcript_file([stamped(owner_turn("Use opus for the builders."), naming_at),
+                                 stamped(owner_turn("Now fix the docs."), OV_NOW + timedelta(minutes=5))])
+        by_records, by_path, taken = hold_readers(cfg, later, OV_NOW + timedelta(minutes=10))
+        check("held model ask: a typed prompt after a naming prompt stamped %s the hold's at ends the hold" % label,
+              by_records is None and by_path is None and not lifted(taken),
+              "records %r, path %r, take %r" % (by_records, by_path, taken))
+
+
+def case_notices_after_the_naming_prompt_do_not_end_the_hold():
+    """A task-notification, a side-session frame, a CI monitor frame and a peer message are not the owner's typed words, so none
+    of them ends a report hold. Each is a control: the hold stays live for all three readers."""
+    notices = (("a task-notification", raw_turn("<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n"
+                                                "</task-notification>")),
+               ("a side-session event", raw_turn("<side-sessions-event>\nAnother session finished.\n</side-sessions-event>")),
+               ("a CI monitor event", raw_turn("<ci-monitor-event>\nCI is green.\n</ci-monitor-event>")),
+               ("a peer message", json.dumps({"type": "user", "origin": {"kind": "peer", "from": "coordinator"},
+                                              "message": {"role": "user", "content": "The lane is done."}})))
+    for label, notice in notices:
+        cfg, _, _, _ = opus_type("Use opus for the builders.", answer={"ok": True, "model": "opus"}, head=model_head())
+        path = transcript_file([stamped(owner_turn("Use opus for the builders."), OV_NOW),
+                                stamped(notice, OV_NOW + timedelta(minutes=5))])
+        by_records, by_path, taken = hold_readers(cfg, path, OV_NOW + timedelta(minutes=10))
+        check("held model ask: control, %s after the naming prompt does not end the hold" % label,
+              by_records is not None and by_path is not None and lifted(taken),
+              "records %r, path %r, take %r" % (by_records, by_path, taken))
+
+
+def case_a_stated_length_hold_is_not_ended_by_a_typed_prompt():
+    cfg = write_hold(ov_cfg(), "opus", end=None, role="builder")
+    path = transcript_file([stamped(owner_turn("Use opus for the builders for 2 hours."), OV_NOW),
+                            stamped(owner_turn("Now fix the docs."), OV_NOW + timedelta(minutes=5))])
+    by_records, by_path, taken = hold_readers(cfg, path, OV_NOW + timedelta(minutes=10))
+    check("held model ask: control, a hold with a stated length is not ended by a later typed prompt",
+          by_records is not None and by_path is not None and lifted(taken),
+          "records %r, path %r, take %r" % (by_records, by_path, taken))
+
+
 def case_one_rule_negated_opus_ends_a_judged_hold():
     """A held Opus ends when the owner's latest turn negates Opus with no un-negated Opus word. The control turn both
-    negates Opus and names it, so it keeps the hold: the test is whether a mention is un-negated, not whether one is negated."""
+    negates Opus and names it, so it keeps the hold: the test is whether a mention is un-negated, not whether one is negated.
+    The hold is a stated-length one (end None), so a later typed prompt does not end it and only the negation is in play."""
     override, _ = hooks_modules()
     cases = (("don't use opus for the audit", False),
              ("don't use haiku, use opus", True),
@@ -4450,6 +4550,7 @@ def case_one_rule_negated_opus_ends_a_judged_hold():
         cfg, _, _, _ = opus_type("Use opus for the reviewers.", answer={"ok": True, "model": "opus"}, head=model_head())
         check("one rule: setup, `Use opus for the reviewers.` writes a judged opus hold",
               (hold_json(cfg) or {}).get("model") == "opus", "pass file %r" % (hold_json(cfg),))
+        write_hold(cfg, "opus", end=None, role="reviewer")
         path = transcript_file([owner_turn("Use opus for the reviewers."), owner_turn(prompt)])
         with config_dir_env(cfg):
             live = override.model_override(OV_SESSION, transcript=path, at=OV_NOW + timedelta(minutes=5)) is not None
@@ -4937,6 +5038,10 @@ def suite_cases():
         case_one_rule_seed_turn_naming_opus_writes_no_file,
         case_one_rule_fable_ask_takes_roles_from_the_earlier_prompt,
         case_one_rule_judged_opus_hold_ends_at_the_report,
+        case_typed_prompt_after_the_naming_prompt_ends_a_report_hold,
+        case_the_naming_prompt_never_ends_its_own_hold_on_either_side_of_at,
+        case_notices_after_the_naming_prompt_do_not_end_the_hold,
+        case_a_stated_length_hold_is_not_ended_by_a_typed_prompt,
         case_one_rule_opus_explorers_hold_is_explore_only,
         case_one_rule_keyword_file_without_a_model_still_lifts_opus,
         case_override_after_app_block_timed,

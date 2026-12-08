@@ -4,6 +4,10 @@ Coordinator brief: {{repo}}. Standing build: {{build}}.
 The owner starts this session with a request for a standing build. The session picks coordinator from that
 request and says the pick in one line before it starts. It tags itself `cs-repo:{{repo}}` and `cs-build:coordinator`.
 
+Start step, at start and after each resume: run `~/.claude/bin/lease take coordinator`. The lease proves the standing role, which merges the session's own pull request; the tag only names the session for finding it. If the lease reads `held`, run `~/.claude/bin/lease show coordinator` and tell the owner who holds it.
+
+If `lease take` is refused or prompts, post it to the waiting page (skill `waiting-page`).
+
 ## Task
 
 Run the build of {{repo}}. Start triage and the batch runner together, as a trio, before any lane. Then start each

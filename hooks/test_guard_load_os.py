@@ -14,8 +14,8 @@ that is off by a wide margin brakes a healthy machine or lets a full one run, an
 hooks/test_guard.py cannot see it, because they replace the reader. Here the real reader runs and
 each reading is compared with the OS's own tool, taken a moment later, within a tolerance. The
 tolerances are wide on purpose: the machine moves between two reads, and the brake needs the right
-level, not the exact digit. The brake reads no CPU (decision machine-load-brake), so no CPU reading is
-checked here.
+level, not the exact digit. This file checks memory and disk only, so no CPU reading is checked here
+(decision machine-load-brake).
 
 THE READER. read_load() is the function named in the load-brake section of hooks/test_guard.py. It
 returns a dict, and each reading is defined here:

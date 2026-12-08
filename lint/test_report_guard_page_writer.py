@@ -694,5 +694,89 @@ class PeerSenderTests(unittest.TestCase):
                           "peer_sender named a sender for owner-typed text that quotes a cross-session-message block")
 
 
+class ClaudeArtifactsDbShape(unittest.TestCase):
+    """tool_uses reads a claude-artifacts db call as the ArtifactData call it stands for (lint/_transcript.py, the one home of
+    the tool names): the page's url from the slug, the action, and each op's collection and doc id split from its path. The
+    shapes are the Mac page writer's captured calls: db_write takes `slug` and `ops`, db_str_replace takes `slug`, `path`,
+    `field`, `old_str`, `new_str` and `ifVersion`, and no ops."""
+
+    SLUG = "72d0bdb1-284a-4557-a80f-e8952f39d3b6"  # a captured page slug: a UUID, as the Mac page writer sends
+    URL = "https://claude.ai/code/artifact/" + SLUG
+
+    def use_of(self, name, tool_input):
+        rec = {"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "id": "toolu_1", "name": name, "input": tool_input}]}}
+        found = list(transcript.tool_uses(rec))
+        self.assertEqual(len(found), 1, "scope: the record yields %d tool uses, want 1" % len(found))
+        return found[0]
+
+    def test_a_db_write_batch_maps_to_a_batch_of_artifactdata_writes(self):
+        # Catches: the ops left raw, so no reader sees the items write inside the call and the page's url is unknown.
+        # The captured second call of the Mac transcript: a receipt set, then an items update with ifVersion.
+        ops = [{"op": "set", "path": "receipts/native-restore-restamp", "data": {"read": "2026-11-08T19:11:00Z"}},
+               {"op": "update", "path": "items/native-reset-no-milestone", "ifVersion": 1,
+                "data": {"status": "closed", "port": True}}]
+        inp = self.use_of("mcp__claude-artifacts__db_write", {"slug": self.SLUG, "ops": ops})["input"]
+        self.assertEqual(inp.get("action"), "batch", "a two-op db_write maps to action %r, want batch" % inp.get("action"))
+        self.assertEqual(inp.get("url"), self.URL, "the slug maps to url %r, want %r" % (inp.get("url"), self.URL))
+        writes = inp.get("writes") or []
+        self.assertEqual([(w.get("op"), w.get("collection"), w.get("doc_id")) for w in writes],
+                         [("set", "receipts", "native-restore-restamp"), ("update", "items", "native-reset-no-milestone")],
+                         "the ops map to (op, collection, doc_id) %r" % (writes,))
+        self.assertEqual(writes[1].get("data"), ops[1]["data"], "the items update lost its data: %r" % (writes[1],))
+
+    def test_a_delete_op_keeps_its_collection_and_doc_id(self):
+        # Catches: a delete op dropped from the batch, so an items delete reads as no write at all.
+        ops = [{"op": "delete", "path": "items/old-one"},
+               {"op": "set", "path": "items/new-one", "data": {"kind": "task", "status": "open"}}]
+        inp = self.use_of("mcp__claude-artifacts__db_write", {"slug": self.SLUG, "ops": ops})["input"]
+        writes = inp.get("writes") or []
+        self.assertEqual([(w.get("op"), w.get("collection"), w.get("doc_id")) for w in writes],
+                         [("delete", "items", "old-one"), ("set", "items", "new-one")],
+                         "the delete and the set map to %r, want both kept in order" % (writes,))
+
+    def test_a_merge_op_maps_to_the_update_shape(self):
+        # Catches: a merge op passed through as merge. The item rules and the model review know only set, update and
+        # str_replace, so a merge write on an item skips them. A merge writes the same fields an update does, so it must
+        # read as the update it stands for: the same write, op and all, as the update twin below.
+        data = {"kind": "decision", "status": "open", "options": [{"key": "e2", "label": "Keep it"}]}
+
+        def writes_of(op):
+            ops = [{"op": op, "path": "items/p1", "ifVersion": 3, "data": data}]
+            return self.use_of("mcp__claude-artifacts__db_write", {"slug": self.SLUG, "ops": ops})["input"].get("writes") or []
+
+        update = writes_of("update")
+        self.assertEqual([(w.get("op"), w.get("collection"), w.get("doc_id")) for w in update], [("update", "items", "p1")],
+                         "scope: the update twin maps to %r, want one update of items/p1" % (update,))
+        self.assertEqual(writes_of("merge"), update,
+                         "a merge op maps to %r, want the update shape %r" % (writes_of("merge"), update))
+
+    def test_a_db_str_replace_maps_to_an_artifactdata_str_replace(self):
+        # Catches: db_str_replace's path left unsplit, so a context edit on an item is not seen as an edit of that item.
+        tool_input = {"slug": self.SLUG, "path": "items/for-claude-settings", "field": "context",
+                      "old_str": "it says 94%", "new_str": "it says 94%, as you ruled", "ifVersion": 9}
+        inp = self.use_of("mcp__claude-artifacts__db_str_replace", tool_input)["input"]
+        self.assertEqual(inp.get("action"), "str_replace", "db_str_replace maps to action %r" % inp.get("action"))
+        self.assertEqual((inp.get("collection"), inp.get("doc_id"), inp.get("field")),
+                         ("items", "for-claude-settings", "context"),
+                         "the path and field map to (collection, doc_id, field) %r" % ((inp.get("collection"),
+                                                                                       inp.get("doc_id"),
+                                                                                       inp.get("field")),))
+        self.assertEqual(inp.get("new_str"), "it says 94%, as you ruled", "new_str lost in the mapping")
+        self.assertEqual(inp.get("url"), self.URL, "the slug maps to url %r" % inp.get("url"))
+
+    def test_db_get_stays_a_read(self):
+        # Catches: a db_get counted as a write once its input is normalized. A control: the tool name's verb alone already
+        # makes it a read, so this passes on the old code too and must keep passing.
+        use = self.use_of("mcp__claude-artifacts__db_get", {"slug": self.SLUG, "path": "answers/downloads-filter-layout"})
+        self.assertFalse(transcript.is_write(use["input"], transcript.tool_verb(use["name"])),
+                         "a claude-artifacts db_get reads as a write")
+
+    def test_an_empty_ops_list_names_no_write(self):
+        # Catches: an empty db_write reading as a write of something. A control for the empty state: no op, no writes.
+        inp = self.use_of("mcp__claude-artifacts__db_write", {"slug": self.SLUG, "ops": []})["input"]
+        self.assertEqual(inp.get("writes") or [], [], "an empty ops list names writes %r" % (inp.get("writes"),))
+
+
 if __name__ == "__main__":
     unittest.main()

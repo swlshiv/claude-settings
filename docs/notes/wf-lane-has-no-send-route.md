@@ -1,0 +1,1 @@
+- wf-lane-has-no-send-route: the waiting-page send routes cover only `session_<id>` (mail send) and `local_<id>` (desktop send_message) step lanes. Step combine-tournament on origin/roadmap has lane `wf_536c232a-608`, which no route covers, so the writer has no send for it. Mail to a wf_ address exits 0 with no reader (reported, not measured here). Seen: 2026-12-07 x1
