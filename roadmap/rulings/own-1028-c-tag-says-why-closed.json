@@ -1,0 +1,11 @@
+{
+  "id": "own-1028-c-tag-says-why-closed",
+  "at": "2026-12-07T20:22:02-06:00",
+  "title": "PR tagging purpose: a tag says why a PR closed, with the planned reason words (page item 1028, tagging question 1)",
+  "ruling": "Option c of page item 1028: a tag says why a closed pull request closed, using the reason words already planned (wrapped, superseded, dead-end, unknown); the reasons that point to another PR (wrapped, superseded) carry that PR's number. This answers tagging question 1 of seven; questions 2 to 4 and page item 1005 still wait on him.",
+  "quote": "\"C: A tag says why a PR closed, using the reason words already planned (wrapped, superseded, dead-end, unknown); the reasons that point to another PR carry that PR's number\"",
+  "source": "Owner, saved on the waiting page at 20:18 CST Dec 7 (answer tagging-q1-what-a-tag-is-for, choice c).",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "ledger-tag-prs-haiku-sets-of-100"
+}
