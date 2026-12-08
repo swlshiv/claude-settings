@@ -2596,6 +2596,15 @@ def reviewer_round_models(rounds, prompt):
     return [word for word in words if word]
 
 
+def reviewer_lift_models(rounds, prompt):
+    """The model words that lift a reviewer spawn above its role row: reviewer_round_models, and the first round's row for a brief that is
+    the first round's (no later round, no fix verifier). Only the model check reads it: a model hold exempts a later round or a fix verifier,
+    never a first-round brief (hold_exempt reads reviewer_round_models)."""
+    words = reviewer_round_models(rounds, prompt)
+    first = role_round_model(rounds, "reviewer", "1")
+    return words + [first] if first and not fix_check_or_later_round(prompt) else words
+
+
 def reviewer_free_rounds(rounds, row):
     """The rounds whose round row for a reviewer is above `row` (the reviewer's role-row model), in order: the rounds a
     `Round N of 3` marker lifts a reviewer. The first round is in it only when its first-round row is above the role's row."""
@@ -2691,7 +2700,7 @@ def role_model_one(tool_input, hold=None):
         if role == EXPLORE_ROLE and named < top and ("audit", None) in marker_hits(tool_input.get("prompt")):
             return "", "", False
         if role == "reviewer" and any(role_model_rank(word) >= named
-                                      for word in reviewer_round_models(rounds, tool_input.get("prompt"))):
+                                      for word in reviewer_lift_models(rounds, tool_input.get("prompt"))):
             return "", "", False
         if named > ROLE_MODEL_RANK.index(row):
             extra = ""
