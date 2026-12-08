@@ -1,0 +1,9 @@
+{
+  "at": "2026-12-08T02:12:39.509Z",
+  "choice": "b",
+  "item": "headless-token-reminted",
+  "label": "B: Leave the token and go to the API-key route",
+  "n": 1069,
+  "note": "",
+  "optionId": "leave-token-go-api-key"
+}

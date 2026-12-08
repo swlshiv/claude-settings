@@ -1,8 +1,8 @@
 {
-  "at": "2026-12-06T23:27:43.208Z",
+  "at": "2026-12-08T02:18:24.819Z",
   "choice": "none",
   "item": "tagging-q3-open-merged-status",
   "label": "none of these",
   "n": 1030,
-  "note": "\"live\" i believe is supposed to mean open prs that are actively being worked on?\n\nmerged prs i guess could get their category tag right of plumbing / design / etc ?"
+  "note": "has type of PR (design, plumbing, prose, etc) -- landed?"
 }

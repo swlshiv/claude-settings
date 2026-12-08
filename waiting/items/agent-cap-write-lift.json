@@ -27,6 +27,8 @@
   "rankWhy": "Part 1 is built either way; this only sets whether an agent can ever write the cap.",
   "recommended": "a",
   "ref": "Lane agent-spawn-prompts, relayed",
+  "replied": "2026-12-07T20:17:20-06:00",
+  "reply": "Your question: no, this is separate. The item is only about an agent writing the model-cap setting itself, the file that says which model each role may run. Option a would deny that write even if you type an override. Sending an Opus builder or a Haiku workflow for one spawn is a different act: it stays on your typed words for that spawn, as your rules already say, and this item does not touch it. Still open for your pick.",
   "repo": "swlshiv/claude-settings",
   "short": "Agent cap-write override",
   "shown": [

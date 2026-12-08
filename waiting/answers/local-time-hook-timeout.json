@@ -1,0 +1,8 @@
+{
+  "at": "2026-12-08T02:12:39.509Z",
+  "choice": "none",
+  "item": "local-time-hook-timeout",
+  "label": "none of these",
+  "n": 1060,
+  "note": "i think i told windows alrdy to raise it to 600s for now"
+}

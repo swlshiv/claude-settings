@@ -1,5 +1,6 @@
 {
   "added": "2026-12-07T14:07:34-06:00",
+  "closed": "2026-12-07T20:17:20-06:00",
   "context": "Goal: the checks that run at each prompt (mail, judge asks) stop failing from short limits.\nProblem (rule): the hook that runs them is killed at 30 s, and its new mail limits plus the judge asks can add up to about 58 s, so your 60 s approval barely clears the worst case.\nBased on (ruling): your 13:56 CST Dec 7 words \"approved raise it to 60\", relayed by the Windows Sim Manager, may be stale: a refuter found 60 s clears the worst case by only 2 s.\nBased on (ruling): your 01:38 CST Dec 4 ruling that judge hooks take the app's own limit (600 s), may be stale: it named judge hooks, not this one.\nDeparts from: main sets this hook's timeout to 30 s \u2014 option a sets it to 600 s, option b to 60 s.\nWaiting on: nothing stopped; the Windows change ships with 60 s meanwhile and a one-line change follows if you pick 600 s; the Windows Sim Manager acts next.",
   "home": "step local-time-hook-timeout",
   "kind": "decision",
@@ -27,6 +28,8 @@
   "rankWhy": "Nothing is stopped; the Windows change ships with 60 s meanwhile and a one-line change follows if you pick 600 s.",
   "recommended": "a",
   "ref": "Windows Sim Manager, relayed (question 122 in its chat)",
+  "replied": "2026-12-07T20:17:20-06:00",
+  "reply": "Closed on your note, saved on the page at 20:12 CST Dec 7: you think you already told Windows to raise it to 600 s for now. You picked none of the listed options, so I read it as option a, 600 s, and I asked the Windows Sim Manager what it holds. Say so if you meant 60 s.",
   "repo": "swlshiv/claude-settings",
   "short": "Prompt hook timeout",
   "shown": [
@@ -41,7 +44,7 @@
       "label": "Raise it to 60 s, as you approved"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should the prompt-time hook's timeout be 60 s as you approved, or 600 s?",
   "why": "It is the Windows pick, and the only option that cannot be killed by the checks stacking up."
 }

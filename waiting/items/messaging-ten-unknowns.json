@@ -1,5 +1,6 @@
 {
   "added": "2026-12-07T19:25:18-06:00",
+  "closed": "2026-12-07T20:17:20-06:00",
   "context": "Goal: close out past messaging work, so the final messaging design starts from a clean list.\nProblem (goal): ten closed or draft pull requests have no clear verdict, and only you can say whether any is still wanted.\nBased on (notes): the messaging lane's ledger in docs/plans/messaging-prs.md on the draft ledger pull request gives each one's reason; triage did not re-read it. Two add a message-role guard that alone refused 136 of 204 messages; one holds busy-state guards that a newer guard change turns off; one conflicts with a pinned test on main; one is listed as tried and dropped in the Nov 23 gripes list; two are moot under the triage lease writer; one holds the file lock you did not opt in to on Dec 1; two are asked for by no step or ruling.\nBased on (notes): the lane says you did not opt in to the file lock on Dec 1; triage did not re-read that.\nDeparts from: main \u2014 two messaging steps stay open (one starts a spawn window when a peer hand-back wakes an idle session, the other checks a question against past rulings before it is sent to the page writer) \u2014 option a closes both and drops all ten.\nWaiting on: PR 4442 stays a draft until you answer; the lane only reads meanwhile.",
   "holds": "PR 4442 (the messaging PR ledger, a draft) stays a draft until you answer.",
   "home": "step messaging-via-git-goes-to-the-ro",
@@ -28,6 +29,8 @@
   "rankWhy": "One draft pull request waits on it, and it clears ten old pull requests at once.",
   "recommended": "a",
   "ref": "Messaging lane, relayed; the ten are PRs 1805, 1849, 3328, 2010, 2428, 3206, 3197, 3215, 4130 and 3635",
+  "replied": "2026-12-07T20:17:20-06:00",
+  "reply": "Closed on your pick, saved on the page at 20:14 CST Dec 7: option a, drop all ten messaging pull requests and close the two open messaging steps. Your note rides with it: use the PR tagging system, and where the lane found a pull request superseded by newer work it can be closed. The messaging lane acts; PR 4442 no longer waits.",
   "repo": "swlshiv/claude-settings",
   "short": "Drop 10 messaging PRs",
   "shown": [
@@ -42,7 +45,7 @@
       "label": "Drop all ten except the ones you name"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "stops": [
     "PR 4442"
   ],

@@ -1,17 +1,18 @@
 {
   "added": "2026-12-06T22:42:21-06:00",
-  "context": "Goal: a step's note on the roadmap record stays useful to its reader and carries the evidence a decision needs, without a number that cuts facts at random.\nProblem (rule): you said any word limit is probably too arbitrary here and covers a root cause, so the commit refusal at 250 words needs your word on whether it stays, goes, or becomes a check on the cause.\nBased on (ruling): decisions/outsider-fixed-numbers (2026-12-02 10:27), may be stale: it says a fixed number may refuse a run only when an outsider imposes it or the owner picked it, but the 250-word refusal is older (Oct 28), was never checked against it, and no record I read shows you picked 250; and your 22:4x CST Dec 6 words typed in this chat: \"i think any word limit is probably too arbitrary here and is a bandaid covering a root cause\".\nBased on (notes): the limit came in two steps. On Oct 26 an audit found most note edits were appends and no step was ever rewritten, and you agreed the triage thread is the gatekeeper. On Oct 28 the note-cap step added the commit refusal because other threads pushed over-long notes five times in one hour and each one blocked triage's next commit; I have not re-read either record. The number 250 has no recorded measure behind it.\nBased on (measured): the 22:12 CST roadmap build lists 7 open steps with notes over 250 words (the largest 295), and today I cut two notes to fit, dropping relayed evidence each time. What the cap saves is unmeasured.\nDeparts from: main, where the record branch's pre-commit hook refuses a commit that grows an open step's note past 250 words \u2014 option a leaves the refusal as is, option b drops it, option c replaces it with a check on appending, option d moves the cut to what the Status tab shows.\nWaiting on: nothing stopped; I keep trimming notes to 250 words until you answer, and a builder takes the option you pick.",
+  "context": "Goal: a step's note on the roadmap record stays useful to its reader and carries the evidence a decision needs, without a number that cuts facts at random.\nProblem (rule): you said any word limit is probably too arbitrary here and covers a root cause, so the commit refusal at 250 words needs your word on whether it stays, goes, or becomes a check on the cause.\nBased on (ruling): decisions/outsider-fixed-numbers (2026-12-02 10:27), may be stale: it says a fixed number may refuse a run only when an outsider imposes it or the owner picked it, but the 250-word refusal is older (Oct 28), was never checked against it, and no record I read shows you picked 250; and your 22:4x CST Dec 6 words typed in this chat: \"i think any word limit is probably too arbitrary here and is a bandaid covering a root cause\".\nBased on (notes): the limit came in two steps. On Oct 26 an audit found most note edits were appends and no step was ever rewritten, and you agreed the triage thread is the gatekeeper. On Oct 28 the note-cap step added the commit refusal because other threads pushed over-long notes five times in one hour and each one blocked triage's next commit; I have not re-read either record. The number 250 has no recorded measure behind it.\nBased on (measured): the 22:12 CST roadmap build lists 7 open steps with notes over 250 words (the largest 295), and today I cut two notes to fit, dropping relayed evidence each time. What the cap saves is unmeasured.\nDeparts from: main, where the record branch's pre-commit hook refuses a commit that grows an open step's note past 250 words \u2014 option a is the combined plan of b, c and d that you asked for, option b drops it, option c replaces it with a check on appending, option d moves the cut to what the Status tab shows.\nWaiting on: nothing stopped; your 20:12 CST word was to withdraw the old option a and plan a combination of b, c and d, so option a now carries that plan; I keep trimming notes to 250 words until you answer, and a builder takes the option you pick.",
   "home": "step step-note-cap-cause",
   "kind": "decision",
   "n": 1053,
   "options": [
     {
-      "gain": "No work, and one writer cannot block another's commit with a long note.",
-      "how": "The pre-commit hook keeps refusing a commit that adds or grows an open step's note past 250 words.",
+      "gain": "Every fact stays in the record, the append habit is caught at its cause, and the page stays light.",
+      "how": "The 250-word refusal goes. A note edit that only adds words is refused, so a superseded line is rewritten in place. The record keeps the full note; the Status tab shows the first 250 words and a link to the rest; the build still names notes over 250 words.",
       "id": "keep-250-refusal",
       "key": "a",
-      "label": "Keep the 250-word refusal as it is",
-      "lose": "Facts get cut to fit (I did it twice today), and the number stays arbitrary."
+      "label": "Do all three: drop the refusal, refuse pure appends, and cut only the Status tab display",
+      "lose": "Needs a builder, a test and a page change; a true new line that only adds text is refused until a superseded line is rewritten.",
+      "note": "Now means: your combination of options b, c and d. The old option a (keep the 250-word refusal) is withdrawn at your word."
     },
     {
       "gain": "No fact is cut to fit; the smallest change.",
@@ -41,17 +42,17 @@
   "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
   "rank": 29,
   "rankWhy": "You asked for this one; nothing is stopped.",
-  "recommended": "b",
+  "recommended": "a",
   "ref": "Roadmap record pre-commit hook; build.py NOTE_WORDS; step c138 (Oct 28 note-cap step)",
-  "replied": "2026-12-06T22:43:51-06:00",
-  "reply": "Added your Dec 2 ruling on fixed numbers as a premise: a fixed number may refuse a run only when an outsider imposes it or you picked it, and no record shows you picked 250.",
+  "replied": "2026-12-07T20:17:51-06:00",
+  "reply": "Your 20:12 CST word: remove option A and plan something combining B to D. Option a is now that plan: drop the 250-word refusal, refuse a note edit that only adds words, keep the full note in the record and cut only what the Status tab shows, with the build still naming long notes. Options b, c and d stay as the single parts. Your pick or a change; the item stays open.",
   "repo": "swlshiv/claude-settings",
   "short": "Step-note word cap",
   "shown": [
     {
       "id": "keep-250-refusal",
       "key": "a",
-      "label": "Keep the 250-word refusal as it is"
+      "label": "Do all three: drop the refusal, refuse pure appends, and cut only the Status tab display"
     },
     {
       "id": "drop-refusal-keep-list",
@@ -71,5 +72,5 @@
   ],
   "status": "open",
   "title": "Should the record branch keep refusing step notes over 250 words, or fix the cause?",
-  "why": "It removes the arbitrary number and the cut facts at the smallest cost, and the build still names long notes; say c if you want the append habit itself checked. It also fits your Dec 2 rule on fixed numbers."
+  "why": "It is the combination you asked for: no number that cuts facts, the append habit checked at its cause, and a light page; say b, c or d to take a part only."
 }

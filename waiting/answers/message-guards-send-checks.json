@@ -1,0 +1,9 @@
+{
+  "at": "2026-12-08T02:12:39.509Z",
+  "choice": "a",
+  "item": "message-guards-send-checks",
+  "label": "A: Approve lane 1's plan, with the escalation going to the parent first, then the owner",
+  "n": 1024,
+  "note": "",
+  "optionId": "build-lanes-one-and-two-now"
+}

@@ -35,8 +35,8 @@
   "rankWhy": "A rule record is written after your answer.",
   "recommended": "a",
   "ref": "Records R3, ruling 557a, hang-stop.md line 22; Windows mail bbbb06458c03",
-  "replied": "2026-12-07T20:09:10-06:00",
-  "reply": "Your note: when a run reads hang, it is bounced back, the hang is found and fixed, and the job resumes in place. None of the three records says that; they say retry once, then report. That would be a fourth way. I sent your note to the Windows roles lane to say what exists today and whether it can be built. The item stays open.",
+  "replied": "2026-12-07T20:17:20-06:00",
+  "reply": "Answer from the Windows roles lane (a read-only agent read the records; the consultant relayed it, not re-read by me). Today a hang never reads hung. A CI step that hangs is stopped and stays red. A lane-lint hang reads unknown and you re-run it by hand. Nobody retries it automatically: no code was found that does, and the 'retried once' line in the records is a goal, not built. No record says bounced back, hang found and fixed, job resumed in place, and nothing opens a fix on a hang. Resume in place exists only for lane lint, which keeps passed steps; CI reruns whole failed jobs. So your idea is a fourth way and a new build. Say if you want it written as option d; the item stays open.",
   "repo": "swlshiv/claude-settings",
   "short": "Hang: hung or red?",
   "shown": [

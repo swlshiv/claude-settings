@@ -1,8 +1,8 @@
 {
-  "at": "2026-12-06T23:27:43.208Z",
+  "at": "2026-12-08T02:18:24.819Z",
   "choice": "none",
   "item": "tagging-q4-which-words",
   "label": "none of these",
   "n": 1031,
-  "note": "can i get this epxlained more plainly"
+  "note": "aren't untagged prs basically the same as lost / unknown and show that we need to resolve them? or they shd be tagged as such and closed?"
 }

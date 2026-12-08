@@ -27,6 +27,8 @@
   "rankWhy": "Nothing is stopped; one file moves after your yes.",
   "recommended": "a",
   "ref": "Rule file this-machine-msix-appdata.md (one Windows machine)",
+  "replied": "2026-12-07T20:17:20-06:00",
+  "reply": "Your instruction, saved on the page at 20:12 CST Dec 7: ask the Windows lane to verify whether the rule needs to hold for all Windows devices or is unique to that machine. I mailed the Windows consultant. The item stays open until it answers; nothing is moved meanwhile.",
   "repo": "swlshiv/claude-settings",
   "short": "Packaged-app rule, wide",
   "shown": [

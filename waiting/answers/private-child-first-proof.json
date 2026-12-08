@@ -1,0 +1,9 @@
+{
+  "at": "2026-12-08T02:12:39.509Z",
+  "choice": "b",
+  "item": "private-child-first-proof",
+  "label": "B: Call the merge tool's existing lane-lint check under a \"none\" stamp too (no stamp change)",
+  "n": 1025,
+  "note": "",
+  "optionId": "keep-none-and-push-lint-down"
+}

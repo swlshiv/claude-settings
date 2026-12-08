@@ -1,0 +1,9 @@
+{
+  "at": "2026-12-08T02:12:39.509Z",
+  "choice": "a",
+  "item": "tool-pins-3975-conflict",
+  "label": "A: Keep the 11:05 CST ruling: CI alone judges tools; add the required-tools list, a CI first-step probe and installers that install or stop loudly; close PR 3975",
+  "n": 1020,
+  "note": "",
+  "optionId": "ci-judges-tools-installers-and-list"
+}

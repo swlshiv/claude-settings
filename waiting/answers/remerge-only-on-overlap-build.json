@@ -1,0 +1,9 @@
+{
+  "at": "2026-12-08T02:14:22.768Z",
+  "choice": "a",
+  "item": "remerge-only-on-overlap-build",
+  "label": "A: Start a builder lane now, so main joins a head only on file overlap",
+  "n": 1072,
+  "note": "",
+  "optionId": "build-overlap-only-merge"
+}

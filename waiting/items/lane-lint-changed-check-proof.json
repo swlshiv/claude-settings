@@ -1,5 +1,6 @@
 {
   "added": "2026-12-05T23:23:05-06:00",
+  "closed": "2026-12-07T20:17:20-06:00",
   "context": "Goal: decide whether to build a guard against a lane weakening a check that judges it. The harm is unmeasured, and your Nov 17 word was only \"land the blog's findings\". (The earlier Goal line, \"a lane cannot make a check pass by editing the check\", was triage's wording of the blog's finding, not your words.)\nProblem (rule): lane lint's tree is a merge of base and head, so a check the lane changed is judged by the lane's own copy (merge/merge.py:4985). The hole is still open: step check-judged-by-main-copy is blocked with no PR, and the two lane branches sit unmerged. No lane has been seen editing a check to pass it; the harm is unmeasured (the step says \"not measured yet\").\nBased on (notes): an audit agent's read at 23:21 CST, not rechecked: main has mutation testing on changed guard lines, but it only reports (hooks/mutate_guard.py --changed); of the last 150 non-merge commits on main, 48 touch lint/ or hooks/test_ files and 8 touch non-test lint/*.py checks (the old item's 53 of 150 was a reviewer's count, not re-run).\nBased on (read): your 19:45 CST Nov 17 chat via the consultant (land the blog's findings); the \"main's copy\" idea is triage's summary of the blog, which triage read through a page summary, not word for word.\nBased on (read): decision debt-close-runs-retire already runs main's copy of lint/check_debt_retire.py: a narrow precedent (the Sim Manager's audit, 12:4x CST; not re-read by triage). No ruling decides lane lint's own-copy judging; rule building-guard-needs-incident supports option d.\nDeparts from: main judges a lane that changes a check by the lane's own copy \u2014 options a, b and c change that; option d changes nothing and closes the step; option e changes nothing yet and plans a.\nWaiting on: step check-judged-by-main-copy stays blocked (option e adds a plan first, nothing built); nothing else is stopped; a builder drafts the change once you pick a, b or c.\nYour saved answer, Dec 05 23:56 CST: none of these. Your note: \"\"Goal: a lane cannot make a check pass by editing the check.\" why's this the goal btw?\" (kept here when triage reopened this item at your word on item 1013; the saved record is in the waiting copy in git).\nGrouped with item 1007: both settle what the lane lint proves before a merge.\nYour saved answer, Dec 06 14:28 CST: none of these. Your note: \"isn't A the only correct answer but it needs planning first to verify it's gonna go down well?\" My reading: the first half is yes. Only option a proves a changed check works whichever copy is read; b trusts main's copy, which can be wrong, and c and d leave the hole. The second half is new option e: plan a first, measure how many lint checks have no red fixture (uncounted) and what it does to a lane that fixes a broken check, and bring you the plan before anything is built.",
   "group": "lane-lint-proof",
   "home": "step check-judged-by-main-copy",
@@ -57,8 +58,8 @@
   "rankWhy": "One piece of work stays blocked until you pick.",
   "recommended": "e",
   "ref": "Replaces stale item 952 (lane-lint-main-copy); audit read of origin/main c2448fea at 23:21 CST Dec 5; owner chat 19:45 CST Nov 17 (relayed by the consultant)",
-  "replied": "2026-12-07T11:14:42-06:00",
-  "reply": "I added option E on Dec 6 but never put this back in your list; my miss. My reading: yes, only A holds up, and E plans it before anything is built.",
+  "replied": "2026-12-07T20:17:20-06:00",
+  "reply": "Closed on your pick, saved on the page at 20:12 CST Dec 7: option e. A planning lane plans option a first and brings you the plan before anything is built. Nothing is built until you approve that plan.",
   "repo": "swlshiv/claude-settings",
   "short": "Lane lint and changed checks",
   "shown": [
@@ -88,7 +89,7 @@
       "label": "Plan option a first, then bring you the plan before anything is built"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "How should lane lint judge a lane that changes a check?",
   "why": "You said a is the only correct one but needs planning; a plan first shows its cost and whether it lands well before a builder starts."
 }

@@ -1,0 +1,9 @@
+{
+  "at": "2026-12-08T02:12:39.509Z",
+  "choice": "a",
+  "item": "hook-api-key-order",
+  "label": "A: Key first: the key wins over the token file",
+  "n": 1071,
+  "note": "",
+  "optionId": "key-first"
+}
