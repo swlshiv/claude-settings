@@ -551,6 +551,14 @@ def page_batch_input(writes, session=SID_A):
     return json.dumps(payload)
 
 
+def db_write_input(ops, slug="waitpage", session=SID_A, cwd=PAGE_REPO):
+    """One claude-artifacts db_write call, as the page writer sends it: the tool's own input, a slug and ops, with no
+    url, collection or writes. `slug` is the page's id, so the call names PAGE_URL's artifact."""
+    payload = {"session_id": session, "tool_name": "mcp__claude-artifacts__db_write", "cwd": cwd,
+               "tool_input": {"slug": slug, "ops": ops}}
+    return json.dumps(payload)
+
+
 def model_of(argv):
     return argv[argv.index("--model") + 1] if "--model" in argv else None
 
@@ -889,6 +897,28 @@ def case_page_reject_and_accept():
     ok = run_hook(page_input("set", item), answer=ALLOW)
     check("page: the same item the judge accepts is not denied, after one model call",
           ok.code == 0 and ok.out == "" and "\tdeny\t" not in ok.log and len(ok.calls) == 1, detail(ok))
+    # The same item as a claude-artifacts db_write call (the captured shape: slug and ops). The one hook reviews it as the
+    # ArtifactData write, so the call judge's refusal and its one model call are the same as above.
+    dbr = run_hook(db_write_input([{"op": "set", "path": "items/p1", "data": item}]), answer=PAGE_FLAG)
+    check("page db_write: the item the judge rejects, sent as a db_write call, is denied by question-judge",
+          dbr.code == 0 and (dbr.deny() or {}).get("permissionDecision") == "deny"
+          and dbr.reason().startswith("question-judge: "), detail(dbr))
+    dbr_prompt = dbr.calls[0]["prompt"] if dbr.calls else ""
+    check("page db_write: one model call, claude-opus-5-5, whose prompt holds the item",
+          len(dbr.calls) == 1 and model_of(dbr.calls[0]["argv"]) == QUESTION_MODEL and PAGE_MARK in dbr_prompt, detail(dbr))
+    dbok = run_hook(db_write_input([{"op": "set", "path": "items/p1", "data": item}]), answer=ALLOW)
+    check("page db_write: the same call the judge accepts is not denied, after one model call",
+          dbok.code == 0 and dbok.out == "" and "\tdeny\t" not in dbok.log and len(dbok.calls) == 1, detail(dbok))
+    # A merge writes an item's fields as an update does, so a merge db_write reaches the model judge as an update does. The
+    # update row is the control: the same item by update is denied after one model call, so a red on merge is the op alone.
+    upd = run_hook(db_write_input([{"op": "update", "path": "items/p1", "data": item}]), answer=PAGE_FLAG)
+    check("page db_write: an update op with the item the judge rejects is denied by question-judge, after one model call",
+          upd.code == 0 and (upd.deny() or {}).get("permissionDecision") == "deny"
+          and upd.reason().startswith("question-judge: ") and len(upd.calls) == 1, detail(upd))
+    mrg = run_hook(db_write_input([{"op": "merge", "path": "items/p1", "data": item}]), answer=PAGE_FLAG)
+    check("page db_write: a merge op with the item the judge rejects is denied by question-judge, after one model call",
+          mrg.code == 0 and (mrg.deny() or {}).get("permissionDecision") == "deny"
+          and mrg.reason().startswith("question-judge: ") and len(mrg.calls) == 1, detail(mrg))
 
 
 def case_page_no_model_call():
@@ -1684,8 +1714,9 @@ def case_settings_row():
         return
     entry, hook = rows[0]
     matcher = set((entry.get("matcher") or "").split("|"))
-    check("settings: its matcher is Agent, AskUserQuestion and ArtifactData",
-          matcher == {"Agent", "AskUserQuestion", "ArtifactData"}, entry.get("matcher"))
+    check("settings: its matcher is Agent, AskUserQuestion, ArtifactData and the two claude-artifacts db writes",
+          matcher == {"Agent", "AskUserQuestion", "ArtifactData", "mcp__claude-artifacts__db_write",
+                      "mcp__claude-artifacts__db_str_replace"}, entry.get("matcher"))
     # Ruling 86e: every judge hook takes the command-hook-timeout row, the app's 600 s (the spawn and question judges
     # share the one hook). The fail-closed question call inside it keeps its own 60 s, pinned by CostTests.
     row = limits.limit("command-hook-timeout")

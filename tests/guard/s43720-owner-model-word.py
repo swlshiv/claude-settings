@@ -518,31 +518,63 @@ def omw_turns(name, first, later):
                            omw_at(omw_user(later), ov_clock(60))])
 
 
+# The negation cases hold a stated-length hold (end None), so a later typed prompt does not end it and only the negation word
+# decides. A report hold ends at the owner's next typed prompt (the typed-prompt cases below), so it cannot test the negation.
 add("owner-model-word: a builder spawn on haiku is refused under agent-model-floor when the owner's haiku hold is followed by "
-    "do not use haiku", "deny", "agent-model-floor", tool="Agent", config=omw_hold("f8-haiku-dont", "omw-f8-haiku-dont", "haiku"),
+    "do not use haiku", "deny", "agent-model-floor", tool="Agent",
+    config=omw_hold("f8-haiku-dont", "omw-f8-haiku-dont", "haiku", end=None),
     session="omw-f8-haiku-dont", transcript=omw_turns("f8-haiku-dont", OMW_HAIKU, F8_DONT_HAIKU), env=OMW_AFTER_NOW,
     **role_input("builder", "haiku", "Fix the failing case."))
 add("owner-model-word: a record-writer spawn on sonnet is refused under agent-role-model when the owner's sonnet hold is followed "
-    "by don't use sonnet", "deny", ROLE_MODEL_RULE, tool="Agent", config=omw_hold("f8-sonnet-dont", "omw-f8-sonnet-dont", "sonnet"),
+    "by don't use sonnet", "deny", ROLE_MODEL_RULE, tool="Agent",
+    config=omw_hold("f8-sonnet-dont", "omw-f8-sonnet-dont", "sonnet", end=None),
     session="omw-f8-sonnet-dont", transcript=omw_turns("f8-sonnet-dont", "Use sonnet for the record.", "Don't use sonnet, it is too slow."),
     env=OMW_AFTER_NOW, carries=(ROLE_REMEDY,), lacks=ROLE_LACKS, **role_input("record-writer", "sonnet", "Write the record."))
 add("owner-model-word: control, a builder spawn on haiku is refused after the whole-prompt end word no haiku, which deletes the hold",
     "deny", "agent-model-floor", tool="Agent", transcript=omw_turns("f8-no-haiku", OMW_HAIKU, "no haiku"), env=OMW_AFTER_NOW,
     **role_input("builder", "haiku", "Fix the failing case."))
-omw_lets_through("control, a builder spawn on haiku is allowed while the owner's haiku hold is on, when his latest turn keeps haiku "
-                 "with no negation",
-                 role_input("builder", "haiku", "Fix the failing case."), omw_hold("f8-haiku-keep", "omw-f8-haiku-keep", "haiku"),
+# The hold is named by the latest typed prompt (`at` one second after its record), so the turn that keeps haiku is the naming one.
+omw_lets_through("control, a builder spawn on haiku is allowed while the owner's haiku hold is on, when his latest turn, the one "
+                 "that named it, keeps haiku with no negation",
+                 role_input("builder", "haiku", "Fix the failing case."),
+                 omw_hold("f8-haiku-keep", "omw-f8-haiku-keep", "haiku", at=61),
                  "omw-f8-haiku-keep", 90, "agent-model-floor",
                  transcript=omw_turns("f8-haiku-keep", OMW_HAIKU, "Keep using haiku for the explorers."))
-omw_lets_through("control, a builder spawn on haiku is allowed while the owner's haiku hold is on, when his latest turn says "
-                 "don't use opus",
-                 role_input("builder", "haiku", "Fix the failing case."), omw_hold("f8-haiku-opus", "omw-f8-haiku-opus", "haiku"),
+omw_lets_through("control, a builder spawn on haiku is allowed while the owner's haiku hold is on, when his latest turn, the one "
+                 "that named it, names haiku and says don't use opus",
+                 role_input("builder", "haiku", "Fix the failing case."),
+                 omw_hold("f8-haiku-opus", "omw-f8-haiku-opus", "haiku", at=61),
                  "omw-f8-haiku-opus", 90, "agent-model-floor",
-                 transcript=omw_turns("f8-haiku-opus", OMW_HAIKU, "Don't use opus, it is too slow."))
+                 transcript=omw_turns("f8-haiku-opus", OMW_HAIKU, "Use haiku for the audit, don't use opus for it."))
 add("owner-model-word: control, an Explore spawn on haiku is allowed after the owner's haiku hold and do not use haiku, since "
-    "Explore is a Haiku role", "allow", tool="Agent", config=omw_hold("f8-haiku-explore", "omw-f8-haiku-explore", "haiku"),
+    "Explore is a Haiku role", "allow", tool="Agent",
+    config=omw_hold("f8-haiku-explore", "omw-f8-haiku-explore", "haiku", end=None),
     session="omw-f8-haiku-explore", transcript=omw_turns("f8-haiku-explore", OMW_HAIKU, F8_DONT_HAIKU), env=OMW_AFTER_NOW,
     **role_input("Explore", "haiku", "Find where the model list lives."))
+
+# ---- The held model ends at the owner's next typed prompt (a report hold, no length): the prompt after the one that named the
+# model ends it. The guard reads the hold (held_model, for the floor and the role row) and the Opus take reads it (the ceiling);
+# both must refuse the spawn again. A later notice or peer record does not end it, and a stated-length hold is not ended by it.
+omw_lets_through("control, a builder spawn on opus is allowed while the owner's opus hold is on, with no typed prompt after the one "
+                 "that named it",
+                 role_input("builder", "opus", "Fix the failing case."), omw_hold("typed-opus-held", "omw-typed-opus-held", "opus"),
+                 "omw-typed-opus-held", 60, CEILING)
+add("owner-model-word: a builder spawn on opus is refused under agent-model-cap after the owner's opus hold, once a typed prompt "
+    "follows the one that named it", "deny", CEILING, tool="Agent",
+    config=omw_hold("typed-opus", "omw-typed-opus", "opus", at=-59), session="omw-typed-opus",
+    transcript=omw_turns("typed-opus", "Use opus for the builders.", "Now fix the docs."), env=OMW_AFTER_NOW,
+    **role_input("builder", "opus", "Fix the failing case."))
+add("owner-model-word: a builder spawn on haiku is refused under agent-model-floor after the owner's haiku hold, once a typed prompt "
+    "follows the one that named it", "deny", "agent-model-floor", tool="Agent",
+    config=omw_hold("typed-haiku", "omw-typed-haiku", "haiku", at=-59), session="omw-typed-haiku",
+    transcript=omw_turns("typed-haiku", OMW_HAIKU, "Now fix the docs."), env=OMW_AFTER_NOW,
+    **role_input("builder", "haiku", "Fix the failing case."))
+omw_lets_through("control, a builder spawn on opus is allowed while the owner's opus hold, a stated length, is on after a later typed "
+                 "prompt",
+                 role_input("builder", "opus", "Fix the failing case."),
+                 omw_hold("typed-opus-length", "omw-typed-opus-length", "opus", end=None, at=-59),
+                 "omw-typed-opus-length", 90, CEILING,
+                 transcript=omw_turns("typed-opus-length", "Use opus for the builders for 2 hours.", "Now fix the docs."))
 
 # ---- A haiku hold scoped to explorers lifts the floor for explorers only. The floor reads the held model, not the hold's role,
 # so a builder on haiku passes the floor on this hold. The control after it is the same builder under a hold that names no role.

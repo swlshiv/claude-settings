@@ -7,19 +7,38 @@ feedback guard and the pick guard in report_guard both read them.
 read_transcript / is_last_human / owner_text / tool_uses / records_after_last_human walk the JSONL
 transcript and its `content` blocks. last_reply returns the text of the last assistant reply.
 """
+import importlib.util
 import json
 import os
 import re
+import sys
+
+
+def _db_prefix():
+    """CLAUDE_ARTIFACTS_DB of hooks/shared_names.py beside this file, its one home; None when it cannot be read. Loaded by
+    path under a private name, with no sys.path entry: a `shared_names` this import registered would win over the stamped
+    guard.d copy that report_guard puts on the path after it imports this module."""
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks", "shared_names.py")
+    try:
+        spec = importlib.util.spec_from_file_location("_transcript_shared_names", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.CLAUDE_ARTIFACTS_DB
+    except Exception as error:  # an older or missing copy: every reader here still loads, and reads no claude-artifacts db call
+        sys.stderr.write("_transcript: cannot read the claude-artifacts db prefix: %s\n" % error)
+        return None
+
+
+CLAUDE_ARTIFACTS_DB = _db_prefix()
 
 SEND_TOOLS = ("mcp__claude-code-remote__send_message", "mcp__ccd_session_mgmt__send_message", "SendMessage")
 # A desktop send's tool result ends with "(delivery: <state>; message_id: ...)". The state is delivered, queued or undelivered.
 DESKTOP_DELIVERY = "(delivery: "
 DESKTOP_DELIVERED = DESKTOP_DELIVERY + "delivered;"  # the state that means the message reached its session
 DESKTOP_QUEUED = DESKTOP_DELIVERY + "queued;"  # the state that means its session holds the message and has not run it
-CLAUDE_ARTIFACTS_DB = "mcp__claude-artifacts__db_"  # the claude-artifacts page db tools; the verb is the tool name's tail, never an input action
 # The tool-name prefixes of the page db tools, for `name.startswith(ARTIFACT_DATA)`. read_artifact is no db tool, so it never matches.
-ARTIFACT_DATA = ("ArtifactData", "mcp__ArtifactData", CLAUDE_ARTIFACTS_DB)
-WRITE_VERBS = ("set", "update", "batch", "str_replace")
+ARTIFACT_DATA = tuple(p for p in ("ArtifactData", "mcp__ArtifactData", CLAUDE_ARTIFACTS_DB) if p)
+WRITE_VERBS = ("set", "update", "merge", "batch", "str_replace")
 TOOL_WRITE_VERBS = ("write", "str_replace")  # the claude-artifacts tool-name verbs that write: db_write stands for set, update and batch
 
 
@@ -145,7 +164,8 @@ def tool_uses(rec):
         return
     for b in content:
         if isinstance(b, dict) and b.get("type") == "tool_use":
-            yield b
+            shaped = as_artifact_data(b.get("name"), b.get("input"))[1]
+            yield b if shaped is b.get("input") else dict(b, input=shaped)
 
 
 def tool_results(rec):
@@ -391,7 +411,43 @@ def tool_verb(name):
     """The verb in a claude-artifacts db tool name (db_get gives get, db_write gives write), else None.
     read_artifact and every other tool name give None."""
     name = name if isinstance(name, str) else ""
-    return name[len(CLAUDE_ARTIFACTS_DB):] or None if name.startswith(CLAUDE_ARTIFACTS_DB) else None
+    if not CLAUDE_ARTIFACTS_DB or not name.startswith(CLAUDE_ARTIFACTS_DB):
+        return None
+    return name[len(CLAUDE_ARTIFACTS_DB):] or None
+
+
+def as_artifact_data(name, inp):
+    """(name, input) of a call read as the ArtifactData call it stands for: the one home of this mapping, for every reader of
+    a tool call. A claude-artifacts db_write (`slug` and `ops`, each op `{op, path, data, ifVersion}`) is the batch of those
+    ops, each split into collection and doc_id from its `path` (`collection/doc_id`); an op `merge` reads as `update`, the
+    write it does to an item's fields. A db_str_replace (`slug`, `path`,
+    `field`, `old_str`, `new_str`, `ifVersion`) is a str_replace on that doc. The page's url comes from the slug, and the
+    slug stays in the input, which marks a call that named its page by id alone. The returned name is ArtifactData; tool_uses keeps the call's own name, whose verb the readers use. Any other
+    call, a db_get included, and a call that already carries a url or an action, comes back as it is."""
+    verb = tool_verb(name)
+    if (verb not in TOOL_WRITE_VERBS or not isinstance(inp, dict) or not isinstance(inp.get("slug"), str)
+            or "url" in inp or "action" in inp):
+        return name, inp
+    import layout  # lazy: only a db call needs it
+    shaped = {"url": layout.ARTIFACT_LINK[1] + inp["slug"], "slug": inp["slug"]}
+    if verb == "write":
+        ops = inp.get("ops") if isinstance(inp.get("ops"), list) else []
+        shaped["action"] = "batch"
+        shaped["writes"] = [dict({k: v for k, v in op.items() if k != "path"}, **_split_path(op.get("path")))
+                            for op in ops if isinstance(op, dict)]
+        for write in shaped["writes"]:
+            if write.get("op") == "merge":  # the server's merge writes fields as an update does: readers know update
+                write["op"] = "update"
+    else:
+        shaped.update({k: v for k, v in inp.items() if k not in ("slug", "path")}, action="str_replace",
+                      **_split_path(inp.get("path")))
+    return ARTIFACT_DATA[0], shaped
+
+
+def _split_path(path):
+    """{collection, doc_id} of a db path `collection/doc_id`; a path with no slash names a collection alone."""
+    collection, _, doc_id = path.partition("/") if isinstance(path, str) else ("", "", "")
+    return dict(collection=collection, **({"doc_id": doc_id} if doc_id else {}))
 
 
 def is_write(d, verb=None):

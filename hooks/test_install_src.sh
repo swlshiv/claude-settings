@@ -6415,10 +6415,11 @@ merge_rule_count() { jq "$MERGE_RULE_COUNT_JQ" "$h/.claude-cfg/settings.json" 2>
 # rules, and install adds merge/cloud_allow.json's rules after them. The repo's rules are the ones test_merge.py's RepoMergeRules pins.
 want_repo_merge_count() { git -C "$fx/src" show HEAD:settings.json | jq "$MERGE_RULE_COUNT_JQ"; }
 want_cloud_count() { git -C "$fx/src" show HEAD:merge/cloud_allow.json | jq '.permissions.allow | length'; }
-want_merge_count() { wmc_r=$(want_repo_merge_count); wmc_c=$(want_cloud_count); echo $(( ${wmc_r:-0} + ${wmc_c:-0} )); }
+want_cloud_merge_count() { git -C "$fx/src" show HEAD:merge/cloud_allow.json | jq "$MERGE_RULE_COUNT_JQ"; }
+want_merge_count() { wmc_r=$(want_repo_merge_count); wmc_c=$(want_cloud_merge_count); echo $(( ${wmc_r:-0} + ${wmc_c:-0} )); }
 
-# The count is main's merge rules plus the rules file's, so a tier added to the rules file needs no edit here. The rules file itself
-# must hold rules: an empty file would otherwise pass as 0 = 0.
+# The count is main's merge-prefixed rules plus the rules file's merge-prefixed rules, so a tier added to the rules file needs no
+# edit here. The rules file itself must hold rules: an empty file would otherwise pass as 0 = 0.
 caseM1() {
   name="caseM1: a clean, detached checkout on an old main commit moves to main and gets the merge allow rules"
   if ! command -v jq >/dev/null 2>&1; then skip "$name" "jq not found"; return; fi
@@ -6431,7 +6432,7 @@ caseM1() {
   elif ! [ "$(want_cloud_count)" -gt 0 ]; then
     bad "$name" "main's merge/cloud_allow.json in the fixture has no allow rules, so the count proves nothing"
   elif [ "$(merge_rule_count)" != "$(want_merge_count)" ]; then
-    bad "$name" "settings.json has $(merge_rule_count) merge allow rules, not $(want_merge_count): main's $(want_repo_merge_count) read-only merge rules plus its $(want_cloud_count) from merge/cloud_allow.json"
+    bad "$name" "settings.json has $(merge_rule_count) merge allow rules, not $(want_merge_count): main's $(want_repo_merge_count) read-only merge rules plus its $(want_cloud_merge_count) merge-prefixed rules from merge/cloud_allow.json"
   elif [ "$(git -C "$co" rev-parse --is-shallow-repository)" != false ]; then
     bad "$name" "the fetch made the checkout shallow"
   else

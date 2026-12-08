@@ -1,0 +1,1 @@
+- probe-name-that-cannot-exist: a probe for a missing-program message must name a program that cannot exist; on 2026-12-06 one probe ran the real pipx and made a pipx run cache folder (removed by its absolute path), and a reviewer's probe ran a real npx (npm cache outside the repo, git status clean). Seen: 2026-12-06 x1
