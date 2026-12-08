@@ -35,8 +35,8 @@
   "rankWhy": "A rule record is written after your answer.",
   "recommended": "a",
   "ref": "Records R3, ruling 557a, hang-stop.md line 22; Windows mail bbbb06458c03",
-  "replied": "2026-12-06T21:01:33-06:00",
-  "reply": "Under A a hung run does not pass: it reads hung (neither pass nor fail), is retried once, and by A's wording never blocks a merge, which is looser than main today. Under B the red would not name the hang yet (it reads 'failed'; HANG shows only in the job log), so the label has to be built. Details at the end of the item. Still open.",
+  "replied": "2026-12-07T20:09:10-06:00",
+  "reply": "Your note: when a run reads hang, it is bounced back, the hang is found and fixed, and the job resumes in place. None of the three records says that; they say retry once, then report. That would be a fourth way. I sent your note to the Windows roles lane to say what exists today and whether it can be built. The item stays open.",
   "repo": "swlshiv/claude-settings",
   "short": "Hang: hung or red?",
   "shown": [

@@ -35,6 +35,8 @@
   "rankWhy": "Nothing waits on it; a one-line pick starts a small measure.",
   "recommended": "b",
   "ref": "Lane ready-stage-in-ci, relayed",
+  "replied": "2026-12-07T20:09:10-06:00",
+  "reply": "Your question, answered from general GitHub behaviour and not checked in this organization: a merge queue is set up per branch of a repo, so it covers every pull request into main, not a chosen set of sessions. A trial on a child repo, which has less work going on, is possible. I sent your question to the ready-stage lane to confirm that and to cost the child-repo trial; its answer lands here. The item stays open for your pick.",
   "repo": "swlshiv/claude-settings",
   "short": "Mac ready-checks stage",
   "shown": [

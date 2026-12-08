@@ -1,5 +1,6 @@
 {
   "added": "2026-12-07T18:53:40-06:00",
+  "closed": "2026-12-07T20:09:10-06:00",
   "context": "Goal: a git call from a hook on Windows either works or fails quietly, and never opens a sign-in window.\nProblem (rule): the Windows consultant's test shows that naming shivinate7 made git fail where it worked before, and the next move changes how git behaves on your PC, so the pick is yours.\nBased on (measured): the Windows consultant at 18:15 to 18:16 CST Dec 7, relayed: from a shell with prompts off, plain git worked (0.9 s), naming shivinate7 failed with exit 128 ('could not read Password'), and the gh helper worked (0.7 s); 2 runs each, one machine, one shell.\nBased on (measured): that shell did not reproduce the hook's own exit 128, so the test shows the naming breaks a call, not that it would have fixed the hooks.\nBased on (ruling): your 18:13 CST Dec 7 note that all hooks belong to shivinate7, may be stale: it assumed naming the account would end the failure, and the test did not support that.\nDeparts from: main \u2014 hooks on Windows call git with the manager on, and only the mail check uses the gh helper \u2014 option b moves every hook git call to the gh helper, option a adds a hook-start test before any change, and option c drops the account naming.\nWaiting on: nothing stopped; the Windows consultant acts next and rolls out nothing until you pick.",
   "home": "step win-gcm-prompt-in-hooks",
   "kind": "decision",
@@ -35,8 +36,8 @@
   "rankWhy": "Your last pick did not hold in the test; the Windows lane rolls out nothing until you say.",
   "recommended": "a",
   "ref": "Windows consultant, relayed (test run 18:15 to 18:16 CST Dec 7)",
-  "replied": "2026-12-07T19:09:30-06:00",
-  "reply": "Option a's test is run (the Windows consultant, 19:07 CST Dec 7, started the way a hook starts, 2 runs per case, one machine). Plain git worked in all runs. Naming shivinate7 failed in all 4 runs per condition (exit 128). The gh helper worked in all runs. The hook's own old failure (exit 128 in 0.7 s) still did not reproduce, so what differs in the real hook is not isolated. The consultant's read: naming the account is the wrong fix on this evidence; whether option b is needed rests on a failure it cannot reproduce now. Nothing is rolled out. Your pick is still open: b (gh helper on every hook git call) or c (leave it).",
+  "replied": "2026-12-07T20:09:10-06:00",
+  "reply": "Closed on your pick, saved on the page at 20:05 CST Dec 7: option a. The Windows consultant runs the same three calls from a hook-like start first and reports. I bring the b or c pick back to you only if that test shows a difference.",
   "repo": "swlshiv/claude-settings",
   "short": "Windows git: account test failed",
   "shown": [
@@ -56,7 +57,7 @@
       "label": "Drop the account naming and leave hooks as they are"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "The Windows test of naming shivinate7 for hooks failed: test from a hook start first, switch hooks to the gh helper, or leave it?",
   "why": "It is the Windows consultant's suggestion and the only read that tests the hooks' own failure."
 }

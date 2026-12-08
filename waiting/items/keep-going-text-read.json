@@ -1,5 +1,6 @@
 {
   "added": "2026-12-06T18:31:45-06:00",
+  "closed": "2026-12-07T20:09:10-06:00",
   "context": "Goal: the Stop check that keeps a session from ending its turn with queued work it could start; decide what text it reads.\nProblem (rule): it can read only the Unstarted line, or also lines in Next that promise future work. The second closes the gap where a report writes `Unstarted: none` and promises work in Next, but it raises false alarms.\nBased on (notes): the 10:17 CST Dec 5 plan says the Unstarted parser exists and is tested; a reader for Next prose would be new. Windows roles lane, forwarded by the Windows Sim Manager (its 18:30 CST Dec 6 mail) and by the Mac diplomat; its own report, not read by me.\nDeparts from: main \u2014 the report guard reads the Unstarted line only when a builder ran; option a leaves that as is, option b also reads Next lines, option c adds a model call at Stop.\nWaiting on: nothing stopped; the Windows roles lane builds nothing for this until you answer and meanwhile it works on the step that moves fixed time limits to one place, then builds this Stop check.\nAnswer to your question (20:58 CST; from a fresh agent read of main, not re-read by me). Today the Stop check on the Unstarted line is plain code, not AI. A pattern finds the line, splits it into items by punctuation and bullets, and compares fixed word lists (wait, needs, until, after, once, when, before, first, and words for a merge or a landing). It makes no model call. The new check this question is about is not built yet. An AI does read for this rule today, but it only logs: a Haiku reply judge flags a reply that waits and names no event, and it never refuses. Word lists fail both ways. 'Starts after the load brake clears and then lands' is wrongly refused, because 'lands' reads as a wait on a merge. 'Is ready and will start next turn' passes. An AI reader would see the meaning, but one that refuses must hold every Stop while it thinks. Measured on 4,450 Haiku judge calls at Stop (Dec 5 15:44 to Dec 6 20:50 CST): median 3.4 s, mean 5.3 s, p90 10.8 s, max 57.3 s; the dollar cost per call is unmeasured. I added option c for that route.",
   "home": "step keep-going-stop-check",
   "kind": "decision",
@@ -35,8 +36,8 @@
   "rankWhy": "Same unbuilt check as the question above.",
   "recommended": "a",
   "ref": "Rule parallelism-keep-going; Windows roles lane question 9 (keep-going Q2)",
-  "replied": "2026-12-06T21:01:33-06:00",
-  "reply": "The check on the Unstarted line today is plain code (a pattern and word lists), not AI; an AI judge reads for this rule but only logs. Word lists miss 'will start next turn' and wrongly refuse 'lands'. I added option c, a model that reads the whole report, with its measured cost (median 3.4 s per Stop). Still open.",
+  "replied": "2026-12-07T20:09:10-06:00",
+  "reply": "Closed on your pick, saved on the page at 20:05 CST Dec 7: option b. The check also reads Next lines that use future verbs. The Windows roles lane builds it.",
   "repo": "swlshiv/claude-settings",
   "short": "Keep-going: what text it reads",
   "shown": [
@@ -56,7 +57,7 @@
       "label": "A model reads the whole report at Stop and refuses a queued item it could start"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should the keep-going check read only the Unstarted line, or also future-tense lines in Next?",
   "why": "One tested parser that already exists; say b only if the Next-prose gap matters more than the false alarms, or c if you want a model to read meaning."
 }
