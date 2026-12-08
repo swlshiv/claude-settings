@@ -1290,7 +1290,7 @@ FLIPPED_GUARD = flipped_guard_path("round-one-free", 'ROLE_REVIEWER_FREE_ROUNDS 
                                    'ROLE_REVIEWER_FREE_ROUNDS = ("1", "2", "3")')
 
 
-# ---- I: the reviewer's round 1 row. A brief with no `Round N of 3` line is round 1, and it takes the record's one `1` row
+# ---- I: the reviewer's first-round row. A brief with no `Round N of 3` line is first round, and it takes the record's one `1` row
 # (decision agent-model-cap, the round rows). A `Guard or check:` line in the brief lifts no row and changes no verdict. The
 # `1` row is sonnet in this fixture, so these cases read the row whatever the live record holds. Section K reads the live record.
 ROUND_TABLE_HEAD = "| Role | Round | Model | Effort |\n|---|---|---|---|\n"
@@ -1311,7 +1311,7 @@ def workflow_one_row_allow(name, script):
     add(name, "allow", tool="Workflow", config=ROLE_ONE_SONNET_CFG, script=script)
 
 
-# A round 1 reviewer on Sonnet is allowed by the sonnet `1` row, with or without a round line, and whatever its guard line says.
+# A first-round reviewer on Sonnet is allowed by the sonnet `1` row, with or without a round line, and whatever its guard line says.
 one_row_allow("role-model: reviewer on sonnet with no round line is allowed on the sonnet round 1 row",
               "reviewer", "sonnet", "Check the diff for typos.")
 one_row_allow("role-model: reviewer on sonnet on Round 1 of 3 is allowed on the sonnet round 1 row",
@@ -1324,12 +1324,12 @@ one_row_allow("role-model: reviewer on sonnet whose whole brief is a guard or ch
               "reviewer", "sonnet", GUARD_LINE_YES)
 one_row_allow("role-model: reviewer on sonnet as a Task on round 1 is allowed on the sonnet round 1 row",
               "reviewer", "sonnet", "Check the diff.", tool="Task")
-# Round 2 and the fix check keep their sonnet rows, whatever the guard line says.
+# The second round and the fix check keep their sonnet rows, whatever the guard line says.
 role_model_allow("role-model: round 2 reviewer on sonnet is allowed (round 2 keeps its sonnet row)",
                  "reviewer", "sonnet", "Round 2 of 3. Check the guard diff.\n" + GUARD_LINE_YES)
 role_model_allow("role-model: fix check reviewer on sonnet is allowed (the fix verifier row is sonnet)",
                  "reviewer", "sonnet", "Fix check. Confirm the fix to the named finding.\n" + GUARD_LINE_YES)
-# A Haiku reviewer on round 1 is refused at the step-up, whatever its guard line says. The Opus spawn is refused under agent-model-cap.
+# A Haiku reviewer on the first round is refused at the step-up, whatever its guard line says. The Opus spawn is refused under agent-model-cap.
 add("role-model: reviewer on haiku on round 1 is denied at the step-up (its 1 row is sonnet)",
     "deny", STEP_UP, tool="Agent", config=ROLE_ONE_SONNET_CFG, carries=(GUARD_STEP_UP_SONNET,),
     **role_input("reviewer", "haiku", "Check the diff for typos.\n" + GUARD_LINE_YES))
@@ -1363,11 +1363,11 @@ ROUND_HAIKU_TWO_CFG = role_config("roundhaiku", ROUND_HAIKU_TWO_POINTER)
 # constant step-up refuses it, so this case passes only because the row lifts that refusal.
 role_model_allow("role-model: round row: a record whose reviewer round 2 row names haiku lets a round 2 reviewer run haiku",
                  "reviewer", "haiku", "Round 2 of 3. Re-check the diff.", config=ROUND_HAIKU_TWO_CFG)
-# The round 2 row does not open the first round: a round 1 reviewer on sonnet with no round 1 row takes the fallback, haiku.
+# The second-round row does not open the first round: a first-round reviewer on sonnet with no first-round row takes the fallback, haiku.
 role_model_refuse("role-model: round row: a record whose reviewer round 2 row names haiku still denies a round 1 reviewer on sonnet",
                   "reviewer", "sonnet", "Round 1 of 3. Check the diff.", config=ROUND_HAIKU_TWO_CFG,
                   carries=(ROLE_REMEDY,))
-# The record's first-round row names sonnet, so a round 1 reviewer on sonnet is allowed by that row.
+# The record's first-round row names sonnet, so a first-round reviewer on sonnet is allowed by that row.
 ROUND_SONNET_ONE_POINTER = role_table("roundsonnetone", ROLE_TABLE_RULES + "\n" + ROUND_TABLE_HEAD + "| reviewer | 1 | sonnet | xhigh |\n")
 ROUND_SONNET_ONE_CFG = role_config("roundsonnetone", ROUND_SONNET_ONE_POINTER)
 role_model_allow("role-model: round 1 row: a record whose reviewer round 1 row names sonnet lets a round 1 reviewer run sonnet",
@@ -1391,8 +1391,8 @@ add("role-model: no decision record still refuses a round 2 reviewer on haiku at
     **role_input("reviewer", "haiku", "Round 2 of 3. Re-check the diff."))
 
 
-# ---- K: the live record's round 1 row (decision agent-model-cap: haiku at xhigh). These cases read this checkout's record,
-# so that row decides them: each refusal below holds only while the row reads haiku. Section I holds the round 1 row's own
+# ---- K: the live record's first-round row (decision agent-model-cap: haiku at xhigh). These cases read this checkout's record,
+# so that row decides them: each refusal below holds only while the row reads haiku. Section I holds the first-round row's own
 # reading, on a sonnet fixture, so it holds whatever the live row says. The Haiku and no-model allows are in section
 # 28508's step-up block.
 # A first-round reviewer on Sonnet is refused with a guard or check line, with or without the brief's round line: the row
@@ -1404,7 +1404,7 @@ role_model_refuse("role-model: round 1 reviewer on sonnet with a Round 1 line is
 workflow_refuse("role-model: Workflow round 1 reviewer on sonnet is denied under agent-role-model (the live round 1 row is haiku)",
                 _step_flow("'Check the guard diff.'", "agentType: 'reviewer', model: 'sonnet'"),
                 rule=ROLE_MODEL_RULE, carries=(ROLE_REMEDY,), lacks=ROLE_LACKS)
-# With no round rows in the record, the fallback row stands in for the round 1 row, so the fallback must read haiku too.
+# With no round rows in the record, the fallback row stands in for the first-round row, so the fallback must read haiku too.
 role_model_refuse("role-model: round 1 reviewer on sonnet is denied with no round rows (the fallback row is haiku)",
                   "reviewer", "sonnet", "Check the guard diff.\n" + GUARD_LINE_YES, config=ROLE_UNPINNED_CFG)
 # Controls: a second round and a fix check keep their sonnet rows, with a guard line on either.
