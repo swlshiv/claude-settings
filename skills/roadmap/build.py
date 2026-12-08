@@ -2335,11 +2335,11 @@ def lanes_to_nudge(work, steps):
     """Entries of the `lanes to nudge` row (ruling R56): each working lane (lane_sessions) whose step is waited on and
     that has sent no report or message since the last R54 read, as `<session id> (<step ids>; <why waited on>; <PR>)`,
     sorted. A step is waited on when another open step's `blockedBy` names it, or when its `express` field is true (the
-    express list of ruling R55 has no other machine home); a done step is never waited on. The lane's updated_at at or
+    express list of ruling R55 has no other machine home); a done or folded step is never waited on, and a lane's folded step is not its open step. The lane's updated_at at or
     before the live file's `lastReadAt` stands for no report or message since then (a proxy: any session activity moves
     updated_at, so a lane that works without messaging is not flagged). The coordinator sends each flagged lane one line;
-    nothing is broadcast. With a waited-on working lane, a missing `lastReadAt` or `updated_at` makes the row one unknown
-    entry, never an empty list. The row reads `work` only."""
+    nothing is broadcast. With a waited-on working lane, a missing `lastReadAt`, or an `updated_at` that is missing or more than FUTURE_MINUTES ahead (as in lane_board), makes the row one
+    unknown entry, never an empty list. The row reads `work` only."""
     rows, why = lane_sessions(work, steps)
     if why:
         return [why]
@@ -2351,17 +2351,18 @@ def lanes_to_nudge(work, steps):
             if isinstance(b, str):
                 blockers.setdefault(b.strip(), []).append(k)
     last = zoned_time(work.get("lastReadAt"))
+    now = datetime.datetime.now(datetime.timezone.utc)
     out = []
     for row, ids in rows:
         if row["status_bucket"] != WORKING_BUCKET:
             continue
-        open_ids = [k for k in ids if steps[k].get("status") != "done"]
+        open_ids = [k for k in ids if steps[k].get("status") not in ("done", "folded")]
         waited = sorted({"blocks %s" % w for k in open_ids for w in blockers.get(k, []) if w != k}
                         | {"express" for k in open_ids if steps[k].get("express") is True})
         if not waited:
             continue
         at = zoned_time(row.get("updated_at"))
-        if last is None or at is None:
+        if last is None or at is None or (at - now).total_seconds() > FUTURE_MINUTES * 60:
             return ["unknown (a waited-on lane needs the live file's lastReadAt and the lane's updated_at, with a time zone)"]
         if at <= last:
             out.append("%s (%s; %s; %s)" % (row["id"], " ".join(ids), ", ".join(waited), lane_pr(work, ids)))
