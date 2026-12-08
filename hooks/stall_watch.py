@@ -1167,8 +1167,8 @@ CI_VALUE_FLAGS = frozenset(("-R", "--repo", "--hostname", "-C", "--session", "-b
 CI_REMEDY = ("The CI watcher wakes this session on red or green. As the fallback, set one one-time check-in "
              "(%s) at the run's expected end (rule git-ci-wait-checks-in), then stop. Set the next one after each red CI "
              "verdict, never past 55 minutes." % ", ".join(CI_CHECKIN_TOOLS))
-# The remedy for a desktop session. CronCreate and ScheduleWakeup make the app refuse start_session, so Auto-fix comes first
-# and the check-in tool is only the green fallback. The wait names no timer to set before Auto-fix (decision ci-wait-reads-run-status).
+# The remedy for a desktop session. A CronCreate or ScheduleWakeup timer makes the app refuse start_session, so Auto-fix is named
+# first and asks for no timer; the check-in tool is only the green fallback (decision ci-wait-reads-run-status).
 CI_REMEDY_DESKTOP = ("This session runs in the desktop app. First turn on Auto-fix for this PR: call mcp__ccd_pr__set_monitor "
                      "with auto_fix true. It arms no timer, so the app still takes start_session, and it wakes this session on "
                      "a red check, a merge conflict or a review comment. It did not wake on green in a draft run (probe, "
