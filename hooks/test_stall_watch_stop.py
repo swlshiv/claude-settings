@@ -5114,13 +5114,23 @@ def covers_red_problems(out):
     return problems + expect(covers_red(reason), f"block reason does not say Auto-fix covers red: {reason!r}")
 
 
+def uncovered_red_problems(out):
+    """The problems with an unwatched desktop block's reason saying Auto-fix covers red. Auto-fix is off for this PR (no
+    watcher, Auto-fix off, or another repo's PR with the same number), so no wake on red: the reason must not say it."""
+    reason = block_reason(out, [])
+    if reason is None:
+        return []
+    return expect(not covers_red(reason), f"unwatched block reason says Auto-fix covers red: {reason!r}")
+
+
 def desktop_block(source, pr=CI_PR, not_named=(), watched=False):
     """The one block of a desktop session: ci_run, then the remedy checks of desktop_remedy_problems. Every desktop
     wait in this file reads its block through here, so none requires send_later. watched: the app watches this PR
-    (Auto-fix on), so the reason must also say Auto-fix covers red (covers_red_problems)."""
+    (Auto-fix on), so the reason must also say Auto-fix covers red (covers_red_problems). Unwatched, the reason must
+    not say it (uncovered_red_problems)."""
     run_problems, out = ci_run(source)
     problems = run_problems + desktop_remedy_problems(out, pr, not_named)
-    return problems + (covers_red_problems(out) if watched else [])
+    return problems + (covers_red_problems(out) if watched else uncovered_red_problems(out))
 
 
 @case
