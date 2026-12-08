@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-07T19:17:51-06:00",
+  "id": "docs-only-round-one",
+  "title": "The docs-only row of the review table: keep its exemption as its own ruling, or give docs-only round 1",
+  "why": "The docs-only row exempts a whole class of change from the first review round on cost alone.",
+  "source": "lane:uniform-review (local_636449aa-3ca7-4447-958f-55e0a73a8cad), 19:1x CST Dec 7",
+  "note": "Waits on the owner (page item 1065). The lane found no reason for the docs-only row (review table in decision agent-model-cap, 'The review rows', rounds owed after a pass 0) beyond the cost lens the other rows use ('a full review of a simple change is wasted'). Decision docs-only-prs-skip-review (2026-09-26, owner) gives cost as its only reason and may be stale against the new rule: one review path for every change (owner, 2026-12-06 21:08 CST, typed in the Coordinator's chat). Options: A keep the exemption as its own ruling outside the table (lane recommends); B docs-only gets round 1. The lane keeps docs-only behaviour unchanged and builds the rest. Parent: Coordinator local_072434c6-b316-4775-a642-90bebfd0e80a."
+}

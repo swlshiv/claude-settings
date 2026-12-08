@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-07T19:17:51-06:00",
+  "id": "ready-stage-two-measure",
+  "title": "Decide whether the Mac ready-checks stage (stage 2) stays: keep, measure first, or trial a merge queue",
+  "why": "Stage 3 (full CI after ready) cannot go; stage 2's own cost is unmeasured and the org plan changed to enterprise.",
+  "source": "lane:ready-stage-in-ci (local_dbfc785b-dcad-42fe-97f8-9589fff0a5e4), 19:2x CST Dec 7; note ready-stage-note.md in the Coordinator's side-session notes",
+  "note": "Waits on the owner (page item 1063). Lane read, not re-read by triage: 300 newest checks.yml PR runs (00:35 UTC Dec 7 to 01:00 UTC Dec 8): 35 green full runs, median 2066 s, range 683 to 2466 s; 10 red (median 2176 s), 10 of 45 full runs; draft stage 253 of 255 green, median 11 s. 9 of the 10 red runs failed in jobs stage 2 never runs (Windows sweep, guard shard, merge git-half suite, waiting-page suite twice, guard mutation shards, no-window spawn, plus 3 Red-run trailer steps). Stage 2 cost unmeasured (no stored timing). Stage-2 passes followed by red stage 3: 11-07, 11-23 (PRs 3814, 3815), 12-03 (run 47089744295). Stale sentences: draft-until-reviewed's 'Actions minutes are free' and 5-macOS-slot reason (org plan now enterprise per gh api orgs/swlshiv; queue time since the move unmeasured); lanes-run-no-full-ci-job (10-27). Merge queue: no ruleset, classic branch protection with no required checks, no merge_group trigger; whether it can be enabled is unmeasured. Options: A keep, B measure first (lane's pick; a small build needing a grant), C one-day queue trial (about 34 min per PR in line)."
+}

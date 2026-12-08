@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-07T19:17:51-06:00",
+  "id": "guard-shape-coverage",
+  "title": "Prove a guard case covers its bypass shapes: a generated shape check, shape mutants, or a reviewer checklist",
+  "why": "A guard let `python3 bin/ci-job` past the load brake, and the red-run check had no way to see the missing shape.",
+  "source": "lane:guard-case-practices (local_5fef721c-e7e2-455d-b187-1f5a34743233), 19:1x CST Dec 7, after the owner's 19:15 CST 'yes and land asap?' relayed by the Coordinator (scope unclear)",
+  "note": "Waits on the owner (page item 1068). Part 3 of guard-case-practices; parts 1 and 2 are draft PRs 4513 and 4512. Lane read: the interpreter handling in lint-load's round 1 was missing, not broken, so a mutant could not have exposed it; hooks/mutate_guard.py already makes a mutant name the case that must go red; the audit counted 70 near-duplicate case clusters; a refuter advised switching from the lane's first lean (A) to a narrowed B. Options: a narrowed generated check (one helper in hooks/test_guard.py builds variants from the shape lists in hooks/guard_core.py plus a bash -c wrap and a chain neighbour; recommended); b shape mutants through mutate_guard.py; c a reviewer checklist only. The lane files the unrecorded bash -c nesting gap (docs/decisions/machine-load-brake.md) as a note itself."
+}

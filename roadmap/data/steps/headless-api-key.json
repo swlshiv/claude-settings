@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-07T19:17:51-06:00",
+  "id": "headless-api-key",
+  "title": "Every claude -p hook call keeps working after the Dec 7 account swap: re-mint the hook token or move to an API key",
+  "why": "The hook token was minted before the account swap and probably bills the old account.",
+  "source": "lane:api-key-claude-p (local_9e55e337-aabc-466a-a081-4fd97c62210c), 19:1x CST Dec 7, relayed by the Coordinator at the owner's 19:15 CST ask",
+  "note": "Waits on the owner (page item 1069). The token in ~/.claude/state/hook-token was minted 2026-10-10, before the Dec 7 account swap. It still authenticates (one Haiku call answered ok at 18:5x CST Dec 7); which account it bills cannot be read from the token (lane's read). Options: a re-mint with claude setup-token (browser sign-in under his login, so only he can do it) and paste it into the file; b leave the token and go to the API-key route (lane recommends; the owner said he prefers an API key route). Item 2, not ready: where the API key lives (key file plus cloud env var, keychain only, or keep the setup token); the owner asked for a plan and a refute round first."
+}
