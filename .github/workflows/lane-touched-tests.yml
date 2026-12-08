@@ -31,6 +31,11 @@ jobs:
     if: ${{ github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # actions: read lets the green-head step read this pull request's earlier runs. Without it that read fails, prints an empty line, and
+    # the skip never fires. A job's permissions replace the workflow's, so contents: read is named again.
+    permissions:
+      contents: read
+      actions: read
     outputs:
       any: ${{ steps.legs.outputs.any }}
       matrix: ${{ steps.legs.outputs.matrix }}
@@ -78,6 +83,35 @@ jobs:
         with:
           python-version: "3.15"
 
+      # The head of this pull request's newest earlier green draft run, for the selector below: a change since it that maps to no test
+      # selects none. The reader is the BASE branch's copy of green-head.sh, never the pull request's, because this step holds the token and
+      # the PR's own copy could print any sha. A base copy without the draft parameters reads checks.yml, where a draft run skips its jobs,
+      # and prints an empty line: the selector then keeps the whole-diff pick. An empty line is also what every failed read prints.
+      - name: Find the newest green draft head
+        id: green
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          # Through env, never in the script text: a branch name is the PR author's text.
+          HEAD_REF: ${{ github.head_ref }}
+          WORKFLOW: lane-touched-tests.yml
+          REQUIRED_JOBS: touched
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -u
+          reader="$RUNNER_TEMP/green-head-base.sh"
+          line=
+          if git show "$BASE_SHA:.github/scripts/green-head.sh" > "$reader" 2> /dev/null; then
+            line=$(bash "$reader" < /dev/null 2> /dev/null) || line=
+          fi
+          # Only a full hex sha reaches the output: the selector reads it as a commit name.
+          [[ "$line" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] || line=
+          echo "newest green draft head: ${line:-none}"
+          echo "green_head=$line" >> "$GITHUB_OUTPUT"
+
       - name: Select the touched tests
         id: select
         shell: bash
@@ -85,6 +119,9 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           # Through env, never in the script text: a branch name is the PR author's text.
           HEAD_REF: ${{ github.head_ref }}
+          # The selector skips a change since GREEN_HEAD that maps to no test (touched-tests.py green_head_skip); PR_HEAD ends that change.
+          GREEN_HEAD: ${{ steps.green.outputs.green_head }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           # The integration PR is a draft too. Its draft run would run every lane's tests on the batch head, and a red
           # check there would sit on the head the merge tool reads (decision draft-until-reviewed). The lane PRs are
