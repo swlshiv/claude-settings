@@ -1,0 +1,672 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waiting page sheet</title>
+<style>
+/* Tokens: skills/waiting-page/page.html :root, its dark block and its [data-theme] block, word for word.
+   The page's font link is left out, so this file opens with no network; each face falls back to the system face. */
+:root {
+  --surface: #ffffff; --ink: #161b22; --muted: #565f6b; --faint: #5b6470; --line: #d9dee5; --chip: #eef1f4;
+  --holds: var(--r-holds-l, #b3261e); --on-holds: var(--r-on-holds-l, #ffffff); --due: var(--r-due-l, #8a5300); --due-soft: #fbefd9; --calm: #56606e;
+  --good: var(--r-good-l, #1d7445); --good-soft: #e0f2e7; --gold-soft: #fbf3d6; --gold-ink: #6b5000;
+  --ground: var(--r-ground-l, #f3f4f6); --hdr: var(--r-hdr-l, #4b5a6b); --on-hdr: var(--r-on-hdr-l, #ffffff);
+  --acc: var(--r-ink-l, #4b5a6b); --on-acc: #ffffff; --acc-soft: var(--r-soft-l, #eceff3);
+  --body: "Atkinson Hyperlegible Next", "Atkinson Hyperlegible", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --wm: system-ui, sans-serif; --wmw: 700; --wmls: -0.01em;
+  --r: 10px;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --surface: #191e26; --ink: #e8ecf1; --muted: #a3adba; --faint: #8b95a2; --line: #2c3440; --chip: #222a35;
+  --holds: var(--r-holds-d, #ff8b7f); --on-holds: var(--r-on-holds-d, #11151b); --due: var(--r-due-d, #f2b55c); --due-soft: #35270f; --calm: #a3adba;
+  --good: var(--r-good-d, #6fcf98); --good-soft: #15301f; --gold-soft: #2f2a14; --gold-ink: #ecd37a;
+  --ground: var(--r-ground-d, #11151b); --hdr: var(--r-hdr-d, #2b3440); --on-hdr: var(--r-on-hdr-d, #ffffff);
+  --acc: var(--r-ink-d, #9fb0c2); --on-acc: #11151b; --acc-soft: var(--r-soft-d, #222a35); color-scheme: dark } }
+:root[data-theme="dark"] {
+  --surface: #191e26; --ink: #e8ecf1; --muted: #a3adba; --faint: #8b95a2; --line: #2c3440; --chip: #222a35;
+  --holds: var(--r-holds-d, #ff8b7f); --on-holds: var(--r-on-holds-d, #11151b); --due: var(--r-due-d, #f2b55c); --due-soft: #35270f; --calm: #a3adba;
+  --good: var(--r-good-d, #6fcf98); --good-soft: #15301f; --gold-soft: #2f2a14; --gold-ink: #ecd37a;
+  --ground: var(--r-ground-d, #11151b); --hdr: var(--r-hdr-d, #2b3440); --on-hdr: var(--r-on-hdr-d, #ffffff);
+  --acc: var(--r-ink-d, #9fb0c2); --on-acc: #11151b; --acc-soft: var(--r-soft-d, #222a35); color-scheme: dark }
+
+/* Mockup-only values: the space step from the house tokens, and the sheet's reading measure. */
+:root { --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-6: 24px; --space-8: 32px; --space-12: 48px; --measure: 68ch; }
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { scroll-padding-bottom: 120px; }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 16px/1.55 var(--body); }
+button, input, textarea { font: inherit; color: inherit; }
+a { color: var(--acc); }
+:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+h1, h2, h3 { margin: 0; text-wrap: balance; }
+p { margin: 0; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+
+/* ---------- Mockup kit: not part of the screen ---------- */
+.sample { background: var(--gold-soft); color: var(--gold-ink); border-bottom: 2px dashed var(--gold-ink); padding: 10px 16px; font-size: 15px; }
+.kit { max-width: 1160px; margin: 0 auto; padding: 16px; display: grid; gap: 12px; }
+.kit h1 { font: 700 20px/1.3 var(--body); }
+.kit .kind { color: var(--muted); font-size: 14.5px; max-width: 90ch; }
+.kit .tools { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 14px; }
+.kit .grp { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.kit .grp > span { color: var(--muted); font-weight: 600; }
+.kbtn { min-height: 32px; padding: 2px 10px; border-radius: 8px; border: 1.5px solid var(--line); background: var(--surface); cursor: pointer; font-size: 13.5px; }
+.kbtn[aria-pressed="true"] { border-color: var(--acc); background: var(--acc); color: var(--on-acc); }
+.hidebtn { min-height: 32px; padding: 2px 8px; border-radius: 8px; border: 1.5px dashed var(--faint); background: transparent; color: var(--muted); cursor: pointer; font-size: 13px; }
+.lab { display: inline-block; border: 1.5px dashed var(--faint); color: var(--muted); border-radius: 6px; padding: 0 6px; font: 500 12.5px/1.6 var(--body); white-space: nowrap; }
+.lab.new { border-color: var(--acc); color: var(--acc); }
+.nolab .lab { display: none; }
+
+/* ---------- The screen ---------- */
+.stagewrap { display: grid; justify-items: center; padding-bottom: 24px; }
+#stage { width: 100%; container: stage / inline-size; background: var(--ground); }
+#stage.w390 { width: 390px; box-shadow: 0 0 0 1px var(--line); }
+.hdr { background: var(--hdr); color: var(--on-hdr); }
+.in { max-width: 1160px; margin: 0 auto; padding-inline: 16px; }
+.hdr .in { min-height: 44px; display: flex; align-items: center; gap: 12px; padding-block: 6px; }
+.mark { width: 28px; height: 28px; border-radius: 7px; background: var(--on-hdr); color: var(--hdr); display: grid; place-items: center; font: 800 15px/1 var(--wm); }
+.hdr .repo { font: var(--wmw) 18px/1.2 var(--wm); letter-spacing: var(--wmls); }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); padding-top: 10px; }
+.tabs a { padding: 8px 14px; border-radius: 8px 8px 0 0; color: var(--muted); text-decoration: none; font-weight: 600; border: 1px solid transparent; border-bottom: none; margin-bottom: -1px; min-height: 44px; display: inline-flex; align-items: center; gap: 6px; }
+.tabs a[aria-selected="true"] { color: var(--ink); background: var(--surface); border-color: var(--line); }
+.tabs .cnt { font: 600 12px/1 var(--mono); color: var(--muted); }
+
+/* Frame: the sheet, and the thin map at its right edge. */
+.frame { display: grid; grid-template-columns: minmax(0, 880px) 64px; justify-content: center; gap: 20px; padding-block: 20px 32px; align-items: start; }
+
+/* State shapes, from page.html .g: a tier shows by shape and word, never by colour alone. */
+.g { display: inline-block; flex: none; width: 12px; height: 12px; }
+.g.holds { background: var(--holds); border-radius: 2px; }
+.g.due { width: 0; height: 0; border-left: 7px solid transparent; border-right: 7px solid transparent; border-bottom: 12px solid var(--due); }
+.g.calm { border: 2px solid var(--calm); border-radius: 50%; }
+
+/* The sheet: one surface, one column of text. Sections are parts of one document, split by rules, not cards. */
+.sheet { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; display: flex; flex-direction: column; min-width: 0; }
+.sheet-head { padding: 28px 48px 8px; display: grid; gap: 6px; }
+.sheet-head h1 { font: 700 26px/1.2 var(--body); }
+.sheet-head p { color: var(--muted); font-size: 15px; max-width: var(--measure); }
+.tier { display: flex; flex-direction: column; }
+.tierhead { padding: 28px 48px 4px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.tierhead h2 { font: 700 15px/1.3 var(--body); display: inline-flex; align-items: center; gap: 10px; }
+.tierhead .rule { color: var(--muted); font-size: 14px; }
+.tierhead .ct { font: 600 13px var(--mono); color: var(--muted); }
+
+.q { padding: 28px 48px 32px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 20px; scroll-margin-top: 16px; min-width: 0; }
+.tierhead + .q, .tierhead + .qgroup > .q:first-of-type { border-top: 0; }
+.qhead { display: flex; flex-direction: column; gap: 8px; }
+.meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; font-size: 14px; color: var(--muted); }
+.meta .num { font: 600 15px var(--mono); color: var(--acc); }
+.meta .stakeword { font-weight: 700; color: var(--ink); }
+.meta .newrep { display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: 99px; background: var(--good-soft); color: var(--good); font-weight: 700; font-size: 13px; }
+.qtitle { font: 700 clamp(20px, 2.2cqi, 24px)/1.28 var(--body); max-width: 36ch; }
+.stake { display: flex; gap: 10px; align-items: baseline; padding: 9px 12px; border-radius: 8px; font-size: 15px; max-width: var(--measure); }
+.stake.holds { background: var(--holds); color: var(--on-holds); font-weight: 600; }
+.stake.holds .g { background: var(--on-holds); }
+.stake.due { background: var(--due-soft); box-shadow: inset 0 0 0 1.5px var(--due); }
+
+/* Background: full paragraphs at a reading measure. It folds after its first paragraph; one press reads the rest in place. */
+.bg { display: flex; flex-direction: column; gap: 12px; max-width: var(--measure); font-size: 16.5px; line-height: 1.62; }
+.bg .rest { display: flex; flex-direction: column; gap: 12px; }
+.bg .departs { color: var(--muted); font-size: 15px; }
+.bg .departs b { color: var(--ink); }
+.readall { align-self: flex-start; display: inline-flex; flex-wrap: wrap; align-items: baseline; text-align: left; gap: 0 8px; min-height: 44px; padding: 0 2px; background: none; border: 0; color: var(--acc); font-weight: 700; font-size: 15px; cursor: pointer; }
+.readall .rt { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1.5px; }
+.readall .len { color: var(--muted); font-weight: 500; text-decoration: none; }
+.waitline { padding: 8px 12px; border-radius: 8px; background: var(--chip); font-size: 15px; max-width: var(--measure); }
+
+/* The earlier answer and the reply, as two quoted lines, the reply last because it is new. */
+.thread { display: flex; flex-direction: column; gap: 6px; padding-left: 14px; border-left: 3px solid var(--line); max-width: var(--measure); font-size: 15px; }
+.thread .you { color: var(--muted); }
+.thread .rep b { font-weight: 700; }
+
+/* Answers: full width under the question. */
+.ans { display: flex; flex-direction: column; gap: 10px; }
+.anshead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; font-size: 14.5px; color: var(--muted); }
+.anshead b { color: var(--ink); font-size: 15px; }
+.opts { display: flex; flex-direction: column; gap: 8px; }
+.opt { position: relative; display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 6px 14px; padding: 14px 16px; border: 1.5px solid var(--line); border-radius: var(--r); background: var(--surface); cursor: pointer; text-align: left; }
+.opt:hover { border-color: var(--faint); }
+.opt input { position: absolute; opacity: 0; pointer-events: none; }
+.opt:has(input:focus-visible) { outline: 2px solid var(--acc); outline-offset: 2px; }
+.opt.sel { border-color: var(--acc); background: var(--acc-soft); box-shadow: inset 0 0 0 1px var(--acc); }
+.key { width: 30px; height: 28px; border-radius: 7px; border: 1.5px solid var(--line); display: grid; place-items: center; font: 600 13px/1 var(--mono); color: var(--muted); }
+.opt.sel .key { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
+.tick { width: 28px; height: 28px; border-radius: 6px; border: 2px solid var(--faint); background: var(--surface); display: grid; place-items: center; font: 700 14px/1 var(--mono); color: var(--on-acc); }
+.opt.sel .tick { background: var(--acc); border-color: var(--acc); }
+.obody { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.oline { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
+.olab { font-weight: 700; line-height: 1.35; }
+.ohow { color: var(--muted); font-size: 15px; }
+.tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 24px; font-size: 15px; }
+.tr > div { display: grid; grid-template-columns: 18px minmax(0, 1fr); }
+.tr .s { font: 600 15px/1.5 var(--mono); }
+.tr .gain .s { color: var(--good); }
+.tr .lose .s { color: var(--holds); }
+/* The star and its reason sit on the recommended option, as one gold strip at the foot of that row. */
+.recwhy { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; padding: 6px 10px; margin-top: 2px; border-radius: 8px; background: var(--gold-soft); color: var(--ink); font-size: 14.5px; }
+.recwhy .star { display: inline-flex; align-items: center; gap: 4px; color: var(--gold-ink); font-weight: 700; white-space: nowrap; }
+.recwhy .star svg { position: relative; top: 2px; }
+.rankrow { grid-column: 2; display: flex; gap: 8px; align-items: center; }
+.btn { min-height: 44px; padding: 8px 16px; border-radius: var(--r); border: 1.5px solid var(--acc); background: var(--acc); color: var(--on-acc); font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
+.btn.alt { background: transparent; color: var(--acc); }
+.btn.dash { border: 1.5px dashed var(--faint); background: transparent; color: var(--muted); font-weight: 500; }
+.btn.dash[aria-pressed="true"] { border-style: solid; border-color: var(--ink); color: var(--ink); background: var(--chip); }
+.btn.mv { min-width: 44px; padding: 8px 12px; }
+.btn:disabled { opacity: .45; cursor: default; }
+
+/* Pictures: on a look question each option row leads with its picture. */
+.opic { grid-column: 1 / -1; border: 1px solid var(--line); border-radius: 8px; background: var(--ground); padding: 12px; display: grid; gap: 6px; }
+.mini { display: grid; gap: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 8px; font-size: 13px; }
+.mini .r { display: flex; gap: 8px; align-items: baseline; }
+.mini .r i { font: 600 12px var(--mono); color: var(--acc); font-style: normal; }
+.mini .r small { display: block; color: var(--muted); font-size: 12px; }
+
+/* Side by side: today's option cards, still full width under the question. */
+.opts.side { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 10px; }
+.opts.side .opt { grid-template-columns: 1fr; align-content: start; }
+.opts.side .tr { grid-template-columns: 1fr; }
+.opts.side .key, .opts.side .tick { justify-self: start; }
+
+/* None of these, the note and the ready line: under the options, in every item. */
+/* One row: None of these (or Mark done) beside the note box; the ready line under both. */
+.after { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 12px; align-items: end; }
+.after > .ready { grid-column: 1 / -1; }
+.note ::placeholder { color: var(--muted); opacity: 1; }
+.alts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.note { display: flex; flex-direction: column; gap: 4px; }
+.note label { font-size: 14px; color: var(--muted); }
+.note.need label { color: var(--due); font-weight: 700; }
+.note textarea { width: 100%; min-height: 44px; height: 44px; resize: vertical; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: var(--r); background: var(--ground); }
+.note.need textarea, .note.has textarea { height: 76px; }
+.note.need textarea { border-color: var(--due); }
+.ready { min-height: 1.55em; font-size: 14.5px; color: var(--muted); }
+.ready.on { color: var(--good); font-weight: 700; }
+.ready.on::before { content: "\2713  "; }
+.ready.need { color: var(--due); font-weight: 700; }
+
+/* A task. */
+ol.steps { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 4px; max-width: var(--measure); }
+.cmd { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--line); border-radius: var(--r); padding: 10px 12px; max-width: var(--measure); }
+.cmdhead { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+.cmdhead p { flex: 1 1 0; min-width: 0; font-size: 14.5px; color: var(--ink); font-weight: 600; }
+.cmd details summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--acc); font-weight: 600; font-size: 14.5px; }
+.cmd pre { margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--chip); font: 13.5px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.tlinks a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; }
+
+/* A group: a margin bracket that spans its questions, with one sentence on how they connect. */
+.qgroup { position: relative; display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+.qgroup::before { content: ""; position: absolute; left: 22px; top: 20px; bottom: 28px; width: 0; border-left: 2px dashed color-mix(in srgb, var(--acc) 60%, var(--line)); }
+.qgroup > header { padding: 22px 48px 0; display: flex; flex-direction: column; gap: 2px; }
+.qgroup > header b { font-size: 15.5px; }
+.qgroup > header p { color: var(--muted); font-size: 15px; max-width: var(--measure); }
+.qgroup > .q:first-of-type { border-top: 0; }
+
+/* The foot: the one Send, stuck to the foot of the sheet. */
+.flow .foot { position: static; }
+.foot { position: sticky; bottom: 0; z-index: 3; margin-top: auto; background: var(--surface); border-top: 1px solid var(--line); border-radius: 0 0 14px 14px; padding: 12px 48px; display: flex; flex-direction: column; gap: 8px; box-shadow: 0 -8px 16px -12px color-mix(in srgb, var(--ink) 30%, transparent); }
+.footrow { display: flex; align-items: center; gap: 16px; }
+.footrow .st { flex: 1 1 0; min-width: 0; font-size: 15px; }
+.footrow .st b { font-weight: 700; }
+.footrow .st .nums { font: 600 14px var(--mono); color: var(--acc); }
+.send { min-width: 168px; justify-content: center; }
+.undo { font-variant-numeric: tabular-nums; }
+
+/* Answered: sent questions sink here, one line each. */
+.answered .q { padding-block: 14px; gap: 4px; }
+.answered .q .line { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; font-size: 15px; }
+.answered .q .line .num { font: 600 14px var(--mono); color: var(--good); }
+.answered .q .line .what { font-weight: 700; }
+.answered .q .line .badge { color: var(--muted); font-size: 14px; }
+
+/* The map: one segment per question, top to bottom in sheet order. */
+.map { position: sticky; top: 16px; height: calc(100vh - 32px); height: calc(100svh - 32px); max-height: 760px; display: flex; flex-direction: column; gap: 6px; }
+.map .maphead { font-size: 12px; color: var(--muted); text-align: center; font-weight: 700; }
+.track { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 3px; }
+.mtier { flex: 0 0 18px; display: grid; place-items: center; }
+.seg { position: relative; min-height: 26px; flex: var(--h, 1) 1 0; display: flex; align-items: flex-start; justify-content: center; padding-top: 4px; border: 1.5px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font: 600 12px/1 var(--mono); text-decoration: none; }
+.seg:hover { border-color: var(--acc); }
+.seg[aria-current="true"] { box-shadow: -5px 0 0 -1px var(--acc); border-color: var(--acc); }
+.seg.picked { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
+.seg.need { border: 2px dashed var(--due); color: var(--due); }
+.seg.sent { background: var(--good-soft); border-color: transparent; color: var(--good); }
+.seg.unknown { background: repeating-linear-gradient(45deg, var(--chip) 0 4px, var(--surface) 4px 8px); color: var(--muted); }
+.seg.ingrp { border-left: 3px solid color-mix(in srgb, var(--acc) 60%, var(--line)); }
+.seg .tip { display: none; position: absolute; right: calc(100% + 8px); top: 2px; white-space: nowrap; padding: 3px 8px; border-radius: 6px; background: var(--ink); color: var(--surface); font: 500 13px/1.4 var(--body); z-index: 5; }
+.seg:is(:hover, :focus-visible) .tip { display: block; }
+.map.equal .seg { flex: 0 0 30px; }
+.mapkey { display: grid; gap: 4px; font-size: 11.5px; color: var(--muted); text-align: center; line-height: 1.3; }
+
+/* Phone strip: the same map, across the top of the foot. Hidden on the wide frame. */
+.strip { display: none; gap: 3px; height: 28px; }
+.strip .seg { min-height: 0; min-width: 22px; padding: 0; align-items: center; font-size: 11px; }
+.strip .seg::after { content: ""; position: absolute; inset: -8px -1px; }
+.strip .mtier { flex: 0 0 14px; }
+.strip.equal .seg { flex: 1 1 0; }
+
+.empty, .failed { padding: 40px 48px 48px; display: flex; flex-direction: column; gap: 14px; align-items: flex-start; }
+.failed p, .empty p { max-width: var(--measure); }
+
+@container stage (max-width: 760px) {
+  .frame { grid-template-columns: minmax(0, 1fr); padding-block: 0; gap: 0; }
+  .map { display: none; }
+  .sheet { border: 0; border-radius: 0; }
+  .sheet-head { padding: 20px 16px 4px; }
+  .sheet-head h1 { font-size: 22px; }
+  .tierhead { padding: 24px 16px 0; }
+  .q { padding: 22px 16px 26px; gap: 16px; }
+  .qgroup > header { padding: 18px 16px 0 26px; }
+  .qgroup::before { left: 8px; }
+  .qgroup > .q { padding-left: 26px; }
+  .opt { grid-template-columns: 28px minmax(0, 1fr); padding: 12px; gap: 6px 12px; }
+  .tr { grid-template-columns: 1fr; }
+  .bg { font-size: 16px; }
+  .foot { padding: 8px 16px calc(10px + env(safe-area-inset-bottom, 0px)); border-radius: 0; }
+  .strip { display: flex; }
+  .footrow { gap: 12px; }
+  .footrow .st { font-size: 14px; }
+  .send { min-width: 132px; }
+  .empty, .failed { padding: 32px 16px; }
+  .answered .q { padding-inline: 16px; }
+}
+@media (pointer: coarse) { .seg { min-height: 44px; } .strip .seg { min-height: 0; } }
+@media (forced-colors: active) { .seg.picked, .opt.sel .key, .opt.sel .tick { forced-color-adjust: none; background: Highlight; color: HighlightText; } .seg { border-color: CanvasText; } }
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+</style>
+</head>
+<body>
+<div class="sample" role="note"><b>Sample.</b> No item, number, lane, PR, figure or time on this page is real.</div>
+
+<header class="kit" aria-label="Mockup controls">
+  <h1>Waiting page as one sheet</h1>
+  <p class="kind">Designer kind: directed. Designer waiting-card-r2-directed-3. Direction: one continuous document-style sheet, each question a full-width section with its long text above its options, a thin map of all questions at the edge, and one send at the foot. Tokens: the page's own.</p>
+  <div class="tools" id="tools"></div>
+</header>
+
+<div class="stagewrap">
+<div id="stage">
+  <div class="hdr"><div class="in"><span class="mark" aria-hidden="true">c</span><span class="repo">claude-settings</span></div></div>
+  <div class="in"><nav class="tabs" aria-label="Page"><a href="#" aria-selected="true">Questions <span class="cnt" id="qcount">7</span></a><a href="#">Status</a></nav></div>
+  <div class="in frame">
+    <main class="sheet" id="sheet" aria-labelledby="sheetTitle"></main>
+    <nav class="map" id="map" aria-label="Map of the questions"></nav>
+  </div>
+</div>
+</div>
+
+<script>
+const STAR = '<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2.5l2.9 6.2 6.6.7-5 4.5 1.4 6.6L12 17.2l-5.9 3.3 1.4-6.6-5-4.5 6.6-.7z"/></svg>';
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const glyph = (t) => '<span class="g ' + t + '" aria-hidden="true"></span>';
+const LETTER = (i) => String.fromCharCode(65 + i);
+
+/* ---------- Sample items: round 1's set (waiting-card-directed-1), with longer background. Field names follow SKILL.md "The database". ---------- */
+const ITEMS = {
+  412: { n: 412, kind: "decision", tier: "holds", title: "Which runner should build the releases?", short: "Release runner",
+    holds: "The release cut and PR #4501 wait for this pick.", stops: ["lane release-cut", "PR #4501"], seen: "Dec 5", newReply: true,
+    lastAnswer: { what: "None of these", note: "Try the cheaper hosted size first.", at: "Dec 5, 14:10" },
+    reply: "The cheaper size waited longer: 31 minutes on average over 9 runs. I kept the three options and added the figures to the background.",
+    context: [
+      "Release jobs run on the shared hosted pool today. At busy times a job waits for a free machine before it starts.",
+      "On Dec 2, 3 and 4 release jobs waited 18 to 26 minutes at busy times. Three releases missed the evening cut, and one needed a second run the next morning.",
+      "The Mac mini on your desk sat idle through all three waits. It already holds the signing keys the Mac jobs need, so those jobs would skip the key copy step they run today.",
+      "A self-hosted runner is one more service to keep up. If the Mac mini restarts or sleeps, release jobs queue until it is back. The CI lane would add a check that falls back to the hosted pool after 10 minutes.",
+    ],
+    departs: "the release job on the hosted pool — it moves to a self-hosted runner.",
+    wait: "lane release-cut and PR #4501; the CI lane acts next.",
+    options: [
+      { label: "Keep the hosted runner", how: "Release jobs stay on the shared hosted pool.", gain: "No setup and nothing new to watch.", lose: "Waits of about 20 minutes at busy times." },
+      { label: "Use the Mac mini runner", how: "Release jobs move to the Mac mini on your desk.", gain: "Jobs start at once.", lose: "One machine: a restart stops releases for up to 10 minutes." },
+      { label: "Split by platform", how: "Mac jobs on the Mac mini, the rest stay hosted.", gain: "Each job runs where it is fastest.", lose: "Two runner setups to keep in step." } ],
+    rec: 1, why: "Busy-time waits held up 3 releases last week while the Mac mini sat idle." },
+  399: { n: 399, kind: "decision", tier: "holds", group: "queue-order", title: "Who sets the order of the queue?", short: "Who orders the queue",
+    holds: "Step page-order waits for both answers.", stops: ["step page-order"], isNew: true,
+    context: [
+      "The page lists open questions in tiers. Inside a tier, today's page puts new items before ones you saw, then sorts by the writer's rank.",
+      "Two sessions read the order differently last week: one ranked by stops, the other by age. You answered a low item first twice before you saw the higher one.",
+    ],
+    departs: "page.html sorted — the order comes from one rule.", wait: "step page-order; triage acts next.",
+    options: [
+      { label: "The page works it out", how: "From stops, deadline and the writer's rank, in that order.", gain: "No one has to keep it up.", lose: "It cannot weigh what the data does not hold." },
+      { label: "The page writer ranks it", how: "One rank per item, with a reason.", gain: "Judgement on top of the data.", lose: "Stale until the writer wakes." } ],
+    rec: 0, why: "Stops and deadlines are already on every item, so the order is never stale." },
+  401: { n: 401, kind: "decision", tier: "holds", group: "queue-order", title: "May a new item open in front of the one you are on?", short: "New item jumps in",
+    holds: "Step page-order waits for both answers.", stops: ["step page-order"], isNew: true,
+    context: ["A session can write a new item while you read. Today it lands at the top of its tier at the next load, never under your eyes."],
+    departs: "page.html isArrival — no change in either option's first line.", wait: "step page-order; triage acts next.",
+    options: [
+      { label: "Never", how: "A new item takes its place at the next load only.", gain: "What you read never moves under you.", lose: "An urgent item waits until you reload." },
+      { label: "Only when it stops more work", how: "It shows after you send.", gain: "Urgent items reach you sooner.", lose: "The next item is not always the one you expect." } ],
+    rec: 0, why: "A sheet that changes under the reader breaks the hold-still guidance." },
+  405: { n: 405, kind: "task", tier: "due", title: "Restart the runner service on the Mac mini", short: "Restart runner", by: "Dec 9", byLeft: "in 2 days", minutes: "about 3 min", isNew: true,
+    context: ["Why yours: the service asks for a password only you hold (measured 2026-12-06, the restart asked for one)."],
+    steps: ["Open Terminal on the Mac mini.", "Paste the command below.", "Press Mark done, then Send."],
+    command: { mac: "sudo launchctl kickstart -k system/com.example.runner", powershell: "Restart-Service -Name example-runner" },
+    links: ["Runner status page"], wait: "step release-runner; the CI lane acts next." },
+  408: { n: 408, kind: "decision", tier: "due", multi: true, ranked: true, title: "Which checks should run on every push?", short: "Checks per push", by: "Dec 10", byLeft: "in 3 days", seen: "Dec 6", repo: "other/home",
+    context: [
+      "Every push runs the full suite today: about 14 minutes on the hosted pool. Most pushes are small, and most breaks show up in the first two checks.",
+      "Over the last 200 pushes, lint caught 61 breaks and the unit tests 88. The page render caught 9, and the link check 4. Each break that lint or the unit tests miss still runs at merge, where the full suite stays.",
+      "Tick the checks to run on a push, best first. The first one you tick runs first and stops the push early when it fails.",
+    ],
+    departs: "the push workflow runs the full suite — it runs only the ticked checks.", wait: "nothing stopped; the CI lane acts next.",
+    options: [
+      { label: "Lint", how: "Style and record checks.", gain: "Under a minute.", lose: "Finds only form." },
+      { label: "Unit tests", how: "The fast test suites.", gain: "Finds most breaks.", lose: "About 4 minutes." },
+      { label: "Page render", how: "Draws the page at 390 px.", gain: "Finds screen breaks.", lose: "Needs a browser on the runner." },
+      { label: "Link check", how: "Reads every cited link.", gain: "No dead cites.", lose: "Slow on a big diff." } ],
+    rec: [0, 1], why: "Lint and unit tests find most breaks in under 5 minutes." },
+  352: { n: 352, kind: "decision", tier: "calm", rank: 4, title: "Keep the Status tab second?", short: "Status tab place", seen: "Dec 3",
+    context: ["You open the page to answer. The Status tab shows lanes and CI, and you open it about once a day."],
+    departs: "the tab order — Status may move first.", wait: "nothing stopped; triage acts next.",
+    options: [
+      { label: "Keep it second", how: "As now.", gain: "Nothing moves.", lose: "Two presses to reach it on a phone." },
+      { label: "Move it first", how: "Status opens first.", gain: "One look at the state of things.", lose: "Questions sit one press away." } ],
+    rec: 0, why: "You come to the page to answer." },
+  377: { n: 377, kind: "decision", tier: "calm", look: true, title: "Which map row reads best?", short: "Map row look", isNew: true,
+    context: ["The map at the edge of the sheet names each question. Pick how much each row shows."],
+    departs: "the overview rail — its rows change shape.", wait: "nothing stopped; the designer acts next.",
+    options: [
+      { label: "Number and name", how: "One line per question.", gain: "Seven questions fit with no scroll.", lose: "No stake on the row.", pic: "plain" },
+      { label: "Name and what it stops", how: "Two lines per question.", gain: "You see why it sits high.", lose: "Fewer rows on screen.", pic: "two" } ],
+    rec: 1, why: "The second line carries the reason for the order." },
+};
+const GROUPS = { "queue-order": { title: "Queue order", why: "Both answers set how the queue is ordered, so they ship together." } };
+// The page rule: work-stopping first, most stopped first, nearest deadline, then the writer's rank.
+const ORDER = [
+  ["holds", "Blocking", "Most stopped work first.", [412, ["queue-order", 399, 401]]],
+  ["due", "Upcoming", "Nearest deadline first.", [405, 408]],
+  ["calm", "Whenever", "The writer's rank, then newest.", [352, 377]],
+];
+
+/* ---------- Hash state ---------- */
+const S = {};
+function readHash() {
+  const p = new URLSearchParams(location.hash.slice(1));
+  S.s = p.get("s") || "sheet"; S.t = p.get("t") || ""; S.w = p.get("w") || "mac";
+  S.o = p.get("o") || "rows"; S.bg = p.get("bg") || "fold"; S.m = p.get("m") || "mini"; S.lab = p.get("lab") || "on";
+  S.hide = (p.get("hide") || "").split(",").filter(Boolean);
+  ["side", "full", "equal"].forEach((h) => { if (S.hide.includes(h)) { if (h === "side") S.o = "rows"; if (h === "full") S.bg = "fold"; if (h === "equal") S.m = "mini"; } });
+}
+function writeHash(ch) {
+  const p = new URLSearchParams(location.hash.slice(1));
+  Object.entries(ch).forEach(([k, v]) => (v === null || v === "" ? p.delete(k) : p.set(k, v)));
+  location.hash = p.toString();
+}
+
+/* Answers per state. Nothing is ever picked on load in the sheet state (decision page-never-preselects). */
+function answersFor(s) {
+  if (s === "picked") return { 412: { pick: 1 }, 405: { done: true }, 408: { ticks: [1, 0] }, 377: { note: "Either works; keep the stake short." } };
+  if (s === "none") return { 352: { none: true } };
+  if (s === "sent") return { 412: { pick: 1, sent: true }, 405: { done: true, sent: true }, 408: { ticks: [1, 0], sent: true } };
+  return {};
+}
+
+/* ---------- Drawing ---------- */
+const lab = (kind, t) => '<span class="lab ' + kind + '">' + (kind === "new" ? "New: " : "Today: ") + esc(t) + "</span>";
+let starWordShown = false;
+
+function recStrip(it, i) {
+  const recs = Array.isArray(it.rec) ? it.rec : [it.rec];
+  const at = recs.indexOf(i);
+  if (at < 0) return "";
+  const ord = it.ranked ? ["1st", "2nd", "3rd", "4th"][at] : "";
+  const word = starWordShown ? '<span class="sr">Recommended</span>' : "Recommended";
+  starWordShown = true;
+  // The reason prints once per question: on the first starred option.
+  const why = at === 0 ? '<span>' + esc(it.why) + "</span>" : "";
+  return '<p class="recwhy"' + (it.n === 412 ? ' id="whyOnOption"' : "") + '><span class="star">' + STAR + word + (ord ? " " + ord : "") + "</span>" + why + "</p>";
+}
+
+function picture(kind) {
+  if (kind === "plain") return '<div class="mini" aria-hidden="true"><div class="r"><i>412</i>Release runner</div><div class="r"><i>399</i>Who orders the queue</div><div class="r"><i>401</i>New item jumps in</div></div>';
+  return '<div class="mini" aria-hidden="true"><div class="r"><i>412</i><span>Release runner<small>stops 2</small></span></div><div class="r"><i>399</i><span>Who orders the queue<small>stops 1, with 401</small></span></div></div>';
+}
+
+function optRow(it, o, i, a) {
+  const multi = !!it.multi;
+  const ticked = multi && a && a.ticks ? a.ticks.indexOf(i) : -1;
+  const sel = multi ? ticked >= 0 : a && a.pick === i;
+  const box = multi ? '<span class="tick" aria-hidden="true">' + (ticked >= 0 ? ticked + 1 : "") + "</span>" : '<span class="key" aria-hidden="true">' + LETTER(i) + "</span>";
+  const input = '<input type="' + (multi ? "checkbox" : "radio") + '" name="q' + it.n + '"' + (sel ? " checked" : "") + ' aria-label="Option ' + LETTER(i) + ": " + esc(o.label) + '">';
+  const pic = o.pic ? '<div class="opic">' + picture(o.pic) + (i === 0 ? lab("new", "picture leads the row") : "") + "</div>" : "";
+  const rank = it.ranked && ticked >= 0 ? '<div class="rankrow"><button class="btn alt mv" type="button"' + (ticked === 0 ? ' aria-disabled="true" disabled' : "") + ">Up</button><button class=\"btn alt mv\" type=\"button\"" + (ticked === a.ticks.length - 1 ? ' aria-disabled="true" disabled' : "") + ">Down</button></div>" : "";
+  return '<label class="opt' + (sel ? " sel" : "") + '">' + input + pic + box +
+    '<span class="obody"><span class="oline"><span class="olab">' + esc(o.label) + '</span><span class="ohow">' + esc(o.how) + "</span></span>" +
+    '<span class="tr"><span class="gain"><span class="s" aria-hidden="true">+</span><span><span class="sr">Gain: </span>' + esc(o.gain) + '</span></span><span class="lose"><span class="s" aria-hidden="true">&minus;</span><span><span class="sr">Loss: </span>' + esc(o.lose) + "</span></span></span>" +
+    recStrip(it, i) + "</span>" + rank + "</label>";
+}
+
+function background(it, s) {
+  const paras = it.context || [];
+  const open = S.bg === "full" || (s === "read" && it.n === 412);
+  const first = '<p>' + esc(paras[0]) + "</p>";
+  const restParas = paras.slice(1).map((p) => "<p>" + esc(p) + "</p>").join("");
+  const departs = it.departs ? '<p class="departs"><b>Departs from:</b> ' + esc(it.departs) + "</p>" : "";
+  const more = paras.length - 1;
+  let html = '<div class="bg" id="bg' + it.n + '">' + first;
+  if (more > 0 && !open) {
+    const words = paras.slice(1).join(" ").split(/\s+/).length;
+    html += '<button class="readall" type="button" aria-expanded="false" aria-controls="rest' + it.n + '"><span class="rt">Read all background</span> <span class="len">' + more + " more paragraph" + (more > 1 ? "s" : "") + ", about " + Math.max(10, Math.round(words / 4) * 1) + " seconds</span></button>";
+    html += '<div class="rest" id="rest' + it.n + '" hidden>' + restParas + departs + "</div>";
+  } else {
+    html += restParas + departs;
+    if (more > 0) html += '<button class="readall" type="button" aria-expanded="true">Show less</button>';
+  }
+  return html + "</div>";
+}
+
+function question(it, s, A) {
+  const a = A[it.n] || {};
+  const m = [];
+  m.push('<span class="num">No. ' + it.n + "</span>");
+  if (it.tier === "holds") m.push('<span class="stakeword">stops ' + (it.group ? "1, with " + (it.n === 399 ? 401 : 399) : it.stops.length) + "</span>");
+  if (it.tier === "due") m.push('<span class="stakeword">due ' + esc(it.by) + "</span>");
+  if (it.newReply) m.push('<span class="newrep">New reply</span>');
+  if (it.minutes) m.push("<span>" + esc(it.minutes) + "</span>");
+  m.push("<span>" + (it.seen ? "asked " + esc(it.seen) : "new") + "</span>");
+  if (it.repo) m.push("<span>repo " + esc(it.repo) + "</span>");
+  const parts = [];
+  parts.push('<div class="qhead"><p class="meta">' + m.join("") + '</p><h3 class="qtitle" id="t' + it.n + '">' + esc(it.title) + "</h3></div>");
+  if (it.tier === "holds" && !it.group) parts.push('<p class="stake holds">' + glyph("holds") + "<span>" + esc(it.holds) + "</span></p>");
+  if (it.tier === "due") parts.push('<p class="stake due">' + glyph("due") + "<span><b>Answer by " + esc(it.by) + "</b>, " + esc(it.byLeft) + ".</span></p>");
+  if (it.lastAnswer) parts.push('<div class="thread"><p class="you">Your last answer, ' + esc(it.lastAnswer.at) + ": " + esc(it.lastAnswer.what) + ", “" + esc(it.lastAnswer.note) + "”</p><p class=\"rep\"><b>Reply:</b> " + esc(it.reply) + "</p></div>");
+  parts.push(background(it, s));
+  if (it.wait) parts.push('<p class="waitline"><b>Waiting on:</b> ' + esc(it.wait) + "</p>");
+
+  if (it.kind === "task") {
+    parts.push('<div class="ans"><p class="anshead"><b>What to do</b></p><ol class="steps">' + it.steps.map((x) => "<li>" + esc(x) + "</li>").join("") + "</ol>" +
+      '<div class="cmd"><div class="cmdhead"><p>Command for Terminal, on the Mac</p><button class="btn alt" type="button">Copy</button></div><details><summary>Show the command</summary><pre>' + esc(it.command.mac) + "</pre></details></div>" +
+      '<p class="tlinks"><a href="#">' + esc(it.links[0]) + "</a></p></div>");
+    parts.push('<div class="after"><div class="alts"><button class="btn dash" type="button" aria-pressed="' + !!a.done + '">' + (a.done ? "✓ Marked done" : "Mark done") + "</button></div>" +
+      noteBox(it, a) + '<p class="ready' + (a.done ? " on" : "") + '">' + (a.done ? "Ready to send: done." : "Nothing picked yet.") + "</p></div>");
+  } else {
+    const side = S.o === "side";
+    const head = it.ranked ? "<b>Tick any, best first</b><span>The order you tick is the order they run.</span>" : it.multi ? "<b>Tick any</b>" : "<b>Pick one</b>";
+    parts.push('<div class="ans"><p class="anshead">' + head + (it.n === 412 ? (side ? lab("today", "option cards side by side") : lab("new", "options as full-width rows")) : "") + "</p>" +
+      '<div class="opts' + (side ? " side" : "") + '" id="opts' + it.n + '" role="' + (it.multi ? "group" : "radiogroup") + '" aria-labelledby="t' + it.n + '">' +
+      it.options.map((o, i) => optRow(it, o, i, a)).join("") + "</div></div>");
+    const none = !!a.none;
+    const ready = a.none ? "No. " + it.n + " needs a note: say what you want instead." :
+      a.pick !== undefined ? "Ready to send: " + LETTER(a.pick) + ", " + it.options[a.pick].label + "." :
+      a.ticks ? "Ready to send, in order: " + a.ticks.map((k) => LETTER(k) + " " + it.options[k].label).join(", then ") + "." :
+      a.note ? "Ready to send: none of these, with your note." : "Nothing picked yet.";
+    parts.push('<div class="after"' + (none ? ' id="noneRow"' : "") + '><div class="alts"><button class="btn dash" type="button" aria-pressed="' + none + '">None of these</button></div>' +
+      noteBox(it, a) + '<p class="ready' + (a.none ? " need" : a.pick !== undefined || a.ticks || a.note ? " on" : "") + '">' + esc(ready) + "</p></div>");
+  }
+  return '<section class="q" id="q' + it.n + '" data-n="' + it.n + '" aria-labelledby="t' + it.n + '">' + parts.join("") + "</section>";
+}
+
+function noteBox(it, a) {
+  const need = !!a.none, has = !!a.note;
+  const label = need ? "What do you want instead? (needed)" : "Note (optional)";
+  // The label shows above the box only when the note is needed; otherwise it reads as the box's placeholder and its name.
+  return '<div class="note' + (need ? " need" : "") + (has ? " has" : "") + '"><label for="n' + it.n + '"' + (need ? "" : ' class="sr"') + ">" + label + '</label><textarea id="n' + it.n + '" rows="1" placeholder="' + (need ? "" : "Add a note (optional)") + '">' + esc(a.note || "") + "</textarea></div>";
+}
+
+function sentLine(it, a) {
+  const what = it.kind === "task" ? "Done" : a.ticks ? a.ticks.map((k) => LETTER(k) + " " + it.options[k].label).join(", then ") : LETTER(a.pick) + ": " + it.options[a.pick].label;
+  return '<section class="q" id="q' + it.n + '" data-n="' + it.n + '"><p class="line"><span class="num">✓ No. ' + it.n + '</span><span>' + esc(it.title) + '</span><span class="what">' + esc(what) + '</span><span class="badge">Answered, filing pending</span></p></section>';
+}
+
+function render() {
+  readHash();
+  starWordShown = false;
+  document.documentElement.toggleAttribute("data-theme", !!S.t);
+  if (S.t) document.documentElement.setAttribute("data-theme", S.t);
+  document.body.classList.toggle("nolab", S.lab === "off");
+  // Review only: foot=flow lets a full-page capture show the foot at the sheet's end instead of over the text.
+  const hp = new URLSearchParams(location.hash.slice(1));
+  document.body.classList.toggle("flow", hp.get("foot") === "flow");
+  // Review only: kit=off hides the mockup controls, so a phone shot starts at the screen.
+  document.querySelector(".kit").hidden = hp.get("kit") === "off";
+  document.getElementById("stage").classList.toggle("w390", S.w === "390");
+  const A = answersFor(S.s);
+  const sheet = document.getElementById("sheet");
+  const sentIds = Object.keys(A).filter((k) => A[k].sent).map(Number);
+  let open = 0, html = "";
+  html += '<div class="sheet-head"><h1 id="sheetTitle">Questions for you</h1><p>Read down; answer as you go. One Send at the foot sends every answer you made.</p>' +
+    '<p>' + lab("new", "one sheet, no cards") + " " + lab("today", "tiers and their shapes") + "</p></div>";
+  const segs = [];
+  if (S.s === "empty") {
+    html += '<div class="empty" id="emptyState"><p>Nothing waits on you. A question shows here when a session asks one.</p><a class="btn alt" href="#">Ask a session something</a></div>';
+  } else if (S.s === "failed") {
+    html += '<div class="failed" id="failedState"><p><b>The page could not read the questions.</b> Your picks on this page are kept; nothing was sent.</p><button class="btn" type="button">Try again</button><details><summary>What the server said</summary><p>Sample: read timed out after 10 s.</p></details></div>';
+  } else {
+    ORDER.forEach(([t, name, rule, list]) => {
+      const ids = list.flatMap((x) => (Array.isArray(x) ? x.slice(1) : [x])).filter((n) => !sentIds.includes(n));
+      if (!ids.length) return;
+      html += '<div class="tier" id="tier-' + t + '"><div class="tierhead"><h2>' + glyph(t) + name + ' <span class="ct">' + ids.length + '</span></h2><span class="rule">' + rule + "</span>" + (t === "holds" ? lab("new", "the page rule orders it") : "") + "</div>";
+      segs.push({ tier: t });
+      list.forEach((x) => {
+        if (Array.isArray(x)) {
+          const g = GROUPS[x[0]];
+          html += '<div class="qgroup" id="group-queue-order"><header><b>' + esc(g.title) + ": 2 questions, stops step page-order</b><p>" + esc(g.why) + "</p></header>";
+          x.slice(1).forEach((n) => { html += question(ITEMS[n], S.s, A); open++; segs.push({ n, grp: true }); });
+          html += "</div>";
+        } else if (!sentIds.includes(x)) { html += question(ITEMS[x], S.s, A); open++; segs.push({ n: x }); }
+      });
+      html += "</div>";
+    });
+    if (sentIds.length) {
+      html += '<div class="tier answered" id="answered"><div class="tierhead"><h2>Answered <span class="ct">' + sentIds.length + '</span></h2><span class="rule">Your sent answers, newest first.</span></div>';
+      sentIds.forEach((n) => { html += sentLine(ITEMS[n], A[n]); });
+      html += "</div>";
+      segs.push({ tier: "done" });
+      sentIds.forEach((n) => segs.push({ n, sent: true }));
+    }
+  }
+  // The foot: one Send for the whole sheet.
+  const sheetOrder = ORDER.flatMap((t) => t[3].flatMap((x) => (Array.isArray(x) ? x.slice(1) : [x])));
+  const readyIds = sheetOrder.filter((k) => A[k] && !A[k].sent && !A[k].none);
+  const needIds = Object.keys(A).filter((k) => A[k].none).map(Number);
+  let st, btn;
+  if (S.s === "sent") {
+    st = "<b>Sent 3 answers.</b> They moved to Answered.";
+    btn = '<button class="btn alt undo" type="button" id="undo">Undo, 8 s</button>';
+  } else if (S.s === "failed") {
+    st = "<b>Send is off</b> until the page reads again.";
+    btn = '<button class="btn send" type="button" disabled title="The page could not read the questions">Send answers</button>';
+  } else if (S.s === "empty") {
+    st = "Nothing to send.";
+    btn = "";
+  } else if (needIds.length) {
+    st = '<b>No. ' + needIds.join(", ") + " needs a note</b> before it can go.";
+    btn = '<button class="btn send" type="button" disabled title="Write what you want instead on No. ' + needIds[0] + '">Send answers</button>';
+  } else if (readyIds.length) {
+    st = "<b>" + readyIds.length + " of " + open + " ready:</b> <span class=\"nums\">" + readyIds.join(", ") + "</span>";
+    btn = '<button class="btn send" type="button">Send ' + readyIds.length + " answers</button>";
+  } else {
+    st = "Nothing picked yet.";
+    btn = '<button class="btn send" type="button" disabled title="Pick an option or write a note first">Send answers</button>';
+  }
+  const stripCls = "strip" + (S.m === "equal" ? " equal" : "");
+  // With nothing to answer there is no Send, so the foot is absent (ux-control-earns-place).
+  if (S.s !== "empty") html += '<div class="foot" id="foot">' + (segs.length ? '<div class="' + stripCls + '" id="strip" aria-label="Map of the questions"></div>' : "") + '<div class="footrow"><p class="st" aria-live="polite">' + st + "</p>" + btn + "</div>" + '<p>' + lab("new", "one Send at the foot of the sheet") + "</p></div>";
+  sheet.innerHTML = html;
+  // A failed read is unknown, never zero (ux-unknown-is-not-empty).
+  const qc = document.getElementById("qcount");
+  qc.textContent = S.s === "failed" ? "?" : String(open);
+  qc.title = S.s === "failed" ? "Unknown: the page could not read the questions" : "";
+  drawMap(segs, A);
+  drawTools();
+}
+
+function segEl(x, A) {
+  if (x.tier) return '<span class="mtier">' + (x.tier === "done" ? '<span aria-hidden="true" style="color:var(--good);font-weight:700">✓</span>' : glyph(x.tier)) + '<span class="sr">' + ({ holds: "Blocking", due: "Upcoming", calm: "Whenever", done: "Answered" }[x.tier]) + "</span></span>";
+  const it = ITEMS[x.n], a = A[x.n] || {};
+  const cls = ["seg"];
+  let state = "not answered";
+  if (S.s === "failed") { cls.push("unknown"); state = "unknown"; }
+  else if (x.sent) { cls.push("sent"); state = "sent"; }
+  else if (a.none) { cls.push("need"); state = "needs a note"; }
+  else if (a.pick !== undefined || a.ticks || a.done || a.note) { cls.push("picked"); state = "ready to send"; }
+  if (x.grp) cls.push("ingrp");
+  const el = document.getElementById("q" + x.n);
+  const h = el ? Math.max(1, Math.round(el.offsetHeight / 40)) : 1;
+  return '<a class="' + cls.join(" ") + '" href="#q' + x.n + '" style="--h:' + h + '" data-n="' + x.n + '"><span aria-hidden="true">' + (x.sent ? "✓" : "") + x.n + '</span><span class="tip">' + esc(it.short) + '</span><span class="sr">No. ' + x.n + ", " + esc(it.short) + ", " + state + "</span></a>";
+}
+
+function drawMap(segs, A) {
+  const map = document.getElementById("map");
+  map.classList.toggle("equal", S.m === "equal");
+  map.innerHTML = '<p class="maphead">Map</p><div class="track" id="track">' + segs.map((x) => segEl(x, A)).join("") + "</div>" +
+    '<p class="mapkey">' + (S.m === "equal" ? "One row each" : "Taller = more to read") + "</p>" + (S.lab === "off" ? "" : '<p>' + lab("new", "map") + "</p>");
+  const strip = document.getElementById("strip");
+  if (strip) strip.innerHTML = segs.map((x) => segEl(x, A)).join("");
+  markCurrent();
+}
+
+function markCurrent() {
+  const qs = [...document.querySelectorAll(".sheet .q")];
+  const mid = window.innerHeight * 0.35;
+  let cur = qs[0];
+  qs.forEach((q) => { if (q.getBoundingClientRect().top < mid) cur = q; });
+  document.querySelectorAll(".seg").forEach((s) => s.setAttribute("aria-current", cur && s.dataset.n === cur.dataset.n ? "true" : "false"));
+}
+
+/* ---------- Mockup controls ---------- */
+const STATES = [["sheet", "Sheet"], ["picked", "Picked"], ["none", "None of these"], ["read", "Background read"], ["sent", "After Send"], ["empty", "Empty"], ["failed", "Failed read"]];
+const CHOICES = [
+  { k: "o", name: "Options", alts: [["rows", "Full-width rows (my pick)"], ["side", "Side by side"]], hide: "side" },
+  { k: "bg", name: "Background", alts: [["fold", "First paragraph, then Read all (my pick)"], ["full", "Always all of it"]], hide: "full" },
+  { k: "m", name: "Map", alts: [["mini", "Taller for longer (my pick)"], ["equal", "Equal rows"]], hide: "equal" },
+];
+function drawTools() {
+  const b = (attrs, on, text) => '<button class="kbtn" type="button" ' + attrs + ' aria-pressed="' + on + '">' + text + "</button>";
+  let h = '<div class="grp"><span>State</span>' + STATES.map(([v, l]) => b('data-k="s" data-v="' + v + '"', S.s === v, l)).join("") + "</div>";
+  h += '<div class="grp"><span>Theme</span>' + b('data-k="t" data-v=""', !S.t, "System") + b('data-k="t" data-v="light"', S.t === "light", "Light") + b('data-k="t" data-v="dark"', S.t === "dark", "Dark") + "</div>";
+  h += '<div class="grp"><span>Width</span>' + b('data-k="w" data-v="mac"', S.w === "mac", "Mac") + b('data-k="w" data-v="390"', S.w === "390", "390 px") + "</div>";
+  h += '<div class="grp"><span>Labels</span>' + b('data-k="lab" data-v="on"', S.lab !== "off", "On") + b('data-k="lab" data-v="off"', S.lab === "off", "Off") + "</div>";
+  CHOICES.forEach((c) => {
+    const alts = c.alts.filter(([v]) => !(v === c.hide && S.hide.includes(c.hide)));
+    h += '<div class="grp"><span>' + c.name + "</span>" + alts.map(([v, l]) => b('data-k="' + c.k + '" data-v="' + v + '"', S[c.k] === v, l)).join("") +
+      (S.hide.includes(c.hide) ? '<button class="hidebtn" type="button" data-show="' + c.hide + '">Show the hidden option</button>' : '<button class="hidebtn" type="button" data-hide="' + c.hide + '">Hide ' + c.alts[1][1].toLowerCase() + "</button>") + "</div>";
+  });
+  document.getElementById("tools").innerHTML = h;
+}
+
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("button, a.seg");
+  if (!t) return;
+  if (t.dataset.k) { writeHash({ [t.dataset.k]: t.dataset.v }); return; }
+  if (t.dataset.hide) { writeHash({ hide: [...new Set([...S.hide, t.dataset.hide])].join(",") }); return; }
+  if (t.dataset.show) { writeHash({ hide: S.hide.filter((h) => h !== t.dataset.show).join(",") }); return; }
+  if (t.classList.contains("readall")) {
+    const rest = document.getElementById(t.getAttribute("aria-controls"));
+    if (rest) { rest.hidden = false; t.remove(); rest.insertAdjacentHTML("beforeend", '<button class="readall" type="button" aria-expanded="true" data-less="1">Show less</button>'); }
+    else if (t.dataset.less) { render(); }
+    return;
+  }
+  if (t.classList.contains("seg")) { e.preventDefault(); document.getElementById("q" + t.dataset.n)?.scrollIntoView({ block: "start" }); }
+});
+window.addEventListener("hashchange", render);
+window.addEventListener("scroll", () => requestAnimationFrame(markCurrent), { passive: true });
+render();
+// Segment heights read the drawn sections, so draw the map once more after the first layout.
+requestAnimationFrame(() => render());
+</script>
+</body>
+</html>
