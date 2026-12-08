@@ -1,0 +1,1 @@
+- ready-wait-no-disk-reread: the ready checks read the disk floor before their CPU wait, not after it, so a disk that fills during the wait makes `ci-job` fail; the lane lint reads it again. No merge follows. Seen: 2026-12-07 x1

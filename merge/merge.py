@@ -210,7 +210,7 @@
                           no pull request. A PASS on a PR number posts one comment on it, as the account that runs it
                           (the join and --reviewed count only an owner's); any session may run it, cloud included. Cost per call: one
                           ci-job run (about 550 s, measured once on one PR head), one worktree, and on a PASS one comment post.
-                          When another lane lint of this clone is running or queued (a live pid in a locked merge-wt- tree marked `lane lint`), it first prints one line:
+                          When another lane lint of this clone is running (a live pid in a locked merge-wt- tree marked `lane lint`), it first prints one line:
                           the ready PRs with passing records (the `lane lint` rows of --reviewed on main, the heads with no proof yet, the front PR left out) and the command `combine_train.py --build`
                           that builds a train from them (when the minutes verdict folds them; else they merge alone), with the verdict's reason. A failed read prints that it is unknown; the lint goes on. A batch runner's
                           pre-join call prints none. Cost: one `git worktree list`, and only when another lint is seen, one `merge --reviewed` read and up to four reads for the verdict's measures.
@@ -3841,8 +3841,8 @@ def add_lane_lint_worktree(root, head):
 
 
 def other_lane_lint_pids(root):
-    """-> the pids, other than this run's, of live lane lints that hold a locked merge-wt- tree of this clone: a lint that is running, or queued behind the machine's load
-    after it made its tree. Reads one `git worktree list`; a lint in another clone, container or cloud session is not seen. A read that fails sees none."""
+    """-> the pids, other than this run's, of live lane lints that hold a locked merge-wt- tree of this clone: a lint that is running. A lint that waits for the CPU has made no tree yet, so it is not seen.
+    Reads one `git worktree list`; a lint in another clone, container or cloud session is not seen. A read that fails sees none."""
     temp = os.path.realpath(tempfile.gettempdir())
     c, out = git(root, "worktree", "list", "--porcelain")
     if c:
@@ -3923,7 +3923,7 @@ def combine_hint(root, host, trigger=None, exclude=None):
     on the measures combine_train.read_measures reads (decision session-tiers, item 2), and every line prints its reason. When it folds, the members whose queued head has a failed
     job or unreadable runs are left out of the set (Host.batch_member_runs, the build's call), each named on a line of its own before the names line, and the verdict is made again
     on what is left. Only a fold gets the build command. Never stops a lint: a read that fails prints one line saying so.
-    `trigger` None: the trigger is another lane lint of this clone, running or queued. Or `trigger` is the caller's own words for why it asks (queue_hint's CI
+    `trigger` None: the trigger is another lane lint of this clone, running. Or `trigger` is the caller's own words for why it asks (queue_hint's CI
     queue depth) and `exclude` is the info row of the pull request under merge: its head is read against every other ready PR, a clash is named, and a clash
     read git could not make adds one sentence saying the clash read is unknown. At the backlog only a batch runner gets the build command; any other
     session is handed to the batch runner (decision session-tiers: only the batch runner owns a batch). Cost: read_measures' four host reads, and on a fold Host.batch_member_runs per ready member."""
@@ -3931,7 +3931,7 @@ def combine_hint(root, host, trigger=None, exclude=None):
         pids = other_lane_lint_pids(root)
         if not pids:
             return
-        who = f"another lane lint is running or queued (pid {', '.join(map(str, sorted(pids)))})"
+        who = f"another lane lint is running (pid {', '.join(map(str, sorted(pids)))})"
     else:
         who = trigger
     tool = os.path.join(os.path.dirname(os.path.abspath(__file__)), "combine_train.py")
@@ -4851,48 +4851,23 @@ def run_safe_sweep(root):
         return None
     return result
 
-def refuse_full_disk(root):
-    """Refuse a lane lint when a drive it writes to is under the guard's full disk floor, min(5% of the drive, 5 GiB) (decision machine-load-brake): the
-    drive of the home folder (the guard's reader called bare, hooks/guard_load_brake.py _read_disk, which reads home in a cloud session too; only the guard's own cloud read, at an Agent or a lint start, reads "/") or the drive of the temp folder, where add_worktree makes the lint tree.
-    A lint tree is a full checkout, and a full disk fails it half made. The floor is the guard's (load_full), fed the disk reading alone, so memory
-    never refuses here. The floor holds in a cloud session too. A drive that cannot be read prints one line that says so; the other is still checked,
+def refuse_full_disk(root, subject="the lane lint", reason="makes a full checkout"):
+    """Refuse a lane lint (`subject`, which `reason`: the ready checks and cheap-lints say theirs) when a drive it writes to is under the guard's full disk floor, min(5% of the drive, 5 GiB) (decision machine-load-brake): the
+    drive of the home folder (read in a cloud session too; only the guard's own cloud read, at an Agent or a lint start, reads "/") or the drive of the temp folder, where add_worktree makes the lint tree.
+    The read, the floor and the drive list are the brake's one home (hooks/guard_load_brake.py disk_floor), fed the safe sweep (run_safe_sweep) to run once. Memory
+    never refuses here. A lint tree is a full checkout, and a full disk fails it half made. The floor holds in a cloud session too. A drive that cannot be read prints one line that says so; the other is still checked,
     and the lint goes ahead when none is full.
-    A full drive runs the safe sweep once (run_safe_sweep), reads the drives again, and refuses only if one is still under the floor. The refusal
+    A full drive runs the safe sweep once, reads the drives again, and refuses only if one is still under the floor. The refusal
     names the GiB the sweep freed on the drive that was full, or says the sweep did not run or refused. Cost: one sweep per floor hit, and two disk reads of two drives."""
-    import guard as hook_guard  # here, not at the top: it loads the whole guard set, and only the lane lint and the review record need it
-    def temp_read():
-        usage = shutil.disk_usage(tempfile.gettempdir())
-        return usage.free / hook_guard.GIB, usage.total / hook_guard.GIB
-    def read_drives():
-        """-> (the full drives as text, a drive was unread, each drive's free GiB or None, the positions of the full drives in that list)."""
-        full, unknown, frees, full_at = [], False, [], []
-        for at, read in enumerate((hook_guard._read_disk, temp_read)):
-            try:
-                free, total = read()
-            except Exception:
-                unknown = True
-                frees.append(None)
-                continue
-            frees.append(free)
-            named = hook_guard.load_full({"disk_free_gb": free, "disk_total_gb": total})
-            if named:
-                full_at.append(at)
-            full += [t for t in named if t not in full]  # one drive under both folders is named once
-        return full, unknown, frees, full_at
-    full, unknown, before, full_at = read_drives()
-    freed, swept = 0.0, True
-    if full:
-        swept = run_safe_sweep(root) is not None  # None: the sweep did not run or refused, so the refusal says that and never "freed 0.0 GiB"
-        full, unknown, after, _ = read_drives()
-        # Only a drive that read full before the sweep counts: the other drive's free space moves with other work, not with this sweep.
-        freed = max([after[i] - before[i] for i in full_at if after[i] is not None and before[i] is not None] + [0.0])
-    if unknown:
-        print("merge: the free disk read as unknown, so the lane lint goes ahead" if not full else "merge: a free disk read as unknown", file=sys.stderr)
-    if full:
-        after_sweep = f"after the safe sweep freed {freed:.1f} GiB" if swept else "and the safe sweep did not run or refused, so it freed nothing"
-        raise Stop(f"the lane lint makes a full checkout, and the machine is full ({', '.join(full)}) {after_sweep}. Free space first: "
+    import guard_load_brake  # here, not at the top: it loads part of the guard set, as mutate_load_per_cpu does
+    floor = guard_load_brake.disk_floor(sweep=lambda: run_safe_sweep(root) is not None)  # a sweep that did not run or refused reads falsy, so the refusal says that and never "freed 0.0 GiB"
+    if floor.unknown:
+        print("merge: the free disk read as unknown, so the lane lint goes ahead" if not floor.full else "merge: a free disk read as unknown", file=sys.stderr)
+    if floor.full:
+        after_sweep = f"after the safe sweep freed {floor.freed:.1f} GiB" if floor.swept else "and the safe sweep did not run or refused, so it freed nothing"
+        raise Stop(f"{subject} {reason}, and the machine is full ({', '.join(floor.full)}) {after_sweep}. Free space first: "
                    f"`python3 {shlex.quote(landed_sweep())} --root {shlex.quote(str(root))} --confirm` "
-                   "(decision machine-load-brake, the lane lint refuses at the full disk floor in a cloud session too).")
+                   f"(decision machine-load-brake, {subject} refuses at the full disk floor in a cloud session too).")
 
 def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_tests=False, mutate_run=True, pre_join=False):
     """The lint a lane passes before its head goes to the batch runner (decision lanes-run-no-full-ci-job): `ci-job checks --lint --base origin/<base>`
@@ -4927,8 +4902,11 @@ def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_t
     A job that passes is saved (saved_pass_write) under the clone's git dir, keyed by the head sha, the commit ci-job reads (the head), the merged tree, the base name and tip, the job name, a hash of the PR body and a hash of the tool's folders, the files LINT_FILES names outside them, and the env they read (tool_files, tool_env), taken once before the job. A rerun at
     the same key skips the job and prints "PASS (cached)"; it still posts the lane-lint comment. A fail, a timeout, an unknown and a lifted unknown are never saved,
     and a corrupt, empty or unreadable file is a miss. The mutation test run (mutate_run_check) does not go through this path and is not saved.
-    Before any tree is made, refuse_full_disk refuses a drive under the guard's full disk floor, in a cloud session and a local one."""
+    Before any tree is made, refuse_full_disk refuses a drive under the guard's full disk floor, in a cloud session and a local one. Then the lint waits while the CPU is over the brake's limit and reads the disk floor again (guard_load_brake.wait_for_cpu, caller `lint`; owner, 19:01 CST Dec 6 2026, picked "Lint and ready checks wait on CPU"), with no time cap."""
     refuse_full_disk(root)
+    import guard_load_brake  # here, not at the top: it loads part of the guard set, as mutate_load_per_cpu does
+    guard_load_brake.wait_for_cpu("lint")  # the brake's one CPU wait, after the disk floor and before any tree
+    refuse_full_disk(root)  # the wait has no time cap, so a drive may have filled meanwhile
     host = host or Host(cwd=root)
     if not pre_join:  # the batch runner's parallel pre-join lints are queued by design; a hint on each would cost one PR-list read apiece
         combine_hint(root, host)
@@ -6398,7 +6376,11 @@ def run_ready_checks(wt, n, base, checks, remedy="Fix it on the branch, push, an
     `pushed`, when given, is the sentence a refusal says in place of "nothing was pushed": the draft step pushed the rebuilt records page first (READY_PAGE_FIRST_FMT). The verdict is the same.
     A FAIL is a LintFail, with the step lines and the log; an unknown is a plain Stop.
     `pre` is (root, host, info) for the pre-ready run: it reads the open-PR clash first (pre_ready_rows), then the debt-close lint, and any of them that is not a pass refuses the same way.
-    A clash that is not a pass refuses before any ci-job run: its row and the `not run` lines are the whole output. Otherwise every verdict line is printed before the refusal."""
+    A clash that is not a pass refuses before any ci-job run: its row and the `not run` lines are the whole output. Otherwise every verdict line is printed before the refusal.
+    The first act is the disk floor (refuse_full_disk: a full disk refuses before the wait and before any ci-job run; owner, 22:58 CST Dec 6 2026), then the CPU wait (guard_load_brake.wait_for_cpu, caller `ready-checks`; owner, 19:01 CST Dec 6 2026, picked "Lint and ready checks wait on CPU"): no check starts while the CPU is over the brake's limit."""
+    refuse_full_disk(pre[0] if pre else wt, "the ready checks", "need room to run")
+    import guard_load_brake  # here, not at the top: it loads part of the guard set, as mutate_load_per_cpu does
+    guard_load_brake.wait_for_cpu("ready-checks")  # the brake's one CPU wait, before any ci-job run
     rows, (state, lines, log) = pre_ready_rows(wt, n, base, checks, pre)
     short = git(wt, "rev-parse", "--short=9", "HEAD")[1]
     lone_clash = len(rows) == 1 and rows[0][1] == CLASH_ROW_NAME and rows[0][0] != "pass"  # pre_ready_rows stopped at a clash row that is no pass: no job ran, so the bad-row refusal below names it. A stopped cheap phase whose only row is a passing clash is no lone clash: its state refuses
@@ -6546,6 +6528,7 @@ def fast_checks(root, cfg, n, host, info):
     `pass NAME`, `fail NAME: why` or `unknown NAME: why`, and returns 0 only when every line is a pass, else 1. A clash that is not a pass prints its row and `not run NAME` lines instead (pre_ready_rows). Takes no lock, pushes nothing, marks nothing ready,
     posts no comment, and builds no records page. A repo with no merge.readyChecks prints one line `unknown pre-ready: no merge.readyChecks declared` and exits 1:
     a run that checked nothing is not a pass (the draft step keeps its "runs none" line). Works on a draft or a ready PR.
+    It waits for the CPU first, as every run of run_ready_checks does (caller `ready-checks`, no time cap).
     Cost, "read-only" meaning no push, no lock, no ready mark, no comment, no ref: the fetch writes refs/remotes/origin/* and FETCH_HEAD (fetch_pr_head, merge_reason, cross_measure),
     the dry merge adds merge-tree and commit-tree objects to the object store, and `git worktree add` writes .git/worktrees/<name> (removed at the end). Starts: one ci-job run per job,
     one debt-close lint (a scratch worktree and one Retire test run for each closed debt: lint/check_debt_retire.py `scratch`), one open-PR clash (cross_measure's cost). Files: ci-job's log,
@@ -7013,6 +6996,8 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
             raise Stop(f"the base of #{n} changed from {base} to {info['base']} while the lock was taken {BASE_CITE}. Nothing was claimed or pushed.")
         host.take_base = base
         if info["draft"]:  # it turned draft after the first read: the records step, never a merge
+            lock.release(base, token)  # the draft step takes no lock, and its ready checks wait on the CPU with no time cap, longer than LOCK_TTL_SECONDS: no wait runs under the lock
+            token = host.before_wait = None
             return draft_step(root, cfg, n, host, info)
         host.required_names()  # an empty or unreadable list stops here, before anything is pushed
         with timed_phase("main-run"):
@@ -7268,7 +7253,8 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
     finally:
         if wt:
             drop_worktree(root, tmp, wt)
-        lock.release(base, token)
+        if token is not None:  # None: the late-draft path released it before the draft step
+            lock.release(base, token)
     if is_integration_pr(info):  # lock released; the merge has landed, so a refused comment or close prints and exits non-zero, and never undoes it
         code = close_members_landed(host, n, info, commit) or code
     if base == cfg["defaultBranch"]:  # a merge onto an integration branch owes no pass
@@ -7335,6 +7321,8 @@ REVIEW_MODEL = r"[A-Za-z0-9][A-Za-z0-9._-]*"
 REVIEW_ROUND_LINE = rf"Round (\d+): ({'|'.join(REVIEW_ROLES)}), ({REVIEW_MODEL}), ({'|'.join(REVIEW_VERDICTS)})"  # the one form of a Round line, read by parse_review and unparsed_cause
 REVIEW_LAST_ROUND = 3  # rule roles-review-cap-three: at most three rounds. The cap no review row may pass (the guard's REVIEW_POLICY_CAP; this file does not load the guard at import). A change's own last round is its review row's.
 REVIEW_GRANT = r"item \d+ [a-z], owner, \d{4}-\d{2}-\d{2} \d{2}:\d{2} (?:CST|CDT)"  # the owner's grant of one round past REVIEW_LAST_ROUND
+REVIEW_GRANT_RULING = r"own-(\d+)-[a-z]+"  # the other form of a grant's cite: an open ruling of the pull request (grant_pr binds the number, ruling_cite_unproven reads the store)
+REVIEW_GRANTED_FLOOR = "haiku"  # the lowest model a granted round past REVIEW_LAST_ROUND may run beside its row's (ruling own-1043-haiku-fine-round-4-three-fresh-rounds)
 REVIEW_SHA = r"[0-9a-f]{40}"
 REVIEW_ACCEPT_TIME = r"\d{4}-\d{2}-\d{2} \d{2}:\d{2} (?:CST|CDT)"  # the time on an Owner accepted line
 REVIEW_FIX_VERDICTS = REVIEW_VERDICTS[:2]  # a fix verifier is PASS or FAIL, never PARTIAL (decision hold-unsafe-after-round-3)
@@ -7342,13 +7330,17 @@ REVIEW_FIX_ROW = "fix verifier"  # the round cell of a fix verifier's row in the
 
 def review_round_model(n, guard=False):
     """-> the model word a reviewer's round `n` (a number, or REVIEW_FIX_ROW) runs: the model record's round row, read through the guard's
-    reader (hooks/guard.py role_round_table), else the guard's fallback. A round past REVIEW_LAST_ROUND reads the last round's row.
+    reader (hooks/guard.py role_round_table), else the guard's fallback. A round past REVIEW_LAST_ROUND reads its own row when the record holds
+    one (the guard reads the same row for a `Round N of 3` brief), else the last round's row.
     `guard` (a guard or check change) makes the first round read the `1 guard` row, the only round whose row differs by kind.
     Reads the record once per call; the guard is imported here for the reason guard_hits gives."""
     import guard as hook_guard
     rounds = hook_guard.role_round_table(hook_guard.pointer_checkout())
     kind = "guard" if guard and n == 1 else "other"
-    return hook_guard.role_round_model(rounds, REVIEW_ROLES[0], str(min(n, REVIEW_LAST_ROUND)) if isinstance(n, int) else n, kind)
+    if not isinstance(n, int):
+        return hook_guard.role_round_model(rounds, REVIEW_ROLES[0], n, kind)
+    return (hook_guard.role_round_model(rounds, REVIEW_ROLES[0], str(n), kind)
+            or hook_guard.role_round_model(rounds, REVIEW_ROLES[0], str(min(n, REVIEW_LAST_ROUND)), kind))
 
 def review_policy(kind, guard):
     """-> (owed, last, net) for a change of this kind and Guard or check: the model record's review row, read through the guard's reader
@@ -7382,9 +7374,15 @@ def grant_valid(cite):
     return bool(re.fullmatch(REVIEW_GRANT, cite, re.ASCII)) and time_real(cite)
 
 def grant_pr(text):
-    """-> (pr, cite) of a Grant text `#<pr>, <cite>` whose cite grant_valid accepts, or None. The PR binds the grant to one pull request."""
+    """-> (pr, cite) of a Grant text `#<pr>, <cite>` whose cite is one grant_valid accepts, or an own-<pr>-<letters> ruling id with the same pr, or
+    None. The PR binds the grant to one pull request. Whether the ruling id names an open ruling is a read of the store (ruling_cite_unproven), not of the text."""
     m = re.fullmatch(r"#(\d+), (.*)", text, re.ASCII)
-    return (int(m.group(1)), m.group(2)) if m and grant_valid(m.group(2)) else None
+    if not m:
+        return None
+    ruling = re.fullmatch(REVIEW_GRANT_RULING, m.group(2), re.ASCII)
+    if ruling:
+        return (int(m.group(1)), m.group(2)) if int(ruling.group(1)) == int(m.group(1)) else None
+    return (int(m.group(1)), m.group(2)) if grant_valid(m.group(2)) else None
 
 def review_body(n, head, kind, guard, rounds, net, fix=None, grant=None, accepted=None):
     """-> the record text, one field per line, in the order of the form. `rounds` is a list of (number, role, model, verdict). `fix` is None or the
@@ -7803,15 +7801,19 @@ def restart_remedies(h, n, last, head):
     return unknown + " ".join(steps + ["A new branch with a new PR is the last resort."])
 
 def ruling_unproven(h, rec):
-    """-> "" when the record's Owner accepted line cites a ruling that holds, else one line on why it does not, so the caller keeps the hold. The
-    id must be `own-<N>-<letters>` with N the record's own pull request, so a ruling of another pull request or a bare slug lifts nothing. The
-    ruling is an entry of the one store reader (ruled_store) at this checkout's origin/roadmap: its own id is the cited id, its status is open,
+    """-> "" when the record's Owner accepted line cites a ruling that holds, else one line on why it does not, so the caller keeps the hold. See
+    ruling_cite_unproven, which reads it."""
+    return ruling_cite_unproven(h.cwd, rec["n"], rec["accepted"][0])
+
+def ruling_cite_unproven(cwd, n, rid):
+    """-> "" when `rid`, a ruling cited by pull request `n` (an Owner accepted line, or a grant), holds, else one line on why it does not. The
+    id must be `own-<N>-<letters>` with N the pull request's own number, so a ruling of another pull request or a bare slug lifts nothing. The
+    ruling is an entry of the one store reader (ruled_store) at the checkout `cwd`'s origin/roadmap: its own id is the cited id, its status is open,
     check_entry flags nothing and it is not unchecked. Cost: the reader's two git starts (ls-tree, cat-file --batch), no fetch: it reads the copy
     this checkout last fetched."""
-    rid = rec["accepted"][0]
-    if not re.fullmatch(rf"own-{rec['n']}-[a-z]+", rid):
-        return f"ruling {rid} is not named own-{rec['n']}-<letters>, for this pull request"
-    entries, state = ruled_store.read_store(h.cwd or ".")
+    if not re.fullmatch(rf"own-{n}-[a-z]+", rid):
+        return f"ruling {rid} is not named own-{n}-<letters>, for this pull request"
+    entries, state = ruled_store.read_store(cwd or ".")
     if state != "ok":
         return f"the ruling store at origin/roadmap is {state} in this checkout (fetch origin roadmap, then run again)"
     entry = next((e for e in entries if e.get("id") == rid), None)
@@ -9074,7 +9076,7 @@ def round_arg(text):
 def grant_arg(text):
     """argparse type of --grant TEXT -> the text, when grant_pr accepts it."""
     if not grant_pr(text):
-        raise argparse.ArgumentTypeError(f"{text!r} is not `#PR, item N x, owner, YYYY-MM-DD HH:MM CST|CDT`, with x one lowercase letter")
+        raise argparse.ArgumentTypeError(f"{text!r} is not `#PR, item N x, owner, YYYY-MM-DD HH:MM CST|CDT`, with x one lowercase letter, or `#PR, own-PR-letters`, a ruling of that pull request")
     return text
 
 def accepted_arg(text):
@@ -9773,6 +9775,10 @@ def main(argv, host=None, lock=None, hosts=None):
             p.error("--kind docs-only means no guard or check, so --guard must be no")
         if a.grant and grant_pr(a.grant)[0] != int(a.pr):
             p.error("--grant: the PR in the grant must be the pull request number")
+        if a.grant and re.fullmatch(REVIEW_GRANT_RULING, grant_pr(a.grant)[1], re.ASCII):  # a ruling cite must name an open, checked ruling of this pull request
+            said = ruling_cite_unproven(a.repo_dir, int(a.pr), grant_pr(a.grant)[1])
+            if said:
+                p.error(f"--grant: {said}")
         if a.fix_check and a.fix_check[0] == a.head:
             p.error("--fix-check: the reviewed head must differ from --head, or the fix diff is empty")
         # The reviewer row (decision agent-model-cap): every fix check runs Sonnet, and every reviewer round after the first runs its row's model,
@@ -9784,7 +9790,7 @@ def main(argv, host=None, lock=None, hosts=None):
         for n, role, model, _verdict in a.round:  # parse_review below refuses any fourth round with no --grant
             if role == REVIEW_ROLES[0] and n >= 2:
                 want = review_round_model(n)
-                if want not in model.lower():
+                if want not in model.lower() and not (n > REVIEW_LAST_ROUND and REVIEW_GRANTED_FLOOR in model.lower()):  # a round past the last needs a grant, which parse_review checks below
                     p.error(f"--round {n}: a reviewer's round {n} runs {want}, not {model!r}; no round runs another model (decision agent-model-cap, the round rows)")
             elif role == REVIEW_ROLES[0] and n == 1:  # the first round is flagged, not refused: the lane may not know its reviewer's model
                 import guard as hook_guard
