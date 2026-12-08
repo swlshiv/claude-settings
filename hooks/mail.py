@@ -5,8 +5,8 @@ calls turn_start_lines on each UserPromptSubmit. The cache is a bare clone (MAIL
 plumbing touches it, never a working tree. No log is written.
 
 Cost of a turn start: one git process (ls-remote) when the ref has not moved, and no file written. When it moved: at most four
-(ls-remote, fetch, grep, log), and files written only in the cache. The four bounds sum to 10 s, so a hung remote costs the
-prompt at most 10 s. A failure prints "mail unknown: <reason>", never "no mail".
+(ls-remote, fetch, grep, log), and files written only in the cache. The four bounds sum to 30 s, so a hung remote costs the
+prompt at most 30 s. A failure prints "mail unknown: <reason>", never "no mail".
 
 Cost of `mail wait`: one process, one lock file, and one ls-remote per interval (30 s) while the ref has not moved. A moved
 ref adds one fetch and one grep. A wake adds one show (the subject) and the grep's age lookup, one log. Nothing else is
@@ -16,6 +16,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import signal
 import socket
 import subprocess
@@ -26,8 +27,9 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import _nowindow  # noqa: E402  the one home of a no-window child start
 
 REF = "refs/heads/mail"
-# The git bounds of one moved turn start, in seconds. They sum to 10: each step may run its full bound.
-REMOTE_BOUND, FETCH_BOUND, GREP_BOUND, LOG_BOUND = 3, 4, 2, 1
+# The git bounds of one moved turn start, in seconds. They sum to 30: each step may run its full bound. Bandaid: the owner
+# picked these (13:00 and 13:30 CST Dec 7, 2026) after ls-remote measured 2.3-3.9 s against the old 3 s; no error rate is measured.
+REMOTE_BOUND, FETCH_BOUND, GREP_BOUND, LOG_BOUND = 10, 10, 5, 5
 TRANSFER_BOUND = 30  # every git call of bin/mail send, read, take and wait, and the grep and log of open_messages for read and wait: no prompt waits on them. The turn start passes GREP_BOUND and LOG_BOUND
 LOG_LIMIT = "200"  # commits the age lookup may walk
 HEADER = re.compile(r"^Msg (\S+) from (\S+) to (\S+) kind (\S+) re (\S+) try (\d+)")
@@ -59,15 +61,26 @@ def utf8(text):
     return text.encode("utf-8", errors="replace")
 
 
+def _git_start(env, cache):
+    """The env and the argv prefix of every git start: git() and git_bounded() share it. On Windows with gh found, two
+    options skip the `manager` helper, which exits 128 on each call, and use `gh auth git-credential`, which returns the
+    credential itself: no token is read, stored or passed in argv here. Elsewhere, or without gh, nothing is added."""
+    run_env = dict(env, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never")
+    if not env.get("GIT_SSH_COMMAND") and not env.get("GIT_SSH"):
+        run_env["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes -o ConnectTimeout=3"
+    prefix = ["git"]
+    if WINDOWS and shutil.which("gh"):
+        prefix += ["-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential"]
+    prefix += ["-c", "commit.gpgsign=false"]
+    return run_env, prefix + (["--git-dir", cache] if cache else [])
+
+
 def git(args, env, cache=None, timeout=TRANSFER_BOUND, input_text=None):
     """One git process. Returns (returncode, stdout, stderr). Raises MailError on a timeout or a missing git.
     No prompt can open: a hook has no terminal to answer it. A ssh command or GIT_SSH program the caller set is kept;
     otherwise ssh runs in batch mode with a 3 s connect bound, which overrides core.sshCommand. The step's timeout kills
     git but not its ssh child, so the connect bound stops a connecting ssh from outliving the step."""
-    run_env = dict(env, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never")
-    if not env.get("GIT_SSH_COMMAND") and not env.get("GIT_SSH"):
-        run_env["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes -o ConnectTimeout=3"
-    prefix = ["git", "-c", "commit.gpgsign=false"] + (["--git-dir", cache] if cache else [])
+    run_env, prefix = _git_start(env, cache)
     # Bytes in and out: text mode on Windows may rewrite "\n" to "\r\n" on the child's stdin, which would change
     # blob bytes and put a CR in an index path.
     data = None if input_text is None else utf8(input_text)
@@ -83,14 +96,10 @@ def git(args, env, cache=None, timeout=TRANSFER_BOUND, input_text=None):
 def git_bounded(args, env, cache=None, timeout=TRANSFER_BOUND, input_text=None):
     """git() for `mail wait`, whose polls run for hours. Off Windows it is git(). On Windows (read at call time) a timeout
     kills the child's tree and waits with a bound, since subprocess.run would call communicate() again after the kill.
-    Own copy of git()'s env and command build: the send path and turn-start read keep git() byte for byte, so the
-    Windows child start is scoped to the wait."""
+    The Windows child start is scoped to the wait."""
     if not WINDOWS:
         return git(args, env, cache, timeout, input_text)
-    run_env = dict(env, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never")
-    if not env.get("GIT_SSH_COMMAND") and not env.get("GIT_SSH"):
-        run_env["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes -o ConnectTimeout=3"
-    prefix = ["git", "-c", "commit.gpgsign=false"] + (["--git-dir", cache] if cache else [])
+    run_env, prefix = _git_start(env, cache)
     data = None if input_text is None else utf8(input_text)
     try:
         done = _run_windows(prefix + args, run_env, data, timeout)

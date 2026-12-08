@@ -18,12 +18,15 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "lint"))
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+sys.path.insert(0, os.path.join(HERE, "..", "testing"))
+import cpu_wait  # noqa: E402  the one stand-in for the CPU wait, and its Recorder (testing/cpu_wait.py)
 
 ROOT = os.path.dirname(HERE)
 QUEUE_CMD = os.path.join(ROOT, "bin", "compile-queue")
@@ -37,14 +40,14 @@ CALLER_VARS = ("CI", "GITHUB_ACTIONS", "CLAUDE_CODE_REMOTE", "COMPILE_SLOTS", "C
                "COMPILE_QUEUE_HOST", "COMPILE_QUEUE_FROM_SIM_TEST", "COMPILE_QUEUE_WAIT_S", "COMPILE_QUEUE_LOAD_PER_CPU",
                "COMPILE_QUEUE_PLATFORM")
 QUEUE_HOST = "cpu-test-host"  # COMPILE_QUEUE_HOST: the host id is fixed, so no case reads the hardware id
-QUIET_LOAD = "0.5"  # the CPU stand-in every case pins: well under the darwin row's 4.0, so no case waits on this host's load
+QUIET_LOAD = "0.5"  # the CPU stand-in every case pins: well under the darwin row's 5.0, so no case waits on this host's load
 QUIET_PLATFORM = "darwin"  # the platform whose row judges the stand-in
 NUMBER = r"^[0-9]+(\.[0-9]+)?$"
 
 
 def clean_env(config, **extra):
     """The caller's environment with the queue's own variables stripped, CLAUDE_CONFIG_DIR at `config`, the CPU stand-ins pinned
-    quiet, then `extra`. A case outside CpuWaitTest that reads the host's live load at 4.0 per CPU would hang to HANG_S."""
+    quiet, then `extra`. A case outside CpuWaitTest that reads the host's live load at 5.0 per CPU would hang to HANG_S."""
     env = {key: value for key, value in os.environ.items() if key not in CALLER_VARS}
     env.update(CLAUDE_CONFIG_DIR=config, COMPILE_QUEUE_HOST=QUEUE_HOST,
                COMPILE_QUEUE_LOAD_PER_CPU=QUIET_LOAD, COMPILE_QUEUE_PLATFORM=QUIET_PLATFORM)
@@ -375,14 +378,14 @@ class CpuWaitTest(CompileCpuCase):
                               COMPILE_QUEUE_LOAD_PER_CPU=per_cpu, COMPILE_QUEUE_PLATFORM=platform, COMPILE_QUEUE_WAIT_S="0.5")
         return proc, os.path.exists(marker)
 
-    def test_a_run_waits_and_does_not_start_its_command_at_a_darwin_load_per_cpu_of_4_0(self):
-        proc, ran = self.run_at("ran-under", "3.9", "darwin")
-        self.assertTrue(ran, "scope: the command did not run at a darwin load per CPU of 3.9, under the row's limit of 4.0, "
-                             "so the 4.0 case below proves nothing: %s" % proc.stderr.strip())
+    def test_a_run_waits_and_does_not_start_its_command_at_a_darwin_load_per_cpu_of_5_0(self):
+        proc, ran = self.run_at("ran-under", "4.9", "darwin")
+        self.assertTrue(ran, "scope: the command did not run at a darwin load per CPU of 4.9, under the row's limit of 5.0, "
+                             "so the 5.0 case below proves nothing: %s" % proc.stderr.strip())
         self.assert_exit(proc, 0)
-        proc, ran = self.run_at("ran-at", "4.0", "darwin")
-        self.assertFalse(ran, "the command ran at a darwin load per CPU of 4.0 (the row's limit): the queue must wait, not start it")
-        self.assertNotEqual(proc.returncode, 0, "exit 0 at a darwin load per CPU of 4.0: a run that waits must not read as granted")
+        proc, ran = self.run_at("ran-at", "5.0", "darwin")
+        self.assertFalse(ran, "the command ran at a darwin load per CPU of 5.0 (the row's limit): the queue must wait, not start it")
+        self.assertNotEqual(proc.returncode, 0, "exit 0 at a darwin load per CPU of 5.0: a run that waits must not read as granted")
 
     def test_control_a_platform_with_no_row_judges_no_cpu(self):
         proc, ran = self.run_at("ran-linux", "9.0", "linux")
@@ -412,6 +415,108 @@ class CpuWaitTest(CompileCpuCase):
         self.assertFalse(ran, "the command ran at a darwin load per CPU of 9.0 with a readable store: the queue did not wait")
         self.assertEqual(proc.returncode, 1, "exit %s with a readable store at 9.0 per CPU, want 1: the bounded wait ends in a "
                          "timeout" % proc.returncode)
+
+
+class SharedCpuWaitTest(unittest.TestCase):
+    """The wait that the lane lint, the ready checks and the compile queue share: hooks/guard_load_brake.py wait_for_cpu, judged per
+    caller by the one table (decision machine-load-brake). Fakes stand in for the load reading, the sleep and the clock. The fake
+    clock moves only when the fake sleep is called, so no case waits on this host's load or on real time."""
+
+    def wait(self, load_at, platform="darwin", caller="lint"):
+        """Runs wait_for_cpu as `caller`, with the 5-minute load per CPU that `load_at(s)` reads at fake second s. -> (the lines
+        said, the seconds slept, the fake second the wait returned at)."""
+        import guard_load_brake
+        clock, said, slept = [0.0], [], []
+
+        def sleep(seconds):
+            slept.append(seconds)
+            clock[0] += seconds
+
+        with mock.patch.object(sys, "platform", platform), mock.patch.object(time, "monotonic", lambda: clock[0]), \
+                mock.patch.object(time, "time", lambda: clock[0]):
+            guard_load_brake.wait_for_cpu(caller, say=said.append, sleep=sleep, read=lambda: load_at(clock[0]))
+        return said, slept, clock[0]
+
+    def test_returns_at_once_when_the_cpu_is_under_the_limit(self):
+        said, slept, _ = self.wait(lambda s: 0.5)
+        self.assertEqual(slept, [], "the wait slept at 0.5 per CPU, under the darwin row's 5.0: it must return at once")
+        self.assertEqual(said, [], "the wait said a line at 0.5 per CPU, under the limit: %s" % said)
+
+    def test_waits_while_over_and_returns_once_the_load_falls(self):
+        said, slept, end = self.wait(lambda s: 5.1 if s < 60 else 4.9)
+        self.assertTrue(slept, "the wait did not sleep at 5.1 per CPU, over the darwin row's 5.0, so the return below proves nothing")
+        self.assertGreaterEqual(end, 60, "the wait returned at fake second %s, before the load fell at 60 s" % end)
+        self.assertLessEqual(end, 120, "the wait returned at fake second %s, two polls or more after the load fell at 60 s" % end)
+        self.assertEqual(len(said), 1, "the wait said %d lines when it began to wait, want one: %s" % (len(said), said))
+
+    def test_says_one_line_when_it_starts_and_one_per_five_minutes(self):
+        said, slept, _ = self.wait(lambda s: 5.1 if s < 90 else 4.9)
+        self.assertTrue(slept, "scope: the wait did not sleep at 5.1 per CPU over 90 s")
+        self.assertEqual(len(said), 1, "the wait said %d lines over 90 s of waiting, want the start line only: %s" % (len(said), said))
+        said, slept, _ = self.wait(lambda s: 5.1 if s < 320 else 4.9)
+        self.assertTrue(slept, "scope: the wait did not sleep at 5.1 per CPU over 320 s")
+        self.assertEqual(len(said), 2, "the wait said %d lines over 320 s of waiting, want the start line and the 5-minute line: %s"
+                         % (len(said), said))
+
+    def test_a_platform_with_no_row_never_waits(self):
+        said, slept, _ = self.wait(lambda s: 9.0, platform="linux")
+        self.assertEqual(slept, [], "the wait slept on linux at 9.0 per CPU: linux has no CPU row, so it judges no CPU")
+        self.assertEqual(said, [], "the wait said a line on linux at 9.0 per CPU: %s" % said)
+
+    def test_control_the_same_load_on_darwin_waits(self):
+        said, slept, _ = self.wait(lambda s: 9.0 if s < 60 else 4.9, platform="darwin")
+        self.assertTrue(slept, "the control did not wait on darwin at 9.0 per CPU, so the linux case above proves nothing")
+
+
+class DiskRefusalTest(unittest.TestCase):
+    """The queue's disk refusal (compile_queue.disk_refusal) reads the brake's disk floor on the home drive and the temp drive
+    (owner, 22:58 CST Dec 6 2026). A full temp drive refuses a take as a full home drive does; an unread drive counts as normal.
+    The drive reads are stood in through guard_load_brake._read_disk, so no case reads this host's disks."""
+
+    def refusal(self, home, temp):
+        """disk_refusal() with the drives stood in: `home` and `temp` are (free GB, total GB), or "raise" for an unread drive."""
+        import guard_load_brake
+        queue = load_queue_module()
+        temp_dir = tempfile.gettempdir()
+
+        def fake(path=None):
+            drive = temp if path == temp_dir else home
+            if drive == "raise":
+                raise OSError("an unread drive (stand-in)")
+            return drive
+        with mock.patch.object(guard_load_brake, "_read_disk", fake):
+            return queue.disk_refusal()
+
+    def test_a_full_temp_drive_refuses_when_the_home_drive_is_clear(self):  # red on the old code: the queue read the home drive only
+        text = self.refusal((500.0, 926.0), (2.0, 100.0))
+        self.assertTrue(text, "a full temp drive (2.0 GB of 100 GB) did not refuse the take while the home drive is clear")
+        self.assertIn("2.0 GB free of 100 GB", text, "the refusal does not name the full temp drive: %r" % text)
+
+    def test_control_a_full_home_drive_refuses(self):  # the control: the home drive is the old read, and it still refuses
+        text = self.refusal((3.0, 926.0), (500.0, 926.0))
+        self.assertIn("3.0 GB free of 926 GB", text, "a full home drive did not refuse the take: %r" % text)
+
+    def test_control_an_unread_temp_drive_counts_as_normal(self):  # the control: an unread drive refuses nothing
+        text = self.refusal((500.0, 926.0), "raise")
+        self.assertEqual(text, "", "an unread temp drive refused the take: %r" % text)
+
+    def test_control_clear_drives_refuse_nothing(self):  # the control: both drives clear, no refusal
+        text = self.refusal((500.0, 926.0), (500.0, 100.0))
+        self.assertEqual(text, "", "clear drives refused the take: %r" % text)
+
+
+class CompileQueueWaitHomeTest(unittest.TestCase):
+    """The compile queue's CPU wait goes through the brake's one wait as the caller compile-queue (hooks/guard_load_brake.py
+    wait_for_cpu): the queue keeps no wait loop of its own, so a change to the limit or the wait lands in one place."""
+
+    def test_the_queue_waits_through_the_brakes_wait_as_compile_queue(self):
+        queue = load_queue_module()
+        recorder = cpu_wait.Recorder()
+        env = {"COMPILE_QUEUE_LOAD_PER_CPU": QUIET_LOAD, "COMPILE_QUEUE_PLATFORM": QUIET_PLATFORM}
+        with mock.patch.dict(os.environ, env), cpu_wait.patched(recorder):
+            queue.wait_for_cpu(1.0)
+        self.assertEqual(recorder.callers, ["compile-queue"],
+                         "the queue's CPU wait did not go through the brake's wait as compile-queue: %s" % (recorder.callers,))
 
 
 if __name__ == "__main__":
