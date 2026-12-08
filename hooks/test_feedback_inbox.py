@@ -3086,25 +3086,40 @@ def case_queued_send_clears_after_an_at_time_and_an_escalation():
             expect_silent("%s: a record past the at time fires it, and the escalation clears it" % prefix, p)
 
 
-def case_queued_send_clears_after_a_one_time_cron_and_an_escalation_but_not_a_recurring_one():
-    """A one-time CronCreate check-in (recurring false) whose input gives an `at` time fires once a record's time reaches
-    that time, and then the escalation clears the send. The control runs first: a recurring CronCreate repeats, so it never
-    counts as fired, and the escalation after its time refuses."""
+def cron_checkin_recs(recurring, fires_at=None, at=stamp_at(60), tool_id="c1"):
+    """A CronCreate check-in as the tool emits it: its input is a cron expression, `recurring` and a prompt, and its fire
+    time is only in the result's toolUseResult.nextFireAt (epoch milliseconds). `fires_at` is seconds after QUEUED_BASE;
+    None leaves nextFireAt out of the result."""
+    tool_use_result = {"id": tool_id, "humanSchedule": "14 22 24 11 *", "recurring": recurring, "durable": False}
+    if fires_at is not None:
+        due = QUEUED_BASE + datetime.timedelta(seconds=fires_at)
+        tool_use_result["nextFireAt"] = int(due.timestamp() * 1000)
+    return [used_rec("CronCreate", {"cron": "14 22 24 11 *", "recurring": recurring, "prompt": "check on the queued message"},
+                     tool_id=tool_id, at=at),
+            result_rec(tool_id, "Scheduled task (14 22 24 11 *).", tool_use_result=tool_use_result)]
+
+
+def case_queued_send_clears_after_a_one_time_cron_fires_at_its_next_fire_time():
+    """A one-time CronCreate check-in (recurring false) fires at the time its tool result gives, toolUseResult.nextFireAt,
+    because its input carries only a cron expression. Once a record's time is past that time, the escalation clears the
+    send. The controls run first, and each leaves the send unproven: a recurring CronCreate never counts as fired; a
+    one-time CronCreate whose result gives no nextFireAt has no readable fire time."""
     for kind, owner, items, message, cwd in item_kinds():
         for name, tool_input in desktop_sends(message):
             sent = [owner_rec(owner)] + queued_send(name, tool_input)
             prefix = "queued cron, %s to %s" % (kind, name)
-            at = stamp_at(120)
+            past = [said_rec("Checking in.", at=stamp_at(185))]
             p = page_run(new_cfg(), "queued-cron-recurring-" + kind + name, [(owner, items)],
-                         sent + checkin_recs({"recurring": True, "at": at, "prompt": "check"}, stamp_at(60),
-                                             name="CronCreate")
-                         + [said_rec("Checking in.", at=stamp_at(125))] + escalation(), cwd=cwd)
+                         sent + cron_checkin_recs(True, fires_at=180) + past + escalation(), cwd=cwd)
             expect_kind_refused("%s: a recurring check-in never counts as fired" % prefix, kind, p)
+            p = page_run(new_cfg(), "queued-cron-no-next-" + kind + name, [(owner, items)],
+                         sent + cron_checkin_recs(False) + past + escalation(), cwd=cwd)
+            expect_kind_refused("%s: a one-time check-in whose result gives no nextFireAt does not clear" % prefix,
+                                kind, p)
             p = page_run(new_cfg(), "queued-cron-one-time-" + kind + name, [(owner, items)],
-                         sent + checkin_recs({"recurring": False, "at": at, "prompt": "check"}, stamp_at(60),
-                                             name="CronCreate")
-                         + [said_rec("Checking in.", at=stamp_at(125))] + escalation(), cwd=cwd)
-            expect_silent("%s: a one-time check-in past its at time, then the escalation, clears it" % prefix, p)
+                         sent + cron_checkin_recs(False, fires_at=180) + past + escalation(), cwd=cwd)
+            expect_silent("%s: a one-time check-in whose result gives nextFireAt, a record past it, then the escalation, "
+                          "clears it" % prefix, p)
 
 
 def case_queued_send_clears_when_the_escalation_is_in_the_first_record_past_the_fire_time():
@@ -6725,7 +6740,7 @@ CASES = (
     case_queued_send_resent_to_the_same_target_is_refused_as_queued_once_already,
     case_queued_send_clears_after_a_string_delay_minutes_and_an_escalation,
     case_queued_send_clears_after_an_at_time_and_an_escalation,
-    case_queued_send_clears_after_a_one_time_cron_and_an_escalation_but_not_a_recurring_one,
+    case_queued_send_clears_after_a_one_time_cron_fires_at_its_next_fire_time,
     case_queued_send_clears_when_the_escalation_is_in_the_first_record_past_the_fire_time,
     case_queued_send_then_a_delivered_same_text_send_counts,
     case_read_result_quoting_a_queued_send_does_not_hold_a_later_write,
