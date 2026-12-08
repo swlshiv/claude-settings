@@ -1,0 +1,9 @@
+{
+  "at": "2026-12-08T02:05:34.421Z",
+  "choice": "a",
+  "item": "win-gcm-account-test-failed",
+  "label": "A: First run the same three calls from a hook-like start, then decide",
+  "n": 1062,
+  "note": "",
+  "optionId": "test-from-hook-start"
+}

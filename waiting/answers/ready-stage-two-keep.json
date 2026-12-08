@@ -1,0 +1,8 @@
+{
+  "at": "2026-12-08T02:05:34.421Z",
+  "choice": "none",
+  "item": "ready-stage-two-keep",
+  "label": "none of these",
+  "n": 1063,
+  "note": "Can we trial a merge queue on a subset of sessions or it's an all or nothing thing for the repo? if it's an all or nothing thing, maybe we test it on a child repo since they've got less work going on?"
+}

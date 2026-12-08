@@ -1,0 +1,47 @@
+{
+  "added": "2026-12-07T20:05:21-06:00",
+  "context": "Goal: lane pull requests land without a new draft run each time main moves.\nProblem (goal): the merge tool merges main into any ready-pending head that lacks main's tip, so each try gives a new head and a new 25-minute draft run, and the lane never lands; it needs your word on whether to start the build now, because the fix touches the check that catches a broken main.\nBased on (notes): the Coordinator's relay of the message-guards lane report, 20:00 CST Dec 7: main took 15 merges in 6 hours, the two message-guards pull requests have retried about 8 times over two days, and a third pull request hit it at 19:39 CST.\nBased on (notes): the step's own note, 16:10 CST Dec 6: a past refuter found a file-overlap check would not have caught the one red main on record (two pull requests that touched different files), so the stable branch and a fix or revert on red main keep sessions safe, not file overlap alone.\nBased on (ruling): your 13:31 CST Dec 6 words: decide such questions by what is most efficient, fast and resilient.\nDeparts from: main \u2014 the merge tool merges main into every ready-pending head \u2014 option a merges main only when main's new commits touch a file the pull request touches.\nWaiting on: nothing stopped; the lane keeps retrying at calm moments; the Coordinator starts the builder on option a.",
+  "home": "step remerge-only-on-overlap",
+  "kind": "decision",
+  "n": 1072,
+  "options": [
+    {
+      "gain": "A lane's pull request keeps its head and its green run when main moves elsewhere.",
+      "how": "A builder lane starts on the step; main is merged into a head only when main's new commits touch a file the pull request touches.",
+      "id": "build-overlap-only-merge",
+      "key": "a",
+      "label": "Start a builder lane now, so main joins a head only on file overlap",
+      "lose": "A change that breaks main through files it does not touch is no longer caught at merge; the stable branch and a revert are the only guard for it."
+    },
+    {
+      "gain": "The merge tool stays as it is; no new change to the check that guards main.",
+      "how": "No builder starts; the lane retries at calm moments when main is quiet.",
+      "id": "no-build-now",
+      "key": "b",
+      "label": "Do not build it now",
+      "lose": "Lane pull requests keep losing their draft run, about 25 minutes per try, while main moves."
+    }
+  ],
+  "owner": "ac076a47-3c5d-4d70-90a5-af23e78b68c9",
+  "rank": 19,
+  "rankWhy": "Nothing is stopped, but every lane pull request pays for it; it is a one-line pick that starts a build.",
+  "recommended": "a",
+  "ref": "Coordinator, relaying lane message-guards",
+  "repo": "swlshiv/claude-settings",
+  "short": "Re-merge only on overlap",
+  "shown": [
+    {
+      "id": "build-overlap-only-merge",
+      "key": "a",
+      "label": "Start a builder lane now, so main joins a head only on file overlap"
+    },
+    {
+      "id": "no-build-now",
+      "key": "b",
+      "label": "Do not build it now"
+    }
+  ],
+  "status": "open",
+  "title": "Should a builder start now so the merge tool merges main into a lane's pull request only when main touched its files?",
+  "why": "It is the Coordinator's pick: the lane has lost about 8 draft runs in two days, and the one known gap, a break through untouched files, is still covered by the stable branch and a revert."
+}

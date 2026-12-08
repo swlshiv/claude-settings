@@ -1,8 +1,9 @@
 {
-  "at": "2026-12-07T02:40:31.867Z",
-  "choice": "none",
+  "at": "2026-12-08T02:05:34.421Z",
+  "choice": "b",
   "item": "keep-going-text-read",
-  "label": "none of these",
+  "label": "B: Also read Next lines that use future verbs",
   "n": 1046,
-  "note": "i thought the keep going check is done by ai and not by python/code, so isn't it semantics? or it's litetarlly coded on a parser/word?\n"
+  "note": "",
+  "optionId": "also-next-lines"
 }
