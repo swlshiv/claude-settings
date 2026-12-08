@@ -553,7 +553,7 @@ class SessionStartMergeRoleTests(unittest.TestCase):
         told = [s for s in sentences(hook_role_line()) if self.says_coordinator_never_merges(s)]
         self.assertEqual(told, [], "the tier line says the coordinator never merges: %r" % told)
 
-    # ruling own-tiny-fixes-b (owner, 2026-11-15 00:50 CST; decision standing-merge-grant): the coordinator merges its own PR.
+    # ruling own-tiny-fixes-b (decision standing-merge-grant): the coordinator merges its own PR.
     # Scope first: one sentence of the tier line says a coordinator merges, and each content assert reads that sentence.
     def coordinator_merge_sentence(self):
         """The one sentence of the tier line that says a coordinator merges. Asserts that scope before any content."""
