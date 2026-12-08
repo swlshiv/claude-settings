@@ -1436,6 +1436,29 @@ for _command in ("bin/ci-job checks && bin/ci-job lane --pinned", "bin/ci-job ch
     lb_add("%r at 5.1 per CPU: refused by load-brake, names the CI push and the wait, not compile-queue run (every part is a ci-job run)"
            % _command,
            lb_shell_check(_command, "deny", LB_SHELL_CPU_OVER, names=LB_CI_JOB_NAMES, lacks=(LB_COMPILE_QUEUE,)))
+# A LAUNCHED CI JOB (owner, 18:06 CST Dec 7 2026: follow what the repo does, not a word-anywhere match). The command word is
+# resolved through the command wrappers (verdict, env, time, nice, timeout), and an interpreter that runs a script (python3,
+# bash) is caught by the script check (CHECK_SCRIPT_TAIL). Those forms are refused at Busy with the CI push remedy. Exempt: the
+# --lint and --plan forms, and read-only parts (cat, grep, git log), so reading the file stays allowed. A chain with another
+# heavy part keeps the compile-queue remedy. `caffeinate`, `xargs` and `sh -c` are out of scope (the known gap `bash -c` has).
+LB_LAUNCHED_CI = ("python3 bin/ci-job checks", "python3 -I bin/ci-job checks", "bash bin/ci-job checks")
+for _command in LB_LAUNCHED_CI:
+    lb_add("%r at 5.1 per CPU: refused by load-brake, names the CI push and the wait, not compile-queue run (a launched ci-job run)"
+           % _command,
+           lb_shell_check(_command, "deny", LB_SHELL_CPU_OVER, names=LB_CI_JOB_NAMES, lacks=(LB_COMPILE_QUEUE,)))
+lb_add("'python3 bin/ci-job x && pytest' at 5.1 per CPU: refused by load-brake, names compile-queue run and no CI push (a local part is in the chain)",
+       lb_shell_check("python3 bin/ci-job x && pytest", "deny", LB_SHELL_CPU_OVER, names=(LB_COMPILE_QUEUE, LB_CPU_WORD),
+                      lacks=(LB_CI_PUSH,)))
+for _command in ("python3 bin/ci-job --lint", "python3 bin/ci-job --plan", "python3 bin/ci-job checks --plan",
+                 "python3 -c 'print(1)'", "python3 script.py"):
+    lb_add("%r at 5.1 per CPU: allowed (a --lint or --plan form, or a launcher with no ci-job word)" % _command,
+           lb_shell_check(_command, "allow", LB_SHELL_CPU_OVER))
+lb_add("'env X=1 bin/ci-job checks' at 5.1 per CPU: refused by load-brake, names the CI push and the wait, not compile-queue run "
+       "(a wrapper resolves to the ci-job run)",
+       lb_shell_check("env X=1 bin/ci-job checks", "deny", LB_SHELL_CPU_OVER, names=LB_CI_JOB_NAMES, lacks=(LB_COMPILE_QUEUE,)))
+for _command in ("cat bin/ci-job", "grep -n x bin/ci-job", "git log -- bin/ci-job"):
+    lb_add("%r at 5.1 per CPU: allowed (a read-only or git command is never a ci-job run)" % _command,
+           lb_shell_check(_command, "allow", LB_SHELL_CPU_OVER))
 for _command in ("bin/ci-job --lint", "bin/ci-job checks --lint", "bin/ci-job checks --plan"):
     lb_add("%r at 5.1 per CPU: allowed (the lint waits inside, and a plan runs nothing)" % _command,
            lb_shell_check(_command, "allow", LB_SHELL_CPU_OVER))
