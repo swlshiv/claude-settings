@@ -261,7 +261,7 @@ def offer(rule, spawn_role=None, agent_id=None, spawn_model=None):
     work. `spawn_model` is accepted the same way; the line is the same for every model."""
     word = "override " + rule
     if rule == WAIT_RULE:
-        return "To allow this act, type `%s`: it lifts the next refusal or CPU wait of this rule, once." % word
+        return "To allow this act, type `%s`: it lifts the next refusal or hold of this rule, once." % word
     if rule == OPUS_RULE and spawn_role is not None:
         return ("The owner lifts this by naming the model for this work in his own words, or by typing `%s` for this "
                 "one act." % word)
