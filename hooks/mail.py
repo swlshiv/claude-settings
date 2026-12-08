@@ -10,7 +10,7 @@ prompt at most 30 s. A failure prints "mail unknown: <reason>", never "no mail".
 
 Cost of `mail wait`: one process, one lock file, and one ls-remote per interval (30 s) while the ref has not moved. A moved
 ref adds one fetch and one grep. A wake adds one show (the subject) and the grep's age lookup, one log. Nothing else is
-written during a poll.
+written during a poll. Each `--also` address adds one grep path to the moved-ref grep, and no process or file.
 """
 import hashlib
 import json
@@ -246,6 +246,13 @@ def push(env, commit):
     if NOT_FF in err and "[remote rejected]" not in err:
         return False
     raise MailError(reason(err))
+
+
+def build_message(mid, sender, to, kind, re_id, attempt, body):
+    """The text of one message file: the header line HEADER parses, the Reply-to line, a blank line, the body. The one
+    home of that text: bin/mail send calls it."""
+    return "Msg %s from %s to %s kind %s re %s try %d\nReply-to: %s\n\n%s" % (
+        mid, sender, to, kind, re_id or "-", attempt, sender, body.rstrip("\n") + "\n")
 
 
 def host_slug():
