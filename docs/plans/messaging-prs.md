@@ -11,7 +11,7 @@ Built 2026-12-06 by the messaging lane. States come from the GitHub REST API. Ca
 
 An "Off-area" reason marks a PR pulled in because it touches a shared file; it is not about messaging. "#4438" is the draft that moves waiting pages to GitHub Pages; a page-wake PR marked moot under it may not be needed if it lands.
 
-Counts: 356 PRs. 177 merged; of the 179 unmerged: 47 revive, 24 landed, 98 drop, 10 unknown. Open drafts: #3270, #3328, #3578, #4130.
+Counts: 358 PRs. 177 merged; of the 181 unmerged: 49 revive, 24 landed, 108 drop, 0 unknown. Open drafts: #3270, #3578.
 
 ## Revive: messaging
 
@@ -72,23 +72,10 @@ Counts: 356 PRs. 177 merged; of the 179 unmerged: 47 revive, 24 landed, 98 drop,
 | #2677 | 2026-11-19 | Export check finds the real page writer; report guard refuses a handoff-only "from now on" promise | Off-area: promise guard for a "from now on" line kept only in a handoff |
 | #2728 | 2026-11-19 | Model calls that cannot authenticate are no longer quiet (carries #1318) | Off-area: claude -p model-call auth check; step model-call-auth-check |
 | #3078 | 2026-11-15 | Every guard refusal names a Remedy, each proved by a probe (step refusal-names-way-out) | Off-area: each guard remedy passes its own guard; step refusal-names-way-out |
+| #3209 | 2026-11-19 | builder-diff judges an auto-committed strategy merge or pull (rebuild) | Off-area: builder-diff judge; round 3 PASS and lane lint PASS; closed for age Nov 19; holds #2322; open-work item R-bd |
+| #3248 | 2026-11-19 | Resume guard: refuse a resume of a finished agent whose worktree is gone; review log after each round (replaces #2771) | Off-area: resume guard; review round 2 PASS; closed for age in the Nov 19 stale-draft run; holds #1917 and #2147 |
 | #3253 | 2026-11-19 | A reader of origin/roadmap fetches it before its verdict | Off-area: bounded fetch of origin/roadmap before verdicts; step roadmap-ref-fresh-before-verdict |
 | #3265 | 2026-11-19 | Lane lint follows the pinned trees (rebuild of the pinned-lint chain top) | Off-area: lane lint follows pinned trees; ruling own-727-a; step lane-lint-runs-local-tools |
-
-## Unknown
-
-| PR | Date | Title | Verdict reason |
-|---|---|---|---|
-| #1805 | 2026-11-19 | Guard: a message to a running agent stays inside its role | message-role-scope; owner Q2=B sent it to the stage-3 cull, no verdict recorded; alone it refused 136 of 204 messages |
-| #1849 | 2026-11-19 | Guard: message-role-scope stops refusing ordinary orchestrator messages | Pair of #1805; no cull verdict found |
-| #2010 | 2026-11-12 | A peer wake starts a spawn window only after a landed turn | Step peer-wake-starts-window is ready, but main pins the opposite (test_report_guard.py) |
-| #2428 | 2026-11-12 | Report guard: a PR source needs #; a peer message after a reply starts a fresh landing window | PR source needs # and peer-message landing window; no step or ruling asks for it |
-| #3197 | 2026-11-19 | Page writer label matched as a whole id token (replaces #1784) | Export half landed via #3529; pick-check half not on main; may be moot under the lease writer |
-| #3206 | 2026-11-19 | The past-ruling judge runs on owner-question sends and page item writes, and carries rules S1 to S4 (rebuild) | Step past-ruling-on-send open, but the Nov 23 gripes ledger lists it "tried and dropped" |
-| #3215 | 2026-11-19 | Each batch merge mails every cloud session to refresh (merge-mail-refreshes-sessions) | Merge-time refresh mail not on main; its step is marked done by a different route (#3487) |
-| #3328 | 2026-11-14 | Lane cards: update_trigger with ask_owner is refused in a lane; a lane's refusal gets the lane offer line (R13 points 3, 4, stacked on #3236) | Open-work item N5 "revive or close", gated on owner question 11.Q1; base closed |
-| #3635 | 2026-11-19 | Red cases for the role-limit guard on send_message | Off-area: test-only red cases; guard never built; nothing asks for it |
-| #4130 | 2026-12-01 | Ready pass: read the clash first and hold a per-machine lock | Clash-first half landed (e00a7877c5); the lock half awaits the owner (Dec 1 remark) |
 
 ## Landed through another PR
 
@@ -146,6 +133,8 @@ Counts: 356 PRs. 177 merged; of the 179 unmerged: 47 revive, 24 landed, 98 drop,
 | #1690 | 2026-11-08 | Model-name report guard skips code spans and reads each agent's served model | Replaced by #1705 |
 | #1766 | 2026-11-12 | Relay past-ruling check gets 25 s + 15 s inside a 50 s Stop hook | Off-area: Stop-hook timing moot under the 600 s row (rulings 86e, 92) |
 | #1798 | 2026-11-08 | Guard: a message to a running agent stays inside its role | Replaced by #1805 |
+| #1805 | 2026-11-19 | Guard: a message to a running agent stays inside its role | Dropped by owner ruling own-1070-a (page item 1070, Dec 7): replaced by #4449 (mid-task guard loosened); tagged replaced |
+| #1849 | 2026-11-19 | Guard: message-role-scope stops refusing ordinary orchestrator messages | Dropped by owner ruling own-1070-a (page item 1070, Dec 7): replaced by #4449 (mid-task guard loosened); tagged replaced |
 | #1864 | 2026-11-08 | Guard: a message to another session names only refs that exist | Superseded by #2913 |
 | #1870 | 2026-11-08 | Batch 64: 60 lanes | Batch 64 shell; lanes merged via batch-64m (#2046) |
 | #1886 | 2026-11-08 | Batch 64c: 63 lanes | Batch 64c shell; lanes merged via #2046 |
@@ -161,6 +150,7 @@ Counts: 356 PRs. 177 merged; of the 179 unmerged: 47 revive, 24 landed, 98 drop,
 | #1955 | 2026-11-08 | Batch 64i: 55 lanes | Batch 64i shell; lanes merged via #2046 |
 | #1965 | 2026-11-08 | Batch 64: 30 lanes | Batch 64 shell; rebuilt and merged as #2046 |
 | #1991 | 2026-11-08 | Batch 64: 27 lanes | Batch 64 shell; merged as #2046 |
+| #2010 | 2026-11-12 | A peer wake starts a spawn window only after a landed turn | Dropped by owner ruling own-1070-a (page item 1070, Dec 7): main pins the opposite; step peer-wake-starts-window closes |
 | #2036 | 2026-11-10 | Report guard: a PR source needs #; a peer message after a reply starts a fresh landing window | Replaced by #2428 |
 | #2077 | 2026-11-08 | Guard: refuse a push whose sent commits fail the lane lint's fast range checks (lane-lint-push) | Superseded by #2178 |
 | #2078 | 2026-11-08 | A lane messages its agents by name, never by bare id | Replaced by #2122 |
@@ -186,6 +176,7 @@ Counts: 356 PRs. 177 merged; of the 179 unmerged: 47 revive, 24 landed, 98 drop,
 | #2376 | 2026-11-09 | Batch 67: 27 lanes on top of batch 66 | Batch shell; lanes on main via #2397 |
 | #2417 | 2026-11-09 | Batch 68: 30 lanes | Batch 68d shell; lanes merged via batch-68i (#2449) |
 | #2426 | 2026-11-09 | Batch 68: 27 lanes | Batch 68 shell, superseded by #2449 |
+| #2428 | 2026-11-12 | Report guard: a PR source needs #; a peer message after a reply starts a fresh landing window | Dropped by owner ruling own-1070-a (page item 1070, Dec 7): no step or ruling asks for it |
 | #2441 | 2026-11-09 | Batch 68: 27 lanes | Batch 68 shell, superseded by #2449 |
 | #2506 | 2026-11-10 | Batch 71: 12 lanes | Batch 71 shell; lanes merged via batch-71c (#2510) |
 | #2507 | 2026-11-10 | Batch 71b: 11 lanes | Batch 71b shell; lanes merged via #2510 |
@@ -205,12 +196,16 @@ Counts: 356 PRs. 177 merged; of the 179 unmerged: 47 revive, 24 landed, 98 drop,
 | #3067 | 2026-11-13 | Batch 117 | Batch 117 shell; lanes merged in #3080, #3112 |
 | #3107 | 2026-11-13 | Batch 121 | Batch shell; lanes merged on their own |
 | #3124 | 2026-11-19 | The page writer is found by its triage tag, not a fixed session id | Page writer is now the triage lease holder (own-997-a); fixed-id key gone |
+| #3197 | 2026-11-19 | Page writer label matched as a whole id token (replaces #1784) | Dropped by owner ruling own-1070-a (page item 1070, Dec 7): replaced by #4256, #4408 (triage lease is the page writer); tagged replaced |
+| #3206 | 2026-11-19 | The past-ruling judge runs on owner-question sends and page item writes, and carries rules S1 to S4 (rebuild) | Dropped by owner ruling own-1070-a (page item 1070, Dec 7): tried and dropped (Nov 23 gripes list); step past-ruling-on-send closes |
+| #3215 | 2026-11-19 | Each batch merge mails every cloud session to refresh (merge-mail-refreshes-sessions) | Dropped by owner ruling own-1070-a (page item 1070, Dec 7): replaced by #3487 (refresh through the start check); tagged replaced |
 | #3283 | 2026-11-14 | Lane cards: update_trigger with ask_owner is refused in a lane (R13 point 4, stacked on #3236) | Replaced by #3328 |
 | #3288 | 2026-11-14 | Back off when the GitHub quota runs low (step gh-quota-budget) | Off-area: held after round 3, parked by owner item 794 c |
 | #3307 | 2026-11-14 | Combined PR: group 3 (8 lanes) | Combined shell; lanes merged in #3435 |
 | #3313 | 2026-11-14 | combine-g1: combined PR of waiting reviewed lanes | Combined shell; chain ends in #3435 |
 | #3314 | 2026-11-14 | combine-g1b: combined PR of waiting reviewed lanes (no #3231) | Combined shell; chain ends in #3435 |
 | #3315 | 2026-11-14 | combine-g1c: second combined PR of waiting reviewed lanes | Combined shell; chain ends in #3435 |
+| #3328 | 2026-12-07 | Lane cards: update_trigger with ask_owner is refused in a lane; a lane's refusal gets the lane offer line (R13 points 3, 4, stacked on #3236) | Dropped by owner ruling own-1070-a (page item 1070, Dec 7): replaced by #4449 (busy judge off); tagged replaced and closed |
 | #3332 | 2026-11-19 | Combine d1: 33 reviewed PRs (batch) | Combine batch shell on a stale base; members #3137, #3211 revived one by one under n23 |
 | #3356 | 2026-11-14 | combine-g1d: combined PR of waiting reviewed lanes (rebuild of #3314) | Combined shell; chain ends in #3435 |
 | #3363 | 2026-11-14 | Combined PR g1e: 31 reviewed lanes on main bedbce7b5c80 | Combined shell; chain ends in #3435 |
@@ -221,6 +216,8 @@ Counts: 356 PRs. 177 merged; of the 179 unmerged: 47 revive, 24 landed, 98 drop,
 | #3459 | 2026-11-19 | Add lane check to the coordinator's wake recipe | Superseded by merge --idle-lanes and the stall check |
 | #3486 | 2026-11-15 | waiting-page: triage writes the receipt for a chat answer with no answers doc | Main settles chat-answer receipts the opposite way (SKILL.md) |
 | #3599 | 2026-11-17 | Set page-writer key to triage 9 | Stale rotation; page-writer is now "none" |
+| #3635 | 2026-11-19 | Red cases for the role-limit guard on send_message | Dropped by owner ruling own-1070-a (page item 1070, Dec 7): test-only cases for a guard never built |
+| #4130 | 2026-12-07 | Ready pass: read the clash first and hold a per-machine lock | Dropped by owner ruling own-1070-a (page item 1070, Dec 7): replaced by commit e00a7877c5 (clash-first half); lock half dropped; tagged replaced and closed |
 
 ## Merged
 
