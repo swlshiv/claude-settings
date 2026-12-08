@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The checks a started session runs on itself: the load flag at its startup, and the model check on its first prompt.
+"""The checks a started session runs on itself: the load flag at its startup, the model check on its first prompt, and the role-word line on any prompt.
 
 One hook file for two events (decision start-checks-after-call: this file is the one home of the checks run in a started
 session; a start_session call cannot be checked before it, the app card, anthropics/claude-code#103832).
@@ -33,6 +33,12 @@ with a `blocked` mark, and each later prompt is blocked until the owner's overri
 it. A first prompt that no call matches, a caller with no transcript and a model of no known family pass and log an
 unknown. With no state file (an owner session, or a start that recorded none) the prompt passes before guard is imported.
 
+UserPromptSubmit, role word (decision lease). A prompt in which the owner names a session's role (a sentence that starts "you are
+coordinator", "you're the batch runner", "act as triage", "be the consultant") prints one UserPromptSubmit additionalContext line that tells the
+session to run `lease take <hat>`, which prints the hat's role text and brief paths. The phrase is anchored at the start of the prompt, of a line or of
+a sentence, so talk about roles ("the coordinator is slow", "are you coordinator?", "if you are the coordinator") matches nothing. Lane and arbiter have no hat,
+so they match nothing. A first-prompt block comes first and prints no line. The match is one regex over the prompt, inside the process already running.
+
 Fail-open: a failed import of guard, bad JSON, a payload that is not an object, or any error prints nothing and exits 0. It
 never exits 2 and starts no process. It writes one file at a started session's start and deletes it when its first prompt
 passes.
@@ -63,6 +69,26 @@ BLOCK_REASON = (
     "agent-model-cap). Do no work here. Tell the caller to stop this session and restart it with start_session `model` "
     "set to sonnet, or to %s only when the owner named it."
 )
+
+
+ROLE_WORD = re.compile(
+    r"(?:\A|[\n.!?]\s*)(?:(?:ok(?:ay)?|so|now|alright)[,:]?\s+)?"  # the start of the prompt, a line or a sentence, then a filler word at most
+    r"(?:you(?:'re|\u2019re| are| will be| shall be)|(?:please\s+)?(?:act as|be|become|take the (?:role|hat) of)|your role is)"
+    r"\s+(?:now\s+)?(?:the\s+|a\s+|my\s+)?(coordinator|triage|batch[ -]runner|consultant)(?![\w'\u2019-])",
+    re.IGNORECASE)
+ROLE_WORD_TEXT = (
+    "The owner named this session's role: `%s`. Run `~/.claude/bin/lease take %s` now (and again after each resume). It takes the hat's lease and "
+    "prints the paths of the role text and the brief template to read (decision lease; skill project-ops)."
+)
+
+
+def role_word_text(prompt) -> str:
+    """The line to print for a prompt that names a hat as this session's role, or "" for any other prompt."""
+    found = ROLE_WORD.search(prompt) if isinstance(prompt, str) else None
+    if not found:
+        return ""
+    hat = re.sub(r"[ -]", "-", found.group(1).lower())
+    return ROLE_WORD_TEXT % (hat, hat)
 
 
 def flag_text(payload) -> str:
@@ -268,6 +294,10 @@ def main() -> int:
             reason = first_prompt_block(payload)
             if reason:
                 print(json.dumps({"decision": "block", "reason": reason}))
+                return 0
+            text = role_word_text(payload.get("prompt"))
+            if text:
+                print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": text}}))
             return 0
         try:
             record_model(payload)
