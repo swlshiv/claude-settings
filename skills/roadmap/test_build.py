@@ -6963,6 +6963,287 @@ class IdleLanes(UpkeepFixture):
         self.assertEqual(opened, [], "the joint decision opened %r" % (opened,))
 
 
+class LaneBoard(UpkeepFixture):
+    """The `lane board` row and build.lane_board (plan coordinator-role item 3), and the `lanes to nudge` row and
+    build.lanes_to_nudge (item 4, ruling R56). The board lists each lane session a step names that needs an act: waiting
+    for action, done, failed, or silent when working and idle past 60 minutes. A lane's PR is the lowest-numbered open
+    pull on its head refs. A working lane with no usable updated_at reads the whole board as one unknown entry, and a
+    waited-on lane with no usable updated_at or lastReadAt reads the whole nudge row as one. A session no step names is
+    never listed. The direct cases pin build's clock to NOW (test-practices P5); the row cases run on the real clock,
+    since a build child reads it."""
+
+    NOW = "2026-12-07T12:00:00Z"
+    BOARD = "lane board"
+    NUDGE = "lanes to nudge"
+    BEFORE_BOARD = "open step waits on a closed unmerged PR"
+    NUDGE_UNKNOWN = ("unknown (a waited-on lane needs the live file's lastReadAt and the lane's updated_at, "
+                     "with a time zone)")
+
+    @staticmethod
+    def lane_step(status="doing", lane=None, **fields):
+        """A step on the record branch, named by the session id that works it when `lane` is given."""
+        step = {"title": "t", "status": status, "phase": "cleanup", "order": 1, "note": "n"}
+        if lane is not None:
+            step["lane"] = lane
+        step.update(fields)
+        return step
+
+    def at(self, seconds):
+        """The ISO UTC time `seconds` before NOW, after it when negative: the shape readAt and updated_at take."""
+        now = datetime.datetime.fromisoformat(self.NOW.replace("Z", "+00:00"))
+        return (now - datetime.timedelta(seconds=seconds)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def clock(self):
+        """build's clock pinned to NOW. Every other name is the real module's (fixed_clock)."""
+        return mock.patch.object(build, "datetime", fixed_clock(self.NOW))
+
+    def session(self, sid, bucket, updated=_ABSENT, status="SESSION_STATUS_IDLE", tags=()):
+        """A sessions row as triage copies it. updated_at is left out unless given."""
+        row = session_row(sid, status, *tags, status_bucket=bucket)
+        if updated is not _ABSENT:
+            row["updated_at"] = updated
+        return row
+
+    def work(self, sessions, steps, pulls=(), last_read=_ABSENT):
+        """build.live_work of a live file read five minutes before NOW. lastReadAt is left out unless given."""
+        raw = {"readAt": self.at(300), "threads": [], "pulls": list(pulls), "sessions": list(sessions)}
+        if last_read is not _ABSENT:
+            raw["lastReadAt"] = last_read
+        return build.live_work(raw, steps, self.SLUG)
+
+    def board(self, sessions, steps, pulls=(), idle=()):
+        """The lane board entries at NOW, with the `lanes to archive` entries `idle`."""
+        with self.clock():
+            return build.lane_board(self.work(sessions, steps, pulls), steps, idle)
+
+    def nudge(self, sessions, steps, pulls=(), last_read=None):
+        """The lanes-to-nudge entries at NOW. last_read None is ten minutes before NOW; _ABSENT leaves lastReadAt out."""
+        if last_read is None:
+            last_read = self.at(600)
+        with self.clock():
+            return build.lanes_to_nudge(self.work(sessions, steps, pulls, last_read), steps)
+
+    def test_each_bucket_reads_its_flag(self):
+        steps = {"c1": self.lane_step(lane="s_block"), "c2": self.lane_step(lane="s_review"),
+                 "c3": self.lane_step(lane="s_done"), "c4": self.lane_step(lane="s_fail")}
+        sessions = [self.session("s_block", BUCKET_BLOCKED), self.session("s_review", BUCKET_REVIEW_READY),
+                    self.session("s_done", BUCKET_COMPLETED), self.session("s_fail", BUCKET_FAILED)]
+        self.assertEqual(self.board(sessions, steps), ["s_block (waiting for action; c1; no PR)",
+                                                       "s_done (done; c3; no PR)",
+                                                       "s_fail (failed; c4; no PR)",
+                                                       "s_review (done; c2; no PR)"],
+                         "a bucket reads a flag other than its own")
+
+    def test_a_working_lane_is_silent_only_past_sixty_minutes(self):
+        # The bound is strict: 3600 s idle is not silent, 3599 s is not, and 3601 s is.
+        steps = {"c1": self.lane_step(lane="s_in"), "c2": self.lane_step(lane="s_edge"),
+                 "c3": self.lane_step(lane="s_past")}
+        sessions = [self.session("s_in", BUCKET_WORKING, self.at(3599)),
+                    self.session("s_edge", BUCKET_WORKING, self.at(3600)),
+                    self.session("s_past", BUCKET_WORKING, self.at(3601))]
+        entries = self.board(sessions, steps)
+        self.assertEqual(entries, ["s_past (silent; c3; no PR)"],
+                         "the silent bound is not sixty minutes, strictly: %r" % (entries,))
+
+    def test_a_lane_with_two_open_pulls_shows_the_lowest_number_in_either_order(self):
+        high = {"number": 9, "title": "t", "branch": "lane/c1"}
+        low = {"number": 3, "title": "t", "branch": "c1"}
+        other = {"number": 1, "title": "t", "branch": "c1-other"}
+        self.assertEqual(build.lane_pr({"pulls": [high, low, other]}, ["c1"]), "PR #3",
+                         "lane_pr shows a pull other than the lowest, with the higher pull listed first")
+        self.assertEqual(build.lane_pr({"pulls": [low, high, other]}, ["c1"]), "PR #3",
+                         "lane_pr shows a pull other than the lowest, with the lower pull listed first")
+        steps = {"c1": self.lane_step(lane="s_a")}
+        self.assertEqual(self.board([self.session("s_a", BUCKET_BLOCKED)], steps, pulls=[high, low, other]),
+                         ["s_a (waiting for action; c1; PR #3)"], "the board's PR is not the lowest open pull on the lane")
+
+    def test_a_working_lane_with_no_updated_at_makes_the_row_one_unknown_entry(self):
+        steps = {"c1": self.lane_step(lane="s_ok"), "c2": self.lane_step(lane="s_none"),
+                 "c3": self.lane_step(lane="s_block")}
+        ok, none, block = (self.session("s_ok", BUCKET_WORKING, self.at(60)), self.session("s_none", BUCKET_WORKING),
+                           self.session("s_block", BUCKET_BLOCKED))
+        self.assertEqual(self.board([ok, block], steps), ["s_block (waiting for action; c3; no PR)"],
+                         "control: the blocked lane is not listed without the lane that has no updated_at")
+        self.assertEqual(self.board([ok, none, block], steps), ["unknown (working lane s_none has no usable updated_at)"],
+                         "a working lane with no updated_at does not make the whole row one unknown entry")
+
+    def test_a_working_lane_stamped_past_the_future_allowance_makes_the_row_unknown(self):
+        steps = {"c1": self.lane_step(lane="s_edge"), "c2": self.lane_step(lane="s_block"),
+                 "c3": self.lane_step(lane="s_ahead")}
+        edge = self.session("s_edge", BUCKET_WORKING, self.at(-300))  # five minutes ahead: the allowance itself
+        block = self.session("s_block", BUCKET_BLOCKED)
+        self.assertEqual(self.board([edge, block], steps), ["s_block (waiting for action; c2; no PR)"],
+                         "a working lane five minutes ahead of the read reads unknown, not as the allowance allows")
+        ahead = self.session("s_ahead", BUCKET_WORKING, self.at(-301))  # one second past the allowance
+        self.assertEqual(self.board([ahead], steps), ["unknown (working lane s_ahead has no usable updated_at)"],
+                         "a working lane one second past the future allowance does not read unknown")
+
+    def test_no_session_row_reads_an_empty_board(self):
+        self.assertEqual(self.board([], {}), [], "an empty session list reads an entry where the board has none")
+
+    def test_thirty_two_sessions_across_every_flag_list_only_the_flagged_lanes(self):
+        # Full size: 32 sessions, four of each kind. Silent lanes list. Recent working, archived and unbound ones do not.
+        steps, sessions, expect = {}, [], []
+        for n in range(1, 5):
+            kinds = (("blk", BUCKET_BLOCKED, self.at(60), "waiting for action", "SESSION_STATUS_IDLE", True),
+                     ("rev", BUCKET_REVIEW_READY, self.at(60), "done", "SESSION_STATUS_IDLE", True),
+                     ("cmp", BUCKET_COMPLETED, self.at(60), "done", "SESSION_STATUS_IDLE", True),
+                     ("fail", BUCKET_FAILED, self.at(60), "failed", "SESSION_STATUS_IDLE", True),
+                     ("sil", BUCKET_WORKING, self.at(3600 + n), "silent", "SESSION_STATUS_IDLE", True),
+                     ("new", BUCKET_WORKING, self.at(60), None, "SESSION_STATUS_IDLE", False),
+                     ("arc", BUCKET_COMPLETED, self.at(60), None, build.ARCHIVED_SESSION, False),
+                     ("nob", BUCKET_BLOCKED, self.at(60), None, "SESSION_STATUS_IDLE", False))
+            for kind, bucket, updated, flag, status, listed in kinds:
+                sid, step = "s_%s_%d" % (kind, n), "c_%s_%d" % (kind, n)
+                sessions.append(self.session(sid, bucket, updated, status))
+                if kind != "nob":
+                    steps[step] = self.lane_step(lane=sid)
+                if listed:
+                    expect.append("%s (%s; %s; no PR)" % (sid, flag, step))
+        self.assertEqual(len(sessions), 32, "the fixture does not hold 32 sessions")
+        self.assertEqual(self.board(sessions, steps), sorted(expect), "the board's entries are not the flagged lanes")
+
+    def test_a_standing_session_is_listed_only_when_a_step_names_it(self):
+        standing = [self.session("s_coord", BUCKET_WORKING, self.at(3601), tags=("cs-build:coordinator",))]
+        self.assertEqual(self.board(standing, {}), [], "a standing session no step names is listed")
+        self.assertEqual(self.board(standing, {"c1": self.lane_step(lane="s_coord")}),
+                         ["s_coord (silent; c1; no PR)"], "a step names the standing session, but it is not listed")
+
+    def test_a_done_lane_that_lanes_to_archive_names_is_left_off_the_board(self):
+        steps = {"c1": self.lane_step("done", "s_a"), "c2": self.lane_step("done", "s_b"),
+                 "c3": self.lane_step("doing", "s_c")}
+        sessions = [self.session("s_a", BUCKET_REVIEW_READY), self.session("s_b", BUCKET_COMPLETED),
+                    self.session("s_c", BUCKET_COMPLETED)]
+        self.assertEqual(self.board(sessions, steps, idle=["s_a (c1; no open pull)"]),
+                         ["s_b (done; c2; no PR)", "s_c (done; c3; no PR)"],
+                         "a done lane the lanes-to-archive row names is listed on the board again")
+
+    def test_the_dedupe_matches_the_whole_session_id(self):
+        steps = {"c1": self.lane_step("done", "s_a")}
+        self.assertEqual(self.board([self.session("s_a", BUCKET_REVIEW_READY)], steps, idle=["s_a-2 (c1)", "s_ab (c1)"]),
+                         ["s_a (done; c1; no PR)"], "an idle entry for s_a-2 or s_ab hid lane s_a")
+
+    @contextlib.contextmanager
+    def process_and_file_spy(self):
+        """Records each process start (build._nowindow.run, subprocess.Popen) and each file open (builtins.open, io.open).
+        Each call still runs, so the spy changes no result. pathlib's read_text goes through io.open, so both are taps."""
+        calls = []
+
+        def tap(kind, real):
+            def wrapper(*args, **kwargs):
+                calls.append((kind, args[0] if args else None))
+                return real(*args, **kwargs)
+            return wrapper
+
+        patches = [mock.patch.object(build._nowindow, "run", tap("process", build._nowindow.run)),
+                   mock.patch.object(subprocess, "Popen", tap("process", subprocess.Popen)),
+                   mock.patch("builtins.open", tap("open", open)),
+                   mock.patch.object(io, "open", tap("open", io.open))]
+        for patch in patches:
+            patch.start()
+        try:
+            yield calls
+        finally:
+            for patch in reversed(patches):
+                patch.stop()
+
+    def test_the_two_row_functions_start_no_process_and_open_no_file(self):
+        steps = {"c1": self.lane_step(lane="s_a", express=True), "c2": self.lane_step("todo", blockedBy=["c1"]),
+                 "c3": self.lane_step(lane="s_b")}
+        sessions = [self.session("s_a", BUCKET_WORKING, self.at(7200)), self.session("s_b", BUCKET_BLOCKED)]
+        self.publish(sessions=sessions, read_at=self.at(300))
+        with self.clock():
+            work = build.live_work(str(self.live), steps, self.SLUG)  # the file is read before the spy
+        with self.clock(), self.process_and_file_spy() as calls:
+            build.lane_board(work, steps, ())
+            build.lanes_to_nudge(work, steps)
+        self.assertEqual(calls, [], "the two lane rows started a process or opened a file: %r" % (calls,))
+        # Control: the spy sees a file read and a process start, so a spy that records nothing cannot pass.
+        with self.clock(), self.process_and_file_spy() as control:
+            build.live_work(str(self.live), steps, self.SLUG)
+            build._nowindow.run(["git", "--version"], capture_output=True)
+        self.assertEqual({kind for kind, _ in control}, {"open", "process"},
+                         "control: the spy did not see both a file open and a process start: %r" % (control,))
+
+    def test_the_lane_board_row_follows_the_open_step_wait_row_and_nudge_follows_it(self):
+        self.commit_step("c1", status="doing", lane="s_a", order=1)
+        self.publish(sessions=[session_row("s_a", "SESSION_STATUS_IDLE", status_bucket=BUCKET_BLOCKED)], items=[])
+        out = self.out_with_live(expect=(0, 1))
+        labels = list(self.summary_counts(out))
+        self.assertIn(self.BOARD, labels, "the upkeep line has no lane board row:\n%s" % out)
+        at = labels.index(self.BOARD)
+        self.assertEqual(labels[at - 1], self.BEFORE_BOARD, "the lane board row does not follow the open step wait row")
+        self.assertEqual(labels[at + 1], self.NUDGE, "the lanes to nudge row does not follow the lane board row")
+        self.assertEqual(labels[-1], "done without check", "the done without check row is not the last row")
+        self.assertEqual(self.row(out, self.BOARD), (1, "s_a (waiting for action; c1; no PR)"))
+
+    def test_the_board_leaves_off_a_lane_the_lanes_to_archive_row_lists(self):
+        self.commit_step("c1", status="done", lane="s_a", order=1)
+        self.commit_step("c2", status="doing", lane="s_b", order=2)
+        # lanes to archive lists a session only with cs-build:lane, this repo's cs-repo tag and its cs-step tag.
+        self.publish(sessions=[session_row("s_a", "SESSION_STATUS_IDLE", "cs-build:lane", "cs-step:c1", self.REPO,
+                                           status_bucket=BUCKET_COMPLETED),
+                               session_row("s_b", "SESSION_STATUS_IDLE", "cs-build:lane", "cs-step:c2", self.REPO,
+                                           status_bucket=BUCKET_COMPLETED)], items=[])
+        out = self.out_with_live(expect=(0, 1))
+        archive = self.entries(self.row(out, "lanes to archive")[1])
+        self.assertTrue(any(e.startswith("s_a (") for e in archive),
+                        "control: lanes to archive does not list s_a: %r" % (archive,))
+        self.assertEqual(self.entries(self.row(out, self.BOARD)[1]), ["s_b (done; c2; no PR)"],
+                         "the board lists s_a, which the lanes-to-archive row already names")
+
+    def test_a_working_lane_whose_step_another_step_is_blocked_on_is_nudged(self):
+        steps = {"c1": self.lane_step(lane="s_a"), "c2": self.lane_step("todo", blockedBy=["c1"]),
+                 "c3": self.lane_step(lane="s_b")}
+        sessions = [self.session("s_a", BUCKET_WORKING, self.at(7200)), self.session("s_b", BUCKET_WORKING, self.at(7200))]
+        self.assertEqual(self.nudge(sessions, steps), ["s_a (c1; blocks c2; no PR)"],
+                         "a working lane whose step blocks another step is not nudged, or an unwaited lane is")
+
+    def test_a_working_lane_on_an_express_step_is_nudged_and_a_blocked_one_is_not(self):
+        steps = {"c1": self.lane_step(lane="s_a", express=True), "c2": self.lane_step(lane="s_b", express=False),
+                 "c3": self.lane_step(lane="s_c"), "c4": self.lane_step(lane="s_d", express=True)}
+        sessions = [self.session("s_a", BUCKET_WORKING, self.at(7200)), self.session("s_b", BUCKET_WORKING, self.at(7200)),
+                    self.session("s_c", BUCKET_WORKING, self.at(7200)),
+                    self.session("s_d", BUCKET_BLOCKED, self.at(7200))]  # stale, so only the bucket keeps it off the list
+        pulls = [{"number": 5, "title": "t", "branch": "lane/c1"}]
+        self.assertEqual(self.nudge(sessions, steps, pulls=pulls), ["s_a (c1; express; PR #5)"],
+                         "an express step is not nudged, a step with express false is, or a blocked lane is")
+
+    def test_a_done_step_is_never_waited_on(self):
+        steps = {"c1": self.lane_step("done", "s_a", express=True), "c2": self.lane_step("todo", blockedBy=["c1"]),
+                 "c3": self.lane_step("doing", "s_b", express=True)}
+        sessions = [self.session("s_a", BUCKET_WORKING, self.at(7200)), self.session("s_b", BUCKET_WORKING, self.at(7200))]
+        self.assertEqual(self.nudge(sessions, steps), ["s_b (c3; express; no PR)"],
+                         "a done express step is waited on and nudged")
+
+    def test_a_lane_is_nudged_when_its_update_is_at_or_before_the_last_read(self):
+        steps = {"c1": self.lane_step(lane="s_before", express=True), "c2": self.lane_step(lane="s_equal", express=True),
+                 "c3": self.lane_step(lane="s_after", express=True)}
+        sessions = [self.session("s_before", BUCKET_WORKING, self.at(601)),
+                    self.session("s_equal", BUCKET_WORKING, self.at(600)),
+                    self.session("s_after", BUCKET_WORKING, self.at(599))]
+        self.assertEqual(self.nudge(sessions, steps, last_read=self.at(600)),
+                         ["s_before (c1; express; no PR)", "s_equal (c2; express; no PR)"],
+                         "the read boundary is not at-or-before the last read")
+
+    def test_a_waited_on_lane_with_no_last_read_reads_the_row_unknown(self):
+        steps = {"c1": self.lane_step(lane="s_a", express=True), "c2": self.lane_step(lane="s_b", express=True)}
+        sessions = [self.session("s_a", BUCKET_WORKING, self.at(7200)), self.session("s_b", BUCKET_WORKING, self.at(7200))]
+        self.assertEqual(self.nudge(sessions, steps), ["s_a (c1; express; no PR)", "s_b (c2; express; no PR)"],
+                         "control: with lastReadAt, both waited-on lanes are nudged")
+        self.assertEqual(self.nudge(sessions, steps, last_read=_ABSENT), [self.NUDGE_UNKNOWN],
+                         "a waited-on lane with no lastReadAt does not read the whole row unknown")
+        self.assertEqual(self.nudge(sessions, steps, last_read="2026-12-07T11:50:00"), [self.NUDGE_UNKNOWN],
+                         "a lastReadAt with no time zone does not read the whole row unknown")
+
+    def test_a_waited_on_lane_with_no_updated_at_reads_the_row_unknown(self):
+        sessions = [self.session("s_a", BUCKET_WORKING)]  # no updated_at
+        self.assertEqual(self.nudge(sessions, {"c1": self.lane_step(lane="s_a")}), [],
+                         "control: a lane nobody waits on, with no updated_at, is not nudged or unknown")
+        self.assertEqual(self.nudge(sessions, {"c1": self.lane_step(lane="s_a", express=True)}), [self.NUDGE_UNKNOWN],
+                         "a waited-on lane with no updated_at does not read the whole row unknown")
+
+
 class SharedTagNames(unittest.TestCase):
     """The roadmap's tag names have one home, hooks/shared_names.py. build reads the very objects, so a
     copied literal cannot drift from the guard's check. Identity, not equality: an equal copy fails."""
