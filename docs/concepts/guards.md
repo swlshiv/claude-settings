@@ -134,9 +134,9 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 08f170ee823a9dd3b2e434f2f218d78a6ab0019c
+Built from store commit dda5484ff6962000133a569f55a0ba5d1a0d7b31
 
-Built from records commit ade87a9780c4059cd09e333cba33ee329e5d88b1
+Built from records commit e1601181eaa04916a6a90d5d1fbb5df58c039492
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
@@ -243,7 +243,7 @@ Built from records commit ade87a9780c4059cd09e333cba33ee329e5d88b1
 - record, 2026-11-18: "Cloud sessions." — machine-load-brake, no step
 - record, 2026-11-17: "Lane lint at the full point, cloud too." — machine-load-brake, no step
 - record, no date: "How it reads." — machine-load-brake, no step
-- record, no date: "An owner override lifts a refusal, except that the lift for an in-process CPU wait is a follow-up" — machine-load-brake, no step
+- record, no date: "An owner override lifts a refusal, and a CPU wait" — machine-load-brake, no step
 - record, 2026-11-03: A cloud merge confirm acts only in a repo its own record names, ruling text: `Orchestrator call (lane merge-repo-dir-flag); the owner may rule otherwise.` — merge-confirm-repo, no step
 - record, 2026-11-06: A mistake Claude made means a guard is missing, ruling text: `Owner, 2026-11-06 11:38 CST: AI sometimes assumes it broke something by accident.` — mistake-means-missing-guard, no step
 - record, 2026-11-08: A push never sends a merge of more than two parents, ruling text: `` Rule `octopus-push` in `hooks/guard.py` refuses a `git push` whose new commits hold a merge with more than two parents. `` — octopus-push-refused, no step

@@ -1,0 +1,1 @@
+- brake-lift-source-gate-gaps: `system` source still lifts the CPU wait (`FIRST_WORD_SOURCES` in `hooks/override.py` includes it, for the blanket `override 15m`); and a cloud `sdk` source on the owner's own prompt may false-alarm the first-word gate (debt `opus-ask-scheduled-text`; unmeasured). Seen from the lift review. Seen: 2026-12-07 x1
