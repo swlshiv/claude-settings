@@ -70,8 +70,9 @@ const SAMPLE = {
 }
 
 // What a tool.run hook gets for one start_lane call: the envelope keys, with the tool's arguments beside them.
+// The main loop's event carries no agentId; a subagent's event does (see the subagent case).
 const ENVELOPE_KEYS = ['tool', 'tool_use_id', 'consent', 'agentId', 'requestMeta']
-const eventOf = args => ({ tool: 'mcp__start-lane__start_lane', tool_use_id: 'x', consent: true, agentId: 'a', requestMeta: {}, ...args })
+const eventOf = args => ({ tool: 'mcp__start-lane__start_lane', tool_use_id: 'x', consent: true, requestMeta: {}, ...args })
 
 // The arguments one start call sent for a tool.run event: every start input reaches the call with its value, and no envelope key does.
 function assertArgsFromEvent(args) {
@@ -202,7 +203,7 @@ await test('register: a tool.run event that carries the arguments only under inp
   assert.ok(!('prompt' in rec.calls[0].args), 'a prompt under input reached the call')
 })
 
-await test('register: session.start registers start_lane with the twelve start inputs and no initiation', async () => {
+await test('register: session.start registers start_lane with eleven advertised inputs; use_worktree is not one', async () => {
   const defs = []
   const $ = { tool: { register: async d => { defs.push(d) } } }
   await hooksOf(register)['session.start'][0].hook($, {}, e => e)
@@ -211,8 +212,10 @@ await test('register: session.start registers start_lane with the twelve start i
   assert.equal(d.name, 'start_lane', 'the tool name is not start_lane')
   assert.equal(d.isDeferred, false, 'the tool is deferred')
   assert.equal(d.inputSchema.additionalProperties, false, 'the input schema allows other keys')
-  assert.deepEqual(Object.keys(d.inputSchema.properties).sort(), [...START_KEYS].sort(), 'the input properties are not the twelve start keys')
-  assert.equal(d.inputSchema.properties.use_worktree.type, 'boolean', 'use_worktree is not a boolean input')
+  const advertised = START_KEYS.filter(k => k !== 'use_worktree').sort()
+  assert.deepEqual(Object.keys(d.inputSchema.properties).sort(), advertised, 'the advertised inputs are not the eleven start keys without use_worktree')
+  assert.ok(!('use_worktree' in d.inputSchema.properties), 'use_worktree is advertised, so a caller could set an input the call forces true')
+  assert.equal(d.inputSchema.properties.wake_when_done.type, 'boolean', 'wake_when_done is not a boolean input')
 })
 
 const r1Failed = r1.filter(r => r.startsWith('FAIL')).length
