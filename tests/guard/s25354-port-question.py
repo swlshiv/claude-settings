@@ -70,7 +70,7 @@ def with_shown(data):
 
 
 def pq_item(departs=False, **over):
-    item = {"id": "suspense-cards", "n": 928, "kind": "decision", "status": "open", "title": PQ_TITLE,
+    item = {"id": "suspense-cards", "n": 928, "kind": "decision", "status": "open", "added": FIXTURE_ADDED, "title": PQ_TITLE,
             "context": PQ_CTX, "holds": PQ_HOLDS}
     if item.get("kind") == "decision":
         item.update({"options": [dict(o) for o in PQ_OPTIONS], "recommended": "a", "why": "A keeps the port as it is."})
@@ -151,8 +151,9 @@ pq("an update that adds holds on a port is denied", "deny", {"port": True, "hold
    action="update")
 pq("an update that changes a status only is allowed", "allow", {"status": "closed"},
    action="update")
+# Placed by rank plus a non-blank rankWhy (own-1036-a-placed-rank-plus-reason, 17:27 CST Dec 6).
 pq("an update that carries no port fields is allowed on today's item", "allow",
-   {"rank": 3}, action="update")
+   {"rank": 3, "rankWhy": "Blocks the release."}, action="update")
 add("port question: a batch with today's item among the sets is denied", "deny", "port-question",
     tool="ArtifactData", cwd=PQ_REPO, url=PQ_URL, action="batch",
     writes=[{"op": "set", "collection": "answers", "doc_id": "a", "data": {"note": "x"}},

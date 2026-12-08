@@ -1285,6 +1285,7 @@ while True:
             running_agent_hit,
             LOAD_SESSION_FULL_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             lane_session_hit,  # glossary-ok: the pinned name of an existing function
+            cpu_shell_hit,
             load_full,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             AUDIT_CLEANUP_SHELL_BAD,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             AUDIT_CLEANUP_SWEEP_FLAGS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
@@ -3999,6 +4000,8 @@ def judge(payload) -> None:
         load_reason, load_matched = running_agent_hit(payload, tool)
     if not load_reason and not lint_start_hit_of(tool, tool_input):
         load_reason, load_matched = lane_session_hit(payload, tool)
+    if not load_reason:   # a heavy shell command at a busy CPU: any caller, foreground or background (cpu_shell_hit)
+        load_reason, load_matched = cpu_shell_hit(tool, tool_input)
     if load_reason:
         refuse(tool, "deny", "load-brake", load_reason, load_matched)
 
@@ -4126,6 +4129,8 @@ def judge(payload) -> None:
         if rule:
             question_form = _question_form_module()
         # One literal refuse() per rule: lint/rule_audit.py reads only string-literal rule ids.
+        if rule == "parked-line-id":
+            refuse(tool, "deny", "parked-line-id", question_form.PAGE_REASONS["parked-line-id"], matched)
         if rule == "port-question":
             refuse(tool, "deny", "port-question", question_form.PAGE_REASONS["port-question"], matched)
         if rule == "uniform-pick":
@@ -4160,6 +4165,8 @@ def judge(payload) -> None:
             refuse(tool, "deny", "item-field-rendered", question_form.PAGE_REASONS["item-field-rendered"], matched)
         if rule == "stops-named-in-holds":
             refuse(tool, "deny", "stops-named-in-holds", question_form.PAGE_REASONS["stops-named-in-holds"], matched)
+        if rule == "item-placed":
+            refuse(tool, "deny", "item-placed", question_form.n_lead(matched) + question_form.PAGE_REASONS["item-placed"], matched)
         if rule == "item-home-step":
             refuse(tool, "deny", "item-home-step", question_form.PAGE_REASONS["item-home-step"], matched)
         if rule == "question-checked-with-repo":

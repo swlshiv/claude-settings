@@ -250,15 +250,27 @@
     },
     {
       "id": "load-per-cpu-darwin",
-      "value": 4.0,
+      "value": 5.0,
       "unit": "load per CPU",
       "imposer": "owner",
       "owner_picked": true,
       "platform": "darwin",
-      "source": "owner, B1 a, 18:02 CST Dec 3 2026: \"let's just do 4 per cpu for now and leave it at that and decide to step down after it's implemented for a little bit\"; scope, 18:03 CST: \"(for this mac specifically btw obviously, ...)\" (the rest of the line is about who lands it). The scope is darwin only",
-      "date": "2026-12-03",
+      "source": "owner, 22:05 CST Dec 6 2026: \"Ok Let's do 5 and 10 as the numbers for now?\" (5 is the Busy limit, 10 the Full limit); it replaces 4.0 (B1 a, 18:02 CST Dec 3 2026: \"let's just do 4 per cpu for now and leave it at that and decide to step down after it's implemented for a little bit\"); scope, 18:03 CST Dec 3: \"(for this mac specifically btw obviously, ...)\". The scope is darwin only",
+      "date": "2026-12-06",
       "source_kind": "owner-ruling",
-      "note": "The 5-minute load average per CPU at which the one load brake (hooks/guard_load_brake.py load_verdict) reads the CPU as over. Over is at or above the limit. Windows and Linux have no row, so they judge no CPU. No step-down machinery: the owner decides a lower value after it runs a while."
+      "note": "The 5-minute load average per CPU at which the one load brake (hooks/guard_load_brake.py load_verdict) reads the CPU as Busy (over). Over is at or above the limit. Windows and Linux have no row, so they judge no CPU. No step-down machinery: the owner decides a different value after it runs a while."
+    },
+    {
+      "id": "load-per-cpu-full-darwin",
+      "value": 10.0,
+      "unit": "load per CPU",
+      "imposer": "owner",
+      "owner_picked": true,
+      "platform": "darwin",
+      "source": "owner, 22:05 CST Dec 6 2026: \"Ok Let's do 5 and 10 as the numbers for now?\" (10 is the Full limit, 5 the Busy limit); scope, 18:03 CST Dec 3: \"(for this mac specifically btw obviously, ...)\". The scope is darwin only",
+      "date": "2026-12-06",
+      "source_kind": "owner-ruling",
+      "note": "The 5-minute load average per CPU at which a running agent's or a lane's shell and file-write calls stop (hooks/guard_load_brake.py running_agent_hit, lane_session_hit). At or above the limit. Windows and Linux have no row, so they judge no CPU."
     },
     {
       "id": "prompt-cache-ttl",
