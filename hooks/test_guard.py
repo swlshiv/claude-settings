@@ -138,6 +138,9 @@ def _guard_constant(name):
 # `env`, so no verdict depends on the shell that starts the run.
 os.environ.pop(_guard_constant("ROLE_WORKFLOW_MODEL_ENV"), None)
 
+# An `added` before the placement cutoff, so a section's item is not judged as a new set (rule item-placed). The sections run
+# in this module's globals, and test_guard does not import test_call_judge (an import there makes and sweeps a run folder).
+FIXTURE_ADDED = "2026-11-01T09:00:00-06:00"
 CASES = []
 
 # GUARD_TESTS=windows-slice keeps only the cases tagged "windows": the ones that reach Windows-only
