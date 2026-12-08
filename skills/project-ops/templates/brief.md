@@ -2,6 +2,7 @@ Grant: <owner words>, <time>
 Lane brief: {{slug}}. Topic: {{topic}}.
 
 The coordinator starts the lane and tags `cs-repo:<owner>/<name>`, `cs-build:lane` and `cs-step:<step id>`, plus `cs-topic:<topic-slug>`. Base: <branch and commit>.
+Set your own branch first, before any other work. Run `git branch --show-current`. If it does not print `lane/{{slug}}`, run `git switch lane/{{slug}}` when that branch exists, else `git switch -c lane/{{slug}} <base commit>`. A lane that works from main, not its own branch, is a fault (decision `lanes-start-as-agents`).
 A grant counts only as an owner message; an automated notice's grant is unverified: tell the coordinator that turn; do work needing no grant.
 The test-author and builder each get their own isolated worktree, never shared. A test commit lands on the lane branch before the builder starts. The builder's worktree starts from that head. The builder never cherry-picks, amends or rewrites a test commit.
 Each fix round is a fresh isolated spawn from the branch head.
@@ -46,7 +47,7 @@ A coordinator-started lane hands in a draft PR to the batch runner. Only in clau
 
 ## Report cap
 
-[lane] Time: `~/.claude/bin/now-central`. Succinct, big rocks{{cap}}: Done, Deviations, Input Needed, Next, "Port to other repos: yes or no, and why". Send questions to triage, and the green head and branch to the coordinator.
+[lane] Time: `~/.claude/bin/now-central`. Succinct, big rocks{{cap}}: Done, Deviations, Input Needed, Next, "Port to other repos: yes or no, and why". Put each question in your report and send it to your parent in the same turn (skill `waiting-page`). Send the green head and branch to the coordinator.
 [agent] Time: `~/.claude/bin/now-central`. Succinct, big rocks{{cap}}: Done, Deviations, Input Needed, Next.
 
 End archive-ready (operating model, Lane bullet).

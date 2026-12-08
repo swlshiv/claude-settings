@@ -47,8 +47,8 @@ This skill never calls `Artifact` for a page.
 
 Two step fields serve the guard, not the page:
 
-- `lane`: `"session_<id>"`, the one lane session bound to the step. The coordinator writes it when it
-  starts the lane. One step per lane.
+- `lane`: `"session_<id>"`, the one lane session bound to the step. Triage writes it (decision
+  `session-tiers`, Triage). One step per lane.
 - `grants`: a list of step grants, written by triage only. Each is `{"words": "<the owner's exact
   words>", "at": "<ISO-8601 with offset>", "role": null | "<role>", "by": "triage"}`. A null `role`
   covers every Opus spawn of the lane, else one role from `OPUS_ROLES` in `hooks/override.py`.
