@@ -3003,6 +3003,27 @@ class DropsLinesHint(unittest.TestCase):
         self.assertFalse(any(clean in h for h in out), "the clean commit is named: %r" % out)
         self.assertLessEqual(fault.n, 2, "git spawns for 50 candidate commits: %d" % fault.n)
 
+    def test_misplaced_message_hints_a_line_in_its_own_paragraph(self):
+        """The message form of the hint: one line per line that git does not read, with the wording the range's hint has."""
+        hint = C.misplaced_message(self.r.dir, self.ABOVE)
+        self.assertTrue(hint and all(self.HINT in h for h in hint), hint)
+
+    def test_misplaced_message_hints_a_line_sharing_the_last_paragraph_with_prose(self):
+        """Prose in the last paragraph stops git from reading the line, so the line is misplaced too."""
+        hint = C.misplaced_message(self.r.dir, "Bring Card back\n\nWhy the card returns.\n%s" % self.WHY)
+        self.assertTrue(hint and all(self.HINT in h for h in hint), hint)
+
+    def test_misplaced_message_is_empty_for_a_clean_message(self):
+        self.assertEqual(C.misplaced_message(self.r.dir, self.RIGHT), [])
+
+    def test_misplaced_message_starts_no_process_without_a_key_line(self):
+        """A message with no line that starts with the key is not sent to git: zero spawns, and no hint."""
+        fault = SpawnCount()
+        with fault.armed():
+            out = C.misplaced_message(self.r.dir, "Bring Card back\n\nWhy the card returns.\n%s" % self.CO)
+        self.assertEqual(out, [])
+        self.assertEqual(fault.n, 0, "git spawns for a message with no key line: %d" % fault.n)
+
 
 class RecordsPage(unittest.TestCase):
     """docs/records.md is excused only when it equals the generator's output for the head. Here the generator
