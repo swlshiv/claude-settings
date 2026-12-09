@@ -1,0 +1,24 @@
+# waiting-card-final: notes
+
+1. Base, from directed-1 (tab 1): one ruled sheet, a number gutter per question, the question at full width over its answers, facts strip, the left list on a wide window that becomes a top strip under 961 px, and the sticky Send bar with Undo (answer 7). Gain: today's frame stays. Loss: none. Pick: keep.
+2. Option block, from the owner's answer 2: it reads its own width and option count. Columns when each option gets 14rem (912 and 924 on the Mac), an aligned table of label, gain and loss when it does not (408 on the Mac), aligned rows on a phone, side-by-side picture cards at every width (377), and steps beside copyable commands for a task (915). Gain: everything lines up in every form. Loss: one sheet mixes columns and rows. Pick: keep.
+3. Tier bands, from directed-2 and informed-1 (tabs 2 and 4): a band row with shape, name and count chip. The tier word shows on the band only; the left list shows shape and count. Departs from: skills/waiting-page/page.html TIER names (Blocking, Upcoming, Whenever); the brief names Stops work, Due soon, Whenever. Owner grant: yes.
+4. Conflict, answers 1 and 5: directed-1's Compact clamped the first paragraph to two lines, hid the option's how line and three facts. "Not folded" wins: compact here is spacing and type size only, and nothing is hidden. Pick: keep.
+5. Conflict, answers 1 and 3: the background shows its first paragraph, then a plain Read all opens the rest in place (912, 921). Read all is the only fold on the sheet. Pick: keep.
+6. Commands never fold: directed-1 put each shell in a closed disclosure. Here both shells show open, Mac first, each with Copy (page.html cmdBlocks order). Pick: keep.
+7. Picture cards: the picture scales as a whole with its card, with View full size under it, not over it, so the phone keeps the whole picture. Pick: keep.
+8. Kept from today's page: None of these, Park, the note box, the ready line, the star and its reason on the recommended option only, no preselect, the Answered band ("Your sent answers, newest first.") after Send.
+9. Size: layout.py devices printed "unknown", so the Mac is drawn at shoot's default 1440 px and the phone at 390 px, light and dark.
+10. Deep links: #s=sheet, picked, none, bgopen, sent, empty, failed, comment, thread; add &t=light or &t=dark. The page reads the hash and never writes it.
+
+## Round 3 (owner, Dec 9 15:32-15:36 CST): thread, header, gaps
+
+Base: the owner's edited copy of the merged page. Only these three areas changed.
+
+11. Comment thread (owner 15:35, "this comments area needs to be done better"). One flat ruled list, as wide as the options: each message is a row with who and when in a left lane and the text beside it; the reply box is the last row of the same list. No bubble, no box inside a box, no right-aligned space. A card with no messages shows one line: "Comment or ask triage". Gain: the conversation and the reply read as one thread. Loss: none. Pick: keep.
+12. Thread place: under None of these and Park, then the ready line. Departs from: base `rowBlock` (thread above the options, note box beside the buttons). Gain: the question stays next to its answers, and the box that None of these needs sits right under it. Loss: a reply from triage sits below the options, so 912's sample reply now says "above". The other place, above the options, keeps reply-then-pick order. Pick: under.
+13. Long thread: more than 3 messages shows the last 2 and one row "Show N earlier messages" that opens the rest in place (#s=thread). Nothing is cut. Pick: keep.
+14. Comment only (owner 15:32): unchanged rule. A typed comment with no pick makes the card ready, and the send bar chip says "comment, awaiting reply" (#s=comment, readyOf and sendBar unchanged). 921 keeps "Waiting for triage to reply" as a plain row under its message. The old "your last answer" block (`it.last`, `it.reply`) is gone. Pick: keep.
+15. Header (owner, "I hate how this vertical space is taken up"). Line 1: number and title. Line 2: the stake (tier shape, then text in the tier colour, no filled pill), New reply, asked, minutes, about. Cut: the "stops N" count (the stake names what stops), the gutter tier shape (the band and bar show the tier), and "goes with No. N" (the group card shows the link). Same on every kind, Answered included. Gain: two lines instead of four. Loss: the stop count no longer shows as a number. Pick: keep.
+16. Gaps (owner 15:36, "only questions that are linked ought to look so tight"). Each unlinked question is its own card with its own edge and tier bar, 8 px of ground between cards. A group (377 and 919) is one card with one band and one bar, its members joined by a hairline. Whenever cards have an edge and no bar, as before. Pick: keep.
+17. Sizes: 1456, 768 and 390 px, light and dark (brief sizes; layout.py devices printed "unknown").
