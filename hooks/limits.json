@@ -393,13 +393,13 @@
     {
       "id": "session-start-body-cut-chars",
       "value": 400,
-      "unit": "chars",
+      "unit": "bytes",
       "imposer": "owner",
       "owner_picked": true,
       "source": "owner, 15:22 CST Dec 8 2026, typed in the consultant's chat, \"add it\", in answer to the consultant's offer to add the 400-character cap to hooks/limits.json; it followed his 14:51 CST question \"do they exist in the table of static numbers\" (words as relayed by the consultant, mail 21519b7355a5). His typed \"add it\" picked 400, the number hooks/session_start.sh already cuts at: at 11:5x CST Dec 9 2026 (minute not relayed) he typed \"approved\" in the consultant's chat, on the consultant's option that his \"add it\" picked 400 (words as relayed by the consultant).",
       "date": "2026-12-09",
       "source_kind": "owner-ruling",
-      "note": "Characters of the list part of the main-ref check text that hooks/session_start.sh prints at SessionStart (mr_body, `cut -c1-400`); the Remedy line is never cut. GNU cut (Git Bash, Linux) counts bytes here, not characters: 300 \"é\" through `cut -c1-400` print 400 bytes (reviewer run, 2026-12-08); macOS cut is unmeasured. The shell keeps its own literal, since it does not read this file; a test pins the two to each other. The value is the cut the shell held before the row, so no behaviour changes."
+      "note": "Size of the list part of the main-ref check text that hooks/session_start.sh prints at SessionStart (mr_body, `cut -c1-400`); the Remedy line is never cut. The owner's words say \"400-character\"; GNU cut (Git Bash, Linux) counts bytes here, so the unit is bytes (a cut can end inside a multi-byte character): 300 \"é\" through `cut -c1-400` print 400 bytes (reviewer run, 2026-12-08); macOS cut is unmeasured. The shell keeps its own literal, since it does not read this file; a test pins the literal of the one live cut line and the row to each other. The value is the cut the shell held before the row, so no behaviour changes."
     },
     {
       "id": "stale-install-run-seconds",

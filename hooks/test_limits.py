@@ -646,7 +646,8 @@ class OwnerRowsTest(ReaderCase):
 
 
 class SessionStartCutTest(unittest.TestCase):
-    """hooks/session_start.sh does not read hooks/limits.json, so its cut literal and the row are pinned to each other."""
+    """hooks/session_start.sh does not read hooks/limits.json, so the literal of its one live `cut -c1-N` on mr_body and the row are
+    pinned to each other. A later line that shortens mr_body another way (a substring, say) is outside this pin."""
 
     def test_the_shell_cut_literal_equals_its_row(self):
         with open(MAIN_LIMITS_JSON, encoding="utf-8") as handle:
@@ -654,8 +655,10 @@ class SessionStartCutTest(unittest.TestCase):
         self.assertIn("session-start-body-cut-chars", by_id,
                       "scope: hooks/limits.json has no session-start-body-cut-chars row, so the shell cut is not pinned to one")
         with open(os.path.join(HERE, "session_start.sh"), encoding="utf-8") as handle:
-            lines = [line for line in handle.read().splitlines() if 'mr_body=$(printf' in line and "cut -c1-" in line]
-        self.assertEqual(len(lines), 1, "scope: expected one `mr_body=$(printf ... cut -c1-N)` line in hooks/session_start.sh, found %d" % len(lines))
+            live = [line for line in handle.read().splitlines() if "cut -c1-" in line and not line.lstrip().startswith("#")]
+        lines = [line for line in live if 'mr_body=$(printf' in line]
+        self.assertEqual(len(live), 1, "scope: expected one live (not commented) `cut -c1-N` in hooks/session_start.sh, found %d" % len(live))
+        self.assertEqual(len(lines), 1, "scope: expected the one live cut to be the `mr_body=$(printf ... cut -c1-N)` line, found %d" % len(lines))
         literal = lines[0].split("cut -c1-")[1].split(")")[0]
         self.assertTrue(lines[0].count("cut -c1-") == 1 and lines[0].rstrip().endswith("cut -c1-%s)" % literal),
                         "the mr_body line holds a second cut or a statement after the cut, so its literal is not the effective one: %s"
