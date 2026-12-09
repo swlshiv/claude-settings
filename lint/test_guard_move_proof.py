@@ -337,6 +337,32 @@ while True:
         break
 """
 LOAD_BLOCK_PRINTED = LOAD_BLOCK.replace("        break\n    except", "        print('loading')\n        break\n    except", 1)
+# The page family's loader: guard.py imports guard_pages in the load block's try, as hooks/guard.py does.
+PAGES_LOADER = """\
+_HERE = "h"
+_load_deadline = 0
+while True:
+    try:
+        _loading = "guard_pages"
+        import guard_pages
+        break
+    except ImportError:
+        _loading = "guard_x"
+        guard_pages = None
+        break
+"""
+PAGES_MODULE = "def use_guard_home(here):\n    return here\n"
+PAGES_CALL = "        guard_pages.use_guard_home(_HERE)\n"  # the call the page family adds after its import
+
+
+def pages_repo(loader):
+    """One ref of the page family: guard.py holds `loader`, and guard_pages.py defines the function it calls."""
+    return tree(guard=loader, guard_pages=PAGES_MODULE)
+
+
+def in_try(*lines):
+    """PAGES_LOADER with `lines` as statements of its try block, after the import."""
+    return PAGES_LOADER.replace("        break\n    except ImportError:", "".join(lines) + "        break\n    except ImportError:", 1)
 
 
 class LoadBlock(Proof):
@@ -349,6 +375,9 @@ class LoadBlock(Proof):
     def test_a_non_import_edit_in_the_load_block_fails(self):
         self.assertFail({**self.CORE, **tree(guard=LOAD_BLOCK)}, {**self.CORE, **tree(guard=LOAD_BLOCK_PRINTED)},
                         lines=["lost: statement `while True:` (was guard.py:2)"])
+        # A call of the page family is a non-import edit too: --loader-call allows it, and without the flag it fails.
+        self.assertFail(pages_repo(PAGES_LOADER), pages_repo(in_try(PAGES_CALL)),
+                        lines=["lost: statement `while True:` (was guard.py:3)"])
 
 
 class HeadSyntax(Proof):
