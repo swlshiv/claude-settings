@@ -4302,6 +4302,9 @@ GUARD_MODULE_FAMILIES = {
     # the round rows and the step-up. Its mutants meet the role-model section, and the rule9 sections (floor step-up,
     # ceiling and owner-model-word), whose section files say FAMILY = "rule9".
     "hooks/guard_agent_spawn.py": ["role-model", "rule9"],
+    # hooks/guard_brief.py holds the brief rules moved out of guard.py: the brief-claim probe scan, the prior-work search check
+    # and the destructive-git scan of a brief. Its mutants meet the rule9 section, whose section file says FAMILY = "rule9".
+    "hooks/guard_brief.py": ["rule9"],
     # hooks/guard_load_brake.py holds the load-brake family moved out of guard.py. Its mutants meet the load-brake section.
     "hooks/guard_load_brake.py": ["load-brake"],
     # hooks/guard_scratchpad_owner.py holds the scratchpad-owner family moved out of guard.py. Its mutants meet that family's sections.
