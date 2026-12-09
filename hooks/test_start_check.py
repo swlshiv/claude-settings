@@ -1097,9 +1097,14 @@ class HarnessControls(unittest.TestCase):
 
 ROLE_PROMPT = "you are coordinator"  # the prompt a started session's start call and its first prompt both carry
 ROLE_WORD_HATS = (("you are coordinator", "coordinator"), ("you're the batch runner", "batch-runner"),
-                  ("your role is triage", "triage"))
+                  ("You are the coordinator.", "coordinator"), ("you're the batch runner now", "batch-runner"),
+                  ("you are triage for degen", "triage"),
+                  ("Read the handoff first.\nyou are the coordinator\nStart with the queue.", "coordinator"))
 ROLE_WORD_TALK = ("the coordinator is slow", "are you coordinator?", "if you are the coordinator", "you are a lane",
-                  "you are coordinators")
+                  "you are coordinators", "Act as a consultant and tell me the risks", "You are a triage nurse",
+                  "Be a coordinator? no, just fix the bug", "you are the coordinator of the study, right?",
+                  "you're the consultant here, so what do you think", "your role is to review", "your role is triage",
+                  "you are coordinator material", "Read the handoff first.\nyou are coordinator material\nStart with the queue.")
 
 
 def role_prompt_run(prompt):
@@ -1125,8 +1130,10 @@ def role_context(test, run, cause):
 
 class RoleWordPrompt(unittest.TestCase):
     """hooks/start_check.py on a UserPromptSubmit. A prompt in which the owner names this session's role prints one
-    additionalContext line that tells the session to run `lease take <hat>` (decision lease). A prompt that only talks about
-    a role prints nothing. A first prompt the model check blocks prints no role line: the block comes first."""
+    additionalContext line that tells the session to run `lease take <hat>` (decision lease). The naming is a whole line of
+    the prompt: "you are" or "you're", an optional "the", the hat, an optional "now" and "for <name>", then optional . or !.
+    A prompt that only talks about a role prints nothing. A first prompt the model check blocks prints no role line: the
+    block comes first."""
 
     def test_a_sentence_that_names_this_sessions_role_prints_one_take_line(self):
         for prompt, hat in ROLE_WORD_HATS:
@@ -1136,7 +1143,7 @@ class RoleWordPrompt(unittest.TestCase):
                               "the role line for %r does not tell the session to run `lease take %s`: %r" % (prompt, hat, text))
 
     def test_a_prompt_that_only_talks_about_a_role_prints_nothing(self):
-        # Scope: a role sentence prints the line, so a hook that never runs cannot pass as silent.
+        # Scope: a role line prints the line, so a hook that never runs cannot pass as silent.
         role_context(self, role_prompt_run("you are coordinator"), "scope: a role sentence prints the line")
         for prompt in ROLE_WORD_TALK:
             with self.subTest(prompt=prompt):
