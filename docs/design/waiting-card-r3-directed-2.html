@@ -1,0 +1,476 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Question card, one glance</title>
+<style>
+/* Tokens: the merged mockup's own (waiting-card-final at commit 7553e9e2e3, from skills/waiting-page/page.html :root).
+   No font link: the file opens with no network, so the stacks fall back to the system face. */
+:root {
+  --surface: #ffffff; --ink: #161b22; --muted: #565f6b; --faint: #5b6470; --line: #d9dee5; --chip: #eef1f4;
+  --holds: #b3261e; --on-holds: #ffffff; --due: #8a5300; --due-soft: #fbefd9; --calm: #56606e;
+  --good: #1d7445; --good-soft: #e0f2e7; --gold-soft: #fbf3d6; --gold-ink: #6b5000;
+  --ground: #f3f4f6; --hdr: #4b5a6b; --on-hdr: #ffffff;
+  --acc: #4b5a6b; --on-acc: #ffffff; --acc-soft: #eceff3;
+  --body: "Atkinson Hyperlegible Next", "Atkinson Hyperlegible", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --r: 10px;
+  --banner-bg: #fff1b8; --banner-ink: #3d3000;
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --surface: #191e26; --ink: #e8ecf1; --muted: #a3adba; --faint: #8b95a2; --line: #2c3440; --chip: #222a35;
+  --holds: #ff8b7f; --on-holds: #11151b; --due: #f2b55c; --due-soft: #35270f; --calm: #a3adba;
+  --good: #6fcf98; --good-soft: #15301f; --gold-soft: #2f2a14; --gold-ink: #ecd37a;
+  --ground: #11151b; --hdr: #2b3440; --on-hdr: #ffffff;
+  --acc: #9fb0c2; --on-acc: #11151b; --acc-soft: #222a35; color-scheme: dark;
+  --banner-bg: #3a3110; --banner-ink: #f5e7a8; } }
+:root[data-theme="dark"] {
+  --surface: #191e26; --ink: #e8ecf1; --muted: #a3adba; --faint: #8b95a2; --line: #2c3440; --chip: #222a35;
+  --holds: #ff8b7f; --on-holds: #11151b; --due: #f2b55c; --due-soft: #35270f; --calm: #a3adba;
+  --good: #6fcf98; --good-soft: #15301f; --gold-soft: #2f2a14; --gold-ink: #ecd37a;
+  --ground: #11151b; --hdr: #2b3440; --on-hdr: #ffffff;
+  --acc: #9fb0c2; --on-acc: #11151b; --acc-soft: #222a35; color-scheme: dark;
+  --banner-bg: #3a3110; --banner-ink: #f5e7a8; }
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { background: var(--ground); }
+body { margin: 0; min-height: 100svh; display: flex; flex-direction: column; background: var(--ground); color: var(--ink); font: 15px/1.5 var(--body); }
+button, input, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+h2, h3 { margin: 0; text-wrap: balance; }
+p, ol, ul, dl, dd { margin: 0; padding: 0; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ---------- Mockup frame only: Sample banner, designer line, option switches ---------- */
+.banner { background: var(--banner-bg); color: var(--banner-ink); padding: 3px 16px; font-weight: 700; text-align: center; font-size: 13px; }
+.frame { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 4px 16px; font-size: 12.5px; color: var(--muted); border-bottom: 1px solid var(--line); }
+.frame .kind { flex: 1 1 20rem; min-width: 0; }
+.frame .kind b { color: var(--ink); }
+.sw { display: inline-flex; align-items: center; gap: 4px; }
+.sw button { min-height: 24px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); font-size: 12px; cursor: pointer; color: var(--muted); }
+.sw button[aria-pressed="true"] { color: var(--ink); border-color: var(--acc); font-weight: 700; }
+@media (pointer: coarse) { .sw button { min-height: 36px; } }
+/* Dashed "Today:" / "New:" tags. They sit on a part's top edge and take no layout height. */
+.tag { position: absolute; z-index: 3; top: -9px; right: 10px; padding: 0 6px; border: 1px dashed var(--faint); border-radius: 5px; background: var(--surface); color: var(--muted); font-size: 11px; line-height: 16px; white-space: nowrap; pointer-events: none; }
+.tag.new { border-color: var(--acc); color: var(--ink); }
+.notags .tag { display: none; }
+
+/* ---------- Page frame: the rail hint on a wide window, the sheet beside it ---------- */
+.app { container: app / inline-size; flex: 1; }
+.main { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); padding: var(--space-3) var(--space-4); align-items: start; }
+@container app (min-width: 961px) { .main { grid-template-columns: 208px minmax(0, 1fr); } .norail .main { grid-template-columns: minmax(0, 1fr); } }
+.rail { display: none; }
+@container app (min-width: 961px) { .rail { display: grid; } .norail .rail { display: none; } }
+.rail { position: sticky; top: var(--space-3); gap: var(--space-3); align-content: start; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: var(--space-3); font-size: 13.5px; }
+.rail .prog { font-weight: 700; }
+.rail ul { list-style: none; display: grid; gap: 2px; }
+.rail .tier { display: flex; align-items: center; gap: 8px; font-weight: 700; padding-top: var(--space-2); border-top: 1px solid var(--line); }
+.rail li a { display: grid; grid-template-columns: 2.6rem minmax(0, 1fr); gap: 6px; align-items: baseline; padding: 3px 6px; border-radius: 6px; color: var(--ink); text-decoration: none; }
+.rail li a b { font: 600 12.5px var(--mono); color: var(--acc); }
+.rail li a span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rail li a[aria-current="true"] { background: var(--acc-soft); box-shadow: inset 0 0 0 1px var(--acc); }
+.g { display: inline-block; flex: none; width: 11px; height: 11px; }
+.g.holds { background: var(--holds); border-radius: 2px; }
+.g.due { width: 0; height: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-bottom: 11px solid var(--due); }
+.g.calm { border: 2px solid var(--calm); border-radius: 50%; }
+
+.sheet { display: grid; gap: var(--space-2); min-width: 0; }
+/* Hints of the cards before and after: real cards, cut by a fade. */
+.stub { position: relative; background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--holds); border-radius: var(--r); padding: var(--space-2) var(--space-4); overflow: hidden; color: var(--muted); font-size: 13.5px; }
+.stub.prev { border-top-left-radius: 0; border-top-right-radius: 0; border-top-style: dashed; -webkit-mask-image: linear-gradient(to bottom, transparent, #000 70%); mask-image: linear-gradient(to bottom, transparent, #000 70%); }
+.stub.next { height: 64px; -webkit-mask-image: linear-gradient(to bottom, #000 40%, transparent); mask-image: linear-gradient(to bottom, #000 40%, transparent); }
+.stub .row { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.stub .row b { color: var(--ink); font-size: 16px; }
+.stub .row .num { font: 600 14px var(--mono); color: var(--acc); }
+.stub .stk { color: var(--holds); font-weight: 600; }
+
+/* ---------- The card ---------- */
+.card { position: relative; container: card / inline-size; background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--holds); border-radius: var(--r); min-width: 0; scroll-margin-top: var(--space-3); }
+
+/* Header: one line when the width allows. Number, title, then what it stops, then when. */
+.hd { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; padding: var(--space-3) var(--space-4) var(--space-2); border-bottom: 1px solid var(--line); }
+.hd .num { font: 600 15px/1.3 var(--mono); color: var(--acc); margin-inline-end: 10px; }
+.hd h2 { font: 700 20px/1.25 var(--body); min-width: 0; }
+.stake { display: inline-flex; align-items: baseline; gap: 6px; color: var(--holds); font-weight: 600; font-size: 14px; min-width: 0; }
+.stake .g { align-self: center; }
+.when { display: inline-flex; align-items: center; gap: 10px; margin-inline-start: auto; font-size: 13.5px; color: var(--muted); white-space: nowrap; }
+.newrep { background: var(--acc); color: var(--on-acc); border-radius: 999px; padding: 0 8px; font-weight: 700; font-size: 12.5px; }
+
+/* Panes: why, choose, talk. Narrow: one column. Medium: why and choose left, talk right. Wide: three side by side. */
+.panes { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "why" "choose" "talk"; }
+.pane { position: relative; display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-3) var(--space-4) var(--space-4); min-width: 0; }
+.pane + .pane { border-top: 1px solid var(--line); }
+.why { grid-area: why; } .choose { grid-area: choose; } .talk { grid-area: talk; }
+.ph { display: flex; align-items: center; gap: 8px; min-height: 24px; font-size: 13.5px; font-weight: 700; color: var(--muted); }
+@container card (min-width: 44rem) {
+  .panes { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); grid-template-areas: "why talk" "choose talk"; }
+  .talk { border-top: 0 !important; border-left: 1px solid var(--line); }
+  .choose { border-top: 1px solid var(--line); }
+}
+@container card (min-width: 66rem) {
+  .three .panes { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.15fr) minmax(0, 0.9fr); grid-template-areas: "why choose talk"; }
+  .three .choose { border-top: 0; border-left: 1px solid var(--line); }
+}
+
+/* Why: the whole background, then four facts. */
+.bg { display: grid; gap: var(--space-2); font-size: 14.5px; line-height: 1.5; max-width: 68ch; }
+.bg p { overflow-wrap: anywhere; }
+.linkbtn { justify-self: start; align-self: flex-start; background: none; border: 0; padding: 0; min-height: 28px; color: var(--acc); font-weight: 700; font-size: 14px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+@media (pointer: coarse) { .linkbtn { min-height: 44px; } }
+.bg .more { display: contents; }
+.bg .readall { display: none; }
+@container card (max-width: 43.99rem) { .bg:not(.open) .more { display: none; } .bg:not(.open) .readall { display: block; } }
+.foldbg .bg:not(.open) .more { display: none; }
+.foldbg .bg:not(.open) .readall { display: block; }
+.facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 3px 10px; padding-top: var(--space-3); border-top: 1px dashed var(--line); font-size: 13.5px; }
+.facts dt { color: var(--muted); }
+.facts dd { overflow-wrap: anywhere; }
+
+/* Choose: the options read their own width. Narrow: key, then label, how, gain, loss under it.
+   Wide (two-pane layout): label | gain | loss, the same columns on every row. */
+.opts { container: opts / inline-size; display: grid; gap: var(--space-2); }
+.og { display: grid; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+.oc { position: relative; display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 2px 10px; padding: 10px 12px; cursor: pointer; }
+.oc + .oc { border-top: 1px solid var(--line); }
+.oc input { position: absolute; opacity: 0; pointer-events: none; }
+.oc:has(input:focus-visible) { outline: 2px solid var(--acc); outline-offset: -3px; }
+.oc:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surface)); }
+.key { grid-row: 1 / span 4; display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; border: 1.5px solid var(--line); font: 600 13px/1 var(--mono); color: var(--muted); }
+.lab { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; font-weight: 700; line-height: 1.3; padding-top: 3px; }
+.how { font-size: 13.5px; color: var(--muted); }
+.gl { display: grid; grid-template-columns: 14px minmax(0, 1fr); font-size: 14px; line-height: 1.4; }
+.gl .s { font: 700 14px/1.4 var(--mono); }
+.gl.gain .s { color: var(--good); }
+.gl.lose .s { color: var(--holds); }
+.rec { display: inline-flex; align-items: center; gap: 4px; padding: 0 8px 0 6px; border-radius: 999px; background: var(--gold-soft); color: var(--gold-ink); font-size: 12.5px; font-weight: 700; }
+.why-rec { grid-column: 2; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px; margin-top: 4px; padding: 3px 8px; border-radius: 7px; background: var(--gold-soft); font-size: 13.5px; }
+.why-rec svg { color: var(--gold-ink); margin-top: 3px; }
+.oc.sel { background: var(--acc-soft); }
+.oc.sel::after { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 0 2px var(--acc); pointer-events: none; }
+.oc.sel .key { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
+@media (forced-colors: active) { .oc.sel { outline: 3px solid Highlight; outline-offset: -3px; } }
+@container opts (min-width: 38rem) {
+  .oc { grid-template-columns: 26px minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr); column-gap: 16px; }
+  .key { grid-row: 1 / span 2; }
+  .lab { grid-column: 2; } .how { grid-column: 2; grid-row: 2; }
+  .gl.gain { grid-column: 3; grid-row: 1 / span 2; padding-top: 3px; }
+  .gl.lose { grid-column: 4; grid-row: 1 / span 2; padding-top: 3px; }
+  .why-rec { grid-column: 2 / 5; }
+  .colhead { display: grid !important; }
+}
+.colhead { display: none; grid-template-columns: 26px minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr); column-gap: 16px; padding: 0 13px; font-size: 12.5px; color: var(--muted); }
+.colhead span:first-child { grid-column: 3; }
+
+.foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 0 12px; border-radius: 8px; border: 1.5px solid var(--line); background: var(--surface); font-weight: 600; font-size: 14px; cursor: pointer; }
+.btn.dash { border-style: dashed; border-color: var(--faint); }
+.btn[aria-pressed="true"] { border-style: solid; border-color: var(--acc); background: var(--acc-soft); box-shadow: inset 0 0 0 1px var(--acc); }
+.btn.primary { background: var(--acc); color: var(--on-acc); border-color: var(--acc); min-height: 44px; padding: 0 22px; font-weight: 700; }
+.btn.primary[aria-disabled="true"] { background: var(--chip); color: var(--muted); border-color: var(--line); cursor: not-allowed; }
+@media (pointer: coarse) { .btn, .linkbtn { min-height: 44px; } }
+.ready { font-size: 13.5px; color: var(--muted); }
+.ready.on { color: var(--ink); font-weight: 600; }
+
+/* Talk: a comments board. A spine joins the marks; the composer is the last entry and grows to fill the column. */
+.turn { margin-inline-start: auto; border-radius: 999px; padding: 0 9px; font-size: 12.5px; font-weight: 700; }
+.turn.you { background: var(--acc); color: var(--on-acc); }
+.turn.ai { background: var(--due-soft); color: var(--due); box-shadow: inset 0 0 0 1px var(--due); }
+.thread { position: relative; list-style: none; display: grid; gap: var(--space-3); }
+.thread::before { content: ""; position: absolute; left: 11px; top: 12px; bottom: 0; width: 2px; background: var(--line); }
+.msg { position: relative; display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 0 10px; }
+.mk { position: relative; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; font-size: 12px; font-weight: 800; background: var(--chip); color: var(--ink); box-shadow: 0 0 0 3px var(--surface); }
+.msg.triage .mk { background: var(--acc); color: var(--on-acc); }
+.msg .who { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; font-size: 13px; color: var(--muted); line-height: 24px; }
+.msg .who b { color: var(--ink); font-size: 13.5px; }
+.msg .tx { grid-column: 2; font-size: 14.5px; overflow-wrap: anywhere; }
+.msg.unread .who b::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: var(--acc); vertical-align: 1px; }
+.msg.wait .tx { color: var(--due); font-weight: 600; font-size: 13.5px; }
+.msg.wait .mk { background: var(--due-soft); color: var(--due); }
+/* The latest exchange always shows. Wide: the last 4 messages; narrow: the last 2. Older ones open in place. */
+.earlier { display: none; }
+.talk:not(.all) .msg.old { display: none; }
+.talk:not(.all) .earlier.wide:not([hidden]) { display: block; }
+@container card (max-width: 43.99rem) { .talk:not(.all) .msg.early { display: none; } .talk:not(.all) .earlier.wide:not([hidden]) { display: none; } .talk:not(.all) .earlier.narrow:not([hidden]) { display: block; } }
+.composer { position: relative; flex: 1; display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 0 10px; align-content: stretch; }
+.composer .box { display: flex; flex-direction: column; min-height: 76px; border: 1.5px solid var(--line); border-radius: 8px; background: var(--surface); }
+.composer .box:focus-within { border-color: var(--acc); box-shadow: 0 0 0 1px var(--acc); }
+.composer textarea { flex: 1; width: 100%; min-height: 52px; resize: none; padding: 8px 10px; border: 0; background: transparent; font-size: 14.5px; }
+.composer textarea:focus-visible { outline: 0; }
+.composer .hint { padding: 0 10px 6px; font-size: 12.5px; color: var(--muted); }
+.composer.need .box { border-color: var(--holds); box-shadow: inset 4px 0 0 var(--holds); }
+.composer.need .hint { color: var(--holds); font-weight: 700; }
+.emptyline { font-size: 14px; color: var(--muted); }
+
+/* Send bar: the page's own, sticky to the window bottom. */
+.sendbar { position: sticky; bottom: 0; z-index: 4; background: var(--surface); border-top: 1px solid var(--line); box-shadow: 0 -4px 12px color-mix(in srgb, var(--ink) 10%, transparent); }
+.sendbar .in { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 8px 16px; }
+.sendbar .sum { flex: 1 1 14rem; min-width: 0; font-size: 14.5px; }
+.sendbar .sum .chip { font: 600 12.5px var(--mono); padding: 1px 8px; border-radius: 6px; background: var(--acc-soft); border: 1px solid var(--line); margin-right: 6px; }
+
+@container card (max-width: 43.99rem) { .hd, .pane { padding-inline: var(--space-3); } .when { margin-inline-start: 0; } }
+@media (prefers-reduced-motion: no-preference) { .oc, .btn { transition: background-color .12s ease; } }
+</style>
+</head>
+<body>
+<div class="banner" role="note">Sample: no item, number, name, time or figure on this page is real.</div>
+<div class="frame">
+  <p class="kind"><b>Designer kind: directed.</b> Direction: one glance. The card, its choices and the latest exchange fit in one 1456 x 900 window, with no scroll; width is spent, not height.</p>
+  <span class="sw" role="group" aria-label="Layout"><span>Layout</span><button type="button" data-sw="lay" data-v="three">Three panes</button><button type="button" data-sw="lay" data-v="two">Two panes</button></span>
+  <span class="sw" role="group" aria-label="Background"><span>Background</span><button type="button" data-sw="bg" data-v="all">Whole</button><button type="button" data-sw="bg" data-v="fold">First paragraph</button></span>
+  <span class="sw" role="group" aria-label="Rail"><span>Rail</span><button type="button" data-sw="rail" data-v="on">Shown</button><button type="button" data-sw="rail" data-v="off">Hidden</button></span>
+  <span class="sw" role="group" aria-label="Tags"><span>Tags</span><button type="button" data-sw="tags" data-v="on">Shown</button><button type="button" data-sw="tags" data-v="off">Hidden</button></span>
+</div>
+
+<div class="app" id="app">
+ <div class="main">
+  <nav class="rail" aria-label="Questions">
+    <p class="prog">0 of 9 answered</p>
+    <div class="tier"><i class="g holds"></i>Stops work</div>
+    <ul>
+      <li><a href="#card917"><b>917</b><span>Windows suite nightly</span></a></li>
+      <li><a href="#card912" aria-current="true"><b>912</b><span>Merge queue shape</span></a></li>
+      <li><a href="#card921"><b>921</b><span>Lease self-renew</span></a></li>
+    </ul>
+    <div class="tier"><i class="g due"></i>Due soon</div>
+    <ul>
+      <li><a href="#"><b>915</b><span>Sign gh in again</span></a></li>
+      <li><a href="#"><b>924</b><span>CI minutes cap</span></a></li>
+      <li><a href="#"><b>408</b><span>Checks per push</span></a></li>
+    </ul>
+    <div class="tier"><i class="g calm"></i>Whenever</div>
+    <ul>
+      <li><a href="#"><b>377</b><span>Queue row look</span></a></li>
+      <li><a href="#"><b>919</b><span>Number font</span></a></li>
+      <li><a href="#"><b>923</b><span>Old notes file</span></a></li>
+    </ul>
+  </nav>
+
+  <main class="sheet">
+    <div class="stub prev" aria-hidden="true">
+      <div class="row"><span>917 asks: Run the full suite on Windows nightly?</span><span>Not ready: pick an option, press None of these, or write a reply.</span></div>
+    </div>
+
+    <article class="card three" id="card912" aria-labelledby="t912">
+      <header class="hd">
+        <span class="tag new">New: header on one line</span>
+        <h2 id="t912"><span class="num">912</span>Merge lane PRs through a queue, or one at a time?</h2>
+        <span class="stake"><i class="g holds" aria-hidden="true"></i><span>Lanes ci-fix and page-rank, and PR #4440, wait on this.</span></span>
+        <span class="when"><span id="newrep" class="newrep">New reply</span><span>asked 1 day ago</span></span>
+      </header>
+
+      <div class="panes">
+        <section class="pane why" aria-label="Background">
+          <span class="tag new">New: whole background, no fold</span>
+          <div class="bg" id="bg912">
+            <p>The merge tool merges each PR on its own green run. Two lanes raced on Dec 5: both were green on their own heads, both merged within a minute, and together they turned main red for 40 minutes.</p>
+            <div class="more">
+              <p>A queue proves a batch together: one CI run for each batch, so a race cannot happen. The cost is the wait. A PR waits for its batch to fill, or for a 20-minute timer.</p>
+              <p>A lock is the cheaper fix. The merge tool writes one lock file on origin before it merges and deletes it after. A second merge waits for the lock, then checks again on the new main. A crashed session leaves the lock until it expires after 10 minutes.</p>
+              <p>In the last 30 days, 6 of 212 merges landed within two minutes of another. One of those six turned main red.</p>
+            </div>
+            <button class="linkbtn readall" type="button" data-act="readall" aria-controls="bg912">Read all, 3 more paragraphs</button>
+          </div>
+          <dl class="facts">
+            <dt>Waiting</dt><dd>Lanes ci-fix and page-rank; the batch runner merges next</dd>
+            <dt>Changes</dt><dd>Merges go through a queue or a lock</dd>
+            <dt>Answer goes to</dt><dd>Step merge-queue</dd>
+            <dt>Listed first</dt><dd>It stops three pieces of work</dd>
+          </dl>
+        </section>
+
+        <section class="pane choose" aria-labelledby="ch912">
+          <span class="tag">Today: options with gain and loss</span>
+          <div class="ph" id="ch912">Pick one. Nothing is picked for you.</div>
+          <div class="opts">
+            <div class="colhead" aria-hidden="true"><span>Gain</span><span>Loss</span></div>
+            <div class="og" role="radiogroup" aria-labelledby="t912" id="choices912">
+              <label class="oc" data-k="a">
+                <input type="radio" name="o912" value="a">
+                <span class="key" aria-hidden="true">A</span>
+                <span class="lab">Queue every lane PR into one run</span>
+                <span class="how">The merge tool adds each PR to a queue; one run proves the batch.</span>
+                <span class="gl gain"><span class="s" aria-hidden="true">+</span><span><span class="sr">Gain: </span>Main never goes red from a race.</span></span>
+                <span class="gl lose"><span class="s" aria-hidden="true">&minus;</span><span><span class="sr">Loss: </span>Each merge waits up to 20 minutes for its batch.</span></span>
+              </label>
+              <label class="oc" data-k="b">
+                <input type="radio" name="o912" value="b">
+                <span class="key" aria-hidden="true">B</span>
+                <span class="lab">Keep merging each PR alone</span>
+                <span class="how">No change.</span>
+                <span class="gl gain"><span class="s" aria-hidden="true">+</span><span><span class="sr">Gain: </span>The fastest single merge.</span></span>
+                <span class="gl lose"><span class="s" aria-hidden="true">&minus;</span><span><span class="sr">Loss: </span>Two lanes can still race and turn main red.</span></span>
+              </label>
+              <label class="oc" data-k="c">
+                <input type="radio" name="o912" value="c">
+                <span class="key" aria-hidden="true">C</span>
+                <span class="lab">Merge alone, with a lock <span class="rec"><svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M10 4c.7 4.6 2.9 6.8 7.5 7.5-4.6.7-6.8 2.9-7.5 7.5-.7-4.6-2.9-6.8-7.5-7.5C7.1 10.8 9.3 8.6 10 4z"/><path d="M19 2.5c.3 1.8 1 2.5 2.8 2.8-1.8.3-2.5 1-2.8 2.8-.3-1.8-1-2.5-2.8-2.8 1.8-.3 2.5-1 2.8-2.8z"/></svg>Recommended</span></span>
+                <span class="how">One merge at a time holds a lock file on origin.</span>
+                <span class="gl gain"><span class="s" aria-hidden="true">+</span><span><span class="sr">Gain: </span>No race and no batch wait.</span></span>
+                <span class="gl lose"><span class="s" aria-hidden="true">&minus;</span><span><span class="sr">Loss: </span>A crashed session holds the lock until it expires.</span></span>
+                <span class="why-rec"><svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M10 4c.7 4.6 2.9 6.8 7.5 7.5-4.6.7-6.8 2.9-7.5 7.5-.7-4.6-2.9-6.8-7.5-7.5C7.1 10.8 9.3 8.6 10 4z"/></svg><span><span class="sr">Why it is recommended: </span>It ends the race without the batch wait.</span></span>
+              </label>
+            </div>
+          </div>
+          <div class="foot">
+            <button class="btn dash" type="button" data-act="none" aria-pressed="false">None of these</button>
+            <button class="btn dash" type="button" data-act="park" aria-pressed="false">Park</button>
+          </div>
+          <p class="ready" id="ready912" aria-live="polite"></p>
+        </section>
+
+        <section class="pane talk" aria-labelledby="tk912" id="talk912">
+          <span class="tag new">New: comment board with whose turn</span>
+          <div class="ph"><span id="tk912">With triage</span><span class="turn" id="turn912"></span></div>
+          <button class="linkbtn earlier wide" type="button" data-act="earlier" id="earlierW"></button>
+          <button class="linkbtn earlier narrow" type="button" data-act="earlier" id="earlierN"></button>
+          <ol class="thread" id="thread912">
+            <li class="msg you"><span class="mk" aria-hidden="true">Y</span><span class="who"><b>You</b><span>Dec 6, 9:12 AM</span></span><p class="tx">None of these. Can we avoid the cost of a queue run on every merge?</p></li>
+            <li class="msg triage"><span class="mk" aria-hidden="true">T</span><span class="who"><b>Triage</b><span>Dec 7, 2:40 AM</span></span><p class="tx">Yes. Merge alone, with a lock needs no queue run. It adds one lock file on origin, which expires after 10 minutes.</p></li>
+            <li class="msg you"><span class="mk" aria-hidden="true">Y</span><span class="who"><b>You</b><span>Dec 8, 8:05 AM</span></span><p class="tx">Does the lock also cover PR #4440, or only lane PRs?</p></li>
+            <li class="msg triage" id="lastTriage"><span class="mk" aria-hidden="true">T</span><span class="who"><b>Triage</b><span>Dec 9, 1:15 AM</span></span><p class="tx">It covers every PR the merge tool touches, including #4440. Pick an option below when you are ready.</p></li>
+          </ol>
+          <p class="emptyline" id="empty912" hidden>No messages yet. Ask triage anything about this question.</p>
+          <div class="composer" id="comp912">
+            <span class="mk" aria-hidden="true" style="background:var(--chip)">Y</span>
+            <div class="box">
+              <label class="sr" for="reply912">Your reply to triage</label>
+              <textarea id="reply912" placeholder="Reply to triage"></textarea>
+              <p class="hint" id="hint912">A reply with no pick asks triage, and triage answers next.</p>
+            </div>
+          </div>
+        </section>
+      </div>
+    </article>
+
+    <div class="stub next" id="card921" aria-hidden="true">
+      <div class="row"><span class="num">921</span><b>Let triage renew its own lease?</b><span class="stk">Lane lease-fix waits on this.</span><span>asked 1 hour ago</span></div>
+      <p>The triage lease ends after 12 hours. Last night it ended at 2 AM, and no session wrote the page until 9 AM.</p>
+    </div>
+  </main>
+ </div>
+</div>
+
+<div class="sendbar">
+  <div class="in">
+    <span class="tag">Today: send bar</span>
+    <p class="sum" id="sum" aria-live="polite"></p>
+    <button class="btn primary" type="button" id="send">Send</button>
+  </div>
+</div>
+
+<script>
+/* States by deep link: #s=card|picked|none|comment|waiting|park|fresh, plus t=light|dark,
+   lay=three|two, bg=all|fold, rail=on|off, tags=on|off. The page reads the hash and never writes it. */
+const PRESET = {
+  card: {},
+  picked: { pick: "c" },
+  none: { none: true },
+  comment: { text: "Can the lock expire after 5 minutes instead of 10?" },
+  waiting: { sentText: "Can the lock expire after 5 minutes instead of 10?" },
+  park: { park: true },
+  fresh: { fresh: true },
+};
+const S = { pick: null, none: false, park: false, text: "", sentText: "", fresh: false, lay: "three", bg: "all", rail: "on", tags: "on" };
+const $ = (id) => document.getElementById(id);
+const card = $("card912");
+
+function load() {
+  const q = new URLSearchParams(location.hash.slice(1));
+  const p = PRESET[q.get("s")] || PRESET.card;
+  Object.assign(S, { pick: null, none: false, park: false, text: "", sentText: "", fresh: false }, p);
+  S.lay = q.get("lay") === "two" ? "two" : "three";
+  S.bg = q.get("bg") === "fold" ? "fold" : "all";
+  S.rail = q.get("rail") === "off" ? "off" : "on";
+  S.tags = q.get("tags") === "off" ? "off" : "on";
+  const t = q.get("t");
+  if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t);
+  else document.documentElement.removeAttribute("data-theme");
+  $("reply912").value = S.text;
+  $("bg912").classList.remove("open");
+  $("talk912").classList.remove("all");
+  draw();
+}
+
+function draw() {
+  card.classList.toggle("three", S.lay === "three");
+  card.classList.toggle("foldbg", S.bg === "fold");
+  $("app").classList.toggle("norail", S.rail === "off");
+  document.body.classList.toggle("notags", S.tags === "off");
+  document.querySelectorAll("[data-sw]").forEach((b) => b.setAttribute("aria-pressed", String(S[b.dataset.sw] === b.dataset.v)));
+
+  document.querySelectorAll("#choices912 .oc").forEach((oc) => {
+    const on = S.pick === oc.dataset.k;
+    oc.classList.toggle("sel", on);
+    oc.querySelector("input").checked = on;
+  });
+  card.querySelector('[data-act="none"]').setAttribute("aria-pressed", String(S.none));
+  card.querySelector('[data-act="park"]').setAttribute("aria-pressed", String(S.park));
+
+  /* Thread: the sent comment and the wait row appear only after a Send of a comment. */
+  document.querySelectorAll("#thread912 .added").forEach((n) => n.remove());
+  const th = $("thread912");
+  th.hidden = S.fresh;
+  $("empty912").hidden = !S.fresh;
+  $("lastTriage").classList.toggle("unread", !S.sentText && !S.fresh);
+  $("newrep").hidden = !!S.sentText || S.fresh;
+  if (S.sentText) {
+    th.insertAdjacentHTML("beforeend", `<li class="msg you added"><span class="mk" aria-hidden="true">Y</span><span class="who"><b>You</b><span>Dec 9, 4:02 PM</span></span><p class="tx">${S.sentText}</p></li>
+      <li class="msg wait added"><span class="mk" aria-hidden="true">T</span><p class="tx" style="grid-column:2">Triage answers here next. The question stays open, and you can still pick.</p></li>`);
+  }
+  const msgs = [...th.querySelectorAll(".msg:not(.wait)")];
+  msgs.forEach((m, i) => { m.classList.toggle("early", i < msgs.length - 2); m.classList.toggle("old", i < msgs.length - 4); });
+  const nW = Math.max(0, msgs.length - 4), nN = Math.max(0, msgs.length - 2);
+  const showN = (n) => `Show ${n} earlier message${n === 1 ? "" : "s"}`;
+  $("earlierW").hidden = !nW; $("earlierW").textContent = showN(nW);
+  $("earlierN").hidden = !nN; $("earlierN").textContent = showN(nN);
+  const text = $("reply912").value.trim();
+  const turn = $("turn912");
+  const aiTurn = !!S.sentText;
+  turn.className = "turn " + (aiTurn ? "ai" : "you");
+  turn.textContent = aiTurn ? "Triage's turn" : S.fresh ? "" : "Your turn";
+  turn.hidden = S.fresh && !aiTurn;
+
+  const comp = $("comp912");
+  const needNote = S.none && !text;
+  comp.classList.toggle("need", needNote);
+  $("hint912").textContent = S.none ? "Say what you want instead. It goes with None of these."
+    : S.park ? "A note on when to bring it back, if you like."
+    : S.pick ? "A reply goes with your pick."
+    : "A reply with no pick asks triage, and triage answers next.";
+
+  const ready = $("ready912");
+  let msg = "Not ready: pick an option, press None of these, or write a reply.", on = false, sum = "";
+  if (S.pick) { const l = card.querySelector(`.oc[data-k="${S.pick}"] .lab`).firstChild.textContent.trim(); msg = "Ready: " + l + "."; on = true; sum = `<span class="chip">912</span>${l}`; }
+  else if (S.park) { msg = "Ready: park it for later."; on = true; sum = `<span class="chip">912</span>Park`; }
+  else if (S.none && text) { msg = "Ready: None of these, with your note."; on = true; sum = `<span class="chip">912</span>None of these, with a note`; }
+  else if (S.none) { msg = "Not ready: write what you want instead."; }
+  else if (text) { msg = "Ready: your reply. Triage answers next; the question stays open."; on = true; sum = `<span class="chip">912</span>A reply to triage`; }
+  ready.textContent = msg; ready.classList.toggle("on", on);
+  $("sum").innerHTML = on ? sum : S.sentText ? "Sent. Triage answers your reply on the card." : "Nothing to send yet.";
+  const send = $("send");
+  send.setAttribute("aria-disabled", String(!on));
+  send.title = on ? "" : "Pick an option, press None of these or Park, or write a reply first.";
+}
+
+document.addEventListener("click", (e) => {
+  const sw = e.target.closest("[data-sw]");
+  if (sw) { S[sw.dataset.sw] = sw.dataset.v; draw(); return; }
+  const a = e.target.closest("[data-act]");
+  if (!a) return;
+  const act = a.dataset.act;
+  if (act === "none") { S.none = !S.none; if (S.none) { S.pick = null; S.park = false; $("reply912").focus(); } }
+  if (act === "park") { S.park = !S.park; if (S.park) { S.pick = null; S.none = false; } }
+  if (act === "readall") { $("bg912").classList.add("open"); }
+  if (act === "earlier") { $("talk912").classList.add("all"); }
+  draw();
+});
+document.querySelectorAll("#choices912 input").forEach((i) => i.addEventListener("change", () => { S.pick = i.value; S.none = false; S.park = false; draw(); }));
+$("reply912").addEventListener("input", draw);
+window.addEventListener("hashchange", load);
+load();
+</script>
+</body>
+</html>

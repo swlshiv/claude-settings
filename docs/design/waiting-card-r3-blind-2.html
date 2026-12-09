@@ -1,0 +1,726 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Question cards, blind 2</title>
+<style>
+/* Tokens. House step: 4 px. Radius: 8 px. Colours by role, a light and a dark set. */
+:root {
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px; --space-6: 24px; --space-8: 32px;
+  --radius: 8px;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --fs-xs: 0.75rem; --fs-sm: 0.8125rem; --fs-md: 0.9375rem; --fs-lg: 1.0625rem; --fs-xl: 1.25rem;
+
+  --page: #eef1f5;
+  --surface: #ffffff;
+  --surface-2: #e6eaf0;
+  --surface-3: #d9dfe7;
+  --line: #cdd4de;
+  --line-strong: #9aa5b4;
+  --text: #18202c;
+  --text-2: #4f5b6c;
+  --you: #9a5d00;          /* owner's turn */
+  --you-soft: #fbeed6;
+  --triage: #2559ab;       /* triage's turn */
+  --triage-soft: #e0e9f8;
+  --rec: #17734f;          /* recommended choice */
+  --rec-soft: #dcf1e7;
+  --gain: #17734f;
+  --loss: #a8362f;
+  --press: #18202c;        /* filled button */
+  --press-text: #ffffff;
+  --focus: #2559ab;
+  --mock: #7a4fd0;         /* mockup chrome only, never product */
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --page: #1b1f26; --surface: #232831; --surface-2: #2b313c; --surface-3: #353c49;
+    --line: #3a4250; --line-strong: #5a6577; --text: #e7eaef; --text-2: #a3adbb;
+    --you: #f0b44a; --you-soft: #3a3020; --triage: #86b4f2; --triage-soft: #22304a;
+    --rec: #6fd1a5; --rec-soft: #1f3a31; --gain: #6fd1a5; --loss: #f29a90;
+    --press: #e7eaef; --press-text: #1b1f26; --focus: #86b4f2; --mock: #b89af0;
+  }
+}
+:root[data-theme="dark"] {
+  --page: #1b1f26; --surface: #232831; --surface-2: #2b313c; --surface-3: #353c49;
+  --line: #3a4250; --line-strong: #5a6577; --text: #e7eaef; --text-2: #a3adbb;
+  --you: #f0b44a; --you-soft: #3a3020; --triage: #86b4f2; --triage-soft: #22304a;
+  --rec: #6fd1a5; --rec-soft: #1f3a31; --gain: #6fd1a5; --loss: #f29a90;
+  --press: #e7eaef; --press-text: #1b1f26; --focus: #86b4f2; --mock: #b89af0;
+}
+
+* { box-sizing: border-box; }
+html { color-scheme: light dark; }
+body { margin: 0; background: var(--page); color: var(--text); font: var(--fs-md)/1.45 var(--font); -webkit-font-smoothing: antialiased; }
+button, textarea, select { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+p { margin: 0; }
+h1, h2, h3 { margin: 0; font-weight: 650; }
+ol, ul, dl, dd { margin: 0; padding: 0; list-style: none; }
+
+/* Layout primitives */
+.stack { display: flex; flex-direction: column; gap: var(--space-3); }
+.stack-1 { display: flex; flex-direction: column; gap: var(--space-1); }
+.stack-2 { display: flex; flex-direction: column; gap: var(--space-2); }
+.cluster { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.sidebar { display: flex; flex-wrap: wrap; gap: var(--space-4); }
+
+/* Mockup chrome: not product. Dashed and violet so it never reads as the screen. */
+.mock { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); padding: var(--space-2) var(--space-4);
+  border-bottom: 1px dashed var(--mock); background: var(--surface); font-size: var(--fs-sm); }
+.mock strong { color: var(--mock); }
+.mock .grow { flex: 1 1 auto; }
+.mock select, .mock button { background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; padding: 2px var(--space-2); min-height: 28px; }
+.mock .seg { display: inline-flex; gap: var(--space-1); }
+.mock .seg button[aria-pressed="true"] { background: var(--press); color: var(--press-text); border-color: var(--press); }
+.mock .hide { border-style: dashed; color: var(--text-2); }
+.newtag { display: inline-block; border: 1px dashed var(--mock); color: var(--mock); border-radius: 6px; padding: 0 var(--space-2); font-size: var(--fs-xs); }
+
+/* Shared atoms */
+.ball { inline-size: 12px; block-size: 12px; border-radius: 50%; flex: none; display: inline-block; }
+.ball--you { background: var(--you); box-shadow: 0 0 0 3px var(--you-soft); }
+.ball--triage { background: var(--triage); box-shadow: 0 0 0 3px var(--triage-soft); }
+.ball--parked { background: transparent; border: 2px solid var(--line-strong); }
+.ball--done { background: var(--rec); box-shadow: 0 0 0 3px var(--rec-soft); }
+.num { font-variant-numeric: tabular-nums; color: var(--text-2); font-weight: 600; }
+.meta { color: var(--text-2); font-size: var(--fs-sm); }
+.dot-new { inline-size: 8px; block-size: 8px; border-radius: 50%; background: var(--you); display: inline-block; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: 36px; padding: 0 var(--space-3);
+  border-radius: var(--radius); border: 1px solid var(--line-strong); background: var(--surface); cursor: pointer; font-weight: 550; font-size: var(--fs-sm); white-space: nowrap; }
+.btn:hover { background: var(--surface-2); }
+.btn--fill { background: var(--press); color: var(--press-text); border-color: var(--press); }
+.btn--fill:hover { background: var(--press); opacity: .9; }
+.btn--rec { border-color: var(--rec); color: var(--rec); }
+.btn--ghost { border-color: transparent; background: transparent; color: var(--text-2); }
+.btn--ghost:hover { background: var(--surface-2); color: var(--text); }
+.linkish { background: none; border: 0; padding: 0; color: var(--triage); cursor: pointer; font-size: var(--fs-sm); font-weight: 550; text-decoration: underline; text-underline-offset: 2px; }
+kbd { font: 600 0.6875rem/1 var(--font); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 1px 4px; color: var(--text-2); }
+.gain::before { content: "+"; font-weight: 700; color: var(--gain); margin-inline-end: var(--space-1); }
+.loss::before { content: "\2212"; font-weight: 700; color: var(--loss); margin-inline-end: var(--space-1); }
+.stops { display: flex; gap: var(--space-2); align-items: baseline; font-weight: 550; }
+.stops::before { content: ""; flex: none; inline-size: 8px; block-size: 8px; border-radius: 2px; background: var(--loss); transform: translateY(-1px); }
+.vh { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Messages (shared by both concepts) */
+.msg { display: grid; grid-template-columns: 28px 1fr; gap: var(--space-1) var(--space-3); }
+.msg .av { grid-row: span 2; inline-size: 28px; block-size: 28px; border-radius: 50%; display: grid; place-items: center; font-size: var(--fs-xs); font-weight: 700; }
+.msg--you .av { background: var(--you-soft); color: var(--you); }
+.msg--triage .av { background: var(--triage-soft); color: var(--triage); }
+.msg .who { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); font-size: var(--fs-sm); }
+.msg .who b { font-weight: 650; }
+.msg--you .who b { color: var(--you); }
+.msg--triage .who b { color: var(--triage); }
+.msg .body { display: flex; flex-direction: column; gap: var(--space-2); max-inline-size: 72ch; }
+.act { display: inline-flex; align-items: center; gap: var(--space-1); font-size: var(--fs-xs); font-weight: 650; padding: 1px var(--space-2);
+  border-radius: 999px; border: 1px solid var(--line-strong); color: var(--text); }
+.act--pick { border-color: var(--rec); color: var(--rec); }
+.newmark { font-size: var(--fs-xs); font-weight: 700; color: var(--you); }
+.earlier { align-self: flex-start; }
+
+/* Composer (shared) */
+.composer { display: flex; flex-direction: column; gap: var(--space-2); }
+.composer textarea { inline-size: 100%; min-block-size: 40px; max-block-size: 12rem; resize: vertical; padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); field-sizing: content; }
+.composer .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.composer .row .grow { flex: 1 1 auto; }
+.hint { font-size: var(--fs-xs); color: var(--text-2); }
+
+/* Park menu */
+.parkwrap { position: relative; }
+.park-left .parkmenu { inset-inline-end: auto; inset-inline-start: 0; }
+.parkmenu { position: absolute; inset-block-end: calc(100% + var(--space-1)); inset-inline-end: 0; z-index: 5; min-inline-size: 19rem;
+  background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius); padding: var(--space-1);
+  display: flex; flex-direction: column; gap: 2px; box-shadow: 0 8px 24px rgb(0 0 0 / .28); }
+.parkmenu button { text-align: start; background: none; border: 0; border-radius: 6px; padding: var(--space-2) var(--space-3); cursor: pointer; display: flex; justify-content: space-between; gap: var(--space-4); }
+.parkmenu button:hover { background: var(--surface-2); }
+.parkmenu .meta { font-size: var(--fs-xs); white-space: nowrap; }
+.parkmenu button > span:first-child { white-space: nowrap; }
+
+/* Whole-list states */
+.state-box { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); padding: var(--space-6); background: var(--surface);
+  border: 1px solid var(--line); border-radius: var(--radius); max-inline-size: 40rem; }
+.skel { display: flex; flex-direction: column; gap: var(--space-2); }
+.skel i { display: block; block-size: 52px; border-radius: var(--radius); background: var(--surface-2); }
+.skel i:first-of-type { block-size: 320px; }
+details.raw summary { cursor: pointer; font-size: var(--fs-sm); color: var(--text-2); }
+details.raw pre { margin: var(--space-2) 0 0; padding: var(--space-2); background: var(--surface-2); border-radius: 6px; font-size: var(--fs-xs); white-space: pre-wrap; }
+
+/* ============ Concept: Thread ============ */
+.th { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: var(--space-4); padding: var(--space-4); max-inline-size: 92rem; margin-inline: auto; }
+.rail { position: sticky; inset-block-start: var(--space-4); align-self: start; display: flex; flex-direction: column; gap: var(--space-3); }
+.filters { display: flex; flex-direction: column; gap: 2px; }
+.filters button { display: flex; align-items: center; gap: var(--space-2); background: none; border: 0; border-radius: 6px; padding: var(--space-1) var(--space-2); cursor: pointer; font-size: var(--fs-sm); text-align: start; }
+.filters button[aria-pressed="true"] { background: var(--surface-2); font-weight: 650; }
+.filters .n { margin-inline-start: auto; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.idx { display: flex; flex-direction: column; gap: 2px; border-block-start: 1px solid var(--line); padding-block-start: var(--space-2); }
+.idx a { display: grid; grid-template-columns: 12px 2.25rem 1fr; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-2); border-radius: 6px;
+  color: inherit; text-decoration: none; font-size: var(--fs-sm); }
+.idx a:hover { background: var(--surface-2); }
+.idx a[aria-current="true"] { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+.idx a span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.idx .gap { font-size: var(--fs-xs); color: var(--text-2); padding: var(--space-2) var(--space-2) 0; }
+.keys { font-size: var(--fs-xs); color: var(--text-2); display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
+
+.feed { display: flex; flex-direction: column; gap: var(--space-2); min-inline-size: 0; }
+.q { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.q-row { display: grid; grid-template-columns: 12px 2.75rem minmax(0, 1.2fr) minmax(0, 1fr) auto; align-items: center; gap: var(--space-3);
+  padding: var(--space-2) var(--space-4); min-block-size: 48px; cursor: pointer; }
+.q-row:hover { background: var(--surface-2); border-radius: var(--radius); }
+.q-row .t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.q-row .last { color: var(--text-2); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.q-row .age { font-size: var(--fs-sm); color: var(--text-2); white-space: nowrap; }
+.q--parked { background: transparent; border-style: dashed; }
+.q--parked .t { color: var(--text-2); font-weight: 550; }
+
+.q--open { container-type: inline-size; border-color: var(--line-strong); }
+.q-open { display: flex; flex-direction: column; }
+.q-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding: var(--space-3) var(--space-4) var(--space-2); }
+.q-head h2 { font-size: var(--fs-xl); line-height: 1.25; flex: 1 1 24rem; }
+.q-head .num { font-size: var(--fs-xl); }
+.q-sub { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-4); padding: 0 var(--space-4) var(--space-3); }
+.post { display: grid; grid-template-columns: 28px 1fr; gap: var(--space-1) var(--space-3); padding: var(--space-3) var(--space-4); border-block-start: 1px solid var(--line); }
+.post .av { inline-size: 28px; block-size: 28px; border-radius: 50%; display: grid; place-items: center; font-size: var(--fs-xs); font-weight: 700; background: var(--triage-soft); color: var(--triage); }
+.post .content { display: flex; flex-direction: column; gap: var(--space-3); min-inline-size: 0; }
+.post .who { font-size: var(--fs-sm); display: flex; gap: var(--space-2); align-items: baseline; }
+.post .who b { color: var(--triage); font-weight: 650; }
+.bgfacts { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-6); }
+.bg { flex: 999 1 26rem; display: flex; flex-direction: column; gap: var(--space-2); max-inline-size: 70ch; }
+.facts { flex: 1 1 28rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: var(--space-2); align-content: start; padding: var(--space-2) var(--space-3);
+  background: var(--surface-2); border-radius: var(--radius); font-size: var(--fs-sm); }
+.facts dt { color: var(--text-2); font-size: var(--fs-xs); }
+.facts dd { font-weight: 550; }
+.facts div { display: flex; flex-direction: column; gap: 0; }
+
+.chs { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); min-inline-size: 0; }
+.chs legend { padding: 0; font-size: var(--fs-sm); color: var(--text-2); margin-block-end: var(--space-1); }
+.ch-row { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: var(--space-1) var(--space-3); align-items: start; padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer; }
+.ch-row:hover { background: var(--surface-2); }
+.ch-row input { margin: 3px 0 0; accent-color: var(--text); inline-size: 16px; block-size: 16px; }
+.ch-row .cells { display: grid; grid-template-columns: 1fr; gap: 2px var(--space-4); font-size: var(--fs-sm); min-inline-size: 0; }
+.ch-row .nm { font-weight: 650; font-size: var(--fs-md); }
+.ch-row--rec { border-color: var(--rec); background: color-mix(in srgb, var(--rec-soft) 55%, transparent); }
+.ch-row--sel { box-shadow: inset 0 0 0 1px var(--text); border-color: var(--text); }
+.ch-row--done { border-color: var(--rec); box-shadow: inset 0 0 0 1px var(--rec); }
+.recwhy { color: var(--rec); font-weight: 600; }
+.th-colhead { display: none; }
+@container (min-width: 52rem) {
+  .ch-row .cells { grid-template-columns: minmax(12rem, 1.05fr) 1.2fr 1fr 1fr; align-items: start; }
+  .ch-row .recwhy { grid-column: 1 / -1; }
+  .th-colhead { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: var(--space-3); padding: 0 var(--space-3); font-size: var(--fs-xs); color: var(--text-2); }
+  .th-colhead > span:last-child { display: grid; grid-template-columns: minmax(12rem, 1.05fr) 1.2fr 1fr 1fr; gap: var(--space-4); }
+}
+.talk { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-block-start: 1px solid var(--line); }
+.turnline { display: flex; align-items: center; gap: var(--space-2); font-size: var(--fs-sm); color: var(--text-2); padding: 0 var(--space-4) var(--space-2); }
+.turnline b { color: var(--text); font-weight: 600; }
+.th .composer { padding: var(--space-3) var(--space-4); background: var(--surface); border-block-start: 1px solid var(--line);
+  border-end-start-radius: var(--radius); border-end-end-radius: var(--radius); }
+.done-banner { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding: var(--space-2) var(--space-3); border-radius: var(--radius);
+  background: var(--rec-soft); color: var(--text); font-size: var(--fs-sm); }
+.done-banner b { color: var(--rec); }
+.done-banner--triage { background: var(--triage-soft); }
+.done-banner--triage b { color: var(--triage); }
+.done-banner--parked { background: var(--surface-2); }
+.done-banner--parked b { color: var(--text); }
+
+/* ============ Concept: Court ============ */
+.ct { padding: var(--space-4); max-inline-size: 96rem; margin-inline: auto; display: flex; flex-direction: column; gap: var(--space-3); }
+.courts { display: grid; grid-template-columns: minmax(0, 1.65fr) 2px minmax(0, 1fr); gap: var(--space-4); align-items: start; }
+.net { align-self: stretch; border-inline-start: 2px dashed var(--line-strong); }
+.court { display: flex; flex-direction: column; gap: var(--space-2); min-inline-size: 0; }
+.court-head { display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-1); min-block-size: 32px; }
+.court-head h2 { font-size: var(--fs-lg); }
+.court-head .n { color: var(--text-2); font-variant-numeric: tabular-nums; }
+.court-head .meta { margin-inline-start: auto; }
+.court--triage .court-head h2 { color: var(--triage); }
+.court--you .court-head h2 { color: var(--you); }
+.cc { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.cc-row { display: grid; grid-template-columns: 2.75rem minmax(0, 1fr) auto; gap: 2px var(--space-3); padding: var(--space-2) var(--space-3); cursor: pointer; align-items: baseline; }
+.cc-row:hover { background: var(--surface-2); border-radius: var(--radius); }
+.cc-row .t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cc-row .last { grid-column: 2 / -1; color: var(--text-2); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cc-row .age { font-size: var(--fs-sm); color: var(--text-2); white-space: nowrap; }
+.cc--moved { border-color: var(--triage); box-shadow: 0 0 0 3px var(--triage-soft); }
+.cc--open { container-type: inline-size; border-color: var(--line-strong); }
+.cc-open { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-3) var(--space-4) var(--space-4); }
+.cc-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); }
+.cc-head h3 { font-size: var(--fs-xl); line-height: 1.25; flex: 1 1 20rem; }
+.cc-head .num { font-size: var(--fs-xl); }
+.cc-sub { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); align-items: baseline; }
+.lead { display: flex; flex-direction: column; gap: var(--space-2); max-inline-size: 78ch; }
+.lead--clamp p:first-child { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.factstrip { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; font-size: var(--fs-sm); }
+.factstrip div { background: var(--surface); padding: var(--space-2) var(--space-3); display: flex; flex-direction: column; }
+.factstrip dt { color: var(--text-2); font-size: var(--fs-xs); }
+.factstrip dd { font-weight: 550; }
+
+.cmp { display: grid; grid-template-columns: 3.5rem repeat(3, minmax(0, 1fr)); grid-template-rows: auto auto auto auto auto; gap: 0 var(--space-2); }
+.cmp-labels, .cmp-ch { display: grid; grid-row: 1 / span 5; grid-template-rows: subgrid; }
+.cmp-labels { font-size: var(--fs-xs); color: var(--text-2); }
+.cmp-labels span { padding: var(--space-2) 0; }
+.cmp-ch { border: 1px solid var(--line); border-radius: var(--radius); font-size: var(--fs-sm); }
+.cmp-ch > * { padding: var(--space-2) var(--space-3); }
+.cmp-ch .nm { font-weight: 650; font-size: var(--fs-md); line-height: 1.3; border-block-end: 1px solid var(--line); display: flex; flex-direction: column; gap: var(--space-1); }
+.cmp-ch .gl { display: none; }
+.cmp-ch .pick { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); border-block-start: 1px solid var(--line); }
+.cmp-ch--rec { border-color: var(--rec); background: color-mix(in srgb, var(--rec-soft) 55%, transparent); }
+.cmp-ch--rec .nm { border-color: color-mix(in srgb, var(--rec) 40%, transparent); }
+.cmp-ch--done { border-color: var(--rec); box-shadow: inset 0 0 0 1px var(--rec); }
+.cmp-ch--dim { opacity: .55; }
+.other { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.other .meta { margin-inline-end: auto; }
+@container (max-width: 40rem) {
+  .cmp { display: flex; flex-direction: column; gap: var(--space-2); }
+  .cmp-labels { display: none; }
+  .cmp-ch { display: flex; flex-direction: column; }
+  .cmp-ch > * { padding: var(--space-1) var(--space-3); }
+  .cmp-ch .nm { padding-block: var(--space-2); }
+  .cmp-ch .pick { padding-block: var(--space-2); }
+  .cmp-ch .gl { display: inline; }
+  .cmp-ch .does .gl { display: none; }
+}
+.cc-talk { display: flex; flex-direction: column; gap: var(--space-3); border-block-start: 1px solid var(--line); padding-block-start: var(--space-3); }
+.cc-talk .msg .body { max-inline-size: 78ch; }
+.bench { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; padding: var(--space-2) var(--space-3); border: 1px dashed var(--line-strong); border-radius: var(--radius); font-size: var(--fs-sm); }
+.bench h2 { font-size: var(--fs-sm); font-weight: 650; }
+.bench .chip { display: inline-flex; gap: var(--space-2); align-items: center; padding: var(--space-1) var(--space-2); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+.bench .sep { inline-size: 1px; align-self: stretch; background: var(--line); margin-inline: var(--space-2); }
+.tabbar { display: none; }
+
+/* ============ Page frame: phone (under 48rem) ============ */
+@media (max-width: 47.99rem) {
+  .th { grid-template-columns: 1fr; padding: var(--space-2) var(--space-2) 0; gap: var(--space-2); }
+  .rail { position: static; }
+  .rail .idx, .rail .keys { display: none; }
+  .filters { flex-direction: row; flex-wrap: wrap; gap: var(--space-1); }
+  .filters button { border: 1px solid var(--line); background: var(--surface); }
+  .q-row { grid-template-columns: 12px 2.5rem minmax(0, 1fr) auto; padding: var(--space-2) var(--space-3); }
+  .q-row .last { grid-column: 3 / -1; grid-row: 2; }
+  .q-head, .q-sub, .post, .talk, .th .composer { padding-inline: var(--space-3); }
+  .q-head h2, .q-head .num, .cc-head h3, .cc-head .num { font-size: var(--fs-lg); }
+  .post { grid-template-columns: 1fr; }
+  .post .av { display: none; }
+  .th .composer { position: sticky; inset-block-end: 0; box-shadow: 0 -6px 16px rgb(0 0 0 / .18); }
+  .kbd-only { display: none; }
+
+  .ct { padding: var(--space-2); padding-block-end: 72px; }
+  .courts { grid-template-columns: 1fr; }
+  .net, .court:not(.court--shown) { display: none; }
+  .court-head { display: none; }
+  .cc-open { padding: var(--space-3); }
+  .bench:not(.bench--shown) { display: none; }
+  .bench { flex-direction: column; align-items: stretch; }
+  .bench .sep { inline-size: auto; block-size: 1px; margin: var(--space-1) 0; }
+  .ct--parked .courts { display: none; }
+  .tabbar { display: grid; grid-template-columns: repeat(3, 1fr); position: fixed; inset-inline: 0; inset-block-end: 0; z-index: 10;
+    background: var(--surface); border-block-start: 1px solid var(--line); padding: var(--space-1) var(--space-2) calc(var(--space-2) + env(safe-area-inset-bottom)); }
+  .tabbar button { display: flex; flex-direction: column; align-items: center; gap: 2px; background: none; border: 0; padding: var(--space-2) 0; font-size: var(--fs-xs); cursor: pointer; border-radius: 6px; min-block-size: 48px; }
+  .tabbar button[aria-pressed="true"] { background: var(--surface-2); font-weight: 650; }
+  .tabbar .top { display: flex; align-items: center; gap: var(--space-2); font-size: var(--fs-sm); font-weight: 650; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cc--moved { animation: cross .5s ease-out; }
+  @keyframes cross { from { transform: translateX(-24px); opacity: .3; } to { transform: none; opacity: 1; } }
+}
+@media (forced-colors: active) {
+  .ball, .dot-new { forced-color-adjust: none; border: 2px solid CanvasText; }
+}
+</style>
+</head>
+<body>
+<div class="mock" role="region" aria-label="Mockup controls">
+  <strong>Sample</strong><span>No figure, name or time on this page is real.</span>
+  <span class="newtag">New: every part below (blind designer; no today's screen seen)</span>
+  <span>Designer kind: blind</span>
+  <span class="grow"></span>
+  <span class="seg" id="conceptSeg" aria-label="Concept"></span>
+  <label>State <select id="stateSel"></select></label>
+  <span class="seg" aria-label="Theme"><button id="thLight">Light</button><button id="thDark">Dark</button></span>
+</div>
+<main id="app"></main>
+
+<script>
+"use strict";
+/* ---------- Sample data (the brief's words) ---------- */
+const Q = {
+  n: 912,
+  title: "Merge lane PRs through a queue, or one at a time?",
+  stops: "Lanes ci-fix and page-rank, and PR #4440, wait on this.",
+  asked: "Asked 1 day ago",
+  bg: [
+    "The merge tool merges each PR on its own green run. Two lanes raced on Dec 5: both were green on their own heads, both merged within a minute, and together they turned main red for 40 minutes.",
+    "A merge queue holds each ready PR and runs CI once on a batch of them, merged onto main together. A green run merges the whole batch. A PR that arrives just after a run starts waits for the next run, up to 20 minutes.",
+    "A lock file is one small file on origin. The merge tool writes it before a merge and removes it after. A second merge that finds the file waits its turn. If the session that holds the lock crashes, the file expires after 10 minutes.",
+    "In the last 30 days, 6 of 212 merges landed within two minutes of another merge. One of those pairs turned main red."
+  ],
+  facts: [
+    ["Who waits, and who acts next", "Lanes ci-fix and page-rank; the batch runner merges next"],
+    ["What changes from today", "Merges go through a queue or a lock"],
+    ["Where the answer goes", "Step merge-queue"],
+    ["Why it is listed first", "Stops three pieces of work"]
+  ],
+  choices: [
+    { id: "queue", name: "Queue every lane PR into one run", does: "The merge tool adds each PR to a queue. One run proves the batch.", gain: "Main never goes red from a race.", loss: "Each merge waits up to 20 minutes for its batch." },
+    { id: "alone", name: "Keep merging each PR alone", does: "No change.", gain: "The fastest single merge.", loss: "Two lanes can still race and turn main red." },
+    { id: "lock", name: "Merge alone, with a lock", does: "One merge at a time holds a lock file on origin.", gain: "No race and no batch wait.", loss: "A crashed session holds the lock until it expires.", rec: "It ends the race without the batch wait." }
+  ],
+  talk: [
+    { who: "you", when: "Dec 6, 9:12 AM", act: "None of these", text: ["Can we avoid the cost of a queue run on every merge?"] },
+    { who: "triage", when: "Dec 7, 2:40 AM", text: ["Yes. Merge alone, with a lock needs no queue run. It adds one lock file on origin, which expires after 10 minutes."] },
+    { who: "you", when: "Dec 8, 8:05 AM", text: ["Does the lock also cover PR #4440, or only lane PRs?"] },
+    { who: "triage", when: "Dec 9, 1:15 AM", isNew: true, text: ["It covers every PR the merge tool touches, including #4440. Pick an option below when you are ready."] }
+  ]
+};
+const LONG_EXTRA = [
+  "In more detail: the merge tool takes the lock before it reads the PR's run, and drops it after the merge lands or fails. A PR that is not a lane PR goes through the same steps, so #4440 waits for the lock like any other.",
+  "If two merges ask at the same moment, the first write wins and the second sees the file and waits. The wait is the length of one merge, usually under a minute. Only a crash makes it longer, and then the 10-minute expiry caps it.",
+  "Nothing else changes for the lanes. They still open their own PRs and still merge on their own green runs."
+];
+const OTHERS = [
+  { n: 915, title: "Archive idle lanes after 3 days, or after 7?", stops: "Nothing stops; the sweep waits.", age: "2 days ago", turn: "you", last: ["triage", "Both are safe. 3 days frees disk sooner."], isNew: false },
+  { n: 909, title: "Move the nightly sweep to the batch runner?", stops: "Lane sweep-move waits.", age: "3 days ago", turn: "triage", last: ["you", "Would it slow the batch runner's CI waits?"], since: "2 h" },
+  { n: 918, title: "Show a cost line on each lane card?", stops: "Lane card-cost waits.", age: "3 h ago", turn: "you", last: null, isNew: true },
+  { n: 914, title: "Rename the Status tab?", stops: "Nothing stops.", age: "5 h ago", turn: "triage", last: ["you", "Which names did the other pages use?"], since: "40 min" },
+  { n: 901, title: "Split the page into one tab per repo?", stops: "", age: "6 days ago", turn: "parked", until: "Dec 12, 9:00 AM" }
+];
+const STATES = {
+  turn: "Your turn: triage just replied",
+  asked: "Triage's turn: you wrote only a message",
+  picked: "Picked a choice (undo window)",
+  none: "None of these, with a message",
+  parkmenu: "Park menu open",
+  parked: "Parked",
+  bg: "Background read in full",
+  long: "Long conversation",
+  fresh: "No messages yet",
+  loading: "Loading",
+  failed: "Read failed",
+  empty: "Nothing waits"
+};
+const CONCEPTS = { thread: "Thread", court: "Court" };
+
+/* ---------- Hash state ---------- */
+let S = { c: "thread", s: "turn", t: "", hide: [] };
+let draft = "";             // survives state and concept switches (ux-keep-what-was-made)
+let sel = null;             // selected choice in the Thread composer
+let bgOpen = false, earlierOpen = false, phoneTab = "you", animateMove = false;
+function readHash() {
+  const h = new URLSearchParams(location.hash.slice(1));
+  S.c = CONCEPTS[h.get("c")] ? h.get("c") : "thread";
+  S.s = STATES[h.get("s")] ? h.get("s") : "turn";
+  S.t = ["light", "dark"].includes(h.get("t")) ? h.get("t") : "";
+  S.hide = (h.get("hide") || "").split(",").filter(x => CONCEPTS[x]);
+  if (S.hide.includes(S.c)) S.c = Object.keys(CONCEPTS).find(k => !S.hide.includes(k)) || S.c;
+  bgOpen = S.s === "bg"; earlierOpen = false;
+  sel = S.s === "picked" ? "lock" : null;
+  phoneTab = ["you", "triage", "parked"].includes(h.get("tab")) ? h.get("tab") : "you";
+}
+function writeHash() {
+  const p = new URLSearchParams();
+  p.set("c", S.c); p.set("s", S.s); if (S.t) p.set("t", S.t); if (S.c === "court" && phoneTab !== "you") p.set("tab", phoneTab); if (S.hide.length) p.set("hide", S.hide.join(","));
+  history.replaceState(null, "", "#" + p.toString());
+}
+function go(patch) { Object.assign(S, patch); writeHash(); readHash(); render(); }
+
+/* ---------- Helpers ---------- */
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function turnOf() {
+  if (S.s === "asked" || S.s === "none") return "triage";
+  if (S.s === "picked") return "done";
+  if (S.s === "parked") return "parked";
+  return "you";
+}
+function talkFor() {
+  if (S.s === "fresh") return [];
+  let t = QTalk();
+  if (S.s === "asked") t.push({ who: "you", when: "Dec 9, 4:01 PM", text: ["Does the lock add a step when a merge fails?"] });
+  if (S.s === "none") t.push({ who: "you", when: "Dec 9, 4:01 PM", act: "None of these", text: ["Can the lock expire sooner than 10 minutes?"] });
+  if (S.s === "picked") t.push({ who: "you", when: "Dec 9, 4:01 PM", act: "Picked: Merge alone, with a lock", pick: true, text: [] });
+  if (S.s === "parked") t.push({ who: "you", when: "Dec 9, 4:01 PM", act: "Parked until Dec 10, 9:00 AM", text: [] });
+  return t;
+}
+function QTalk() {
+  const t = Q.talk.map(m => Object.assign({}, m, { text: m.text.slice() }));
+  if (S.s === "long") t[3].text = t[3].text.concat(LONG_EXTRA);
+  if (S.s !== "turn" && S.s !== "long" && S.s !== "bg" && S.s !== "parkmenu") t[3].isNew = false;
+  return t;
+}
+function msgHtml(m) {
+  const av = m.who === "you" ? "You" : "T";
+  const name = m.who === "you" ? "You" : "Triage";
+  return `<li class="msg msg--${m.who}">
+    <span class="av" aria-hidden="true">${av === "You" ? "Y" : "T"}</span>
+    <div class="who"><b>${name}</b><span class="meta">${esc(m.when)}</span>${m.act ? `<span class="act ${m.pick ? "act--pick" : ""}">${esc(m.act)}</span>` : ""}${m.isNew ? `<span class="newmark">New</span>` : ""}</div>
+    <div class="body">${m.text.map(p => `<p>${esc(p)}</p>`).join("")}</div>
+  </li>`;
+}
+function talkList(t, cls) {
+  if (!t.length) return `<div class="${cls}"><p class="meta">No messages yet. Write below to ask triage about this question.</p></div>`;
+  let shown = t, hidden = 0;
+  if (S.s === "long" && !earlierOpen) { hidden = t.length - 1; shown = t.slice(-1); }
+  return `<ol class="${cls}">${hidden ? `<li><button class="linkish earlier" data-act="earlier">Show ${hidden} earlier messages</button></li>` : ""}${shown.map(msgHtml).join("")}</ol>`;
+}
+function bgHtml(clampCls) {
+  const more = Q.bg.length - 1;
+  const paras = bgOpen ? Q.bg : Q.bg.slice(0, 1);
+  return `<div class="${clampCls}" id="bg912">${paras.map(p => `<p>${esc(p)}</p>`).join("")}
+    <p><button class="linkish" data-act="bg" aria-expanded="${bgOpen}" aria-controls="bg912">${bgOpen ? "Show less" : `Read ${more} more paragraphs`}</button></p></div>`;
+}
+function parkMenu() {
+  return `<div class="parkmenu" role="menu" aria-label="Park until">
+    <button role="menuitem" data-act="park"><span>In 2 hours</span><span class="meta">6:01 PM</span></button>
+    <button role="menuitem" data-act="park"><span>Tomorrow morning</span><span class="meta">Dec 10, 9:00 AM</span></button>
+    <button role="menuitem" data-act="park"><span>Next week</span><span class="meta">Dec 14, 9:00 AM</span></button>
+    <button role="menuitem" data-act="park"><span>Until I unpark it</span><span class="meta"></span></button>
+  </div>`;
+}
+function listState() {
+  if (S.s === "loading") return `<div class="skel" role="status" aria-label="Loading questions"><p class="meta">Loading questions from triage…</p><i></i><i></i><i></i></div>`;
+  if (S.s === "failed") return `<div class="state-box" role="alert"><h2>Could not read the questions.</h2><p>The questions are still there. This page could not reach them, so it shows none rather than an empty list.</p>
+    <button class="btn btn--fill" data-go="turn">Try again</button>
+    <details class="raw"><summary>What the server said</summary><pre>read timed out after 15 s</pre></details></div>`;
+  if (S.s === "empty") return `<div class="state-box"><h2>Nothing waits on you.</h2><p>Triage puts a question here when a lane stops for your word.</p>
+    <button class="btn" data-act="noop">Write to triage</button></div>`;
+  return null;
+}
+
+/* ---------- Concept: Thread ---------- */
+function threadComposer(turn) {
+  if (turn === "done") return `<div class="composer"><div class="done-banner" role="status"><b>Picked: Merge alone, with a lock.</b><span>Sent to triage. The waiting lanes go on.</span><button class="btn btn--ghost" data-go="turn">Undo <span class="meta">(9 s)</span></button></div></div>`;
+  if (turn === "parked") return "";
+  const label = sel ? (sel === "none" ? "Send none of these" : "Send pick") : "Send to triage";
+  const pickName = sel && sel !== "none" ? Q.choices.find(c => c.id === sel).name : null;
+  const tbanner = turn === "triage" ? `<div class="done-banner done-banner--triage" role="status"><b>Sent.</b><span>Triage owes a reply. You can add more while you wait.</span></div>` : "";
+  return `<form class="composer" onsubmit="return false">
+    ${tbanner}
+    <label class="vh" for="reply912">Message to triage</label>
+    <textarea id="reply912" rows="1" placeholder="${sel ? "Add a note to your answer (optional)" : "Write to triage. A message with no pick is a question; triage answers it."}">${esc(draft)}</textarea>
+    <div class="row">
+      <button class="btn ${sel === "none" ? "btn--fill" : ""}" data-act="selnone" aria-pressed="${sel === "none"}">None of these</button>
+      <span class="parkwrap park-left"><button class="btn" data-act="parkmenu" aria-haspopup="menu" aria-expanded="${S.s === "parkmenu"}">Park</button>${S.s === "parkmenu" ? parkMenu() : ""}</span>
+      <span class="grow"></span>
+      <span class="hint kbd-only"><kbd>1</kbd>–<kbd>3</kbd> select, <kbd>⌘</kbd><kbd>↵</kbd> send</span>
+      ${pickName ? `<span class="meta">${esc(pickName)}</span>` : ""}
+      <button class="btn btn--fill" data-act="send">${label}</button>
+    </div>
+  </form>`;
+}
+function threadOpen() {
+  const turn = turnOf();
+  if (turn === "parked") {
+    return `<article class="q q--parked" id="q912"><div class="q-row" data-act="noop">
+      <span class="ball ball--parked" aria-label="Parked"></span><span class="num">${Q.n}</span><span class="t">${esc(Q.title)}</span>
+      <span class="last">Parked until Dec 10, 9:00 AM</span><button class="btn btn--ghost" data-go="turn">Unpark</button></div></article>`;
+  }
+  const ballCls = { you: "ball--you", triage: "ball--triage", done: "ball--done" }[turn];
+  const ballLbl = { you: "Your turn", triage: "Triage's turn", done: "Answered" }[turn];
+  const turnline = turn === "you"
+    ? `<div class="turnline"><span class="ball ball--you" aria-hidden="true"></span><span><b>Triage replied.</b> Pick a choice, or write back.</span></div>`
+    : "";
+  const rows = Q.choices.map((c, i) => {
+    const cls = ["ch-row", c.rec ? "ch-row--rec" : "", sel === c.id && turn !== "done" ? "ch-row--sel" : "", turn === "done" && c.id === "lock" ? "ch-row--done" : ""].join(" ");
+    return `<label class="${cls}" id="ch-${c.id}">
+      <input type="radio" name="pick912" value="${c.id}" ${sel === c.id ? "checked" : ""} ${turn === "done" ? "disabled" : ""}>
+      <span class="cells"><span class="nm">${esc(c.name)}</span><span>${esc(c.does)}</span><span class="gain">${esc(c.gain)}</span><span class="loss">${esc(c.loss)}</span>
+      ${c.rec ? `<span class="recwhy">Recommended: ${esc(c.rec.charAt(0).toLowerCase() + c.rec.slice(1))}</span>` : ""}</span></label>`;
+  }).join("");
+  return `<article class="q q--open" id="q912" aria-labelledby="t912">
+    <div class="q-open">
+      <header class="q-head"><span class="ball ${ballCls}" role="img" aria-label="${ballLbl}"></span><span class="num">${Q.n}</span><h2 id="t912">${esc(Q.title)}</h2></header>
+      <div class="q-sub"><p class="stops">${esc(Q.stops)}</p><span class="meta">${Q.asked}</span></div>
+      <div class="post"><span class="av" aria-hidden="true">T</span>
+        <div class="content">
+          <div class="who"><b>Triage</b><span class="meta">asks</span></div>
+          <div class="bgfacts">${bgHtml("bg")}<dl class="facts">${Q.facts.map(f => `<div><dt>${esc(f[0])}</dt><dd>${esc(f[1])}</dd></div>`).join("")}</dl></div>
+          <fieldset class="chs" id="choices912"><legend>Choices</legend>
+            <div class="th-colhead" aria-hidden="true"><span></span><span><span>Choice</span><span>What it does</span><span>Gain</span><span>Loss</span></span></div>
+            ${rows}
+          </fieldset>
+        </div>
+      </div>
+      ${talkList(talkFor(), "talk")}
+      ${turnline}
+      ${threadComposer(turn)}
+    </div>
+  </article>`;
+}
+function threadRow(o) {
+  const ball = { you: "ball--you", triage: "ball--triage", parked: "ball--parked" }[o.turn];
+  const lbl = { you: "Your turn", triage: "Triage's turn", parked: "Parked" }[o.turn];
+  const last = o.turn === "parked" ? `Parked until ${o.until}` : o.last ? `${o.last[0] === "you" ? "You" : "Triage"}: ${o.last[1]}` : o.stops;
+  return `<article class="q ${o.turn === "parked" ? "q--parked" : ""}" id="q${o.n}"><div class="q-row" tabindex="0">
+    <span class="ball ${ball}" role="img" aria-label="${lbl}"></span><span class="num">${o.n}</span><span class="t">${esc(o.title)}</span>
+    <span class="last">${esc(last)}</span><span class="age">${o.isNew ? `<span class="dot-new" role="img" aria-label="New reply"></span> ` : ""}${esc(o.age)}</span></div></article>`;
+}
+function renderThread() {
+  const ls = listState();
+  const turn = turnOf();
+  const order = [Q.n, 909, 915, 914, 918, 901];
+  const counts = { you: 0, triage: 0, parked: 0 };
+  const t912 = turn === "done" ? null : turn;
+  if (t912) counts[t912]++;
+  OTHERS.forEach(o => counts[o.turn]++);
+  const idx = order.map(n => {
+    if (n === Q.n) {
+      const b = { you: "ball--you", triage: "ball--triage", done: "ball--done", parked: "ball--parked" }[turn];
+      return `<a href="#q912" aria-current="true"><span class="ball ${b}" aria-hidden="true"></span><span class="num">${Q.n}</span><span>${esc(Q.title)}</span></a>`;
+    }
+    const o = OTHERS.find(x => x.n === n);
+    const b = { you: "ball--you", triage: "ball--triage", parked: "ball--parked" }[o.turn];
+    return `<a href="#q${n}"><span class="ball ${b}" aria-hidden="true"></span><span class="num">${n}</span><span>${esc(o.title)}</span></a>`;
+  }).join("");
+  const rail = ls ? `<nav class="rail" aria-label="Questions"></nav>` : `<nav class="rail" aria-label="Questions">
+    <div class="filters" role="group" aria-label="Show">
+      <button aria-pressed="true"><span>All open</span><span class="n">${ls ? "" : counts.you + counts.triage + counts.parked}</span></button>
+      <button aria-pressed="false"><span class="ball ball--you" aria-hidden="true"></span><span>Your turn</span><span class="n">${ls ? "" : counts.you}</span></button>
+      <button aria-pressed="false"><span class="ball ball--triage" aria-hidden="true"></span><span>Triage's turn</span><span class="n">${ls ? "" : counts.triage}</span></button>
+      <button aria-pressed="false"><span class="ball ball--parked" aria-hidden="true"></span><span>Parked</span><span class="n">${ls ? "" : counts.parked}</span></button>
+    </div>
+    ${ls ? "" : `<div class="idx">${idx}</div>`}
+    <p class="keys"><span><kbd>j</kbd> <kbd>k</kbd> next, previous</span><span><kbd>r</kbd> write</span><span><kbd>p</kbd> park</span></p>
+  </nav>`;
+  let feed;
+  if (ls) feed = ls;
+  else feed = order.map(n => n === Q.n ? threadOpen() : threadRow(OTHERS.find(x => x.n === n))).join("");
+  return `<div class="th" id="concept-thread">${rail}<section class="feed" aria-label="Open questions">${feed}</section></div>`;
+}
+
+/* ---------- Concept: Court ---------- */
+function courtOpen() {
+  const turn = turnOf();
+  const done = turn === "done";
+  const cols = Q.choices.map(c => {
+    const cls = ["cmp-ch", c.rec ? "cmp-ch--rec" : "", done && c.id === "lock" ? "cmp-ch--done" : "", done && c.id !== "lock" ? "cmp-ch--dim" : ""].join(" ");
+    const pick = done
+      ? (c.id === "lock" ? `<span class="act act--pick">Picked</span><span class="meta">Sent to triage</span><button class="btn btn--ghost" data-go="turn">Undo <span class="meta">(9 s)</span></button>` : "")
+      : `<button class="btn ${c.rec ? "btn--fill" : ""}" data-act="pick" data-id="${c.id}">Pick</button>`;
+    return `<div class="${cls}" id="cc-${c.id}" role="group" aria-label="${esc(c.name)}">
+      <div class="nm"><span>${esc(c.name)}</span>${c.rec ? `<span class="recwhy" style="font-size:var(--fs-sm)">Recommended: ${esc(c.rec.charAt(0).toLowerCase() + c.rec.slice(1))}</span>` : ""}</div>
+      <div class="does">${esc(c.does)}</div>
+      <div class="gain">${esc(c.gain)}</div>
+      <div class="loss">${esc(c.loss)}</div>
+      <div class="pick">${pick}</div>
+    </div>`;
+  }).join("");
+  const sendLbl = sel === "none" ? "Send none of these" : "Send";
+  return `<article class="cc cc--open" id="cc912" aria-labelledby="ct912"><div class="cc-open">
+    <header class="cc-head"><span class="num">${Q.n}</span><h3 id="ct912">${esc(Q.title)}</h3><span class="meta">${Q.asked}</span></header>
+    <p class="stops">${esc(Q.stops)}</p>
+    ${bgHtml(bgOpen ? "lead" : "lead lead--clamp")}
+    <dl class="factstrip">${Q.facts.map(f => `<div><dt>${esc(f[0])}</dt><dd>${esc(f[1])}</dd></div>`).join("")}</dl>
+    <div class="cmp" id="cmp912" role="group" aria-label="Choices">
+      <div class="cmp-labels" aria-hidden="true"><span></span><span>Does</span><span>Gain</span><span>Loss</span><span></span></div>
+      ${cols}
+    </div>
+    ${done ? "" : `<div class="other"><span class="meta">Or</span>
+      <button class="btn ${sel === "none" ? "btn--fill" : ""}" data-act="selnone" aria-pressed="${sel === "none"}" aria-controls="ccreply912">None of these</button>
+      <span class="parkwrap"><button class="btn" data-act="parkmenu" aria-haspopup="menu" aria-expanded="${S.s === "parkmenu"}">Park</button>${S.s === "parkmenu" ? parkMenu() : ""}</span></div>`}
+    <div class="cc-talk">
+      ${talkList(talkFor(), "stack")}
+      ${done ? "" : `<form class="composer" onsubmit="return false">
+        <label class="vh" for="ccreply912">Message to triage</label>
+        <textarea id="ccreply912" rows="1" placeholder="${sel === "none" ? "Say what you want instead (optional)" : "Write to triage. Sending a message alone hands the turn to triage."}">${esc(draft)}</textarea>
+        <div class="row"><button class="btn btn--fill" data-act="send">${sendLbl}</button><span class="hint">Moves this question to triage's side until it replies.</span></div>
+      </form>`}
+    </div>
+  </div></article>`;
+}
+function courtRow(o, extra) {
+  const last = o.last ? `${o.last[0] === "you" ? "You" : "Triage"}: ${o.last[1]}` : o.stops;
+  return `<article class="cc ${extra || ""}" id="cc${o.n}"><div class="cc-row" tabindex="0">
+    <span class="num">${o.n}</span><span class="t">${esc(o.title)}</span>
+    <span class="age">${o.isNew ? `<span class="dot-new" role="img" aria-label="New reply"></span> ` : ""}${o.since ? esc(o.since) : esc(o.age)}</span>
+    <span class="last">${esc(last)}</span></div></article>`;
+}
+function renderCourt() {
+  const ls = listState();
+  const turn = turnOf();
+  if (ls) {
+    return `<div class="ct" id="concept-court">${ls}</div>`;
+  }
+  const youRows = OTHERS.filter(o => o.turn === "you");
+  const triRows = OTHERS.filter(o => o.turn === "triage");
+  let you = "", tri = "";
+  const q912asRow = { n: Q.n, title: Q.title, since: "now", last: ["you", talkFor().slice(-1)[0].text[0] || talkFor().slice(-1)[0].act] };
+  if (turn === "you" || turn === "done") you = courtOpen() + youRows.map(o => courtRow(o)).join("");
+  else you = youRows.map(o => courtRow(o)).join("");
+  if (turn === "triage") tri = courtRow(q912asRow, animateMove ? "cc--moved" : "") +triRows.map(o => courtRow(o)).join("");
+  else tri = triRows.map(o => courtRow(o)).join("");
+  const nYou = youRows.length + (turn === "you" ? 1 : 0);
+  const nTri = triRows.length + (turn === "triage" ? 1 : 0);
+  const parked = OTHERS.filter(o => o.turn === "parked").map(o => ({ n: o.n, until: o.until }));
+  if (turn === "parked") parked.unshift({ n: Q.n, until: "Dec 10, 9:00 AM" });
+  const bench = `<div class="bench ${phoneTab === "parked" ? "bench--shown" : ""}" role="region" aria-label="Off court">
+    <h2>Parked</h2>${parked.map(p => `<span class="chip"><span class="num">${p.n}</span><span class="meta">until ${p.until}</span><button class="linkish" ${p.n === Q.n ? 'data-go="turn"' : ""}>Unpark</button></span>`).join("")}
+    <span class="sep" aria-hidden="true"></span><span class="cluster"><h2>Answered today</h2><span class="meta">${turn === "done" ? 3 : 2}</span><button class="linkish">Show</button></span></div>`;
+  return `<div class="ct ${phoneTab === "parked" ? "ct--parked" : ""}" id="concept-court">
+    <div class="courts">
+      <section class="court court--you ${phoneTab === "you" ? "court--shown" : ""}" aria-labelledby="hYou">
+        <div class="court-head"><span class="ball ball--you" aria-hidden="true"></span><h2 id="hYou">Your turn</h2><span class="n">${nYou}</span><span class="meta kbd-only"><kbd>j</kbd> <kbd>k</kbd> move, <kbd>1</kbd>–<kbd>3</kbd> pick</span></div>
+        ${you}
+      </section>
+      <div class="net" aria-hidden="true"></div>
+      <section class="court court--triage ${phoneTab === "triage" ? "court--shown" : ""}" aria-labelledby="hTri">
+        <div class="court-head"><span class="ball ball--triage" aria-hidden="true"></span><h2 id="hTri">Triage's turn</h2><span class="n">${nTri}</span><span class="meta">it owes a reply on each</span></div>
+        ${tri}
+      </section>
+    </div>
+    ${bench}
+    ${tabbar({ you: nYou, triage: nTri, parked: parked.length })}
+  </div>`;
+}
+function tabbar(n) {
+  const b = (k, lbl, ball) => `<button data-tab="${k}" aria-pressed="${phoneTab === k}"><span class="top"><span class="ball ${ball}" aria-hidden="true"></span>${n[k]}</span><span>${lbl}</span></button>`;
+  return `<nav class="tabbar" aria-label="Courts">${b("you", "Yours", "ball--you")}${b("triage", "Triage's", "ball--triage")}${b("parked", "Parked", "ball--parked")}</nav>`;
+}
+
+/* ---------- Render + events ---------- */
+function render() {
+  const root = document.documentElement;
+  if (S.t) root.setAttribute("data-theme", S.t); else root.removeAttribute("data-theme");
+  const seg = document.getElementById("conceptSeg");
+  seg.innerHTML = Object.keys(CONCEPTS).filter(k => !S.hide.includes(k)).map(k =>
+    `<button aria-pressed="${S.c === k}" data-concept="${k}">${CONCEPTS[k]}</button><button class="hide" data-hide="${k}" title="Hide the ${CONCEPTS[k]} concept">Hide</button>`).join("") +
+    (S.hide.length ? `<button class="hide" data-unhide="1">Show hidden</button>` : "");
+  const ss = document.getElementById("stateSel");
+  ss.innerHTML = Object.entries(STATES).map(([k, v]) => `<option value="${k}" ${S.s === k ? "selected" : ""}>${v}</option>`).join("");
+  document.getElementById("thLight").setAttribute("aria-pressed", S.t === "light");
+  document.getElementById("thDark").setAttribute("aria-pressed", S.t === "dark");
+  document.getElementById("app").innerHTML = S.c === "court" ? renderCourt() : renderThread();
+  document.title = `Question cards, blind 2: ${CONCEPTS[S.c]}`;
+}
+document.addEventListener("click", e => {
+  const t = e.target.closest("button, [data-act], input[type=radio]");
+  if (!t) return;
+  if (t.matches("input[type=radio]")) { sel = t.value; render(); return; }
+  if (t.dataset.concept) return go({ c: t.dataset.concept });
+  if (t.dataset.hide) return go({ hide: S.hide.concat(t.dataset.hide) });
+  if (t.dataset.unhide) return go({ hide: [] });
+  if (t.id === "thLight") return go({ t: "light" });
+  if (t.id === "thDark") return go({ t: "dark" });
+  if (t.dataset.tab) { phoneTab = t.dataset.tab; writeHash(); render(); return; }
+  if (t.dataset.go) return go({ s: t.dataset.go });
+  const a = t.dataset.act;
+  if (!a) return;
+  e.preventDefault();
+  if (a === "bg") { bgOpen = !bgOpen; render(); }
+  else if (a === "earlier") { earlierOpen = true; render(); }
+  else if (a === "selnone") { sel = sel === "none" ? null : "none"; render(); const ta = document.querySelector("textarea"); if (ta && sel) ta.focus(); }
+  else if (a === "parkmenu") go({ s: S.s === "parkmenu" ? "turn" : "parkmenu" });
+  else if (a === "park") { go({ s: "parked" }); }
+  else if (a === "pick") { draft = ""; go({ s: "picked" }); }
+  else if (a === "none") { go({ s: "none" }); }
+  else if (a === "send") {
+    const s = sel === "none" ? "none" : sel ? "picked" : (draft.trim() ? "asked" : null);
+    if (!s) { const ta = document.querySelector("textarea"); if (ta) ta.focus(); return; }
+    draft = ""; animateMove = true; go({ s }); animateMove = false;
+  }
+});
+document.addEventListener("input", e => { if (e.target.matches("textarea")) draft = e.target.value; });
+document.getElementById("stateSel").addEventListener("change", e => go({ s: e.target.value }));
+window.addEventListener("hashchange", () => { readHash(); render(); });
+readHash(); render();
+</script>
+</body>
+</html>

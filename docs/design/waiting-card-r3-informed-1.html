@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Question card thread</title>
+<style>
+/* Tokens: the merged mockup's own (waiting-card-final.html at 7553e9e2e3, from skills/waiting-page/page.html :root).
+   No font link, so the file opens with no network; the stacks fall back to the system face. */
+:root {
+  --surface: #ffffff; --ink: #161b22; --muted: #565f6b; --faint: #5b6470; --line: #d9dee5; --chip: #eef1f4;
+  --holds: #b3261e; --due: #8a5300; --calm: #56606e;
+  --good: #1d7445; --good-soft: #e0f2e7; --gold-soft: #fbf3d6; --gold-ink: #6b5000;
+  --ground: #f3f4f6; --hdr: #4b5a6b; --on-hdr: #ffffff;
+  --acc: #4b5a6b; --on-acc: #ffffff; --acc-soft: #eceff3;
+  --body: "Atkinson Hyperlegible Next", "Atkinson Hyperlegible", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --r: 10px;
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px;
+  --banner-bg: #fff1b8; --banner-ink: #3d3000;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --surface: #191e26; --ink: #e8ecf1; --muted: #a3adba; --faint: #8b95a2; --line: #2c3440; --chip: #222a35;
+  --holds: #ff8b7f; --due: #f2b55c; --calm: #a3adba;
+  --good: #6fcf98; --good-soft: #15301f; --gold-soft: #2f2a14; --gold-ink: #ecd37a;
+  --ground: #11151b; --hdr: #2b3440; --on-hdr: #ffffff;
+  --acc: #9fb0c2; --on-acc: #11151b; --acc-soft: #222a35; color-scheme: dark;
+  --banner-bg: #3a3110; --banner-ink: #f5e7a8; } }
+:root[data-theme="dark"] {
+  --surface: #191e26; --ink: #e8ecf1; --muted: #a3adba; --faint: #8b95a2; --line: #2c3440; --chip: #222a35;
+  --holds: #ff8b7f; --due: #f2b55c; --calm: #a3adba;
+  --good: #6fcf98; --good-soft: #15301f; --gold-soft: #2f2a14; --gold-ink: #ecd37a;
+  --ground: #11151b; --hdr: #2b3440; --on-hdr: #ffffff;
+  --acc: #9fb0c2; --on-acc: #11151b; --acc-soft: #222a35; color-scheme: dark;
+  --banner-bg: #3a3110; --banner-ink: #f5e7a8; }
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 15px/1.5 var(--body); }
+button, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+h1, h2, h3, p, dl, dd, ol { margin: 0; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ---------- Mockup frame only: Sample banner, designer line, state links. Not part of the screen. ---------- */
+.banner { background: var(--banner-bg); color: var(--banner-ink); padding: 6px 16px; font-weight: 700; text-align: center; font-size: 14px; }
+.mock { max-width: 1160px; margin: 0 auto; padding: 8px 16px; display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; font-size: 13px; color: var(--muted); }
+.mock nav { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.mock a { color: var(--acc); }
+.mock a[aria-current="true"] { color: var(--ink); font-weight: 700; text-decoration: none; }
+
+/* ---------- The page around the card (a hint only) ---------- */
+.hdr { background: var(--hdr); color: var(--on-hdr); }
+.hdr .in { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 6px 16px; max-width: 1160px; margin: 0 auto; }
+.mark { flex: none; width: 28px; height: 28px; border-radius: 7px; background: var(--on-hdr); color: var(--hdr); display: grid; place-items: center; font: 800 15px/1 system-ui, sans-serif; }
+.repo { font: 700 18px/1.2 system-ui, sans-serif; }
+.app { container: app / inline-size; }
+.main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 12px 16px 24px; max-width: 1160px; margin: 0 auto; align-items: start; }
+@container app (min-width: 961px) { .main { grid-template-columns: 232px minmax(0, 1fr); gap: 24px; padding-top: 16px; } }
+.g { display: inline-block; flex: none; width: 12px; height: 12px; }
+.g.holds { background: var(--holds); border-radius: 2px; }
+.g.due { width: 0; height: 0; border-left: 7px solid transparent; border-right: 7px solid transparent; border-bottom: 12px solid var(--due); }
+.g.calm { border: 2px solid var(--calm); border-radius: 50%; }
+.rail { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; font: 600 13px var(--mono); }
+.rail .grp { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.rail .chip { display: inline-flex; gap: 8px; align-items: center; min-height: 32px; padding: 0 8px; border: 1.5px solid var(--line); border-radius: 8px; }
+.rail .chip span { display: none; font: 500 13.5px var(--body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rail .chip.here { border-color: var(--acc); background: var(--acc-soft); }
+@container app (min-width: 961px) {
+  .rail { position: sticky; top: 12px; display: grid; gap: 12px; padding: 12px; }
+  .rail .grp { display: grid; gap: 4px; padding-top: 8px; border-top: 1px solid var(--line); }
+  .rail .grp:first-child { border-top: 0; padding-top: 0; }
+  .rail .chip { width: 100%; }
+  .rail .chip span { display: block; min-width: 0; }
+}
+.sheet { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; min-width: 0; overflow: hidden; }
+.band { display: flex; align-items: center; gap: 10px; padding: 8px 16px; background: var(--chip); border-bottom: 1px solid var(--line); }
+.band h2 { display: flex; align-items: center; gap: 10px; font: 700 15px/1.3 var(--body); }
+.band .ct { font: 600 12.5px var(--mono); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; }
+.stack { display: grid; gap: 8px; padding: 8px; background: var(--ground); }
+
+/* ---------- The card ----------
+   One column that reads like the comments board: the question, then the talk, then one answer zone.
+   Its own edge and its own tier bar; only a linked group shares an edge. */
+.card { container: card / inline-size; position: relative; display: grid; gap: var(--space-3); padding: var(--space-3) var(--space-4) var(--space-3) 20px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); min-width: 0; }
+.card.holds { box-shadow: inset 4px 0 0 var(--holds); }
+@media (forced-colors: active) { .card.holds { border-left: 4px solid CanvasText; } }
+
+/* Head: line 1 number, question, age; line 2 what it stops and New reply. */
+.ch { display: grid; gap: 2px; }
+.l1 { display: flex; align-items: baseline; gap: 10px; }
+.num { flex: none; font: 600 14.5px/1.3 var(--mono); color: var(--acc); }
+.title { flex: 1 1 0; font: 700 18px/1.3 var(--body); text-wrap: balance; min-width: 0; }
+.age { color: var(--muted); }
+.l2 { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 14px; }
+.stake { display: inline-flex; gap: 6px; align-items: baseline; color: var(--holds); font-weight: 600; }
+.stake .g { align-self: center; }
+/* The page's one "new since you looked" mark (page.html .newmark): green outline. */
+.newmark { display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: 12px; border: 1.5px solid var(--good); color: var(--good); font-weight: 600; font-size: 13px; white-space: nowrap; }
+
+/* Background, then its facts in a ruled grid: two columns when the card has room, so four facts take two lines. */
+.ctx { display: grid; gap: var(--space-2); }
+.bg { display: grid; gap: 6px; max-width: 76ch; min-width: 0; }
+.bg p { overflow-wrap: anywhere; }
+.more { display: inline; padding: 0; border: 0; background: none; color: var(--acc); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; white-space: nowrap; }
+@media (pointer: coarse) { .more { padding-block: 12px; margin-block: -12px; } }
+.facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; font-size: 13.5px; color: var(--muted); padding-top: var(--space-2); border-top: 1px dashed var(--line); }
+.facts dt { color: var(--ink); font-weight: 600; white-space: nowrap; }
+.facts dd { overflow-wrap: anywhere; min-width: 0; }
+@container card (min-width: 40rem) {
+  .facts { grid-template-columns: auto minmax(0, 1.5fr) auto minmax(0, 1fr); }
+  .facts dt:nth-of-type(even) { padding-left: var(--space-4); border-left: 1px solid var(--line); }
+}
+
+/* The talk: a comments board in the card. Your words on the card ground, triage's on the chip ground (page.html .askc .thread). */
+.talk { display: grid; gap: 6px; min-width: 0; }
+.talk-h { display: flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--muted); }
+.talk-h .earlier { padding: 0; border: 0; background: none; color: var(--acc); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+@media (pointer: coarse) { .talk-h .earlier { min-height: 44px; } }
+.msg { display: grid; gap: 2px; padding: 6px 12px 8px; border-radius: 8px; border: 1px solid var(--line); min-width: 0; }
+.msg.triage { background: var(--chip); border-color: transparent; }
+.msg .who { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; font-size: 13px; color: var(--muted); }
+.msg .who b { font-size: 13.5px; color: var(--ink); }
+.msg .tx { overflow-wrap: anywhere; max-width: 72ch; }
+.msg.pending { border-style: dashed; }
+/* Whose turn it is: the ball. One row at the end of the talk. */
+.turn { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 14px; }
+.ball { display: inline-flex; align-items: center; gap: 6px; padding: 1px 10px 1px 8px; border-radius: 999px; font-weight: 700; font-size: 13.5px; }
+.ball::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.ball { border: 1.5px solid transparent; }
+.ball.you { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
+.ball.ai { border: 1.5px solid var(--due); color: var(--due); }
+.turn .t { color: var(--muted); }
+
+/* The answer zone: choices, the two other answers, the one reply box, the ready line. One frame, one home. */
+.answer { display: grid; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; min-width: 0; }
+.answer fieldset { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; }
+.answer legend { padding: 0; }
+.opt { --cols: 28px minmax(0, 1fr); position: relative; display: grid; grid-template-columns: var(--cols); column-gap: 10px; row-gap: 2px; padding: 8px 12px 10px; cursor: pointer; min-width: 0; }
+.opt + .opt { border-top: 1px solid var(--line); }
+.opt input { position: absolute; opacity: 0; pointer-events: none; }
+.opt:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surface)); }
+.opt:has(input:focus-visible) { outline: 2px solid var(--acc); outline-offset: -3px; }
+.key { grid-row: 1 / span 4; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; border: 1.5px solid var(--faint); font: 600 13px/1 var(--mono); color: var(--muted); }
+.lab { grid-column: 2; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-weight: 700; line-height: 1.35; padding-top: 3px; }
+.how { grid-column: 2; font-size: 13.5px; color: var(--muted); }
+.why { grid-column: 2; display: flex; gap: 6px; align-items: baseline; font-size: 13.5px; color: var(--gold-ink); font-weight: 600; }
+.why svg { flex: none; align-self: center; }
+.rec { display: inline-flex; align-items: center; gap: 4px; padding: 0 8px 0 6px; border-radius: 999px; background: var(--gold-soft); color: var(--gold-ink); font-size: 12.5px; font-weight: 700; }
+.pm { grid-column: 2; display: grid; grid-template-columns: 14px minmax(0, 1fr); font-size: 14px; }
+.pm .s { font: 700 15px/1.35 var(--mono); }
+.gain .s { color: var(--good); }
+.lose .s { color: var(--holds); }
+.opt.sel { background: var(--acc-soft); }
+.opt.sel::after { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 0 2px var(--acc); pointer-events: none; }
+.opt.sel .key { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
+@media (forced-colors: active) { .opt.sel { outline: 3px solid Highlight; outline-offset: -3px; } }
+/* Wide card: one row per choice, label | gain | loss, so gains line up with gains and losses with losses. */
+@container card (min-width: 40rem) {
+  .opt { --cols: 28px minmax(0, 1.7fr) minmax(0, 1fr) minmax(0, 1fr); column-gap: 16px; }
+  .key { grid-row: 1 / span 3; }
+  .gain { grid-column: 3; grid-row: 1 / span 3; padding-top: 3px; align-self: start; }
+  .lose { grid-column: 4; grid-row: 1 / span 3; padding-top: 3px; align-self: start; }
+}
+
+/* Under the choices: the other two answers, small, on one line. */
+.alt { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 12px; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--chip) 45%, var(--surface)); font-size: 13.5px; color: var(--muted); }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; padding: 0 12px; border-radius: 8px; border: 1.5px dashed var(--faint); background: var(--surface); font-weight: 600; font-size: 14px; cursor: pointer; }
+.btn[aria-pressed="true"] { border-style: solid; border-color: var(--acc); background: var(--acc-soft); box-shadow: inset 0 0 0 1px var(--acc); }
+@media (pointer: coarse) { .btn { min-height: 44px; } }
+
+/* The one reply box: a reply to triage, a note on a pick, or the note None of these needs. */
+.compose { display: grid; gap: 4px; padding: 8px 12px 10px; border-top: 1px solid var(--line); }
+.compose label { font-size: 13px; color: var(--muted); font-weight: 600; }
+.compose textarea { width: 100%; min-height: 40px; height: 40px; resize: vertical; padding: 8px 10px; border: 1.5px solid var(--line); border-radius: 8px; background: var(--ground); font-size: 15px; display: block; }
+.compose textarea:focus-visible { outline: 0; border-color: var(--acc); }
+.compose.need textarea { border-color: var(--holds); }
+.compose.has textarea { height: 64px; }
+.ready { font-size: 13.5px; color: var(--muted); }
+.ready.on { color: var(--ink); font-weight: 600; }
+.ready.need { color: var(--holds); font-weight: 600; }
+.ready.ask { color: var(--due); font-weight: 600; }
+
+/* The card after it: a hint, cut by a fade. */
+.card.next { max-height: 104px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 45%, transparent); mask-image: linear-gradient(#000 45%, transparent); }
+
+/* Send bar: one Send for every ready answer on the page (page behaviour). */
+.sendbar { position: sticky; bottom: 0; z-index: 2; background: var(--surface); border-top: 1px solid var(--line); }
+.sendbar .in { display: flex; align-items: center; gap: 6px 16px; flex-wrap: wrap; max-width: 1160px; margin: 0 auto; padding: 8px 16px; }
+.sendbar .sum { flex: 1 1 14rem; min-width: 0; font-size: 14.5px; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+.sendbar .ans-chip { font: 600 12.5px var(--mono); padding: 1px 8px; border-radius: 6px; background: var(--acc-soft); border: 1px solid var(--line); }
+.send { min-height: 44px; padding: 0 20px; border-radius: 8px; border: 1.5px solid var(--acc); background: var(--acc); color: var(--on-acc); font-weight: 700; cursor: pointer; }
+.send[aria-disabled="true"] { background: var(--chip); color: var(--muted); border-color: var(--line); cursor: not-allowed; }
+
+@container app (max-width: 599px) { .stack { padding: 8px 6px; } .card { padding: 12px 12px 12px 16px; } }
+@media (prefers-reduced-motion: no-preference) { .opt, .btn { transition: background-color .12s ease; } }
+</style>
+</head>
+<body>
+<div class="banner" role="note">Sample: no item, number, name, time or figure on this page is real.</div>
+<div class="mock" aria-label="Mockup controls">
+  <span>Designer kind: informed. One card, read like the comments board: question, talk, then one answer zone.</span>
+  <nav aria-label="Card states" id="states"></nav>
+  <nav aria-label="Talk place" id="places"></nav>
+</div>
+<div id="frame"></div>
+
+<script>
+/* Sample data. Field names follow skills/waiting-page/SKILL.md "The database". */
+const IT = {
+  n: 912, kind: "decision", title: "Merge lane PRs through a queue, or one at a time?",
+  holds: "Lanes ci-fix and page-rank, and PR #4440, wait on this.", waited: "1 day", newReply: true,
+  bg: [
+    "The merge tool merges each PR on its own green run. Two lanes raced on Dec 5: both were green on their own heads, both merged within a minute, and together they turned main red for 40 minutes.",
+    "A merge queue proves a batch together: one CI run for each batch, so a race cannot happen. The cost is the wait. A PR waits for its batch to fill, or for a 20-minute timer.",
+    "A lock is the cheaper fix. The merge tool writes one lock file on origin before it merges and deletes it after. A second merge waits for the lock, then runs its check again on the new main. A crashed session leaves the lock in place until it expires after 10 minutes.",
+    "Over the last 30 days, 6 of 212 merges landed within two minutes of another. One of those six turned main red." ],
+  facts: [["Waiting on", "lanes ci-fix and page-rank; the batch runner merges next"], ["Changes", "merges go through a queue or a lock"], ["Goes to", "step merge-queue"], ["Why here", "stops three pieces of work"]],
+  options: [
+    { key: "a", label: "Queue every lane PR into one run", how: "The merge tool adds each PR to a queue; one run proves the batch.", gain: "Main never goes red from a race.", lose: "Each merge waits up to 20 minutes for its batch." },
+    { key: "b", label: "Keep merging each PR alone", how: "No change.", gain: "The fastest single merge.", lose: "Two lanes can still race and turn main red." },
+    { key: "c", label: "Merge alone, with a lock", how: "One merge at a time holds a lock file on origin.", gain: "No race and no batch wait.", lose: "A crashed session holds the lock until it expires." } ],
+  recommended: "c", why: "It ends the race without the batch wait.",
+  thread: [
+    { who: "you", when: "Dec 6, 9:12 AM", text: "None of these. Can we avoid the cost of a queue run on every merge?" },
+    { who: "triage", when: "Dec 7, 2:40 AM", text: "Yes. Merge alone, with a lock needs no queue run. It adds one lock file on origin, which expires after 10 minutes." },
+    { who: "you", when: "Dec 8, 8:05 AM", text: "Does the lock also cover PR #4440, or only lane PRs?" },
+    { who: "triage", when: "Dec 9, 1:15 AM", text: "It covers every PR the merge tool touches, including #4440. Pick an option below when you are ready." } ],
+};
+
+/* States by deep link: #s=open|reply|picked|none|park|asked|whole, plus t=light|dark and place=above|below. The page writes no hash. */
+const PRESET = {
+  open: { label: "Open" },
+  reply: { label: "Reply typed", note: "Then lock it. What happens if two lanes wait on the lock at once?" },
+  picked: { label: "C picked", pick: "c" },
+  none: { label: "None of these, no note", pick: "none" },
+  park: { label: "Parked", pick: "park" },
+  asked: { label: "Reply sent", asked: "What happens if two lanes wait on the lock at once?" },
+  whole: { label: "Whole talk", whole: true },
+};
+const S = {};
+function load() {
+  const q = new URLSearchParams(location.hash.slice(1));
+  const key = PRESET[q.get("s")] ? q.get("s") : "open", p = PRESET[key];
+  Object.assign(S, { key, pick: p.pick || null, note: p.note || "", asked: p.asked || "", whole: !!p.whole, open: false,
+    place: q.get("place") === "below" ? "below" : "above", t: q.get("t") });
+  if (S.t === "light" || S.t === "dark") document.documentElement.setAttribute("data-theme", S.t);
+  else document.documentElement.removeAttribute("data-theme");
+}
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const L = (k) => k.toUpperCase();
+const STAR = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M10 4c.7 4.6 2.9 6.8 7.5 7.5-4.6.7-6.8 2.9-7.5 7.5-.7-4.6-2.9-6.8-7.5-7.5C7.1 10.8 9.3 8.6 10 4z"/><path d="M19 2.5c.3 1.8 1 2.5 2.8 2.8-1.8.3-2.5 1-2.8 2.8-.3-1.8-1-2.5-2.8-2.8 1.8-.3 2.5-1 2.8-2.8z"/></svg>';
+
+/* What Send would do with this card. A reply with no pick is a question: it keeps the card open and hands the turn to triage. */
+function ready() {
+  const note = S.note.trim(), o = IT.options.find((x) => x.key === S.pick);
+  if (S.pick === "park") return { cls: "on", t: "Ready: Park. It leaves this list until you unpark it." };
+  if (S.pick === "none") return note ? { cls: "on", t: "Ready: None of these, with your note." } : { cls: "need", need: true, t: "None of these needs a note: say what you want instead." };
+  if (o) return { cls: "on", t: `Ready: ${L(o.key)}, ${o.label}${note ? ", with your note" : ""}.` };
+  if (note) return { cls: "ask", ask: true, t: "Ready to send as a question. The card stays open, and it is triage's turn." };
+  return { cls: "", t: "Pick an option, or reply to ask triage more." };
+}
+
+function head() {
+  return `<header class="ch">
+    <div class="l1"><span class="num"><span class="sr">No. </span>${IT.n}</span><h3 class="title" id="t${IT.n}">${esc(IT.title)}</h3></div>
+    <p class="l2"><span class="stake"><span class="g holds" aria-hidden="true"></span><span><span class="sr">Stops work: </span>${esc(IT.holds)}</span></span>${IT.newReply && !S.asked ? '<span class="newmark">New reply</span>' : ""}<span class="age">asked ${IT.waited} ago</span></p>
+  </header>`;
+}
+function ctx() {
+  const [first, ...rest] = IT.bg;
+  return `<div class="ctx">
+    <div class="bg" id="bg${IT.n}"><p>${esc(first)} ${S.open ? "" : `<button class="more" type="button" data-act="more" aria-expanded="false" aria-controls="bg${IT.n}">${rest.length} more paragraphs</button>`}</p>
+      ${rest.map((x) => `<p${S.open ? "" : " hidden"}>${esc(x)}</p>`).join("")}
+      ${S.open ? `<p><button class="more" type="button" data-act="more" aria-expanded="true" aria-controls="bg${IT.n}">Show less</button></p>` : ""}</div>
+    <dl class="facts" aria-label="Facts">${IT.facts.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
+  </div>`;
+}
+function talk() {
+  const all = IT.thread.slice();
+  if (S.asked) all.push({ who: "you", when: "Sent 4:02 PM", text: S.asked, pending: true });
+  const fold = all.length > 3 && !S.whole ? all.length - 2 : 0;
+  const shown = all.slice(fold);
+  const hd = `<div class="talk-h"><span>Talk with triage, ${all.length} messages.</span>${all.length > 3 ? `<button class="earlier" type="button" data-act="whole" aria-expanded="${!fold}">${fold ? `Show ${fold} earlier` : "Show only the last 2"}</button>` : ""}</div>`;
+  const msgs = shown.map((m) => `<div class="msg ${m.who}${m.pending ? " pending" : ""}"><p class="who"><b>${m.who === "you" ? "You" : "Triage"}</b><span>${esc(m.when)}</span></p><p class="tx">${esc(m.text)}</p></div>`).join("");
+  const last = all[all.length - 1];
+  const turn = last.who === "triage"
+    ? `<p class="turn" id="turn${IT.n}"><span class="ball you">Your turn</span><span class="t">Triage answered at 1:15 AM.</span></p>`
+    : `<p class="turn" id="turn${IT.n}"><span class="ball ai">Triage's turn</span><span class="t">It reads your question at its next wake. You can still pick below.</span></p>`;
+  return `<section class="talk" id="talk${IT.n}" aria-label="Talk with triage on No. ${IT.n}">${hd}${msgs}${turn}</section>`;
+}
+function answer() {
+  const rd = ready(), note = S.note;
+  const rows = IT.options.map((o) => {
+    const on = S.pick === o.key, rec = IT.recommended === o.key, id = `o${IT.n}${o.key}`;
+    return `<label class="opt${on ? " sel" : ""}" for="${id}">
+      <input id="${id}" type="radio" name="o${IT.n}" value="${o.key}"${on ? " checked" : ""}>
+      <span class="key" aria-hidden="true">${L(o.key)}</span>
+      <span class="lab"><span>${esc(o.label)}</span>${rec ? `<span class="rec">${STAR}Recommended</span>` : ""}</span>
+      <span class="how">${esc(o.how)}</span>
+      ${rec ? `<span class="why"><span class="sr">Why it is recommended: </span>${esc(IT.why)}</span>` : ""}
+      <span class="pm gain"><span class="s" aria-hidden="true">+</span><span><span class="sr">Gain: </span>${esc(o.gain)}</span></span>
+      <span class="pm lose"><span class="s" aria-hidden="true">&minus;</span><span><span class="sr">Loss: </span>${esc(o.lose)}</span></span>
+    </label>`;
+  }).join("");
+  const ph = rd.need ? "Say what you want instead." : "Reply, or add a note to your pick";
+  return `<section class="answer" id="answer${IT.n}" aria-label="Your answer to No. ${IT.n}">
+    <fieldset><legend class="sr">Pick one option for No. ${IT.n}</legend>${rows}</fieldset>
+    <div class="alt"><span>Or</span><button class="btn" type="button" data-act="none" aria-pressed="${S.pick === "none"}">None of these</button><button class="btn" type="button" data-act="park" aria-pressed="${S.pick === "park"}">Park</button></div>
+    <div class="compose${rd.need ? " need" : ""}${note ? " has" : ""}">
+      <label for="n${IT.n}">Reply to triage</label>
+      <textarea id="n${IT.n}" rows="1" placeholder="${ph}" aria-describedby="rd${IT.n}">${esc(note)}</textarea>
+      <p class="ready ${rd.cls}" id="rd${IT.n}" aria-live="polite">${esc(rd.t)}</p>
+    </div>
+  </section>`;
+}
+function card() {
+  const parts = S.place === "above" ? [head(), ctx(), talk(), answer()] : [head(), ctx(), answer(), talk()];
+  return `<article class="card holds" id="card${IT.n}" aria-labelledby="t${IT.n}">${parts.join("")}</article>`;
+}
+function nextCard() {
+  return `<article class="card holds next" aria-hidden="true">
+    <header class="ch"><div class="l1"><span class="num">921</span><h3 class="title">Let triage renew its own lease?</h3></div>
+    <p class="l2"><span class="stake"><span class="g holds"></span><span>Lane lease-fix waits on this.</span></span><span class="age">asked 1 hour ago</span></p></header>
+    <div class="ctx"><div class="bg"><p>The triage lease ends after 12 hours. Last night it ended at 2 AM, and no session wrote the page until 9 AM.</p></div></div>
+  </article>`;
+}
+function rail() {
+  const c = (n, t, here) => `<span class="chip${here ? " here" : ""}">${n}<span>${t}</span></span>`;
+  return `<nav class="rail" aria-label="Questions (hint)">
+    <div class="grp"><span class="g holds" aria-hidden="true"></span>${c(912, "Merge queue shape", true)}${c(921, "Lease self-renew")}</div>
+    <div class="grp"><span class="g due" aria-hidden="true"></span>${c(915, "Sign gh in again")}${c(924, "CI minutes cap")}</div>
+    <div class="grp"><span class="g calm" aria-hidden="true"></span>${c(377, "Queue row look")}${c(919, "Number font")}</div>
+  </nav>`;
+}
+function sendBar() {
+  const rd = ready();
+  if (S.asked) return `<div class="sendbar"><div class="in"><p class="sum"><b>Sent 1 question.</b><span>Triage reads it at its next wake.</span></p><button class="send" type="button">Undo, 8 s left</button></div></div>`;
+  const on = rd.cls === "on" || rd.ask;
+  const chip = S.pick === "park" ? "Park" : S.pick === "none" ? "none, note" : S.pick ? L(S.pick) : "question";
+  const why = rd.need ? `No. ${IT.n} needs a note before Send.` : "Pick an option or write a reply first.";
+  return `<div class="sendbar"><div class="in"><p class="sum">${on ? `<b>1 ready</b><span class="ans-chip">No. ${IT.n}: ${chip}</span>` : `<b>Nothing ready yet.</b><span id="sendWhy">${why}</span>`}</p>
+    <button class="send" type="button"${on ? "" : ` aria-disabled="true" aria-describedby="sendWhy" title="${why}"`}>Send${on ? " 1" : ""}</button></div></div>`;
+}
+function mock() {
+  const t = S.t ? `&t=${S.t}` : "", pl = S.place === "below" ? "&place=below" : "";
+  document.getElementById("states").innerHTML = "<span>State:</span>" + Object.entries(PRESET).map(([k, v]) => `<a href="#s=${k}${t}${pl}" aria-current="${k === S.key}">${v.label}</a>`).join("");
+  document.getElementById("places").innerHTML = `<span>Talk place:</span><a href="#s=${S.key}${t}" aria-current="${S.place === "above"}">above the choices</a><a href="#s=${S.key}${t}&place=below" aria-current="${S.place === "below"}">below the choices</a>`;
+}
+function render(focusId) {
+  mock();
+  document.getElementById("frame").innerHTML = `<div class="app">
+    <header class="hdr"><div class="in"><span class="mark" aria-hidden="true">c</span><h1 class="repo">claude-settings</h1></div></header>
+    <main class="main">${rail()}<section class="sheet" aria-label="Questions">
+      <div class="band"><h2><span class="g holds" aria-hidden="true"></span>Stops work<span class="ct" aria-label="2 items">2</span></h2></div>
+      <div class="stack">${card()}${nextCard()}</div></section></main>
+    ${sendBar()}</div>`;
+  if (focusId) { const el = document.getElementById(focusId); if (el) el.focus({ preventScroll: true }); }
+}
+document.addEventListener("change", (e) => { if (e.target.name === "o" + IT.n) { S.pick = e.target.value; render(e.target.id); } });
+document.addEventListener("input", (e) => {
+  if (e.target.id !== "n" + IT.n) return;
+  const before = ready().cls; S.note = e.target.value;
+  const rd = ready(), el = document.getElementById("rd" + IT.n);
+  el.textContent = rd.t; el.className = "ready " + rd.cls;
+  e.target.closest(".compose").classList.toggle("need", !!rd.need);
+  if (before !== rd.cls) document.querySelector(".sendbar").outerHTML = sendBar();
+});
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-act]"); if (!b) return;
+  const a = b.dataset.act;
+  if (a === "more") { S.open = !S.open; render(); document.querySelector('[data-act="more"]').focus(); }
+  if (a === "whole") { S.whole = !S.whole; render(); document.querySelector('[data-act="whole"]').focus(); }
+  if (a === "none" || a === "park") { S.pick = S.pick === a ? null : a; render(); document.querySelector(`[data-act="${a}"]`).focus(); }
+});
+load(); render();
+window.addEventListener("hashchange", () => { load(); render(); });
+</script>
+</body>
+</html>

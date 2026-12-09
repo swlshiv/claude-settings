@@ -1,0 +1,781 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waiting question card</title>
+<style>
+/* House tokens: 4 px step, 8 px radius, colour by role, light and dark sets. */
+:root {
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px;
+  --space-5: 20px; --space-6: 24px; --space-8: 32px;
+  --radius: 8px;
+  --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-read: ui-serif, "New York", Charter, Georgia, serif;
+  --text-xs: 0.8125rem; --text-s: 0.875rem; --text-m: 0.9375rem;
+  --text-l: 1.125rem; --text-xl: 1.375rem;
+
+  --bg: #E9ECF1;
+  --surface: #FFFFFF;
+  --surface-2: #F3F5F8;
+  --text: #171A21;
+  --text-2: #4A5160;
+  --line: #D3D8E0;
+  --line-strong: #9EA6B4;
+  --you: #8F5400;
+  --you-fill: #F0AE35;
+  --you-wash: #FDF1D8;
+  --triage: #3846B8;
+  --triage-fill: #3846B8;
+  --triage-wash: #E6E9FC;
+  --danger: #A8261E;
+  --danger-wash: #FBE6E4;
+  --focus: #3846B8;
+  --on-strong: #FFFFFF;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #14171D; --surface: #1C2028; --surface-2: #232833;
+    --text: #E7EAF0; --text-2: #A3ABBA; --line: #313846; --line-strong: #4D5668;
+    --you: #F0AE35; --you-fill: #F0AE35; --you-wash: #372B14;
+    --triage: #A4B0FF; --triage-fill: #A4B0FF; --triage-wash: #242A4D;
+    --danger: #FF9A90; --danger-wash: #3D1F1D; --focus: #A4B0FF; --on-strong: #14171D;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #14171D; --surface: #1C2028; --surface-2: #232833;
+  --text: #E7EAF0; --text-2: #A3ABBA; --line: #313846; --line-strong: #4D5668;
+  --you: #F0AE35; --you-fill: #F0AE35; --you-wash: #372B14;
+  --triage: #A4B0FF; --triage-fill: #A4B0FF; --triage-wash: #242A4D;
+  --danger: #FF9A90; --danger-wash: #3D1F1D; --focus: #A4B0FF; --on-strong: #14171D;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { font-size: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--font-ui);
+  font-size: var(--text-m); line-height: 1.45; -webkit-font-smoothing: antialiased; }
+p { margin: 0; }
+button, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* Layout primitives */
+.stack { display: flex; flex-direction: column; gap: var(--space-3); }
+.stack-tight { display: flex; flex-direction: column; gap: var(--space-2); }
+.cluster { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+
+/* ---------- Mockup chrome (not product) ---------- */
+.mk-banner { background: var(--you-wash);
+  border-bottom: 2px dashed var(--line-strong); padding: var(--space-2) var(--space-4);
+  display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-6); align-items: center; font-size: var(--text-s); }
+.mk-banner strong { font-size: var(--text-m); }
+.mk-bar { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-6); align-items: center;
+  padding: var(--space-2) var(--space-4); border-bottom: 1px dashed var(--line-strong); font-size: var(--text-s);
+  background: var(--surface-2); }
+.mk-group { display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: center; }
+.mk-group > span { color: var(--text-2); margin-inline-end: var(--space-1); }
+.mk-btn { border: 1px dashed var(--line-strong); background: transparent; border-radius: var(--radius);
+  padding: 2px var(--space-2); min-height: 28px; }
+.mk-btn[aria-pressed="true"] { background: var(--text); color: var(--surface); border-style: solid; }
+.mk-hide { border: none; background: none; color: var(--text-2); padding: 0 var(--space-1); min-height: 24px; }
+.mk-stage { padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-6); align-items: center; }
+.frame { container-type: inline-size; container-name: frame; background: var(--bg); width: min(100%, 1460px);
+  border: 1px dashed var(--line-strong); }
+.frame.is-phone { width: 390px; }
+.mk-caption { font-size: var(--text-s); color: var(--text-2); align-self: stretch; max-width: 1460px; margin-inline: auto; width: 100%; }
+.newtag { align-self: flex-start; font-size: 0.75rem; line-height: 1; background: var(--surface); color: var(--text-2);
+  border: 1px dashed var(--line-strong); border-radius: 4px; padding: 3px 2px 3px 6px; display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; }
+.newtag button { border: none; background: none; color: var(--text-2); padding: 0 4px; font-size: 0.75rem; line-height: 1; }
+.has-new { display: flex; flex-direction: column; gap: 2px; }
+.has-new > :last-child { outline: 1px dashed var(--line-strong); outline-offset: 2px; }
+body.no-labels .newtag { display: none; }
+body.no-labels .has-new > :last-child { outline: none; }
+.page-head > .has-new:last-child { margin-inline-start: auto; }
+[data-hidden-opt] { display: none !important; }
+
+/* ---------- Product: shared pieces ---------- */
+.ball { inline-size: 12px; block-size: 12px; border-radius: 50%; display: inline-block; flex: none; vertical-align: -1px; }
+.ball-you { background: var(--you-fill); box-shadow: 0 0 0 2px var(--you-wash); }
+.ball-triage { background: transparent; border: 2px solid var(--triage); }
+.ball-unknown { background: transparent; border: 2px dashed var(--line-strong); }
+
+.page-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-6);
+  padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line); background: var(--surface); }
+.page-head h1 { font-size: var(--text-l); margin: 0; font-weight: 650; }
+.legend { display: flex; gap: var(--space-4); font-size: var(--text-s); color: var(--text-2); align-items: center; }
+.legend span { display: inline-flex; gap: var(--space-2); align-items: center; }
+.keys { font-size: var(--text-xs); color: var(--text-2); margin-inline-start: auto; display: flex; gap: var(--space-3); flex-wrap: wrap; }
+kbd { font-family: var(--font-ui); font-size: 0.75rem; border: 1px solid var(--line-strong); border-bottom-width: 2px;
+  border-radius: 4px; padding: 0 5px; background: var(--surface-2); color: var(--text); }
+
+.qnum { font-variant-numeric: tabular-nums; font-weight: 700; letter-spacing: -0.01em; }
+.qtitle { font-family: var(--font-read); font-weight: 600; font-size: var(--text-xl); line-height: 1.2; margin: 0; letter-spacing: -0.005em; }
+.stopline { font-weight: 600; display: flex; gap: var(--space-2); align-items: baseline; }
+.stopline::before { content: ""; inline-size: 10px; block-size: 10px; flex: none; background: var(--danger);
+  clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%); transform: translateY(1px); }
+.meta { color: var(--text-2); font-size: var(--text-s); }
+.newreply { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--you); font-weight: 600; font-size: var(--text-s); }
+.newreply::before { content: ""; inline-size: 6px; block-size: 6px; border-radius: 50%; background: var(--you-fill); }
+
+.bg { font-family: var(--font-read); font-size: 1rem; line-height: 1.55; max-inline-size: 72ch; }
+.bg p + p { margin-top: var(--space-2); }
+.linkbtn { background: none; border: none; padding: 0; color: var(--triage); font-weight: 600; font-size: var(--text-s);
+  text-decoration: underline; text-underline-offset: 3px; min-height: 24px; text-align: start; }
+
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: 2px var(--space-4); margin: 0; font-size: var(--text-s); }
+.facts dt { color: var(--text-2); }
+.facts dd { margin: 0; }
+@container (min-width: 760px) {
+  .facts { grid-template-columns: max-content 1fr max-content 1fr; }
+}
+
+/* Choices: stacked rows by default, side by side when the box allows. */
+.choices { display: grid; gap: var(--space-2); }
+.choice { border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space-3); background: var(--surface);
+  display: grid; gap: var(--space-1); align-content: start; }
+.choice.is-rec { border: 2px solid var(--text); padding: calc(var(--space-3) - 1px); }
+.choice.is-picked { background: var(--you-wash); border-color: var(--you); }
+.choice-pick { display: flex; gap: var(--space-2); align-items: flex-start; background: none; border: none; padding: 0;
+  text-align: start; font-weight: 650; font-size: var(--text-m); line-height: 1.3; min-height: 28px; }
+.radio { inline-size: 18px; block-size: 18px; border-radius: 50%; border: 2px solid var(--line-strong); flex: none; margin-top: 1px; display: grid; place-items: center; }
+.choice.is-picked .radio { border-color: var(--you); }
+.choice.is-picked .radio::after { content: ""; inline-size: 8px; block-size: 8px; border-radius: 50%; background: var(--you); }
+.choice .rec { font-size: var(--text-s); }
+.choice.is-rec { position: relative; }
+.rec-tag { position: absolute; inset-block-start: -10px; inset-inline-start: var(--space-3); background: var(--text); color: var(--surface);
+  font-size: 0.75rem; font-weight: 650; line-height: 18px; border-radius: 4px; padding: 0 6px; }
+.choice .rec:empty { display: none; }
+.choice .does { color: var(--text-2); font-size: var(--text-s); }
+.choice .gain, .choice .loss { font-size: var(--text-s); display: flex; gap: var(--space-2); }
+.mark { inline-size: 16px; flex: none; font-weight: 800; text-align: center; }
+.gain .mark { color: var(--triage); }
+.loss .mark { color: var(--danger); }
+.choices-key { font-size: var(--text-xs); color: var(--text-2); display: flex; gap: var(--space-3); }
+@container (min-width: 600px) {
+  .choices { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(5, auto); column-gap: var(--space-2); row-gap: 0; }
+  .choice { grid-row: span 5; grid-template-rows: subgrid; row-gap: var(--space-1); }
+}
+
+/* Thread */
+.msg { border-radius: var(--radius); padding: var(--space-2) var(--space-3); font-size: var(--text-s); display: grid; gap: 2px; }
+.msg-you { background: var(--you-wash); }
+.msg-triage { background: var(--triage-wash); }
+.msg.is-new { box-shadow: inset 3px 0 0 var(--you-fill); } /* the row's "new reply" names it; the bar marks which message */
+.msg .who { font-weight: 650; }
+.msg time { color: var(--text-2); font-size: var(--text-xs); }
+.msg header { display: flex; gap: var(--space-2); align-items: baseline; }
+.msg p + p { margin-top: var(--space-1); }
+.msg .sent { color: var(--text-2); font-size: var(--text-xs); }
+
+/* Composer */
+.composer { display: grid; gap: var(--space-2); background: var(--surface); border: 1px solid var(--line-strong);
+  border-radius: var(--radius); padding: var(--space-2); }
+.composer textarea { inline-size: 100%; min-block-size: 56px; resize: vertical; border: 1px solid var(--line);
+  border-radius: 6px; padding: var(--space-2); background: var(--surface-2); font-size: var(--text-s); }
+.cmp-row { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.tog { border: 1px solid var(--line-strong); background: var(--surface); border-radius: var(--radius);
+  padding: 0 var(--space-3); min-height: 32px; font-size: var(--text-s); }
+.tog[aria-pressed="true"] { background: var(--text); color: var(--surface); border-color: var(--text); }
+.send { margin-inline-start: auto; border: none; border-radius: var(--radius); padding: 0 var(--space-4); min-height: 36px;
+  min-inline-size: 136px; font-weight: 650; background: var(--you-fill); color: #1F1600; }
+.send.to-triage { background: var(--triage-fill); color: var(--on-strong); }
+.send:disabled { background: var(--surface-2); color: var(--text-2); border: 1px solid var(--line); cursor: not-allowed; }
+.cmp-pick { display: flex; gap: var(--space-2); align-items: center; font-size: var(--text-s); }
+.cmp-pick b { color: var(--you); }
+.cmp-hint { font-size: var(--text-xs); color: var(--text-2); }
+.chip-x { border: 1px solid var(--line); background: none; border-radius: 4px; font-size: var(--text-xs); padding: 0 6px; min-height: 24px; }
+
+.stub { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); align-items: center; padding: var(--space-2) var(--space-4);
+  background: var(--surface-2); border-bottom: 1px solid var(--line); font-size: var(--text-s); }
+.stub .tag { font-weight: 650; }
+.stub .undo { margin-inline-start: auto; }
+.section-h { font-size: var(--text-s); font-weight: 650; color: var(--text-2); padding: var(--space-3) var(--space-4) var(--space-1); margin: 0; }
+
+.empty, .failed { padding: var(--space-8) var(--space-4); display: grid; gap: var(--space-3); justify-items: start; max-inline-size: 640px; margin-inline: auto; }
+.failed p:first-child { font-weight: 650; }
+.btn { border: 1px solid var(--line-strong); background: var(--surface); border-radius: var(--radius); padding: 0 var(--space-4); min-height: 36px; font-weight: 600; }
+details { font-size: var(--text-s); color: var(--text-2); }
+details pre { white-space: pre-wrap; font-size: var(--text-xs); }
+.skel { background: var(--surface-2); border-radius: 4px; block-size: 14px; }
+.unk { border: 1px dashed var(--line-strong); border-radius: var(--radius); padding: var(--space-3); display: grid; gap: var(--space-2); font-size: var(--text-s); }
+
+/* Phone frame: bottom tab bar and a composer in thumb reach. */
+.tabbar { display: none; }
+@container frame (max-width: 599px) {
+  .tabbar { display: grid; grid-template-columns: repeat(3, 1fr); position: sticky; bottom: 0; z-index: 2;
+    background: var(--surface); border-top: 1px solid var(--line); }
+  .tabbar button { background: none; border: none; min-height: 52px; font-size: var(--text-xs); display: grid; justify-items: center; align-content: center; gap: 2px; color: var(--text-2); }
+  .tabbar button[aria-current="page"] { color: var(--text); font-weight: 650; }
+  .keys, .legend { display: none; }
+  .composer.is-docked { position: sticky; bottom: 52px; z-index: 2; box-shadow: 0 -8px 16px -8px rgba(0,0,0,.25); }
+  .q-row > .composer.is-docked { margin: 0 var(--space-3) var(--space-3); }
+  .court-dock > .composer.is-docked { position: static; }
+  .qtitle { font-size: var(--text-l); }
+}
+
+/* ---------- Concept: Queue ---------- */
+.q-list { max-inline-size: 1280px; margin-inline: auto; }
+.q-row { border-bottom: 1px solid var(--line); background: var(--surface); }
+.q-row + .q-row { border-top: 0; }
+.q-head { display: grid; grid-template-columns: 16px 3.5rem minmax(0, 1fr) auto; gap: var(--space-3); align-items: center;
+  inline-size: 100%; text-align: start; background: none; border: none; padding: var(--space-2) var(--space-4); min-height: 44px; }
+.q-head .qnum { font-size: var(--text-m); color: var(--text-2); }
+.q-head .t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.q-head .r { display: flex; gap: var(--space-3); align-items: center; }
+.q-row.is-open { border-inline-start: 4px solid var(--text); box-shadow: 0 1px 0 var(--line-strong), 0 -1px 0 var(--line-strong); margin-block: var(--space-2); }
+.q-row.is-open .q-head { padding-inline-start: calc(var(--space-4) - 4px); }
+.q-row.is-open .q-head .qnum { color: var(--text); font-size: var(--text-l); }
+.q-open-title { display: none; }
+.q-body { padding: 0 var(--space-4) var(--space-4) calc(var(--space-4) + 16px + 3.5rem + 2 * var(--space-3) - 4px);
+  display: flex; flex-wrap: wrap; gap: var(--space-6); }
+.q-main { flex: 999 1 0; min-inline-size: 58%; display: flex; flex-direction: column; gap: var(--space-4); }
+.q-side { flex: 1 1 20rem; display: flex; flex-direction: column; gap: var(--space-2); }
+.q-side h3 { font-size: var(--text-s); margin: 0; color: var(--text-2); font-weight: 650; display: flex; gap: var(--space-2); align-items: center; }
+@container frame (max-width: 599px) {
+  .q-head { grid-template-columns: 12px 2.75rem minmax(0,1fr); padding: var(--space-2) var(--space-3); }
+  .q-head .r { grid-column: 3; }
+  .q-head .t { white-space: normal; }
+  .q-body { padding: 0 var(--space-3) var(--space-3); }
+  .q-row.is-open .q-head .t { display: none; }
+  .q-open-title { display: block; }
+}
+
+/* ---------- Concept: Court ---------- */
+.court-head { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,2.2fr) minmax(0,1fr); background: var(--surface);
+  border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 2; }
+.court-head > div { padding: var(--space-2) var(--space-4); display: flex; gap: var(--space-2); align-items: center; font-size: var(--text-s); }
+.court-head .side-you { border-inline-end: 2px solid var(--line-strong); }
+.court-head .side-tri { border-inline-start: 2px solid var(--line-strong); justify-content: flex-end; }
+.court-head .mid { justify-content: center; color: var(--text-2); gap: var(--space-4); }
+.court-head b { font-size: var(--text-m); }
+.rally { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,2.2fr) minmax(0,1fr);
+  border-bottom: 3px solid var(--line-strong); background: var(--surface); }
+.rally > .side { padding: var(--space-3); display: flex; flex-direction: column; gap: var(--space-2); position: relative; }
+.rally > .side-you { border-inline-end: 2px solid var(--line-strong); }
+.rally > .side-tri { border-inline-start: 2px solid var(--line-strong); }
+/* The side that owes the next move is lit, so a scan down the page reads whose turn each row is. */
+.rally[data-turn="you"] > .side-you { background: var(--you-wash); box-shadow: inset 0 4px 0 var(--you-fill); }
+.rally[data-turn="triage"] > .side-tri { background: var(--triage-wash); box-shadow: inset 0 4px 0 var(--triage-fill); }
+.rally .court-ball { inline-size: 16px; block-size: 16px; }
+.phone-ball { display: none; }
+.rally > .mid { padding: var(--space-3) var(--space-4) var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); min-inline-size: 0; }
+.rally .court-ball { position: absolute; inset-block-start: var(--space-3); inline-size: 20px; block-size: 20px; }
+.rally .side-you .court-ball { inset-inline-start: calc(-1 * var(--space-2) - 2px); }
+.rally .side-tri .court-ball { inset-inline-end: calc(-1 * var(--space-2) - 2px); }
+.rally .side-you .court-ball, .rally .side-tri .court-ball { position: static; align-self: flex-start; }
+.rally-top { display: flex; gap: var(--space-3); align-items: baseline; flex-wrap: wrap; }
+.rally-top .qnum { font-size: var(--text-xl); }
+.rally.is-closed > .mid { padding-block: var(--space-2); gap: var(--space-1); }
+.rally.is-closed .qtitle { font-size: var(--text-l); }
+.rally.is-closed .side { padding-block: var(--space-2); }
+.rally.is-closed .msg { opacity: .9; }
+.rally .open-btn { align-self: flex-start; }
+.zig { display: grid; gap: var(--space-2); }
+.rally .side .msg { max-inline-size: 100%; }
+.rally .spacer { display: none; }
+.side-note { font-size: var(--text-xs); color: var(--text-2); }
+.excerpt { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ghost { visibility: hidden; }
+@container frame (max-width: 999px) {
+  .court-head { grid-template-columns: 1fr 1fr; }
+  .court-head .mid { display: none; }
+  .rally { grid-template-columns: 1fr; }
+  .rally > .side-you, .rally > .side-tri { border: none; }
+  .rally > .mid { order: -1; }
+  .rally.is-open > .side { display: none; }
+  .rally.is-open .phone-thread { display: grid; }
+}
+.phone-thread { display: none; gap: var(--space-2); padding: 0 var(--space-3) var(--space-3); }
+.court-dock { display: none; }
+@container frame (max-width: 999px) {
+  .rally.is-open > .court-dock { display: block; position: sticky; bottom: 0; z-index: 2; padding: 0 var(--space-3) var(--space-3); }
+}
+@container frame (max-width: 599px) {
+  .rally.is-open > .court-dock { bottom: 52px; }
+  .court-head { display: none; }
+}
+/* Forced colours drop backgrounds and shadows, so the turn, the lit side, the pick and the new message get real borders and system colours. */
+@media (forced-colors: active) {
+  .ball-you, .choice.is-picked .radio::after, .newreply::before { forced-color-adjust: none; background: Highlight; }
+  .ball-triage { border-color: CanvasText; }
+  .rally[data-turn="you"] > .side-you, .rally[data-turn="triage"] > .side-tri { border-top: 4px solid Highlight; }
+  .choice.is-picked { border: 3px solid Highlight; }
+  .msg { border: 1px solid CanvasText; }
+  .msg.is-new { border-inline-start: 4px solid Highlight; }
+  .stopline::before { forced-color-adjust: none; background: Mark; }
+}
+.phone-thread .msg-you { margin-inline-end: 15%; }
+.phone-thread .msg-triage { margin-inline-start: 15%; }
+@container frame (max-width: 599px) {
+  .court-head { position: static; }
+  .rally > .mid { padding: var(--space-3); }
+  .rally.is-closed > .side { display: none; }
+  .rally.is-closed .phone-ball { display: inline-block; }
+  .rally.is-closed .rally-top { flex-wrap: nowrap; align-items: baseline; }
+}
+</style>
+</head>
+<body>
+<div class="mk-banner" role="note">
+  <strong>Sample</strong>
+  <span>No figure, name, time or count on this page is real. It is a mockup, not the product.</span>
+  <span>Designer kind: blind. Designer: waiting-card-r3-blind-1.</span>
+</div>
+<div class="mk-bar" aria-label="Mockup controls">
+  <div class="mk-group" id="mk-concepts"><span>Concept</span>
+    <span class="mk-opt" data-opt="queue"><button class="mk-btn" data-set="c=queue">Queue</button><button class="mk-hide" data-hide-opt="queue" aria-label="Hide the Queue concept">×</button></span>
+    <span class="mk-opt" data-opt="court"><button class="mk-btn" data-set="c=court">Court</button><button class="mk-hide" data-hide-opt="court" aria-label="Hide the Court concept">×</button></span>
+    <button class="mk-btn" data-set="c=both">Both</button>
+  </div>
+  <div class="mk-group"><span>Device</span>
+    <button class="mk-btn" data-set="d=desktop">Desktop 1460</button>
+    <button class="mk-btn" data-set="d=phone">Phone 390</button>
+  </div>
+  <div class="mk-group"><span>Theme</span>
+    <button class="mk-btn" data-set="t=dark">Dark</button>
+    <button class="mk-btn" data-set="t=light">Light</button>
+  </div>
+  <div class="mk-group" id="mk-states"><span>State</span></div>
+  <div class="mk-group"><button class="mk-btn" id="mk-labels" aria-pressed="true">Show New labels</button></div>
+</div>
+
+<main class="mk-stage">
+  <p class="mk-caption" id="cap-queue">Queue: one list, one question open at a time. Keys move and act.</p>
+  <section id="concept-queue" class="frame" aria-label="Queue concept"></section>
+  <p class="mk-caption" id="cap-court">Court: every question is a rally between your side and triage's side. The ball sits on the side that owes the next move.</p>
+  <section id="concept-court" class="frame" aria-label="Court concept"></section>
+</main>
+<noscript><p style="padding:16px">This mockup draws its states with script. Turn script on to see them.</p></noscript>
+
+<script>
+"use strict";
+const STATES = [
+  ["yours", "Your turn"], ["expanded", "Read in full"], ["pick", "Choice picked"], ["none", "None of these"],
+  ["triage", "Triage's turn"], ["long", "Long reply"], ["picked", "Answer sent"], ["parked", "Parked"],
+  ["unknown", "Turn unknown"], ["loading", "Loading"], ["failed", "Read failed"], ["empty", "Empty"]
+];
+
+const BASE_THREAD = [
+  { who: "you", when: "Dec 6, 9:12 AM", text: ["None of these. Can we avoid the cost of a queue run on every merge?"] },
+  { who: "triage", when: "Dec 7, 2:40 AM", text: ["Yes. Merge alone, with a lock needs no queue run. It adds one lock file on origin, which expires after 10 minutes."] },
+  { who: "you", when: "Dec 8, 8:05 AM", text: ["Does the lock also cover PR #4440, or only lane PRs?"] },
+  { who: "triage", when: "Dec 9, 1:15 AM", text: ["It covers every PR the merge tool touches, including #4440. Pick an option below when you are ready."], isNew: true }
+];
+
+const Q912 = {
+  n: 912,
+  title: "Merge lane PRs through a queue, or one at a time?",
+  stops: "Lanes ci-fix and page-rank, and PR #4440, wait on this.",
+  asked: "1 day ago",
+  bg: [
+    "The merge tool merges each PR on its own green run. Two lanes raced on Dec 5: both were green on their own heads, both merged within a minute, and together they turned main red for 40 minutes.",
+    "A merge queue holds each PR until a batch forms, then runs the checks once on the whole batch. Main moves only when the batch is green. The cost is the wait: a PR sits until its batch starts, up to 20 minutes.",
+    "A lock file needs no batch. Before a merge, the merge tool writes one lock file on origin, and any other merge waits until it is gone. If the session that holds it crashes, the lock expires after 10 minutes.",
+    "In the last 30 days, 6 of 212 merges landed within two minutes of another merge. One of those pairs turned main red."
+  ],
+  facts: [
+    ["Waiting", "Lanes ci-fix and page-rank; the batch runner merges next"],
+    ["Changes", "Merges go through a queue or a lock"],
+    ["Answer goes to", "Step merge-queue"],
+    ["Listed first", "Stops three pieces of work"]
+  ],
+  choices: [
+    { k: "queue", name: "Queue every lane PR into one run", does: "The merge tool adds each PR to a queue. One run proves the batch.", gain: "Main never goes red from a race.", loss: "Each merge waits up to 20 minutes for its batch." },
+    { k: "alone", name: "Keep merging each PR alone", does: "No change.", gain: "The fastest single merge.", loss: "Two lanes can still race and turn main red." },
+    { k: "lock", name: "Merge alone, with a lock", does: "One merge at a time holds a lock file on origin.", gain: "No race and no batch wait.", loss: "A crashed session holds the lock until it expires.", rec: "It ends the race without the batch wait." }
+  ]
+};
+const NEIGHBOURS = [
+  { n: 915, title: "Retire the old notes file now, or after the cull?", stops: "Lane notes-cut waits on this.", asked: "3 hours ago",
+    thread: [{ who: "you", when: "Dec 9, 1:40 PM", text: ["Which notes would the cull keep that the new folder does not?"] }] },
+  { n: 908, title: "Which screen gets the dark theme first?", stops: "Nothing stops. It sets the order of two lanes.", asked: "2 days ago", thread: [] }
+];
+
+/* ---------- state ---------- */
+const view = { c: "both", d: "desktop", t: "", s: "yours" };
+const model = {};
+function readHash() {
+  const h = new URLSearchParams(location.hash.replace(/^#/, ""));
+  for (const k of ["c", "d", "t", "s"]) if (h.get(k)) view[k] = h.get(k);
+}
+function writeHash() {
+  const parts = ["c=" + view.c, "s=" + view.s, "d=" + view.d];
+  if (view.t) parts.push("t=" + view.t);
+  history.replaceState(null, "", "#" + parts.join("&"));
+}
+function modelFor(s) {
+  const m = { pick: null, none: false, park: false, draft: "", thread: BASE_THREAD.map(x => ({ ...x })),
+    status: "open", bgOpen: false, threadOpen: false, sentAt: "", read: "ok" };
+  if (s === "expanded") { m.bgOpen = true; m.threadOpen = true; }
+  if (s === "pick") { m.pick = "lock"; m.draft = "Set the lock to expire after 5 minutes, not 10."; }
+  if (s === "none") { m.none = true; m.draft = "Neither. I want the lock, but only for lane PRs. Keep #4440 out of it."; }
+  if (s === "triage") {
+    m.thread.forEach(x => x.isNew = false);
+    m.thread.push({ who: "you", when: "Dec 9, 4:01 PM", text: ["Can the lock expire after 5 minutes instead of 10?"], sent: true });
+  }
+  if (s === "long") {
+    m.thread[3].text = [
+      "It covers every PR the merge tool touches, including #4440. The lock is taken before the merge call and released after main's new head is read back, so a PR outside a lane still waits its turn.",
+      "Two edge cases. A merge the owner does by hand on GitHub does not take the lock, so it can still race. And a session that crashes while it holds the lock blocks every other merge for up to 10 minutes; the next merge prints who held it and when it expires.",
+      "If either of those matters, say which, and I will draft a fourth choice. Otherwise pick an option below when you are ready."
+    ];
+  }
+  if (s === "picked") { m.status = "answered"; m.pick = "lock"; m.sentAt = "4:01 PM"; }
+  if (s === "parked") { m.status = "parked"; m.sentAt = "4:01 PM"; }
+  if (s === "unknown") { m.read = "thread-failed"; }
+  return m;
+}
+function turnOf(thread) {
+  if (!thread.length) return "you";
+  return thread[thread.length - 1].who === "triage" ? "you" : "triage";
+}
+
+/* ---------- helpers ---------- */
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function ball(side, extra = "") {
+  const lab = side === "you" ? "Your turn" : side === "triage" ? "Triage's turn" : "Turn not known";
+  return `<span class="ball ball-${side} ${extra}" role="img" aria-label="${lab}"></span>`;
+}
+function newTag(name, inner) {
+  return `<div class="has-new" data-new="${esc(name)}"><span class="newtag">New: ${esc(name)}<button data-hide-new="${esc(name)}" aria-label="Hide ${esc(name)}">×</button></span>${inner}</div>`;
+}
+function msgHtml(m, showWho) {
+  return `<article class="msg msg-${m.who}${m.isNew ? " is-new" : ""}">
+    <header>${showWho ? `<span class="who">${m.who === "you" ? "You" : "Triage"}</span>` : ""}<time>${esc(m.when)}</time></header>
+    ${m.text.map(t => `<p>${esc(t)}</p>`).join("")}
+    ${m.sent ? `<span class="sent">Sent. Triage answers next.</span>` : ""}
+  </article>`;
+}
+function bgHtml(q, m, cid) {
+  const more = q.bg.length - 1;
+  return `<div class="bg" id="${cid}-bg">${(m.bgOpen ? q.bg : q.bg.slice(0, 1)).map(p => `<p>${esc(p)}</p>`).join("")}</div>
+    <button class="linkbtn" data-act="bg" aria-expanded="${m.bgOpen}" aria-controls="${cid}-bg">${m.bgOpen ? "Show less" : `Read ${more} more paragraphs`}</button>`;
+}
+function factsHtml(q) {
+  return `<dl class="facts">${q.facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>`;
+}
+function choicesHtml(q, m, cid) {
+  return `<div class="stack-tight">
+    <div class="choices" role="radiogroup" aria-label="Choices">
+    ${q.choices.map((c, i) => `<div class="choice${c.rec ? " is-rec" : ""}${m.pick === c.k ? " is-picked" : ""}" id="${cid}-choice-${c.k}">
+        <button class="choice-pick" role="radio" aria-checked="${m.pick === c.k}" data-act="pick" data-k="${c.k}"><span class="radio"></span><span>${esc(c.name)}</span></button>
+        ${c.rec ? `<span class="rec-tag">Recommended</span>` : ""}
+        <p class="does">${esc(c.does)}</p>
+        <p class="gain"><span class="mark" aria-label="Gain">+</span><span>${esc(c.gain)}</span></p>
+        <p class="loss"><span class="mark" aria-label="Loss">−</span><span>${esc(c.loss)}</span></p>
+        <p class="rec">${c.rec ? `<b>Why:</b> ${esc(c.rec)}` : ""}</p>
+      </div>`).join("")}
+    </div>
+    <p class="choices-key"><span><b>+</b> what you gain</span><span><b>−</b> what you lose</span></p>
+  </div>`;
+}
+function composerHtml(q, m, cid, docked) {
+  const picked = q.choices.find(c => c.k === m.pick);
+  let label = "Send", cls = "", disabled = false;
+  if (m.park) label = "Park for later";
+  else if (m.none) label = "Send none of these";
+  else if (picked) label = "Send pick";
+  else if (m.draft.trim()) { label = "Send to triage"; cls = "to-triage"; }
+  else disabled = true;
+  const reasonId = `${cid}-why`;
+  return `<form class="composer${docked ? " is-docked" : ""}" id="${cid}-composer" onsubmit="return false">
+    ${picked ? `<div class="cmp-pick">Your pick: <b>${esc(picked.name)}</b><button type="button" class="chip-x" data-act="unpick" aria-label="Clear your pick">Clear</button></div>` : ""}
+    <label class="cmp-hint" id="${reasonId}" for="${cid}-ta">${m.park ? "Add a note, if you want one. Park keeps the work stopped." : picked || m.none ? "Add a note to your answer, if you want one." : "Pick a choice, or write. A message with no pick is a question, and triage answers next."}</label>
+    <textarea id="${cid}-ta" data-act="draft" placeholder="Write to triage">${esc(m.draft)}</textarea>
+    <div class="cmp-row">
+      <button type="button" class="tog" data-act="none" aria-pressed="${m.none}">None of these</button>
+      <button type="button" class="tog" data-act="park" aria-pressed="${m.park}">Park</button>
+      <button type="button" class="send ${cls}" data-act="send" ${disabled ? `disabled aria-describedby="${reasonId}"` : ""}>${label}</button>
+    </div>
+  </form>`;
+}
+function stubHtml(q, m) {
+  const picked = q.choices.find(c => c.k === m.pick);
+  if (m.status === "answered") {
+    return newTag("answer stub with Undo", `<div class="stub" role="status"><span class="qnum">${q.n}</span><span class="tag">Answered: ${esc(picked.name)}</span><span class="meta">Sent ${m.sentAt}. It moves to Answered.</span><button class="btn undo" data-act="undo">Undo</button></div>`);
+  }
+  return `<div class="stub" role="status"><span class="qnum">${q.n}</span><span class="tag">Parked: ${esc(q.title)}</span><span class="meta">Parked ${m.sentAt}. Lanes ci-fix and page-rank stay stopped.</span><button class="btn undo" data-act="undo">Unpark</button></div>`;
+}
+function failedHtml() {
+  return `<div class="failed" role="alert"><p>Could not read the questions.</p><p class="meta">Nothing here is answered or lost. The list shows again after a good read.</p>
+    <button class="btn" data-act="retry">Try again</button>
+    <details><summary>What the server said</summary><pre>read waiting items: 503 upstream timed out after 20s</pre></details></div>`;
+}
+function emptyHtml(m) {
+  const box = m && m.emptyWrite
+    ? `<form class="composer" onsubmit="return false" style="inline-size:100%"><label class="cmp-hint" for="empty-ta">A message with no question is a new thread. Triage answers next.</label><textarea id="empty-ta" placeholder="Write to triage"></textarea><div class="cmp-row"><button type="button" class="send to-triage">Send to triage</button></div></form>`
+    : `<button class="btn" data-act="write">Write to triage</button>`;
+  return `<div class="empty"><p>No question waits on you. A new question from triage shows here.</p>${box}</div>`;
+}
+function loadingRows(n) {
+  return Array.from({ length: n }, () => `<div class="q-row"><div class="q-head" aria-hidden="true"><span class="ball ball-unknown"></span><span class="skel" style="inline-size:2.5rem"></span><span class="skel" style="inline-size:60%"></span><span class="skel" style="inline-size:5rem"></span></div></div>`).join("")
+    + `<p class="section-h" role="status">Reading questions…</p>`;
+}
+function counts(m) {
+  const t912 = m.status === "open" ? (m.read === "ok" ? turnOf(m.thread) : "unknown") : null;
+  let you = 1, tri = 1;
+  if (t912 === "you") you++;
+  if (t912 === "triage") tri++;
+  return { you, tri, unknown: t912 === "unknown" ? 1 : 0 };
+}
+function tabbar(names, cur) {
+  return `<nav class="tabbar" aria-label="Sections">${names.map((n, i) => `<button ${i === cur ? 'aria-current="page"' : ""}>${n}</button>`).join("")}</nav>`;
+}
+
+/* ---------- Queue ---------- */
+function renderQueue(m) {
+  const cid = "queue";
+  const q = Q912;
+  const c = counts(m);
+  const head = `<header class="page-head"><h1>Questions</h1>
+    ${newTag("turn ball", `<div class="legend"><span>${ball("you")} Your turn, ${c.you}</span><span>${ball("triage")} Triage's turn, ${c.tri}</span></div>`)}
+    ${newTag("keys", `<div class="keys"><span><kbd>j</kbd> <kbd>k</kbd> move</span><span><kbd>1</kbd>–<kbd>3</kbd> pick</span><span><kbd>n</kbd> none</span><span><kbd>p</kbd> park</span><span><kbd>r</kbd> write</span><span><kbd>⌘</kbd><kbd>↵</kbd> send</span></div>`)}
+  </header>`;
+  if (view.s === "failed") return head + failedHtml() + tabbar(["Open", "Parked", "Answered"], 0);
+  if (view.s === "empty") return `<header class="page-head"><h1>Questions</h1></header>` + emptyHtml(m) + tabbar(["Open", "Parked", "Answered"], 0);
+  if (view.s === "loading") return head + `<div class="q-list">${loadingRows(3)}</div>` + tabbar(["Open", "Parked", "Answered"], 0);
+
+  const rowHead = (n, title, side, asked, extra, open) => `<button class="q-head" aria-expanded="${open}" data-act="row" data-n="${n}">
+      ${ball(side)}<span class="qnum">${n}</span><span class="t">${esc(title)}</span>
+      <span class="r">${extra}<span class="meta">${esc(asked)}</span></span></button>`;
+
+  let rows = "";
+  const phone = view.d === "phone";
+  const openN = m.openN ?? (m.status === "open" ? 912 : 915);
+  if (m.status === "open") {
+    const isOpen = openN === 912;
+    const side = m.read === "ok" ? turnOf(m.thread) : "unknown";
+    const lastNew = m.read === "ok" && m.thread.some(x => x.isNew);
+    const shown = m.threadOpen ? m.thread : m.thread.slice(-2);
+    const hidden = m.thread.length - shown.length;
+    const threadPart = m.read === "ok"
+      ? `${hidden ? `<button class="linkbtn" data-act="thread">Show ${hidden} earlier messages</button>` : ""}
+         ${shown.map(x => msgHtml(x, true)).join("")}`
+      : `<div class="unk" role="alert"><p>Could not read the conversation, so whose turn it is is not known.</p><button class="btn" data-act="retry">Try again</button></div>`;
+    rows += `<div class="q-row${isOpen ? " is-open" : ""}" id="queue-q912">
+      ${rowHead(q.n, q.title, side, "Asked " + q.asked, lastNew ? `<span class="newreply">new reply</span>` : "", isOpen)}
+      ${isOpen ? `<div class="q-body">
+        <div class="q-main">
+          <h2 class="qtitle q-open-title">${esc(q.title)}</h2>
+          <p class="stopline">${esc(q.stops)}</p>
+          <div class="stack-tight">${bgHtml(q, m, cid)}</div>
+          ${newTag("facts grid", factsHtml(q))}
+          ${newTag("choices side by side", choicesHtml(q, m, cid))}
+        </div>
+        <aside class="q-side" aria-label="Conversation with triage">
+          <h3>Conversation</h3>
+          ${threadPart}
+          ${phone ? "" : newTag("one box for every answer", composerHtml(q, m, cid, false))}
+        </aside>
+      </div>${phone ? composerHtml(q, m, cid, true) : ""}` : ""}</div>`;
+  } else {
+    rows += stubHtml(q, m);
+  }
+  NEIGHBOURS.forEach(nb => {
+    const isOpen = openN === nb.n;
+    rows += `<div class="q-row${isOpen ? " is-open" : ""}">${rowHead(nb.n, nb.title, turnOf(nb.thread), "Asked " + nb.asked, "", isOpen)}
+    ${isOpen ? `<div class="q-body"><div class="q-main"><h2 class="qtitle q-open-title">${esc(nb.title)}</h2><p class="stopline">${esc(nb.stops)}</p><p class="bg">Sample neighbour. Its own background, facts and choices would show here.</p></div><aside class="q-side">${nb.thread.map(x => msgHtml(x, true)).join("")}</aside></div>` : ""}</div>`;
+  });
+  if (m.status !== "open") rows += `<p class="section-h">${m.status === "answered" ? "Answered" : "Parked"}, 1</p>`;
+  return head + `<div class="q-list">${rows}</div>` + tabbar(["Open", "Parked", "Answered"], 0);
+}
+
+/* ---------- Court ---------- */
+function renderCourt(m) {
+  const cid = "court";
+  const q = Q912;
+  const c = counts(m);
+  const head = `<div class="court-head">
+      <div class="side-you">${ball("you")}<b>Your court</b><span class="meta">${c.you}</span></div>
+      <div class="mid">Questions${c.unknown ? `<span class="meta">${ball("unknown")} ${c.unknown} not known</span>` : ""}<span class="keys" style="margin:0"><span><kbd>j</kbd> next in your court</span></span></div>
+      <div class="side-tri"><span class="meta">${c.tri}</span><b>Triage's court</b>${ball("triage")}</div>
+    </div>`;
+  const courtTabs = tabbar([`Your court, ${c.you}`, `Triage's court, ${c.tri}`, "Parked"], 0);
+  if (view.s === "failed") return head + failedHtml() + courtTabs;
+  if (view.s === "empty") return emptyHtml(m) + courtTabs;
+  if (view.s === "loading") return head + `<div class="rally is-closed"><div class="side side-you"><span class="skel"></span></div><div class="mid"><span class="skel" style="inline-size:70%"></span><span class="skel" style="inline-size:45%"></span></div><div class="side side-tri"><span class="skel"></span></div></div>`.repeat(3) + `<p class="section-h" role="status">Reading questions…</p>` + courtTabs;
+
+  let out = head;
+  if (m.status === "open") {
+    const side = m.read === "ok" ? turnOf(m.thread) : "unknown";
+    const th = m.read === "ok" ? m.thread : [];
+    const n = th.length;
+    /* Each side holds its own messages and an invisible copy of the other side's, so the two
+       columns stay level and the exchange reads as a zigzag. Both side columns share one width. */
+    const ghost = x => `<div class="ghost" aria-hidden="true">${msgHtml(x, false)}</div>`;
+    const leftMsgs = th.map(x => x.who === "you" ? msgHtml(x, false) : ghost(x)).join("");
+    const rightMsgs = th.map(x => x.who === "triage" ? msgHtml(x, false) : ghost(x)).join("");
+    const ballCell = side === "unknown"
+      ? `<div class="unk" role="alert">${ball("unknown")}<p>Could not read the conversation, so whose turn it is is not known.</p><button class="btn" data-act="retry">Try again</button></div>`
+      : "";
+    const youTurn = side === "you" ? newTag("turn ball", `<div class="cluster">${ball("you", "court-ball")}<span class="side-note">The ball is with you.</span></div>`) : "";
+    const triTurn = side === "triage" ? `<div class="cluster" style="justify-content:flex-end"><span class="side-note">The ball is with triage. You can still add to it.</span>${ball("triage", "court-ball")}</div>` : "";
+    const phoneMsgs = th.map(x => msgHtml(x, false)).join("");
+    out += `<div class="rally is-open" id="court-q912" data-turn="${side}">
+      <div class="side side-you">${leftMsgs}${youTurn}${ballCell}${newTag("one box for every answer", composerHtml(q, m, cid, false))}</div>
+      <div class="mid">
+        <div class="rally-top"><span class="qnum">${q.n}</span><span class="meta">Asked ${q.asked}</span>${th.some(x => x.isNew) ? `<span class="newreply">new reply</span>` : ""}</div>
+        <h2 class="qtitle">${esc(q.title)}</h2>
+        <p class="stopline">${esc(q.stops)}</p>
+        <div class="stack-tight">${bgHtml(q, m, cid)}</div>
+        ${newTag("facts grid", factsHtml(q))}
+        ${newTag("choices side by side", choicesHtml(q, m, cid))}
+      </div>
+      <div class="side side-tri">${rightMsgs}${triTurn}</div>
+      <div class="phone-thread">${side === "unknown" ? ballCell : phoneMsgs}${phoneMsgsTurn(side)}</div>
+      <div class="court-dock">${composerHtml(q, m, cid + "-p", true)}</div>
+    </div>`;
+  } else {
+    out += newTag("answer stub with Undo", stubInner(q, m));
+  }
+  NEIGHBOURS.forEach(nb => {
+    const side = turnOf(nb.thread);
+    const you = nb.thread.filter(x => x.who === "you").slice(-1)[0];
+    const tri = nb.thread.filter(x => x.who === "triage").slice(-1)[0];
+    out += `<div class="rally is-closed" data-turn="${side}">
+      <div class="side side-you">${side === "you" ? ball("you", "court-ball") : ""}${you ? `<p class="excerpt meta">${esc(you.text[0])}</p>` : ""}</div>
+      <div class="mid"><div class="rally-top">${ball(side, "phone-ball")}<span class="qnum">${nb.n}</span><h2 class="qtitle">${esc(nb.title)}</h2></div>
+        <div class="cluster"><span class="meta">${esc(nb.stops)} Asked ${esc(nb.asked)}.</span><button class="linkbtn open-btn" data-act="row" data-n="${nb.n}" aria-expanded="${!!(m.courtOpen && m.courtOpen[nb.n])}">${m.courtOpen && m.courtOpen[nb.n] ? "Close" : "Open"}</button></div>
+        ${m.courtOpen && m.courtOpen[nb.n] ? `<p class="bg">Sample neighbour. Its own background, facts, choices and answer box would show here.</p>` : ""}</div>
+      <div class="side side-tri">${side === "triage" ? `<div class="cluster" style="justify-content:flex-end">${ball("triage", "court-ball")}</div>` : ""}${tri ? `<p class="excerpt meta">${esc(tri.text[0])}</p>` : ""}</div>
+    </div>`;
+  });
+  return out + courtTabs;
+}
+function phoneMsgsTurn(side) {
+  if (side === "you") return `<div class="cluster">${ball("you")}<span class="side-note">The ball is with you.</span></div>`;
+  if (side === "triage") return `<div class="cluster" style="justify-content:flex-end"><span class="side-note">The ball is with triage. You can still add to it.</span>${ball("triage")}</div>`;
+  return "";
+}
+function stubInner(q, m) {
+  const picked = q.choices.find(c => c.k === m.pick);
+  if (m.status === "answered") return `<div class="stub" role="status"><span class="qnum">${q.n}</span><span class="tag">Answered: ${esc(picked.name)}</span><span class="meta">Sent ${m.sentAt}. It moves to Answered.</span><button class="btn undo" data-act="undo">Undo</button></div>`;
+  return `<div class="stub" role="status"><span class="qnum">${q.n}</span><span class="tag">Parked: ${esc(q.title)}</span><span class="meta">Parked ${m.sentAt}. Lanes ci-fix and page-rank stay stopped.</span><button class="btn undo" data-act="undo">Unpark</button></div>`;
+}
+
+/* ---------- render ---------- */
+const hiddenOpts = new Set();
+const hiddenNew = new Set();
+function render() {
+  const root = document.documentElement;
+  if (view.t === "dark" || view.t === "light") root.setAttribute("data-theme", view.t); else root.removeAttribute("data-theme");
+  for (const key of ["queue", "court"]) {
+    const m = model[key] || (model[key] = modelFor(view.s));
+    const el = document.getElementById("concept-" + key);
+    el.classList.toggle("is-phone", view.d === "phone");
+    el.innerHTML = key === "queue" ? renderQueue(m) : renderCourt(m);
+    const show = (view.c === "both" || view.c === key) && !hiddenOpts.has(key);
+    el.toggleAttribute("data-hidden-opt", !show);
+    document.getElementById("cap-" + key).toggleAttribute("data-hidden-opt", !show);
+  }
+  document.querySelectorAll("[data-new]").forEach(n => n.toggleAttribute("data-hidden-opt", hiddenNew.has(n.dataset.new)));
+  document.querySelectorAll(".mk-opt").forEach(o => o.toggleAttribute("data-hidden-opt", hiddenOpts.has(o.dataset.opt)));
+  document.querySelectorAll("[data-set]").forEach(b => {
+    const [k, v] = b.dataset.set.split("=");
+    const cur = k === "t" ? (view.t || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) : view[k];
+    b.setAttribute("aria-pressed", String(cur === v));
+  });
+  writeHash();
+}
+function resetModels() { delete model.queue; delete model.court; }
+
+const stateBox = document.getElementById("mk-states");
+STATES.forEach(([k, label]) => {
+  const b = document.createElement("button");
+  b.className = "mk-btn"; b.dataset.set = "s=" + k; b.textContent = label;
+  stateBox.appendChild(b);
+});
+
+document.addEventListener("click", e => {
+  const t = e.target.closest("button");
+  if (!t) return;
+  if (t.dataset.set) {
+    const [k, v] = t.dataset.set.split("=");
+    view[k] = v;
+    if (k === "s") resetModels();
+    render(); return;
+  }
+  if (t.dataset.hideOpt) { hiddenOpts.add(t.dataset.hideOpt); render(); return; }
+  if (t.dataset.hideNew) { hiddenNew.add(t.dataset.hideNew); render(); return; }
+  if (t.id === "mk-labels") {
+    const on = t.getAttribute("aria-pressed") !== "true";
+    t.setAttribute("aria-pressed", String(on));
+    document.body.classList.toggle("no-labels", !on); return;
+  }
+  const frame = t.closest(".frame");
+  if (!frame) return;
+  const key = frame.id.replace("concept-", "");
+  const m = model[key];
+  const act = t.dataset.act;
+  if (act === "bg") m.bgOpen = !m.bgOpen;
+  else if (act === "thread") m.threadOpen = true;
+  else if (act === "pick") { m.pick = m.pick === t.dataset.k ? null : t.dataset.k; m.none = false; m.park = false; }
+  else if (act === "unpick") m.pick = null;
+  else if (act === "none") { m.none = !m.none; if (m.none) { m.pick = null; m.park = false; } }
+  else if (act === "park") { m.park = !m.park; if (m.park) { m.pick = null; m.none = false; } }
+  else if (act === "send") {
+    if (m.park) { m.status = "parked"; m.sentAt = "4:01 PM"; m.openN = 915; }
+    else if (m.pick) { m.status = "answered"; m.sentAt = "4:01 PM"; m.openN = 915; }
+    else {
+      m.thread.forEach(x => x.isNew = false);
+      m.thread.push({ who: "you", when: "Dec 9, 4:01 PM", text: [m.none ? "None of these. " + m.draft : m.draft], sent: true });
+      m.draft = ""; m.none = false;
+    }
+  }
+  else if (act === "undo") { m.status = "open"; m.park = false; m.openN = 912; }
+  else if (act === "row") {
+    const n = Number(t.dataset.n);
+    if (key === "queue") { const cur = m.openN ?? (m.status === "open" ? 912 : 915); m.openN = cur === n ? 0 : n; }
+    else { m.courtOpen = m.courtOpen || {}; m.courtOpen[n] = !m.courtOpen[n]; }
+  }
+  else if (act === "write") m.emptyWrite = true;
+  else if (act === "retry") { view.s = "yours"; resetModels(); render(); return; }
+  else return;
+  const focusId = t.id || null;
+  frame.innerHTML = key === "queue" ? renderQueue(m) : renderCourt(m);
+  document.querySelectorAll("[data-new]").forEach(n => n.toggleAttribute("data-hidden-opt", hiddenNew.has(n.dataset.new)));
+  if (focusId) document.getElementById(focusId)?.focus();
+});
+document.addEventListener("input", e => {
+  if (e.target.dataset.act !== "draft") return;
+  const frame = e.target.closest(".frame");
+  const key = frame.id.replace("concept-", "");
+  model[key].draft = e.target.value;
+  const form = e.target.closest("form");
+  const send = form.querySelector(".send");
+  const m = model[key];
+  if (!m.pick && !m.none && !m.park) {
+    const has = !!m.draft.trim();
+    send.disabled = !has;
+    send.textContent = has ? "Send to triage" : "Send";
+    send.classList.toggle("to-triage", has);
+  }
+});
+document.addEventListener("keydown", e => {
+  if (e.target.matches("textarea")) {
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) e.target.closest("form").querySelector(".send")?.click();
+    return;
+  }
+  const frame = document.getElementById("concept-queue");
+  if (frame.hasAttribute("data-hidden-opt")) return;
+  const map = { "1": "queue", "2": "alone", "3": "lock" };
+  if (map[e.key]) frame.querySelector(`[data-k="${map[e.key]}"]`)?.click();
+  else if (e.key === "n") frame.querySelector('[data-act="none"]')?.click();
+  else if (e.key === "p") frame.querySelector('[data-act="park"]')?.click();
+  else if (e.key === "r") { e.preventDefault(); frame.querySelector("textarea")?.focus(); }
+  else if (e.key === "j" || e.key === "k") {
+    const heads = [...document.querySelectorAll("#concept-queue .q-head, #concept-court .open-btn")];
+    const i = heads.indexOf(document.activeElement);
+    const next = heads[Math.max(0, Math.min(heads.length - 1, i + (e.key === "j" ? 1 : -1)))];
+    next?.focus();
+  }
+});
+addEventListener("hashchange", () => { readHash(); resetModels(); render(); });
+readHash();
+render();
+</script>
+</body>
+</html>

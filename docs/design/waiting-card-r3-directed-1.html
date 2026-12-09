@@ -1,0 +1,487 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Question card stream</title>
+<style>
+/* Tokens: the merged mockup's own (waiting-card-final.html at 7553e9e2e3, :root and its dark blocks),
+   which copy skills/waiting-page/page.html. No font link, so the file opens with no network. */
+:root {
+  --surface: #ffffff; --ink: #161b22; --muted: #565f6b; --faint: #5b6470; --line: #d9dee5; --chip: #eef1f4;
+  --holds: #b3261e; --on-holds: #ffffff; --due: #8a5300; --calm: #56606e;
+  --good: #1d7445; --good-soft: #e0f2e7; --gold-soft: #fbf3d6; --gold-ink: #6b5000;
+  --ground: #f3f4f6; --hdr: #4b5a6b; --on-hdr: #ffffff;
+  --acc: #4b5a6b; --on-acc: #ffffff; --acc-soft: #eceff3;
+  --body: "Atkinson Hyperlegible Next", "Atkinson Hyperlegible", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --r: 10px;
+  --banner-bg: #fff1b8; --banner-ink: #3d3000;
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --surface: #191e26; --ink: #e8ecf1; --muted: #a3adba; --faint: #8b95a2; --line: #2c3440; --chip: #222a35;
+  --holds: #ff8b7f; --on-holds: #11151b; --due: #f2b55c; --calm: #a3adba;
+  --good: #6fcf98; --good-soft: #15301f; --gold-soft: #2f2a14; --gold-ink: #ecd37a;
+  --ground: #11151b; --hdr: #2b3440; --on-hdr: #ffffff;
+  --acc: #9fb0c2; --on-acc: #11151b; --acc-soft: #222a35; color-scheme: dark;
+  --banner-bg: #3a3110; --banner-ink: #f5e7a8; } }
+:root[data-theme="dark"] {
+  --surface: #191e26; --ink: #e8ecf1; --muted: #a3adba; --faint: #8b95a2; --line: #2c3440; --chip: #222a35;
+  --holds: #ff8b7f; --on-holds: #11151b; --due: #f2b55c; --calm: #a3adba;
+  --good: #6fcf98; --good-soft: #15301f; --gold-soft: #2f2a14; --gold-ink: #ecd37a;
+  --ground: #11151b; --hdr: #2b3440; --on-hdr: #ffffff;
+  --acc: #9fb0c2; --on-acc: #11151b; --acc-soft: #222a35; color-scheme: dark;
+  --banner-bg: #3a3110; --banner-ink: #f5e7a8; }
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--ground); color: var(--ink); font: .9375rem/1.5 var(--body); }
+button, input, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+h1, h2, h3, p, ol, ul, dl, dd, fieldset { margin: 0; }
+ol, ul { padding: 0; list-style: none; }
+fieldset { border: 0; padding: 0; min-width: 0; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ---------- Mockup frame only: Sample banner, designer line, design options, state links. ---------- */
+.banner { background: var(--banner-bg); color: var(--banner-ink); padding: 6px 16px; font-weight: 700; text-align: center; font-size: .875rem; }
+.frame { max-width: 1160px; margin: 0 auto; padding: 8px 16px; display: grid; gap: 6px; font-size: .8125rem; color: var(--muted); }
+.frame b { color: var(--ink); }
+.frame .row { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+.frame a { color: var(--acc); }
+.fbtn { min-height: 28px; padding: 0 10px; border-radius: 8px; border: 1.5px solid var(--line); background: var(--surface); font-size: .8125rem; font-weight: 600; cursor: pointer; }
+.fbtn[aria-pressed="true"] { border-color: var(--acc); background: var(--acc-soft); }
+@media (pointer: coarse) { .fbtn { min-height: 44px; } }
+.tag { display: inline-block; border: 1.5px dashed var(--faint); border-radius: 6px; padding: 0 6px; font: 600 .75rem/1.6 var(--body); color: var(--muted); background: var(--surface); }
+.tag.new { border-color: var(--acc); color: var(--ink); }
+
+/* ---------- Today: the page around the card (not redrawn). ---------- */
+.app { container: app / inline-size; border-top: 1px solid var(--line); }
+.hdr { background: var(--hdr); color: var(--on-hdr); }
+.hdr .in { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 6px 16px; max-width: 1160px; margin: 0 auto; }
+.mark { flex: none; width: 28px; height: 28px; border-radius: 7px; background: var(--on-hdr); color: var(--hdr); display: grid; place-items: center; font: 800 .9375rem/1 system-ui, sans-serif; }
+.repo { font: 700 1.125rem/1.2 system-ui, sans-serif; }
+.hdr .tag { margin-left: auto; }
+.main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 12px 16px 24px; max-width: 1160px; margin: 0 auto; align-items: start; }
+@container app (min-width: 961px) { .main { grid-template-columns: 232px minmax(0, 1fr); gap: 24px; padding-top: 16px; } }
+.rail { border: 1.5px dashed var(--line); border-radius: 12px; padding: 12px; display: grid; gap: 8px; align-content: start; color: var(--muted); font-size: .8125rem; }
+.rail i { display: block; height: 10px; border-radius: 4px; background: var(--chip); }
+@container app (max-width: 960px) { .rail { grid-auto-flow: column; grid-auto-columns: max-content; align-items: center; padding: 8px 12px; } .rail i { width: 48px; height: 24px; } }
+.sheet { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
+.band { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 16px; background: var(--chip); border-bottom: 1px solid var(--line); border-radius: 11px 11px 0 0; }
+.band h2 { display: flex; align-items: center; gap: 10px; font: 700 .9375rem/1.3 var(--body); }
+.band .ct { font: 600 .78rem var(--mono); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; }
+.band .tag { margin-left: auto; }
+.g { display: inline-block; flex: none; width: 12px; height: 12px; }
+.g.holds { background: var(--holds); border-radius: 2px; }
+@media (forced-colors: active) { .g.holds { border: 6px solid CanvasText; } }
+.stack { display: grid; gap: 8px; padding: 8px; background: var(--ground); border-radius: 0 0 11px 11px; }
+
+/* ---------- New: the question card. One stream: the question post, each message in time order, one reply place. ---------- */
+.card { background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--holds); border-radius: var(--r); min-width: 0; container: card / inline-size; }
+.card-wrap { position: relative; display: grid; gap: 4px; }
+.card-wrap > .tag { justify-self: start; }
+
+/* Header: two lines. Line 1: number, question, whose turn. Line 2: what it stops. */
+.ch { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 10px; row-gap: 2px; align-items: baseline; padding: 10px 16px 8px; }
+.ch .num { font: 600 .9rem/1.3 var(--mono); color: var(--acc); }
+.ch h3 { font: 700 1.0625rem/1.3 var(--body); text-wrap: balance; min-width: 0; }
+.ch .stake { grid-column: 2 / 4; display: flex; gap: 6px; align-items: baseline; color: var(--holds); font-weight: 600; font-size: .875rem; }
+.ch .stake .g { align-self: center; }
+/* Whose turn: the one bold thing on the card. A filled ball when it is yours, a hollow one when it is triage's. */
+.turn { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-weight: 700; font-size: .8125rem; padding: 2px 10px 2px 6px; border-radius: 999px; border: 1.5px solid var(--acc); }
+.turn .ball { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--acc); }
+.turn.you { background: var(--acc); color: var(--on-acc); }
+.turn.you .ball { background: var(--on-acc); border-color: var(--on-acc); }
+.turn.ai { color: var(--acc); background: var(--surface); }
+.turn.shape { padding: 2px; border: 0; background: none; }
+.turn.you.shape .ball { width: 14px; height: 14px; background: var(--acc); border-color: var(--acc); }
+.turn.ai.shape .ball { width: 14px; height: 14px; }
+@media (forced-colors: active) { .turn { border: 2px solid CanvasText; } .turn.you .ball { background: CanvasText; } }
+
+/* The stream: an avatar lane with a spine, and the posts beside it. */
+.stream { position: relative; display: grid; gap: 12px; padding: 4px 16px 14px; }
+.stream::before { content: ""; position: absolute; left: calc(16px + 13px); top: 18px; bottom: 32px; border-left: 2px solid var(--line); }
+.post { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr); column-gap: 12px; min-width: 0; }
+.av { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--surface); border: 1.5px solid var(--line); color: var(--muted); z-index: 1; }
+.av svg { width: 15px; height: 15px; }
+.post.triage .av { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
+.post.you .av { color: var(--ink); border-color: var(--ink); }
+.who { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; font-size: .8125rem; color: var(--muted); padding-top: 3px; }
+.who b { color: var(--ink); font-size: .875rem; }
+.post.triage .who b { color: var(--acc); }
+.msg { display: grid; gap: 8px; min-width: 0; padding-top: 2px; container: msg / inline-size; }
+.msg > p { max-width: 72ch; overflow-wrap: anywhere; }
+.newline { padding-left: 40px; display: flex; align-items: center; gap: 8px; color: var(--acc); font-weight: 700; font-size: .78rem; }
+.newline::after { content: ""; flex: 1; border-top: 1.5px solid var(--acc); }
+.foldrow { padding-left: 40px; }
+/* Wide: a message puts who and when in a lane beside its text, as today's thread does (merged threadHtml). The question post and the reply place keep who above. */
+@container card (min-width: 44rem) {
+  .post.msgrow { grid-template-columns: 28px 10.5rem minmax(0, 1fr); }
+  .post.msgrow > span:empty { display: none; }
+  .post.msgrow .who { flex-direction: column; gap: 0; }
+  .post.msgrow .msg { padding-top: 3px; }
+  .newline, .foldrow { padding-left: calc(40px + 10.5rem + 12px); }
+}
+.linkbtn { justify-self: start; background: none; border: 0; padding: 0; min-height: 28px; color: var(--acc); font-weight: 600; font-size: .875rem; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+@media (pointer: coarse) { .linkbtn { min-height: 44px; } }
+.more { display: grid; gap: 8px; max-width: 72ch; }
+.facts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px 16px; font-size: .84rem; color: var(--muted); padding: 8px 10px; border-radius: 8px; background: var(--chip); }
+.facts div { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: 8px; }
+.facts dt { font-weight: 700; color: var(--ink); }
+@container msg (min-width: 40rem) { .facts { grid-template-columns: 1fr 1fr; } }
+
+/* Choices inside the question post: ruled rows. Wide: key | choice | gain | loss. Narrow: gain and loss under the choice. */
+.choices { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.crow { position: relative; display: grid; grid-template-columns: 26px minmax(0, 1fr); column-gap: 10px; row-gap: 2px; padding: 6px 12px 8px; min-width: 0; }
+.crow + .crow { border-top: 1px solid var(--line); }
+.key { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; border: 1.5px solid var(--line); font: 600 .8rem/1 var(--mono); color: var(--muted); background: var(--surface); }
+.c-lab { font-weight: 700; line-height: 1.3; padding-top: 2px; display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: center; }
+.c-how { grid-column: 2; font-size: .84rem; color: var(--muted); }
+.c-gain, .c-lose { grid-column: 2; display: grid; grid-template-columns: 14px minmax(0, 1fr); font-size: .875rem; }
+.s { font: 700 .9375rem/1.35 var(--mono); }
+.c-gain .s { color: var(--good); }
+.c-lose .s { color: var(--holds); }
+.rec { display: inline-flex; align-items: center; gap: 4px; padding: 0 8px 0 6px; border-radius: 999px; background: var(--gold-soft); color: var(--gold-ink); font-size: .78rem; font-weight: 700; }
+.c-why { grid-column: 2; display: flex; gap: 6px; align-items: start; font-size: .84rem; color: var(--ink); }
+.c-why svg { color: var(--gold-ink); flex: none; margin-top: 3px; }
+.c-why b { color: var(--gold-ink); }
+@container msg (min-width: 40rem) {
+  .crow { grid-template-columns: 26px minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr); column-gap: 16px; }
+  .c-lab { grid-column: 2; grid-row: 1; }
+  .c-how { grid-column: 2; grid-row: 2; }
+  .c-gain { grid-column: 3; grid-row: 1 / 3; padding-top: 2px; }
+  .c-lose { grid-column: 4; grid-row: 1 / 3; padding-top: 2px; }
+  .c-why { grid-column: 2 / 5; grid-row: 3; padding-top: 2px; }
+  .key { grid-row: 1 / 3; }
+}
+/* Design option "Pick in the choice rows": rows become the radios; None of these joins them as a last row. */
+.crow.pickable { cursor: pointer; }
+.crow.pickable:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surface)); }
+.crow input { position: absolute; opacity: 0; pointer-events: none; }
+.crow:has(input:focus-visible) { outline: 2px solid var(--acc); outline-offset: -3px; }
+.crow.sel { background: var(--acc-soft); outline: 2px solid var(--acc); outline-offset: -2px; }
+.crow.sel .key, .pk input:checked + .key { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
+.crow.nonerow .c-lab { font-weight: 600; }
+@media (forced-colors: active) { .crow.sel { outline: 3px solid Highlight; } }
+
+/* Your posts after a Send: a comment, or a pick shown as a message. */
+.post.mine .msg > p { max-width: 72ch; }
+.picked-msg { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; justify-self: start; padding: 4px 10px 4px 4px; border-radius: 8px; border: 1.5px solid var(--acc); background: var(--acc-soft); font-weight: 600; }
+.picked-msg.none-msg { border-style: dashed; padding-left: 10px; }
+.picked-msg .key { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
+.state-line { font-size: .84rem; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+.state-line .undo { min-height: 28px; padding: 0 10px; border-radius: 8px; border: 1.5px solid var(--line); background: var(--surface); font-weight: 600; font-size: .8125rem; cursor: pointer; }
+@media (pointer: coarse) { .state-line .undo { min-height: 44px; } }
+.post.pending .av { border-style: dashed; background: var(--surface); color: var(--acc); }
+.post.pending .who { font-style: normal; }
+
+/* The one reply place: the answer picker, the text box, and a line that says what this adds to Send and whose turn follows. */
+.post.compose .av { border: 2px solid var(--acc); color: var(--acc); }
+.cbox { border: 1.5px solid var(--line); border-radius: var(--r); background: var(--surface); min-width: 0; display: grid; }
+.cbox:focus-within { border-color: var(--acc); box-shadow: 0 0 0 1px var(--acc); }
+::placeholder { color: var(--muted); opacity: 1; }
+::selection { background: color-mix(in srgb, var(--acc) 35%, transparent); }
+textarea { caret-color: var(--acc); }
+.cbox.need { border-color: var(--holds); }
+.picks { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; border-bottom: 1px solid var(--line); }
+.picks legend { float: left; padding: 0 4px 0 2px; line-height: 36px; font-size: .8125rem; color: var(--muted); }
+@media (pointer: coarse) { .picks legend { line-height: 44px; } }
+.pk { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 10px 0 6px; border-radius: 8px; border: 1.5px solid var(--line); background: var(--surface); font-weight: 600; font-size: .875rem; cursor: pointer; min-width: 0; }
+.pk input { position: absolute; opacity: 0; pointer-events: none; }
+.pk .star { color: var(--gold-ink); display: inline-flex; }
+.pk:has(input:checked) { border-color: var(--acc); background: var(--acc-soft); box-shadow: inset 0 0 0 1px var(--acc); }
+.pk:has(input:focus-visible) { outline: 2px solid var(--acc); outline-offset: 2px; }
+.pk.none { border-style: dashed; border-color: var(--faint); padding-left: 10px; }
+.pk.none:has(input:checked) { border-style: solid; }
+@media (forced-colors: active) { .pk:has(input:checked) { outline: 3px solid Highlight; outline-offset: 1px; } }
+@media (pointer: coarse) { .pk { min-height: 44px; } }
+.cbox textarea { display: block; width: 100%; min-height: 44px; height: 44px; resize: vertical; border: 0; background: transparent; padding: 10px 12px; font-size: .9375rem; }
+.cbox textarea:focus-visible { outline: 0; }
+.cbox.need textarea { height: 64px; }
+.cfoot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 6px 8px 6px 12px; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--chip) 50%, var(--surface)); border-radius: 0 0 9px 9px; }
+.sends { flex: 1 1 18rem; min-width: 0; display: flex; gap: 8px; align-items: baseline; font-size: .84rem; color: var(--muted); }
+.sends.on { color: var(--ink); }
+.sends.need { color: var(--holds); font-weight: 600; }
+.sends .ball { flex: none; align-self: flex-start; margin-top: 4px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--acc); }
+.sends .ball.full { background: var(--acc); }
+.park { min-height: 32px; padding: 0 12px; border-radius: 8px; border: 1.5px dashed var(--faint); background: var(--surface); font-weight: 600; font-size: .84rem; cursor: pointer; }
+.park[aria-pressed="true"] { border-style: solid; border-color: var(--acc); background: var(--acc-soft); }
+@media (pointer: coarse) { .park { min-height: 44px; } }
+
+/* Neighbour hints: the card before and the card after, header only. */
+.hint { background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--holds); border-radius: var(--r); }
+.hint .ch { padding-bottom: 10px; }
+.hint .tail { padding: 0 16px 10px 16px; font-size: .84rem; color: var(--muted); display: flex; gap: 8px; align-items: baseline; }
+.hint .tail b { color: var(--ink); }
+
+/* Today: the page's one Send bar. */
+.sendbar { position: sticky; bottom: 0; z-index: 2; background: var(--surface); border-top: 1px solid var(--line); }
+.sendbar .in { display: flex; align-items: center; gap: 6px 16px; flex-wrap: wrap; max-width: 1160px; margin: 0 auto; padding: 10px 16px; }
+.sendbar .sum { flex: 1 1 14rem; min-width: 0; font-size: .875rem; }
+.btn { display: inline-flex; align-items: center; min-height: 44px; padding: 0 20px; border-radius: 8px; border: 1.5px solid var(--acc); background: var(--acc); color: var(--on-acc); font-weight: 700; cursor: pointer; }
+.btn[aria-disabled="true"] { background: var(--chip); color: var(--muted); border-color: var(--line); cursor: not-allowed; }
+
+/* Phone: less side padding; the avatar lane narrows. */
+@container card (max-width: 36rem) {
+  .ch { padding: 10px 12px 8px; grid-template-columns: auto minmax(0, 1fr); }
+  .ch .turn { grid-column: 1 / 3; grid-row: 3; justify-self: start; margin-top: 4px; }
+  .ch .stake { grid-column: 1 / 3; }
+  .stream { padding: 4px 12px 12px; }
+  .stream::before { left: calc(12px + 11px); }
+  .post { grid-template-columns: 24px minmax(0, 1fr); column-gap: 10px; }
+  .newline { padding-left: 34px; }
+  .av { width: 24px; height: 24px; } .av svg { width: 13px; height: 13px; }
+  .picks .pk { flex: 1 1 100%; }
+  .hint .tail { padding: 0 12px 10px; }
+}
+@container app (max-width: 600px) { .main { padding: 8px 8px 16px; } .stack { padding: 6px; } }
+@media (prefers-reduced-motion: no-preference) { .pk, .crow, .park { transition: background-color .12s ease, border-color .12s ease; } }
+</style>
+</head>
+<body>
+<div class="banner" role="note">Sample: no item, number, name, time or figure on this page is real.</div>
+<div class="frame">
+  <p><b>Designer kind: directed.</b> Direction: conversation first. The card reads as one stream with triage: the question, its choices and each message in time order, with one reply place. Picking is one act in that stream.</p>
+  <div class="row" role="group" aria-label="Theme">
+    <span>Theme:</span>
+    <button class="fbtn" type="button" data-theme-set="auto">Auto</button>
+    <button class="fbtn" type="button" data-theme-set="light">Light</button>
+    <button class="fbtn" type="button" data-theme-set="dark">Dark</button>
+  </div>
+  <div class="row" role="group" aria-label="Design options">
+    <span>Design options (notes items 3, 6 and 7), press to swap:</span>
+    <button class="fbtn" type="button" id="opt-pick" data-opt="pick"></button>
+    <button class="fbtn" type="button" id="opt-facts" data-opt="facts"></button>
+    <button class="fbtn" type="button" id="opt-fold" data-opt="fold"></button>
+  </div>
+  <div class="row"><span>States:</span>
+    <a href="#s=open">open</a><a href="#s=details">details</a><a href="#s=picked">picked</a><a href="#s=comment">comment</a><a href="#s=none">none, needs a note</a><a href="#s=park">park</a><a href="#s=sent-comment">sent comment</a><a href="#s=sent-pick">sent pick</a>
+    <span>Add <code>&amp;t=dark</code>, <code>&amp;pick=rows</code>, <code>&amp;facts=shown</code> or <code>&amp;fold=off</code>.</span></div>
+</div>
+
+<div class="app">
+  <div class="hdr"><div class="in"><span class="mark" aria-hidden="true">S</span><span class="repo">Sample repo</span><span class="tag">Today: page header, tabs</span></div></div>
+  <div class="main">
+    <aside class="rail" aria-label="Question list"><span class="tag">Today: list of questions</span><i></i><i></i><i></i><i></i></aside>
+    <section class="sheet" aria-labelledby="bandT">
+      <div class="band"><h2 id="bandT"><span class="g holds" aria-hidden="true"></span>Stops work</h2><span class="ct">3</span><span class="tag">Today: tier band</span></div>
+      <div class="stack" id="stack"></div>
+    </section>
+  </div>
+  <div class="sendbar"><div class="in"><span class="tag">Today: one Send for the page</span><p class="sum" id="sendSum" aria-live="polite"></p><button class="btn" type="button" id="sendBtn" aria-disabled="true">Send</button></div></div>
+</div>
+
+<script>
+/* Sample: item 912 from the brief. Field names follow skills/waiting-page/SKILL.md "The database". */
+const IT = {
+  n: 912, title: "Merge lane PRs through a queue, or one at a time?",
+  holds: "Lanes ci-fix and page-rank, and PR #4440, wait on this.", asked: "1 day ago",
+  bg: [
+    "The merge tool merges each PR on its own green run. Two lanes raced on Dec 5: both were green on their own heads, both merged within a minute, and together they turned main red for 40 minutes.",
+    "A queue proves a batch together. GitHub's merge queue runs one CI run for each batch, so a race cannot happen. The cost is the wait: a PR waits for its batch to fill, or for a 20-minute timer.",
+    "A lock is the cheaper fix. The merge tool writes one lock file on origin before it merges and deletes it after. A second merge waits for the lock, then runs its check again on the new main. A crashed session leaves the lock in place until it expires after 10 minutes.",
+    "Over the last 30 days, 6 of 212 merges landed within two minutes of another. One of those six turned main red." ],
+  facts: [["Waiting on", "lanes ci-fix and page-rank; the batch runner merges next"], ["Changes", "merges go through a queue or a lock"], ["Answer goes to", "step merge-queue"], ["First because", "it stops three pieces of work"]],
+  options: [
+    { key: "a", label: "Queue every lane PR into one run", how: "The merge tool adds each PR to a queue; one run proves the batch.", gain: "Main never goes red from a race.", lose: "Each merge waits up to 20 minutes for its batch." },
+    { key: "b", label: "Keep merging each PR alone", how: "No change.", gain: "The fastest single merge.", lose: "Two lanes can still race and turn main red." },
+    { key: "c", label: "Merge alone, with a lock", how: "One merge at a time holds a lock file on origin.", gain: "No race and no batch wait.", lose: "A crashed session holds the lock until it expires." } ],
+  recommended: "c", why: "It ends the race without the batch wait.",
+  thread: [
+    { who: "you", when: "Dec 6, 9:12 AM", text: "None of these. Can we avoid the cost of a queue run on every merge?" },
+    { who: "triage", when: "Dec 7, 2:40 AM", text: "Yes. Merge alone, with a lock needs no queue run. It adds one lock file on origin, which expires after 10 minutes." },
+    { who: "you", when: "Dec 8, 8:05 AM", text: "Does the lock also cover PR #4440, or only lane PRs?" },
+    { who: "triage", when: "Dec 9, 1:15 AM", text: "It covers every PR the merge tool touches, including #4440. Pick an option below when you are ready.", fresh: true } ],
+};
+/* The neighbours: a card before (sample, more stops) and the card after (from the merged mockup's data). */
+const BEFORE = { n: 934, title: "Let lanes share one CI cache?", holds: "Four lanes wait on this.", turn: "ai", last: "You, Dec 9, 11:40 AM:", lastText: "Which lanes share it first?" };
+const AFTER = { n: 921, title: "Let triage renew its own lease?", holds: "Lane lease-fix waits on this.", turn: "you", last: "Triage, 1 hour ago:", lastText: "Asked. Nothing said since." };
+
+const PRESET = {
+  open: {}, details: { details: true }, picked: { pick: "c" },
+  comment: { note: "If the lock file is left behind, who deletes it before the 10 minutes run out?" },
+  none: { pick: "none" }, park: { pick: "park" },
+  "sent-comment": { sent: "comment", sentText: "If the lock file is left behind, who deletes it before the 10 minutes run out?" },
+  "sent-pick": { sent: "pick", pick: "c" },
+};
+const S = { pick: null, note: "", details: false, sent: null, sentText: "", pickPlace: "reply", facts: "more", fold: "fold", threadOpen: false };
+function load() {
+  const q = new URLSearchParams(location.hash.slice(1));
+  const p = PRESET[q.get("s")] || PRESET.open;
+  Object.assign(S, { pick: null, note: "", details: false, sent: null, sentText: "" }, p);
+  S.pickPlace = q.get("pick") === "rows" ? "rows" : "reply";
+  S.facts = q.get("facts") === "shown" ? "shown" : "more";
+  S.fold = q.get("fold") === "off" ? "all" : "fold"; S.threadOpen = false;
+  const t = q.get("t");
+  if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t); else document.documentElement.removeAttribute("data-theme");
+}
+
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const L = (k) => k.toUpperCase();
+const STAR = '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M12 2.5l2.9 6.2 6.6.7-5 4.5 1.4 6.6L12 17.2l-5.9 3.3 1.4-6.6-5-4.5 6.6-.7z"/></svg>';
+const AV_TRIAGE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M4 6h16M7 12h10M10 18h4"/></svg>';
+const AV_YOU = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>';
+let turnWordShown;
+function turn(kind) {
+  const word = kind === "you" ? "Your turn" : "Triage's turn";
+  const first = !turnWordShown.has(kind); turnWordShown.add(kind);
+  return first ? `<span class="turn ${kind}"><span class="ball" aria-hidden="true"></span>${word}</span>`
+    : `<span class="turn ${kind} shape" role="img" aria-label="${word}" title="${word}"><span class="ball"></span></span>`;
+}
+function header(it, kind) {
+  return `<div class="ch"><span class="num"><span class="sr">No. </span>${it.n}</span><h3 id="t${it.n}">${esc(it.title)}</h3>${kind ? turn(kind) : ""}
+    <p class="stake"><span class="g holds" aria-hidden="true"></span><span>${esc(it.holds)}</span></p></div>`;
+}
+function hint(it) {
+  return `<article class="hint" aria-labelledby="t${it.n}">${header(it, it.turn)}<p class="tail"><b>${esc(it.last)}</b><span>${esc(it.lastText)}</span></p></article>`;
+}
+
+function choices() {
+  const rows = S.pickPlace === "rows" && !S.sent;
+  const cells = IT.options.map((o) => {
+    const rec = o.key === IT.recommended, on = S.pick === o.key;
+    const lab = `<span class="c-lab"><span>${esc(o.label)}</span>${rec ? `<span class="rec">${STAR}Recommended</span>` : ""}</span>`;
+    const body = `<span class="key" aria-hidden="true">${L(o.key)}</span>${lab}<span class="c-how">${esc(o.how)}</span>
+      <span class="c-gain"><span class="s" aria-hidden="true">+</span><span><span class="sr">Gain: </span>${esc(o.gain)}</span></span>
+      <span class="c-lose"><span class="s" aria-hidden="true">&minus;</span><span><span class="sr">Loss: </span>${esc(o.lose)}</span></span>
+      ${rec ? `<span class="c-why">${STAR}<span><span class="sr">Why it is recommended: </span>${esc(IT.why)}</span></span>` : ""}`;
+    return rows
+      ? `<label class="crow pickable${on ? " sel" : ""}"><input type="radio" name="p912" value="${o.key}"${on ? " checked" : ""}>${body}</label>`
+      : `<div class="crow">${body}</div>`;
+  }).join("");
+  const none = rows ? `<label class="crow pickable nonerow${S.pick === "none" ? " sel" : ""}"><input type="radio" name="p912" value="none"${S.pick === "none" ? " checked" : ""}><span class="key" aria-hidden="true">&ndash;</span><span class="c-lab">None of these</span><span class="c-how">Say what you want instead in your reply.</span></label>` : "";
+  return rows
+    ? `<div class="choices" id="choice-rows" role="radiogroup" aria-labelledby="t912">${cells}${none}</div>`
+    : `<div class="choices" id="choice-rows" role="list" aria-label="Choices for No. 912">${cells.replace(/<div class="crow">/g, '<div class="crow" role="listitem">')}</div>`;
+}
+
+function questionPost() {
+  const open = S.details, factsHtml = `<dl class="facts">${IT.facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>`;
+  const more = `<div class="more" id="more912"${open ? "" : " hidden"}>${IT.bg.slice(1).map((p) => `<p>${esc(p)}</p>`).join("")}${S.facts === "more" ? factsHtml : ""}</div>`;
+  return `<li class="post triage q"><span class="av">${AV_TRIAGE}</span><p class="who"><b>Triage</b><span>asked ${esc(IT.asked)}</span></p>
+    <span></span><div class="msg"><p>${esc(IT.bg[0])}</p>
+      <button class="linkbtn" type="button" data-act="details" aria-expanded="${open}" aria-controls="more912">${open ? "Show less" : "Read more: 3 paragraphs" + (S.facts === "more" ? ", 4 facts" : "")}</button>
+      ${more}${S.facts === "shown" ? factsHtml : ""}${choices()}</div></li>`;
+}
+function msgPost(m) {
+  const t = m.who === "you";
+  return `${m.fresh ? `<li class="newline" role="separator">New reply</li>` : ""}<li class="post msgrow ${t ? "you" : "triage"}"><span class="av">${t ? AV_YOU : AV_TRIAGE}</span><p class="who"><b>${t ? "You" : "Triage"}</b><span>${esc(m.when)}</span></p><span></span><div class="msg"><p>${esc(m.text)}</p></div></li>`;
+}
+
+/* Design option "Fold older messages": today's rule (threadHtml, more than 3 shows the last 2). */
+function threadPosts() {
+  const all = IT.thread, fold = S.fold === "fold" && all.length > 3, open = S.threadOpen;
+  if (!fold) return all.map(msgPost).join("");
+  const hid = all.length - 2;
+  const btn = `<li class="foldrow"><button class="linkbtn" type="button" data-act="thread" aria-expanded="${open}">${open ? "Show only the last 2" : `Show ${hid} earlier messages`}</button></li>`;
+  return btn + (open ? all : all.slice(hid)).map(msgPost).join("");
+}
+
+/* What the reply place adds to the page's Send, and whose turn it makes. Departs from readyOf() in the merged mockup:
+   a note with no pick is a comment, and the turn passes to triage (owner ruling quoted in the brief). */
+function sendsOf() {
+  const p = S.pick, note = S.note.trim(), o = IT.options.find((x) => x.key === p);
+  if (p === "park") return { on: true, ball: "", t: "Adds Park to Send. 912 leaves this list until you unpark it." + (note ? " Your note goes with it." : "") };
+  if (p === "none") return note ? { on: true, ball: "ai", t: "Adds None of these, with your note, to Send. Then it is triage's turn; 912 stays open." } : { need: true, t: "None of these needs a note. Say what you want instead." };
+  if (o) return { on: true, ball: "done", t: `Adds ${L(p)}, ${o.label}, to Send${note ? ", with your note" : ""}. That answers 912; the batch runner merges next. You accept: ${o.lose.charAt(0).toLowerCase() + o.lose.slice(1)}` };
+  if (note) return { on: true, ball: "ai", t: "Adds your comment to Send. Then it is triage's turn; 912 stays open, and you can still pick." };
+  if (S.sent === "comment" || S.sent === "none") return { on: false, ball: "ai", t: "Triage answers your comment next. You can still pick, or add more." };
+  return { on: false, ball: "you", t: "Pick an answer, or write to triage." };
+}
+function picker() {
+  if (S.pickPlace === "rows") return "";
+  const chips = IT.options.map((o) => `<label class="pk"><input type="radio" name="p912" value="${o.key}"${S.pick === o.key ? " checked" : ""}><span class="key" aria-hidden="true">${L(o.key)}</span><span>${esc(o.label)}</span>${o.key === IT.recommended ? `<span class="star" role="img" aria-label="Recommended">${STAR}</span>` : ""}</label>`).join("");
+  return `<fieldset class="picks" id="pick-place"><legend>Your answer<span class="sr"> to No. 912</span></legend>${chips}<label class="pk none"><input type="radio" name="p912" value="none"${S.pick === "none" ? " checked" : ""}><span>None of these</span></label></fieldset>`;
+}
+function composePost() {
+  const sd = sendsOf();
+  const ballCls = sd.ball === "ai" ? "ball" : sd.ball === "done" || sd.ball === "you" ? "ball full" : "";
+  return `<li class="post you compose"><span class="av">${AV_YOU}</span><p class="who"><b>You</b></p>
+    <span></span><div class="cbox${sd.need ? " need" : ""}" id="cbox912">${picker()}
+      <label class="sr" for="n912">Reply to triage on No. 912</label>
+      <textarea id="n912" rows="2" placeholder="${sd.need ? "Say what you want instead" : "Write to triage, or add a note"}"${sd.need ? ' aria-describedby="sends912"' : ""}>${esc(S.note)}</textarea>
+      <div class="cfoot"><p class="sends${sd.on ? " on" : ""}${sd.need ? " need" : ""}" id="sends912" aria-live="polite">${ballCls ? `<span class="${ballCls}" aria-hidden="true"></span>` : ""}<span>${esc(sd.t)}</span></p>
+      <button class="park" type="button" data-act="park" aria-pressed="${S.pick === "park"}">Park</button></div></div></li>`;
+}
+
+function card() {
+  /* Sent kinds: comment and none keep the card open with triage's turn; pick and park end the owner's part. */
+  const sk = S.sent, open = sk === "comment" || sk === "none";
+  const mine = (inner) => `<li class="post msgrow you mine"><span class="av">${AV_YOU}</span><p class="who"><b>You</b><span>just now</span></p><span></span><div class="msg">${inner}</div></li>`;
+  const noteP = S.sentText ? `<p>${esc(S.sentText)}</p>` : "";
+  const undo = (t) => `<p class="state-line"><span>${t}</span><button class="undo" type="button" data-act="undo">Undo, 8 s</button></p>`;
+  let tail = "";
+  if (open) {
+    tail = mine((sk === "none" ? `<p class="picked-msg none-msg"><span>None of these</span></p>` : "") + noteP)
+      + `<li class="post msgrow pending"><span class="av">${AV_TRIAGE}</span><p class="who"><b>Triage</b><span>replies at its next wake</span></p></li>` + composePost();
+  } else if (sk === "pick") {
+    const o = IT.options.find((x) => x.key === S.pick);
+    tail = mine(`<p class="picked-msg"><span class="key" aria-hidden="true">${L(o.key)}</span><span><span class="sr">Picked </span>${esc(o.label)}</span></p>${noteP}`
+      + undo("Answered, filing pending. The card moves to Answered."));
+  } else if (sk === "park") {
+    tail = mine(`<p class="picked-msg none-msg"><span>Park</span></p>${noteP}` + undo("Parked. The card leaves this list until you unpark it."));
+  } else tail = composePost();
+  const kind = open ? "ai" : "you";
+  const headKind = sk === "pick" || sk === "park" ? null : kind;
+  return `<div class="card-wrap"><span class="tag new">New: the card as one stream</span>
+    <article class="card" id="card912" aria-labelledby="t912">${header(IT, headKind)}
+    <ol class="stream" aria-label="Question and messages, oldest first">${questionPost()}${threadPosts()}${tail}</ol></article></div>`;
+}
+
+function sendbar() {
+  const sum = document.getElementById("sendSum"), btn = document.getElementById("sendBtn");
+  const sd = sendsOf();
+  if (S.sent && !sd.on) { sum.textContent = "Nothing to send."; btn.setAttribute("aria-disabled", "true"); return; }
+  if (sd.on) { sum.textContent = "1 answer ready: 912."; btn.setAttribute("aria-disabled", "false"); }
+  else { sum.textContent = sd.need ? "912 needs a note before it can send." : "Nothing to send yet."; btn.setAttribute("aria-disabled", "true"); }
+}
+function render(keepFocus) {
+  const a = document.activeElement, id = a && a.id, sel = a && a.selectionStart;
+  turnWordShown = new Set();
+  document.getElementById("stack").innerHTML = hint(BEFORE) + card() + hint(AFTER);
+  sendbar();
+  document.getElementById("opt-pick").textContent = S.pickPlace === "reply" ? "Pick in the reply place (shown)" : "Pick in the choice rows (shown)";
+  document.getElementById("opt-facts").textContent = S.facts === "more" ? "Facts under Read more (shown)" : "Facts always shown (shown)";
+  document.getElementById("opt-fold").textContent = S.fold === "all" ? "Every message shown (shown)" : "Older messages folded (shown)";
+  const th = document.documentElement.getAttribute("data-theme") || "auto";
+  document.querySelectorAll("[data-theme-set]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.themeSet === th)));
+  if (keepFocus && id) { const el = document.getElementById(id); if (el) { el.focus({ preventScroll: true }); if (el.setSelectionRange && sel != null) el.setSelectionRange(sel, sel); } }
+}
+
+document.addEventListener("change", (e) => {
+  if (e.target.name === "p912") { S.pick = e.target.value; render(); const r = document.querySelector(`input[name="p912"][value="${S.pick}"]`); if (r) r.focus({ preventScroll: true }); }
+});
+document.addEventListener("input", (e) => {
+  if (e.target.id !== "n912") return;
+  S.note = e.target.value;
+  const sd = sendsOf(), p = document.getElementById("sends912"), box = document.getElementById("cbox912");
+  p.className = "sends" + (sd.on ? " on" : "") + (sd.need ? " need" : "");
+  const ballCls = sd.ball === "ai" ? "ball" : sd.ball ? "ball full" : "";
+  p.innerHTML = (ballCls ? `<span class="${ballCls}" aria-hidden="true"></span>` : "") + `<span>${esc(sd.t)}</span>`;
+  box.classList.toggle("need", !!sd.need); sendbar();
+});
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.themeSet) { const v = b.dataset.themeSet; if (v === "auto") document.documentElement.removeAttribute("data-theme"); else document.documentElement.setAttribute("data-theme", v); render(); return; }
+  if (b.dataset.opt === "pick") { S.pickPlace = S.pickPlace === "reply" ? "rows" : "reply"; render(); document.getElementById("opt-pick").focus(); return; }
+  if (b.dataset.opt === "facts") { S.facts = S.facts === "more" ? "shown" : "more"; render(); document.getElementById("opt-facts").focus(); return; }
+  if (b.dataset.opt === "fold") { S.fold = S.fold === "all" ? "fold" : "all"; render(); document.getElementById("opt-fold").focus(); return; }
+  const act = b.dataset.act;
+  if (act === "details") { S.details = !S.details; render(); document.querySelector('[data-act="details"]').focus(); return; }
+  if (act === "thread") { S.threadOpen = !S.threadOpen; render(); document.querySelector('[data-act="thread"]').focus(); return; }
+  if (act === "park") { S.pick = S.pick === "park" ? null : "park"; render(); document.querySelector('[data-act="park"]').focus(); return; }
+  if (act === "undo") { S.note = S.sentText; S.sentText = ""; S.sent = null; render(); document.getElementById("n912").focus(); return; }
+  if (b.id === "sendBtn" && b.getAttribute("aria-disabled") === "false") {
+    S.sentText = S.note.trim(); S.note = "";
+    S.sent = !S.pick ? "comment" : S.pick === "none" || S.pick === "park" ? S.pick : "pick";
+    if (S.sent === "comment" || S.sent === "none") S.pick = null;
+    render();
+  }
+});
+window.addEventListener("hashchange", () => { load(); render(); });
+load(); render();
+</script>
+</body>
+</html>
