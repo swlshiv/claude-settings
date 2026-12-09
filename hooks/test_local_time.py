@@ -1839,7 +1839,7 @@ def case_side_frame_after_app_block_is_not_the_owners_turn():
     """an earlier owner turn naming haiku, then a record of an app block and a side-sessions frame: the reader skips the frame
     record and returns the owner's earlier words, so the model name still holds. The control is the earlier turn alone."""
     override, _ = hooks_modules()
-    import guard  # the model-name reader (hooks/guard.py owner_names_model), loaded as test_start_check loads it
+    import guard  # the model-name reader (hooks/guard_lane_start.py owner_names_model), loaded as test_start_check loads it
     earlier = "use haiku for the explorer agents"
     alone = transcript_file([owner_turn(earlier)])
     check("override: control: an earlier owner turn alone is the latest owner text",
