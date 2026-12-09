@@ -36,6 +36,14 @@
       "key": "d",
       "label": "Remind, never refuse",
       "lose": "The session can ignore the line, so a session that wants to idle still can and the rule stays unmechanized."
+    },
+    {
+      "gain": "No refusal and no extra line in your sessions; you see how often it happens before you pick a rule.",
+      "how": "At Stop one line is written to the guard log. Nothing is refused and nothing is shown to the session.",
+      "id": "log-only",
+      "key": "e",
+      "label": "Log only: count it, and change nothing at Stop",
+      "lose": "Sessions can still end with queued work they could have started, and you have to ask for the count."
     }
   ],
   "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
@@ -43,8 +51,8 @@
   "rankWhy": "The Windows lane builds nothing on this check until you answer.",
   "recommended": "c",
   "ref": "Rule parallelism-keep-going; Windows roles lane question 8 (keep-going Q1)",
-  "replied": "2026-12-06T21:01:33-06:00",
-  "reply": "You asked for two more options. The Windows roles lane sent them and I added them: c, refuse only a repeat (the same item at two Stops in a row), and d, remind but never refuse. The lane leans c, and I moved my recommendation from b to c. Still open.",
+  "replied": "2026-12-09T15:24:32-06:00",
+  "reply": "Your words in the Windows chat on Dec 8, relayed to me: \"leave it log only for now maybe?\" and \"i mean it could've started on it right the question was just enforcing or logging?\". The Windows roles lane started the future-verbs reading as logging only: it writes a line and never changes Stop. I added option e, log only, in case that is your pick here too. This question stays open; my recommendation is unchanged at c. You said you decide the related word list later.",
   "repo": "swlshiv/claude-settings",
   "short": "Keep-going: when to refuse",
   "shown": [
@@ -67,6 +75,11 @@
       "id": "remind-never-refuse",
       "key": "d",
       "label": "Remind, never refuse"
+    },
+    {
+      "id": "log-only",
+      "key": "e",
+      "label": "Log only: count it, and change nothing at Stop"
     }
   ],
   "status": "open",
