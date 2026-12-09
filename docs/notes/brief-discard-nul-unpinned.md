@@ -1,0 +1,1 @@
+- brief-discard-nul-unpinned: the brief scan reads a NUL as a space, and a Workflow `${x}` template reaches the scan as a NUL, but no `brief-destructive-git:` case carries a NUL or `${` (hooks/guard_brief.py `_brief_prohibits`). Decision: brief-destructive-git.

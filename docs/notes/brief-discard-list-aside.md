@@ -1,0 +1,1 @@
+- brief-discard-list-aside: a prohibition list with an aside between spans ("Never run `a` (it hides work), `b`.") or a dash join is denied at the later span; only a bare comma joins spans (hooks/guard_brief.py `_brief_prohibits`). Decision: brief-destructive-git.

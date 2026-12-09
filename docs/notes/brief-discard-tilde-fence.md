@@ -1,0 +1,1 @@
+- brief-discard-tilde-fence: a `~~~` fence is not read, so a discard in it passes (hooks/guard_brief.py `_brief_commands`). Decision: brief-destructive-git.

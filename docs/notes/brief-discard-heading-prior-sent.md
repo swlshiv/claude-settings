@@ -1,0 +1,1 @@
+- brief-discard-heading-prior-sent: a heading line with an earlier negated sentence ("Do not run tests. Run these steps:") covers a list that orders a discard (hooks/guard_brief.py `_brief_heading`). Decision: brief-destructive-git.
