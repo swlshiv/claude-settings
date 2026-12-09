@@ -116,6 +116,14 @@ fieldset { border: 0; padding: 0; min-width: 0; }
 .newline { padding-left: 40px; display: flex; align-items: center; gap: 8px; color: var(--acc); font-weight: 700; font-size: .78rem; }
 .newline::after { content: ""; flex: 1; border-top: 1.5px solid var(--acc); }
 .foldrow { padding-left: 40px; }
+/* Wide: a message puts who and when in a lane beside its text, as today's thread does (merged threadHtml). The question post and the reply place keep who above. */
+@container card (min-width: 44rem) {
+  .post.msgrow { grid-template-columns: 28px 10.5rem minmax(0, 1fr); }
+  .post.msgrow > span:empty { display: none; }
+  .post.msgrow .who { flex-direction: column; gap: 0; }
+  .post.msgrow .msg { padding-top: 3px; }
+  .newline, .foldrow { padding-left: calc(40px + 10.5rem + 12px); }
+}
 .linkbtn { justify-self: start; background: none; border: 0; padding: 0; min-height: 28px; color: var(--acc); font-weight: 600; font-size: .875rem; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 @media (pointer: coarse) { .linkbtn { min-height: 44px; } }
 .more { display: grid; gap: 8px; max-width: 72ch; }
@@ -126,7 +134,7 @@ fieldset { border: 0; padding: 0; min-width: 0; }
 
 /* Choices inside the question post: ruled rows. Wide: key | choice | gain | loss. Narrow: gain and loss under the choice. */
 .choices { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-.crow { position: relative; display: grid; grid-template-columns: 26px minmax(0, 1fr); column-gap: 10px; row-gap: 2px; padding: 8px 12px; min-width: 0; }
+.crow { position: relative; display: grid; grid-template-columns: 26px minmax(0, 1fr); column-gap: 10px; row-gap: 2px; padding: 6px 12px 8px; min-width: 0; }
 .crow + .crow { border-top: 1px solid var(--line); }
 .key { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; border: 1.5px solid var(--line); font: 600 .8rem/1 var(--mono); color: var(--muted); background: var(--surface); }
 .c-lab { font-weight: 700; line-height: 1.3; padding-top: 2px; display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: center; }
@@ -161,6 +169,7 @@ fieldset { border: 0; padding: 0; min-width: 0; }
 /* Your posts after a Send: a comment, or a pick shown as a message. */
 .post.mine .msg > p { max-width: 72ch; }
 .picked-msg { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; justify-self: start; padding: 4px 10px 4px 4px; border-radius: 8px; border: 1.5px solid var(--acc); background: var(--acc-soft); font-weight: 600; }
+.picked-msg.none-msg { border-style: dashed; padding-left: 10px; }
 .picked-msg .key { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
 .state-line { font-size: .84rem; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
 .state-line .undo { min-height: 28px; padding: 0 10px; border-radius: 8px; border: 1.5px solid var(--line); background: var(--surface); font-weight: 600; font-size: .8125rem; cursor: pointer; }
@@ -249,7 +258,7 @@ textarea { caret-color: var(--acc); }
   </div>
   <div class="row"><span>States:</span>
     <a href="#s=open">open</a><a href="#s=details">details</a><a href="#s=picked">picked</a><a href="#s=comment">comment</a><a href="#s=none">none, needs a note</a><a href="#s=park">park</a><a href="#s=sent-comment">sent comment</a><a href="#s=sent-pick">sent pick</a>
-    <span>Add <code>&amp;t=dark</code>, <code>&amp;pick=rows</code>, <code>&amp;facts=shown</code> or <code>&amp;fold=on</code>.</span></div>
+    <span>Add <code>&amp;t=dark</code>, <code>&amp;pick=rows</code>, <code>&amp;facts=shown</code> or <code>&amp;fold=off</code>.</span></div>
 </div>
 
 <div class="app">
@@ -297,14 +306,14 @@ const PRESET = {
   "sent-comment": { sent: "comment", sentText: "If the lock file is left behind, who deletes it before the 10 minutes run out?" },
   "sent-pick": { sent: "pick", pick: "c" },
 };
-const S = { pick: null, note: "", details: false, sent: null, sentText: "", pickPlace: "reply", facts: "more", fold: "all", threadOpen: false };
+const S = { pick: null, note: "", details: false, sent: null, sentText: "", pickPlace: "reply", facts: "more", fold: "fold", threadOpen: false };
 function load() {
   const q = new URLSearchParams(location.hash.slice(1));
   const p = PRESET[q.get("s")] || PRESET.open;
   Object.assign(S, { pick: null, note: "", details: false, sent: null, sentText: "" }, p);
   S.pickPlace = q.get("pick") === "rows" ? "rows" : "reply";
   S.facts = q.get("facts") === "shown" ? "shown" : "more";
-  S.fold = q.get("fold") === "on" ? "fold" : "all"; S.threadOpen = false;
+  S.fold = q.get("fold") === "off" ? "all" : "fold"; S.threadOpen = false;
   const t = q.get("t");
   if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t); else document.documentElement.removeAttribute("data-theme");
 }
@@ -358,7 +367,7 @@ function questionPost() {
 }
 function msgPost(m) {
   const t = m.who === "you";
-  return `${m.fresh ? `<li class="newline" role="separator">New reply</li>` : ""}<li class="post ${t ? "you" : "triage"}"><span class="av">${t ? AV_YOU : AV_TRIAGE}</span><p class="who"><b>${t ? "You" : "Triage"}</b><span>${esc(m.when)}</span></p><span></span><div class="msg"><p>${esc(m.text)}</p></div></li>`;
+  return `${m.fresh ? `<li class="newline" role="separator">New reply</li>` : ""}<li class="post msgrow ${t ? "you" : "triage"}"><span class="av">${t ? AV_YOU : AV_TRIAGE}</span><p class="who"><b>${t ? "You" : "Triage"}</b><span>${esc(m.when)}</span></p><span></span><div class="msg"><p>${esc(m.text)}</p></div></li>`;
 }
 
 /* Design option "Fold older messages": today's rule (threadHtml, more than 3 shows the last 2). */
@@ -378,7 +387,7 @@ function sendsOf() {
   if (p === "none") return note ? { on: true, ball: "ai", t: "Adds None of these, with your note, to Send. Then it is triage's turn; 912 stays open." } : { need: true, t: "None of these needs a note. Say what you want instead." };
   if (o) return { on: true, ball: "done", t: `Adds ${L(p)}, ${o.label}, to Send${note ? ", with your note" : ""}. That answers 912; the batch runner merges next. You accept: ${o.lose.charAt(0).toLowerCase() + o.lose.slice(1)}` };
   if (note) return { on: true, ball: "ai", t: "Adds your comment to Send. Then it is triage's turn; 912 stays open, and you can still pick." };
-  if (S.sent === "comment") return { on: false, ball: "ai", t: "Triage answers your comment next. You can still pick, or add more." };
+  if (S.sent === "comment" || S.sent === "none") return { on: false, ball: "ai", t: "Triage answers your comment next. You can still pick, or add more." };
   return { on: false, ball: "you", t: "Pick an answer, or write to triage." };
 }
 function picker() {
@@ -398,19 +407,24 @@ function composePost() {
 }
 
 function card() {
-  const sentPick = S.sent === "pick", sentComment = S.sent === "comment";
-  const kind = sentComment ? "ai" : "you";
+  /* Sent kinds: comment and none keep the card open with triage's turn; pick and park end the owner's part. */
+  const sk = S.sent, open = sk === "comment" || sk === "none";
+  const mine = (inner) => `<li class="post msgrow you mine"><span class="av">${AV_YOU}</span><p class="who"><b>You</b><span>just now</span></p><span></span><div class="msg">${inner}</div></li>`;
+  const noteP = S.sentText ? `<p>${esc(S.sentText)}</p>` : "";
+  const undo = (t) => `<p class="state-line"><span>${t}</span><button class="undo" type="button" data-act="undo">Undo, 8 s</button></p>`;
   let tail = "";
-  if (sentComment) {
-    tail = `<li class="post you mine"><span class="av">${AV_YOU}</span><p class="who"><b>You</b><span>just now</span></p><span></span><div class="msg"><p>${esc(S.sentText)}</p></div></li>
-      <li class="post pending"><span class="av">${AV_TRIAGE}</span><p class="who"><b>Triage</b><span>replies at its next wake</span></p></li>` + composePost();
-  } else if (sentPick) {
+  if (open) {
+    tail = mine((sk === "none" ? `<p class="picked-msg none-msg"><span>None of these</span></p>` : "") + noteP)
+      + `<li class="post msgrow pending"><span class="av">${AV_TRIAGE}</span><p class="who"><b>Triage</b><span>replies at its next wake</span></p></li>` + composePost();
+  } else if (sk === "pick") {
     const o = IT.options.find((x) => x.key === S.pick);
-    tail = `<li class="post you mine"><span class="av">${AV_YOU}</span><p class="who"><b>You</b><span>just now</span></p><span></span><div class="msg">
-      <p class="picked-msg"><span class="key" aria-hidden="true">${L(o.key)}</span><span><span class="sr">Picked </span>${esc(o.label)}</span></p>
-      <p class="state-line"><span>Answered, filing pending. The card moves to Answered.</span><button class="undo" type="button" data-act="undo">Undo, 8 s</button></p></div></li>`;
+    tail = mine(`<p class="picked-msg"><span class="key" aria-hidden="true">${L(o.key)}</span><span><span class="sr">Picked </span>${esc(o.label)}</span></p>${noteP}`
+      + undo("Answered, filing pending. The card moves to Answered."));
+  } else if (sk === "park") {
+    tail = mine(`<p class="picked-msg none-msg"><span>Park</span></p>${noteP}` + undo("Parked. The card leaves this list until you unpark it."));
   } else tail = composePost();
-  const headKind = sentPick ? null : kind;
+  const kind = open ? "ai" : "you";
+  const headKind = sk === "pick" || sk === "park" ? null : kind;
   return `<div class="card-wrap"><span class="tag new">New: the card as one stream</span>
     <article class="card" id="card912" aria-labelledby="t912">${header(IT, headKind)}
     <ol class="stream" aria-label="Question and messages, oldest first">${questionPost()}${threadPosts()}${tail}</ol></article></div>`;
@@ -419,7 +433,7 @@ function card() {
 function sendbar() {
   const sum = document.getElementById("sendSum"), btn = document.getElementById("sendBtn");
   const sd = sendsOf();
-  if (S.sent) { sum.textContent = "Nothing to send."; btn.setAttribute("aria-disabled", "true"); return; }
+  if (S.sent && !sd.on) { sum.textContent = "Nothing to send."; btn.setAttribute("aria-disabled", "true"); return; }
   if (sd.on) { sum.textContent = "1 answer ready: 912."; btn.setAttribute("aria-disabled", "false"); }
   else { sum.textContent = sd.need ? "912 needs a note before it can send." : "Nothing to send yet."; btn.setAttribute("aria-disabled", "true"); }
 }
@@ -458,10 +472,11 @@ document.addEventListener("click", (e) => {
   if (act === "details") { S.details = !S.details; render(); document.querySelector('[data-act="details"]').focus(); return; }
   if (act === "thread") { S.threadOpen = !S.threadOpen; render(); document.querySelector('[data-act="thread"]').focus(); return; }
   if (act === "park") { S.pick = S.pick === "park" ? null : "park"; render(); document.querySelector('[data-act="park"]').focus(); return; }
-  if (act === "undo") { S.sent = null; render(); document.getElementById("n912").focus(); return; }
+  if (act === "undo") { S.note = S.sentText; S.sentText = ""; S.sent = null; render(); document.getElementById("n912").focus(); return; }
   if (b.id === "sendBtn" && b.getAttribute("aria-disabled") === "false") {
-    if (S.pick && S.pick !== "park" && S.pick !== "none") S.sent = "pick";
-    else if (!S.pick && S.note.trim()) { S.sent = "comment"; S.sentText = S.note.trim(); S.note = ""; }
+    S.sentText = S.note.trim(); S.note = "";
+    S.sent = !S.pick ? "comment" : S.pick === "none" || S.pick === "park" ? S.pick : "pick";
+    if (S.sent === "comment" || S.sent === "none") S.pick = null;
     render();
   }
 });

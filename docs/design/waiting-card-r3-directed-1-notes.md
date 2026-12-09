@@ -5,13 +5,18 @@ Prior work: the merged mockup `waiting-card-final.html` at commit 7553e9e2e3 (ve
 "merged", with its function or class.
 
 Deep links: `#s=open|details|picked|comment|none|park|sent-comment|sent-pick`, plus `&t=light|dark`.
-To swap a design option: `&pick=rows`, `&facts=shown` or `&fold=on`. The page also has a press control for each one.
+To swap a design option: `&pick=rows`, `&facts=shown` or `&fold=off`. The page also has a press control for each one.
+
+Height of card 912 at 1456 px, dark, with Details closed: merged about 700 px. This mockup is about 900 px with older
+messages folded (the default), and about 1050 px with every message shown.
 
 1. **The card is one stream.** Triage's question post comes first. It holds the background, Read more and the choices.
-   Each message follows in time order. Your reply place comes last. A spine and an avatar lane join the stream.
+   Each message follows in time order. Your reply place comes last. A spine and an avatar lane join the stream. On a
+   wide card, a message puts who and when in a lane beside its text, as today's thread does (merged `threadHtml`).
    - Gain: the card reads like the comments board between you and triage, as the owner asked. The question sits
      above its choices. One place answers and comments.
-   - Loss: a long thread pushes the reply place down the card.
+   - Loss: the card is about 200 px taller than today's (see the heights above). Most of that is the choice rows and
+     the answer chips, not empty space.
    - Pick: the stream.
    - Departs from: merged `rowBlock`, which stacks the background, facts, options, the None/Park foot and the thread as
      separate blocks, with the thread below the options.
@@ -20,7 +25,8 @@ To swap a design option: `&pick=rows`, `&facts=shown` or `&fold=on`. The page al
    per page for each kind (`ux-label-once`). After that, only the ball shows, with words for screen readers. The turn
    comes from the last message, or from a comment that you sent and triage has not answered.
    - Gain: the ball tells you which cards are yours to act on.
-   - Loss: a builder must derive the turn, a new rule on the page.
+   - Loss: a builder must derive the turn, a new rule on the page. A card after the first of its kind shows only the
+     ball.
    - Pick: show it.
    - Departs from: merged `.newrep` "New reply" chip in the header meta. Item 10 moves "New reply" into the stream.
 
@@ -58,11 +64,15 @@ To swap a design option: `&pick=rows`, `&facts=shown` or `&fold=on`. The page al
    - Loss: you need a press to see who acts next.
    - Pick: under Read more. This is today's behaviour: merged `.facts` is hidden until Details.
 
-7. **Every message shown** (design option; the other option is "Older messages folded", today's rule).
-   - Gain: you read the whole conversation in order.
-   - Loss: about 130 px more on a wide screen for this sample.
-   - Pick: all shown.
-   - Departs from: merged `threadHtml`, which shows the last 2 of more than 3 messages.
+7. **Older messages folded** (design option; the other option is "Every message shown").
+   - Folded (default): a thread of more than 3 messages shows the last 2 and one "Show 2 earlier messages" press.
+     This is today's rule (merged `threadHtml`).
+     - Gain: about 150 px less at 1456 px.
+     - Loss: you press to read the start of the conversation.
+   - Every message shown:
+     - Gain: you read the whole conversation in order.
+     - Loss: the card grows with each message.
+   - Pick: folded. The height measure decided it: the card is still taller than today's.
 
 8. **Choices are ruled rows.** On a wide screen each row is key, choice, gain, loss. Below 40rem of message width,
    the gain and the loss go under the choice. The recommended row adds its reason under the row.
@@ -72,7 +82,10 @@ To swap a design option: `&pick=rows`, `&facts=shown` or `&fold=on`. The page al
    - Departs from: merged `options()`, which puts the options side by side at 42rem and up (subgrid).
 
 9. **Recommended.** The word, its star and its reason show once, on the recommended row. The chip in the reply place
-   shows the star only. Nothing is preselected. This is today's behaviour (merged `.rec`, `.c-why`).
+   shows the star only. Nothing is preselected.
+   - Gain: the mark and its reason are visible without a press.
+   - Loss: the chip's star has no word, so it depends on the row above.
+   - Pick: keep. This is today's behaviour (merged `.rec`, `.c-why`).
 
 10. **New reply is a line in the stream**, placed before the first unread message.
     - Gain: it shows which message is new, not only that one is.
@@ -82,37 +95,57 @@ To swap a design option: `&pick=rows`, `&facts=shown` or `&fold=on`. The page al
 
 11. **Avatars are glyphs, not letters.** Triage is a filled tile with a sort glyph. You are an outlined person glyph.
     - Gain: an avatar never reads as an option key A, B or C.
-    - Pick: glyphs.
+    - Loss: a glyph needs the name beside it to be read.
+    - Pick: glyphs, with the name always beside them.
 
 12. **None of these is a dashed chip in the answer group. Park is a dashed button at the end of the reply place.**
-    Both stay reachable.
+    - Gain: both stay reachable, in the one place you answer.
+    - Loss: Park sits away from the choices.
+    - Pick: keep.
     - Departs from: merged `.foot`, a separate row of two dashed buttons under the options.
 
 13. **The header has two lines.** Line 1: the number, the question and the turn. Line 2: what it stops, in the tier
     colour. "asked 1 day ago" moves to the question post's who line.
     - Gain: less header, and the age sits where it is true.
+    - Loss: the age is no longer in the header for a quick scan.
+    - Pick: two lines.
     - Departs from: merged `.meta`, which held the stake, New reply and the age.
 
-14. **Sent states.** A sent comment shows as your newest message. Then a dashed triage row says "replies at its next
-    wake", and the header turns to triage's turn. A sent pick shows as your message with the picked chip, then
-    "Answered, filing pending" and Undo. The card's sink to Answered stays as it is (`SENT_MOVE`, "sink").
-    - Pick: show both. They make "picking is one act in the stream" visible.
+14. **Sent states.** A sent comment, or None of these with a note, shows as your newest message. Then a dashed triage
+    row says "replies at its next wake", and the header turns to triage's turn. A sent pick or Park shows as your
+    message with the chip and any note, then its state and Undo. The card's sink to Answered stays as it is
+    (`SENT_MOVE`, "sink").
+    - Gain: "picking is one act in the stream" is visible after Send too.
+    - Loss: none known.
+    - Pick: show all four.
 
-15. **The tier bar is a 4 px left border**, not an inset shadow, so forced-colours mode keeps it
-    (`ux-forced-colors-hold`).
+15. **The tier bar is a 4 px left border**, not an inset shadow.
+    - Gain: forced-colours mode keeps it (`ux-forced-colors-hold`).
+    - Loss: none on screen.
+    - Pick: border.
     - Departs from: merged `.rb.holds` `box-shadow`.
 
 16. **The page keeps one Send.** The reply place is a draft. The page's Send bar (merged `.sendbar`) sends it, with
     its 8-second Undo. It is drawn as "Today".
+    - Gain: many answers go in one Send, as today.
+    - Loss: the reply place has no Send of its own, unlike a chat box.
+    - Pick: one Send.
 
 17. **Data the stream needs (for a builder).** An item stores one `reply` and a `lastAnswer` today (SKILL.md "The
     database"; `itemFields` in `page.html`). It has no list of messages. The stream needs one: a list of
     `{who, at, text}` on the item, or the page's comment threads. The merged mockup's `thread` sample field is not
     in `itemFields`. Owner grant: yes, because it adds an item field.
+    - Gain: the stream can show every message.
+    - Loss: a new field, and its guard and writer rules.
+    - Pick: an item field.
 
-18. **Sample clash.** The brief gives "Asked 1 day ago", and the first message is from Dec 6. Today is Dec 9 in the
-    sample. The mockup prints the brief's words and adds no time of its own.
+## Sample clash
 
-Checks: `label_once.py` on the 1456 dark and 390 light renders flags "gain", "loss", "triage" and "you".
-"Gain" and "loss" are hidden screen-reader labels, as in the merged mockup. "Triage" and "you" name who wrote each
-message, which is data. All four pass.
+The brief gives "Asked 1 day ago", and the first message is from Dec 6. Today is Dec 9 in the sample. The mockup prints
+the brief's words and adds no time of its own.
+
+## Checks
+
+`label_once.py` on the 1456 dark and 390 light renders flags "gain", "loss", "triage" and "you". "Gain" and "loss" are
+hidden screen-reader labels, as in the merged mockup. "Triage" and "you" name who wrote each message, which is data.
+All four pass.
