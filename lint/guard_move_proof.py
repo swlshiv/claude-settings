@@ -5,7 +5,8 @@ A guard-family move takes top-level units (functions, classes, module-level assi
 into a hooks/guard_<family>.py and edits none. This script reads the guard modules at two refs with `git show`
 (no checkout) and prints one verdict line, PASS or FAIL, then one line per reason.
 
-    python3 lint/guard_move_proof.py BASE HEAD [--new NAME,...] [--changed NAME,...] [--importtime] [--root DIR]
+    python3 lint/guard_move_proof.py BASE HEAD [--new NAME,...] [--changed NAME,...] [--loader-call MODULE.NAME] [--importtime]
+                                   [--root DIR]
 
 The guard modules are hooks/guard.py and each hooks/guard_*.py (guard_core.py too) that is not a test. Six checks:
 
@@ -15,7 +16,11 @@ The guard modules are hooks/guard.py and each hooks/guard_*.py (guard_core.py to
    Import statements, a module docstring and `if __name__` are not units. Any other top-level statement (a `try:`
    block, a call) is a unit with no name: it is compared by its dump with its import statements removed, and a
    changed one is listed and fails. `--changed _FAMILY_MODULES` is the one edit that needs more: the base entries
-   must stay in order, and each added entry must be a guard module new at HEAD.
+   must stay in order, and each added entry must be a guard module new at HEAD. `--loader-call MODULE.NAME` is the
+   one other edit: guard.py's load block (the top-level `while True:` whose `try:` sets the `_loading` markers) may
+   hold one added call statement `MODULE.NAME(...)` as a direct statement of that `try:`, and nothing else. A bare
+   `name()`, `getattr(...)()`, a nested `a.b.c()`, an assignment, a second copy, or the call anywhere else (the
+   handler, beside the `try:`, outside the loop) is not stripped, so the block changed and fails.
 2. No name is defined in two guard modules at HEAD, because guard.py's `__getattr__` returns the first module
    that holds a name. A name that sat in the same modules at BASE is listed and does not fail: the move did not
    make it.
@@ -41,6 +46,8 @@ Limits, what stays unchecked:
   a name it binds does not count as bound.
 - Import statements are stripped before units are compared, so an edit that only changes an import passes rule 1.
   Rule 4 still checks the names it imports. A `try:` block holding an import is compared without that import.
+- A `--loader-call` call's arguments are not read: only the callee and its place (a direct statement of the load
+  block's `try:`) are checked. Rule 3 and rule 4 still read the call's names.
 - A comment-only change is invisible to `ast` and passes.
 - A unit nested in a top-level `if` or `try` is part of that statement, never a named unit, and rule 2 does not
   see it.
@@ -122,9 +129,10 @@ def read_modules(root, ref):
 
 
 class Unit:
-    def __init__(self, module, kind, key, names, dump, node):
+    def __init__(self, module, kind, key, names, dump, node, loader_call=None):
         self.module, self.kind, self.key, self.names, self.dump, self.node = module, kind, key, names, dump, node
         self.line = node.lineno
+        self.loader_call = loader_call  # the call statement --loader-call let this unit drop, or None
 
     def label(self):
         if self.kind in ("def", "class"):
@@ -147,14 +155,54 @@ class StripImports(ast.NodeTransformer):
     visit_ImportFrom = visit_Import
 
     def visit_Assign(self, node):
-        if (len(node.targets) == 1 and isinstance(node.targets[0], ast.Name) and node.targets[0].id == LOAD_MARKER
-                and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)):
-            return None
-        return node
+        return None if is_load_marker(node) else node
 
 
-def stripped_dump(node):
-    return ast.dump(StripImports().visit(copy.deepcopy(node)))
+def is_load_marker(node):
+    return (isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
+            and node.targets[0].id == LOAD_MARKER and isinstance(node.value, ast.Constant)
+            and isinstance(node.value.value, str))
+
+
+def is_loader(node):
+    """The load block: a top-level `while True:` with a direct `try:` whose body sets the `_loading` markers."""
+    return (isinstance(node, ast.While) and isinstance(node.test, ast.Constant) and node.test.value is True
+            and any(is_loader_try(child) for child in node.body))
+
+
+def is_loader_try(node):
+    return isinstance(node, ast.Try) and any(is_load_marker(child) for child in node.body)
+
+
+def is_named_call(node, call):
+    """`module.name(...)` as a whole statement, `call` being the pair (module, name)."""
+    if not (isinstance(node, ast.Expr) and isinstance(node.value, ast.Call)):
+        return False
+    func = node.value.func
+    return (isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name)
+            and (func.value.id, func.attr) == call)
+
+
+def strip_loader_call(node, call):
+    """Removes the first `module.name(...)` statement that is a direct child of the load block's `try:` body, from
+    a copy of `node`. Returns (node, removed): `removed` is the dropped statement or None. Nothing else changes."""
+    node = copy.deepcopy(node)
+    for child in node.body:
+        if is_loader_try(child):
+            for index, statement in enumerate(child.body):
+                if is_named_call(statement, call):
+                    del child.body[index]
+                    return node, statement
+    return node, None
+
+
+def stripped_dump(node, loader_call=None):
+    """The dump of `node` without its imports and markers; with `loader_call` set, a load block also loses that
+    one call. The second result is the removed call statement, or None."""
+    removed = None
+    if loader_call and is_loader(node):
+        node, removed = strip_loader_call(node, loader_call)
+    return ast.dump(StripImports().visit(copy.deepcopy(node))), removed
 
 
 def target_identifiers(targets):
@@ -181,7 +229,7 @@ def outside_main_block(tree):
             yield from ast.walk(top)
 
 
-def module_units(module, tree):
+def module_units(module, tree, loader_call=None):
     units = []
     for node in tree.body:
         if isinstance(node, (ast.Import, ast.ImportFrom)) or is_main_guard(node):
@@ -197,12 +245,12 @@ def module_units(module, tree):
             key = "assign " + ",".join(sorted(names) + sorted(other))
             units.append(Unit(module, "assign", key, names, ast.dump(node), node))
         else:
-            dump = stripped_dump(node)
-            units.append(Unit(module, "statement", "statement " + dump, set(), dump, node))
+            dump, removed = stripped_dump(node, loader_call)
+            units.append(Unit(module, "statement", "statement " + dump, set(), dump, node, removed))
     return units
 
 
-def read_units(root, ref):
+def read_units(root, ref, loader_call=None):
     """(units, sources, problems): every unit across the guard modules at `ref`."""
     sources = read_modules(root, ref)
     units, problems = [], []
@@ -212,7 +260,7 @@ def read_units(root, ref):
         except SyntaxError as exc:
             problems.append("%s at %s does not parse: %s" % (module, ref, exc))
             continue
-        units.extend(module_units(module, tree))
+        units.extend(module_units(module, tree, loader_call))
     return units, sources, problems
 
 
@@ -636,18 +684,29 @@ def main(argv=None):
     parser.add_argument("head")
     parser.add_argument("--new", default="", help="comma-separated names a unit new at head may carry")
     parser.add_argument("--changed", default="", help="comma-separated names a changed unit may carry")
+    parser.add_argument("--loader-call", default="", metavar="MODULE.NAME",
+                        help="the one call `MODULE.NAME(...)` guard.py's load block may add as a direct statement "
+                        "of its try")
     parser.add_argument("--importtime", action="store_true", help="also compare `import guard` time")
     parser.add_argument("--root", default=ROOT, help="the repo (default: this script's repo)")
     args = parser.parse_args(argv)
+    loader_call = None
+    if args.loader_call:
+        parts = args.loader_call.split(".")
+        if len(parts) != 2 or not all(part.isidentifier() for part in parts):
+            parser.error("--loader-call takes one MODULE.NAME, got %r" % args.loader_call)
+        loader_call = tuple(parts)
     try:
-        base_units, base_sources, base_bad = read_units(args.root, args.base)
-        head_units, head_sources, head_bad = read_units(args.root, args.head)
+        base_units, base_sources, base_bad = read_units(args.root, args.base, loader_call)
+        head_units, head_sources, head_bad = read_units(args.root, args.head, loader_call)
         problems, notes = list(base_bad) + list(head_bad), []
         if not problems:
             found, listed = check_units(base_units, head_units, names_option(args.new), names_option(args.changed),
                                         set(base_sources), set(head_sources))
             problems += found
             notes += listed
+            notes += ["loader call (allowed by --loader-call): %s(...) at %s:%d" % (
+                args.loader_call, unit.module, unit.loader_call.lineno) for unit in head_units if unit.loader_call]
             found, listed = check_duplicates(base_units, head_units)
             problems += found
             notes += listed
