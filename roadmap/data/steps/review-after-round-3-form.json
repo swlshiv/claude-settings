@@ -1,0 +1,14 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "id": "review-after-round-3-form",
+  "title": "A head that changes after review round 3 has no accepted record form",
+  "status": "todo",
+  "owner": "triage",
+  "lane": "local_a16e2771-34be-4604-ac31-3537f137df02",
+  "blockedBy": [],
+  "why": "Lane session-start (17:58 CST Dec 9), debt fresh-review-round2-pass-stuck on main: decision pr-review-record and merge/merge.py clash once round 2 passed.",
+  "note": "Waits on the owner on the waiting page: new pull request, fix verifier, or the tool accepting the fresh review the decision describes.",
+  "source": "triage, 17:58 CST Dec 9",
+  "updatedAt": "2026-12-09T17:58:26-06:00"
+}
