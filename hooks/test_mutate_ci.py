@@ -2373,13 +2373,61 @@ class GuardModuleFamilyTests(unittest.TestCase):
 
     def test_guard_handoff_has_a_row_that_names_the_handoff_families(self):
         """The handoff rules moved to hooks/guard_handoff.py, so its mutants meet the compaction-audit, handoff-too-big,
-        scratchpad-owner and handoff-item-desc sections from its own row. The other three handoff families have no mutant
+        scratchpad-owner, handoff-item-desc and handoff-plan-unread sections from its own row. The other three handoff families have no mutant
         in that module."""
         families = guard_table().get("hooks/guard_handoff.py") or []
-        for family in ("compaction-audit", "handoff-too-big", "scratchpad-owner", "handoff-item-desc"):
+        for family in ("compaction-audit", "handoff-too-big", "scratchpad-owner", "handoff-item-desc", "handoff-plan-unread"):
             with self.subTest(family=family):
                 self.assertIn(family, families, "hooks/guard_handoff.py needs a GUARD_MODULE_FAMILIES row that names the "
                                                 "%s family, the family of one of its mutants" % family)
+
+    def test_guard_agent_spawn_has_a_row_that_names_the_role_model_and_rule9_families(self):
+        """The agent-spawn rules moved to hooks/guard_agent_spawn.py, so its mutants meet the role-model section and the rule9 sections from its own row."""
+        families = guard_table().get("hooks/guard_agent_spawn.py") or []
+        for family in ("role-model", "rule9"):
+            with self.subTest(family=family):
+                self.assertIn(family, families, "hooks/guard_agent_spawn.py needs a GUARD_MODULE_FAMILIES row that names the "
+                                                "%s family, the family of one of its mutants" % family)
+
+    def test_guard_brief_has_a_row_that_names_the_rule9_family(self):
+        """The brief rules moved to hooks/guard_brief.py, so its mutants meet the rule9 section from its own row."""
+        families = guard_table().get("hooks/guard_brief.py") or []
+        self.assertIn("rule9", families, "hooks/guard_brief.py needs a GUARD_MODULE_FAMILIES row that names the "
+                                         "rule9 family, the family of its mutants")
+
+    def test_guard_throwaway_has_a_row_that_names_the_write_and_misc_families(self):
+        """The git-throwaway rules moved to hooks/guard_throwaway.py, so its row names the write section, which holds its one
+        mutant, and the misc section, which runs the module's agent_owned_worktree."""
+        families = guard_table().get("hooks/guard_throwaway.py") or []
+        for family in ("write", "misc"):
+            with self.subTest(family=family):
+                self.assertIn(family, families, "hooks/guard_throwaway.py needs a GUARD_MODULE_FAMILIES row that names the "
+                                                "%s family, which exercises the module's code" % family)
+
+    def test_guard_review_policy_has_a_row_that_names_the_role_model_and_merge_families(self):
+        """The review-policy and role-record readers moved to hooks/guard_review_policy.py, so its row names the merge family,
+        which holds the fork record-branch cases, and the role-model family, which runs role_list_drift."""
+        families = guard_table().get("hooks/guard_review_policy.py") or []
+        for family in ("role-model", "merge"):
+            with self.subTest(family=family):
+                self.assertIn(family, families, "hooks/guard_review_policy.py needs a GUARD_MODULE_FAMILIES row that names the "
+                                                "%s family, the family of its moved readers" % family)
+
+    def test_guard_lane_start_has_a_row_that_names_the_rule9_family(self):
+        """The lane-start combiner moved to hooks/guard_lane_start.py, so its row names the rule9 family, whose sections hold
+        the required case of each lane-start mutant anchored there."""
+        families = guard_table().get("hooks/guard_lane_start.py") or []
+        self.assertIn("rule9", families, "hooks/guard_lane_start.py needs a GUARD_MODULE_FAMILIES row that names the rule9 "
+                                         "family, the family of its lane-start mutants")
+
+    def test_guard_pages_has_a_row_that_names_the_port_question_and_page_stale_families(self):
+        """The question-form loader and its crash copy live in hooks/guard_pages.py, so its row names the port-question family,
+        which holds the required case of the crash-exit mutant, and the page-stale family, whose copy case reaches the loader."""
+        families = guard_table().get("hooks/guard_pages.py") or []
+        for family in ("port-question", "page-stale"):
+            with self.subTest(family=family):
+                self.assertIn(family, families, "hooks/guard_pages.py needs a GUARD_MODULE_FAMILIES row that names the "
+                                                "%s family, one of the families its loader reaches" % family)
 
     def test_every_row_is_a_non_empty_list(self):
         table = guard_table()
@@ -2811,19 +2859,26 @@ class TestsForSectionScanTests(unittest.TestCase):
 
 
 class GuardSearchClaimRowTests(unittest.TestCase):
-    """The GUARD_MODULE_FAMILIES row of hooks/guard_search_claim.py. The module holds two rules, the send-time Sheet check and
-    the gripe check, so its mutants meet both families. No git call here: the case runs in a copy that has no .git."""
+    """The GUARD_MODULE_FAMILIES rows that name the families of the commit and search guards. hooks/guard_search_claim.py holds
+    the send-time Sheet check, the gripe check and the case-new-searched check, so its mutants meet all three families.
+    hooks/guard_merge.py reads the commit message that the case-new-searched check reads, so its mutants meet that family too.
+    No git call here: the case runs in a copy that has no .git."""
 
-    def test_guard_search_claim_mutants_meet_the_gripe_family(self):
-        row = guard_table().get("hooks/guard_search_claim.py")
-        self.assertIsNotNone(row, "the fixture: hooks/guard_search_claim.py has no GUARD_MODULE_FAMILIES row")
-        self.assertIn("check-before-add", row,
-                      "the row %s names no gripe family, so a mutant of the gripe check meets no family line" % (row,))
+    PAIRS = (
+        ("hooks/guard_search_claim.py", "check-before-add"),
+        ("hooks/guard_search_claim.py", "search-claim-matches-search"),
+        ("hooks/guard_search_claim.py", "case-new-searched"),
+        ("hooks/guard_merge.py", "case-new-searched"),
+    )
 
-    def test_guard_search_claim_mutants_meet_the_send_family(self):
-        row = guard_table().get("hooks/guard_search_claim.py") or []
-        self.assertIn("search-claim-matches-search", row,
-                      "the row %s names no send-time family, so a mutant of the send check meets no family line" % (row,))
+    def test_each_row_names_its_family(self):
+        table = guard_table()
+        for path, family in self.PAIRS:
+            with self.subTest(path=path, family=family):
+                row = table.get(path)
+                self.assertIsNotNone(row, "the fixture: %s has no GUARD_MODULE_FAMILIES row" % path)
+                self.assertIn(family, row, "the row %s of %s names no %s family, so a mutant of it meets no family line"
+                              % (row, path, family))
 
 
 # The class-level reach of a test file. Its one home is hooks/mutate_guard.py, beside suites_for_paths: the function

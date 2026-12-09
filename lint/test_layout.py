@@ -334,7 +334,7 @@ class WaitingPage(Tree):
 
     def test_the_real_repo_prints_its_current_page(self):
         code, out = run([os.path.join(LINT, "layout.py"), "waiting-page", REPO], REPO)
-        self.assertEqual((code, out.strip()), (0, "https://claude.ai/artifact/RddcgXbB6SvTrFZHPmsvFx"))
+        self.assertEqual((code, out.strip()), (0, "https://claude.ai/artifact/LrRQYs6e9mSutn364Yo1aj"))
 
     def set_page(self, value):
         self.put(EXTRAS, json.dumps({"kinds": {}, "waiting-page": value}))

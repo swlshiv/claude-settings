@@ -18,6 +18,13 @@ Use that path. It is per session and
 outside git, so sessions on other branches never collide on it. Never keep the handoff
 in a scratchpad or a temp folder.
 
+A session that continues an earlier session's work, such as one that shares its config dir, starts from a
+copy of that session's handoff: run `~/.claude/bin/handoff-inherit <old_session_id>`. The command reads only
+its own `CLAUDE_CONFIG_DIR`, so it finds only a handoff in that dir. The copy drops the old `Checked` stamps:
+read the evidence again before you stamp. The two files stay separate, so each session writes only its own
+and never the other's. Never link them: Write and Edit
+refuse a symlink, and Write breaks a hard link. Keep the `Inherited` line the copy ends with.
+
 A repo's own `HANDOFF.md` or `handoff.md` is a project document. Read it for context.
 Change it only in a PR, never as this update.
 
@@ -42,9 +49,8 @@ token: MISSING (rulings, facts and work in the transcript that the handoff lacks
 or whose question or feedback id is answered, closed or withdrawn). After the spawn, end your turn: the
 guard holds every other call (a Read, the printed helper command, a disk cleanup and a second `Audit:` spawn still
 pass) until the agent reports or ends, and its end wakes you. Then rewrite the handoff whole (step 4) from
-that report, and read the rewritten handoff whole once (that is the one re-read it owes; a checkpoint write before
-the compaction owes none). One agent per compaction, never per Stop
-checkpoint.
+that report. The rewrite owes no re-read: you wrote the text yourself (owner, 16:34 CST Dec 6, 2026). One agent
+per compaction, never per Stop checkpoint.
 
 After that rewrite, the next Stop checks it. Keep each `#N`, `fb-`, `step:` and `lane:` id the old
 handoff held, each token the audit lists MISSING, and each job or agent that still runs. A token may

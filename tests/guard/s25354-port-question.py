@@ -70,7 +70,7 @@ def with_shown(data):
 
 
 def pq_item(departs=False, **over):
-    item = {"id": "suspense-cards", "n": 928, "kind": "decision", "status": "open", "title": PQ_TITLE,
+    item = {"id": "suspense-cards", "n": 928, "kind": "decision", "status": "open", "added": FIXTURE_ADDED, "title": PQ_TITLE,
             "context": PQ_CTX, "holds": PQ_HOLDS}
     if item.get("kind") == "decision":
         item.update({"options": [dict(o) for o in PQ_OPTIONS], "recommended": "a", "why": "A keeps the port as it is."})
@@ -151,8 +151,9 @@ pq("an update that adds holds on a port is denied", "deny", {"port": True, "hold
    action="update")
 pq("an update that changes a status only is allowed", "allow", {"status": "closed"},
    action="update")
+# Placed by rank plus a non-blank rankWhy (own-1036-a-placed-rank-plus-reason, 17:27 CST Dec 6).
 pq("an update that carries no port fields is allowed on today's item", "allow",
-   {"rank": 3}, action="update")
+   {"rank": 3, "rankWhy": "Blocks the release."}, action="update")
 add("port question: a batch with today's item among the sets is denied", "deny", "port-question",
     tool="ArtifactData", cwd=PQ_REPO, url=PQ_URL, action="batch",
     writes=[{"op": "set", "collection": "answers", "doc_id": "a", "data": {"note": "x"}},
@@ -253,8 +254,9 @@ def broken_qf_build():
 
 lazy_fixture([QF_BROKEN], broken_qf_build)
 add("port question: a copy whose question_form.py will not import refuses a port item as guard-crash",
-    "deny", "guard-crash", carries=("guard-crash",), tool="ArtifactData", cwd=PQ_REPO, url=PQ_URL, action="set",
-    collection="items", doc_id="suspense-cards", data=pq_item(), guard=os.path.join(QF_BROKEN, "hooks", "guard.py"),
+    "deny", "guard-crash", carries=("guard-crash", "run install.sh", "No override lifts"), tool="ArtifactData", cwd=PQ_REPO,
+    url=PQ_URL, action="set", collection="items", doc_id="suspense-cards", data=pq_item(),
+    guard=os.path.join(QF_BROKEN, "hooks", "guard.py"),
     crash=True)   # the refusal logs its guard-crash row, which decide reads as a crash unless the case declares it
 add("port question: an unreadable file_path fails open", "allow", tool="ArtifactData", cwd=PQ_REPO,
     url=PQ_URL, action="set", collection="items", doc_id="suspense-cards",

@@ -119,11 +119,16 @@ TARGETS = {
 # label's prose is a statement about which rule breaks, and the required name is the proof that some
 # case actually reads that break, not a different one nearby.
 MUTATIONS = [
-    # THE COPY'S INSTALL FOLDER. guard.py tells question_form its own folder, so a stamped copy in guard.d/<id>/ finds
-    # the install's lint/ and skills/. Without that, the copy reads no layout and allows a waiting-page write it refuses.
+    # THE COPY'S INSTALL FOLDER. guard_pages.py's _question_form_module tells question_form its own folder, so a stamped copy in
+    # guard.d/<id>/ finds the install's lint/ and skills/. Without that, the copy reads no layout and allows a waiting-page write it refuses.
     ("question-form: the copy is not told its install folder, so its waiting-page checks read no lint/",
      '    question_form.use_hooks_home(_HERE)',
      '    pass', "guard", "port question: a copy install with lint/ beside it denies a batch with today's item"),
+    # THE CRASH EXIT OF A COPY WHOSE QUESTION FORM WILL NOT IMPORT. _question_form_module prints the family copy of the crash refusal
+    # and then exits. Without that exit, the call returns a name the failed import never bound, and each page check allows on it.
+    ("question-form: a copy whose question_form will not import is let past its crash refusal, which is not printed",
+     '        _family_crash_refuse()\n        sys.exit(0)',
+     '        pass', "guard", "a copy whose question_form.py will not import refuses a port item as guard-crash"),
     # THE TWO ROOTS. `--work-tree` names whose FILES a call discards, and `--git-dir` names whose
     # HEAD it moves. Each mutant makes one of them unread, or makes one root answer the other's
     # question.
@@ -3130,12 +3135,12 @@ MUTATIONS = [
      'if True else None',
      "override", 'opus override: every other refusal and ask stands under it'),
     ("opus override: the role check is dropped, so a role override lifts every role",
-     '    if at >= until or (role is not None and role != str(spawn_role).lower()):',
-     '    if at >= until:',
+     '    if role is not None and role != str(spawn_role).lower():',
+     '    if False:',
      "override", 'opus override: `opus builders 2h` lifts only builder spawns'),
     ("opus override: the end instant still lifts",
-     '    if at >= until or (role is not None',
-     '    if at > until or (role is not None',
+     '    if at >= hold["until"]:',
+     '    if at > hold["until"]:',
      "override", 'opus override: a held Opus lifts an Opus spawn through'),
     # THE OWNER'S MODEL HOLD (hooks/override.py). Each row names the case that kills it.
     ("owner-model-word: the hold reader drops `end`, so a hold that ends at the report outlives it",
@@ -3143,8 +3148,8 @@ MUTATIONS = [
      '"end": None,',
      "override", "owner-model-word: control, an Agent spawn on haiku is refused after a report ends the haiku hold"),
     ("owner-model-word: take() has no `until` check, so a held model lifts a spawn past its 2 h end",
-     '    if at >= until or (role is not None and role != str(spawn_role).lower()):',
-     '    if role is not None and role != str(spawn_role).lower():',
+     '    if at >= hold["until"]:',
+     '    if False:',
      "override", "opus override: a held Opus lifts an Opus spawn through, an agent's too, until it ends"),
     ("owner-model-word: take() lets a held sonnet lift the Opus ceiling, since the model check is dropped",
      'if hold["model"] != ("opus" if model is None else _family(model)):',
@@ -3322,11 +3327,11 @@ MUTATIONS = [
     # in is_lane_tagged.
     ("lane-floor: a lane create_session below the floor gets the no-model remedy again",
      'hits.append(("agent-model-floor", LANE_MODEL_FLOOR_REASON, floor_model))',
-     'hits.append(("agent-model-floor", MODEL_FLOOR_REASON, floor_model))',
+     'hits.append(("agent-model-floor", __import__("guard_rule9").MODEL_FLOOR_REASON, floor_model))',
      "guard", "floor lane: a lane create_session on haiku is denied with the lane remedy"),
     ("lane-floor: every floor refusal gets the lane remedy, so an Agent spawn names the lane inputs",
      '        refuse(tool, "deny", "agent-model-floor", MODEL_FLOOR_REASON, floor_model)',
-     '        refuse(tool, "deny", "agent-model-floor", LANE_MODEL_FLOOR_REASON, floor_model)',
+     '        refuse(tool, "deny", "agent-model-floor", guard_rule9.LANE_MODEL_FLOOR_REASON, floor_model)',
      "guard", "floor remedy: Agent on haiku keeps the no-model remedy"),
     ("lane-floor: is_lane_create_session is always False, so no lane check fires",
      '    return tool == CREATE_SESSION_TOOL and is_lane_tagged(tool_input)',
@@ -3399,16 +3404,16 @@ MUTATIONS = [
      '    if lane_prompt:\n        hits.append(("lane-effort-pin", LANE_EFFORT_REASON, lane_prompt))',
      '    if False and lane_prompt:\n        hits.append(("lane-effort-pin", LANE_EFFORT_REASON, lane_prompt))',
      "guard", "lane-start-pass: a lane start that breaks all seven lane-start rules"),
-    # RULE roadmap-one-writer. A push to the record branch needs the triage tag in the own record, with no
-    # set_session_tags call after it (_own_proved_tags, read by record_writer_hit).
-    ("roadmap-one-writer: the triage tag is not checked, so any own record is a proof",
-     '            if tags is not None and ROLE_TAG_PREFIX + role in tags:',
-     '            if tags is not None:', "guard",
+    # RULE roadmap-one-writer. A push to the record branch needs the role's proof: the hat lease the session holds (ruling 992a,
+    # _own_role_proved, read by record_writer_hit), or a lane's own tags with no set_session_tags call after them (_own_proved_tags).
+    ("roadmap-one-writer: the record writer's proof is always true, so any push to the record branch is allowed",
+     '            if _own_role_proved(transcript, RECORD_WRITER_TIER, session_id, proof_root):',
+     '            if True or _own_role_proved(transcript, RECORD_WRITER_TIER, session_id, proof_root):', "guard",
      "a lane's push that names roadmap is refused"),
-    ("roadmap-one-writer: a set_session_tags call after the record is ignored",
-     '                return False  # tags set after the record are no proof, and no lease makes them one',
-     '                pass', "guard",
-     "a triage record with a set_session_tags call after it is refused a push to roadmap"),
+    ("roadmap-one-writer: a set_session_tags call after a lane's record is ignored",
+     '            if tags is not None and not tagged_after:',
+     '            if tags is not None:', "guard",
+     "roadmap-one-writer handoff: a lane record with a set_session_tags call after it is refused"),
     ("roadmap-one-writer: a push never counts as reaching the record branch",
      '            if not {record, DEFAULT_RECORD_BRANCH} & set(destinations):',
      '            if not set() & set(destinations):', "guard",
@@ -3432,11 +3437,11 @@ MUTATIONS = [
     ("roadmap-one-writer: a set_session_tags call on another session voids the own proof",
      '                    if not isinstance(ids, list) or own_id in ids:',
      '                    if True:', "guard",
-     "a triage record then a tag call on another session is allowed"),
+     "a lane's own handoff is allowed after a tag call on another session"),
     ("roadmap-one-writer: a set_session_tags call with no id list is ignored, so the proof stands",
      '                    if not isinstance(ids, list) or own_id in ids:',
      '                    if isinstance(ids, list) and own_id in ids:', "guard",
-     "a triage record then a tag call that names no sessions is refused"),
+     "a lane record with a set_session_tags call that names no sessions is refused"),
     ("roadmap-one-writer: HEAD as a destination is not resolved to the current branch",
      '    if target in ("HEAD", "@"):\n        return _push_current_branch(cwd)',
      '    if False:\n        return _push_current_branch(cwd)', "guard",
@@ -3505,6 +3510,10 @@ MUTATIONS = [
     ("roadmap-one-writer handoff: the lane tag is not checked, so a coordinator's push may hand off a lane's slug",
      '            lane = tags is not None and LANE_TAG in tags',
      '            lane = tags is not None', "guard",
+     "roadmap-one-writer handoff: a coordinator's push of a handoff is refused"),
+    ("roadmap-one-writer handoff: the lane-or-local gate reads any tag as a lane, so a coordinator's push may hand off a lane's slug",
+     '            if ((lane or local) and len(destinations) == 1 and root',
+     '            if ((tags is not None or local) and len(destinations) == 1 and root', "guard",
      "roadmap-one-writer handoff: a coordinator's push of a handoff is refused"),
     # RULE simulator-boot-bypass (decision sim-test-is-the-one-boot-path, ruling 4). Each mutant breaks one arm.
     ("simulator-boot-bypass: a raw simctl boot is never read",
@@ -3648,7 +3657,7 @@ MUTATIONS = [
      '        if not sid or not isinstance(sid, str) or not os.path.isfile(ph.reread_flag_path(sid)):',
      "guard", "handoff-unread: a payload that carries agent_id is allowed"),
     # The checkpoint flag's consume (decision precompact-handoff, rule 3). take_checkpoint in reread_check.py, the one home that
-    # agent_rewrite and rewrite_read_owed both call, returns False without removing the flag, so the handoff write the checkpoint
+    # agent_rewrite and checkpoint_write_seen both call, returns False without removing the flag, so the handoff write the checkpoint
     # asked for owes the read again. The anchor is the take_checkpoint test line, the one line of that shape in the guard family.
     # Its case is test_handoff_wave2.py's, so the row names target "audit".
     ("handoff-unread: the checkpoint flag is not consumed, so the write it asked for owes the read",
@@ -3673,6 +3682,12 @@ MUTATIONS = [
     ("agent-no-mcp-tools: with no readable allow list every MCP tool is covered, so an agent's listed call is allowed",
      '    return ()\n\n\ndef mcp_allow_covers', '    return ("mcp__*",)\n\n\ndef mcp_allow_covers',
      "guard", "agent-no-mcp-tools: mcp__Claude_Browser__navigate from a designer agent is refused when settings.json has no permissions key"),
+    # ---- handoff-plan-unread (decision precompact-handoff, item 20): the refusal in guard_handoff.py. Its cases are
+    # tests/guard/s43888-handoff-plan-unread.py, run by test_guard.py under GUARD_FAMILY=handoff-plan-unread.
+    ("handoff-plan-unread: the refusal is never printed",
+     '        refuse(tool, "deny", "handoff-plan-unread", HANDOFF_PLAN_UNREAD_REASON % commands, ", ".join(slugs))',
+     '        pass',
+     "guard", "handoff-plan-unread: after compaction, a Agent spawn that names an unread pointed plan is refused"),
     # ---- compaction-audit (decision precompact-handoff, item 16): one mutant per arm the rule needs. Each is
     # judged by test_handoff_wave2.py part 4 (target "audit"), so its required name is one of that suite's checks.
     ("compaction-audit: the refusal is never printed",
@@ -4171,6 +4186,48 @@ MUTATIONS = [
      'def lint_start_hit_of(tool: str, tool_input) -> str:',
      'def lint_start_hit_of(tool: str, tool_input) -> str:\n    return ""',
      "guard", 'bin/ci-job --lint, background, 3.1 GB free of 926 GB: full, refused'),
+    # The drops-lines-trailer push refusal (decision silent-undo-check-design), read by octopus_push_hit in hooks/guard_merge.py.
+    # Each row kills on the case that names its piece, so the case name is the proof of the cause.
+    ('drops-lines-trailer: the push range is read without excluding the remote\'s refs, so a misplaced commit the remote holds is refused',
+     '"--format=" + _RANGE_FORMAT, source, "--not", refs,',
+     '"--format=" + _RANGE_FORMAT, source,',
+     "guard", "drops-lines-trailer: a push of a topic that merges origin/main, whose misplaced commit origin/main already holds is allowed"),
+    ('drops-lines-trailer: a misplaced line whose path a parsed trailer names is still refused, so the same-path exemption is gone',
+     'refused = [path for path in unread if path is None or path not in named]',
+     'refused = list(unread)',
+     "guard", "drops-lines-trailer: a push of a misplaced line whose path a later commit's parsed trailer names is allowed"),
+    ('drops-lines-trailer: a commit made earlier in the same call is not read, so its misplaced line is never judged',
+     'messages = [m for m, _paths in virtual["pending"] if m]',
+     'messages = []',
+     "guard", "drops-lines-trailer: a commit whose line sits in a middle paragraph, then a push, in one call is refused"),
+    ('drops-lines-trailer: a dry run is judged, so a push that sends nothing is refused',
+     'if not read_verb("push", call[1]):',
+     'if True:',
+     "guard", "drops-lines-trailer: a dry run, --dry-run, of a push whose range holds a misplaced line is allowed"),
+    ('drops-lines-trailer: a clean trailer block counts as unread, so a message git reads is refused',
+     'unread = undo.unread_paths(body, parsed)',
+     'unread = undo.unread_paths(body, parsed) or [None]',
+     "guard", "drops-lines-trailer: a push of a commit whose last paragraph is one trailer block with the line and Co-Authored-By is allowed"),
+    ('drops-lines-trailer: a dry run clears the commits made earlier in the call, so a commit, a dry run and a push are allowed',
+     '                virtual = {"tip": None, "pending": [], "unreadable": False}   # this push sent them',
+     '            virtual = {"tip": None, "pending": [], "unreadable": False}   # this push sent them',
+     "guard", "drops-lines-trailer: a commit whose line sits in a middle paragraph, then a dry run and a push, in one call"),
+    ('drops-lines-trailer: a path-less line gets the empty-commit text, which no trailer lets it clear, so the reword fix is never named',
+     '"reword": DROPS_LINES_REWORD_FIX,',
+     '"reword": DROPS_LINES_EMPTY_COMMIT_FIX,',
+     "guard", "drops-lines-trailer: a push of a path-less Drops-lines line is refused, and the refusal says to reword the line"),
+    ('drops-lines-trailer: an unresolved tip sha is judged as a commit again, so a failed read of the amended tip refuses the push',
+     'if tip is not None and not tip_sha:',
+     'if False:',
+     "guard", "drops-lines-trailer: an amend that gives a misplaced tip a clean message, then a push whose tip read does not resolve"),
+    ("drops-lines-trailer: a same-call amend's new message is not judged, so a misplaced new message is allowed",
+     '        messages.append(tip)',
+     '        pass',
+     "guard", "drops-lines-trailer: a same-call amend whose new message has a misplaced line, then a push, is refused"),
+    ("drops-lines-trailer: a PowerShell here-string message is read as text, so its stray @ joins the last paragraph and a clean commit is refused",
+     '    if readable and any(_is_here_string(paragraph) for paragraph in _commit_paragraphs(args, bodies) or ()):',
+     '    if False:',
+     "guard", "drops-lines-trailer: a PowerShell here-string commit with a clean trailer block"),
 ]
 
 
@@ -4213,7 +4270,10 @@ GUARD_MODULE_FAMILIES = {
     "hooks/guard_stream.py": ["stream", "agent-full-lint"],
     "hooks/guard_push_delete.py": ["push-delete"],
     "hooks/guard_branch_worktree.py": ["branch-worktree"],
-    "hooks/guard_merge.py": ["merge", "dispatch-pr-head"],
+    # hooks/guard_merge.py reads the commit message that the case-new-searched check reads (guard_search_claim.case_new_hit).
+    # The octopus-push reader (octopus_push_hit) holds the drops-lines-trailer push refusal too, so its families meet the
+    # guard_merge mutants.
+    "hooks/guard_merge.py": ["merge", "dispatch-pr-head", "case-new-searched", "octopus-push"],
     "hooks/guard_mask_script.py": ["mask-script"],
     "hooks/guard_argv.py": ["argv"],
     "hooks/guard_review_log.py": ["review-log"],
@@ -4225,7 +4285,7 @@ GUARD_MODULE_FAMILIES = {
     # hooks/guard_simulator.py holds the simulator family moved out of guard.py. Its mutants meet the simulator section.
     "hooks/guard_simulator.py": ["simulator"],
     # hooks/guard_handoff.py holds the handoff rules moved out of guard.py. Its mutants meet four family sections.
-    "hooks/guard_handoff.py": ["compaction-audit", "handoff-too-big", "scratchpad-owner", "handoff-item-desc"],
+    "hooks/guard_handoff.py": ["compaction-audit", "handoff-too-big", "scratchpad-owner", "handoff-item-desc", "handoff-plan-unread"],
     # hooks/guard_readonly.py holds the readonly family moved out of guard.py. Its mutants meet the readonly-shell-write section.
     "hooks/guard_readonly.py": ["readonly-shell-write"],
     # hooks/guard_checkout.py holds the checkout family moved out of guard.py. Its mutants meet the worktree-home, session-home
@@ -4243,18 +4303,40 @@ GUARD_MODULE_FAMILIES = {
     # hooks/guard_rule9.py holds the rule 9 family moved out of guard.py: the model floor, the lane-start field rules and the
     # script reader. Its mutants meet the rule9 section, and agent-no-mcp-tools, which reads its MCP allow list.
     "hooks/guard_rule9.py": ["rule9", "agent-no-mcp-tools"],
+    # hooks/guard_agent_spawn.py holds the agent-spawn rules moved out of guard.py: the role model check, the Opus ceiling,
+    # the round rows and the step-up. Its mutants meet the role-model section, and the rule9 sections (floor step-up,
+    # ceiling and owner-model-word), whose section files say FAMILY = "rule9".
+    "hooks/guard_agent_spawn.py": ["role-model", "rule9"],
+    # hooks/guard_brief.py holds the brief rules moved out of guard.py: the brief-claim probe scan, the prior-work search check
+    # and the destructive-git scan of a brief. Its mutants meet the rule9 section, whose section file says FAMILY = "rule9".
+    "hooks/guard_brief.py": ["rule9"],
+    # hooks/guard_throwaway.py holds the git-throwaway rules moved out of guard.py: the throwaway test and the agent-owned
+    # worktree read. Its one mutant, in_throwaway, meets the write section. The misc section runs agent_owned_worktree, which
+    # this module defines, through guard.py's call, and that call's mutant anchors in guard.py, so no mutant here meets misc.
+    "hooks/guard_throwaway.py": ["write", "misc"],
+    # hooks/guard_review_policy.py holds the review-policy and role-record readers moved out of guard.py: record_branch_of,
+    # role_list_drift and the role-effort and review-policy readers. Its one mutant, the record branch read in record_branch_of,
+    # meets the merge section, whose fork case names roadmap-fork. The role-model section's role-list cases meet role_list_drift.
+    "hooks/guard_review_policy.py": ["role-model", "merge"],
+    # hooks/guard_lane_start.py holds the lane-start combiner moved out of guard.py: lane_start_hits and refuse_lane_start. Six
+    # mutants anchor there (lane-floor, lane-effort-pin, two lane-repo-tag, lane-start-settings, lane-title-slug). The rule9
+    # family's sections hold each one's required case.
+    "hooks/guard_lane_start.py": ["rule9"],
     # hooks/guard_load_brake.py holds the load-brake family moved out of guard.py. Its mutants meet the load-brake section.
     "hooks/guard_load_brake.py": ["load-brake"],
     # hooks/guard_scratchpad_owner.py holds the scratchpad-owner family moved out of guard.py. Its mutants meet that family's sections.
     "hooks/guard_scratchpad_owner.py": ["scratchpad-owner"],
     # hooks/guard_agent_tree_scratch.py holds the agent-tree-scratch rule. Its mutants meet that family's section.
     "hooks/guard_agent_tree_scratch.py": ["agent-tree-scratch"],
-    # hooks/guard_search_claim.py holds the send-time Sheet check rule and the gripe check rule. Its mutants meet the
-    # search-claim-matches-search and check-before-add sections.
-    "hooks/guard_search_claim.py": ["search-claim-matches-search", "check-before-add"],
+    # hooks/guard_search_claim.py holds the send-time Sheet check rule, the gripe check rule and the case-new-searched rule.
+    # Its mutants meet the search-claim-matches-search, check-before-add and case-new-searched sections.
+    "hooks/guard_search_claim.py": ["search-claim-matches-search", "check-before-add", "case-new-searched"],
     # hooks/guard_run_cancel.py holds the run-cancel rule: a cancel of a CI run is refused while its jobs show it moving,
     # finished, or on the default branch. Its mutants meet that family's section.
     "hooks/guard_run_cancel.py": ["run-cancel"],
+    # hooks/guard_pages.py holds the question-form loader the page rules call, and the family copy of the crash refusal it prints.
+    # Its mutants meet the port-question and page-stale sections.
+    "hooks/guard_pages.py": ["port-question", "page-stale"],
     # hooks/guard.py holds the rules that no guard_<x>.py module owns. A mutant of it meets six families that read those rules.
     "hooks/guard.py": ["write", "paths", "diff", "model-cap", "cite", "hook-bypass"],
 }
@@ -4265,13 +4347,8 @@ GUARD_MODULE_DROPPED_SUITES = {
     "hooks/guard.py": ["merge/test_merge.py", "hooks/test_wrappers.py", "lint/test_layout.py",
                        "lint/test_report_guard_stamped.py"],
 }
-# The twelve modules the write-family move adds empty (decision guard-split-by-family). A module with no rule has no
-# mutant to kill, so it takes no row until a later family move puts its first rule in it.
-EMPTY_MOVE_REASON = ("empty in the write-family move (decision guard-split-by-family): its family's rules move in a later "
-                     "move, and the module takes its row with its first rule")
 GUARD_MODULE_EXEMPT = {
     "hooks/guard_core.py": "shared by every family, so a mutant of it needs the whole test_guard.py, which takes minutes",
-    "hooks/guard_pages.py": EMPTY_MOVE_REASON,
 }
 # The gold standard: the guard's own suite against the same mechanical mutants, so the comparison is
 # one engine to one engine. The hand-written MUTATIONS above kill 100% by construction (any survivor
@@ -5595,10 +5672,14 @@ GUARD_READ_FOLDERS = ("lint", "janitor", "skills", "testing")
 # clear_rule.py fails that import, so the merge read ends early and never reaches its time limit. settings.json is the
 # guard's allow list for an agent's MCP call (guard.py mcp_allow_entries reads it beside the hooks folder, and
 # test_call_judge.py reads the checkout's copy). Without it a copy reads an empty allow list and covers no MCP tool.
+# hooks/shared_names.py is the claude-artifacts db prefix that lint/_transcript.py loads by path from
+# `<lint's parent>/hooks/`. guard_tree copies the hooks modules flat, so a copy has no hooks/ folder
+# without this entry, and the read fails.
 # lay_out_guard_reads copies them, and the saved-verdict key digests the same files.
 GUARD_READ_FILES = (os.path.join("bin", "sim-lease"), os.path.join("merge", "merge.py"),
                     os.path.join("actions", "ci-alarm", "events.json"),
                     os.path.join("actions", "ci-alarm", "clear_rule.py"),
+                    os.path.join("hooks", "shared_names.py"),
                     os.path.join("settings.json"))
 # The folder the suites read from the checkout and no copy holds: test_guard.py reads its section files from tests/guard.
 # lay_out copies no folder of it. The saved-verdict key digests it, so an edit to it misses the saved verdicts.
@@ -5607,12 +5688,12 @@ KEY_ONLY_FOLDERS = ("tests/guard",)
 
 def lay_out_guard_reads(root: str) -> None:
     """Copy into `root` the files of GUARD_READ_FILES, from the checkout, that a copied guard family reads from beside its
-    hooks folder: bin/sim-lease, the merge tool, the CI alarm's events and clear rule, and settings.json (the allow list
-    the guard reads for an agent's MCP call). The folders of GUARD_READ_FOLDERS come from the
-    callers, through `tracked_tree.copy_tracked` (git's own list, so no file is hand-picked). The simulator refusal imports
-    janitor/sweep.py and fails open without it.
+    hooks folder: bin/sim-lease, the merge tool, the CI alarm's events and clear rule, hooks/shared_names.py, and
+    settings.json (the allow list the guard reads for an agent's MCP call). The folders of GUARD_READ_FOLDERS come
+    from the callers, through `tracked_tree.copy_tracked` (git's own list, so no file is hand-picked). The simulator
+    refusal imports janitor/sweep.py and fails open without it.
     A guard copy gets its own `root`. The override copies sit one folder below `work`, so `main` calls this
-    once on `work`. Cost (rule outcomes-mechanize-rules): per guard-family copy, five files (about 761 KB), and
+    once on `work`. Cost (rule outcomes-mechanize-rules): per guard-family copy, six files (about 949 KB), and
     `main` makes one more under `work`. The folders copy_tracked lays out add git's list (253 files, about 5.4 MB,
     at this commit) to each copy. They stay until the run ends, when `work` is removed. Without these, arms that
     read them fail on every mutant alike, and the clean-layout control (`run_controls`) reads red."""
@@ -5789,7 +5870,7 @@ def verdict_digest(sources):
     lay_out copies from, then KEY_ONLY_FOLDERS, which the suites read there and no copy holds. An edit to any of them misses
     the saved verdicts. Each file is keyed by its path relative to its root, never an absolute path, so two checkouts with
     the same files share verdicts. Cost: a named run reads about 20 MB (511 files under hooks, lint, janitor, skills and
-    testing, plus five files, settings.json among them), plus tests/guard (113 files, about 3.4 MB) at this commit, once,
+    testing, plus six files, settings.json among them), plus tests/guard (113 files, about 3.4 MB) at this commit, once,
     before its first mutant. None when no verdict folder is named: nothing is digested, saved or reused."""
     if not os.environ.get(mutate_shared.VERDICT_DIR_ENV):
         return None
