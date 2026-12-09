@@ -2168,6 +2168,11 @@ class SessionStartFetchTests(GitFixtureMixin, SessionStartAgentWorktreeNoticeTes
     def ls_remote_starts(starts):
         return [start for start in starts if start.split()[0] == "ls-remote"]
 
+    @staticmethod
+    def common_dir_reads(starts):
+        """Each git rev-parse --git-common-dir the start ran. The hook reads one per distinct folder it asks about."""
+        return [start for start in starts if start == "rev-parse --git-common-dir"]
+
     def assert_one_origin_main_fetch(self, starts, branch=None):
         """Exactly one git fetch: quiet and untagged, origin first among its names, and refspecs for origin/main alone,
         plus one for `branch` when origin/HEAD names another branch. It never prunes and names no wildcard. Flag order
@@ -2260,7 +2265,9 @@ class SessionStartFetchTests(GitFixtureMixin, SessionStartAgentWorktreeNoticeTes
 
     def test_a_session_worktree_and_its_pin_share_one_ls_remote_and_one_fetch(self):
         # The session's checkout and the pin are two linked worktrees of one .git, so they are one store. The start
-        # refreshes that store once: one ls-remote and one fetch, not one of each per folder.
+        # refreshes that store once: one ls-remote and one fetch, not one of each per folder. The pointer is behind, so
+        # the load block's local main check runs: it reads each folder's store once (two folders, at most two reads),
+        # and a pin in the same store skips that check, so no local main line prints.
         pin, lane = self.add_pin_and_lane()
         fresh = self.advance_origin_main()
         lines, starts = self.run_traced(session_cwd=lane)
@@ -2272,6 +2279,13 @@ class SessionStartFetchTests(GitFixtureMixin, SessionStartAgentWorktreeNoticeTes
                          "want one ls-remote for the shared store, got %r" % starts)
         self.assert_one_origin_main_fetch(starts)
         self.assertEqual(self.resolve("origin/main"), fresh, "the one fetch did not bring origin/main to its tip")
+        self.assertNotEqual(self.resolve("refs/heads/main"), fresh,
+                            "scope: local main is at origin/main, so the local main check has no line it could skip")
+        self.assertEqual([line for line in lines if LOCAL_MAIN.match(line)], [],
+                         "a local main line printed for one shared store, which the load block skips: %r" % lines)
+        reads = self.common_dir_reads(starts)
+        self.assertLessEqual(len(reads), 2, "want at most one git rev-parse --git-common-dir per folder, two in all, "
+                             "got %d: %r" % (len(reads), starts))
 
     def test_an_origin_down_session_and_pin_sharing_one_store_print_one_did_not_run_line(self):
         # The grant line and the pin's freshness line each say that the fetch did not run. The two folders read one
