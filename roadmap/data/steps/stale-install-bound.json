@@ -2,11 +2,11 @@
   "repo": "swlshiv/claude-settings",
   "phase": "next",
   "blockedBy": [],
-  "status": "ready",
-  "updatedAt": "2026-12-07T17:47:42-06:00",
+  "status": "done",
+  "updatedAt": "2026-12-09T15:47:23-06:00",
   "id": "stale-install-bound",
   "title": "The stale-install refresh bound: 300 s with a 600 s hook, 120 s, or the old 60 s",
   "why": "A 60 s bound timed out 7 times, so the installed hooks fell behind main.",
   "source": "Consultant mail a515c91d8300, 14:59 CST Dec 7 (relayed; PR 4511 waits on his typed answer)",
-  "note": "Approved by the owner, typed 17:47 CST Dec 7 (ruling own-1061-a-300s-hook-600s): a 300 s stale-install limit with a 600 s hook time-out; page item 1061 is closed. PR 4511 (the Windows consultant lane's) sets exactly this and adds table row stale-install-run-seconds; it merges on its own green run. Measured: stale_install INSTALL_TIMEOUT was 60 s and timed out 7 times (the Windows consultant, relayed 14:59 CST). The real installer duration is unmeasured. Main had a literal 60 s with a 120 s hook time-out and no table row."
+  "note": "Approved by the owner, typed 17:47 CST Dec 7 (ruling own-1061-a-300s-hook-600s): a 300 s stale-install limit with a 600 s hook time-out; page item 1061 is closed. PR 4511 (the Windows consultant lane's) sets exactly this and adds table row stale-install-run-seconds; it merges on its own green run. Measured: stale_install INSTALL_TIMEOUT was 60 s and timed out 7 times (the Windows consultant, relayed 14:59 CST). The real installer duration is unmeasured. Main had a literal 60 s with a 120 s hook time-out and no table row. Done: PR 4511 merged as f968bbca7d, 20:09 CST Dec 7 (merge diff read Dec 9)."
 }
