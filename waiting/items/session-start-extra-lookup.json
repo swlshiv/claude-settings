@@ -1,6 +1,6 @@
 {
   "added": "2026-12-09T15:58:16-06:00",
-  "context": "Goal: the start refresh downloads only what it needs and never gains work you did not want.\nProblem (rule): with the settings reference set to main instead of stable, the trimmed refresh first asks GitHub which branches exist, and your rule says session start may be cleaned but gains no new step.\nBased on (ruling): your 15:12 CST Dec 6 words \"if anything u're just making it even cleaner, then u are permitted if that's what's actually happening\".\nBased on (read): the start command at settings.json:242 downloads every branch on main and two named branches, after one lookup, on the lane's branch.\nDeparts from: main \u2014 under that setting the start downloads every branch \u2014 option a downloads two named branches after one lookup, option b downloads only the main branch.\nWaiting on: the finished pull request waits to merge; the session start lane acts next.",
+  "context": "Goal: the start refresh downloads only what it needs and never gains work you did not want.\nProblem (rule): with the settings reference set to main instead of stable, the trimmed refresh first asks GitHub which branches exist, and your rule says session start may be cleaned but gains no new step.\nBased on (ruling): your 15:12 CST Dec 6 words \"if anything u're just making it even cleaner, then u are permitted if that's what's actually happening\".\nBased on (read): the start command at settings.json:242 downloads every branch on main and two named branches, after one lookup, on the lane's branch.\nBased on (read): the lane's branch also adds one local git read per folder at hooks/session_start.sh:124, so that a shared store is downloaded once.\nDeparts from: main \u2014 under that setting the start downloads every branch \u2014 option a downloads two named branches after one lookup, option b downloads only the main branch.\nWaiting on: the finished pull request waits to merge; the session start lane acts next.",
   "holds": "PR 4456 (session start fetches only what it needs) waits to merge until you answer.",
   "home": "step session-start-fetch-once",
   "kind": "decision",
@@ -12,15 +12,15 @@
       "id": "count-as-cleanup",
       "key": "a",
       "label": "Count it as cleanup and keep it",
-      "lose": "One extra GitHub lookup at start, only with that setting."
+      "lose": "One extra GitHub lookup at start with that setting, and one local git read per folder on some starts."
     },
     {
-      "gain": "No new lookup at start.",
-      "how": "The lane removes the lookup before the merge.",
+      "gain": "No new lookup and no new read at start.",
+      "how": "The lane removes the lookup before the merge, and drops the store-once check on the starts that need the extra read.",
       "id": "count-as-new",
       "key": "b",
       "label": "Count it as a new step and drop it",
-      "lose": "With that setting the start stops refreshing the roadmap branch, so the session roster can read stale."
+      "lose": "With that setting the roadmap branch is not refreshed, and a shared store may be downloaded twice on those starts."
     }
   ],
   "owner": "ac076a47-3c5d-4d70-90a5-af23e78b68c9",
