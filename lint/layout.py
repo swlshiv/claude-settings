@@ -514,7 +514,7 @@ def waiting_page(root, account=None):
 
 def set_waiting_page(root, url, account):
     """Write the waiting page URL into `root`'s extras file, creating the file when missing. A registry entry with the
-    role "waiting-page" gets the link of `account` set: replaced when that account has one, else added first, so the newest account's link is the one a read with no account returns.
+    role "waiting-page" gets the link of `account` set: replaced when that account has one, in place, else added first. A read with no account returns the account added last, not the one re-set last.
     True when that changed the file, False when the account's link already names the same artifact. With no such entry, the
     old "waiting-page" key is written once: True when it wrote; False when the key is already set (a null value is unset),
     with the file left byte-identical. LayoutError when `url` is not an artifact link with an id, or `account` is no plain label
