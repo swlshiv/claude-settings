@@ -549,7 +549,7 @@ class SessionStartMergeRoleTests(unittest.TestCase):
         self.assertNotIn("cs-build:batch-runner", take[0], "the hat-lease sentence names a tag as the proof: %r" % take[0])
 
     # decision session-tiers: no sentence of the tier line says the coordinator never merges
-    def test_no_sentence_of_the_tier_line_says_the_coordinator_never_merges(self):
+    def test_no_sentence_of_the_role_line_says_the_coordinator_never_merges(self):
         told = [s for s in sentences(hook_role_line()) if self.says_coordinator_never_merges(s)]
         self.assertEqual(told, [], "the tier line says the coordinator never merges: %r" % told)
 
