@@ -893,8 +893,8 @@ def green_head_skip(tracked, cache):
     """True when the change since the newest earlier green draft head (env GREEN_HEAD) maps to no test, so this run selects none.
     The green head's own run proved everything up to it. Every doubt is False and keeps the whole-diff pick (decision
     ci-unknown-is-red): a GREEN_HEAD that is not a full hex sha, names no commit or is no ancestor of the end, a failed read, an
-    empty delta, a file that is not plainly modified or deleted, a path of GREEN_HEAD_REFUSED or GUARD_TRIGGERS, or a path that maps
-    to any test. The delta runs to PR_HEAD, the pull request's own head, when that is a full hex commit and an ancestor of HEAD
+    empty delta, a file that is not plainly modified or deleted, a path that is not .md, a path of GREEN_HEAD_REFUSED or
+    GUARD_TRIGGERS, or a path that maps to any test. The delta runs to PR_HEAD, the pull request's own head, when that is a full hex commit and an ancestor of HEAD
     (HEAD is the merge commit, which holds the base's changes too), else to HEAD, as ci-scope.sh does. A deleted path counts by its old name."""
     green = os.environ.get("GREEN_HEAD", "").strip()
     if not FULL_SHA.match(green):
@@ -914,7 +914,8 @@ def green_head_skip(tracked, cache):
     if not fields or len(fields) % 2:
         return False
     delta = [(fields[i], fields[i + 1]) for i in range(0, len(fields), 2)]
-    if any(code not in ("M", "D") or not path or path in GREEN_HEAD_REFUSED or path in GUARD_TRIGGERS for code, path in delta):
+    # Only .md paths: the pick below does not see every test that runs a script, such as an extensionless one.
+    if any(code not in ("M", "D") or not path.endswith(".md") or path in GREEN_HEAD_REFUSED or path in GUARD_TRIGGERS for code, path in delta):
         return False
     paths = sorted(path for _, path in delta)
     if any(candidates(path, tracked, cache=cache) or reason(path, HEAVY) for path in paths):

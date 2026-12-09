@@ -2284,6 +2284,12 @@ class GreenHeadDelta(SelectorBase):
                                              ci_paths=["lint/test_readme.py"])
         self.assert_keeps_full_pick(repo, sha, out, commits[0])
 
+    def test_a_script_that_maps_to_no_test_in_the_delta_keeps_the_full_pick(self):
+        self.assert_doc_only_skips()
+        # No test maps to bin/tool by name, so only the .md filter refuses it: a test the PR touched may still run it.
+        repo, sha, out, commits = self.chain({**self.BASE, "bin/tool": "old\n"}, [self.GREEN], {**self.DOC, "bin/tool": "new\n"})
+        self.assert_keeps_full_pick(repo, sha, out, commits[0])
+
     def test_a_deleted_test_in_the_delta_keeps_the_full_pick(self):
         self.assert_doc_only_skips()
         repo, sha, out, commits = self.chain({**self.BASE, "lint/test_gone.py": "old\n"}, [self.GREEN], self.DOC,
