@@ -33,11 +33,13 @@ with a `blocked` mark, and each later prompt is blocked until the owner's overri
 it. A first prompt that no call matches, a caller with no transcript and a model of no known family pass and log an
 unknown. With no state file (an owner session, or a start that recorded none) the prompt passes before guard is imported.
 
-UserPromptSubmit, role word (decision lease). A prompt in which the owner names a session's role (a sentence that starts "you are
-coordinator", "you're the batch runner", "act as triage", "be the consultant") prints one UserPromptSubmit additionalContext line that tells the
-session to run `lease take <hat>`, which prints the hat's role text and brief paths. The phrase is anchored at the start of the prompt, of a line or of
-a sentence, so talk about roles ("the coordinator is slow", "are you coordinator?", "if you are the coordinator") matches nothing. Lane and arbiter have no hat,
-so they match nothing. A first-prompt block comes first and prints no line. The match is one regex over the prompt, inside the process already running.
+UserPromptSubmit, role word (decision lease). A prompt with a whole line that declares the session's role prints one UserPromptSubmit
+additionalContext line that tells the session to run `lease take <hat>`, which prints the hat's role text and brief paths. The whole line is
+"you are" or "you're", an optional "now", an optional "the", the hat (coordinator, triage, batch runner or batch-runner, consultant), an
+optional "now", an optional "for <name>" (one word of letters, digits, _ . / -), then an optional . or !, in any case. Spaces and tabs may
+surround it. A line with any other word matches nothing, so talk about roles ("are you coordinator?", "if you are the coordinator") matches
+nothing. Lane and arbiter have no hat, so they match nothing. A first-prompt block comes first and prints no line. The match is one regex over
+the prompt, inside the process already running.
 
 Fail-open: a failed import of guard, bad JSON, a payload that is not an object, or any error prints nothing and exits 0. It
 never exits 2 and starts no process. It writes one file at a started session's start and deletes it when its first prompt
@@ -72,10 +74,9 @@ BLOCK_REASON = (
 
 
 ROLE_WORD = re.compile(
-    r"(?:\A|[\n.!?]\s*)(?:(?:ok(?:ay)?|so|now|alright)[,:]?\s+)?"  # the start of the prompt, a line or a sentence, then a filler word at most
-    r"(?:you(?:'re|\u2019re| are| will be| shall be)|(?:please\s+)?(?:act as|be|become|take the (?:role|hat) of)|your role is)"
-    r"\s+(?:now\s+)?(?:the\s+|a\s+|my\s+)?(coordinator|triage|batch[ -]runner|consultant)(?![\w'\u2019-])",
-    re.IGNORECASE)
+    r"^[ \t]*you(?:'re|\u2019re| are)[ \t]+(?:now[ \t]+)?(?:the[ \t]+)?(coordinator|triage|batch[ -]runner|consultant)"
+    r"(?:[ \t]+now)?(?:[ \t]+for[ \t]+[\w./-]+)?[ \t]*[.!]?[ \t]*$",
+    re.IGNORECASE | re.MULTILINE)
 ROLE_WORD_TEXT = (
     "The owner named this session's role: `%s`. Run `~/.claude/bin/lease take %s` now (and again after each resume). It takes the hat's lease and "
     "prints the paths of the role text and the brief template to read (decision lease; skill project-ops)."
@@ -83,7 +84,7 @@ ROLE_WORD_TEXT = (
 
 
 def role_word_text(prompt) -> str:
-    """The line to print for a prompt that names a hat as this session's role, or "" for any other prompt."""
+    """The line to print for a prompt with a whole line that declares this session's hat (ROLE_WORD), or "" for any other prompt."""
     found = ROLE_WORD.search(prompt) if isinstance(prompt, str) else None
     if not found:
         return ""
