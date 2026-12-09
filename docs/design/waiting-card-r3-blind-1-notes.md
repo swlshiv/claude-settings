@@ -44,8 +44,10 @@ page: `concept-queue` and `concept-court`.
 
 A filled amber ball means it is your turn. A hollow blue ring means it is triage's turn. A dashed
 grey ring means the turn is not known. The words "Your turn" and "Triage's turn" show once, in the
-legend or the court header, with counts. Every other place shows the turn by shape and colour
-only (rule `ux-label-once`, a label shows once per screen).
+legend or the court header, with counts. On the phone, Court hides its header, and the tab bar carries
+the words and counts instead. Every other place shows the turn by shape and colour only (rule
+`ux-label-once`, a label shows once per screen). `label_once` passes on each single-concept shot.
+Its one hit is "Questions" in the `c=both` view, which draws two screens on one page.
 - Gain: one glance gives the turn, and shape tells it apart without colour.
 - Loss: a new reader needs the legend once.
 - Pick: keep. Hide control: "New: turn ball".
@@ -58,6 +60,10 @@ ball moves to triage). A message with no pick is a question. The box says so in 
 after the send the message carries "Sent. Triage answers next." This follows the owner's words
 that a message with no pick puts the ball in AI's court. A pick or None of these can carry a
 note.
+- None of these is sent as a message. It opens with "None of these.", the question stays open, and
+  the ball goes to triage, the same as any message with no pick. It never closes the question.
+- The draft must survive closing the question, switching tabs and leaving the page (rule
+  `ux-keep-what-was-made`). The mockup keeps it while the page is open. The build must store it.
 - Gain: there is one place to act, so a pick with a comment needs no second act. The send label
   says what will happen before the press.
 - Loss: a pick takes two presses (choose, then send), not one.
@@ -165,8 +171,11 @@ the build must handle.
 On the phone, a bottom tab bar holds Open, Parked and Answered in Queue, and Your court, Triage's
 court and Parked in Court. The answer box docks above the tab bar, in thumb reach. The question
 reads first, then the conversation as a chat: yours on the left and triage's on the right, the
-same sides as the desktop. The brief gives no phone height, so I set none. The shots are full
-length, so the docked box shows at its place in the flow.
+same sides as the desktop. The answer box is a direct child of the open question, so it stays
+docked while any part of that question is on screen, including while you read or pick.
+
+The brief gives no phone height, so I set none. Shots are full length, so the docking cannot be
+seen in a shot. Its check stays unknown until it runs on a phone.
 - Pick: keep.
 
 ## 14. Theme and type
@@ -184,7 +193,27 @@ length, so the docked box shows at its place in the flow.
 - Size and space: type sizes are in rem. Spacing is on the 4 px step, and the corner radius is
   8 px.
 
-## 15. Build note: the page frame reads its box
+## 15. Forced colours
+
+Forced colours remove backgrounds and shadows. So in forced-colors mode:
+- your-turn ball, picked radio dot and stop mark: a system colour, through
+  `forced-color-adjust: none`
+- Court's lit side: a real 4 px top border in Highlight
+- picked choice and new message: Highlight borders
+
+This covers rule `ux-forced-colors-hold`. `shoot` cannot emulate forced colours, so the check is
+unknown until it runs in Playwright with `forcedColors: 'active'`.
+
+## 16. Navigation in the mockup
+
+- Queue: a row head opens its question and closes the one that was open. After a send or a park,
+  the next question opens in the same place.
+- Court: Open and Close toggle a neighbour.
+- Read failed and Turn unknown: Try again reloads the page.
+- Empty: Write to triage opens a message box.
+- Not wired: the tab bars, and Court's `j`.
+
+## 17. Build note: the page frame reads its box
 
 In the mockup, the phone and desktop frames switch with container queries on the frame, so
 both can show on one page. The product should switch the tab bar and the court columns with a

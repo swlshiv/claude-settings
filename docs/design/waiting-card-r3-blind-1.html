@@ -211,6 +211,8 @@ details pre { white-space: pre-wrap; font-size: var(--text-xs); }
   .tabbar button[aria-current="page"] { color: var(--text); font-weight: 650; }
   .keys, .legend { display: none; }
   .composer.is-docked { position: sticky; bottom: 52px; z-index: 2; box-shadow: 0 -8px 16px -8px rgba(0,0,0,.25); }
+  .q-row > .composer.is-docked { margin: 0 var(--space-3) var(--space-3); }
+  .court-dock > .composer.is-docked { position: static; }
   .qtitle { font-size: var(--text-l); }
 }
 
@@ -287,6 +289,24 @@ details pre { white-space: pre-wrap; font-size: var(--text-xs); }
   .rally.is-open .phone-thread { display: grid; }
 }
 .phone-thread { display: none; gap: var(--space-2); padding: 0 var(--space-3) var(--space-3); }
+.court-dock { display: none; }
+@container frame (max-width: 999px) {
+  .rally.is-open > .court-dock { display: block; position: sticky; bottom: 0; z-index: 2; padding: 0 var(--space-3) var(--space-3); }
+}
+@container frame (max-width: 599px) {
+  .rally.is-open > .court-dock { bottom: 52px; }
+  .court-head { display: none; }
+}
+/* Forced colours drop backgrounds and shadows, so the turn, the lit side, the pick and the new message get real borders and system colours. */
+@media (forced-colors: active) {
+  .ball-you, .choice.is-picked .radio::after, .newreply::before { forced-color-adjust: none; background: Highlight; }
+  .ball-triage { border-color: CanvasText; }
+  .rally[data-turn="you"] > .side-you, .rally[data-turn="triage"] > .side-tri { border-top: 4px solid Highlight; }
+  .choice.is-picked { border: 3px solid Highlight; }
+  .msg { border: 1px solid CanvasText; }
+  .msg.is-new { border-inline-start: 4px solid Highlight; }
+  .stopline::before { forced-color-adjust: none; background: Mark; }
+}
 .phone-thread .msg-you { margin-inline-end: 15%; }
 .phone-thread .msg-triage { margin-inline-start: 15%; }
 @container frame (max-width: 599px) {
@@ -484,8 +504,11 @@ function failedHtml() {
     <button class="btn" data-act="retry">Try again</button>
     <details><summary>What the server said</summary><pre>read waiting items: 503 upstream timed out after 20s</pre></details></div>`;
 }
-function emptyHtml() {
-  return `<div class="empty"><p>No question waits on you. A new question from triage shows here.</p><button class="btn" data-act="write">Write to triage</button></div>`;
+function emptyHtml(m) {
+  const box = m && m.emptyWrite
+    ? `<form class="composer" onsubmit="return false" style="inline-size:100%"><label class="cmp-hint" for="empty-ta">A message with no question is a new thread. Triage answers next.</label><textarea id="empty-ta" placeholder="Write to triage"></textarea><div class="cmp-row"><button type="button" class="send to-triage">Send to triage</button></div></form>`
+    : `<button class="btn" data-act="write">Write to triage</button>`;
+  return `<div class="empty"><p>No question waits on you. A new question from triage shows here.</p>${box}</div>`;
 }
 function loadingRows(n) {
   return Array.from({ length: n }, () => `<div class="q-row"><div class="q-head" aria-hidden="true"><span class="ball ball-unknown"></span><span class="skel" style="inline-size:2.5rem"></span><span class="skel" style="inline-size:60%"></span><span class="skel" style="inline-size:5rem"></span></div></div>`).join("")
@@ -512,16 +535,18 @@ function renderQueue(m) {
     ${newTag("keys", `<div class="keys"><span><kbd>j</kbd> <kbd>k</kbd> move</span><span><kbd>1</kbd>–<kbd>3</kbd> pick</span><span><kbd>n</kbd> none</span><span><kbd>p</kbd> park</span><span><kbd>r</kbd> write</span><span><kbd>⌘</kbd><kbd>↵</kbd> send</span></div>`)}
   </header>`;
   if (view.s === "failed") return head + failedHtml() + tabbar(["Open", "Parked", "Answered"], 0);
-  if (view.s === "empty") return `<header class="page-head"><h1>Questions</h1></header>` + emptyHtml() + tabbar(["Open", "Parked", "Answered"], 0);
+  if (view.s === "empty") return `<header class="page-head"><h1>Questions</h1></header>` + emptyHtml(m) + tabbar(["Open", "Parked", "Answered"], 0);
   if (view.s === "loading") return head + `<div class="q-list">${loadingRows(3)}</div>` + tabbar(["Open", "Parked", "Answered"], 0);
 
-  const rowHead = (n, title, side, asked, extra, open) => `<button class="q-head" aria-expanded="${open}" data-act="row">
+  const rowHead = (n, title, side, asked, extra, open) => `<button class="q-head" aria-expanded="${open}" data-act="row" data-n="${n}">
       ${ball(side)}<span class="qnum">${n}</span><span class="t">${esc(title)}</span>
       <span class="r">${extra}<span class="meta">${esc(asked)}</span></span></button>`;
 
   let rows = "";
-  const phoneThread = view.d === "phone";
+  const phone = view.d === "phone";
+  const openN = m.openN ?? (m.status === "open" ? 912 : 915);
   if (m.status === "open") {
+    const isOpen = openN === 912;
     const side = m.read === "ok" ? turnOf(m.thread) : "unknown";
     const lastNew = m.read === "ok" && m.thread.some(x => x.isNew);
     const shown = m.threadOpen ? m.thread : m.thread.slice(-2);
@@ -530,9 +555,9 @@ function renderQueue(m) {
       ? `${hidden ? `<button class="linkbtn" data-act="thread">Show ${hidden} earlier messages</button>` : ""}
          ${shown.map(x => msgHtml(x, true)).join("")}`
       : `<div class="unk" role="alert"><p>Could not read the conversation, so whose turn it is is not known.</p><button class="btn" data-act="retry">Try again</button></div>`;
-    rows += `<div class="q-row is-open" id="queue-q912">
-      ${rowHead(q.n, q.title, side, "Asked " + q.asked, lastNew ? `<span class="newreply">new reply</span>` : "", true)}
-      <div class="q-body">
+    rows += `<div class="q-row${isOpen ? " is-open" : ""}" id="queue-q912">
+      ${rowHead(q.n, q.title, side, "Asked " + q.asked, lastNew ? `<span class="newreply">new reply</span>` : "", isOpen)}
+      ${isOpen ? `<div class="q-body">
         <div class="q-main">
           <h2 class="qtitle q-open-title">${esc(q.title)}</h2>
           <p class="stopline">${esc(q.stops)}</p>
@@ -543,17 +568,17 @@ function renderQueue(m) {
         <aside class="q-side" aria-label="Conversation with triage">
           <h3>Conversation</h3>
           ${threadPart}
-          ${newTag("one box for every answer", composerHtml(q, m, cid, phoneThread))}
+          ${phone ? "" : newTag("one box for every answer", composerHtml(q, m, cid, false))}
         </aside>
-      </div></div>`;
+      </div>${phone ? composerHtml(q, m, cid, true) : ""}` : ""}</div>`;
   } else {
     rows += stubHtml(q, m);
   }
-  const n1 = NEIGHBOURS[0], n2 = NEIGHBOURS[1];
-  const n1open = m.status !== "open";
-  rows += `<div class="q-row${n1open ? " is-open" : ""}">${rowHead(n1.n, n1.title, turnOf(n1.thread), "Asked " + n1.asked, "", n1open)}
-    ${n1open ? `<div class="q-body"><div class="q-main"><h2 class="qtitle q-open-title">${esc(n1.title)}</h2><p class="stopline">${esc(n1.stops)}</p><p class="bg">Sample neighbour. Its own background, facts and choices would show here.</p></div><aside class="q-side">${n1.thread.map(x => msgHtml(x, true)).join("")}</aside></div>` : ""}</div>`;
-  rows += `<div class="q-row">${rowHead(n2.n, n2.title, turnOf(n2.thread), "Asked " + n2.asked, "", false)}</div>`;
+  NEIGHBOURS.forEach(nb => {
+    const isOpen = openN === nb.n;
+    rows += `<div class="q-row${isOpen ? " is-open" : ""}">${rowHead(nb.n, nb.title, turnOf(nb.thread), "Asked " + nb.asked, "", isOpen)}
+    ${isOpen ? `<div class="q-body"><div class="q-main"><h2 class="qtitle q-open-title">${esc(nb.title)}</h2><p class="stopline">${esc(nb.stops)}</p><p class="bg">Sample neighbour. Its own background, facts and choices would show here.</p></div><aside class="q-side">${nb.thread.map(x => msgHtml(x, true)).join("")}</aside></div>` : ""}</div>`;
+  });
   if (m.status !== "open") rows += `<p class="section-h">${m.status === "answered" ? "Answered" : "Parked"}, 1</p>`;
   return head + `<div class="q-list">${rows}</div>` + tabbar(["Open", "Parked", "Answered"], 0);
 }
@@ -568,9 +593,9 @@ function renderCourt(m) {
       <div class="mid">Questions${c.unknown ? `<span class="meta">${ball("unknown")} ${c.unknown} not known</span>` : ""}<span class="keys" style="margin:0"><span><kbd>j</kbd> next in your court</span></span></div>
       <div class="side-tri"><span class="meta">${c.tri}</span><b>Triage's court</b>${ball("triage")}</div>
     </div>`;
-  const courtTabs = tabbar(["Your court", "Triage's court", "Parked"], 0);
+  const courtTabs = tabbar([`Your court, ${c.you}`, `Triage's court, ${c.tri}`, "Parked"], 0);
   if (view.s === "failed") return head + failedHtml() + courtTabs;
-  if (view.s === "empty") return emptyHtml() + courtTabs;
+  if (view.s === "empty") return emptyHtml(m) + courtTabs;
   if (view.s === "loading") return head + `<div class="rally is-closed"><div class="side side-you"><span class="skel"></span></div><div class="mid"><span class="skel" style="inline-size:70%"></span><span class="skel" style="inline-size:45%"></span></div><div class="side side-tri"><span class="skel"></span></div></div>`.repeat(3) + `<p class="section-h" role="status">Reading questions…</p>` + courtTabs;
 
   let out = head;
@@ -600,7 +625,8 @@ function renderCourt(m) {
         ${newTag("choices side by side", choicesHtml(q, m, cid))}
       </div>
       <div class="side side-tri">${rightMsgs}${triTurn}</div>
-      <div class="phone-thread">${side === "unknown" ? ballCell : phoneMsgs}${phoneMsgsTurn(side)}${composerHtml(q, m, cid + "-p", true)}</div>
+      <div class="phone-thread">${side === "unknown" ? ballCell : phoneMsgs}${phoneMsgsTurn(side)}</div>
+      <div class="court-dock">${composerHtml(q, m, cid + "-p", true)}</div>
     </div>`;
   } else {
     out += newTag("answer stub with Undo", stubInner(q, m));
@@ -612,7 +638,8 @@ function renderCourt(m) {
     out += `<div class="rally is-closed" data-turn="${side}">
       <div class="side side-you">${side === "you" ? ball("you", "court-ball") : ""}${you ? `<p class="excerpt meta">${esc(you.text[0])}</p>` : ""}</div>
       <div class="mid"><div class="rally-top">${ball(side, "phone-ball")}<span class="qnum">${nb.n}</span><h2 class="qtitle">${esc(nb.title)}</h2></div>
-        <div class="cluster"><span class="meta">${esc(nb.stops)} Asked ${esc(nb.asked)}.</span><button class="linkbtn open-btn" data-act="row">Open</button></div></div>
+        <div class="cluster"><span class="meta">${esc(nb.stops)} Asked ${esc(nb.asked)}.</span><button class="linkbtn open-btn" data-act="row" data-n="${nb.n}" aria-expanded="${!!(m.courtOpen && m.courtOpen[nb.n])}">${m.courtOpen && m.courtOpen[nb.n] ? "Close" : "Open"}</button></div>
+        ${m.courtOpen && m.courtOpen[nb.n] ? `<p class="bg">Sample neighbour. Its own background, facts, choices and answer box would show here.</p>` : ""}</div>
       <div class="side side-tri">${side === "triage" ? `<div class="cluster" style="justify-content:flex-end">${ball("triage", "court-ball")}</div>` : ""}${tri ? `<p class="excerpt meta">${esc(tri.text[0])}</p>` : ""}</div>
     </div>`;
   });
@@ -690,15 +717,22 @@ document.addEventListener("click", e => {
   else if (act === "none") { m.none = !m.none; if (m.none) { m.pick = null; m.park = false; } }
   else if (act === "park") { m.park = !m.park; if (m.park) { m.pick = null; m.none = false; } }
   else if (act === "send") {
-    if (m.park) { m.status = "parked"; m.sentAt = "4:01 PM"; }
-    else if (m.pick) { m.status = "answered"; m.sentAt = "4:01 PM"; }
+    if (m.park) { m.status = "parked"; m.sentAt = "4:01 PM"; m.openN = 915; }
+    else if (m.pick) { m.status = "answered"; m.sentAt = "4:01 PM"; m.openN = 915; }
     else {
       m.thread.forEach(x => x.isNew = false);
       m.thread.push({ who: "you", when: "Dec 9, 4:01 PM", text: [m.none ? "None of these. " + m.draft : m.draft], sent: true });
       m.draft = ""; m.none = false;
     }
   }
-  else if (act === "undo") { m.status = "open"; m.park = false; }
+  else if (act === "undo") { m.status = "open"; m.park = false; m.openN = 912; }
+  else if (act === "row") {
+    const n = Number(t.dataset.n);
+    if (key === "queue") { const cur = m.openN ?? (m.status === "open" ? 912 : 915); m.openN = cur === n ? 0 : n; }
+    else { m.courtOpen = m.courtOpen || {}; m.courtOpen[n] = !m.courtOpen[n]; }
+  }
+  else if (act === "write") m.emptyWrite = true;
+  else if (act === "retry") { view.s = "yours"; resetModels(); render(); return; }
   else return;
   const focusId = t.id || null;
   frame.innerHTML = key === "queue" ? renderQueue(m) : renderCourt(m);
