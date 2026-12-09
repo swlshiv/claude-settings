@@ -345,7 +345,7 @@ LOG_CHECKS_EXTRA.append(("install-stamp: a stamped copy allows the plain call, n
 def _moved_modules_load_in_list_order():
     """The moved modules sit in guard._FAMILY_MODULES, in FAMILY_MOVE_MODULES' order, just before guard_mask_script.
     The tuple still ends guard_mask_script, guard_wsl, guard_rule9, guard_load_brake, guard_agent_spawn, guard_brief,
-    guard_throwaway, guard_review_policy: the tail the list pin above reads."""
+    guard_throwaway, guard_review_policy, guard_lane_start: the tail the list pin above reads."""
     order = _guard_family_constant(GUARD)[1:]
     absent = [name for name in FAMILY_MOVE_MODULES if name not in order]
     if absent:
@@ -353,10 +353,10 @@ def _moved_modules_load_in_list_order():
     stop = order.index("guard_mask_script")
     if order[stop - len(FAMILY_MOVE_MODULES):stop] != FAMILY_MOVE_MODULES:
         return False, "not directly before guard_mask_script, in list order"
-    if order[-8:] != ("guard_mask_script", "guard_wsl", "guard_rule9", "guard_load_brake", "guard_agent_spawn", "guard_brief",
-                      "guard_throwaway", "guard_review_policy"):
+    if order[-9:] != ("guard_mask_script", "guard_wsl", "guard_rule9", "guard_load_brake", "guard_agent_spawn", "guard_brief",
+                      "guard_throwaway", "guard_review_policy", "guard_lane_start"):
         return False, ("the tuple no longer ends guard_mask_script, guard_wsl, guard_rule9, guard_load_brake, guard_agent_spawn, "
-                       "guard_brief, guard_throwaway, guard_review_policy")
+                       "guard_brief, guard_throwaway, guard_review_policy, guard_lane_start")
     return True, "the %d moved modules sit just before guard_mask_script, in list order" % len(FAMILY_MOVE_MODULES)
 
 
