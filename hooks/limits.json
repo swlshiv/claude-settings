@@ -281,7 +281,7 @@
       "source": "owner, 20:12 CST Dec 7 2026, his page save on page item 1060, typed: \"i think i told windows alrdy to raise it to 600s for now\". Triage read it as option a, 600 s for now; the item invites him to say so if he meant 60 s. It follows his chat words at 13:56 CST Dec 7 2026, \"approved raise it to 60\".",
       "date": "2026-12-07",
       "source_kind": "owner-ruling",
-      "note": "The timeout in settings.json of the hook entry that runs hooks/local_time.py on UserPromptSubmit. 600 s for now. A typed prompt waits up to this long if the hook hangs. The app's own default for the event is 30 s. The hook's own asks are far shorter (the judge ask and the mail bounds), so a hang is the only way to reach it."
+      "note": "The timeout in settings.json of the hook entry that runs hooks/local_time.py on UserPromptSubmit. 600 s for now. A typed prompt waits up to this long if the hook hangs. The app's default is set by hook type (row prompt-hook-timeout): 600 s for a command hook, 30 s for a prompt hook. local_time is a command hook, so its default is 600 s. The hook's own asks are far shorter (the judge ask and the mail bounds), so a hang is the only way to reach it."
     },
     {
       "id": "mail-fetch-seconds",
