@@ -4306,8 +4306,7 @@ GUARD_MODULE_FAMILIES = {
     # and the destructive-git scan of a brief. Its mutants meet the rule9 section, whose section file says FAMILY = "rule9".
     "hooks/guard_brief.py": ["rule9"],
     # hooks/guard_throwaway.py holds the git-throwaway rules moved out of guard.py: the throwaway test and the agent-owned
-    # worktree read. Its one mutant, in_throwaway, meets the write section. The misc section runs agent_owned_worktree, which
-    # this module defines, through guard.py's call, and that call's mutant anchors in guard.py, so no mutant here meets misc.
+    # worktree read. Its mutants meet the write section (in_throwaway) and the misc section (agent_owned_worktree).
     "hooks/guard_throwaway.py": ["write", "misc"],
     # hooks/guard_review_policy.py holds the review-policy and role-record readers moved out of guard.py: record_branch_of,
     # role_list_drift and the role-effort and review-policy readers. Its one mutant, the record branch read in record_branch_of,

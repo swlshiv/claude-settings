@@ -7341,7 +7341,7 @@ def review_round_model(n, guard=False):
 
 def review_policy(kind, guard):
     """-> (owed, last, net) for a change of this kind and Guard or check: the model record's review row, read through the guard's reader
-    (hooks/guard_review_policy.py review_policy_table), else REVIEW_POLICY_FALLBACK. owed is the round a PASS must reach, last the final round, net true when
+    (hooks/guard.py review_policy_table), else REVIEW_POLICY_FALLBACK. owed is the round a PASS must reach, last the final round, net true when
     a failed final round still owes its net value. Reads the record once per call, like review_round_model."""
     import guard as hook_guard
     return hook_guard.review_policy(hook_guard.review_policy_table(hook_guard.pointer_checkout()), kind, guard)

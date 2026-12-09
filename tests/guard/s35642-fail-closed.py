@@ -10,17 +10,11 @@ def _guard_siblings(folder):
                   if e.startswith("guard_") and e.endswith(".py"))
 
 
-# The modules the family moves add to guard.py's load list. This section is their one home: the fail-closed, order,
-# load and stamp checks below read these tuples. Each one is a guard_*.py that guard.py imports.
-# EARLY: the write-family move (decision guard-split-by-family). Its block sits directly before guard_mask_script.
-EARLY_MOVE_MODULES = ("guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
-                      "guard_handoff", "guard_paths", "guard_scratchpad_owner", "guard_pages",
-                      "guard_impeccable", "guard_simulator", "guard_workflow_args", "guard_ci_wait")
-# LATE: the later family moves, which load after guard_mask_script and guard_wsl (guard_mask_script is the earlier
-# split's module, and guard_wsl is a new rule, not a move: neither is listed).
-LATE_MOVE_MODULES = ("guard_rule9", "guard_load_brake", "guard_agent_spawn", "guard_brief", "guard_throwaway",
-                     "guard_review_policy", "guard_lane_start")
-FAMILY_MOVE_MODULES = EARLY_MOVE_MODULES + LATE_MOVE_MODULES
+# The modules the write-family move adds (decision guard-split-by-family). This section is their one home: the
+# fail-closed, order, load and stamp checks below read this list. Each one is a guard_*.py that guard.py imports.
+FAMILY_MOVE_MODULES = ("guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
+                       "guard_handoff", "guard_paths", "guard_scratchpad_owner", "guard_pages",
+                       "guard_impeccable", "guard_simulator", "guard_workflow_args", "guard_ci_wait")
 FAILCLOSED_MODULES = tuple(sorted(set(_guard_siblings(os.path.dirname(GUARD))) | set(FAMILY_MOVE_MODULES)))
 FAILCLOSED_REMEDY = ("install.sh", "install.ps1")
 FAILCLOSED_CALL = "ls"                # harmless: a refusal can only come from the missing module
@@ -349,23 +343,21 @@ LOG_CHECKS_EXTRA.append(("install-stamp: a stamped copy allows the plain call, n
 
 
 def _moved_modules_load_in_list_order():
-    """The moved modules load in guard._FAMILY_MODULES, in FAMILY_MOVE_MODULES' order. The early block sits just before
-    guard_mask_script, and the tuple still ends guard_mask_script, guard_wsl, then the late moves: the tail the list pin above reads."""
+    """The moved modules sit in guard._FAMILY_MODULES, in FAMILY_MOVE_MODULES' order, just before guard_mask_script.
+    The tuple still ends guard_mask_script, guard_wsl, guard_rule9, guard_load_brake, guard_agent_spawn, guard_brief,
+    guard_throwaway, guard_review_policy, guard_lane_start: the tail the list pin above reads."""
     order = _guard_family_constant(GUARD)[1:]
     absent = [name for name in FAMILY_MOVE_MODULES if name not in order]
     if absent:
         return False, "not in guard._FAMILY_MODULES: %s" % ", ".join(absent)
     stop = order.index("guard_mask_script")
-    if order[stop - len(EARLY_MOVE_MODULES):stop] != EARLY_MOVE_MODULES:
+    if order[stop - len(FAMILY_MOVE_MODULES):stop] != FAMILY_MOVE_MODULES:
         return False, "not directly before guard_mask_script, in list order"
-    spots = [order.index(name) for name in FAMILY_MOVE_MODULES]
-    if spots != sorted(spots):
-        return False, "not in FAMILY_MOVE_MODULES order in guard._FAMILY_MODULES"
-    tail = ("guard_mask_script", "guard_wsl") + LATE_MOVE_MODULES
-    if order[-len(tail):] != tail:
-        return False, "the tuple no longer ends %s" % ", ".join(tail)
-    return True, ("the %d moved modules load in list order; the %d early ones sit just before guard_mask_script"
-                  % (len(FAMILY_MOVE_MODULES), len(EARLY_MOVE_MODULES)))
+    if order[-9:] != ("guard_mask_script", "guard_wsl", "guard_rule9", "guard_load_brake", "guard_agent_spawn", "guard_brief",
+                      "guard_throwaway", "guard_review_policy", "guard_lane_start"):
+        return False, ("the tuple no longer ends guard_mask_script, guard_wsl, guard_rule9, guard_load_brake, guard_agent_spawn, "
+                       "guard_brief, guard_throwaway, guard_review_policy, guard_lane_start")
+    return True, "the %d moved modules sit just before guard_mask_script, in list order" % len(FAMILY_MOVE_MODULES)
 
 
 def _loader_imports_moved_modules():
@@ -385,7 +377,7 @@ def _loader_imports_moved_modules():
     return True, "the loader's retry loop imports each of the %d moved modules" % len(FAMILY_MOVE_MODULES)
 
 
-LOG_CHECKS_EXTRA.append(("moved modules: the early block sits just before guard_mask_script, and each moved module loads in list order",
+LOG_CHECKS_EXTRA.append(("write family move: the moved modules sit in _FAMILY_MODULES in list order, before guard_mask_script",
                          _moved_modules_load_in_list_order))
-LOG_CHECKS_EXTRA.append(("moved modules: the retry loop imports each moved module by name",
+LOG_CHECKS_EXTRA.append(("write family move: the retry loop imports each moved module by name",
                          _loader_imports_moved_modules))

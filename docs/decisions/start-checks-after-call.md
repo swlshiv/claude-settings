@@ -49,7 +49,7 @@ Coordinator pick, 08:40 CST Nov 15: a flag, not a stop. This is not an owner rul
 
 ## Why no check flags a Haiku start
 
-Owner, 2026-11-18 19:03 CST: "if i say haiku it should work, there shouldnt be any guards on a FLOOR". The spawn guard checks the owner's last typed turn for the model word (`hooks/guard_lane_start.py` `owner_names_model`) on Agent, Task, Workflow and create_session calls. No guard reads the model of a `start_session` call (decision `start-session-not-pretooluse`). The first-prompt block blocks only a family above Sonnet, so it never blocks a Haiku start. `start_session_audit.py` has no Haiku reason (consultant pick, 2026-11-18 19:03 CST), so a Haiku start passes.
+Owner, 2026-11-18 19:03 CST: "if i say haiku it should work, there shouldnt be any guards on a FLOOR". The spawn guard checks the owner's last typed turn for the model word (`guard.py` `owner_names_model`) on Agent, Task, Workflow and create_session calls. No guard reads the model of a `start_session` call (decision `start-session-not-pretooluse`). The first-prompt block blocks only a family above Sonnet, so it never blocks a Haiku start. `start_session_audit.py` has no Haiku reason (consultant pick, 2026-11-18 19:03 CST), so a Haiku start passes.
 
 ## What stays with the audit
 

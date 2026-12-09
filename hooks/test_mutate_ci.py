@@ -2396,13 +2396,13 @@ class GuardModuleFamilyTests(unittest.TestCase):
                                          "rule9 family, the family of its mutants")
 
     def test_guard_throwaway_has_a_row_that_names_the_write_and_misc_families(self):
-        """The git-throwaway rules moved to hooks/guard_throwaway.py, so its row names the write section, which holds its one
-        mutant, and the misc section, which runs the module's agent_owned_worktree."""
+        """The git-throwaway rules moved to hooks/guard_throwaway.py, so its mutants meet the write section and the misc
+        section from its own row."""
         families = guard_table().get("hooks/guard_throwaway.py") or []
         for family in ("write", "misc"):
             with self.subTest(family=family):
                 self.assertIn(family, families, "hooks/guard_throwaway.py needs a GUARD_MODULE_FAMILIES row that names the "
-                                                "%s family, which exercises the module's code" % family)
+                                                "%s family, the family of one of its mutants" % family)
 
     def test_guard_review_policy_has_a_row_that_names_the_role_model_and_merge_families(self):
         """The review-policy and role-record readers moved to hooks/guard_review_policy.py, so its row names the merge family,
