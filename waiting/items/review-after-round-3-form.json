@@ -1,0 +1,60 @@
+{
+  "added": "2026-12-09T17:58:26-06:00",
+  "context": "Goal: a pull request that changes after the third review round can still get a valid review record.\nProblem (rule): the review decision asks for a fresh full review then, but once the second round passed the merge tool refuses every form of that record.\nBased on (notes): the debt written for this on main, fresh-review-round2-pass-stuck.\nBased on (notes): the session start lane says a new pull request is what got its own stuck one through.\nDeparts from: main \u2014 such a record is refused and the lane has to work around it \u2014 option a makes a new pull request the way through, option b accepts a check of only the change, option c edits the tool to take the full review.\nWaiting on: nothing stopped; the session start lane acts next.",
+  "home": "step review-after-round-3-form",
+  "kind": "decision",
+  "n": 1088,
+  "options": [
+    {
+      "gain": "The whole change is read again, and the tool needs no edit.",
+      "how": "The lane closes the old one, opens a new one and reviews it from the start.",
+      "id": "new-pull-request",
+      "key": "a",
+      "label": "A fresh full review on a new pull request",
+      "lose": "A new pull request and one more full review each time."
+    },
+    {
+      "gain": "No new pull request, and cheaper.",
+      "how": "A small review reads what changed since the last one.",
+      "id": "fix-verifier",
+      "key": "b",
+      "label": "A check of only the change, same pull request",
+      "lose": "After three rounds only the last change is read."
+    },
+    {
+      "gain": "The whole change is read again with no new pull request.",
+      "how": "The merge tool takes the record form the review decision already describes.",
+      "id": "fix-the-tool",
+      "key": "c",
+      "label": "Fix the tool to accept the full review in place",
+      "lose": "A build in the merge tool, and a full review each time."
+    }
+  ],
+  "owner": "ac076a47-3c5d-4d70-90a5-af23e78b68c9",
+  "rank": 19,
+  "rankWhy": "No lane waits; it makes a stuck pull request a new one each time.",
+  "recommended": "c",
+  "ref": "step review-after-round-3-form (no accepted review record after round 3)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Review after round 3",
+  "shown": [
+    {
+      "id": "new-pull-request",
+      "key": "a",
+      "label": "A fresh full review on a new pull request"
+    },
+    {
+      "id": "fix-verifier",
+      "key": "b",
+      "label": "A check of only the change, same pull request"
+    },
+    {
+      "id": "fix-the-tool",
+      "key": "c",
+      "label": "Fix the tool to accept the full review in place"
+    }
+  ],
+  "status": "open",
+  "title": "A pull request changed after review round 3: how is it reviewed?",
+  "why": "It does what your review rules already say, and the lane's two ways each give up something."
+}
