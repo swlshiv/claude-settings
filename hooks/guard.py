@@ -702,8 +702,7 @@ while True:
             norm,
             _segment_cd_target, record, refuse, resolve_default_base,  # noqa: F401  re-exported: janitor/test_sweep.py calls guard.resolve_default_base
             segment_tokens, split_segments, strip_heredoc_bodies,
-            amp_pieces, dir_before_segment, dirs_before_segments, layout_module as _layout_module,
-            INLINE_CRASHES, inline_command_texts,
+            amp_pieces, dir_before_segment, dirs_before_segments, INLINE_CRASHES, inline_command_texts,
         )
         _loading = "guard_branch_worktree"
         from guard_branch_worktree import (
@@ -738,7 +737,7 @@ while True:
             HOOK_BYPASS_REASON, conflict_markers_hit, hook_bypass_hit, octopus_push_hit, red_run_reason, _push_calls, gh_write_of, merge_call_of, merge_check, merge_check_reason, merge_tool_merges, merge_tool_target, record_writer_hit,
             records_page_hit, repo_proof_hit, role_proof_hit, lane_ready_hit, lane_mcp_ready_hit,
             settings_roots,  # noqa: F401  re-export: tests patch guard.settings_roots
-            DEFAULT_RECORD_BRANCH, record_reason, TRUST_REASON, archive_hit, brief_hit, brief_roster_hit, header_time_hit, step_dup_hit, step_pr_hit, target_roster_hit, trust_card_hit, written_time_hit,
+            record_reason, TRUST_REASON, archive_hit, brief_hit, brief_roster_hit, header_time_hit, step_dup_hit, step_pr_hit, target_roster_hit, trust_card_hit, written_time_hit,
             BRIEF_ID_REASON, BRIEF_TOPIC_REASON, STEP_DUP_REASON,
             undrafted_pr_create, uses_merge_tool, ready_page_hit, ready_mark_hit, ready_push_hit, create_pr_link_hit,
         )
@@ -1230,7 +1229,6 @@ while True:
             LANE_START_SETTINGS_REASON,
             LANE_TITLE_REASON,
             FULL_REPO_TAG,  # noqa: F401  re-export: guard.<name> and its cites keep binding
-            HAIKU_ROLES,
             MODEL_FLOOR_REASON,
             LANE_MODEL_FLOOR_REASON,
             AGENT_CALL,  # noqa: F401  re-export: guard.<name> and its cites keep binding
@@ -1302,21 +1300,11 @@ while True:
         import guard_agent_spawn  # noqa: F401  its names come in by the from-import below
         from guard_agent_spawn import (
             step_up_hit,
-            ROLE_MODEL_RANK,
-            ROLE_FIRST_WORD,
-            ROLE_DEFAULT,
-            EXPLORE_ROLE,
             ROLE_NO_MODEL_MATCH,
-            _role_rows,
-            role_model_table,
-            _role_record_text,
-            role_round_rows,
-            role_agent_keys,
             role_key,
             BRIEF_LITERAL_REMEDY,
             role_model_check,
             hold_covers_role,
-            OPUS_STANDING_ROLES,
             model_spawn_reason,
             WORKFLOW_TOOL,
             lift_passed_hit,
