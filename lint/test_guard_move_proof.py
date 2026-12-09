@@ -426,6 +426,8 @@ class LoadBlock(Proof):
 
     def test_a_named_call_with_another_statement_in_the_try_fails_with_the_flag(self):
         self.loader_edit_fails(in_try(PAGES_CALL, '        print("x")\n'), *self.FLAG, lines=[self.LOST])
+        # A second copy of the call is another statement: the flag strips the first copy and no more.
+        self.loader_edit_fails(in_try(PAGES_CALL, PAGES_CALL), *self.FLAG, lines=[self.LOST])
 
     def test_a_named_call_assigned_to_a_name_fails_with_the_flag(self):
         self.loader_edit_fails(in_try("        x = guard_pages.use_guard_home(_HERE)\n"), *self.FLAG, lines=[self.LOST])
