@@ -308,12 +308,13 @@ class ReviewRowsFallbackRule(unittest.TestCase):
 
 
 class ReviewCapTie(unittest.TestCase):
-    """The review cap is one number in two files: hooks/guard.py's REVIEW_POLICY_CAP bounds the review rows, and merge/merge.py's
-    REVIEW_LAST_ROUND bounds the rounds (rule roles-review-cap-three). A row may not name a last round the merge tool does not stop at."""
+    """The review cap is one number in two files: hooks/guard_review_policy.py's REVIEW_POLICY_CAP bounds the review rows,
+    and merge/merge.py's REVIEW_LAST_ROUND bounds the rounds (rule roles-review-cap-three). A row may not name a last round
+    the merge tool does not stop at."""
 
     def test_the_guard_row_cap_is_the_merge_tool_last_round(self):
         self.assertEqual(hook_guard.REVIEW_POLICY_CAP, merge.REVIEW_LAST_ROUND,
-                         "hooks/guard.py REVIEW_POLICY_CAP and merge/merge.py REVIEW_LAST_ROUND differ, so a row can name a round the merge tool does not stop at")
+                         "hooks/guard_review_policy.py REVIEW_POLICY_CAP and merge/merge.py REVIEW_LAST_ROUND differ, so a row can name a round the merge tool does not stop at")
 
 
 if __name__ == "__main__":
