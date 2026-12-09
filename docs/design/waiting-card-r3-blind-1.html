@@ -68,7 +68,7 @@ button { cursor: pointer; }
 .cluster { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 
 /* ---------- Mockup chrome (not product) ---------- */
-.mk-banner { background: repeating-linear-gradient(135deg, var(--you-wash) 0 12px, var(--surface) 12px 24px);
+.mk-banner { background: var(--you-wash);
   border-bottom: 2px dashed var(--line-strong); padding: var(--space-2) var(--space-4);
   display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-6); align-items: center; font-size: var(--text-s); }
 .mk-banner strong { font-size: var(--text-m); }
@@ -163,7 +163,7 @@ kbd { font-family: var(--font-ui); font-size: 0.75rem; border: 1px solid var(--l
 .msg { border-radius: var(--radius); padding: var(--space-2) var(--space-3); font-size: var(--text-s); display: grid; gap: 2px; }
 .msg-you { background: var(--you-wash); }
 .msg-triage { background: var(--triage-wash); }
-.msg.is-new { box-shadow: inset 3px 0 0 var(--you-fill); }
+.msg.is-new { box-shadow: inset 3px 0 0 var(--you-fill); } /* the row's "new reply" names it; the bar marks which message */
 .msg .who { font-weight: 650; }
 .msg time { color: var(--text-2); font-size: var(--text-xs); }
 .msg header { display: flex; gap: var(--space-2); align-items: baseline; }
@@ -182,7 +182,7 @@ kbd { font-family: var(--font-ui); font-size: 0.75rem; border: 1px solid var(--l
 .send { margin-inline-start: auto; border: none; border-radius: var(--radius); padding: 0 var(--space-4); min-height: 36px;
   min-inline-size: 136px; font-weight: 650; background: var(--you-fill); color: #1F1600; }
 .send.to-triage { background: var(--triage-fill); color: var(--on-strong); }
-.send:disabled { background: var(--surface-2); color: var(--text-2); border: 1px dashed var(--line-strong); cursor: not-allowed; }
+.send:disabled { background: var(--surface-2); color: var(--text-2); border: 1px solid var(--line); cursor: not-allowed; }
 .cmp-pick { display: flex; gap: var(--space-2); align-items: center; font-size: var(--text-s); }
 .cmp-pick b { color: var(--you); }
 .cmp-hint { font-size: var(--text-xs); color: var(--text-2); }
@@ -424,7 +424,7 @@ function newTag(name, inner) {
 }
 function msgHtml(m, showWho) {
   return `<article class="msg msg-${m.who}${m.isNew ? " is-new" : ""}">
-    <header>${showWho ? `<span class="who">${m.who === "you" ? "You" : "Triage"}</span>` : ""}<time>${esc(m.when)}</time>${m.isNew ? `<span class="newreply">unread</span>` : ""}</header>
+    <header>${showWho ? `<span class="who">${m.who === "you" ? "You" : "Triage"}</span>` : ""}<time>${esc(m.when)}</time></header>
     ${m.text.map(t => `<p>${esc(t)}</p>`).join("")}
     ${m.sent ? `<span class="sent">Sent. Triage answers next.</span>` : ""}
   </article>`;
