@@ -607,11 +607,12 @@ class PlatformLimitTest(ReaderCase):
                           "platform_limit gives the darwin row's limit on win32: a Windows machine would judge its CPU")
 
 
-# The mail bounds (hooks/mail.py) and the local_time hook timeout (settings.json) are read from these rows, with the expected values.
+# The owner rows below, with their expected values. The mail bounds (hooks/mail.py) and the local_time hook timeout
+# (settings.json) are read from their rows; the session-start cut is a shell literal pinned to its row (SessionStartCutTest).
 OWNER_ROWS = {"local-time-hook-timeout": 600, "mail-fetch-seconds": 10, "mail-grep-seconds": 5, "mail-log-seconds": 5,
               "mail-remote-seconds": 10, "session-start-body-cut-chars": 400}
-# The owner's words that settled the local_time row, each of which the row's source must cite: the page save that settled
-# Q122 (20:12 CST Dec 7, 2026) and the earlier typed approval (13:56 CST Dec 7). Each quote is kept whole, typos included.
+# The owner's words each row's source must cite. local_time: the page save that settled Q122 (20:12 CST Dec 7, 2026) and the
+# earlier typed approval (13:56 CST Dec 7). Session-start cut: "add it" (15:22 CST Dec 8). Each quote is kept whole, typos included.
 OWNER_SOURCE_CITES = {
     "local-time-hook-timeout": ("20:12 CST Dec 7", "i think i told windows alrdy to raise it to 600s for now",
                                 "13:56 CST Dec 7", "approved raise it to 60"),
@@ -656,6 +657,9 @@ class SessionStartCutTest(unittest.TestCase):
             lines = [line for line in handle.read().splitlines() if 'mr_body=$(printf' in line and "cut -c1-" in line]
         self.assertEqual(len(lines), 1, "scope: expected one `mr_body=$(printf ... cut -c1-N)` line in hooks/session_start.sh, found %d" % len(lines))
         literal = lines[0].split("cut -c1-")[1].split(")")[0]
+        self.assertTrue(lines[0].count("cut -c1-") == 1 and lines[0].rstrip().endswith("cut -c1-%s)" % literal),
+                        "the mr_body line holds a second cut or a statement after the cut, so its literal is not the effective one: %s"
+                        % lines[0].strip())
         self.assertEqual(literal, str(by_id["session-start-body-cut-chars"]["value"]),
                          "hooks/session_start.sh cuts at %s, the row session-start-body-cut-chars holds %r"
                          % (literal, by_id["session-start-body-cut-chars"]["value"]))
