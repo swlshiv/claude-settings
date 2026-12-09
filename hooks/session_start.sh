@@ -1,8 +1,10 @@
 #!/bin/sh
-# Prints "checkout <toplevel> on <branch>, <n> dirty files" on start, resume, compact, clear and fork, after one origin fetch per checkout. It prints the grant lines first, so a killed hook delivers them. On resume it says when the recorded worktree is gone. Names the clone to cd to when the checkout is the live pin. Also warns on: core.worktree set in the shared git config; global rules that differ from this checkout; the claude-settings clone off main or behind origin; the default branch or local main behind or off origin; more than 50 agent worktrees; a check or fetch that could not run; a waiting page or grant file that differs from main's; a disarmed or unknown SessionEnd sweep. Prints the caution level, or says it is unknown.
+# Prints "checkout <toplevel> on <branch>, <n> dirty files" on start, resume, compact, clear and fork, after one origin fetch per git store. It prints the grant lines first, so a killed hook delivers them. On resume it says when the recorded worktree is gone. Names the clone to cd to when the checkout is the live pin. Also warns on: core.worktree set in the shared git config; global rules that differ from this checkout; the claude-settings clone off main or behind origin; the default branch or local main behind or off origin; more than 50 agent worktrees; a check or fetch that could not run; a waiting page or grant file that differs from main's; a disarmed or unknown SessionEnd sweep. Prints the caution level, or says it is unknown.
 # In a git tree it also patches the platform's Stop-hook script once so its unpushed nudge skips a merged branch; it says so when the patch is not applied.
 # Outside a git tree or without git, prints only the tier line. Always exits 0, nothing on stderr.
 
+# A git store is the folders that share one clone's .git, such as the session's folder and the pin; each counts once. Each
+# distinct folder costs one cached local git rev-parse --git-common-dir to tell.
 # A cloud install links this script through .cs-current. Run its real file, so each sibling read below belongs to the
 # generation this process started in (decision install-hooks-whole). The re-run sees its own real path, so it runs once.
 ss_self=$0
@@ -102,12 +104,39 @@ bounded_git() {
   bounded_run "$git_dir_arg" "$git_out_arg" /dev/null git "$@"
 }
 
+# fetch_store_key <dir>: sets fetch_key to the git store <dir> reads, its git common dir (resolved with pwd -P), or the
+# folder itself when git gives no common dir. Computed once per distinct <dir> string and kept in fetch_keys, so a memo
+# hit or a "did not run" check runs no git. The cache separator is the unit separator, which a path does not hold. Not run in $( ), or the cache is lost with the subshell.
+fetch_keys=""
+fetch_key=""
+fk_sep=$(printf '\037')
+fetch_store_key() {
+  fk_dir="$1"
+  fetch_key=""
+  while IFS= read -r fk_line; do
+    case "$fk_line" in
+      "$fk_dir$fk_sep"*) fetch_key="${fk_line#*"$fk_sep"}" ;;
+    esac
+  done <<EOF
+$fetch_keys
+EOF
+  [ -n "$fetch_key" ] && return 0
+  fetch_key=$(cd "$fk_dir" 2>/dev/null && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P)
+  if [ -z "$fetch_key" ]; then
+    fetch_key=$(cd "$fk_dir" 2>/dev/null && pwd -P)
+    fetch_key="${fetch_key:-$fk_dir}"
+  fi
+  fetch_keys="$fetch_keys
+$fk_dir$fk_sep$fetch_key"
+}
+
 # bounded_fetch <dir>: one quiet, bounded `git fetch` in <dir> that names refs and never prunes or fetches all of
 # origin, so its cost does not grow with the remote's branch count (a prune fetch of a 429-branch remote did not finish
 # in 20 s; one ref takes well under a second). Returns 0 when the refresh ran, else not. The one home for every
-# freshness check below. The first call per checkout runs it; a later call for the same checkout (resolved with pwd -P)
-# returns that status again, so a session start refreshes each checkout once, however many checks ask. The caller must
-# not run it in $( ), or the memo and fetch_target are lost with the subshell.
+# freshness check below. The first call per git store runs it; a later call for the same store returns that status
+# again, so a session start refreshes each store once, however many checks ask. The store is the git common dir
+# (resolved with pwd -P), so linked worktrees of one clone, such as the session's folder and the pin, share one refresh.
+# The caller must not run it in $( ), or the memo and fetch_target are lost with the subshell.
 # The refs come from the remote, not from local refs: one `git ls-remote --symref origin HEAD refs/heads/main refs/heads/stable`
 # names the remote HEAD's target and says whether main and stable exist. Git fails a whole fetch on a refspec the remote lacks, and a
 # local origin/HEAD goes stale when the remote's default is renamed, so a refspec read locally can fail every start.
@@ -126,8 +155,8 @@ fetch_target=""
 fetch_remote_read=""
 bounded_fetch() {
   bf_dir="$1"
-  bf_key=$(cd "$bf_dir" 2>/dev/null && pwd -P)
-  bf_key="${bf_key:-$bf_dir}"
+  fetch_store_key "$bf_dir"
+  bf_key="$fetch_key"
   bf_hit=""
   while read -r bf_r bf_k; do
     [ "$bf_k" = "$bf_key" ] && bf_hit="$bf_r"
@@ -183,19 +212,19 @@ $bf_rc $bf_key"
 }
 
 # fetch_mark_reported <dir>, fetch_was_reported <dir>: a check that prints its own "the fetch did not run" line
-# marks the checkout, so the session start prints one such line per checkout, not two.
+# marks the git store, so the session start prints one such line per store, not two.
 fetch_mark_reported() {
-  fr_key=$(cd "$1" 2>/dev/null && pwd -P)
+  fetch_store_key "$1"
   fetch_reported="$fetch_reported
-${fr_key:-$1}"
+$fetch_key"
 }
 fetch_was_reported() {
-  fr_key=$(cd "$1" 2>/dev/null && pwd -P)
+  fetch_store_key "$1"
   case "
 $fetch_reported
 " in
     *"
-${fr_key:-$1}
+$fetch_key
 "*) return 0 ;;
   esac
   return 1
@@ -301,11 +330,11 @@ default_branch="${default_branch#origin/}"
 # so an uncommitted edit prints nothing. Local main is counted against origin/main with one rev-list and never
 # moved; the line prints only when they differ, and not when the default-branch check above already said behind.
 # Cost: once per SessionStart event (start, resume or compaction), never per prompt (the hook is wired to SessionStart only): one git ls-remote and
-# at most one git fetch of this checkout (shared with the later freshness checks, so at most one each per checkout),
+# at most one git fetch of this git store (shared with the later freshness checks, so at most one each per store),
 # whose own writes are refs, objects and FETCH_HEAD, plus one git update-ref when the remote has no main; one temp
 # file for the ls-remote answer, removed in the same call; one git remote read, one git cat-file --batch-check and one git rev-list, plus, only
-# when local main differs, one git config read and, when the pointer clone printed behind, two git rev-parse
-# reads, all local. The ls-remote and the fetch are each bounded by a watchdog (bounded_git): a short-lived subshell and
+# when local main differs, one git config read, plus one cached git rev-parse --git-common-dir per distinct folder
+# asked about (about two), all local. The ls-remote and the fetch are each bounded by a watchdog (bounded_git): a short-lived subshell and
 # a sleep of at most CLAUDE_SETTINGS_FETCH_TIMEOUT seconds; the sleep is killed when git returns first. When the bound
 # hits, the kill reaches only the subshell that runs git, so on bash the git child may finish after the hook
 # exits. It is bounded by git's own run (an ls-remote, or a fetch of up to three refs) and is never a daemon. No other
@@ -685,9 +714,11 @@ fi
 lm_skip=""
 [ -n "$dflt_behind_printed" ] && lm_skip=1
 if [ -z "$lm_skip" ] && [ -n "$ptr_behind_printed" ]; then
-  lm_ptr_common=$(cd "$d" 2>/dev/null && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P)
-  lm_top_common=$(cd "$toplevel" 2>/dev/null && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P)
-  [ -n "$lm_ptr_common" ] && [ "$lm_ptr_common" = "$lm_top_common" ] && lm_skip=1
+  # $d is a git folder here (its behind line printed), so a non-git $toplevel's folder-path key cannot equal it.
+  fetch_store_key "$d"
+  lm_ptr_common="$fetch_key"
+  fetch_store_key "$toplevel"
+  [ "$lm_ptr_common" = "$fetch_key" ] && lm_skip=1
 fi
 if [ -z "$lm_skip" ]; then
   lm_counts=$(cd "$toplevel" 2>/dev/null && git rev-list --left-right --count refs/heads/main...refs/remotes/origin/main 2>/dev/null)
