@@ -1,0 +1,14 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "id": "session-start-fetch-once",
+  "title": "Session start fetches a shared git store once",
+  "status": "doing",
+  "owner": "triage",
+  "lane": "local_a16e2771-34be-4604-ac31-3537f137df02",
+  "blockedBy": [],
+  "why": "Lane session-start asked (15:57 CST Dec 9) whether its extra lookup under CLAUDE_SETTINGS_REF=main counts as cleanup under ruling own-session-start-clean-only.",
+  "note": "PR 4456 (branch session-start-fetch-once) merges after the owner's answer on the waiting page.",
+  "source": "triage, 15:57 CST Dec 9",
+  "updatedAt": "2026-12-09T15:57:54-06:00"
+}

@@ -1,0 +1,14 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "id": "paused-lanes-resume",
+  "title": "Resume the claude-settings lanes still paused since Dec 7",
+  "status": "todo",
+  "owner": "triage",
+  "lane": null,
+  "blockedBy": [],
+  "why": "The owner's 22:11 CST Dec 7 pause: six Mac lanes still say they wait for a resume word (read 15:57 CST Dec 9: even-mechanization, messaging-lane, message-guards, remote-control-start, mods-work, guard-case-practices).",
+  "note": "Waits on the owner's answer on the waiting page. The Coordinator sends the resume word.",
+  "source": "triage, 15:57 CST Dec 9",
+  "updatedAt": "2026-12-09T15:57:54-06:00"
+}
