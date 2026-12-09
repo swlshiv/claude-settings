@@ -1,1 +1,0 @@
-- rewrite-keeps-read-mark-no-case: 20:08 CST Nov 30, 2026, PR 4119 (audit-hold) review nit F2. hooks/reread_check.py:754-756 (rewrite_check keeps the read mark on re-stamp) has no case, though item 16 claims it. Decision `precompact-handoff`, item 16. Seen: 2026-11-30 x1

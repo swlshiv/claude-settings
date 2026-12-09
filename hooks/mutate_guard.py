@@ -3657,7 +3657,7 @@ MUTATIONS = [
      '        if not sid or not isinstance(sid, str) or not os.path.isfile(ph.reread_flag_path(sid)):',
      "guard", "handoff-unread: a payload that carries agent_id is allowed"),
     # The checkpoint flag's consume (decision precompact-handoff, rule 3). take_checkpoint in reread_check.py, the one home that
-    # agent_rewrite and rewrite_read_owed both call, returns False without removing the flag, so the handoff write the checkpoint
+    # agent_rewrite and checkpoint_write_seen both call, returns False without removing the flag, so the handoff write the checkpoint
     # asked for owes the read again. The anchor is the take_checkpoint test line, the one line of that shape in the guard family.
     # Its case is test_handoff_wave2.py's, so the row names target "audit".
     ("handoff-unread: the checkpoint flag is not consumed, so the write it asked for owes the read",
