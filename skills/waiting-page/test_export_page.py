@@ -3115,17 +3115,45 @@ class ExportCommit(RecordBranch):
         self.assertTrue(any(line.startswith("not committed:") for line in verdict_lines(r)),
                         "no `not committed:` line says the copy was left uncommitted. Output:\n" + shown(r))
 
-    def test_a_detached_head_at_the_record_tip_writes_the_copy_and_makes_no_commit(self):
-        """A detached HEAD is not the record branch either: the copy is written, no commit is made, and a `not committed:` line
-        says so."""
-        _origin, clone = self.record_branch("detached-head")
+    def test_a_detached_head_at_the_record_tip_commits_the_copy(self):
+        """A detached HEAD at the record branch tip takes the export's commit as the record branch does: the copy's one changed
+        item is committed, the run exits 0, and the push stays with the session."""
+        origin, clone = self.record_branch("detached-head")
         self.git(clone, "checkout", "-q", "--detach")
         self.assertEqual(self.git(clone, "rev-parse", "--abbrev-ref", "HEAD"), "HEAD", "scope: HEAD is not detached")
-        before = self.head(clone)
+        self.assertEqual(self.head(clone), self.git(origin, "rev-parse", RECORD_BRANCH),
+                         "scope: the detached HEAD is not at the record branch tip")
+        before, origin_before = self.head(clone), self.git(origin, "rev-parse", RECORD_BRANCH)
         r = self.export_in(clone, self.fetch_120(revised=(50,)))
         self.assertEqual(read_text(os.path.join(clone, COPY_FOLDER, "items", "item-050.json")), canonical(revised_item(50)),
                          "scope: the export from a detached HEAD wrote no copy. Output:\n" + shown(r))
-        self.assertEqual(self.head(clone), before, "the export committed from a detached HEAD. Output:\n" + shown(r))
+        self.assertEqual(r.returncode, 0, "the export from a detached HEAD at the record tip exited %d, not 0. Output:\n%s"
+                         % (r.returncode, shown(r)))
+        new = self.new_commits(clone, before)
+        self.assertEqual(len(new), 1, "the export from a detached HEAD at the record tip made %d commit(s), not one. Output:\n%s"
+                         % (len(new), shown(r)))
+        self.assertEqual(self.files_of(clone, new[0]), {COPY_FOLDER + "/items/item-050.json"},
+                         "the commit holds more than the copy's changed item")
+        self.assertEqual(self.git(origin, "rev-parse", RECORD_BRANCH), origin_before, "the run pushed the record branch")
+
+    def test_a_detached_head_that_lacks_the_record_tip_makes_no_commit(self):
+        """Control, green on the old code and after the commit: the record branch has one commit past the copy's, and HEAD is
+        detached at the copy's own commit, so HEAD does not hold the tip. The copy is written, no commit is made, and a
+        `not committed:` line says so. The detached-tip case above commits only when HEAD holds the tip."""
+        _origin, clone = self.record_branch("detached-behind")
+        write_text(os.path.join(clone, "README.md"), "a note past the copy\n")
+        self.git(clone, "add", "README.md")
+        self.git(clone, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "a note past the copy", when=DAY_TWO)
+        self.push_record(clone)
+        self.git(clone, "checkout", "-q", "--detach", "HEAD~1")
+        self.assertEqual(self.git(clone, "rev-parse", "--abbrev-ref", "HEAD"), "HEAD", "scope: HEAD is not detached")
+        self.assertNotEqual(self.head(clone), self.git(clone, "rev-parse", "origin/" + RECORD_BRANCH),
+                            "scope: the detached HEAD holds the record branch tip")
+        before = self.head(clone)
+        r = self.export_in(clone, self.fetch_120(revised=(50,)))
+        self.assertEqual(read_text(os.path.join(clone, COPY_FOLDER, "items", "item-050.json")), canonical(revised_item(50)),
+                         "scope: the export from a detached HEAD that lacks the tip wrote no copy. Output:\n" + shown(r))
+        self.assertEqual(self.head(clone), before, "a detached HEAD that lacks the record tip made a commit. Output:\n" + shown(r))
         self.assertTrue(any(line.startswith("not committed:") for line in verdict_lines(r)),
                         "no `not committed:` line says the copy was left uncommitted. Output:\n" + shown(r))
 
