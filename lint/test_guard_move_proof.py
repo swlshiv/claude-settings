@@ -80,10 +80,14 @@ def make_repo(base, head):
 
 
 def prove(root, *args, base="HEAD~1", head="HEAD"):
-    """(exit code, output) of the script run in-process on `root`."""
+    """(exit code, output) of the script run in-process on `root`. An argument the script refuses (argparse's exit 2)
+    comes back as that code with argparse's message, so the case fails on its assert and names the refusal."""
     out = io.StringIO()
-    with contextlib.redirect_stdout(out):
-        code = proof.main([base, head, "--root", root] + list(args))
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            code = proof.main([base, head, "--root", root] + list(args))
+    except SystemExit as exc:
+        return exc.code, out.getvalue()
     return code, out.getvalue()
 
 
@@ -378,6 +382,53 @@ class LoadBlock(Proof):
         # A call of the page family is a non-import edit too: --loader-call allows it, and without the flag it fails.
         self.assertFail(pages_repo(PAGES_LOADER), pages_repo(in_try(PAGES_CALL)),
                         lines=["lost: statement `while True:` (was guard.py:3)"])
+
+    # --loader-call MODULE.NAME allows one call statement in the loader's try, and only that one.
+    FLAG = ("--loader-call", "guard_pages.use_guard_home")
+    LOST = "lost: statement `while True:` (was guard.py:3)"
+
+    def loader_edit_fails(self, loader, *args, lines=()):
+        self.assertFail(pages_repo(PAGES_LOADER), pages_repo(loader), *args, lines=lines)
+
+    def test_a_named_call_in_the_try_passes_with_the_loader_call_flag(self):
+        self.assertPass(pages_repo(PAGES_LOADER), pages_repo(in_try(PAGES_CALL)), *self.FLAG, lines=["0 moved module"])
+
+    def test_the_loader_call_flag_naming_another_function_fails(self):
+        self.loader_edit_fails(in_try(PAGES_CALL), "--loader-call", "guard_pages.other", lines=[self.LOST])
+
+    def test_the_loader_call_flag_naming_another_module_fails(self):
+        self.loader_edit_fails(in_try("        import guard_core\n", "        guard_core.use_guard_home(_HERE)\n"),
+                               *self.FLAG, lines=[self.LOST])
+
+    def test_an_unnamed_bare_call_in_the_try_fails_with_the_flag(self):
+        self.loader_edit_fails(in_try("        use_guard_home(_HERE)\n"), *self.FLAG, lines=[self.LOST])
+
+    def test_a_getattr_call_in_the_try_fails_with_the_flag(self):
+        self.loader_edit_fails(in_try('        getattr(guard_pages, "use_guard_home")(_HERE)\n'), *self.FLAG,
+                               lines=[self.LOST])
+
+    def test_a_nested_attribute_call_in_the_try_fails_with_the_flag(self):
+        self.loader_edit_fails(in_try("        guard_pages.sub.use_guard_home(_HERE)\n"), *self.FLAG, lines=[self.LOST])
+
+    def test_a_named_call_at_module_level_fails_with_the_flag(self):
+        self.loader_edit_fails(PAGES_LOADER + "guard_pages.use_guard_home(_HERE)\n", *self.FLAG,
+                               lines=["new unit not in --new: statement `guard_pages.use_guard_home(_HERE)`"])
+
+    def test_a_named_call_before_the_try_fails_with_the_flag(self):
+        self.loader_edit_fails(PAGES_LOADER.replace("while True:\n    try:",
+                                                    "while True:\n    guard_pages.use_guard_home(_HERE)\n    try:", 1),
+                               *self.FLAG, lines=[self.LOST])
+
+    def test_a_named_call_in_the_except_handler_fails_with_the_flag(self):
+        self.loader_edit_fails(PAGES_LOADER.replace("        guard_pages = None\n",
+                                                    "        guard_pages = None\n        guard_pages.use_guard_home(_HERE)\n", 1),
+                               *self.FLAG, lines=[self.LOST])
+
+    def test_a_named_call_with_another_statement_in_the_try_fails_with_the_flag(self):
+        self.loader_edit_fails(in_try(PAGES_CALL, '        print("x")\n'), *self.FLAG, lines=[self.LOST])
+
+    def test_a_named_call_assigned_to_a_name_fails_with_the_flag(self):
+        self.loader_edit_fails(in_try("        x = guard_pages.use_guard_home(_HERE)\n"), *self.FLAG, lines=[self.LOST])
 
 
 class HeadSyntax(Proof):
