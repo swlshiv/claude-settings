@@ -109,9 +109,12 @@ p, ol { margin: 0; }
 .stack { display: grid; gap: 8px; padding: 8px; background: var(--ground); border-bottom: 1px solid var(--line); }
 .stack:last-child { border-bottom: 0; border-radius: 0 0 11px 11px; }
 .rb { display: grid; grid-template-columns: minmax(0, 1fr); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); scroll-margin-top: 12px; min-width: 0; }
-.rb.holds, .grp.holds { box-shadow: inset 4px 0 0 var(--holds); }
-.rb.due, .grp.due { box-shadow: inset 4px 0 0 var(--due); }
-.grp { display: grid; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; min-width: 0; }
+.rb.holds { box-shadow: inset 4px 0 0 var(--holds); }
+.rb.due { box-shadow: inset 4px 0 0 var(--due); }
+.grp { position: relative; display: grid; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; min-width: 0; }
+/* The group's one bar sits above its members' backgrounds. */
+.grp.holds::before, .grp.due::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 4px; z-index: 1; background: var(--holds); pointer-events: none; }
+.grp.due::before { background: var(--due); }
 .grp > .gband { border-radius: 0; }
 .rb.ingroup { border: 0; border-radius: 0; box-shadow: none; }
 .rb.ingroup + .rb.ingroup { border-top: 1px solid var(--line); }
@@ -307,7 +310,7 @@ const ITEMS = [
   { n: 912, kind: "decision", short: "Merge queue shape", title: "Merge lane PRs through a queue, or one at a time?",
     holds: "Lanes ci-fix and page-rank, and PR #4440, wait on this.", stops: ["lane ci-fix", "lane page-rank", "PR #4440"],
     waited: "1 day", newReply: true,
-    thread: [{ who: "you", when: "Dec 6, 9:12 AM", text: "None of these. Can we avoid the cost of a queue run on every merge?" }, { who: "triage", when: "Dec 7, 2:40 AM", text: "Yes. Merge alone, with a lock needs no queue run. It adds one lock file on origin, which expires after 10 minutes." }, { who: "you", when: "Dec 8, 8:05 AM", text: "Does the lock also cover PR #4440, or only lane PRs?" }, { who: "triage", when: "Dec 9, 1:15 AM", text: "It covers every PR the merge tool touches, including #4440. Pick an option above when you are ready." }],
+    thread: [{ who: "you", when: "Dec 6, 9:12 AM", text: "None of these. Can we avoid the cost of a queue run on every merge?" }, { who: "triage", when: "Dec 7, 2:40 AM", text: "Yes. Merge alone, with a lock needs no queue run. It adds one lock file on origin, which expires after 10 minutes." }, { who: "you", when: "Dec 8, 8:05 AM", text: "Does the lock also cover PR #4440, or only lane PRs?" }, { who: "triage", when: "Dec 9, 1:15 AM", text: "It covers every PR the merge tool touches, including #4440. Pick an option when you are ready." }],
     bg: [
       "The merge tool merges each PR on its own green run. Two lanes raced on Dec 5: both were green on their own heads, both merged within a minute, and together they turned main red for 40 minutes.",
       "A queue proves a batch together. GitHub's merge queue runs one CI run for each batch, so a race cannot happen. The cost is the wait: a PR waits for its batch to fill, or for a 20-minute timer.",
@@ -404,11 +407,12 @@ const PRESET = {
   comment: { notes: { 924: "Why 60 minutes and not 45?" } },
   thread: { threadOpen: [912] },
 };
-const S = { picks: {}, notes: {}, open: new Set(), threadOpen: new Set(), sunk: [], undo: 0, empty: false, failed: false };
+const S = { picks: {}, notes: {}, open: new Set(), threadOpen: new Set(), place: "below", sunk: [], undo: 0, empty: false, failed: false };
 function load() {
   const q = new URLSearchParams(location.hash.slice(1));
   const p = PRESET[q.get("s")] || PRESET.sheet;
   S.picks = JSON.parse(JSON.stringify(p.picks || {})); S.notes = { ...(p.notes || {}) }; S.open = new Set(p.open || []); S.threadOpen = new Set(p.threadOpen || []);
+  S.place = q.get("place") === "above" ? "above" : "below"; /* Option switch, notes item 12: &place=above draws the thread above the options. */
   S.sunk = [...(p.sunk || [])]; S.undo = p.undo || 0; S.empty = !!p.empty; S.failed = !!p.failed;
   const t = q.get("t");
   if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t);
@@ -531,9 +535,9 @@ function rowBlock(it, inGroup) {
       <div class="hd"><span class="num"><span class="sr">No. </span>${it.n}</span><h4 class="title" id="t${it.n}">${esc(it.title)}</h4></div>
       <p class="meta">${meta}</p>
       ${bg}<div class="facts"${open ? '' : ' hidden'}>${facts}</div>
-      <div class="ans">${answer}</div>
+      ${S.place === "above" ? thread : ""}<div class="ans">${answer}</div>
       <div class="foot">${first}<button class="btn dash" type="button" data-act="park" data-n="${it.n}" aria-pressed="${p === "park"}">Park</button></div>
-      ${thread}
+      ${S.place === "above" ? "" : thread}
       <p class="ready${rd.on ? " on" : ""}" id="rd${it.n}" aria-live="polite">${esc(rd.t)}</p>
     </div>
   </article>`;
