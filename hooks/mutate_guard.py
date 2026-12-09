@@ -4308,6 +4308,10 @@ GUARD_MODULE_FAMILIES = {
     # hooks/guard_throwaway.py holds the git-throwaway rules moved out of guard.py: the throwaway test and the agent-owned
     # worktree read. Its mutants meet the write section (in_throwaway) and the misc section (agent_owned_worktree).
     "hooks/guard_throwaway.py": ["write", "misc"],
+    # hooks/guard_review_policy.py holds the review-policy and role-record readers moved out of guard.py: record_branch_of,
+    # role_list_drift and the role-effort and review-policy readers. Its one mutant, the record branch read in record_branch_of,
+    # meets the merge section, whose fork case names roadmap-fork. The role-model section's role-list cases meet role_list_drift.
+    "hooks/guard_review_policy.py": ["role-model", "merge"],
     # hooks/guard_load_brake.py holds the load-brake family moved out of guard.py. Its mutants meet the load-brake section.
     "hooks/guard_load_brake.py": ["load-brake"],
     # hooks/guard_scratchpad_owner.py holds the scratchpad-owner family moved out of guard.py. Its mutants meet that family's sections.
