@@ -1173,6 +1173,7 @@ while True:
             page_design_hit,
             page_stale_hit,
         )
+        guard_pages.use_guard_home(_HERE)
         _loading = "guard_impeccable"
         import guard_impeccable  # noqa: F401  its names come in by the from-import below
         from guard_impeccable import (

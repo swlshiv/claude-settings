@@ -34,6 +34,15 @@ def _family_crash_refuse():
             "refuses the call)")}}))
 
 
+def use_guard_home(path):
+    """Set the folder this module reads `skills/waiting-page` and question_form's home from. guard.py calls it
+    with its own folder: during a cloud generation switch guard.py's realpath is the new generation, while this
+    module may come from the stamped one, and the rules read guard.py's folder. Parallel to
+    question_form.use_hooks_home."""
+    global _HERE
+    _HERE = path
+
+
 def _question_form_module():
     """hooks/question_form.py, told this file's folder, so a stamped copy in guard.d/<id>/ finds the install's
     lint/ and skills/. The one home of the import. A copy whose question_form will not import, or lacks
