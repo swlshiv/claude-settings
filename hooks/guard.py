@@ -650,12 +650,12 @@ def _install_ids_differ():
     return len(ids) > 1
 
 
-# The family copy, `_family_crash_refuse` in guard_pages.py, prints the same text for a failed question_form
-# import, so this is no longer the one text of it. A guard family module must not import this printer, and this
-# copy must not depend on any guard module.
 def _print_crash_refuse():
-    """Print the guard-crash refusal, the one text of it. It reads nothing from a guard module, so the load
-    failure below, which cannot trust one, prints it too."""
+    """Print the guard-crash refusal for the load failure below. It reads nothing from a guard module, because
+    that failure cannot trust one (rule verification-recovery-independent-of-state). The family copy,
+    `_family_crash_refuse` in hooks/guard_pages.py, prints the same text for a failed question_form import: a
+    guard family module must not import the printer from another guard module, while this copy must not depend
+    on any guard module."""
     print(json.dumps({"hookSpecificOutput": {
         "hookEventName": "PreToolUse", "permissionDecision": "deny",
         "permissionDecisionReason": (
