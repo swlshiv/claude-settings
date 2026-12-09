@@ -2,11 +2,11 @@
   "repo": "swlshiv/claude-settings",
   "phase": "next",
   "blockedBy": [],
-  "status": "todo",
-  "updatedAt": "2026-12-07T10:55:19-06:00",
+  "status": "doing",
+  "updatedAt": "2026-12-09T15:24:03-06:00",
   "id": "win-bare-bash-sites",
   "title": "Test sites that start a bare bash use the Git Bash finder on Windows",
   "why": "A bare `bash` on Windows is the WSL launcher, so these suites fail locally and pass online.",
   "source": "Windows Sim Manager mail ddafbe338017, 09:42 CST Dec 7 (forwarded from lane win-lint-repair)",
-  "note": "Not started; no builder yet. From lane win-lint-repair, forwarded by the Windows Sim Manager at 09:42 CST Dec 7 (mail ddafbe338017; measured by the lane, not re-read by triage). Owner pick Q117 e (ruling own-q117-e-keep-win-lint-fix-first). Cause list: debt windows-lane-lint-cannot-pass (PR 4470, draft); source the third end measure, probe d7641fa332, FAIL at 39403 s with 12 failed suites. Defect (d): test sites that still start a bare `bash` (the WSL launcher on Windows): lint/test_check_list_lines.py (fix shell arm, `bash -n`), the Playwright setup action suite (13 cases), and the signing opt-out suite (lint/test_test_git.py, sourcing _test_git.sh; cause likely the same, re-run alone first). Use find_git_bash from hooks/git_bash.py. Test-only."
+  "note": "From lane win-lint-repair via the Windows Sim Manager, Dec 7 (mail ddafbe338017): sites that start a bare `bash`, which on Windows is the WSL launcher. Use find_git_bash from hooks/git_bash.py. Test-only part merged: PR 4540 (3513324931, 15:55 CST Dec 8). Open: the product site in merge/merge.py. His words Dec 8 (ruling own-bare-bash-q1-q3, relayed): plan agent and refuter decide Q1, and the one wrong sentence of decision bare-bash-on-windows-can-resolve-to-the-wsl-stub may be rewritten. The consultant picked site A (touched_argv via find_git_bash); the lane runs a refuter on that choice if its earlier one did not. Not started: a scan for bare bash like the one for `gh` (hooks/test_nowindow.py bare_gh_starts); the rule is prose plus one helper today."
 }

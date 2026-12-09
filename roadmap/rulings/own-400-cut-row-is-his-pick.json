@@ -1,0 +1,11 @@
+{
+  "id": "own-400-cut-row-is-his-pick",
+  "at": "2026-12-09T15:24:03-06:00",
+  "title": "The 400 session-start cut gets an owner row in hooks/limits.json; his 'add it' picked 400",
+  "ruling": "Owner, 15:22 CST Dec 8 'add it' (a row in hooks/limits.json for the 400-character cap in hooks/session_start.sh), then 11:5x CST Dec 9 'approved' on the consultant's option that his 'add it' picked the number 400. Built and merged as PR 4544 (387e08c16d).",
+  "quote": "\"approved\"",
+  "source": "Owner, typed in the consultant's chat; relayed by the Windows consultant, mail 21519b7355a5 and 732509281a8c.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "session-cut-limits-row"
+}

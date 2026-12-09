@@ -1,0 +1,11 @@
+{
+  "id": "own-4517-whatever-is-best",
+  "at": "2026-12-09T15:24:03-06:00",
+  "title": "PR 4517 rewrite or squash: whichever is best for main",
+  "ruling": "Owner, 17:50 CST Dec 8, on options A (rewrite 16 pushed commits), B (new squashed PR) and C (hold): no preference. B is the consultant's pick under that delegation, not an owner pick. The squashed PR 4541 merged (06779351bd).",
+  "quote": "\"I don't care whichever is best for main/rep\"",
+  "source": "Owner, typed in the consultant's chat; relayed by the Windows consultant, mail 0477f77a0b98.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "local-time-hook-timeout"
+}

@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "doing",
+  "updatedAt": "2026-12-09T15:24:03-06:00",
+  "id": "ref-reads-one-home",
+  "title": "Read things from one agreed ref (main or stable) through one home, not from each checkout",
+  "why": "Sessions read stale checkouts while main already holds the change; some code reads origin/main one by one.",
+  "source": "Owner, 15:22 CST Dec 8, relayed by the Windows consultant (mail 21519b7355a5)",
+  "note": "His words: \"spawn a lane on this in general that too often things are being read from their checkouts when they should be read from main (or should it be from stable?) either way spawn a session on this and i'll address it with it. I find in general the concept overall is having some stuff individually referencing origin/main but not hollistically\". Windows lane ref-reads-one-home (local_7a111f76-8c8a-4787-b594-ff10dc3c9121; Sonnet, read-only, plan first); he talks with it directly. Open question in his words: main or stable. Example from the consultant: plan agents read a checkout at 22787bea7a while main held the ready-step change (unverified)."
+}

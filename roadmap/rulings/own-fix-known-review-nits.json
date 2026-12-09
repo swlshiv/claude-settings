@@ -1,0 +1,11 @@
+{
+  "id": "own-fix-known-review-nits",
+  "at": "2026-12-09T15:24:03-06:00",
+  "title": "Fix the known review nits that are code",
+  "ruling": "Owner, 11:5x CST Dec 9, on the known review-nit code fixes no lane was building. The roles lane has draft PR 4558; the guard lane's PR 4554 merged (7c93bcdcf4).",
+  "quote": "\"oh if its known yes do so\"",
+  "source": "Owner, typed in the consultant's chat; relayed by the Windows consultant, mail 732509281a8c.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "session-cut-limits-row"
+}

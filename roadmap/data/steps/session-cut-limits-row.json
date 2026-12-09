@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "done",
+  "updatedAt": "2026-12-09T15:24:03-06:00",
+  "id": "session-cut-limits-row",
+  "title": "Give the 400-character session-start cut a row in hooks/limits.json",
+  "why": "The owner asked whether the cut was in the table of fixed numbers; it was not.",
+  "source": "Owner, 15:22 CST Dec 8, relayed by the Windows consultant",
+  "note": "Done: PR 4544 merged as 387e08c16d, 13:46 CST Dec 9 (git log on main). Row session-start-body-cut-chars, owner-picked 400 (ruling own-400-cut-row-is-his-pick)."
+}

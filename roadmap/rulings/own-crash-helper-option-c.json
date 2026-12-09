@@ -1,0 +1,11 @@
+{
+  "id": "own-crash-helper-option-c",
+  "at": "2026-12-09T15:24:03-06:00",
+  "title": "Crash-helper question: option C",
+  "ruling": "Owner, 11:55 CST Dec 9, 'go' on the consultant's crash-helper option C. Landed as PR 4555 (50e1c4f218, 14:51 CST).",
+  "quote": "\"go\"",
+  "source": "Owner, typed in the consultant's chat; relayed by the Windows consultant, mail 732509281a8c.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "guard-split-now"
+}
