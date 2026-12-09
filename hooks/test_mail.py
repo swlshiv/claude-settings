@@ -1321,15 +1321,6 @@ class TurnBound(MailCase):
             self.assertEqual(log, [want_log] * len(log), "turn start's git log got timeouts %r, not the %s s %s row"
                              % (log, want_log, LOG_ROW))
 
-    def test_mail_bounds_are_the_values_of_their_rows(self):
-        # Each module constant equals its row's value. The row is read first, so a missing row fails by name.
-        for name, row in (("REMOTE_BOUND", REMOTE_ROW), ("FETCH_BOUND", FETCH_ROW),
-                          ("GREP_BOUND", GREP_ROW), ("LOG_BOUND", LOG_ROW)):
-            with self.subTest(constant=name):
-                want = self.bound_row(row)
-                self.assertEqual(getattr(MAIL_MODULE, name), want, "hooks/mail.py %s is %r, not the %s row's %r s"
-                                 % (name, getattr(MAIL_MODULE, name), row, want))
-
     def test_mail_bounds_are_read_through_limit_not_copied(self):
         # Distinct values, so a literal that happens to equal its row cannot pass. The module loads under a stub `limits`
         # whose rows hold 11, 12, 6 and 7: a constant still written as a literal keeps its literal and fails here.
