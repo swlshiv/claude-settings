@@ -2014,6 +2014,19 @@ class RecordBranch(Base):
             args += ["--account", account]
         return self.run_cmd(*args, env=git_env(DAY_ONE))
 
+    def path_with_git_but_no_node(self):
+        """A PATH folder that holds git and no node: the picture check cannot start, and git still runs. The one link is
+        named as git is, so Windows finds it too."""
+        bin_dir = os.path.join(self.tmp.name, "git-only-bin")
+        os.makedirs(bin_dir)
+        real = shutil.which("git")
+        try:
+            os.symlink(real, os.path.join(bin_dir, os.path.basename(real)))
+        except OSError as err:
+            self.fail("cannot link git into a PATH folder with no node: %s" % err)
+        self.assertIsNone(shutil.which("node", path=bin_dir), "scope: node is still on the PATH of the no-node run")
+        return bin_dir
+
 
 class Rebuild(RecordBranch):
     def batch_entries(self, batches):
@@ -3200,19 +3213,6 @@ class ExportCommit(RecordBranch):
         self.assertIn("notes/untracked.txt", self.git(clone, "ls-files", "--others", "--exclude-standard").splitlines(),
                       "the untracked file was added or committed: the run swept it in. Output:\n" + shown(r))
 
-    def path_with_git_but_no_node(self):
-        """A PATH folder that holds git and no node: the picture check cannot start, and git still runs. The one link is
-        named as git is, so Windows finds it too."""
-        bin_dir = os.path.join(self.tmp.name, "git-only-bin")
-        os.makedirs(bin_dir)
-        real = shutil.which("git")
-        try:
-            os.symlink(real, os.path.join(bin_dir, os.path.basename(real)))
-        except OSError as err:
-            self.fail("cannot link git into a PATH folder with no node: %s" % err)
-        self.assertIsNone(shutil.which("node", path=bin_dir), "scope: node is still on the PATH of the no-node run")
-        return bin_dir
-
     def test_checks_unknown_in_a_record_checkout_makes_no_commit(self):
         """A run whose picture check cannot start (no node on PATH) writes its copy and makes no commit."""
         _origin, clone = self.record_branch("unknown-check")
@@ -3649,6 +3649,26 @@ class All(RecordBranch):
         self.assertTrue(os.path.isfile(os.path.join(clone, COPY_FOLDER, "items", "i1.json")),
                         "scope: --all wrote no waiting-page copy. Output:\n" + shown(r))
         self.assertEqual(self.head(clone), before, "--no-commit under --all made a commit. Output:\n" + shown(r))
+
+    def test_all_with_node_missing_commits_nothing_and_exits_2(self):
+        """--all with node missing: the waiting page's copy is written, its picture check is unknown, and no commit is made, so
+        the run exits 2. The queue entry is not exported, so no queue folder is read. A mutant that drops the `unchecked` flag
+        from export_all's commit call commits the copy: the exit code stays 2, so the commit count is what fails."""
+        _origin, clone = self.record_branch("all-no-node")
+        root = self.repo(queue=self.queue_entry(export=False))
+        items = {"item-%03d" % n: item(n) for n in range(1, 121)}  # the copy's 120 items, so item 292 is the one change
+        items[ITEM_292["id"]] = ITEM_292
+        docs = {self.WAIT: dict(items=items, meta={"page": META})}
+        pages = {self.WAIT: page_with_mockups(MOCKS_292).encode("utf-8")}
+        before = self.head(clone)
+        r = self.run_cmd("--all", root, "--fetched", self.fetched_all(docs, pages=pages), "--worktree", clone,
+                         env=dict(git_env(DAY_ONE), PATH=self.path_with_git_but_no_node()))
+        self.assertTrue(os.path.isfile(os.path.join(clone, COPY_FOLDER, "items", ITEM_292["id"] + ".json")),
+                        "scope: --all wrote no waiting-page copy. Output:\n" + shown(r))
+        self.assertTrue(any("checks unknown: " in line for line in verdict_lines(r)),
+                        "scope: no `checks unknown:` line, so the picture check did not run unknown. Output:\n" + shown(r))
+        self.assertEqual(self.head(clone), before, "--all with node missing made a commit. Output:\n" + shown(r))
+        self.assertEqual(r.returncode, 2, "--all with node missing exits %d, not 2. Output:\n%s" % (r.returncode, shown(r)))
 
 
 class NoExport(Base):
