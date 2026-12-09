@@ -255,7 +255,8 @@ sh("ln: a hard link over a directory name is not symbolic", "ln /opt/tool/x real
 # A backgrounded `merge --lane-lint 1476 2>&1 | tail -8` loses its verdict (decision
 # background-check-through-verdict holds the incident). The roster is named, one spelling per entry: `merge`, `merge.cmd`,
 # `~/.claude/bin/merge`, `python merge/merge.py`, `python merge/launch.py`, and `ci-job checks --lint`.
-# `merge --lane-lint` and `merge --review-record` are refused in the foreground and in the background.
+# A filter after `merge --lane-lint` or `merge --review-record` is refused in the foreground and in the background.
+# A plain `merge --review-record`, with no filter after it, is allowed (see the foreground block below).
 # `ci-job` is refused only in the background. The whole pipeline is read, so a filter between the check
 # and tail or head does not hide it. A `tee` stage does not end the check's reach: a tee before tail or
 # head is refused, since tail still cuts what the agent reads. A tee with nothing after it is allowed. A pipe out of `verdict` is
@@ -664,6 +665,13 @@ sh("check-tail: merge --lane-lint piped to tail in the foreground is refused",
 sh("check-tail: merge --review-record piped to head in the foreground is refused",
    "~/.claude/bin/merge 12 --review-record --head 0123456789abcdef0123456789abcdef01234567 | head -20",
    "deny", "check-tail", cwd=NOGIT)
+# A plain `merge --review-record` has no filter after it, so no check reads it: it is allowed. A lone `tee`
+# after it writes the output to a file and cuts nothing, so it is allowed too (the lone-tee pass, as lane-lint has it).
+sh("check-tail: merge --review-record with no pipe in the foreground is allowed",
+   "~/.claude/bin/merge 12 --review-record --head 0123456789abcdef0123456789abcdef01234567", "allow", cwd=NOGIT)
+sh("check-tail: merge --review-record piped to tee, with nothing after it, in the foreground is allowed",
+   "~/.claude/bin/merge 12 --review-record --head 0123456789abcdef0123456789abcdef01234567 | tee review.txt",
+   "allow", cwd=NOGIT)
 sh("check-tail: ci-job piped to tail in the foreground is allowed",
    "~/.claude/bin/ci-job checks --lint --base origin/main 2>&1 | tail -20", "allow", cwd=NOGIT)
 sh("check-tail: ci-job checks --lint piped to tail in the foreground is allowed",
