@@ -650,7 +650,7 @@ def _owner_text(rec, typed=True):
 def latest_owner_text(transcript):
     """The words of the owner's last typed turn in the transcript at path `transcript`, or None: no path, an unreadable or
     empty transcript, or no owner turn in it. The one reader of the last turn for a guard that lets the owner's own word
-    through (hooks/guard.py owner_names_model). Reads backward from the end in SEED_READ_MAX chunks and stops at the first
+    through (hooks/guard_lane_start.py owner_names_model). Reads backward from the end in SEED_READ_MAX chunks and stops at the first
     owner turn, so the latest turn is found however far back it sits. Cost, on demand: one open and one chunk read (at
     most 1 MiB) when the turn is in the last MiB, one more chunk per MiB of reply after it, and the whole file once when
     it holds no owner turn."""
