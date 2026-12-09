@@ -257,7 +257,7 @@ def main(argv):
     is_pytest, qlevel = pytest_argv(argv)
     quiet = qlevel > 0
     collect = bool(COLLECT.search(" ".join(argv)))
-    argv = [shutil.which(argv[0]) or argv[0]] + argv[1:]  # finds .cmd/.bat shims on Windows
+    argv = [_nowindow.resolve_program(argv[0])] + argv[1:]  # finds .cmd/.bat shims on Windows, and Git Bash for `bash` (System32's is the WSL launcher)
     log = os.environ.get("VERDICT_LOG")
     if not log:
         fd, log = tempfile.mkstemp(prefix="verdict-", suffix=".log"); os.close(fd)
