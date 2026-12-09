@@ -606,7 +606,7 @@ _FAMILY_MODULES = ("guard_branch_worktree", "guard_shared_tree", "guard_pointer"
                    "guard_search_claim", "guard_agent_tree_scratch", "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
                    "guard_handoff", "guard_paths", "guard_scratchpad_owner", "guard_pages",
                    "guard_impeccable", "guard_simulator", "guard_workflow_args", "guard_ci_wait",
-                   "guard_mask_script", "guard_wsl", "guard_rule9", "guard_load_brake", "guard_agent_spawn")
+                   "guard_mask_script", "guard_wsl", "guard_rule9", "guard_load_brake", "guard_agent_spawn", "guard_brief")
 # guard.py and each guard_*.py the installer copies carry `INSTALL_ID = "<id>"`, one value per install
 # run, stamped at copy time in place of the whole commented placeholder line below. A file with no such line is a placeholder
 # (the repo copy, or an old file from before the stamp). A set of all placeholders matches, which is the
@@ -693,7 +693,7 @@ while True:
         _loading = "guard_core"
         import guard_core
         from guard_core import (
-            AUTHOR_ROLE, BUILDER_ROLE, DESIGNER_ROLE, GIT_WORK_TREE_RE, POWERSHELL_CALL, PRIOR_WORK_EXEMPT_ROLES, READ_ONLY_TOOLS, REDIRECTION, SHELL_TOOLS,
+            AUTHOR_ROLE, BUILDER_ROLE, DESIGNER_ROLE, GIT_WORK_TREE_RE, POWERSHELL_CALL, READ_ONLY_TOOLS, REDIRECTION, SHELL_TOOLS,
             WRITER_ROLE, WRITE_TOOLS, _absolute, _force_utf8_streams,
             _expanded,  # noqa: F401  re-export: tests patch and read guard._expanded
             _resolved,  # noqa: F401  re-exported: hooks/config_watch.py calls guard._resolved
@@ -716,7 +716,7 @@ while True:
         from guard_shared_tree import (
             PUSH_DENY_REASON, STACK_DENY_REASON, TREE_DENY_REASON, TREE_WORKTREE_REFUSE_REASON,  # glossary-ok: the pinned names of existing reasons
             checkout_conflict_resolve, names_only_files, one_place, session_id_of, shared_tree_match,
-            in_any_session_scratchpad, stash_takes_the_stack, subject_state, under_session_scratchpad,
+            stash_takes_the_stack, subject_state, under_session_scratchpad,
         )
         _loading = "guard_pointer"
         from guard_pointer import (
@@ -739,7 +739,7 @@ while True:
             HOOK_BYPASS_REASON, conflict_markers_hit, hook_bypass_hit, octopus_push_hit, red_run_reason, _push_calls, gh_write_of, merge_call_of, merge_check, merge_check_reason, merge_tool_merges, merge_tool_target, record_writer_hit,
             records_page_hit, repo_proof_hit, role_proof_hit, lane_ready_hit, lane_mcp_ready_hit,
             settings_roots,  # noqa: F401  re-export: tests patch guard.settings_roots
-            DEFAULT_RECORD_BRANCH, record_reason, TRUST_REASON, archive_hit, brief_hit, brief_roster_hit, prior_work_agent_hit, prior_work_lane_hit, header_time_hit, step_dup_hit, step_pr_hit, target_roster_hit, trust_card_hit, written_time_hit,
+            DEFAULT_RECORD_BRANCH, record_reason, TRUST_REASON, archive_hit, brief_hit, brief_roster_hit, header_time_hit, step_dup_hit, step_pr_hit, target_roster_hit, trust_card_hit, written_time_hit,
             BRIEF_ID_REASON, BRIEF_TOPIC_REASON, STEP_DUP_REASON,
             undrafted_pr_create, uses_merge_tool, ready_page_hit, ready_mark_hit, ready_push_hit, create_pr_link_hit,
         )
@@ -1245,7 +1245,6 @@ while True:
             SCRIPT_ESCAPE,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             SCRIPT_ESCAPES,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             script_group_end,  # noqa: F401  re-export: guard.<name> and its cites keep binding
-            script_agent_calls,
             FLOOR_WORD,
             below_the_floor,
             floor_spawn,  # noqa: F401  re-export: guard.<name> and its cites keep binding
@@ -1317,7 +1316,6 @@ while True:
             role_agent_keys,
             role_key,
             BRIEF_LITERAL_REMEDY,
-            spawn_inputs,
             role_model_check,
             hold_covers_role,
             OPUS_STANDING_ROLES,
@@ -1325,6 +1323,14 @@ while True:
             WORKFLOW_TOOL,
             lift_passed_hit,
             opus_spawn_hit,
+        )
+        _loading = "guard_brief"
+        import guard_brief  # noqa: F401  its names come in by the from-import below
+        from guard_brief import (
+            READ_ONLY,
+            brief_claim_check,
+            spawn_search_check,
+            brief_destructive_check,
         )
         _loading = "guard_search_claim"
         import guard_search_claim  # noqa: F401  its hit(call) runs through guard_core.run_family_hits
@@ -1485,7 +1491,6 @@ def agent_owned_worktree(root: str):
 from shared_names import (  # noqa: E402  the one home; lint/check_agent_models.py reads REMOTE_SERVER and LANE_EFFORT from here
     CREATE_SESSION_TOOL, LANE_EFFORT, REMOTE_OUTWARD_TOOLS, REMOTE_SERVER, is_lane_create_session, lane_tags,  # noqa: F401  REMOTE_SERVER and LANE_EFFORT re-exported: lint/check_agent_models.py reads guard.REMOTE_SERVER and guard.LANE_EFFORT
 )
-from shared_names import opens_fence  # noqa: E402
 
 
 def owner_names_family(payload, family, role=None, turn=None) -> bool:
@@ -1603,460 +1608,6 @@ def refuse_lane_start(tool: str, hits: list) -> None:
                continue_on_lift=not last)
 
 
-# BRIEF CLAIMS NEED A PROBE (rule brief-claim-has-probe, decision brief-claim-has-probe). A brief to a builder or a
-# test-author that says what main, origin/main or "today" passes, allows, accepts, refuses, rejects or blocks for an
-# input must carry the probe that showed it: a command line that holds the input, and a result line under it. The scan
-# reads the brief in one pass, line by line, and masks each line's quoted spans once (_claim_mask). An input is a
-# backtick span, a double-quoted string (backticks inside it too, so a quoted case text is one data span, not a claim)
-# or a single-quoted one that opens after a non-word character; an apostrophe or a lone quote opens nothing, and a lone
-# backtick reads to the line's end. A claim is a clause in the active form (a subject, then the verb) or the passive
-# form (`X` is refused on main), and the clause ends at ", so", ", and" or ", then". The subject is `main` or
-# `origin/main` with the verb next to it (so "the main session" is no subject), or today with it, they, guard, hook,
-# rule or check. A backticked `main` is still the word. The verb may be negated (doesn't refuse, never refuses) or be
-# "lets ... through". The verb may be a base or -ing form before "on main" or "today" ("`a` and `b` pass on main",
-# "listed `X` as passing on main"). A leading "On main," or "Today" before the inputs and the verb is a claim too, and
-# so is a subject with "today" later ("The guard refuses `x` today"). With no input after the verb, the clause takes
-# every input of its own only when nothing but today, now or punctuation follows the verb. A claim clause with no
-# input of its own that says it or them, or says both, all, each or these at its end, before "of them", "of these"
-# or "of those", or before a count word (all three, both cases, each one, both today), takes the inputs of its own
-# sentence if it has any, else those of the sentence, or the run of list lines, right before it; one that ends with ":"
-# takes the list lines after it, up to a "Controls ...:" heading. Fenced text is read too. A NUL in a brief is a space. A path after in, at, from, under, inside, within or via is a locator, not an input.
-# Cost: pure text work inside the one guard call. No process, no file.
-BRIEF_CLAIM_ROLES = ("builder", "test-author")
-_CLAIM_VERB = r"(?:passes|passed|allows|allowed|accepts|accepted|refuses|refused|rejects|rejected|blocks|blocked)"
-_CLAIM_BASE = r"(?:pass|allow|accept|refuse|reject|block)"
-_CLAIM_THROUGH = r"\b(?=[^.!?;]*\bthrough\b)"   # lets counts as a verb only with through after it
-_CLAIM_NOT = r"(?:(?:does|did|do)\s+not|(?:does|did|do)n['\u2019]t)\s+"
-_CLAIM_ADVERB = r"(?:(?:still|also|now|today|currently|already|even|always|never)\s+)?"
-_CLAIM_MAIN = r"(?<![\w/.-])(?:origin/main|main)(?![\w/-])(?!\.\w)"
-_CLAIM_ING = r"(?:passing|allowing|accepting|refusing|rejecting|blocking)"
-_CLAIM_ANY = r"(?:" + _CLAIM_VERB + r"|" + _CLAIM_BASE + r"|" + _CLAIM_ING + r")"
-_CLAIM_SUBJECT = r"(?:it|they|guard|hook|rule|check)"
-_CLAIM_ACTS = (_CLAIM_ADVERB + r"(?:" + _CLAIM_VERB + r"\b|lets" + _CLAIM_THROUGH
-               + r"|" + _CLAIM_NOT + _CLAIM_ADVERB + r"(?:" + _CLAIM_BASE + r"\b|let" + _CLAIM_THROUGH + r"))")
-_CLAIM_ACTIVE_LEAD = (r"(?:" + _CLAIM_MAIN + r"|(?<![\w/.-])today,?\s+(?:(?:the|this)\s+)?" + _CLAIM_SUBJECT + r")\s+"
-                      + _CLAIM_ACTS)
-BRIEF_CLAIM_ACTIVE_LEAD = re.compile(_CLAIM_ACTIVE_LEAD, re.IGNORECASE)
-BRIEF_CLAIM_ACTIVE = re.compile(
-    _CLAIM_ACTIVE_LEAD
-    # A subject first and "today" later in the sentence: "The guard refuses `x` today."
-    + r"|(?<![\w/.-])(?:(?:the|this)\s+)?" + _CLAIM_SUBJECT + r"\s+" + _CLAIM_ACTS + r"(?=[^.!?;]*\btoday\b)",
-    re.IGNORECASE)
-BRIEF_CLAIM_TODAY = re.compile(r"\btoday\b", re.IGNORECASE)
-BRIEF_CLAIM_PASSIVE = re.compile(
-    r"(?:\b(?:is|are|was|were|gets|get)\s+)?\b" + _CLAIM_ANY + r"\b\s+"
-    r"(?:(?:on|by)\s+(?:origin/main|main)(?![\w/-])|today\b)", re.IGNORECASE)
-# A leading "On main," or "Today" then the inputs, then the verb: "On main, `a` passes." The inputs are the masked
-# spans between the frame and the verb.
-BRIEF_CLAIM_FRAMED = re.compile(
-    r"(?<![\w/.-])(?:on\s+(?:origin/main|main)(?![\w/-])|today\b),?\s+"
-    r"(?:\x00\d+\x00(?:\s*,\s*(?:and\s+)?|\s+and\s+|\s+)?)+" + _CLAIM_ADVERB + r"(?:" + _CLAIM_NOT + r")?"
-    + _CLAIM_ADVERB + _CLAIM_ANY + r"\b", re.IGNORECASE)
-BRIEF_CLAIM_SPAN = re.compile(
-    r"(`+)(.+?)\1(?!`)|`+(.*)$|\"([^\"\n]+)\"|(?<!\w)'([^'`\n]+)'(?!\w)")
-BRIEF_CLAIM_MASK = re.compile(r"\x00(\d+)\x00")
-BRIEF_CLAIM_LOCATOR = re.compile(r"\b(?:in|at|from|under|inside|within|via)\s+$", re.IGNORECASE)
-BRIEF_CLAIM_BREAK = re.compile(r",\s+(?:so|and|then)\b", re.IGNORECASE)
-# it and them are referents anywhere in the clause. both, all, each and these only at the clause end, or before
-# "of them", "of these" or "of those": "main passes all tests" has no referent, "main passes all of them" has one.
-BRIEF_CLAIM_REFERENT = re.compile(
-    r"\b(?:it|them)\b|\b(?:both|all|each|these)\b(?=[\s.!?:;,)]*$|\s+of\s+(?:them|these|those)\b)", re.IGNORECASE)
-# A count word that names the inputs before it: "all three", "both cases", "these two", "each one", "both today".
-_CLAIM_COUNT_WORD = r"(?:one|ones|two|three|four|five|six|seven|eight|nine|ten|\d+|cases?|inputs?)"
-BRIEF_CLAIM_COUNT = re.compile(
-    r"\b(?:both|all|each|these)\s+(?:" + _CLAIM_COUNT_WORD + r"\b(?:\s+(?:today|now)\b)?|(?:today|now)\b)[\s.!?:;,)]*$",
-    re.IGNORECASE)
-# What may follow a verb for the active form to take every input of its clause: today, now and punctuation only.
-BRIEF_CLAIM_BARE = re.compile(r"(?:\s|[.,:;!?)\"']|\b(?:today|now)\b)*", re.IGNORECASE)
-# A heading that closes a claimed list: "Controls that must still pass:", bare, bulleted or numbered.
-BRIEF_CLAIM_HEADING = re.compile(r"(?:(?:[-*+]|\d+[.)])\s+)?controls?\b[^:]*:\s*$", re.IGNORECASE)
-BRIEF_CLAIM_LIST = re.compile(r"(?:[-*+]|\d+[.)])\s")
-BRIEF_CLAIM_COMMAND = re.compile(
-    r"(?:(?:cd\s[^&|;\n]*&&|echo\s[^|\n]*\||[A-Za-z_]\w*=\S*|time)\s+)*"
-    r"(?:\S*/)?(?:python3?|git|verdict|bash|sh|node|npm|npx|pytest|gh|grep|rg|jq)(?=\s|$)")
-BRIEF_CLAIM_INLINE = re.compile(r"`([^`]+)`(.*)$")
-BRIEF_CLAIM_REASON = (
-    "The brief says what main, origin/main or today does with an input, and carries no probe for it. Add the probe, "
-    "or drop the claim. The probe is the command you ran, on a line of its own, that holds the input in quotes (in a "
-    "fence, in backticks, or after `$ `): for example `python3 ...`, `git show origin/main:<path>` piped into it, or "
-    "`verdict ...`; and its result line right under it. Each input with no probe: %s. "
-    "(decision brief-claim-has-probe, a brief's claim about main carries the probe that showed it)"
-)
-
-
-def _claim_mask(text: str):
-    """The line with each input masked as \\x00n\\x00, and the inputs in the order met. A backticked main stays the
-    word, so it can be a subject."""
-    spans = []
-    text = text.replace("\x00", " ")   # a NUL in a brief would read as a marker of its own
-
-    def mask(hit):
-        body = next((g for g in hit.groups()[1:] if g is not None), "").strip()
-        if hit.group(1) and body.lower() in ("main", "origin/main"):
-            return body
-        spans.append(body)
-        return "\x00%d\x00" % (len(spans) - 1)
-
-    return BRIEF_CLAIM_SPAN.sub(mask, text), spans
-
-
-def _claim_refers(text: str) -> bool:
-    """True when the clause text says it, them, or a count of inputs (both, all three, each one, these two today)."""
-    return bool(BRIEF_CLAIM_REFERENT.search(text) or BRIEF_CLAIM_COUNT.search(text))
-
-
-def _claim_active(sentence: str):
-    """The leftmost active-form match in one masked sentence, or None. The subject-first form needs "today" later in
-    its sentence, so it is searched only up to the last "today": its lookahead then ends there and the scan stays
-    linear in the sentence."""
-    clause = BRIEF_CLAIM_ACTIVE_LEAD.search(sentence)
-    late = None
-    for late in BRIEF_CLAIM_TODAY.finditer(sentence):
-        pass
-    if late is not None:
-        subject = BRIEF_CLAIM_ACTIVE.search(sentence, 0, late.end())
-        if subject is not None and (clause is None or subject.start() < clause.start()):
-            return subject
-    return clause
-
-
-def _claim_clause(sentence: str, marks: list):
-    """The claim in one masked sentence, or None. A claim is (claimed, refer): the inputs its clause names, and, when
-    it names none, "after" for a clause that ends with ":", "before" for one that says both, all, them, it, each or
-    these, else None. The active form names the inputs after its verb, the passive form those before it; either falls
-    back to every input in its clause. marks are the sentence's (offset, input) pairs."""
-    clause = _claim_active(sentence)
-    passive = clause is None
-    framed = False
-    if passive:
-        clause = BRIEF_CLAIM_PASSIVE.search(sentence)
-        if clause is None:
-            clause = BRIEF_CLAIM_FRAMED.search(sentence)
-            framed = True
-            if clause is None:
-                return None
-    lo = max((b.end() for b in BRIEF_CLAIM_BREAK.finditer(sentence, 0, clause.start())), default=0)
-    stop = BRIEF_CLAIM_BREAK.search(sentence, clause.end())
-    hi = stop.start() if stop else len(sentence)
-    first, last = (clause.start(), clause.end()) if framed else (lo, clause.start()) if passive else (clause.end(), hi)
-    claimed = [item for at, item in marks if first <= at < last]
-    if not claimed and (passive or BRIEF_CLAIM_BARE.fullmatch(sentence, clause.end(), hi)):
-        claimed = [item for at, item in marks if lo <= at < hi]
-    refers = _claim_refers(sentence[first:last])
-    if not claimed and not passive and refers:   # "Edit `x`, because main refuses it."
-        claimed = [item for at, item in marks if lo <= at < hi]
-    if claimed:
-        return claimed, None
-    if sentence[lo:hi].rstrip().endswith(":"):
-        return [], "after"
-    return [], "before" if refers else None
-
-
-def _claim_line(text: str) -> list:
-    """One line's sentences, in order, each as (inputs, claim): the sentence's inputs with locators left out, and its
-    claim from _claim_clause, or None."""
-    plain, spans = _claim_mask(text)
-    sentences = []
-    for sentence in re.split(r"(?<=[.!?;])\s+", plain):
-        marks = []
-        for m in BRIEF_CLAIM_MASK.finditer(sentence):
-            item = spans[int(m.group(1))]
-            locator = (bool(BRIEF_CLAIM_LOCATOR.search(sentence[:m.start()])) and len(item.split()) == 1
-                       and ("/" in item or "." in item))
-            if item and not locator:
-                marks.append((m.start(), item))
-        sentences.append(([item for _, item in marks], _claim_clause(sentence, marks)))
-    return sentences
-
-
-def _claim_rows(brief: str) -> list:
-    """The rows of a brief, in line order, for brief_claim_gaps: ("claim", [inputs]), ("cmd", text, result or None),
-    ("out", text) and ("fence", None). A result is only the row right after its command, so a fence marker or a claim
-    ends it. A fence marker with no partner is a plain line. A line that holds a claim is a claim row first, so it is
-    never its own probe. A claim that refers back takes the inputs of the sentence before it, or of the whole run of
-    list lines before it; a claim that ends with ":" takes the inputs of the list lines after it."""
-    lines = brief.split("\n")
-    marks = [i for i, line in enumerate(lines) if line.strip().startswith("```")]
-    if len(marks) % 2:
-        marks.pop()
-    marks = set(marks)
-    rows, fenced = [], False
-    before, block, waiting = [], [], None   # the inputs a referent takes; the list run; the claim that takes a list
-    for i, line in enumerate(lines):
-        if i in marks:
-            fenced = not fenced
-            rows.append(("fence", None))
-            continue
-        text = line.strip()
-        if not text:
-            continue
-        command = text if fenced else text[2:] if text[:2] in ("$ ", "> ") else None
-        if command is not None and BRIEF_CLAIM_COMMAND.match(command.lstrip("$> ")):
-            rows.append(("cmd", command, None))
-            before, block, waiting = [], [], None
-            continue
-        listed = bool(BRIEF_CLAIM_LIST.match(text))
-        sentences = _claim_line(text)
-        own = [item for inputs, _ in sentences for item in inputs]
-        if waiting is not None and not own and BRIEF_CLAIM_HEADING.match(text):
-            waiting = None
-        elif listed and waiting is not None:
-            waiting.extend(own)
-        else:
-            waiting = None
-        claimed, takes_list = [], False
-        for inputs, claim in sentences:
-            if claim:
-                items, refer = claim
-                claimed.extend(before if refer == "before" else items)
-                takes_list = takes_list or refer == "after"
-            before = inputs
-        block = (block + own) if listed else []
-        if listed:
-            before = block
-        if claimed or takes_list:
-            rows.append(("claim", claimed))
-            if takes_list:
-                waiting = claimed
-            continue
-        inline = BRIEF_CLAIM_INLINE.match(text) if text.startswith("`") and not fenced else None
-        if inline and BRIEF_CLAIM_COMMAND.match(inline.group(1).lstrip("$> ")):
-            rows.append(("cmd", inline.group(1), inline.group(2).strip(" -:=>–—→") or None))
-        else:
-            rows.append(("out", text))
-    return rows
-
-
-def _claim_probed(key: str, texts: list) -> bool:
-    """True when a probe line holds the input as a whole argument: the same text between quotes, or the whole line.
-    A longer input that merely contains it, such as `git push --force` for `git push`, is another input."""
-    shown = re.compile(r"(?:^|['\"`])" + re.escape(key) + r"(?:$|['\"`])")
-    return any(shown.search(text) for text in texts)
-
-
-def brief_claim_gaps(brief) -> list:
-    """The inputs a brief claims something about for main or today, with no probe, in the order claimed. An input has a
-    probe when a command line holds it, or the result line right under that command does, and that result line is
-    there (_claim_probed). A brief that is not text claims nothing. Pure."""
-    if not isinstance(brief, str):
-        return []
-    rows = _claim_rows(brief)
-    probes = []
-    for i, row in enumerate(rows):
-        if row[0] != "cmd":
-            continue
-        result = row[2]
-        if result is None and i + 1 < len(rows) and rows[i + 1][0] == "out":
-            result = rows[i + 1][1]
-        if result is not None:
-            probes.append([" ".join(row[1].split()), " ".join(result.split())])
-    gaps = []
-    for row in rows:
-        for item in row[1] if row[0] == "claim" else ():
-            key = " ".join(item.split())
-            if item not in gaps and not any(_claim_probed(key, texts) for texts in probes):
-                gaps.append(item)
-    return gaps
-
-
-def brief_claim_hit(tool: str, tool_input) -> list:
-    """Every input an Agent or Task brief to a builder or a test-author claims about main with no probe, or []."""
-    if tool not in SPAWN_TOOLS or role_key(tool_input.get("subagent_type")) not in BRIEF_CLAIM_ROLES:
-        return []
-    return brief_claim_gaps(tool_input.get("prompt"))
-
-
-# A BRIEF MUST NOT ORDER A DISCARD (rule brief-destructive-git, rule shared-trees-no-destructive-git). A brief that tells a
-# builder to run a command the shell guard refuses starts a lane that hits the refusal, or one that works around it. The
-# scan reads only the command-shaped parts of a brief: a backtick span, a line inside a fence, and a line led by `$ `.
-# Each part is cut by the shell guard's own `split_segments` and judged by its own `shared_tree_match`, so this rule holds
-# no git verb list. A brief has no tree, so no subject is read and the match alone decides. Only a working-tree discard counts:
-# the branch and worktree deletes `shared_tree_match` also returns stay with the shell guard. Only a writing role is
-# judged: READ_ONLY in hooks/agent_brief.py is the one home of the read-only roles, and a plugin prefix
-# (my-plugin:reviewer) is dropped as the SubagentStart hook drops it. Passes: a segment whose own `git -C` target, else
-# the `cd` before it, is under ANY session's scratchpad (parent ruling 11:42 CST; the shell guard passes only the calling
-# session's own); a line with `Must deny:` or `Add a case:` before the part (case data for a test-author); a part with a
-# negator in its own clause, within 4 words before it, where "avoid" and "without" count only as the word directly
-# before it (a prohibition); and a part under a negating heading. A negating heading is a line that ends with ":" once
-# `*`, `_` and a leading bullet are stripped, and holds a negator with a run verb within 2 words after it ("Never run:",
-# "Do not run any of these:"). Its cover holds across blank lines, over a fence opened under it, and over bullets nested
-# under it; it ends at the next prose line that is no bullet, or at a bullet no deeper than a bullet heading. A Workflow
-# script is read through `_brief_spawns`, which counts each agent() call whatever its model. Cost: pure text work inside
-# the one guard call. No process, no file.
-try:
-    from agent_brief import READ_ONLY  # noqa: E402  the one home of the read-only roles, shared with the SubagentStart hook
-except Exception:  # fail closed (decision guard-hooks-fail-closed): with no read-only list, every role is judged
-    READ_ONLY = frozenset()
-BRIEF_DESTRUCTIVE_SPAN = re.compile(r"(`+)(.+?)\1(?!`)")
-BRIEF_DESTRUCTIVE_CASE_DATA = re.compile(r"must deny:|add a case:", re.IGNORECASE)  # glossary-ok: the marker text briefs carry
-BRIEF_DESTRUCTIVE_NEGATORS = ("never", "no", "don't", "do-not", "shouldn't", "mustn't", "can't", "cannot")
-BRIEF_DESTRUCTIVE_NEXT_TO = ("avoid", "without")   # a negator only as the word directly before the part
-BRIEF_DESTRUCTIVE_RUN_VERBS = ("run", "use", "call", "execute", "type")
-BRIEF_DESTRUCTIVE_NOT = re.compile(r"\b(?:do|must|should|can)\s+not\b", re.IGNORECASE)
-BRIEF_DESTRUCTIVE_LIST_COMMA = re.compile(r"\x00\s*,\s*(?:(?:and|or|nor)\s+)*(?=\x00|$)", re.IGNORECASE)
-BRIEF_DESTRUCTIVE_BULLET = re.compile(r"\s*(?:[-*+]|\d+[.)])\s")
-BRIEF_DESTRUCTIVE_SKIP = ("branch-delete", "worktree-remove", "worktree-prune")
-BRIEF_DESTRUCTIVE_REASON = (
-    "The brief orders a command that throws away work in a checkout other sessions share, and no step puts it back. "
-    "Drop the order from the brief, or move that work to a scratch repo under the session's scratchpad. "
-    "(rule shared-trees-no-destructive-git; decision guard-guards-mistakes-only, a guard stops Claude's mistakes)"
-)
-
-
-def _brief_words(text: str) -> list:
-    """The lower-case words of `text`, with emphasis marks gone and each two-word "do not" form read as one word."""
-    text = BRIEF_DESTRUCTIVE_NOT.sub("do-not", re.sub(r"[*_]", "", text.replace("’", "'")))
-    return [w.strip("\"'()[]:").lower() for w in text.split()]
-
-
-def _brief_heading(line: str) -> bool:
-    """True for a line that heads a prohibited list: it ends with ":" and a negator has a run verb within 2 words."""
-    bullet = BRIEF_DESTRUCTIVE_BULLET.match(line)
-    text = re.sub(r"[*_]", "", line[bullet.end():] if bullet else line).strip()
-    if not text.endswith(":"):
-        return False
-    words = _brief_words(text)
-    return any(word in BRIEF_DESTRUCTIVE_NEGATORS + BRIEF_DESTRUCTIVE_NEXT_TO
-               and any(verb in BRIEF_DESTRUCTIVE_RUN_VERBS for verb in words[at + 1:at + 3])
-               for at, word in enumerate(words))
-
-
-def _brief_commands(prompt: str):
-    """Yield (command text, line text before it, covered) for each command-shaped part of a brief: a backtick span, a
-    line in a fence, and a line led by `$ `. `covered` is true for a part under a negating heading's cover.
-    A lone backtick opens nothing, and a line led by a triple-backtick span closed on itself is no fence."""
-    fenced, covered, cover_indent = False, False, -1
-    for line in prompt.replace("\x00", " ").splitlines():
-        stripped = line.strip()
-        if opens_fence(stripped):
-            fenced = not fenced
-            continue
-        if fenced:
-            yield stripped, "", covered   # a fence keeps the cover it opened under
-            continue
-        if not stripped:
-            continue                      # a blank line keeps the cover
-        bullet = bool(BRIEF_DESTRUCTIVE_BULLET.match(line))
-        indent = len(line) - len(line.lstrip())
-        heading = _brief_heading(line)
-        if heading:
-            covered, cover_indent = True, (indent if bullet else -1)
-        elif not bullet or indent <= cover_indent:
-            covered = False
-        if stripped.startswith("$ "):
-            yield stripped[2:], "", False
-        for span in BRIEF_DESTRUCTIVE_SPAN.finditer(line):
-            yield span.group(2).strip(), line[:span.start()], covered and not heading
-
-
-def _brief_prohibits(before: str) -> bool:
-    """True when a negator sits in the same clause as the command, within 4 words before it; "avoid" and "without"
-    count only as the word directly before it."""
-    # an earlier span reads as one word, so "Never run `a` or `b`" keeps its negation for `b`
-    # a comma after a span, with only "or"/"and" before the next span, continues the list and drops the earlier spans
-    # from the negator's window; a comma before plain words ends the clause
-    # a span becomes a NUL, which no prose word holds, so "fix, `git reset`" is no list; a NUL already in the brief
-    # reads as a space first, so it cannot pose as a span
-    spans = BRIEF_DESTRUCTIVE_SPAN.sub("\x00", before.replace("\x00", " "))
-    listed = BRIEF_DESTRUCTIVE_LIST_COMMA.sub("", spans)
-    words = _brief_words(re.split(r"[;.,]", listed)[-1])
-    return any(word in BRIEF_DESTRUCTIVE_NEGATORS for word in words[-4:]) \
-        or bool(words) and words[-1] in BRIEF_DESTRUCTIVE_NEXT_TO
-
-
-def _brief_target(segment: str, moved):
-    """(this segment's own target, the `cd` target in force after it): its `git -C` path, else the `cd` before it."""
-    words = segment_tokens(segment) if segment.strip() else None
-    if not words:
-        return moved, moved
-    own = _segment_git_c_target(words)
-    moved = _segment_cd_target(words) or moved
-    return (moved if own is None else own), moved
-
-
-def _brief_spawns(tool: str, tool_input):
-    """Yield each spawn whose brief this rule reads, as (`subagent_type`, `prompt`). Unlike spawn_inputs, a Workflow
-    agent() call counts whatever its model (none, or held in a variable). An agentType the scan cannot read is the
-    default role, which writes, so its brief is judged. A prompt the scan cannot read yields nothing."""
-    if tool == WORKFLOW_TOOL and isinstance(tool_input.get("script"), str):
-        for prompt, bodies in script_agent_calls(tool_input["script"]):
-            keys, unseen = {}, set()
-            for k, u, _ in bodies:
-                keys.update(k)
-                unseen |= u
-            if prompt is not None:
-                yield {"subagent_type": None if "agentType" in unseen else keys.get("agentType"), "prompt": prompt}
-    else:
-        yield from spawn_inputs(tool, tool_input)
-
-
-def brief_destructive_hit(tool: str, tool_input) -> str:
-    """The first command an Agent, Task or Workflow brief orders that discards a working tree, or ""."""
-    read_only = {role.lower() for role in READ_ONLY}
-    for spawn in _brief_spawns(tool, tool_input):
-        prompt = spawn.get("prompt")
-        role = role_key(spawn.get("subagent_type")).rsplit(":", 1)[-1]   # plugin prefix: my-plugin:reviewer
-        if not isinstance(prompt, str) or role in read_only:
-            continue
-        for command, before, covered in _brief_commands(prompt):
-            if covered or BRIEF_DESTRUCTIVE_CASE_DATA.search(before) or _brief_prohibits(before):
-                continue
-            moved = None
-            for segment in split_segments(command):
-                target, moved = _brief_target(segment, moved)
-                match = shared_tree_match(segment) if segment.strip() else None
-                if match and match[1] not in BRIEF_DESTRUCTIVE_SKIP \
-                        and not (target is not None and in_any_session_scratchpad(shell_abs(target, None) or target)):
-                    return command
-    return ""
-
-
-def brief_claim_check(tool: str, tool_input):
-    """(reason, matched) when a builder's or test-author's brief claims what main or today does with an input and shows
-    no probe (rule brief-claim-has-probe), else None."""
-    claimed = brief_claim_hit(tool, tool_input)
-    if not claimed:
-        return None
-    named = ", ".join("`" + item[:120].replace("`", "'") + "`" for item in claimed)
-    return BRIEF_CLAIM_REASON % named, named
-
-
-def spawn_search_check(tool: str, tool_input, transcript):
-    """(reason, matched) when a spawn not on PRIOR_WORK_EXEMPT_ROLES names no prior work it searched (rule
-    spawn-searches-existing-builds; the lane-brief check is the fallback), else None."""
-    unsearched = None
-    for spawn in _brief_spawns(tool, tool_input):  # an Agent or Task call is one spawn; a Workflow agent() call is read as one
-        unsearched = prior_work_agent_hit(SPAWN_TOOLS[0], spawn, PRIOR_WORK_EXEMPT_ROLES, transcript)
-        if unsearched:
-            break
-    if not unsearched:  # two plain bindings, so the refusal audit reads both reasons (an `or` it cannot read)
-        unsearched = prior_work_lane_hit(tool, tool_input, transcript)
-    if not unsearched:
-        return None
-    return unsearched[1], unsearched[0]
-
-
-def brief_destructive_check(tool: str, tool_input):
-    """(reason, matched) when a brief of any writing role orders a discard of a working tree (rule
-    brief-destructive-git), else None."""
-    ordered = brief_destructive_hit(tool, tool_input)
-    if not ordered:
-        return None
-    return BRIEF_DESTRUCTIVE_REASON, ordered
-
-
-def spawn_brief_hits(tool_input, transcript, tool: str = "Agent") -> list:
-    """[(rule, reason, matched)] for each brief check an Agent or Task call breaks, in judge order, or []. The three
-    checks above are the one home, read by judge() (which refuses on the first hit, each at its own literal-id site)
-    and by the brief printer, so a printed brief is one the guard lets through. An override lifts each: the owner may
-    mean the brief as it stands."""
-    hits = []
-    for rule, found in (("brief-claim-has-probe", brief_claim_check(tool, tool_input)),
-                        ("spawn-searches-existing-builds", spawn_search_check(tool, tool_input, transcript)),
-                        ("brief-destructive-git", brief_destructive_check(tool, tool_input))):
-        if found:
-            hits.append((rule, found[0], found[1][:120]))
-    return hits
 EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")  # the words an effort cell or an `effort:` key can hold
 from shared_names import REPO_TAG  # noqa: E402  the one home of the repo tag, shared with skills/roadmap/build.py
 
