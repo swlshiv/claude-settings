@@ -4305,6 +4305,9 @@ GUARD_MODULE_FAMILIES = {
     # hooks/guard_brief.py holds the brief rules moved out of guard.py: the brief-claim probe scan, the prior-work search check
     # and the destructive-git scan of a brief. Its mutants meet the rule9 section, whose section file says FAMILY = "rule9".
     "hooks/guard_brief.py": ["rule9"],
+    # hooks/guard_throwaway.py holds the git-throwaway rules moved out of guard.py: the throwaway test and the agent-owned
+    # worktree read. Its mutants meet the write section (in_throwaway) and the misc section (agent_owned_worktree).
+    "hooks/guard_throwaway.py": ["write", "misc"],
     # hooks/guard_load_brake.py holds the load-brake family moved out of guard.py. Its mutants meet the load-brake section.
     "hooks/guard_load_brake.py": ["load-brake"],
     # hooks/guard_scratchpad_owner.py holds the scratchpad-owner family moved out of guard.py. Its mutants meet that family's sections.
