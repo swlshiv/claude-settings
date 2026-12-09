@@ -2272,11 +2272,12 @@ BOARD_FLAGS = {SESSION_BUCKETS[1]: "waiting for action", SESSION_BUCKETS[2]: "do
 WORKING_BUCKET = SESSION_BUCKETS[0]
 
 
-def lane_sessions(work, steps):
+def bound_lanes(work, steps):
     """([(row, step ids)], why): each live session row bound to a lane, sorted by id, or one `unknown (<why>)` reason.
     A lane is a session some record-branch step names in its `lane` field (stripped), not archived. The binding is the
     step `lane` field, never a session tag, so a standing session is never a lane unless a step names it. A row with a
-    missing or wrong-form status_bucket is skipped; when no bound row carries a bucket name the row reads unknown."""
+    missing or wrong-form status_bucket is returned for the caller to judge; when no bound row carries a bucket name
+    the reason is unknown."""
     why = live_why(work)
     if why:
         return [], why
@@ -2287,11 +2288,15 @@ def lane_sessions(work, steps):
         lane = d.get("lane")
         if isinstance(lane, str) and lane.strip():
             by_lane.setdefault(lane.strip(), []).append(k)
-    rows = [(row, by_lane[row["id"]]) for row in sorted(work.get("laneSessions") or [], key=lambda r: r["id"])
+    rows = [(row, by_lane[row["id"]]) for row in sorted(work.get("laneSessions") or [], key=lambda r: r["id"])  # glossary-ok: the key live_work returns
             if row["id"] in by_lane and row["session_status"] != ARCHIVED_SESSION]
     if rows and not any(row.get("status_bucket") in SESSION_BUCKETS for row, _ in rows):
         return [], "unknown (no lane session row carries a status_bucket enum name)"
-    return [(row, ids) for row, ids in rows if row.get("status_bucket") in SESSION_BUCKETS], None
+    return rows, None
+
+
+def no_bucket(row):
+    return "unknown (lane %s has no status_bucket enum name)" % row["id"]
 
 
 def lane_pr(work, step_ids):
@@ -2302,21 +2307,24 @@ def lane_pr(work, step_ids):
 
 
 def lane_board(work, steps, idle=()):
-    """Entries of the `lane board` row: each lane (lane_sessions) that needs an act, as
+    """Entries of the `lane board` row: each lane (bound_lanes) that needs an act, as
     `<session id> (<flag>; <step ids>; <PR #n or no PR>)`, sorted, or one `unknown (<why>)` entry, never an empty list
     when a read could not run. The flag comes from the status bucket: blocked reads `waiting for action`, completed and
     review ready read `done`, failed reads `failed`, and working reads `silent` once updated_at is more than
     LANE_SILENT_MINUTES old; a recent working lane is not listed. A working lane with no zoned updated_at, or one more
-    than FUTURE_MINUTES ahead, makes the whole row one unknown entry: a silent lane could hide behind the gap.
+    than FUTURE_MINUTES ahead, makes the whole row one unknown entry: a silent lane could hide behind the gap. So does
+    a lane with no status_bucket enum name.
     `idle` is the `lanes to archive` entries: a done lane that row already names (its id as a whole word) is left off,
     so the coordinator reads each lane's act once. The row reads `work` only, so it starts no process and reads no file."""
-    rows, why = lane_sessions(work, steps)
+    rows, why = bound_lanes(work, steps)
     if why:
         return [why]
     now = datetime.datetime.now(datetime.timezone.utc)
     out = []
     for row, ids in rows:
-        bucket = row["status_bucket"]
+        bucket = row.get("status_bucket")
+        if bucket not in SESSION_BUCKETS:
+            return [no_bucket(row)]
         flag = BOARD_FLAGS.get(bucket)
         if bucket == WORKING_BUCKET:
             at = zoned_time(row.get("updated_at"))
@@ -2332,15 +2340,15 @@ def lane_board(work, steps, idle=()):
 
 
 def lanes_to_nudge(work, steps):
-    """Entries of the `lanes to nudge` row (ruling R56): each working lane (lane_sessions) whose step is waited on and
+    """Entries of the `lanes to nudge` row (ruling R56): each working lane (bound_lanes) whose step is waited on and
     that has sent no report or message since the last R54 read, as `<session id> (<step ids>; <why waited on>; <PR>)`,
     sorted. A step is waited on when another open step's `blockedBy` names it, or when its `express` field is true (the
     express list of ruling R55 has no other machine home); a done or folded step is never waited on, and a lane's folded step is not its open step. The lane's updated_at at or
     before the live file's `lastReadAt` stands for no report or message since then (a proxy: any session activity moves
     updated_at, so a lane that works without messaging is not flagged). The coordinator sends each flagged lane one line;
-    nothing is broadcast. With a waited-on working lane, a missing `lastReadAt`, or an `updated_at` that is missing or more than FUTURE_MINUTES ahead (as in lane_board), makes the row one
+    nothing is broadcast. A waited-on lane with no status_bucket enum name makes the row one unknown entry. With a waited-on working lane, a missing `lastReadAt`, or an `updated_at` that is missing or more than FUTURE_MINUTES ahead (as in lane_board), makes the row one
     unknown entry, never an empty list. The row reads `work` only."""
-    rows, why = lane_sessions(work, steps)
+    rows, why = bound_lanes(work, steps)
     if why:
         return [why]
     blockers = {}
@@ -2354,12 +2362,14 @@ def lanes_to_nudge(work, steps):
     now = datetime.datetime.now(datetime.timezone.utc)
     out = []
     for row, ids in rows:
-        if row["status_bucket"] != WORKING_BUCKET:
-            continue
         open_ids = [k for k in ids if steps[k].get("status") not in ("done", "folded")]
         waited = sorted({"blocks %s" % w for k in open_ids for w in blockers.get(k, []) if w != k}
                         | {"express" for k in open_ids if steps[k].get("express") is True})
         if not waited:
+            continue
+        if row.get("status_bucket") not in SESSION_BUCKETS:
+            return [no_bucket(row)]
+        if row["status_bucket"] != WORKING_BUCKET:
             continue
         at = zoned_time(row.get("updated_at"))
         if last is None or at is None or (at - now).total_seconds() > FUTURE_MINUTES * 60:
