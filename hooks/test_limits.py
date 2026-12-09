@@ -322,6 +322,7 @@ MAIN_KINDS = {
     "ready-hook-cleanup": "outside-measured",
     "ready-mark-head-read": "outside-measured",
     "review-rounds": "owner-ruling",
+    "session-start-body-cut-chars": "owner-ruling",
     "stale-install-run-seconds": "owner-ruling",
     "transcript-cleanup-days": "outside-doc",
     "windows-cmdline-chars": "outside-doc",
@@ -608,12 +609,13 @@ class PlatformLimitTest(ReaderCase):
 
 # The mail bounds (hooks/mail.py) and the local_time hook timeout (settings.json) are read from these rows, with the expected values.
 OWNER_ROWS = {"local-time-hook-timeout": 600, "mail-fetch-seconds": 10, "mail-grep-seconds": 5, "mail-log-seconds": 5,
-              "mail-remote-seconds": 10}
+              "mail-remote-seconds": 10, "session-start-body-cut-chars": 400}
 # The owner's words that settled the local_time row, each of which the row's source must cite: the page save that settled
 # Q122 (20:12 CST Dec 7, 2026) and the earlier typed approval (13:56 CST Dec 7). Each quote is kept whole, typos included.
 OWNER_SOURCE_CITES = {
     "local-time-hook-timeout": ("20:12 CST Dec 7", "i think i told windows alrdy to raise it to 600s for now",
                                 "13:56 CST Dec 7", "approved raise it to 60"),
+    "session-start-body-cut-chars": ("15:22 CST Dec 8", "add it"),
 }
 
 
@@ -640,6 +642,23 @@ class OwnerRowsTest(ReaderCase):
                     self.assertIn(cite, source, "row '%s' source does not cite %r" % (row_id, cite))
         refused = self.refusal(main_rows)
         self.assertIsNone(refused, "rows() refuses hooks/limits.json: %s" % (refused,))
+
+
+class SessionStartCutTest(unittest.TestCase):
+    """hooks/session_start.sh does not read hooks/limits.json, so its cut literal and the row are pinned to each other."""
+
+    def test_the_shell_cut_literal_equals_its_row(self):
+        with open(MAIN_LIMITS_JSON, encoding="utf-8") as handle:
+            by_id = {row.get("id"): row for row in json.load(handle)["rows"]}
+        self.assertIn("session-start-body-cut-chars", by_id,
+                      "scope: hooks/limits.json has no session-start-body-cut-chars row, so the shell cut is not pinned to one")
+        with open(os.path.join(HERE, "session_start.sh"), encoding="utf-8") as handle:
+            lines = [line for line in handle.read().splitlines() if 'mr_body=$(printf' in line and "cut -c1-" in line]
+        self.assertEqual(len(lines), 1, "scope: expected one `mr_body=$(printf ... cut -c1-N)` line in hooks/session_start.sh, found %d" % len(lines))
+        literal = lines[0].split("cut -c1-")[1].split(")")[0]
+        self.assertEqual(literal, str(by_id["session-start-body-cut-chars"]["value"]),
+                         "hooks/session_start.sh cuts at %s, the row session-start-body-cut-chars holds %r"
+                         % (literal, by_id["session-start-body-cut-chars"]["value"]))
 
 
 class LiveFileTest(unittest.TestCase):
