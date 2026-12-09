@@ -1,0 +1,47 @@
+{
+  "added": "2026-12-09T16:04:30-06:00",
+  "context": "Goal: a page you open from any account or phone that wakes sessions when you save.\nProblem (cannot undo): a Cloudflare Worker means a deploy on your Cloudflare account and a GitHub App that only you can create.\nBased on (ruling): your 14:17 CST Dec 6 words that this is conceptually fine, needs plenty of planning, and the host will not matter for the concept.\nBased on (notes): the lane's plan says Pages shares an origin with your mailaudit site, Neon cannot wake a session, and Render means a process we run.\nDeparts from: main \u2014 the page is a Claude artifact \u2014 option a serves it from one Cloudflare Worker, option b from a host you name.\nWaiting on: any Worker code and the deploy; the off-artifacts lane acts next.",
+  "home": "step page-moves-off-artifacts",
+  "kind": "decision",
+  "n": 1079,
+  "options": [
+    {
+      "gain": "No GitHub token on your phone, and one home for the page.",
+      "how": "The lane builds toward one Worker; the deploy still needs your login.",
+      "id": "yes-worker",
+      "key": "a",
+      "label": "Yes, a Cloudflare Worker",
+      "lose": "One more runtime, and a deploy that the pull request checks do not cover."
+    },
+    {
+      "gain": "The host is your pick.",
+      "how": "You name it; the lane plans again.",
+      "id": "another-host",
+      "key": "b",
+      "label": "Another host, named in the note",
+      "lose": "Another round of planning before any build."
+    }
+  ],
+  "owner": "ac076a47-3c5d-4d70-90a5-af23e78b68c9",
+  "rank": 16,
+  "rankWhy": "A whole plan waits on the host, but host-free work goes on.",
+  "recommended": "a",
+  "ref": "step page-moves-off-artifacts (the page leaves Claude artifacts)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Page host",
+  "shown": [
+    {
+      "id": "yes-worker",
+      "key": "a",
+      "label": "Yes, a Cloudflare Worker"
+    },
+    {
+      "id": "another-host",
+      "key": "b",
+      "label": "Another host, named in the note"
+    }
+  ],
+  "status": "open",
+  "title": "Host the waiting page as a Cloudflare Worker?",
+  "why": "It was the lane's pick after it ruled the others out, and it keeps your phone free of GitHub tokens."
+}

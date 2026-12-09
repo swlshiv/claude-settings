@@ -1,0 +1,49 @@
+{
+  "added": "2026-12-09T16:04:30-06:00",
+  "context": "Goal: your answers go out.\nProblem (goal): a card with \"None of these\" and an empty note is not ready to send.\nBased on (read): skills/waiting-page/page.html:2763 on main sends the ready cards and leaves that one.\nDeparts from: skills/waiting-page/page.html:sendAll \u2014 option b holds the whole Send until every picked card has a note.\nWaiting on: the card build; the waiting page lane acts next.",
+  "group": "page-card-redesign",
+  "home": "step page-card-redesign",
+  "kind": "decision",
+  "n": 1083,
+  "options": [
+    {
+      "gain": "Nothing waits on one empty note.",
+      "how": "The unready card stays on the page.",
+      "id": "send-ready",
+      "key": "a",
+      "label": "Send the ready ones",
+      "lose": "You may miss the card that did not go."
+    },
+    {
+      "gain": "Nothing goes out half done.",
+      "how": "Nothing goes until every picked card is ready.",
+      "id": "hold-all",
+      "key": "b",
+      "label": "Hold the whole Send",
+      "lose": "One empty note blocks all your answers."
+    }
+  ],
+  "owner": "ac076a47-3c5d-4d70-90a5-af23e78b68c9",
+  "port": true,
+  "rank": 24,
+  "rankWhy": "Part of the card build.",
+  "recommended": "a",
+  "ref": "step page-card-redesign (new question cards on the waiting page)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Send with one unready",
+  "shown": [
+    {
+      "id": "send-ready",
+      "key": "a",
+      "label": "Send the ready ones"
+    },
+    {
+      "id": "hold-all",
+      "key": "b",
+      "label": "Hold the whole Send"
+    }
+  ],
+  "status": "open",
+  "title": "What should Send do when one card has \"None of these\" and no note?",
+  "why": "One empty note should not hold your other answers."
+}

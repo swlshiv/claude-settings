@@ -1,0 +1,61 @@
+{
+  "added": "2026-12-09T16:04:30-06:00",
+  "context": "Goal: you answer many questions quickly.\nProblem (goal): the mockup is at version 8 with your comment, header and spacing fixes, and the build needs your yes.\nBased on (notes): the waiting page lane says your three fixes are in the mockup; I have not looked at it.\nDeparts from: skills/waiting-page/page.html:buildCard \u2014 option a builds one sheet with comment threads, two-line headers and a card per question in place of the full cards, option b builds it after your further mockup changes.\nWaiting on: the card build; the waiting page lane acts next.",
+  "group": "page-card-redesign",
+  "home": "step page-card-redesign",
+  "kind": "decision",
+  "n": 1081,
+  "options": [
+    {
+      "gain": "The build starts now.",
+      "how": "The lane starts the build from version 8.",
+      "id": "build-as-is",
+      "key": "a",
+      "label": "Build it as it stands",
+      "links": [
+        {
+          "label": "Open the mockup",
+          "url": "https://claude.ai/artifact/42moRVnFd85u8YKg8c85qH"
+        }
+      ],
+      "lose": "Later changes are made to the built page."
+    },
+    {
+      "gain": "A mockup is cheaper to change than the page.",
+      "how": "You say what to change in the note box.",
+      "id": "change-first",
+      "key": "b",
+      "label": "More changes first",
+      "links": [
+        {
+          "label": "Open the mockup",
+          "url": "https://claude.ai/artifact/42moRVnFd85u8YKg8c85qH"
+        }
+      ],
+      "lose": "The build waits."
+    }
+  ],
+  "owner": "ac076a47-3c5d-4d70-90a5-af23e78b68c9",
+  "port": true,
+  "rank": 4,
+  "rankWhy": "A finished design waits on your yes before any build.",
+  "recommended": "a",
+  "ref": "step page-card-redesign (new question cards on the waiting page)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Build from mockup",
+  "shown": [
+    {
+      "id": "build-as-is",
+      "key": "a",
+      "label": "Build it as it stands"
+    },
+    {
+      "id": "change-first",
+      "key": "b",
+      "label": "More changes first"
+    }
+  ],
+  "status": "open",
+  "title": "Build the question cards from the current mockup?",
+  "why": "Your three fixes are in."
+}

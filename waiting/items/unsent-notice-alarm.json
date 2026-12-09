@@ -1,0 +1,47 @@
+{
+  "added": "2026-12-09T16:04:30-06:00",
+  "context": "Goal: your answers reach the lane that asked.\nProblem (goal): the page writer already lists each unsent answer when it wakes, so a second alarm exists only if you want it.\nBased on (notes): the waiting page lane says the wake check landed in its earlier pull request.\nDeparts from: main \u2014 only the writer's wake check lists unsent notices \u2014 option b also fails the roadmap build on one.\nWaiting on: nothing stopped; the waiting page lane acts next.",
+  "home": "step return-path-p3",
+  "kind": "decision",
+  "n": 1085,
+  "options": [
+    {
+      "gain": "No more steps for the writer.",
+      "how": "The wake check is the only catch.",
+      "id": "drop-alarm",
+      "key": "a",
+      "label": "Drop it",
+      "lose": "A skipped wake check goes unnoticed."
+    },
+    {
+      "gain": "A second catch.",
+      "how": "The roadmap build fails on an answer with no notice sent.",
+      "id": "build-alarm",
+      "key": "b",
+      "label": "Build it",
+      "lose": "The writer must feed answers and receipts into every build."
+    }
+  ],
+  "owner": "ac076a47-3c5d-4d70-90a5-af23e78b68c9",
+  "rank": 28,
+  "rankWhy": "Nothing waits on it; a first check already exists.",
+  "recommended": "a",
+  "ref": "step return-path-p3 (a build failure for an unsent answer notice)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Second send alarm",
+  "shown": [
+    {
+      "id": "drop-alarm",
+      "key": "a",
+      "label": "Drop it"
+    },
+    {
+      "id": "build-alarm",
+      "key": "b",
+      "label": "Build it"
+    }
+  ],
+  "status": "open",
+  "title": "Add a second alarm for an answer whose notice never went out?",
+  "why": "The first check covers the normal case, and the second one costs a step on every build."
+}

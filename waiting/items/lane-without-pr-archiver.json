@@ -1,0 +1,47 @@
+{
+  "added": "2026-12-09T16:04:30-06:00",
+  "context": "Goal: finished lanes get archived.\nProblem (goal): a lane you started yourself with no pull request has nobody named to archive it.\nBased on (notes): the coordinator role lane says the decision record names the coordinator for it and marks that as a reading, not ruled.\nDeparts from: main \u2014 the coordinator rule is only a reading \u2014 option a makes it your ruling, option b gives the job to you.\nWaiting on: nothing stopped; the coordinator role lane acts next.",
+  "home": "step lane-no-pr-archiver",
+  "kind": "decision",
+  "n": 1086,
+  "options": [
+    {
+      "gain": "Finished lanes get cleared without you.",
+      "how": "One archiver for every lane with no pull request.",
+      "id": "coordinator-archives",
+      "key": "a",
+      "label": "The coordinator archives it",
+      "lose": "A coordinator may archive a lane you still wanted open."
+    },
+    {
+      "gain": "No surprise closes.",
+      "how": "Nothing closes without you.",
+      "id": "you-archive",
+      "key": "b",
+      "label": "You archive it yourself",
+      "lose": "Finished lanes pile up until you clear them."
+    }
+  ],
+  "owner": "ac076a47-3c5d-4d70-90a5-af23e78b68c9",
+  "rank": 26,
+  "rankWhy": "Nothing waits on it; finished lanes only pile up.",
+  "recommended": "a",
+  "ref": "step lane-no-pr-archiver (name the archiver)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Archive a no-PR lane",
+  "shown": [
+    {
+      "id": "coordinator-archives",
+      "key": "a",
+      "label": "The coordinator archives it"
+    },
+    {
+      "id": "you-archive",
+      "key": "b",
+      "label": "You archive it yourself"
+    }
+  ],
+  "status": "open",
+  "title": "Who archives a finished lane that you started and that has no pull request?",
+  "why": "It is how the coordinator already reads the record."
+}

@@ -1,0 +1,62 @@
+{
+  "added": "2026-12-09T16:04:30-06:00",
+  "context": "Goal: you take the most important thing first.\nProblem (goal): you asked that the page learn what to put first, and who sets that order is not ruled.\nBased on (notes): your 19:22 CST Dec 6 ask, as the waiting page lane reports it.\nDeparts from: skills/waiting-page/page.html:sorted \u2014 option a sorts by a page rule, option b by the writer's rank alone, option c by the page rule plus your pin.\nWaiting on: the card build; the waiting page lane acts next.",
+  "group": "page-card-redesign",
+  "home": "step page-card-redesign",
+  "kind": "decision",
+  "n": 1084,
+  "options": [
+    {
+      "gain": "You can predict the order.",
+      "how": "Work-stopping first, most stopped, nearest deadline, then the writer's rank.",
+      "id": "page-rule",
+      "key": "a",
+      "label": "A page rule",
+      "lose": "A small urgent question cannot jump the line."
+    },
+    {
+      "gain": "Judgement can lift what a rule would bury.",
+      "how": "The order is the writer's judgement.",
+      "id": "writer-ranks",
+      "key": "b",
+      "label": "The writer ranks them all",
+      "lose": "New questions sit unplaced until the writer wakes."
+    },
+    {
+      "gain": "You can override the order.",
+      "how": "As a, and you can pin one to the top.",
+      "id": "rule-plus-pin",
+      "key": "c",
+      "label": "The page rule plus your pin",
+      "lose": "One more thing for the page to store."
+    }
+  ],
+  "owner": "ac076a47-3c5d-4d70-90a5-af23e78b68c9",
+  "port": true,
+  "rank": 25,
+  "rankWhy": "Part of the card build.",
+  "recommended": "a",
+  "ref": "step page-card-redesign (new question cards on the waiting page)",
+  "repo": "swlshiv/claude-settings",
+  "short": "List order",
+  "shown": [
+    {
+      "id": "page-rule",
+      "key": "a",
+      "label": "A page rule"
+    },
+    {
+      "id": "writer-ranks",
+      "key": "b",
+      "label": "The writer ranks them all"
+    },
+    {
+      "id": "rule-plus-pin",
+      "key": "c",
+      "label": "The page rule plus your pin"
+    }
+  ],
+  "status": "open",
+  "title": "In what order should the page list questions?",
+  "why": "It works without the writer being awake."
+}
