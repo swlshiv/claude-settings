@@ -74,7 +74,7 @@ def in_throwaway(segments, number: int, cwd: str, ends=()) -> bool:
 
 
 # agent-worktree-discard-is-noted: inside a worktree the harness made FOR an agent
-# (`<primary>/.claude/worktrees/<name>`, the same shape `agent_worktree_home` above reads), a
+# (`<primary>/.claude/worktrees/<name>`, the same shape `agent_worktree_home` in hooks/guard_checkout.py reads), a
 # discard is ALLOWED and logged as a note, not asked. MEASURED: 18 shared-tree asks in
 # ~/.claude/guard.log since 2026-09-16, and the owner reports the prompt is frequent in
 # agent-heavy repos and carries nothing to judge there, because the lane is the agent's own and
