@@ -2395,6 +2395,15 @@ class GuardModuleFamilyTests(unittest.TestCase):
         self.assertIn("rule9", families, "hooks/guard_brief.py needs a GUARD_MODULE_FAMILIES row that names the "
                                          "rule9 family, the family of its mutants")
 
+    def test_guard_throwaway_has_a_row_that_names_the_write_and_misc_families(self):
+        """The git-throwaway rules moved to hooks/guard_throwaway.py, so its mutants meet the write section and the misc
+        section from its own row."""
+        families = guard_table().get("hooks/guard_throwaway.py") or []
+        for family in ("write", "misc"):
+            with self.subTest(family=family):
+                self.assertIn(family, families, "hooks/guard_throwaway.py needs a GUARD_MODULE_FAMILIES row that names the "
+                                                "%s family, the family of one of its mutants" % family)
+
     def test_every_row_is_a_non_empty_list(self):
         table = guard_table()
         self.assertIn("hooks/guard_kill.py", table, "GUARD_MODULE_FAMILIES has no row for hooks/guard_kill.py")
