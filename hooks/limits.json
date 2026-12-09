@@ -65,7 +65,7 @@
       "value": 0.2,
       "unit": "fraction",
       "imposer": "Claude Code compaction",
-      "source": "hooks/cc_compaction_baseline.json facts.summary_fraction_default (Claude Code 2.1.316); hooks/precompact_handoff.py DEFAULT_SUMMARY_FRACTION; decision precompact-handoff item 1 (summary point 0.8 x E, only when remote flags turn it on)",
+      "source": "hooks/cc_compaction_baseline.json facts.summary_fraction_default (Claude Code 2.1.316); hooks/swlshiv_precompaction.py DEFAULT_SUMMARY_FRACTION; decision precompact-handoff item 1 (summary point 0.8 x E, only when remote flags turn it on)",
       "date": "2026-11-01",
       "source_kind": "outside-code",
       "note": "Date is the record's code read of Claude Code 2.1.316; this lane re-read the record and baseline on 2026-12-02. Remote flags can change it."

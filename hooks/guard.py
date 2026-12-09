@@ -32,7 +32,7 @@ set_override_veto and session_home_keep):
                        unread, or an agent rewrote it (the main session's own write sets nothing; main() sets the flag
                        through reread_check.agent_rewrite once judge() lets an agent's write through). The reason
                        names the handoff, the lines still unread, and says to Read it in pages. A payload with
-                       `agent_id` passes. An override lifts it. A failed import of reread_check, or of its sibling precompact_handoff, refuses as guard-crash at load.
+                       `agent_id` passes. An override lifts it. A failed import of reread_check, or of its sibling swlshiv_precompaction, refuses as guard-crash at load.
                        (precompact-handoff, item 9)
   compaction-audit     deny. Text: hooks/guard_handoff.py
   handoff-plan-unread  deny. Text: hooks/guard_handoff.py
@@ -1337,7 +1337,7 @@ while True:
         # reread_check never raises on its sibling, so the guard reads the gap: ph is None when the sibling is
         # missing, will not import, or lacks a name in PH_NAMES. A reread_check with no unread_handoff is as bad.
         if reread_check.ph is None:
-            raise ImportError("reread_check could not use precompact_handoff")
+            raise ImportError("reread_check could not use swlshiv_precompaction")
         if not callable(getattr(reread_check, "unread_handoff", None)):
             raise ImportError("reread_check has no unread_handoff")
         # The rest of what judge() and main() take from it: a stale copy that lacks one would raise mid-judge, and main()
@@ -1358,7 +1358,7 @@ while True:
                 _forgot_bytecode = True
                 _forget_bytecode()
             time.sleep(_LOAD_STEP_SECONDS)
-            for _name in ("git_reads", "guard_core", "reread_check", "precompact_handoff", "proc_env") + _FAMILY_MODULES:
+            for _name in ("git_reads", "guard_core", "reread_check", "swlshiv_precompaction", "proc_env") + _FAMILY_MODULES:
                 sys.modules.pop(_name, None)
             importlib.invalidate_caches()
             _loading = "guard_core"

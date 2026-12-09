@@ -182,7 +182,7 @@ HANDOFF_SECTIONS_REASON = (
 
 def session_handoff_path(target, cwd, shell=False):
     """The absolute path of `target` when it is a session handoff (`<config dir>/handoffs/<session id>.md`, the path
-    precompact_handoff.handoff_path builds; `<id>.inbox.md` and any other file there are not), else ''. A path a shell
+    swlshiv_precompaction.handoff_path builds; `<id>.inbox.md` and any other file there are not), else ''. A path a shell
     command names (`shell`) has its quotes dropped and its `$VAR` expanded too. A folder named `handoffs` in any letter
     case is also compared as a file, so a spelling the volume reads as the same folder counts (`HANDOFFS` on a
     case-insensitive one). A path compare and, for that name only, three stats: it reads no file."""
@@ -241,7 +241,7 @@ def handoff_target_path(target, cwd):
 
 def handoff_sections_hit(tool, tool_input, target, cwd, result=False):
     """The required handoff sections a write to a session handoff would drop, as one text, else "". The
-    list is the prompt's marker, read by precompact_handoff.missing_sections, which fails open: an unread
+    list is the prompt's marker, read by swlshiv_precompaction.missing_sections, which fails open: an unread
     prompt or marker gives none. A Write is refused for any name its text lacks. An Edit or MultiEdit is
     refused only for a name the result lacks and the file holds now: it drops nothing from a handoff that
     already lacked the name. The prompt is read once per call, and both texts are judged against that read.
@@ -253,7 +253,7 @@ def handoff_sections_hit(tool, tool_input, target, cwd, result=False):
                               and (result[0] is None or isinstance(result[0], str))):
         return ""
     try:
-        from precompact_handoff import missing_sections, required_sections
+        from swlshiv_precompaction import missing_sections, required_sections
         names = required_sections()
     except Exception:
         return ""
@@ -276,15 +276,15 @@ HANDOFF_STAMP_REASON = (
 def handoff_stamp_hit(tool, tool_input, target, cwd, transcript, result):
     """(remedy lines, ids) for the premises that a write to a session handoff restamps with no evidence in the
     session's transcript, else None. A premise's before kind judges it, a stamp spelled other than `Checked <value>`
-    counts, and only a read-type call that did not fail backs a token (precompact_handoff.backed_premises).
+    counts, and only a read-type call that did not fail backs a token (swlshiv_precompaction.backed_premises).
     `result` is handoff_sections_result's (before, after), None for no handoff. A Write has no before, so the handoff on disk is its before (a missing file holds none). Premise parsing and the
-    transcript scan are precompact_handoff's. The transcript is read once, and only when a stamp changed. Fails open:
+    transcript scan are swlshiv_precompaction's. The transcript is read once, and only when a stamp changed. Fails open:
     no transcript_path, an unreadable transcript, handoff or prompt, a prompt with no premises name, a failed import."""
     if result is None or not isinstance(transcript, str) or not transcript:
         return None
     try:
-        import precompact_handoff
-        name = precompact_handoff.premises_section()
+        import swlshiv_precompaction
+        name = swlshiv_precompaction.premises_section()
         if not name:
             return None
         before, after = result
@@ -295,8 +295,8 @@ def handoff_stamp_hit(tool, tool_input, target, cwd, transcript, result):
                     before = handle.read()
             except FileNotFoundError:
                 before = ""
-        need = precompact_handoff.stamp_changes(before, after, name)
-        backed = precompact_handoff.backed_premises(transcript, need, path) if need else None
+        need = swlshiv_precompaction.stamp_changes(before, after, name)
+        backed = swlshiv_precompaction.backed_premises(transcript, need, path) if need else None
     except Exception:
         return None
     if backed is None:

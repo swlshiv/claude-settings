@@ -5,7 +5,7 @@
 A fixed number may stop, refuse, fail, cut, alter or affect a run only when an outsider imposes it or the
 owner picked it. Each such number is one row in `hooks/limits.json`, the one home. Step one lists the
 numbers there, with a reader, `hooks/limits.py`. Only the catalog generator reads the home today. Step two
-moves each reader to the home and deletes the copies. Copies stand until then. `hooks/precompact_handoff.py`
+moves each reader to the home and deletes the copies. Copies stand until then. `hooks/swlshiv_precompaction.py`
 holds 0.2 (`DEFAULT_SUMMARY_FRACTION`). `hooks/ci_wait_cap.json` holds 3600 (`cache_lifetime_seconds`).
 `hooks/cc_compaction_baseline.json` holds 0.2, 13000 and 20000. A number that no outsider imposes and the
 owner did not pick does not stop a run.

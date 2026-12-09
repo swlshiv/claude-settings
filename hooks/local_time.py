@@ -191,7 +191,7 @@ def override_line(result):
 
 def inbox_paths(session_id):
     """(inbox, turn state) for a session, or None when the id cannot be a file name. The one home
-    of these paths: feedback_guard.py calls it. precompact_handoff owns the handoffs folder."""
+    of these paths: feedback_guard.py calls it. swlshiv_precompaction owns the handoffs folder."""
     base = _session_base(session_id)
     return None if base is None else (base + ".inbox.md", base + ".inbox.turns")
 
@@ -199,8 +199,8 @@ def inbox_paths(session_id):
 def _session_base(session_id):
     if not re.fullmatch(r"[\w.-]+", session_id or "") or session_id.startswith("."):
         return None
-    import precompact_handoff
-    return os.path.join(os.path.dirname(precompact_handoff.handoff_path(session_id)), session_id)
+    import swlshiv_precompaction
+    return os.path.join(os.path.dirname(swlshiv_precompaction.handoff_path(session_id)), session_id)
 
 
 def report_marker_path(session_id):

@@ -192,7 +192,7 @@ import local_time  # noqa: E402  the one home of the inbox paths
 import report_guard  # noqa: E402  the one home of the Stop output and its correction line
 import override  # noqa: E402  the one home of the roadmap record ref and folder
 import ruling_home  # noqa: E402  the one home of "a branch's tree holds this file"
-import precompact_handoff  # noqa: E402  the one home of the handoff path
+import swlshiv_precompaction  # noqa: E402  the one home of the handoff path
 import reread_check  # noqa: E402  the one home of the compaction-audit hold's reading (audit_held)
 from shared_names import MACHINE_TAGS, PRE_MOVE_SETTINGS_REPOS, SETTINGS_REPO, TEMPLATE_DIR  # noqa: E402  the one home of the machine notice tags, the repo, and the template dir
 from guard_core import SHELL_TOOLS  # noqa: E402  the one home of the shell tool names (Bash, PowerShell)
@@ -1962,7 +1962,7 @@ def inbox_stop(hook):
             reasons = found = ["the inbox file %s cannot be read" % os.path.basename(inbox)]
         else:
             try:
-                with open(precompact_handoff.handoff_path(hook["session_id"]), encoding="utf-8",
+                with open(swlshiv_precompaction.handoff_path(hook["session_id"]), encoding="utf-8",
                           errors="replace") as f:
                     handoff = f.read()
             except OSError:
