@@ -83,8 +83,8 @@ jobs:
         with:
           python-version: "3.15"
 
-      # The head of this pull request's newest earlier green draft run, for the selector below: a change since it that maps to no test
-      # selects none. The reader is the BASE branch's copy of green-head.sh, never the pull request's, because this step holds the token and
+      # The head of this pull request's newest earlier green draft run, for the selector below: a change since it only to .md files
+      # that map to no test selects none. The reader is the BASE branch's copy of green-head.sh, never the pull request's, because this step holds the token and
       # the PR's own copy could print any sha. A base copy without the draft parameters reads checks.yml, where a draft run skips its jobs,
       # so it prints an empty line, or the sha of a green run the PR had while ready, which the selector then takes as the green head.
       # An empty line keeps the whole-diff pick, and so does every failed read.
@@ -120,7 +120,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           # Through env, never in the script text: a branch name is the PR author's text.
           HEAD_REF: ${{ github.head_ref }}
-          # The selector skips a change since GREEN_HEAD that maps to no test (touched-tests.py green_head_skip); PR_HEAD ends that change.
+          # The selector skips an .md-only change since GREEN_HEAD that maps to no test (touched-tests.py green_head_skip); PR_HEAD ends it.
           GREEN_HEAD: ${{ steps.green.outputs.green_head }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |

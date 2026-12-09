@@ -3,7 +3,7 @@
 
 Input (env): BASE_SHA, the PR's base commit. The checkout is at HEAD.
 Optional (env): GREEN_HEAD, the head of the PR's newest earlier green draft run (green-head.sh), and PR_HEAD, the PR's own head. When the
-change GREEN_HEAD..PR_HEAD only modifies or deletes files that select no test (green_head_skip), the run selects none: any=false,
+change GREEN_HEAD..PR_HEAD only modifies or deletes .md files that select no test (green_head_skip), the run selects none: any=false,
 an empty matrix. Any doubt keeps the whole-diff pick below.
 Output: lines written to $GITHUB_OUTPUT (stdout when unset):
   files, any                    every test the Windows or macOS job runs (their union; the Linux leg's tests are in matrix and commands_linux only), and whether it is non-empty
