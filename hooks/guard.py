@@ -738,7 +738,6 @@ while True:
             records_page_hit, repo_proof_hit, role_proof_hit, lane_ready_hit, lane_mcp_ready_hit,
             settings_roots,  # noqa: F401  re-export: tests patch guard.settings_roots
             record_reason, TRUST_REASON, archive_hit, brief_hit, brief_roster_hit, header_time_hit, step_dup_hit, step_pr_hit, target_roster_hit, trust_card_hit, written_time_hit,
-            BRIEF_ID_REASON, BRIEF_TOPIC_REASON, STEP_DUP_REASON,
             undrafted_pr_create, uses_merge_tool, ready_page_hit, ready_mark_hit, ready_push_hit, create_pr_link_hit,
         )
         _loading = "guard_run_cancel"
@@ -1224,13 +1223,8 @@ while True:
             AGENT_NO_MCP_REASON,
             mcp_allow_entries,
             mcp_allow_covers,
-            LANE_EFFORT_REASON,
-            LANE_REPO_TAG_REASON,
-            LANE_START_SETTINGS_REASON,
-            LANE_TITLE_REASON,
             FULL_REPO_TAG,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             MODEL_FLOOR_REASON,
-            LANE_MODEL_FLOOR_REASON,
             AGENT_CALL,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             SCRIPT_PAIR,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             script_opts,  # noqa: F401  re-export: guard.<name> and its cites keep binding
@@ -1241,16 +1235,9 @@ while True:
             SCRIPT_ESCAPE,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             SCRIPT_ESCAPES,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             script_group_end,  # noqa: F401  re-export: guard.<name> and its cites keep binding
-            FLOOR_WORD,
-            below_the_floor,
             floor_spawn,  # noqa: F401  re-export: guard.<name> and its cites keep binding
-            floor_hit,
             floor_call,
             held_model,
-            lane_effort_hit,
-            lane_repo_tag_hit,
-            lane_start_settings_hit,
-            lane_title_hit,
         )
         _loading = "guard_load_brake"
         import guard_load_brake  # noqa: F401  its names come in by the from-import below
@@ -1305,7 +1292,6 @@ while True:
             role_key,
             BRIEF_LITERAL_REMEDY,
             role_model_check,
-            hold_covers_role,
             model_spawn_reason,
             WORKFLOW_TOOL,
             lift_passed_hit,
@@ -1421,9 +1407,6 @@ def __getattr__(name):
 from shared_names import (  # noqa: E402  the one home; lint/check_agent_models.py reads REMOTE_SERVER and LANE_EFFORT from here
     CREATE_SESSION_TOOL, LANE_EFFORT, REMOTE_OUTWARD_TOOLS, REMOTE_SERVER, is_lane_create_session, lane_tags,  # noqa: F401  REMOTE_SERVER and LANE_EFFORT re-exported: lint/check_agent_models.py reads guard.REMOTE_SERVER and guard.LANE_EFFORT
 )
-
-
-from shared_names import REPO_TAG  # noqa: E402  the one home of the repo tag, shared with skills/roadmap/build.py
 
 
 def _question_form_module():
