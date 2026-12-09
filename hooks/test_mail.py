@@ -1140,7 +1140,7 @@ class TurnBound(MailCase):
         store.seed("cloud/sess-b", "0a1b2c3d4e71", "request", "cloud/sess-a", "Body marker: bound\n")
         return self.machine("b", store, session="sess-b")
 
-    def test_moved_turn_git_bounds_sum_to_thirty_seconds(self):
+    def test_moved_turn_git_bounds_sum_to_their_rows(self):
         receiver = self.seeded_receiver()
         with Starts() as moved:
             lines = turn(receiver)
@@ -1222,7 +1222,7 @@ class TurnBound(MailCase):
                          % (SLOW_REMOTE, code, remote, err))
         self.assertIn("taken 0a1b2c3d4e71", out, "take on a %d s remote did not print taken: %r" % (SLOW_REMOTE, out))
 
-    def test_turn_start_remote_read_keeps_the_ten_second_bound(self):
+    def test_turn_start_remote_read_keeps_the_remote_row_bound(self):
         receiver = self.seeded_receiver()
         with Starts() as turning:
             lines = turn(receiver)
@@ -1234,7 +1234,7 @@ class TurnBound(MailCase):
         self.assertEqual(remote, [want] * len(remote), "turn start's ls-remote got timeouts %r, not the %s s %s row"
                          % (remote, want, REMOTE_ROW))
 
-    def test_turn_start_fetch_keeps_the_ten_second_bound(self):
+    def test_turn_start_fetch_keeps_the_fetch_row_bound(self):
         receiver = self.seeded_receiver()
         with Starts() as turning:
             lines = turn(receiver)
@@ -1304,7 +1304,7 @@ class TurnBound(MailCase):
         self.assertEqual(calls, [("grep", MAIL_MODULE.TRANSFER_BOUND), ("log", MAIL_MODULE.REMOTE_BOUND)],
                          "control: the named bounds did not reach git as grep then log: %r" % calls)
 
-    def test_turn_start_grep_and_log_keep_the_five_second_bounds(self):
+    def test_turn_start_grep_and_log_keep_their_row_bounds(self):
         receiver = self.seeded_receiver()
         with Starts() as turning:
             lines = turn(receiver)
@@ -1320,15 +1320,6 @@ class TurnBound(MailCase):
         with self.subTest(git="log"):
             self.assertEqual(log, [want_log] * len(log), "turn start's git log got timeouts %r, not the %s s %s row"
                              % (log, want_log, LOG_ROW))
-
-    def test_mail_bounds_are_the_values_of_their_rows(self):
-        # Each module constant equals its row's value. The row is read first, so a missing row fails by name.
-        for name, row in (("REMOTE_BOUND", REMOTE_ROW), ("FETCH_BOUND", FETCH_ROW),
-                          ("GREP_BOUND", GREP_ROW), ("LOG_BOUND", LOG_ROW)):
-            with self.subTest(constant=name):
-                want = self.bound_row(row)
-                self.assertEqual(getattr(MAIL_MODULE, name), want, "hooks/mail.py %s is %r, not the %s row's %r s"
-                                 % (name, getattr(MAIL_MODULE, name), row, want))
 
     def test_mail_bounds_are_read_through_limit_not_copied(self):
         # Distinct values, so a literal that happens to equal its row cannot pass. The module loads under a stub `limits`

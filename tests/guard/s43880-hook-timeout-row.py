@@ -12,10 +12,10 @@
 #
 # Ruling 86e (owner, 01:38 CST Dec 4, 2026, "86e approved and we follow up later"): every judge hook goes to the app's 600 s.
 # The judge scope is every settings.json command hook whose (script, event) has a row in the model table, read through
-# lint/hook_catalog.py model_table, so the allow list is that constant and never a copy. local_time on UserPromptSubmit is
-# one of those judge hooks, so it takes the command-hook-timeout row too. Q122 (the typed-prompt hook's timeout) is settled
-# for now at that value by the owner's page save, 20:12 CST Dec 7, 2026 ("i think i told windows alrdy to raise it to 600s
-# for now"). The hook's own row, local-time-hook-timeout, must hold the same value, so the two rows cannot drift apart.
+# lint/hook_catalog.py model_table, so the allow list is that constant and never a copy. The local_time hook on
+# UserPromptSubmit is one of those judge hooks, but it is pinned to its own row, local-time-hook-timeout, and to no other.
+# Its timeout is the owner's typed-prompt choice (Q122, settled for now at 600 s by the page save of 20:12 CST Dec 7, 2026),
+# so the owner may set it apart from the shared row without this case refusing a row-valid value.
 #
 # SCOPE FIRST. The case counts the PreToolUse guard hooks before it reads the row, so a settings.json with no guard entry
 # fails on that named cause. It also counts the judge hooks, so an empty model-table scope fails on its own named cause.
@@ -27,7 +27,7 @@ FAMILY = "hook-timeout"
 TIMEOUT_ROW = "command-hook-timeout"
 TIMEOUT_GUARD_SCRIPT = '/hooks/guard.py"'  # the guard's script as a hook command names it, its closing quote included
 
-# The typed-prompt hook of local_time: its settings.json entry (script, event), and its own row, which must hold the same value.
+# The typed-prompt hook of local_time: its settings.json entry (script, event), and its own row.
 LOCAL_TIME_HOOK = ("hooks/local_time.py", "UserPromptSubmit")
 LOCAL_TIME_ROW = "local-time-hook-timeout"
 
@@ -81,9 +81,10 @@ def local_time_timeouts():
 
 
 def timeout_row_case():
-    """The PreToolUse guard.py hook's timeout, and each judge hook's timeout, equal the command-hook-timeout row. The guard
-    is one hook (ruling 58b); the judge hooks are every command hook the model table names (ruling 86e). The local_time
-    hook on UserPromptSubmit is one of the judge hooks, and its own row, local-time-hook-timeout, holds the same value."""
+    """The PreToolUse guard.py hook's timeout, and each judge hook's timeout other than local_time's, equal the
+    command-hook-timeout row. The guard is one hook (ruling 58b); the judge hooks are every command hook the model table
+    names (ruling 86e). The local_time hook on UserPromptSubmit is one of the judge hooks, but its timeout is pinned to its
+    own row, local-time-hook-timeout, and to no other."""
     import limits  # the one reader of hooks/limits.json (hooks/limits.py)
     timeouts = timeout_guard_hooks()
     if len(timeouts) != 1:
@@ -98,7 +99,8 @@ def timeout_row_case():
     if timeouts[0] != want:
         return False, ("the PreToolUse guard.py hook's timeout is %r in settings.json, not the %s row's %r (ruling 58b)"
                        % (timeouts[0], TIMEOUT_ROW, want))
-    for script, event, timeout in judges:
+    shared = [(script, event, timeout) for script, event, timeout in judges if (script, event) != LOCAL_TIME_HOOK]
+    for script, event, timeout in shared:
         if timeout != want:
             return False, ("the %s %s hook's timeout is %r in settings.json, not the %s row's %r (ruling 86e)"
                            % (script, event, timeout, TIMEOUT_ROW, want))
@@ -111,15 +113,15 @@ def timeout_row_case():
         return False, "hooks/limits.json has no %s row for the local_time hook" % LOCAL_TIME_ROW
     script, event, timeout = found[0]
     if timeout != own_want:
-        return False, ("the %s %s hook's timeout is %r in settings.json, not the %s row's %r: the two must hold the same value "
-                       "(Q122 is settled for now at the command-hook-timeout value, owner's page save 20:12 CST Dec 7)"
+        return False, ("the %s %s hook's timeout is %r in settings.json, not the %s row's %r (its own row)"
                        % (script, event, timeout, LOCAL_TIME_ROW, own_want))
-    return True, ("the PreToolUse guard.py hook and the %d judge hooks take the %s row, %r s, and the local_time hook holds "
-                  "its own row too" % (len(judges), TIMEOUT_ROW, want))
+    return True, ("the PreToolUse guard.py hook and the %d other judge hooks take the %s row, %r s, and the local_time hook "
+                  "takes its own row, %r s" % (len(shared), TIMEOUT_ROW, want, own_want))
 
 
 # LOG_CHECKS_EXTRA joined LOG_CHECKS in section 40805, so this check joins LOG_CHECKS directly, with its family set here.
-TIMEOUT_ROW_LABEL = "hook-timeout: the guard hook and each judge hook take the command-hook-timeout row (rulings 58b, 86e)"
+TIMEOUT_ROW_LABEL = ("hook-timeout: the guard hook and each judge hook but local_time take the command-hook-timeout row "
+                     "(rulings 58b, 86e)")
 LOG_FAMILY[TIMEOUT_ROW_LABEL] = FAMILY
 LOG_CHECKS = LOG_CHECKS + ((TIMEOUT_ROW_LABEL, timeout_row_case),)
 FIXTURELESS_CHECKS.add(timeout_row_case)

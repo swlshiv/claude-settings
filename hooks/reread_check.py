@@ -688,7 +688,8 @@ REWRITE_SHOWN = 12
 
 # The drop proofs the guard gathers at a rewrite write (gather_proofs). One REST read per distinct dropped `#N`, run
 # PROOF_WORKERS at a time, at most PROOF_MAX_IDS ids per write (an id past the cap is UNKNOWN and stays), all within
-# PROOF_BUDGET seconds. The PreToolUse guard's own timeout is 60 seconds (settings.json), so the budget leaves it room.
+# PROOF_BUDGET seconds. The PreToolUse guard's own timeout is the command-hook-timeout row (hooks/limits.json), so the
+# budget leaves it room.
 PROOF_WORKERS = 8
 PROOF_MAX_IDS = 24
 PROOF_BUDGET = 30
