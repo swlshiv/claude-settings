@@ -86,8 +86,8 @@ QUESTION_MODEL = "claude-opus-5-5"  # at the model's default effort
 QUESTION_MARGIN_ROW = "judge-margin-question"
 SPAWN_MARGIN_ROW = "judge-margin-spawn-check"
 
-# The plain asks' time budget. The prompt hook's settings.json row carries "timeout": 60, so OPUS_ASK_TIMEOUT plus
-# start-up fits. The owner's text follows the last line of each prompt.
+# The plain asks' time budget. The prompt hook's settings.json row carries "timeout": 600 (limits row
+# `local-time-hook-timeout`), so OPUS_ASK_TIMEOUT plus start-up fits. The owner's text follows the last line of each prompt.
 OPUS_ASK_TIMEOUT = 20
 
 # The plain model ask (model_ask): the owner's choice of any one model of the list, Opus and Fable too. The list is written
@@ -114,8 +114,9 @@ OVERRIDE_ASK_PROMPT = (
     "{\"ok\": true} or {\"ok\": false}.\n\nText:\n"
 )
 
-# The scope read (opus_scope). It follows model_ask in the same hook run, so its timeout is short. Unmeasured: the worst
-# case, OPUS_ASK_TIMEOUT + OPUS_SCOPE_TIMEOUT plus two `claude -p` starts, may pass the prompt hook's "timeout": 60.
+# The scope read (opus_scope). It follows model_ask in the same hook run, so its timeout is short. The worst case,
+# OPUS_ASK_TIMEOUT + OPUS_SCOPE_TIMEOUT plus two `claude -p` starts, fits under the prompt hook's "timeout": 600
+# (limits row `local-time-hook-timeout`).
 OPUS_SCOPE_TIMEOUT = 8
 OPUS_SCOPE_PROMPT = (
     "A coding assistant's owner typed the ask below, which names a model above Sonnet for agents but names no agent "

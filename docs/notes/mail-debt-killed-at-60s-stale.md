@@ -1,0 +1,1 @@
+- mail-debt-killed-at-60s-stale: The debt record docs/debts/mail-windows-timeout-hang.md said a hook is "killed at 60 s". That was true on main before PR 4541, which set the local_time hook to 600 s (row local-time-hook-timeout). A stale fact. The line now says 600 s, the row's limit. From PR 4541 (the mail bounds and local_time limit rows), review round 1. Seen: 2026-12-08 x1

@@ -1839,7 +1839,7 @@ def case_side_frame_after_app_block_is_not_the_owners_turn():
     """an earlier owner turn naming haiku, then a record of an app block and a side-sessions frame: the reader skips the frame
     record and returns the owner's earlier words, so the model name still holds. The control is the earlier turn alone."""
     override, _ = hooks_modules()
-    import guard  # the model-name reader (hooks/guard.py owner_names_model), loaded as test_start_check loads it
+    import guard  # the model-name reader (hooks/guard_lane_start.py owner_names_model), loaded as test_start_check loads it
     earlier = "use haiku for the explorer agents"
     alone = transcript_file([owner_turn(earlier)])
     check("override: control: an earlier owner turn alone is the latest owner text",
@@ -3437,7 +3437,8 @@ def case_opus_model_ask_typed_forms_write_the_held_file():
 
 
 # THE EVERY-ROLE FILE FIRST (decision owner-override). The prompt hook can be killed while the scope read runs: its timeout
-# is 60 s in settings.json. With no scope the grant is every role, so the every-role file is written before the read, and
+# is its row, local-time-hook-timeout, in settings.json. With no scope the grant is every role, so the every-role file
+# is written before the read, and
 # a valid answer then narrows it. A kill during the read leaves the every-role file.
 def case_opus_scope_read_sees_every_role_before_it_runs():
     cfg = ov_cfg()
@@ -4755,11 +4756,13 @@ sys.exit(t.main())
 
 # The prompt hook's plain stdout is capped (the stdout row of hooks/limits.json). A case runs a copy of the hook beside a
 # fixture limits.json with a small cap, and a fake mail module whose open messages are the real mail.render output, so the
-# cut is the hook's and the message lines are real. The fixture folder holds the copy, so the live file is never read.
+# cut is the hook's and the message lines are real. The fixture folder holds the copy and the stdout row; only the four mail rows come from the live file.
 MAIL_CUT_NOW = "2026-12-02T22:17:00-06:00"  # the synthetic clock: the time line reads 22:17 CST
 MAIL_CUT_EPOCH = 1796271420.0  # MAIL_CUT_NOW in Unix seconds: message ages never read the real clock
 MAIL_CUT_CAP = 1000  # small enough that 80 open messages must be cut
 MAIL_CUT_SESSION = "mail-cut-session-0001"
+# hooks/mail.py reads its four git bounds from these rows when it loads, so the fixture limits file carries them beside the cap.
+MAIL_ROW_IDS = ("mail-remote-seconds", "mail-fetch-seconds", "mail-grep-seconds", "mail-log-seconds")
 MAIL_CUT_ROW = {"id": "fixture-stdout-cap", "value": MAIL_CUT_CAP, "unit": "chars", "imposer": "Claude Code hooks",
                 "source": 'https://example.invalid/stdout, "a hook\'s stdout is capped at 1,000 characters"',
                 "date": "2026-12-02", "source_kind": "outside-doc",
@@ -4767,6 +4770,7 @@ MAIL_CUT_ROW = {"id": "fixture-stdout-cap", "value": MAIL_CUT_CAP, "unit": "char
 MAIL_CUT_DRIVER = ("import importlib.util, json, os, runpy, sys, types\n"
                    "folder, hook, real, spec = sys.argv[1], sys.argv[2], sys.argv[3], json.loads(sys.argv[4])\n"
                    "sys.path.insert(0, folder)\n"  # the fixture copies of local_time, hook_text and limits come first
+                   "import limits\n"  # the fixture copy loads first, so mail.py and hook_text read the fixture rows, not the live file
                    "sys.path.append(os.path.dirname(real))\n"  # mail.py imports hooks/_nowindow.py
                    "mail_spec = importlib.util.spec_from_file_location('mail_real', real)\n"
                    "mail_real = importlib.util.module_from_spec(mail_spec)\n"
@@ -4793,7 +4797,9 @@ def mail_cut_run(count):
     if os.path.isfile(os.path.join(HERE, "hook_text.py")):
         shutil.copy(os.path.join(HERE, "hook_text.py"), folder)
     with open(os.path.join(folder, "limits.json"), "w", encoding="utf-8") as handle:
-        json.dump({"rows": [MAIL_CUT_ROW]}, handle)
+        with open(os.path.join(HERE, "limits.json"), encoding="utf-8") as live:
+            mail_rows = [row for row in json.load(live)["rows"] if row["id"] in MAIL_ROW_IDS]
+        json.dump({"rows": [MAIL_CUT_ROW] + mail_rows}, handle)
     cfg = tempfile.mkdtemp(prefix="cfg_", dir=ROOT)
     payload = {"hook_event_name": "UserPromptSubmit", "session_id": MAIL_CUT_SESSION, "cwd": cfg, "prompt": "continue"}
     spec = json.dumps({"messages": mail_messages(count), "now": MAIL_CUT_EPOCH})

@@ -198,7 +198,7 @@ HOLD_END_REPORT = "report"  # a hold's `end` value: it ends at the session's nex
 SCOPE_CONTEXT_PROMPTS, SCOPE_CONTEXT_CHARS = 10, 2000  # the newest earlier prompts the scope read sees, and the cut of each
 OPUS_RULE = "agent-model-cap"  # the one rule a held model lifts, and only its spawn refusal
 # The roles an Opus spawn can ask for: the agents/ roles and the built-in ones, less Plan, which runs Opus by standing
-# grant (OPUS_STANDING_ROLES in hooks/guard.py). Explore is not in it: an Explore on Opus with no Audit: marker is
+# grant (OPUS_STANDING_ROLES in hooks/guard_agent_spawn.py). Explore is not in it: an Explore on Opus with no Audit: marker is
 # refused, and a model ask for explorers (MODEL_ROLES) or `override` lifts it (decision agent-model-cap).
 OPUS_ROLES = ("builder", "reviewer", "test-author", "record-writer", "claude-code-guide",
               "general-purpose", "claude")
@@ -513,7 +513,7 @@ def _names_models(text):
 
 def _family(model):
     """The family a model name holds (`claude-sonnet-5-5` is `sonnet`), the highest when it holds more than one, else
-    None. The one reader of a model name here; hooks/guard.py role_model_rank ranks the same names."""
+    None. The one reader of a model name here; hooks/guard_agent_spawn.py role_model_rank ranks the same names."""
     value = str(model or "").lower()
     return next((word for word in reversed(MODEL_FAMILIES) if word in value), None)
 
@@ -658,7 +658,7 @@ def _owner_text(rec, typed=True):
 def latest_owner_text(transcript):
     """The words of the owner's last typed turn in the transcript at path `transcript`, or None: no path, an unreadable or
     empty transcript, or no owner turn in it. The one reader of the last turn for a guard that lets the owner's own word
-    through (hooks/guard.py owner_names_model). Reads backward from the end in SEED_READ_MAX chunks and stops at the first
+    through (hooks/guard_lane_start.py owner_names_model). Reads backward from the end in SEED_READ_MAX chunks and stops at the first
     owner turn, so the latest turn is found however far back it sits. Cost, on demand: one open and one chunk read (at
     most 1 MiB) when the turn is in the last MiB, one more chunk per MiB of reply after it, and the whole file once when
     it holds no owner turn."""
