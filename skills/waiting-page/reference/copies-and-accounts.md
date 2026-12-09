@@ -26,19 +26,22 @@ never runs it. There is one path: the record branch's own worktree. Never write 
    `page/page.html`, written only when it changed.
    Name a collection that really emptied with `--allow-empty <collection>`. Without it, an emptied
    collection is `unknown`.
-4. Read the verdict line.
-   - `same`: stop. Commit nothing.
-   - `changed <n>`: in the same worktree, run `git add -A` on the copy folder, then
-     commit and push the record branch. The commit message names the count. `changed <n> deleted <k>`: the export
+4. Read the verdict line. The script commits and you push. A changed run in the worktree commits the copy folder
+   and no other path, prints `committed <hash>`, and never pushes. A checkout that is not the record branch's, or is
+   behind it for this folder, writes and commits nothing (`unknown`). `--no-commit` writes the copy and makes no commit.
+   - `same`: stop. There is nothing to push.
+   - `changed <n>`: push the record branch. Push before the next run: a commit that is not on the branch makes the
+     next run `unknown`. `changed <n> deleted <k>`: the export
      deleted each item that no account holds open and that was already marked closed, with its answer, receipt and
-     sightings file, and printed one `deleted <path>` line each. The commit message starts `DELETE:` and lists each
-     deleted path. Each path is relative to the copy folder; under `--all` the line starts `<id>: `. `git show
-     --name-status --diff-filter=D HEAD` lists repo paths, so it must list exactly the copy folder's path, `/`, and each
-     printed path. A `sightings unknown: <path>` line names a sightings file the export could not read: its item was not
+     sightings file, and printed one `deleted <path>` line each. Each path is relative to the copy folder; under `--all`
+     the line starts `<id>: `. The commit message starts `DELETE:` and lists each deleted path of the checkout.
+     A `sightings unknown: <path>` line names a sightings file the export could not read: its item was not
      deleted. Fix the file by hand to `{"open": [...]}`, never delete it: a missing file reads as no account holding the item open. Then export again. Never restore a deleted item.
-   - `held item <n>: <sentence>` after the verdict line (exit 4): after `changed`, the copy was written; commit it as for `changed`. After `same`, commit nothing. The page would
+   - `not committed: <why>` (exit 3): the copy was written. Fix what git names, then commit the copy folder by hand
+     and push. A message for deleted docs starts `DELETE:` and lists each path.
+   - `held item <n>: <sentence>` after the verdict line (exit 4): after `changed`, the copy was written and committed; push it as for `changed`. After `same`, there is nothing to push. The page would
      draw that item's picture wrong. Fix the item, export again, and do not republish while one is held.
-   - `refused`: nothing was written. Make no commit. The reply names each find: the file, the JSON path and
+   - `refused`: nothing was written or committed. The reply names each find: the file, the JSON path and
      the kind, never the value. Fix the item on the page first, then run the steps again.
    - `unknown`: nothing was written. Say the line in the reply. A missing collection folder or marker, an
      emptied collection and a crash (exit 3) are the usual causes.
@@ -56,8 +59,8 @@ passes, and `none and swordfish` does not. `PWD=<path>`, a no-reply address and 
 too. So does a `key` that ends one of nine everyday words (monkey, hotkey, turkey, turnkey, donkey, whiskey, jockey,
 hockey, lackey), when the word starts at a non-letter or the string start: `turnkey=` passes, `superturnkey=` refuses.
 
-Cost: one list call per page of each collection, one python process, and one commit when something changed. No
-timer, no watcher.
+Cost: one list call per page of each collection, one python process, 7 git starts for the check (one the fetch),
+and up to 6 more with one commit when something changed. No timer, no watcher.
 
 ## Register and cite an artifact
 
@@ -99,9 +102,11 @@ the waiting page. A page that moves loses its read access, and the repo then hol
    nothing. An entry with a link for the label exports, whatever its other links. A label no link holds, or an empty
    one, prints one `unknown` line, writes nothing and exits 2. The page and each
    text file are scanned like the docs; a find refuses that artifact only.
-4. Run `git add -A` on the export folder of each artifact whose line says `changed`. Then commit and push the record
-   branch. When a line says `deleted <k>`, the message starts `DELETE:` and lists each `deleted <path>` line. A `refused` artifact wrote nothing, so its folder is as it was. An `unknown` one wrote nothing too. A `checks unknown: collections lack <name>` line is not a verdict: its artifact wrote the copy, says `same` or `changed <n>`, and exits 2. Say each such line in
+4. The script makes at most one commit, of the export folder of each artifact whose line says `changed`, and never
+   pushes. Push the record branch when it prints `committed <hash>`. A commit with deletes starts `DELETE:` and lists
+   them. `not committed: <why>` (exit 3): fix what git names, commit those folders by hand and push.
+   A `refused` artifact wrote nothing, so its folder is as it was. An `unknown` one wrote nothing too. A `checks unknown: collections lack <name>` line is not a verdict: its artifact wrote the copy, says `same` or `changed <n>`, and exits 2. Say each such line in
    the reply, and fix the cause first.
 
-Cost: one list call per page of each collection of each entry, one python process, and one commit when something
-changed. No timer, no watcher.
+Cost: one list call per page of each collection of each entry, one python process, 6 git starts per entry for the
+check plus one fetch for the run, and one commit when something changed. No timer, no watcher.
