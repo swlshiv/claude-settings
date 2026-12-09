@@ -1,0 +1,14 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "id": "guard-run-trigger-list",
+  "title": "Which guard files make a draft run the whole guard suite",
+  "status": "blocked",
+  "owner": "triage",
+  "lane": null,
+  "blockedBy": [],
+  "why": "Windows consultant (mail 826cc93c96f9): ruling 106a names three trigger files; PR 4564 adds six moved modules; a derived rule would need the owner.",
+  "note": "Waits on the owner on the waiting page. Meanwhile PR 4564 is narrowed to the six and the derived rule goes to a note.",
+  "source": "triage, 17:5x CST Dec 9",
+  "updatedAt": "2026-12-09T17:51:14-06:00"
+}
