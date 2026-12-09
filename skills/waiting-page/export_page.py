@@ -34,8 +34,10 @@ passes when HEAD holds the record branch tip. A changed run (exit 0, or exit 4 w
 folder and no other path, so what else is staged stays staged. It never pushes: the session pushes, under the
 roadmap-one-writer guard. A commit that deletes starts `DELETE:` and lists each deleted path of the checkout. --all
 makes at most one commit. --no-commit writes the copy and makes none. A folder in no checkout is written and not committed.
-It prints `committed <hash>` before the verdict (--all: after the last artifact line), or `not committed: <why>`, exit 3:
-the copy is written, commit it by hand.
+It commits only when HEAD is the record branch itself, never a lane branch or a detached HEAD at its tip, and never when
+a copy folder is the checkout root. It prints `committed <hash>`, or `not committed: <why>` and exits 3 with the copy
+written: before the verdict in a single export, after the last artifact line under --all. A run whose picture check did
+not run because node is missing commits nothing, under --all for no artifact, and exits 2.
 
 Verdict, one line, then exit:
   changed N  N files written or deleted in WAITING_DIR; exit 0. `changed N deleted K` when K of them were deletes
@@ -45,13 +47,14 @@ Verdict, one line, then exit:
   unknown    a collection folder or its marker is missing, a file is not one JSON doc, a collection emptied, the
              page has no or two designData blocks, or the checkout fails the record branch check; nothing is written; exit 2
   unknown    the run crashed (one line, nothing written); exit 3
-  not committed: <why>   after a `changed` verdict: the copy is written and git did not commit it; exit 3
+  not committed: <why>   with a `changed` verdict: the copy is written and not committed; exit 3, or 2 with node missing
 Picture check, with --page: after the copy is written, each fetched item that carries a picture and that the page draws as an
 open decision (not closed, not a ruling, not answered) is run through check_designs.mjs, the page's own `pictureProblem` in
 Chromium (page_check.py is the one home). A miss prints `held item <n>: <the page's sentence>` after the verdict line, one
 per item, and the run exits 4: fix the item, export again, and do not republish while one is held. A check that cannot run
 (no node, no Playwright or Chromium), or an open pictured item with no page file, prints one `checks unknown: <why>` line
-before the verdict; the copy is written and the exit code is as without checks. The checker gets the fetched answers
+before the verdict; the copy is written. With node missing the run exits 2 and makes no commit. For each other cause the
+exit code and the commit are as without checks. The checker gets the fetched answers
 (`--answers`) and skips an item the page's own `isAnswered` draws as answered. One time budget (page_check.CHECK_BUDGET)
 spans the items of a run: items left unchecked when it runs out print `checks unknown: time budget spent, <k> item(s) not
 checked`, with the exit code as without checks. Under --all, a waiting-page entry whose own `collections` lacks `items` or
@@ -143,7 +146,7 @@ record branch.
 
 Cost: one python process, one read of each file, writes only for a changed doc. A --rebuild or --merge run adds a few git
 calls, one of them a fetch from origin. An export into a checkout adds 7 git starts for its check, one the fetch, and a
-changed one up to 6 more to commit. --all runs the check per artifact, with one fetch for the run, and commits once.
+changed one up to 7 more to commit. --all runs the check per artifact, with one fetch for the run, and commits once.
 No timer.
 """
 import argparse
@@ -766,6 +769,11 @@ def check_lacks(collections):
     return [name for name in CHECK_COLLECTIONS if name not in collections]
 
 
+def node_missing(unknown):
+    """True when `export`'s `checks unknown` line says node is missing, so no picture was checked."""
+    return bool(unknown) and unknown.startswith("checks unknown: " + page_check.NODE_MISSING)
+
+
 def export(fetched, out, page, allow_empty, collections=COLLECTIONS, prefix="", design=True, files=None, account=None):
     """(verdict, `checks unknown` line or None, held item lines). The picture check runs after the copy is written, on the
     waiting page's own export only (`design`), and never on a refused or unknown run."""
@@ -877,7 +885,7 @@ def export_all(root, fetched, worktree, allow_empty, account=None, commit=True):
     if account is not None and not any(link["account"] == account for entry in entries for link in entry["links"]):
         # a mistyped or empty label would otherwise skip every entry and still exit 0, which reads as a clean copy
         raise Stop("unknown - --account %r matches no link of any registry entry, so nothing was exported" % account, UNKNOWN)
-    worst, held_any = 0, False
+    worst, held_any, unchecked = 0, False, False
     changed, fetches = [], set()
     for entry in entries:
         name = entry["id"]
@@ -904,6 +912,8 @@ def export_all(root, fetched, worktree, allow_empty, account=None, commit=True):
                              entry["role"] == layout.WAITING_ROLE, supporting_files(files) if os.path.isdir(files) else None,
                              account if entry["role"] == layout.WAITING_ROLE else None)  # sightings are the waiting page's
             code = UNKNOWN if entry["role"] == layout.WAITING_ROLE and check_lacks(entry["collections"]) else 0
+            if node_missing(unknown):
+                code, unchecked = UNKNOWN, True
             if verdict.startswith("changed"):
                 changed.append(out)
         except Stop as stop:
@@ -917,7 +927,7 @@ def export_all(root, fetched, worktree, allow_empty, account=None, commit=True):
             print("%s: %s" % (name, line))
         held_any = held_any or bool(held)
         worst = max(worst, code)
-    if commit and not commit_copies(changed):
+    if commit and not commit_copies(changed, unchecked) and not unchecked:  # unchecked already exits 2
         worst = max(worst, CRASH)
     return worst or (HELD if held_any else 0)  # a held item is 4 only when nothing worse (1, 2 or 3) happened
 
@@ -1109,16 +1119,27 @@ def check_record_branch(copy, first=False, fetches=None):
                                                                    newer.splitlines()[0]), UNKNOWN)
 
 
-def commit_copies(folders):
+def commit_copies(folders, unchecked=False):
     """One commit of what an export changed under the copy `folders` of one checkout, and of no other path. It never
     pushes: the push stays the session's own act, which the roadmap-one-writer guard reads. A folder in no checkout is
-    skipped. False, after a `not committed` line with git's own words, when git refused: the copy is written either way."""
+    skipped. False, after a `not committed` line with the reason, when nothing may be committed (`unchecked`, a folder that
+    is the checkout root, HEAD off the record branch) or git refused: the copy is written either way."""
     folders = [folder for folder in folders if in_checkout(folder)]
     if not folders:
         return True
     try:
+        if unchecked:  # a later run prints `same` and commits nothing, so the remedy is a commit by hand
+            raise Stop("no picture was checked (%s). Once node runs, run --check, then commit the copy folder by hand on "
+                       "the record branch" % page_check.NODE_MISSING, UNKNOWN)
         placed = [place_in_checkout(folder) for folder in folders]
         top, wheres = placed[0][0], [where for _top, where in placed]
+        # both refusals come before the add, so nothing is staged
+        if "." in wheres:
+            raise Stop("a copy folder is the checkout root, so a commit would take every file. Export into the copy's own "
+                       "folder", UNKNOWN)
+        branch = record_branch_of(top)
+        if git_out(top, "symbolic-ref", "--quiet", "HEAD")[1] != "refs/heads/" + branch:
+            raise Stop("HEAD is not on the record branch %s. Export in that branch's own worktree" % branch, UNKNOWN)
         run = git_run(top, "add", "-A", "--", *wheres)
         if run.returncode == 0:
             # --no-renames: a moved doc is a delete too, and the DELETE message lists every path that leaves
@@ -1133,15 +1154,15 @@ def commit_copies(folders):
             if deleted:
                 message = ["-m", "DELETE: %d file(s) from the page copy, %d changed in all" % (len(deleted), len(staged)),
                            "-m", "\n".join(deleted)]
-            held = [w for w in wheres if w == "." or any(path.startswith(w + "/") for path in staged)]
+            held = [w for w in wheres if any(path.startswith(w + "/") for path in staged)]
             run = git_run(top, "commit", "-q", *message, "--", *held)  # naming paths leaves other staged files staged
         if run.returncode == 0:
             print("committed %s" % git_out(top, "rev-parse", "--short", "HEAD")[1])
             return True
-        why = (run.stderr + run.stdout).strip()
+        why = "commit it by hand. %s" % (run.stderr + run.stdout).strip()
     except Stop as stop:
         why = str(stop)
-    print("not committed: the copy is written, commit it by hand. %s" % why)
+    print("not committed: the copy is written; %s" % why)
     return False
 
 
@@ -1310,7 +1331,7 @@ def main(argv):
                 check_record_branch(args.out, first=True)  # before any write
             verdict, unknown, held = export(args.fetched, args.out, args.page, args.allow_empty, account=args.account)
             if verdict.startswith("changed") and not args.no_commit:
-                committed = commit_copies([args.out])
+                committed = commit_copies([args.out], node_missing(unknown))
         elif merge_mode:
             if os.path.isdir(args.merge):
                 check_record_branch(args.merge)
@@ -1331,6 +1352,8 @@ def main(argv):
     print(verdict)
     for line in held:
         print(line)
+    if node_missing(unknown):
+        return UNKNOWN
     if not committed:
         return CRASH
     return HELD if held else 0

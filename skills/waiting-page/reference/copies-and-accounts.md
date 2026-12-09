@@ -27,8 +27,10 @@ never runs it. There is one path: the record branch's own worktree. Never write 
    Name a collection that really emptied with `--allow-empty <collection>`. Without it, an emptied
    collection is `unknown`.
 4. Read the verdict line. The script commits and you push. A changed run in the worktree commits the copy folder
-   and no other path, prints `committed <hash>`, and never pushes. A checkout that is not the record branch's, or is
-   behind it for this folder, writes and commits nothing (`unknown`). `--no-commit` writes the copy and makes no commit.
+   and no other path, prints `committed <hash>`, and never pushes. A checkout that fails the record branch check, such
+   as one behind the branch for this folder, writes and commits nothing (`unknown`). One that passes it with HEAD off
+   the record branch (a lane branch, a detached HEAD), or a copy folder that is the checkout root, is written and not
+   committed. `--no-commit` writes the copy and makes no commit.
    - `same`: stop. There is nothing to push.
    - `changed <n>`: push the record branch. Push before the next run: a commit that is not on the branch makes the
      next run `unknown`. `changed <n> deleted <k>`: the export
@@ -37,8 +39,11 @@ never runs it. There is one path: the record branch's own worktree. Never write 
      the line starts `<id>: `. The commit message starts `DELETE:` and lists each deleted path of the checkout.
      A `sightings unknown: <path>` line names a sightings file the export could not read: its item was not
      deleted. Fix the file by hand to `{"open": [...]}`, never delete it: a missing file reads as no account holding the item open. Then export again. Never restore a deleted item.
-   - `not committed: <why>` (exit 3): the copy was written. Fix what git names, then commit the copy folder by hand
-     and push. A message for deleted docs starts `DELETE:` and lists each path.
+   - `not committed: <why>` (exit 3): the copy was written. Do what the line says: fix what git names, commit the copy
+     folder by hand and push, or export in the record branch's own worktree. A message for deleted docs starts `DELETE:`
+     and lists each path.
+   - `checks unknown: node is not installed` (exit 2): the copy was written and nothing was committed. Once node runs,
+     run `--check`, then commit the copy folder by hand and push: an export that prints `same` commits nothing.
    - `held item <n>: <sentence>` after the verdict line (exit 4): after `changed`, the copy was written and committed; push it as for `changed`. After `same`, there is nothing to push. The page would
      draw that item's picture wrong. Fix the item, export again, and do not republish while one is held.
    - `refused`: nothing was written or committed. The reply names each find: the file, the JSON path and
@@ -60,7 +65,7 @@ too. So does a `key` that ends one of nine everyday words (monkey, hotkey, turke
 hockey, lackey), when the word starts at a non-letter or the string start: `turnkey=` passes, `superturnkey=` refuses.
 
 Cost: one list call per page of each collection, one python process, 7 git starts for the check (one the fetch),
-and up to 6 more with one commit when something changed. No timer, no watcher.
+and up to 7 more with one commit when something changed. No timer, no watcher.
 
 ## Register and cite an artifact
 
@@ -104,7 +109,8 @@ the waiting page. A page that moves loses its read access, and the repo then hol
    text file are scanned like the docs; a find refuses that artifact only.
 4. The script makes at most one commit, of the export folder of each artifact whose line says `changed`, and never
    pushes. Push the record branch when it prints `committed <hash>`. A commit with deletes starts `DELETE:` and lists
-   them. `not committed: <why>` (exit 3): fix what git names, commit those folders by hand and push.
+   them. `not committed: <why>` (exit 3): do what the line says, as in step 4 of "Keep a copy in the repo". With node
+   missing, `checks unknown: node is not installed` means no artifact's folder was committed (exit 2).
    A `refused` artifact wrote nothing, so its folder is as it was. An `unknown` one wrote nothing too. A `checks unknown: collections lack <name>` line is not a verdict: its artifact wrote the copy, says `same` or `changed <n>`, and exits 2. Say each such line in
    the reply, and fix the cause first.
 
