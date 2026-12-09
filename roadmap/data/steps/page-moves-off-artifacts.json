@@ -1,0 +1,14 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "id": "page-moves-off-artifacts",
+  "title": "The waiting page moves off Claude artifacts: host and retired checks",
+  "status": "blocked",
+  "owner": "triage",
+  "lane": "local_93884138-3a60-4845-a0a0-ef2e64f6ef8b",
+  "blockedBy": [],
+  "why": "Lane off-artifacts (record docs/decisions/page-moves-off-claude-artifacts.md, PR 4438) needs the owner's host yes and his word to retire two ruled checks at cutover.",
+  "note": "Waits on the owner on the waiting page. Host-free work goes on.",
+  "source": "triage, 16:03 CST Dec 9",
+  "updatedAt": "2026-12-09T16:03:53-06:00"
+}

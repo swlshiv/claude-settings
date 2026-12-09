@@ -1,0 +1,14 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "id": "lane-no-pr-archiver",
+  "title": "Name who archives a lane that has no PR and that the owner started",
+  "status": "todo",
+  "owner": "triage",
+  "lane": "local_12ce42be-f511-4857-942f-6cc01fa2bbd9",
+  "blockedBy": [],
+  "why": "Lane coordinator-role (draft PR 4561): decision session-tiers marks the coordinator doing it \"Reading, not ruled\".",
+  "note": "Waits on the owner on the waiting page. The PR does not wait on it.",
+  "source": "triage, 16:03 CST Dec 9",
+  "updatedAt": "2026-12-09T16:03:53-06:00"
+}

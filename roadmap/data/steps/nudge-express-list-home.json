@@ -1,0 +1,14 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "id": "nudge-express-list-home",
+  "title": "The lane nudge's express list has no machine home",
+  "status": "todo",
+  "owner": "triage",
+  "lane": null,
+  "blockedBy": [],
+  "why": "Lane coordinator-role (draft PR 4561): the express list of ruling r55 is prose only.",
+  "note": "Give a step field or another home.",
+  "source": "triage, 16:03 CST Dec 9",
+  "updatedAt": "2026-12-09T16:03:53-06:00"
+}

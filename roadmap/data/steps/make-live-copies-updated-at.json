@@ -1,0 +1,14 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "id": "make-live-copies-updated-at",
+  "title": "make_live.py copies each session's updated_at and keeps lastReadAt",
+  "status": "todo",
+  "owner": "triage",
+  "lane": null,
+  "blockedBy": [],
+  "why": "Lane coordinator-role (draft PR 4561): without it the new lane board and lanes-to-nudge rows read unknown.",
+  "note": "File: roadmap/livework/make_live.py on the record branch.",
+  "source": "triage, 16:03 CST Dec 9",
+  "updatedAt": "2026-12-09T16:03:53-06:00"
+}

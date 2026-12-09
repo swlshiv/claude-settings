@@ -1,0 +1,14 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "id": "return-path-p3",
+  "title": "A roadmap build failure for an answer whose notice was never sent: build or drop",
+  "status": "todo",
+  "owner": "triage",
+  "lane": "local_4aa1613c-99b4-4895-be05-19d6f2909b6f",
+  "blockedBy": [],
+  "why": "Lane waiting-page. The writer's wake check already lists unsent answers (PR 4495); this would be a second alarm.",
+  "note": "Waits on the owner on the waiting page.",
+  "source": "triage, 16:03 CST Dec 9",
+  "updatedAt": "2026-12-09T16:03:53-06:00"
+}
