@@ -714,9 +714,11 @@ fi
 lm_skip=""
 [ -n "$dflt_behind_printed" ] && lm_skip=1
 if [ -z "$lm_skip" ] && [ -n "$ptr_behind_printed" ]; then
-  lm_ptr_common=$(cd "$d" 2>/dev/null && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P)
-  lm_top_common=$(cd "$toplevel" 2>/dev/null && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P)
-  [ -n "$lm_ptr_common" ] && [ "$lm_ptr_common" = "$lm_top_common" ] && lm_skip=1
+  # $d is a git folder here (its behind line printed), so a non-git $toplevel's folder-path key cannot equal it.
+  fetch_store_key "$d"
+  lm_ptr_common="$fetch_key"
+  fetch_store_key "$toplevel"
+  [ "$lm_ptr_common" = "$fetch_key" ] && lm_skip=1
 fi
 if [ -z "$lm_skip" ]; then
   lm_counts=$(cd "$toplevel" 2>/dev/null && git rev-list --left-right --count refs/heads/main...refs/remotes/origin/main 2>/dev/null)
