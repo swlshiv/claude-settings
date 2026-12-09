@@ -66,7 +66,7 @@ too. So does a `key` that ends one of nine everyday words (monkey, hotkey, turke
 hockey, lackey), when the word starts at a non-letter or the string start: `turnkey=` passes, `superturnkey=` refuses.
 
 Cost: one list call per page of each collection, one python process, 7 git starts for the check (one the fetch),
-3 to find an uncommitted copy, and up to 7 more with one commit when there is one. No timer, no watcher.
+3 to find an uncommitted copy, and up to 6 more with one commit when there is one. No timer, no watcher.
 
 ## Register and cite an artifact
 

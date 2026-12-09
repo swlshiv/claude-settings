@@ -148,7 +148,7 @@ record branch.
 
 Cost: one python process, one read of each file, writes only for a changed doc. A --rebuild or --merge run adds a few git
 calls, one of them a fetch from origin. An export into a checkout adds 7 git starts for its check, one the fetch, 3 to
-find an uncommitted copy, and up to 7 more when there is one to commit. --all runs the check and that find per artifact,
+find an uncommitted copy, and up to 6 more when there is one to commit. --all runs the check and that find per artifact,
 with one fetch for the run, and commits once. No timer.
 """
 import argparse
