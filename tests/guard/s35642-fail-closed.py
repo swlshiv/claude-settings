@@ -188,16 +188,21 @@ else:
     LOG_CHECKS_EXTRA.append((NO_CTYPES_LABEL, no_ctypes_case()))
 
 
-def _guard_family_constant(path):
-    """The module list the guard loads, ("guard_core",) + _FAMILY_MODULES, read from `path` with the
-    language's own parser. Matching text would read a comment or a string as a module name."""
+def _family_constant_node(path):
+    """(source text, value node) of the _FAMILY_MODULES assignment in `path`, read with the language's own parser.
+    Matching text would read a comment or a string as a module name."""
     with open(path, encoding="utf-8") as handle:
-        tree = ast.parse(handle.read(), filename=path)
-    for node in tree.body:
+        text = handle.read()
+    for node in ast.parse(text, filename=path).body:
         if isinstance(node, ast.Assign) and any(
                 isinstance(t, ast.Name) and t.id == "_FAMILY_MODULES" for t in node.targets):
-            return ("guard_core",) + tuple(ast.literal_eval(node.value))
+            return text, node.value
     raise ValueError("no _FAMILY_MODULES assignment in %s" % path)
+
+
+def _guard_family_constant(path):
+    """The module list the guard loads, ("guard_core",) + _FAMILY_MODULES, read from `path`."""
+    return ("guard_core",) + tuple(ast.literal_eval(_family_constant_node(path)[1]))
 
 
 def _list_names_every_sibling():
@@ -223,13 +228,13 @@ def _constant_drop_goes_red():
     global GUARD
     folder = _guard_copy("constant-drop", None)
     path = os.path.join(folder, "guard.py")
-    with open(path, encoding="utf-8") as handle:
-        text = handle.read()
-    needle = '"guard_rule9", "guard_load_brake", "guard_agent_spawn", "guard_brief")'
-    if text.count(needle) != 1:
-        return False, "the guard's constant no longer reads %s once, so the drop cannot be made" % needle
+    text, value = _family_constant_node(path)
+    constant = ast.get_source_segment(text, value)
+    drop = '"guard_rule9", '
+    if constant.count(drop) != 1 or text.count(constant) != 1:
+        return False, "the guard's constant does not hold %s once, so the drop cannot be made" % drop
     with open(path, "w", encoding="utf-8") as handle:
-        handle.write(text.replace(needle, '"guard_load_brake", "guard_agent_spawn", "guard_brief")'))
+        handle.write(text.replace(constant, constant.replace(drop, "")))
     saved, GUARD = GUARD, path
     try:
         ok, note = _list_names_every_sibling()
@@ -339,8 +344,8 @@ LOG_CHECKS_EXTRA.append(("install-stamp: a stamped copy allows the plain call, n
 
 def _moved_modules_load_in_list_order():
     """The moved modules sit in guard._FAMILY_MODULES, in FAMILY_MOVE_MODULES' order, just before guard_mask_script.
-    The tuple still ends guard_mask_script, guard_wsl, guard_rule9, guard_load_brake, guard_agent_spawn, guard_brief: the tail
-    the list pin above reads."""
+    The tuple still ends guard_mask_script, guard_wsl, guard_rule9, guard_load_brake, guard_agent_spawn, guard_brief,
+    guard_throwaway: the tail the list pin above reads."""
     order = _guard_family_constant(GUARD)[1:]
     absent = [name for name in FAMILY_MOVE_MODULES if name not in order]
     if absent:
@@ -348,9 +353,10 @@ def _moved_modules_load_in_list_order():
     stop = order.index("guard_mask_script")
     if order[stop - len(FAMILY_MOVE_MODULES):stop] != FAMILY_MOVE_MODULES:
         return False, "not directly before guard_mask_script, in list order"
-    if order[-6:] != ("guard_mask_script", "guard_wsl", "guard_rule9", "guard_load_brake", "guard_agent_spawn", "guard_brief"):
+    if order[-7:] != ("guard_mask_script", "guard_wsl", "guard_rule9", "guard_load_brake", "guard_agent_spawn", "guard_brief",
+                      "guard_throwaway"):
         return False, ("the tuple no longer ends guard_mask_script, guard_wsl, guard_rule9, guard_load_brake, guard_agent_spawn, "
-                       "guard_brief")
+                       "guard_brief, guard_throwaway")
     return True, "the %d moved modules sit just before guard_mask_script, in list order" % len(FAMILY_MOVE_MODULES)
 
 
