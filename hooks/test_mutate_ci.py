@@ -2413,6 +2413,13 @@ class GuardModuleFamilyTests(unittest.TestCase):
                 self.assertIn(family, families, "hooks/guard_review_policy.py needs a GUARD_MODULE_FAMILIES row that names the "
                                                 "%s family, the family of its moved readers" % family)
 
+    def test_guard_lane_start_has_a_row_that_names_the_rule9_family(self):
+        """The lane-start combiner moved to hooks/guard_lane_start.py, so its row names the rule9 family, whose sections hold
+        the required case of each lane-start mutant anchored there."""
+        families = guard_table().get("hooks/guard_lane_start.py") or []
+        self.assertIn("rule9", families, "hooks/guard_lane_start.py needs a GUARD_MODULE_FAMILIES row that names the rule9 "
+                                         "family, the family of its lane-start mutants")
+
     def test_every_row_is_a_non_empty_list(self):
         table = guard_table()
         self.assertIn("hooks/guard_kill.py", table, "GUARD_MODULE_FAMILIES has no row for hooks/guard_kill.py")

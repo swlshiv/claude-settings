@@ -4312,6 +4312,10 @@ GUARD_MODULE_FAMILIES = {
     # role_list_drift and the role-effort and review-policy readers. Its one mutant, the record branch read in record_branch_of,
     # meets the merge section, whose fork case names roadmap-fork. The role-model section's role-list cases meet role_list_drift.
     "hooks/guard_review_policy.py": ["role-model", "merge"],
+    # hooks/guard_lane_start.py holds the lane-start combiner moved out of guard.py: lane_start_hits and refuse_lane_start. Six
+    # mutants anchor there (lane-floor, lane-effort-pin, two lane-repo-tag, lane-start-settings, lane-title-slug). The rule9
+    # family's sections hold each one's required case.
+    "hooks/guard_lane_start.py": ["rule9"],
     # hooks/guard_load_brake.py holds the load-brake family moved out of guard.py. Its mutants meet the load-brake section.
     "hooks/guard_load_brake.py": ["load-brake"],
     # hooks/guard_scratchpad_owner.py holds the scratchpad-owner family moved out of guard.py. Its mutants meet that family's sections.
