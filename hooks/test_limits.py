@@ -311,6 +311,11 @@ MAIN_KINDS = {
     "judge-margin-spawn-check": "owner-ruling",
     "load-per-cpu-darwin": "owner-ruling",
     "load-per-cpu-full-darwin": "owner-ruling",
+    "local-time-hook-timeout": "owner-ruling",
+    "mail-fetch-seconds": "owner-ruling",
+    "mail-grep-seconds": "owner-ruling",
+    "mail-log-seconds": "owner-ruling",
+    "mail-remote-seconds": "owner-ruling",
     "prompt-cache-ttl": "outside-doc",
     "prompt-hook-timeout": "outside-doc",
     "read-tool-tokens": "outside-doc",
@@ -599,6 +604,42 @@ class PlatformLimitTest(ReaderCase):
                          "scope: the darwin row gives no limit on darwin, so the win32 case below proves nothing")
         self.assertIsNone(module.platform_limit("load-per-cpu", "win32"),
                           "platform_limit gives the darwin row's limit on win32: a Windows machine would judge its CPU")
+
+
+# The mail bounds (hooks/mail.py) and the local_time hook timeout (settings.json) are read from these rows, with the expected values.
+OWNER_ROWS = {"local-time-hook-timeout": 600, "mail-fetch-seconds": 10, "mail-grep-seconds": 5, "mail-log-seconds": 5,
+              "mail-remote-seconds": 10}
+# The owner's words that settled the local_time row, each of which the row's source must cite: the page save that settled
+# Q122 (20:12 CST Dec 7, 2026) and the earlier typed approval (13:56 CST Dec 7). Each quote is kept whole, typos included.
+OWNER_SOURCE_CITES = {
+    "local-time-hook-timeout": ("20:12 CST Dec 7", "i think i told windows alrdy to raise it to 600s for now",
+                                "13:56 CST Dec 7", "approved raise it to 60"),
+}
+
+
+class OwnerRowsTest(ReaderCase):
+    def test_mail_and_local_time_rows_are_owner_rulings_with_their_values(self):
+        with open(MAIN_LIMITS_JSON, encoding="utf-8") as handle:
+            main_rows = json.load(handle)["rows"]
+        by_id = {row.get("id"): row for row in main_rows}
+        for row_id, value in sorted(OWNER_ROWS.items()):
+            with self.subTest(row=row_id):
+                if row_id not in by_id:
+                    self.fail("scope: hooks/limits.json has no %s row, so its number is not read from a row" % row_id)
+                row = by_id[row_id]
+                self.assertEqual(row.get("source_kind"), "owner-ruling",
+                                 "row '%s' carries kind %r, not owner-ruling" % (row_id, row.get("source_kind")))
+                self.assertIs(row.get("owner_picked"), True, "row '%s' is not owner_picked: true" % row_id)
+                self.assertEqual(row.get("value"), value, "row '%s' holds %r, not %r" % (row_id, row.get("value"), value))
+        for row_id, cites in sorted(OWNER_SOURCE_CITES.items()):
+            if row_id not in by_id:
+                continue  # the loop above names the missing row
+            source = by_id[row_id].get("source") or ""
+            for cite in cites:
+                with self.subTest(row=row_id, cite=cite):
+                    self.assertIn(cite, source, "row '%s' source does not cite %r" % (row_id, cite))
+        refused = self.refusal(main_rows)
+        self.assertIsNone(refused, "rows() refuses hooks/limits.json: %s" % (refused,))
 
 
 class LiveFileTest(unittest.TestCase):
