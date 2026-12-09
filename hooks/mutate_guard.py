@@ -3322,11 +3322,11 @@ MUTATIONS = [
     # in is_lane_tagged.
     ("lane-floor: a lane create_session below the floor gets the no-model remedy again",
      'hits.append(("agent-model-floor", LANE_MODEL_FLOOR_REASON, floor_model))',
-     'hits.append(("agent-model-floor", LANE_EFFORT_REASON, floor_model))',
+     'hits.append(("agent-model-floor", __import__("guard_rule9").MODEL_FLOOR_REASON, floor_model))',
      "guard", "floor lane: a lane create_session on haiku is denied with the lane remedy"),
     ("lane-floor: every floor refusal gets the lane remedy, so an Agent spawn names the lane inputs",
      '        refuse(tool, "deny", "agent-model-floor", MODEL_FLOOR_REASON, floor_model)',
-     '        refuse(tool, "deny", "agent-model-floor", BRIEF_LITERAL_REMEDY, floor_model)',
+     '        refuse(tool, "deny", "agent-model-floor", guard_rule9.LANE_MODEL_FLOOR_REASON, floor_model)',
      "guard", "floor remedy: Agent on haiku keeps the no-model remedy"),
     ("lane-floor: is_lane_create_session is always False, so no lane check fires",
      '    return tool == CREATE_SESSION_TOOL and is_lane_tagged(tool_input)',
