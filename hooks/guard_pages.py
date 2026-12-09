@@ -20,12 +20,12 @@ def _family_crash_refuse():
     print(json.dumps({"hookSpecificOutput": {
         "hookEventName": "PreToolUse", "permissionDecision": "deny",
         "permissionDecisionReason": (
-            "guard-crash: the guard is missing a part and cannot judge this call, so it refuses "
-            "every call, Bash and PowerShell too. Remedy: in your own terminal, not a Claude "
-            "session, run install.sh from the claude-settings checkout (Windows: install.ps1), "
-            "then retry. No override lifts this refusal, because the failed guard cannot check "
-            "the acts that no override lifts. "
-            "(decision guard-hooks-fail-closed, a guard with a missing part refuses the call)")}}))
+            "guard-crash: the guard is missing a part and cannot judge this call, so it refuses every call, "
+            "Bash and PowerShell too. Remedy: in your own terminal, not a Claude session, run "
+            "install.sh from the claude-settings checkout (Windows: install.ps1), then retry. "
+            "No override lifts this refusal, because the failed guard cannot check the acts that "
+            "no override lifts. (decision guard-hooks-fail-closed, a guard with a missing part "
+            "refuses the call)")}}))
 
 
 def _question_form_module():
