@@ -44,6 +44,10 @@ list. The column compare is the fastest way to weigh two to four choices.
 Loss: a question moves when its turn changes. That is the point, but a question you just wrote
 on leaves your view. Three or four long choice columns get narrow below about 40 rem, so they
 stack.
+Risk: at a glance Court looks like a status board with two columns. It differs in three ways. The
+columns mean whose move it is, not a stage of work. The question you act on opens inside your
+column, with the compare. A message alone carries the question across the net, and a reply
+carries it back. The owner judges whether that is new enough.
 Pick: Court. It answers "whose turn" at the root, and it is the more compact of the two for
 comparing.
 
