@@ -2404,6 +2404,15 @@ class GuardModuleFamilyTests(unittest.TestCase):
                 self.assertIn(family, families, "hooks/guard_throwaway.py needs a GUARD_MODULE_FAMILIES row that names the "
                                                 "%s family, the family of one of its mutants" % family)
 
+    def test_guard_review_policy_has_a_row_that_names_the_role_model_and_merge_families(self):
+        """The review-policy and role-record readers moved to hooks/guard_review_policy.py, so its row names the merge family,
+        which holds the fork record-branch cases, and the role-model family, which runs role_list_drift."""
+        families = guard_table().get("hooks/guard_review_policy.py") or []
+        for family in ("role-model", "merge"):
+            with self.subTest(family=family):
+                self.assertIn(family, families, "hooks/guard_review_policy.py needs a GUARD_MODULE_FAMILIES row that names the "
+                                                "%s family, the family of its moved readers" % family)
+
     def test_every_row_is_a_non_empty_list(self):
         table = guard_table()
         self.assertIn("hooks/guard_kill.py", table, "GUARD_MODULE_FAMILIES has no row for hooks/guard_kill.py")
