@@ -1921,7 +1921,95 @@ def git_env(when):
     return env
 
 
-class Rebuild(Base):
+def revised_item(n):
+    """Item n with a changed title: a copy that holds the item as `item(n)` writes it sees one changed doc."""
+    return dict(item(n), title="Revised %d" % n)
+
+
+class RecordBranch(Base):
+    """The record branch fixture, one home for the rebuild, merge, export and held cases (copies-and-accounts.md step 1): a
+    bare origin, and a writer's clone on `roadmap` whose copy folder holds 120 open items, committed and pushed. A subclass
+    adds its own cases. Helpers here make one git call, read one commit, or run one export into the clone's copy folder."""
+
+    def git(self, cwd, *args, when=DAY_ONE):
+        """One fixture git call. A failure raises, so a broken fixture is an error, never a red."""
+        return subprocess.run(["git", *args], cwd=cwd, env=git_env(when), capture_output=True, text=True,
+                              timeout=60, check=True).stdout.strip()
+
+    def write_copy(self, clone, ns):
+        for n in ns:
+            write_text(os.path.join(clone, COPY_FOLDER, "items", "item-%03d.json" % n), canonical(item(n)))
+
+    def commit_copy(self, clone, message, when):
+        self.git(clone, "add", "-A", COPY_FOLDER)
+        self.git(clone, "-c", "commit.gpgsign=false", "commit", "-q", "-m", message, when=when)
+
+    def record_branch(self, name):
+        """The record branch as copies-and-accounts.md step 1 names it: a bare `origin`, and a writer's clone on `roadmap`
+        whose copy folder holds 120 open items, committed and pushed. Returns (origin, clone)."""
+        origin = os.path.join(self.tmp.name, name + "-origin.git")
+        clone = os.path.join(self.tmp.name, name + "-clone")
+        self.git(self.tmp.name, "init", "-q", "--bare", origin)
+        self.git(self.tmp.name, "init", "-q", clone)
+        self.git(clone, "symbolic-ref", "HEAD", "refs/heads/" + RECORD_BRANCH)
+        self.git(clone, "remote", "add", "origin", origin)
+        self.write_copy(clone, range(1, 121))
+        self.commit_copy(clone, "copy of the waiting page", DAY_ONE)
+        self.git(clone, "push", "-q", "origin", RECORD_BRANCH)
+        return origin, clone
+
+    def another_writer_moves_the_tip(self, origin, name, ns):
+        """Another writer's clone adds items `ns` to the copy and pushes the record branch. The first clone never fetches it."""
+        other = os.path.join(self.tmp.name, name + "-other")
+        self.git(self.tmp.name, "clone", "-q", "-b", RECORD_BRANCH, origin, other)
+        self.write_copy(other, ns)
+        self.commit_copy(other, "items from another writer", DAY_TWO)
+        self.git(other, "push", "-q", "origin", RECORD_BRANCH)
+
+    def assertStaleClone(self, origin, clone):
+        """Scope before subject: the clone's record branch and its origin ref name the copy's commit, and origin has moved on."""
+        head = self.git(clone, "rev-parse", "HEAD")
+        self.assertEqual(self.git(clone, "rev-parse", "origin/" + RECORD_BRANCH), head,
+                         "the fixture's clone fetched, so the case does not test a stale copy")
+        self.assertNotEqual(self.git(origin, "rev-parse", RECORD_BRANCH), head,
+                            "the fixture's record branch did not move on past the copy")
+
+    def head(self, clone):
+        return self.git(clone, "rev-parse", "HEAD")
+
+    def push_record(self, clone):
+        """The writer's push of the record branch. The next run's record-branch check reads the copy's commit from origin."""
+        self.git(clone, "push", "-q", "origin", RECORD_BRANCH)
+
+    def new_commits(self, clone, since):
+        """The commits on the clone's HEAD that `since` does not hold, oldest first."""
+        return self.git(clone, "rev-list", "--reverse", since + "..HEAD").splitlines()
+
+    def files_of(self, clone, rev, *flags):
+        """The paths one commit changed; `flags` narrow them, such as --diff-filter=D for the deleted ones."""
+        return set(self.git(clone, "show", "--name-only", "--format=", *flags, rev).splitlines())
+
+    def fetch_120(self, revised=(), closed=()):
+        """A fetch of the copy's 120 open items. Item n is `revised_item(n)` when n is in `revised`, and closed when n is in
+        `closed`. Every other item is byte-identical to the copy's, so it is not a change."""
+        items = {}
+        for n in range(1, 121):
+            data = revised_item(n) if n in revised else item(n)
+            if n in closed:
+                data = dict(data, status="closed")
+            items["item-%03d" % n] = data
+        return self.fetch(items=items)
+
+    def export_in(self, clone, fetched, *extra, account=None):
+        """The export of `fetched` into the clone's copy folder, under the fixture's git identity and dates, so a commit the
+        script makes is the fixture's own. `extra` is more argv, such as a flag; no flag is passed for the commit."""
+        args = ["--fetched", fetched, "--out", os.path.join(clone, COPY_FOLDER)] + list(extra)
+        if account:
+            args += ["--account", account]
+        return self.run_cmd(*args, env=git_env(DAY_ONE))
+
+
+class Rebuild(RecordBranch):
     def batch_entries(self, batches):
         files = sorted(glob.glob(os.path.join(batches, "batch-*.json")))
         entries, sizes = [], []
@@ -2730,53 +2818,10 @@ class Rebuild(Base):
 
 
 
-    def git(self, cwd, *args, when=DAY_ONE):
-        """One fixture git call. A failure raises, so a broken fixture is an error, never a red."""
-        return subprocess.run(["git", *args], cwd=cwd, env=git_env(when), capture_output=True, text=True,
-                              timeout=60, check=True).stdout.strip()
-
     def run_record(self, *args):
         """The script run in the fixture's git setup. Its --batches folder is made first, as the procedure says."""
         os.makedirs(args[args.index("--batches") + 1], exist_ok=True)
         return self.run_cmd(*args, env=git_env(DAY_ONE))
-
-    def write_copy(self, clone, ns):
-        for n in ns:
-            write_text(os.path.join(clone, COPY_FOLDER, "items", "item-%03d.json" % n), canonical(item(n)))
-
-    def commit_copy(self, clone, message, when):
-        self.git(clone, "add", "-A", COPY_FOLDER)
-        self.git(clone, "-c", "commit.gpgsign=false", "commit", "-q", "-m", message, when=when)
-
-    def record_branch(self, name):
-        """The record branch as copies-and-accounts.md step 1 names it: a bare `origin`, and a writer's clone on `roadmap`
-        whose copy folder holds 120 open items, committed and pushed. Returns (origin, clone)."""
-        origin = os.path.join(self.tmp.name, name + "-origin.git")
-        clone = os.path.join(self.tmp.name, name + "-clone")
-        self.git(self.tmp.name, "init", "-q", "--bare", origin)
-        self.git(self.tmp.name, "init", "-q", clone)
-        self.git(clone, "symbolic-ref", "HEAD", "refs/heads/" + RECORD_BRANCH)
-        self.git(clone, "remote", "add", "origin", origin)
-        self.write_copy(clone, range(1, 121))
-        self.commit_copy(clone, "copy of the waiting page", DAY_ONE)
-        self.git(clone, "push", "-q", "origin", RECORD_BRANCH)
-        return origin, clone
-
-    def another_writer_moves_the_tip(self, origin, name, ns):
-        """Another writer's clone adds items `ns` to the copy and pushes the record branch. The first clone never fetches it."""
-        other = os.path.join(self.tmp.name, name + "-other")
-        self.git(self.tmp.name, "clone", "-q", "-b", RECORD_BRANCH, origin, other)
-        self.write_copy(other, ns)
-        self.commit_copy(other, "items from another writer", DAY_TWO)
-        self.git(other, "push", "-q", "origin", RECORD_BRANCH)
-
-    def assertStaleClone(self, origin, clone):
-        """Scope before subject: the clone's record branch and its origin ref name the copy's commit, and origin has moved on."""
-        head = self.git(clone, "rev-parse", "HEAD")
-        self.assertEqual(self.git(clone, "rev-parse", "origin/" + RECORD_BRANCH), head,
-                         "the fixture's clone fetched, so the case does not test a stale copy")
-        self.assertNotEqual(self.git(origin, "rev-parse", RECORD_BRANCH), head,
-                            "the fixture's record branch did not move on past the copy")
 
     def assertRefused(self, r, batches, what):
         """Exit 2, an `unknown` line, and no batch file: the copy was not loaded."""
@@ -2952,7 +2997,105 @@ class Rebuild(Base):
         self.assertEqual(self.loaded_items(merged), FULL_IDS - {"item-050"}, shown(r))
 
 
-class All(Base):
+class ExportCommit(RecordBranch):
+    """An export into a record-branch checkout commits the copy folder it changed (copies-and-accounts.md step 4). It never
+    pushes. The commit is the default: no case passes a flag to get it. A case that reads the commit checks its own paths,
+    its subject and the record branch on origin."""
+
+    def test_a_changed_export_commits_only_the_copy_folder_and_never_pushes(self):
+        origin, clone = self.record_branch("commit-only")
+        write_text(os.path.join(clone, "notes", "staged.txt"), "staged outside the copy\n")
+        self.git(clone, "add", "notes/staged.txt")
+        before, origin_before = self.head(clone), self.git(origin, "rev-parse", RECORD_BRANCH)
+        r = self.export_in(clone, self.fetch_120(revised=(50,)))
+        self.assertEqual(r.returncode, 0, shown(r))
+        self.assertChanged(r, 1)
+        new = self.new_commits(clone, before)
+        self.assertEqual(len(new), 1, "the changed export made %d commit(s), not one: the copy stays uncommitted. Output:\n%s"
+                         % (len(new), shown(r)))
+        self.assertEqual(self.files_of(clone, new[0]), {COPY_FOLDER + "/items/item-050.json"},
+                         "the commit holds more than the copy folder's changed item")
+        self.assertFalse(self.git(clone, "log", "-1", "--format=%s", new[0]).startswith("DELETE:"),
+                         "a commit that deletes nothing starts DELETE:")
+        self.assertIn("notes/staged.txt", self.git(clone, "diff", "--cached", "--name-only").splitlines(),
+                      "the staged file is no longer staged: the commit took it, or the run unstaged it")
+        self.assertEqual(self.git(origin, "rev-parse", RECORD_BRANCH), origin_before, "the run pushed the record branch")
+
+    def test_a_delete_commit_starts_delete_and_lists_exactly_the_paths_it_removed(self):
+        origin, clone = self.record_branch("delete-commit")
+        closed = self.fetch_120(closed=(1,))
+        r = self.export_in(clone, closed, account="x")
+        self.assertEqual(r.returncode, 0, shown(r))
+        self.push_record(clone)
+        before = self.head(clone)
+        r = self.export_in(clone, closed, account="x")
+        self.assertIn("deleted items/item-001.json", verdict_lines(r),
+                      "scope: the second closed sighting deleted no item 001. Output:\n" + shown(r))
+        new = self.new_commits(clone, before)
+        self.assertEqual(len(new), 1, "the run that deleted item 001 made %d commit(s), not one. Output:\n%s"
+                         % (len(new), shown(r)))
+        subject = self.git(clone, "log", "-1", "--format=%s", new[0])
+        self.assertTrue(subject.startswith("DELETE:"), "the delete commit's subject is %r, not DELETE:" % subject)
+        deleted = self.files_of(clone, new[0], "--diff-filter=D")
+        self.assertIn(COPY_FOLDER + "/items/item-001.json", deleted, "the commit does not delete item 001")
+        listed = {word for word in self.git(clone, "log", "-1", "--format=%B", new[0]).split()
+                  if word.startswith(COPY_FOLDER + "/")}
+        self.assertEqual(listed, deleted, "the message lists %s, and the commit deletes %s" % (sorted(listed), sorted(deleted)))
+
+    def test_a_same_run_after_a_changed_one_makes_no_commit(self):
+        origin, clone = self.record_branch("same-commit")
+        fetched = self.fetch_120(revised=(50,))
+        before = self.head(clone)
+        r = self.export_in(clone, fetched)
+        self.assertChanged(r, 1)
+        self.assertEqual(len(self.new_commits(clone, before)), 1, "the changed run made no commit. Output:\n" + shown(r))
+        self.push_record(clone)
+        after = self.head(clone)
+        r = self.export_in(clone, fetched)
+        self.assertVerdict(r, "same")
+        self.assertEqual(r.returncode, 0, shown(r))
+        self.assertEqual(self.head(clone), after, "the same run made a commit")
+
+    def test_no_commit_writes_the_copy_and_makes_no_commit(self):
+        origin, clone = self.record_branch("no-commit")
+        before = self.head(clone)
+        r = self.export_in(clone, self.fetch_120(revised=(50,)))
+        self.assertEqual(len(self.new_commits(clone, before)), 1,
+                         "the default run made no commit, so --no-commit has nothing to skip. Output:\n" + shown(r))
+        self.push_record(clone)
+        before = self.head(clone)
+        r = self.export_in(clone, self.fetch_120(revised=(50, 51)), "--no-commit")
+        self.assertEqual(r.returncode, 0, shown(r))
+        self.assertChanged(r, 1)
+        self.assertEqual(self.head(clone), before, "--no-commit made a commit")
+        self.assertEqual(read_text(os.path.join(clone, COPY_FOLDER, "items", "item-051.json")), canonical(revised_item(51)),
+                         "--no-commit did not write the copy")
+
+    def test_a_checkout_the_record_branch_has_moved_past_writes_and_commits_nothing(self):
+        origin, clone = self.record_branch("stale-export")
+        self.another_writer_moves_the_tip(origin, "stale-export", [137])
+        self.assertStaleClone(origin, clone)
+        folder = os.path.join(clone, COPY_FOLDER)
+        before, copy_before = self.head(clone), snapshot(folder)
+        r = self.export_in(clone, self.fetch_120(revised=(50,)))
+        self.assertEqual(r.returncode, 2, "the export ran in a checkout the record branch moved past (exit %d), not refused. "
+                         "Output:\n%s" % (r.returncode, shown(r)))
+        self.assertTrue(says(r, "unknown"), "no unknown line for the refused export. Output:\n" + shown(r))
+        self.assertEqual(snapshot(folder), copy_before, "the refused export wrote the copy")
+        self.assertEqual(self.head(clone), before, "the refused export made a commit")
+
+    def test_an_export_at_the_record_branch_tip_writes_its_change(self):
+        """Control, green on the old code: the clone is at the tip, so the check passes and the export writes the change. The
+        refusal case beside it fails only because the record branch moved past the copy."""
+        _origin, clone = self.record_branch("tip-export")
+        r = self.export_in(clone, self.fetch_120(revised=(50,)))
+        self.assertEqual(r.returncode, 0, shown(r))
+        self.assertChanged(r, 1)
+        self.assertEqual(read_text(os.path.join(clone, COPY_FOLDER, "items", "item-050.json")), canonical(revised_item(50)),
+                         "the tip export did not write the changed item")
+
+
+class All(RecordBranch):
     """--all: each artifact in the repo's registry (the "artifacts" key of its extras file) exports its collections to
     its export path under --worktree: the waiting page to waiting/, any other artifact to artifacts/<id>/. Each artifact
     gets the same scan and copy as a single export, and one verdict line of its own, named by its id."""
@@ -3304,6 +3447,25 @@ class All(Base):
                              % (artifact_id, template, marker, line))
         self.assertEqual(r.returncode, 0, shown(r))
 
+    def test_all_makes_one_commit_for_every_changed_entry(self):
+        """Two entries change in one run, the waiting page's copy and the queue's. The run makes one commit that holds both."""
+        origin, clone = self.record_branch("all-commit")
+        write_text(os.path.join(clone, "artifacts", self.QUEUE, "items", "q1.json"), canonical(item(2)))
+        self.git(clone, "add", "-A", "artifacts")
+        self.git(clone, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "queue copy", when=DAY_ONE)
+        self.push_record(clone)
+        docs = self.docs()
+        docs[self.QUEUE]["items"] = {"q1": dict(item(2), title="Revised 2")}
+        before = self.head(clone)
+        r = self.run_cmd("--all", self.repo(), "--fetched", self.fetched_all(docs), "--worktree", clone, env=git_env(DAY_ONE))
+        self.assertEqual(r.returncode, 0, shown(r))
+        new = self.new_commits(clone, before)
+        self.assertEqual(len(new), 1, "--all made %d commit(s) for two changed entries, not one. Output:\n%s"
+                         % (len(new), shown(r)))
+        files = self.files_of(clone, new[0])
+        self.assertTrue(any(path.startswith(COPY_FOLDER + "/") for path in files), "the commit holds no waiting-page file")
+        self.assertIn("artifacts/%s/items/q1.json" % self.QUEUE, files, "the commit holds no queue file")
+
 
 class NoExport(Base):
     """`"export": false` (decision waiting-data-in-repo): an artifact the repo holds and does not export, such as a page in
@@ -3651,7 +3813,7 @@ class PictureChecks(Copied):
         self.skipTest("the picture check cannot run here: " + why)
 
 
-class PictureHold(PictureChecks):
+class PictureHold(PictureChecks, RecordBranch):
     """Item 292 is held at export: the page's own sentence, exit 4, and the copy written as today."""
 
     def test_item_292_is_held_at_export_and_its_copy_is_still_written(self):
@@ -3679,6 +3841,22 @@ class PictureHold(PictureChecks):
         self.assertEqual(held_lines(r), [(292, "The picture of option A shows nothing the focus names (edited page).")],
                          "the held line is not the edited page's own sentence. Output:\n" + shown(r))
         self.assertEqual(r.returncode, 4, "a held item must exit 4. Output:\n" + shown(r))
+
+    def test_a_held_export_in_a_record_checkout_commits_its_copy_and_still_exits_4(self):
+        """The held line does not stop the commit: a changed export in a record-branch checkout commits its copy as it does
+        without a held item."""
+        _origin, clone = self.record_branch("held-commit")
+        fetched = self.fetch(items={ITEM_292["id"]: ITEM_292}, meta={"page": META})
+        page = write_text(os.path.join(self.tmp.name, "page-292.html"), page_with_mockups(MOCKS_292))
+        before = self.head(clone)
+        r = self.export_in(clone, fetched, "--page", page)
+        self.assertEqual(held_lines(r), [(292, HELD_SENTENCE)], "scope: item 292 is not held. Output:\n" + shown(r))
+        self.assertEqual(r.returncode, 4, "a held item must exit 4. Output:\n" + shown(r))
+        new = self.new_commits(clone, before)
+        self.assertEqual(len(new), 1, "the held export made %d commit(s), not one. Output:\n%s" % (len(new), shown(r)))
+        files = self.files_of(clone, new[0])
+        self.assertIn(COPY_FOLDER + "/items/" + ITEM_292["id"] + ".json", files, "the commit leaves out item 292")
+        self.assertIn(COPY_FOLDER + "/page/page.html", files, "the commit leaves out the page")
 
 
 class PictureFalseAlarm(PictureChecks):
