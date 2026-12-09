@@ -369,6 +369,11 @@ def in_try(*lines):
     return PAGES_LOADER.replace("        break\n    except ImportError:", "".join(lines) + "        break\n    except ImportError:", 1)
 
 
+def ending_in(terminal):
+    """PAGES_LOADER with `terminal` (`break` in hooks/guard.py) as the last statement of its try block."""
+    return PAGES_LOADER.replace("        break\n    except ImportError:", "        %s\n    except ImportError:" % terminal, 1)
+
+
 class LoadBlock(Proof):
     CORE = tree(guard_core="def helper():\n    return 0\n")
 
@@ -431,6 +436,64 @@ class LoadBlock(Proof):
 
     def test_a_named_call_assigned_to_a_name_fails_with_the_flag(self):
         self.loader_edit_fails(in_try("        x = guard_pages.use_guard_home(_HERE)\n"), *self.FLAG, lines=[self.LOST])
+
+    def test_a_named_call_after_the_try_ends_its_body_fails_with_the_flag(self):
+        """The loader's try ends in a terminal statement (`break` in hooks/guard.py), so a call after it never runs."""
+        for terminal in ("break", "continue", "raise"):
+            with self.subTest(terminal=terminal):
+                base = ending_in(terminal)
+                head = base.replace("        %s\n    except" % terminal, "        %s\n%s    except" % (terminal, PAGES_CALL), 1)
+                self.assertFail(pages_repo(base), pages_repo(head), *self.FLAG, lines=[self.LOST])
+
+    def test_a_call_both_refs_hold_unchanged_passes_with_the_loader_call_flag(self):
+        self.assertPass(pages_repo(in_try(PAGES_CALL)), pages_repo(in_try(PAGES_CALL)), *self.FLAG)
+
+    def test_a_call_the_base_holds_and_the_head_drops_fails_with_the_flag(self):
+        """The base's call is part of its load block. Head without it changed the block, and the flag adds nothing."""
+        text = self.assertFail(pages_repo(in_try(PAGES_CALL)), pages_repo(PAGES_LOADER), *self.FLAG)
+        self.assertIn("while True:", text)
+
+    def test_a_loader_block_in_another_guard_module_with_the_call_fails_with_the_flag(self):
+        """The allowance is hooks/guard.py's alone: a load block of the same shape in guard_core.py gets no call."""
+        base = tree(guard="X = 1\n", guard_core=PAGES_LOADER, guard_pages=PAGES_MODULE)
+        head = tree(guard="X = 1\n", guard_core=in_try(PAGES_CALL), guard_pages=PAGES_MODULE)
+        self.assertFail(base, head, *self.FLAG, lines=["lost: statement `while True:` (was guard_core.py:3)"])
+
+    def test_a_named_call_with_the_wrong_argument_fails_with_the_flag(self):
+        self.loader_edit_fails(in_try("        guard_pages.use_guard_home(NOPE)\n"), *self.FLAG, lines=[self.LOST])
+
+    def test_a_named_call_with_no_argument_fails_with_the_flag(self):
+        self.loader_edit_fails(in_try("        guard_pages.use_guard_home()\n"), *self.FLAG, lines=[self.LOST])
+
+    def test_a_named_call_with_two_arguments_fails_with_the_flag(self):
+        self.loader_edit_fails(in_try("        guard_pages.use_guard_home(_HERE, _HERE)\n"), *self.FLAG, lines=[self.LOST])
+
+    def test_a_named_call_with_a_keyword_or_starred_argument_fails_with_the_flag(self):
+        for call in ("guard_pages.use_guard_home(here=_HERE)", "guard_pages.use_guard_home(*_HERE)"):
+            with self.subTest(call=call):
+                self.loader_edit_fails(in_try("        %s\n" % call), *self.FLAG, lines=[self.LOST])
+
+    def test_a_named_call_with_an_attribute_or_call_argument_fails_with_the_flag(self):
+        for call in ("guard_pages.use_guard_home(guard._HERE)", "guard_pages.use_guard_home(str(_HERE))"):
+            with self.subTest(call=call):
+                self.loader_edit_fails(in_try("        %s\n" % call), *self.FLAG, lines=[self.LOST])
+
+    def assertUsageError(self, value):
+        """The flag value `value` is refused: argparse exits 2 with its error line, and no verdict is printed."""
+        code, text = prove(make_repo(pages_repo(PAGES_LOADER), pages_repo(in_try(PAGES_CALL))), "--loader-call", value)
+        self.assertEqual(code, 2, text)
+        self.assertIn("error: ", text)
+
+    def test_an_empty_loader_call_value_is_a_usage_error(self):
+        self.assertUsageError("")
+
+    def test_the_loader_call_value_without_its_argument_is_a_usage_error(self):
+        self.assertUsageError("guard_pages.use_guard_home")
+
+    def test_a_loader_call_value_that_is_not_one_dotted_call_is_a_usage_error(self):
+        for value in ("foo", "a.b.c(x)", "a.b()", "a.b(x, y)"):
+            with self.subTest(value=value):
+                self.assertUsageError(value)
 
 
 class HeadSyntax(Proof):
