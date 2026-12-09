@@ -119,11 +119,16 @@ TARGETS = {
 # label's prose is a statement about which rule breaks, and the required name is the proof that some
 # case actually reads that break, not a different one nearby.
 MUTATIONS = [
-    # THE COPY'S INSTALL FOLDER. guard.py tells question_form its own folder, so a stamped copy in guard.d/<id>/ finds
-    # the install's lint/ and skills/. Without that, the copy reads no layout and allows a waiting-page write it refuses.
+    # THE COPY'S INSTALL FOLDER. guard_pages.py's _question_form_module tells question_form its own folder, so a stamped copy in
+    # guard.d/<id>/ finds the install's lint/ and skills/. Without that, the copy reads no layout and allows a waiting-page write it refuses.
     ("question-form: the copy is not told its install folder, so its waiting-page checks read no lint/",
      '    question_form.use_hooks_home(_HERE)',
      '    pass', "guard", "port question: a copy install with lint/ beside it denies a batch with today's item"),
+    # THE CRASH EXIT OF A COPY WHOSE QUESTION FORM WILL NOT IMPORT. _question_form_module prints the family copy of the crash refusal
+    # and then exits. Without that exit, the call returns a name the failed import never bound, and each page check allows on it.
+    ("question-form: a copy whose question_form will not import is let past its crash refusal, which is not printed",
+     '        _family_crash_refuse()\n        sys.exit(0)',
+     '        pass', "guard", "a copy whose question_form.py will not import refuses a port item as guard-crash"),
     # THE TWO ROOTS. `--work-tree` names whose FILES a call discards, and `--git-dir` names whose
     # HEAD it moves. Each mutant makes one of them unread, or makes one root answer the other's
     # question.
@@ -4328,6 +4333,9 @@ GUARD_MODULE_FAMILIES = {
     # hooks/guard_run_cancel.py holds the run-cancel rule: a cancel of a CI run is refused while its jobs show it moving,
     # finished, or on the default branch. Its mutants meet that family's section.
     "hooks/guard_run_cancel.py": ["run-cancel"],
+    # hooks/guard_pages.py holds the question-form loader the page rules call, and the family copy of the crash refusal it prints.
+    # Its mutants meet the port-question and page-stale sections.
+    "hooks/guard_pages.py": ["port-question", "page-stale"],
     # hooks/guard.py holds the rules that no guard_<x>.py module owns. A mutant of it meets six families that read those rules.
     "hooks/guard.py": ["write", "paths", "diff", "model-cap", "cite", "hook-bypass"],
 }
@@ -4338,13 +4346,8 @@ GUARD_MODULE_DROPPED_SUITES = {
     "hooks/guard.py": ["merge/test_merge.py", "hooks/test_wrappers.py", "lint/test_layout.py",
                        "lint/test_report_guard_stamped.py"],
 }
-# The twelve modules the write-family move adds empty (decision guard-split-by-family). A module with no rule has no
-# mutant to kill, so it takes no row until a later family move puts its first rule in it.
-EMPTY_MOVE_REASON = ("empty in the write-family move (decision guard-split-by-family): its family's rules move in a later "
-                     "move, and the module takes its row with its first rule")
 GUARD_MODULE_EXEMPT = {
     "hooks/guard_core.py": "shared by every family, so a mutant of it needs the whole test_guard.py, which takes minutes",
-    "hooks/guard_pages.py": EMPTY_MOVE_REASON,
 }
 # The gold standard: the guard's own suite against the same mechanical mutants, so the comparison is
 # one engine to one engine. The hand-written MUTATIONS above kill 100% by construction (any survivor
