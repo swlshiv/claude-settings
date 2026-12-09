@@ -606,7 +606,7 @@ _FAMILY_MODULES = ("guard_branch_worktree", "guard_shared_tree", "guard_pointer"
                    "guard_search_claim", "guard_agent_tree_scratch", "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
                    "guard_handoff", "guard_paths", "guard_scratchpad_owner", "guard_pages",
                    "guard_impeccable", "guard_simulator", "guard_workflow_args", "guard_ci_wait",
-                   "guard_mask_script", "guard_wsl", "guard_rule9", "guard_load_brake", "guard_agent_spawn", "guard_brief")
+                   "guard_mask_script", "guard_wsl", "guard_rule9", "guard_load_brake", "guard_agent_spawn", "guard_brief", "guard_throwaway")
 # guard.py and each guard_*.py the installer copies carry `INSTALL_ID = "<id>"`, one value per install
 # run, stamped at copy time in place of the whole commented placeholder line below. A file with no such line is a placeholder
 # (the repo copy, or an old file from before the stamp). A set of all placeholders matches, which is the
@@ -697,13 +697,12 @@ while True:
             WRITER_ROLE, WRITE_TOOLS, _absolute, _force_utf8_streams,
             _expanded,  # noqa: F401  re-export: tests patch and read guard._expanded
             _resolved,  # noqa: F401  re-exported: hooks/config_watch.py calls guard._resolved
-            _run_dir, _segment_git_c_target, agent_role, basename, cap_safe,
+            _run_dir, _segment_git_c_target, agent_role, cap_safe,
             command_root, git_calls, is_cloud, is_worktree, log_path_and_text,
             norm,
-            _segment_cd_target, path_is_inside, primary_checkout, record, refuse, resolve_command,
-            resolve_default_base,  # noqa: F401  re-exported: janitor/test_sweep.py calls guard.resolve_default_base
+            _segment_cd_target, record, refuse, resolve_default_base,  # noqa: F401  re-exported: janitor/test_sweep.py calls guard.resolve_default_base
             segment_tokens, split_segments, strip_heredoc_bodies,
-            _git_subcommand_index, amp_pieces, dir_before_segment, dirs_before_segments, shell_abs, layout_module as _layout_module,
+            amp_pieces, dir_before_segment, dirs_before_segments, layout_module as _layout_module,
             INLINE_CRASHES, inline_command_texts,
         )
         _loading = "guard_branch_worktree"
@@ -895,7 +894,6 @@ while True:
             LANE_QUOTED,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             LANE_REASON,
             lane_number_named,
-            _unexpanded,
         )
         _loading = "guard_checkout"
         import guard_checkout  # noqa: F401  its names come in by the from-import below
@@ -1332,6 +1330,12 @@ while True:
             spawn_search_check,
             brief_destructive_check,
         )
+        _loading = "guard_throwaway"
+        import guard_throwaway  # noqa: F401  its names come in by the from-import below
+        from guard_throwaway import (
+            agent_owned_worktree,
+            in_throwaway,
+        )
         _loading = "guard_search_claim"
         import guard_search_claim  # noqa: F401  its hit(call) runs through guard_core.run_family_hits
         # Flat modules the guard reads on every call. A failed import takes this same wait-then-refuse
@@ -1411,81 +1415,6 @@ def __getattr__(name):
         if hasattr(module, name):
             return getattr(module, name)
     raise AttributeError("module %r has no attribute %r" % (__name__, name))
-
-
-def _git_option_tokens(tokens):
-    """The words of a segment's git call that sit before its subcommand: git's own options."""
-    index = resolve_command(tokens)
-    if index is None or basename(tokens[index]) not in ("git", "git.exe"):
-        return []
-    return tokens[index + 1:_git_subcommand_index(tokens, index)]
-
-
-def _git_dir_target(tokens):
-    """The `--git-dir` the git call names before its subcommand, either spelling, or None."""
-    options = _git_option_tokens(tokens)
-    for at, token in enumerate(options):
-        if token.startswith("--git-dir="):
-            return token[len("--git-dir="):]
-        if token == "--git-dir":
-            return options[at + 1] if at + 1 < len(options) else None
-    return None
-
-
-# The writes that change the work tree as well as the repository. `commit`, `tag` and a `fetch`
-# write only the repository.
-WORK_TREE_WRITES = ("merge", "rebase", "cherry-pick", "pull")
-
-
-def in_throwaway(segments, number: int, cwd: str, ends=()) -> bool:
-    """True when the write in `segments[number]` runs under the temp folder, where a lost trace
-    costs nothing real. Only a local git write counts: a `push`, `gh pr merge` or `make merge`
-    reaches past the folder, wherever it runs. The folder is read the way
-    the shell reads it (`dir_before_segment`: cd, pushd, Set-Location, cd -, a subshell's cd),
-    then its own `-C`, then its own `--git-dir`, which names the repository and outranks `-C`.
-    A `--git-dir` leaves the work tree in the folder, so a write that changes the work tree
-    (WORK_TREE_WRITES) needs that folder under the temp folder too. A
-    path that holds a variable, an unknown cwd, a `GIT_DIR` or `--work-tree` all read as not
-    throwaway: this fails closed."""
-    if any(subcommand == "push" for subcommand, _ in git_calls(segments[number])):
-        return False
-    tokens = segment_tokens(segments[number])
-    index = resolve_command(tokens) if tokens else None
-    if index is None or basename(tokens[index]) not in ("git", "git.exe"):
-        return False
-    where = dir_before_segment(segments, number, cwd, ends)
-    options = _git_option_tokens(tokens)
-    if any(t.startswith(("GIT_DIR=", "GIT_WORK_TREE=")) for t in tokens[:index]) or any(
-            t.startswith("--work-tree") for t in options):
-        return False
-    judged = []
-    for named in (_segment_git_c_target(tokens), _git_dir_target(tokens)):
-        if named is not None:
-            where = None if _unexpanded(named) else shell_abs(named, where)
-        judged.append(where)
-    # judged[0] is the work tree, judged[1] the repository
-    if not any(subcommand in WORK_TREE_WRITES for subcommand, _ in git_calls(segments[number])):
-        judged = judged[1:]
-    import tempfile   # lazy: only a silenced write reaches here
-    return all(folder and path_is_inside(folder, tempfile.gettempdir()) for folder in judged)
-
-
-# agent-worktree-discard-is-noted: inside a worktree the harness made FOR an agent
-# (`<primary>/.claude/worktrees/<name>`, the same shape `agent_worktree_home` above reads), a
-# discard is ALLOWED and logged as a note, not asked. MEASURED: 18 shared-tree asks in
-# ~/.claude/guard.log since 2026-09-16, and the owner reports the prompt is frequent in
-# agent-heavy repos and carries nothing to judge there, because the lane is the agent's own and
-# its commits already sit on its own branch and in its own reflog. A worktree anywhere else keeps
-# "ask": the loss there may still be a person's own work in a lane they made by hand.
-def agent_owned_worktree(root: str):
-    """True when `root` resolves under some primary checkout's own `.claude/worktrees/`, the
-    folder the harness makes agent worktrees in. False when it plainly does not, None when
-    either path could not be resolved. Real paths only (CLAUDE.md "building-allow-list-is-the-
-    constant"): a `..` or a symlink that climbs back out must not pass."""
-    primary = primary_checkout(root)
-    if not primary:
-        return None
-    return path_is_inside(root, os.path.join(primary, ".claude", "worktrees"))
 
 
 from shared_names import (  # noqa: E402  the one home; lint/check_agent_models.py reads REMOTE_SERVER and LANE_EFFORT from here
