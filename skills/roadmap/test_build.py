@@ -6968,7 +6968,8 @@ class LaneBoard(UpkeepFixture):
     build.lanes_to_nudge (item 4, ruling R56). The board lists each lane session a step names that needs an act: waiting
     for action, done, failed, or silent when working and idle past 60 minutes. A lane's PR is the lowest-numbered open
     pull on its head refs. A working lane with no usable updated_at reads the whole board as one unknown entry, and a
-    waited-on lane with no usable updated_at or lastReadAt reads the whole nudge row as one. A session no step names is
+    waited-on lane with no usable updated_at or lastReadAt reads the whole nudge row as one. A bound lane with no usable
+    status_bucket reads each row as one unknown entry, never as a dropped lane. A session no step names is
     never listed. The direct cases pin build's clock to NOW (test-practices P5); the row cases run on the real clock,
     since a build child reads it."""
 
@@ -7066,6 +7067,19 @@ class LaneBoard(UpkeepFixture):
                          "control: the blocked lane is not listed without the lane that has no updated_at")
         self.assertEqual(self.board([ok, none, block], steps), ["unknown (working lane s_none has no usable updated_at)"],
                          "a working lane with no updated_at does not make the whole row one unknown entry")
+
+    def test_a_bound_lane_with_no_usable_bucket_makes_the_board_one_unknown_entry(self):
+        # The control: a recent working lane alone is not listed. Beside it, a bound lane whose status_bucket is missing or
+        # not an enum name is unread, so the row reads one unknown entry, never the working lane's empty list.
+        steps = {"c1": self.lane_step(lane="s_ok"), "c2": self.lane_step(lane="s_bad")}
+        ok = self.session("s_ok", BUCKET_WORKING, self.at(300))  # updated five minutes ago: recent, so not silent
+        self.assertEqual(self.board([ok], steps), [], "control: a recent working lane alone is listed")
+        for name, bucket in (("missing", None), ("wrong form", "completed")):
+            with self.subTest(name):
+                entries = self.board([ok, self.session("s_bad", bucket, self.at(60))], steps)
+                self.assertTrue(len(entries) == 1 and entries[0].startswith("unknown ("),
+                                "a bound lane with a %s status_bucket is dropped from the lane board, not read unknown: %r"
+                                % (name, entries))
 
     def test_a_working_lane_stamped_past_the_future_allowance_makes_the_row_unknown(self):
         steps = {"c1": self.lane_step(lane="s_edge"), "c2": self.lane_step(lane="s_block"),
@@ -7271,6 +7285,20 @@ class LaneBoard(UpkeepFixture):
         with self.subTest("one second past the allowance"):
             self.assertEqual(self.nudge([self.session("s_ahead", BUCKET_WORKING, self.at(-301))], steps), [self.NUDGE_UNKNOWN],
                              "a waited-on lane one second past the future allowance is silently not listed, not read unknown")
+
+    def test_a_waited_on_lane_with_no_usable_bucket_makes_the_nudge_row_one_unknown_entry(self):
+        # The control: a waited-on working lane alone is nudged. Beside it, a waited-on bound lane whose status_bucket is
+        # missing or not an enum name is unread, so the row reads one unknown entry, never the lane that has a bucket alone.
+        steps = {"c1": self.lane_step(lane="s_ok", express=True), "c2": self.lane_step(lane="s_bad", express=True)}
+        ok = self.session("s_ok", BUCKET_WORKING, self.at(7200))
+        self.assertEqual(self.nudge([ok], steps), ["s_ok (c1; express; no PR)"],
+                         "control: a waited-on working lane alone is not nudged")
+        for name, bucket in (("missing", None), ("wrong form", "completed")):
+            with self.subTest(name):
+                entries = self.nudge([ok, self.session("s_bad", bucket, self.at(7200))], steps)
+                self.assertTrue(len(entries) == 1 and entries[0].startswith("unknown ("),
+                                "a waited-on lane with a %s status_bucket is dropped from the nudge row, not read unknown: %r"
+                                % (name, entries))
 
 
 class SharedTagNames(unittest.TestCase):
