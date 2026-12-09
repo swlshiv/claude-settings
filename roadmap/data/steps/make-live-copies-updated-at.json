@@ -2,13 +2,13 @@
   "repo": "swlshiv/claude-settings",
   "phase": "next",
   "id": "make-live-copies-updated-at",
-  "title": "make_live.py copies each session's updated_at and keeps lastReadAt",
+  "title": "make_live.py and sess_map.py copy each session's updated_at",
   "status": "todo",
   "owner": "triage",
   "lane": null,
   "blockedBy": [],
   "why": "Lane coordinator-role (draft PR 4561): without it the new lane board and lanes-to-nudge rows read unknown.",
-  "note": "File: roadmap/livework/make_live.py on the record branch.",
+  "note": "Files on the record branch: roadmap/livework/make_live.py (keep lastReadAt too) and roadmap/livework/sess_map.py. Checked 16:31 CST Dec 9: sess_map.py keeps title, status, bucket, created and tags, and drops updated_at.",
   "source": "triage, 16:03 CST Dec 9",
-  "updatedAt": "2026-12-09T16:03:53-06:00"
+  "updatedAt": "2026-12-09T16:32:00-06:00"
 }
