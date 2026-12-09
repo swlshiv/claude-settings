@@ -286,12 +286,28 @@ class SelectorBase(unittest.TestCase):
         return r.stderr
 
 
-# A change to hooks/guard_core.py, hooks/guard.py or hooks/override.py runs the whole guard suite on the Linux leg (decision
-# draft-until-reviewed), so the guard cases run before the ready mark. Each GUARD_SHARD value of checks-guard to checks-guard-4
-# gets one entry. Windows and macOS keep the HEAVY skip. Any other hooks/ file gets the default selection.
+# A change to a guard trigger module runs the whole guard suite on the Linux leg (decision draft-until-reviewed, ruling 106a,
+# widened to the guard rule families), so the guard cases run before the ready mark. Each GUARD_SHARD value of checks-guard to
+# checks-guard-4 gets one entry. Windows and macOS keep the HEAVY skip. Any other hooks/ file gets the default selection.
 GUARD_SUITE = "hooks/test_guard.py"
-GUARD_TRIGGERS = ("hooks/guard_core.py", "hooks/guard.py", "hooks/override.py")
 GUARD_SHARDS = ["1/4", "2/4", "3/4", "4/4"]
+# The guard trigger modules come from the hooks folder, never from the selector, so each case asserts the behaviour whatever form
+# the selector keeps its list in. A new guard_*.py module is then tested at once, with no list here to update.
+HOOKS_DIR = os.path.join(HERE, "..", "hooks")
+GUARD_MOVED = ("hooks/guard_agent_spawn.py", "hooks/guard_brief.py", "hooks/guard_throwaway.py", "hooks/guard_review_policy.py",
+               "hooks/guard_lane_start.py", "hooks/guard_pages.py")
+
+
+def guard_trigger_modules():
+    """hooks/guard.py, every hooks/guard_*.py (the guard set: hooks/guard-set.txt holds guard.py and guard_*.py always) and
+    hooks/override.py (ruling 106a). Read from the folder."""
+    families = sorted(name for name in os.listdir(HOOKS_DIR) if name.startswith("guard_") and name.endswith(".py"))
+    return tuple(f"hooks/{name}" for name in ["guard.py"] + families + ["override.py"])
+
+
+GUARD_TRIGGER_MODULES = guard_trigger_modules()
+# A change to either runs no guard suite. Neither is a guard trigger module.
+GUARD_UNRELATED_HOOKS = ("hooks/ci_wake.py", "hooks/daily_note.py")
 # The suite imports guard_core, so the selector reads it as a candidate of that module and logs its HEAVY skip.
 GUARD_SUITE_TEXT = "import guard_core  # noqa: E402\n\n\ndef test_guard_core():\n    assert guard_core\n"
 
@@ -311,6 +327,8 @@ def guard_checks():
 
 class Selector(SelectorBase):
     """The selector's cases over the scratch repos that fixture() builds."""
+
+    guard_runs = {}  # module -> (outputs, stdout) of its guard run, made once and shared by the guard cases
 
     def test_control_the_fixture_diff_names_the_changed_path(self):
         """Green control: with no selector, the fixture's own diff still holds the path it changed, so each red case
@@ -389,8 +407,8 @@ class Selector(SelectorBase):
                         "the log does not name hooks/test_guard.py with its HEAVY reason for a section file change")
 
     def guard_base(self):
-        """The base of the guard cases: the three guard files and their suite, under a checks.yml that runs the suite on each OS."""
-        base = {module: "old\n" for module in GUARD_TRIGGERS}
+        """The base of the guard cases: every guard trigger module and the suite, under a checks.yml that runs the suite on each OS."""
+        base = {module: "old\n" for module in GUARD_TRIGGER_MODULES}
         base[GUARD_SUITE] = GUARD_SUITE_TEXT
         return with_checks(base, guard_checks())
 
@@ -407,10 +425,19 @@ class Selector(SelectorBase):
                             "env": self.json_value(entry.get("env", "{}"), "env")})
         return entries
 
+    def guard_run(self, module):
+        """The selector's (outputs, stdout) for a change to `module` alone, on guard_base(). Each module is run once and shared."""
+        if module not in Selector.guard_runs:
+            Selector.guard_runs[module] = self.run_outputs(self.guard_base(), {module: "new\n"})
+        return Selector.guard_runs[module]
+
     def test_a_guard_core_guard_or_override_change_lists_the_whole_guard_suite_in_each_linux_shard(self):
-        for module in GUARD_TRIGGERS:
+        """Every guard trigger module (guard.py, each guard_*.py, override.py), not only the three the name gives."""
+        self.assertTrue(set(GUARD_MOVED) <= set(GUARD_TRIGGER_MODULES),
+                        f"the guard modules moved out of hooks/guard.py are not all trigger modules read from the folder: {GUARD_MOVED}")
+        for module in GUARD_TRIGGER_MODULES:
             with self.subTest(module=module):
-                outputs, stdout = self.run_outputs(self.guard_base(), {module: "new\n"})
+                outputs, stdout = self.guard_run(module)
                 self.assertIn(f"touched {module}", stdout, f"the selector did not read the change to {module}, so this case probes nothing")
                 shards = sorted(str(e["env"].get("GUARD_SHARD")) for e in self.guard_entries(outputs))
                 self.assertEqual(shards, GUARD_SHARDS,
@@ -418,40 +445,48 @@ class Selector(SelectorBase):
                                  f"{GUARD_SHARDS}: {outputs.get('matrix')}")
 
     def test_each_whole_guard_suite_linux_entry_names_its_file_its_command_and_its_shard_value(self):
-        outputs, stdout = self.run_outputs(self.guard_base(), {GUARD_TRIGGERS[0]: "new\n"})
-        self.assertIn(f"touched {GUARD_TRIGGERS[0]}", stdout, f"the selector did not read the change to {GUARD_TRIGGERS[0]}")
-        entries = self.guard_entries(outputs)
-        self.assertEqual(len(entries), len(GUARD_SHARDS),
-                         f"a change to {GUARD_TRIGGERS[0]} gives {len(entries)} Linux entries for {GUARD_SUITE}, not one per shard: "
-                         f"{outputs.get('matrix')}")
-        for entry in entries:
-            with self.subTest(name=entry["name"]):
-                self.assertEqual(entry["files"], [GUARD_SUITE], f"the entry {entry['name']} does not list only {GUARD_SUITE}: {entry}")
-                self.assertEqual(entry["commands"], {GUARD_SUITE: "python3"},
-                                 f"the entry {entry['name']} does not name the Linux command of {GUARD_SUITE}: {entry}")
-                self.assertEqual(list(entry["env"]), ["GUARD_SHARD"], f"the entry {entry['name']} does not carry GUARD_SHARD as its env: {entry}")
-        names = [str(e["name"]) for e in entries]
-        self.assertEqual(len(set(names)), len(names), f"two guard shard entries share a name, so their checks collide: {names}")
-        self.assertTrue(all(name.startswith("ubuntu-latest") for name in names),
-                        f"a guard shard entry name lacks the ubuntu token the merge tool reads (run (ubuntu...)): {names}")
+        for module in GUARD_TRIGGER_MODULES:
+            with self.subTest(module=module):
+                outputs, _ = self.guard_run(module)
+                entries = self.guard_entries(outputs)
+                self.assertEqual(len(entries), len(GUARD_SHARDS),
+                                 f"a change to {module} gives {len(entries)} Linux entries for {GUARD_SUITE}, not one per shard: "
+                                 f"{outputs.get('matrix')}")
+                for entry in entries:
+                    with self.subTest(name=entry["name"]):
+                        self.assertEqual(entry["files"], [GUARD_SUITE],
+                                         f"the entry {entry['name']} does not list only {GUARD_SUITE}: {entry}")
+                        self.assertEqual(entry["commands"], {GUARD_SUITE: "python3"},
+                                         f"the entry {entry['name']} does not name the Linux command of {GUARD_SUITE}: {entry}")
+                        self.assertEqual(list(entry["env"]), ["GUARD_SHARD"],
+                                         f"the entry {entry['name']} does not carry GUARD_SHARD as its env: {entry}")
+                names = [str(e["name"]) for e in entries]
+                self.assertEqual(len(set(names)), len(names), f"two guard shard entries share a name, so their checks collide: {names}")
+                self.assertTrue(all(name.startswith("ubuntu-latest") for name in names),
+                                f"a guard shard entry name lacks the ubuntu token the merge tool reads (run (ubuntu...)): {names}")
 
     def test_a_guard_core_change_keeps_the_heavy_skip_on_windows_and_macos(self):  # control: green on the old code
-        windows, macos, stdout = self.per_os(self.guard_base(), {GUARD_TRIGGERS[0]: "new\n"})
-        self.assertTrue(any(GUARD_SUITE in line for line in stdout.splitlines()),
-                        f"the selector does not read {GUARD_SUITE} for a change to {GUARD_TRIGGERS[0]}, so this case probes nothing")
-        self.assertNotIn(GUARD_SUITE, windows, f"{GUARD_SUITE} is listed for Windows, which is HEAVY: {windows}")
-        self.assertNotIn(GUARD_SUITE, macos, f"{GUARD_SUITE} is listed for macOS, which is HEAVY: {macos}")
+        """Every guard trigger module is absent from the Windows and macOS lists, as guard_core's change always was."""
+        for module in GUARD_TRIGGER_MODULES:
+            with self.subTest(module=module):
+                outputs, _ = self.guard_run(module)
+                windows, macos = self.os_lists(outputs)
+                self.assertNotIn(GUARD_SUITE, windows, f"{GUARD_SUITE} is listed for Windows, which is HEAVY, for a change to {module}: {windows}")
+                self.assertNotIn(GUARD_SUITE, macos, f"{GUARD_SUITE} is listed for macOS, which is HEAVY, for a change to {module}: {macos}")
+        # The log's HEAVY skip line is pinned for guard_core only: the selector prints it when the suite imports the touched module,
+        # and it prints none for hooks/override.py on main.
+        _, stdout = self.guard_run("hooks/guard_core.py")
         self.assertTrue(skipped_on(stdout, GUARD_SUITE, HEAVY_KEY), f"the log has no skip line for {GUARD_SUITE} with its HEAVY reason")
 
     def test_a_change_to_another_hook_lists_no_whole_guard_suite_on_linux(self):  # control: green on the old code
-        for module in ("hooks/guard_stream.py", "hooks/ci_wake.py"):
+        for module in GUARD_UNRELATED_HOOKS:
             with self.subTest(module=module):
                 base = self.guard_base()
                 base[module] = "old\n"
                 outputs, stdout = self.run_outputs(base, {module: "new\n"})
                 self.assertIn(f"touched {module}", stdout, f"the selector did not read the change to {module}, so this case probes nothing")
                 self.assertEqual(self.guard_entries(outputs), [],
-                                 f"a change to {module} lists {GUARD_SUITE} on Linux, though only guard_core, guard and override changes do: "
+                                 f"a change to {module}, which is no guard trigger module, lists {GUARD_SUITE} on Linux: "
                                  f"{outputs.get('matrix')}")
 
     def test_needs_setup_suite_touched_is_not_listed_and_is_named(self):
