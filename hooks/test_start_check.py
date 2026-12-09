@@ -1095,5 +1095,66 @@ class HarnessControls(unittest.TestCase):
         self.assertEqual(run.code, 0, "the import probe exits %s, want 0" % run.code)
 
 
+ROLE_PROMPT = "you are coordinator"  # the prompt a started session's start call and its first prompt both carry
+ROLE_WORD_HATS = (("you are coordinator", "coordinator"), ("you're the batch runner", "batch-runner"),
+                  ("your role is triage", "triage"))
+ROLE_WORD_TALK = ("the coordinator is slow", "are you coordinator?", "if you are the coordinator", "you are a lane",
+                  "you are coordinators")
+
+
+def role_prompt_run(prompt):
+    """The run of one UserPromptSubmit of an owner's session (no state file) whose prompt is `prompt`."""
+    case = new_case()
+    return prompt_run(case, owner_session_transcript(case), prompt)
+
+
+def role_context(test, run, cause):
+    """The additionalContext of the one role-word line the run printed: exit 0, exactly one JSON line, a UserPromptSubmit output."""
+    test.assertEqual(run.code, 0, "%s: want exit 0, got %s" % (cause, run.code))
+    lines = [line for line in run.out.splitlines() if line.strip()]
+    test.assertEqual(len(lines), 1, "%s: want one stdout line, got %r" % (cause, run.out))
+    try:
+        out = json.loads(lines[0])
+    except ValueError:
+        test.fail("%s: the stdout line is not JSON: %r" % (cause, lines[0]))
+    special = out.get("hookSpecificOutput") if isinstance(out, dict) else None
+    test.assertIsInstance(special, dict, "%s: the line has no hookSpecificOutput: %r" % (cause, lines[0]))
+    test.assertEqual(special.get("hookEventName"), "UserPromptSubmit", "%s: the line names the wrong event: %r" % (cause, lines[0]))
+    return str(special.get("additionalContext", ""))
+
+
+class RoleWordPrompt(unittest.TestCase):
+    """hooks/start_check.py on a UserPromptSubmit. A prompt in which the owner names this session's role prints one
+    additionalContext line that tells the session to run `lease take <hat>` (decision lease). A prompt that only talks about
+    a role prints nothing. A first prompt the model check blocks prints no role line: the block comes first."""
+
+    def test_a_sentence_that_names_this_sessions_role_prints_one_take_line(self):
+        for prompt, hat in ROLE_WORD_HATS:
+            with self.subTest(prompt=prompt):
+                text = role_context(self, role_prompt_run(prompt), "the owner's prompt %r names the role %s" % (prompt, hat))
+                self.assertIn("lease take %s" % hat, text,
+                              "the role line for %r does not tell the session to run `lease take %s`: %r" % (prompt, hat, text))
+
+    def test_a_prompt_that_only_talks_about_a_role_prints_nothing(self):
+        # Scope: a role sentence prints the line, so a hook that never runs cannot pass as silent.
+        role_context(self, role_prompt_run("you are coordinator"), "scope: a role sentence prints the line")
+        for prompt in ROLE_WORD_TALK:
+            with self.subTest(prompt=prompt):
+                run = role_prompt_run(prompt)
+                self.assertEqual(run.code, 0, "%r: want exit 0, got %s" % (prompt, run.code))
+                self.assertEqual(run.out, "", "%r is talk about a role and printed %r" % (prompt, run.out))
+
+    def test_a_first_prompt_the_model_check_blocks_prints_no_role_line(self):
+        # Scope: in an owner's session the same words print the line, so the silence below is the block's doing.
+        scope_case = new_case()
+        role_context(self, prompt_run(scope_case, owner_session_transcript(scope_case), ROLE_PROMPT),
+                     "scope: the role words in an owner's session print the line")
+        case = new_case()
+        transcript = start_record(case, OPUS, [("start", ROLE_PROMPT, ABSENT)])
+        run = prompt_run(case, transcript, ROLE_PROMPT)
+        assert_blocked(self, run, "a started session on Opus with no model named, its first prompt the role words")
+        self.assertNotIn("hookSpecificOutput", run.out, "the blocked first prompt printed a role line too: %r" % run.out)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

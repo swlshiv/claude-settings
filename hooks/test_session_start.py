@@ -749,9 +749,9 @@ class SessionStartMergeRoleTests(unittest.TestCase):
         told = [s for s in self.idle_lanes_sentences(hook_role_line()) if re.search(r"after (?:each|every) merge", s, re.IGNORECASE)]
         self.assertTrue(told, "no sentence says to run merge --idle-lanes after each merge")
 
-    def test_the_idle_lanes_sentence_says_to_run_get_session_on_each_listed_lane_alone(self):
-        told = [s for s in self.idle_lanes_sentences(hook_role_line()) if self.binds(s, r"get_session", r"\balone\b")]
-        self.assertTrue(told, "no sentence says to run get_session on each listed lane alone")
+    def test_the_idle_lanes_sentence_says_to_run_get_session_on_each_listed_lane_in_one_message(self):
+        told = [s for s in self.idle_lanes_sentences(hook_role_line()) if self.binds(s, r"get_session", r"\bone message\b")]
+        self.assertTrue(told, "no sentence says to run get_session on each listed lane in one message")
 
     def test_the_idle_lanes_sentence_says_to_archive_each_lane_after_its_get_session(self):
         told = [s for s in self.idle_lanes_sentences(hook_role_line()) if self.archive_follows_get_session(s)]
