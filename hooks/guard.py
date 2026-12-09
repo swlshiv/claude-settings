@@ -651,8 +651,10 @@ def _install_ids_differ():
 
 
 def _print_crash_refuse():
-    """Print the guard-crash refusal, the one text of it. It reads nothing from a guard module, so the load
-    failure below, which cannot trust one, prints it too."""
+    """Print the guard-crash refusal for the load failure below. It reads nothing from a guard module, because
+    that failure cannot trust one. The family copy, `_family_crash_refuse` in guard_pages.py, prints the same text
+    for a failed question_form import: a guard family module must not import the printer from another guard
+    module, and this copy must not depend on any of them."""
     print(json.dumps({"hookSpecificOutput": {
         "hookEventName": "PreToolUse", "permissionDecision": "deny",
         "permissionDecisionReason": (
@@ -1158,7 +1160,8 @@ while True:
             agent_tree_scratch_hit,
         )
         _loading = "guard_pages"
-        import guard_pages  # noqa: F401  empty until its family moves
+        import guard_pages  # noqa: F401  its name comes in by the from-import below
+        from guard_pages import _question_form_module
         _loading = "guard_impeccable"
         import guard_impeccable  # noqa: F401  its names come in by the from-import below
         from guard_impeccable import (
@@ -1407,21 +1410,6 @@ def __getattr__(name):
 from shared_names import (  # noqa: E402  the one home; lint/check_agent_models.py reads REMOTE_SERVER and LANE_EFFORT from here
     CREATE_SESSION_TOOL, LANE_EFFORT, REMOTE_OUTWARD_TOOLS, REMOTE_SERVER, is_lane_create_session, lane_tags,  # noqa: F401  REMOTE_SERVER and LANE_EFFORT re-exported: lint/check_agent_models.py reads guard.REMOTE_SERVER and guard.LANE_EFFORT
 )
-
-
-def _question_form_module():
-    """hooks/question_form.py, told this file's folder, so a stamped copy in guard.d/<id>/ finds the install's
-    lint/ and skills/. The one home of the import. A copy whose question_form will not import, or lacks
-    use_hooks_home, refuses the call as guard-crash (decision install-hooks-whole): the SystemExit passes the
-    `except Exception` of each page check, so none of them allows on it."""
-    try:
-        import question_form
-        question_form.use_hooks_home(_HERE)
-    except Exception as exc:
-        record("", "deny", "guard-crash", cap_safe("question_form: " + type(exc).__name__ + ": " + str(exc), 200))
-        _print_crash_refuse()
-        sys.exit(0)
-    return question_form
 
 
 LIFT_PASSED_REASON = (
