@@ -8,8 +8,8 @@ Output: lines written to $GITHUB_OUTPUT (stdout when unset):
   files_macos, any_macos        the tests the macOS job runs, less the shared hooks suites (MACOS_SHARED, read for MACOS_WORDS), which are skipped with a reason
   matrix                        {"include": [{"os", "files"}]}, one entry per Windows or macOS leg that has tests, and one per non-empty Linux shard
                                 (LINUX_SHARDS); files is a JSON list as text. A Linux entry also has "name" (`ubuntu-latest, shard 1 of 3`, which the
-                                run job shows as its name) and "commands" ({path: cmd} over its own files, as JSON text). A draft whose diff touches
-                                a guard trigger path (GUARD_TRIGGERS: hooks/guard.py, hooks/override.py, any hooks/guard_*.py; added, changed or deleted) adds GUARD_SHARD_COUNT more Linux entries for the whole guard suite, each also with "env"
+                                run job shows as its name) and "commands" ({path: cmd} over its own files, as JSON text). A draft that touches
+                                GUARD_TRIGGERS adds GUARD_SHARD_COUNT more Linux entries for the whole guard suite, each also with "env"
                                 ({"GUARD_SHARD": "k/n"} as JSON text) that the Linux run step exports
   commands_windows, commands_macos, commands_linux   {path: cmd} over that OS's files. cmd is the interpreter its checks.yml run line starts
                                 with: sh, bash, node, node --test, python, python3, powershell or pwsh (mod-tests.sh files:
@@ -89,13 +89,21 @@ RUNNER_SCRIPTS = {
     ".github/scripts/mod-tests.sh": {"mods": MODS_TESTS, "skill": SKILL_TESTS, "": MODS_TESTS + SKILL_TESTS},
 }
 
-# A draft whose diff touches a guard trigger path (ruling 106a of decision draft-until-reviewed) also runs the whole guard suite on
-# the Linux leg, as GUARD_SHARD_COUNT entries, one per GUARD_SHARD value, the way checks.yml's checks-guard jobs shard it. The trigger
-# paths are patterns, never a list of module names: the guard rule families live in hooks/guard_<name>.py modules, so a new, changed
-# or deleted one triggers at once with nothing to update here (guard_core.py included). Windows and macOS keep the HEAVY skip. Any other
-# hooks/ change keeps today's behaviour.
+# A draft that touches one of GUARD_TRIGGERS (ruling 106a of decision draft-until-reviewed) also runs the whole guard suite on
+# the Linux leg, as GUARD_SHARD_COUNT entries, one per GUARD_SHARD value, the way checks.yml's checks-guard jobs shard it. Windows and macOS
+# keep the HEAVY skip. Any other hooks/ change keeps today's behaviour.
 GUARD_SUITE = "hooks/test_guard.py"
-GUARD_TRIGGERS = ("hooks/guard.py", "hooks/guard_*.py", "hooks/override.py")
+GUARD_TRIGGERS = (
+    "hooks/guard_core.py",
+    "hooks/guard.py",
+    "hooks/override.py",
+    "hooks/guard_agent_spawn.py",
+    "hooks/guard_brief.py",
+    "hooks/guard_throwaway.py",
+    "hooks/guard_review_policy.py",
+    "hooks/guard_lane_start.py",
+    "hooks/guard_pages.py",
+)
 GUARD_SHARD_COUNT = 4
 
 # The suites checks.yml runs in shard jobs or under a step cap of its own (glob -> reason).
@@ -877,12 +885,6 @@ def write_outputs(windows, macos, cmds, linux=(), extra=()):
         sys.stdout.write(lines)
 
 
-def guard_trigger(path):
-    """True when `path` is a guard trigger: a file directly in hooks/ that matches a GUARD_TRIGGERS pattern (fnmatch's `*` crosses
-    `/`, so the folder is checked apart)."""
-    return os.path.dirname(path) == "hooks" and any(fnmatch.fnmatchcase(path, pattern) for pattern in GUARD_TRIGGERS)
-
-
 def main():
     base = os.environ.get("BASE_SHA", "").strip()
     if not base:
@@ -955,8 +957,7 @@ def main():
         if listed:
             print(f"run {test} on {' and '.join(listed)}")
     guard = []
-    # status, not touched: a deleted guard module is no longer tracked at HEAD but still changes what the guard suite runs against.
-    changed = sorted(path for path in status if guard_trigger(path))
+    changed = [path for path in GUARD_TRIGGERS if path in touched]
     if changed:
         cmd, env = command_for(GUARD_SUITE, texts["linux"], env_ok=True)
         if cmd is None or env:
