@@ -221,7 +221,7 @@ class Case(object):
 
 
 # --------------------------------------------------------------------------- PreCompact
-# A subagent's compaction fires PreCompact with the PARENT's session_id and transcript_path, plus
+# An agent's compaction fires PreCompact with the PARENT's session_id and transcript_path, plus
 # agent_id and agent_type. Such a run must leave the parent's digest and state alone.
 
 PARENT_STATE_TIME = "2000-01-01T00:00:00+00:00"  # fixed: any rewrite of the state shows, no clock read
@@ -258,8 +258,8 @@ def run_after_parent_compaction(c, tpath, grown_text, agent_id):
     return proc, before, after
 
 
-def agent_gate_rows(c, tpath):
-    """Rows of the agent gate on the parent's files. An agent's PreCompact writes neither the digest nor
+def agent_rows(c, tpath):
+    """Rows of the agent skip on the parent's files. An agent's PreCompact writes neither the digest nor
     the state. An empty agent_id is no agent, so it still writes."""
     proc, before, after = run_after_parent_compaction(c, tpath, "AGENTROWMARK", "a7c133e7ebe87e487")
     check("agent: PreCompact with an agent_id exits 0", proc.returncode == 0,
@@ -333,7 +333,7 @@ def case_precompact_writes_digest_and_state():
                   state_names_path(state, c.digest_path()), "state: %r" % state)
             check("basic: state names the repo top level",
                   state_names_path(state, c.repo), "state: %r" % state)
-        agent_gate_rows(c, tpath)
+        agent_rows(c, tpath)
     finally:
         c.cleanup()
 
