@@ -333,8 +333,8 @@ default_branch="${default_branch#origin/}"
 # at most one git fetch of this git store (shared with the later freshness checks, so at most one each per store),
 # whose own writes are refs, objects and FETCH_HEAD, plus one git update-ref when the remote has no main; one temp
 # file for the ls-remote answer, removed in the same call; one git remote read, one git cat-file --batch-check and one git rev-list, plus, only
-# when local main differs, one git config read and, when the pointer clone printed behind, two git rev-parse
-# reads, plus one cached git rev-parse --git-common-dir per distinct folder asked about (about two), all local. The ls-remote and the fetch are each bounded by a watchdog (bounded_git): a short-lived subshell and
+# when local main differs, one git config read, plus one cached git rev-parse --git-common-dir per distinct folder
+# asked about (about two), all local. The ls-remote and the fetch are each bounded by a watchdog (bounded_git): a short-lived subshell and
 # a sleep of at most CLAUDE_SETTINGS_FETCH_TIMEOUT seconds; the sleep is killed when git returns first. When the bound
 # hits, the kill reaches only the subshell that runs git, so on bash the git child may finish after the hook
 # exits. It is bounded by git's own run (an ls-remote, or a fetch of up to three refs) and is never a daemon. No other
