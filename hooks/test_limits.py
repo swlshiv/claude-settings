@@ -612,11 +612,11 @@ class PlatformLimitTest(ReaderCase):
 OWNER_ROWS = {"local-time-hook-timeout": 600, "mail-fetch-seconds": 10, "mail-grep-seconds": 5, "mail-log-seconds": 5,
               "mail-remote-seconds": 10, "session-start-body-cut-chars": 400}
 # The owner's words each row's source must cite. local_time: the page save that settled Q122 (20:12 CST Dec 7, 2026) and the
-# earlier typed approval (13:56 CST Dec 7). Session-start cut: "add it" (15:22 CST Dec 8). Each quote is kept whole, typos included.
+# earlier typed approval (13:56 CST Dec 7). Session-start cut: "add it" (15:22 CST Dec 8) and "approved" (Dec 9). Each quote is kept whole, typos included.
 OWNER_SOURCE_CITES = {
     "local-time-hook-timeout": ("20:12 CST Dec 7", "i think i told windows alrdy to raise it to 600s for now",
                                 "13:56 CST Dec 7", "approved raise it to 60"),
-    "session-start-body-cut-chars": ("15:22 CST Dec 8", "add it"),
+    "session-start-body-cut-chars": ("15:22 CST Dec 8", "add it", "Dec 9 2026", "approved"),
 }
 
 
