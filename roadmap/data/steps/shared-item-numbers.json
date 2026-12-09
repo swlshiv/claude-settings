@@ -1,0 +1,14 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "id": "shared-item-numbers",
+  "title": "Waiting pages take item numbers from one pool in git",
+  "status": "todo",
+  "owner": "triage",
+  "lane": null,
+  "blockedBy": [],
+  "why": "Home's record, step shared-item-numbers (its wording, not a quote of him): \"Owner, 2026-11-20 23:16 CST: both pages should share one pool from git so no side numbers over the other.\"",
+  "note": "Filing only, no build. Home's note: the next number is claimed from git (highest n across waiting/ and the other copy, claimed by a commit on the record branch), never read from one live page; the change belongs in skills/waiting-page, Add an item. Checked 16:06 CST Dec 9 on Home origin/roadmap fbc4dc39: numbers 38, 39 and 40 each sit on two cards.",
+  "source": "Coordinator ask 16:06 CST Dec 9, from Home's step of the same slug (swlshiv home, origin/roadmap)",
+  "updatedAt": "2026-12-09T16:07:15-06:00"
+}

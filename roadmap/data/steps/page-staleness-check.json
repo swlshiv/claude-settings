@@ -1,0 +1,14 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "id": "page-staleness-check",
+  "title": "A check fails when a waiting page's git copy is stale",
+  "status": "todo",
+  "owner": "triage",
+  "lane": null,
+  "blockedBy": [],
+  "why": "Home's record, step page-staleness-check (its wording, not a quote of him): \"Owner, 2026-11-20 23:33 CST: the outlook and gmail waiting pages must stay in sync with git mechanically, and not go stale.\"",
+  "note": "Filing only, no build. Home's note: fail loudly when a registered page's git copy is older than N days or its live docs differ from the copy; one read per run, no timer. Step page-stale-hook (done) covers page code, not the git copy. Near: step page-open-item-staleness (open items, not the copy).",
+  "source": "Coordinator ask 16:06 CST Dec 9, from Home's step of the same slug (swlshiv home, origin/roadmap)",
+  "updatedAt": "2026-12-09T16:07:15-06:00"
+}
