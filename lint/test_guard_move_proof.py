@@ -383,8 +383,8 @@ class LoadBlock(Proof):
         self.assertFail(pages_repo(PAGES_LOADER), pages_repo(in_try(PAGES_CALL)),
                         lines=["lost: statement `while True:` (was guard.py:3)"])
 
-    # --loader-call MODULE.NAME allows one call statement in the loader's try, and only that one.
-    FLAG = ("--loader-call", "guard_pages.use_guard_home")
+    # --loader-call MODULE.NAME(ARG) allows one call statement in the loader's try, and only that one.
+    FLAG = ("--loader-call", "guard_pages.use_guard_home(_HERE)")
     LOST = "lost: statement `while True:` (was guard.py:3)"
 
     def loader_edit_fails(self, loader, *args, lines=()):
@@ -394,7 +394,7 @@ class LoadBlock(Proof):
         self.assertPass(pages_repo(PAGES_LOADER), pages_repo(in_try(PAGES_CALL)), *self.FLAG, lines=["0 moved module"])
 
     def test_the_loader_call_flag_naming_another_function_fails(self):
-        self.loader_edit_fails(in_try(PAGES_CALL), "--loader-call", "guard_pages.other", lines=[self.LOST])
+        self.loader_edit_fails(in_try(PAGES_CALL), "--loader-call", "guard_pages.other(_HERE)", lines=[self.LOST])
 
     def test_the_loader_call_flag_naming_another_module_fails(self):
         self.loader_edit_fails(in_try("        import guard_core\n", "        guard_core.use_guard_home(_HERE)\n"),
