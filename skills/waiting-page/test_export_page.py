@@ -3062,6 +3062,27 @@ class ExportCommit(RecordBranch):
         self.assertEqual(r.returncode, 0, shown(r))
         self.assertEqual(self.head(clone), after, "the same run made a commit")
 
+    def test_a_same_run_after_a_no_commit_run_commits_the_copy_it_left_uncommitted(self):
+        """A run with --no-commit writes the copy and makes no commit. A later run whose fetch is the same, while that copy is
+        still uncommitted in an eligible checkout, commits the copy's change, so the copy does not sit dirty."""
+        _origin, clone = self.record_branch("same-after-no-commit")
+        fetched = self.fetch_120(revised=(50,))
+        before = self.head(clone)
+        r = self.export_in(clone, fetched, "--no-commit")
+        self.assertChanged(r, 1)
+        self.assertEqual(self.head(clone), before, "scope: --no-commit made a commit")
+        self.assertNotEqual(self.git(clone, "status", "--porcelain", "--", COPY_FOLDER), "",
+                            "scope: the copy the --no-commit run wrote is not uncommitted")
+        r = self.export_in(clone, fetched)
+        self.assertEqual(r.returncode, 0, shown(r))
+        new = self.new_commits(clone, before)
+        self.assertEqual(len(new), 1, "the same run after --no-commit made %d commit(s), not one: the copy stays uncommitted. "
+                         "Output:\n%s" % (len(new), shown(r)))
+        self.assertEqual(self.files_of(clone, new[0]), {COPY_FOLDER + "/items/item-050.json"},
+                         "the commit holds more than the copy's changed item")
+        self.assertEqual(self.git(clone, "status", "--porcelain", "--", COPY_FOLDER), "",
+                         "the copy folder is still uncommitted after the same run")
+
     def test_no_commit_writes_the_copy_and_makes_no_commit(self):
         origin, clone = self.record_branch("no-commit")
         before = self.head(clone)
