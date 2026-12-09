@@ -1,0 +1,47 @@
+{
+  "added": "2026-12-09T17:51:14-06:00",
+  "context": "Goal: a draft pull request that changes guard code gets the full guard test run.\nProblem (rule): your ruling names three files that start the full run, guard code has since moved into other modules, and only you can change the list.\nBased on (ruling): your ruling 106a, 22:55 CST Dec 4, widening the rule for three files only.\nBased on (notes): the Windows consultant says your 15:46 CST Dec 9 \"Yes, send it\" covered six named modules, and a review measured the wider rule at about 1.7 times the runs.\nDeparts from: main \u2014 the full run starts for three files \u2014 option a adds six named modules, option b adds every guard module and future ones.\nWaiting on: nothing stopped; the guard lane builds the six meanwhile.",
+  "home": "step guard-run-trigger-list",
+  "kind": "decision",
+  "n": 1087,
+  "options": [
+    {
+      "gain": "The moved code gets the full run, at a cost you can see.",
+      "how": "The agent spawn, brief, throwaway, review policy, lane start and pages guard modules join the three files.",
+      "id": "six-named",
+      "key": "a",
+      "label": "Add the six named modules only",
+      "lose": "A future guard module needs its own edit to the list."
+    },
+    {
+      "gain": "A new module is covered with no edit.",
+      "how": "The list is derived from the file names: 38 modules today.",
+      "id": "all-guard-modules",
+      "key": "b",
+      "label": "Every guard module, future ones too",
+      "lose": "About 1.7 times as many full guard runs."
+    }
+  ],
+  "owner": "ac076a47-3c5d-4d70-90a5-af23e78b68c9",
+  "rank": 17,
+  "rankWhy": "A pull request goes on with the narrow list meanwhile.",
+  "recommended": "a",
+  "ref": "step guard-run-trigger-list (what starts the full guard run on a draft)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Full guard run files",
+  "shown": [
+    {
+      "id": "six-named",
+      "key": "a",
+      "label": "Add the six named modules only"
+    },
+    {
+      "id": "all-guard-modules",
+      "key": "b",
+      "label": "Every guard module, future ones too"
+    }
+  ],
+  "status": "open",
+  "title": "Which guard files should make a draft run every guard test?",
+  "why": "It covers the code that moved without growing the run count for modules nobody has written."
+}
