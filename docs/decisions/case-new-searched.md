@@ -4,7 +4,7 @@ Applies to: a Bash `git commit` whose `-m` message holds a `Case: new: none cove
 
 ## What it does
 
-Guard `case-new-searched` refuses (deny) such a commit. It lets the commit through when this session's transcript holds a `bin/item-search` over a test folder (`--in <test folder>`) whose words share a word root with `<behaviour>`. An agent this session spawned counts too.
+Guard `case-new-searched` refuses (deny) such a commit. It lets the commit through when this session's transcript holds a `bin/item-search` over a test folder (`--in <test folder>`), or over a folder such as `lint` or `.` whose printed hit lines name a test file (when the tool capped its hit lines, whose tree holds one), and whose words share a word root with `<behaviour>`. An agent this session spawned counts too.
 
 - The refusal function is `case_new_hit` in `hooks/guard_search_claim.py`.
 - The words-share-a-root test is `covers_store` in `lint/search_claims.py`.
@@ -19,7 +19,7 @@ The capture of the behaviour is pinned by `CaseNewCaptureCase` in `lint/test_che
 
 ## What it proves and cannot prove
 
-It proves that a related search of a test folder ran before the commit. The search ran in this session or in an agent it spawned. Its printed stores line names a test folder, and its words share a root with the behaviour the commit names.
+It proves that a related search of a test folder ran before the commit. The search ran in this session or in an agent it spawned. Its printed stores line names a test folder, or a folder whose printed hit lines name a test file (read from the tree when the tool capped its hit lines); a zero-hit search of a mixed folder names none. Its words share a root with the behaviour the commit names.
 
 It cannot prove that no case covers the behaviour. The guard reads the search's command and its printed stores line. It does not read the cases the search found, and it does not judge what they cover.
 
