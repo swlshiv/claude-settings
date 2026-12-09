@@ -30,9 +30,10 @@ only when its bytes differ.
 
 An export into a git checkout, --all too, first runs the "Record branch check" below, so a checkout that fails it is
 `unknown` and nothing is written or committed. One difference: a copy folder with no commit yet, a repo's first export,
-passes when HEAD holds the record branch tip. A run that says `changed` or `same` then commits what is uncommitted in the
-copy folder, and no other path, so what else is staged stays staged. A clean copy folder gets no commit. It never pushes:
-the session pushes, under the roadmap-one-writer guard. A commit that deletes starts `DELETE:` and lists each deleted
+passes when HEAD holds the record branch tip. A run that exports then commits what is uncommitted in the copy folder, and
+no other path, so what else is staged stays staged. A clean copy folder gets no commit. A run that writes nothing but
+finds the copy uncommitted, as an earlier run left it, says `changed` and not `same`. It never pushes: the session
+pushes, under the roadmap-one-writer guard. A commit that deletes starts `DELETE:` and lists each deleted
 path of the checkout. --all makes at most one commit. --no-commit writes the copy and makes none. A folder in no checkout
 is written and not committed.
 It commits only on the record branch or on a detached HEAD that holds its tip, never on a lane branch, and never when
@@ -41,15 +42,15 @@ written: before the verdict in a single export, after the last artifact line und
 not run because node is missing commits nothing, under --all for no artifact, and exits 2.
 
 Verdict, one line, then exit:
-  changed N  N files written or deleted in WAITING_DIR; exit 0. `changed N deleted K` when K of them were deletes
+  changed N  N files written or deleted in WAITING_DIR, or left uncommitted there by an earlier run; exit 0. `changed N
+             deleted K` when K of them were deletes
   same       nothing differs; exit 0
   refused    a value or key has the shape of a secret or of personal data; one line per find (file, JSON path,
              kind, never the value); nothing is written; exit 1
   unknown    a collection folder or its marker is missing, a file is not one JSON doc, a collection emptied, the
              page has no or two designData blocks, or the checkout fails the record branch check; nothing is written; exit 2
   unknown    the run crashed (one line, nothing written); exit 3
-  not committed: <why>   with a `changed` or `same` verdict: the copy is written and not committed; exit 3, or 2 with
-             node missing
+  not committed: <why>   with a `changed` verdict: the copy is written and not committed; exit 3, or 2 with node missing
 Picture check, with --page: after the copy is written, each fetched item that carries a picture and that the page draws as an
 open decision (not closed, not a ruling, not answered) is run through check_designs.mjs, the page's own `pictureProblem` in
 Chromium (page_check.py is the one home). A miss prints `held item <n>: <the page's sentence>` after the verdict line, one
@@ -148,7 +149,8 @@ record branch.
 
 Cost: one python process, one read of each file, writes only for a changed doc. A --rebuild or --merge run adds a few git
 calls, one of them a fetch from origin. An export into a checkout adds 7 git starts for its check, one the fetch, 3 to
-find an uncommitted copy, and up to 6 more when there is one to commit. --all runs the check and that find per artifact,
+find an uncommitted copy, and up to 6 more when there is one to commit. A run that writes nothing adds 3 more to give its
+verdict. --all runs the check and that find per artifact,
 with one fetch for the run, and commits once. No timer.
 """
 import argparse
@@ -869,7 +871,7 @@ def export(fetched, out, page, allow_empty, collections=COLLECTIONS, prefix="", 
             held, unknown = picture_checks(page, docs)
         elif page_check.pictured_items(docs["items"])[0]:  # a pictured item and no page: the check cannot run
             unknown = "checks unknown: no page file"
-    verdict = ("changed %d" % changed + (" deleted %d" % deleted if deleted else "")) if changed else "same"
+    verdict = changed_verdict(changed, deleted) if changed else "same"
     return verdict, unknown, held
 
 
@@ -916,7 +918,9 @@ def export_all(root, fetched, worktree, allow_empty, account=None, commit=True):
             code = UNKNOWN if entry["role"] == layout.WAITING_ROLE and check_lacks(entry["collections"]) else 0
             if node_missing(unknown):
                 code, unchecked = UNKNOWN, True
-            exported.append(out)  # a `same` one too: an earlier run may have left its copy uncommitted
+            if commit:
+                verdict = leftover_verdict(verdict, out)
+            exported.append(out)  # a `same` one too: commit_copies skips a clean copy
         except Stop as stop:
             verdict, unknown, held, code = str(stop), None, [], stop.code
         except Exception as err:  # one artifact's crash must not hide the verdict of the others
@@ -1124,6 +1128,29 @@ def check_record_branch(copy, first=False, fetches=None):
                                                                    newer.splitlines()[0]), UNKNOWN)
 
 
+def uncommitted(top, where):
+    """The `git status` lines of the files under `where` that no commit holds. A failed read is unknown."""
+    code, found = git_out(top, "status", "--porcelain", "--untracked-files=all", "--no-renames", "--", where)
+    if code != 0:
+        raise Stop("unknown - git could not read the status of %s. Commit the copy by hand" % where, UNKNOWN)
+    return found.splitlines()
+
+
+def changed_verdict(changed, deleted):
+    return "changed %d" % changed + (" deleted %d" % deleted if deleted else "")
+
+
+def leftover_verdict(verdict, folder):
+    """`verdict`, but `changed` for a `same` copy that an earlier run left uncommitted: a `same` line reads as exported
+    (hooks/feedback_guard.py), and what this run commits is not pushed."""
+    if verdict != "same" or not in_checkout(folder):
+        return verdict
+    found = uncommitted(*place_in_checkout(folder))
+    if not found:
+        return verdict
+    return changed_verdict(len(found), sum("D" in line.split()[0] for line in found))
+
+
 def commit_copies(folders, unchecked=False):
     """One commit of what is uncommitted under the copy `folders` of one checkout, and of no other path. It never
     pushes: the push stays the session's own act, which the roadmap-one-writer guard reads. A folder in no checkout is
@@ -1138,10 +1165,7 @@ def commit_copies(folders, unchecked=False):
         top, wheres = placed[0][0], []
         # this read comes before each refusal, so a clean copy is never refused; a clean folder also stays out of the add
         for _top, where in placed:
-            code, found = git_out(top, "status", "--porcelain", "--untracked-files=normal", "--", where)
-            if code != 0:
-                raise Stop("git could not read the status of %s. Commit the copy by hand" % where, UNKNOWN)
-            if found:
+            if uncommitted(top, where):
                 wheres.append(where)
         if not wheres:
             return True
@@ -1347,7 +1371,8 @@ def main(argv):
             if in_checkout(args.out):
                 check_record_branch(args.out, first=True)  # before any write
             verdict, unknown, held = export(args.fetched, args.out, args.page, args.allow_empty, account=args.account)
-            if not args.no_commit:  # a `same` run too: an earlier run may have left the copy uncommitted
+            if not args.no_commit:
+                verdict = leftover_verdict(verdict, args.out)
                 committed = commit_copies([args.out], node_missing(unknown))
         elif merge_mode:
             if os.path.isdir(args.merge):
