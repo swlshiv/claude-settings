@@ -1,0 +1,47 @@
+{
+  "added": "2026-12-09T15:58:16-06:00",
+  "context": "Goal: your Nov 12 request and your cleanup rule for session start stop pulling against each other.\nProblem (rule): you asked that a session bring its own clean checkout up to date at start, which was never merged, and the session start lane may now only trim what start does.\nBased on (ruling): your 21:59 CST Nov 12 request that a session fast-forward its own clean checkout at start.\nBased on (read): the start command at settings.json:242 already brings the claude-settings copy's own main up to date, and only reports other checkouts as behind.\nDeparts from: main \u2014 a session's own stale checkout is only reported \u2014 option a withdraws the Nov 12 request and archives the unmerged branch, option b builds it so start pulls clean checkouts.\nWaiting on: nothing stopped; the session start lane acts next.",
+  "home": "step fast-forward-clean-start",
+  "kind": "decision",
+  "n": 1077,
+  "options": [
+    {
+      "gain": "No new write to any checkout at start.",
+      "how": "The lane archives the branch; main stays as it is.",
+      "id": "withdraw-request",
+      "key": "a",
+      "label": "Drop the request and archive the branch",
+      "lose": "A stale clean checkout is still only reported, and you or the session pull it."
+    },
+    {
+      "gain": "Clean checkouts catch up on their own.",
+      "how": "The lane rebuilds the change: only the session's own checkout, only when clean, fast-forward only.",
+      "id": "keep-request",
+      "key": "b",
+      "label": "Keep it and add the pull",
+      "lose": "Start gains a git write, in a tree another session may share."
+    }
+  ],
+  "owner": "ac076a47-3c5d-4d70-90a5-af23e78b68c9",
+  "rank": 20,
+  "rankWhy": "Nothing waits on it; it settles an old request that was never built.",
+  "recommended": "a",
+  "ref": "step fast-forward-clean-start (a session brings its own clean checkout up to date at start)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Pull checkouts at start",
+  "shown": [
+    {
+      "id": "withdraw-request",
+      "key": "a",
+      "label": "Drop the request and archive the branch"
+    },
+    {
+      "id": "keep-request",
+      "key": "b",
+      "label": "Keep it and add the pull"
+    }
+  ],
+  "status": "open",
+  "title": "Should session start still pull your clean checkouts up to date?",
+  "why": "Start already reports a stale checkout, and a write at start is the risk your cleanup rule is there to stop."
+}

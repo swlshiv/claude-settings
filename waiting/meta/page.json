@@ -1,12 +1,12 @@
 {
-  "checked": "Rebuilt 2026-12-07 from origin/roadmap 02bffcbf5c (waiting copy of 11:19 CST) onto a new Claude account; page code from main 3bc24276a3",
+  "checked": "Checked 2026-12-09 against origin/roadmap ed046c14af: three questions added, no save since 2026-12-07",
   "identity": {
     "brand": "#b45f06",
     "face": "sans",
     "name": "claude-settings"
   },
   "parked": [],
-  "placed": "2026-12-07T20:06:00-06:00",
+  "placed": "2026-12-09T15:58:30-06:00",
   "repo": "swlshiv/claude-settings",
   "writer": "cs triage on the Mac (session ac076a47-3c5d-4d70-90a5-af23e78b68c9)"
 }

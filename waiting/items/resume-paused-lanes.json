@@ -1,0 +1,70 @@
+{
+  "added": "2026-12-09T15:58:16-06:00",
+  "context": "Goal: the work you paused either moves to merge or stays stopped because you choose that.\nProblem (goal): six lanes on this Mac still wait for a resume word after your pause, and one of them holds finished, tested work it has not pushed.\nBased on (ruling): your 22:11 CST Dec 7 words \"Tell all other sessions working on other PRs to pause at this time on claude-settings.\"\nBased on (measured): at 15:57 CST Dec 9 the last message of six lanes (shared savings, messaging, message guards, remote control, mods, guard test practices) says it is waiting for the resume word.\nDeparts from: main \u2014 the six lanes' open pull requests stay drafts that never reach main \u2014 option a lets all six push, review and merge, option b only the ones you name.\nWaiting on: the six lanes' pushes, reviews and merges; the Coordinator sends the resume word.",
+  "holds": "PR 4526, PR 4530, PR 4442, PR 4481, PR 4451, PR 4512 and PR 4513 get no push, review or merge until you answer.",
+  "home": "step paused-lanes-resume",
+  "kind": "decision",
+  "n": 1075,
+  "options": [
+    {
+      "gain": "All the stopped work moves again, the finished build first.",
+      "how": "The Coordinator tells each of the six lanes to go on from where it stopped.",
+      "id": "resume-all-six",
+      "key": "a",
+      "label": "Resume all six",
+      "lose": "Six lanes run agents and merges at once."
+    },
+    {
+      "gain": "You choose what runs now.",
+      "how": "You name the lanes in the note box; the rest stay stopped.",
+      "id": "resume-named",
+      "key": "b",
+      "label": "Resume only the ones you name",
+      "lose": "You must pick lane by lane, and the unnamed ones keep going stale against main."
+    },
+    {
+      "gain": "No new agent runs or merges.",
+      "how": "Nothing changes until you say.",
+      "id": "stay-paused",
+      "key": "c",
+      "label": "Keep them paused",
+      "lose": "Their drafts fall further behind main and the finished build stays unpushed."
+    }
+  ],
+  "owner": "ac076a47-3c5d-4d70-90a5-af23e78b68c9",
+  "rank": 2,
+  "rankWhy": "Finished work in six lanes waits on one word from you.",
+  "recommended": "a",
+  "ref": "step paused-lanes-resume (the lanes still paused since Dec 7)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Resume paused lanes",
+  "shown": [
+    {
+      "id": "resume-all-six",
+      "key": "a",
+      "label": "Resume all six"
+    },
+    {
+      "id": "resume-named",
+      "key": "b",
+      "label": "Resume only the ones you name"
+    },
+    {
+      "id": "stay-paused",
+      "key": "c",
+      "label": "Keep them paused"
+    }
+  ],
+  "status": "open",
+  "stops": [
+    "PR #4526",
+    "PR #4530",
+    "PR #4442",
+    "PR #4481",
+    "PR #4451",
+    "PR #4512",
+    "PR #4513"
+  ],
+  "title": "Resume the lanes you paused on Monday night?",
+  "why": "Each lane kept its state, and one has tested work that is only on this Mac."
+}

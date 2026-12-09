@@ -1,0 +1,51 @@
+{
+  "added": "2026-12-09T15:58:16-06:00",
+  "context": "Goal: the start refresh downloads only what it needs and never gains work you did not want.\nProblem (rule): with the settings reference set to main instead of stable, the trimmed refresh first asks GitHub which branches exist, and your rule says session start may be cleaned but gains no new step.\nBased on (ruling): your 15:12 CST Dec 6 words \"if anything u're just making it even cleaner, then u are permitted if that's what's actually happening\".\nBased on (read): the start command at settings.json:242 downloads every branch on main and two named branches, after one lookup, on the lane's branch.\nDeparts from: main \u2014 under that setting the start downloads every branch \u2014 option a downloads two named branches after one lookup, option b downloads only the main branch.\nWaiting on: the finished pull request waits to merge; the session start lane acts next.",
+  "holds": "PR 4456 (session start fetches only what it needs) waits to merge until you answer.",
+  "home": "step session-start-fetch-once",
+  "kind": "decision",
+  "n": 1076,
+  "options": [
+    {
+      "gain": "The session roster and your rulings are still read fresh at start.",
+      "how": "The pull request merges as built.",
+      "id": "count-as-cleanup",
+      "key": "a",
+      "label": "Count it as cleanup and keep it",
+      "lose": "One extra GitHub lookup at start, only with that setting."
+    },
+    {
+      "gain": "No new lookup at start.",
+      "how": "The lane removes the lookup before the merge.",
+      "id": "count-as-new",
+      "key": "b",
+      "label": "Count it as a new step and drop it",
+      "lose": "With that setting the start stops refreshing the roadmap branch, so the session roster can read stale."
+    }
+  ],
+  "owner": "ac076a47-3c5d-4d70-90a5-af23e78b68c9",
+  "rank": 3,
+  "rankWhy": "One finished pull request waits on it.",
+  "recommended": "a",
+  "ref": "step session-start-fetch-once (the start fetches a shared store once)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Start's extra lookup",
+  "shown": [
+    {
+      "id": "count-as-cleanup",
+      "key": "a",
+      "label": "Count it as cleanup and keep it"
+    },
+    {
+      "id": "count-as-new",
+      "key": "b",
+      "label": "Count it as a new step and drop it"
+    }
+  ],
+  "status": "open",
+  "stops": [
+    "PR #4456"
+  ],
+  "title": "Is one extra lookup at session start still a cleanup?",
+  "why": "The whole change downloads less than main does, and the one lookup is only for a setting you rarely use."
+}
