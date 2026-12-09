@@ -3077,7 +3077,9 @@ class ExportCommit(RecordBranch):
 
     def test_a_same_run_after_a_no_commit_run_commits_the_copy_it_left_uncommitted(self):
         """A run with --no-commit writes the copy and makes no commit. A later run whose fetch is the same, while that copy is
-        still uncommitted in an eligible checkout, commits the copy's change, so the copy does not sit dirty."""
+        still uncommitted in an eligible checkout, commits the copy's change and prints `changed`, not `same`: a `same` line
+        reads as exported, and this commit is not pushed. Control, after that: a run on the clean, pushed copy prints `same`
+        and makes no commit."""
         _origin, clone = self.record_branch("same-after-no-commit")
         fetched = self.fetch_120(revised=(50,))
         before = self.head(clone)
@@ -3088,6 +3090,12 @@ class ExportCommit(RecordBranch):
                             "scope: the copy the --no-commit run wrote is not uncommitted")
         r = self.export_in(clone, fetched)
         self.assertEqual(r.returncode, 0, shown(r))
+        self.assertFalse(says(r, "same"), "the run that committed the leftover printed `same`, which reads as exported; the "
+                         "commit is not pushed. Output:\n" + shown(r))
+        self.assertTrue(says(r, "changed"), "the run that committed the leftover printed no `changed` verdict. Output:\n"
+                        + shown(r))
+        self.assertTrue(any(line.startswith("committed ") for line in verdict_lines(r)),
+                        "no `committed` line after the leftover's commit. Output:\n" + shown(r))
         new = self.new_commits(clone, before)
         self.assertEqual(len(new), 1, "the same run after --no-commit made %d commit(s), not one: the copy stays uncommitted. "
                          "Output:\n%s" % (len(new), shown(r)))
@@ -3095,6 +3103,12 @@ class ExportCommit(RecordBranch):
                          "the commit holds more than the copy's changed item")
         self.assertEqual(self.git(clone, "status", "--porcelain", "--", COPY_FOLDER), "",
                          "the copy folder is still uncommitted after the same run")
+        self.push_record(clone)
+        before = self.head(clone)
+        r = self.export_in(clone, fetched)
+        self.assertVerdict(r, "same")
+        self.assertEqual(r.returncode, 0, shown(r))
+        self.assertEqual(self.head(clone), before, "the clean same run made a commit. Output:\n" + shown(r))
 
     def test_no_commit_writes_the_copy_and_makes_no_commit(self):
         origin, clone = self.record_branch("no-commit")
