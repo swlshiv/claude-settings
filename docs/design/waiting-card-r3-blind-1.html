@@ -180,7 +180,7 @@ kbd { font-family: var(--font-ui); font-size: 0.75rem; border: 1px solid var(--l
   padding: 0 var(--space-3); min-height: 32px; font-size: var(--text-s); }
 .tog[aria-pressed="true"] { background: var(--text); color: var(--surface); border-color: var(--text); }
 .send { margin-inline-start: auto; border: none; border-radius: var(--radius); padding: 0 var(--space-4); min-height: 36px;
-  min-inline-size: 168px; font-weight: 650; background: var(--you-fill); color: #1F1600; }
+  min-inline-size: 136px; font-weight: 650; background: var(--you-fill); color: #1F1600; }
 .send.to-triage { background: var(--triage-fill); color: var(--on-strong); }
 .send:disabled { background: var(--surface-2); color: var(--text-2); border: 1px dashed var(--line-strong); cursor: not-allowed; }
 .cmp-pick { display: flex; gap: var(--space-2); align-items: center; font-size: var(--text-s); }
@@ -252,8 +252,13 @@ details pre { white-space: pre-wrap; font-size: var(--text-xs); }
 .rally { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,2.2fr) minmax(0,1fr);
   border-bottom: 3px solid var(--line-strong); background: var(--surface); }
 .rally > .side { padding: var(--space-3); display: flex; flex-direction: column; gap: var(--space-2); position: relative; }
-.rally > .side-you { border-inline-end: 2px solid var(--line-strong); background: color-mix(in srgb, var(--you-wash) 35%, var(--surface)); }
-.rally > .side-tri { border-inline-start: 2px solid var(--line-strong); background: color-mix(in srgb, var(--triage-wash) 35%, var(--surface)); }
+.rally > .side-you { border-inline-end: 2px solid var(--line-strong); }
+.rally > .side-tri { border-inline-start: 2px solid var(--line-strong); }
+/* The side that owes the next move is lit, so a scan down the page reads whose turn each row is. */
+.rally[data-turn="you"] > .side-you { background: var(--you-wash); box-shadow: inset 0 4px 0 var(--you-fill); }
+.rally[data-turn="triage"] > .side-tri { background: var(--triage-wash); box-shadow: inset 0 4px 0 var(--triage-fill); }
+.rally .court-ball { inline-size: 16px; block-size: 16px; }
+.phone-ball { display: none; }
 .rally > .mid { padding: var(--space-3) var(--space-4) var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); min-inline-size: 0; }
 .rally .court-ball { position: absolute; inset-block-start: var(--space-3); inline-size: 20px; block-size: 20px; }
 .rally .side-you .court-ball { inset-inline-start: calc(-1 * var(--space-2) - 2px); }
@@ -287,7 +292,9 @@ details pre { white-space: pre-wrap; font-size: var(--text-xs); }
 @container frame (max-width: 599px) {
   .court-head { position: static; }
   .rally > .mid { padding: var(--space-3); }
-  .rally.is-closed { grid-template-columns: 1fr; }
+  .rally.is-closed > .side { display: none; }
+  .rally.is-closed .phone-ball { display: inline-block; }
+  .rally.is-closed .rally-top { flex-wrap: nowrap; align-items: baseline; }
 }
 </style>
 </head>
@@ -456,14 +463,13 @@ function composerHtml(q, m, cid, docked) {
   const reasonId = `${cid}-why`;
   return `<form class="composer${docked ? " is-docked" : ""}" id="${cid}-composer" onsubmit="return false">
     ${picked ? `<div class="cmp-pick">Your pick: <b>${esc(picked.name)}</b><button type="button" class="chip-x" data-act="unpick" aria-label="Clear your pick">Clear</button></div>` : ""}
-    <label class="cmp-hint" for="${cid}-ta">${picked || m.none ? "Add a note to your answer, if you want one." : "With no pick, your message is a question, and triage answers next."}</label>
+    <label class="cmp-hint" id="${reasonId}" for="${cid}-ta">${m.park ? "Add a note, if you want one. Park keeps the work stopped." : picked || m.none ? "Add a note to your answer, if you want one." : "Pick a choice, or write. A message with no pick is a question, and triage answers next."}</label>
     <textarea id="${cid}-ta" data-act="draft" placeholder="Write to triage">${esc(m.draft)}</textarea>
     <div class="cmp-row">
       <button type="button" class="tog" data-act="none" aria-pressed="${m.none}">None of these</button>
       <button type="button" class="tog" data-act="park" aria-pressed="${m.park}">Park</button>
       <button type="button" class="send ${cls}" data-act="send" ${disabled ? `disabled aria-describedby="${reasonId}"` : ""}>${label}</button>
     </div>
-    ${disabled ? `<p class="cmp-hint" id="${reasonId}">Send waits for a pick, a choice above, or a message.</p>` : ""}
   </form>`;
 }
 function stubHtml(q, m) {
@@ -517,7 +523,7 @@ function renderQueue(m) {
   const phoneThread = view.d === "phone";
   if (m.status === "open") {
     const side = m.read === "ok" ? turnOf(m.thread) : "unknown";
-    const lastNew = m.thread.some(x => x.isNew);
+    const lastNew = m.read === "ok" && m.thread.some(x => x.isNew);
     const shown = m.threadOpen ? m.thread : m.thread.slice(-2);
     const hidden = m.thread.length - shown.length;
     const threadPart = m.read === "ok"
@@ -559,7 +565,7 @@ function renderCourt(m) {
   const c = counts(m);
   const head = `<div class="court-head">
       <div class="side-you">${ball("you")}<b>Your court</b><span class="meta">${c.you}</span></div>
-      <div class="mid">Questions<span class="keys" style="margin:0"><span><kbd>j</kbd> next in your court</span></span></div>
+      <div class="mid">Questions${c.unknown ? `<span class="meta">${ball("unknown")} ${c.unknown} not known</span>` : ""}<span class="keys" style="margin:0"><span><kbd>j</kbd> next in your court</span></span></div>
       <div class="side-tri"><span class="meta">${c.tri}</span><b>Triage's court</b>${ball("triage")}</div>
     </div>`;
   const courtTabs = tabbar(["Your court", "Triage's court", "Parked"], 0);
@@ -583,7 +589,7 @@ function renderCourt(m) {
     const youTurn = side === "you" ? newTag("turn ball", `<div class="cluster">${ball("you", "court-ball")}<span class="side-note">The ball is with you.</span></div>`) : "";
     const triTurn = side === "triage" ? `<div class="cluster" style="justify-content:flex-end"><span class="side-note">The ball is with triage. You can still add to it.</span>${ball("triage", "court-ball")}</div>` : "";
     const phoneMsgs = th.map(x => msgHtml(x, false)).join("");
-    out += `<div class="rally is-open" id="court-q912">
+    out += `<div class="rally is-open" id="court-q912" data-turn="${side}">
       <div class="side side-you">${leftMsgs}${youTurn}${ballCell}${newTag("one box for every answer", composerHtml(q, m, cid, false))}</div>
       <div class="mid">
         <div class="rally-top"><span class="qnum">${q.n}</span><span class="meta">Asked ${q.asked}</span>${th.some(x => x.isNew) ? `<span class="newreply">new reply</span>` : ""}</div>
@@ -603,9 +609,9 @@ function renderCourt(m) {
     const side = turnOf(nb.thread);
     const you = nb.thread.filter(x => x.who === "you").slice(-1)[0];
     const tri = nb.thread.filter(x => x.who === "triage").slice(-1)[0];
-    out += `<div class="rally is-closed">
+    out += `<div class="rally is-closed" data-turn="${side}">
       <div class="side side-you">${side === "you" ? ball("you", "court-ball") : ""}${you ? `<p class="excerpt meta">${esc(you.text[0])}</p>` : ""}</div>
-      <div class="mid"><div class="rally-top"><span class="qnum">${nb.n}</span><h2 class="qtitle">${esc(nb.title)}</h2></div>
+      <div class="mid"><div class="rally-top">${ball(side, "phone-ball")}<span class="qnum">${nb.n}</span><h2 class="qtitle">${esc(nb.title)}</h2></div>
         <div class="cluster"><span class="meta">${esc(nb.stops)} Asked ${esc(nb.asked)}.</span><button class="linkbtn open-btn" data-act="row">Open</button></div></div>
       <div class="side side-tri">${side === "triage" ? `<div class="cluster" style="justify-content:flex-end">${ball("triage", "court-ball")}</div>` : ""}${tri ? `<p class="excerpt meta">${esc(tri.text[0])}</p>` : ""}</div>
     </div>`;
