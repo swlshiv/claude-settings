@@ -1300,6 +1300,7 @@ while True:
         import guard_agent_spawn  # noqa: F401  its names come in by the from-import below
         from guard_agent_spawn import (
             step_up_hit,
+            ROLE_DEFAULT,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             ROLE_NO_MODEL_MATCH,
             role_key,
             BRIEF_LITERAL_REMEDY,
