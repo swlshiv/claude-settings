@@ -1,1 +1,0 @@
-- win-cpu-read-s-check-unpinned: the `read_s` timeout check inside the loop of `wait_for_cpu` in hooks/guard_load_brake.py has no case that pins it. Disabling it left hooks/test_compile_queue_cpu.py green (59 ok). It matters only once a win32 row exists, and the worst effect is a timeout up to 5 s late. Seen: 2026-12-10 x1
