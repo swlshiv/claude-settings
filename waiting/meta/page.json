@@ -1,12 +1,12 @@
 {
-  "checked": "Checked 2026-12-10 against origin/roadmap 35be6c4db8: one question added on extra review rounds, no save since 2026-12-07",
+  "checked": "Rebuilt on the gmail account 2026-12-10 11:55 CST from record branch commit 07eb5b6a30: 28 open items, the answers, asks and groups; closed items are in git only.",
   "identity": {
     "brand": "#b45f06",
     "face": "sans",
     "name": "claude-settings"
   },
   "parked": [],
-  "placed": "2026-12-10T11:23:34-06:00",
+  "placed": "2026-12-10T11:55:25-06:00",
   "repo": "swlshiv/claude-settings",
   "writer": "cs triage on the Mac (session ac076a47-3c5d-4d70-90a5-af23e78b68c9)"
 }
