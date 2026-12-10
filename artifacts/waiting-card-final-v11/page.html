@@ -1,0 +1,975 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Waiting Card Final Mockup</title>
+<style>
+/* Answer box tokens: the sample sheet's own values, light and dark. */
+:root{--surface:#ffffff;--ink:#161b22;--muted:#565f6b;--line:#d9dee5;--ground:#f3f4f6;--acc:#4b5a6b;--on-acc:#ffffff;--acc-soft:#eceff3;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--surface:#191e26;--ink:#e8ecf1;--muted:#a3adba;--line:#2c3440;--ground:#11151b;--acc:#9fb0c2;--on-acc:#11151b;--acc-soft:#222a35;color-scheme:dark}}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;height:100vh;height:100dvh;display:grid;grid-template-rows:minmax(0,1fr) auto;grid-template-columns:minmax(0,1fr);background:var(--ground);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+#loading{position:absolute;inset:0 0 auto 0;padding:24px;font-size:16px}
+iframe{width:100%;height:100%;min-height:0;border:0;background:var(--ground);display:block}
+/* The box sits in its own grid track, so it never lies over the sheet or its send bar. */
+#picks{min-height:0;max-height:45vh;max-height:45dvh;display:flex;flex-direction:column;background:var(--surface);color:var(--ink);border-top:1px solid var(--line)}
+#picks .hd{display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap;padding:8px 16px}
+#picks h2{margin:0;font-size:15px;font-weight:650}
+#picks .why{flex:1 1 12rem;color:var(--muted);font-size:13px}
+#fold{font:inherit;font-weight:600;color:var(--ink);background:var(--acc-soft);border:1px solid var(--line);border-radius:8px;min-height:32px;padding:4px 12px;cursor:pointer}
+#picks .pk{flex:1 1 auto;min-height:0;overflow:auto;align-content:start;padding:0 16px 12px;display:grid;gap:8px 16px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+#picks.min .pk{display:none}
+#picks fieldset{margin:0;padding:4px 8px 8px;border:1px solid var(--line);border-radius:8px;min-width:0}
+#picks legend{padding:0 4px;font-weight:600}
+#picks label{display:flex;align-items:center;gap:8px;min-height:24px;cursor:pointer}
+#picks input[type=radio]{margin:0;width:16px;height:16px;flex:none;accent-color:var(--acc)}
+#picks .nt{display:flex;flex-direction:column;gap:4px;min-width:0}
+#picks .nt label{font-weight:600}
+#picks textarea{width:100%;height:72px;font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:4px 8px;resize:vertical}
+#picks .act{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#cp{background:var(--acc);color:var(--on-acc);border:0;border-radius:8px;min-height:36px;padding:8px 12px;cursor:pointer;font:inherit;font-weight:600}
+#ok{color:var(--muted)}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media (pointer:coarse){#picks label,#fold,#cp{min-height:44px}#picks input[type=radio]{width:20px;height:20px}}
+/* Docked at the bottom: the note and Copy share one full-width row, to keep the dock short. */
+#picks .nt{grid-column:1/-1}
+@media (min-width:600px) and (max-width:1299px){#picks .nt{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px 12px}#picks textarea{height:48px}}
+@media (max-width:599px){#picks h2{flex:1 1 auto}#picks .why{order:3;flex-basis:100%}#picks.min .why{display:none}}
+/* Wide: the box is a side column; the sheet keeps its wide layout (its own breakpoint is 961 px). */
+@media (min-width:1300px){
+body{grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr) auto}
+#picks{width:320px;max-height:none;border-top:0;border-left:1px solid var(--line)}
+#picks .nt{display:flex}
+#picks.min{width:auto;max-width:160px}
+#picks .hd{align-items:flex-start;padding:12px 16px}
+#picks.min .why{display:none}
+#picks .pk{max-height:none;grid-template-columns:minmax(0,1fr)}
+}
+</style>
+<div id="loading">Loading the mockup, this takes a few seconds&hellip;</div>
+<iframe srcdoc="&lt;script&gt;try{history.replaceState=function(){}}catch(e){}document.addEventListener(&quot;click&quot;,function(e){var a=e.target.closest&amp;&amp;e.target.closest(&quot;a[href^=&#x27;#&#x27;]&quot;);if(a){e.preventDefault();location.hash=a.getAttribute(&quot;href&quot;).slice(1)}},true)&lt;/script&gt;&lt;!doctype html&gt;
+&lt;html lang=&quot;en&quot;&gt;
+&lt;head&gt;
+&lt;meta charset=&quot;utf-8&quot;&gt;
+&lt;meta name=&quot;viewport&quot; content=&quot;width=device-width, initial-scale=1&quot;&gt;
+&lt;title&gt;Question cards&lt;/title&gt;
+&lt;style&gt;
+/* Tokens: skills/waiting-page/page.html :root, its dark block and its [data-theme] block.
+   The font link is left out, so the file opens with no network; the stacks fall back to the system face. */
+:root {
+  --surface: #ffffff; --ink: #161b22; --muted: #565f6b; --faint: #5b6470; --line: #d9dee5; --chip: #eef1f4;
+  --holds: #b3261e; --on-holds: #ffffff; --due: #8a5300; --due-soft: #fbefd9; --calm: #56606e;
+  --good: #1d7445; --good-soft: #e0f2e7; --gold-soft: #fbf3d6; --gold-ink: #6b5000;
+  --ground: #f3f4f6; --hdr: #4b5a6b; --on-hdr: #ffffff;
+  --acc: #4b5a6b; --on-acc: #ffffff; --acc-soft: #eceff3;
+  --body: &quot;Atkinson Hyperlegible Next&quot;, &quot;Atkinson Hyperlegible&quot;, system-ui, -apple-system, &quot;Segoe UI&quot;, sans-serif;
+  --mono: &quot;IBM Plex Mono&quot;, ui-monospace, &quot;SF Mono&quot;, Menlo, monospace;
+  --r: 10px;
+  --banner-bg: #fff1b8; --banner-ink: #3d3000;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme=&quot;light&quot;]) {
+  --surface: #191e26; --ink: #e8ecf1; --muted: #a3adba; --faint: #8b95a2; --line: #2c3440; --chip: #222a35;
+  --holds: #ff8b7f; --on-holds: #11151b; --due: #f2b55c; --due-soft: #35270f; --calm: #a3adba;
+  --good: #6fcf98; --good-soft: #15301f; --gold-soft: #2f2a14; --gold-ink: #ecd37a;
+  --ground: #11151b; --hdr: #2b3440; --on-hdr: #ffffff;
+  --acc: #9fb0c2; --on-acc: #11151b; --acc-soft: #222a35; color-scheme: dark;
+  --banner-bg: #3a3110; --banner-ink: #f5e7a8; } }
+:root[data-theme=&quot;dark&quot;] {
+  --surface: #191e26; --ink: #e8ecf1; --muted: #a3adba; --faint: #8b95a2; --line: #2c3440; --chip: #222a35;
+  --holds: #ff8b7f; --on-holds: #11151b; --due: #f2b55c; --due-soft: #35270f; --calm: #a3adba;
+  --good: #6fcf98; --good-soft: #15301f; --gold-soft: #2f2a14; --gold-ink: #ecd37a;
+  --ground: #11151b; --hdr: #2b3440; --on-hdr: #ffffff;
+  --acc: #9fb0c2; --on-acc: #11151b; --acc-soft: #222a35; color-scheme: dark;
+  --banner-bg: #3a3110; --banner-ink: #f5e7a8; }
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 15px/1.5 var(--body); }
+button, input, textarea { font: inherit; color: inherit; }
+a { color: var(--acc); }
+:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+h1, h2, h3, h4 { margin: 0; text-wrap: balance; }
+p, ol { margin: 0; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+
+/* Mockup frame only: the Sample banner and the one-line designer caption. */
+.banner { background: var(--banner-bg); color: var(--banner-ink); padding: 6px 16px; font-weight: 700; text-align: center; font-size: 14px; }
+.kind { max-width: 1160px; margin: 0 auto; padding: 6px 16px; font-size: 13px; color: var(--muted); }
+.ctl { max-width: 1160px; margin: 0 auto; padding: 0 16px 8px; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--muted); }
+.ctl &gt; span { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.ctl a { padding: 2px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); text-decoration: none; }
+.ctl a:hover { border-color: var(--acc); }
+.ctl a[aria-current=&quot;true&quot;] { border-color: var(--acc); background: var(--acc-soft); font-weight: 700; }
+/* Mockup labels: dashed, so they read as notes on the drawing, never as part of the screen. */
+.lbl { display: inline-block; font: 600 11.5px/1.4 var(--body); color: var(--muted); border: 1px dashed var(--faint); border-radius: 4px; padding: 0 6px; max-width: 100%; justify-self: start; }
+.lbl.new { color: var(--acc); border-color: var(--acc); }
+.lblrow { display: flex; flex-wrap: wrap; gap: 4px 8px; }
+
+/* ---------- The screen ---------- */
+.app { container: app / inline-size; background: var(--ground); border-top: 1px solid var(--line); }
+.hdr { background: var(--hdr); color: var(--on-hdr); }
+.hdr .in { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 6px 16px; max-width: 1160px; margin: 0 auto; }
+.mark { flex: none; width: 28px; height: 28px; border-radius: 7px; background: var(--on-hdr); color: var(--hdr); display: grid; place-items: center; font: 800 15px/1 system-ui, sans-serif; }
+.repo { font: 700 18px/1.2 system-ui, sans-serif; }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); padding: 8px 16px 0; max-width: 1160px; margin: 0 auto; }
+.tabs button { padding: 0 14px; border-radius: 8px 8px 0 0; color: var(--muted); font-weight: 600; border: 1px solid transparent; border-bottom: none; margin-bottom: -1px; min-height: 44px; display: inline-flex; align-items: center; gap: 6px; background: none; cursor: pointer; }
+.tabs button:hover { color: var(--ink); }
+.tabs button[aria-selected=&quot;true&quot;] { color: var(--ink); background: var(--surface); border-color: var(--line); }
+.tabs .cnt { font: 600 12px/1 var(--mono); color: var(--muted); }
+
+/* Sidebar primitive: the list of questions on a wide window, a top strip on a narrow one. */
+.main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 12px 16px 24px; max-width: 1160px; margin: 0 auto; align-items: start; }
+@container app (min-width: 961px) { .main { grid-template-columns: 280px minmax(0, 1fr); gap: 24px; padding-top: 16px; } .main.norail { grid-template-columns: minmax(0, 1fr); } }
+
+/* Tier shapes: a tier shows by shape, and its word shows once, on its band. */
+.g { display: inline-block; flex: none; width: 12px; height: 12px; }
+.g.holds { background: var(--holds); border-radius: 2px; }
+.g.due { width: 0; height: 0; border-left: 7px solid transparent; border-right: 7px solid transparent; border-bottom: 12px solid var(--due); }
+.g.calm { border: 2px solid var(--calm); border-radius: 50%; }
+.g.done { background: var(--good); border-radius: 50%; }
+/* Waiting on triage: page.html&#x27;s Pending shape, a half-filled disc. It means &quot;triage owes a reply&quot; wherever it shows. */
+.g.wait { border: 2px solid var(--acc); border-radius: 50%; background: linear-gradient(90deg, var(--acc) 50%, transparent 50%); }
+
+/* Turn mark. Your turn: a pen, the owner writes next. Triage&#x27;s turn: the Pending disc. The word follows the shape. */
+.turn { display: inline-flex; align-items: center; gap: 5px; flex: none; border-radius: 999px; padding: 0 8px 0 6px; font-weight: 700; font-size: 12.5px; line-height: 20px; white-space: nowrap; }
+.turn.you { background: var(--acc-soft); color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--acc); }
+.turn.you svg { color: var(--acc); }
+.turn.tri { background: var(--chip); color: var(--muted); }
+.turn .g.wait { width: 10px; height: 10px; border-width: 1.5px; }
+.turn.bare { padding: 0; background: none; box-shadow: none; }
+.tlegend { display: none; flex-wrap: wrap; gap: 2px 12px; font-size: 12.5px; color: var(--muted); }
+.tlegend &gt; span { display: inline-flex; align-items: center; gap: 5px; }
+.tlegend svg { color: var(--acc); }
+.tlegend .g.wait { width: 10px; height: 10px; border-width: 1.5px; }
+
+.rail { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; align-content: start; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+@container app (min-width: 961px) { .rail { position: sticky; top: 12px; padding: 12px; gap: 12px; max-height: calc(100svh - 120px); overflow: auto; } }
+.prog { display: grid; gap: 6px; font-weight: 700; font-size: 14px; }
+.track { height: 6px; border-radius: 99px; background: var(--chip); overflow: hidden; display: flex; }
+.track i { display: block; height: 100%; background: var(--good); }
+.track i.r { background: color-mix(in srgb, var(--acc) 55%, transparent); }
+.rtiers { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.rt { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.rt .rh { display: flex; align-items: center; gap: 6px; padding-inline-end: 2px; }
+.rt .ct { font: 600 13px var(--mono); color: var(--muted); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.nchip { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; min-width: 48px; padding: 0 8px; border-radius: 8px; border: 1.5px solid var(--line); background: var(--surface); font: 600 13.5px var(--mono); color: var(--ink); cursor: pointer; text-align: start; }
+.nchip:hover { border-color: var(--acc); background: var(--acc-soft); }
+.nchip.ready { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
+.nchip.ready:hover { background: color-mix(in srgb, var(--acc) 85%, var(--ink)); }
+.nchip .nt { display: none; font: 500 13.5px var(--body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.nchip .tn { display: inline-flex; align-items: center; gap: 4px; color: var(--acc); font: 600 12px var(--body); white-space: nowrap; }
+.nchip .tn .tw { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.nchip .tn .g.wait { width: 10px; height: 10px; border-width: 1.5px; }
+.nchip.ready .tn { color: var(--on-acc); }
+.nchip.ready .tn .g.wait { border-color: var(--on-acc); background: linear-gradient(90deg, var(--on-acc) 50%, transparent 50%); }
+.rail .tlegend { display: flex; }
+@media (pointer: coarse) { .nchip { min-height: 44px; } }
+@container app (min-width: 961px) {
+  .rtiers { display: grid; gap: 12px; }
+  .rt { display: grid; gap: 4px; padding-top: 8px; border-top: 1px solid var(--line); }
+  .rt .rh { display: flex; align-items: center; gap: 8px; }
+  .chips { flex-direction: column; gap: 4px; } .nchip { width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; } .nchip .nt { display: block; }
+  /* Wide: the turn word on every row, as picked; the legend then says nothing new, so it hides. */
+  .words .nchip .tn { color: var(--muted); }
+  .words .nchip.ready .tn { color: var(--on-acc); }
+  .words .nchip .tn .tw { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
+  .words.rail .tlegend { display: none; }
+}
+
+/* The sheet: one ruled surface. Tier bands, then one row-block per question. */
+.sheet { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; container: sheet / inline-size; min-width: 0; }
+.shead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+.shead h2 { font: 700 18px/1.25 var(--body); }
+.sortline { flex: 1 1 22rem; color: var(--muted); font-size: 13.5px; min-width: 0; }
+
+.band { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; padding: 8px 16px; background: var(--chip); border-bottom: 1px solid var(--line); }
+.band h3 { display: flex; align-items: center; gap: 10px; font: 700 15px/1.3 var(--body); white-space: nowrap; }
+.band .sub { flex: 1 1 20rem; min-width: 0; }
+.band .ct { font: 600 12.5px var(--mono); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; color: var(--ink); }
+.band .sub { color: var(--muted); font-size: 13.5px; }
+.gband { display: grid; gap: 0; padding: 6px 16px 6px 20px; border-bottom: 1px dashed color-mix(in srgb, var(--acc) 55%, var(--line)); background: var(--acc-soft); font-size: 13.5px; }
+.gband b { font-size: 14.5px; }
+
+/* Cards. An unlinked question is its own card: own edge, own tier bar, an 8 px gap of ground between cards.
+   Linked questions (a group) share one card, one bar, and join on a hairline. */
+.stack { display: grid; gap: 8px; padding: 8px; background: var(--ground); border-bottom: 1px solid var(--line); }
+.stack:last-child { border-bottom: 0; border-radius: 0 0 11px 11px; }
+.rb { display: grid; grid-template-columns: minmax(0, 1fr); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); scroll-margin-top: 12px; min-width: 0; }
+.rb.holds { box-shadow: inset 4px 0 0 var(--holds); }
+.rb.due { box-shadow: inset 4px 0 0 var(--due); }
+.grp { position: relative; display: grid; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; min-width: 0; }
+/* The group&#x27;s one bar sits above its members&#x27; backgrounds. */
+.grp.holds::before, .grp.due::before { content: &quot;&quot;; position: absolute; inset: 0 auto 0 0; width: 4px; z-index: 1; background: var(--holds); pointer-events: none; }
+.grp.due::before { background: var(--due); }
+.grp &gt; .gband { border-radius: 0; }
+.rb.ingroup { border: 0; border-radius: 0; box-shadow: none; }
+.rb.ingroup + .rb.ingroup { border-top: 1px solid var(--line); }
+/* Every card&#x27;s text starts at one x: 20 px in, the 4 px tier bar plus 16 px, with or without a bar, in a group or alone. */
+.body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 10px 16px 12px 20px; min-width: 0; }
+
+/* Card header: line 1 number and title, line 2 every small fact. Nothing else sits above the background. */
+.hd { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.hd .num { flex: none; font: 600 14.5px/1.3 var(--mono); color: var(--acc); }
+.title { font: 700 17px/1.3 var(--body); min-width: 0; }
+.meta { display: flex; flex-wrap: wrap; gap: 2px 12px; align-items: center; font-size: 13.5px; color: var(--muted); margin-top: -4px; }
+.newrep { background: var(--acc); color: var(--on-acc); border-radius: 999px; padding: 0 8px; font-weight: 700; font-size: 12.5px; }
+.stake { display: inline-flex; gap: 6px; align-items: baseline; font-weight: 600; min-width: 0; }
+.stake .g { align-self: center; }
+.stake.holds { color: var(--holds); }
+.stake.due { color: var(--due); }
+
+.bg { display: grid; gap: 6px; max-width: 72ch; justify-items: start; }
+.bg p { overflow-wrap: anywhere; }
+.linkbtn { display: inline-flex; align-items: center; background: none; border: 0; padding: 0; min-height: 28px; color: var(--acc); font-weight: 600; font-size: 14px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.linkbtn:hover { color: var(--ink); text-decoration-thickness: 2px; }
+@media (pointer: coarse) { .linkbtn { min-height: 44px; } }
+.facts { display: block; line-height: 1.6; padding-top: 6px; border-top: 1px dashed var(--line); font-size: 13.5px; color: var(--muted); }
+.facts &gt; span { display: inline; overflow-wrap: anywhere; }
+.facts &gt; span:not(:last-child)::after { content: &quot;  \00b7  &quot;; white-space: pre; color: var(--faint); }
+.facts b { color: var(--ink); font-weight: 600; }
+.facts .fi { flex: none; vertical-align: -2px; margin-right: 6px; color: var(--acc); }
+
+/* Comment thread: one flat ruled list, messages then the reply row, as wide as the options.
+   Wide: who and when in a left lane, the text beside it. Narrow: who and when over the text. */
+.thread { container: thread / inline-size; display: grid; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); font-size: 14px; min-width: 0; overflow: hidden; }
+.thread &gt; .tr + .tr { border-top: 1px solid var(--line); }
+.tr { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 16px; padding: 6px 12px; min-width: 0; }
+.tr .who { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; font-size: 13px; color: var(--muted); }
+.tr .who b { color: var(--ink); font-size: 13.5px; }
+.tr.triage .who b { color: var(--acc); }
+.tr .tx { overflow-wrap: anywhere; max-width: 72ch; }
+.tr.more { padding-block: 2px; }
+.tr.await { display: flex; gap: 8px; align-items: center; padding-block: 6px; color: var(--due); font-weight: 600; font-size: 13.5px; }
+.tr.await svg { flex: none; }
+.tr.reply { padding-block: 4px; align-items: center; }
+.tr.reply .who { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.tr.reply textarea { width: 100%; min-height: 32px; height: 32px; resize: vertical; padding: 5px 0; border: 0; background: transparent; font-size: 14px; display: block; }
+/* The box grows with what is written, so a sent comment is read whole before Send. */
+@supports (field-sizing: content) { .tr.reply textarea { field-sizing: content; height: auto; max-height: 12lh; } }
+.tr.reply textarea:focus-visible { outline: 0; }
+.tr.reply:focus-within { box-shadow: inset 0 0 0 2px var(--acc); border-radius: inherit; }
+.tr.reply.need { box-shadow: inset 4px 0 0 var(--holds); background: color-mix(in srgb, var(--holds) 8%, var(--surface)); }
+.tr.reply.need:focus-within { box-shadow: inset 4px 0 0 var(--holds), inset 0 0 0 2px var(--acc); }
+.tr.reply.need textarea { height: 52px; }
+.tr.reply .needmsg { font-size: 13.5px; color: var(--holds); font-weight: 600; }
+@container thread (min-width: 34rem) {
+  .tr { grid-template-columns: 11.5rem minmax(0, 1fr); }
+  .tr .who { flex-wrap: nowrap; white-space: nowrap; padding-top: 1px; }
+  .tr.reply.has .who { position: static; width: auto; height: auto; overflow: visible; clip-path: none; padding-top: 0; }
+  .tr.reply:not(.has) { grid-template-columns: minmax(0, 1fr); }
+  .tr.more &gt; *, .tr.reply .needmsg { grid-column: 2; }
+  .tr.await { padding-left: calc(12px + 11.5rem + 16px); }
+}
+
+/* ---------- The option block reads its own width (container &quot;opts&quot;) and its option count ----------
+   Narrow: aligned rows, key in a fixed lane, label, gain and loss under it at one x.
+   Medium, or too many options for columns: a ruled table, label | gain | loss, the same columns on every row.
+   Wide enough for every option at 14rem: ruled columns, label with label, gain with gain, loss with loss (subgrid rows).
+   Picture options: picture cards side by side at every width. A task: steps beside a copyable command. */
+.ans { container: opts / inline-size; display: grid; gap: 6px; min-width: 0; }
+.hint { font-size: 13.5px; color: var(--muted); }
+.og { --cols: 26px minmax(0, 1fr);
+  --a-key: 1 / 1; --a-lab: 1 / 2; --a-how: 2 / 2; --a-gain: 3 / 2; --a-lose: 4 / 2; --a-rank: 5 / 2; --a-why: 6 / 2;
+  display: grid; grid-template-columns: minmax(0, 1fr); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; background: var(--surface); }
+.oc { position: relative; display: grid; grid-template-columns: var(--cols); column-gap: 10px; padding: 8px 12px 10px; cursor: pointer; min-width: 0; }
+.oc + .oc { border-top: 1px solid var(--line); }
+.oc input { position: absolute; opacity: 0; pointer-events: none; }
+.oc:has(input:focus-visible) { outline: 2px solid var(--acc); outline-offset: -3px; }
+.oc:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surface)); }
+.lc { display: contents; cursor: pointer; }
+.c-key { grid-area: var(--a-key); }
+.c-lab { grid-area: var(--a-lab); display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; font-weight: 700; line-height: 1.3; padding-top: 2px; min-width: 0; overflow-wrap: anywhere; }
+.c-how { grid-area: var(--a-how); font-size: 13.5px; color: var(--muted); padding-top: 2px; }
+.c-gain { grid-area: var(--a-gain); }
+.c-lose { grid-area: var(--a-lose); }
+.c-gain, .c-lose { display: grid; grid-template-columns: 16px minmax(0, 1fr); font-size: 14px; padding-top: 4px; align-self: start; }
+.c-gain &gt; span:last-child, .c-lose &gt; span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.c-rank { grid-area: var(--a-rank); }
+.c-why { grid-area: var(--a-why); }
+.c-rank:empty, .c-why:empty { display: none; }
+.s { font: 600 15px/1.35 var(--mono); }
+.c-gain .s { color: var(--good); }
+.c-lose .s { color: var(--holds); }
+.key { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; border: 1.5px solid var(--line); background: var(--surface); font: 600 13px/1 var(--mono); color: var(--muted); align-self: start; }
+.og.multi .key { border-radius: 4px; }
+.rec { display: inline-flex; align-items: center; gap: 4px; padding: 0 8px 0 6px; border-radius: 999px; background: var(--gold-soft); color: var(--gold-ink); font-size: 12.5px; font-weight: 700; }
+.c-why .w { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px; margin-top: 6px; padding: 4px 8px; border-radius: 8px; background: var(--gold-soft); font-size: 13.5px; }
+.c-why .w svg { color: var(--gold-ink); margin-top: 2px; }
+.c-rank { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 6px; font-size: 13.5px; color: var(--muted); }
+.c-rank .ord { font: 700 13.5px var(--mono); color: var(--acc); }
+.c-rank button { min-height: 28px; padding: 0 10px; border-radius: 8px; border: 1.5px solid var(--line); background: var(--surface); font-size: 13px; font-weight: 600; cursor: pointer; }
+.c-rank button:hover, .view:hover { border-color: var(--acc); background: var(--acc-soft); }
+.oc.sel { background: var(--acc-soft); }
+.oc.sel::after { content: &quot;&quot;; position: absolute; inset: 0; box-shadow: inset 0 0 0 2px var(--acc); pointer-events: none; }
+.oc.sel .key { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
+@media (forced-colors: active) { .oc.sel { outline: 3px solid Highlight; outline-offset: -3px; } }
+
+/* Medium: the ruled table. */
+@container opts (min-width: 34rem) {
+  .og.text { --cols: 26px minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr);
+    --a-gain: 1 / 3 / 3 / 4; --a-lose: 1 / 4 / 3 / 5; --a-rank: 3 / 2 / 4 / 5; --a-why: 4 / 2 / 5 / 5; }
+  .og.text .oc { column-gap: 16px; }
+}
+/* Wide enough: ruled columns. A column needs 14rem, so the switch point rises with the count. */
+@container opts (min-width: 28rem) { .og.text[data-n=&quot;2&quot;] { --cols: 26px minmax(0, 1fr); --a-gain: 3 / 2; --a-lose: 4 / 2; --a-rank: 5 / 2; --a-why: 6 / 1 / 7 / 3; grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container opts (min-width: 42rem) { .og.text[data-n=&quot;3&quot;] { --cols: 26px minmax(0, 1fr); --a-gain: 3 / 2; --a-lose: 4 / 2; --a-rank: 5 / 2; --a-why: 6 / 1 / 7 / 3; grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@container opts (min-width: 56rem) { .og.text[data-n=&quot;4&quot;] { --cols: 26px minmax(0, 1fr); --a-gain: 3 / 2; --a-lose: 4 / 2; --a-rank: 5 / 2; --a-why: 6 / 1 / 7 / 3; grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@container opts (min-width: 28rem) { .og.text[data-n=&quot;2&quot;] &gt; .oc { grid-row: 1 / span 6; grid-template-rows: subgrid; } .og.text[data-n=&quot;2&quot;] &gt; .oc + .oc { border-top: 0; border-left: 1px solid var(--line); } }
+@container opts (min-width: 42rem) { .og.text[data-n=&quot;3&quot;] &gt; .oc { grid-row: 1 / span 6; grid-template-rows: subgrid; } .og.text[data-n=&quot;3&quot;] &gt; .oc + .oc { border-top: 0; border-left: 1px solid var(--line); } }
+@container opts (min-width: 56rem) { .og.text[data-n=&quot;4&quot;] &gt; .oc { grid-row: 1 / span 6; grid-template-rows: subgrid; } .og.text[data-n=&quot;4&quot;] &gt; .oc + .oc { border-top: 0; border-left: 1px solid var(--line); } }
+
+/* Picture options: cards side by side at every width; picture, label, gain and loss line up across the cards. */
+.og.pics { --a-pic: 1 / 1 / 2 / 3; --a-key: 2 / 1; --a-lab: 2 / 2; --a-how: 3 / 1 / 4 / 3; --a-gain: 4 / 1 / 5 / 3; --a-lose: 5 / 1 / 6 / 3; --a-why: 6 / 1 / 7 / 3;
+  grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 8px; border: 0; border-radius: 0; overflow: visible; background: none; }
+.og.pics &gt; .oc { grid-row: 1 / span 6; grid-template-rows: subgrid; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); padding: 8px; column-gap: 8px; }
+.og.pics &gt; .oc + .oc { border-top: 1px solid var(--line); }
+.og.pics .oc.sel::after { border-radius: var(--r); }
+/* The picture scales as a whole with its card (em units on a cqi font size), so a thumbnail is the full picture made small. */
+.c-pic { grid-area: var(--a-pic); display: grid; gap: 6px; justify-items: end; padding-bottom: 6px; container-type: inline-size; }
+.pic { justify-self: stretch; aspect-ratio: 16 / 10; border: 1px solid var(--line); border-radius: 8px; background: var(--ground); overflow: hidden; padding: .6em; display: grid; align-content: start; gap: .35em; font-size: max(8px, 4.2cqi); }
+.pic .r { display: flex; gap: .5em; align-items: center; padding: .25em .5em; border-radius: .45em; background: var(--surface); border: 1px solid var(--line); min-width: 0; }
+.pic .r b { font: 600 .95em var(--mono); color: var(--acc); }
+.pic .r span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.pic .r.two { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 .5em; }
+.pic .r.two i { grid-column: 2; font-style: normal; color: var(--holds); font-size: .9em; }
+.view { min-height: 28px; padding: 0 10px; border-radius: 6px; border: 1.5px solid var(--line); background: var(--surface); color: var(--acc); font-size: 13px; font-weight: 600; cursor: pointer; }
+@media (pointer: coarse) { .view { min-height: 44px; } }
+dialog { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); padding: 16px; width: min(720px, calc(100vw - 32px)); }
+dialog::backdrop { background: color-mix(in srgb, #000 55%, transparent); }
+dialog .dh { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+dialog .dh h2 { flex: 1; font-size: 16px; }
+#picDlgB { container-type: inline-size; }
+#picDlgB .pic { font-size: 2.8cqi; }
+
+/* Task: steps beside a copyable command; stacked when narrow. */
+.tg { display: grid; grid-template-columns: minmax(0, 1fr); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+.tg &gt; div { padding: 10px 12px; min-width: 0; display: grid; gap: 8px; align-content: start; }
+.tg &gt; div + div { border-top: 1px solid var(--line); }
+@container opts (min-width: 40rem) { .tg { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); } .tg &gt; div + div { border-top: 0; border-left: 1px solid var(--line); } }
+.tg ol { padding-left: 20px; display: grid; gap: 2px; font-size: 14px; }
+.cmd { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.cmd .ch { display: flex; align-items: center; gap: 8px; padding: 2px 4px 2px 10px; background: var(--chip); font-size: 13.5px; font-weight: 600; }
+.cmd .ch .copy { margin-left: auto; }
+/* A command line never wraps: a wrapped flag reads as a second command. A long line scrolls inside its own block. */
+.cmd pre { margin: 0; padding: 8px 10px; font: 13px/1.5 var(--mono); white-space: pre; overflow-x: auto; background: var(--surface); }
+.links { display: flex; flex-wrap: wrap; gap: 8px; font-size: 14px; }
+
+/* The row under the answers: None of these, Park. Cluster primitive. The comment thread and the ready line follow it. */
+.foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 0 12px; border-radius: 8px; border: 1.5px solid var(--line); background: var(--surface); font-weight: 600; font-size: 14px; cursor: pointer; }
+.btn:hover { border-color: var(--acc); background: var(--acc-soft); }
+.btn.dash { border-style: dashed; border-color: var(--faint); }
+.btn.dash:hover { border-color: var(--acc); }
+.btn[aria-pressed=&quot;true&quot;] { border-style: solid; border-color: var(--acc); background: var(--acc-soft); box-shadow: inset 0 0 0 1px var(--acc); }
+.btn.primary { background: var(--acc); color: var(--on-acc); border-color: var(--acc); min-height: 44px; padding: 0 20px; font-weight: 700; }
+.btn.primary:hover { background: color-mix(in srgb, var(--acc) 82%, var(--ink)); border-color: color-mix(in srgb, var(--acc) 82%, var(--ink)); }
+.btn[aria-disabled=&quot;true&quot;], .btn.primary[aria-disabled=&quot;true&quot;] { background: var(--chip); color: var(--muted); border-color: var(--line); border-style: solid; box-shadow: none; cursor: not-allowed; }
+.copy { min-height: 28px; padding: 0 10px; font-size: 13px; }
+@media (pointer: coarse) { .btn, .c-rank button, .copy { min-height: 44px; } }
+
+/* The card&#x27;s own Send: always shown, at the right end of the None of these and Park row.
+   Ready: the line beside it says what goes. Not ready: the reason shows on hover, focus or a tap. */
+.foot { position: relative; }
+.csend { flex: none; order: 3; margin-left: auto; min-width: 88px; background: var(--acc); border-color: var(--acc); color: var(--on-acc); font-weight: 700; }
+.csend:hover:not([aria-disabled]) { background: color-mix(in srgb, var(--acc) 82%, var(--ink)); border-color: color-mix(in srgb, var(--acc) 82%, var(--ink)); }
+.ready { margin: 0; font-size: 13.5px; }
+.ready.on { order: 2; flex: 1 1 0; min-width: 0; text-align: right; color: var(--ink); font-weight: 600; }
+.ready:not(.on) { position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 3; width: max-content; max-width: min(320px, 100%); padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); box-shadow: 0 4px 12px color-mix(in srgb, #000 35%, transparent); color: var(--ink); visibility: hidden; }
+.csend:hover ~ .ready:not(.on), .csend:focus-visible ~ .ready:not(.on), .foot.tip .ready:not(.on) { visibility: visible; }
+@container sheet (max-width: 599px) { .ready.on { order: 4; flex-basis: 100%; } }
+
+/* Sent alone: the card folds in place, with Undo where the press was, then sinks to Answered. */
+.rb.just { background: color-mix(in srgb, var(--good-soft) 45%, var(--surface)); }
+.rb.just .body { padding-block: 8px; gap: 2px; }
+.rb.just .title { font-size: 15px; font-weight: 600; }
+
+/* Waiting on triage: one line per question. The line is one button; it opens the thread and the reply box. */
+.wl { scroll-margin-top: 12px; }
+.wlh { display: grid; grid-template-columns: 14px auto minmax(0, max-content) minmax(0, 1fr) auto auto 16px; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 16px 6px 20px; background: none; border: 0; border-radius: inherit; text-align: start; cursor: pointer; }
+.wlh:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surface)); }
+.wlh .num { font: 600 14.5px/1.3 var(--mono); color: var(--acc); }
+.wlh .wt { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.wlh .wlast { font-size: 13.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.wlh .wlast b { color: var(--ink); font-weight: 600; }
+.wlh .wage { font-size: 13px; color: var(--muted); white-space: nowrap; }
+.wlh .chev { transition: transform .12s ease; color: var(--muted); }
+.wlh[aria-expanded=&quot;true&quot;] .chev { transform: rotate(180deg); }
+.wl[data-open] .wlh { border-bottom: 1px solid var(--line); border-radius: var(--r) var(--r) 0 0; }
+.wlb { display: grid; gap: 8px; padding: 10px 16px 12px 20px; }
+@container sheet (max-width: 599px) {
+  /* Phone: the title gets the width; the turn and the age sit under it, inside the same one-row item. */
+  .wlh { grid-template-columns: 14px auto minmax(0, 1fr) 16px; grid-template-areas: &quot;g n t c&quot; &quot;. . m m&quot;; row-gap: 2px; padding: 8px 12px 8px 16px; }
+  .wlh &gt; .g { grid-area: g; } .wlh .num { grid-area: n; } .wlh .wt { grid-area: t; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .wlh .chev { grid-area: c; }
+  .wlh .wlast { display: none; }
+  .wlh .wmeta { grid-area: m; display: flex; align-items: center; gap: 10px; }
+  .wlh .wmeta .turn { order: -1; }
+  .wlb { padding: 10px 12px 12px 16px; }
+}
+@container sheet (min-width: 600px) { .wlh .wmeta { display: contents; } }
+
+/* Answered: a sent row folds to one line. */
+.rb.sunk .body { padding-block: 8px; gap: 2px; }
+.rb.sunk .title { font-size: 15px; font-weight: 600; }
+.rb.sunk { background: color-mix(in srgb, var(--good-soft) 45%, var(--surface)); }
+.receipt { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; font-size: 13.5px; color: var(--muted); }
+.receipt b { color: var(--ink); }
+
+.state { padding: 28px 16px; display: grid; gap: 12px; justify-items: start; }
+.state p { max-width: 60ch; }
+
+/* Send bar: sticky to the window bottom while the page scrolls; many answers in one Send, with Undo. */
+.sendbar { position: sticky; bottom: 0; z-index: 2; background: var(--surface); border-top: 1px solid var(--line); box-shadow: 0 -4px 12px color-mix(in srgb, var(--ink) 10%, transparent); }
+.sendbar .in { display: flex; align-items: center; gap: 6px 16px; flex-wrap: wrap; max-width: 1160px; margin: 0 auto; padding: 10px 16px; }
+.sendbar .sum { flex: 1 1 14rem; min-width: 0; font-size: 14.5px; display: grid; gap: 4px; }
+.sendbar .chipline { display: flex; flex-wrap: wrap; gap: 6px; }
+.sendbar .ans-chip { font: 600 12.5px var(--mono); padding: 1px 8px; border-radius: 6px; background: var(--acc-soft); border: 1px solid var(--line); }
+.sendbar .why { font-size: 13.5px; color: var(--muted); }
+.sendbar .ans-chip.com { background: var(--chip); }
+
+/* Phone: the card keeps its width; less side padding inside it. */
+@container sheet (max-width: 599px) { .body { padding: 10px 12px 12px 16px; } .gband { padding: 6px 12px 6px 16px; } .stack { padding: 8px 6px; } }
+@media (prefers-reduced-motion: no-preference) { .oc, .btn { transition: background-color .12s ease; } }
+@media (prefers-reduced-motion: reduce) { .wlh .chev { transition: none; } }
+&lt;/style&gt;
+&lt;/head&gt;
+&lt;body&gt;
+&lt;div class=&quot;banner&quot; role=&quot;note&quot;&gt;Sample: no item, number, name, time or figure on this page is real.&lt;/div&gt;
+&lt;p class=&quot;kind&quot;&gt;Designer kind: informed. One combined question sheet, built from the owner&#x27;s eight picks of Dec 9 on his round-4 mockup.&lt;/p&gt;
+&lt;nav class=&quot;ctl&quot; id=&quot;ctl&quot; aria-label=&quot;Mockup controls&quot;&gt;&lt;/nav&gt;
+&lt;div id=&quot;frame&quot;&gt;&lt;/div&gt;
+&lt;dialog id=&quot;picDlg&quot; aria-labelledby=&quot;picDlgT&quot;&gt;&lt;div class=&quot;dh&quot;&gt;&lt;h2 id=&quot;picDlgT&quot;&gt;&lt;/h2&gt;&lt;button class=&quot;btn&quot; type=&quot;button&quot; data-act=&quot;closepic&quot;&gt;Close&lt;/button&gt;&lt;/div&gt;&lt;div id=&quot;picDlgB&quot;&gt;&lt;/div&gt;&lt;/dialog&gt;
+
+&lt;script&gt;
+/* Sample data. Field names follow skills/waiting-page/SKILL.md &quot;The database&quot;.
+   Source: the owner&#x27;s round-4 mockup, with 921 moved to Waiting on triage (pick 6). */
+const ITEMS = [
+  { n: 912, kind: &quot;decision&quot;, short: &quot;Merge queue shape&quot;, title: &quot;Merge lane PRs through a queue, or one at a time?&quot;,
+    holds: &quot;Lanes ci-fix and page-rank, and PR #4440, wait on this.&quot;, stops: [&quot;lane ci-fix&quot;, &quot;lane page-rank&quot;, &quot;PR #4440&quot;],
+    waited: &quot;1 day&quot;, newReply: true,
+    thread: [{ who: &quot;you&quot;, when: &quot;Dec 6, 9:12 AM&quot;, text: &quot;None of these. Can we avoid the cost of a queue run on every merge?&quot; }, { who: &quot;triage&quot;, when: &quot;Dec 7, 2:40 AM&quot;, text: &quot;Yes. Merge alone, with a lock needs no queue run. It adds one lock file on origin, which expires after 10 minutes.&quot; }, { who: &quot;you&quot;, when: &quot;Dec 8, 8:05 AM&quot;, text: &quot;Does the lock also cover PR #4440, or only lane PRs?&quot; }, { who: &quot;triage&quot;, when: &quot;Dec 9, 1:15 AM&quot;, text: &quot;It covers every PR the merge tool touches, including #4440. Pick an option when you are ready.&quot; }],
+    bg: [
+      &quot;The merge tool merges each PR on its own green run. Two lanes raced on Dec 5: both were green on their own heads, both merged within a minute, and together they turned main red for 40 minutes.&quot;,
+      &quot;A queue proves a batch together. GitHub&#x27;s merge queue runs one CI run for each batch, so a race cannot happen. The cost is the wait: a PR waits for its batch to fill, or for a 20-minute timer.&quot;,
+      &quot;A lock is the cheaper fix. The merge tool writes one lock file on origin before it merges and deletes it after. A second merge waits for the lock, then runs its check again on the new main. A crashed session leaves the lock in place until it expires after 10 minutes.&quot;,
+      &quot;Over the last 30 days, 6 of 212 merges landed within two minutes of another. One of those six turned main red.&quot; ],
+    departs: &quot;merge/merge.py merge_one: merges go through a queue or a lock&quot;, next: &quot;the batch runner merges next&quot;, waiting: &quot;lanes ci-fix and page-rank; the batch runner merges next&quot;,
+    ref: &quot;step merge-queue (one merge queue for all lanes)&quot;, rankWhy: &quot;Stops three pieces of work, more than any other item.&quot;,
+    options: [
+      { key: &quot;a&quot;, label: &quot;Queue every lane PR into one run&quot;, how: &quot;The merge tool adds each PR to a queue; one run proves the batch.&quot;, gain: &quot;Main never goes red from a race.&quot;, lose: &quot;Each merge waits up to 20 minutes for its batch.&quot; },
+      { key: &quot;b&quot;, label: &quot;Keep merging each PR alone&quot;, how: &quot;No change.&quot;, gain: &quot;The fastest single merge.&quot;, lose: &quot;Two lanes can still race and turn main red.&quot; },
+      { key: &quot;c&quot;, label: &quot;Merge alone, with a lock&quot;, how: &quot;One merge at a time holds a lock file on origin.&quot;, gain: &quot;No race and no batch wait.&quot;, lose: &quot;A crashed session holds the lock until it expires.&quot; } ],
+    recommended: &quot;c&quot;, why: &quot;It ends the race without the batch wait.&quot; },
+  { n: 921, kind: &quot;decision&quot;, short: &quot;Lease self-renew&quot;, title: &quot;Let triage renew its own lease?&quot;,
+    thread: [{ who: &quot;you&quot;, when: &quot;Dec 9, 10:20 AM&quot;, text: &quot;Why 12 hours? Was that number ever tested against a real overnight run?&quot; }], sentAgo: &quot;1 h ago&quot;,
+    holds: &quot;Lane lease-fix waits on this.&quot;, stops: [&quot;lane lease-fix&quot;], rank: 1, waited: &quot;1 hour&quot;,
+    bg: [ &quot;The triage lease ends after 12 hours. Last night it ended at 2 AM, and no session wrote the page until 9 AM.&quot;,
+      &quot;Renewing on each wake keeps the lease while triage runs. A triage that stops waking still loses it at the 24-hour cap, as today.&quot; ],
+    departs: &quot;hooks/lease.py take: triage renews without a take&quot;, next: &quot;triage acts next&quot;, waiting: &quot;lane lease-fix; triage acts next&quot;,
+    ref: &quot;debt lease-expiry (triage lease lapses overnight)&quot;, rankWhy: &quot;Triage is stopped until you answer.&quot;,
+    options: [
+      { key: &quot;a&quot;, label: &quot;Renew on each wake&quot;, how: &quot;Triage renews the lease when it wakes, if it still holds it.&quot;, gain: &quot;Triage never drops out overnight.&quot;, lose: &quot;A stuck triage keeps the lease longer.&quot; },
+      { key: &quot;b&quot;, label: &quot;Ask you each time&quot;, how: &quot;No change: the lease ends, and a session asks you.&quot;, gain: &quot;You see each renewal.&quot;, lose: &quot;One more item on this page each day.&quot; } ],
+    recommended: &quot;a&quot;, why: &quot;A stuck triage still loses it at the 24-hour cap.&quot; },
+  { n: 915, kind: &quot;task&quot;, short: &quot;Sign gh in again&quot;, title: &quot;Sign gh in again on the Mac&quot;,
+    by: &quot;2026-12-08T07:08:00-06:00&quot;, byText: &quot;Answer by Dec 8, 7:08 AM, 20 hours from now.&quot;, waited: &quot;5 hours&quot;, minutes: &quot;about 2 min&quot;,
+    bg: [ &quot;Why yours: the sign-in needs your browser (measured 2026-12-07, gh auth status: token expired).&quot; ],
+    steps: [&quot;Paste the command in Terminal.&quot;, &quot;Approve the sign-in in your browser.&quot;, &quot;Press Mark done.&quot;],
+    command: { mac: &quot;gh auth login --hostname github.com --web\ngh auth status&quot;, powershell: &quot;gh auth login --hostname github.com --web\ngh auth status&quot; },
+    ref: &quot;debt gh-token-expiry (gh token expires)&quot;, rankWhy: &quot;Due first: the token is already expired.&quot; },
+  { n: 924, kind: &quot;decision&quot;, short: &quot;CI minutes cap&quot;, title: &quot;Cap CI minutes per lane?&quot;,
+    by: &quot;2026-12-10T09:00:00-06:00&quot;, byText: &quot;Answer by Dec 10, 9:00 AM, 3 days from now.&quot;, waited: &quot;2 hours&quot;, rank: 1,
+    bg: [ &quot;This month&#x27;s CI minutes reached 70% on Dec 6. Billing resets on Dec 10.&quot; ],
+    departs: &quot;ci-hygiene: no cap today; a run past 60 minutes would be cancelled&quot;, waiting: &quot;nothing stopped; the batch runner acts next&quot;,
+    ref: &quot;step ci-minutes-cap (cap CI minutes per lane)&quot;, rankWhy: &quot;Billing resets on Dec 10.&quot;,
+    options: [
+      { key: &quot;a&quot;, label: &quot;Cap each lane at 60 minutes&quot;, how: &quot;A run past 60 minutes for one lane is cancelled.&quot;, gain: &quot;No lane can spend the month&#x27;s minutes.&quot;, lose: &quot;A slow full run on Windows may be cut off.&quot; },
+      { key: &quot;b&quot;, label: &quot;No cap; report weekly&quot;, how: &quot;The batch runner posts the week&#x27;s minutes per lane.&quot;, gain: &quot;Nothing is cancelled.&quot;, lose: &quot;You find a runaway lane a week late.&quot; } ],
+    recommended: &quot;a&quot;, why: &quot;The slowest full run this month took 41 minutes.&quot; },
+  { n: 408, kind: &quot;decision&quot;, multi: true, ranked: true, short: &quot;Checks per push&quot;, title: &quot;Which checks should run on every push?&quot;,
+    by: &quot;2026-12-10T17:00:00-06:00&quot;, byText: &quot;Answer by Dec 10, 5:00 PM, 3 days from now.&quot;, waited: &quot;1 day&quot;, about: &quot;home&quot;, rank: 5,
+    bg: [ &quot;Every push runs lint only today. The other checks run on the PR.&quot; ],
+    departs: &quot;home ci.yml push job: runs the ticked checks, in your order&quot;, waiting: &quot;nothing stopped; the CI lane acts next&quot;,
+    ref: &quot;step ci-speed (faster checks on push)&quot;, rankWhy: &quot;Due after the CI cap.&quot;,
+    options: [
+      { key: &quot;a&quot;, label: &quot;Lint&quot;, how: &quot;Style and record checks.&quot;, gain: &quot;Under a minute.&quot;, lose: &quot;Finds only form.&quot; },
+      { key: &quot;b&quot;, label: &quot;Unit tests&quot;, how: &quot;The fast test suites.&quot;, gain: &quot;Finds most breaks.&quot;, lose: &quot;About 4 minutes.&quot; },
+      { key: &quot;c&quot;, label: &quot;Page render&quot;, how: &quot;Draws the page at 390 px.&quot;, gain: &quot;Finds screen breaks.&quot;, lose: &quot;Needs a browser on the runner.&quot; },
+      { key: &quot;d&quot;, label: &quot;Link check&quot;, how: &quot;Reads every cited link.&quot;, gain: &quot;No dead cites.&quot;, lose: &quot;Slow on a big diff.&quot; } ],
+    recommended: [&quot;a&quot;, &quot;b&quot;], why: &quot;Lint and unit tests find most breaks in under 5 minutes.&quot; },
+  { n: 377, kind: &quot;decision&quot;, look: true, group: &quot;rail&quot;, short: &quot;Queue row look&quot;, title: &quot;Which rail row reads best?&quot;, rank: 1, waited: &quot;3 hours&quot;,
+    bg: [ &quot;A rail row shows the number and a cut title today.&quot; ],
+    departs: &quot;page.html .nchip: the row gains a second line&quot;, waiting: &quot;nothing stopped; the designer acts next&quot;,
+    ref: &quot;step page-order (the order of the list)&quot;, rankWhy: &quot;The writer ranks the rail group first: one build lands both.&quot;,
+    options: [
+      { key: &quot;a&quot;, label: &quot;Number and name&quot;, how: &quot;One line per item.&quot;, gain: &quot;Seven items fit without a scroll.&quot;, lose: &quot;No stake on the row.&quot;, pic: &quot;one&quot; },
+      { key: &quot;b&quot;, label: &quot;Name and what it stops&quot;, how: &quot;Two lines per item.&quot;, gain: &quot;You see why it is high.&quot;, lose: &quot;Fewer rows on screen.&quot;, pic: &quot;two&quot; } ],
+    recommended: &quot;b&quot;, why: &quot;The second line carries the reason for the order.&quot; },
+  { n: 919, kind: &quot;decision&quot;, group: &quot;rail&quot;, short: &quot;Number font&quot;, title: &quot;Which face should item numbers use?&quot;, rank: 1, waited: &quot;2 days&quot;,
+    bg: [ &quot;Item numbers use IBM Plex Mono.&quot; ],
+    departs: &quot;page.html --mono: numbers use the body face&quot;, waiting: &quot;nothing stopped; the builder acts next&quot;,
+    ref: &quot;step page-font (page body font)&quot;, rankWhy: &quot;The writer ranks the rail group first: one build lands both.&quot;,
+    options: [
+      { key: &quot;a&quot;, label: &quot;IBM Plex Mono&quot;, how: &quot;No change.&quot;, gain: &quot;Numbers line up in the rail.&quot;, lose: &quot;A second face to load.&quot; },
+      { key: &quot;b&quot;, label: &quot;Body font, even-width figures&quot;, how: &quot;Use the body face with tabular figures.&quot;, gain: &quot;One face on the page.&quot;, lose: &quot;Numbers read less like ids.&quot; } ],
+    recommended: &quot;b&quot;, why: &quot;One face, and the rail still lines up.&quot; },
+  { n: 923, kind: &quot;task&quot;, short: &quot;Old notes file&quot;, title: &quot;Delete the old notes file&quot;, rank: 2, waited: &quot;3 hours&quot;, minutes: &quot;about 1 min&quot;,
+    bg: [ &quot;Why yours: a delete of a whole record file needs your merge (route merge-owner-only).&quot; ],
+    steps: [&quot;Open the PR from the link.&quot;, &quot;Press Merge.&quot;], links: [&quot;PR #4442 (delete the old notes file)&quot;],
+    ref: &quot;debt old-notes-file (old notes file takes deletes only)&quot;, rankWhy: &quot;Small, and no lane waits.&quot; },
+];
+const GROUPS = { rail: { title: &quot;Rail rows&quot;, why: &quot;Both set how a row in the rail reads, so answer them together.&quot; } };
+/* Tier names: skills/waiting-page/page.html const TIERS (pick 1). */
+const TIERS = { holds: &quot;Blocking&quot;, due: &quot;Upcoming&quot;, calm: &quot;Whenever&quot; };
+const tierOf = (it) =&gt; (it.holds ? &quot;holds&quot; : it.by ? &quot;due&quot; : &quot;calm&quot;);
+const byN = (n) =&gt; ITEMS.find((x) =&gt; x.n === +n);
+
+/* The page rule: blocking first, most stopped first, nearest deadline, then the writer&#x27;s rank. A group sits at its best member. */
+function ordered(list) {
+  const rk = (it) =&gt; (Number.isFinite(it.rank) ? it.rank : Infinity);
+  const key = { holds: 0, due: 1, calm: 2 };
+  return [...list].sort((a, b) =&gt; key[tierOf(a)] - key[tierOf(b)]
+    || (b.stops || []).length - (a.stops || []).length
+    || (Date.parse(a.by || &quot;&quot;) || Infinity) - (Date.parse(b.by || &quot;&quot;) || Infinity)
+    || rk(a) - rk(b) || a.n - b.n);
+}
+
+/* States, by deep link: #s=open|picked|sent-one|comment|waiting|replied|details, and t=light|dark.
+   Extras kept from the round-4 mockup: none, sent, thread, empty, failed. Frame switches: labels=off, turn=once. */
+const MSG924 = { who: &quot;you&quot;, when: &quot;Dec 9, 11:02 AM&quot;, text: &quot;Why 60 minutes and not 45? A full Windows run took 41.&quot; };
+const REPLY921 = { who: &quot;triage&quot;, when: &quot;Dec 9, 11:40 AM&quot;, text: &quot;Not tested. The 12 hours came from the first lease draft. Last week&#x27;s overnight runs took 9 to 14 hours, so 12 cuts some short. Renew on each wake needs no number.&quot; };
+const PRESET = {
+  open: { awaiting: [921] },
+  picked: { awaiting: [921], picks: { 912: &quot;c&quot;, 924: &quot;a&quot;, 408: [&quot;b&quot;, &quot;a&quot;] } },
+  &quot;sent-one&quot;: { awaiting: [921], picks: { 912: &quot;c&quot;, 924: &quot;a&quot;, 408: [&quot;b&quot;, &quot;a&quot;] }, just: 924, justLeft: 6 },
+  comment: { awaiting: [921], notes: { 924: MSG924.text } },
+  waiting: { awaiting: [921, 924], posted: { 924: [MSG924] }, ago: { 924: &quot;just now&quot; }, wlOpen: [924] },
+  replied: { awaiting: [924], posted: { 924: [MSG924], 921: [REPLY921] }, ago: { 924: &quot;38 min ago&quot; }, newRep: [921] },
+  details: { awaiting: [921], open: [912] },
+  none: { awaiting: [921], picks: { 924: &quot;none&quot; } },
+  sent: { awaiting: [921], picks: { 912: &quot;c&quot;, 924: &quot;a&quot; }, sunk: [924, 912], undo: 8, lastSend: { ans: 2, com: 0 } },
+  thread: { awaiting: [921], threadOpen: [912] },
+  empty: { empty: true },
+  failed: { failed: true },
+};
+const ALIAS = { sheet: &quot;open&quot;, bgopen: &quot;details&quot; };
+const S = {};
+function hashParams() { return new URLSearchParams(location.hash.slice(1)); }
+function load() {
+  const q = hashParams();
+  const sk = ALIAS[q.get(&quot;s&quot;)] || q.get(&quot;s&quot;);
+  S.key = PRESET[sk] ? sk : &quot;open&quot;;
+  const p = PRESET[S.key];
+  S.picks = JSON.parse(JSON.stringify(p.picks || {})); S.notes = { ...(p.notes || {}) };
+  S.open = new Set(p.open || []); S.threadOpen = new Set(p.threadOpen || []); S.wlOpen = new Set(p.wlOpen || []);
+  S.awaiting = new Set(p.awaiting || []); S.posted = JSON.parse(JSON.stringify(p.posted || {})); S.ago = { ...(p.ago || {}) };
+  S.newRep = new Set([...ITEMS.filter((x) =&gt; x.newReply).map((x) =&gt; x.n), ...(p.newRep || [])]);
+  S.sunk = [...(p.sunk || [])]; S.undo = p.undo || 0; S.lastSend = p.lastSend || null; S.snap = null;
+  S.just = p.just || 0; S.justLeft = p.justLeft || 0;
+  S.empty = !!p.empty; S.failed = !!p.failed;
+  S.labels = q.get(&quot;labels&quot;) === &quot;on&quot;; S.turnOnce = q.get(&quot;turn&quot;) !== &quot;every&quot;;
+  const t = q.get(&quot;t&quot;); S.theme = t === &quot;light&quot; || t === &quot;dark&quot; ? t : &quot;&quot;;
+  if (S.theme) document.documentElement.setAttribute(&quot;data-theme&quot;, S.theme); else document.documentElement.removeAttribute(&quot;data-theme&quot;);
+}
+function hashWith(k, v) { const q = hashParams(); q.set(&quot;s&quot;, S.key); if (v == null) q.delete(k); else q.set(k, v); return &quot;#&quot; + q.toString(); }
+
+const esc = (s) =&gt; String(s).replace(/[&amp;&lt;&gt;&quot;]/g, (c) =&gt; ({ &quot;&amp;&quot;: &quot;&amp;amp;&quot;, &quot;&lt;&quot;: &quot;&amp;lt;&quot;, &quot;&gt;&quot;: &quot;&amp;gt;&quot;, &#x27;&quot;&#x27;: &quot;&amp;quot;&quot; }[c]));
+const STAR = &#x27;&lt;svg width=&quot;14&quot; height=&quot;14&quot; viewBox=&quot;0 0 24 24&quot; fill=&quot;currentColor&quot; aria-hidden=&quot;true&quot; focusable=&quot;false&quot;&gt;&lt;path d=&quot;M10 4c.7 4.6 2.9 6.8 7.5 7.5-4.6.7-6.8 2.9-7.5 7.5-.7-4.6-2.9-6.8-7.5-7.5C7.1 10.8 9.3 8.6 10 4z&quot;/&gt;&lt;path d=&quot;M19 2.5c.3 1.8 1 2.5 2.8 2.8-1.8.3-2.5 1-2.8 2.8-.3-1.8-1-2.5-2.8-2.8 1.8-.3 2.5-1 2.8-2.8z&quot;/&gt;&lt;/svg&gt;&#x27;;
+const PEN = &#x27;&lt;svg width=&quot;12&quot; height=&quot;12&quot; viewBox=&quot;0 0 24 24&quot; fill=&quot;none&quot; stroke=&quot;currentColor&quot; stroke-width=&quot;2.6&quot; stroke-linecap=&quot;round&quot; stroke-linejoin=&quot;round&quot; aria-hidden=&quot;true&quot; focusable=&quot;false&quot;&gt;&lt;path d=&quot;M4 20l4-1L19 8l-3-3L5 16l-1 4z&quot;/&gt;&lt;path d=&quot;M14 7l3 3&quot;/&gt;&lt;/svg&gt;&#x27;;
+const HALF = &#x27;&lt;span class=&quot;g wait&quot; aria-hidden=&quot;true&quot;&gt;&lt;/span&gt;&#x27;;
+const CHEV = &#x27;&lt;svg class=&quot;chev&quot; width=&quot;16&quot; height=&quot;16&quot; viewBox=&quot;0 0 24 24&quot; fill=&quot;none&quot; stroke=&quot;currentColor&quot; stroke-width=&quot;2.4&quot; stroke-linecap=&quot;round&quot; stroke-linejoin=&quot;round&quot; aria-hidden=&quot;true&quot; focusable=&quot;false&quot;&gt;&lt;path d=&quot;M6 9l6 6 6-6&quot;/&gt;&lt;/svg&gt;&#x27;;
+const ordinal = (i) =&gt; [&quot;1st&quot;, &quot;2nd&quot;, &quot;3rd&quot;, &quot;4th&quot;][i] || i + 1 + &quot;th&quot;;
+const L = (k) =&gt; k.toUpperCase();
+const fi = (d) =&gt; `&lt;svg class=&quot;fi&quot; width=&quot;14&quot; height=&quot;14&quot; viewBox=&quot;0 0 24 24&quot; fill=&quot;none&quot; stroke=&quot;currentColor&quot; stroke-width=&quot;2.2&quot; stroke-linecap=&quot;round&quot; stroke-linejoin=&quot;round&quot; aria-hidden=&quot;true&quot; focusable=&quot;false&quot;&gt;${d}&lt;/svg&gt;`;
+const FICON = {
+  wait: fi(&#x27;&lt;circle cx=&quot;12&quot; cy=&quot;12&quot; r=&quot;9&quot;/&gt;&lt;path d=&quot;M12 7v5l3 2&quot;/&gt;&#x27;),
+  dep: fi(&#x27;&lt;circle cx=&quot;6&quot; cy=&quot;5&quot; r=&quot;2&quot;/&gt;&lt;circle cx=&quot;6&quot; cy=&quot;19&quot; r=&quot;2&quot;/&gt;&lt;circle cx=&quot;18&quot; cy=&quot;9&quot; r=&quot;2&quot;/&gt;&lt;path d=&quot;M6 7v10M18 11c0 4-6 3-12 6&quot;/&gt;&#x27;),
+  goes: fi(&#x27;&lt;path d=&quot;M4 12h12M12 6l6 6-6 6M20 4v16&quot;/&gt;&#x27;),
+  why: fi(&#x27;&lt;path d=&quot;M4 6h16M4 12h11M4 18h6&quot;/&gt;&#x27;),
+};
+let recWordShown, factShown, yoursShown, turnShown, lblShown;
+const lab = (key, text, isNew) =&gt; { if (!S.labels || lblShown.has(key)) return &quot;&quot;; lblShown.add(key); return `&lt;span class=&quot;lbl${isNew ? &quot; new&quot; : &quot;&quot;}&quot;&gt;${esc(text)}&lt;/span&gt;`; };
+
+/* Turn mark. Words on every card by default (pick 1); with turn=once, the word shows on the first card of each turn and the shape carries it after. */
+function turnMark(who) {
+  const word = who === &quot;you&quot; ? &quot;Your turn&quot; : &quot;Triage&#x27;s turn&quot;;
+  const first = !turnShown.has(who); turnShown.add(who);
+  const show = !S.turnOnce || first;
+  return show ? `&lt;span class=&quot;turn ${who === &quot;you&quot; ? &quot;you&quot; : &quot;tri&quot;}&quot;&gt;${who === &quot;you&quot; ? PEN : HALF}&lt;span&gt;${word}&lt;/span&gt;&lt;/span&gt;`
+    : `&lt;span class=&quot;turn ${who === &quot;you&quot; ? &quot;you&quot; : &quot;tri&quot;} bare&quot; role=&quot;img&quot; aria-label=&quot;${word}&quot;&gt;${who === &quot;you&quot; ? PEN : HALF}&lt;/span&gt;`;
+}
+
+function picFor(o) {
+  if (o.pic === &quot;one&quot;) return `&lt;div class=&quot;pic&quot; aria-hidden=&quot;true&quot;&gt;&lt;div class=&quot;r&quot;&gt;&lt;b&gt;912&lt;/b&gt;&lt;span&gt;Merge queue shape&lt;/span&gt;&lt;/div&gt;&lt;div class=&quot;r&quot;&gt;&lt;b&gt;921&lt;/b&gt;&lt;span&gt;Lease self-renew&lt;/span&gt;&lt;/div&gt;&lt;div class=&quot;r&quot;&gt;&lt;b&gt;915&lt;/b&gt;&lt;span&gt;Sign gh in again&lt;/span&gt;&lt;/div&gt;&lt;div class=&quot;r&quot;&gt;&lt;b&gt;924&lt;/b&gt;&lt;span&gt;CI minutes cap&lt;/span&gt;&lt;/div&gt;&lt;/div&gt;`;
+  return `&lt;div class=&quot;pic&quot; aria-hidden=&quot;true&quot;&gt;&lt;div class=&quot;r two&quot;&gt;&lt;b&gt;912&lt;/b&gt;&lt;span&gt;Merge queue shape&lt;/span&gt;&lt;i&gt;stops 3&lt;/i&gt;&lt;/div&gt;&lt;div class=&quot;r two&quot;&gt;&lt;b&gt;921&lt;/b&gt;&lt;span&gt;Lease self-renew&lt;/span&gt;&lt;i&gt;stops 1&lt;/i&gt;&lt;/div&gt;&lt;/div&gt;`;
+}
+
+function options(it) {
+  const pick = S.picks[it.n], multi = !!it.multi, ranked = !!it.ranked;
+  const recs = Array.isArray(it.recommended) ? it.recommended : [it.recommended];
+  const pics = it.options.some((o) =&gt; o.pic);
+  const cells = it.options.map((o) =&gt; {
+    const on = multi ? Array.isArray(pick) &amp;&amp; pick.includes(o.key) : pick === o.key;
+    const ri = recs.indexOf(o.key), isRec = ri &gt; -1;
+    let chip = &quot;&quot;;
+    if (isRec) {
+      const word = !recWordShown; recWordShown = true;
+      chip = `&lt;span class=&quot;rec&quot;&gt;${STAR}${word ? &quot;Recommended&quot; : &#x27;&lt;span class=&quot;sr&quot;&gt;Recommended&lt;/span&gt;&#x27;}${ranked ? (word ? &quot;, &quot; : &quot;&quot;) + ordinal(ri) : &quot;&quot;}&lt;/span&gt;`;
+    }
+    const why = isRec &amp;&amp; ri === 0 ? `&lt;p class=&quot;w&quot;&gt;${STAR}&lt;span&gt;&lt;span class=&quot;sr&quot;&gt;Why it is recommended: &lt;/span&gt;${ranked ? &quot;In this order: &quot; + recs.map(L).join(&quot;, then &quot;) + &quot;. &quot; : &quot;&quot;}${esc(it.why)}&lt;/span&gt;&lt;/p&gt;` : &quot;&quot;;
+    const pos = on &amp;&amp; ranked ? pick.indexOf(o.key) : -1;
+    const yoursWord = ranked &amp;&amp; on &amp;&amp; !yoursShown; if (yoursWord) yoursShown = true;
+    const rank = ranked &amp;&amp; on ? `${yoursWord ? &quot;&lt;span&gt;Yours:&lt;/span&gt;&quot; : &quot;&quot;}&lt;span class=&quot;ord&quot;&gt;${ordinal(pos)}&lt;/span&gt;${pos &gt; 0 ? `&lt;button type=&quot;button&quot; data-act=&quot;earlier&quot; data-n=&quot;${it.n}&quot; data-k=&quot;${o.key}&quot; aria-label=&quot;Move ${esc(o.label)} earlier&quot;&gt;Earlier&lt;/button&gt;` : &quot;&quot;}${pos &lt; pick.length - 1 ? `&lt;button type=&quot;button&quot; data-act=&quot;later&quot; data-n=&quot;${it.n}&quot; data-k=&quot;${o.key}&quot; aria-label=&quot;Move ${esc(o.label)} later&quot;&gt;Later&lt;/button&gt;` : &quot;&quot;}` : &quot;&quot;;
+    const id = `o${it.n}${o.key}`;
+    /* The whole cell picks: a press on the picture, the rank line or the reason selects the option too (click handler below). */
+    return `&lt;div class=&quot;oc${on ? &quot; sel&quot; : &quot;&quot;}&quot; data-for=&quot;${id}&quot;&gt;
+      ${pics ? `&lt;div class=&quot;c-pic&quot;&gt;${picFor(o)}&lt;button class=&quot;view&quot; type=&quot;button&quot; data-act=&quot;viewpic&quot; data-n=&quot;${it.n}&quot; data-k=&quot;${o.key}&quot; aria-label=&quot;View ${esc(o.label)} full size&quot;&gt;View full size&lt;/button&gt;&lt;/div&gt;` : &quot;&quot;}
+      &lt;label class=&quot;lc&quot; for=&quot;${id}&quot;&gt;
+        &lt;input id=&quot;${id}&quot; type=&quot;${multi ? &quot;checkbox&quot; : &quot;radio&quot;}&quot; name=&quot;o${it.n}&quot; value=&quot;${o.key}&quot; ${on ? &quot;checked&quot; : &quot;&quot;}&gt;
+        &lt;span class=&quot;c-key key&quot; aria-hidden=&quot;true&quot;&gt;${L(o.key)}&lt;/span&gt;
+        &lt;span class=&quot;c-lab&quot;&gt;&lt;span&gt;${esc(o.label)}&lt;/span&gt;${chip}&lt;/span&gt;
+        &lt;span class=&quot;c-how&quot;&gt;${esc(o.how)}&lt;/span&gt;
+        &lt;span class=&quot;c-gain&quot;&gt;&lt;span class=&quot;s&quot; aria-hidden=&quot;true&quot;&gt;+&lt;/span&gt;&lt;span&gt;&lt;span class=&quot;sr&quot;&gt;Gain: &lt;/span&gt;${esc(o.gain)}&lt;/span&gt;&lt;/span&gt;
+        &lt;span class=&quot;c-lose&quot;&gt;&lt;span class=&quot;s&quot; aria-hidden=&quot;true&quot;&gt;&amp;minus;&lt;/span&gt;&lt;span&gt;&lt;span class=&quot;sr&quot;&gt;Loss: &lt;/span&gt;${esc(o.lose)}&lt;/span&gt;&lt;/span&gt;
+      &lt;/label&gt;
+      &lt;div class=&quot;c-rank&quot;&gt;${rank}&lt;/div&gt;
+      &lt;div class=&quot;c-why&quot;&gt;${why}&lt;/div&gt;
+    &lt;/div&gt;`;
+  }).join(&quot;&quot;);
+  const hint = multi ? `&lt;p class=&quot;hint&quot; id=&quot;h${it.n}&quot;&gt;${ranked ? &quot;Tick any that apply. Your ticks keep their order; move one with Earlier or Later.&quot; : &quot;Tick any that apply.&quot;}&lt;/p&gt;` : &quot;&quot;;
+  return `${hint}&lt;div class=&quot;og ${pics ? &quot;pics&quot; : &quot;text&quot;}${multi ? &quot; multi&quot; : &quot;&quot;}&quot; data-n=&quot;${it.options.length}&quot; style=&quot;--n:${it.options.length}&quot; role=&quot;${multi ? &quot;group&quot; : &quot;radiogroup&quot;}&quot; aria-labelledby=&quot;t${it.n}&quot;${multi ? ` aria-describedby=&quot;h${it.n}&quot;` : &quot;&quot;}&gt;${cells}&lt;/div&gt;`;
+}
+
+function task(it) {
+  const right = it.command
+    ? [&quot;mac&quot;, &quot;powershell&quot;].map((sh) =&gt; `&lt;div class=&quot;cmd&quot;&gt;&lt;div class=&quot;ch&quot;&gt;&lt;span&gt;${sh === &quot;mac&quot; ? &quot;Mac&quot; : &quot;PowerShell&quot;}&lt;/span&gt;&lt;button class=&quot;btn copy&quot; type=&quot;button&quot; data-act=&quot;copy&quot; data-n=&quot;${it.n}&quot; data-sh=&quot;${sh}&quot; aria-label=&quot;Copy the ${sh === &quot;mac&quot; ? &quot;Mac&quot; : &quot;PowerShell&quot;} command&quot;&gt;Copy&lt;/button&gt;&lt;/div&gt;&lt;pre tabindex=&quot;0&quot; aria-label=&quot;${sh === &quot;mac&quot; ? &quot;Mac&quot; : &quot;PowerShell&quot;} command&quot;&gt;${esc(it.command[sh])}&lt;/pre&gt;&lt;/div&gt;`).join(&quot;&quot;)
+    : `&lt;div class=&quot;links&quot;&gt;${it.links.map((l) =&gt; `&lt;a href=&quot;https://github.com/&quot; target=&quot;_blank&quot; rel=&quot;noopener&quot;&gt;${esc(l)}&lt;span aria-hidden=&quot;true&quot;&gt; &amp;#8599;&lt;/span&gt;&lt;span class=&quot;sr&quot;&gt;, opens in a new tab&lt;/span&gt;&lt;/a&gt;`).join(&quot;&quot;)}&lt;/div&gt;`;
+  return `&lt;div class=&quot;tg&quot;&gt;&lt;div&gt;&lt;ol&gt;${it.steps.map((s) =&gt; `&lt;li&gt;${esc(s)}&lt;/li&gt;`).join(&quot;&quot;)}&lt;/ol&gt;&lt;/div&gt;&lt;div&gt;${right}&lt;/div&gt;&lt;/div&gt;`;
+}
+
+const threadOf = (it) =&gt; [...(it.thread || []), ...(S.posted[it.n] || [])];
+const isOpenItem = (it) =&gt; !S.sunk.includes(it.n) &amp;&amp; !S.awaiting.has(it.n) &amp;&amp; S.just !== it.n;
+
+/* What the card&#x27;s Send would send, or why it cannot. The page&#x27;s Send sends every card whose line is &quot;on&quot;. */
+function readyOf(it) {
+  const p = S.picks[it.n], note = (S.notes[it.n] || &quot;&quot;).trim();
+  if (S.awaiting.has(it.n)) return note ? { on: true, com: true, t: &quot;Ready: your added comment. The question stays with triage.&quot; } : { on: false, t: &quot;Nothing to send: write more to add to your question.&quot; };
+  if (p === &quot;park&quot;) return { on: true, t: &quot;Ready: Park. It leaves this list until you unpark it.&quot; };
+  if (it.kind === &quot;task&quot;) {
+    if (p === &quot;done&quot;) return { on: true, t: &quot;Ready: Mark done&quot; + (note ? &quot;, with your note.&quot; : &quot;.&quot;) };
+    if (note) return { on: true, com: true, t: &quot;Ready: your comment. Nothing is done, so Send moves this to Waiting on triage until triage replies.&quot; };
+    return { on: false, t: &quot;Nothing to send yet: press Mark done or write a comment.&quot; };
+  }
+  if (!p &amp;&amp; note) return { on: true, com: true, t: &quot;Ready: your comment. Nothing is picked, so Send moves this to Waiting on triage until triage replies.&quot; };
+  if (p === &quot;none&quot;) return note ? { on: true, com: true, t: &quot;Ready: None of these, with your note. Send moves this to Waiting on triage until triage replies.&quot; } : { on: false, need: true, t: &quot;Nothing to send yet: None of these needs a note.&quot; };
+  if (Array.isArray(p) &amp;&amp; p.length) return { on: true, t: &quot;Ready, in your order: &quot; + p.map((k) =&gt; L(k) + &quot;, &quot; + it.options.find((o) =&gt; o.key === k).label).join(&quot;; then &quot;) + (note ? &quot;, with your comment.&quot; : &quot;.&quot;) };
+  if (p &amp;&amp; !Array.isArray(p)) { const o = it.options.find((x) =&gt; x.key === p); return { on: true, t: &quot;Ready: &quot; + L(p) + &quot;, &quot; + o.label + (note ? &quot;, with your comment.&quot; : &quot;.&quot;) }; }
+  return { on: false, t: &quot;Nothing to send yet: pick an answer or write a comment.&quot; };
+}
+
+function fact(k, word, text) {
+  const first = !factShown.has(k); factShown.add(k);
+  return `&lt;span&gt;${first ? FICON[k] + `&lt;b&gt;${word}:&lt;/b&gt; ` : FICON[k].replace(&#x27;aria-hidden=&quot;true&quot;&#x27;, `role=&quot;img&quot; aria-label=&quot;${word}&quot;`)}${esc(text)}&lt;/span&gt;`;
+}
+
+/* One comment thread per card: messages, the waiting line, then the reply row.
+   A thread of more than 3 messages shows the last 2 and one row that opens the rest in place. */
+const CLOCK = &#x27;&lt;svg width=&quot;14&quot; height=&quot;14&quot; viewBox=&quot;0 0 24 24&quot; fill=&quot;none&quot; stroke=&quot;currentColor&quot; stroke-width=&quot;2.4&quot; stroke-linecap=&quot;round&quot; aria-hidden=&quot;true&quot; focusable=&quot;false&quot;&gt;&lt;circle cx=&quot;12&quot; cy=&quot;12&quot; r=&quot;9&quot;/&gt;&lt;path d=&quot;M12 7v5l3 2&quot;/&gt;&lt;/svg&gt;&#x27;;
+function threadHtml(it, rd) {
+  const all = threadOf(it), open = S.threadOpen.has(it.n), waiting = S.awaiting.has(it.n);
+  const folded = all.length &gt; 3 &amp;&amp; !open ? all.length - 2 : 0;
+  const shown = all.slice(folded);
+  const fold = all.length &gt; 3 ? `&lt;div class=&quot;tr more&quot;&gt;&lt;button class=&quot;linkbtn&quot; type=&quot;button&quot; data-act=&quot;thread&quot; data-n=&quot;${it.n}&quot; aria-expanded=&quot;${open}&quot;&gt;${open ? &quot;Show only the last 2&quot; : `Show ${folded} earlier message${folded &gt; 1 ? &quot;s&quot; : &quot;&quot;}`}&lt;/button&gt;&lt;/div&gt;` : &quot;&quot;;
+  const msgs = shown.map((m) =&gt; `&lt;div class=&quot;tr ${m.who}&quot;&gt;&lt;p class=&quot;who&quot;&gt;&lt;b&gt;${m.who === &quot;you&quot; ? &quot;You&quot; : &quot;Triage&quot;}&lt;/b&gt;&lt;span&gt;${esc(m.when)}&lt;/span&gt;&lt;/p&gt;&lt;p class=&quot;tx&quot;&gt;${esc(m.text)}&lt;/p&gt;&lt;/div&gt;`).join(&quot;&quot;);
+  const wait = waiting ? `&lt;p class=&quot;tr await&quot;&gt;${CLOCK}&lt;span&gt;Waiting for triage to reply. It reads this at its next wake.&lt;/span&gt;&lt;/p&gt;` : &quot;&quot;;
+  const ph = rd.need ? &quot;Say what you want instead.&quot; : waiting ? &quot;Add to your question&quot; : all.length ? &quot;Reply to triage&quot; : &quot;Comment or ask triage&quot;;
+  const reply = `&lt;div class=&quot;tr reply${all.length ? &quot; has&quot; : &quot;&quot;}${rd.need ? &quot; need&quot; : &quot;&quot;}&quot;&gt;&lt;label class=&quot;who&quot; for=&quot;n${it.n}&quot;&gt;&lt;b&gt;You&lt;/b&gt;&lt;span class=&quot;sr&quot;&gt;, ${all.length ? &quot;reply to triage&quot; : &quot;comment&quot;} on No. ${it.n}&lt;/span&gt;&lt;/label&gt;&lt;textarea id=&quot;n${it.n}&quot; data-n=&quot;${it.n}&quot; rows=&quot;1&quot; placeholder=&quot;${ph}&quot;${rd.need ? ` aria-describedby=&quot;nm${it.n}&quot;` : &quot;&quot;}&gt;${esc(S.notes[it.n] || &quot;&quot;)}&lt;/textarea&gt;${rd.need ? `&lt;span class=&quot;needmsg&quot; id=&quot;nm${it.n}&quot;&gt;Needed: None of these sends only with a note.&lt;/span&gt;` : &quot;&quot;}&lt;/div&gt;`;
+  return `&lt;div class=&quot;thread&quot; role=&quot;group&quot; aria-label=&quot;${all.length ? &quot;Comments with triage on&quot; : &quot;Comment on&quot;} No. ${it.n}&quot;&gt;${fold}${msgs}${wait}${reply}&lt;/div&gt;`;
+}
+
+/* The card&#x27;s own Send (picks 4 and 5): always shown. &quot;lead&quot; holds None of these and Park, which share its row. */
+function sendRow(it, rd, lead) {
+  const off = !rd.on;
+  return `&lt;div class=&quot;foot&quot;&gt;${lead || &quot;&quot;}&lt;button class=&quot;btn csend&quot; type=&quot;button&quot; data-act=&quot;csend&quot; data-n=&quot;${it.n}&quot; aria-label=&quot;Send No. ${it.n} only&quot; aria-describedby=&quot;rd${it.n}&quot;${off ? &#x27; aria-disabled=&quot;true&quot;&#x27; : &quot;&quot;}&gt;Send&lt;/button&gt;&lt;p class=&quot;ready${rd.on ? &quot; on&quot; : &quot;&quot;}&quot; id=&quot;rd${it.n}&quot; aria-live=&quot;polite&quot;&gt;${esc(rd.t)}&lt;/p&gt;&lt;/div&gt;`;
+}
+
+function rowBlock(it, inGroup) {
+  const tier = tierOf(it), p = S.picks[it.n], open = S.open.has(it.n);
+  const bg = `&lt;div class=&quot;bg&quot; id=&quot;bg${it.n}&quot;&gt;&lt;p&gt;${esc(it.bg[0])}&lt;/p&gt;${it.bg.slice(1).map((x) =&gt; `&lt;p${open ? &quot;&quot; : &quot; hidden&quot;}&gt;${esc(x)}&lt;/p&gt;`).join(&quot;&quot;)}${it.bg.length ? `&lt;button class=&quot;linkbtn&quot; type=&quot;button&quot; data-act=&quot;readall&quot; data-n=&quot;${it.n}&quot; aria-expanded=&quot;${open}&quot; aria-controls=&quot;bg${it.n}&quot;&gt;${open ? &quot;Hide details&quot; : &quot;Details&quot;}&lt;/button&gt;` : &quot;&quot;}&lt;/div&gt;`;
+  /* A Blocking card already names what waits, in red on header line 2; its Waiting on fact keeps only who acts next, so the list never shows twice. */
+  const waitText = it.holds &amp;&amp; it.next ? &quot;the work named above; &quot; + it.next : it.waiting;
+  const facts = it.kind === &quot;decision&quot;
+    ? fact(&quot;wait&quot;, &quot;Waiting on&quot;, waitText) + fact(&quot;dep&quot;, &quot;Departs from&quot;, it.departs) + fact(&quot;goes&quot;, &quot;Goes to&quot;, it.ref) + fact(&quot;why&quot;, &quot;Why here&quot;, it.rankWhy)
+    : fact(&quot;goes&quot;, &quot;Goes to&quot;, it.ref) + fact(&quot;why&quot;, &quot;Why here&quot;, it.rankWhy);
+  const rd = readyOf(it);
+  const thread = threadHtml(it, rd);
+  /* Header line 2: the turn, a new reply, the stake (shape, then text in the tier&#x27;s colour), then the small facts. */
+  const stake = it.holds ? `&lt;span class=&quot;stake holds&quot;&gt;&lt;span class=&quot;g holds&quot; aria-hidden=&quot;true&quot;&gt;&lt;/span&gt;&lt;span&gt;${esc(it.holds)}&lt;/span&gt;&lt;/span&gt;`
+    : it.by ? `&lt;span class=&quot;stake due&quot;&gt;&lt;span class=&quot;g due&quot; aria-hidden=&quot;true&quot;&gt;&lt;/span&gt;&lt;span&gt;${esc(it.byText)}&lt;/span&gt;&lt;/span&gt;` : &quot;&quot;;
+  const meta = [turnMark(&quot;you&quot;), S.newRep.has(it.n) ? `&lt;span class=&quot;newrep&quot;&gt;New reply&lt;/span&gt;` : &quot;&quot;, stake, `&lt;span&gt;asked ${esc(it.waited)} ago&lt;/span&gt;`,
+    it.minutes ? `&lt;span&gt;${esc(it.minutes)}&lt;/span&gt;` : &quot;&quot;, it.about ? `&lt;span&gt;about ${esc(it.about)}&lt;/span&gt;` : &quot;&quot;, lab(&quot;turn&quot;, &quot;New: turn mark&quot;, true)].join(&quot;&quot;);
+  const answer = it.kind === &quot;decision&quot; ? options(it) : task(it);
+  const first = it.kind === &quot;decision&quot;
+    ? `&lt;button class=&quot;btn dash&quot; type=&quot;button&quot; data-act=&quot;none&quot; data-n=&quot;${it.n}&quot; aria-pressed=&quot;${p === &quot;none&quot;}&quot;&gt;None of these&lt;/button&gt;`
+    : `&lt;button class=&quot;btn dash&quot; type=&quot;button&quot; data-act=&quot;done&quot; data-n=&quot;${it.n}&quot; aria-pressed=&quot;${p === &quot;done&quot;}&quot;&gt;Mark done&lt;/button&gt;`;
+  const tlab = threadOf(it).length ? lab(&quot;thread&quot;, &quot;Today: thread. New: under the choices&quot;, true) : &quot;&quot;;
+  const slab = lab(&quot;csend&quot;, &quot;New: card Send, always shown&quot;, true);
+  return `&lt;article class=&quot;rb ${inGroup ? &quot;ingroup&quot; : tier}&quot; id=&quot;rb${it.n}&quot; aria-labelledby=&quot;t${it.n}&quot;&gt;
+    &lt;div class=&quot;body&quot;&gt;
+      &lt;div class=&quot;hd&quot;&gt;&lt;span class=&quot;num&quot;&gt;&lt;span class=&quot;sr&quot;&gt;No. &lt;/span&gt;${it.n}&lt;/span&gt;&lt;h4 class=&quot;title&quot; id=&quot;t${it.n}&quot;&gt;${esc(it.title)}&lt;/h4&gt;&lt;/div&gt;
+      &lt;p class=&quot;meta&quot;&gt;${meta}&lt;/p&gt;
+      ${bg}&lt;div class=&quot;facts&quot;${open ? &quot;&quot; : &quot; hidden&quot;}&gt;${facts}&lt;/div&gt;
+      &lt;div class=&quot;ans&quot;&gt;${answer}&lt;/div&gt;
+      ${tlab}${thread}
+      ${slab}${sendRow(it, rd, `${first}&lt;button class=&quot;btn dash&quot; type=&quot;button&quot; data-act=&quot;park&quot; data-n=&quot;${it.n}&quot; aria-pressed=&quot;${p === &quot;park&quot;}&quot;&gt;Park&lt;/button&gt;`)}
+    &lt;/div&gt;
+  &lt;/article&gt;`;
+}
+
+function answerWords(it) {
+  const p = S.picks[it.n];
+  if (p === &quot;park&quot;) return &quot;You parked it.&quot;;
+  if (p === &quot;done&quot;) return &quot;You marked it done.&quot;;
+  if (p === &quot;none&quot;) return &quot;You picked None of these.&quot;;
+  if (Array.isArray(p)) return &quot;You picked &quot; + p.map(L).join(&quot;, then &quot;) + &quot;.&quot;;
+  if (p) return `You picked ${L(p)}, ${esc(it.options.find((x) =&gt; x.key === p).label)}.`;
+  return &quot;You sent a comment.&quot;;
+}
+function sunkRow(it) {
+  return `&lt;article class=&quot;rb sunk&quot; id=&quot;rb${it.n}&quot; aria-labelledby=&quot;t${it.n}&quot;&gt;
+    &lt;div class=&quot;body&quot;&gt;&lt;div class=&quot;hd&quot;&gt;&lt;span class=&quot;num&quot;&gt;&lt;span class=&quot;sr&quot;&gt;No. &lt;/span&gt;${it.n}&lt;/span&gt;&lt;h4 class=&quot;title&quot; id=&quot;t${it.n}&quot;&gt;${esc(it.title)}&lt;/h4&gt;&lt;/div&gt;
+      &lt;p class=&quot;receipt&quot;&gt;&lt;b&gt;${answerWords(it)}&lt;/b&gt;&lt;span&gt;Filing pending, sent 11:02 AM&lt;/span&gt;&lt;button class=&quot;linkbtn&quot; type=&quot;button&quot; data-act=&quot;change&quot; data-n=&quot;${it.n}&quot; aria-label=&quot;Change your answer on No. ${it.n}&quot;&gt;Change&lt;/button&gt;&lt;/p&gt;&lt;/div&gt;
+  &lt;/article&gt;`;
+}
+/* Sent alone: folded in its own slot, Undo at the press, then it sinks to Answered. */
+function justRow(it) {
+  return `&lt;article class=&quot;rb just ${tierOf(it)}&quot; id=&quot;rb${it.n}&quot; aria-labelledby=&quot;t${it.n}&quot;&gt;
+    &lt;div class=&quot;body&quot;&gt;&lt;div class=&quot;hd&quot;&gt;&lt;span class=&quot;num&quot;&gt;&lt;span class=&quot;sr&quot;&gt;No. &lt;/span&gt;${it.n}&lt;/span&gt;&lt;h4 class=&quot;title&quot; id=&quot;t${it.n}&quot;&gt;${esc(it.title)}&lt;/h4&gt;&lt;/div&gt;
+      &lt;p class=&quot;receipt&quot; role=&quot;status&quot;&gt;&lt;b&gt;Sent alone. ${answerWords(it)}&lt;/b&gt;&lt;span class=&quot;left&quot;&gt;It moves to Answered in ${S.justLeft} s.&lt;/span&gt;&lt;button class=&quot;btn&quot; type=&quot;button&quot; id=&quot;undo1&quot; data-act=&quot;undoone&quot; data-n=&quot;${it.n}&quot;&gt;Undo&lt;/button&gt;&lt;/p&gt;&lt;/div&gt;
+  &lt;/article&gt;`;
+}
+
+/* Waiting on triage (picks 6 and 7): one line per question; the line opens the thread and the reply box, with the card&#x27;s Send. */
+function waitLine(it) {
+  const open = S.wlOpen.has(it.n), all = threadOf(it), last = [...all].reverse().find((m) =&gt; m.who === &quot;you&quot;) || all[all.length - 1];
+  const rd = readyOf(it), tier = tierOf(it);
+  const body = open ? `&lt;div class=&quot;wlb&quot; id=&quot;wlb${it.n}&quot;&gt;${threadHtml(it, rd)}${sendRow(it, rd)}&lt;/div&gt;` : &quot;&quot;;
+  return `&lt;article class=&quot;rb wl&quot; id=&quot;rb${it.n}&quot; aria-labelledby=&quot;t${it.n}&quot;${open ? &quot; data-open&quot; : &quot;&quot;}&gt;
+    &lt;button class=&quot;wlh&quot; type=&quot;button&quot; data-act=&quot;wl&quot; data-n=&quot;${it.n}&quot; aria-expanded=&quot;${open}&quot;${open ? ` aria-controls=&quot;wlb${it.n}&quot;` : &quot;&quot;}&gt;
+      &lt;span class=&quot;g ${tier}&quot; role=&quot;img&quot; aria-label=&quot;${TIERS[tier]}&quot;&gt;&lt;/span&gt;
+      &lt;span class=&quot;num&quot;&gt;&lt;span class=&quot;sr&quot;&gt;No. &lt;/span&gt;${it.n}&lt;/span&gt;
+      &lt;span class=&quot;wt&quot; id=&quot;t${it.n}&quot;&gt;${esc(it.title)}&lt;/span&gt;
+      &lt;span class=&quot;wlast&quot;&gt;&lt;b&gt;${last.who === &quot;you&quot; ? &quot;You&quot; : &quot;Triage&quot;}:&lt;/b&gt; ${esc(last.text)}&lt;/span&gt;
+      &lt;span class=&quot;wmeta&quot;&gt;&lt;span class=&quot;wage&quot;&gt;sent ${esc(S.ago[it.n] || it.sentAgo || &quot;&quot;)}&lt;/span&gt;${turnMark(&quot;tri&quot;)}&lt;/span&gt;
+      ${CHEV}
+    &lt;/button&gt;${body}
+  &lt;/article&gt;`;
+}
+
+function band(tier, count, sub) {
+  const name = tier === &quot;sent&quot; ? &quot;Answered&quot; : tier === &quot;wait&quot; ? &quot;Waiting on triage&quot; : TIERS[tier];
+  const shape = tier === &quot;sent&quot; ? &quot;done&quot; : tier;
+  return `&lt;div class=&quot;band&quot; id=&quot;band-${tier}&quot;&gt;&lt;h3&gt;&lt;span class=&quot;g ${shape}&quot; aria-hidden=&quot;true&quot;&gt;&lt;/span&gt;${name}&lt;span class=&quot;ct&quot; aria-label=&quot;${count} items&quot;&gt;${count}&lt;/span&gt;&lt;/h3&gt;${sub ? `&lt;span class=&quot;sub&quot;&gt;${sub}&lt;/span&gt;` : &quot;&quot;}${tier === &quot;wait&quot; ? lab(&quot;wait&quot;, &quot;New: Waiting on triage&quot;, true) : &quot;&quot;}&lt;/div&gt;`;
+}
+
+function sheet() {
+  const head = (t) =&gt; `&lt;div class=&quot;shead&quot;&gt;&lt;h2 id=&quot;sheetTitle&quot;&gt;${t}&lt;/h2&gt;&lt;/div&gt;`;
+  if (S.failed) return `&lt;section class=&quot;sheet&quot; aria-labelledby=&quot;sheetTitle&quot;&gt;${head(&quot;Questions&quot;)}&lt;div class=&quot;state&quot; role=&quot;alert&quot;&gt;&lt;p&gt;The page could not read the items, so it does not know what waits on you. Nothing you picked is lost.&lt;/p&gt;&lt;button class=&quot;btn primary&quot; type=&quot;button&quot; data-act=&quot;retry&quot;&gt;Try again&lt;/button&gt;&lt;/div&gt;&lt;/section&gt;`;
+  if (S.empty) return `&lt;section class=&quot;sheet&quot; aria-labelledby=&quot;sheetTitle&quot;&gt;${head(&quot;Questions&quot;)}&lt;div class=&quot;state&quot;&gt;&lt;p&gt;Nothing waits on you. A new question shows here when a session asks one.&lt;/p&gt;&lt;button class=&quot;btn&quot; type=&quot;button&quot; data-act=&quot;retry&quot;&gt;Check again&lt;/button&gt;&lt;/div&gt;&lt;/section&gt;`;
+  const items = ordered(ITEMS), open = items.filter((x) =&gt; isOpenItem(x) || S.just === x.n);
+  const by = { holds: [], due: [], calm: [] };
+  open.forEach((x) =&gt; by[tierOf(x)].push(x));
+  let html = &quot;&quot;;
+  for (const t of [&quot;holds&quot;, &quot;due&quot;, &quot;calm&quot;]) {
+    if (!by[t].length) continue;
+    html += band(t, by[t].filter((x) =&gt; x.n !== S.just).length) + `&lt;div class=&quot;stack&quot;&gt;`;
+    const done = new Set();
+    for (const it of by[t]) {
+      if (done.has(it.n)) continue;
+      if (it.n === S.just) { done.add(it.n); html += justRow(it); continue; }
+      if (it.group) {
+        const g = by[t].filter((x) =&gt; x.group === it.group);
+        g.forEach((x) =&gt; done.add(x.n));
+        html += `&lt;div class=&quot;grp ${t}&quot; role=&quot;group&quot; aria-label=&quot;${esc(GROUPS[it.group].title)}, linked questions&quot;&gt;&lt;div class=&quot;gband&quot;&gt;&lt;b&gt;${esc(GROUPS[it.group].title)}&lt;/b&gt;&lt;span&gt;${esc(GROUPS[it.group].why)}&lt;/span&gt;&lt;/div&gt;` + g.map((x) =&gt; rowBlock(x, true)).join(&quot;&quot;) + `&lt;/div&gt;`;
+      } else { done.add(it.n); html += rowBlock(it, false); }
+    }
+    html += `&lt;/div&gt;`;
+  }
+  const waits = items.filter((x) =&gt; S.awaiting.has(x.n) &amp;&amp; !S.sunk.includes(x.n));
+  if (waits.length) html += band(&quot;wait&quot;, waits.length, &quot;Your comments wait here for triage. A reply brings each back to its tier, marked New reply.&quot;) + `&lt;div class=&quot;stack&quot;&gt;` + waits.map(waitLine).join(&quot;&quot;) + `&lt;/div&gt;`;
+  if (S.sunk.length) html += band(&quot;sent&quot;, S.sunk.length, &quot;Your sent answers, newest first.&quot;) + `&lt;div class=&quot;stack&quot;&gt;` + S.sunk.map((n) =&gt; sunkRow(byN(n))).join(&quot;&quot;) + `&lt;/div&gt;`;
+  const nOpen = open.filter((x) =&gt; x.n !== S.just).length;
+  return `&lt;section class=&quot;sheet&quot; aria-labelledby=&quot;sheetTitle&quot;&gt;
+    &lt;div class=&quot;shead&quot;&gt;&lt;h2 id=&quot;sheetTitle&quot;&gt;${nOpen} open${waits.length ? `, ${waits.length} with triage` : &quot;&quot;}&lt;/h2&gt;&lt;p class=&quot;sortline&quot;&gt;Sorted by the page: what blocks work first, most stopped first, then the nearest deadline, then the writer&#x27;s rank.&lt;/p&gt;&lt;/div&gt;
+    ${html}&lt;/section&gt;`;
+}
+
+function readyList() {
+  const pos = (n) =&gt; ordered(ITEMS).findIndex((x) =&gt; x.n === n);
+  return ITEMS.filter((it) =&gt; !S.sunk.includes(it.n) &amp;&amp; S.just !== it.n &amp;&amp; readyOf(it).on).sort((a, b) =&gt; pos(a.n) - pos(b.n));
+}
+
+function railChip(x, ready, who) {
+  const word = who === &quot;you&quot; ? &quot;Your turn&quot; : &quot;Triage&#x27;s turn&quot;;
+  return `&lt;li&gt;&lt;button type=&quot;button&quot; class=&quot;nchip${ready.has(x.n) ? &quot; ready&quot; : &quot;&quot;}&quot; data-act=&quot;jump&quot; data-n=&quot;${x.n}&quot; aria-label=&quot;Go to No. ${x.n}, ${esc(x.short)}, ${word}${ready.has(x.n) ? &quot;, answer ready&quot; : &quot;&quot;}&quot;&gt;&lt;span class=&quot;no&quot;&gt;${x.n}&lt;/span&gt;&lt;span class=&quot;nt&quot;&gt;${esc(x.short)}&lt;/span&gt;&lt;span class=&quot;tn&quot; aria-hidden=&quot;true&quot;&gt;${who === &quot;you&quot; ? PEN : HALF}&lt;span class=&quot;tw&quot;&gt;${word}&lt;/span&gt;&lt;/span&gt;&lt;/button&gt;&lt;/li&gt;`;
+}
+function rail() {
+  if (S.empty || S.failed) return &quot;&quot;;
+  const items = ordered(ITEMS).filter(isOpenItem);
+  const waits = ordered(ITEMS).filter((x) =&gt; S.awaiting.has(x.n) &amp;&amp; !S.sunk.includes(x.n));
+  const ready = new Set(readyList().map((x) =&gt; x.n));
+  const total = ITEMS.length, sent = S.sunk.length + (S.just ? 1 : 0);
+  const tiers = [&quot;holds&quot;, &quot;due&quot;, &quot;calm&quot;].map((t) =&gt; {
+    const xs = items.filter((x) =&gt; tierOf(x) === t);
+    if (!xs.length) return &quot;&quot;;
+    return `&lt;div class=&quot;rt&quot;&gt;&lt;p class=&quot;rh&quot;&gt;&lt;span class=&quot;g ${t}&quot; aria-hidden=&quot;true&quot;&gt;&lt;/span&gt;&lt;span class=&quot;sr&quot;&gt;${TIERS[t]}, &lt;/span&gt;&lt;span class=&quot;ct&quot;&gt;${xs.length}&lt;/span&gt;&lt;/p&gt;
+      &lt;ul class=&quot;chips&quot;&gt;${xs.map((x) =&gt; railChip(x, ready, &quot;you&quot;)).join(&quot;&quot;)}&lt;/ul&gt;&lt;/div&gt;`;
+  }).join(&quot;&quot;);
+  const wt = waits.length ? `&lt;div class=&quot;rt&quot;&gt;&lt;p class=&quot;rh&quot;&gt;&lt;span class=&quot;g wait&quot; aria-hidden=&quot;true&quot;&gt;&lt;/span&gt;&lt;span class=&quot;sr&quot;&gt;Waiting on triage, &lt;/span&gt;&lt;span class=&quot;ct&quot;&gt;${waits.length}&lt;/span&gt;&lt;/p&gt;
+      &lt;ul class=&quot;chips&quot;&gt;${waits.map((x) =&gt; railChip(x, ready, &quot;tri&quot;)).join(&quot;&quot;)}&lt;/ul&gt;&lt;/div&gt;` : &quot;&quot;;
+  const legend = `&lt;p class=&quot;tlegend&quot; aria-hidden=&quot;true&quot;&gt;&lt;span&gt;${PEN}Your turn&lt;/span&gt;&lt;span&gt;${HALF}Triage&#x27;s turn&lt;/span&gt;&lt;/p&gt;`;
+  return `&lt;nav class=&quot;rail${S.turnOnce ? &quot;&quot; : &quot; words&quot;}&quot; aria-label=&quot;Questions&quot;&gt;
+    &lt;div class=&quot;prog&quot;&gt;&lt;span&gt;${sent} of ${total} sent${ready.size ? `, ${ready.size} ready` : &quot;&quot;}&lt;/span&gt;&lt;span class=&quot;track&quot; aria-hidden=&quot;true&quot;&gt;&lt;i style=&quot;width:${(sent / total) * 100}%&quot;&gt;&lt;/i&gt;&lt;i class=&quot;r&quot; style=&quot;width:${(ready.size / total) * 100}%&quot;&gt;&lt;/i&gt;&lt;/span&gt;&lt;/div&gt;
+    ${legend}${S.labels ? `&lt;p class=&quot;lblrow&quot;&gt;${lab(&quot;rail&quot;, &quot;New: turn on each row; Waiting on triage last&quot;, true)}&lt;/p&gt;` : &quot;&quot;}
+    &lt;div class=&quot;rtiers&quot;&gt;${tiers}${wt}&lt;/div&gt;&lt;/nav&gt;`;
+}
+
+/* The page&#x27;s Send (pick 3): one button in the bar at the window&#x27;s foot sends every ready card, comments included. */
+function sendBar() {
+  if (S.failed || S.empty) return &quot;&quot;;
+  if (S.undo &gt; 0) {
+    const a = S.lastSend || { ans: 0, com: 0 };
+    const parts = [a.ans ? `${a.ans} answer${a.ans &gt; 1 ? &quot;s&quot; : &quot;&quot;} to Answered` : &quot;&quot;, a.com ? `${a.com} comment${a.com &gt; 1 ? &quot;s&quot; : &quot;&quot;} to Waiting on triage` : &quot;&quot;].filter(Boolean).join(&quot;, &quot;);
+    return `&lt;div class=&quot;sendbar&quot; role=&quot;status&quot;&gt;&lt;div class=&quot;in&quot;&gt;&lt;p class=&quot;sum&quot;&gt;&lt;span&gt;&lt;b&gt;Sent ${a.ans + a.com}: ${parts}.&lt;/b&gt; Each session reads its answer at its next wake.&lt;/span&gt;&lt;/p&gt;&lt;button class=&quot;btn primary&quot; type=&quot;button&quot; data-act=&quot;undo&quot;&gt;Undo, ${S.undo} s left&lt;/button&gt;&lt;/div&gt;&lt;/div&gt;`;
+  }
+  const ready = readyList();
+  const needs = ITEMS.filter((it) =&gt; isOpenItem(it) &amp;&amp; readyOf(it).need);
+  const chip = (it) =&gt; { const p = S.picks[it.n], com = readyOf(it).com; const v = p === &quot;none&quot; ? &quot;none, note&quot; : com ? &quot;comment&quot; : p === &quot;park&quot; ? &quot;Park&quot; : p === &quot;done&quot; ? &quot;done&quot; : Array.isArray(p) ? p.map(L).join(&quot; then &quot;) : L(p); return `&lt;span class=&quot;ans-chip${com ? &quot; com&quot; : &quot;&quot;}&quot;&gt;No. ${it.n}: ${v}&lt;/span&gt;`; };
+  const why = needs.length ? `No. ${needs[0].n} needs a note before it can go.` : ready.length ? &quot;&quot; : &quot;Pick an answer or write a comment on any question first.&quot;;
+  const blocked = !ready.length;
+  const label = ready.length &gt; 1 ? `Send all ${ready.length}` : ready.length ? &quot;Send 1&quot; : &quot;Send&quot;;
+  return `&lt;div class=&quot;sendbar&quot;&gt;&lt;div class=&quot;in&quot;&gt;
+    &lt;div class=&quot;sum&quot;&gt;${ready.length ? `&lt;b&gt;${ready.length} ready&lt;/b&gt;&lt;span class=&quot;chipline&quot;&gt;${ready.map(chip).join(&quot;&quot;)}&lt;/span&gt;` : `&lt;b&gt;Nothing ready yet.&lt;/b&gt;`}${why ? `&lt;span class=&quot;why&quot; id=&quot;sendWhy&quot;&gt;${esc(why)}&lt;/span&gt;` : &quot;&quot;}${S.labels ? `&lt;span class=&quot;lblrow&quot;&gt;${lab(&quot;bar&quot;, &quot;Today: Send bar. New: comments go too&quot;, true)}&lt;/span&gt;` : &quot;&quot;}&lt;/div&gt;
+    &lt;button class=&quot;btn primary&quot; type=&quot;button&quot; data-act=&quot;send&quot;${blocked ? ` aria-disabled=&quot;true&quot; aria-describedby=&quot;sendWhy&quot; title=&quot;${esc(why)}&quot;` : &quot;&quot;}&gt;${label}&lt;/button&gt;&lt;/div&gt;&lt;/div&gt;`;
+}
+
+function controls() {
+  const st = [&quot;open&quot;, &quot;picked&quot;, &quot;sent-one&quot;, &quot;comment&quot;, &quot;waiting&quot;, &quot;replied&quot;, &quot;details&quot;];
+  const a = (href, text, cur) =&gt; `&lt;a href=&quot;${href}&quot;${cur ? &#x27; aria-current=&quot;true&quot;&#x27; : &quot;&quot;}&gt;${text}&lt;/a&gt;`;
+  const withS = (s) =&gt; { const q = hashParams(); q.set(&quot;s&quot;, s); return &quot;#&quot; + q.toString(); };
+  return `&lt;span&gt;State: ${st.map((s) =&gt; a(withS(s), s, S.key === s)).join(&quot;&quot;)}&lt;/span&gt;
+    &lt;span&gt;Theme: ${a(hashWith(&quot;t&quot;, null), &quot;auto&quot;, !S.theme)}${a(hashWith(&quot;t&quot;, &quot;light&quot;), &quot;light&quot;, S.theme === &quot;light&quot;)}${a(hashWith(&quot;t&quot;, &quot;dark&quot;), &quot;dark&quot;, S.theme === &quot;dark&quot;)}&lt;/span&gt;
+    &lt;span&gt;Labels: ${a(hashWith(&quot;labels&quot;, &quot;on&quot;), &quot;shown&quot;, S.labels)}${a(hashWith(&quot;labels&quot;, null), &quot;hidden&quot;, !S.labels)}&lt;/span&gt;
+    &lt;span&gt;Turn words: ${a(hashWith(&quot;turn&quot;, &quot;every&quot;), &quot;every question&quot;, !S.turnOnce)}${a(hashWith(&quot;turn&quot;, null), &quot;once&quot;, S.turnOnce)}&lt;/span&gt;`;
+}
+
+let undoTimer = null, justTimer = null;
+function render(focusId) {
+  recWordShown = false; yoursShown = false; factShown = new Set(); turnShown = new Set(); lblShown = new Set();
+  const openN = S.empty ? 0 : ITEMS.filter((x) =&gt; isOpenItem(x) || S.awaiting.has(x.n)).length;
+  document.getElementById(&quot;ctl&quot;).innerHTML = controls();
+  document.getElementById(&quot;frame&quot;).innerHTML = `&lt;div class=&quot;app&quot;&gt;
+    &lt;header class=&quot;hdr&quot;&gt;&lt;div class=&quot;in&quot;&gt;&lt;span class=&quot;mark&quot; aria-hidden=&quot;true&quot;&gt;c&lt;/span&gt;&lt;h1 class=&quot;repo&quot;&gt;claude-settings&lt;/h1&gt;&lt;/div&gt;&lt;/header&gt;
+    &lt;div class=&quot;tabs&quot; role=&quot;tablist&quot; aria-label=&quot;Page&quot;&gt;&lt;button type=&quot;button&quot; role=&quot;tab&quot; aria-selected=&quot;true&quot;&gt;Waiting &lt;span class=&quot;cnt&quot;&gt;${S.failed ? &quot;?&quot; : openN}&lt;/span&gt;&lt;/button&gt;&lt;button type=&quot;button&quot; role=&quot;tab&quot; aria-selected=&quot;false&quot;&gt;Status&lt;/button&gt;&lt;/div&gt;
+    &lt;main class=&quot;main${S.empty || S.failed ? &quot; norail&quot; : &quot;&quot;}&quot;&gt;${rail()}${sheet()}&lt;/main&gt;
+    ${sendBar()}
+  &lt;/div&gt;`;
+  if (focusId) { const el = document.getElementById(focusId); if (el) el.focus({ preventScroll: true }); }
+}
+
+function refreshChrome(n) {
+  const it = byN(n), rd = readyOf(it), el = document.getElementById(&quot;rd&quot; + n);
+  if (el) { el.textContent = rd.t; el.className = &quot;ready&quot; + (rd.on ? &quot; on&quot; : &quot;&quot;); }
+  const b = document.querySelector(`[data-act=&quot;csend&quot;][data-n=&quot;${n}&quot;]`);
+  if (b) { if (rd.on) b.removeAttribute(&quot;aria-disabled&quot;); else b.setAttribute(&quot;aria-disabled&quot;, &quot;true&quot;); }
+  const app = document.querySelector(&quot;.app&quot;);
+  const old = app.querySelector(&quot;.sendbar&quot;); if (old) old.outerHTML = sendBar();
+  const r = app.querySelector(&quot;.rail&quot;); if (r) r.outerHTML = rail();
+}
+
+/* Sending: a pick goes to Answered; a comment with no pick, no None of these and no Park goes to Waiting on triage (pick 6). */
+function sendOne(it) {
+  const note = (S.notes[it.n] || &quot;&quot;).trim(), rd = readyOf(it);
+  if (rd.com) { const text = (S.picks[it.n] === &quot;none&quot; ? &quot;None of these. &quot; : &quot;&quot;) + note; delete S.picks[it.n]; S.posted[it.n] = [...(S.posted[it.n] || []), { who: &quot;you&quot;, when: &quot;Dec 9, 11:02 AM&quot;, text }]; S.ago[it.n] = &quot;just now&quot;; delete S.notes[it.n]; S.awaiting.add(it.n); return &quot;com&quot;; }
+  return &quot;ans&quot;;
+}
+
+document.addEventListener(&quot;change&quot;, (e) =&gt; {
+  const t = e.target; if (!t.name || !t.name.startsWith(&quot;o&quot;)) return;
+  const n = +t.name.slice(1), it = byN(n);
+  if (it.multi) {
+    const cur = Array.isArray(S.picks[n]) ? S.picks[n] : [];
+    S.picks[n] = t.checked ? [...cur, t.value] : cur.filter((k) =&gt; k !== t.value);
+    if (!S.picks[n].length) delete S.picks[n];
+  } else S.picks[n] = t.value;
+  render(t.id);
+});
+document.addEventListener(&quot;input&quot;, (e) =&gt; {
+  const t = e.target; if (t.tagName !== &quot;TEXTAREA&quot; || !t.dataset.n) return;
+  const n = +t.dataset.n, before = readyOf(byN(n)).need; S.notes[n] = t.value;
+  if (before !== readyOf(byN(n)).need) render(t.id); else refreshChrome(n);
+});
+document.addEventListener(&quot;click&quot;, (e) =&gt; {
+  /* A press anywhere on an option cell picks it, the picture, rank line and reason included; the cell&#x27;s own buttons keep their acts. */
+  const cell = e.target.closest(&quot;.oc&quot;);
+  if (cell &amp;&amp; !e.target.closest(&quot;button, a, input, label&quot;)) { const inp = document.getElementById(cell.dataset.for); if (inp) { inp.click(); return; } }
+  const b = e.target.closest(&quot;[data-act]&quot;); if (!b) return;
+  const act = b.dataset.act, n = +b.dataset.n, k = b.dataset.k;
+  if (act === &quot;thread&quot;) { S.threadOpen.has(n) ? S.threadOpen.delete(n) : S.threadOpen.add(n); render(); document.querySelector(`[data-act=&quot;thread&quot;][data-n=&quot;${n}&quot;]`).focus(); return; }
+  if (act === &quot;readall&quot;) { S.open.has(n) ? S.open.delete(n) : S.open.add(n); render(); document.querySelector(`[data-act=&quot;readall&quot;][data-n=&quot;${n}&quot;]`).focus(); return; }
+  if (act === &quot;wl&quot;) { S.wlOpen.has(n) ? S.wlOpen.delete(n) : S.wlOpen.add(n); render(); document.querySelector(`[data-act=&quot;wl&quot;][data-n=&quot;${n}&quot;]`).focus(); return; }
+  if (act === &quot;none&quot; || act === &quot;done&quot; || act === &quot;park&quot;) { S.picks[n] = S.picks[n] === act ? undefined : act; if (!S.picks[n]) delete S.picks[n]; render(); const nb = document.querySelector(`[data-act=&quot;${act}&quot;][data-n=&quot;${n}&quot;]`); if (nb) nb.focus(); return; }
+  if (act === &quot;earlier&quot; || act === &quot;later&quot;) { const a = S.picks[n], i = a.indexOf(k), j = act === &quot;earlier&quot; ? i - 1 : i + 1; [a[i], a[j]] = [a[j], a[i]]; render(&quot;o&quot; + n + k); return; }
+  if (act === &quot;jump&quot;) { const r = document.getElementById(&quot;rb&quot; + n); if (r) { r.scrollIntoView({ block: &quot;start&quot; }); const h = r.querySelector(&quot;h4, .wlh&quot;); if (h) { if (h.tagName === &quot;H4&quot;) h.setAttribute(&quot;tabindex&quot;, &quot;-1&quot;); h.focus({ preventScroll: true }); } } return; }
+  if (act === &quot;copy&quot;) { const it = byN(n); try { navigator.clipboard.writeText(it.command[b.dataset.sh]); } catch (_) {} b.textContent = &quot;Copied&quot;; setTimeout(() =&gt; { b.textContent = &quot;Copy&quot;; }, 2000); return; }
+  if (act === &quot;viewpic&quot;) { const it = byN(n), o = it.options.find((x) =&gt; x.key === k); document.getElementById(&quot;picDlgT&quot;).textContent = L(o.key) + &quot;, &quot; + o.label; document.getElementById(&quot;picDlgB&quot;).innerHTML = picFor(o); document.getElementById(&quot;picDlg&quot;).showModal(); return; }
+  if (act === &quot;closepic&quot;) { document.getElementById(&quot;picDlg&quot;).close(); return; }
+  if (act === &quot;csend&quot;) {
+    if (b.getAttribute(&quot;aria-disabled&quot;) === &quot;true&quot;) { const f = b.closest(&quot;.foot&quot;); f.classList.add(&quot;tip&quot;); setTimeout(() =&gt; f.classList.remove(&quot;tip&quot;), 3000); return; }
+    const it = byN(n);
+    if (sendOne(it) === &quot;com&quot;) { render(); const w = document.querySelector(`[data-act=&quot;wl&quot;][data-n=&quot;${n}&quot;]`); if (w) w.focus(); return; }
+    if (S.just) S.sunk = [S.just, ...S.sunk];
+    S.just = n; S.justLeft = 8; render(&quot;undo1&quot;); clearInterval(justTimer);
+    justTimer = setInterval(() =&gt; { S.justLeft -= 1; if (S.justLeft &lt;= 0) { clearInterval(justTimer); S.sunk = [S.just, ...S.sunk]; S.just = 0; render(); return; } const r = document.querySelector(&quot;#rb&quot; + S.just + &quot; .receipt .left&quot;); if (r) r.textContent = `It moves to Answered in ${S.justLeft} s.`; }, 1000);
+    return;
+  }
+  if (act === &quot;undoone&quot;) { clearInterval(justTimer); S.just = 0; render(); const cb = document.querySelector(`[data-act=&quot;csend&quot;][data-n=&quot;${n}&quot;]`); if (cb) cb.focus(); return; }
+  if (act === &quot;send&quot;) {
+    if (b.getAttribute(&quot;aria-disabled&quot;) === &quot;true&quot;) return;
+    S.snap = JSON.stringify({ picks: S.picks, sunk: S.sunk, awaiting: [...S.awaiting], posted: S.posted, notes: S.notes, ago: S.ago });
+    let ans = 0, com = 0; const goes = [];
+    for (const it of readyList()) { if (sendOne(it) === &quot;com&quot;) com++; else { ans++; goes.push(it.n); } }
+    S.sunk = [...goes.reverse(), ...S.sunk]; S.lastSend = { ans, com }; startUndo(); return;
+  }
+  if (act === &quot;undo&quot;) { if (S.snap) { const o = JSON.parse(S.snap); S.picks = o.picks; S.sunk = o.sunk; S.awaiting = new Set(o.awaiting); S.posted = o.posted; S.notes = o.notes; S.ago = o.ago; } S.undo = 0; clearInterval(undoTimer); render(); return; }
+  if (act === &quot;change&quot;) { S.sunk = S.sunk.filter((x) =&gt; x !== n); render(); return; }
+  if (act === &quot;retry&quot;) { S.failed = false; S.empty = false; render(); return; }
+});
+function startUndo() {
+  S.undo = 8; render(); clearInterval(undoTimer);
+  undoTimer = setInterval(() =&gt; { S.undo -= 1; if (S.undo &lt;= 0) { clearInterval(undoTimer); S.undo = 0; } const bar = document.querySelector(&quot;.sendbar&quot;); if (bar) bar.outerHTML = sendBar(); }, 1000);
+}
+/* Frame only: &amp;at=&lt;element id&gt; scrolls that part into view, so a reviewer&#x27;s link (or a shot) lands on it. */
+function goTo() { const at = hashParams().get(&quot;at&quot;); const el = at &amp;&amp; document.getElementById(at); if (el) el.scrollIntoView({ block: &quot;start&quot; }); }
+load(); render(); goTo();
+window.addEventListener(&quot;hashchange&quot;, () =&gt; { clearInterval(justTimer); clearInterval(undoTimer); load(); render(); goTo(); });
+&lt;/script&gt;
+&lt;/body&gt;
+&lt;/html&gt;
+"></iframe>
+<section id="picks" aria-labelledby="pkh"><div class="hd"><h2 id="pkh">My answer</h2><span class="why">Sample helper, not part of the design. Pick, then copy into chat.</span><button type="button" id="fold" aria-expanded="true" aria-controls="pk">Hide answer</button></div><div class="pk" id="pk">
+<fieldset><legend>Overall</legend>
+<label><input type=radio name=ov value="Build this as shown">Build this as shown</label>
+<label><input type=radio name=ov value="Build it with the changes in my note">Build it with my changes</label>
+<label><input type=radio name=ov value="Not right, another round">Not right, another round</label>
+</fieldset>
+<div class="nt"><label for=note>What to change</label><textarea id=note placeholder="Optional"></textarea>
+<div class="act"><button type="button" id=cp onclick="cpy()">Copy my answer</button> <span id=ok role="status" aria-live="polite"></span></div></div></div></section>
+<script>document.getElementById("loading").remove();
+(function(){const p=document.getElementById("picks"),b=document.getElementById("fold");
+function setOpen(o){p.classList.toggle("min",!o);b.setAttribute("aria-expanded",String(o));b.textContent=o?"Hide answer":"Show answer"}
+b.addEventListener("click",()=>setOpen(p.classList.contains("min")));
+const h=location.hash;setOpen(h==="#open"?true:h==="#folded"?false:innerWidth>=700)})();
+function cpy(){const g=n=>(document.querySelector("input[name="+n+"]:checked")||{}).value||"(not chosen)";const t="Waiting-page card answer\nOverall: "+g("ov")+"\nNotes: "+(document.getElementById("note").value||"none");navigator.clipboard.writeText(t).then(()=>document.getElementById("ok").textContent="Copied",()=>{const a=document.getElementById("note");a.value=t;a.select();document.getElementById("ok").textContent="Select and copy the text above"})}</script>
+
+
+</body></html>
