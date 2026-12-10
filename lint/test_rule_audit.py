@@ -810,7 +810,7 @@ class CitationTests(unittest.TestCase):
         self.assertIn("memory 70%%, disk 463 of 926 GB free, CPU 94%% ignored, run_in_background true: allowed", text,
                       "scope: the suite registers the 70% label as this template")
         cites = (
-            ("a loop's %r label", "load-brake: foreground 'swift test' at 5.1 per CPU (15 CPUs): refused by load-brake, names compile-queue run"),
+            ("a loop's %r label", "load-brake: foreground 'swift test' at 4.1 per CPU (15 CPUs): refused by load-brake, names compile-queue run, no CI push"),
             ("an lb_add label with the prefix", "load-brake: probe control: a child process the probe starts is counted"),
             ("an lb_add label whose rendered text holds '94% ignored', with the prefix",
              "load-brake: Agent, memory 70%, disk 463 of 926 GB free, CPU 94% ignored, run_in_background true: allowed"),
@@ -822,7 +822,7 @@ class CitationTests(unittest.TestCase):
                 problem = rule_audit.citation_problem(path + "::" + name, rule_audit.ROOT, exists_only=True)
                 self.assertIsNone(problem, "exists_only refused a label the suite registers: %s" % problem)
         with self.subTest(case="a changed number in a %-label matches no template"):
-            name = "load-brake: foreground 'swift test' at 5.2 per CPU (15 CPUs): refused by load-brake, names compile-queue run"
+            name = "load-brake: foreground 'swift test' at 4.2 per CPU (15 CPUs): refused by load-brake, names compile-queue run, no CI push"
             problem = rule_audit.citation_problem(path + "::" + name, rule_audit.ROOT, exists_only=True)
             self.assertIn("no test", problem or "", "exists_only passed a changed-number label the suite does not register")
 
