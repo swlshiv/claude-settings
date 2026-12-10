@@ -285,6 +285,13 @@ Text: `GRIPE_REASON` in `hooks/guard_search_claim.py`. Decision `check-before-ad
 - Run `bin/item-search --in <the sheet being edited> <words of the gripe>`, read the hits, add one of the three marks to the gripe's line, and make the edit again.
 - The reason names no path and no target of the refused act.
 
+### One-line relay guard (rule `output-tracking-turn-one-line`; an unlanded turn that began with a relay frame)
+
+Text: `RELAY_ONE_LINE_REASON`. A relay frame is a peer note, a task-notification or the app's side-sessions-event frame. The turn landed nothing, and the reply runs more than one non-blank line.
+
+- Reply with one line. The check passes a reply that holds a question for the owner (an Input Needed item or a line ending in `?`) or a word that reports something broken (`RELAY_BROKEN_RE`), and a turn that landed something, which the report rules judge instead.
+- The reason names no act and no target. A message the owner typed is never judged.
+
 ## Shared tails
 
 - Every refusal, except a notes fix (R14; not built; step `notes-fix-no-owner-line`), opens with the owner line from `owner_line()`, which cites this record, and ends with ` (rule reports-order-of-labels)`, then, from a reply guard, the correction line below. That rule says the report's four labels go in order: Done, Deviations, Input Needed, Next. On the rewrite after a refusal, a triage hold gets the tail too.

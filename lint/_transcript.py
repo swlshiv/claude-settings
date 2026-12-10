@@ -91,8 +91,11 @@ def is_incoming(rec):
 # separates from the next block that opens right after it. The desktop app puts its linked-sessions block ahead of the
 # owner's typed words this way, and may chain a second block after one newline. An unclosed block, or one that nothing
 # separates from other text, is not one.
-APP_NOTE = re.compile(r"\s*<system-reminder>(?:(?!<system-reminder>).)*?</system-reminder>[ \t]*"
-                      r"(?:(?:\r?\n[ \t]*){2,}|\r?\n[ \t]*(?=<system-reminder>))", re.S)
+_APP_BLOCK = r"\s*<system-reminder>(?:(?!<system-reminder>).)*?</system-reminder>[ \t]*"
+APP_NOTE = re.compile(_APP_BLOCK + r"(?:(?:\r?\n[ \t]*){2,}|\r?\n[ \t]*(?=<system-reminder>))", re.S)
+# An app block that one newline separates from a notice frame (a `<side-sessions-event>` element): APP_NOTE does not
+# strip it, since only a blank line or another block ends one, and a frame ends it with a single newline.
+_APP_NOTE_BEFORE_FRAME = re.compile(_APP_BLOCK + r"\r?\n[ \t]*", re.S)
 
 
 def strip_app_notes(text, keep=None):
@@ -104,6 +107,18 @@ def strip_app_notes(text, keep=None):
         if note is None or (keep is not None and keep.match(text.lstrip())):
             return text
         text = text[note.end():]
+
+
+def opens_with_frame(rec, frames):
+    """True when the text of message record `rec`, past the app blocks at its start (strip_app_notes), begins with one
+    of `frames`. An app block that a single newline separates from a frame counts as an app block here, so a frame the
+    app sends after its own block is read as the frame it is. Used for the frames that start a relay turn, never for
+    the owner's words."""
+    text = strip_app_notes(_record_text(rec))
+    note = _APP_NOTE_BEFORE_FRAME.match(text)
+    if note is not None:
+        text = text[note.end():]
+    return text.lstrip().startswith(tuple(frames))
 
 
 def owner_text(rec, notice_tags=(), app_notes=None):
