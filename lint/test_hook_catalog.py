@@ -683,6 +683,32 @@ def old_decision(body, title="# Old thing"):
     return "%s\n\n## The question\n\nWhat is it?\n\n%s\n" % (title, body)
 
 
+class ForcedLocalRefspec(unittest.TestCase):
+    # FORCED_LOCAL_REFSPEC must find a forced refspec whose destination is a local branch, in the long or the short
+    # form (`+main:main` names refs/heads/main to git fetch). It must not find a forced refspec into refs/remotes/,
+    # nor a refspec without the plus, which fast-forwards and forces nothing.
+    LOCAL = (
+        "+refs/heads/main:refs/heads/main",
+        "+refs/remotes/origin/main:refs/heads/main",
+        "+main:main",
+        "+main:refs/heads/main",
+        "+refs/heads/main:main",
+    )
+    REMOTE = (
+        "+refs/heads/main:refs/remotes/origin/main",
+        "+main:refs/remotes/origin/main",
+        "refs/remotes/origin/main:refs/heads/main",
+    )
+
+    def test_every_forced_local_branch_form_is_found(self):
+        missed = [s for s in self.LOCAL if not FORCED_LOCAL_REFSPEC.search(s)]
+        self.assertFalse(missed, "FORCED_LOCAL_REFSPEC misses a forced refspec into a local branch: " + ", ".join(missed))
+
+    def test_a_forced_refspec_into_remote_tracking_refs_is_not_found(self):
+        found = [s for s in self.REMOTE if FORCED_LOCAL_REFSPEC.search(s)]
+        self.assertFalse(found, "FORCED_LOCAL_REFSPEC flags a refspec that is not forced into a local branch: " + ", ".join(found))
+
+
 class Tree(unittest.TestCase):
     """Cases that build a temp tree and run the generator on it. Holds no test of its own."""
 
