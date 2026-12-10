@@ -3664,12 +3664,13 @@ class CloseBatch(FolderCase):
         self.assertEqual((item.get("op"), item.get("doc_id")), ("update", CLOSE_ID), "the items write is not an update of the item: %r" % item)
         self.assertEqual(item.get("data"), {"status": "closed", "closed": CLOSE_NOW, "lastAnswer": {"choice": "a", "note": "Red please", "at": CLOSE_AT}},
                          "the item update does not close it with the answer copied into lastAnswer: %r" % item)
-        # lastAnswer keeps the answer's choice, done, note and at, and not its comment mark or its message list.
+        # A comment answer's commentOnly mark and its message list are copied into lastAnswer too, as SKILL.md (Route and close) says.
         self.store(answer=answer_data(choice="none", note="Which shade?", commentOnly=True, messages=[{"text": "Which shade?", "at": CLOSE_AT}]))
         item = self.write_for(self.good_payload("--reply", "Red, not grey."), "items")
         self.assertIsNotNone(item, "the close batch has no single items write")
-        self.assertEqual(item.get("data", {}).get("lastAnswer"), {"choice": "none", "note": "Which shade?", "at": CLOSE_AT},
-                         "lastAnswer of a comment answer carries its comment mark or its message list: %r" % item)
+        self.assertEqual(item.get("data", {}).get("lastAnswer"),
+                         {"choice": "none", "note": "Which shade?", "at": CLOSE_AT, "commentOnly": True, "messages": [{"text": "Which shade?", "at": CLOSE_AT}]},
+                         "lastAnswer of a comment answer does not copy its commentOnly mark and its message list: %r" % item)
 
     def test_the_close_batch_pins_the_item_update_to_the_version_read(self):
         self.store()
