@@ -9561,6 +9561,10 @@ test("Details controls the rest of its context and the facts, and reads expanded
   const page = await open(t, { items: [it] }); if (!page) return;
   const details = card(page, it).getByRole("button", { name: "Details", exact: true });
   await need(details, `No. ${it.n} has no Details control`);
+  // A context with no Goal or Problem line: its first paragraph is in sight, and Details comes after it.
+  assert.equal(await card(page, it).getByText(FIRST_PARA).isVisible(), true, "the first paragraph is not in sight before Details is pressed");
+  const first = await laBox(card(page, it).getByText(FIRST_PARA)), ctl = await laBox(details);
+  assert.ok(first.bottom <= ctl.top + 1, `Details starts at ${ctl.top}, above the first paragraph's end at ${first.bottom}`);
   // The control's name may change once it is open ("Hide details"), so each read finds it again by its name, either way.
   const btn = () => card(page, it).getByRole("button", { name: /^(Details|Hide details)$/ });
   assert.equal(await btn().getAttribute("aria-expanded"), "false", "Details is open before it is pressed");
