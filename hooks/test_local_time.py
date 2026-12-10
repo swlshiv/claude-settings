@@ -1157,8 +1157,9 @@ def case_scoped_id_grant_needs_a_refusal_or_a_listed_id():
     cfg = ov_cfg()
     seed_refusal(cfg, one_word, age=timedelta(hours=8))
     ov_type(cfg, "override " + one_word + " 15m")
-    check("scoped timed: an 8-hour-old refusal of a one-word id writes no 15-minute grant of the rule",
-          not scoped_timed_grant(cfg, one_word), "files %r; body %r" % (ov_files(cfg), ov_pass_body(cfg)))
+    body = ov_pass_body(cfg)
+    check("scoped timed: an 8-hour-old refusal of a one-word id writes the blanket one-act override, not a grant of the rule",
+          isinstance(body, dict) and body.get("kind") == "once" and "rule" not in body, "files %r; body %r" % (ov_files(cfg), body))
     # The timed form on an id the rule list names, with no refusal of it.
     cfg = ov_cfg()
     grant_with_rule_list(cfg, "override " + SCOPED_A + " 15m", ids=[SCOPED_A])
