@@ -31,6 +31,9 @@ the hook prints one JSON object on stdout and exits 0:
 - The commit-evidence line (`Commit the test evidence ...`) appears once, word for word, in the brief of each writer
   role: builder, test-author, record-writer and designer, and of a general or missing type, which the hook treats
   as a writer. No read-only type gets it.
+- The code-reading line appears once in the brief of each read-only role that reads code to decide: Plan, Explore and the
+  refuter. It holds how code is read (a fetch of origin, `git show`, `git grep`, origin/stable, the head's diff against
+  origin/main, the SHA read, and that the cwd may be behind). No other type gets it, and the hook starts no git to print it.
 - A plugin-namespaced type (`my-plugin:builder`) gets the scope of its bare name. The match ignores
   case: `Builder` and `explore` get the scope and the line set of their role.
 - When the payload's cwd holds a .github/stamp.json whose cite.form is set, one brief line
@@ -393,15 +396,65 @@ for _label, _parts in RULES:
     add(_label, "context", payload("builder"), rule_check(_parts))
 
 
-def line_set_check(expected, staged=False):
+# The code-reading line: one line for the read-only roles that read code to decide (Plan, Explore, refuter). Its wording
+# and place are the hook's. A test pins the parts it must hold, in any order, and that it is the one line with
+# CODE_READ_KEY. The reviewer, design-reviewer and claude-code-guide get none (their own rules name the ref they read),
+# and neither does any writer.
+CODE_READ_KEY = "git grep"  # a stable fragment: a line of any wording that holds it is the code-reading line
+CODE_READ_PARTS = ("git fetch origin", "origin/main", "git show", "git grep", "origin/stable",
+                   "git diff origin/main...", "sha", "behind")  # lower case: the line is lower-cased before the test
+CODE_READ_ROLES = ["Explore", "Plan", REFUTER]
+CODE_READ_NONROLES = ["reviewer", "design-reviewer", "claude-code-guide"]
+
+
+def code_read_lines(text):
+    """The lines of the brief that hold the code-reading key, whatever their wording."""
+    return [line for line in text.split("\n") if CODE_READ_KEY in line]
+
+
+def code_read_problem(text, want):
+    """None when the brief holds the code-reading line as `want` says: exactly one line that holds every part of
+    CODE_READ_PARTS when `want` is True, and no such line when it is False."""
+    lines = code_read_lines(text)
+    if not want:
+        return ("a role that reads no code for a decision gets a code-reading line: %r" % lines[0][:90]) if lines else None
+    if len(lines) != 1:
+        return "want one code-reading line, got %d" % len(lines)
+    low = lines[0].lower()
+    missing = [part for part in CODE_READ_PARTS if part not in low]
+    if missing:
+        return "the code-reading line lacks %r: %r" % (missing[0], lines[0][:120])
+    return None
+
+
+def code_read_without_git_check():
+    """Scope first: the PATH the case sets holds no git. Then the Explore brief still holds the code-reading line, so the
+    hook makes no git call at agent start, and it stays fail-open and cheap."""
+    kept = [p for p in os.environ.get("PATH", "").split(os.pathsep) if p and not shutil.which("git", path=p)]
+    path = os.pathsep.join(kept)
+    if shutil.which("git", path=path):
+        return "scope: git is still on the PATH the case sets, so the case tests nothing"
+    text, problem = context_for(payload("Explore"), extra_env={"PATH": path})
+    if problem:
+        return problem
+    return code_read_problem(text, True)
+
+
+def line_set_check(expected, staged=False, code_read=None):
     """Build a check: the non-scope lines equal `expected`, in order. With `staged`, the staged-diff line is
-    left out first: its place in the brief is not pinned here, and staged_check pins that it appears once."""
+    left out first: its place in the brief is not pinned here, and staged_check pins that it appears once.
+    With `code_read` (True or False), the code-reading line is checked by code_read_problem and left out of the set."""
     def check(text):
+        if code_read is not None:
+            problem = code_read_problem(text, code_read)
+            if problem:
+                return problem
         rules = [line for line in text.split("\n") if not line.startswith("- Scope")]
         if staged:
             rules = [line for line in rules if STAGED_KEY not in line]
         rules = [line for line in rules if not any(key in line for key in EVIDENCE_KEYS)]  # its own cases: commit evidence
         rules = [line for line in rules if TIME_KEY not in line]  # its own cases: the local time line
+        rules = [line for line in rules if CODE_READ_KEY not in line]  # its own check: code_read_problem
         noted = rendered_rules()  # the note rules have their own cases below, so a line that holds one is left out here
         rules = [line for line in rules if not any(rule in line for rule in noted)]
         if rules == expected:
@@ -418,22 +471,28 @@ def line_set_check(expected, staged=False):
 
 
 for _t in ["builder", "test-author", "record-writer", "designer"]:
-    add("line set: %s gets the writer set" % _t, "context", payload(_t),
-        line_set_check(WRITER_RULES, staged=True))
-add("line set: a general (unknown) type gets the writer set", "context",
-    payload("some-new-agent"), line_set_check(WRITER_RULES, staged=True))
-add("line set: a missing agent type gets the writer set", "context", payload(),
-    line_set_check(WRITER_RULES, staged=True))
-for _t in ["reviewer", "Explore", "Plan", "claude-code-guide", "design-reviewer"]:
-    add("line set: %s gets the six-line set" % _t, "context", payload(_t),
-        line_set_check(READER_RULES))
-# The refuter is read-only, so it gets the six-line set: no push, trailer, record-path or staged-diff line
-# (decision plan-refuter). Failure class: a read-only role given the writer set.
-add("line set: refuter gets the six-line set", "context", payload(REFUTER), line_set_check(READER_RULES))
+    add("line set: %s gets the writer set, and no code-reading line" % _t, "context", payload(_t),
+        line_set_check(WRITER_RULES, staged=True, code_read=False))
+add("line set: a general (unknown) type gets the writer set, and no code-reading line", "context",
+    payload("some-new-agent"), line_set_check(WRITER_RULES, staged=True, code_read=False))
+add("line set: a missing agent type gets the writer set, and no code-reading line", "context", payload(),
+    line_set_check(WRITER_RULES, staged=True, code_read=False))
+for _t in CODE_READ_NONROLES:
+    add("line set: %s gets the six-line set, and no code-reading line" % _t, "context", payload(_t),
+        line_set_check(READER_RULES, code_read=False))
+# The read-only roles that read code to decide get the six-line set and the one code-reading line (decision plan-refuter
+# names the refuter). Failure class: a read-only role given the writer set, or a role that reads code with no line about it.
+for _t in CODE_READ_ROLES:
+    add("line set: %s gets the six-line set and the one code-reading line" % _t, "context", payload(_t),
+        line_set_check(READER_RULES, code_read=True))
 # Plugin-prefixed read-only types take the reader set too (the prefix split must reach them).
-for _t in ["my-plugin:reviewer", "ns:Explore"]:
-    add("line set: plugin-prefixed %s gets the six-line set" % _t, "context", payload(_t),
-        line_set_check(READER_RULES))
+add("line set: plugin-prefixed my-plugin:reviewer gets the six-line set, and no code-reading line", "context",
+    payload("my-plugin:reviewer"), line_set_check(READER_RULES, code_read=False))
+add("line set: plugin-prefixed ns:Explore gets the six-line set and the one code-reading line", "context",
+    payload("ns:Explore"), line_set_check(READER_RULES, code_read=True))
+# The code-reading line prints with no git on PATH: the hook makes no git call at agent start.
+add("code-reading line: an Explore brief holds it with no git on PATH, so the hook starts no git", "custom",
+    fn=code_read_without_git_check)
 
 
 # COMMIT EVIDENCE: a writer commits the test evidence its work made in its own worktree and never leaves it untracked

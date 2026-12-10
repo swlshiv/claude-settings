@@ -100,7 +100,7 @@ from test_precompact_handoff import (  # noqa: E402
     set_checkpoint_mtime, transcript_line, write_transcript)
 
 PRECOMPACT = os.environ.get("PRECOMPACT_HANDOFF_UNDER_TEST") or os.path.join(
-    HERE, "precompact_handoff.py")
+    HERE, "swlshiv_precompaction.py")
 READ_CHECK = os.environ.get("READ_CHECK_UNDER_TEST") or os.path.join(HERE, "reread_check.py")
 GUARD = os.environ.get("GUARD_UNDER_TEST") or os.path.join(HERE, "guard.py")
 PROMPT_NAME = os.path.join("hooks", "precompact_handoff_prompt.md")
@@ -1050,12 +1050,12 @@ def case_read_by_8dot3_spelling_clears_flag():
 
 
 def sibling_dir(c, tag, sibling):
-    """A scratch dir with a copy of reread_check.py, and a precompact_handoff.py beside it holding
+    """A scratch dir with a copy of reread_check.py, and a swlshiv_precompaction.py beside it holding
     `sibling` (text). `sibling` None leaves the sibling out. The one home of these copies."""
     d = c.dir("sib_" + tag)
     shutil.copy(READ_CHECK, os.path.join(d, "reread_check.py"))
     if sibling is not None:
-        put(os.path.join(d, "precompact_handoff.py"), sibling)
+        put(os.path.join(d, "swlshiv_precompaction.py"), sibling)
     return d
 
 
@@ -1912,7 +1912,7 @@ def case_reader_follows_the_home_constant():
         d = c.dir("home_probe")
         put(os.path.join(d, "shared_names.py"), home.replace(line, 'EXPLORE_AUDIT_MARKER = "Probe:"'))
         shutil.copy(READ_CHECK, os.path.join(d, "reread_check.py"))
-        shutil.copy(PRECOMPACT, os.path.join(d, "precompact_handoff.py"))
+        shutil.copy(PRECOMPACT, os.path.join(d, "swlshiv_precompaction.py"))
         code = ("import json, sys; import reread_check as r; "
                 "print(json.dumps(r.audit_spawn(json.loads(sys.argv[1]), ('Agent', 'Task'))))")
 
@@ -1941,11 +1941,11 @@ def case_stale_sibling_without_audit_flag_path_exits_zero():
     try:
         stale = cut_function(real_sibling(), "audit_flag_path")
         if not step("the real sibling defines audit_flag_path, so there is a name to remove",
-                    "" if stale is not None else "hooks/precompact_handoff.py defines no audit_flag_path"):
+                    "" if stale is not None else "hooks/swlshiv_precompaction.py defines no audit_flag_path"):
             return
         d = sibling_dir(c, "stale", stale)
         probe_import = subprocess.run(
-            [sys.executable, "-c", "import precompact_handoff as p; "
+            [sys.executable, "-c", "import swlshiv_precompaction as p; "
              "print(hasattr(p, 'reread_flag_path'), hasattr(p, 'audit_flag_path'))"],
             cwd=d, capture_output=True, text=True, env=c.env(), timeout=120)
         if not step("the stale sibling imports, keeps reread_flag_path and lacks audit_flag_path",
@@ -2101,7 +2101,7 @@ def case_stop_remedy_spawn_clears_unpatched_home():
 
 # The audit helper's command is the one the compaction-audit refusal prints (AUDIT_REMEDY in hooks/reread_check.py,
 # carried by COMPACTION_AUDIT_REASON in hooks/guard.py). The cases read it from the refusal text, never copy it here.
-HELPER_NAME = "precompact_handoff.py"
+HELPER_NAME = "swlshiv_precompaction.py"
 
 
 def remedy_commands(text):
@@ -2177,11 +2177,11 @@ def case_f1_other_commands_stay_refused_while_owed():
 
 
 def hook_dir(c, name):
-    """The hooks/ folder of a scratch install root: copies of reread_check.py, precompact_handoff.py and shared_names.py,
+    """The hooks/ folder of a scratch install root: copies of reread_check.py, swlshiv_precompaction.py and shared_names.py,
     with lint/_transcript.py beside hooks/. The root holds hooks/ and lint/ as the repo does, so shared_names.install_root
     finds lint/ and reread_check imports BLOB_TYPE from it. The one home of the copies a child process imports from."""
     d = c.dir(os.path.join(name, "hooks"))
-    for src, dst in ((READ_CHECK, "reread_check.py"), (PRECOMPACT, "precompact_handoff.py"),
+    for src, dst in ((READ_CHECK, "reread_check.py"), (PRECOMPACT, "swlshiv_precompaction.py"),
                      (os.path.join(HERE, "shared_names.py"), "shared_names.py")):
         shutil.copy(src, os.path.join(d, dst))
     lint = c.dir(os.path.join(name, "lint"))
@@ -3545,7 +3545,7 @@ def rewrite_flow(c, sid, tokens, mode="sync", probe_log=None, reply=None, baseli
         text = rewrite_text if rewrite_text is not None else full_handoff(work=tok_lines(tokens))
         write = guard_proc(c, sid, "Write", {"file_path": c.handoff(sid), "content": text})
         put(c.handoff(sid), text)
-        c.read(sid, c.handoff(sid))   # the whole read a guarded rewrite owes (rewrite_read_owed), before Stop
+        c.read(sid, c.handoff(sid))   # a read before Stop, owed by no rewrite (ruling of 16:34 CST Dec 6, 2026); it keeps each Stop case on the judgment it tests
     else:
         put(c.handoff(sid), handoff_with(tokens))
     if before_stop is not None:
@@ -3970,7 +3970,7 @@ def case_f3_closed_feedback_done_may_be_dropped():
 
 
 def parse_audit_run(c, text):
-    """parse_audit of `text`, run as the hook loads it: scratch copies of reread_check.py, precompact_handoff.py and
+    """parse_audit of `text`, run as the hook loads it: scratch copies of reread_check.py, swlshiv_precompaction.py and
     shared_names.py in one dir. Returns (parsed, why): why names the one cause when the run itself fails."""
     d = hook_dir(c, "parse_audit")
     code = "import json, sys; import reread_check as r; print(json.dumps(r.parse_audit(sys.stdin.read())))"
@@ -4153,15 +4153,15 @@ def case_audit_reply_skips_request_blob():
 
 # --------------------------------------------------------------------------- part 11
 # The checkpoint flag (decision precompact-handoff, rule 3). The Stop-hook checkpoint block leaves <sid>.checkpoint for
-# the handoff write it asks for. That one write owes no read, and it consumes the flag. Every other handoff write owes
-# its read. PostCompact drops the flag. The SessionEnd clear and the sweep are in part 1, and the nudge's own drop and
-# write are in hooks/test_precompact_handoff.py. Without the flag, a main-session write in the rewrite window owes its one
-# whole read: tests/guard/s43741-compaction-audit-hold.py, _ah_rewrite_after_report_sets_read_flag and its twin
+# the handoff write it asks for. That one write owes no read, and it consumes the flag. An agent's other handoff writes
+# owe their read. PostCompact drops the flag. The SessionEnd clear and the sweep are in part 1, and the nudge's own drop
+# and write are in hooks/test_precompact_handoff.py. The main session's own rewrite owes no read (ruling of 16:34 CST
+# Dec 6, 2026): tests/guard/s43741-compaction-audit-hold.py, _ah_rewrite_after_report_sets_no_read_flag and its twin
 # _ah_second_rewrite_same_window_sets_no_flag, which run under hooks/test_guard.py.
 
 
 def case_agent_checkpoint_write_in_rewrite_window_owes_nothing():
-    """Inside the post-compaction window (the rewrite flag on disk, unmarked), with the checkpoint flag on disk, an agent's
+    """Inside the post-compaction window (the rewrite flag on disk), with the checkpoint flag on disk, an agent's
     Write of the handoff owes no read: no reread flag, the checkpoint flag consumed, the rewrite flag left as it was, and
     the session's next Bash call allowed. Red on the old code, which sets the reread flag on every agent write in the
     window."""
@@ -4188,10 +4188,10 @@ def case_agent_checkpoint_write_in_rewrite_window_owes_nothing():
 
 
 def case_main_checkpoint_write_in_rewrite_window_owes_nothing():
-    """Inside the post-compaction window (the rewrite flag on disk, unmarked), the main session's Write of the handoff
-    that the checkpoint asked for owes no read: no reread flag, the checkpoint flag consumed, and the rewrite flag not
-    marked as read. Red on the old code, whose rewrite_read_owed sets the read flag on the session's first write in the
-    window."""
+    """Inside the post-compaction window (the rewrite flag on disk), the main session's Write of the handoff that the
+    checkpoint asked for owes no read: no reread flag, the checkpoint flag consumed, and the rewrite flag left as it was.
+    Green on the old code and the new: take_checkpoint consumes the checkpoint flag before the rewrite owes anything,
+    so this write owes no read on either (ruling of 16:34 CST Dec 6, 2026, drops the rewrite's own read)."""
     c = Case("main-checkpoint-window")
     try:
         seed_window_flag(rewrite_flag(c, SID))
@@ -4205,7 +4205,7 @@ def case_main_checkpoint_write_in_rewrite_window_owes_nothing():
               not flag_set(c, SID), "the main session's checkpoint write set the reread flag")
         check("the main session's checkpoint write in the rewrite window consumes the checkpoint flag",
               not os.path.isfile(checkpoint_flag(c, SID)), "the checkpoint flag is still on disk")
-        check("the main session's checkpoint write leaves the rewrite flag unmarked, so no read is owed",
+        check("the main session's checkpoint write leaves the rewrite flag as it was",
               flag_text(rewrite_flag(c, SID)) == "1", "the rewrite flag reads %r" % flag_text(rewrite_flag(c, SID)))
         step("the main session's Bash call is allowed after its checkpoint write in the rewrite window",
              allowed_why(guard_call(c, SID, "Bash", BASH)))
