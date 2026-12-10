@@ -1,0 +1,1 @@
+- feedback-mail-send-false-alarms: `sent_message` reads no body for `PR#12` mid-word (shlex comment), `time bin/mail send`, `bash -c '...'`, `cat f | mail send`, `mail send < f` or `--body-file <path>`; a genuine send then gets one block at Stop. `|| true` after a failed send and a never-run `if` branch still count. Decision: session-messages. Seen: 2026-12-10 x1
