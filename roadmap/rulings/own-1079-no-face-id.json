@@ -1,0 +1,11 @@
+{
+  "id": "own-1079-no-face-id",
+  "at": "2026-12-10T11:17:58-06:00",
+  "title": "Hosted waiting page: no Face ID or passkey check",
+  "ruling": "Owner, 11:17 CST Dec 10: no Face ID or passkey check on the hosted waiting page; it is overkill. He intends to be largely on local, so cloud is an afterthought. Which host (page item 1079) stays open.",
+  "quote": "\"why tf would we use face id that's like overkill for no reason?\" / \"i mean i intend to be largely on local so cloud is an afterthought\"",
+  "source": "Owner, typed in lane off-artifacts' chat; relayed by that lane and read in its transcript by triage.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "page-moves-off-artifacts"
+}

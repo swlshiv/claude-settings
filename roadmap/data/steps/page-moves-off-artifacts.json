@@ -8,7 +8,7 @@
   "lane": "local_93884138-3a60-4845-a0a0-ef2e64f6ef8b",
   "blockedBy": [],
   "why": "Lane off-artifacts (record docs/decisions/page-moves-off-claude-artifacts.md, PR 4438) needs the owner's host yes and his word to retire two ruled checks at cutover.",
-  "note": "Waits on the owner on the waiting page. Host-free work goes on. 23:59 Dec 9: page item 1079 rewritten at the lane's ask after three reviews: option c (no server, own web address) is now recommended; the Worker stays option a.",
+  "note": "Waits on the owner on the waiting page. Host-free work goes on. 23:59 Dec 9: page item 1079 rewritten at the lane's ask after three reviews: option c (no server, own web address) is now recommended; the Worker stays option a. 11:17 CST Dec 10 he ruled out a Face ID or passkey check (ruling own-1079-no-face-id); item 1079's pick is back to the Worker, option a.",
   "source": "triage, 16:03 CST Dec 9",
-  "updatedAt": "2026-12-09T23:57:59-06:00"
+  "updatedAt": "2026-12-10T11:19:01-06:00"
 }
