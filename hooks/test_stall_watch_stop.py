@@ -5108,8 +5108,8 @@ def desktop_remedy_problems(out, pr=CI_PR, not_named=()):
     """The problems with the one block a desktop session prints, read for the remedy: block_problems (one block that
     names pr and a desktop timer), then the reason names Auto-fix, and Auto-fix comes before any check-in tool. The
     first check-in tool the reason names is CronCreate, ScheduleWakeup is named too, and the reason says recurring is
-    false and names CronDelete. create_trigger is named nowhere. The one absent mention, "no send_later", is not a
-    check-in. Any other mention of send_later fails."""
+    false and names CronDelete once, between CronCreate and ScheduleWakeup. create_trigger is named nowhere. The one
+    absent mention, "no send_later", is not a check-in. Any other mention of send_later fails."""
     problems = block_problems(out, pr, not_named, must_name=DESKTOP_CHECKIN_TOOLS)
     if out.strip() == "":
         return problems  # no block printed: that one cause is the whole report
@@ -5131,8 +5131,11 @@ def desktop_remedy_problems(out, pr=CI_PR, not_named=()):
                        f"desktop block reason does not name ScheduleWakeup as the timer where CronCreate is absent: {reason!r}")
     problems += expect(re.search(r"recurring\W+(?:is\W+)?false", reason) is not None,
                        f"desktop block reason does not say the CronCreate timer has recurring false: {reason!r}")
-    problems += expect("CronDelete" in reason,
-                       f"desktop block reason does not say to delete the CronCreate timer with CronDelete: {reason!r}")
+    delete_at = reason.find("CronDelete")
+    problems += expect(reason.find(DESKTOP_CHECKIN_TOOLS[0]) < delete_at < reason.find(DESKTOP_CHECKIN_TOOLS[1]),
+                       f"desktop block reason does not name CronDelete in the CronCreate clause, before ScheduleWakeup: {reason!r}")
+    problems += expect(reason.count("CronDelete") == 1,
+                       f"desktop block reason does not name CronDelete exactly once: {reason!r}")
     if auto >= 0 and named:
         problems += expect(auto < named[0][0], f"desktop block reason names a check-in tool before Auto-fix: {reason!r}")
     return problems
