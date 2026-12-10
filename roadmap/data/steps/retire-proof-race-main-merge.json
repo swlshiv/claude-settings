@@ -2,11 +2,11 @@
   "repo": "swlshiv/claude-settings",
   "phase": "next",
   "blockedBy": [],
-  "status": "todo",
-  "updatedAt": "2026-12-07T17:38:06-06:00",
+  "status": "dropped",
+  "updatedAt": "2026-12-10T10:40:40-06:00",
   "id": "retire-proof-race-main-merge",
   "title": "A debt-retire proof run cannot keep up with the ready pass that merges main in",
   "why": "The ready pass moves the head, so the proof run no longer stands on the live head and the pass fails on unknown debt retire.",
   "source": "Windows Sim Manager mail ff2a940139e9, 14:48 CST Dec 7 (peer relay)",
-  "note": "Not started; for the machine lane (merge/merge.py). A debt-retire proof run must stand on a commit that has the live PR head as an ancestor (lint/check_debt_retire.py judge_run). The ready pass merges main in and moves the head. Measured by the Windows session: a proof run takes about 70 min (one sample), main moves about every 30 min. PR 4488's ready pass 2787 s FAILed on unknown debt retire after the head moved from eec633689f to d4d63f502d. The cite is read only from the body's last paragraph (lint/check_silent_undo.py body_paragraphs). Proposed fix: the pass skips the main-in when the only open item is a cite. Unmeasured: how often main moves; one proof sample."
+  "note": "Dropped Dec 10: its cause is gone. The note said the ready pass merges main in and moves the head, which is false on main since 4790cb3d9c (Ready step merges main into no head). Reported stale by the Windows consultant (mail a21071e41eec); triage checked that the commit is on main, not a retire run."
 }

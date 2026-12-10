@@ -1,0 +1,14 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "id": "override-before-the-refusal",
+  "title": "Let the owner allow a rule by name before it refuses",
+  "status": "todo",
+  "owner": "triage",
+  "lane": null,
+  "blockedBy": [],
+  "source": "Windows consultant, mail a21071e41eec, Dec 10",
+  "updatedAt": "2026-12-10T10:40:40-06:00",
+  "note": "Not started; no builder, and no lane asked for. 09:44 CST Dec 10, relayed by the Windows consultant: the timed form `override <rule-id> 1h` already exists on main and he will test it; he finds the 10-minute window after a refusal for naming a rule odd and says allowing it in advance \"intuitively makes sense\". A lean, not a ruling.",
+  "why": "He finds the 10-minute window after a refusal for typing the rule name odd."
+}

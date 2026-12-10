@@ -8,7 +8,7 @@
   "lane": null,
   "blockedBy": [],
   "why": "Windows consultant (mail 826cc93c96f9): ruling 106a names three trigger files; PR 4564 adds six moved modules; a derived rule would need the owner.",
-  "note": "Waits on the owner on the waiting page (item 1087). PR 4564 merged the six moved modules (06de0a5e24). Added 23:3x CST Dec 9 from Windows mail c4a3478c63a2: option c adds the question checker (note question-form-outside-triggers on main). Not asked: the Linux leg skips the page-item design deny cases (note guard-pages-linux-skip); Windows' pick is to accept it.",
+  "note": "Waits on the owner on the waiting page (item 1087). PR 4564 merged the six moved modules (06de0a5e24). Added 23:3x CST Dec 9 from Windows mail c4a3478c63a2: option c adds the question checker (note question-form-outside-triggers on main). Not asked: the Linux leg skips the page-item design deny cases (note guard-pages-linux-skip); Windows' pick is to accept it. 09:44 CST Dec 10, in the Windows chat: he agreed to the derived rule (\"yes agreed\": revive 5df3805aca plus the question checker), then asked for a best of both, since 1.24 to 1.61 times the guard runs is a real cost for every repo. Windows is planning a hybrid (derived trigger, touched family only). Item 1087 stays open.",
   "source": "triage, 17:5x CST Dec 9",
-  "updatedAt": "2026-12-09T23:31:54-06:00"
+  "updatedAt": "2026-12-10T10:40:40-06:00"
 }

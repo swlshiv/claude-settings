@@ -1,11 +1,11 @@
 {
- "id": "own-1043-haiku-fine-round-4-three-fresh-rounds",
- "at": "2026-12-06T18:11:06-06:00",
- "title": "Haiku is fine for round 4 on PR 4430, and it may have 3 fresh new rounds if needed",
- "ruling": "Owner, 18:08 CST Dec 6, typed in the Mac diplomat's chat on page item 1043 (round 4 model): \"i thought i said haiku is fine for round 4 and that it can jsut have 3 fresh new rounds if needed\". Relayed by the diplomat, who adds that whether \"fresh\" resets the round count is not stated. Windows reads fresh as a fresh pull request (mail 933e20b842b4); that is Windows' read, not his words.",
- "quote": "i thought i said haiku is fine for round 4 and that it can jsut have 3 fresh new rounds if needed",
- "source": "Owner, typed in the Mac diplomat's chat 18:08 CST Dec 6, relayed by local_9723b333-434c-40c2-b9c2-3a8dcbf30db4 (a relay that quotes his words counts as his ruling). Page item 1043.",
- "status": "open",
- "supersedes_none": true,
- "step": "agent-model-cap-granted-round-4-row"
+  "id": "own-1043-haiku-fine-round-4-three-fresh-rounds",
+  "at": "2026-12-06T18:11:06-06:00",
+  "title": "Haiku is fine for round 4 on PR 4430, and it may have 3 fresh new rounds if needed",
+  "ruling": "Owner, 18:08 CST Dec 6, typed in the Mac diplomat's chat on page item 1043 (round 4 model): \"i thought i said haiku is fine for round 4 and that it can jsut have 3 fresh new rounds if needed\". Relayed by the diplomat, who adds that whether \"fresh\" resets the round count is not stated. Windows reads fresh as a fresh pull request (mail 933e20b842b4); that is Windows' read, not his words. Meaning confirmed 09:44 CST Dec 10 (mail a21071e41eec): a grant resets the PR's round count, like a fresh PR.",
+  "quote": "i thought i said haiku is fine for round 4 and that it can jsut have 3 fresh new rounds if needed / 09:44 CST Dec 10, to the consultant's reading that a grant resets the round count like a fresh PR: \"yeah i was trying to say that casually no\".",
+  "source": "Owner, typed in the Mac diplomat's chat 18:08 CST Dec 6, relayed by local_9723b333-434c-40c2-b9c2-3a8dcbf30db4 (a relay that quotes his words counts as his ruling). Page item 1043.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "agent-model-cap-granted-round-4-row"
 }
