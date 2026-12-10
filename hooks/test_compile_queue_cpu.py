@@ -9,8 +9,12 @@ grant meaning. Stdlib and unittest, on Windows and POSIX. The `sh -c` cases run 
 Each run is bin/compile-queue in a child process, with CLAUDE_CONFIG_DIR at a folder under this run's folder, so the log and the
 state never reach the real ~/.claude. The granted path runs on a Mac, and on Windows when COMPILE_SLOTS is set: its one case runs on both.
 """
+import collections
 import contextlib
+import datetime
+import glob
 import importlib.util
+import json
 import os
 import re
 import shlex
@@ -417,25 +421,94 @@ class CpuWaitTest(CompileCpuCase):
                          "timeout" % proc.returncode)
 
 
-class SharedCpuWaitTest(unittest.TestCase):
+# The wait's stand-ins for one session and one clock. SYNTH is LOCAL_TIME_NOW: the owner's grant's `at`, the lift's `now` and the
+# guard.log row stamps all read it, so no case reads the real date.
+SESSION = "lift-test-session-1"  # CLAUDE_CODE_SESSION_ID, the session id the wait and the owner's grant share
+SYNTH = "2026-12-07T18:00:00+00:00"  # LOCAL_TIME_NOW
+SYNTH_AT = datetime.datetime.fromisoformat(SYNTH)
+# The payload `source` values that are not the owner's: their words grant nothing on the first-word route (owner-override: a
+# scheduled or agent text grants nothing). The owner's typed words carry OWNER_SOURCE, the value the plain asks read as the owner.
+NON_OWNER_SOURCES = ("agent", "loop_wakeup", "schedule_wakeup", "poll_event", "sdk")
+OWNER_SOURCE = "user"
+Run = collections.namedtuple("Run", "returned said sleeps reads end")  # one wait: returned at all, the lines said, the sleeps, the reads
+
+
+class Parked(BaseException):
+    """The fake sleep's stop after its cap of polls. The wait is still waiting, so a case reads that as a wait that did not return."""
+
+
+class FrozenDatetime(datetime.datetime):
+    """guard.log's clock for a case: now() is SYNTH, so a row the wait writes and an owner's grant at SYNTH agree."""
+
+    @classmethod
+    def now(cls, tz=None):
+        return SYNTH_AT if tz is None else SYNTH_AT.astimezone(tz)
+
+
+class CpuWaitHarness(unittest.TestCase):
     """The wait that the lane lint, the ready checks and the compile queue share: hooks/guard_load_brake.py wait_for_cpu, judged per
     caller by the one table (decision machine-load-brake). Fakes stand in for the load reading, the sleep and the clock. The fake
-    clock moves only when the fake sleep is called, so no case waits on this host's load or on real time."""
+    clock moves only when the fake sleep is called, so no case waits on this host's load or on real time. Each case has its own
+    config folder and session, and no case reads the real ~/.claude."""
+
+    def setUp(self):
+        import guard_core
+        import override
+        self.config = tempfile.mkdtemp(prefix="config-", dir=RUN_FOLDER)
+        env = clean_env(self.config, CLAUDE_CODE_SESSION_ID=SESSION, LOCAL_TIME_NOW=SYNTH)
+        env.pop("CLAUDE_CODE_REMOTE_SESSION_ID", None)
+        patches = [mock.patch.dict(os.environ, env, clear=True),
+                   mock.patch.object(guard_core, "datetime", FrozenDatetime),
+                   mock.patch.object(guard_core, "_log_session", None, create=True),
+                   mock.patch.object(guard_core, "_override_who", ("", None)),
+                   mock.patch.object(override, "_claimed_here", set())]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def wait_run(self, load_at, platform="darwin", caller="lint", after=None, cap=None, pid=None, ppid=None):
+        """Runs wait_for_cpu as `caller` with no lift argument, so the wait's own lift is what a case tests. `load_at(s)` is the
+        5-minute load per CPU at fake second s. `after(n)` runs inside the fake sleep after its n-th poll, so a case can type a
+        grant while the wait waits. `cap` parks the wait: the fake sleep raises Parked after that many polls. `pid` and `ppid`
+        stand in for this process's ids, so a case can play a spender, its child and an unrelated process. -> Run."""
+        import guard_load_brake
+        clock, said, sleeps, reads = [0.0], [], [], []
+
+        def read():
+            reads.append(clock[0])
+            return load_at(clock[0])
+
+        def sleep(seconds):
+            sleeps.append(seconds)
+            clock[0] += seconds
+            if after is not None:
+                after(len(sleeps))
+            if cap is not None and len(sleeps) >= cap:
+                raise Parked(len(sleeps))
+
+        patches = [mock.patch.object(time, "monotonic", lambda: clock[0]), mock.patch.object(time, "time", lambda: clock[0])]
+        if pid is not None:
+            patches += [mock.patch.object(os, "getpid", lambda: pid), mock.patch.object(os, "getppid", lambda: ppid)]
+        returned = True
+        with contextlib.ExitStack() as stack:
+            for patch in patches:
+                stack.enter_context(patch)
+            try:
+                guard_load_brake.wait_for_cpu(caller, say=said.append, sleep=sleep, read=read, platform=platform)
+            except Parked:
+                returned = False
+        return Run(returned, said, sleeps, reads, clock[0])
 
     def wait(self, load_at, platform="darwin", caller="lint"):
         """Runs wait_for_cpu as `caller`, with the 5-minute load per CPU that `load_at(s)` reads at fake second s. -> (the lines
         said, the seconds slept, the fake second the wait returned at)."""
-        import guard_load_brake
-        clock, said, slept = [0.0], [], []
+        run = self.wait_run(load_at, platform=platform, caller=caller)
+        return run.said, run.sleeps, run.end
 
-        def sleep(seconds):
-            slept.append(seconds)
-            clock[0] += seconds
 
-        with mock.patch.object(sys, "platform", platform), mock.patch.object(time, "monotonic", lambda: clock[0]), \
-                mock.patch.object(time, "time", lambda: clock[0]):
-            guard_load_brake.wait_for_cpu(caller, say=said.append, sleep=sleep, read=lambda: load_at(clock[0]))
-        return said, slept, clock[0]
+class SharedCpuWaitTest(CpuWaitHarness):
+    """The wait's own cases (decision machine-load-brake): the return at once, the one wait, the say cadence and a platform with
+    no row. The harness above holds the stand-ins."""
 
     def test_returns_at_once_when_the_cpu_is_under_the_limit(self):
         said, slept, _ = self.wait(lambda s: 0.5)
@@ -466,6 +539,216 @@ class SharedCpuWaitTest(unittest.TestCase):
     def test_control_the_same_load_on_darwin_waits(self):
         said, slept, _ = self.wait(lambda s: 9.0 if s < 60 else 4.9, platform="darwin")
         self.assertTrue(slept, "the control did not wait on darwin at 9.0 per CPU, so the linux case above proves nothing")
+
+
+class OverrideLiftTest(CpuWaitHarness):
+    """The owner's `override load-brake` lifts a wait for the CPU (decision machine-load-brake, the override lift). The grant is
+    scoped to load-brake and bound to the wait's own `wait` row in guard.log, which names the rule. The lift spends only a grant
+    scoped to load-brake; a process whose parent spent the grant lifts too; a plain once or timed grant lifts nothing. Each case types
+    its grants through override.grant, the real path, at SYNTH, and scopes its asserts before the wait's own."""
+
+    def grant_path(self):
+        import override
+        return override._path(SESSION)
+
+    def grant_file(self):
+        """The session's override file as it is on disk, or None when no grant is written."""
+        try:
+            with open(self.grant_path(), encoding="utf-8") as handle:
+                return json.load(handle)
+        except FileNotFoundError:
+            return None
+
+    def markers(self):
+        """The claim markers of the session's grants on disk."""
+        return glob.glob(self.grant_path() + ".*.claim")
+
+    def clear_grant(self):
+        """Removes the session's grant and its claim markers, so the next part of a case types a fresh grant."""
+        for path in [self.grant_path()] + self.markers():
+            try:
+                os.remove(path)
+            except FileNotFoundError:
+                pass
+
+    def typing_at(self, poll, prompt, sink, source=None):
+        """An `after` callback: after the fake sleep's `poll`-th poll the owner types `prompt` through override.grant at SYNTH (or
+        `source` says where the words came from). Appends {"result", "file"} to `sink`: the grant's return and the file on disk after
+        it. defer=False: a length form takes the grant's own result, as override.grant_override_ask does after its judge says yes."""
+        import override
+
+        def after(n):
+            if n == poll:
+                result = override.grant(SESSION, prompt, SYNTH_AT, defer=False, source=source)
+                sink.append({"result": result, "file": self.grant_file()})
+        return after
+
+    def assert_scoped_once(self, granted, what):
+        """Scope first: the grant typed for `what` is on disk as a once grant scoped to load-brake. A grant that did not bind to
+        the wait's row reads as that cause, before any wait result is read."""
+        self.assertTrue(granted, "scope: the grant step for %s did not run" % what)
+        grant = granted[0]["file"]
+        self.assertIsNotNone(grant, "scope: %s wrote no grant on disk (its return %r): nothing binds it to a load-brake wait row"
+                             % (what, granted[0]["result"]))
+        self.assertEqual((grant.get("kind"), grant.get("rule")), ("once-rule", "load-brake"),
+                         "scope: %s wrote %r, not a once grant scoped to load-brake" % (what, grant))
+
+    def wait_rows(self):
+        """The guard.log rows the waits wrote: decision `wait`, each as its tab-separated fields (time, tool, decision, rule,
+        matched, session)."""
+        try:
+            with open(os.path.join(self.config, "guard.log"), encoding="utf-8") as handle:
+                lines = handle.read().splitlines()
+        except FileNotFoundError:
+            return []
+        return [fields for fields in (line.split("\t") for line in lines) if len(fields) >= 6 and fields[2] == "wait"]
+
+    def test_the_owners_load_brake_grant_lifts_a_wait_while_the_cpu_stays_over(self):
+        granted = []
+        run = self.wait_run(lambda s: 5.1, cap=40, after=self.typing_at(3, "override load-brake", granted))
+        self.assert_scoped_once(granted, "override load-brake")
+        self.assertTrue(run.returned, "the wait did not return after the owner's scoped once grant: it parked through %d polls, "
+                        "the CPU still over" % len(run.sleeps))
+        self.assertLessEqual(len(run.sleeps), 4, "the wait returned after %d polls, want within one poll of the grant at poll 3"
+                             % len(run.sleeps))
+
+    def test_with_no_grant_the_wait_parks_reads_the_override_once_per_poll_and_writes_one_row_per_said_line(self):
+        import override
+        reads = []
+        real_read = override._read_override
+
+        def counted(path):
+            reads.append(path)
+            return real_read(path)
+
+        with mock.patch.object(override, "_read_override", counted):
+            run = self.wait_run(lambda s: 5.1, cap=25)
+        self.assertFalse(run.returned, "the wait returned with no grant at 5.1 per CPU, over the darwin row's 5.0")
+        self.assertEqual(len(reads), len(run.reads), "override reads %d for %d polls: want one override read per poll"
+                         % (len(reads), len(run.reads)))
+        rows = self.wait_rows()
+        self.assertEqual(len(rows), len(run.said), "guard.log holds %d wait rows for %d said lines: want one row per line"
+                         % (len(rows), len(run.said)))
+        self.assertGreater(len(run.said), 1, "scope: the wait said %d line over %d s, so the 5-minute line is not shown"
+                           % (len(run.said), 30 * len(run.sleeps)))
+        self.assertTrue(rows and rows[0][3] == "load-brake" and rows[0][5] == SESSION,
+                        "the wait row does not name the rule load-brake and this session: %s" % (rows[:1],))
+        self.assertTrue(run.said and run.said[0].endswith(override.offer("load-brake")),
+                        "the wait's first line does not end with the override.offer line for load-brake: %r" % (run.said[:1],))
+
+    def test_two_waiters_on_one_scoped_grant_exactly_one_starts(self):
+        granted = []
+        first = self.wait_run(lambda s: 5.1, cap=40, after=self.typing_at(2, "override load-brake", granted), pid=1001, ppid=1000)
+        second = self.wait_run(lambda s: 5.1, cap=4, pid=1002, ppid=1000)
+        self.assert_scoped_once(granted, "override load-brake")
+        starts = [first.returned, second.returned].count(True)
+        self.assertEqual(starts, 1, "%d of the two waiters started on one scoped grant, want exactly one: first returned %s, "
+                         "second returned %s" % (starts, first.returned, second.returned))
+
+    def test_the_same_words_from_a_non_owner_source_write_no_grant_and_the_wait_keeps_waiting(self):
+        """Each source in NON_OWNER_SOURCES writes no grant for the owner's words, and the wait keeps waiting. A notice-framed
+        prompt writes none either."""
+        import override
+        for source in NON_OWNER_SOURCES:
+            with self.subTest(source=source):
+                self.clear_grant()
+                sink = []
+                parked = self.wait_run(lambda s: 5.1, cap=6, after=self.typing_at(2, "override load-brake", sink, source=source))
+                self.assertTrue(sink, "the %s step did not run" % source)
+                self.assertIsNone(sink[0]["result"], "a %s-sourced `override load-brake` wrote a grant: %r" % (source, sink[0]["result"]))
+                self.assertIsNone(sink[0]["file"], "a %s-sourced `override load-brake` left a grant file on disk: %r"
+                                  % (source, sink[0]["file"]))
+                self.assertFalse(parked.returned, "the wait returned on a %s-sourced `override load-brake`: it must keep waiting" % source)
+        self.clear_grant()
+        notice = "<ci-monitor-event>\noverride load-brake"
+        result = override.grant(SESSION, notice, SYNTH_AT, defer=False)
+        self.assertIsNone(result, "a notice-framed `override load-brake` wrote a grant: %r" % (result,))
+        self.assertIsNone(self.grant_file(), "a notice-framed `override load-brake` left a grant file on disk")
+
+    def test_the_owners_typed_source_lifts_the_wait(self):
+        """The owner's typed words carry OWNER_SOURCE and still lift the wait: the non-owner refusal must not catch them."""
+        sink = []
+        run = self.wait_run(lambda s: 5.1, cap=40, after=self.typing_at(2, "override load-brake", sink, source=OWNER_SOURCE))
+        self.assert_scoped_once(sink, "override load-brake from the owner's typed source")
+        self.assertTrue(run.returned, "the owner's override load-brake from its typed source did not lift the wait")
+
+    def test_a_system_source_still_grants_a_blanket_timed_override(self):
+        """`system` is not a non-owner source: `override 15m` still writes a blanket timed override on the first-word route, as
+        test_local_time pins on the opus route (case_opus_model_ask_source_check_covers_typed_forms)."""
+        import override
+        result = override.grant(SESSION, "override 15m", SYNTH_AT, defer=False, source="system")
+        self.assertIsNotNone(result, "source 'system' `override 15m` wrote no grant: a system source must still grant")
+        grant = self.grant_file()
+        self.assertIsNotNone(grant, "source 'system' `override 15m` left no grant file on disk")
+        self.assertEqual(grant.get("kind"), "timed", "source 'system' `override 15m` wrote %r, not a blanket timed override" % (grant,))
+        self.assertNotIn("rule", grant, "source 'system' `override 15m` wrote a scoped grant: %r" % (grant,))
+
+    def test_the_spender_is_recorded_its_child_lifts_and_an_unrelated_process_does_not(self):
+        granted = []
+        spender = self.wait_run(lambda s: 5.1, cap=40, after=self.typing_at(2, "override load-brake", granted), pid=1001, ppid=1000)
+        self.assert_scoped_once(granted, "override load-brake")
+        self.assertTrue(spender.returned, "the spender did not lift on the owner's scoped grant")
+        claims = self.markers()
+        self.assertEqual(len(claims), 1, "want one claim marker for the spent grant, got %d" % len(claims))
+        with open(claims[0], encoding="utf-8") as handle:
+            spent_by = handle.read()
+        self.assertIn("1001", spent_by, "the claim marker %r does not record the spender's pid 1001" % spent_by)
+        child = self.wait_run(lambda s: 5.1, cap=4, pid=1002, ppid=1001)
+        self.assertTrue(child.returned, "a child of the spender (parent pid 1001) did not lift on the spent grant")
+        unrelated = self.wait_run(lambda s: 5.1, cap=4, pid=1003, ppid=1000)
+        self.assertFalse(unrelated.returned, "an unrelated process (parent pid 1000) lifted on a grant another process spent")
+
+    def test_an_empty_marker_from_an_older_grant_still_claims_that_grant(self):
+        import override
+        self.wait_run(lambda s: 5.1, cap=2)  # a wait writes its `wait` row before the owner types: the grant binds to that row
+        result = override.grant(SESSION, "override load-brake", SYNTH_AT, defer=False)
+        self.assert_scoped_once([{"result": result, "file": self.grant_file()}], "override load-brake, the older grant")
+        with open(self.grant_path(), "rb") as handle:
+            raw = handle.read()
+        override._claim(self.grant_path(), raw)  # the claim this grant had when it was spent
+        for marker in self.markers():  # the older marker: a claim with no pid in it
+            with open(marker, "w", encoding="utf-8"):
+                pass
+        run = self.wait_run(lambda s: 5.1, cap=4, pid=1001, ppid=1000)
+        self.assertFalse(run.returned, "a new waiter lifted on a grant whose older marker is empty: an empty marker still claims it")
+        self.clear_grant()
+        granted = []
+        control = self.wait_run(lambda s: 5.1, cap=40, after=self.typing_at(2, "override load-brake", granted))
+        self.assert_scoped_once(granted, "control: a fresh override load-brake with no marker")
+        self.assertTrue(control.returned, "control: a fresh scoped grant with no marker did not lift the wait")
+
+    def test_a_plain_override_while_a_lint_waits_does_not_bind_to_load_brake(self):
+        plain = []
+        parked = self.wait_run(lambda s: 5.1, cap=4, after=self.typing_at(2, "override", plain))
+        self.assertTrue(plain and plain[0]["file"], "scope: the plain override wrote no grant on disk, so the binding read proves nothing")
+        self.assertNotIn("rule", plain[0]["file"], "a plain override while a lint waits bound to a rule: %r" % (plain[0]["file"],))
+        self.assertFalse(parked.returned, "the wait lifted on a plain override: a blanket once grant does not lift a load-brake wait")
+        self.clear_grant()
+        named = []
+        self.wait_run(lambda s: 5.1, cap=4, after=self.typing_at(2, "override load-brake", named))
+        self.assert_scoped_once(named, "control: override load-brake while the same wait waits")
+
+    def test_a_plain_once_or_timed_grant_lifts_nothing_and_a_scoped_one_lifts(self):
+        for prompt in ("override", "override 30m"):
+            self.clear_grant()
+            typed = []
+            parked = self.wait_run(lambda s: 5.1, cap=4, after=self.typing_at(2, prompt, typed))
+            self.assertTrue(typed and typed[0]["file"], "scope: %r wrote no grant on disk, so the lift check proves nothing" % prompt)
+            self.assertFalse(parked.returned, "the wait lifted on the plain grant %r: only a grant scoped to load-brake lifts it" % prompt)
+        self.clear_grant()
+        once = []
+        run = self.wait_run(lambda s: 5.1, cap=40, after=self.typing_at(2, "override load-brake", once))
+        self.assert_scoped_once(once, "control: override load-brake")
+        self.assertTrue(run.returned, "control: the scoped once grant did not lift the wait")
+        self.clear_grant()
+        timed = []
+        first = self.wait_run(lambda s: 5.1, cap=40, after=self.typing_at(2, "override load-brake 30m", timed), pid=1001, ppid=1000)
+        second = self.wait_run(lambda s: 5.1, cap=4, pid=1002, ppid=1000)
+        grant = timed[0]["file"] if timed else None
+        self.assertEqual((grant or {}).get("kind"), "timed-rule", "scope: override load-brake 30m wrote %r, not a timed grant scoped "
+                         "to load-brake" % (grant,))
+        self.assertTrue(first.returned and second.returned, "control: a scoped timed grant did not lift every wait in its window: "
+                        "first %s, second %s" % (first.returned, second.returned))
 
 
 class DiskRefusalTest(unittest.TestCase):

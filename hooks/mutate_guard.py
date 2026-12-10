@@ -3122,12 +3122,12 @@ MUTATIONS = [
      "guard", 'hand-made worktree: the refusal text'),
     # THE ONE-ACT OVERRIDE (hooks/override.py). A spend that skips the claim lifts a second act.
     ("override: a one-act override is spent with no claim, so a late reader is let through",
-     '    if not _claim(path, raw):\n        return None\n',
+     '    if not _claim(path, raw):\n        return LIFTED if parent is not None and _spent_by_parent(path, raw, parent) else None\n',
      '',
      "override", 'override: a call that read a one-act override before it was spent is refused'),
     ("override: the claim marker names the session, not the override, so a new override is refused",
-     'marker = "%s.%s.claim" % (path, hashlib.sha256(raw).hexdigest()[:32])',
-     'marker = "%s.claim" % path',
+     'marker = "%s.%s.claim" % (path, hashlib.sha256(raw).hexdigest()[:32])\n    try:\n        fd = os.open(',
+     'marker = "%s.claim" % path\n    try:\n        fd = os.open(',
      "override", 'override: a call that read a one-act override before it was spent is refused'),
     # THE OPUS OVERRIDE (hooks/override.py). It lifts only the Opus spawn ask, of its own role, until it ends.
     ("opus override: the scope check is dropped, so the Opus override lifts any refusal",
