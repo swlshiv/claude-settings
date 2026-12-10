@@ -1,0 +1,11 @@
+{
+  "id": "own-excel-wave1-go-and-theme",
+  "at": "2026-12-10T13:31:00-06:00",
+  "title": "Excel subdivision wave 1 go; two-degree theme; Excel practices only come here",
+  "ruling": "Owner, 13:26 to 13:31 CST Dec 10 (relayed): go for wave 1 of the Excel subdivision (five lanes: PRs 4588 layout kind and 4589 records; scanner, source checks and probe still building); yes to the shared windowed-start guard after the start path (step excel-hidden-only); the theme has two degrees: uniform practices (zoom, fit, aesthetic) in claude-settings, Compass colours Compass-only in child repos. 13:18: only the Excel practices come here; builds like the 77 tracker stay out. 13:19: full sign-off on the shared scripts. Correction from the consultant: PR 4576 was not the shard-2 fix; PR 4583 is (cause commit 6ffcf68f47). The rules-audit row style-time-central-24h is stale.",
+  "quote": "Owner words relayed in mail 69c6895c4579 item 2; exact quotes not carried in the mail.",
+  "source": "Owner, typed in the Windows consultant's chat; relayed in mail 69c6895c4579 (14:40 CST Dec 10, taken by triage), not re-read by triage.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "excel-hidden-only"
+}

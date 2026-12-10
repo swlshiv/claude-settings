@@ -1,0 +1,11 @@
+{
+  "id": "own-consultant-go-dropped",
+  "at": "2026-12-10T14:37:00-06:00",
+  "title": "A lane needs no consultant Go before its ready pass and merge",
+  "ruling": "Owner, 14:37 CST Dec 10 (relayed): lanes need no consultant Go. The standing grant 'Lane draft PR' in .claude/CLAUDE.md already lets a lane mark its own PR ready after its review and merge on a green run or lane-lint PASS. The consultant's Go before a lane's ready pass and merge is dropped. Holds that remain: merge tool refusals, review rounds, and his own rulings (page 1051a, the cloud-lane test, holds hats PR 4585). It also answers the ready-pass slot question: the Go habit is gone; two passes at once stay unmeasured. The consultant sent it to 13 lanes at 14:38.",
+  "quote": "\"yes that sright let ur lanes know\"",
+  "source": "Owner, typed in the Windows consultant's chat; relayed in mail 69c6895c4579 (14:40 CST Dec 10, taken by triage), not re-read by triage.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "ready-stage-two-measure"
+}
