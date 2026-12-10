@@ -62,6 +62,25 @@ def _is_peer(origin):
     return isinstance(origin, dict) and origin.get("kind") == "peer"
 
 
+def queued_prompt(rec):
+    """The prompt of a main-session queued_command attachment (a message that reached the session while it ran: an owner
+    prompt typed then, a task notice, a peer note), else None. _record_text and last_incoming_index read it here; owner_text
+    reads the same shape and keeps a prompt that is a list of text blocks."""
+    if rec.get("type") != "attachment" or rec.get("isSidechain"):
+        return None
+    att = rec.get("attachment")
+    if not isinstance(att, dict) or att.get("type") != "queued_command":
+        return None
+    prompt = att.get("prompt")
+    return prompt if isinstance(prompt, str) else None
+
+
+def is_peer(rec):
+    """True when record `rec` came from a peer session: its origin, or a queued_command attachment's own origin, says so."""
+    att = rec.get("attachment")
+    return _is_peer(rec.get("origin")) or (isinstance(att, dict) and _is_peer(att.get("origin")))
+
+
 def is_last_human(rec):
     # A cross-session reply is type user too, but it is a peer's words, never the owner's.
     return is_incoming(rec) and not _is_peer(rec.get("origin"))
@@ -133,10 +152,9 @@ def owner_text(rec, notice_tags=(), app_notes=None):
     """
     if rec.get("type") == "user":
         text = (rec.get("message") or {}).get("content") if is_last_human(rec) else None
-    elif rec.get("type") == "attachment" and not rec.get("isSidechain"):
+    elif rec.get("type") == "attachment":
         att = rec.get("attachment")
-        if (not isinstance(att, dict) or att.get("type") != "queued_command"
-                or _is_peer(rec.get("origin")) or _is_peer(att.get("origin"))):
+        if not isinstance(att, dict) or att.get("type") != "queued_command" or is_peer(rec):
             return None
         text = att.get("prompt")
     else:
@@ -372,6 +390,9 @@ CROSS_SESSION_FROM = re.compile(r"<cross-session-message\s[^>]*?\bfrom=\"([^\"]+
 
 
 def _record_text(rec):
+    queued = queued_prompt(rec)
+    if queued is not None:
+        return queued
     content = (rec.get("message") or {}).get("content")
     if isinstance(content, list):
         content = "".join(b.get("text", "") for b in content if isinstance(b, dict))
@@ -381,9 +402,9 @@ def _record_text(rec):
 def peer_sender(rec):
     """The id of the session that sent a peer message record, else None. A cloud record names it in
     origin.fromSession; a desktop record names it in the `from` attribute of its cross-session-message tag."""
-    origin = rec.get("origin")
-    if not _is_peer(origin):
+    if not is_peer(rec):
         return None
+    origin = rec["origin"] if _is_peer(rec.get("origin")) else rec["attachment"]["origin"]
     found = origin.get("fromSession")
     if not (isinstance(found, str) and found):
         match = CROSS_SESSION_FROM.search(_record_text(rec))
@@ -391,8 +412,9 @@ def peer_sender(rec):
     return found if isinstance(found, str) and found else None
 
 
-def last_incoming_index(records, acks=None):
-    """Index of the last incoming message (is_incoming), or None when the transcript has none.
+def last_incoming_index(records, acks=None, queued=False):
+    """Index of the last incoming message (is_incoming), or None when the transcript has none. With `queued` true, a
+    queued_command attachment (queued_prompt) counts as incoming too: the message that reached the session while it ran.
 
     `acks` maps a sender id to the send targets that reach it. A peer message from that sender, after a
     send of the same turn to one of those targets, is the ack of that send: it starts no turn, and the
@@ -400,7 +422,7 @@ def last_incoming_index(records, acks=None):
     ack; a later message from it starts a turn."""
     found, sent = None, set()
     for i, rec in enumerate(records):
-        if is_incoming(rec):
+        if is_incoming(rec) or (queued and queued_prompt(rec) is not None):
             reach = acks.get(peer_sender(rec), set()) if acks else set()
             if reach & sent:
                 sent -= reach

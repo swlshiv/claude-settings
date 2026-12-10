@@ -166,12 +166,14 @@ check's regex and the turn's records already in hand; no file, no process, no ti
 
 One-line relay check (rule output-tracking-turn-one-line; incident: the owner, 16:38 CST Dec 6, "you're typing too much to me man"):
 a turn whose first message is a relay frame (a peer note, a task-notification, or the app's side-sessions-event frame, also behind
-an app block) is refused for a reply of more than one non-blank line, unless the turn landed something (then the report rules
+an app block, also queued while the session ran) is refused for a reply of more than one non-blank line, unless the turn landed something (then the report rules
 above apply), the reply holds a word that reports something broken (RELAY_BROKEN_RE), or it asks the owner (an Input Needed
 item or a prose line ending in `?`). A message the owner typed (origin.kind human) is never judged, and neither is any
 message that is no relay frame. The turn is the one the cannot-claim check reads: a peer's ack of this turn's send starts none.
-The check runs on an unlanded stop only, in a transcript that holds a human message (a pure lane, whose input is peer messages
-alone, is not judged, as with the relay and answered checks); a relay turn that landed nothing after an earlier landing since the owner's last message
+The check runs on an unlanded stop only, and in a pure lane too (a transcript whose input is peer messages alone). A message queued
+while the session ran (a queued_command attachment) counts as a message: the owner's queued prompt makes the turn the owner's, a queued
+task-notification or peer note starts a relay turn; only this check counts a queued message, the other turn readers do not. A wake, a ci-monitor-event and an agent hand-back frame are no relay frame, so such a turn is not judged;
+"broken" is the word list RELAY_BROKEN_RE, not a reading of the reply. An AskUserQuestion box is no exemption: only the reply's own text counts (an Input Needed item or a line ending in `?`). A relay turn that landed nothing after an earlier landing since the owner's last message
 is judged by the landing rules above, as before. The refusal offers the one-line form and names no act. Cost: a regex read of the
 reply, plus the turn's records already in hand and one `_turn_acks` read; no file, process, timer or log.
 
@@ -203,7 +205,7 @@ import time
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 from _transcript import (  # noqa: E402
-    ARTIFACT_DATA, SEND_TOOLS, delivered_tool_use_ids, failed_tool_use_ids, inactive_tool_use_ids, is_incoming, is_last_human, is_stop_feedback, items_write, last_incoming_index, last_reply, opens_with_frame, page_read_ran, page_writer_id, peer_sender, queued_tool_use_ids, tool_verb, undelivered_tool_use_ids,
+    ARTIFACT_DATA, SEND_TOOLS, delivered_tool_use_ids, failed_tool_use_ids, inactive_tool_use_ids, is_incoming, is_last_human, is_peer, is_stop_feedback, items_write, last_incoming_index, last_reply, opens_with_frame, page_read_ran, page_writer_id, peer_sender, queued_tool_use_ids, tool_verb, undelivered_tool_use_ids,
     read_transcript, records_after_last_human, send_targets, tool_results, tool_uses)
 import layout  # noqa: E402
 import _clause  # noqa: E402
@@ -3440,7 +3442,7 @@ def relay_turn_opened(first):
     origin = first.get("origin")
     if isinstance(origin, dict) and origin.get("kind") == "human":
         return False
-    return not is_last_human(first) or opens_with_frame(first, RELAY_FRAMES)
+    return is_peer(first) or opens_with_frame(first, RELAY_FRAMES)
 
 
 def relay_reply_problem(records, start, text):
@@ -4402,12 +4404,11 @@ def _stop_hook():
         except Exception:
             pass
         pick += relay
-        if last_human_idx is not None:  # as the relay and answered checks above: a transcript with no human message is a pure lane's
-            try:  # the turn the cannot-claim check reads: after the last message, a peer's ack of this turn's send left out
-                pick.append(relay_reply_problem(records, last_incoming_index(records, _turn_acks(records, hook)), text))
-            except Exception as exc:
-                print("one-line relay guard: UNKNOWN, the check did not run (%s), so the reply went unchecked."
-                      % type(exc).__name__, file=sys.stderr)
+        try:  # the turn the cannot-claim check reads, with a queued message counted: a peer's ack of this turn's send left out. A pure lane (no owner message) is judged too.
+            pick.append(relay_reply_problem(records, last_incoming_index(records, _turn_acks(records, hook), queued=True), text))
+        except Exception as exc:
+            print("one-line relay guard: UNKNOWN, the check did not run (%s), so the reply went unchecked."
+                  % type(exc).__name__, file=sys.stderr)
         pick.append(hand_off)
         pick.append(cannot)
         pick.append(search_claim)
