@@ -1202,7 +1202,7 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
      Add a field here when the page draws it. A key inside options or steps is not listed.
      The one exception is holdsLane, a machine flag the page does not draw (owner ruling own-773-a-machine-flag-field).
      `stands` is inert: the page never reads it, but 54 closed items carry it and the guard must still pass their writes. -->
-<script type="application/json" id="itemFields">["id", "n", "kind", "status", "added", "ref", "title", "short", "owner", "home", "context", "holds", "holdsLane", "stops", "by", "stands", "arbiter", "ruled", "rank", "rankWhy", "alone", "group", "port", "look", "designs", "options", "recommended", "pick", "why", "multi", "ranked", "steps", "links", "command", "minutes", "reply", "replied", "lastAnswer", "lane", "waits", "repo", "checked_with", "closed", "dismissed", "shown"]</script>
+<script type="application/json" id="itemFields">["id", "n", "kind", "status", "added", "ref", "title", "short", "owner", "home", "context", "holds", "holdsLane", "stops", "by", "stands", "arbiter", "ruled", "rank", "rankWhy", "alone", "group", "port", "look", "designs", "options", "recommended", "pick", "why", "multi", "ranked", "steps", "links", "command", "minutes", "reply", "replied", "lastAnswer", "earlier", "lane", "waits", "repo", "checked_with", "closed", "dismissed", "shown"]</script>
 
 <!-- The forms that place an open item, each {field: "number" or "text" (not blank)}. The guard (rule item-placed) reads
      this block; placementProblem below is the page's copy, tied to it by tests/placement_cases.json. -->
@@ -1214,7 +1214,7 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 <!-- /roadmap:data -->
 
 <script>
-const state = { tab: "q", items: [], rulings: [], rulingsOpen: true, answeredOpen: true, sunk: null, known: null, answers: {}, meta: null, groups: {}, receipts: {}, draft: {}, add: {}, adding: {}, waitOpen: {}, changing: {}, details: {}, moreReply: {}, unfold: {}, seen: null, sendAt: null, notice: {}, routed: {}, db: null, comments: null, loaded: false, sending: false, barNote: "", copyOffer: false, sentPanel: null, lines: [], lineOpen: {}, mark: {}, hidItems: null, showReadItems: false, filter: { step: null, repo: null }, cleared: false };
+const state = { tab: "q", items: [], rulings: [], rulingsOpen: true, answeredOpen: true, sunk: null, known: null, answers: {}, meta: null, groups: {}, receipts: {}, draft: {}, add: {}, adding: {}, waitOpen: {}, changing: {}, details: {}, moreReply: {}, allMsgs: {}, unfold: {}, seen: null, sendAt: null, notice: {}, routed: {}, db: null, comments: null, loaded: false, sending: false, barNote: "", copyOffer: false, sentPanel: null, lines: [], lineOpen: {}, mark: {}, hidItems: null, showReadItems: false, filter: { step: null, repo: null }, cleared: false };
 try { state.draft = JSON.parse(localStorage.getItem("waiting.draft") || "{}"); } catch (e) {}
 // What the owner types under a question that waits on triage. It lives apart from the answer drafts: it is added to the saved answer, never a new one.
 try { state.add = JSON.parse(localStorage.getItem("waiting.add") || "{}"); } catch (e) {}
@@ -2052,18 +2052,26 @@ function lastAnswerEl(it) {
 // One message of a thread: who wrote it and when, then what it says. A time that does not parse is left out.
 const msgRow = (who, at, ...body) => h("div", { class: "msgrow " + who }, h("p", { class: "msgwho" }, h("b", {}, who === "you" ? "You" : "Triage"), validT(at) ? h("span", {}, fmt(at)) : null), ...body);
 const answerRow = (it, la) => msgRow("you", la.at, h("div", { class: "msgtext" }, h("div", { class: "receipt last" }, ...answerParts(it, la))));
-// The reply thread of a question, one builder for a card and for a line that waits on triage: the owner's last answer and the writer's reply, then
-// `more` (the messages a waiting question holds), then `tail` (the waiting row, the box he writes in). With none of these it draws nothing.
-// noLast: the card already draws the last answer as its answer line (answered by its wait), so the thread holds the reply only.
+// The past rounds of a thread, oldest first. A round is { answer, reply, replied }, and each part of it may be absent. The page writer alone writes them.
+const earlierOf = (it) => (Array.isArray(it.earlier) ? it.earlier.filter((r) => r && typeof r === "object") : []);
+const pastRows = (it) => earlierOf(it).flatMap((r) => [r.answer && typeof r.answer === "object" ? answerRow(it, r.answer) : null,
+  replyOf(r) ? msgRow("triage", r.replied, h("p", { class: "msgtext" }, replyOf(r))) : null]);
+// The reply thread of a question, one builder for a card and for a line that waits on triage: the earlier rounds, the owner's last answer and the
+// writer's reply, then `more` (the messages a waiting question holds), then `tail` (the waiting row, the box he writes in). With none of these it
+// draws nothing. More than 3 messages fold to the last 2, behind one control.
+// noLast: the card already draws the last answer as its answer line (answered by its wait), so the thread holds no row for it.
 function threadEl(it, noLast, more = [], tail = []) {
   const la = noLast ? null : lastOf(it) || supersededOf(it), rp = replyOf(it);
   const long = rp.length > 220, open = !!state.moreReply[it.id];
-  const msgs = [la ? answerRow(it, la) : null,
+  const msgs = [...pastRows(it), la ? answerRow(it, la) : null,
     rp ? msgRow("triage", it.replied, h("div", { class: "msgtext" }, h("p", { class: "ctx reply" + (long && !open ? " clamp" : ""), id: "rp-" + it.id }, rp),
       long ? h("button", { class: "morebtn", id: "b-morerp-" + it.id, type: "button", "aria-expanded": String(open), "aria-controls": "rp-" + it.id, onclick: () => { state.moreReply[it.id] = !open; repaint(it); } }, open ? "Less" : "More of the reply") : null)) : null,
     ...more].filter(Boolean);
   if (!msgs.length && !tail.length) return null;
-  return h("section", { class: "thread rows", id: "thread-" + it.id, "aria-label": (msgs.length ? "Comments with triage on" : "Comment on") + " No. " + it.n }, ...msgs, ...tail);
+  const folds = msgs.length > 3, all = !!state.allMsgs[it.id], hid = folds && !all ? msgs.length - 2 : 0;
+  const fold = folds ? h("div", { class: "msgrow foldrow" }, h("button", { class: "morebtn", id: "b-earlier-" + it.id, type: "button", "aria-expanded": String(all), onclick: () => { state.allMsgs[it.id] = !all; repaint(it); } },
+    all ? "Show only the last 2" : "Show " + hid + " earlier message" + (hid === 1 ? "" : "s"))) : null;
+  return h("section", { class: "thread rows", id: "thread-" + it.id, "aria-label": (msgs.length ? "Comments with triage on" : "Comment on") + " No. " + it.n }, ...[fold, ...msgs.slice(hid), ...tail].filter(Boolean));
 }
 // The one list of top-level item fields is the itemFields block (the guard reads the same one). A missing, bad or empty block reads as unknown: no warning.
 const PAGE_ADDED = ["optionsBad"]; // set by the page when it reads an item, never stored
@@ -2355,7 +2363,7 @@ function buildCard(it) {
     // The fold holds the parts below the answer line, named by the parts that are present. With none, there is no control.
     const sv = savedOf(it) || lastOf(it), noteOk = typeof sv.note === "string" && sv.note && sv.note !== LEGACY_NOTE;
     // Answered by its wait, the answer line is lastAnswer, so the fold does not show it again.
-    const parts = [noteOk ? "your note" : null, !byWait && lastOf(it) ? "your last answer" : null, replyOf(it) ? "the reply" : null].filter(Boolean);
+    const parts = [noteOk ? "your note" : null, !byWait && lastOf(it) ? "your last answer" : null, replyOf(it) ? "the reply" : earlierOf(it).length ? "the earlier messages" : null].filter(Boolean);
     card.append(receipt(it, true));
     if (parts.length) {
       const list = parts.length < 2 ? parts[0] : parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1];
@@ -2406,7 +2414,7 @@ function buildCard(it) {
     main = h("button", { class: "btn dash donebtn", type: "button", id: "b-done-" + it.id, "aria-label": "Mark done on No. " + it.n, "aria-pressed": String(!!d.done), onclick: () => { edited(); setDraft(it, { done: !d.done, act: null }); repaint(it); } }, "Mark done");
   }
   // The back-and-forth with triage sits under the choices, drawn on every open card, with the box the owner writes in as its last row.
-  const need = d.choice === NONE, has = !!(lastOf(it) || supersededOf(it) || replyOf(it));
+  const need = d.choice === NONE, has = !!(lastOf(it) || supersededOf(it) || replyOf(it) || earlierOf(it).length);
   const ta = h("textarea", { id: "n-" + it.id, rows: 1, placeholder: need ? "Say what you want instead." : has ? "Reply to triage" : "Comment or ask triage", "aria-label": (has ? "Reply to triage on No. " : "Comment on No. ") + it.n, "aria-describedby": need ? "nm-" + it.id : null });
   const nb = h("div", { class: "msgrow msgbox note" + (need && !(d.note || "").trim() ? " need" : "") }, ta, need ? h("span", { class: "needmsg", id: "nm-" + it.id }, "Needed: None of these sends only with a note.") : null);
   ta.value = d.note || "";
@@ -2508,7 +2516,7 @@ function holdView(ids, back) {
 const hourBucket = () => Math.floor(Date.now() / 36e5);
 function signature(it) {
   const d = eff(it) || {};
-  return JSON.stringify([it, tierOf(it), state.answers[it.id], state.changing[it.id], d.choice, d.done, d.act, soloOf(it),state.details[it.id], state.moreReply[it.id], isSeen(it), isSunk(it), state.unfold[it.id], replyFirst(it), state.notice[it.id], state.receipts[it.id], mates(it).map((m) => m.n), aboutOf(it), outsideFilter(it), outsideWhy(it), showsWhy(it) && placeFirst(it, showsWhy), showsAlone(it) && placeFirst(it, showsAlone), withTriage(it), state.waitOpen[it.id], state.adding[it.id], hourBucket()]);
+  return JSON.stringify([it, tierOf(it), state.answers[it.id], state.changing[it.id], d.choice, d.done, d.act, soloOf(it),state.details[it.id], state.moreReply[it.id], state.allMsgs[it.id], isSeen(it), isSunk(it), state.unfold[it.id], replyFirst(it), state.notice[it.id], state.receipts[it.id], mates(it).map((m) => m.n), aboutOf(it), outsideFilter(it), outsideWhy(it), showsWhy(it) && placeFirst(it, showsWhy), showsAlone(it) && placeFirst(it, showsAlone), withTriage(it), state.waitOpen[it.id], state.adding[it.id], hourBucket()]);
 }
 const copyAttrs = (to, from) => { [...to.attributes].forEach((a) => to.removeAttribute(a.name)); [...from.attributes].forEach((a) => to.setAttribute(a.name, a.value)); };
 // Replace old's children with nu's but leave each kept node ([old node, nu stand-in, optional sync]) in place: moving an iframe reloads it.
