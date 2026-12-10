@@ -9404,11 +9404,12 @@ test("the last answer and the reply are a thread of rows marked You and Triage, 
   assert.equal(after, 0, `${after} row(s) sit below the reply box in the thread`);
 });
 
-// Slice 3 of the build plan: an item's `earlier` holds its past rounds, oldest first. A round is { lastAnswer, reply, replied }. The thread draws
-// the earlier rounds above the current one, and folds to the last two messages once it holds more than three.
+// Slice 3 of the build plan: an item's `earlier` holds its past rounds, oldest first. A round is { answer, reply, replied }, where `answer` is the
+// owner's answer in the shape lastAnswer holds it ({ choice | done | act, note, at }). The thread draws the earlier rounds above the current one,
+// and folds to the last two messages once it holds more than three.
 const EARLIER = [
-  { lastAnswer: { choice: "a", at: "2026-10-27T10:00:00Z" }, reply: "Round one: option C is not ready.", replied: "2026-10-27T12:00:00Z" },
-  { lastAnswer: { choice: "b", at: "2026-10-28T10:00:00Z" }, reply: "Round two: keep it as it is.", replied: "2026-10-28T12:00:00Z" },
+  { answer: { choice: "a", at: "2026-10-27T10:00:00Z" }, reply: "Round one: option C is not ready.", replied: "2026-10-27T12:00:00Z" },
+  { answer: { choice: "b", at: "2026-10-28T10:00:00Z" }, reply: "Round two: keep it as it is.", replied: "2026-10-28T12:00:00Z" },
 ];
 test("a thread of more than three messages shows the last two, and one control opens the earlier rounds", async (t) => {
   const it = mk("th-fold", 1, { earlier: EARLIER, lastAnswer: { choice: "b", at: LA_AT }, reply: "Current round: pick again." });
@@ -9423,7 +9424,7 @@ test("a thread of more than three messages shows the last two, and one control o
 });
 
 test("a thread of three messages draws no fold control", async (t) => {
-  const it = mk("th-three", 1, { earlier: [{ lastAnswer: { choice: "a", at: "2026-10-27T10:00:00Z" } }], lastAnswer: { choice: "b", at: LA_AT }, reply: "Current round: pick again." });
+  const it = mk("th-three", 1, { earlier: [{ answer: { choice: "a", at: "2026-10-27T10:00:00Z" } }], lastAnswer: { choice: "b", at: LA_AT }, reply: "Current round: pick again." });
   const page = await open(t, { items: [it] }); if (!page) return;
   const c = card(page, it);
   await need(laPanel(page, it), `No. ${it.n} draws no reply thread`);
