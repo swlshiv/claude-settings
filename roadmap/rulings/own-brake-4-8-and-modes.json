@@ -1,0 +1,11 @@
+{
+  "id": "own-brake-4-8-and-modes",
+  "at": "2026-12-09T23:48:17-06:00",
+  "title": "Load brake: 4 and 8 per core, per machine, with modes",
+  "ruling": "Owner, 23:48 CST Dec 9: on the Mac the load brake's CPU Busy and Full lines are 4 and 8 per core (answering lane lint-load's pick), set per machine and not only by operating system, with modes the owner can switch: super light (battery, browsing) and turbo (left alone to work), configurable per device and OS. Replaces 5 and 10 (22:05 CST Dec 6). Light and turbo numbers are open on page items 1089 to 1091.",
+  "quote": "\"1. 4 and 8 approved 2. It needs to be per machine not just Mac OS 3. It needs to have a way for me to put my mac in modes like maybe I want a super light load like I'm on battery or want to be browsing the web and so I actually only want like a super light load before it starts braking and other times i'm leaving my mac alone to be on working all night and i'll allow it to \"turbo\" then --> this concept needs to be implemented (and of course configurable per device/ OS)\"",
+  "source": "Owner, typed in lane lint-load's chat (session 9793e8b0-e8b6-4c93-8f31-2bc8bb95d167); relayed by that lane and read in its transcript by triage.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "brake-light-turbo-modes"
+}

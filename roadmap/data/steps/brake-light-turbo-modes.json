@@ -8,7 +8,7 @@
   "lane": null,
   "blockedBy": [],
   "source": "Lane lint-load, 00:05 CST Dec 10",
-  "updatedAt": "2026-12-10T00:06:36-06:00",
-  "note": "From lane lint-load (relayed). He typed at 23:39 CST Dec 9 that the Mac's load is more than he prefers. The lane reports that he approved CPU 4 and 8 per core as normal, per-machine settings and modes he can switch (23:48 CST); triage has not seen those words. Lane ships 4 and 8 with PR 4518; the mode build waits on page items 1089 and 1090. Item 1091 asks about battery. Main's rows are 5 and 10 (his 22:05 CST Dec 6).",
+  "updatedAt": "2026-12-10T00:08:37-06:00",
+  "note": "Owner, 23:48 CST Dec 9, typed in lane lint-load's chat (ruling own-brake-4-8-and-modes): CPU 4 and 8 per core on the Mac, set per machine, with modes he can switch, light and turbo, configurable per device and OS. The lane ships 4 and 8 with PR 4518 (relayed); the mode build waits on page items 1089 and 1090, and 1091 asks about battery. Main's rows are still 5 and 10 (his 22:05 CST Dec 6).",
   "why": "The owner wants the Mac quieter at times and faster at others."
 }
