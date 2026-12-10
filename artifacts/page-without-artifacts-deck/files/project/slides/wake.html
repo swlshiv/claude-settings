@@ -1,0 +1,12 @@
+<section id="wake">
+<h2>How each kind of session wakes</h2>
+<table>
+<tr><th style="width:24%">Where it runs</th><th style="width:46%">How it wakes</th><th style="width:30%">Proven?</th></tr>
+<tr><td>Claude Code on Windows</td><td>A background command, <b>mail wait</b>, ends when mail arrives. The app then restarts the session.</td><td>Yes, 1 test of 1</td></tr>
+<tr><td>Claude Code on Mac</td><td>The same command</td><td>Not tested yet</td></tr>
+<tr><td>Claude Code in the cloud</td><td>The same command while the machine is awake. After that, see the next slide.</td><td>Only a 5-second wait, 1 of 1</td></tr>
+<tr><td>OpenCode, later</td><td>A small local loop waits for mail, then sends a prompt to OpenCode's local server.</td><td>Not tested</td></tr>
+<tr><td>Any computer asleep</td><td>Nothing wakes. The answer waits until the machine is back.</td><td>Expected</td></tr>
+</table>
+<p class="note">The waiting command stops after about 2 hours and restarts at most once. A session idle longer is woken only when you next type to it. Nothing here depends on one AI vendor except the last step of each row.</p>
+</section>

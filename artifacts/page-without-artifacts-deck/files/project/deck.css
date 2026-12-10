@@ -1,0 +1,14 @@
+section{background:#FBFBF8;color:#14213D;font-family:'Inter',Arial,sans-serif;padding:128px;display:flex;flex-direction:column;gap:48px}
+h1,h2,h3{font-family:'Space Grotesk',Arial,sans-serif}
+h1{font-size:104px;line-height:1.1}
+h2{font-size:64px;line-height:1.15}
+h3{font-size:36px;line-height:1.2}
+p{font-size:32px;line-height:1.4}
+.dark{background:#14213D;color:#FBFBF8}
+.sub{font-size:40px;color:#C9D6EA}
+.row{display:flex;gap:24px;align-items:stretch}
+.step{flex:1;background:#E7EDF7;border-radius:16px;padding:32px;display:flex;flex-direction:column;gap:16px}
+.num{font-size:44px;font-weight:600;color:#1D5F9E}
+.note{font-size:28px;color:#45506B}
+.warn{background:#FBEBDD;border-radius:16px;padding:32px}
+table{font-size:28px;color:#14213D}
