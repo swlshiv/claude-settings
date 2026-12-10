@@ -3656,22 +3656,13 @@ MUTATIONS = [
      '        sid = payload.get("session_id")\n'
      '        if not sid or not isinstance(sid, str) or not os.path.isfile(ph.reread_flag_path(sid)):',
      "guard", "handoff-unread: a payload that carries agent_id is allowed"),
-    # The checkpoint flag's consume (decision precompact-handoff, rule 3). take_checkpoint in reread_check.py, the one home that
-    # agent_rewrite and checkpoint_write_seen both call, returns False without removing the flag, so the handoff write the checkpoint
-    # asked for owes the read again. The anchor is the take_checkpoint test line, the one line of that shape in the guard family.
-    # Its case is test_handoff_wave2.py's, so the row names target "audit".
-    ("handoff-unread: the checkpoint flag is not consumed, so the write it asked for owes the read",
-     "    if not os.path.isfile(ph.checkpoint_flag_path(sid)):",
-     "    if True:",
-     "audit", "the agent's write with the checkpoint flag sets no reread flag"),
-    # The checkpoint flag's time box (decision precompact-handoff, rule 3): take_checkpoint in reread_check.py honours
-    # the flag only while its age is at most AUDIT_HOLD_CAP_SECONDS. The anchor is the age test line, written verbatim
-    # by the builder. The mutant drops the test, so a flag past the cap still exempts the handoff write. Target
-    # "audit": its case is test_handoff_wave2.py's.
-    ("handoff-unread: a checkpoint flag past the hold cap still exempts the write it asked for",
-     "    if checkpoint_age(sid) > AUDIT_HOLD_CAP_SECONDS:",
-     "    if False:",
-     "audit", "the agent's write past the cap owes the read"),
+    # agent_rewrite's window gate (decision precompact-handoff, rule 3): an agent's handoff write outside the post-compaction
+    # window owes no read. The anchor is agent_rewrite's one in_window call; the mutant opens the gate, so the write sets the
+    # read flag outside the window. Target "audit": its case is test_handoff_wave2.py's.
+    ("handoff-unread: an agent's handoff write outside the post-compaction window sets the read flag",
+     "            if in_window(sid):",
+     "            if True:",
+     "audit", "the agent's write outside the window owes no read"),
     # agent-no-mcp-tools (hooks/guard.py 8c, tests/guard/s43811-agent-no-mcp-tools.py): with the agent-and-MCP test off, an
     # agent's call to an unlisted MCP tool passes, so the "refused" cases fail. The required name is one of them.
     ("agent-no-mcp-tools: the agent MCP call is not judged, so an unlisted MCP tool is allowed",
