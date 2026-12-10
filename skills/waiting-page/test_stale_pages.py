@@ -3716,6 +3716,15 @@ class CloseBatch(FolderCase):
             for key in ("reply", "replied"):
                 self.assertEqual(item.get("data", {}).get(key), {"__delete__": True},
                                  "a close with no reply keeps the old %s on the item: %r" % (key, item))
+        with self.subTest(case="an old reply with no lastAnswer, closed with no reply"):  # the reply and its time are a round of their own
+            self.store(item=item_data(reply=old["reply"], replied=old["replied"]))
+            item = self.write_for(self.good_payload(), "items")
+            self.assertIsNotNone(item, "the close batch has no single items write")
+            self.assertEqual(item.get("data", {}).get("earlier"), [{"reply": old["reply"], "replied": old["replied"]}],
+                             "a close with no lastAnswer does not move the old reply to earlier as a round of its own: %r" % item)
+            for key in ("reply", "replied"):
+                self.assertEqual(item.get("data", {}).get(key), {"__delete__": True},
+                                 "a close with no lastAnswer keeps the old %s on the item: %r" % (key, item))
 
     # A task note with no done and no reply closes. Only a none answer that asks a question needs the written reply before the close.
     def test_a_close_batch_does_not_refuse_a_task_note_with_no_done_and_no_reply(self):
@@ -3974,6 +3983,12 @@ class CloseBatch(FolderCase):
             self.assertIsNotNone(item, "the reply batch has no single items write")
             self.assertNotIn("earlier", item.get("data", {}),
                              "the reply batch appends the answer it replies to as a round of earlier: %r" % item)
+        with self.subTest(case="an old reply with no lastAnswer"):  # no answer is overwritten, but the old reply is a round of its own
+            self.store(item=item_data(reply=old["reply"], replied=old["replied"]))
+            item = self.write_for(self.reply_payload(), "items")
+            self.assertIsNotNone(item, "the reply batch has no single items write")
+            self.assertEqual(item.get("data", {}).get("earlier"), [{"reply": old["reply"], "replied": old["replied"]}],
+                             "the reply batch does not move the old reply with no lastAnswer to earlier as a round of its own: %r" % item)
 
     def test_a_reply_batch_pins_the_item_update_and_the_answer_delete_to_the_version_read(self):
         self.store()
