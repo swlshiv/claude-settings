@@ -1,0 +1,1 @@
+- triage-record-omits-routed: Decision `answered-returns-waiting` lists the `withTriage()` conditions and omits "not routed" (`!routedTo(it, a)` in page.html).

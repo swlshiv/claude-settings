@@ -2380,9 +2380,14 @@ function buildCard(it) {
     it.ref ? h("p", { class: "about" }, h("b", {}, "Goes to:"), " ", it.ref) : null,
     why,
   ].filter(Boolean);
-  // The context's first paragraph shows. One Details control after it opens the rest of the context and the facts, and a long first paragraph in full.
-  const lines = ctxText.split("\n"), at = lines.findIndex((l) => l.trim()), first = at < 0 ? "" : lines[at], rest = lines.slice(at + 1).join("\n").trim();
-  const long = first.length > 220, open = !!state.details[it.id];
+  // The required form (decision question-form) shows its Goal and Problem lines in full. Any other context shows its first paragraph, and a long one
+  // clamped. One Details control after them opens the rest of the context and the facts.
+  const lines = ctxText.split("\n"), at = lines.findIndex((l) => l.trim());
+  // The line patterns of hooks/question_form.py, which the page cannot import.
+  const goal = (l) => /^[ \t]*Goal:/i.test(l), problem = (l) => /^[ \t]*Problem[ \t]*(\([^()\n]*\))?:/i.test(l);
+  const form = lines.some(goal) && lines.some(problem), shows = form ? (l) => goal(l) || problem(l) : (l, i) => i === at;
+  const first = lines.filter(shows).join("\n"), rest = lines.filter((l, i) => !shows(l, i)).join("\n").trim();
+  const long = !form && first.length > 220, open = !!state.details[it.id];
   const text = h("div", { class: "ctxall", id: "ctx-" + it.id }, h("p", { class: "ctx" + (long && !open ? " clamp" : "") }, first), rest ? h("p", { class: "ctx", hidden: !open }, rest) : null);
   if (!rest && !long && !facts.length) card.append(text);
   else card.append(h("div", { class: "bg", id: "bg-" + it.id }, text,

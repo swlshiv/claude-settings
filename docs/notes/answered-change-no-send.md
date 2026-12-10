@@ -1,0 +1,1 @@
+- answered-change-no-send: A card opened with Change in Answered has no Send of its own (`row` in `buildCard`, page.html: `sunk ? null : cardSend(it)`).
