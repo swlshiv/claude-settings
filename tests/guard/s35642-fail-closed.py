@@ -389,3 +389,89 @@ LOG_CHECKS_EXTRA.append(("moved modules: the early block sits just before guard_
                          _moved_modules_load_in_list_order))
 LOG_CHECKS_EXTRA.append(("moved modules: the retry loop imports each moved module by name",
                          _loader_imports_moved_modules))
+
+
+# The page setter. guard.py's loader calls `guard_pages.use_guard_home(_HERE)` inside its try, so a setter that raises is one
+# more load failure, and it gets the refusal a missing module gets (decision guard-hooks-fail-closed). The raise is a
+# redefinition appended to the copy's guard_pages.py: every name still imports, and only the call fails.
+PAGES_SETTER_MARKER = "page setter raises for the case"
+
+
+def pages_setter_raises_case():
+    """With the copy's use_guard_home raising, a plain Bash call is refused as guard-crash, with the refusal a copy missing
+    guard_pages.py gets. guard.log names the setter's raise, so the refusal is shown to come from the setter."""
+    def check():
+        control = _run_copy(_guard_copy("setter-intact", None), FAILCLOSED_CONTROL, "setter-intact")
+        if _decision(control)[0] != "deny":
+            return False, "the intact copy did not deny the control call: %r" % (_decision(control),)
+        folder = _guard_copy("setter-raises", None)
+        with open(os.path.join(folder, "guard_pages.py"), "a", encoding="utf-8") as handle:
+            handle.write('\n\ndef use_guard_home(path):\n    raise RuntimeError("%s")\n' % PAGES_SETTER_MARKER)
+        run = _run_copy(folder, FAILCLOSED_CALL, "setter-raises")
+        decision, reason = _decision(run)
+        if decision != "deny" or GUARD_CRASH not in reason:   # one cause per message
+            return False, "with use_guard_home raising, the call is %r, want deny as guard-crash: %r" % (
+                decision, reason[:90])
+        if run.returncode != control.returncode:
+            return False, "with use_guard_home raising, exit %d, the control denies exit %d" % (
+                run.returncode, control.returncode)
+        missing = _run_copy(_guard_copy("setter-missing", "guard_pages.py"), FAILCLOSED_CALL, "setter-missing")
+        if (_decision(missing)[1], missing.returncode) != (reason, run.returncode):
+            return False, "the refusal differs from a copy with guard_pages.py missing: %r, exit %d" % (
+                reason[:90], missing.returncode)
+        try:
+            with open(os.path.join(ROOT, "failclosed-cfg", "setter-raises", "guard.log"), encoding="utf-8") as handle:
+                log = handle.read()
+        except OSError:
+            log = ""
+        if "guard_pages: RuntimeError: %s" % PAGES_SETTER_MARKER not in log:
+            return False, "guard.log does not name the setter's raise, so the refusal has some other cause"
+        return True, ("with use_guard_home raising, a plain call is refused as guard-crash, as a missing module is; "
+                      "guard.log names the setter")
+    return check
+
+
+LOG_CHECKS_EXTRA.append(("install-hooks-whole fail-closed: a load whose page setter raises refuses a Bash call as guard-crash, "
+                         "as a missing page module does", pages_setter_raises_case()))
+
+
+# The folder the page rules read. guard.py sets it through use_guard_home, so during a cloud generation switch the rules
+# read guard.py's own folder, not the folder the stamped copy came from.
+PAGES_HOME_FILE = "pages-home-probe.py"  # a made-up name: no copy of the skill holds it, so only the setter's folder can answer
+
+
+def pages_home_case():
+    """After a load, guard_pages._HERE is guard.py's folder in the flat layout. After use_guard_home(other), the waiting-page
+    lookup finds the skills folder beside other, other/../skills/waiting-page. The copy's own lookup finds nothing."""
+    def check():
+        folder = _guard_copy("pages-home", None)
+        home = os.path.join(ROOT, "pages-home")
+        other = os.path.join(home, "hooks")
+        os.makedirs(other, exist_ok=True)  # a real folder: Linux walks `hooks` before the `..`, Windows folds the `..` away
+        skill = os.path.join(home, "skills", "waiting-page")
+        write(os.path.join(skill, PAGES_HOME_FILE), "")
+        probe = ("import json, sys\n"
+                 "sys.path.insert(0, %r)\n"
+                 "import guard, guard_pages\n"
+                 "flat = [guard_pages._HERE, guard._HERE]\n"
+                 "guard_pages.use_guard_home(%r)\n"
+                 "print(json.dumps({'flat': flat, 'moved': guard_pages._waiting_page_folder(%r)}))\n") % (
+            folder, other, PAGES_HOME_FILE)
+        run = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, cwd=folder,
+                             env=_copy_env("pages-home"), timeout=120)
+        lines = run.stdout.strip().splitlines()
+        if run.returncode != 0 or not lines:
+            return False, "the probe did not load and print: exit %d, stderr %r" % (run.returncode, run.stderr[-90:])
+        got = json.loads(lines[-1])
+        page_here, guard_here = (os.path.normcase(os.path.realpath(path)) for path in got["flat"])
+        if page_here != guard_here:
+            return False, "guard_pages._HERE %r is not guard._HERE %r in the flat layout" % (got["flat"][0], got["flat"][1])
+        if got["moved"] is None:
+            return False, "after use_guard_home(other) the waiting-page lookup finds nothing beside other"
+        if os.path.normcase(os.path.normpath(got["moved"])) != os.path.normcase(os.path.normpath(skill)):
+            return False, "after use_guard_home(other) the lookup resolved to %r, want %r" % (got["moved"], skill)
+        return True, "a loaded guard_pages reads guard.py's folder, and use_guard_home(other) moves the page lookup beside other"
+    return check
+
+
+LOG_CHECKS_EXTRA.append(("page-folder: after a load the page rules read the folder their setter was given", pages_home_case()))

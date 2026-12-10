@@ -2420,14 +2420,16 @@ class GuardModuleFamilyTests(unittest.TestCase):
         self.assertIn("rule9", families, "hooks/guard_lane_start.py needs a GUARD_MODULE_FAMILIES row that names the rule9 "
                                          "family, the family of its lane-start mutants")
 
-    def test_guard_pages_has_a_row_that_names_the_port_question_and_page_stale_families(self):
-        """The question-form loader and its crash copy live in hooks/guard_pages.py, so its row names the port-question family,
-        which holds the required case of the crash-exit mutant, and the page-stale family, whose copy case reaches the loader."""
+    def test_guard_pages_has_a_row_that_names_the_port_question_page_stale_and_page_item_design_families(self):
+        """The question-form loader and its crash copy live in hooks/guard_pages.py, and so do the page-family rules moved
+        from guard.py. Its row names the port-question family, which holds the required cases of its two anchored mutants,
+        the page-stale family, whose page_stale_hit reaches the loader, and the page-item-design family, whose cases reach
+        mockup_home_hit and page_design_hit."""
         families = guard_table().get("hooks/guard_pages.py") or []
-        for family in ("port-question", "page-stale"):
+        for family in ("port-question", "page-stale", "page-item-design"):
             with self.subTest(family=family):
                 self.assertIn(family, families, "hooks/guard_pages.py needs a GUARD_MODULE_FAMILIES row that names the "
-                                                "%s family, one of the families its loader reaches" % family)
+                                                "%s family, one of the families its moved rules reach" % family)
 
     def test_every_row_is_a_non_empty_list(self):
         table = guard_table()
