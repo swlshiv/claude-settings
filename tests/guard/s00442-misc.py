@@ -568,6 +568,7 @@ def _require_conflict(where, path):
 
 
 IDENT = ["-c", "user.email=cases@example.invalid", "-c", "user.name=cases"]
+DETACHED_HEAD = "(detached)"  # a `heads` value of _build_origins (s29666): the checkout is built with a detached HEAD
 
 
 def _porcelain(where):
