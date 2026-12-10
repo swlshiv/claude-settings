@@ -2877,9 +2877,9 @@ def case_over_limit_file_edit_shrink_passes_grow_refused():
 # --------------------------------------------------------------------------- part 8
 # A Read clears the reread flag only when its range counts: at most READ_CAP_TOKENS = 25000 tokens and at most
 # 2000 lines (the Read default when no limit is given). The hook cannot see what a Read returned, so a range over
-# the cap counts nothing. An agent's write of the handoff sets the read flag, unless the checkpoint flag asks for it:
-# only the write a pre-compaction checkpoint asked for owes no read (decision precompact-handoff, rule 3). A text
-# change while a read is owed drops the lines read.
+# the cap counts nothing. An agent's write of the handoff sets the read flag inside the post-compaction window (the audit
+# or rewrite flag on disk), and owes nothing outside it (decision precompact-handoff, rule 3). A text change while a read
+# is owed drops the lines read.
 
 READ_CAP_TOKENS = 25000
 
@@ -3009,36 +3009,29 @@ def case_agent_write_sets_read_flag():
         c.cleanup()
 
 
-def case_agent_write_outside_window_without_checkpoint_owes_read():
-    """Outside the post-compaction window, with no checkpoint flag on disk, an agent's Write of the handoff is not the
-    write a checkpoint asked for. It owes the session one whole read: the session's next Bash call is refused by
-    handoff-unread, and the refusal names the agent's write. The Edit and MultiEdit paths share
-    reread_check.agent_rewrite's tool-name test with the Write path, so this one Write case covers them. Red on the old
-    code, which gates the agent's write to the window and sets no read flag outside it (decision precompact-handoff,
-    rule 3)."""
+def case_agent_write_outside_window_owes_nothing():
+    """Outside the post-compaction window (no audit flag and no rewrite flag on disk), an agent's Write of the handoff
+    owes the session nothing: no reread flag is set, and the session's next Bash call is allowed. Only a write inside
+    the window owes the read (owner ruling, 20:26 CST Dec 9, 2026: a read is forced after compaction, not after every
+    rewrite). The Edit and MultiEdit paths share reread_check.agent_rewrite's tool-name test with the Write path, so this
+    one Write case covers them (decision precompact-handoff, rule 3)."""
     c = Case("agent-write-outside-window")
     try:
         put_bytes(c.handoff(SID), handoff_text(600).encode("utf-8"))
-        if not step("no window flag and no checkpoint flag before the agent writes",
-                    "" if not (os.path.isfile(audit_flag(c, SID)) or os.path.isfile(rewrite_flag(c, SID))
-                               or os.path.isfile(checkpoint_flag(c, SID)))
-                    else "a window or checkpoint flag is on disk before the agent's write"):
+        if not step("no window flag before the agent writes",
+                    "" if not (os.path.isfile(audit_flag(c, SID)) or os.path.isfile(rewrite_flag(c, SID)))
+                    else "a window flag is on disk before the agent's write"):
             return
         rewritten = handoff_text(700)
         if not step("the agent's Write is allowed", allowed_why(write_handoff(c, rewritten, agent_id=AGENT_ID))):
             return
         put_bytes(c.handoff(SID), rewritten.encode("utf-8"))
-        if not step("the agent's write with no checkpoint flag owes the read: the reread flag is set",
-                    "" if flag_set(c, SID)
-                    else "the agent's write outside the window, with no checkpoint flag, set no reread flag"):
+        if not step("the agent's write outside the window owes no read: the reread flag is not set",
+                    "" if not flag_set(c, SID)
+                    else "the agent's write outside the window set the reread flag"):
             return
-        got = guard_call(c, SID, "Bash", BASH)
-        if not step("the main session's next Bash call is refused by handoff-unread after the agent's write",
-                    refused_by(got, HANDOFF_RULE)):
-            return
-        step("the refusal says an agent rewrote the handoff",
-             "" if "agent" in got[1].lower() and "rewrote" in got[1].lower()
-             else "the refusal does not say an agent rewrote it: %r" % got[1][:120])
+        step("the main session's next Bash call is allowed after the agent's write outside the window",
+             allowed_why(guard_call(c, SID, "Bash", BASH)))
     finally:
         c.cleanup()
 
@@ -5488,7 +5481,7 @@ def main() -> int:
     run_case(case_plain_read_past_2000_lines_keeps_flag)
     run_case(case_range_over_2000_lines_counts_nothing)
     run_case(case_agent_write_sets_read_flag)
-    run_case(case_agent_write_outside_window_without_checkpoint_owes_read)
+    run_case(case_agent_write_outside_window_owes_nothing)
     run_case(case_agent_write_in_rewrite_window_sets_read_flag)
     run_case(case_agent_edit_sets_read_flag)
     run_case(case_agent_multiedit_sets_read_flag)
