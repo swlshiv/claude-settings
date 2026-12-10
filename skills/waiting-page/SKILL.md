@@ -31,7 +31,7 @@ The rest of the page's rules live in sibling files under `reference/`. Read a fi
 | Message another session | `reference/routing-and-sessions.md` | A session sends or reads a message to or from another session. |
 | Make a repo's page | `reference/repo-pages.md` | `layout.py waiting-page` prints `unknown` for a repo, a fork makes its own page, or a page is rebuilt. |
 | Update the roadmap block | `reference/repo-pages.md` | The roadmap block is rebuilt. |
-| Update a repo's pages | `reference/repo-pages.md` | A batch changes `page.html`. Also before a write that sets a ruling, `reply`, `replied`, `lastAnswer`, `lane`, `waits`, `multi` or `ranked`, and when a design is republished. |
+| Update a repo's pages | `reference/repo-pages.md` | A batch changes `page.html`. Also before a write that sets a ruling, `reply`, `replied`, `lastAnswer`, `earlier`, `lane`, `waits`, `multi` or `ranked`, and when a design is republished. |
 | Add a design | `reference/designs.md` | An option needs a mockup picture. |
 
 ## Find the page
@@ -159,6 +159,7 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
     The card shows it as a "You" row of its reply thread, above the reply. The writer copies it from `answers/<id>` before it
     deletes that record (steps 2 to 4 of "Route and close"), and from a chat answer. When the item carries `shown`,
     each shown option keeps its key, so `lastAnswer` keeps its `choice`. An item with no `shown` may have moved its keys: write `lastAnswer` again without `choice`.
+  - `earlier` (a list of `{answer, reply, replied}`, oldest first) holds the rounds of the reply thread before the current one: `answer` is an old `lastAnswer`, and `reply` and `replied` are what the writer said to it. A round may hold no `reply`. The card draws the rounds above the current rows, and folds more than 3 messages to the last 2. `--close-batch` and `--reply-batch` append to it (see "Route and close"). A writer that overwrites `lastAnswer` by hand with another `at` appends the old round itself, in the same update.
   - `lane` (the older "receiver": the branch slug of the lane that holds the step, or its tier, such as `batch-runner` from its `cs-build:` tag, when it has no branch) retires as a posting field: the writer sets no `lane` and no `holdsLane` when it writes an item, since the receiver is the item's `home` step and the lane that holds that step takes the answer. Not built: the busy-lane path by step. Until it is built, an answer that takes that path still sets `lane` on the closed item at routing, and an older open item that carries `holdsLane` and no `lane` is named `lane-missing` by `--unread`. An open item with `lane` shows "waits on lane <slug>" in its top row.
     An answer on the busy-lane path closes the item at routing, with `home` the step or debt that carries the work. The item keeps `lane`, `lastAnswer` and
     `answers/<id>` until the receiver reports the act done. Then the page writer drops `lane` and deletes `answers/<id>` (see "Route and close", the busy-lane path).
@@ -177,8 +178,9 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
     `stale_pages.py --items` names each open item's wait `ended`, `waiting` or `unknown` (see "Route and close").
   - `repo` (`owner/name`, as in `waits`) is the repo the question is about. It is required on every open decision and task. A page's own repo writes its own name.
   - `checked_with` is the session id of the triage, coordinator or owner's-computer session of that repo that said the owner has not ruled on it. It is required when `repo` is not this page's repo. It is never the session in the item's `owner` (an older item that has one) or, in a cloud session, the session that writes the item. To change `repo` or `checked_with`, send an `update` that carries both; a `str_replace` on either, or an `update` with `checked_with` and no `repo`, is refused. The writer refuses an item without it (guard rule `question-checked-with-repo`).
-  - Before writing `reply`, `replied`, `lastAnswer`, `lane`, `waits` or `recommended`, the writer checks that the page is current with `stale_pages.py`, the same
-    check as `multi` and `ranked` (see "Update a repo's pages"). An older page draws none of the six. A page published before the `recommended` change reads only `pick`, so it shows no star for `recommended`: after the change merges, the writer republishes the page.
+  - Before writing `reply`, `replied`, `lastAnswer`, `earlier`, `lane`, `waits` or `recommended`, the writer checks that the page is current with `stale_pages.py`, the same
+    check as `multi` and `ranked` (see "Update a repo's pages"). An older page draws none of the seven. A page published before the `recommended` change reads only `pick`, so it shows no star for `recommended`: after the change merges, the writer republishes the page.
+    `earlier` also comes from `--close-batch` and `--reply-batch`: republish the page before a writer writes `earlier`, by hand or through either helper, since an older page shows a warning on a card that carries it.
   - The page draws the top-level fields that its `itemFields` block lists (`page.html`), except `holdsLane`, a machine flag that is listed and never drawn. A write that names another
     top-level field is refused (guard rule `item-field-rendered`), and a stored item that carries one shows a warning on its card.
     The same rule refuses a `set` with no `n` and any write whose `n` is not a number (929, not "929"): the page cannot let the owner answer such an item.
@@ -502,7 +504,7 @@ While an item has `waits`, steps 2 to 4 and the busy-lane path never delete `ans
    `git rev-parse --verify --quiet origin/<branch>^{commit}` succeeds, with `<branch>` from `record_branch()` in `~/.claude/lint/layout.py`, default `roadmap`). Otherwise it becomes a todo record
    (layout `todo` or `debts`). When the home is a roadmap step, the filed note cites `page item <n>`, which the
    roadmap upkeep row "page rulings not on their step" checks.
-2. The close, from the batch of step 1: the item update (`status` `closed`, `closed` now, the answer's `choice` or `done`, `note`, `at`, `commentOnly` and `messages` as `lastAnswer`, and `reply` with `replied` when the answer asks a question) and the delete of `answers/<id>`, in the same `batch` call as the close, so the answer cannot count for a later item. The busy-lane path skips this delete until the done report. If the batch conflicts, the owner marked the item read in the meantime: fetch again and run it again. The page shows a closed
+2. The close, from the batch of step 1: the item update (`status` `closed`, `closed` now, the answer's `choice` or `done`, `note`, `at`, `commentOnly` and `messages` as `lastAnswer`, `reply` with `replied` when `--reply` has text, and, when the item holds a `lastAnswer` with another `at`, that round appended to `earlier`; with no `--reply`, the old `reply` and `replied` go with their round and are removed) and the delete of `answers/<id>`, in the same `batch` call as the close, so the answer cannot count for a later item. The busy-lane path skips this delete until the done report. If the batch conflicts, the owner marked the item read in the meantime: fetch again and run it again. The page shows a closed
    item as one line, with its home and its reply, until the owner marks it read. The page shows `lastAnswer` as the answer on the opened line, on an item left open (steps 3 and 4) and on a routed closed item (a busy lane).
 3. If the answer is `none` with no clear direction, and you can write new `options`, `recommended` and `why` from the
    note in this same turn, act in this order. A `multi` item's new `recommended` is a list. First ask the chat
@@ -510,14 +512,15 @@ While an item has `waits`, steps 2 to 4 and the busy-lane path never delete `ans
    Do this before the write:
    the earlier chat question still cites the id, and the guard (rule `option-labels-match-chat`) compares the new
    labels to the newest chat question's lines. Then write the new options and set `added` to now. Write `lastAnswer`
-   from the answer in the same update, without `choice`, and a `reply` with `replied` now that answers the note. Write `receipts/<id>` with `read` now. On an item that carries `shown`, keep every shown option and append the new ones, or open a fresh item. The freeze refuses new options that replace shown ones. Delete
+   from the answer in the same update, without `choice`, and a `reply` with `replied` now that answers the note. This write is by hand, so it appends the old round to `earlier` itself. Write `receipts/<id>` with `read` now. On an item that carries `shown`, keep every shown option and append the new ones, or open a fresh item. The freeze refuses new options that replace shown ones. Delete
    `answers/<id>` (pinned to its version) in the same `batch` call as that update, and leave the item open. Say in the terminal that the item has new
    options. If you cannot write them in this turn,
    close the item (step 2) with a home that names the rework, and add a fresh item when the options are
    ready. A `none` answer with a clear direction never takes this fallback: the busy-lane rule sorts it. An open item never says it is being reworked (guard rule `rework-off-page`). If the note is not
    enough to write the options, ask what the owner wants as the item's `reply`, in the same `batch` call, not in the terminal.
-4. If any other answer is not clear, rewrite the item's `context`, write `lastAnswer` from the answer (and, for a `none` note, a `reply` with `replied` now), write `receipts/<id>` with `read` now.
-   Delete `answers/<id>` (pinned to its version) in the same `batch` call as that update, and leave the item open. Put what was not clear in the item's `reply`, not in the terminal.
+4. If any other answer is not clear, rewrite the item's `context` and leave the item open. Put what was not clear in the item's `reply`, not in the terminal. Fetch the docs as in step 1 and run
+   `python3 ~/.claude/skills/waiting-page/stale_pages.py --reply-batch --item <file> --answer <file> --reply <text>` (the other flags as for `--close-batch`).
+   Add the new `context` to the item update in its `writes`, and pass them to one `ArtifactData batch`. That batch sets `receipts/<id>` with `read` and no `filed`, writes `lastAnswer`, `reply`, `replied` and any `earlier` round, with no `status` or `closed`, and deletes `answers/<id>`. The helper refuses an empty `--reply`, and an item that waits for a done report, as the close does. A chat answer has no `answers/<id>`: write the same fields with a plain `update`.
 5. An `overturn` answer: the page writer reopens the ruling's item in one update to `items/<id>`:
    - `kind` `decision`, `status` `open`, `arbiter` false (the page tests `=== true`; an update merges and cannot drop a field), and `added` now.
    - `rank` and `rankWhy` in this same update. The guard (rule `item-placed`) refuses a reopen without both.

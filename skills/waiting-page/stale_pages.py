@@ -168,6 +168,12 @@ Exit 2 with one `unknown:` line and no payload when the item is open and routed,
 --delivered-to names the lane address a message went to, and --msg that message's id: the receipt gets a `delivered` entry
 {addr, msg, at: --now} after the entries of the --receipt file, which are always kept (the write is a set, so without --receipt they are lost).
 Exit 2 too when one of the two flags has no partner or no text, or the receipt's `delivered` is not a list. Cost: one python process, reads up to 3 files, writes none, starts no git, no timer.
+When the item holds a `lastAnswer` of another answer (a different `at`), the update overwrites that round, so it appends it to `earlier` as {answer, reply, replied}, oldest
+first. A close with no --reply then removes the item's `reply` and `replied` ({"__delete__": true}), so the old reply never reads as the answer to the new message.
+
+Reply-batch mode, `--reply-batch` with the same flags, run for a written reply that leaves the item open (SKILL.md, "Route and close", step 4). --reply is needed. The same
+files, versions and refusals apply. The receipt holds `read` and no `filed`, the update writes `lastAnswer`, `reply`, `replied` and `earlier` with no `status` or `closed`,
+and the delete of answers/<id> is as above. It prints no `notify-lane`.
 
 Awaiting mode, run by the writer at a comment wake (SKILL.md, "Read the answers"), after it saves its report.
 
@@ -1267,13 +1273,36 @@ def read_doc(path):
     return (doc_id if isinstance(doc_id, str) and doc_id else None), doc, version
 
 
+def overwritten_round(item, answered, replying):
+    """The item fields an update adds when its `lastAnswer` overwrites that of another answer (`answered` is the new answer's `at`, parsed): `earlier`
+    with the old round after the ones there, and, with no new reply (`replying` False), the removal of the old `reply` and `replied`, which went
+    with their round. {} when it overwrites none."""
+    old = item.get("lastAnswer")
+    if not isinstance(old, dict) or parse_utc(old.get("at")) == answered:
+        return {}
+    kept = {"answer": old}
+    if has_text(item.get("reply")):
+        kept["reply"] = item["reply"]
+        if "replied" in item:
+            kept["replied"] = item["replied"]
+    past = item.get("earlier")
+    fields = {"earlier": (past if isinstance(past, list) else []) + [kept]}
+    if not replying:
+        fields.update({k: {"__delete__": True} for k in ("reply", "replied") if k in item})
+    return fields
+
+
 def close_batch_mode(argv):
-    """`--close-batch --item <file> --answer <file> [--receipt <file>] [--reply <text>] [--now <iso>] [--done] [--delivered-to <addr> --msg <id>]
-    [--item-version <n>] [--answer-version <n>] [--receipt-version <n>]`: print the one ArtifactData batch payload, {"writes": [...], "pinned": bool}, that closes the item: the receipt set (read and filed), the item update (closed, lastAnswer, and reply with
-    replied) and the answer delete. A version flag, else the fetched wrapper's version, pins its write. With a doc unpinned, stderr
+    """`--close-batch|--reply-batch --item <file> --answer <file> [--receipt <file>] [--reply <text>] [--now <iso>] [--done] [--delivered-to <addr> --msg <id>]
+    [--item-version <n>] [--answer-version <n>] [--receipt-version <n>]`: print the one ArtifactData batch payload, {"writes": [...], "pinned": bool}: the receipt set, the item
+    update and the answer delete. --close-batch closes the item (receipt read and filed; status, closed, lastAnswer, and reply with replied).
+    --reply-batch leaves it open (receipt read; lastAnswer, reply, replied) and needs --reply. Either keeps an overwritten round in `earlier`.
+    A version flag, else the fetched wrapper's version, pins its write. With a doc unpinned, stderr
     starts with `unpinned: <docs>` and `pinned` is false. An open item with `waits`, or with `lane` and a `lastAnswer.at` equal to the answer's `at`, is refused unless --done."""
     ap = argparse.ArgumentParser(prog="stale_pages.py", allow_abbrev=False)
-    ap.add_argument("--close-batch", action="store_true")
+    mode = ap.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--close-batch", action="store_true")
+    mode.add_argument("--reply-batch", action="store_true")
     ap.add_argument("--item", required=True)
     ap.add_argument("--answer", required=True)
     ap.add_argument("--receipt")
@@ -1328,6 +1357,9 @@ def close_batch_mode(argv):
         print("unknown: --now is not an ISO time (%s)" % now)
         return 2
     reply = args.reply
+    if args.reply_batch and not has_text(reply):
+        print("unknown: the reply batch of %s needs a written reply (--reply <text>)" % doc_id)
+        return 2
     if answer.get("choice") == "none" and asks_back(item, answer) and not has_text(reply):
         print("unknown: the answer of %s asks something back: it needs a written reply (--reply <text>)" % doc_id)
         return 2
@@ -1342,13 +1374,15 @@ def close_batch_mode(argv):
     if sending:
         sends = sends + [{"addr": args.delivered_to.strip(), "msg": args.msg.strip(), "at": now}]
     last = {k: answer[k] for k in ("choice", "done", "note", "at", "commentOnly", "messages") if k in answer}
-    closed = {"status": "closed", "closed": now, "lastAnswer": last}
+    fields = {} if args.reply_batch else {"status": "closed", "closed": now}
+    fields["lastAnswer"] = last
     if has_text(reply):
-        closed.update(reply=reply, replied=now)
-    receipt = {"op": "set", "collection": "receipts", "doc_id": doc_id, "data": {"read": now, "filed": now}}
+        fields.update(reply=reply, replied=now)
+    fields.update(overwritten_round(item, parse_utc(answer.get("at")), has_text(reply)))
+    receipt = {"op": "set", "collection": "receipts", "doc_id": doc_id, "data": {"read": now} if args.reply_batch else {"read": now, "filed": now}}
     if sends:
         receipt["data"]["delivered"] = sends
-    update = {"op": "update", "collection": "items", "doc_id": doc_id, "data": closed}
+    update = {"op": "update", "collection": "items", "doc_id": doc_id, "data": fields}
     delete = {"op": "delete", "collection": "answers", "doc_id": doc_id}
     unpinned = [name for name in ("item", "answer", "receipt") if versions[name] is None and (name != "receipt" or "receipt" in docs)]
     for name, write in (("receipt", receipt), ("item", update), ("answer", delete)):
@@ -1358,7 +1392,7 @@ def close_batch_mode(argv):
         print("unpinned: %s" % ", ".join(unpinned), file=sys.stderr)
     payload = {"writes": [receipt, update, delete], "pinned": not unpinned}
     # A plain pick on an item with a lane was never relayed: the closer tells that lane (SKILL.md, step 1 of "Route and close").
-    if has_text(item.get("lane")) and item.get("status") != "closed" and not routed_answer(item, parse_utc(answer.get("at"))):
+    if not args.reply_batch and has_text(item.get("lane")) and item.get("status") != "closed" and not routed_answer(item, parse_utc(answer.get("at"))):
         payload["notify"] = item["lane"].strip()
         print("notify-lane %s" % payload["notify"], file=sys.stderr)
     print(json.dumps(payload, indent=1))
@@ -1496,7 +1530,7 @@ def awaiting_mode(argv):
 
 
 def main(argv):
-    if "--close-batch" in argv:
+    if "--close-batch" in argv or "--reply-batch" in argv:
         return close_batch_mode(argv)
     if "--unread" in argv:
         return unread_mode(argv)
@@ -1513,7 +1547,7 @@ def main(argv):
                  "       stale_pages.py --page <fetched.html> [--write <out.html>] [--main <page.html>]\n"
                  "       stale_pages.py --parked <dir> [--now <iso>]\n"
                  "       stale_pages.py --unread <dir>\n"
-                 "       stale_pages.py --close-batch --item <file> --answer <file> [--receipt <file>] [--reply <text>] [--now <iso>] [--done]\n"
+                 "       stale_pages.py --close-batch|--reply-batch --item <file> --answer <file> [--receipt <file>] [--reply <text>] [--now <iso>] [--done]\n"
                  "                      [--delivered-to <addr> --msg <id>] [--item-version <n>] [--answer-version <n>] [--receipt-version <n>]\n"
                  "       stale_pages.py --awaiting <dir>")
     import layout  # batch mode only
