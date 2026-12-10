@@ -663,6 +663,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `roster-row-archived-check` | Three gaps, one queued step. | [`docs/debts/roster-row-archived-check.md`](../docs/debts/roster-row-archived-check.md) |
 | `route-flag-stop-untested` | No test feeds a refusal row that carries `route_flag` through the Stop read, so that path has no test. | [`docs/debts/route-flag-stop-untested.md`](../docs/debts/route-flag-stop-untested.md) |
 | `routed-no-done-report-silent` | A page answer routed to another session closes its item at once and keeps `lane` and `lastAnswer`. | [`docs/debts/routed-no-done-report-silent.md`](../docs/debts/routed-no-done-report-silent.md) |
+| `rule-list-drops-six-ids` | `rule_audit.emitted_rule_ids` is the one list of rule ids the guard can write to `guard.log`. | [`docs/debts/rule-list-drops-six-ids.md`](../docs/debts/rule-list-drops-six-ids.md) |
 | `ruling-pr-kind-unchecked` | The merge tool takes the lane's Kind claim. | [`docs/debts/ruling-pr-kind-unchecked.md`](../docs/debts/ruling-pr-kind-unchecked.md) |
 | `scan-key-and-root-ip` | In the 2026-11-08 export of the personal accounts' pages, the scan refused two pages for shapes that held no secret. | [`docs/debts/scan-key-and-root-ip.md`](../docs/debts/scan-key-and-root-ip.md) |
 | `scan-quote-led-password-host` | Two accepted limits of PR 2372 (branch `export-scan-key-false-alarms`, head `f71e12a0463e89bdcad6124e531fcb2cb870b0c4`). | [`docs/debts/scan-quote-led-password-host.md`](../docs/debts/scan-quote-led-password-host.md) |
