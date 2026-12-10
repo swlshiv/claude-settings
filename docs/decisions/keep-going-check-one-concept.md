@@ -2,7 +2,7 @@
 
 ## The ruling
 
-The keep-going check is one concept: a Stop check that reads a session's report and acts when the report leaves queued work unstarted. Waiting-page item 1046 (what text it reads), waiting-page item 1045 (when it acts) and the build step `keep-going-stop-check` are combined and remolded as one concept (owner, Dec 10 2026, 09:15-09:44 CST, relayed to this lane; no source file holds those words).
+The keep-going check is one concept: a Stop check that reads a session's report and acts when the report leaves queued work unstarted. Waiting-page item 1046 (what text it reads), waiting-page item 1045 (when it acts) and the build step `keep-going-stop-check` are combined and remolded as one concept (owner's words in the consultant's chat on Windows, relayed by the consultant at 10:16 CST Dec 10: 09:15 CST, "feel like all of this should combine and be remolded as one concept"; 09:44 CST, "you could've started ubilding it and ask later if its enforced vs log after the fact no?"; earlier, "I have more or less granted agreeing have't I?").
 
 Kind: process
 Home: lint/report_guard.py
@@ -37,7 +37,7 @@ Home: lint/report_guard.py
 
 - The roles lane started the text reading as logging only. It writes one guard.log line per Stop with a hit, and never changes the Stop verdict.
 - Owner words, relayed by the Windows consultant on Dec 8: "leave it log only for now maybe?" (13:50 CST) and "i mean it could've started on it right the question was just enforcing or logging?" (14:51 CST).
-- Log only is not an owner ruling. Waiting-page item 1045 (when the check acts) is open. Its recommendation is c.
+- Log only is not an owner ruling. It is the consultant's pick (option e of item 1045). Waiting-page item 1045 (when the check acts) is open. Its recommendation is c.
 - Option e, log only, was added to item 1045 in its reply of Dec 9 (15:24 CST), in case it is the owner's pick. Section 5 lists the options.
 - Sources: `roadmap/data/steps/keep-going-stop-check.json` (ref roadmap); `waiting/items/keep-going-refuse-unstarted.json` (ref roadmap).
 
