@@ -66,6 +66,7 @@ DOODAD_PATH = "lint/check_doodad.py"  # a second fake check
 DOODAD_TEXT = "def check_doodad():\n    return 0\n"
 DOODAD_SUITE = "lint/test_doodad.py"
 NAMES_GIZMO = "Red-run: python3 lint/test_gizmo.py -> 2 failed on abc1234"
+NAMES_GIZMO_EXTRA = "Red-run: python3 lint/test_gizmo_extra.py -> 2 failed on abc1234"  # a longer name that holds the shorter one
 NAMES_STEM = "Red-run: python3 lint/test_check_gizmo.py -> 2 failed on abc1234"
 NAMES_DOODAD = "Red-run: python3 lint/test_doodad.py -> 2 failed on abc1234"
 NAMES_BOTH = "Red-run: python3 lint/test_gizmo.py lint/test_doodad.py -> 2 failed on abc1234"
@@ -1187,6 +1188,8 @@ class ChangedCheckCase(Fixture):
             (True, "a Red-run line that names another file fails", {GIZMO_SUITE: TEST_TEXT}, giz, GOOD, GIZMO_SUITE),
             (True, "a check change with no Red-run line fails", {GIZMO_SUITE: TEST_TEXT}, giz, None, GIZMO_SUITE),
             (True, "a Red-run line with zero failures fails", {GIZMO_SUITE: TEST_TEXT}, giz, ZERO_NAMES_GIZMO, GIZMO_SUITE),
+            (True, "a real Red-run line that names a longer suite, test_gizmo_extra, fails", {GIZMO_SUITE: TEST_TEXT}, giz,
+             NAMES_GIZMO_EXTRA, GIZMO_SUITE),
             (True, "Red-run none with a reason that names no suite fails", {GIZMO_SUITE: TEST_TEXT}, giz, NONE_PLAIN, GIZMO_SUITE),
             (True, "the file-named suite that no line names fails", {STEM_SUITE: TEST_TEXT}, giz, GOOD, STEM_SUITE),
             (True, "a modified check fails as an added one does", {GIZMO_PATH: GIZMO_TEXT, GIZMO_SUITE: TEST_TEXT},
@@ -1195,7 +1198,8 @@ class ChangedCheckCase(Fixture):
              GOOD, GIZMO_SUITE),
             (False, "a Red-run line that names the suite passes", {GIZMO_SUITE: TEST_TEXT}, giz, NAMES_GIZMO, GIZMO_SUITE),
             (False, "a Red-run line that names the file-named suite passes", {STEM_SUITE: TEST_TEXT}, giz, NAMES_STEM, STEM_SUITE),
-            (False, "Red-run none whose reason names the suite passes", {GIZMO_SUITE: TEST_TEXT}, giz, NONE_NAMES_GIZMO, GIZMO_SUITE),
+            (True, "Red-run none whose reason names the suite fails: a changed check needs a real Red-run line", {GIZMO_SUITE: TEST_TEXT},
+             giz, NONE_NAMES_GIZMO, GIZMO_SUITE),
             (False, "a suite the same commit adds, and its line names, passes", {}, {GIZMO_PATH: GIZMO_TEXT, GIZMO_SUITE: TEST_TEXT},
              NAMES_GIZMO, GIZMO_SUITE),
         )
@@ -1331,7 +1335,7 @@ class ChangedCheckCase(Fixture):
                 self.assertEqual(rc, 1, cause + ":\n" + out)
                 self.assertNamesSuite(out, sha, kwargs.get("subject", "add check_gizmo"), GIZMO_SUITE)
 
-    def test_rollout_marker_on_head_and_parent_gates_the_judgement(self):
+    def test_rollout_marker_on_head_and_parent_decides_the_judgement(self):
         """A commit is judged only when its parent's check file and HEAD's both hold the changed-check marker."""
         gizmo = {GIZMO_PATH: GIZMO_TEXT}
         with self.subTest(cause="a parent and a HEAD that both hold the marker judge the commit"):
@@ -1360,14 +1364,19 @@ class ChangedCheckCase(Fixture):
             self.assertNoFail(out, sha, "a HEAD without the marker")
 
     def test_unread_changed_check_read_fails_nothing(self):
-        """A changed-check read git cannot finish fails no commit: the read reports unknown, and no FAIL line names the commit."""
+        """A changed-check read git cannot finish leaves the exit code as the same range gives without the failure, and prints
+        exactly one OBSERVE line. The check names its suite, so the range exits 0 without the failure."""
         self.base({GIZMO_SUITE: TEST_TEXT}, check_text=CHANGED_ROLLOUT_CHECK)
-        sha = self.commit("add check_gizmo", {GIZMO_PATH: GIZMO_TEXT}, red=GOOD)
+        sha = self.commit("add check_gizmo", {GIZMO_PATH: GIZMO_TEXT}, red=NAMES_GIZMO)
+        baseline_rc, baseline_out = self.lint(script=MODULE)
+        self.assertNotIn("Traceback", baseline_out, baseline_out)
+        self.assertNoFail(baseline_out, sha, "scope: the same range judges the named check clean without the failure")
         rc, out, starts = self.run_probe("ls-tree", "fail")
         self.assertGreaterEqual(starts, 1, "the simulated failure never reached the changed-check read:\n" + out)  # scope before subject
+        self.assertEqual(rc, baseline_rc, "a read git cannot finish changed the exit code:\n" + out)
         self.assertNoFail(out, sha, "a read git cannot finish named a FAIL")
-        self.assertTrue(any("unknown" in line.lower() for line in out.splitlines()),
-                        "the unread changed-check read is not reported as unknown:\n" + out)
+        observe = [line for line in out.splitlines() if "OBSERVE" in line]
+        self.assertEqual(len(observe), 1, "one OBSERVE line for the unread changed-check read:\n" + out)
 
     def test_changed_check_gaps_takes_root_and_base_and_returns_two_lists(self):
         """The one home of the changed-check read: changed_check_gaps(root, base, head="HEAD") returns (fails, observes)."""
