@@ -1561,17 +1561,17 @@ test("a note with no option picked is an answer: choice none plus the note", asy
   const a = (await answers(page))[DECISION.id];
   assert.equal(a.choice, "none");
   assert.equal(a.note, "Green please");
+  // Ruling 6 (Dec 9, 2026 CST): a comment alone is saved as choice none with the mark commentOnly, so the page draws no "None of these." for it.
+  assert.equal(a.commentOnly, true, `a comment with no pick is not marked commentOnly on its answer record: ${JSON.stringify(a)}`);
 });
 
-test("a saved none note does not ride along when the owner picks an option", async (t) => {
-  const page = await open(t, { answers: { [DECISION.id]: { item: DECISION.id, n: 27, at: "2026-10-26T01:00:00Z", choice: "none", note: "Green" } } });
-  if (!page) return;
-  const c = card(page, DECISION);
-  // The saved note sits in the fold, closed on load (answered-sink notes, pick 2): open it to read the note.
-  await need(c.locator("button.unfold"), "the saved note has no fold control");
-  await c.locator("button.unfold").click();
-  assert.match(await c.locator(".rnote").textContent(), /Green/);
-  await c.getByRole("button", { name: "Change" }).click();
+// Re-pointed (rulings 6 and 11, Dec 9, 2026 CST): a saved None of these with a note now waits on triage, and a line has no option to pick. The
+// None note the owner writes in the card's draft is the one that must not ride along into an option pick, so the case starts from None of these.
+test("a none note typed in the card does not ride along when the owner picks an option", async (t) => {
+  const page = await open(t); if (!page) return;
+  await need(page.locator(`#b-none-${DECISION.id}`), `No. ${DECISION.n} has no None of these button`);
+  await page.locator(`#b-none-${DECISION.id}`).click();
+  await addNote(page, DECISION, "Green");
   await choose(page, DECISION, "b");
   await send(page);
   await page.waitForFunction((id) => window.__answers()[id].choice === "b", DECISION.id);
@@ -3261,33 +3261,38 @@ test("reopen: a record the writer deletes, then an added moved past the owner's 
   assert.notEqual(await sectionOf(page, it), "tier-answered", `No. ${it.n} stayed in the Answered section after its added moved past its answer`);
 });
 
-// The owner's question is a `none` answer with a note. The writer answers it with a reply newer than the answer, and leaves the item open:
-// the question is open again, so the card leaves the Answered section at load, with no answered pill and no sent chip, and it can be answered.
-test("reopen: a reply newer than the owner's question answer takes its card out of the Answered section at load, and the card can be answered", async (t) => {
+// The owner's question is a `none` answer with a note, so it waits on triage (rulings 6 and 11, Dec 9, 2026 CST; answer 11 at 23:22 CST).
+// Triage's reply, newer than the answer, returns the card to its tier at load, marked New reply, with the turn mark "Your turn" (ruling 6).
+test("reopen: a reply newer than the owner's question answer returns its card to its tier, marked New reply with Your turn, and the card can be answered", async (t) => {
   const it = mk("reopen-asked", 1, { added: at(5), reply: "Red, not grey.", replied: REPLIED_AT }), other = mk("reopen-asked-o", 2, { added: NEW_ADDED });
   const page = await open(t, { items: [it, other], answers: answerOf(it, "none", { note: "Which shade?" }), clock: LOAD_AT }); if (!page) return;
-  assert.notEqual(await sectionOf(page, it), "tier-answered", `No. ${it.n} is in the Answered section, though the writer's reply to its question is newer than the answer`);
+  const section = await sectionOf(page, it);
+  assert.ok(["tier-holds", "tier-due", "tier-calm"].includes(section), `No. ${it.n} is in ${section}, though the writer's reply to its question is newer than the answer: it should return to its tier`);
+  await need(card(page, it).locator(".newmark"), `No. ${it.n} has no New reply mark after the reply returned it`);
+  assert.match(await card(page, it).locator(".newmark").textContent(), /New reply/, `No. ${it.n}'s mark is not New reply`);
+  assert.equal(await card(page, it).locator(".turn.you").count(), 1, `No. ${it.n} has no "Your turn" mark after the reply returned it`);
   assert.notEqual(await sentChip(page, it), true, `No. ${it.n}'s chip shows as sent`);
   assert.equal(await card(page, it).locator(".ans").count(), 0, `No. ${it.n} shows an answered pill`);
   await choose(page, it, "b");
   assert.equal(await page.locator("#send").textContent(), "Send 1 answer", `No. ${it.n} cannot be answered again`);
 });
 
-// The same state on a live snapshot: the reply lands on the open page after the question was answered, and the card leaves the section.
-test("reopen: a reply that lands on the open page after a question answer takes the card out of the Answered section, with no reload", async (t) => {
+// The same state on a live snapshot: the reply lands on the open page while the question waits on triage, and the card returns to its tier with no reload.
+test("reopen: a reply that lands on the open page while the question waits on triage returns its card to its tier, with no reload", async (t) => {
   const it = mk("reopen-asked-live", 1, { added: at(5) }), other = mk("reopen-asked-live-o", 2, { added: NEW_ADDED });
   const page = await open(t, { items: [it, other], answers: answerOf(it, "none", { note: "Which shade?" }), clock: LOAD_AT }); if (!page) return;
-  assert.equal(await sectionOf(page, it), "tier-answered", `precondition: No. ${it.n} is not in the Answered section at load`);
+  assert.equal(await sectionOf(page, it), "tier-wait", `precondition: No. ${it.n} is not in Waiting on triage at load`);
   await page.evaluate((x) => window.__putItem(x), { ...it, reply: "Red, not grey.", replied: REPLIED_AT });
-  assert.notEqual(await sectionOf(page, it), "tier-answered", `No. ${it.n} stayed in the Answered section after the writer's reply landed`);
+  assert.ok(["tier-holds", "tier-due", "tier-calm"].includes(await sectionOf(page, it)), `No. ${it.n} stayed in Waiting on triage after the writer's reply landed`);
+  assert.equal(await card(page, it).locator(".turn.you").count(), 1, `No. ${it.n} has no "Your turn" mark after the reply landed`);
 });
 
-// Controls, green on the old code: each state below keeps its card in the Answered section, whatever its reply.
-// A reply older than the question answer is no reply to it.
-test("reopen: a reply older than the owner's question answer leaves the card in the Answered section", async (t) => {
+// A reply older than the question answer is no reply to it, so the question still waits on triage: rulings 6 and 11 (Dec 9, 2026 CST).
+// This case was a control on main, when a None of these with a note went to Answered; ruling 11 moved it to Waiting on triage.
+test("reopen: a reply older than the owner's question answer leaves the question in Waiting on triage, not in Answered", async (t) => {
   const it = mk("reopen-asked-old", 1, { added: at(5), reply: "Red, not grey.", replied: "2026-10-25T09:00:00Z" }), other = mk("reopen-asked-old-o", 2, { added: NEW_ADDED });
-  const page = await open(t, { items: [it, other], answers: answerOf(it, "none", { note: "Which shade?" }), clock: LOAD_AT }); if (!page) return;
-  assert.equal(await sectionOf(page, it), "tier-answered", `No. ${it.n} left the Answered section, though its reply is older than its answer`);
+  const page = await open(t, { items: [other, it], answers: answerOf(it, "none", { note: "Which shade?" }), clock: LOAD_AT }); if (!page) return;
+  assert.equal(await sectionOf(page, it), "tier-wait", `No. ${it.n} is not in Waiting on triage, though its reply is older than its answer and the question asks back (rulings 6 and 11, Dec 9)`);
 });
 
 // An item that waits on a CI run keeps its answer's place: its wait, not its reply, decides what it shows.
@@ -3399,6 +3404,136 @@ test("empty state: a page whose only item is answered shows 'Nothing on this pag
   const page = await open(t, { items: [it], answers: answerOf(it), clock: LOAD_AT }); if (!page) return;
   assert.equal(await sectionOf(page, it), "tier-answered", `precondition: No. ${it.n} is not in the Answered section`);
   assert.equal(await page.getByText("Nothing on this page waits on you").count(), 1, "the page with no waiting item shows no 'Nothing on this page waits on you' line");
+});
+
+// ---------------------------------------------------------------- triage group: Waiting on triage, the turn mark, the add box (slice 1)
+// Slice 1 of the build plan (docs/design/waiting-card-combo-notes.md, "Build plan"). Rulings 1, 6, 7, 9, 10 and 11 (Dec 9, 2026 CST; answers 9-14 at
+// 23:22 CST). Names these cases read, fixed for the builder: section#tier-wait, headed "Waiting on triage"; a line is #item-<id> with class wl, and its
+// opener is button#wl-<id> with aria-expanded; the turn mark is .turn.you or .turn.tri with its word inside, and a .bare mark keeps the shape with an
+// aria-label; the add box is textarea#add-<id>, placeholder "Add to your question", with its Send button#add-send-<id>; an answer record holds
+// messages, a list of {text, at}, whose first entry is its note and at (commentOnly marks a comment alone, see "a note with no option picked").
+const TIER_IDS = ["tier-holds", "tier-due", "tier-calm"];
+// The section an item draws in. A routed item draws as its line, line-<n>, so either id is read.
+const groupOf = (page, it) => page.evaluate((x) => { const el = document.getElementById("item-" + x.id) || document.getElementById("line-" + x.n); const s = el && el.closest("section.tier"); return s ? s.id : null; }, it);
+
+// Rulings 6 and 11 (Dec 9, 2026 CST; answer 11 at 23:22 CST): a question that asks back, with no reply newer than its answer, waits on triage. A comment
+// alone and a None of these with a note both wait. Its group draws after the tiers and before Answered, one line per question, and the left list shows
+// it in the same place. Twelve questions reach the full-size state.
+test("triage group: questions that asked back with no newer reply draw one line each in Waiting on triage, after the tiers and before Answered", async (t) => {
+  const open1 = mk("tg-open", 1, { added: NEW_ADDED });
+  const asks = Array.from({ length: 12 }, (_, i) => mk("tg-ask-" + i, i + 2, { added: at(5) }));
+  const answers = Object.assign({}, ...asks.map((it, i) => answerOf(it, "none", { note: "Which shade?", ...(i % 2 ? { commentOnly: true } : {}) })));
+  const page = await open(t, { items: [open1, ...asks], answers, clock: LOAD_AT }); if (!page) return;
+  const order = await page.evaluate(() => [...document.querySelectorAll("section.tier")].map((s) => s.id));
+  const g = order.indexOf("tier-wait");
+  assert.ok(g >= 0, `the Waiting on triage group is not a section of the page (sections: ${order.join(", ")})`);
+  assert.ok(g > Math.max(...TIER_IDS.map((id) => order.indexOf(id))), `the Waiting on triage group does not come after the tiers (sections: ${order.join(", ")})`);
+  const a = order.indexOf("tier-answered");
+  assert.ok(a < 0 || g < a, `the Waiting on triage group does not come before Answered (sections: ${order.join(", ")})`);
+  assert.equal(await page.locator("#tier-wait [id^='item-']").count(), asks.length, `Waiting on triage does not hold one line per question`);
+  for (const it of asks) assert.equal(await sectionOf(page, it), "tier-wait", `No. ${it.n} is not in Waiting on triage, though it asks back with no newer reply`);
+  const chips = await page.evaluate(() => [...document.querySelectorAll("button.nchip")].map((b) => b.id));
+  const firstAsk = Math.min(...asks.map((it) => chips.indexOf("c-" + it.id)));
+  assert.ok(chips.indexOf("c-" + open1.id) >= 0 && chips.indexOf("c-" + open1.id) < firstAsk, `the left list does not show Waiting on triage after the tiers (chips: ${chips.join(", ")})`);
+});
+
+// Ruling 6 (Dec 9, 2026 CST): a comment sent with no pick leaves its tier for Waiting on triage at once, in the same render. Its card does not say
+// "None of these.": the comment is marked commentOnly, so only a real None of these draws that words.
+test("triage group: a comment sent with no pick moves its card into Waiting on triage at once, and draws no 'None of these.'", async (t) => {
+  const it = mk("tg-comment", 1, { added: at(5) }), other = mk("tg-comment-o", 2, { added: NEW_ADDED });
+  const page = await open(t, { items: [it, other], clock: LOAD_AT }); if (!page) return;
+  await need(page.locator(`#n-${it.id}`), `No. ${it.n} has no note box`);
+  await page.fill(`#n-${it.id}`, "Can we keep the old rail?");
+  assert.equal(await page.locator("#send").isDisabled(), false, `Send is shut on a comment alone on No. ${it.n}`);
+  await send(page);
+  await page.waitForFunction((id) => !!window.__answers()[id], it.id);
+  assert.equal(await sectionOf(page, it), "tier-wait", `No. ${it.n} did not leave its tier for Waiting on triage after its comment was sent`);
+  assert.ok(!(await card(page, it).textContent()).includes("None of these."), `No. ${it.n}'s card draws "None of these." for a comment with no pick`);
+});
+
+// Ruling 9 (Dec 9, 2026 CST; answer 9 at 23:22 CST): turn words show once, then a small shape. A card in a tier is "Your turn"; a line in Waiting on
+// triage is "Triage's turn"; an Answered card has no mark. The first mark of each kind shows its word, and each later one of that kind is bare.
+test("triage group: the turn word shows once per kind, then only its shape; a line reads Triage's turn and an Answered card has no mark", async (t) => {
+  const yours = [mk("tg-you-1", 1, { added: NEW_ADDED }), mk("tg-you-2", 2, { added: NEW_ADDED })];
+  const triage = [mk("tg-tri-1", 3, { added: at(5) }), mk("tg-tri-2", 4, { added: at(5) })];
+  const sunk = mk("tg-sunk", 5, { added: at(5) });
+  const answers = { ...answerOf(triage[0], "none", { note: "Which shade?" }), ...answerOf(triage[1], "none", { note: "Which shade?" }), ...answerOf(sunk) };
+  const page = await open(t, { items: [...yours, ...triage, sunk], answers, clock: LOAD_AT }); if (!page) return;
+  const texts = (sel) => page.locator(sel).evaluateAll((els) => els.map((e) => e.innerText.trim()));
+  assert.deepEqual(await texts(".turn.you:not(.bare)"), ["Your turn"], "the first Your turn mark does not show its word once");
+  assert.deepEqual(await texts(".turn.tri:not(.bare)"), ["Triage's turn"], "the first Triage's turn mark does not show its word once");
+  assert.deepEqual((await page.locator(".turn.bare").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")))).sort(), ["Triage's turn", "Your turn"],
+    "the later marks of each kind are not bare shapes labelled with their words");
+  assert.equal(await card(page, sunk).locator(".turn").count(), 0, `No. ${sunk.n}, an Answered card, shows a turn mark`);
+});
+
+// Ruling 10 (Dec 9, 2026 CST; answer 10 at 23:22 CST): opening a waiting question shows its thread and its reply box only, never the options.
+test("triage group: opening a line shows its thread and the reply box only, with no option to pick", async (t) => {
+  const it = mk("tg-line", 1, { added: at(5) }), other = mk("tg-line-o", 2, { added: NEW_ADDED });
+  const page = await open(t, { items: [other, it], answers: answerOf(it, "none", { note: "Which shade?" }), clock: LOAD_AT }); if (!page) return;
+  await need(page.locator(`#wl-${it.id}`), `No. ${it.n} has no line in Waiting on triage to open`);
+  assert.equal(await page.locator(`#wl-${it.id}`).getAttribute("aria-expanded"), "false", `No. ${it.n}'s line starts open`);
+  await page.locator(`#wl-${it.id}`).click();
+  assert.equal(await page.locator(`#wl-${it.id}`).getAttribute("aria-expanded"), "true", `No. ${it.n}'s line did not open`);
+  await need(page.locator(`#add-${it.id}`), `No. ${it.n}'s open line has no reply box`);
+  assert.match(await card(page, it).textContent(), /Which shade\?/, `No. ${it.n}'s open line does not show its thread`);
+  assert.equal(await page.locator(`label[for="o-${it.id}-a"]`).count(), 0, `No. ${it.n}'s open line shows the options`);
+});
+
+// "Add to your question" (Dec 9, 2026 CST, build plan slice 1): the add re-reads the answer first, then saves every message the owner sent, each with its
+// own time, and the Send wake carries only the added text, so no note reaches the inbox twice.
+test("triage group: Add to your question re-reads the answer, keeps each message with its own time, and sends only the added text", async (t) => {
+  const it = mk("tg-add", 1, { added: at(5) }), other = mk("tg-add-o", 2, { added: NEW_ADDED });
+  const saved = { ...answerOf(it, "none", { note: "Which shade?", messages: [{ text: "Which shade?", at: ANSWERED_AT }] })[it.id] };
+  const page = await open(t, { items: [other, it], answers: { [it.id]: saved }, clock: LOAD_AT }); if (!page) return;
+  await need(page.locator(`#wl-${it.id}`), `No. ${it.n} has no line in Waiting on triage to open`);
+  await page.locator(`#wl-${it.id}`).click();
+  await need(page.locator(`#add-${it.id}`), `No. ${it.n}'s line has no add box`);
+  await page.fill(`#add-${it.id}`, "Blue would also do.");
+  await need(page.locator(`#add-send-${it.id}`), `No. ${it.n}'s add box has no Send`);
+  const readsBefore = await page.evaluate(() => window.__reads.length);
+  const sentBefore = (await sent(page)).length;
+  await page.click(`#add-send-${it.id}`);
+  await page.waitForFunction((id) => ((window.__answers()[id] || {}).messages || []).length === 2, it.id);
+  const reads = await page.evaluate((n) => window.__reads.slice(n), readsBefore);
+  assert.ok(reads.some(([name, id]) => name === "answers" && id === it.id), `the add did not re-read No. ${it.n}'s answer before it saved`);
+  const body = (await answers(page))[it.id];
+  assert.deepEqual(body.messages[0], { text: "Which shade?", at: ANSWERED_AT }, `the add changed the first message of No. ${it.n}`);
+  assert.equal(body.messages[1].text, "Blue would also do.", `the add did not keep the added message of No. ${it.n}`);
+  assert.ok(!Number.isNaN(Date.parse(body.messages[1].at)) && body.messages[1].at !== ANSWERED_AT, `the added message of No. ${it.n} has no time of its own`);
+  const wakes = await sent(page);
+  assert.ok(wakes.length > sentBefore, `the add of No. ${it.n} did not wake the session`);
+  const last = wakes[wakes.length - 1].text;
+  assert.ok(last.includes("Blue would also do."), `the wake for the add does not carry the added text: ${last}`);
+  assert.ok(!last.includes("Which shade?"), `the wake for the add carries the first message again: ${last}`);
+});
+
+// Ruling 6 (Dec 9, 2026 CST): a filed or routed question with no reply stays in Waiting on triage, since triage still owes the reply.
+test("triage group: a filed question with no reply stays in Waiting on triage", async (t) => {
+  const it = mk("tg-filed", 1, { added: at(5) }), other = mk("tg-filed-o", 2, { added: NEW_ADDED });
+  const page = await open(t, { items: [other, it], answers: answerOf(it, "none", { note: "Which shade?" }), receipts: { [it.id]: { read: REPLIED_AT, filed: REPLIED_AT } }, clock: LOAD_AT }); if (!page) return;
+  assert.equal(await groupOf(page, it), "tier-wait", `No. ${it.n} is not in Waiting on triage, though it is filed with no reply: triage still owes the reply`);
+});
+
+// Control, green on main: a plain pick and a question with no note stay in Answered, and no Waiting on triage group shows when nothing asks back.
+test("triage group: control: a plain pick and a question with no note stay in Answered, and no Waiting on triage group shows when nothing asks back", async (t) => {
+  const pick = mk("tg-pick", 1, { added: at(5) }), blank = mk("tg-blank", 2, { added: at(5) }), other = mk("tg-blank-o", 3, { added: NEW_ADDED });
+  const page = await open(t, { items: [other, pick, blank], answers: { ...answerOf(pick, "a", { note: "Kept it." }), ...answerOf(blank, "none", { note: "" }) }, clock: LOAD_AT }); if (!page) return;
+  assert.equal(await sectionOf(page, pick), "tier-answered", `No. ${pick.n}, a pick with a note, is not in Answered`);
+  assert.equal(await sectionOf(page, blank), "tier-answered", `No. ${blank.n}, a None of these with no note, is not in Answered`);
+  assert.equal(await page.locator("#tier-wait").count(), 0, "a Waiting on triage group shows though nothing asks back");
+});
+
+// Control, green on main: an item that waits on a CI run, an arbiter ruling, and a task marked done stay out of Waiting on triage.
+test("triage group: control: an item that waits on a run, an arbiter ruling and a task marked done stay out of Waiting on triage", async (t) => {
+  const waiting = mk("tg-waits", 1, { added: at(5), waits: { repo: "swlshiv/claude-settings", run: 123 } });
+  const ruling = mk("tg-ruling", 2, { status: "closed", arbiter: true, closed: "2026-10-30T17:40:00Z", home: "D-901", pick: "a", why: "The arbiter ruled Red.", ruled: "2026-10-30T17:40:00Z" });
+  const other = mk("tg-ctl-o", 3, { added: NEW_ADDED });
+  const page = await open(t, { items: [other, waiting, ruling, TASK], answers: { ...answerOf(waiting, "none", { note: "Which shade?" }), ...answerOf(ruling, "none", { note: "Which shade?" }), [TASK.id]: { item: TASK.id, n: TASK.n, at: ANSWERED_AT, done: true, note: "Plugged it in." } }, clock: LOAD_AT }); if (!page) return;
+  assert.equal(await sectionOf(page, waiting), "tier-answered", `No. ${waiting.n}, which waits on a run, is not in Answered`);
+  assert.equal(await sectionOf(page, ruling), "tier-ruled", `No. ${ruling.n}, an arbiter ruling, is not in Arbiter rulings`);
+  assert.equal(await sectionOf(page, TASK), "tier-answered", `No. ${TASK.n}, a task marked done, is not in Answered`);
+  assert.equal(await page.locator("#tier-wait").count(), 0, "a Waiting on triage group shows though none of these asks back");
 });
 
 // ---------------------------------------------------------------- answered sink: fold lock, rail chip, freeze gate, group title
