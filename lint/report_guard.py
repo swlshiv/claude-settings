@@ -1508,8 +1508,10 @@ def unstarted_problem(text, spawned):
 # tagged apart, and the wait words and readers above decide that, with no second list.
 KEEP_GOING_RULE = "keep-going-next-lines"
 KEEP_GOING_PHRASES = ("will start", "will begin", "will build", "will run", "will open", "will merge", "next turn",
-                      "then I start", "I begin")
-_KEEP_GOING_RE = re.compile(r"(?<![\w-])(?:%s)(?![\w-])" % "|".join(re.escape(p) for p in KEEP_GOING_PHRASES), re.I)
+                      "then I start", "I begin", "I'll start", "I'll begin", "I'm starting")
+# An apostrophe in a phrase also matches the curly one a reply may carry.
+_KEEP_GOING_RE = re.compile(r"(?<![\w-])(?:%s)(?![\w-])"
+                            % "|".join(re.escape(p).replace("'", "['’]") for p in KEEP_GOING_PHRASES), re.I)
 _NEXT_BULLET_RE = re.compile(r"^[\s>]*(?:[-*+]\s+)?")
 KEEP_GOING_PROMISE, KEEP_GOING_WAIT = "promise", "wait"
 
@@ -1539,8 +1541,10 @@ def log_keep_going(text, session):
     line. Its matched field is "promise: <first line that names no wait>" when one exists, else "wait: <first line that
     names a wait>"; the two tags let the owner count promises apart from waits. Logging only: it never changes a
     verdict. Cost: one appended guard.log line per Stop with a hit, 0 process starts, 0 new files, 0 writes on no hit.
-    Reader: lint/guard_log_report.py --between START END --rule keep-going-next-lines (or --outcomes); --rule alone is
-    refused. A log that cannot be written leaves one stderr line, and the verdict stands."""
+    Reader: lint/guard_log_report.py --between START END --rule keep-going-next-lines (the only form that filters by
+    rule). A Stop re-entered after a block (stop_hook_active) is not logged again; the first Stop of the turn logged its
+    reply. A log that cannot be written leaves one stderr line, and the verdict stands; a stderr that cannot take that
+    line (closed, broken pipe) is ignored."""
     try:
         hits = next_future_lines(text)
         if not hits:
@@ -1548,11 +1552,14 @@ def log_keep_going(text, session):
         kind, line = next((hit for hit in hits if hit[0] == KEEP_GOING_PROMISE), hits[0])
         _hooks_on_path()
         import guard_core
-        guard_core.set_log_session(session)
-        row = guard_core.log_line("Stop", "noted", KEEP_GOING_RULE, "%s: %s" % (kind, line))
+        row = guard_core.log_line("Stop", "noted", KEEP_GOING_RULE, "%s: %s" % (kind, line),
+                                  guard_core.session_log_field(session))
         guard_core.append_log_line(os.path.join(guard_core.config_dir(), "guard.log"), row)
     except Exception as exc:
-        print("keep-going log line not written: %s: %s" % (type(exc).__name__, exc), file=sys.stderr)
+        try:
+            print("keep-going log line not written: %s: %s" % (type(exc).__name__, exc), file=sys.stderr)
+        except (OSError, ValueError):
+            pass
 
 
 # decisions-reach-a-clickable-pick: "a pick with options" in the Input Needed item is either two or
