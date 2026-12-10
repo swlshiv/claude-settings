@@ -170,7 +170,8 @@ an app block) is refused for a reply of more than one non-blank line, unless the
 above apply), the reply holds a word that reports something broken (RELAY_BROKEN_RE), or it asks the owner (an Input Needed
 item or a prose line ending in `?`). A message the owner typed (origin.kind human) is never judged, and neither is any
 message that is no relay frame. The turn is the one the cannot-claim check reads: a peer's ack of this turn's send starts none.
-The check runs on an unlanded stop only; a relay turn that landed nothing after an earlier landing since the owner's last message
+The check runs on an unlanded stop only, in a transcript that holds a human message (a pure lane, whose input is peer messages
+alone, is not judged, as with the relay and answered checks); a relay turn that landed nothing after an earlier landing since the owner's last message
 is judged by the landing rules above, as before. The refusal offers the one-line form and names no act. Cost: a regex read of the
 reply, plus the turn's records already in hand and one `_turn_acks` read; no file, process, timer or log.
 
@@ -4401,11 +4402,12 @@ def _stop_hook():
         except Exception:
             pass
         pick += relay
-        try:  # the turn the cannot-claim check reads: after the last message, a peer's ack of this turn's send left out
-            pick.append(relay_reply_problem(records, last_incoming_index(records, _turn_acks(records, hook)), text))
-        except Exception as exc:
-            print("one-line relay guard: UNKNOWN, the check did not run (%s), so the reply went unchecked."
-                  % type(exc).__name__, file=sys.stderr)
+        if last_human_idx is not None:  # as the relay and answered checks above: a transcript with no human message is a pure lane's
+            try:  # the turn the cannot-claim check reads: after the last message, a peer's ack of this turn's send left out
+                pick.append(relay_reply_problem(records, last_incoming_index(records, _turn_acks(records, hook)), text))
+            except Exception as exc:
+                print("one-line relay guard: UNKNOWN, the check did not run (%s), so the reply went unchecked."
+                      % type(exc).__name__, file=sys.stderr)
         pick.append(hand_off)
         pick.append(cannot)
         pick.append(search_claim)
