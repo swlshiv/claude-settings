@@ -9,7 +9,7 @@ Home: lint/report_guard.py
 
 ## 1. Rule served and incidents
 
-- The keep-going rule, `parallelism-keep-going` (CLAUDE.md): a session does not end its turn with queued work it could start. `lint/rule_mechanisms.json` lists it `unmechanized`, with the reason that the owner deferred a Stop check until the gap repeated (step c59, Oct 26).
+- The keep-going rule, `parallelism-keep-going` (CLAUDE.md): a session does not end its turn with queued work it could start. `lint/rule_mechanisms.json` lists it `unmechanized`, with the reason that the owner deferred a Stop check until the gap repeated (step c59, the keep-going rule's first build step, Oct 26).
 - Incident, Dec 1 09:11 CST: the report's Next and Unstarted lines promised queued work. The turn ended with no agent or job, and nothing ran for two days.
 - Incident, Dec 3 to Dec 5: the Sim Manager session left PR C, an owner-asked build, unstarted for 32 hours behind its own builds (owner, 02:02 CST Dec 5). The repeat of the gap is what the deferral waited for.
 - Owner, 12:23 CST Dec 3: "the rule exists but its bad that its not mechanized".
@@ -19,7 +19,7 @@ Home: lint/report_guard.py
 
 - Waiting-page item 1046 closed on option b, saved 20:05 CST Dec 7: "Also read Next lines that use future verbs." The options were a (read only the Unstarted line), b, and c (a model reads the report at Stop).
 - The item names b's cost: "False alarms on almost every report."
-- The existing Unstarted check already reads the Unstarted line (`lint/report_guard.py` on main). The new check adds a word list over the Next item. A Next line that names an allowed wait is exempt.
+- The existing Unstarted check (`unstarted_problem` in `lint/report_guard.py` on main) reads the Unstarted line, but only on a turn where a builder spawned. The new check adds a word list over the Next item. The draft exempts a Next line that names an allowed wait; that exemption is not ruled (below).
 - The word list is built on the draft branch only, not on main (section 7).
 - Open, not ruled: which future verbs count, and whether a Next line that names its wait is exempt. The owner said he decides later (Dec 8, 17:50 CST).
 - Sources: `roadmap/rulings/own-1046-b-also-next-lines.json` (ref roadmap); `waiting/items/keep-going-text-read.json` and `waiting/answers/keep-going-text-read.json` (ref roadmap).
@@ -27,11 +27,11 @@ Home: lint/report_guard.py
 ## 3. Why not a model judge
 
 - The reply judge, `hooks/reply_judge.py` (decision `reply-judge-samples-never-refuses`), makes one Haiku call per reply. It logs and never refuses (owner ruling 2026-10-13 11:33 CDT).
-- Its newer-rules prompt, `INSTRUCTIONS_NEW`, says: "Never flag a finding or a wait that an Unstarted or Next line lists, since that line is its home." A Next line that promises future work is such a line, so the judge cannot flag this gap.
-- A model check that refuses would hold each Stop. Item 1046 measured 4,450 Haiku judge calls at Stop, Dec 5 15:44 to Dec 6 20:50 CST: median 3.4 s, p90 10.8 s, max 57.3 s. The dollar cost per call is unmeasured.
+- Its newer-rules prompt, `INSTRUCTIONS_NEW`, says: "Never flag a finding or a wait that an Unstarted or Next line lists, since that line is its home." A Next line that promises future work is such a line, so the judge is told never to flag this gap (`hooks/reply_judge.py:235`).
+- A model check that refuses would hold each Stop. Item 1046 reports 4,450 Haiku judge calls at Stop, Dec 5 15:44 to Dec 6 20:50 CST: median 3.4 s, p90 10.8 s, max 57.3 s. The dollar cost per call is unmeasured.
 - The reply judge timed out 16 times in 6 hours on Dec 3, on the owner's Windows PC. The count is not kept in the repo.
 - The word list is code: one pattern pass over the reply the report guard already holds. It makes no model call.
-- Word lists fail both ways (item 1046 note). "Starts after the load brake clears and then lands" is refused wrongly, since "lands" reads as a wait on a merge. "Is ready and will start next turn" passes.
+- Word lists fail both ways (item 1046 note). Item 1046's examples for the existing Unstarted parser: "starts after the load brake clears and then lands" is refused wrongly, since "lands" reads as a wait on a merge; "is ready and will start next turn" passes. The draft's phrase list ("will start", "next turn") would log the second one. The check logs only, so nothing is refused today.
 
 ## 4. Now: log only
 
@@ -43,9 +43,9 @@ Home: lint/report_guard.py
 
 ## 5. Later: the options of waiting-page item 1045
 
-The owner picks once the log has counts. The count that would inform it is how often the rule's lines appear: the `keep-going-next-lines` noted count in the plain summary.
+The owner picks later (his words, Dec 8: he decides later). The log's counts would inform it; the count that would inform it is how often the rule's lines appear: the `keep-going-next-lines` noted count in the plain summary.
 
-- a. Refuse only when nothing of the session runs. Gain: fewer refusals during a batch. Lose: the idle coordinator can pass at every Stop while builds run.
+- a. Refuse only when nothing of the session runs. Gain: fewer refusals during a batch. Lose: the idle coordinator may pass at every Stop while builds run.
 - b. Refuse any Unstarted item with no allowed reason, running work or not. Gain: catches the idle coordinator at its first Stop; simpler and cheaper. Lose: more refusals in the middle of a batch.
 - c. Refuse only a repeat: the same item with no allowed reason at two Stops in a row. Gain: no false alarm for an item that is simply next in line; the idle session is caught at its second Stop. Lose: one idle turn passes first, and a session that rewords the item slips through. Recommended.
 - d. Remind, never refuse: one line in the session's next prompt. Gain: no refusal and no stuck session; the cheapest. Lose: the session can ignore the line, and the rule stays unmechanized.
@@ -69,14 +69,14 @@ The owner picks once the log has counts. The count that would inform it is how o
 - Flaw (b): the tests replay no real incident. They use made-up Next lines, such as "will start the merge pass next turn". Neither Dec 1 nor Dec 3 to Dec 5 is replayed.
 - Flaw (c): the reader line is wrong (section 6).
 - Flaw (d): the draft fixes two points the owner has not decided: the verb list (`KEEP_GOING_PHRASES`) and the wait exemption. Both are provisional.
-- Flaw (e): the test file changes the shared helper `verdict()`. It now returns only the decision; the new `run_stop()` returns the decision and stderr. Every existing test that calls `verdict()` runs through the change.
+- Flaw (e): the test file changes the helper `verdict()` of the `UnstartedItemsTests` class: it gains a `config` argument and now calls the new `run_stop()`, which also returns stderr. It still returns the same decision value. Every existing test in that class runs through the change.
 - Behaviour, not a defect: the log call runs after the `stop_hook_active` return. A Stop that re-enters after a block writes no line.
 
 ## 8. The lane that holds the step
 
 - The step note and the open-work ledger row (commit `fa06ae28cc`) name the lane: "Roles lane (moved from the busy lane worker by the Sim Manager, 10:11 CST Dec 5)".
 - The Roles lane acted on the step after that move. Its Dec 6 18:30 CST mail, forwarded by the Windows Sim Manager, opened waiting-page items 1045 to 1047. It started the logging build on Dec 8 (section 4).
-- So the sources do not show that the Roles lane never held the step. The lane line stays as the sources give it.
+- The sources show the Roles lane held and acted on the step, so the lane line stands as sourced. The brief that started this lane said otherwise; no source backs that.
 - This lane wrote this record on Dec 10. A build lane takes the draft later. Changing the step's lane line belongs to the roadmap's owner session; this record does not edit the roadmap branch.
 
 ## Sources
