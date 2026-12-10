@@ -745,6 +745,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `builtin-hook-survey` | Plan: which model-call hooks can move to the built-in prompt hook | [`docs/plans/builtin-hook-survey.md`](../docs/plans/builtin-hook-survey.md) |
 | `child-guard-promotion` | Plan: child guards go up or out | [`docs/plans/child-guard-promotion.md`](../docs/plans/child-guard-promotion.md) |
 | `claude-md-scope-audit` | Plan: Global CLAUDE.md scope audit | [`docs/plans/claude-md-scope-audit.md`](../docs/plans/claude-md-scope-audit.md) |
+| `coordinator-role` | Coordinator role: plan (approved 19:36 CST Dec 7, ruling own-1066-a-approve-coordinator-plan) | [`docs/plans/coordinator-role.md`](../docs/plans/coordinator-role.md) |
 | `debate-model-tiers` | Plan: which refuters run Opus | [`docs/plans/debate-model-tiers.md`](../docs/plans/debate-model-tiers.md) |
 | `grant-reaches-lanes` | Plan: an owner grant typed in one session reaches the session it names | [`docs/plans/grant-reaches-lanes.md`](../docs/plans/grant-reaches-lanes.md) |
 | `hook-cap-test-1202` | Hook text over 10,000 characters: one local run on CLI 2.1.334, this sign-in only | [`docs/plans/hook-cap-test-1202.md`](../docs/plans/hook-cap-test-1202.md) |
