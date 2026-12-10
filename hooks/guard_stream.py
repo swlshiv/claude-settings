@@ -671,35 +671,22 @@ CHECK_TAIL_REASON = (
     "(decision background-check-through-verdict). "
     "Remedy: run the check through verdict, as `verdict <cmd>` with nothing after it. It keeps the "
     "full log and prints the verdict itself. "
-    "Start a lane lint in the background. Give it a time limit above its bound, "
-    "LINT_SECONDS plus PUSHED_HEAD_WAIT_MINUTES times 60, times 1000 ms (rule check-timeout gives the figure). "
-    "A shorter limit ends it before the verdict."
+    "Start a lane lint in the background with no time limit: the merge tool sets none, and any limit "
+    "you give ends it before the verdict (rule check-timeout)."
 )
 
 
-# A BACKGROUND LANE LINT'S TIME LIMIT (rule check-timeout). `merge --lane-lint` waits for its pushed head. Then it
-# runs one ci-job under the merge tool's lint bound. A call whose `timeout` is shorter ends before the verdict.
-# The bound is read from the merge tool, never copied. The tool caps a foreground limit below the bound,
-# so a foreground lane lint that sets a limit is refused at any limit. A call that sets no `timeout` is not
-# judged: no limit means no bound to compare. An unloadable merge tool gives an unknown bound: nothing is refused.
+# A LANE LINT'S TIME LIMIT (rule check-timeout). `merge --lane-lint` waits for its pushed head and then runs ci-job, and the
+# merge tool sets no time limit of its own (decision hang-stop: bin/verdict ends a step only when it goes silent). A call
+# whose `timeout` is set ends the run at that limit, before the verdict, at any value, so a lane lint that sets one is refused,
+# in the foreground and in the background. A call that sets no `timeout` is not judged. The rule reads no bound and loads no
+# merge tool.
 
 
-def check_timeout_bound_ms():
-    """The least limit in ms a lane lint can finish under, or None."""
-    import guard_merge  # Lazy: only a lane lint pays to load the merge tool.
-    tool = guard_merge.merge_module()
-    if tool is None:
-        return None
-    try:
-        return (tool.LINT_SECONDS + tool.PUSHED_HEAD_WAIT_MINUTES * 60) * 1000
-    except (AttributeError, TypeError):
-        return None
-
-
-def check_timeout_hit(stripped: str, background: bool, timeout_ms=None) -> str:
-    """The matched text when a call runs `merge --lane-lint` with too little time, else ''.
-    A call that sets no limit is not judged. A foreground call that sets one has too little at any limit.
-    A background call has too little under the bound. `timeout_ms` is the `timeout` of the call, None when unset."""
+def check_timeout_hit(stripped: str, timeout_ms=None) -> str:
+    """The matched text when a call runs `merge --lane-lint` with a time limit set, else ''.
+    A call that sets no limit is not judged; one that sets any limit is refused, in the foreground or the background.
+    `timeout_ms` is the `timeout` of the call, None when unset."""
     hit = ""
     for segment in split_segments(stripped):
         word = check_stage(segment, False)  # False: ci-job is no lane lint
@@ -709,40 +696,16 @@ def check_timeout_hit(stripped: str, background: bool, timeout_ms=None) -> str:
             break
     if not hit or isinstance(timeout_ms, bool) or not isinstance(timeout_ms, (int, float)):
         return ""
-    bound = check_timeout_bound_ms()
-    if bound is None:
-        return ""
-    if not background:
-        return hit
-    return hit if timeout_ms < bound else ""
+    return hit
 
 
-CHECK_TIMEOUT_TEMPLATE = (
-    "a lane lint with a time limit shorter than its own bound ends before it prints a verdict "
-    "(decision background-check-through-verdict). "
-    "A run in the foreground is capped below that bound. "
-    "Remedy: start it in the background, as `verdict <cmd>`, with a time limit of %s. "
-    "That is LINT_SECONDS plus PUSHED_HEAD_WAIT_MINUTES times 60, times 1000. "
+CHECK_TIMEOUT_REASON = (
+    "a lane lint that sets a time limit ends at that limit, before it prints a verdict: the merge tool sets none, "
+    "and bin/verdict stops a step only when it goes silent "
+    "(decision hang-stop, decision background-check-through-verdict). "
+    "Remedy: start it in the background, as `verdict <cmd>`, with no time limit. "
     "Read the verdict when the run ends."
 )
-
-
-def check_timeout_limit_text() -> str:
-    """The limit the refusal names, read from the merge tool when it loads."""
-    bound = check_timeout_bound_ms()
-    return "at least %d ms" % bound if bound is not None else "above the bound"
-
-
-def _check_timeout_reason() -> str:
-    """The text of CHECK_TIMEOUT_REASON, with the bound read from the merge tool."""
-    return CHECK_TIMEOUT_TEMPLATE % check_timeout_limit_text()
-
-
-def __getattr__(name):
-    """CHECK_TIMEOUT_REASON, built on first read: it holds the bound, and reading the bound loads the merge tool."""
-    if name == "CHECK_TIMEOUT_REASON":
-        return _check_timeout_reason()
-    raise AttributeError(name)
 
 
 # AN AGENT'S FULL LOCAL CHECK (rule agent-full-lint, decision lanes-run-no-full-ci-job). Three spellings run every ready check, or a whole CI job, in
@@ -1761,20 +1724,36 @@ def _fg_package_hit(word: str, positional) -> str:
     return ""
 
 
-def _fg_word_hit(tokens, at: int) -> str:
-    """The matched text when the command at `tokens[at]` can run long, else ''."""
+# `cpu` mode: the heavy-command read of the CPU brake (hooks/guard_load_brake.py cpu_shell_hit). It uses the same lists, but the
+# verdict wrapper's inner command is judged by its own word (`verdict sweep.py` is a recovery call, `verdict pytest` is heavy), and
+# these recovery commands are never heavy: the merge tool, git, and `ci-job --lint` or `ci-job --plan` (the lint waits for the CPU inside
+# itself and the plan runs nothing). A `ci-job <job>` run of a job's suites is heavy (owner, 22:05 CST Dec 6 2026, "every heavy command").
+FG_CPU_RECOVERY_WORDS = frozenset(("git",))
+FG_CPU_CI_JOB_EXEMPT = ("--lint", "--plan")
+
+
+def _fg_word_hit(tokens, at: int, cpu: bool = False) -> str:
+    """The matched text when the command at `tokens[at]` can run long, else ''. `cpu`: see FG_CPU_RECOVERY_WORDS."""
     word, args = program_name(tokens[at]), tokens[at + 1:]
+    if cpu and word not in CHECK_COMMANDS:
+        # An interpreter that runs the ci-job script (`python3 bin/ci-job x`, `bash bin/ci-job x`) is a ci-job run. _script_run
+        # reads the python spellings; a shell or other fg interpreter runs its first non-flag operand.
+        script = _script_run(tokens, at) or (_script_operand(tokens, at) if word in FG_INTERPRETERS else "")
+        if script.replace("\\", "/").endswith(CHECK_SCRIPT_TAIL):
+            word = CHECK_COMMANDS[0]
     positional = _fg_positional(args)
     if _fg_info_read(word, args) or _fg_lookup(tokens, at):
         return ""
-    if any(basename(token) in VERDICT_WORDS for token in tokens[:at]):
+    if cpu and (word in FG_CPU_RECOVERY_WORDS or (word == "ci-job" and any(a in FG_CPU_CI_JOB_EXEMPT for a in args))):
+        return ""
+    if not cpu and any(basename(token) in VERDICT_WORDS for token in tokens[:at]):
         return "verdict " + word
     if word in FG_PROGRAMS:
         return word
     if word in FG_VERBS:
         return _fg_verb_hit(word, args)
     if _roster_word(tokens, at, interpreter_only=True):
-        return "merge"
+        return "" if cpu else "merge"
     if word in FG_PACKAGE_MANAGERS:
         return _fg_package_hit(word, _fg_package_positional(word, args))
     if word == "npx" and positional[:1] and (positional[0] in FG_PROGRAMS or positional[0] == "tsc"):
@@ -1795,7 +1774,7 @@ def _fg_word_hit(tokens, at: int) -> str:
     return ""
 
 
-def _fg_tokens_hit(tokens, depth: int) -> str:
+def _fg_tokens_hit(tokens, depth: int, cpu: bool = False) -> str:
     """The matched text when the one segment `tokens` runs a command that can run long, else ''. A shell's
     `-c` text, `cmd /c` and `pwsh -Command` are read as segments of their own."""
     tokens = _fg_clean(tokens)
@@ -1803,11 +1782,11 @@ def _fg_tokens_hit(tokens, depth: int) -> str:
         at = _fg_skip_ionice(tokens, _skip_uv_run(tokens, start))
         if at >= len(tokens):   # a redirect-only segment (`> out.txt`) leaves no command word, like check_stage reads it
             continue
-        hit = _fg_word_hit(tokens, at)
+        hit = _fg_word_hit(tokens, at, cpu)
         if hit:
             return hit
     script = _inner_scripts(tokens, resolve_command(tokens)) if depth < 3 and resolve_command(tokens) is not None else ""
-    return next((hit for seg in split_segments(script) if (hit := fg_long_segment(seg, depth + 1))), "") if script else ""
+    return next((hit for seg in split_segments(script) if (hit := fg_long_segment(seg, depth + 1, cpu=cpu))), "") if script else ""
 
 
 # The short merge tool options, named from MERGE_OPTIONS (hooks/merge_options.py, the one home of the tool's option
@@ -1860,14 +1839,35 @@ def _fg_merge_inner_hit(segment: str, depth: int) -> str:
                  if (hit := fg_long_segment(part, depth + 1))), "")
 
 
-def fg_long_segment(segment: str, depth: int = 0, merge_exempt: bool = True) -> str:
+def fg_long_segment(segment: str, depth: int = 0, merge_exempt: bool = True, cpu: bool = False) -> str:
     """The matched text when one segment can run long, else ''. A short merge tool call is exempt, but a long
     command inside it is not; the other segments of the same call are still judged. merge_exempt=False judges a
-    command that already runs in the background, where a merge run is as long as its checks take."""
+    command that already runs in the background, where a merge run is as long as its checks take. `cpu`: the CPU brake's
+    heavy read (FG_CPU_RECOVERY_WORDS); a merge tool call is then never heavy, short or long."""
+    if cpu and guard_merge_runs(segment):
+        return ""
     if merge_exempt and _fg_merge_exempt(segment):
         return _fg_merge_inner_hit(segment, depth)
     tokens = segment_tokens(segment)
-    return _fg_tokens_hit(tokens, depth) if tokens else ""
+    return _fg_tokens_hit(tokens, depth, cpu) if tokens else ""
+
+
+def guard_merge_runs(segment: str) -> bool:
+    """True when the segment runs the merge tool (guard_merge's one reader), whatever its options."""
+    import guard_merge  # Lazy, as _fg_merge_exempt: only a call that can run long pays to load the merge tool reader.
+    return guard_merge.merge_tool_args(segment) is not None
+
+
+def cpu_heavy_hit(segments) -> str:
+    """The matched text when a shell call runs a heavy command, one the CPU brake holds while the CPU is Busy, else ''.
+    The foreground long list (fg_long_hit) read in `cpu` mode: the same programs, installers and test files, with no timeout
+    clause, and with recovery commands (merge, git, `ci-job --lint` and `--plan`, and the verdict wrapper's sweep) never heavy."""
+    return next(iter(cpu_heavy_hits(segments)), "")
+
+
+def cpu_heavy_hits(segments) -> list:
+    """The matched text of each segment that runs a heavy command (cpu_heavy_hit's read), in order; [] when none."""
+    return [hit for hit in (fg_long_segment(segment, cpu=True) for segment in segments) if hit]
 
 
 def fg_long_hit(segments, timeout_ms=None) -> str:

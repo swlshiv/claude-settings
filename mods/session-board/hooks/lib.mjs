@@ -405,19 +405,46 @@ export function questionRefusal(agents, tasks, started = 0) {
   return `Question box refused: ${why.join(', and ')}. A box stops the session until the owner answers. Ask in your reply instead, and send the question to the waiting page's writer in the same turn. Then keep working on what does not depend on the answer (rule questions-go-to-owner).`
 }
 
-// The usage brake (rule usage-brake). Only the subscription windows count: an account with no windows, or the gateway's
-// spend_limit alone, never brakes. The level is the higher of five_hour and seven_day, or null with no reading.
+// The usage brake (rule usage-brake). The level is the all-models seven_day window of the session's own measure event, or
+// null with no reading. five_hour, a per-model window and the gateway's spend_limit set none, so an account with no
+// seven_day window never brakes.
 export const BRAKE_RULE = 'usage-brake'
-export const BRAKE_CAUTION = 90
-export const BRAKE_WIND_DOWN = 93
-export const BRAKE_STOP = 97
-const BRAKE_WINDOWS = new Set(['five_hour', 'seven_day'])
-// An Agent or Task spawn that lands open work still passes at 90%: these types, or a brief that opens with one of these lines.
+const BRAKE_WINDOW = 'seven_day'
+// An Agent or Task spawn that lands open work still passes at the spawn row: these types, or a brief that opens with one of these lines.
 const BRAKE_SPAWN_TYPES = new Set(['reviewer', 'refuter', 'Explore'])
 const BRAKE_BRIEF = /^(?:Round [23] of 3|Fix check)(?![\w])/
 // The four git lines the hard stop leaves open to the main session: push, status, add, commit.
 const BRAKE_GIT = /^\s*git(?:\s+-C\s+\S+)?\s+(?:push|status|add|commit)(?:\s|$)/
 const BRAKE_WRITES = new Set(['Write', 'Edit', 'MultiEdit'])
+
+const isNewWorkSpawn = (tool, input) => SPAWN_TOOLS.has(tool) && !(
+  input && typeof input === 'object' && (BRAKE_SPAWN_TYPES.has(input.subagent_type) || BRAKE_BRIEF.test(openingLine(input.prompt))))
+
+// The brake's one table. A threshold is a row, and each row adds to the rows under it: refuses(call) is true for a call
+// that row stops. A call is refused at a level when any row at or under the level stops it, and the refusal text comes from
+// the highest such row. windDown marks the row where the session gets one /safe-stop prompt per crossing.
+// call: { tool, input, sessionId, agentId }
+export const BRAKE_LEVELS = [
+  { at: 88, text: 'Start no Workflow.', refuses: c => c.tool === 'Workflow' },
+  { at: 90, text: 'Start no new session.', refuses: c => startsSession(c.tool) },
+  {
+    at: 92, windDown: true,
+    text: 'Start no new-work Agent or Task spawn: only a reviewer, a refuter, Explore, or a brief that opens with Round 2 of 3, Round 3 of 3 or Fix check may start. Land the work that is open.',
+    refuses: c => isNewWorkSpawn(c.tool, c.input),
+  },
+  {
+    at: 95,
+    text: "Hard stop: every call is refused, an agent's too, except in the main session one git push, status, add or commit line and the write of your own handoff. Commit and push your work, write the handoff, and stop.",
+    refuses: c => {
+      const git = c.tool === 'Bash' && c.input && typeof c.input.command === 'string' && BRAKE_GIT.test(c.input.command) && !chainsCommands(c.input.command)
+      return !!c.agentId || !(git || isHandoffWrite(c.tool, c.input, c.sessionId))
+    },
+  },
+]
+// Under the lowest row nothing is refused, so a call is not examined at all.
+export const BRAKE_LOWEST = Math.min(...BRAKE_LEVELS.map(r => r.at))
+// The row that sends the wind-down prompt.
+export const BRAKE_WIND_DOWN = BRAKE_LEVELS.find(r => r.windDown).at
 
 // Whether the shell runs this line as more than one command. One pass over quotes and comments: outside quotes a
 // ; | & ` $( or line break chains, and so does a redirect to a file (< or >), except a fd duplicate (>&2, 2>&1). Single
@@ -451,7 +478,7 @@ export function chainsCommands(line) {
 export function brakeLevel(rateLimits) {
   let level = null
   for (const w of Array.isArray(rateLimits) ? rateLimits : []) {
-    if (w && typeof w === 'object' && BRAKE_WINDOWS.has(w.kind) && typeof w.percentUsed === 'number' && Number.isFinite(w.percentUsed)) level = Math.max(level ?? 0, w.percentUsed)
+    if (w && typeof w === 'object' && w.kind === BRAKE_WINDOW && typeof w.percentUsed === 'number' && Number.isFinite(w.percentUsed)) level = Math.max(level ?? 0, w.percentUsed)
   }
   return level
 }
@@ -466,21 +493,15 @@ function isHandoffWrite(tool, input, sessionId) {
   return !path.split('/').includes('..') && path.endsWith('/handoffs/' + sessionId + '.md')
 }
 
-// { reason, matched } when the brake refuses this call at this level, else null. At the hard stop an agent's call
-// (agentId set) is always refused; the main session keeps one git line and its handoff write.
+// { reason, matched } when the brake refuses this call at this level, else null. The reason comes from the highest row that
+// stops the call, so it never names a number the table does not hold.
 export function brakeRefusal(level, tool, input, sessionId, agentId) {
-  if (typeof level !== 'number' || level < BRAKE_CAUTION) return null
+  if (typeof level !== 'number' || level < BRAKE_LOWEST) return null
+  const call = { tool, input, sessionId, agentId }
+  const row = BRAKE_LEVELS.filter(r => level >= r.at).reverse().find(r => r.refuses(call))
+  if (!row) return null
   const pct = Number(level.toFixed(1))
-  const matched = `${pct}% ${clean(tool, 40)}`
-  if (level >= BRAKE_STOP) {
-    const git = tool === 'Bash' && input && typeof input.command === 'string' && BRAKE_GIT.test(input.command) && !chainsCommands(input.command)
-    if (!agentId && (git || isHandoffWrite(tool, input, sessionId))) return null
-    return { matched, reason: `Usage brake (rule ${BRAKE_RULE}): usage is at ${pct}%, over the ${BRAKE_STOP}% hard stop. ${agentId ? 'Every agent call is refused.' : 'Every call is refused except one git push, status, add or commit line and the write of your own handoff.'} Commit and push your work, write the handoff, and stop.` }
-  }
-  const refused = tool === 'Workflow' || startsSession(tool) || (SPAWN_TOOLS.has(tool) && !(
-    input && typeof input === 'object' && (BRAKE_SPAWN_TYPES.has(input.subagent_type) || BRAKE_BRIEF.test(openingLine(input.prompt)))))
-  if (!refused) return null
-  return { matched, reason: `Usage brake (rule ${BRAKE_RULE}): usage is at ${pct}%, over the ${BRAKE_CAUTION}% line. Start no new work: no Workflow, no new session, and no Agent or Task spawn except a reviewer, a refuter, Explore, or a brief that opens with Round 2 of 3, Round 3 of 3 or Fix check. Land the work that is open.` }
+  return { matched: `${pct}% ${clean(tool, 40)}`, reason: `Usage brake (rule ${BRAKE_RULE}): usage is at ${pct}%, over the ${row.at}% line. ${row.text}` }
 }
 
 // Python for the hooks folder: the one handed in, else the config folder's own (CLAUDE_CONFIG_DIR, else ~/.claude).

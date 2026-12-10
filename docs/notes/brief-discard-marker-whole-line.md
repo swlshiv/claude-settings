@@ -1,0 +1,1 @@
+- brief-discard-marker-whole-line: a `Must deny:` or `Add a case:` marker exempts every later span on its line, an order too (hooks/guard_brief.py `brief_destructive_hit`). Decision: brief-destructive-git. Seen: 2026-12-08 x1

@@ -1,0 +1,1 @@
+- ready-wait-head-race: the draft step reads the PR head, waits for the CPU with no cap, then marks the PR ready without passing that head (`merge/merge.py` `draft_step`), so a push during the wait can mark an unchecked head ready. A merge still needs a live-head proof. Seen: 2026-12-07 x1
