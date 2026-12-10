@@ -1,0 +1,47 @@
+{
+  "added": "2026-12-10T11:23:34-06:00",
+  "context": "Goal: a pull request stuck in review gets unstuck.\nProblem (rule): you allowed one pull request's rounds to be reset like a new one, and the record cannot tell whether that holds for every grant.\nBased on (ruling): your 09:25 CST Dec 10 words, \"i'll just allow you to reset the rounds it needed like a fresh PR\".\nBased on (notes): your 18:32 CST Dec 6 words called closing and reopening a pull request for fresh rounds a workaround.\nDeparts from: main \u2014 a grant allows a fourth round \u2014 option a makes every grant start the count over, option b starts it over for that one pull request only.\nWaiting on: one part of the round work; the Windows lane acts next.",
+  "home": "step agent-model-cap-granted-round-4-row",
+  "kind": "decision",
+  "n": 1092,
+  "options": [
+    {
+      "gain": "No more closing and reopening to get fresh rounds.",
+      "how": "A grant gives the same rounds a new pull request would get.",
+      "id": "every-grant-resets",
+      "key": "a",
+      "label": "Every grant starts the count over",
+      "lose": "One grant buys more review time than a single round."
+    },
+    {
+      "gain": "Rounds stay tight.",
+      "how": "The reset is recorded as a one-off.",
+      "id": "that-one-only",
+      "key": "b",
+      "label": "Only that one pull request",
+      "lose": "The next stuck pull request needs a new ask."
+    }
+  ],
+  "owner": "ac076a47-3c5d-4d70-90a5-af23e78b68c9",
+  "rank": 12,
+  "rankWhy": "One part of the round work waits on it.",
+  "recommended": "a",
+  "ref": "step agent-model-cap-granted-round-4-row (extra review rounds you grant)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Grant restarts rounds?",
+  "shown": [
+    {
+      "id": "every-grant-resets",
+      "key": "a",
+      "label": "Every grant starts the count over"
+    },
+    {
+      "id": "that-one-only",
+      "key": "b",
+      "label": "Only that one pull request"
+    }
+  ],
+  "status": "open",
+  "title": "When you grant more review rounds, does the count start over?",
+  "why": "It does what you did once by hand, without the close and reopen you called a workaround."
+}
