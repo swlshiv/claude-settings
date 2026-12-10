@@ -62,7 +62,8 @@ owner about a branch delete after the archive push that guard_branch_worktree's 
   `auto-mode-owner-acts`).
 - One "Merge Review Record:" entry quotes `merge <pr> --review-record` in both flag orders, names the
   `merge` and `~/.claude/bin/merge` tools, and names each record flag read from merge/merge.py's argparse.
-  Its Covers text names the session tagged cs-build:lane and says it prints and posts nothing. Its Never
+  Its Covers text names the session whose checkout is on one of its step's lane branches (ruling
+  own-1052-a-rekey-allow-120-121, not a cs-build tag) and says it prints and posts nothing. Its Never
   covers names each form in MERGE_REVIEW_REFUSED (decision `auto-mode-owner-acts`). A copy with its Never
   covers clause removed goes red on the same cases.
 - No "Merge Batch Label:" entry: it named `merge --batch-label <pr>`, a flag the tool lacks.
@@ -210,11 +211,17 @@ MERGE_REVIEW_ONLY_READS = (("prints", r"\bprints\b"), ("posts nothing", "posts n
 # The flags the Covers text of the "Merge Review Record:" entry must never name, and its Never covers sentence must (decision `auto-mode-owner-acts`).
 MERGE_REVIEW_NEVER_FLAGS = ("--confirm", "--ready", "--base-red-ok", "--lint-unknown-ok", "--undo-check-unknown-ok")
 # Each act the "Merge Review Record:" Never covers sentence must name: the refused flags, the other merge forms,
-# and a session not tagged cs-build:lane (decision `auto-mode-owner-acts`).
+# and a session whose checkout is not on a lane branch (decision `auto-mode-owner-acts`, ruling own-1052-a-rekey-allow-120-121).
 MERGE_REVIEW_REFUSED = tuple((flag, "`%s`" % flag) for flag in MERGE_REVIEW_NEVER_FLAGS) + (
     ("gh pr merge", r"`gh pr merge`"), ("any push", r"\bany push\b"), ("force push", r"force[- ]push"),
     ("any other merge form", "any other merge form"),
-    ("a session not tagged cs-build:lane", r"not tagged `cs-build:lane`"))
+    ("a session whose checkout is not on a lane branch", r"checkout\b[^.]*\bnot\b[^.]*\blane branch"))
+# The Covers text of the "Merge Review Record:" and "Lane Own Merge:" entries names the lane by its checkout's branch: the
+# words of ruling own-1052-a-rekey-allow-120-121, with the read that shows the branch. Neither entry names a cs-build or cs-step tag.
+LANE_CHECKOUT_PHRASE = r"(?i)checkout is on one of its step's lane branches"
+LANE_BRANCH_READ = "`git branch --show-current`"
+CS_BUILD_TAG = r"cs-build:[\w-]+"
+CS_STEP_TAG = r"cs-step:"
 BATCH_LABEL = "Merge Batch Label:"
 # The "Merge Tool Read Checks:" entry. READ_CHECKS_DROPPED holds the refusal words the entry must not carry, so a
 # classifier reading it sees no refusal name. The other constants are what the entry still names.
@@ -913,11 +920,16 @@ class MergeReviewLogIsAllowed(unittest.TestCase):
             with self.subTest(term=name):
                 self.assertRegex(covers, pattern, "Covers text does not say %r" % name)
 
-    def test_covers_names_the_lane_tag(self):
+    def test_covers_names_the_lane_checkout_branch(self):
         covers = entry_part(self, MERGE_REVIEW_LOG)
-        self.assertIn("`cs-build:lane`", covers, "Covers text must name the session tagged `cs-build:lane`")
-        tags = sorted(set(re.findall(r"cs-build:[\w-]+", covers)))
-        self.assertEqual(tags, ["cs-build:lane"], "Covers text names a cs-build tag other than cs-build:lane: %r" % tags)
+        self.assertRegex(covers, LANE_CHECKOUT_PHRASE,
+                         "Covers text does not name the session whose checkout is on one of its step's lane branches")
+        self.assertIn(LANE_BRANCH_READ, covers, "Covers text does not name the %s read that shows the branch" % LANE_BRANCH_READ)
+
+    def test_covers_names_no_cs_build_tag(self):
+        covers = entry_part(self, MERGE_REVIEW_LOG)
+        tags = sorted(set(re.findall(CS_BUILD_TAG, covers)))
+        self.assertEqual(tags, [], "Covers text still proves the lane by a cs-build tag: %r" % tags)
 
     def test_never_covers_names_each_refused_form(self):
         clause = entry_part(self, MERGE_REVIEW_LOG, never=True)
@@ -1339,6 +1351,15 @@ class LaneOwnMergeIsAllowed(unittest.TestCase):
     def test_covers_names_the_head_ref_proof(self):
         self.assertRegex(self.lane_own_covers(), LANE_OWN_HEAD_REF,
                          "Covers text does not name the head ref as the session's own lane or step branch")
+
+    def test_covers_names_the_lane_checkout_branch(self):
+        self.assertRegex(self.lane_own_covers(), LANE_CHECKOUT_PHRASE,
+                         "Covers text does not name the session whose checkout is on one of its step's lane branches")
+
+    def test_covers_names_no_cs_step_tag(self):
+        covers = self.lane_own_covers()
+        self.assertNotRegex(covers, CS_STEP_TAG,
+                            "Covers text still proves the lane's step by a cs-step tag of its own record")
 
     def test_covers_quotes_the_merge_with_the_head_flag(self):
         flag = head_flag()
