@@ -397,9 +397,11 @@ test("one Send writes every ready answer in the old record shape, leaves the res
 });
 
 // Ruling 4 (Dec 9, 2026 CST; answer 4 at 23:22 CST): each card has its own Send, which sends that card alone. The page's bar then counts the other ready card.
-test("a card's own Send sends that card alone, and the page's bar counts the other ready card still open", async (t) => {
+// Notes design choice 7 (Dec 9, 2026 CST, answer 7): a card sent alone folds in its own slot to a receipt, with Undo and the count, and then
+// moves to Answered. The page's bar keeps counting the other ready cards.
+test("a card's own Send sends that card alone, folds it to a receipt with Undo and the count, and the page's bar counts the other ready card still open", async (t) => {
   const d1 = mk("own-one", 1), d2 = mk("own-two", 2);
-  const page = await open(t, { items: [d1, d2] }); if (!page) return;
+  const page = await open(t, { items: [d1, d2], timers: true }); if (!page) return;
   const own = (it) => card(page, it).getByRole("button", { name: `Send No. ${it.n} only`, exact: true });
   await choose(page, d1, "b");
   await takePick(page, d2);
@@ -408,6 +410,55 @@ test("a card's own Send sends that card alone, and the page's bar counts the oth
   await page.waitForFunction((id) => !!window.__answers()[id], d1.id);
   assert.deepEqual(Object.keys(await answers(page)), [d1.id], `the card's own Send wrote more than No. ${d1.n}, or not No. ${d1.n}`);
   assert.equal(await page.locator("#send").textContent(), "Send 1", `the bar does not count No. ${d2.n}, still ready and open`);
+  // The card stays in its own slot as a receipt until the count ends.
+  assert.notEqual(await sectionOf(page, d1), "tier-answered", `No. ${d1.n} moved to Answered at once, not from its own slot`);
+  await need(card(page, d1).locator(".receipt"), `No. ${d1.n} shows no receipt in its own slot`);
+  assert.match(await card(page, d1).locator(".receipt").innerText(), /^Sent alone\. You picked B/, `No. ${d1.n}'s receipt does not say what was sent alone`);
+  assert.match(await card(page, d1).locator(".receipt").innerText(), /moves to Answered in \d+ s/, `No. ${d1.n}'s receipt holds no count`);
+  await need(card(page, d1).getByRole("button", { name: "Undo", exact: true }), `No. ${d1.n}'s receipt has no Undo`);
+  await page.clock.runFor(9000); // the count runs out, with the page's timers on a fake clock
+  assert.equal(await sectionOf(page, d1), "tier-answered", `No. ${d1.n} did not move to Answered when its count ended`);
+});
+
+// The card's ready line at a phone width: it wraps to more lines and is never cut with an ellipsis (brief item 9, Dec 9, 2026 CST).
+test("the card's ready line wraps at 390 px and is never cut with an ellipsis", async (t) => {
+  const it = mk("ready-wrap", 1, { options: [opt("a", "Red"), opt("b", "Blue with a long label that cannot fit on one line of the ready note at 390 wide")] });
+  const page = await open(t, { items: [it], viewport: { width: 390, height: 844 } }); if (!page) return;
+  await choose(page, it, "b");
+  await need(card(page, it).locator(".ready.on"), `No. ${it.n}'s ready line is not ready after a pick`);
+  const ready = card(page, it).locator(".ready");
+  const m = await ready.evaluate((e) => { const cs = getComputedStyle(e); return { overflow: cs.textOverflow, lh: parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.2, h: e.getBoundingClientRect().height, cut: e.scrollWidth > e.clientWidth + 1 }; });
+  assert.notEqual(m.overflow, "ellipsis", `No. ${it.n}'s ready line is cut with an ellipsis`);
+  assert.ok(m.h > m.lh * 1.5, `No. ${it.n}'s ready line is ${Math.round(m.h)} px high: one line, so its text does not wrap at 390 px`);
+  assert.equal(m.cut, false, `No. ${it.n}'s ready line runs past its box at 390 px`);
+});
+
+// Change on a comment-only answer puts no choice in the draft (brief item 11, Dec 9, 2026 CST). The comment stays a comment: None of these is not
+// pressed, and Send saves the answer as commentOnly with the label comment. Covered on a filed Answered card and on a comment on an item that
+// waits on a PR. A comment alone with no reply stays in Waiting on triage, which has no Change control.
+test("Change on a comment-only answer puts no choice in the draft, on a filed Answered card and on a comment on an item that waits on a PR", async (t) => {
+  const saved = (it) => ({ [it.id]: { item: it.id, n: it.n, at: "2026-10-26T01:00:00Z", choice: "none", commentOnly: true, label: "comment", note: "Please revisit." } });
+  const cases = [
+    // A filed comment in the Answered section: its receipt says filed, and the item waits on a run, so it is not in Waiting on triage.
+    ["filed", mk("cc-filed", 2, { waits: { repo: "swlshiv/claude-settings", run: 123 } }), { receipts: { "cc-filed": { read: "2026-10-26T02:00:00Z", filed: "2026-10-26T03:00:00Z" } } }],
+    ["waiting on a PR", mk("cc-pr", 3, { waits: { repo: "swlshiv/claude-settings", pr: 1011 } }), {}],
+  ];
+  for (const [label, it, extra] of cases) {
+    const page = await open(t, { items: [it], answers: saved(it), ...extra }); if (!page) return;
+    const c = card(page, it);
+    await need(c.getByRole("button", { name: "Change", exact: true }), `No. ${it.n} (${label}) has no Change control on its saved comment`);
+    await c.getByRole("button", { name: "Change", exact: true }).click();
+    const none = c.getByRole("button", { name: `None of these on No. ${it.n}`, exact: true });
+    await need(none, `No. ${it.n} (${label}) has no None of these button after Change`);
+    assert.equal(await none.getAttribute("aria-pressed"), "false", `No. ${it.n} (${label}): None of these is pressed after Change on a comment alone`);
+    assert.doesNotMatch(await page.locator("#send").textContent(), /none of these/i, `No. ${it.n} (${label}): the Send names none of these for a comment alone`);
+    await send(page);
+    await written(page);
+    const a = (await answers(page))[it.id];
+    assert.equal(a.choice, "none", `No. ${it.n} (${label}): the saved choice is not none`);
+    assert.equal(a.commentOnly, true, `No. ${it.n} (${label}): the Send after Change dropped commentOnly: ${JSON.stringify(a)}`);
+    assert.equal(a.label, "comment", `No. ${it.n} (${label}): the saved label is ${a.label}, not comment`);
+  }
 });
 
 // Ruling 5 (Dec 9, 2026 CST; answer 5 at 23:22 CST): a card's own Send is always drawn. With nothing to send it is disabled, and it points at the reason.
@@ -9225,18 +9276,18 @@ for (const width of [390, 1280]) test(`a press on the empty part of a ranked opt
 // `lastAnswer` ({choice?, done?, note?, at}), `reply` (a string) and `lane` (a lane branch slug). Each case sets them on an item
 // and reads the card, by visible text and by where the part sits. The panel is found by its aria-label (notes, section 4).
 const LA_AT = "2026-10-29T19:05:00Z"; // 14:05 CDT
-const LA_NAMES = ["Your last answer and the reply", "Your last answer", "The reply"];
+// The last answer and the reply form one reply thread, like the comments board between the owner and triage. Its frame is #thread-<id>.
 const LA_LONG = "A long reply that runs past three lines on a phone. ".repeat(8).trim(); // 415 characters
-const laPanel = (page, it) => card(page, it).locator(LA_NAMES.map((n) => `[aria-label="${n}"]`).join(", "));
+const laPanel = (page, it) => card(page, it).locator(`#thread-${it.id}`);
 const flat = (s) => s.replace(/\s+/g, " ").trim();
 // The panel's text, flattened. Every case needs exactly one panel, so a page that draws none fails on this line at once.
 const laText = async (page, it) => {
-  assert.equal(await laPanel(page, it).count(), 1, `${it.id}: no single panel labelled "${LA_NAMES.join('", "')}"`);
+  assert.equal(await laPanel(page, it).count(), 1, `${it.id}: no single reply thread`);
   return flat(await laPanel(page, it).innerText());
 };
 const laBox = (loc) => loc.evaluate((e) => { const r = e.getBoundingClientRect(); return { top: r.top + scrollY, bottom: r.bottom + scrollY, left: r.left + scrollX, right: r.right + scrollX, h: r.height }; });
 const laSaved = (it, choice = "a") => ({ [it.id]: { item: it.id, n: it.n, at: "2026-10-26T01:00:00Z", choice, note: "" } });
-const laReply = (page, it) => card(page, it).getByText(/^Reply: /);
+const laReply = (page, it) => card(page, it).getByText(/^(Reply: )?A long reply that runs past/);
 // How many lines of text the reply shows now: its box height over the height of one line in the same element.
 const laReplyLines = (page, it) => laReply(page, it).evaluate((e) => {
   const probe = e.cloneNode(false); probe.removeAttribute("id"); probe.textContent = "x";
@@ -9248,12 +9299,11 @@ test("a decision's last answer shows its letter and label, then its note, with t
   const it = mk("la-one", 1, { lastAnswer: { choice: "b", note: "Only if it is cheap.", at: LA_AT } });
   const page = await open(t, { items: [it] }); if (!page) return;
   const p = await laText(page, it);
-  assert.match(p, /Your last answer, Oct 29, 14:05 CDT/);
+  assert.match(p, /\bYou\b.*Oct 29, 14:05 CDT/);
   assert.match(p, /You chose B: Blue\./);
   assert.match(p, /Note: Only if it is cheap\./);
-  assert.ok(p.indexOf("Your last answer") < p.indexOf("You chose B") && p.indexOf("You chose B") < p.indexOf("Note:"), "head, answer, note are not in that order: " + p);
+  assert.ok(p.indexOf("You") < p.indexOf("You chose B") && p.indexOf("You chose B") < p.indexOf("Note:"), "head, answer, note are not in that order: " + p);
   assert.doesNotMatch(p, /\b[AP]M\b|UTC|19:05/, "the time is not US Central 24-hour: " + p);
-  assert.equal(await laPanel(page, it).getAttribute("aria-label"), "Your last answer");
   assert.doesNotMatch(p, /Reply:/);
 });
 
@@ -9261,15 +9311,15 @@ test("the last answer's time names the zone and keeps midnight as 00, in summer 
   const cdt = mk("la-cdt", 1, { lastAnswer: { choice: "a", at: "2026-10-29T05:30:00Z" } });
   const cst = mk("la-cst", 2, { lastAnswer: { choice: "a", at: "2026-12-05T06:30:00Z" } });
   const page = await open(t, { items: [cdt, cst] }); if (!page) return;
-  assert.match(await laText(page, cdt), /Your last answer, Oct 29, 00:30 CDT/);
-  assert.match(await laText(page, cst), /Your last answer, Dec 5, 00:30 CST/);
+  assert.match(await laText(page, cdt), /\bYou\b.*Oct 29, 00:30 CDT/);
+  assert.match(await laText(page, cst), /\bYou\b.*Dec 5, 00:30 CST/);
 });
 
-test("a last answer whose time does not parse shows 'Your last answer' with no time and no stray comma", async (t) => {
+test("a last answer whose time does not parse shows 'You' with no time and no stray comma", async (t) => {
   const it = mk("la-badat", 1, { lastAnswer: { choice: "a", at: "not a time" } });
   const page = await open(t, { items: [it] }); if (!page) return;
   const p = await laText(page, it);
-  assert.match(p, /^Your last answer(?!,)/, "the head is not 'Your last answer' alone: " + p);
+  assert.match(p, /^You\b(?!,)/, "the head is not 'You' alone: " + p);
   assert.doesNotMatch(p, /Invalid|NaN|undefined/);
   assert.match(p, /You chose A: Red\./);
 });
@@ -9286,7 +9336,7 @@ test("a last answer with no choice on a decision shows its head and note and no 
   const it = mk("la-noans", 1, { lastAnswer: { note: "Why not green?", at: LA_AT } });
   const page = await open(t, { items: [it] }); if (!page) return;
   const p = await laText(page, it);
-  assert.match(p, /Your last answer, Oct 29, 14:05 CDT/);
+  assert.match(p, /\bYou\b.*Oct 29, 14:05 CDT/);
   assert.match(p, /Note: Why not green\?/);
   assert.doesNotMatch(p, /You chose|None of these|[Mm]arked done/, "an answer line shows with no choice: " + p);
 });
@@ -9330,7 +9380,7 @@ test("a task's last answer reads 'Marked done.' when done is true and 'Not marke
   const not = { ...TASK, id: "la-notdone", n: 4, lastAnswer: { note: "It asks for an Apple ID. Which one?", at: LA_AT } };
   const page = await open(t, { items: [done, not] }); if (!page) return;
   const d = await laText(page, done), n = await laText(page, not);
-  assert.match(d, /Your last answer, Oct 29, 14:05 CDT/);
+  assert.match(d, /\bYou\b.*Oct 29, 14:05 CDT/);
   assert.match(d, /(^| )Marked done\./);
   assert.doesNotMatch(d, /Not marked done|You chose/);
   assert.match(n, /Not marked done\./);
@@ -9338,21 +9388,34 @@ test("a task's last answer reads 'Marked done.' when done is true and 'Not marke
   assert.doesNotMatch(n, /(^| )Marked done\./);
 });
 
-test("the reply shows as 'Reply: <text>', alone or after the last answer, and the panel is named for what it holds", async (t) => {
+// The last answer is a row marked You, the reply a row marked Triage, and the reply box is the last row of the thread, as on the comments board.
+test("the last answer and the reply are a thread of rows marked You and Triage, with the reply box as the last row", async (t) => {
+  const it = mk("th-rows", 1, { lastAnswer: { choice: "b", at: LA_AT }, reply: "I added option C. Pick again." });
+  const page = await open(t, { items: [it] }); if (!page) return;
+  const thread = laPanel(page, it);
+  await need(thread, `No. ${it.n} draws no reply thread`);
+  const you = await laBox(thread.getByText("You", { exact: true })), tri = await laBox(thread.getByText("Triage", { exact: true }));
+  const answer = await laBox(thread.getByText("You chose B: Blue.")), reply = await laBox(thread.getByText("I added option C. Pick again."));
+  const note = await laBox(thread.locator(`textarea#n-${it.id}`));
+  assert.ok(you.top <= answer.top + 1 && answer.bottom <= tri.top + 1, `the You row does not hold the last answer above the Triage row: ${JSON.stringify([you, answer, tri].map((b) => Math.round(b.top)))}`);
+  assert.ok(tri.top <= reply.top + 1 && reply.bottom <= note.top + 1, "the Triage row does not hold the reply above the reply box");
+  assert.ok(note.bottom <= (await laBox(thread)).bottom + 1, "the reply box runs past the thread");
+  const after = await thread.evaluate((f, id) => { const ta = document.getElementById("n-" + id), top = ta.getBoundingClientRect().top; return [...f.querySelectorAll("*")].filter((e) => !e.contains(ta) && !ta.contains(e) && e.getBoundingClientRect().top > top + 1).length; }, it.id);
+  assert.equal(after, 0, `${after} row(s) sit below the reply box in the thread`);
+});
+
+test("the reply shows as a Triage row, alone or after the last answer's You row", async (t) => {
   const both = mk("rp-both", 1, { lastAnswer: { choice: "a", at: LA_AT }, reply: "I added option C. Pick again." });
   const last = mk("rp-last", 2, { lastAnswer: { choice: "a", at: LA_AT } });
   const only = mk("rp-only", 3, { reply: "Your comment asked where the motion values live." });
   const page = await open(t, { items: [both, last, only] }); if (!page) return;
   const b = await laText(page, both);
-  assert.match(b, /Reply: I added option C\. Pick again\./);
-  assert.ok(b.indexOf("Your last answer") < b.indexOf("Reply:"), "the reply is not after the last answer: " + b);
-  assert.equal(await laPanel(page, both).getAttribute("aria-label"), "Your last answer and the reply");
-  assert.equal(await laPanel(page, last).getAttribute("aria-label"), "Your last answer");
-  assert.doesNotMatch(await laText(page, last), /Reply:/);
+  assert.match(b, /Triage\b.*I added option C\. Pick again\./);
+  assert.ok(b.indexOf("You") < b.indexOf("Triage"), "the Triage row is not after the You row: " + b);
+  assert.doesNotMatch(await laText(page, last), /Triage/);
   const o = await laText(page, only);
-  assert.equal(await laPanel(page, only).getAttribute("aria-label"), "The reply");
-  assert.match(o, /Reply: Your comment asked where the motion values live\./);
-  assert.doesNotMatch(o, /Your last answer/);
+  assert.match(o, /Triage\b.*Your comment asked where the motion values live\./);
+  assert.doesNotMatch(o, /\bYou\b/, "the reply alone draws a You row: " + o);
 });
 
 test("a reply over 220 characters folds to three lines with More of the reply, and Less folds it again", async (t) => {
@@ -9541,9 +9604,9 @@ test("a card with a saved answer keeps its receipt where it lands today, holds t
   await need(c.locator("button.unfold"), "the saved card with a thread has no fold control");
   await c.locator("button.unfold").click();
   const p = await laText(page, it);
-  assert.match(p, /Your last answer, Oct 29, 14:05 CDT/);
+  assert.match(p, /\bYou\b.*Oct 29, 14:05 CDT/);
   assert.match(p, /You chose B: Blue\./);
-  assert.match(p, /Reply: I added option C\. Pick again\./);
+  assert.match(p, /Triage\b.*I added option C\. Pick again\./);
   const r = await laBox(rc), th = await laBox(laPanel(page, it));
   assert.ok(th.top >= r.bottom - 1, `the thread starts at ${th.top}, above the receipt's end at ${r.bottom}`);
   const rp = await laBox(card(page, plain).locator(".receipt:has(.changebtn)")), at = (e, b) => b.top - e.top;
@@ -9603,7 +9666,7 @@ for (const scheme of ["light", "dark"]) test(`a long lane slug and an unbroken r
   await laText(page, open1); await laText(page, saved1);
   const m = await page.evaluate(() => ({
     sw: document.documentElement.scrollWidth, iw: innerWidth,
-    out: [...document.querySelectorAll("article.card")].flatMap((c) => [...c.querySelectorAll(".top *, [aria-label^='Your last answer'] *, [aria-label='The reply'] *, [aria-label^='Your last answer'], [aria-label='The reply']")].filter((e) => e.getBoundingClientRect().right > c.getBoundingClientRect().right + 0.5).map((e) => c.id + " " + e.tagName + "." + e.className)),
+    out: [...document.querySelectorAll("article.card")].flatMap((c) => [...c.querySelectorAll(".top *, section.thread *")].filter((e) => e.getBoundingClientRect().right > c.getBoundingClientRect().right + 0.5).map((e) => c.id + " " + e.tagName + "." + e.className)),
   }));
   assert.ok(m.sw <= m.iw, `the page scrolls sideways: ${m.sw} over ${m.iw}`);
   assert.deepEqual(m.out, [], "an element runs past its card's right edge");
