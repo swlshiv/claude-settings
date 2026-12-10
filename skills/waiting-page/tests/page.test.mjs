@@ -1638,7 +1638,7 @@ test("a note with no option picked is an answer: choice none plus the note", asy
   assert.equal(a.note, "Green please");
   // Ruling 6 (Dec 9, 2026 CST): a comment alone is saved as choice none with the mark commentOnly, so the page draws no "None of these." for it.
   assert.equal(a.commentOnly, true, `a comment with no pick is not marked commentOnly on its answer record: ${JSON.stringify(a)}`);
-  // Review finding F1 (slice 1): a comment with no pick reaches the record label and the Send wake as a comment, never as None of these.
+  // A comment with no pick reaches the record label and the Send wake as a comment, never as None of these.
   assert.doesNotMatch(a.label || "", /none of these/i, `the record label of a comment alone reads none of these: ${a.label}`);
   assert.match(a.label || "", /comment/i, `the record label of a comment alone does not say comment: ${a.label}`);
   await page.waitForFunction(() => window.__sent.length === 1);
@@ -3528,15 +3528,15 @@ test("triage group: a comment sent with no pick moves its card into Waiting on t
   await send(page);
   await page.waitForFunction((id) => !!window.__answers()[id], it.id);
   assert.equal(await sectionOf(page, it), "tier-wait", `No. ${it.n} did not leave its tier for Waiting on triage after its comment was sent`);
-  // The card is a collapsed line here, so its words are read only once the line is open (review finding F6).
+  // The card is a collapsed line here, so its words are read only once the line is open.
   await need(page.locator(`#wl-${it.id}`), `No. ${it.n} has no line in Waiting on triage to open`);
   await page.locator(`#wl-${it.id}`).click();
   assert.match(await card(page, it).textContent(), /Can we keep the old rail\?/, `No. ${it.n}'s open line does not show its comment`);
   assert.ok(!(await card(page, it).textContent()).includes("None of these."), `No. ${it.n}'s card draws "None of these." for a comment with no pick`);
 });
 
-// Review finding (slice 1, Dec 9, 2026 CST): a linked group stays whole in its tier while one member is still open. Its waiting member reads
-// Triage's turn there. The group goes to Waiting on triage only when no member is open, the rule Answered already keeps (SKILL.md, the Answered paragraph).
+// A linked group stays whole in its tier while one member is still open, and its waiting member reads Triage's turn there. The group goes to
+// Waiting on triage only when no member is open, the rule Answered keeps (SKILL.md, the Answered paragraph).
 test("triage group: a linked group with one waiting member and one open member stays whole in its tier, and the waiting member reads Triage's turn", async (t) => {
   const open1 = mk("grp-open", 1, { added: NEW_ADDED, group: "pair" }), wait1 = mk("grp-wait", 2, { added: at(5), group: "pair" });
   const page = await open(t, { items: [open1, wait1], answers: answerOf(wait1, "none", { note: "Which shade?" }), clock: LOAD_AT }); if (!page) return;
