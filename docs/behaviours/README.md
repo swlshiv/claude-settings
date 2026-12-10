@@ -7,6 +7,8 @@ what the docs leave silent.
 
 When the docs are silent on a behaviour we need, test it and record the test with its date.
 
+The owner set this folder up on 2026-12-10 (10:2x CST; the exact minute is not recorded).
+
 ## File names
 
 `YYYY-MM-DD-<slug>.md`
