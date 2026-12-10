@@ -3,12 +3,12 @@
   "phase": "next",
   "id": "sim-control-on-leased-device",
   "title": "The simulator control tool refuses to act on a device another session holds",
-  "status": "todo",
+  "status": "dropped",
   "owner": "triage",
   "lane": null,
   "blockedBy": [],
   "why": "Incident (Home Coordinator via Resource Manager, 19:05 CST Dec 9): Home lane scene-chips ran the app on a second Duo another session held, then stopped about 19:04. Likely route, not confirmed: the iOS Simulator control tool, which takes no sim-lease.",
-  "note": "Checked on main 866d120de6: hooks/guard_simulator.py rule simulator-boot-lease and decision sim-test-is-the-one-boot-path refuse only a control-tool launch of a shut-down device; a launch of a booted one passes. Proposal (Resource Manager): refuse acts that change the device (launch, tap, swipe, text, button, rotate, set_posture and the like) on a device whose live lease belongs to another session; leave screenshot and attach alone. Not \"this session holds no lease\": sim-test reuse takes none. sim_lease_holds(session, udids) already reads the lease. Test red first. Near: sim-lease-gaps, sim-lease-one-home.",
+  "note": "Checked on main 866d120de6: hooks/guard_simulator.py rule simulator-boot-lease and decision sim-test-is-the-one-boot-path refuse only a control-tool launch of a shut-down device; a launch of a booted one passes. Proposal (Resource Manager): refuse acts that change the device (launch, tap, swipe, text, button, rotate, set_posture and the like) on a device whose live lease belongs to another session; leave screenshot and attach alone. Not \"this session holds no lease\": sim-test reuse takes none. sim_lease_holds(session, udids) already reads the lease. Test red first. Near: sim-lease-gaps, sim-lease-one-home. Dropped 19:06 CST Dec 9: the Resource Manager withdrew the incident; Home confirmed scene-chips held its own sim-test lease on that Duo. No incident, so no guard (rule building-guard-needs-incident).",
   "source": "Resource Manager message, 19:05 CST Dec 9",
-  "updatedAt": "2026-12-09T19:06:05-06:00"
+  "updatedAt": "2026-12-09T19:06:26-06:00"
 }
