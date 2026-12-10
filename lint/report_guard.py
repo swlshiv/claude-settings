@@ -1541,10 +1541,10 @@ def log_keep_going(text, session):
     line. Its matched field is "promise: <first line that names no wait>" when one exists, else "wait: <first line that
     names a wait>"; the two tags let the owner count promises apart from waits. Logging only: it never changes a
     verdict. Cost: one appended guard.log line per Stop with a hit, 0 process starts, 0 new files, 0 writes on no hit.
-    Reader: lint/guard_log_report.py --between START END --rule keep-going-next-lines (the only form that filters by
-    rule). A Stop re-entered after a block (stop_hook_active) is not logged again; the first Stop of the turn logged its
-    reply. A log that cannot be written leaves one stderr line, and the verdict stands; a stderr that cannot take that
-    line (closed, broken pipe) is ignored."""
+    Reader: lint/guard_log_report.py --between START END --rule keep-going-next-lines, which prints the tagged rows and
+    their session. By design, a Stop re-entered after a block (stop_hook_active) is not logged, so a promise written
+    only in the rewrite after a block is not counted. A log that cannot be written leaves one stderr line, and the
+    verdict stands; a stderr that cannot take that line (None, closed, broken pipe) gets none."""
     try:
         hits = next_future_lines(text)
         if not hits:
@@ -1557,7 +1557,8 @@ def log_keep_going(text, session):
         guard_core.append_log_line(os.path.join(guard_core.config_dir(), "guard.log"), row)
     except Exception as exc:
         try:
-            print("keep-going log line not written: %s: %s" % (type(exc).__name__, exc), file=sys.stderr)
+            if sys.stderr is not None:  # print(file=None) would write to stdout, the hook's verdict channel
+                print("keep-going log line not written: %s: %s" % (type(exc).__name__, exc), file=sys.stderr)
         except (OSError, ValueError):
             pass
 
