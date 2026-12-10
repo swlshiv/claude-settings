@@ -1,0 +1,11 @@
+{
+  "id": "own-pause-lifts-dec-8",
+  "at": "2026-12-08T13:08:00-06:00",
+  "title": "Pause lifted for three Windows lanes, with a limit on the worker lane",
+  "ruling": "Owner, 13:08 CST Dec 8: PR 4517 may also land; PR 4529 is approved, and anything further queued in that lane needs his say before it goes beyond landing just that; the win-lint lane may resume and land.",
+  "quote": "\"this one may also land\" / \"approved, but if it has anyhting further queued it needs to come to you and get my say so befoer it goes further than landing just this\" / \"it may resume and land\"",
+  "source": "Owner, typed in the Windows consultant's chat; relayed in mail 2354fbc193f4.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "paused-lanes-resume"
+}

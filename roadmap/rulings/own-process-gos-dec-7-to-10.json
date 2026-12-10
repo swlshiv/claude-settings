@@ -1,0 +1,11 @@
+{
+  "id": "own-process-gos-dec-7-to-10",
+  "at": "2026-12-10T10:27:00-06:00",
+  "title": "Process answers only: one-time go-aheads, Dec 7 to 10",
+  "ruling": "PROCESS ONLY, no rule change. Owner go-aheads typed in the Windows consultant's chat: 11:31 Dec 7 run the ls-remote timing check; 11:33 Dec 7 Q120, notes sweep pass 2 on Haiku; 17:53 Dec 8 the triage lease may be lifted (replaced by his 15:46 Dec 9 line); 08:58 and 09:05 Dec 10 check hats 3b-2's necessity, then spawn a lane; 09:09 the worker lane's inspect plan; 09:44 the delete-only debt PR; 09:50 read the four macOS job logs; 09:56 remove 35 worktrees, and finish the cloud test first for hats; 10:27 delete the .bak copies after a subagent looks, and check spawn depth on local first. All CST.",
+  "quote": "\"ya sure go for it\" / \"go ... haiku\" / \"approved the lease may be lifted\" / \"have a subagent do DD\" / \"ok\" / \"sure\" / \"approved\" / \"good yeet those out\" / \"ya lets finish the test\"",
+  "source": "Windows consultant, mail 60ce8d77f9e5 (11:25 CST Dec 10): a Sonnet agent's read of its chat transcript, not re-checked by the consultant or triage.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "hats-code-build"
+}

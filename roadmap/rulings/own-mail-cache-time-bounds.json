@@ -1,0 +1,11 @@
+{
+  "id": "own-mail-cache-time-bounds",
+  "at": "2026-12-07T13:00:00-06:00",
+  "title": "Mail cache: land it, 10 s limit, 5 s bounds, in the limits table",
+  "ruling": "Owner, Dec 7: 13:00 CST land the mail cache now and raise its time limit to 10 s; 13:30 CST yes to 5 s bounds; 14:17 CST ensure they are in the limits table.",
+  "quote": "\"approved, land the cache now ... bump its time limit to 10s\" / \"ok do so\" / \"ensure they're in the table\"",
+  "source": "Windows consultant, mail 60ce8d77f9e5 (11:25 CST Dec 10): a Sonnet agent's read of its chat transcript, not re-checked by the consultant or triage.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "local-time-hook-timeout"
+}

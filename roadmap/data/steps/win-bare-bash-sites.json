@@ -3,10 +3,10 @@
   "phase": "next",
   "blockedBy": [],
   "status": "doing",
-  "updatedAt": "2026-12-09T15:24:03-06:00",
+  "updatedAt": "2026-12-10T11:23:34-06:00",
   "id": "win-bare-bash-sites",
   "title": "Test sites that start a bare bash use the Git Bash finder on Windows",
   "why": "A bare `bash` on Windows is the WSL launcher, so these suites fail locally and pass online.",
   "source": "Windows Sim Manager mail ddafbe338017, 09:42 CST Dec 7 (forwarded from lane win-lint-repair)",
-  "note": "From lane win-lint-repair via the Windows Sim Manager, Dec 7 (mail ddafbe338017): sites that start a bare `bash`, which on Windows is the WSL launcher. Use find_git_bash from hooks/git_bash.py. Test-only part merged: PR 4540 (3513324931, 15:55 CST Dec 8). Open: the product site in merge/merge.py. His words Dec 8 (ruling own-bare-bash-q1-q3, relayed): plan agent and refuter decide Q1, and the one wrong sentence of decision bare-bash-on-windows-can-resolve-to-the-wsl-stub may be rewritten. The consultant picked site A (touched_argv via find_git_bash); the lane runs a refuter on that choice if its earlier one did not. Not started: a scan for bare bash like the one for `gh` (hooks/test_nowindow.py bare_gh_starts); the rule is prose plus one helper today."
+  "note": "From lane win-lint-repair via the Windows Sim Manager, Dec 7 (mail ddafbe338017): sites that start a bare `bash`, which on Windows is the WSL launcher. Use find_git_bash from hooks/git_bash.py. Test-only part merged: PR 4540 (3513324931, 15:55 CST Dec 8). Open: the product site in merge/merge.py. His words Dec 8 (ruling own-bare-bash-q1-q3, relayed): plan agent and refuter decide Q1, and the one wrong sentence of decision bare-bash-on-windows-can-resolve-to-the-wsl-stub may be rewritten. The consultant picked site A (touched_argv via find_git_bash); the lane runs a refuter on that choice if its earlier one did not. Not started: a scan for bare bash like the one for `gh` (hooks/test_nowindow.py bare_gh_starts); the rule is prose plus one helper today. His condition at 13:50 CST Dec 8: verify the product change keeps Mac and cloud aligned, not harmed (same ruling)."
 }
