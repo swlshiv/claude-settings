@@ -401,7 +401,7 @@ the roster, a brief and a role handoff note. A repo adopts it only on the owner'
   and never one with tracked changes. A failed fetch,
   move, skip or pin install writes one line to the install log, with its own reason.
   Cost, per session start or resume: one detached child, at most one network fetch and one
-  `git ls-remote`: no more calls than before on any path. The `ls-remote` asks which of `main`, `stable` and
+  `git ls-remote`. On success these are the same calls as before, and the fetch is narrower. A failure makes no more calls than before, except one extra `ls-remote` when the lookup succeeds and the fetch then fails. The `ls-remote` asks which of `main`, `stable` and
   `roadmap` `origin` has, and the fetch names only those, so it downloads no other branch. With
   `CLAUDE_SETTINGS_REF=main` the hook runs no `ls-remote` and the one fetch is a plain `git fetch -q origin` of every
   branch. When the `ls-remote` fails the hook makes no fetch and logs one fetch-failed line that names its error. A local
