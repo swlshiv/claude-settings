@@ -469,7 +469,7 @@ export const brakeWindDown = rows => rows.find(r => r.windDown).at
 export function brakeReadout(usage, resetsAt, lines, custom) {
   const rows = brakeRows(lines)
   const shown = `${lines.join(' ')} (${custom ? 'saved with /brake' : 'default'})`
-  if (typeof usage !== 'number') return `Usage brake: no reading yet, so nothing is refused. Lines in force: ${shown}.`
+  if (typeof usage !== 'number') return 'Usage brake: no reading yet, so nothing is refused. The saved lines are read at each reading.'
   const pct = Number(usage.toFixed(1))
   const ms = typeof resetsAt === 'string' ? Date.parse(resetsAt) : NaN
   const reset = Number.isFinite(ms) ? new Date(ms).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false, timeZoneName: 'short' }) : ''
@@ -525,7 +525,6 @@ export function brakeReading(rateLimits) {
   }
   return { level, resetsAt }
 }
-export const brakeLevel = rateLimits => brakeReading(rateLimits).level
 
 const openingLine = text => (typeof text === 'string' ? text.split(/\r?\n/).find(l => l.trim()) ?? '' : '').trim()
 

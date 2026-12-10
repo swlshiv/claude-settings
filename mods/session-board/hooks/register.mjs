@@ -156,7 +156,7 @@ export function register(on) {
   // call already sees it.
   on('session.measure', async ($, e, next) => {
     try { const r = brakeReading(e.rateLimits); usage = r.level; usageResets = r.resetsAt } catch { usage = null; usageResets = null }
-    await readLines($)
+    await soon($, readLines($))
     const result = await next(e)
     try { await soon($, windDown($)) } catch (err) { note($, 'wind-down failed: ' + (err && err.message)) }
     return result
@@ -262,6 +262,11 @@ async function windDown($) {
     const id = await ident($)
     if (!isSessionId(id) || id === staleId) return
     const at = brakeWindDown(brake.rows)
+    // A reload inside a crossing leaves windFor empty: read the marker first, so its line decides whether the crossing goes on.
+    if (windFor !== id && windClear !== id) {
+      const marker = await bounded($, $.store.get('brake:' + id))
+      if (marker) { windFor = id; windLine = typeof marker.line === 'number' ? marker.line : at }
+    }
     if (typeof usage !== 'number' || (usage < at && !(windFor === id && usage >= Math.min(at, windLine || at)))) {
       if (windClear === id) return
       await $.store.delete('brake:' + id)
@@ -270,12 +275,7 @@ async function windDown($) {
       windLine = 0
       return
     }
-    if (windFor === id) return
-    if (usage < at) return
-    if (windClear !== id) {
-      const marker = await bounded($, $.store.get('brake:' + id))
-      if (marker) { windFor = id; windClear = ''; windLine = marker && typeof marker.line === 'number' ? marker.line : at; return }
-    }
+    if (windFor === id) { windClear = ''; return }
     if (!(await safeStop($, '', false)).startsWith(SAFE_STOP_SENT)) return note($, 'wind-down prompt not sent')
     await $.store.set('brake:' + id, { at: await $.clock.now(), line: at })
     windLine = at

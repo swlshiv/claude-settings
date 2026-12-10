@@ -1901,6 +1901,16 @@ await test('usage brake saved lines: read at each reading, so an edit between re
   expectRuns(await attempt(h, 'Workflow', WORKFLOW), 'Workflow at 85% after the value broke: default 88')
 })
 
+await test('usage brake saved lines: a reload inside a crossing, then the wind-down line raised above the reading, sends no second /safe-stop prompt', async () => {
+  const h = await brakeHost({ python: pyOk() })
+  await measure(h, [win('seven_day', 93)])
+  same(h.submitted.length, 1, 'prompts at 93%')
+  const reloaded = await brakeHost({ python: pyOk(), seed: [...h.store, [LEVELS_KEY, { levels: [88, 90, 94, 96], at: 1 }]] })
+  await measure(reloaded, [win('seven_day', 93)])
+  await measure(reloaded, [win('seven_day', 95)])
+  same(reloaded.submitted.length, 0, 'prompts after the reload and the raised line')
+})
+
 await test('usage brake saved lines: moving the wind-down line mid-crossing sends no second /safe-stop prompt', async () => {
   const h = await brakeHost({ python: pyOk() })
   await measure(h, [win('seven_day', 93)])
