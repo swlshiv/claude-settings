@@ -15,6 +15,8 @@ Interface the reader must meet (the outsider fixed numbers decision, step one).
 - A row whose source or imposer names a lane, a session or a self-pick (a number we chose ourselves) makes rows()
   raise LimitsError. The message names the id, the offending field, 'source' or 'imposer', and the words
   'self-pick'. This check is the backstop: it still runs after the kind check below passes.
+- A win32 CPU row (id load-per-cpu-win32 or load-per-cpu-full-win32) must have the unit 'busy share, 0 to 1', and a value
+  above 0 and at most 1. A row that breaks either makes rows() raise LimitsError, which names the id and 'busy share, 0 to 1'.
 - The reader reads limits.json beside its own file. Each case copies limits.py and a fixture limits.json into
   a run folder and loads the copy, so the real file is never read. The main-file case reads hooks/limits.json as it
   stands, and copies only its rows into the fixture.
@@ -566,11 +568,18 @@ class FieldCapTest(ReaderCase):
 CPU_ROW = {"id": "load-per-cpu-darwin", "value": 4.0, "unit": "load per CPU", "imposer": "owner", "owner_picked": True,
            "source": "owner, B1 a, 18:02 CST Dec 3 2026: the 5-minute load per CPU", "date": "2026-12-03",
            "source_kind": "owner-ruling", "platform": "darwin"}
+# The darwin Full row beside CPU_ROW: the owner's 8.0, also a load per CPU.
+CPU_FULL_ROW = dict(CPU_ROW, id="load-per-cpu-full-darwin", value=8.0,
+                    source="owner, 23:48 CST Dec 9 2026: the full load per CPU")
+# The win32 Busy row: a busy share, 0 to 1, read on win32 (guard_load_brake._cpu_row). hooks/limits.json has no win32 row,
+# so this fixture's source is an outside doc, not a ruling.
+WIN_CPU_ROW = kind_row("load-per-cpu-win32", "outside-doc", DOC_SOURCE, value=0.8, unit="busy share, 0 to 1", platform="win32")
 
 
 class PlatformRowTest(ReaderCase):
-    """The row's platform field: when a row has one, it is a non-empty text naming a platform. The valid pair is
-    accepted first (scope), then each broken platform is refused with a LimitsError that names the field."""
+    """The row's platform field: when a row has one, it is a non-empty text naming a platform. A win32 CPU row whose value
+    is above 1, or whose unit is not 'busy share, 0 to 1', is refused. The valid pair is accepted first (scope), then each
+    broken row is refused with a LimitsError that names the field or the row."""
 
     def test_row_with_an_empty_platform_is_refused_and_named(self):
         self.assert_refuses([dict(CPU_ROW, platform="")], "load-per-cpu-darwin", "platform")
@@ -579,8 +588,22 @@ class PlatformRowTest(ReaderCase):
         self.assert_refuses([dict(CPU_ROW, platform=5)], "load-per-cpu-darwin", "platform")
 
     def test_control_darwin_platform_row_is_accepted(self):
-        self.assertIsNone(self.refusal([OUTSIDER, OWNER, CPU_ROW]),
-                          "rows() refuses the darwin CPU row, so the refusals above prove nothing")
+        self.assertIsNone(self.refusal([OUTSIDER, OWNER, CPU_ROW, CPU_FULL_ROW]),
+                          "rows() refuses the darwin CPU rows 4.0 and 8.0, so the refusals above prove nothing")
+
+    def test_win32_busy_row_above_one_is_refused_and_named(self):
+        self.assert_refuses([dict(WIN_CPU_ROW, value=4.0)], "load-per-cpu-win32", "busy share, 0 to 1")
+
+    def test_win32_full_row_above_one_is_refused_and_named(self):
+        self.assert_refuses([dict(WIN_CPU_ROW, id="load-per-cpu-full-win32", value=80)], "load-per-cpu-full-win32",
+                            "busy share, 0 to 1")
+
+    def test_win32_row_with_a_load_per_cpu_unit_is_refused_and_named(self):
+        self.assert_refuses([dict(WIN_CPU_ROW, unit="load per CPU")], "load-per-cpu-win32", "busy share, 0 to 1")
+
+    def test_control_win32_busy_share_row_is_accepted(self):
+        self.assertIsNone(self.refusal([OUTSIDER, OWNER, WIN_CPU_ROW]),
+                          "rows() refuses the win32 busy share row 0.8, so the refusals above prove nothing")
 
 
 class PlatformLimitTest(ReaderCase):
