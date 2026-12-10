@@ -5203,14 +5203,24 @@ def case_plan_read_before_a_compaction_does_not_count_after_it():
         c.cleanup()
 
 
+def prior_run_records(tu, words, output):
+    """A `bin/item-search --prior-work <words>` call and its result, as the session transcript holds them. The spawn check
+    reads the run from here, so the spawn's Prior work line rests on it (rule spawn-searches-existing-builds)."""
+    call = {"type": "tool_use", "id": tu, "name": "Bash", "input": {"command": "bin/item-search --prior-work " + words}}
+    return [rec("assistant", [call]), rec("user", [{"type": "tool_result", "tool_use_id": tu, "content": output}])]
+
+
 def case_plan_reorient_print_is_not_a_read():
     """The reorient print shows the plan's description and title only, so it is not a read: after the print the spawn that
-    names the plan is still refused. A real read, the bare git show of the plan, clears it."""
+    names the plan is still refused. A real read, the bare git show of the plan, clears it. The spawn's Prior work line
+    rests on a real --prior-work run in the transcript, so the plan alone decides each refusal and each allow."""
     c = Case("plan-print-no-read")
     try:
         put_record_plan(c.proj)
         if not start_plan_case(c, "reorient print", precompact=True):
             return
+        write_transcript_at(c, [rec("user", [{"type": "text", "text": "hello"}])]
+                            + prior_run_records("pw-plan", "reread slice", "sources searched: 9/9\n0 hits in docs/decisions for reread slice"))
         step("before the reorient print, the spawn that names the plan is refused",
              plan_refused(guard_call(c, SID, "Agent", PLAN_SPAWN)))
         ro = reorient_at(c, SID)
