@@ -1,0 +1,1 @@
+- reply-batch-drops-filed: `stale_pages.py --reply-batch` sets the receipt with `read` alone, so a `filed` already on the receipt is lost.

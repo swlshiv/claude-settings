@@ -159,7 +159,7 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
     The card shows it as a "You" row of its reply thread, above the reply. The writer copies it from `answers/<id>` before it
     deletes that record (steps 2 to 4 of "Route and close"), and from a chat answer. When the item carries `shown`,
     each shown option keeps its key, so `lastAnswer` keeps its `choice`. An item with no `shown` may have moved its keys: write `lastAnswer` again without `choice`.
-  - `earlier` (a list of `{answer, reply, replied}`, oldest first) holds the rounds of the reply thread before the current one: `answer` is an old `lastAnswer`, and `reply` and `replied` are what the writer said to it. A round may hold no `reply`. The card draws the rounds above the current rows, and folds more than 3 messages to the last 2. `--close-batch` and `--reply-batch` append to it (see "Route and close"). A writer that overwrites `lastAnswer` by hand with another `at` appends the old round itself, in the same update.
+  - `earlier` (a list of `{answer, reply, replied}`, oldest first) holds the exchanges of the reply thread before the current one: `answer` is an old `lastAnswer`, and `reply` and `replied` are what the writer said to it. An exchange may hold no `reply`, or no `answer` (a reply on an item that had no `lastAnswer`). The card draws them above the current rows, and folds more than 3 messages to the last 2. `--close-batch` and `--reply-batch` append to it (see "Route and close"). A writer that sets `lastAnswer` by hand with another `at` appends the old exchange itself, in the same update: the old `lastAnswer`, if any, as `answer`, with the item's `reply` and `replied`. With no new `reply` in that update, it also removes both with `{"__delete__": true}`.
   - `lane` (the older "receiver": the branch slug of the lane that holds the step, or its tier, such as `batch-runner` from its `cs-build:` tag, when it has no branch) retires as a posting field: the writer sets no `lane` and no `holdsLane` when it writes an item, since the receiver is the item's `home` step and the lane that holds that step takes the answer. Not built: the busy-lane path by step. Until it is built, an answer that takes that path still sets `lane` on the closed item at routing, and an older open item that carries `holdsLane` and no `lane` is named `lane-missing` by `--unread`. An open item with `lane` shows "waits on lane <slug>" in its top row.
     An answer on the busy-lane path closes the item at routing, with `home` the step or debt that carries the work. The item keeps `lane`, `lastAnswer` and
     `answers/<id>` until the receiver reports the act done. Then the page writer drops `lane` and deletes `answers/<id>` (see "Route and close", the busy-lane path).
@@ -437,7 +437,7 @@ Sort the answer first. An answer with `parked: true`, or with `act: "park"`, goe
 parked branch below only. An `overturn` answer on an arbiter ruling takes step 5 only. A `none` answer with no clear
 direction takes step 3 only. A task answer with no `done` is a question
 or a comment. It is never a done mark and never a grant. It takes step 4 only: answer it in the
-item's `context`. Any other answer that is not clear takes
+item's `reply`. Any other answer that is not clear takes
 step 4 only.
 
 The busy-lane rule: a clear page answer (a `none` answer with a clear direction is one) takes the busy-lane path when its lane
@@ -447,7 +447,7 @@ it is read, and closes that turn.
 Busy-lane path. Interim, until this path routes by step (see the `lane` bullet): in this path and the lookups below, "the receiver" is the older meaning, the lane an item's `lane` names; elsewhere the receiver is the step. The routing session files the
 answer at once as a note on its step (the item's home, step 1), never held for the receiver. It closes the item in that turn (step 2's
 close update, pinned to the version it read), with `home` set to the step or debt that carries the work. In the same update it sets `lane` (the older receiver's
-branch slug, or its tier, such as `batch-runner` from its `cs-build:` tag, when it has no branch) and `lastAnswer`. It keeps `answers/<id>` in place.
+branch slug, or its tier, such as `batch-runner` from its `cs-build:` tag, when it has no branch) and `lastAnswer`, and appends the old exchange to `earlier` (the `earlier` bullet). It keeps `answers/<id>` in place.
 It also writes the receipt at routing time, which is step 1's first half: `ArtifactData set receipts/<id>` with `read` at the time now (ISO UTC, trailing `Z`) and no `filed`. `filed` comes at the done-report close (step 1). When the home step has a `lane`, the relay goes to it first ("Tell the step's lane" in `reference/routing-and-sessions.md`), and the same receipt records it: `delivered` holds `{addr: <the step's lane>, msg: <the send's id>, at}` after any entry already there. The done-report close passes `--receipt`, so the entry stays.
 It never sets `added` here: rule 5 of `page_grant.py` needs the answer's `at` later than
 `added`. A relay sends the receiver only the page URL, the item id and the act. The routing session drops `lane` and deletes
@@ -460,12 +460,12 @@ report (see the park branch below). A `none` answer on this path gets no new opt
 - Already routed. The page writer reads `answers/` at each turn start, so a kept answer looks new. An answer whose item
   already has `lane` and a `lastAnswer` with the same `at` is routed, open or closed. Skip it until the done report.
 - Changed. A kept answer with no `act: "park"` and a new `at` is a new answer: the owner changed it. Route it again, relay it with the new `at`,
-  and rewrite `lastAnswer`.
+  and rewrite `lastAnswer`, appending the old exchange to `earlier` in the same update (the `earlier` bullet).
 - Withdrawn. The owner withdraws a routed answer in chat. The writer then reopens the item (`status` open, `closed`, `lane` and `holdsLane` dropped with
   `{"__delete__": true}`, `added` now, a new `n`, `rank` and `rankWhy`), deletes `answers/<id>` in the same `batch` call as that update, and tells the receiver the act is withdrawn. The guard (rule `item-placed`) refuses a reopen without `rank` and `rankWhy`. For an older open item, if a kept answer
   is gone at the page writer's re-read, the owner withdrew it: the session drops `lane` and `holdsLane` (`{"lane": {"__delete__": true}, "holdsLane": {"__delete__": true}}`), since no lane waits on the item any more. It changes nothing else, leaves the item open as unanswered, and tells the receiver.
 - Chat answer. A chat answer closes the item (decision questions-go-to-owner, and the busy-lane rule), so no page answer
-  can follow. Steps 2 to 4 skip their delete, and the writer sets `lastAnswer` from it. It has no `answers/<id>`, so
+  can follow. Steps 2 to 4 skip their delete, and the writer sets `lastAnswer` from it, appending the old exchange to `earlier` in the same update (the `earlier` bullet). It has no `answers/<id>`, so
   `page_grant.py` can never count it for a receiver. The routing session tells the owner in its reply that the receiver needs
   the owner's grant typed in the receiver's own session.
 
@@ -496,7 +496,7 @@ While an item has `waits`, steps 2 to 4 and the busy-lane path never delete `ans
    decision entry, the roadmap step or the PR, as rule `output-answer-has-a-home` (an answer has a
    home). Steps 1 and 2 are then one write, never two: fetch `items/<id>` and `answers/<id>` (and `receipts/<id>`, if it exists) with `ArtifactData get` and `out_dir`, then run
    `python3 ~/.claude/skills/waiting-page/stale_pages.py --close-batch --item <file> --answer <file> [--receipt <file>] [--reply <text>] [--item-version <n>] [--answer-version <n>] [--receipt-version <n>] [--done] [--delivered-to <addr> --msg <message id>]`
-   and pass its `writes` to one `ArtifactData batch`. That batch sets `receipts/<id>` (`read` and `filed`, ISO UTC with a trailing `Z`), closes the item and deletes `answers/<id>`.
+   and pass its `writes` to one `ArtifactData batch`. The helper refuses an answer whose `at` is before the item's `lastAnswer.at`: a later answer holds the item, so write nothing from the older one. That batch sets `receipts/<id>` (`read` and `filed`, ISO UTC with a trailing `Z`), closes the item and deletes `answers/<id>`.
    Pass each `version` from your `ArtifactData get` results in the version flags, so each write is pinned. With a doc unpinned, the helper still prints the payload, but its first stderr line is `unpinned: <docs>` and the payload says `"pinned": false`: get the version and run it again before the batch.
    An open item with `waits`, or an older open item with `lane` and a `lastAnswer.at` equal to the answer's `at` (routed, awaiting the done report), stays open: the helper exits 2 (`item waits for a done report`) unless the item is already closed (a chat answer closed it) or you pass `--done`, which you do only once the report or the wait's end is in. An item with `lane` and a plain pick closes without `--done`. The helper then prints `notify-lane <slug>` on stderr and `"notify": "<slug>"` in the payload: before the batch runs and the answer is gone, in the same turn, message that lane with the page URL, the item id and the act, never the answer text. When `--unread` printed a `notify-step-lane` line for the item, message that line's address instead: the step's lane wins over the item's.
    A closed item with no receipt reads "Filing pending" on the page, so never close with a plain `update`. A `none` answer with a note is a question: `--reply` carries the written reply, and the helper refuses without it. A `none` answer with a clear
@@ -504,7 +504,7 @@ While an item has `waits`, steps 2 to 4 and the busy-lane path never delete `ans
    `git rev-parse --verify --quiet origin/<branch>^{commit}` succeeds, with `<branch>` from `record_branch()` in `~/.claude/lint/layout.py`, default `roadmap`). Otherwise it becomes a todo record
    (layout `todo` or `debts`). When the home is a roadmap step, the filed note cites `page item <n>`, which the
    roadmap upkeep row "page rulings not on their step" checks.
-2. The close, from the batch of step 1: the item update (`status` `closed`, `closed` now, the answer's `choice` or `done`, `note`, `at`, `commentOnly` and `messages` as `lastAnswer`, `reply` with `replied` when `--reply` has text, and, when the item holds a `lastAnswer` with another `at`, that round appended to `earlier`; with no `--reply`, the old `reply` and `replied` go with their round and are removed) and the delete of `answers/<id>`, in the same `batch` call as the close, so the answer cannot count for a later item. The busy-lane path skips this delete until the done report. If the batch conflicts, the owner marked the item read in the meantime: fetch again and run it again. The page shows a closed
+2. The close, from the batch of step 1: the item update (`status` `closed`, `closed` now, the answer's `choice` or `done`, `note`, `at`, `commentOnly` and `messages` as `lastAnswer`, `reply` with `replied` when `--reply` has text, and, when the item holds a `lastAnswer` with another `at`, that exchange appended to `earlier`, as is a `reply` on an item with no `lastAnswer`; with no `--reply`, the old `reply` and `replied` go with their exchange and are removed) and the delete of `answers/<id>`, in the same `batch` call as the close, so the answer cannot count for a later item. The busy-lane path skips this delete until the done report. If the batch conflicts, the owner marked the item read in the meantime: fetch again and run it again. The page shows a closed
    item as one line, with its home and its reply, until the owner marks it read. The page shows `lastAnswer` as the answer on the opened line, on an item left open (steps 3 and 4) and on a routed closed item (a busy lane).
 3. If the answer is `none` with no clear direction, and you can write new `options`, `recommended` and `why` from the
    note in this same turn, act in this order. A `multi` item's new `recommended` is a list. First ask the chat
@@ -512,15 +512,15 @@ While an item has `waits`, steps 2 to 4 and the busy-lane path never delete `ans
    Do this before the write:
    the earlier chat question still cites the id, and the guard (rule `option-labels-match-chat`) compares the new
    labels to the newest chat question's lines. Then write the new options and set `added` to now. Write `lastAnswer`
-   from the answer in the same update, without `choice`, and a `reply` with `replied` now that answers the note. This write is by hand, so it appends the old round to `earlier` itself. Write `receipts/<id>` with `read` now. On an item that carries `shown`, keep every shown option and append the new ones, or open a fresh item. The freeze refuses new options that replace shown ones. Delete
+   from the answer in the same update, without `choice`, and a `reply` with `replied` now that answers the note. This write is by hand, so it appends the old exchange to `earlier` itself. Write `receipts/<id>` with `read` now. On an item that carries `shown`, keep every shown option and append the new ones, or open a fresh item. The freeze refuses new options that replace shown ones. Delete
    `answers/<id>` (pinned to its version) in the same `batch` call as that update, and leave the item open. Say in the terminal that the item has new
    options. If you cannot write them in this turn,
    close the item (step 2) with a home that names the rework, and add a fresh item when the options are
    ready. A `none` answer with a clear direction never takes this fallback: the busy-lane rule sorts it. An open item never says it is being reworked (guard rule `rework-off-page`). If the note is not
    enough to write the options, ask what the owner wants as the item's `reply`, in the same `batch` call, not in the terminal.
-4. If any other answer is not clear, rewrite the item's `context` and leave the item open. Put what was not clear in the item's `reply`, not in the terminal. Fetch the docs as in step 1 and run
+4. If any other answer is not clear, rewrite the item's `context` and leave the item open. Put what was not clear in the item's `reply`, not in the terminal. A task comment is answered in that `reply`, so rewrite its `context` only when the task itself changed. Fetch the docs as in step 1 and run
    `python3 ~/.claude/skills/waiting-page/stale_pages.py --reply-batch --item <file> --answer <file> --reply <text>` (the other flags as for `--close-batch`).
-   Add the new `context` to the item update in its `writes`, and pass them to one `ArtifactData batch`. That batch sets `receipts/<id>` with `read` and no `filed`, writes `lastAnswer`, `reply`, `replied` and any `earlier` round, with no `status` or `closed`, and deletes `answers/<id>`. The helper refuses an empty `--reply`, and an item that waits for a done report, as the close does. A chat answer has no `answers/<id>`: write the same fields with a plain `update`.
+   Add any new `context` to the item update in its `writes`, and pass them to one `ArtifactData batch`. That batch sets `receipts/<id>` with `read` and no `filed`, writes `lastAnswer`, `reply`, `replied` and any `earlier` exchange, with no `status` or `closed`, and deletes `answers/<id>`. The helper refuses an empty `--reply`, and, as the close does, an item that waits for a done report and an answer older than `lastAnswer.at`. A chat answer has no `answers/<id>`: write the same fields with a plain `update`, which appends the old exchange to `earlier` itself (the `earlier` bullet).
 5. An `overturn` answer: the page writer reopens the ruling's item in one update to `items/<id>`:
    - `kind` `decision`, `status` `open`, `arbiter` false (the page tests `=== true`; an update merges and cannot drop a field), and `added` now.
    - `rank` and `rankWhy` in this same update. The guard (rule `item-placed`) refuses a reopen without both.
@@ -552,7 +552,7 @@ The writer adds `{id, ref, note, at}`, and `step` when its step file exists, to
 `meta/page.parked` in one update pinned with `if_version`. `id` is the item's id when it is a slug of 32 characters or fewer and
 unique in the list, else a new slug. `ref` is the item's home and title in plain words, and `note` is the answer's note.
 Then it closes the item with `lastAnswer` `{act: "park", note, at}`, so the page writer sees at its wake that the item is parked and stops
-waiting, and it deletes the answer. When the item has `lane`, that close update also drops it (`{"lane": {"__delete__": true}}`): a Park
+waiting, and it deletes the answer. That close update also appends the old exchange to `earlier` (the `earlier` bullet), and the old `reply` and `replied` move with it. When the item has `lane`, that close update also drops it (`{"lane": {"__delete__": true}}`): a Park
 withdraws the item, so no card says it waits on a lane. The page writer sends no second tell. It does not reopen or
 re-route the item. Unpark (an `unpark` answer on that line) reopens `items/<id>` (status `open`, `added` now, a new `n`, no `lane`, no `holdsLane`: no lane waits on it any more). The same write sends `rank` and `rankWhy`. The guard (rule `item-placed`) refuses a reopen without both.
 In the same wake it removes the entry and deletes the answer. At each wake while `meta/page.parked` is not empty, the writer

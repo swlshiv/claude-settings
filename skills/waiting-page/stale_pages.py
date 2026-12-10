@@ -164,12 +164,13 @@ answers/<id>, with `"pinned"` true or false beside `writes`. A write carries `if
 the fetched wrapper's `version`, else none (--receipt names the receipt already stored). With the item or answer (or a named receipt) unpinned, the first line
 on stderr is `unpinned: <docs>` and `pinned` is false; the payload still prints. Exit 0.
 Exit 2 with one `unknown:` line and no payload when the item is open and routed, awaiting a done report, and --done is not passed (`item waits for a done report`): it has `waits`, or a non-empty `lane` and a `lastAnswer.at` equal to the answer's `at`. An open item with `lane` and a plain pick (no matching `lastAnswer`) closes without --done, and the helper then prints `notify-lane <slug>` on stderr and `"notify": "<slug>"` in the payload: the closer messages that lane. Also when a file cannot be read, the ids differ, the answer has no readable `at`, or the answer is a
-`none` that asks a question and --reply has no text.
+`none` that asks a question and --reply has no text. Also when the answer's `at` is before the item's `lastAnswer.at`: a later answer holds the item.
 --delivered-to names the lane address a message went to, and --msg that message's id: the receipt gets a `delivered` entry
 {addr, msg, at: --now} after the entries of the --receipt file, which are always kept (the write is a set, so without --receipt they are lost).
 Exit 2 too when one of the two flags has no partner or no text, or the receipt's `delivered` is not a list. Cost: one python process, reads up to 3 files, writes none, starts no git, no timer.
-When the item holds a `lastAnswer` of another answer (a different `at`), the update overwrites that round, so it appends it to `earlier` as {answer, reply, replied}, oldest
-first. A close with no --reply then removes the item's `reply` and `replied` ({"__delete__": true}), so the old reply never reads as the answer to the new message.
+When the item holds a `lastAnswer` of another answer (a different `at`), the update overwrites that exchange, so it appends it to `earlier` as {answer, reply, replied}, oldest
+first. With no `lastAnswer`, a `reply` with text is appended as {reply, replied}. A close with no --reply then removes the item's `reply` and `replied` ({"__delete__": true}),
+so the old reply never reads as the answer to the new message.
 
 Reply-batch mode, `--reply-batch` with the same flags, run for a written reply that leaves the item open (SKILL.md, "Route and close", step 4). --reply is needed. The same
 files, versions and refusals apply. The receipt holds `read` and no `filed`, the update writes `lastAnswer`, `reply`, `replied` and `earlier` with no `status` or `closed`,
@@ -1275,12 +1276,17 @@ def read_doc(path):
 
 def overwritten_round(item, answered, replying):
     """The item fields an update adds when its `lastAnswer` overwrites that of another answer (`answered` is the new answer's `at`, parsed): `earlier`
-    with the old round after the ones there, and, with no new reply (`replying` False), the removal of the old `reply` and `replied`, which went
-    with their round. {} when it overwrites none."""
+    with the old exchange after the ones there, and, with no new reply (`replying` False), the removal of the old `reply` and `replied`, which went
+    with it. A `reply` with no `lastAnswer` is an exchange of its own. {} when there is no old exchange, or `lastAnswer` is this answer."""
     old = item.get("lastAnswer")
-    if not isinstance(old, dict) or parse_utc(old.get("at")) == answered:
+    if isinstance(old, dict):
+        if parse_utc(old.get("at")) == answered:
+            return {}
+        kept = {"answer": old}
+    elif has_text(item.get("reply")):
+        kept = {}
+    else:
         return {}
-    kept = {"answer": old}
     if has_text(item.get("reply")):
         kept["reply"] = item["reply"]
         if "replied" in item:
@@ -1296,9 +1302,9 @@ def close_batch_mode(argv):
     """`--close-batch|--reply-batch --item <file> --answer <file> [--receipt <file>] [--reply <text>] [--now <iso>] [--done] [--delivered-to <addr> --msg <id>]
     [--item-version <n>] [--answer-version <n>] [--receipt-version <n>]`: print the one ArtifactData batch payload, {"writes": [...], "pinned": bool}: the receipt set, the item
     update and the answer delete. --close-batch closes the item (receipt read and filed; status, closed, lastAnswer, and reply with replied).
-    --reply-batch leaves it open (receipt read; lastAnswer, reply, replied) and needs --reply. Either keeps an overwritten round in `earlier`.
+    --reply-batch leaves it open (receipt read; lastAnswer, reply, replied) and needs --reply. Either keeps an overwritten exchange in `earlier`.
     A version flag, else the fetched wrapper's version, pins its write. With a doc unpinned, stderr
-    starts with `unpinned: <docs>` and `pinned` is false. An open item with `waits`, or with `lane` and a `lastAnswer.at` equal to the answer's `at`, is refused unless --done."""
+    starts with `unpinned: <docs>` and `pinned` is false. An open item with `waits`, or with `lane` and a `lastAnswer.at` equal to the answer's `at`, is refused unless --done. An answer older than the item's `lastAnswer.at` is refused."""
     ap = argparse.ArgumentParser(prog="stale_pages.py", allow_abbrev=False)
     mode = ap.add_mutually_exclusive_group(required=True)
     mode.add_argument("--close-batch", action="store_true")
@@ -1351,6 +1357,10 @@ def close_batch_mode(argv):
         return 2
     if parse_utc(answer.get("at")) is None:
         print("unknown: the answer of %s has no readable at" % doc_id)
+        return 2
+    last_at = parse_utc(item["lastAnswer"].get("at")) if isinstance(item.get("lastAnswer"), dict) else None
+    if last_at is not None and parse_utc(answer.get("at")) < last_at:
+        print("unknown: the answer of %s is older than the item's lastAnswer: a later answer holds the item" % doc_id)
         return 2
     now = args.now if args.now else datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     if parse_utc(now) is None:

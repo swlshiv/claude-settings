@@ -10,7 +10,7 @@ An answer asked something back when it is a comment with no pick, "None of these
 answer with a note and a `done` that is not `true`.
 
 - The group covers: an open item whose saved answer asked something back and has no newer reply. A filed
-  or routed item with no newer reply stays in the group, since triage still owes the reply. A linked group with a
+  item with no newer reply stays in the group, since triage still owes the reply. A linked group with a
   member still open stays whole in its tier, and its waiting member is marked "Triage's turn" there. It goes to the
   group when no member is open.
 - The return covers: an open item whose saved answer asked something back, and whose reply is newer than

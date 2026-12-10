@@ -1,0 +1,1 @@
+- old-comment-reads-none: a comment-only answer stored before `commentOnly` existed has `choice: "none"` and no mark, so the waiting page draws "None of these." for it (`page.html` `answerParts`).

@@ -1630,9 +1630,9 @@ const savedOf = (it) => { const a = state.answers[it.id]; return a && (!isRuling
 // The superseded record: "Your last answer" shows it when the item has no lastAnswer of its own.
 const supersededOf = (it) => { const a = state.answers[it.id]; return a && !isRuling(it) && !staleAnswer(it, a) && superseded(it, a) ? a : null; };
 const isSaved = (it) => !!savedOf(it) && !state.changing[it.id];
-// Waiting on triage: the saved answer asked something back and no reply is newer than it. A filed or routed question stays, since triage still owes the reply.
-// An item that waits on a run or a PR, and a ruling, never join.
-const withTriage = (it) => { const a = savedOf(it); return !!a && !isRuling(it) && !("waits" in it) && asksBack(it, a) && !repliedSince(it, a); };
+// Waiting on triage: the saved answer asked something back and no reply is newer than it. A filed question stays, since triage still owes the reply.
+// An item that waits on a run or a PR, a routed answer (a busy lane holds it) and a ruling never join.
+const withTriage = (it) => { const a = savedOf(it); return !!a && !isRuling(it) && !("waits" in it) && !routedTo(it, a) && asksBack(it, a) && !repliedSince(it, a); };
 // A linked group stays whole while a member is still open, so a waiting question leaves its group's tier only when none is. A member the owner is
 // changing in the Answered section is not open: it stays there.
 const inWait = (it) => withTriage(it) && mates(it).every((x) => isAnswered(x) || (!!state.sunk && state.sunk.has(x.id)));
@@ -2042,7 +2042,7 @@ function answerParts(it, la) {
   return [what ? h("div", { class: "line" }, h("b", {}, what)) : null,
     picks,
     typeof la.note === "string" && la.note && la.note !== LEGACY_NOTE ? h("p", { class: "rnote" }, "Note: " + la.note) : null,
-    ...messagesOf(la).slice(1).map((m) => h("p", { class: "rnote" }, "Added: " + m.text))];
+    ...messagesOf(la).slice(1).map((m) => h("p", { class: "rnote" }, "Added" + (validT(m.at) ? " " + fmt(m.at) : "") + ": " + m.text))];
 }
 // The last answer on a line that opened in place: its head names it, as no row there does.
 function lastAnswerEl(it) {
@@ -2052,11 +2052,11 @@ function lastAnswerEl(it) {
 // One message of a thread: who wrote it and when, then what it says. A time that does not parse is left out.
 const msgRow = (who, at, ...body) => h("div", { class: "msgrow " + who }, h("p", { class: "msgwho" }, h("b", {}, who === "you" ? "You" : "Triage"), validT(at) ? h("span", {}, fmt(at)) : null), ...body);
 const answerRow = (it, la) => msgRow("you", la.at, h("div", { class: "msgtext" }, h("div", { class: "receipt last" }, ...answerParts(it, la))));
-// The past rounds of a thread, oldest first. A round is { answer, reply, replied }, and each part of it may be absent. The page writer alone writes them.
+// The past exchanges of a thread, oldest first. An exchange is { answer, reply, replied }, and each part of it may be absent. The page writer alone writes them.
 const earlierOf = (it) => (Array.isArray(it.earlier) ? it.earlier.filter((r) => r && typeof r === "object") : []);
 const pastRows = (it) => earlierOf(it).flatMap((r) => [r.answer && typeof r.answer === "object" ? answerRow(it, r.answer) : null,
   replyOf(r) ? msgRow("triage", r.replied, h("p", { class: "msgtext" }, replyOf(r))) : null]);
-// The reply thread of a question, one builder for a card and for a line that waits on triage: the earlier rounds, the owner's last answer and the
+// The reply thread of a question, one builder for a card and for a line that waits on triage: the earlier exchanges, the owner's last answer and the
 // writer's reply, then `more` (the messages a waiting question holds), then `tail` (the waiting row, the box he writes in). With none of these it
 // draws nothing. More than 3 messages fold to the last 2, behind one control.
 // noLast: the card already draws the last answer as its answer line (answered by its wait), so the thread holds no row for it.
@@ -2245,7 +2245,7 @@ function buildLine(it) {
 }
 function lineBody(it, a, msgs) {
   const rc = rcOf(it), lane = laneOf(it), none = it.kind !== "task" && a.choice === NONE && a.commentOnly !== true;
-  // A last answer the writer copied from this same record is the message below, so the thread of the round before leaves it out.
+  // A last answer the writer copied from this same record is the message below, so the thread of the exchange before leaves it out.
   const same = !!lastOf(it) && ts(lastOf(it).at) === ts(a.at);
   const ta = h("textarea", { id: "add-" + it.id, rows: 1, placeholder: "Add to your question", "aria-label": "Add to your question on No. " + it.n, disabled: blocked(it) });
   ta.value = state.add[it.id] || "";

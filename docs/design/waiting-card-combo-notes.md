@@ -46,8 +46,9 @@ Today's page is the default for everything no ruling names. Slices, in order; ea
 ### Slice 1: the Waiting on triage group, the turn mark, return on reply (rulings 1, 6, 7, 9, 10, 11)
 
 - An item is in the group when its saved answer asks back (`asksBack`), it has no reply newer than
-  that answer, it does not wait on a run or PR (`waits`), and it is not a ruling. A filed or routed
-  item with no reply stays in the group: triage still owes the reply (ruling 6).
+  that answer, it does not wait on a run or PR (`waits`), and it is not a ruling. A filed item with no
+  reply stays in the group: triage still owes the reply (ruling 6). A routed one, whose answer a busy
+  lane holds, stays in Answered.
 - The group draws after the tiers and before Answered, one line per question, and last in the left
   list. A line opens to the thread and the reply box only (ruling 10).
 - A card in a tier is "Your turn"; a group line is "Triage's turn"; an Answered card has no mark.
@@ -71,10 +72,10 @@ Today's page is the default for everything no ruling names. Slices, in order; ea
 - The card Send calls `sendAll(list)`: one home for sending. The bar reads "Send all N", "Send 1" or
   "Send" off with its reason.
 
-### Slice 3: earlier rounds of the thread
+### Slice 3: earlier exchanges of the thread
 
 - The mockup draws a thread of many messages, folded to the last two when there are more than three.
-  Today an item keeps one round. A new item field, `earlier`, holds past rounds; only the page writer
+  Today an item keeps one exchange. A new item field, `earlier`, holds past ones; only the page writer
   writes it, beside each reply and close. The page lists it in `itemFields` and draws it.
 - The page must be republished before a writer writes `earlier`, or the field guard refuses it.
 
