@@ -422,6 +422,71 @@ test("a card's own Send sends that card alone, folds it to a receipt with Undo a
   assert.equal(await sectionOf(page, d1), "tier-answered", `No. ${d1.n} did not move to Answered when its count ended`);
 });
 
+// Two card Sends, each folding to its own receipt with an Undo. The page's clock runs (timers: true), so each step reads the page's own time and runs
+// to a point more than 1 s from any 8 s edge. No. 1 is sent first, then No. 2 three seconds later.
+const runTo = async (page, target) => { const now = await page.evaluate(() => Date.now()); if (target > now) await page.clock.runFor(target - now); };
+async function sendTwoAlone(t) {
+  const d1 = mk("two-one", 1), d2 = mk("two-two", 2);
+  const page = await open(t, { items: [d1, d2], timers: true }); if (!page) return null;
+  const own = (it) => card(page, it).getByRole("button", { name: `Send No. ${it.n} only`, exact: true });
+  await choose(page, d1, "b");
+  await takePick(page, d2);
+  await need(own(d1), `No. ${d1.n} has no Send of its own, named Send No. ${d1.n} only`);
+  await page.evaluate((it) => window.__putItem(it), d1);
+  await own(d1).click();
+  await page.waitForFunction((id) => !!window.__answers()[id], d1.id);
+  const t1 = await page.evaluate(() => Date.now());
+  await page.clock.runFor(3000);
+  await need(own(d2), `No. ${d2.n} has no Send of its own, named Send No. ${d2.n} only`);
+  await page.evaluate((it) => window.__putItem(it), d2);
+  await own(d2).click();
+  await page.waitForFunction((id) => !!window.__answers()[id], d2.id);
+  const t2 = await page.evaluate(() => Date.now());
+  return { page, d1, d2, t1, t2 };
+}
+
+test("strip polish: two sends: each card keeps its own Undo, each receipt names its card number, and the older card's Undo comes first", async (t) => {
+  const s = await sendTwoAlone(t); if (!s) return;
+  const { page, d1, d2 } = s;
+  for (const it of [d1, d2]) {
+    await need(card(page, it).getByRole("button", { name: "Undo", exact: true }), `No. ${it.n} has no Undo of its own after the other card's Send`);
+    await need(card(page, it).locator(".receipt"), `No. ${it.n} has no receipt in its own slot`);
+    assert.match(await card(page, it).locator(".receipt").innerText(), new RegExp(`No\\. ${it.n}\\b`), `No. ${it.n}'s receipt does not name its card number`);
+  }
+  assert.equal(await page.getByRole("button", { name: /^Undo/ }).count(), 2, "the page does not show one Undo per sent card");
+  const order = await page.evaluate(() => [...document.querySelectorAll("button")].filter((b) => b.textContent.trim() === "Undo").map((b) => (b.closest("article.card") || {}).id || ""));
+  assert.deepEqual(order, ["item-" + d1.id, "item-" + d2.id], "the Undo of the later card comes before the earlier card's");
+});
+
+test("strip polish: two sends: Undo on the first card puts back only that card, and the second card keeps its own Undo", async (t) => {
+  const s = await sendTwoAlone(t); if (!s) return;
+  const { page, d1, d2 } = s;
+  const undoOf = (it) => card(page, it).getByRole("button", { name: "Undo", exact: true });
+  await need(undoOf(d1), `No. ${d1.n} has no Undo after No. ${d2.n}'s Send`);
+  await need(undoOf(d2), `No. ${d2.n} has no Undo of its own`);
+  await undoOf(d1).click();
+  await page.waitForFunction((id) => !(id in window.__answers()), d1.id);
+  assert.deepEqual(Object.keys(await answers(page)), [d2.id], `Undo of No. ${d1.n} changed more than its own answer`);
+  assert.notEqual(await sectionOf(page, d1), "tier-answered", `No. ${d1.n} did not come back open into its tier`);
+  assert.doesNotMatch(await page.getAttribute(`#c-${d1.id}`, "class"), /\bsent\b/, `No. ${d1.n}'s chip still shows as sent after its Undo`);
+  await need(undoOf(d2), `No. ${d2.n} lost its Undo when No. ${d1.n} was undone`);
+});
+
+test("strip polish: two sends: the first card's Undo ends 8 s after its own Send and stays gone, and the second's ends 8 s after its own Send", async (t) => {
+  const s = await sendTwoAlone(t); if (!s) return;
+  const { page, d1, d2, t1, t2 } = s;
+  const undoOf = (it) => card(page, it).getByRole("button", { name: "Undo", exact: true });
+  await runTo(page, t1 + 6500);
+  await need(undoOf(d1), `No. ${d1.n} has no Undo 6.5 s after its Send`);
+  await need(undoOf(d2), `No. ${d2.n} has no Undo before its own 8 s window ends`);
+  await runTo(page, t1 + 9500);
+  assert.equal(await undoOf(d1).count(), 0, `No. ${d1.n} still has an Undo 9.5 s after its Send`);
+  await need(undoOf(d2), `No. ${d2.n} has no Undo before its own 8 s window ends`);
+  await runTo(page, t2 + 9500);
+  assert.equal(await undoOf(d2).count(), 0, `No. ${d2.n} still has an Undo 9.5 s after its own Send`);
+  assert.equal(await undoOf(d1).count(), 0, `No. ${d1.n}'s Undo came back`);
+});
+
 // The card's ready line at a phone width: it wraps to more lines and is never cut with an ellipsis (brief item 9, Dec 9, 2026 CST).
 test("the card's ready line wraps at 390 px and is never cut with an ellipsis", async (t) => {
   const it = mk("ready-wrap", 1, { options: [opt("a", "Red"), opt("b", "Blue with a long label that cannot fit on one line of the ready note at 390 wide")] });
@@ -1842,6 +1907,28 @@ test("the Copy line does not print the old note 'accepted pick' of a saved answe
 test("the Copy line keeps the owner's own saved note of an answer", async (t) => {
   const page = await open(t, { items: [DECISION, SECOND], answers: OWN_NOTE, failSet: true }); if (!page) return;
   assert.equal(await copyAfterDenied(page, SECOND, "a"), "27 a (Green, please), 28 a");
+});
+
+// Copy answers names text typed under a waiting question and not yet sent, with its number, in the shape of a note line: "28 words (text)".
+// A blank add adds nothing. A refused Send offers the Copy line and keeps the add in its box. Each copy reads its own page load.
+test("strip polish: copy typed add: Copy answers names text typed under a waiting question with its number, and a blank add adds nothing", async (t) => {
+  const copyWithAdd = async (page, text) => {
+    await need(page.locator(`#wl-${TASK.id}`), `No. ${TASK.n} has no line in Waiting on triage`);
+    await page.locator(`#wl-${TASK.id}`).click();
+    await need(page.locator(`#add-${TASK.id}`), `No. ${TASK.n}'s open line has no add box`);
+    await page.fill(`#add-${TASK.id}`, text);
+    await choose(page, DECISION, "a");
+    await send(page);
+    await page.locator("#barStatus", { hasText: "Not saved (denied)" }).waitFor();
+    assert.equal(await page.inputValue(`#add-${TASK.id}`), text, "the refused Send moved the add out of its box");
+    await page.evaluate(() => { Object.defineProperty(navigator, "clipboard", { value: { writeText: async (s) => { window.__copied = s; } } }); });
+    await page.click("#copy");
+    return page.evaluate(() => window.__copied);
+  };
+  let page = await open(t, { answers: NOTE_ONLY, failSet: true }); if (!page) return;
+  assert.equal(await copyWithAdd(page, "   "), "27 a, 28 note, not done (Which cable?)", "a blank add changed the Copy line");
+  page = await open(t, { answers: NOTE_ONLY, failSet: true }); if (!page) return;
+  assert.match(await copyWithAdd(page, "Blue would also do."), /28 [^()]*\(Blue would also do\.\)/, "the Copy line leaves out the text typed under No. 28, or does not name it with its number");
 });
 
 test("Change on an answer whose note is the old 'accepted pick' leaves the note box empty", async (t) => {
@@ -3601,7 +3688,7 @@ test("triage group: questions that asked back with no newer reply draw one line 
 
 // Ruling 6 (Dec 9, 2026 CST): a comment sent with no pick leaves its tier for Waiting on triage at once, in the same render. Its card does not say
 // "None of these.": the comment is marked commentOnly, so only a real None of these draws that words.
-test("triage group: a comment sent with no pick moves its card into Waiting on triage at once, and draws no 'None of these.'", async (t) => {
+test("triage group: a comment sent with no pick moves its card into Waiting on triage at once, draws no 'None of these.', and leaves the rail's sent count alone", async (t) => {
   const it = mk("tg-comment", 1, { added: at(5) }), other = mk("tg-comment-o", 2, { added: NEW_ADDED });
   const page = await open(t, { items: [it, other], clock: LOAD_AT }); if (!page) return;
   await need(page.locator(`#n-${it.id}`), `No. ${it.n} has no note box`);
@@ -3615,6 +3702,39 @@ test("triage group: a comment sent with no pick moves its card into Waiting on t
   await page.locator(`#wl-${it.id}`).click();
   assert.match(await card(page, it).textContent(), /Can we keep the old rail\?/, `No. ${it.n}'s open line does not show its comment`);
   assert.ok(!(await card(page, it).textContent()).includes("None of these."), `No. ${it.n}'s card draws "None of these." for a comment with no pick`);
+  // The rail's sent figure is read last, after the card's own checks above.
+  assert.equal((await page.locator("#rail .ov-prog .big").textContent()).replace(/\s+/g, ""), "0of2sent", "the rail counts the comment as a sent answer");
+});
+
+// The rail's "N of M sent" figure, read from its rendered text with the spaces removed. A comment-only Send is not a sent answer (its card sits in
+// Waiting on triage), so it does not count; a Send with a pick does, and its receipt reads as it always has.
+const railSent = (page) => page.locator("#rail .ov-prog .big").textContent().then((s) => s.replace(/\s+/g, ""));
+test("comment receipt: a comment-only Send reads Comment sent. Waiting on triage., Undo puts the card back in its tier, and the rail's sent count stays", async (t) => {
+  const it = mk("cr-comment", 1, { added: at(5) }), other = mk("cr-comment-o", 2, { added: NEW_ADDED });
+  const page = await open(t, { items: [it, other], clock: LOAD_AT }); if (!page) return;
+  const tierBefore = await sectionOf(page, it);
+  await need(page.locator(`#n-${it.id}`), `No. ${it.n} has no note box`);
+  await page.fill(`#n-${it.id}`, "Can we keep the old rail?");
+  await send(page);
+  await page.waitForFunction((id) => !!window.__answers()[id], it.id);
+  const receipt = (await page.locator("#sent").textContent()).replace(/\s+/g, " ").trim();
+  assert.match(receipt, /Comment sent\. Waiting on triage\./, `the receipt of a comment-only Send reads "${receipt}", not "Comment sent. Waiting on triage."`);
+  await need(page.locator("#undoBtn"), `the receipt of a comment-only Send has no Undo`);
+  await page.locator("#undoBtn").click();
+  await page.waitForFunction((id) => !(id in window.__answers()), it.id);
+  assert.equal(await sectionOf(page, it), tierBefore, `Undo did not put No. ${it.n} back in its tier`);
+  assert.equal(await railSent(page), "0of2sent", "Undo moved the rail's sent count");
+});
+
+test("comment receipt: a Send with a pick still counts toward the rail's sent figure and reads 1 answer sent, as today", async (t) => {
+  const it = mk("cr-pick", 1), other = mk("cr-pick-o", 2, { added: NEW_ADDED });
+  const page = await open(t, { items: [it, other] }); if (!page) return;
+  assert.equal(await railSent(page), "0of2sent", "the rail counts a card nobody sent");
+  await choose(page, it, "a");
+  await send(page);
+  await page.waitForFunction((id) => !!window.__answers()[id], it.id);
+  assert.equal(await railSent(page), "1of2sent", "a Send with a pick does not count toward the rail's sent figure");
+  assert.match(await page.locator("#sent").textContent(), /1 answer sent\./, "the receipt of a Send with a pick no longer reads 1 answer sent.");
 });
 
 // A linked group stays whole in its tier while one member is still open, and its waiting member reads Triage's turn there. The group goes to
@@ -3650,6 +3770,38 @@ test("triage group: the turn word shows once per kind, then only its shape; a li
   assert.deepEqual((await page.locator(".turn.bare").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")))).sort(), ["Triage's turn", "Your turn"],
     "the later marks of each kind are not bare shapes labelled with their words");
   assert.equal(await card(page, sunk).locator(".turn").count(), 0, `No. ${sunk.n}, an Answered card, shows a turn mark`);
+});
+
+// The overview's turn marks. A chip for Your turn draws no pen and no disc, and its aria-label keeps its words; the card keeps its own pill. A chip for
+// Triage's turn draws the disc, also when it sits outside Waiting on triage. The legend names one shape, the disc, and shows only while a disc is on
+// the overview.
+test("strip polish: turn mark: a chip for an item that is Your turn draws no pen and no disc, and keeps its Your turn words", async (t) => {
+  const page = await open(t); if (!page) return;
+  for (const it of [DECISION, TASK]) {
+    await need(page.locator(`#rail #c-${it.id}`), `No. ${it.n} has no chip on the overview`);
+    const marks = await page.locator(`#rail #c-${it.id} svg, #rail #c-${it.id} .tn, #rail #c-${it.id} .g.wait`).count();
+    assert.equal(marks, 0, `No. ${it.n}'s chip draws ${marks} turn mark element(s) though it is Your turn`);
+    assert.match(await page.getAttribute(`#c-${it.id}`, "aria-label"), /Your turn/, `No. ${it.n}'s chip no longer names Your turn`);
+  }
+});
+
+test("strip polish: turn mark: the overview draws no turn legend while no disc is on screen", async (t) => {
+  const page = await open(t); if (!page) return;
+  await need(page.locator(`#rail #c-${DECISION.id}`), `No. ${DECISION.n} has no chip on the overview`);
+  assert.equal(await page.locator("#rail .tlegend").count(), 0, "the overview draws a turn legend with no disc on screen");
+});
+
+test("strip polish: turn mark: with a disc on screen the legend holds one entry, and the chip outside Waiting on triage keeps its disc", async (t) => {
+  const mate = mk("tl-mate", 1, { added: NEW_ADDED, group: "pair" }), waiting = mk("tl-wait", 2, { added: at(5), group: "pair" });
+  const page = await open(t, { items: [mate, waiting], answers: answerOf(waiting, "none", { note: "Which shade?" }), clock: LOAD_AT, groups: { pair: { title: "Answer these together", why: "Linked." } } }); if (!page) return;
+  const chip = page.locator(`#rail #c-${waiting.id}`);
+  await need(chip, `No. ${waiting.n} has no chip on the overview`);
+  assert.notEqual(await sectionOf(page, waiting), "tier-wait", `No. ${waiting.n} is in Waiting on triage, so its chip does not sit outside that group`);
+  assert.equal(await chip.locator(".g.wait").count(), 1, `No. ${waiting.n}'s chip has no Triage's turn disc`);
+  assert.equal(await chip.locator("svg").count(), 0, `No. ${waiting.n}'s chip draws a pen beside its disc`);
+  assert.match(await chip.getAttribute("aria-label"), /Triage's turn/, `No. ${waiting.n}'s chip no longer names Triage's turn`);
+  const entries = await page.locator("#rail .tlegend > span").allTextContents();
+  assert.deepEqual(entries.map((s) => s.trim()), ["Triage's turn"], `the overview legend holds ${JSON.stringify(entries)}, not one entry, Triage's turn`);
 });
 
 // Ruling 10 (Dec 9, 2026 CST; answer 10 at 23:22 CST): opening a waiting question shows its thread and its reply box only, never the options.
@@ -7324,6 +7476,84 @@ test("a related-item frame of seven wraps its chips on a phone and keeps each ch
   assert.equal(w.length, 7);
   assert.ok(w.every((x) => x >= 48), "a chip shrank: " + w);
 });
+
+// strip polish: the chip rows of the overview. One fixture for the chip-level cases: calm holds a loose chip and a frame of three directly in its
+// row; holds holds two repos, alpha's loose chip, and beta's loose chip beside a frame of three in beta's repo run (.rrun). Touch at 390 px, a mouse
+// at 700 px. Each case is its own test, so each shows its own red.
+const stripItems = () => [
+  mk("sp-solo", 1, { title: "Loose" }),
+  ...[2, 3, 4].map((n) => mk("sp-g" + n, n, { group: "trio", title: "Framed " + n })),
+  mk("sp-alpha", 5, { holds: "A lane waits.", repo: "acme/alpha", title: "Alpha held" }),
+  mk("sp-beta", 6, { holds: "A lane waits.", repo: "acme/beta", title: "Beta loose" }),
+  ...[7, 8, 9].map((n) => mk("sp-b" + n, n, { holds: "A lane waits.", repo: "acme/beta", group: "bgrp", title: "Beta framed " + n })),
+];
+const STRIP_GROUPS = { trio: { title: "Together", why: "Linked." }, bgrp: { title: "Beta together", why: "Linked." } };
+const stripPage = (t, width, scheme) => open(t, { items: stripItems(), groups: STRIP_GROUPS, scheme, viewport: { width, height: 900 }, hasTouch: width === 390 });
+
+// A framed chip sits level with the loose chips of its row, in a tier row and in a repo run.
+for (const scheme of ["light", "dark"]) for (const width of [390, 700]) {
+  test(`strip polish: chips level: every chip in a frame shares one vertical centre with the loose chips beside it, in a tier row and in a repo run, at ${width}px, ${scheme} scheme`, async (t) => {
+    const page = await stripPage(t, width, scheme); if (!page) return;
+    const frames = await page.evaluate(() => {
+      const box = (e) => { const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, mid: (b.top + b.bottom) / 2 }; };
+      return [...document.querySelectorAll("#rail .pairchips")].map((f) => {
+        const row = f.parentElement, fb = box(f);
+        const rowKind = row.classList.contains("rrun") ? "repo run" : row.classList.contains("chips-n") ? "tier row" : "other row";
+        const loose = [...row.children].filter((c) => c.classList.contains("nchip") && box(c).top < fb.bottom && fb.top < box(c).bottom);
+        return { rowKind, loose: loose.map((c) => ({ id: c.id, ...box(c) })), framed: [...f.querySelectorAll(".nchip")].map((c) => ({ id: c.id, ...box(c) })) };
+      });
+    });
+    assert.ok(frames.some((f) => f.rowKind === "tier row" && f.loose.length), "no frame sits in a tier row beside a loose chip");
+    assert.ok(frames.some((f) => f.rowKind === "repo run" && f.loose.length), "no frame sits in a repo run beside a loose chip");
+    for (const f of frames) for (const c of f.framed) for (const l of f.loose)
+      assert.ok(Math.abs(c.mid - l.mid) <= 1, `${c.id}, framed in a ${f.rowKind}, sits ${(c.mid - l.mid).toFixed(1)} px from ${l.id}, not level`);
+  });
+}
+
+// Adjacent chips on one line sit at least 8 px apart, outside a frame and inside one.
+for (const scheme of ["light", "dark"]) for (const width of [390, 700]) {
+  test(`strip polish: gap: adjacent chips on one line sit at least 8 px apart, outside a frame and inside one, at ${width}px, ${scheme} scheme`, async (t) => {
+    const page = await stripPage(t, width, scheme); if (!page) return;
+    const pairs = await page.evaluate(() => {
+      const out = [];
+      for (const row of document.querySelectorAll("#rail .chips-n, #rail .rrun, #rail .pairchips")) {
+        const kids = [...row.children].filter((c) => c.classList.contains("nchip") || c.classList.contains("pairchips"));
+        for (let i = 1; i < kids.length; i++) {
+          const a = kids[i - 1].getBoundingClientRect(), b = kids[i].getBoundingClientRect();
+          if (a.top < b.bottom && b.top < a.bottom) out.push({ inside: row.classList.contains("pairchips"), gap: +(b.left - a.right).toFixed(1), at: kids[i].id || kids[i].className });
+        }
+      }
+      return out;
+    });
+    assert.ok(pairs.some((p) => p.inside), "no two chips inside a frame sit on one line");
+    assert.ok(pairs.some((p) => !p.inside), "no two chips outside a frame sit on one line");
+    for (const p of pairs) assert.ok(p.gap >= 8, `${p.inside ? "two chips inside a frame" : "two chips in a row"} sit ${p.gap} px apart, not 8 or more (${p.at})`);
+  });
+}
+
+// Every chip is at least 56 px wide, framed or loose.
+for (const scheme of ["light", "dark"]) for (const width of [390, 700]) {
+  test(`strip polish: width: every chip in the rail is at least 56 px wide, framed or loose, at ${width}px, ${scheme} scheme`, async (t) => {
+    const page = await stripPage(t, width, scheme); if (!page) return;
+    const chips = await page.evaluate(() => [...document.querySelectorAll("#rail .nchip")].map((c) => ({ id: c.id, w: c.getBoundingClientRect().width })));
+    assert.equal(chips.length, 9, `the rail draws ${chips.length} chips, not the 9 of the fixture`);
+    for (const c of chips) assert.ok(c.w >= 56, `${c.id} is ${c.w.toFixed(1)} px wide, not 56 or more`);
+  });
+}
+
+// The side rail at 1020 px: every chip number starts on one left edge, framed or loose.
+for (const scheme of ["light", "dark"]) {
+  test(`strip polish: side rail: the chip numbers share one left edge at 1020px, framed or loose, ${scheme} scheme`, async (t) => {
+    const page = await stripPage(t, 1020, scheme); if (!page) return;
+    const nums = await page.evaluate(() => [...document.querySelectorAll("#rail .nchip .no")].map((n) => ({ framed: !!n.closest(".pairchips"), left: n.getBoundingClientRect().left })));
+    assert.equal(nums.length, 9, `the side rail draws ${nums.length} numbers, not 9`);
+    const fr = nums.filter((n) => n.framed).map((n) => n.left), lo = nums.filter((n) => !n.framed).map((n) => n.left);
+    assert.ok(fr.length && lo.length, "the side rail draws no framed and no loose number to compare");
+    assert.ok(Math.abs(Math.min(...fr) - Math.min(...lo)) <= 1, `framed numbers start ${(Math.min(...fr) - Math.min(...lo)).toFixed(1)} px from the loose ones`);
+    const all = nums.map((n) => n.left);
+    assert.ok(Math.max(...all) - Math.min(...all) <= 1, `the numbers do not share one left edge: from ${Math.min(...all).toFixed(1)} to ${Math.max(...all).toFixed(1)} px`);
+  });
+}
 
 // ---------------------------------------------------------------- c139: an option that widens a shared tool
 
