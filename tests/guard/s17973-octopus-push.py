@@ -18,10 +18,14 @@ def _oct_branch(where, name, rel, text):
     _cmk_commit(where, rel, text, "change on " + name)
 
 
-def _oct_merge(where, into, names):
-    """Merge `names` into branch `into` as one merge commit. --no-ff keeps a fast-forward from hiding it."""
+def _oct_merge(where, into, names, message=None):
+    """Merge `names` into branch `into` as one merge commit. --no-ff keeps a fast-forward from hiding it. `message`, when
+    given, is the merge commit's whole message (one string, its paragraphs joined by blank lines)."""
     _cmk_run(where, "checkout", "-q", into)
-    _cmk_run(where, "merge", "-q", "--no-ff", "--no-edit", *names)
+    if message is None:
+        _cmk_run(where, "merge", "-q", "--no-ff", "--no-edit", *names)
+    else:
+        _cmk_run(where, "merge", "-q", "--no-ff", "-m", message, *names)
 
 
 def _oct_parents(where, rng):

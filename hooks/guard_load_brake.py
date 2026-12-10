@@ -20,7 +20,8 @@ from guard_checkout import AGENT_ID
 from guard_core import SHELL_TOOLS, WRITE_TOOLS, is_cloud, split_segments, strip_heredoc_bodies
 from guard_handoff import AUDIT_SPAWN_PASSED
 from guard_rule9 import SESSION_TOOL, SPAWN_TOOLS
-from guard_stream import cpu_heavy_hit, lint_start_hit
+from guard_stream import CHECK_COMMANDS, cpu_heavy_hits, lint_start_hit
+from override import WAIT_RULE
 from shared_names import LANE_TAG
 
 
@@ -61,7 +62,7 @@ LOAD_LINT_DISK_REASON = ("the disk is full (%s). No lint starts until space is f
                          + " (preview first, then add --confirm), then retry. " + LOAD_LINT_CITE)
 
 
-# THE CPU READ (owner B1 a, 18:02 CST Dec 3 2026, scoped to darwin at 18:03 CST; the numbers 5 and 10, owner 22:05 CST Dec 6 2026;
+# THE CPU READ (owner B1 a, 18:02 CST Dec 3 2026, scoped to darwin at 18:03 CST; the numbers 4 and 8, owner 23:48 CST Dec 9 2026;
 # decision machine-load-brake). The one home of the CPU limits and of what each caller does when the CPU is over them. Busy is the row
 # `load-per-cpu-<platform>` of hooks/limits.json and Full is the row `load-per-cpu-full-<platform>`; a platform with no row judges no
 # CPU. The reading is the 5-minute load average per CPU (the 1-minute value is a burst, not a load). Over is at or above the limit. A
@@ -75,6 +76,8 @@ CPU_ACTIONS = {"agent": "refuse", "heavy-shell": "refuse", "combine": "merge alo
 CPU_NO_ACTION = "none"
 CPU_POLL_S = 30.0         # time-pinned-ok: only how soon a waiting run sees the load fall; it bounds and refuses nothing
 CPU_SAY_EVERY_S = 300.0   # time-pinned-ok: only how often a waiting run prints a line a person reads
+LOAD_BRAKE_RULE = WAIT_RULE  # the rule id the owner's `override load-brake` names; the wait's row and its lift carry it
+WAIT_DECISION, WAIT_TOOL = "wait", "wait_for_cpu"  # the guard.log decision and tool of a wait's own row
 
 
 def read_load_per_cpu():
@@ -126,14 +129,47 @@ def _say_stderr(text):
     print(text, file=sys.stderr, flush=True)
 
 
-def wait_for_cpu(caller, say=_say_stderr, sleep=time.sleep, read=None, platform=None, poll=CPU_POLL_S, limit_s=None):
+def _owner_lift():
+    """True when the owner's grant lifts this wait: a once or timed grant scoped to the load brake (`override load-brake`), spent
+    here, or one that this process's parent spent (override._take_override). A blanket grant lifts nothing and stays unspent. The
+    session is the one the owner's grant is written for (lease.holder_id). Any error means no lift, and the wait goes on."""
+    try:
+        import lease
+        import override
+        session = lease.holder_id(os.environ)
+        if not session:
+            return False
+        return override._take_override(session, None, override.now(), rule=LOAD_BRAKE_RULE, scoped_only=True,
+                                       parent=os.getppid()) == override.LIFTED
+    except Exception:
+        return False
+
+
+def _wait_row(text):
+    """The wait's guard.log row, decision `wait`, rule load-brake: override._recent_refusal reads it, so the owner's
+    `override load-brake` binds to this wait. A session with no id writes none, and a write that fails loses the row only."""
+    try:
+        import lease
+        import guard_core
+        session = lease.holder_id(os.environ)
+        if session:
+            guard_core.set_log_session(session)
+            guard_core.record(WAIT_TOOL, WAIT_DECISION, LOAD_BRAKE_RULE, text)
+    except Exception:
+        pass
+
+
+def wait_for_cpu(caller, say=_say_stderr, sleep=time.sleep, read=None, platform=None, poll=CPU_POLL_S, limit_s=None, lift=None):
     """The one wait for the CPU (owner, 19:01 CST Dec 6 2026, picked "Lint and ready checks wait on CPU"; the lane lint, the ready
     checks and the compile queue all call it). Returns at once when the caller's word for the CPU is not "wait" (judge_cpu: under the
     limit, an unread load, a platform with no row, a read that fails). Otherwise says one line, reads again every `poll` seconds, says one more line every
-    CPU_SAY_EVERY_S, and returns when the CPU is under. It has no time cap unless the caller passes `limit_s`; past it, raises
-    CpuWaitTimeout. `say`, `sleep`, `read` and `platform` are the stand-ins a test or the compile queue's env stand-ins pass; `read` left out reads
+    CPU_SAY_EVERY_S, and returns when the CPU is under. Each line it says also lands in guard.log as a `wait` row (_wait_row) and
+    ends with the owner's override line. After each reading that is over it asks `lift` (the owner's `override load-brake`,
+    _owner_lift when none is passed), and returns when it says yes. It has no time cap unless the caller passes `limit_s`; past it, raises
+    CpuWaitTimeout. `say`, `sleep`, `read`, `platform` and `lift` are the stand-ins a test or the compile queue's env stand-ins pass; `read` left out reads
     the machine's load (read_load_per_cpu)."""
     read = read or read_load_per_cpu
+    lift = lift or _owner_lift
 
     def over():
         try:  # the brake's rule: a reading that fails counts as normal
@@ -141,23 +177,34 @@ def wait_for_cpu(caller, say=_say_stderr, sleep=time.sleep, read=None, platform=
             return per_cpu if judge_cpu(per_cpu, caller, platform)["action"] == "wait" else None
         except Exception:
             return None
+
+    def tell(text):
+        text += " " + override_offer()
+        _wait_row(text)
+        say(text)
     per_cpu = over()
-    if per_cpu is None:
+    if per_cpu is None or lift():
         return
     start = last_said = time.monotonic()
-    say("waiting: the CPU is over the load brake's limit (5-minute load %.2f per CPU), %s waits for it to fall" % (per_cpu, caller))
+    tell("waiting: the CPU is over the load brake's limit (5-minute load %.2f per CPU), %s waits for it to fall" % (per_cpu, caller))
     while True:
         now = time.monotonic()
         if limit_s is not None and now - start >= limit_s:
             raise CpuWaitTimeout(per_cpu)
         sleep(poll if limit_s is None else max(0.0, min(poll, start + limit_s - now)))
         per_cpu = over()
-        if per_cpu is None:
+        if per_cpu is None or lift():
             return
         now = time.monotonic()
         if now - last_said >= CPU_SAY_EVERY_S:
             last_said = now
-            say("still waiting: the CPU is over the load brake's limit (5-minute load %.2f per CPU), %.0f s so far" % (per_cpu, now - start))
+            tell("still waiting: the CPU is over the load brake's limit (5-minute load %.2f per CPU), %.0f s so far" % (per_cpu, now - start))
+
+
+def override_offer():
+    """The line that tells the owner how to lift a wait: override.offer for the load brake, the one home of that line."""
+    import override
+    return override.offer(LOAD_BRAKE_RULE)
 
 
 def judge_reading(reading, caller) -> dict:
@@ -482,22 +529,32 @@ LOAD_CPU_SHELL_REASON = ("the CPU is busy (%s) and this command is heavy (%s). W
                          "(decision machine-load-brake, a busy CPU holds a heavy shell command)")
 
 
+# A `ci-job <job>` run is the one heavy command whose remedy is not the compile queue: the web CI runs the same job, so the
+# remedy is to push and let CI run it there, but only when every heavy part of the call is such a run (CHECK_COMMANDS names
+# the matched text; `--lint` and `--plan` are never heavy). Any other heavy part gets the compile-queue remedy (owner, 22:05 CST Dec 6 2026, "every heavy command"; decision machine-load-brake).
+LOAD_CPU_CI_JOB_REASON = ("the CPU is busy (%s) and this command is heavy (%s). Push the branch and let CI run this job on the web, "
+                          "or wait for the load to drop, then retry. "
+                          "(decision machine-load-brake, a busy CPU holds a heavy shell command)")
+
+
 def cpu_shell_hit(tool: str, tool_input) -> tuple:
     """(rule reason, matched) when this shell call runs a heavy command while the CPU is at or over the Busy limit, else ("", "").
     A platform with no CPU row, an unread load and a call that cannot be read are never refused. Never raises."""
     if tool not in SHELL_TOOLS or not isinstance(tool_input, dict) or is_cloud():   # a cloud host is Linux: no CPU row
         return "", ""
     try:
-        heavy = cpu_heavy_hit(split_segments(strip_heredoc_bodies(tool_input.get("command") or "")))
-        if not heavy:
+        hits = cpu_heavy_hits(split_segments(strip_heredoc_bodies(tool_input.get("command") or "")))
+        if not hits:
             return "", ""
+        heavy = next((hit for hit in hits if hit not in CHECK_COMMANDS), hits[0])   # name a local suite part first
+        ci_only = all(hit in CHECK_COMMANDS for hit in hits)
         reading = read_load()
         if judge_reading(reading, "heavy-shell")["action"] != "refuse":
             return "", ""
         text = "CPU load %.1f per CPU over 5 minutes, limit %.1f" % (_load_value(reading, "load_per_cpu"), _load_value(reading, "cpu_limit"))
     except Exception:
         return "", ""
-    return LOAD_CPU_SHELL_REASON % (text, heavy), text
+    return (LOAD_CPU_CI_JOB_REASON if ci_only else LOAD_CPU_SHELL_REASON) % (text, heavy), text
 
 
 # THE AUDIT'S DISK CLEANUP (decision machine-load-brake, with precompact-handoff). The owed audit refuses every shell call

@@ -106,9 +106,9 @@ Merging covers how a pull request reaches main: who may merge, the merge tool's 
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 3a5e010e4bb1f4b61e61112400938cb86ecb5897
+Built from store commit 26300381e70e44bb33231bc5daf16d3df3b3b0a5
 
-Built from records commit 38f08b1c2254c3e8d15efdb06fe86977f80e0a09
+Built from records commit fda6fbb0eddf09540f0625fae7101a595bc138ca
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T14:57:50-06:00: `"yes this overrides that order. you'd be merging them yourself since it was your work that coordinator spawned for you, now ofc if coordinator merges it or someone else does that's fine, but you are also being held responsible to seeing it through to main (And should attempt the merge yourslef)"` — store own-triage-merges-page-prs, step page-recommend-and-waiting-on
@@ -210,7 +210,7 @@ Built from records commit 38f08b1c2254c3e8d15efdb06fe86977f80e0a09
 - record, 2026-11-01: A pull request carries its review record on the PR, ruling text: `Owner, 2026-11-01 04:26 CST, waiting-page item 113 a.` — pr-review-record, no step
 - record, 2026-12-03: How CI works in a private (paid) repo, ruling text: `This record says how CI works in a private (paid) repo, under the owner's 2026-12-03 ruling, which replaces the Nov 16 and Nov 28 rulings on hosted CI.` — private-repos-no-ci, no step
 - record, 2026-11-21: A ready mark by MCP needs a ready pass on the head, ruling text: `` Question: may a session mark a pull request ready by the GitHub MCP update tool (draft false) when `merge <pr> --ready` has not passed its ready checks on that … `` — ready-mcp-mark-guard, no step
-- record, 2026-11-14: One records index page, rebuilt by the merge tool before ready, ruling text: `` Each repo that keeps records has one generated index page, `docs/records.md`. `` — records-index-at-merge, no step
+- record, 2026-11-15: One records index page, rebuilt by the merge tool before ready, ruling text: `` Each repo that keeps records has one generated index page, `docs/records.md`. `` — records-index-at-merge, no step
 - record, 2026-11-02: "Child repos." — session-tiers, no step
 - record, 2026-11-10: "Session roles" — session-tiers, no step
 - record, 2026-11-10: "Plain names" — session-tiers, no step
