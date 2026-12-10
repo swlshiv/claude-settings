@@ -56,5 +56,5 @@
   ],
   "status": "open",
   "title": "A pull request changed after review round 3: how is it reviewed?",
-  "why": "It does what your review rules already say, and the lane's two ways each give up something."
+  "why": "It does what your review rules already say; the lane itself still leans to a new pull request, which needs no tool change."
 }
