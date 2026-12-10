@@ -85,6 +85,7 @@ CONFIG_FROZEN_SKILLS = (
     os.path.normcase("fresh-prose"),
     os.path.normcase("design-review"),
     os.path.normcase("design-explore"),
+    os.path.normcase("excel-windows"),
     os.path.normcase("impeccable"),
     os.path.normcase("ios-apps"),
     os.path.normcase("plain-english-map"),
