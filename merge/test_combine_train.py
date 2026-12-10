@@ -1368,10 +1368,10 @@ class BatchVerdictByMinutes(unittest.TestCase):
 
     def test_a_load_at_the_limit_goes_alone_and_below_it_folds(self):
         members = [member(n) for n in range(1, 5)]
-        under = verdict_of(self, members, measures(load=4.9))
-        self.assertTrue(under.fold, "a load of 4.9 per CPU is under the limit, so the backlog must fold: %s" % under.reason)
-        at = verdict_of(self, members, measures(load=5.0))
-        self.assertFalse(at.fold, "a load of 5.0 per CPU is at the limit, so the backlog must go alone: %s" % at.reason)
+        under = verdict_of(self, members, measures(load=3.9))
+        self.assertTrue(under.fold, "a load of 3.9 per CPU is under the limit, so the backlog must fold: %s" % under.reason)
+        at = verdict_of(self, members, measures(load=4.0))
+        self.assertFalse(at.fold, "a load of 4.0 per CPU is at the limit, so the backlog must go alone: %s" % at.reason)
         self.assertTrue(names_measure(at.reason, "load"), "the reason does not name the load limit: %s" % at.reason)
 
     def test_equal_minutes_and_a_single_member_go_alone(self):
