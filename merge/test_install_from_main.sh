@@ -1369,20 +1369,29 @@ wanted_refs() {
 }
 
 # narrow_fetch_problem LINE WANT: prints why the logged fetch LINE does not name exactly the full ref names WANT (as
-# wanted_refs prints them), and nothing when it does. A fetch that names no refspec fetches every branch of origin.
-# Flags are not pinned.
+# wanted_refs prints them), and nothing when it does. Each refspec must also write its branch to origin's remote-tracking
+# ref, refs/remotes/origin/<branch>, so a destination under refs/heads/ is a problem too. A fetch that names no refspec
+# fetches every branch of origin. Flags are not pinned.
 narrow_fetch_problem() {
   python3 -c '
 import sys
 tokens = sys.argv[1].split()
 rest = tokens[tokens.index("fetch") + 1:] if "fetch" in tokens else []
 refspecs = [token for token in rest if not token.startswith("-")][1:]
-got = sorted(token.lstrip("+").split(":")[0] for token in refspecs)
 want = sorted(sys.argv[2].split())
 if not refspecs:
     sys.stdout.write("the fetch names no refspec, so it fetches every branch of origin: [%s]" % sys.argv[1])
-elif got != want:
+    sys.exit(0)
+pairs = sorted(tuple(token.lstrip("+").partition(":")[::2]) for token in refspecs)
+got = [src for src, _ in pairs]
+if got != want:
     sys.stdout.write("the fetch names [%s], want [%s]: [%s]" % (" ".join(got), " ".join(want), sys.argv[1]))
+    sys.exit(0)
+for src, dst in pairs:
+    expect = "refs/remotes/origin/" + src[len("refs/heads/"):]
+    if dst != expect:
+        sys.stdout.write("the fetch writes %s to %s, want %s: [%s]" % (src, dst or "nothing", expect, sys.argv[1]))
+        break
 ' "$1" "$2"
 }
 
@@ -2481,7 +2490,90 @@ EOF
   else ok "$name"; fi
 }
 
-ALL="case1 case2 case3 case4 case5 case6 case7 case8 case9 case10 case11 case12 case13 case14 case15 case16 case17 case18 case19 case20 case21 case22 case23 case24 case25 case26 case27 case28 case29 case30 case31 case32 case33 case34 case35 case36 case37 case38 case39 case40 case41 case42 case43 case44 case45 case46 case47 case48 case49 case50 case51 case52 case53 case54 case55 case56 case57 case58 case59 case60 case61 case62 case63 case64 case65 case66 case67 case68 case69 case70 case71 case72 case73 case74 case75 case76"
+# ---- Case 77: origin unreachable, CLAUDE_SETTINGS_REF unset -> one git network call, as main's one fetch makes ----
+# A failed ls-remote must not be followed by a second network call, so the refresh makes no more calls than main.
+case77() {
+  name="case77: SessionStart hook with origin unreachable and CLAUDE_SETTINGS_REF unset makes one git network call, as main's one fetch does"
+  d="$work/case77"; hook_fixture "$d" trunk
+  git -C "$d/clone" remote set-url origin "$d/no-such.git"
+  real=$(command -v git)
+  cat > "$d/shim/git" <<EOF
+#!/bin/sh
+case " \$* " in *" fetch "*|*" ls-remote "*) echo "\$*" >> "\$HOME/git-net.txt" ;; esac
+exec "$real" "\$@"
+EOF
+  chmod +x "$d/shim/git"
+  run_hook "$d" || { bad "$name" "no SessionStart command reads CLAUDE.md in $HOOK_SETTINGS"; return; }
+  net="$d/home/git-net.txt"
+  lsr=$(origin_calls ls-remote "$net")
+  fetches=$(origin_calls fetch "$net")
+  calls=$(( ${lsr:-0} + ${fetches:-0} ))
+  if [ "$hrc" -ne 0 ]; then bad "$name" "hook exited $hrc: $hout"
+  elif [ "$calls" -ne 1 ]; then bad "$name" "the hook made $calls git network calls to origin (${lsr:-0} ls-remote, ${fetches:-0} fetch), want 1 as main's one fetch does: [$(cat "$net" 2>/dev/null)]"
+  else ok "$name"; fi
+}
+
+# ---- Case 78: ls-remote fails, origin reachable -> no fetch, one install-log line naming the ls-remote error, no WARN ----
+# The shim fails the refresh's ls-remote with a named error and lets every other git call run.
+case78() {
+  name="case78: SessionStart hook whose ls-remote fails with origin reachable makes no fetch, logs one fetch-failed line naming the ls-remote error, and writes no WARN"
+  d="$work/case78"; hook_fixture "$d" trunk ahead
+  real=$(command -v git)
+  cat > "$d/shim/git" <<EOF
+#!/bin/sh
+case " \$* " in *" fetch "*|*" ls-remote "*) echo "\$*" >> "\$HOME/git-net.txt" ;; esac
+case " \$* " in *" ls-remote "*) echo "fatal: simulated ls-remote failure" >&2; exit 128 ;; esac
+exec "$real" "\$@"
+EOF
+  chmod +x "$d/shim/git"
+  run_hook "$d" || { bad "$name" "no SessionStart command reads CLAUDE.md in $HOOK_SETTINGS"; return; }
+  net="$d/home/git-net.txt"
+  fetches=$(origin_calls fetch "$net")
+  log=$(hook_log_lines "$d/home/.claude-cfg/claude-settings-install.log")
+  lines=$(printf '%s\n' "$log" | grep -c .)
+  if [ "$hrc" -ne 0 ]; then bad "$name" "hook exited $hrc: $hout"
+  elif [ "${fetches:-0}" -ne 0 ]; then bad "$name" "the hook ran ${fetches:-0} fetches of origin after its ls-remote failed, want none"
+  elif ! printf '%s\n' "$log" | grep -q "fetch of origin/main failed: .*simulated ls-remote failure"; then bad "$name" "the install log has no line naming the failed ls-remote: [$log]"
+  elif [ "$lines" -ne 1 ]; then bad "$name" "the install log has $lines lines, want the one fetch-failed line: [$log]"
+  elif printf '%s\n' "$log" | grep -q "origin has no"; then bad "$name" "the install log has a WARN about a missing branch when ls-remote failed: [$log]"
+  else ok "$name"; fi
+}
+
+# ---- Case 79: the one refresh fetch writes main, stable and roadmap to origin's remote-tracking refs, and no local branch ----
+# Origin holds main, stable and roadmap one commit past the clone's copies. Local stable and roadmap start at c0 and must stay there.
+case79() {
+  name="case79: SessionStart hook with origin's main, stable and roadmap one commit ahead moves origin/main, origin/stable and origin/roadmap, and no local branch but main"
+  d="$work/case79"; hook_fixture "$d" trunk ahead
+  git -C "$d/origin.git" update-ref refs/heads/roadmap "$c1"
+  git -C "$d/clone" update-ref refs/remotes/origin/main "$c0"
+  git -C "$d/clone" update-ref refs/remotes/origin/stable "$c0"
+  git -C "$d/clone" update-ref refs/remotes/origin/roadmap "$c0"
+  git -C "$d/clone" update-ref refs/heads/stable "$c0"
+  git -C "$d/clone" update-ref refs/heads/roadmap "$c0"
+  real=$(command -v git)
+  cat > "$d/shim/git" <<EOF
+#!/bin/sh
+case " \$* " in *" fetch "*|*" ls-remote "*) echo "\$*" >> "\$HOME/git-net.txt" ;; esac
+exec "$real" "\$@"
+EOF
+  chmod +x "$d/shim/git"
+  run_hook "$d" || { bad "$name" "no SessionStart command reads CLAUDE.md in $HOOK_SETTINGS"; return; }
+  ref() { git -C "$d/clone" rev-parse -q --verify "$1" 2>/dev/null || echo absent; }
+  net="$d/home/git-net.txt"
+  last=$(origin_call_line fetch "$net")
+  prob=$(narrow_fetch_problem "$last" "$(wanted_refs "$d/origin.git")")
+  if [ "$hrc" -ne 0 ]; then bad "$name" "hook exited $hrc: $hout"
+  elif [ "$(ref refs/remotes/origin/main)" != "$m1" ]; then bad "$name" "origin/main is $(ref refs/remotes/origin/main) after the refresh, want origin's main $m1"
+  elif [ "$(ref refs/remotes/origin/stable)" != "$c1" ]; then bad "$name" "origin/stable is $(ref refs/remotes/origin/stable) after the refresh, want origin's stable $c1"
+  elif [ "$(ref refs/remotes/origin/roadmap)" != "$c1" ]; then bad "$name" "origin/roadmap is $(ref refs/remotes/origin/roadmap) after the refresh, want origin's roadmap $c1"
+  elif [ "$(ref refs/heads/stable)" != "$c0" ]; then bad "$name" "local stable moved to $(ref refs/heads/stable), want it unchanged at $c0"
+  elif [ "$(ref refs/heads/roadmap)" != "$c0" ]; then bad "$name" "local roadmap moved to $(ref refs/heads/roadmap), want it unchanged at $c0"
+  elif [ "$(ref refs/heads/main)" != "$m1" ]; then bad "$name" "local main is $(ref refs/heads/main) after the refresh, want the fast-forward to $m1"
+  elif [ -n "$prob" ]; then bad "$name" "$prob"
+  else ok "$name"; fi
+}
+
+ALL="case1 case2 case3 case4 case5 case6 case7 case8 case9 case10 case11 case12 case13 case14 case15 case16 case17 case18 case19 case20 case21 case22 case23 case24 case25 case26 case27 case28 case29 case30 case31 case32 case33 case34 case35 case36 case37 case38 case39 case40 case41 case42 case43 case44 case45 case46 case47 case48 case49 case50 case51 case52 case53 case54 case55 case56 case57 case58 case59 case60 case61 case62 case63 case64 case65 case66 case67 case68 case69 case70 case71 case72 case73 case74 case75 case76 case77 case78 case79"
 # A name that is no case never runs, and a case that is not in ALL never runs: each fails the suite, so a typo in this
 # list cannot pass as a smaller suite.
 is_case() { case "$(type "$1" 2>&1)" in *function*) return 0 ;; *) return 1 ;; esac; }
