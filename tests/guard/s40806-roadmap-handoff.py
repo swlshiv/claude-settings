@@ -424,7 +424,7 @@ sys.path.insert(0, sys.argv[1])
 import guard_merge
 where = sys.argv[2]
 for args in json.loads(sys.argv[3]):
-    print(json.dumps(bool(guard_merge._lane_handoff_holds(args, where, None, where, "roadmap", []))))
+    print(json.dumps(bool(guard_merge._lane_handoff_holds(args, where, None, where, "roadmap", None))))
 '''
 HANDOFF_HOLDS_ROWS = (  # the argument list, and the verdict _lane_handoff_holds must give
     (["origin", "HEAD:roadmap"], True),  # the control: the plain push is held, so a refuse-all probe fails here
