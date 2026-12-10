@@ -652,12 +652,12 @@ class SharedCpuWaitTest(CpuWaitHarness):
         self.assertEqual(slept, [], "the wait slept at a Windows busy share of 0.5, under the fixture Busy row %s" % WIN_BUSY_LIMIT)
         self.assertEqual(said, [], "the wait said a line at a Windows busy share of 0.5: %s" % said)
 
-    def test_win32_the_default_reader_is_asked_for_a_five_second_window(self):
-        """The wait reads the Busy share over a window of 5.0 s (CPU_WINDOW_S): each read is two samples that far apart. It hands
+    def test_win32_the_default_reader_is_asked_for_a_one_second_window(self):
+        """The wait reads the Busy share over a window of 1.0 s (CPU_WINDOW_S): each read is two samples that far apart. It hands
         the reader the platform win32, because read_busy_fraction gives no share off Windows unless it is handed one."""
         run = self.wait_run(lambda s: 0.5, platform=WIN32)
         self.assertTrue(run.windows, "the wait read no Windows busy share: the default reader was never asked for a window")
-        self.assertEqual(run.windows[0][0], 5.0, "the wait asked for a window of %r s, want 5.0 s" % (run.windows[0][0],))
+        self.assertEqual(run.windows[0][0], 1.0, "the wait asked for a window of %r s, want 1.0 s" % (run.windows[0][0],))
         self.assertEqual(run.windows[0][1], WIN32, "the wait asked the reader for a share with platform %r, want 'win32': off "
                          "Windows read_busy_fraction gives no share without it" % (run.windows[0][1],))
 
@@ -693,14 +693,16 @@ class SharedCpuWaitTest(CpuWaitHarness):
                         % WIN_BUSY_LIMIT)
 
     def test_win32_a_limit_raises_no_later_than_one_poll_past_the_limit(self):
-        """The limit counts from the call, and each window read is fake time that moves the clock. With limit_s 3 and a 5 s poll the
-        wait raises by 8 s at the latest (the limit and one poll). A 5 s window read after the limit makes it raise at 13 s."""
-        run = self.wait_run(lambda s: 0.9, platform=WIN32, poll=5.0, limit_s=3)
+        """The limit counts from the call, and each window read is fake time that moves the clock. With limit_s 3 and a 0.5 s poll the
+        wait raises by 3.5 s at the latest (the limit and one poll). A 1.0 s window fits that bound: the first read ends at 1 s, and
+        the in-loop guard refuses the read that would end at 4 s, so the wait raises at 3 s. A 5 s window's first read, which the
+        wait starts before any guard, ends at 5 s, past 3.5 s."""
+        run = self.wait_run(lambda s: 0.9, platform=WIN32, poll=0.5, limit_s=3)
         self.assertTrue(run.timed_out, "the wait with limit_s 3 did not raise CpuWaitTimeout at a busy share of 0.9 over the row %s"
                         % WIN_BUSY_LIMIT)
-        bound = 3 + 5.0
+        bound = 3 + 0.5
         self.assertLessEqual(run.end, bound, "the wait raised CpuWaitTimeout at fake second %s, want no later than %s (limit_s 3 "
-                             "plus one poll of 5 s): it kept reading windows past its limit" % (run.end, bound))
+                             "plus one poll of 0.5 s): a window read ran past that bound" % (run.end, bound))
 
 
 class CompileQueueWin32WaitTest(CpuWaitHarness):
