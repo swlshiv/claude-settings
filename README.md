@@ -401,12 +401,14 @@ the roster, a brief and a role handoff note. A repo adopts it only on the owner'
   and never one with tracked changes. A failed fetch,
   move, skip or pin install writes one line to the install log, with its own reason.
   Cost, per session start or resume: one detached child, at most one network fetch and one
-  `git ls-remote` that asks whether `origin` still has `stable`. A local
+  `git ls-remote` (as before; the `ls-remote` now comes first). The `ls-remote` asks which of `main`, `stable` and
+  `roadmap` `origin` has, and the fetch names only those, so it downloads no other branch. With
+  `CLAUDE_SETTINGS_REF=main` the hook runs no `ls-remote` and the one fetch is the plain `git fetch -q origin`. A local
   `git fetch .` runs only when `main` moves by ref because no tree holds it. The helper and the
   installer start only when the pin is not at `origin/stable` (local `main` with no `stable`). Files written: the lock directory, made and removed each time.
   The install-log lines are written only on a failure or a missing `stable`, plus the start and end lines of the
   helper and of the installer when they run. The install log's reader is the owner; no hook reads it. Case 34 of
-  `merge/test_install_from_main.sh` proves the no-move cost: no log line, no installer, one fetch.
+  `merge/test_install_from_main.sh` proves the no-move cost: no log line, no installer, one `ls-remote`, one fetch that names each of `main`, `stable` and `roadmap` that `origin` has. Case 76 proves the `main` pin runs one plain fetch and no `ls-remote`.
 * **Why agents cannot nest.** `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1` removes the `Agent`
   tool from every agent, so only the main conversation fans out. A nested child's completion
   notice can misroute. This stalls the agent that launched it
