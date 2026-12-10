@@ -134,9 +134,9 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit d077be10b1eaad47f812bfab4b3fa360a9b4754c
+Built from store commit 3274fb4992956af6288e139c10b30a5bca05524e
 
-Built from records commit 1069f3fbce8d1218627e5af4281521783989b0b0
+Built from records commit 01de42e823b2eeb8006eef3274fafc3402f73f1d
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
@@ -224,7 +224,7 @@ Built from records commit 1069f3fbce8d1218627e5af4281521783989b0b0
 - record, no date: "The pointer remedy" — lanes-start-in-tool-worktrees, no step
 - record, no date: "An owner override lifts it" — lanes-start-in-tool-worktrees, no step
 - record, no date: "Readings." — machine-load-brake, no step
-- record, 2026-12-03: "The CPU limit (one home)." — machine-load-brake, no step
+- record, 2026-12-09: "The CPU limit (one home)." — machine-load-brake, no step
 - record, 2026-12-04: "Who reads the CPU today." — machine-load-brake, no step
 - record, 2026-10-22: "Busy." — machine-load-brake, no step
 - record, 2026-11-19: "Full." — machine-load-brake, no step
