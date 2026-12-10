@@ -12,7 +12,7 @@ Why: a full review of a change that simple is wasted. A record that files an own
 
 When the brief says the change files an owner ruling, round 1 checks two things only. It checks that the record matches the ruling's words, and that it contradicts no older ruling on the same question. The report stays under about 10 lines (the coordinator's brief for waiting-page item 205 b).
 
-The review record is `Kind: normal`, `Guard or check: no`, with one `Round` line. It is never `docs-only`.
+The review record is one `Round` line, with no `Kind` or `Guard or check` field. It is never `docs-only`.
 
 A FAIL follows rule `roles-review-cap-three` (the three-round cap). A PR that also changes a rule, guard, check or code gets a full review, not this two-check round.
 
