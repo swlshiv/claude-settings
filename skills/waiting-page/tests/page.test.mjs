@@ -3574,7 +3574,7 @@ test("empty state: a page whose only item is answered shows 'Nothing on this pag
 // opener is button#wl-<id> with aria-expanded; the turn mark is .turn.you or .turn.tri with its word inside, and a .bare mark keeps the shape with an
 // aria-label; the add box is textarea#add-<id>, placeholder "Add to your question", with its Send button#add-send-<id>; an answer record holds
 // messages, a list of {text, at}, whose first entry is its note and at (commentOnly marks a comment alone, see "a note with no option picked").
-const TIER_IDS = ["tier-holds", "tier-due", "tier-calm"];
+const SECTION_IDS = ["tier-holds", "tier-due", "tier-calm"];
 // The section an item draws in. A routed item draws as its line, line-<n>, so either id is read.
 const groupOf = (page, it) => page.evaluate((x) => { const el = document.getElementById("item-" + x.id) || document.getElementById("line-" + x.n); const s = el && el.closest("section.tier"); return s ? s.id : null; }, it);
 
@@ -3589,7 +3589,7 @@ test("triage group: questions that asked back with no newer reply draw one line 
   const order = await page.evaluate(() => [...document.querySelectorAll("section.tier")].map((s) => s.id));
   const g = order.indexOf("tier-wait");
   assert.ok(g >= 0, `the Waiting on triage group is not a section of the page (sections: ${order.join(", ")})`);
-  assert.ok(g > Math.max(...TIER_IDS.map((id) => order.indexOf(id))), `the Waiting on triage group does not come after the tiers (sections: ${order.join(", ")})`);
+  assert.ok(g > Math.max(...SECTION_IDS.map((id) => order.indexOf(id))), `the Waiting on triage group does not come after the tiers (sections: ${order.join(", ")})`);
   const a = order.indexOf("tier-answered");
   assert.ok(a < 0 || g < a, `the Waiting on triage group does not come before Answered (sections: ${order.join(", ")})`);
   assert.equal(await page.locator("#tier-wait [id^='item-']").count(), asks.length, `Waiting on triage does not hold one line per question`);
@@ -3622,9 +3622,9 @@ test("triage group: a comment sent with no pick moves its card into Waiting on t
 test("triage group: a linked group with one waiting member and one open member stays whole in its tier, and the waiting member reads Triage's turn", async (t) => {
   const open1 = mk("grp-open", 1, { added: NEW_ADDED, group: "pair" }), wait1 = mk("grp-wait", 2, { added: at(5), group: "pair" });
   const page = await open(t, { items: [open1, wait1], answers: answerOf(wait1, "none", { note: "Which shade?" }), clock: LOAD_AT }); if (!page) return;
-  const tier = await sectionOf(page, open1);
-  assert.notEqual(tier, "tier-wait", `No. ${open1.n} is in Waiting on triage though its group has an open member`);
-  assert.equal(await sectionOf(page, wait1), tier, `No. ${wait1.n} left its group's tier while No. ${open1.n} is still open`);
+  const section = await sectionOf(page, open1);
+  assert.notEqual(section, "tier-wait", `No. ${open1.n} is in Waiting on triage though its group has an open member`);
+  assert.equal(await sectionOf(page, wait1), section, `No. ${wait1.n} left its group's tier while No. ${open1.n} is still open`);
   assert.equal(await card(page, wait1).locator(".turn.tri").count(), 1, `No. ${wait1.n} does not read Triage's turn in its group's tier`);
 });
 
