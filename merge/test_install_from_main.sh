@@ -1353,10 +1353,11 @@ case33() {
 }
 
 # Network calls of the hook, read from a git shim's log. origin_calls NAME LOG counts the logged calls of git NAME
-# whose remote is origin; origin_call_line NAME LOG prints the first of them. A `fetch -q .` of the clone's own refs
-# (the local main move) names no origin, so it is not counted.
-origin_calls() { grep -cE " $1( -[^ ]+)* origin( |\$)" "$2" 2>/dev/null; }
-origin_call_line() { grep -E " $1( -[^ ]+)* origin( |\$)" "$2" 2>/dev/null | head -n 1; }
+# whose remote is origin; origin_call_line NAME LOG prints the first of them. A call logs at the start of its line
+# when the hook runs it without a `-c` option, so the name may start the line or follow a space. A `fetch -q .` of the
+# clone's own refs (the local main move) names no origin, so it is not counted.
+origin_calls() { grep -cE "(^| )$1( -[^ ]+)* origin( |\$)" "$2" 2>/dev/null; }
+origin_call_line() { grep -E "(^| )$1( -[^ ]+)* origin( |\$)" "$2" 2>/dev/null | head -n 1; }
 
 # wanted_refs GIT_DIR: the refs the narrowed SessionStart fetch names for the origin in GIT_DIR. main is always named;
 # stable and roadmap are named only when origin holds them, since git fails a whole fetch on a refspec the remote lacks.
@@ -2463,10 +2464,11 @@ case75() {
 }
 
 # ---- Case 76: CLAUDE_SETTINGS_REF=main -> one plain fetch of origin and no ls-remote ----
-# Under main the refresh names no branch to narrow to, so it keeps the plain fetch and makes no ls-remote call.
+# Under main the refresh names no branch to narrow to, so it keeps the plain fetch and makes no ls-remote call. Origin is
+# not ahead here, so the pin needs no installer: an installer runs its own origin fetch, which the count would include.
 case76() {
   name="case76: SessionStart hook with CLAUDE_SETTINGS_REF=main makes one plain fetch of origin and no ls-remote"
-  d="$work/case76"; hook_fixture "$d" trunk ahead
+  d="$work/case76"; hook_fixture "$d" trunk same
   # A git that logs its fetch and ls-remote calls and then runs the real git.
   real=$(command -v git)
   cat > "$d/shim/git" <<EOF
@@ -2482,7 +2484,7 @@ EOF
   net="$d/home/git-net.txt"
   fetches=$(origin_calls fetch "$net")
   last=$(origin_call_line fetch "$net")
-  lsr=$(grep -c ' ls-remote' "$net" 2>/dev/null)
+  lsr=$(grep -cE '(^| )ls-remote' "$net" 2>/dev/null)
   if [ "$hrc" -ne 0 ]; then bad "$name" "hook exited $hrc: $hout"
   elif [ "${fetches:-0}" -ne 1 ]; then bad "$name" "the hook ran ${fetches:-0} fetches of origin, want exactly 1"
   elif ! printf '%s\n' "$last" | grep -q ' fetch -q origin$'; then bad "$name" "the fetch of origin is [$last], want fetch -q origin with no refspec"
