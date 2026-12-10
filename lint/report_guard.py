@@ -1504,13 +1504,14 @@ def unstarted_problem(text, spawned):
 
 # parallelism-keep-going, logging only: a Next line that promises work in the future ("will start ... next turn") says the
 # session could have started it now. KEEP_GOING_PHRASES is the one list of those phrases. A line that names a wait the
-# Unstarted guard allows (the owner's answer, or a PR or merge) is no promise broken, so it is exempt: the wait words and
-# readers above decide that, with no second list.
+# Unstarted guard allows (the owner's answer, or a PR or merge) is a wait, not a broken promise: it is still logged, but
+# tagged apart, and the wait words and readers above decide that, with no second list.
 KEEP_GOING_RULE = "keep-going-next-lines"
 KEEP_GOING_PHRASES = ("will start", "will begin", "will build", "will run", "will open", "will merge", "next turn",
-                      "then I start")
+                      "then I start", "I begin")
 _KEEP_GOING_RE = re.compile(r"(?<![\w-])(?:%s)(?![\w-])" % "|".join(re.escape(p) for p in KEEP_GOING_PHRASES), re.I)
 _NEXT_BULLET_RE = re.compile(r"^[\s>]*(?:[-*+]\s+)?")
+KEEP_GOING_PROMISE, KEEP_GOING_WAIT = "promise", "wait"
 
 
 def _names_an_allowed_wait(line):
@@ -1522,30 +1523,34 @@ def _names_an_allowed_wait(line):
 
 
 def next_future_lines(text):
-    """The lines of the reply's Next item, trimmed of their bullet, that use a future-verb phrase and name no allowed
-    wait. [] when the reply has no Next item or no such line."""
+    """The lines of the reply's Next item, trimmed of their bullet, that use a future-verb phrase, as (kind, line) pairs:
+    kind is "promise", or "wait" when the line names an allowed wait. [] when the reply has no Next item or no such
+    line."""
     hits = []
     for line in report_section(text, "Next").splitlines():
         line = _NEXT_BULLET_RE.sub("", line, count=1).strip()
-        if line and _KEEP_GOING_RE.search(line) and not _names_an_allowed_wait(line):
-            hits.append(line)
+        if line and _KEEP_GOING_RE.search(line):
+            hits.append((KEEP_GOING_WAIT if _names_an_allowed_wait(line) else KEEP_GOING_PROMISE, line))
     return hits
 
 
 def log_keep_going(text, session):
-    """Append one guard.log line, rule keep-going-next-lines, when the reply's Next item holds a future-verb line; its
-    matched field is the first such line. Logging only: it never changes a verdict. Cost: one appended guard.log line
-    per Stop with a hit, no new file and no process. Reader: lint/guard_log_report.py (--rule keep-going-next-lines),
-    by the owner's pick (page item 1046). A log that cannot be written leaves one stderr line, and the verdict stands."""
+    """Append at most one guard.log line, rule keep-going-next-lines, when the reply's Next item holds a future-verb
+    line. Its matched field is "promise: <first line that names no wait>" when one exists, else "wait: <first line that
+    names a wait>"; the two tags let the owner count promises apart from waits. Logging only: it never changes a
+    verdict. Cost: one appended guard.log line per Stop with a hit, 0 process starts, 0 new files, 0 writes on no hit.
+    Reader: lint/guard_log_report.py --between START END --rule keep-going-next-lines (or --outcomes); --rule alone is
+    refused. A log that cannot be written leaves one stderr line, and the verdict stands."""
     try:
         hits = next_future_lines(text)
         if not hits:
             return
+        kind, line = next((hit for hit in hits if hit[0] == KEEP_GOING_PROMISE), hits[0])
         _hooks_on_path()
         import guard_core
         guard_core.set_log_session(session)
-        line = guard_core.log_line("Stop", "noted", KEEP_GOING_RULE, hits[0])
-        guard_core.append_log_line(os.path.join(guard_core.config_dir(), "guard.log"), line)
+        row = guard_core.log_line("Stop", "noted", KEEP_GOING_RULE, "%s: %s" % (kind, line))
+        guard_core.append_log_line(os.path.join(guard_core.config_dir(), "guard.log"), row)
     except Exception as exc:
         print("keep-going log line not written: %s: %s" % (type(exc).__name__, exc), file=sys.stderr)
 
