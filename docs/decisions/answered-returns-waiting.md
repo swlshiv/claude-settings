@@ -2,16 +2,20 @@
 
 ## The ruling
 
-A question that still waits on the owner does not stay in the Answered section. When the page writer
-replies after a saved answer that asked something back, the item leaves Answered and returns to the open
-list, where the owner reads it.
+A question that still waits on the owner does not stay in the Answered section. A saved answer that asked
+something back waits in the "Waiting on triage" group until the page writer replies. The item then returns
+to its tier, where the owner reads it.
 
-- Covers: an open item whose saved answer asked something back, and whose reply is newer than that answer.
-  An answer asked something back when it is "None of these" with a note, or a task answer with a note and
-  a `done` that is not `true`.
-- Does not cover: a plain option pick, a park answer, a closed item, an arbiter ruling, an item with `waits`,
-  or an item with a filing receipt at or after its answer. These stay in Answered. An item on a lane stays in
-  Answered only when its `lastAnswer.at` equals the answer's `at`.
+An answer asked something back when it is a comment with no pick, "None of these" with a note, or a task
+answer with a note and a `done` that is not `true`.
+
+- The group covers: an open item whose saved answer asked something back and has no newer reply. A filed
+  or routed item with no newer reply stays in the group, since triage still owes the reply.
+- The return covers: an open item whose saved answer asked something back, and whose reply is newer than
+  that answer.
+- Neither covers: a plain option pick, a park answer, a closed item, an arbiter ruling or an item with
+  `waits`. These stay in Answered. A filed item with a newer reply stays in Answered, and so does an item on
+  a lane whose `lastAnswer.at` equals the answer's `at`.
 
 The owner's words, with their times:
 
@@ -28,6 +32,16 @@ The owner's words, with their times:
   Manager's chat and relayed; not read first-hand: "go  land it now here with [agents] of ur session thinking
   big and well include a planner, design reviewer etc". (word in brackets edited to the repo term; the verbatim text is in ruling own-answered-page-fix-go-a)
 
+The owner's rulings on the group, 2026-12-09 CST (design `waiting-card-combo`, the question cards):
+
+- Ruling 6: a comment sent with no pick, no None of these and no Park is his question. The card leaves its
+  tier for the group. When triage replies it returns to its tier, marked new, "Your turn".
+- Ruling 7: the group sits after the tiers and before Answered, one line per question. A line opens to read
+  the thread and write more. The left list shows the group at the bottom too.
+- Answer 9 (23:22 CST): the turn words show once, then a small shape.
+- Answer 10 (23:22 CST): opening a waiting question shows the thread and the reply box only.
+- Answer 11 (23:22 CST): None of these with a note goes to the group.
+
 ## Why
 
 - 2026-11-13: a stale saved answer kept an open item in Answered after the writer replied with a question, or
@@ -39,6 +53,7 @@ The owner's words, with their times:
   read the item's status or reply. Earlier fix attempts (PR 2317, PR 2756 and PR 3327: folds and age-out)
   closed unmerged.
 - The owner reads the open list, not Answered. A question left in Answered is never answered.
+- 2026-12-09: a question he asks is not an answer he gave. The group shows what triage still owes him.
 
 ## What it does
 
@@ -51,25 +66,38 @@ never named.
 - Remedy (skill `waiting-page`, "Route and close", `SKILL.md`): write the reply and `replied`, write the
   receipt with `read`, and delete `answers/<id>` (pinned). Put all three in one `batch` call.
 
+`stale_pages.py` reads the same test (`asks_back`) for `--unread` (`answer-needs-reply`) and for
+`--close-batch` (a reply is required).
+
 Layer 2, the page. `skills/waiting-page/page.html`:
 
 - `asksBack()` is true for a saved answer that is not a park answer, has a note (not the legacy note), and
-  is either "None of these" on a decision or a task whose `done` is not `true`.
+  is either `choice: "none"` on a decision or a task whose `done` is not `true`. A comment with no pick is
+  saved as `choice: "none"` with `commentOnly: true`, and the page draws no "None of these." for it.
+- `withTriage()` puts an item in the group: its answer asked something back, no reply is newer, it has no
+  `waits` and it is not a ruling. A group member leaves its group's frame and draws as its own line.
+- A line opens to the earlier round, the owner's messages, and the box "Add to your question". It has no
+  option to pick and no Change. The add re-reads the answer, saves `messages` (a list of {text, at}, first
+  the note), keeps `at`, and tells the session the added text only. The page's Send never takes this text.
+- A card in a tier is marked "Your turn", a line "Triage's turn", and an answered card has no mark. Each
+  word shows on the first mark of its kind, then the shape alone. The left list's legend names both.
 - `superseded()` is true when the item is open (status not `closed`), not a ruling, has reply text, has no `waits` (a malformed
   one counts as `waits`), is not on a lane (a lane counts only when its `lastAnswer.at` equals the saved
   answer's `at`),
   has no filing receipt at or after the answer, its answer asked something back, and `replied` is later than
   the answer's `at`. Both times must read.
-- A superseded answer is no saved answer. The card leaves Answered and sorts into the open list in its place
-  (Blocking, Upcoming or Whenever). Its thread still shows "Your last answer".
+- A superseded answer is no saved answer. The card leaves the group and sorts into the open list in its place
+  (Blocking, Upcoming or Whenever), marked "New reply". Its thread still shows "Your last answer".
 - A plain option pick never returns on the page, and layer 1 never names one.
 - On load, an item that could supersede (open, reply newer than its answer, answer asks back) waits for its
-  receipts before it sorts. Every other saved answer sorts at once, as on main. A filing receipt that arrives
+  receipts before it sorts. Every other saved answer sorts at once. A filing receipt that arrives
   keeps the item in Answered. Without one, the item stays in the open list. So a card can move when its
   receipts arrive.
 
 ## Departs from the old behaviour
 
+- Departs from: an answer that asked back sank to Answered until a newer reply. Now it waits in the group
+  (rulings 6 and 7, answer 11).
 - Departs from: a saved answer kept its card in Answered whatever came after it. Now a reply that asks again
   moves the card to the open list (`SKILL.md`, the Answered section line).
 - Departs from: "Route and close" steps 3 and 4 said to ask, or to say what was unclear, in the terminal. Now
@@ -81,6 +109,7 @@ Layer 2, the page. `skills/waiting-page/page.html`:
 
 ## Known limits
 
+- The page's Send does not take what is typed under a waiting question; its line has its own Send.
 - Layer 1 does not read the filing receipt that layer 2 reads. The remedy's delete can return a filed item to
   the open list. How often this happens is unmeasured.
 - A reply with no `replied` time: layer 1 names the item, because a reply with no time counts as newer. The

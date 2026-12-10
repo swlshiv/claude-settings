@@ -88,7 +88,10 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
     present at load. An open card sits above an answered one: a Send moves the sent card out of its tier (see "Answered"),
     and a group moves only when every member is sent.
   - An item answered at or before load (`answers/<id>` exists, filed or not) sits in the
-    "Answered" section, after the open tiers and before "Arbiter rulings", newest answer first. A group sits there only
+    "Answered" section, after the open tiers and before "Arbiter rulings", newest answer first. An answer that asked
+    something back (a `none` choice with a note, a comment with no pick included, or a task note with `done` not true) with no
+    newer reply is not there: its item is one line in the "Waiting on triage" group, after the tiers and before "Answered",
+    filed or routed too. The line opens to the thread and an "Add to your question" box, with no options. A group sits in Answered only
     when every member is answered, as one frame headed by its group title, or "Answered together" when it has none, at its newest member's time. A group with an
     open member stays whole in its tier. The page works this out once, when the items and answers have loaded, and keeps
     it: a receipt that arrives later moves no card until a reload. The page has one switch, `SENT_MOVE`. With "sink" (the
@@ -97,7 +100,7 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
     "Your sent answers, newest first." under "sink". The section is open on load, each card folded
     to its top row, title and answer line; one control holds the owner's note, last answer and reply. A card with a
     new reply (see `replied`) opens at load and carries the mark "New reply", in place. A Change keeps
-    the card in the section, open, until reload. A reply that asks again (it comes after an answer that asked something back: "None of these" with a note, or a task note with `done` not true) moves the card out of this section to its tier, with the answer shown as "Your last answer"; a reply to a plain pick does not. A reply on a card that stays here opens it in place. A card that holds a draft or a pending withdraw stays open. With no answered item the page draws no section and no rail row.
+    the card in the section, open, until reload. A reply to an answer that asked something back (above) moves the item from "Waiting on triage" to its tier, marked "New reply" and "Your turn", with the answer shown as "Your last answer"; a reply to a plain pick does not. A reply on a card that stays here opens it in place. A card that holds a draft or a pending withdraw stays open. With no answered item the page draws no section and no rail row.
   - `group` (a slug) puts the item in one frame with the other items of that group. See `groups/<slug>`.
   - `port: true` marks a question about a port or redesign of an existing app. Set `port: false` on an item
     whose text uses the word port for another meaning. Such an item needs a line in `context` that starts
@@ -151,8 +154,8 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
   - `replied` (an ISO time) is when the writer last wrote `reply` or changed `waits`. The writer sets it to now in the same update. A write of `lastAnswer` alone never sets it, because it copies the owner's own answer. Dropping `lane` sets none. The page
     marks an item "New reply" when `replied` is later than both the owner's last Send (the same time that decides seen) and the owner's last visit
     (`waiting.visit` in the browser, which the page writes on each load; with none, the last Send alone decides). The page reads both once at load, so a Send or a
-    visit on the open page moves no mark. A roadmap step is marked "Updated" the same way, when its `updatedAt` is later than the last visit; with no visit, no step is marked. An answered card whose answer asked something back ("None of these" with a note, or a task note whose `done` is not `true`) moves to its tier (Blocking, Upcoming or Whenever) when it gets a newer reply. Any other answered card with a new reply opens in place. Write no `replied` for any other change. While `waits` is set, `--unread` does not read `replied` as a reply to an answer, since a wait moves it too: a receipt clears the line.
-  - `lastAnswer` (`{choice, note, at}` on a decision, `{done, note, at}` on a task, `{act: "park", note, at}` on an item the owner parked and then unparked) is the owner's last answer to this item.
+    visit on the open page moves no mark. A roadmap step is marked "Updated" the same way, when its `updatedAt` is later than the last visit; with no visit, no step is marked. A question whose answer asked something back (a `none` choice with a note, or a task note whose `done` is not `true`) waits in "Waiting on triage" and moves to its tier (Blocking, Upcoming or Whenever) when it gets a newer reply. Any other answered card with a new reply opens in place. Write no `replied` for any other change. While `waits` is set, `--unread` does not read `replied` as a reply to an answer, since a wait moves it too: a receipt clears the line.
+  - `lastAnswer` (`{choice, note, at}` on a decision, plus the answer's `commentOnly` and `messages` when it has them, `{done, note, at}` on a task, `{act: "park", note, at}` on an item the owner parked and then unparked) is the owner's last answer to this item.
     The card shows it above the reply, as "Your last answer, <time>". The writer copies it from `answers/<id>` before it
     deletes that record (steps 2 to 4 of "Route and close"), and from a chat answer. When the item carries `shown`,
     each shown option keeps its key, so `lastAnswer` keeps its `choice`. An item with no `shown` may have moved its keys: write `lastAnswer` again without `choice`.
@@ -190,7 +193,11 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
   starred option is an ordinary pick. On a `multi` item `choice` is a
   list of option keys, in rank order when `ranked` and in option order otherwise. "None of these" writes
   `choice: "none"`, and the page sends it only with a note that says what the owner wants
-  instead. A note typed with no option picked is the same answer: `choice: "none"` plus the note.
+  instead. A note typed with no option picked is the same answer: `choice: "none"` plus the note, and `commentOnly: true`.
+  It is the owner's question, so the page draws no "None of these." for it.
+  The owner may add to a question that waits on triage: the record then holds `messages`, a list of `{text, at}` whose first
+  entry is `note` and `at`, and `at` does not change. Reply to every message, not to `note` alone. The wake for an add carries
+  the added text only.
   A decision answer also carries `label`, the words of the choice as the page showed them, so a reader sees what the letter meant: "A: Red" for a pick (the letter by position, then the option's `label`), a list of those for a `multi` item, "none of these" for none. `choice` stays the key, or the list of keys, and decides the answer. The answer also carries `optionId`, the id of the option picked (a list for a `multi` item), when every picked option has an id (ruling R60). If the item's option at that key no longer has that id, or, with no `optionId`, no longer has that letter and label, `page_grant.py` prints `held:` and exits 3: the owner confirms in words, and the answer is no grant. The same holds for a choice key the item no longer holds, when it equals `--pick`. The fields are new, so an older answer has neither.
   A changed answer that the owner leaves empty is withdrawn: Send reads "Withdraw answer" and
   deletes `answers/<id>`. The page re-reads the record first and leaves one that changed. A withdraw
@@ -495,7 +502,7 @@ While an item has `waits`, steps 2 to 4 and the busy-lane path never delete `ans
    `git rev-parse --verify --quiet origin/<branch>^{commit}` succeeds, with `<branch>` from `record_branch()` in `~/.claude/lint/layout.py`, default `roadmap`). Otherwise it becomes a todo record
    (layout `todo` or `debts`). When the home is a roadmap step, the filed note cites `page item <n>`, which the
    roadmap upkeep row "page rulings not on their step" checks.
-2. The close, from the batch of step 1: the item update (`status` `closed`, `closed` now, the answer's `choice` or `done`, `note` and `at` as `lastAnswer`, and `reply` with `replied` when the answer asks a question) and the delete of `answers/<id>`, in the same `batch` call as the close, so the answer cannot count for a later item. The busy-lane path skips this delete until the done report. If the batch conflicts, the owner marked the item read in the meantime: fetch again and run it again. The page shows a closed
+2. The close, from the batch of step 1: the item update (`status` `closed`, `closed` now, the answer's `choice` or `done`, `note`, `at`, `commentOnly` and `messages` as `lastAnswer`, and `reply` with `replied` when the answer asks a question) and the delete of `answers/<id>`, in the same `batch` call as the close, so the answer cannot count for a later item. The busy-lane path skips this delete until the done report. If the batch conflicts, the owner marked the item read in the meantime: fetch again and run it again. The page shows a closed
    item as one line, with its home and its reply, until the owner marks it read. The page shows `lastAnswer` as the answer on the opened line, on an item left open (steps 3 and 4) and on a routed closed item (a busy lane).
 3. If the answer is `none` with no clear direction, and you can write new `options`, `recommended` and `why` from the
    note in this same turn, act in this order. A `multi` item's new `recommended` is a list. First ask the chat

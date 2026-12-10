@@ -131,7 +131,8 @@ own optional field in meta/page. The incident: an answer that sat unread 10.5 h 
 A listed answer on an item with a non-empty `lane` ends its parentheses with `, lane <slug>`, so the wake can message that lane.
 An answer already routed is not listed: its item has a non-empty `lane` and a `lastAnswer.at` equal to the answer's `at` (the busy-lane path), and a receipt with a `read` at or after the answer's `at` exists (the routing session writes it at routing time). A routed answer with no such receipt is listed as usual.
 Two more lines, after the answer lines and before the delivery lines:
-`answer-needs-reply <id> (item <n>, owner <owner>, answered <at>)` for an item answer of `choice` `none` whose `note` is not blank, when
+`answer-needs-reply <id> (item <n>, owner <owner>, answered <at>)` for an item answer that asks something back (asks_back: a decision's
+`choice` `none`, or a task note whose `done` is not true, each with a `note` that is not blank), when
 the item has no `reply` with text and a `replied` later than the answer's `at` (read or unread, whatever the wake). A `replied` that is
 not an ISO time, with a `reply` text, is unknown. On an item with `waits`, `replied` is not trusted, since a wait moves it too: the line clears once a receipt for the answer has a `read` at or after the answer's `at`.
 `lane-missing <id> (item <n>, owner <owner>)` for an open item with `holdsLane` true and no `lane` text, whatever its `waits` and with or without `holds` text.
@@ -158,7 +159,7 @@ Close-batch mode, run by the item's owner at step 1 and 2 of "Route and close" (
 
 Each file is a doc `ArtifactData get` saved ({id, data, version}) or bare data. It prints one `ArtifactData batch` payload, {"writes": [...]}:
 a `set` of receipts/<id> with `read` and `filed` at --now (default: the clock, ISO UTC with a Z), an `update` of items/<id> that closes it
-(`status`, `closed`, `lastAnswer` from the answer's `choice`, `done`, `note`, `at`; with --reply text also `reply` and `replied`), and a `delete` of
+(`status`, `closed`, `lastAnswer` from the answer's `choice`, `done`, `note`, `at`, `commentOnly`, `messages`; with --reply text also `reply` and `replied`), and a `delete` of
 answers/<id>, with `"pinned"` true or false beside `writes`. A write carries `if_version` from --item-version, --answer-version or --receipt-version, else from
 the fetched wrapper's `version`, else none (--receipt names the receipt already stored). With the item or answer (or a named receipt) unpinned, the first line
 on stderr is `unpinned: <docs>` and `pinned` is false; the payload still prints. Exit 0.
@@ -1177,7 +1178,7 @@ def unread_mode(argv):
                     key, item.get("n", "?"), item.get("owner", "?"), data(r)["at"],
                     "before wake %s" % woke_text if woke is not None else "before wake: none recorded",
                     ", lane %s" % lane if isinstance(lane, str) and lane else ""))
-        if asks_question(data(r)):
+        if asks_back(item, data(r)):
             reply_at = parse_utc(item.get("replied")) if item.get("replied") is not None else None
             if item.get("replied") is not None and reply_at is None and has_text(item.get("reply")):
                 unknown.append("unknown: the reply on item %s has no readable replied" % key)
@@ -1234,17 +1235,13 @@ def has_text(value):
     return isinstance(value, str) and bool(value.strip())
 
 
-def asks_question(answer):
-    """True for a `none` answer whose note says something: it needs a written reply on the item (SKILL.md, "Route and close")."""
-    return answer.get("choice") == "none" and has_text(answer.get("note"))
-
-
 LEGACY_NOTE = "accepted pick"  # page.html LEGACY_NOTE: the note an old pick carried; it says nothing
 
 
 def asks_back(item, answer):
     """True when the saved answer asked something back, as page.html asksBack reads it: a note with text (not the legacy one), and either a decision's
-    `none` pick or a task whose `done` is not true. A plain pick, and a task note marked done, ask nothing, so a newer reply does not name them."""
+    `none` pick or a task whose `done` is not true. Such an answer needs a written reply (SKILL.md, "Route and close"). A plain pick, and a task note
+    marked done, ask nothing."""
     note = answer.get("note")
     if not has_text(note) or note == LEGACY_NOTE or answer.get("act") == "park":
         return False
@@ -1331,8 +1328,8 @@ def close_batch_mode(argv):
         print("unknown: --now is not an ISO time (%s)" % now)
         return 2
     reply = args.reply
-    if asks_question(answer) and not has_text(reply):
-        print("unknown: the answer of %s is a none that asks a question: it needs a written reply (--reply <text>)" % doc_id)
+    if asks_back(item, answer) and not has_text(reply):
+        print("unknown: the answer of %s asks something back: it needs a written reply (--reply <text>)" % doc_id)
         return 2
     sending = args.delivered_to is not None or args.msg is not None
     if sending and not (has_text(args.delivered_to) and has_text(args.msg)):
@@ -1344,7 +1341,7 @@ def close_batch_mode(argv):
         return 2
     if sending:
         sends = sends + [{"addr": args.delivered_to.strip(), "msg": args.msg.strip(), "at": now}]
-    last = {k: answer[k] for k in ("choice", "done", "note", "at") if k in answer}
+    last = {k: answer[k] for k in ("choice", "done", "note", "at", "commentOnly", "messages") if k in answer}
     closed = {"status": "closed", "closed": now, "lastAnswer": last}
     if has_text(reply):
         closed.update(reply=reply, replied=now)

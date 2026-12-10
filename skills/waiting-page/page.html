@@ -834,6 +834,63 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 .asks-body { display: grid; gap: 16px; min-width: 0; }
 /* Pending: a half-filled disc, its own shape. The hollow ring already means Whenever, and the check means answered. */
 .g.wait { border: 2px solid var(--acc); border-radius: 50%; background: linear-gradient(90deg, var(--acc) 50%, transparent 50%); }
+/* Turn mark. Your turn: a pen, the owner writes next. Triage's turn: the Pending disc. The words follow the shape. */
+.turn { display: inline-flex; align-items: center; gap: 5px; flex: none; border-radius: 999px; padding: 0 8px 0 6px; font-weight: 700; font-size: 12.5px; line-height: 20px; white-space: nowrap; }
+.turn.you { background: var(--acc-soft); color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--acc); }
+.turn.you svg { color: var(--acc); }
+.turn.tri { background: var(--chip); color: var(--muted); }
+.turn .g.wait, .tn .g.wait, .tlegend .g.wait { width: 10px; height: 10px; border-width: 1.5px; }
+.turn.bare { padding: 0; background: none; box-shadow: none; }
+/* The shape on a rail chip, and the one place of the list that names both shapes. */
+.nchip .tn { display: inline-flex; flex: none; margin-left: 4px; color: var(--acc); }
+@media (min-width: 961px) { .nchip .tn { margin-left: auto; } }
+.nchip.ready .tn { color: var(--on-acc); }
+.nchip.ready .tn .g.wait { border-color: var(--on-acc); background: linear-gradient(90deg, var(--on-acc) 50%, transparent 50%); }
+.tlegend { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 0; font-size: 13px; color: var(--muted); }
+.tlegend > span { display: inline-flex; align-items: center; gap: 5px; }
+.tlegend svg { color: var(--acc); }
+/* Waiting on triage: one line per question. The line is one button; it opens the thread and the add box. */
+#tier-wait { gap: 8px; }
+.card.wl { padding: 0; gap: 0; }
+.wlh { display: grid; grid-template-columns: 14px auto minmax(0, max-content) minmax(0, 1fr) auto auto 1em; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 16px; background: none; border: 0; border-radius: inherit; text-align: start; cursor: pointer; }
+.wlh:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surface)); }
+.wlh .num { font: 600 15px var(--mono); color: var(--acc); }
+.wlh .wt { font-weight: 700; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wlh .wlast { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13.5px; color: var(--muted); }
+.wlh .wlast b { color: var(--ink); font-weight: 600; }
+.wlh .wmeta { display: contents; }
+.wlh .wage { font-size: 13px; color: var(--muted); white-space: nowrap; }
+.wlh .chev { width: 1em; text-align: center; color: var(--muted); }
+.wlh .chev::before { content: "\25B8"; }
+.wlh[aria-expanded="true"] .chev::before { content: "\25BE"; }
+.wlb { display: grid; gap: 10px; padding: 12px 16px; border-top: 1px solid var(--line); min-width: 0; }
+/* The thread of a waiting question: one box, a row for each message, the waiting row, then the add box. Its Send sits under it at the right. */
+.qthread { border: 1px solid var(--line); border-radius: var(--r); font-size: 14.5px; min-width: 0; }
+.qthread > * { margin: 0; padding: 8px 12px; }
+.qthread > * + * { border-top: 1px solid var(--line); }
+.qthread .msg { display: grid; grid-template-columns: 11em minmax(0, 1fr); gap: 2px 12px; overflow-wrap: anywhere; }
+.qthread .msg p { margin: 0; white-space: pre-line; }
+.qthread .who { font-size: 13.5px; color: var(--muted); }
+.qthread .who b { color: var(--ink); margin-right: 8px; }
+.qthread .await { display: flex; gap: 8px; align-items: baseline; color: var(--due); font-weight: 600; }
+.qthread .await svg { flex: none; align-self: center; }
+.qthread textarea { display: block; width: 100%; min-height: 44px; resize: vertical; padding: 10px 12px; border: 0; background: transparent; border-radius: inherit; }
+@supports (field-sizing: content) { .qthread textarea { field-sizing: content; max-height: 12lh; } }
+.qthread textarea:disabled { opacity: .45; cursor: default; }
+.wlb > .btn { justify-self: end; }
+@media (max-width: 640px) {
+  /* Phone: the title gets the width; the turn and the age sit under it, inside the same item. */
+  .wlh { grid-template-columns: 14px auto minmax(0, 1fr) 1em; grid-template-areas: "g n t c" ". . m m"; row-gap: 2px; padding: 8px 12px; }
+  .wlh > .g { grid-area: g; }
+  .wlh .num { grid-area: n; }
+  .wlh .wt { grid-area: t; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .wlh .chev { grid-area: c; }
+  .wlh .wlast { display: none; }
+  .wlh .wmeta { grid-area: m; display: flex; align-items: center; gap: 10px; }
+  .wlh .wmeta .turn { order: -1; }
+  .wlb { padding: 10px 12px; }
+  .qthread .msg { grid-template-columns: minmax(0, 1fr); }
+}
 .askform { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: grid; gap: 8px; }
 .askform > label { font-weight: 600; }
 .askform textarea { width: 100%; min-height: 88px; resize: vertical; padding: 8px 12px; border: 1.5px solid var(--line); border-radius: var(--r); background: var(--ground); }
@@ -1116,8 +1173,11 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 <!-- /roadmap:data -->
 
 <script>
-const state = { tab: "q", items: [], rulings: [], rulingsOpen: true, answeredOpen: true, sunk: null, known: null, answers: {}, meta: null, groups: {}, receipts: {}, draft: {}, changing: {}, more: {}, moreReply: {}, unfold: {}, seen: null, sendAt: null, notice: {}, routed: {}, db: null, comments: null, loaded: false, sending: false, barNote: "", copyOffer: false, sentPanel: null, lines: [], lineOpen: {}, mark: {}, hidItems: null, showReadItems: false, filter: { step: null, repo: null }, cleared: false };
+const state = { tab: "q", items: [], rulings: [], rulingsOpen: true, answeredOpen: true, sunk: null, known: null, answers: {}, meta: null, groups: {}, receipts: {}, draft: {}, add: {}, adding: {}, waitOpen: {}, changing: {}, more: {}, moreReply: {}, unfold: {}, seen: null, sendAt: null, notice: {}, routed: {}, db: null, comments: null, loaded: false, sending: false, barNote: "", copyOffer: false, sentPanel: null, lines: [], lineOpen: {}, mark: {}, hidItems: null, showReadItems: false, filter: { step: null, repo: null }, cleared: false };
 try { state.draft = JSON.parse(localStorage.getItem("waiting.draft") || "{}"); } catch (e) {}
+// What the owner types under a question that waits on triage. It lives apart from the answer drafts, so the page's Send never takes it.
+try { state.add = JSON.parse(localStorage.getItem("waiting.add") || "{}"); } catch (e) {}
+const saveAdd = () => { try { localStorage.setItem("waiting.add", JSON.stringify(state.add)); } catch (e) {} };
 const $ = (id) => document.getElementById(id);
 const NONE = "none";
 // "overturn" is no option key. It is the answer to an arbiter ruling: a closed item the arbiter's writer filed with `arbiter: true`.
@@ -1277,6 +1337,8 @@ const waited = (iso) => (validT(iso) ? "waited " + span(Date.now() - Date.parse(
 /* ---------- Tiers: what holds up work, then what has a deadline, then the rest by age ---------- */
 const TIERS = [{ k: "holds", name: "Blocking" }, { k: "due", name: "Upcoming" }, { k: "calm", name: "Whenever" }];
 const RANK = { holds: 0, due: 1, calm: 2 };
+// The group of questions that asked something back and wait for triage's reply (see withTriage). It is no tier: an item keeps its tier there.
+const WAIT = { k: "wait", name: "Waiting on triage" };
 // What a Send does to the card it sends (owner, page item 311; one switch). "sink": the card moves to the Answered section, folded, and the next open card takes its place.
 // "stay": the card keeps its place in its tier until reload.
 const SENT_MOVE = "sink";
@@ -1473,8 +1535,8 @@ function repoPlan(list, cmp) {
 }
 function sorted() {
   freezeKeys();
-  const by = { holds: [], due: [], calm: [], answered: [], repos: {} };
-  state.items.forEach((it) => { if ((isSunk(it) && itemAway(it)) || !passesFilter(it)) return; by[isSunk(it) ? "answered" : tierOf(it)].push(it); });
+  const by = { holds: [], due: [], calm: [], wait: [], answered: [], repos: {} };
+  state.items.forEach((it) => { if ((isSunk(it) && itemAway(it)) || !passesFilter(it)) return; by[withTriage(it) ? "wait" : isSunk(it) ? "answered" : tierOf(it)].push(it); });
   // Newest answer first; a group sits at its newest member's time.
   const sentAt = (it) => Math.max(...mates(it).map((x) => Date.parse(sentOf(x).at) || 0));
   by.answered.sort((a, b) => sentAt(b) - sentAt(a) || a.n - b.n);
@@ -1494,6 +1556,8 @@ function sorted() {
     due: part((a, b) => byRank(a, b) || dl(a) - dl(b) || byAge(a, b)),
     calm: part((a, b) => byRank(a, b) || byKind(a, b) || byAge(a, b)),
   };
+  // Waiting on triage keeps the order its questions had in the tiers.
+  keys.wait = (a, b) => RANK[tierOf(a)] - RANK[tierOf(b)] || keys[tierOf(a)](a, b);
   Object.keys(keys).forEach((k) => {
     by.repos[k] = repoPlan(by[k], keys[k]);
     by[k] = by.repos[k].flatMap((g) => g.items);
@@ -1516,15 +1580,20 @@ const asksBack = (it, a) => a.act !== "park" && typeof a.note === "string" && a.
 // A filing receipt at or after the answer: the answer is routed, so its line stays in Answered (rcOf reads savedOf, which reads this, so it is read raw here).
 const filedFor = (it, a) => { const f = (state.receipts[it.id] || {}).filed; return !!f && !(Date.parse(f) < Date.parse(a.at)); };
 const routedTo = (it, a) => !!laneOf(it) && !!lastOf(it) && Number.isFinite(ts(a.at)) && ts(lastOf(it).at) === ts(a.at);
+const repliedSince = (it, a) => { const at = ts(a.at), replied = ts(it.replied); return !!replyOf(it) && Number.isFinite(at) && Number.isFinite(replied) && replied > at; };
 const superseded = (it, a, ignoreFiled) => {
-  if (isRuling(it) || it.status === "closed" || "waits" in it || routedTo(it, a) || (!ignoreFiled && filedFor(it, a)) || !replyOf(it) || !asksBack(it, a)) return false;
-  const at = ts(a.at), replied = ts(it.replied);
-  return Number.isFinite(at) && Number.isFinite(replied) && replied > at;
+  if (isRuling(it) || it.status === "closed" || "waits" in it || routedTo(it, a) || (!ignoreFiled && filedFor(it, a)) || !asksBack(it, a)) return false;
+  return repliedSince(it, a);
 };
 const savedOf = (it) => { const a = state.answers[it.id]; return a && (!isRuling(it) || a.choice === OVERTURN) && !staleAnswer(it, a) && !superseded(it, a) ? a : undefined; };
 // The superseded record: "Your last answer" shows it when the item has no lastAnswer of its own.
 const supersededOf = (it) => { const a = state.answers[it.id]; return a && !isRuling(it) && !staleAnswer(it, a) && superseded(it, a) ? a : null; };
 const isSaved = (it) => !!savedOf(it) && !state.changing[it.id];
+// Waiting on triage: the saved answer asked something back and no reply is newer than it. A filed or routed question stays, since triage still owes the reply.
+// An item that waits on a run or a PR, and a ruling, never join.
+const withTriage = (it) => { const a = savedOf(it); return !!a && !isRuling(it) && !("waits" in it) && asksBack(it, a) && !repliedSince(it, a); };
+// The messages of an answer, oldest first: its `messages` list once the owner has added to it, else its note.
+const messagesOf = (a) => (Array.isArray(a.messages) && a.messages.length ? a.messages.filter((m) => m && typeof m.text === "string") : [{ text: a.note, at: a.at }]);
 // An item the owner answered that now waits on a CI run or a PR: `waits` and `lastAnswer` are both set. The page keeps no answers record for it.
 // savedOf and isSaved stay out of this on purpose (Withdraw and the receipts read them), so each place that counts it asks here too.
 const waitsOf = (it) => {
@@ -1693,6 +1762,8 @@ function answerBody(it, d, at) {
   const body = { item: it.id, n: it.n, at, note: typed };
   if (isRuling(it)) body.choice = OVERTURN; else if (it.kind === "decision") {
     body.choice = d.choice || NONE; body.label = choiceLabel(it, body.choice, d.picked);
+    // A comment with no pick is saved as `none` too. The mark keeps the page from drawing "None of these." for it.
+    if (!d.choice && typed.trim()) body.commentOnly = true;
     const oid = choiceOptionId(it, body.choice, d.picked);
     if (oid != null) body.optionId = oid;
   } else if (d.done) body.done = true;
@@ -1727,7 +1798,7 @@ function readyText(it) {
   if (d.act === "park") return "Ready to send: park.";
   if (isRuling(it)) return d.choice === OVERTURN ? "Ready to send: overturn." : "";
   if (it.kind === "task") return d.done ? "Ready to send: done." : (d.note || "").trim() ? "Ready to send: note, not done." : "";
-  if (!d.choice) return (d.note || "").trim() ? "Ready to send: none of these, with your note." : "";
+  if (!d.choice) return (d.note || "").trim() ? "Ready to send: your comment." : "";
   if (d.choice === NONE) return (d.note || "").trim() ? "Ready to send: none of these." : "Say what you want instead.";
   if (isMulti(it)) return validKeys(it, d.choice) ? "Ready to send: " + namesOf(it, d.choice) + (it.ranked === true ? ", your order." : ", your choice.") : "";
   return "Ready to send: " + optName(it, d.choice) + ", your choice.";
@@ -1862,7 +1933,7 @@ function receipt(it, noNote) {
   if (sv.act === "park") what = ACT_DONE.park;
   else if (isRuling(it) && sv.choice === OVERTURN) { const r = ruledOf(it); what = "You overturned " + (r.letters ? r.letters + ": " : "") + r.label; }
   else if (it.kind === "task") what = sv.done ? "Marked done" : "Not marked done";
-  else if (sv.choice === NONE) what = "None of these";
+  else if (sv.choice === NONE) what = sv.commentOnly === true ? "You sent a comment" : "None of these";
   else if (isMulti(it) && validKeys(it, sv.choice)) {
     what = it.ranked === true ? "You chose, in order:" : "You chose:";
     picks = h(it.ranked === true ? "ol" : "ul", { class: "picks", "aria-label": "Your picks" }, sv.choice.map((k) => h("li", {}, h("span", { class: "key" }, letterOf(it, k)), h("span", {}, it.options.find((x) => x.key === k).label))));
@@ -1885,7 +1956,7 @@ function lastAnswerEl(it, rec) {
   let what = null, picks = null;
   if (la.act === "park") what = ACT_DONE.park + ".";
   else if (it.kind === "task") what = la.done === true ? "Marked done." : "Not marked done.";
-  else if (c === NONE) what = "None of these.";
+  else if (c === NONE) what = la.commentOnly === true ? null : "None of these.";
   else if (c != null && isMulti(it)) {
     if (!validKeys(it, c)) what = "You chose options that are no longer listed.";
     else {
@@ -1898,7 +1969,8 @@ function lastAnswerEl(it, rec) {
     h("p", { class: "lhead" }, "Your last answer" + (t ? ", " + t : "")),
     what ? h("div", { class: "line" }, h("b", {}, what)) : null,
     picks,
-    typeof la.note === "string" && la.note && la.note !== LEGACY_NOTE ? h("p", { class: "rnote" }, "Note: " + la.note) : null);
+    typeof la.note === "string" && la.note && la.note !== LEGACY_NOTE ? h("p", { class: "rnote" }, "Note: " + la.note) : null,
+    messagesOf(la).slice(1).map((m) => h("p", { class: "rnote" }, "Added: " + m.text)));
 }
 // noLast: the card already draws the last answer as its answer line (answered by its wait), so the thread holds the reply only.
 function threadEl(it, noLast) {
@@ -2045,8 +2117,82 @@ const parkBtn = (it, d) => h("button", { class: "btn dash parkbtn", type: "butto
 const andList = (xs) => (xs.length < 2 ? xs.join("") : xs.slice(0, -1).join(", ") + " and " + xs[xs.length - 1]);
 // The count of what an answer stops. The names go to a screen reader and the title; the item's `holds` line says them in words.
 const stopsMark = (list, cls) => h("span", { class: "stops" + (cls ? " " + cls : ""), title: "Stops until you answer: " + andList(list) }, "stops " + list.length, h("span", { class: "sr" }, ": " + andList(list)));
+/* Whose turn a question is. Its words show on the first mark of its kind in page order, and each later one is the shape alone, named for a screen reader (ux-label-once). */
+const TURN = { you: "Your turn", tri: "Triage's turn" };
+const PEN_SVG = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 20l4-1L19 8l-3-3L5 16l-1 4z"/><path d="M14 7l3 3"/></svg>';
+const turnShape = (who) => (who === "you" ? svgEl(PEN_SVG) : glyph("wait"));
+const turnMark = (who) => h("span", { class: "turn " + who }, turnShape(who));
+// Runs after the list is drawn. It edits the marks in place, so words that move to another card rebuild no card and no box the owner types in.
+function wordTurns() {
+  Object.entries(TURN).forEach(([who, word]) => $("list").querySelectorAll(".turn." + who).forEach((m, i) => {
+    const text = [...m.childNodes].find((c) => c.nodeType === 3);
+    m.classList.toggle("bare", i > 0);
+    if (!i) { m.removeAttribute("role"); m.removeAttribute("aria-label"); if (!text) m.append(word); return; }
+    m.setAttribute("role", "img"); m.setAttribute("aria-label", word); if (text) text.remove();
+  }));
+}
+// The warnings a question carries however it is drawn: what is wrong with it, and fields the page does not draw (those never block Send).
+function warnEls(it) {
+  const bad = problem(it), odd = unknownFields(it);
+  return [bad ? h("p", { class: "status broken", role: "alert" }, bad.text) : null,
+    odd.length ? h("div", { class: "status", role: "status" }, "This item carries " + (odd.length === 1 ? "a field" : "fields") + " the page does not draw.",
+      h("details", { class: "cmd-more" }, h("summary", {}, "Which " + (odd.length === 1 ? "field" : "fields")), h("p", {}, odd.join(", ") + ". Ask the session to add " + (odd.length === 1 ? "it" : "each") + " to itemFields in the page or to remove " + (odd.length === 1 ? "it" : "each") + "."))) : null].filter(Boolean);
+}
+// A question that waits on triage is one line. The line opens to its thread and the add box, never the options (ruling 10, Dec 9, 2026 CST).
+function buildLine(it) {
+  const a = savedOf(it), T = tierOf(it), open = !!state.waitOpen[it.id], msgs = messagesOf(a), last = msgs[msgs.length - 1] || { text: a.note, at: a.at };
+  const el = h("article", { class: "card wl" + (outsideFilter(it) ? " outside" : ""), id: "item-" + it.id, "aria-labelledby": "t-" + it.id });
+  el.append(h("button", { class: "wlh", type: "button", id: "wl-" + it.id, "aria-expanded": String(open), "aria-controls": open ? "wlb-" + it.id : null, onclick: () => { state.waitOpen[it.id] = !open; repaint(it); } },
+    h("span", { class: "g " + T, role: "img", "aria-label": TIERS[RANK[T]].name }),
+    h("span", { class: "num" }, h("span", { class: "sr" }, "No. "), String(it.n)),
+    h("span", { class: "wt", id: "t-" + it.id }, it.title),
+    h("span", { class: "wlast" }, h("b", {}, "You:"), " " + last.text),
+    h("span", { class: "wmeta" }, h("span", { class: "wage" }, validT(last.at) ? "sent " + span(Date.now() - Date.parse(last.at)) + " ago" : ""), turnMark("tri")),
+    h("span", { class: "chev", "aria-hidden": "true" })));
+  if (open) el.append(lineBody(it, a, msgs));
+  return el;
+}
+function lineBody(it, a, msgs) {
+  const rc = rcOf(it), lane = laneOf(it), none = it.kind !== "task" && a.choice === NONE && a.commentOnly !== true;
+  // A last answer the writer copied from this same record is the message below, so the thread of the round before leaves it out.
+  const same = !!lastOf(it) && ts(lastOf(it).at) === ts(a.at);
+  const ta = h("textarea", { id: "add-" + it.id, rows: 1, placeholder: "Add to your question", "aria-label": "Add to your question on No. " + it.n, disabled: blocked(it) });
+  ta.value = state.add[it.id] || "";
+  const idle = () => !state.db || blocked(it) || !!state.adding[it.id] || !ta.value.trim();
+  const go = h("button", { class: "btn alt", type: "button", id: "add-send-" + it.id, "aria-label": "Send what you add to No. " + it.n, title: "Write something to add, then send it", disabled: idle(), onclick: () => addToQuestion(it) }, "Send");
+  ta.addEventListener("input", () => { state.add[it.id] = ta.value; saveAdd(); go.disabled = idle(); });
+  return h("div", { class: "wlb", id: "wlb-" + it.id },
+    outsideFilter(it) ? h("span", { class: "outtag" }, "Outside your filter: " + outsideWhy(it)) : null,
+    warnEls(it),
+    threadEl(it, same),
+    h("div", { class: "qthread" },
+      msgs.map((m, i) => h("div", { class: "msg" }, h("p", { class: "who" }, h("b", {}, "You"), fmt(m.at)), h("p", {}, i === 0 && none ? "None of these. " + m.text : m.text))),
+      h("p", { class: "await" }, svgEl(CLOCK_SVG), h("span", {}, "Waiting for triage to reply." + (rc.filed ? " Filed in " + it.home + "." : rc.read ? " Read by " + it.owner + " " + fmt(rc.read, false) + "." : " It reads this at its next wake.") + (lane ? " It waits on lane " + lane + "." : ""))),
+      ta),
+    state.notice[it.id] ? h("p", { class: "status", role: "status" }, state.notice[it.id]) : null,
+    go);
+}
+// Add to your question: re-read the answer, keep every message the owner sent, each with its own time, and tell the session the added text only,
+// so no note reaches the inbox twice. The answer keeps its `at`. The writer's pinned delete catches an add that lands between its read and its reply.
+async function addToQuestion(it) {
+  const text = (state.add[it.id] || "").trim();
+  if (!text || !state.db || state.adding[it.id]) return;
+  state.adding[it.id] = true; delete state.notice[it.id]; render();
+  try {
+    const can = await canTell();
+    const ref = state.db.collection("answers").doc(it.id), cur = await ref.get(), a = cur.exists ? cur.data() : null;
+    if (!a || !asksBack(it, a)) { state.notice[it.id] = "This question changed since this page read it, so nothing was added. Reload before you add to it."; return; }
+    const body = { ...a, messages: [...messagesOf(a), { text, at: new Date().toISOString() }] };
+    await ref.set(body);
+    state.answers[it.id] = body; delete state.add[it.id]; saveAdd(); render();
+    const told = await notifyClaude(noticeText([{ n: it.n, act: "added", note: text, owner: it.owner }], "Added on the waiting page."), can);
+    if (told !== true) state.notice[it.id] = ANSWER_NOT_TOLD(told);
+  } catch (e) { state.notice[it.id] = "Not added (" + (e && e.code || "error") + "). Your text is still in the box: copy it and paste it in chat."; }
+  finally { delete state.adding[it.id]; render(); }
+}
 function buildCard(it) {
   if (isRuling(it)) return buildRuling(it);
+  if (withTriage(it)) return buildLine(it);
   const T = tierOf(it), byWait = isByWait(it), saved = isSaved(it) || byWait, d = eff(it) || {}, rc = rcOf(it), sunk = isSunk(it);
   // A sunk card holds nothing up, so it drops its tier class.
   const card = h("article", { class: "card" + (sunk ? "" : " " + T) + (saved ? " answered" : "") + (outsideFilter(it) ? " outside" : ""), id: "item-" + it.id, "aria-labelledby": "t-" + it.id, "data-seen": isSeen(it) ? "true" : null });
@@ -2055,6 +2201,8 @@ function buildCard(it) {
     byWait ? h("span", { class: "ans" }, (sunk ? "" : "Answered, "), h("span", { class: "t" }, "Sent" + (fmt(lastOf(it).at) ? " " + fmt(lastOf(it).at) : "")))
     : saved ? h("span", { class: "ans" + (rc.filed ? " filed" : "") }, rc.filed ? (sunk ? "Filed in " : "Answered, filed in ") + it.home + " " : sunk ? "Filing pending, sent " : "Answered, filing pending ", h("span", { class: "t" }, rc.filed ? fmt(rc.filed) : fmt(savedOf(it).at))) : h("span", {}, waited(it.added)));
   if (newReply(it)) top.children[0].after(replyMark(it));
+  // A card in a tier is the owner's turn. An answered card has no mark.
+  if (!sunk && !saved) top.children[0].after(turnMark("you"));
   if (it.minutes && !saved) top.append(h("span", {}, minutesText(it.minutes)));
   // A Blocking card shows what its answer stops. A group member shows none: its group head counts the union once.
   if (T === "holds" && !sunk && !saved && !(it.group && mates(it).length > 1)) { const n = K(it).stops; if (n.length) top.append(" ", stopsMark(n)); }
@@ -2069,13 +2217,7 @@ function buildCard(it) {
   if (showLane && wt) top.append(h("span", { class: "onlane waits" }, "waits on lane " + laneOf(it) + " and ", waitLink(wt)));
   else if (wt) top.append(h("span", { class: "onlane waits" }, waitLink(wt, "waits on ")));
   else if (showLane) top.append(h("span", { class: "onlane" }, "waits on lane " + laneOf(it)));
-  card.append(top, h("h3", { class: "title", id: "t-" + it.id }, it.title));
-  const bad = problem(it);
-  if (bad) card.append(h("p", { class: "status broken", role: "alert" }, bad.text));
-  // A field outside itemFields is never drawn. It warns and never blocks Send.
-  const odd = unknownFields(it);
-  if (odd.length) card.append(h("div", { class: "status", role: "status" }, "This item carries " + (odd.length === 1 ? "a field" : "fields") + " the page does not draw.",
-    h("details", { class: "cmd-more" }, h("summary", {}, "Which " + (odd.length === 1 ? "field" : "fields")), h("p", {}, odd.join(", ") + ". Ask the session to add " + (odd.length === 1 ? "it" : "each") + " to itemFields in the page or to remove " + (odd.length === 1 ? "it" : "each") + "."))));
+  card.append(top, h("h3", { class: "title", id: "t-" + it.id }, it.title), ...warnEls(it));
   // The reason the item sits where it does, or what is missing. It blocks nothing, so the box is no alert and no status (it is not .status.broken).
   if (!saved) {
     const miss = placementProblem(it);
@@ -2233,7 +2375,7 @@ function holdView(ids, back) {
 const hourBucket = () => Math.floor(Date.now() / 36e5);
 function signature(it) {
   const d = eff(it) || {};
-  return JSON.stringify([it, tierOf(it), state.answers[it.id], state.changing[it.id], d.choice, d.done, d.act, state.more[it.id], state.moreReply[it.id], isSeen(it), isSunk(it), state.unfold[it.id], replyFirst(it), state.notice[it.id], state.receipts[it.id], mates(it).map((m) => m.n), aboutOf(it), outsideFilter(it), outsideWhy(it), showsWhy(it) && placeFirst(it, showsWhy), showsAlone(it) && placeFirst(it, showsAlone), hourBucket()]);
+  return JSON.stringify([it, tierOf(it), state.answers[it.id], state.changing[it.id], d.choice, d.done, d.act, state.more[it.id], state.moreReply[it.id], isSeen(it), isSunk(it), state.unfold[it.id], replyFirst(it), state.notice[it.id], state.receipts[it.id], mates(it).map((m) => m.n), aboutOf(it), outsideFilter(it), outsideWhy(it), showsWhy(it) && placeFirst(it, showsWhy), showsAlone(it) && placeFirst(it, showsAlone), withTriage(it), state.waitOpen[it.id], state.adding[it.id], hourBucket()]);
 }
 const copyAttrs = (to, from) => { [...to.attributes].forEach((a) => to.removeAttribute(a.name)); [...from.attributes].forEach((a) => to.setAttribute(a.name, a.value)); };
 // Replace old's children with nu's but leave each kept node ([old node, nu stand-in, optional sync]) in place: moving an iframe reloads it.
@@ -2366,7 +2508,7 @@ const readAt = (it) => { const t = typeof it.dismissed === "string" ? Date.parse
 // Read: the owner marked it, and the writer has not replied since. A later reply brings the line back.
 const isRead = (it) => { const d = readAt(it); return d !== null && !(Date.parse(it.replied) > d); };
 // An open answered item is routed once it is filed. One that waits on a run or a PR, sits on a lane, or has no filing yet keeps its card.
-const routedOpen = (it) => !isRuling(it) && isSunk(it) && isSaved(it) && !waitsOf(it) && !laneOf(it) && !!rcOf(it).filed;
+const routedOpen = (it) => !isRuling(it) && !withTriage(it) && isSunk(it) && isSaved(it) && !waitsOf(it) && !laneOf(it) && !!rcOf(it).filed;
 const isLine = (it) => (it.status === "closed" ? isClosedLine(it) : routedOpen(it));
 // Behind "Show N read items": a line read at load (state.hidItems, read once like the asks'), or read at load and then given a press this visit. A mark made on a line this visit leaves it in place.
 const itemAway = (it) => isLine(it) && !!state.hidItems && state.hidItems.has(it.id) && (isRead(it) || !!state.mark[it.id]);
@@ -2564,6 +2706,21 @@ function renderList() {
     reconcile(te.el, [te.head, ...body]);
     want.push(te.el);
   });
+  // Waiting on triage: one line per question, so a group draws no frame here.
+  if (by.wait.length) {
+    const te = tierEl(WAIT), body = [], plan = by.repos.wait, heads = headsOn(WAIT.k, plan);
+    te.count.textContent = String(by.wait.length);
+    te.line.textContent = repoFirst(plan) + "Your comments wait here for triage. A reply brings each back to its tier, marked New reply.";
+    plan.forEach((g) => {
+      const part = g.items.map(entryFor);
+      if (!heads) { body.push(...part); return; }
+      const sub = subEl(WAIT.k, g, g.items.length);
+      reconcile(sub.el, [sub.head, ...part]);
+      body.push(sub.el);
+    });
+    reconcile(te.el, [te.head, ...body]);
+    want.push(te.el);
+  }
   const lines = shownLines(), read = [...state.items.filter((it) => isSunk(it) && itemAway(it)), ...state.lines.filter(itemAway)];
   if (by.answered.length || lines.length || read.length) want.push(answeredEl(by.answered, place, lines, read));
   if (state.rulings.length) want.push(rulingsEl());
@@ -2574,6 +2731,7 @@ function renderList() {
     const pk = parkedEl(); if (pk) want.push(pk);
   }
   reconcile(list, want);
+  wordTurns();
   // The parked block is rebuilt on each render, so a press keeps its focus here. Change leaves the line for its toggles.
   if (focusId && document.activeElement !== a0) { const f = $(focusId) || $(focusId.replace(/^pk-change-/, "pk-unpark-")); if (f) f.focus({ preventScroll: true }); }
 }
@@ -2646,7 +2804,9 @@ function renderRail() {
     h("div", { class: "big" }, h("b", {}, String(sent)), "of " + total + " sent"),
     h("div", { class: "sub" + (ready ? "" : " none") }, h("i", { class: "sw" }), ready + " ready to send"),
     h("div", { class: "track", "aria-hidden": "true" }, h("i", { class: "s", style: "width:" + (total ? (sent / total) * 100 : 0) + "%" }), h("i", { class: "r", style: "width:" + (total ? (ready / total) * 100 : 0) + "%" })))];
-  const chip = (it) => h("button", { type: "button", id: "c-" + it.id, class: "nchip" + (it.status === "closed" ? " sent filed" : isSaved(it) ? " sent" + (rcOf(it).filed ? " filed" : "") : isByWait(it) ? " sent" : draftReady(it) ? " ready" : ""), "aria-label": "No. " + it.n + ", " + it.title + (it.status === "closed" ? ", closed" : isSaved(it) ? (rcOf(it).filed ? ", answered, filed" : ", answered, filing pending") : isByWait(it) ? ", answered, waits on " + waitWords(waitsOf(it)) : draftReady(it) ? ", ready to send" : ", open") + (repoKey(it) ? ", about " + repoLabel(repoKey(it)) : ""), title: it.title, onclick: () => { if ((isSunk(it) || it.status === "closed") && !state.answeredOpen) { state.answeredOpen = true; render(); } jump($("item-" + it.id) ? "item-" + it.id : "line-" + it.n); } }, h("span", { class: "no" }, String(it.n)), h("span", { class: "nt" }, shortOf(it)));
+  // Whose turn a chip's question is; none for an answered one.
+  const turnOf = (it) => (it.status === "closed" ? "" : withTriage(it) ? "tri" : !isSunk(it) && !isAnswered(it) ? "you" : "");
+  const chip = (it) => h("button", { type: "button", id: "c-" + it.id, class: "nchip" + (it.status === "closed" ? " sent filed" : withTriage(it) ? "" : isSaved(it) ? " sent" + (rcOf(it).filed ? " filed" : "") : isByWait(it) ? " sent" : draftReady(it) ? " ready" : ""), "aria-label": "No. " + it.n + ", " + it.title + (turnOf(it) ? ", " + TURN[turnOf(it)] : "") + (it.status === "closed" ? ", closed" : withTriage(it) ? "" : isSaved(it) ? (rcOf(it).filed ? ", answered, filed" : ", answered, filing pending") : isByWait(it) ? ", answered, waits on " + waitWords(waitsOf(it)) : draftReady(it) ? ", ready to send" : ", open") + (repoKey(it) ? ", about " + repoLabel(repoKey(it)) : ""), title: it.title, onclick: () => { if (((isSunk(it) && !withTriage(it)) || it.status === "closed") && !state.answeredOpen) { state.answeredOpen = true; render(); } jump($("item-" + it.id) ? "item-" + it.id : "line-" + it.n); } }, h("span", { class: "no" }, String(it.n)), h("span", { class: "nt" }, shortOf(it)), turnOf(it) ? h("span", { class: "tn", "aria-hidden": "true" }, turnShape(turnOf(it))) : null);
   // The chips of a tier or of the Answered section, a group's chips side by side.
   const chipsOf = (list, into) => {
     const seen = new Set();
@@ -2670,6 +2830,9 @@ function renderRail() {
     const open = list.filter(counted).length, row = headsOn(T.k, by.repos[T.k]) ? repoRuns(by.repos[T.k]) : chipRow(list);
     kids.push(h("div", { class: "ov-tier" }, h("a", { class: "ov-head", href: "#tier-" + T.k, "aria-label": open + " open, " + T.name, onclick: (e) => { e.preventDefault(); jump("tier-" + T.k); } }, glyph(T.k), T.name, h("span", { class: "ct" }, String(open))), row));
   });
+  if (by.wait.length) kids.push(h("div", { class: "ov-tier" }, h("a", { class: "ov-head", href: "#tier-wait", "aria-label": by.wait.length + " " + WAIT.name.toLowerCase(), onclick: (e) => { e.preventDefault(); jump("tier-wait"); } }, glyph(WAIT.k), WAIT.name, h("span", { class: "ct" }, String(by.wait.length))), headsOn(WAIT.k, by.repos.wait) ? repoRuns(by.repos.wait) : chipRow(by.wait)));
+  // The legend names the two shapes once, on the list; the chips have no room for the words.
+  if (by.wait.length || TIERS.some((T) => by[T.k].some((x) => turnOf(x)))) kids.splice(1, 0, h("p", { class: "tlegend", "aria-hidden": "true" }, Object.keys(TURN).map((who) => h("span", {}, turnShape(who), TURN[who]))));
   // The Answered row: the section's chips. Its count is the section's size, and a press opens a folded section before it jumps.
   const ans = answeredOrder([...by.answered, ...shownLines()]).filter((it) => !itemDropped(it)), ansPlan = answeredPlan(ans);
   if (ans.length) kids.push(h("div", { class: "ov-tier" }, h("a", { class: "ov-head", href: "#tier-answered", "aria-label": ans.length + " answered", onclick: (e) => { e.preventDefault(); state.answeredOpen = true; render(); jump("tier-answered"); } }, glyph("done"), "Answered", h("span", { class: "ct" }, String(ans.length))), headsOn("answered", ansPlan) ? repoRuns(ansPlan) : chipRow(ans)));
@@ -2722,7 +2885,7 @@ function fitBytes(text) {
 const ownerCut = (o) => { const cp = [...plain(o)]; return cp.length > MAX_OWNER ? cp.slice(0, MAX_OWNER - 1).join("") + "…" : cp.join("") || "?"; };
 function noticeText(entries, head, tail) {
   const owners = [...new Set(entries.map((e) => ownerCut(e.owner)))].join(", ");
-  const line = entries.map((e) => { const note = plain(e.note).slice(0, MAX_NOTE); return e.n + (tail ? "" : " " + (e.act === "park" ? "park" : e.choice ? choiceText(e.choice) : e.done ? "done" : "note, not done") + (note ? " (" + note + ")" : "")); }).join(", ");
+  const line = entries.map((e) => { const note = plain(e.note).slice(0, MAX_NOTE); return e.n + (tail ? "" : " " + (e.act === "park" ? "park" : e.act === "added" ? "added" : e.choice ? choiceText(e.choice) : e.done ? "done" : "note, not done") + (note ? " (" + note + ")" : "")); }).join(", ");
   return fitBytes(head + " Owners: " + owners + ". Items: " + line + (tail || "."));
 }
 // Asked before the answer write, so only the write and the send sit between the click and the send.
