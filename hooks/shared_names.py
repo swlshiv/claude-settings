@@ -40,6 +40,8 @@ CI_CHECKIN_TOOLS = ("send_later", "create_trigger", "CronCreate", "ScheduleWakeu
 # ScheduleWakeup where CronCreate is not there. The app has no send_later, and no create_trigger on macOS (measured).
 # hooks/stall_watch.py builds its desktop remedies from this tuple.
 DESKTOP_CHECKIN_TOOLS = ("CronCreate", "ScheduleWakeup")
+# The tool that cancels a CronCreate timer by id. ScheduleWakeup returns no id, so nothing cancels it.
+CHECKIN_DELETE_TOOL = "CronDelete"
 
 
 def checkin_tool(name):

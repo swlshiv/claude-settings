@@ -214,11 +214,12 @@ except ImportError:  # without it a wrapped merge reads as the wrapper and close
         return 0 if tokens else None
 try:
     from shared_names import CI_CHECKIN_TOOLS, TASK_NOTIFICATION_TAG  # the one home of the notice tag and the check-in tools
-    from shared_names import DESKTOP_CHECKIN_TOOLS, checkin_tool  # the one home of the desktop remedy's tool names, and of reading a call name as a check-in
+    from shared_names import DESKTOP_CHECKIN_TOOLS, CHECKIN_DELETE_TOOL, checkin_tool  # the one home of the desktop remedy's tool names, and of reading a call name as a check-in
 except ImportError:  # without the tag no notice can close a job, so Stop prints nothing; without the tools no check-in can be seen, so no CI wait or long-running agent reads as open and Stop never refuses on its own failure
     CI_CHECKIN_TOOLS = ()
     TASK_NOTIFICATION_TAG = None
     DESKTOP_CHECKIN_TOOLS = ("", "")
+    CHECKIN_DELETE_TOOL = ""
 
     def checkin_tool(name):
         return None
@@ -1176,12 +1177,12 @@ CI_REMEDY = ("The CI watcher wakes this session on red or green. As the fallback
 # The remedy for a desktop session. A CronCreate or ScheduleWakeup timer makes the app refuse start_session, so Auto-fix is named
 # first and asks for no timer; the timer is only the green fallback (decision ci-wait-reads-run-status). The desktop app has
 # no send_later, and no create_trigger on macOS, so the timer is DESKTOP_CHECKIN_TOOLS: CronCreate with recurring false (a
-# CronDelete clears it before start_session), or ScheduleWakeup where CronCreate is not there.
-DESKTOP_TIMER = "%s with recurring false, or %s where %s is not there" % (
-    DESKTOP_CHECKIN_TOOLS[0], DESKTOP_CHECKIN_TOOLS[1], DESKTOP_CHECKIN_TOOLS[0])
-DESKTOP_TIMER_CAUTION = ("A live timer makes the app refuse start_session: delete a %s timer with CronDelete before you "
-                         "start a session. The app's own advice not to schedule CI checks assumes a watcher that wakes on "
-                         "green, which Auto-fix did not." % DESKTOP_CHECKIN_TOOLS[0])
+# CHECKIN_DELETE_TOOL clears it before start_session), or ScheduleWakeup where CronCreate is not there. Only the CronCreate
+# clause names the delete: a ScheduleWakeup returns no id to delete.
+DESKTOP_TIMER = "%s with recurring false (a live timer makes the app refuse start_session: delete it with %s before you start a session), or %s where %s is not there" % (
+    DESKTOP_CHECKIN_TOOLS[0], CHECKIN_DELETE_TOOL, DESKTOP_CHECKIN_TOOLS[1], DESKTOP_CHECKIN_TOOLS[0])
+DESKTOP_TIMER_CAUTION = ("The app's own advice not to schedule CI checks assumes a watcher that wakes on green, which "
+                         "Auto-fix did not.")
 CI_REMEDY_DESKTOP = ("This session runs in the desktop app. First turn on Auto-fix for this PR: call mcp__ccd_pr__set_monitor "
                      "with auto_fix true. It arms no timer, so the app still takes start_session, and it wakes this session on "
                      "a red check, a merge conflict or a review comment. It did not wake on green in a draft run (probe, "
@@ -2050,7 +2051,7 @@ def stop():
     except Exception:  # guard-hooks-fail-closed: a failed check prints nothing and does not block
         return 0
     out = {}
-    desktop = False  # scan_ci_wait reads it: a desktop session's check-in remedies name no send_later
+    desktop = False  # scan_ci_wait returns the flag and this assigns it; a failed scan leaves it False, so the plain remedy prints
     try:
         global SESSION_CWD
         SESSION_CWD = call.get("cwd") if isinstance(call.get("cwd"), str) else None

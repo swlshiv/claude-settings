@@ -4,3 +4,5 @@
 - **Where.** Rule `ci-wait-cap`, in `hooks/guard_ci_wait.py` (`CI_WAIT_TOOL` is the `send_later` name only). The cap is in `hooks/ci_wait_cap.json`, read through `hooks/ci_wait_cap.py`.
 - **Decision.** `ci-wait-reads-run-status` (CI waits read the run status; its desktop remedy names CronCreate or ScheduleWakeup for the green check-in).
 - **Retire.** Closes when a case in `hooks/test_guard.py` shows the guard refusing a CronCreate or ScheduleWakeup CI check-in past `cap_minutes()`, as it refuses a `send_later`.
+
+`checkin_minutes_ahead` in `hooks/stall_watch.py` reads `delay_minutes`, `delaySeconds` and `at`, and reads no CronCreate schedule. A CronCreate set before the 30-minute crossing that fires after it reads as firing at its call time, so it does not clear the agent block (read from code, not run). It closes when `checkin_minutes_ahead` reads a CronCreate fire time, or the block names only a check-in it does read.
