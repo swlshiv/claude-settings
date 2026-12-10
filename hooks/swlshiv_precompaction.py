@@ -625,13 +625,6 @@ def gone_path(session_id):
     return os.path.join(config_dir(), "state", "handoff", "%s.gone" % session_id)
 
 
-def checkpoint_flag_path(session_id):
-    """The flag run_nudge leaves when the Stop checkpoint block fires: the handoff write it asked for is still to come, and
-    that one write owes no re-read (reread_check.take_checkpoint). Defined here so SessionEnd, PostCompact and sweep can
-    drop it."""
-    return os.path.join(config_dir(), "state", "handoff", "%s.checkpoint" % session_id)
-
-
 def plans_flag_path(session_id):
     """The flag reread_check --post-compact sets: from now on a spawn that names a pointed plan needs a read of it.
     Defined here so SessionEnd and sweep can drop it."""
@@ -761,7 +754,7 @@ def recorded_dir(session_id):
 
 def run_session_end(payload):
     """SessionEnd: record the dir for any reason. Only reason `clear` leaves a pointer to
-    the old session, and drops that session's re-read, audit, rewrite, gone, checkpoint and plan flags."""
+    the old session, and drops that session's re-read, audit, rewrite, gone and plan flags."""
     session_id = payload.get("session_id", "")
     if not session_id:
         return 0
@@ -770,7 +763,7 @@ def run_session_end(payload):
     if payload.get("reason") != "clear":
         return 0
     for flag in (reread_flag_path(session_id), audit_flag_path(session_id), rewrite_flag_path(session_id),
-                 gone_path(session_id), checkpoint_flag_path(session_id), plans_flag_path(session_id)):
+                 gone_path(session_id), plans_flag_path(session_id)):
         try:
             os.remove(flag)
         except OSError:
@@ -1886,9 +1879,6 @@ def run_nudge(payload):
         if facts:
             size, messages = facts
             ensure_handoff_dir(session_id)
-            os.makedirs(os.path.dirname(checkpoint_flag_path(session_id)), exist_ok=True)
-            with open(checkpoint_flag_path(session_id), "w", encoding="utf-8") as f:
-                f.write("1")
             reason = ("Context is about %dk tokens, messages about %dk. Rewrite your handoff at %s now, the "
                       "whole file; never append. Follow step 4 of %s for its sections and their order. "
                       "Then continue."
