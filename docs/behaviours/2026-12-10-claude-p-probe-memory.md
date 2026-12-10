@@ -3,7 +3,7 @@
 ## Claim
 
 In two `claude -p` runs with Haiku and an empty plugin, the model reported no instruction line
-that held the probe marker, though the scratch folder's CLAUDE.md held one.
+that held the probe marker, though `probe\CLAUDE.md` held one and the scratch folder's CLAUDE.md imported it.
 
 ## Claude Code version
 

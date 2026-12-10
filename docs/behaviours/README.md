@@ -5,7 +5,16 @@ hooks and decisions rely on these facts. The Claude Code docs are not always com
 tool changes between versions. So each entry names what was measured, what the docs state, and
 what the docs leave silent.
 
-When the docs are silent on a behaviour we need, test it and record the test with its date.
+Test and record, with its date, anything the Claude Code docs are silent on.
+
+This folder is a second home beside decision `trust-error-docs-silent` (the trust-error record,
+filed as docs silent), because the owner asked for a home specific to Claude Code behaviour, with
+date-and-name files.
+
+The folder is not yet a registered record kind under decision `one-layout-every-repo` (the one
+layout that places each kind of file in every repo). So the slug check does not hold its
+32-character limit here. That limit is held by hand. Registering the folder in the record layout
+is a held step.
 
 The owner set this folder up on 2026-12-10 (10:2x CST; the exact minute is not recorded).
 

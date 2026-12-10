@@ -19,7 +19,7 @@ code.claude.com/docs/en/memory.md. No command was run.
 - docs say: `claudeMdExcludes` takes glob patterns or absolute paths, matched against absolute
   file paths.
 - docs say: it works at the user, project, local and managed layers.
-- docs say: it cannot exclude managed policy files.
+- docs say: it cannot exclude a managed CLAUDE.md file.
 - docs silent: whether it stops an `@import` of an excluded file.
 - docs silent: the Windows path form it accepts.
 
