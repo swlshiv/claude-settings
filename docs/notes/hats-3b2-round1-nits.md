@@ -1,0 +1,7 @@
+- hats-3b2-round1-nits: 14:50 CST Dec 10, review round 1 of PR 4585 (hats 3b-2, a cloud lane proves itself by its lane branch) found no important issue and these nits, left open:
+  - Tests: tests/guard/s13406-merge.py coordinator row's `lacks=("this session is a lane",)` can no longer fail and its comment is stale; s40806 cites 998b where ruling own-994-anyone-grabs-leases is the one that allows a lease take; two s13406 `--step own` refusals fail on branch mismatch, not the labelled repo tag; s29942 deny rows moved to TX_SOLO_A refuse for no proof; merge/test_merge.py repeats one remolded assertion.
+  - Mutants: no row for the deleted cs-repo confirm arm, the cs-step shortcut in `_lane_handoff_holds`, or the tag test in `_lane_ready_own_pr` (their restores are caught by s13410 and s40806).
+  - Cost: `_unproved_confirm` loads merge/merge.py on each cloud confirm or ready with no `--role`; no spawn-log case pins the lane confirm cost.
+  - Text: settings.json entry 121 says the head ref is checked "as the guard merge-role-proof checks"; the merge tool (lane_own_pr_refusal) does the check.
+  - `_lane_branch_proves("main", root)` is true on the default branch, so `--role lane --step main` passes the guard from main; the merge tool still refuses. `_lane_handoff_holds` reads the branch, not the origin repo, as on main before.
+  - Evidence: entries 120 and 121 name `git branch --show-current` output, which no lane flow prints, so the classifier may see none on a normal lane merge (a gap to watch after the 1051a cloud test).

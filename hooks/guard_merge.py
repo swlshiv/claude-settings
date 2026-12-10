@@ -2363,7 +2363,7 @@ ROLE_TAG_PREFIX = BUILD_TAG
 ROLE_REASON = (
     "merge-role-proof: this session does not prove the merge role it claims. "
     "A batch runner, a coordinator, a triage and a consultant prove their merge right with the hat lease each holds, which the merge tool reads itself, so none of them records a role. "
-    "A lane proves its role by its checkout: create the lane's own branch, `lane/<slug>` for step <slug>, and switch to it, in a claude-settings checkout, "
+    "A lane proves its role by its checkout: be on the lane's own branch, `lane/<slug>` for step <slug> (create it when it does not exist, else switch to it), in a claude-settings checkout, "
     "name that step with --step, then retry; or post the review log on the PR for your branch, and the batch runner finds it "
     "(list_sessions, tag cs-build:batch-runner, same cs-repo, names the runner; get_session on a listed session shows its tags). "
     "(ruling own-998-b-lane-branch-proof, a lane proves itself by its branch)"
@@ -2614,7 +2614,7 @@ REPO_REASON = (
     "merge-confirm-repo: this session does not prove it may merge in the checkout this command acts in. "
     "A cloud merge is allowed only from a checkout that proves the session: a lane's own branch (`lane/<slug>` for step <slug>) in a claude-settings checkout, "
     "or a checkout whose origin holds a live hat lease of this session (the lease tool takes it by hand). A tag of the session's record proves nothing. "
-    "If this session is a lane: create its lane branch `lane/<slug>` and switch to it in the checkout the merge acts in, then retry. "
+    "If this session is a lane: be on its lane branch `lane/<slug>` in the checkout the merge acts in (create it when it does not exist, else switch to it), then retry. "
     "Otherwise hand the pull request to a batch runner "
     "(list_sessions, tag cs-build:batch-runner). "
     "(decision merge-confirm-repo, a cloud merge acts only from a checkout that proves the session)"
