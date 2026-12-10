@@ -1146,8 +1146,10 @@ class ChangedCheckCase(Fixture):
     A row with must_fail False is a control: it passes on the old code, beside the rows that fail on it."""
 
     def judged(self, base_files, files, red, subject="add check_gizmo", case=None, verified=VERIFIED, disk=None):
-        """Base the fixture on `base_files` and the marked check file, write `disk` into the checkout without committing it,
-        then commit `files`. Returns (exit code, output, sha) of the check run by MODULE."""
+        """Start a fresh fixture repo, base it on `base_files` and the marked check file, write `disk` into the checkout without
+        committing it, then commit `files`. Each call starts its own repo, so a row never repeats an earlier row's file text
+        (a repeated text makes an empty commit). Returns (exit code, output, sha) of the check run by MODULE."""
+        self.setUp()
         self.base(base_files, check_text=CHANGED_ROLLOUT_CHECK)
         for rel, text in (disk or {}).items():
             with open(os.path.join(self.tree, *rel.split("/")), "w", encoding="utf-8", newline="") as f:
@@ -1295,6 +1297,7 @@ class ChangedCheckCase(Fixture):
             self.assertEqual(rc, 0, out)
             self.assertNoFail(out, sha, "a check_*_test.py test file")
         with self.subTest(cause="a revert of a check change"):
+            self.setUp()  # a fresh repo: the earlier rows left their files in the shared tree
             self.base({GIZMO_PATH: GIZMO_TEXT, GIZMO_SUITE: TEST_TEXT}, check_text=CHANGED_ROLLOUT_CHECK)
             changed = self.commit("tweak check_gizmo", {GIZMO_PATH: GIZMO_TEXT + "# tweak\n"}, red=NAMES_GIZMO)
             self.git("revert", "--no-edit", changed)
@@ -1304,6 +1307,7 @@ class ChangedCheckCase(Fixture):
             self.assertEqual(rc, 0, out)
             self.assertNoFail(out, reverted, "a revert of a check change")
         with self.subTest(cause="a merge that brings a named check change"):
+            self.setUp()  # a fresh repo: the earlier rows left their files in the shared tree
             self.base({GIZMO_SUITE: TEST_TEXT}, check_text=CHANGED_ROLLOUT_CHECK)
             self.git("checkout", "-q", "-b", "side")
             self.commit("add check_gizmo", {GIZMO_PATH: GIZMO_TEXT}, red=NAMES_GIZMO)
@@ -1335,6 +1339,7 @@ class ChangedCheckCase(Fixture):
             self.assertEqual(rc, 1, out)
             self.assertNamesSuite(out, sha, "add check_gizmo", GIZMO_SUITE)
         with self.subTest(cause="a parent without the marker is not judged, though HEAD holds it"):
+            self.setUp()  # a fresh repo: the first row left its files in the shared tree
             self.base({GIZMO_SUITE: TEST_TEXT}, check_text=PRE_ROLLOUT_CHECK)
             sha = self.commit("add check_gizmo", gizmo, red=GOOD)
             self.commit("land the changed-check rollout", {CHECK_REL: CHANGED_ROLLOUT_CHECK})
@@ -1344,6 +1349,7 @@ class ChangedCheckCase(Fixture):
             self.assertEqual(rc, 0, out)
             self.assertNoFail(out, sha, "a parent without the marker")
         with self.subTest(cause="a HEAD without the marker judges nothing, though the parent holds it"):
+            self.setUp()  # a fresh repo: the earlier rows left their files in the shared tree
             self.base({GIZMO_SUITE: TEST_TEXT}, check_text=CHANGED_ROLLOUT_CHECK)
             sha = self.commit("add check_gizmo", gizmo, red=GOOD)
             self.commit("drop the changed-check rollout", {CHECK_REL: PRE_ROLLOUT_CHECK})
