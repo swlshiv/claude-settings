@@ -3288,7 +3288,7 @@ test("reopen: a reply that lands on the open page while the question waits on tr
 });
 
 // A reply older than the question answer is no reply to it, so the question still waits on triage: rulings 6 and 11 (Dec 9, 2026 CST).
-// This case was a control on main, when a None of these with a note went to Answered; ruling 11 moved it to Waiting on triage.
+// Ruling 11 sends a None of these with a note to Waiting on triage, not to Answered, so the question is in the group.
 test("reopen: a reply older than the owner's question answer leaves the question in Waiting on triage, not in Answered", async (t) => {
   const it = mk("reopen-asked-old", 1, { added: at(5), reply: "Red, not grey.", replied: "2026-10-25T09:00:00Z" }), other = mk("reopen-asked-old-o", 2, { added: NEW_ADDED });
   const page = await open(t, { items: [other, it], answers: answerOf(it, "none", { note: "Which shade?" }), clock: LOAD_AT }); if (!page) return;
@@ -3515,7 +3515,7 @@ test("triage group: a filed question with no reply stays in Waiting on triage", 
   assert.equal(await groupOf(page, it), "tier-wait", `No. ${it.n} is not in Waiting on triage, though it is filed with no reply: triage still owes the reply`);
 });
 
-// Control, green on main: a plain pick and a question with no note stay in Answered, and no Waiting on triage group shows when nothing asks back.
+// Control: a plain pick and a question with no note stay in Answered, and no Waiting on triage group shows when nothing asks back.
 test("triage group: control: a plain pick and a question with no note stay in Answered, and no Waiting on triage group shows when nothing asks back", async (t) => {
   const pick = mk("tg-pick", 1, { added: at(5) }), blank = mk("tg-blank", 2, { added: at(5) }), other = mk("tg-blank-o", 3, { added: NEW_ADDED });
   const page = await open(t, { items: [other, pick, blank], answers: { ...answerOf(pick, "a", { note: "Kept it." }), ...answerOf(blank, "none", { note: "" }) }, clock: LOAD_AT }); if (!page) return;
@@ -3524,7 +3524,7 @@ test("triage group: control: a plain pick and a question with no note stay in An
   assert.equal(await page.locator("#tier-wait").count(), 0, "a Waiting on triage group shows though nothing asks back");
 });
 
-// Control, green on main: an item that waits on a CI run, an arbiter ruling, and a task marked done stay out of Waiting on triage.
+// Control: an item that waits on a CI run, an arbiter ruling, and a task marked done stay out of Waiting on triage.
 test("triage group: control: an item that waits on a run, an arbiter ruling and a task marked done stay out of Waiting on triage", async (t) => {
   const waiting = mk("tg-waits", 1, { added: at(5), waits: { repo: "swlshiv/claude-settings", run: 123 } });
   const ruling = mk("tg-ruling", 2, { status: "closed", arbiter: true, closed: "2026-10-30T17:40:00Z", home: "D-901", pick: "a", why: "The arbiter ruled Red.", ruled: "2026-10-30T17:40:00Z" });

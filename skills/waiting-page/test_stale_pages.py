@@ -3246,7 +3246,7 @@ class UnreadStale(FolderCase):
                 self.assertEqual((rc, output_lines(out)), (1, [needs_reply_line("plug-in", 144, "ops", EARLY)]),
                                  "a task note with %r and no reply was not listed as needing a reply: %s" % (extra, out))
 
-    # Control, green on main: a task note marked done asks nothing back, so it is never listed as needing a reply.
+    # Control: a task note marked done asks nothing back, so it is never listed as needing a reply.
     def test_a_task_note_marked_done_is_not_listed_as_needing_reply(self):
         answer = {"id": "plug-in", "data": {"item": "plug-in", "n": 144, "at": EARLY, "done": True, "note": "Plugged it in."}}
         self.store(items=[item_entry("plug-in", "open", n=144, owner="ops", kind="task")], answers=[answer], receipts=[receipt_entry("plug-in", read=EARLY)])
