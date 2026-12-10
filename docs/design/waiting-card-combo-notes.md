@@ -62,7 +62,10 @@ without a click; no vertical space spent on small facts.
 8. Page Send (ruling 3). The round-4 sticky bar at the window's foot. Its button reads "Send all
    N" for two or more, "Send 1" for one, and "Send" off with its reason. A comment-only card goes
    in the count as "No. 924: comment". After Send, the bar says where each went: "Sent 3: 2
-   answers to Answered, 1 comment to Waiting on triage", with Undo. Pick: keep.
+   answers to Answered, 1 comment to Waiting on triage", with Undo. A card that still needs a
+   note (None of these with no note) no longer holds the whole bar: the others go, and the bar
+   names that card. This matches today's page (`page.html` `sendAll` sends `staged()` only).
+   Departs from: the round-4 mockup's `sendBar`, where one such card turned Send off. Pick: keep.
 9. Waiting on triage group (rulings 6, 7). A band after the tiers and before Answered, with the
    Pending disc, its count, and one sentence on how a question leaves it. One line per question:
    the tier shape (so the stake still shows), number, title, your last message, "sent ... ago",
@@ -86,8 +89,12 @@ without a click; no vertical space spent on small facts.
     Departs from, Goes to, Why here. On a Blocking card, the stake on line 2 already names what
     waits, so its Waiting on fact says "the work named above; the batch runner merges next". This
     fixes the second "Waiting on" under the red stake. Pick: keep.
-14. Header at 390 px. "Two lines" holds as two rows: title, then line 2. A long Blocking stake
-    wraps inside line 2, so line 2 can take two or three text lines on a phone. Pick: keep.
+14. Header at 390 px. The header has two rows: title, then line 2. On a phone a long Blocking
+    stake wraps, so line 2 takes three or four text lines on 912. That may not meet ruling 8 read
+    strictly. Options: (a) let line 2 wrap on a phone, so the stake reads whole; (b) clamp line 2
+    to one text line on a phone, with the stake cut by an ellipsis and whole under Details.
+    Recommend (a): the stake is the reason the card is first, and a cut stake hides what waits.
+    Owner grant: yes. Pick: (a) until he rules.
 
 ## Defects fixed from earlier rounds
 
