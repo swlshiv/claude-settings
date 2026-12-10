@@ -283,8 +283,8 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
    so the cell is always as tall as the longest line at the current width: the tail is never cut and the cards never move. */
 .readybox { display: grid; }
 .readybox > * { grid-area: 1 / 1; min-width: 0; }
-/* The cell keeps the height of the longest hidden line; the live line sits on its centre, which beside the buttons is their centre line. */
-.readybox > .ready { align-self: center; }
+/* The live line keeps the cell's full height (its box is what the reserved room is read from) and centres its text in it, which beside the buttons is their centre line. */
+.readybox > .ready { display: flow-root; align-content: center; }
 .readyfit { visibility: hidden; margin: 0; font-size: 14.5px; font-weight: 600; }
 .ready.on::before, .readyfit::before { content: "\2713  "; }
 /* The row under the thread: the one-press answers (None of these on a decision, Mark done on a task, then Park), the ready line and the card's own Send. */
