@@ -3680,7 +3680,8 @@ test("triage group: Add to your question re-reads the answer, keeps each message
   assert.ok(!last.includes("Which shade?"), `the wake for the add carries the first message again: ${last}`);
 });
 
-// Ruling 6 (Dec 9, 2026 CST): a filed or routed question with no reply stays in Waiting on triage, since triage still owes the reply.
+// Ruling 6 (Dec 9, 2026 CST): a filed question with no reply stays in Waiting on triage, since triage still owes the reply. A routed answer does not
+// (the test after the filed one): the busy-lane path closes it, and SKILL.md "Route and close" keeps its line in Answered.
 // Ruling 3 (Dec 9, 2026 CST; answer 3 at 23:22 CST): one Send for the whole page sends every ready answer. Text typed under a waiting question is one
 // of them: the page's bottom Send adds it, as the line's own add box would. Today only that box's Send takes it.
 test("triage group: text typed under a waiting question goes with the page's bottom Send", async (t) => {
@@ -3705,6 +3706,18 @@ test("triage group: a filed question with no reply stays in Waiting on triage", 
   const it = mk("tg-filed", 1, { added: at(5) }), other = mk("tg-filed-o", 2, { added: NEW_ADDED });
   const page = await open(t, { items: [other, it], answers: answerOf(it, "none", { note: "Which shade?" }), receipts: { [it.id]: { read: REPLIED_AT, filed: REPLIED_AT } }, clock: LOAD_AT }); if (!page) return;
   assert.equal(await groupOf(page, it), "tier-wait", `No. ${it.n} is not in Waiting on triage, though it is filed with no reply: triage still owes the reply`);
+});
+
+test("triage group: a routed answer with no reply stays in Answered, never in Waiting on triage", async (t) => {
+  // A busy lane holds the answer (SKILL.md "Route and close", the busy-lane path): the item keeps its lane and lastAnswer, the answer it routed, whose
+  // at is the answer's at. The closed item is the control; the open item with the same lane and lastAnswer (routed, awaiting the done report) is the claim.
+  const routed = { lane: "ci-done-comment", lastAnswer: { choice: "none", note: "Which shade?", at: ANSWERED_AT } };
+  for (const [shape, extra] of [["closed", { status: "closed", closed: ANSWERED_AT }], ["open", {}]]) {
+    const it = mk("tg-routed-" + shape, 1, { added: at(5), ...routed, ...extra }), other = mk("tg-routed-o-" + shape, 2, { added: NEW_ADDED });
+    const page = await open(t, { items: [other, it], answers: answerOf(it, "none", { note: "Which shade?" }), clock: LOAD_AT }); if (!page) return;
+    const group = await groupOf(page, it);
+    assert.equal(group, "tier-answered", `No. ${it.n}, a routed answer with no reply on a ${shape} item, is not in Answered: it is in ${group}`);
+  }
 });
 
 // Control: a plain pick and a question with no note stay in Answered, and no Waiting on triage group shows when nothing asks back.
