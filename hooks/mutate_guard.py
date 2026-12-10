@@ -3657,7 +3657,7 @@ MUTATIONS = [
      '        if not sid or not isinstance(sid, str) or not os.path.isfile(ph.reread_flag_path(sid)):',
      "guard", "handoff-unread: a payload that carries agent_id is allowed"),
     # The checkpoint flag's consume (decision precompact-handoff, rule 3). take_checkpoint in reread_check.py, the one home that
-    # agent_rewrite and rewrite_read_owed both call, returns False without removing the flag, so the handoff write the checkpoint
+    # agent_rewrite and checkpoint_write_seen both call, returns False without removing the flag, so the handoff write the checkpoint
     # asked for owes the read again. The anchor is the take_checkpoint test line, the one line of that shape in the guard family.
     # Its case is test_handoff_wave2.py's, so the row names target "audit".
     ("handoff-unread: the checkpoint flag is not consumed, so the write it asked for owes the read",
@@ -4334,9 +4334,11 @@ GUARD_MODULE_FAMILIES = {
     # hooks/guard_run_cancel.py holds the run-cancel rule: a cancel of a CI run is refused while its jobs show it moving,
     # finished, or on the default branch. Its mutants meet that family's section.
     "hooks/guard_run_cancel.py": ["run-cancel"],
-    # hooks/guard_pages.py holds the question-form loader the page rules call, and the family copy of the crash refusal it prints.
-    # Its mutants meet the port-question and page-stale sections.
-    "hooks/guard_pages.py": ["port-question", "page-stale"],
+    # hooks/guard_pages.py holds the question-form loader the page rules call, the family copy of the crash refusal it prints,
+    # and the page-family rules moved from guard.py. Its two anchored mutants (the copy's install folder and its crash exit)
+    # meet the port-question section. The page-stale section holds the cases of page_stale_hit, and page-item-design holds
+    # the cases of mockup_home_hit and page_design_hit. No mutant is anchored in those rules yet.
+    "hooks/guard_pages.py": ["port-question", "page-stale", "page-item-design"],
     # hooks/guard.py holds the rules that no guard_<x>.py module owns. A mutant of it meets six families that read those rules.
     "hooks/guard.py": ["write", "paths", "diff", "model-cap", "cite", "hook-bypass"],
 }

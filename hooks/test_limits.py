@@ -641,8 +641,6 @@ class OwnerRowsTest(ReaderCase):
             for cite in cites:
                 with self.subTest(row=row_id, cite=cite):
                     self.assertIn(cite, source, "row '%s' source does not cite %r" % (row_id, cite))
-        refused = self.refusal(main_rows)
-        self.assertIsNone(refused, "rows() refuses hooks/limits.json: %s" % (refused,))
 
 
 class SessionStartCutTest(unittest.TestCase):

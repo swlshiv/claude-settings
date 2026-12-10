@@ -12,7 +12,6 @@ FAMILY = "compaction-audit"
 # Helpers: ca_copy, ca_config, ca_owed, ca_call, ca_hook, ca_crash_line, CA_* (section 43700); _decision, ov_want (35642,
 # 36421); hu_config (37949); _hu_reread (37949); cd_call, CD_FULL, CD_SWEEP (43721).
 AH_RULE = "compaction-audit"
-AH_HANDOFF_RULE = "handoff-unread"
 AH_NOW = "2026-11-30T18:00:00+00:00"        # LOCAL_TIME_NOW for every case
 AH_BASE = datetime(2026, 11, 30, 18, 0, 0)  # the same instant, naive, as the transcript stamps are cut from it
 AH_RUNNING = 1                              # minutes before AH_NOW: a spawn well inside the hold cap
@@ -525,79 +524,86 @@ def _ah_parse_count():
 
 
 @ah_timed
-def _ah_rewrite_after_report_sets_read_flag():
-    """RED (R5): the session's own rewrite after the report sets the read flag: the next call is refused until a whole Read."""
-    folder, cfg, where, handoff, why = ah_rewrite_flow("r5-set", [ah_spawn("t1", AH_RUNNING)])
+def _ah_rewrite_after_report_sets_no_read_flag():
+    """RED (ruling of 16:34 CST Dec 6, 2026): the session's own rewrite after the report sets no read flag, so the next
+    Bash call passes with no Read. Red on the old code, which sets the read flag, so that call is refused by handoff-unread."""
+    folder, cfg, where, _handoff, why = ah_rewrite_flow("r5-set", [ah_spawn("t1", AH_RUNNING)])
     if why:
         return False, why
-    if not os.path.isfile(ah_paths(cfg)["reread"]):
-        return False, "the session's rewrite after the report set no read flag, so the rewritten handoff is not read"
+    if os.path.isfile(ah_paths(cfg)["reread"]):
+        return False, "the session's own rewrite after the report set the read flag, so the next call waits for a read"
     got = ah_call(folder, cfg, where, "Bash", CA_BASH)
-    why = ov_want(got[0], got[1], "deny", AH_HANDOFF_RULE)
+    why = ov_want(got[0], got[1], "allow", AH_RULE)
     if why:
-        return False, "the call after the rewrite was not held until the handoff is read: %s" % why
-    return True, "the session's rewrite after the report sets the read flag, and the next call waits for a read"
+        return False, "the call after the session's own rewrite was not allowed: %s" % why
+    return True, "the session's own rewrite after the report sets no read flag, and the next call passes with no Read"
 
 
 @ah_timed
 def _ah_second_rewrite_same_window_sets_no_flag():
-    """RED (R5): a second rewrite in the same window does not set the read flag again: one whole Read, then no hold."""
+    """A first and a second rewrite in the same window set no read flag, and the next Bash call passes (ruling of
+    16:34 CST Dec 6, 2026). Red on the old code, whose first rewrite sets the flag."""
     folder, cfg, where, handoff, why = ah_rewrite_flow("r5-second", [ah_spawn("t1", AH_RUNNING)])
     if why:
         return False, why
-    if not os.path.isfile(ah_paths(cfg)["reread"]):
-        return False, "the first rewrite after the report set no read flag"
-    read = ah_read_whole(folder, cfg, handoff)
-    if read.returncode != 0 or os.path.isfile(ah_paths(cfg)["reread"]):
-        return False, "a whole Read of the rewritten handoff did not clear the read flag"
+    if os.path.isfile(ah_paths(cfg)["reread"]):
+        return False, "the first rewrite after the report set the read flag"
     wrote = ah_call(folder, cfg, where, "Write", {"file_path": handoff, "content": AH_HANDOFF + "- `#40004` line\n"})
     why = ov_want(wrote[0], wrote[1], "allow", AH_RULE)
     if why:
         return False, "a second rewrite in the same window was refused: %s" % why
     write(handoff, AH_HANDOFF + "- `#40004` line\n")
     if os.path.isfile(ah_paths(cfg)["reread"]):
-        return False, "a second rewrite in the same window set the read flag again"
-    return True, "a second rewrite in the same window sets no read flag; one whole Read is the only read owed"
+        return False, "a second rewrite in the same window set the read flag"
+    got = ah_call(folder, cfg, where, "Bash", CA_BASH)
+    why = ov_want(got[0], got[1], "allow", AH_RULE)
+    if why:
+        return False, "the call after the second rewrite was not allowed: %s" % why
+    return True, "a first and a second rewrite in the same window set no read flag, and the next call passes"
 
 
 @ah_timed
 def _ah_partial_read_keeps_read_flag():
-    """RED (R5): a partial Read of the rewritten handoff does not clear the read flag; the whole Read does."""
-    folder, cfg, where, handoff, why = ah_rewrite_flow("r5-partial", [ah_spawn("t1", AH_RUNNING)])
-    if why:
-        return False, why
+    """A partial Read keeps the read flag that PostCompact sets, and the whole Read clears it. The session's own rewrite
+    owes no read now (ruling of 16:34 CST Dec 6, 2026), so the claim is checked on the compaction, which still owes
+    one. Green on the old code and the new: PostCompact's read is unchanged."""
+    folder = ca_copy("partial", drop_layout=False)
+    cfg = ca_config("partial-cfg", None)
+    handoff = os.path.join(cfg, "handoffs", CA_SID + ".md")
+    write(handoff, AH_HANDOFF)   # six lines, so a Read of line 1 alone leaves the rest unread
+    post = ca_hook(folder, "--post-compact", {"session_id": CA_SID}, cfg)
+    if post.returncode != 0:
+        return False, "setup: --post-compact exited %d" % post.returncode
     if not os.path.isfile(ah_paths(cfg)["reread"]):
-        return False, "the session's rewrite after the report set no read flag"
+        return False, "--post-compact set no read flag"
     part = ah_read_whole(folder, cfg, handoff, offset=1, limit=1)
     if part.returncode != 0 or not os.path.isfile(ah_paths(cfg)["reread"]):
-        return False, "a partial Read of the rewritten handoff cleared the read flag"
+        return False, "a partial Read of the handoff cleared the read flag"
     whole = ah_read_whole(folder, cfg, handoff)
     if whole.returncode != 0 or os.path.isfile(ah_paths(cfg)["reread"]):
         return False, "the whole Read after the partial one did not clear the read flag"
-    return True, "a partial Read keeps the read flag; the whole Read clears it"
+    return True, "a partial Read keeps the read flag set by PostCompact; the whole Read clears it"
 
 
 @ah_timed
-def _ah_failopen_rewrite_one_read():
-    """RED (R5): a rewrite the guard fails open on still sets the read flag once, and one whole Read ends the wait."""
+def _ah_failopen_rewrite_sets_no_read_flag():
+    """A rewrite the guard fails open on sets no read flag, and the next Bash call passes (ruling of 16:34 CST Dec 6,
+    2026). Red on the old code, whose fail-open path sets the flag."""
     folder, why = ah_crash_copy()
     if why:
         return False, why
-    folder, cfg, where, handoff, why = ah_rewrite_flow("r5-failopen", [ah_spawn("t1", AH_RUNNING)], folder=folder)
+    folder, cfg, where, _handoff, why = ah_rewrite_flow("r5-failopen", [ah_spawn("t1", AH_RUNNING)], folder=folder)
     if why:
         return False, why
     if not ca_crash_line(cfg):
         return False, "setup: the injected crash did not run on the rewrite, so the fail-open path is not tested"
-    if not os.path.isfile(ah_paths(cfg)["reread"]):
-        return False, "a rewrite that failed open set no read flag, so the rewritten handoff is not read"
-    read = ah_read_whole(folder, cfg, handoff)
-    if read.returncode != 0 or os.path.isfile(ah_paths(cfg)["reread"]):
-        return False, "one whole Read did not clear the read flag after the fail-open rewrite"
+    if os.path.isfile(ah_paths(cfg)["reread"]):
+        return False, "a rewrite that failed open set the read flag, so the next call waits for a read"
     got = ah_call(folder, cfg, where, "Bash", CA_BASH)
     why = ov_want(got[0], got[1], "allow", AH_RULE)
     if why:
-        return False, "the call after the one whole Read was not allowed: %s" % why
-    return True, "a fail-open rewrite sets the read flag once, and one whole Read ends the wait"
+        return False, "the call after the fail-open rewrite was not allowed: %s" % why
+    return True, "a rewrite that fails open sets no read flag, and the next call passes"
 
 
 @ah_timed
@@ -652,14 +658,14 @@ AH_CHECKS = (
      _ah_async_launch_is_not_gone),
     ("compaction-audit hold: a held Stop reads the transcript once, and a call with no flag or an owed flag reads it never",
      _ah_parse_count),
-    ("compaction-audit hold R5: the session's rewrite after the report sets the read flag",
-     _ah_rewrite_after_report_sets_read_flag),
-    ("compaction-audit hold R5: a second rewrite in the same window sets no read flag",
+    ("compaction-audit hold R5: the session's own rewrite after the report sets no read flag, and the next call passes",
+     _ah_rewrite_after_report_sets_no_read_flag),
+    ("compaction-audit hold R5: a first and a second rewrite in the same window set no read flag",
      _ah_second_rewrite_same_window_sets_no_flag),
-    ("compaction-audit hold R5: a partial Read of the rewritten handoff keeps the read flag",
+    ("compaction-audit hold: a partial Read keeps the read flag PostCompact sets, and the whole Read clears it",
      _ah_partial_read_keeps_read_flag),
-    ("compaction-audit hold R5: a rewrite that fails open still sets the read flag once",
-     _ah_failopen_rewrite_one_read),
+    ("compaction-audit hold R5: a rewrite that fails open sets no read flag",
+     _ah_failopen_rewrite_sets_no_read_flag),
 )
 # Joined like section 43700's log checks: LOG_CHECKS directly, each label's family set on LOG_FAMILY.
 LOG_CHECKS = LOG_CHECKS + AH_CHECKS

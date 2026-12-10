@@ -24,9 +24,9 @@ Load and leases covers the caps on how much machine, usage or API budget a sessi
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit dda5484ff6962000133a569f55a0ba5d1a0d7b31
+Built from store commit 0038a8ad231e333ddf6cd74cf0ba7d5ef62255ad
 
-Built from records commit e1601181eaa04916a6a90d5d1fbb5df58c039492
+Built from records commit faff6ea3f830a97eb582ed2d4709a13293b08c1e
 
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
 - owner, 2026-11-12T21:59:00-06:00: `"q1 d22 - there shud be as many sims there needs to be it shudnt be hard coded to a certain sim just load related brake"` — store sims-load-brake-only, step sim-lease-load-brake
@@ -56,8 +56,8 @@ Built from records commit e1601181eaa04916a6a90d5d1fbb5df58c039492
 - record, 2026-11-18: "Cloud sessions." — machine-load-brake, no step
 - record, 2026-11-17: "Lane lint at the full point, cloud too." — machine-load-brake, no step
 - record, no date: "How it reads." — machine-load-brake, no step
-- record, no date: "An owner override lifts a refusal, and a CPU wait" — machine-load-brake, no step
-- record, 2026-11-26: Usage at 90% is cautious, 93% starts wind-down, 97% is a hard stop, ruling text: `Owner, 2026-11-26 13:57 CST, the newest words on the thresholds.` — usage-brake, no step
+- record, no date: "An owner override lifts a refusal, except that the lift for an in-process CPU wait is a follow-up" — machine-load-brake, no step
+- record, 2026-12-06: Usage brake: 88% no big work, 90% no new sessions, 92% wind-down, 95% hard stop, ruling text: `Owner, 2026-12-06 14:51 CST, typed in the usage-brake lane: "thresholds lik 85%, 88%, 90%, 92%, and 95%".` — usage-brake, no step
 - record, no date: "One lease family" — lease, no step
 - record, no date: "Triage is a lease" — lease, no step
 - record, no date: "The page writer holds the triage lease" — lease, no step
