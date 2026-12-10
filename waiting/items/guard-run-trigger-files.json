@@ -36,6 +36,8 @@
   "rankWhy": "The merged list is in use, so nothing waits.",
   "recommended": "a",
   "ref": "step guard-run-trigger-list (what starts the full guard run on a draft)",
+  "replied": "2026-12-10T10:40:40-06:00",
+  "reply": "No need to pick here yet. At 09:44 CST Dec 10 you told the Windows chat \"yes agreed\" to a rule that derives the list from file names, then asked for a best of both because every repo pays for the extra test runs. A mixed plan is being drawn up; this stays open until it comes back.",
   "repo": "swlshiv/claude-settings",
   "short": "Full guard run files",
   "shown": [
