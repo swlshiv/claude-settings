@@ -3616,14 +3616,14 @@ class CloseBatch(FolderCase):
         if answer is not None:
             self.write_doc("answer.json", answer_data() if answer == "default" else answer, 2)
 
-    def close(self, *extra, now=CLOSE_NOW):
-        """Runs the mode on the item and answer files. `extra` adds flags, such as --reply."""
-        return Stale.run_script(self, "--close-batch", "--item", os.path.join(self.folder, "item.json"),
+    def close(self, *extra, now=CLOSE_NOW, mode="--close-batch"):
+        """Runs the mode on the item and answer files. `extra` adds flags, such as --reply. `mode` is --close-batch or --reply-batch."""
+        return Stale.run_script(self, mode, "--item", os.path.join(self.folder, "item.json"),
                                 "--answer", os.path.join(self.folder, "answer.json"), "--now", now, *extra)
 
-    def good_payload(self, *extra):
+    def good_payload(self, *extra, mode="--close-batch"):
         """The writes of a close that must succeed: exit 0 and one {"writes": [...]} payload."""
-        r = self.close(*extra)
+        r = self.close(*extra, mode=mode)
         self.assertEqual(r.returncode, 0, "the close exited %d, want 0: %s" % (r.returncode, r.stdout + r.stderr))
         try:
             doc = json.loads(r.stdout)
@@ -3915,6 +3915,74 @@ class CloseBatch(FolderCase):
             self.assert_refused(self.close("--receipt", bad), "delivered")
         with self.subTest(case="a receipt whose delivered is not a list, with a send"):
             self.assert_refused(self.close("--receipt", bad, "--delivered-to", LANE_B, "--msg", "m-1"), "delivered")
+
+    # The reply mode, --reply-batch (SKILL.md, "Route and close", step 4): a written reply that leaves the item open. It is shaped like
+    # the close batch: a receipt set, the item update and the answer delete, each pinned to the version read. The item stays open, so the
+    # update has no status and no closed. It copies the answer into lastAnswer, writes the reply and its time, and keeps the round it overwrites.
+    # On the old code --reply-batch is not built: it is refused with exit 2, so these cases are red as not built. The assert red comes
+    # from a mutant after the build (P3).
+    def reply_payload(self, *extra):
+        """The writes of a reply that must succeed, with the reply text the cases share."""
+        return self.good_payload("--reply", "Red, not grey.", *extra, mode="--reply-batch")
+
+    def test_a_reply_batch_holds_the_receipt_the_item_update_and_the_answer_delete_together(self):
+        self.store()
+        collections = sorted(str(w.get("collection")) for w in self.reply_payload() if isinstance(w, dict))
+        self.assertEqual(collections, ["answers", "items", "receipts"],
+                         "the reply batch does not hold one receipts, one items and one answers write: %r" % (collections,))
+
+    def test_a_reply_batch_leaves_the_item_open_with_the_answer_in_lastanswer_and_the_reply_and_its_time(self):
+        self.store()
+        item = self.write_for(self.reply_payload(), "items")
+        self.assertIsNotNone(item, "the reply batch has no single items write")
+        self.assertEqual((item.get("op"), item.get("doc_id")), ("update", CLOSE_ID), "the items write is not an update of the item: %r" % item)
+        self.assertEqual(item.get("data"), {"lastAnswer": {"choice": "a", "note": "Red please", "at": CLOSE_AT}, "reply": "Red, not grey.", "replied": CLOSE_NOW},
+                         "the reply update does not leave the item open with the answer in lastAnswer and the reply and its time: %r" % item)
+
+    def test_a_reply_batch_sets_the_receipt_read_to_the_given_time_and_keeps_the_deliveries_it_holds(self):
+        self.store()
+        receipt = self.write_for(self.reply_payload(), "receipts")
+        self.assertIsNotNone(receipt, "the reply batch has no single receipts write")
+        self.assertEqual(receipt.get("data"), {"read": CLOSE_NOW}, "the reply receipt is not a set of read to the given time: %r" % receipt)
+        earlier = [{"addr": LANE_A, "msg": "m-0", "at": CLOSE_EARLIER}]
+        self.write_doc("receipt.json", {"read": CLOSE_EARLIER, "delivered": earlier}, 3)
+        receipt = self.write_for(self.reply_payload("--receipt", os.path.join(self.folder, "receipt.json")), "receipts")
+        self.assertIsNotNone(receipt, "the reply batch has no single receipts write")
+        self.assertEqual(receipt.get("data"), {"read": CLOSE_NOW, "delivered": earlier},
+                         "the reply receipt drops the deliveries it already holds: %r" % receipt)
+
+    def test_a_reply_batch_keeps_the_round_it_overwrites_in_earlier(self):
+        first = {"answer": {"choice": "c", "note": "", "at": "2026-11-12T09:00:00Z"}, "reply": "Green is not ready.", "replied": "2026-11-12T10:00:00Z"}
+        old = {"answer": {"choice": "b", "note": "Blue first", "at": CLOSE_EARLIER}, "reply": "Blue is not ready.", "replied": "2026-11-13T12:30:00Z"}
+        self.store(item=item_data(earlier=[first], lastAnswer=old["answer"], reply=old["reply"], replied=old["replied"]))
+        item = self.write_for(self.reply_payload(), "items")
+        self.assertIsNotNone(item, "the reply batch has no single items write")
+        self.assertEqual(item.get("data", {}).get("earlier"), [first, old],
+                         "the reply batch does not append the round it overwrote to earlier, oldest first: %r" % item)
+        with self.subTest(case="the lastAnswer is the answer being replied to"):  # the same answer is not a round it overwrites
+            self.store(item=item_data(lastAnswer={"choice": "a", "note": "Red please", "at": CLOSE_AT}))
+            item = self.write_for(self.reply_payload(), "items")
+            self.assertIsNotNone(item, "the reply batch has no single items write")
+            self.assertNotIn("earlier", item.get("data", {}),
+                             "the reply batch appends the answer it replies to as a round of earlier: %r" % item)
+
+    def test_a_reply_batch_pins_the_item_update_and_the_answer_delete_to_the_version_read(self):
+        self.store()
+        writes = self.reply_payload()
+        item = self.write_for(writes, "items")
+        self.assertIsNotNone(item, "the reply batch has no single items write")
+        self.assertEqual(item.get("if_version"), 4, "the item update is not pinned to the version read: %r" % item)
+        answer = self.write_for(writes, "answers")
+        self.assertIsNotNone(answer, "the reply batch has no single answers write")
+        self.assertEqual((answer.get("op"), answer.get("doc_id"), answer.get("if_version")), ("delete", CLOSE_ID, 2),
+                         "the answer write is not a delete of answers/<id> pinned to its version: %r" % answer)
+
+    def test_a_reply_batch_refuses_an_empty_reply(self):
+        self.store()
+        r = self.close("--reply", "", mode="--reply-batch")
+        self.assert_refused(r, CLOSE_ID)
+        self.assertTrue(any("reply" in line for line in output_lines(r.stdout) if line.startswith("unknown:")),
+                        "the refusal does not name the empty reply: " + r.stdout)
 
 
 # --awaiting: the on-demand pass over a waiting page's open threads (waiting-page SKILL.md). It reads two saved files in one
