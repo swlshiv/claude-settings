@@ -1,6 +1,6 @@
 ---
 name: project-ops
-description: Use when the owner asks to give a repo session roles (coordinator, triage, batch runner), compaction of standing sessions, a roadmap record and briefs, or says "project-ops" or "adopt the way of working". Makes the record branch and gives the role, roster, brief and handoff templates. Not for ordinary code edits.
+description: Use when the owner types a role to a session ("you are coordinator", triage, batch runner, consultant), or asks to give a repo session roles (coordinator, triage, batch runner), compaction of standing sessions, a roadmap record and briefs, or says "project-ops" or "adopt the way of working". Makes the record branch and gives the role, roster, brief and handoff templates. Not for ordinary code edits.
 ---
 
 This skill packages the way the claude-settings project on claude.ai works, so another repo can

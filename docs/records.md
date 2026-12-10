@@ -671,7 +671,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `selector-misses-script-tests` | `candidates()` maps no test to some scripts that a test runs, where neither the test's name nor the selector's read of Python tests finds the link, such as some extensionless files and shell scripts. | [`docs/debts/selector-misses-script-tests.md`](../docs/debts/selector-misses-script-tests.md) |
 | `send-tool-lists-drift` | `lint/_transcript.py` SEND_TOOLS names the desktop session send tool, `mcp__ccd_session_mgmt__send_message`. | [`docs/debts/send-tool-lists-drift.md`](../docs/debts/send-tool-lists-drift.md) |
 | `session-home-lane-visit` | A top-level session whose `cwd` enters a non-agent lane tree gets a session-home record naming it, and a return to the primary does not clear it. | [`docs/debts/session-home-lane-visit.md`](../docs/debts/session-home-lane-visit.md) |
-| `session-start-bare-fetch` | The `SessionStart` hook in `settings.json` runs a bare `git fetch -q origin`, which fetches every branch (2,715 remote-tracking refs counted on 2026-11-12). | [`docs/debts/session-start-bare-fetch.md`](../docs/debts/session-start-bare-fetch.md) |
 | `sharables-adopts-the-stamp` | claude-sharables claims record ids with its own `scripts/check_records.py --claim-ids --apply`. | [`docs/debts/sharables-adopts-the-stamp.md`](../docs/debts/sharables-adopts-the-stamp.md) |
 | `shard-stops-unpinned` | Three `raise Stop` in the mutation test run have no test that reaches them. | [`docs/debts/shard-stops-unpinned.md`](../docs/debts/shard-stops-unpinned.md) |
 | `short-copy-passes` | A child line that copies a claude-settings grant in under 12 words passes the restates group. | [`docs/debts/short-copy-passes.md`](../docs/debts/short-copy-passes.md) |
@@ -745,6 +744,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `builtin-hook-survey` | Plan: which model-call hooks can move to the built-in prompt hook | [`docs/plans/builtin-hook-survey.md`](../docs/plans/builtin-hook-survey.md) |
 | `child-guard-promotion` | Plan: child guards go up or out | [`docs/plans/child-guard-promotion.md`](../docs/plans/child-guard-promotion.md) |
 | `claude-md-scope-audit` | Plan: Global CLAUDE.md scope audit | [`docs/plans/claude-md-scope-audit.md`](../docs/plans/claude-md-scope-audit.md) |
+| `coordinator-role` | Coordinator role: plan (approved 19:36 CST Dec 7, ruling own-1066-a-approve-coordinator-plan) | [`docs/plans/coordinator-role.md`](../docs/plans/coordinator-role.md) |
 | `debate-model-tiers` | Plan: which refuters run Opus | [`docs/plans/debate-model-tiers.md`](../docs/plans/debate-model-tiers.md) |
 | `grant-reaches-lanes` | Plan: an owner grant typed in one session reaches the session it names | [`docs/plans/grant-reaches-lanes.md`](../docs/plans/grant-reaches-lanes.md) |
 | `hook-cap-test-1202` | Hook text over 10,000 characters: one local run on CLI 2.1.334, this sign-in only | [`docs/plans/hook-cap-test-1202.md`](../docs/plans/hook-cap-test-1202.md) |
