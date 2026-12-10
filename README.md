@@ -400,11 +400,12 @@ the roster, a brief and a role handoff note. A repo adopts it only on the owner'
   runs `merge/install_from_main.sh`, which switches only the pin
   and never one with tracked changes. A failed fetch,
   move, skip or pin install writes one line to the install log, with its own reason.
-  Cost, per session start or resume: one detached child, at most one network fetch and one
-  `git ls-remote`. On success these are the same calls as before, and the fetch is narrower. A failure makes no more calls than before, except one extra `ls-remote` when the lookup succeeds and the fetch then fails. The `ls-remote` asks which of `main`, `stable` and
-  `roadmap` `origin` has, and the fetch names only those, so it downloads no other branch. With
-  `CLAUDE_SETTINGS_REF=main` the hook runs no `ls-remote` and the one fetch is a plain `git fetch -q origin` of every
-  branch. When the `ls-remote` fails the hook makes no fetch and logs one fetch-failed line that names its error. A local
+  Cost, per session start or resume: one detached child, at most one `git ls-remote` and one network fetch. On success
+  that is one `ls-remote`, which asks which of `main`, `stable` and `roadmap` `origin` has, then one fetch of only those, so
+  it downloads no other branch. With `CLAUDE_SETTINGS_REF=main` the hook runs one plain `git fetch -q origin` of every
+  branch and no `ls-remote`. When the `ls-remote` fails the hook makes no fetch and logs one fetch-failed line that names
+  its error. When the `ls-remote` succeeds and the fetch then fails, the hook has made one `ls-remote` and one
+  failed fetch. A local
   `git fetch .` runs only when `main` moves by ref because no tree holds it. The helper and the
   installer start only when the pin is not at `origin/stable` (local `main` with no `stable`). Files written: the lock directory, made and removed each time.
   The install-log lines are written only on a failure or a missing `stable`, plus the start and end lines of the
