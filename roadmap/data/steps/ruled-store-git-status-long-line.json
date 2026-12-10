@@ -1,0 +1,12 @@
+{
+  "id": "ruled-store-git-status-long-line",
+  "title": "ruled_store.py passes 846 paths to git status on one command line and hits a length limit on Windows",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-10T16:28:18-06:00",
+  "why": "Windows mail b8babab5f3f4 (16:35 CST Dec 10): PR 4589's Windows ready pass is blocked by a command-length limit in lint/ruled_store.py (git status gets 846 paths on one line).",
+  "note": "Unverified here, read from the Windows mail only. Windows proposed a fix lane as card task_31198fdd; it needs his click. Next: read lint/ruled_store.py on main, batch the paths or pass them on stdin.",
+  "source": "Windows consultant mail b8babab5f3f4, 16:35 CST Dec 10."
+}
