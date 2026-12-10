@@ -21,6 +21,8 @@ Cases:
 - CrossJobHold: with two jobs, no held step of either job starts before the first phase of both jobs has passed, so a cheap
   miss in one job stops the held suites of both; a first-phase miss in the second job starts no held step and prints one `not run`
   line per held step and for `debt retire`; ci-job starts once per job, and once more per job with held steps, and none more on a miss.
+- DiskFloorFirst (red on the old code, two cases): a full disk refuses the ready checks before the CPU wait and before any ci-job
+  run; a clear disk waits once for the CPU as ready-checks and runs every check (the control).
 - StepsFollowCiJob.test_the_steps_run_follow_the_suites_ci_job_holds_not_the_names (red on the old code): merge passes --hold-suites on
   the first run and starts the steps in the order ci-job's suites give, in either direction, so no name decides a step's phase.
 Temp files: each case's folder sits under this run's folder (lint/_test_temp.py); CLAUDE_CONFIG_DIR points into it, so no case
@@ -45,6 +47,9 @@ import merge  # noqa: E402
 sys.path.insert(0, os.path.join(ROOT, "lint"))
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: this suite's folders come from the run folder (lint/_test_temp.py)
+sys.path.insert(0, os.path.join(ROOT, "testing"))
+import cpu_wait  # noqa: E402  the one stand-in for the CPU wait (testing/cpu_wait.py): run_ready_checks and --fast-checks reach it
+import disk_floor  # noqa: E402  the one stand-in for the disk floor (testing/disk_floor.py): run_ready_checks reads the drives first
 
 RUN_FOLDER = _test_temp.run_folder()  # one run folder for the module; every case's folder is made in it
 CHECKS = ["check invariants", "lint:records page"]  # two jobs: `checks` and `lint`
@@ -279,6 +284,43 @@ class StepsFollowCiJob(ReadyPassCase):
                 self.assertIn("--hold-suites", first, "merge did not pass --hold-suites on the first run: %r" % run.calls)
                 want = [n for n in PAIR if n not in held] + [n for n in PAIR if n in held]
                 self.assertEqual(run.started, want, "the steps did not start in the order ci-job's suites give: %r" % run.started)
+
+
+class DiskFloorFirst(ReadyPassCase):
+    """run_ready_checks refuses a full disk before its CPU wait and before any ci-job run (owner, 22:05 CST Dec 6 2026: the lane
+    lint and the ready checks both refuse at the disk floor first; decision machine-load-brake). The floor is merge.refuse_full_disk,
+    stood in here; the CPU wait is cpu_wait's Recorder, so the events list shows whether a wait ran."""
+
+    def run_disk(self, floor):
+        """run_pass with the disk floor stood in as `floor`, and the CPU wait recorded into events. -> (the run, events)."""
+        events = []
+        with cpu_wait.patched(cpu_wait.Recorder(events)), mock.patch.object(merge, "refuse_full_disk", floor):
+            run = self.run_pass()
+        return run, events
+
+    def test_a_full_disk_refuses_the_ready_checks(self):  # red on the old code: the checks never ask the disk
+        def floor(*_a, **_k):
+            raise merge.Stop("the disk is full: the stand-in floor")
+        run, _events = self.run_disk(floor)
+        self.assertIsNotNone(run.refusal, "run_ready_checks ran its checks through a full disk: no refusal, %d ci-job call(s)" % len(run.calls))
+
+    def test_a_full_disk_waits_for_no_cpu_and_starts_no_ci_job(self):  # red on the old code: the CPU wait runs first
+        def floor(*_a, **_k):
+            raise merge.Stop("the disk is full: the stand-in floor")
+        run, events = self.run_disk(floor)
+        self.assertEqual(events, [], "the CPU wait ran before the disk floor refused: %r" % events)
+        self.assertEqual(run.calls, [], "a ci-job run started at a full disk: %r" % run.calls)
+
+    def test_a_clear_disk_waits_once_for_the_cpu_and_runs_every_check(self):  # the control: the floor passes, the wait is once
+        run, events = self.run_disk(lambda *_a, **_k: None)
+        self.assertIsNone(run.refusal, "a clear disk refused the ready checks: %s" % run.refusal)
+        self.assertEqual(events, [("wait", "ready-checks")], "a clear disk did not wait once for the CPU as ready-checks: %r" % events)
+        self.assertTrue(run.calls, "a clear disk ran no ci-job check")
+
+
+def setUpModule():
+    cpu_wait.start_quiet()  # the ready checks' CPU wait returns at once here: a live wait reads this host's load and has no time cap
+    disk_floor.start_clear()  # the ready checks refuse a full disk: a live floor reads this host's drives, so the module stands it in
 
 
 if __name__ == "__main__":

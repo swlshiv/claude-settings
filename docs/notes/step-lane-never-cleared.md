@@ -1,0 +1,1 @@
+- step-lane-never-cleared: a step's `lane` is not cleared when its session ends (roadmap SKILL.md, "Lane and grants", only says who writes it), so stale_pages.py --unread can name an ended session to notify, and mail send accepts it. Seen: 2026-12-07 x1

@@ -539,8 +539,9 @@ class Stale(unittest.TestCase):
         self.assertFalse(os.path.exists(out))
         self.assert_only_new(before, set())
 
-    def make_clone(self, name, files):
-        """A git clone of `files` whose origin/main is its HEAD, as a fetched remote leaves it."""
+    def make_clone(self, name, files, origin=None):
+        """A git clone of `files` whose origin/main is its HEAD, as a fetched remote leaves it. `origin` (a URL) names the remote
+        `origin` as a name only: no fetch, no push."""
         clone = os.path.join(self.tmp.name, name)
         for rel, text in files.items():
             write_text(os.path.join(clone, rel), text)
@@ -548,7 +549,15 @@ class Stale(unittest.TestCase):
         git(clone, "add", "-A")
         git(clone, "commit", "-q", "-m", "fixture")
         git(clone, "update-ref", "refs/remotes/origin/main", "HEAD")
+        if origin is not None:
+            git(clone, "remote", "add", "origin", origin)
         return clone
+
+    def steps_checkout(self, origin, steps):
+        """The step folder roadmap/data/steps, holding `steps` ({step id: data}), inside a checkout whose origin is `origin`. The folder
+        sits in that checkout, so the page's repo is the checkout's origin. Call it once per test: the checkout is named, not unique."""
+        files = {"roadmap/data/steps/%s.json" % step_id: json.dumps(data) for step_id, data in steps.items()}
+        return os.path.join(self.make_clone("page-checkout", files, origin=origin), "roadmap", "data", "steps")
 
     def test_stale_page_is_behind_and_write_puts_the_template_with_the_live_mockups(self):
         self.assertNotEqual(ALTERED, PAGE)
@@ -1917,13 +1926,18 @@ class Stale(unittest.TestCase):
             items.append(found_item(n, "item-%d" % n, home, status=status))
             if status == "open" and n % 7 and kind in FOUND_DONE:
                 want.append(n)
-        _, lines = self.found_false_run(items, steps)
+        run, lines = self.found_false_run(items, steps)
         got = [int(m.group(1)) for m in (re.match(r"found-false: item (\d+) ", line) for line in lines) if m]
         self.assertEqual([n for n in want if n not in got], [], "open done-home items not flagged:\n" + "\n".join(lines))
         self.assertEqual([n for n in got if n not in want], [], "items flagged that are not open done-home items:\n" + "\n".join(lines))
         self.assertEqual(got, want, "the flagged items are not in item order:\n" + "\n".join(lines))
-        _, lines = self.found_false_run([], steps)
+        # Every open item whose home is `session-messages` (no step carries it) is home-not-step; the closed ones are never printed.
+        want_home = {"item-%d" % n for n in range(1, 201) if n % 7 == 0 and n % 6 != 0}
+        got_home = {m.group(1) for m in (re.search(r"\((item-\d+)\)", line) for line in home_lines(run.stdout)) if m}
+        self.assertEqual(got_home, want_home, "the open items whose home names no step are not the home-not-step set:\n" + run.stdout)
+        empty, lines = self.found_false_run([], steps)
         self.assertEqual(lines, [], "an empty store flags an item:\n" + "\n".join(lines))
+        self.assertEqual(home_lines(empty.stdout), [], "an empty store prints a home-not-step line:\n" + empty.stdout)
 
     def test_found_false_an_unreadable_step_folder_prints_one_unknown_line_and_exits_0(self):
         """ROADMAP_STEPS_FOLDER names a folder that cannot be read: a path that does not exist, and a path that is a file. The run prints
@@ -1937,6 +1951,129 @@ class Stale(unittest.TestCase):
                 _, lines = self.found_false_run(items, steps_dir=steps_dir)  # the scope: the page verdict ran with exit 0
                 self.assertEqual(len(lines), 1, "want exactly one found-false line for an unreadable folder, got %r" % lines)
                 self.assertTrue(lines[0].startswith("found-false: unknown ("), "the line is not the unknown line: " + lines[0])
+
+    def test_found_false_an_item_on_another_repo_is_not_flagged_by_a_step_of_its_id_here(self):
+        """A home names a step of the item's own repo's roadmap. On an item of another repo, a step of this folder with the same id is a
+        different step, so the item is not flagged found-false. The scope: the same home on this page's repo is flagged in the same run."""
+        steps_dir = self.steps_checkout(ON_PAGE_ORIGIN, {"home-done": found_step("done", "home-done")})
+        items = [found_item(31, "other-done", "step home-done", repo=OTHER_REPO, checked_with=CHECKED_SESSION, added=HOME_ADDED),
+                 found_item(32, "own-done", "step home-done", repo=ON_PAGE_REPO, added=HOME_ADDED)]
+        _, lines = self.found_false_run(items, steps_dir=steps_dir)
+        self.assert_found_line(lines, 32, "own-done")  # the scope: this page's own item is flagged in this run
+        self.assertEqual(named_lines(lines, "other-done"), [], "an item on another repo is flagged found-false:\n" + "\n".join(lines))
+
+    # The home-not-step cases: with ROADMAP_STEPS_FOLDER set, an open decision or task whose `home` names no step of the folder is printed
+    # as `home-not-step`. Each run asserts the page verdict first (found_false_run does). A case that asserts an item is NOT flagged also
+    # flags a scope item in the same run, so a check that never runs cannot pass it.
+
+    def home_run(self, items, origin=None):
+        """Runs the --items path with the step folder HOME_STEPS. `origin` (a URL) puts that folder in a checkout whose origin is it, so
+        the page's repo is `origin`'s; None leaves the folder in a plain folder, with no page repo. Returns (the run, its home-not-step lines)."""
+        steps_dir = None if origin is None else self.steps_checkout(origin, HOME_STEPS)
+        run, _ = self.found_false_run(items, HOME_STEPS if origin is None else None, steps_dir=steps_dir)
+        return run, home_lines(run.stdout)
+
+    def assert_home_line(self, lines, item_id):
+        """Exactly one home-not-step line names item `item_id`. Returns it."""
+        hits = named_lines(lines, item_id)
+        self.assertEqual(len(hits), 1, "item %s is not flagged home-not-step; the home-not-step lines are:\n%s" % (item_id, "\n".join(lines)))
+        return hits[0]
+
+    def test_home_not_step_each_home_that_names_no_step_is_flagged(self):
+        """An open decision whose home names no step is flagged: an empty home, no home key, a missing step as `step <id>` or a bare id,
+        a step id that is only the start of a real one, prose, a decision, debt or todo id (a roadmap repo has steps only), and a mixed
+        home with no step in it. An open task with an empty home is flagged too. The missing-step item is the scope of the run."""
+        homes = [("an empty home", ""), ("no home key", None), ("a missing step", "step no-such"), ("a bare id that is no step", "no-such"),
+                 ("a step id that starts a real one", "step live"), ("prose", "see the waiting page"),
+                 ("a decision id", "decision quartz-slug"), ("a debt id", "debt quartz-debt"), ("a todo id", "todo quartz-todo"),
+                 ("a mixed home with no step", "decision quartz-slug; step no-such")]
+        items = [home_item(1, "scope", "step no-such")]
+        items += [home_item(2 + i, "subject-%d" % i, home) for i, (_, home) in enumerate(homes)]
+        items.append(home_item(40, "task-subject", "", kind="task"))
+        _, lines = self.home_run(items)
+        with self.subTest("the scope"):  # the check runs in this run and flags a missing step
+            self.assert_home_line(lines, "scope")
+        for i, (label, _) in enumerate(homes):
+            with self.subTest(label):
+                self.assert_home_line(lines, "subject-%d" % i)
+        self.assert_home_line(lines, "task-subject")
+
+    def test_home_not_step_a_home_that_names_a_step_is_never_flagged(self):
+        """A home that names a step in the folder is not flagged, in any form: `step <id>` in any case, a bare id, a folded or done
+        step, a mixed home with a real step in it, and a closed item or an arbiter ruling whose home names no step. The missing-step
+        item is the scope of the run."""
+        items = [home_item(1, "scope", "step no-such"),
+                 home_item(2, "step-form", "step live-step"),
+                 home_item(3, "capital-keyword", "Step live-step"),
+                 home_item(4, "bare-id", "live-step"),
+                 home_item(5, "folded-bare", "folded-step"),
+                 home_item(6, "done-step", "step done-step"),
+                 home_item(7, "mixed-with-decision", "decision quartz-slug; step live-step"),
+                 home_item(8, "mixed-real-second", "step no-such; live-step"),
+                 home_item(9, "closed-missing", "step no-such", status="closed"),
+                 home_item(10, "arbiter-missing", "step no-such", arbiter=True)]
+        _, lines = self.home_run(items)
+        with self.subTest("the scope"):  # the check runs in this run and flags a missing step; a failure here does not hide the controls
+            self.assert_home_line(lines, "scope")
+        for item_id in ("step-form", "capital-keyword", "bare-id", "folded-bare", "done-step", "mixed-with-decision", "mixed-real-second",
+                         "closed-missing", "arbiter-missing"):
+            with self.subTest(item_id):
+                self.assertEqual(named_lines(lines, item_id), [], "item %s is flagged home-not-step:\n%s" % (item_id, "\n".join(lines)))
+
+    def test_home_not_step_a_run_with_no_step_folder_flags_no_decision_debt_or_todo_home(self):
+        """With ROADMAP_STEPS_FOLDER unset (a repo with no roadmap), a decision, debt or todo home is not flagged. The page verdict is
+        the scope: the --items path ran with exit 0."""
+        current, _ = self.current_and_behind()
+        items = [home_item(1, "decision-home", "decision quartz-slug"), home_item(2, "debt-home", "debt quartz-debt"),
+                 home_item(3, "todo-home", "todo quartz-todo")]
+        r = self.items_run(current, self.items_folder(items), {})
+        self.assert_page_word(r, "current", 0)  # the scope: the --items path ran, and the page verdict is the exit code
+        for item_id in ("decision-home", "debt-home", "todo-home"):
+            with self.subTest(item_id):
+                self.assertEqual(named_lines(home_lines(r.stdout), item_id), [], "item %s is flagged with no step folder:\n%s" % (item_id, r.stdout))
+
+    def test_home_not_step_a_legacy_item_added_before_the_cutoff_is_not_flagged(self):
+        """An open item added before the cutoff (2026-12-06T23:58:00Z, hooks/question_form.py HOME_CUTOFF) is legacy: the guard never judged
+        its home, so a prose home is not flagged, in the Z form or with a -06:00 offset (2026-12-06T17:00:00-06:00 is 23:00Z, before it).
+        The scope: the same prose on an item added after the cutoff is flagged in the same run, in the Z form and with an offset."""
+        items = [home_item(1, "scope-z", "see the waiting page", added="2099-01-01T00:00:00Z"),
+                 home_item(2, "legacy-z", "see the waiting page", added="2000-01-01T00:00:00Z"),
+                 home_item(3, "legacy-offset", "see the waiting page", added="2026-12-06T17:00:00-06:00"),
+                 home_item(4, "scope-offset", "see the waiting page", added="2026-12-06T19:00:28-06:00")]
+        _, lines = self.home_run(items)
+        with self.subTest("the scope"):  # the check runs in this run and flags a new prose home
+            self.assert_home_line(lines, "scope-z")
+        for item_id in ("legacy-z", "legacy-offset"):
+            with self.subTest(item_id):
+                self.assertEqual(named_lines(lines, item_id), [], "item %s is added before the cutoff and is flagged home-not-step:\n%s"
+                                 % (item_id, "\n".join(lines)))
+        with self.subTest("the scope, offset form"):
+            self.assert_home_line(lines, "scope-offset")
+
+    def test_home_not_step_an_item_on_another_repo_is_not_judged_for_its_home(self):
+        """An open decision or task whose `repo` is another repo names a step of that repo's roadmap, which this step folder does not hold,
+        so it is never flagged home-not-step: a home naming a step this folder lacks, a bare id, prose, an empty home, a task. The same homes
+        on this page's repo are flagged in the same run, written as the page's repo in capitals too. The page's repo is the origin of the
+        checkout that holds the step folder (home_run's origin)."""
+        other = {"repo": OTHER_REPO, "checked_with": CHECKED_SESSION}
+        items = [home_item(1, "scope", "step no-such", repo=ON_PAGE_REPO, added=HOME_ADDED),
+                 home_item(2, "other-missing-step", "step adopt-shared-cite-checks", added=HOME_ADDED, **other),
+                 home_item(3, "other-bare-id", "adopt-shared-cite-checks", added=HOME_ADDED, **other),
+                 home_item(4, "other-prose", "see the banchi roadmap", added=HOME_ADDED, **other),
+                 home_item(5, "other-empty", "", added=HOME_ADDED, **other),
+                 home_item(6, "other-task", "step adopt-shared-cite-checks", kind="task", added=HOME_ADDED, **other),
+                 home_item(7, "own-missing", "step adopt-shared-cite-checks", repo=ON_PAGE_REPO, added=HOME_ADDED),
+                 home_item(8, "own-capitals", "step adopt-shared-cite-checks", repo="Swlshiv/Claude-Settings", added=HOME_ADDED)]
+        _, lines = self.home_run(items, origin=ON_PAGE_ORIGIN)
+        with self.subTest("the scope"):  # the check runs in this run and flags a missing step on this page's repo
+            self.assert_home_line(lines, "scope")
+        for item_id in ("own-missing", "own-capitals"):
+            with self.subTest("the control: %s" % item_id):
+                self.assert_home_line(lines, item_id)
+        for item_id in ("other-missing-step", "other-bare-id", "other-prose", "other-empty", "other-task"):
+            with self.subTest(item_id):
+                self.assertEqual(named_lines(lines, item_id), [], "item %s is on another repo and is flagged home-not-step:\n%s"
+                                 % (item_id, "\n".join(lines)))
 
 
 # Fixtures for the found-false cases. A home that names a done step is flagged, bare or as `step <id>`; a bare id may also be a decision
@@ -1965,6 +2102,33 @@ def found_step(status, step_id=None):
 def found_lines(out):
     """The found-false lines of a run's output."""
     return [line for line in out.splitlines() if line.startswith("found-false:")]
+
+
+def home_lines(out):
+    """The home-not-step lines of a run's output."""
+    return [line for line in out.splitlines() if line.startswith("home-not-step")]
+
+
+def named_lines(lines, item_id):
+    """The lines that name item `item_id` as a whole token, so `subject-1` is not in `subject-10`."""
+    return [line for line in lines if re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(item_id), line)]
+
+
+def home_item(n, item_id, home=None, kind="decision", **extra):
+    """An open item as the page holds it. `home` is set when given and left out when None."""
+    item = {"id": item_id, "n": n, "kind": kind, "status": "open", "title": "A question its record answers"}
+    if home is not None:
+        item["home"] = home
+    item.update(extra)
+    return item
+
+
+# The step folder of the home-not-step cases: one open, one done and one folded step. The file name is the step's id.
+HOME_STEPS = {"live-step": found_step("open"), "done-step": found_step("done"), "folded-step": found_step("folded")}
+# The page's repo, and another repo whose roadmap an item may name. An item of another repo carries a session-shaped checked_with.
+ON_PAGE_REPO, ON_PAGE_ORIGIN = "swlshiv/claude-settings", "https://github.com/swlshiv/claude-settings.git"
+OTHER_REPO, CHECKED_SESSION = "swlshiv/banchi", "session_013ABCdefGHI"
+HOME_ADDED = "2099-01-01T00:00:00Z"  # after the cutoff in hooks/question_form.py, so the home rule judges the item
 
 
 # Fixtures for the --items cases: a repo, a run that ended completed/failure, and the PR that run checked.
@@ -2121,8 +2285,18 @@ class CarriesData(unittest.TestCase):
 # not a list, meta not a dict), or a park answer with no readable `at`, prints `unknown: <what>` and exits 2: the mode
 # never calls such a thing clean or stale. Times are ISO strings with a Z, as the store writes them.
 NOW = "2026-11-05T13:10:00Z"
-PARKED_W = {"id": "windows-live-checks", "ref": "Step windows-live-checks, the Windows live checks", "note": "Triage removes this line."}
-PARKED_GONE = {"id": "no-such-item", "ref": "Step no-such-item, a line whose item is gone", "note": "Gone."}
+PARKED_W = {"id": "windows-live-checks", "ref": "Step windows-live-checks, the Windows live checks", "note": "Triage removes this line.", "at": "2026-10-20T09:00:00Z"}
+PARKED_GONE = {"id": "no-such-item", "ref": "Step no-such-item, a line whose item is gone", "note": "Gone.", "at": "2026-10-20T09:00:00Z"}
+# A parked line that names its step (`step`), parked on PARKED_AT. The steps folder gives the step's status and updatedAt.
+SYNC_LINE = {"id": "windows-live-checks", "ref": "Step sync-step, the sync", "note": "Wait for the sync.", "at": "2026-10-20T09:00:00Z", "step": "sync-step"}
+BEFORE_PARK = "2026-10-01T00:00:00Z"  # a step changed before SYNC_LINE was parked
+AFTER_PARK = "2026-11-01T09:00:00Z"  # a step changed after SYNC_LINE was parked
+OLD_PARK = "2025-06-01T09:00:00Z"  # 17 months before NOW: an old line, whose step has not changed since
+
+
+def undated(line):
+    """The same parked line with no `at`: a line written before the page kept dates."""
+    return {k: v for k, v in line.items() if k != "at"}
 
 
 def item_entry(item_id, status, **extra):
@@ -2164,6 +2338,10 @@ def output_lines(out):
 class FolderCase(unittest.TestCase):
     """A folder of saved store files, one folder per case. The store modes share this base: the run-folder temp, the file writer, the unknown check and the tree."""
     FOLDER = "folder"
+    # The git clone and step-folder helpers have one home, on Stale. They read only self.tmp, which this base has too.
+    make_clone = Stale.make_clone
+    steps_checkout = Stale.steps_checkout
+    docs_folder = Stale.docs_folder
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(dir=RUN_FOLDER)  # test-temp-standard: never the system temp dir
@@ -2243,10 +2421,20 @@ class ParkedStale(FolderCase):
         answers = [] if answers is None else answers
         self.write_store({"meta": meta, "items": items, "answers": answers})
 
-    def run_parked(self, now=NOW, codes=(0, 1)):
+    def write_steps(self, steps):
+        """The roadmap's steps folder: one <step id>.json per entry of `steps` ({step id: {"status", "updatedAt"}}). Returns its path."""
+        folder = os.path.join(self.tmp.name, "steps")
+        os.makedirs(folder, exist_ok=True)
+        for step_id, data in steps.items():
+            write_text(os.path.join(folder, step_id + ".json"), json.dumps(data))
+        return folder
+
+    def run_parked(self, now=NOW, codes=(0, 1), steps=None):
         """Runs the mode on the folder. Stale.run_script is the one runner of CMD in this file; it reads no state of its case.
+        `steps` is the folder the run reads through ROADMAP_STEPS_FOLDER; None names no folder, so no step is read.
         Without the mode, the script runs its batch mode on the folder, so that output is named as the cause."""
-        r = Stale.run_script(self, "--parked", self.folder, "--now", now)
+        extra = {} if steps is None else {FOUND_ENV: self.write_steps(steps)}
+        r = Stale.run_script(self, "--parked", self.folder, "--now", now, extra_env=extra)
         self.assertNotIn("waiting pages:", r.stdout + r.stderr, "the --parked mode did not run: stale_pages.py ran its batch mode")
         self.assertIn(r.returncode, codes, "the --parked mode exited %d, want one of %s: %s" % (r.returncode, codes, r.stdout + r.stderr))
         return r.returncode, r.stdout
@@ -2353,6 +2541,86 @@ class ParkedStale(FolderCase):
         self.assertEqual(output_lines(r.stdout), ["parked-open windows-live-checks"], "the mode did not read its three files")
         self.assertEqual(self.tree(), before, "the --parked mode wrote or removed a file")
 
+    # A park closes its item (SKILL.md, "Route and close": the park answer closes the item with lastAnswer act park). So a signal
+    # judges a parked line whose item is closed or missing. A line whose item is open carries only its parked-open line.
+    def test_a_parked_line_whose_step_is_done_is_named_parked_swallowed(self):
+        self.store(meta={"writer": "triage", "parked": [SYNC_LINE]}, items=[item_entry("windows-live-checks", "closed")])
+        rc, out = self.run_parked(steps={"sync-step": {"status": "done", "updatedAt": BEFORE_PARK}})
+        self.assertEqual(output_lines(out), ["parked-swallowed windows-live-checks"],
+                         "a parked line whose step is done was not named parked-swallowed: " + out)
+
+    def test_a_parked_line_whose_step_is_gone_is_named_parked_swallowed(self):
+        self.store(meta={"writer": "triage", "parked": [SYNC_LINE]}, items=[item_entry("windows-live-checks", "closed")])
+        # The folder holds other steps, not sync-step: a step missing from a folder that holds steps is gone.
+        rc, out = self.run_parked(steps={"other-step": {"status": "open", "updatedAt": BEFORE_PARK}})
+        self.assertEqual(output_lines(out), ["parked-swallowed windows-live-checks"],
+                         "a parked line whose step file is gone was not named parked-swallowed: " + out)
+
+    def test_a_steps_folder_with_no_step_file_is_unknown_not_swallowed(self):
+        # An empty folder says nothing about the step: the read is unknown, as for a missing folder.
+        self.store(meta={"writer": "triage", "parked": [SYNC_LINE]}, items=[item_entry("windows-live-checks", "closed")])
+        rc, out = self.run_parked(codes=(0, 1, 2), steps={})
+        self.assert_unknown(rc, out, "sync-step")
+        self.assertNotIn("parked-swallowed", out, "an empty steps folder read the step as gone: " + out)
+
+    def test_a_parked_line_naming_a_step_with_no_steps_folder_is_unknown(self):
+        # ROADMAP_STEPS_FOLDER unset: the step cannot be read, so the read is unknown, never clean.
+        self.store(meta={"writer": "triage", "parked": [SYNC_LINE]}, items=[item_entry("windows-live-checks", "closed")])
+        rc, out = self.run_parked(codes=(0, 1, 2))
+        self.assert_unknown(rc, out, "sync-step")
+
+    def test_a_parked_line_whose_step_changed_after_it_was_parked_is_named_parked_pressing(self):
+        self.store(meta={"writer": "triage", "parked": [SYNC_LINE]}, items=[item_entry("windows-live-checks", "closed")])
+        rc, out = self.run_parked(steps={"sync-step": {"status": "open", "updatedAt": AFTER_PARK}})
+        self.assertEqual(output_lines(out), ["parked-pressing windows-live-checks"],
+                         "a parked line whose step changed after it was parked was not named parked-pressing: " + out)
+
+    def test_a_closed_item_with_an_unchanged_step_names_no_signal_however_old_the_line_is(self):
+        # Age is plain information, never a signal: an old line whose step has not changed is named by nothing.
+        old = dict(SYNC_LINE, at=OLD_PARK)
+        self.store(meta={"writer": "triage", "parked": [old]}, items=[item_entry("windows-live-checks", "closed")])
+        rc, out = self.run_parked(steps={"sync-step": {"status": "open", "updatedAt": "2025-05-01T00:00:00Z"}})
+        self.assertEqual(output_lines(out), ["parked: clean"],
+                         "an old line whose step is unchanged was named by a signal, so its age decided it: " + out)
+
+    def test_a_parked_line_with_no_at_is_named_parked_undated(self):
+        self.store(meta={"writer": "triage", "parked": [undated(SYNC_LINE)]}, items=[item_entry("windows-live-checks", "closed")])
+        rc, out = self.run_parked()
+        self.assertEqual(output_lines(out), ["parked-undated windows-live-checks"],
+                         "a parked line with no at was not flagged parked-undated: " + out)
+
+    def test_a_parked_line_whose_item_is_missing_is_named_by_its_signal(self):
+        self.store(meta={"writer": "triage", "parked": [undated(SYNC_LINE)]}, items=[])  # no item doc at all
+        rc, out = self.run_parked()
+        self.assertEqual(output_lines(out), ["parked-undated windows-live-checks"],
+                         "a parked line whose item is missing was not named by its signal: " + out)
+
+    def test_an_open_item_keeps_only_its_parked_open_line_whatever_its_signal(self):
+        # An open item's parked lines print parked-open and nothing else: an undated line, and a dated line whose step is done.
+        open_undated = {"id": "open-undated", "ref": "Step open-undated, a line with no date", "note": "Wait."}
+        self.store(meta={"writer": "triage", "parked": [open_undated, SYNC_LINE]},
+                   items=[item_entry("open-undated", "open"), item_entry("windows-live-checks", "open")])
+        rc, out = self.run_parked(steps={"sync-step": {"status": "done", "updatedAt": BEFORE_PARK}})
+        self.assertEqual(sorted(output_lines(out)), ["parked-open open-undated", "parked-open windows-live-checks"],
+                         "an open item's parked line printed a signal besides its parked-open line: " + out)
+
+    def test_an_undated_open_line_still_prints_its_parked_open_line(self):
+        # Old data: a line with id, ref and note only. Its parked-open line is printed as before; the undated flag comes beside it.
+        self.store(meta={"writer": "triage", "parked": [undated(SYNC_LINE)]}, items=[item_entry("windows-live-checks", "open")])
+        rc, out = self.run_parked()
+        self.assertIn("parked-open windows-live-checks", output_lines(out), "the undated line lost its parked-open line: " + out)
+
+    def test_an_undated_line_still_lets_an_old_park_answer_print_park_answer_old(self):
+        self.store(meta={"writer": "triage", "parked": [undated(SYNC_LINE)]}, items=[item_entry("windows-live-checks", "open")],
+                   answers=[park_answer_entry("ci-cap-raise", "2026-11-05T12:59:59Z")])
+        rc, out = self.run_parked()
+        self.assertIn("park-answer-old park.ci-cap-raise", output_lines(out), "the old park answer was not named beside an undated line: " + out)
+
+    def test_old_data_with_nothing_parked_still_prints_parked_clean(self):
+        self.store(meta={"writer": "triage", "parked": []}, items=[item_entry("windows-live-checks", "open")])
+        rc, out = self.run_parked()
+        self.assertEqual((rc, output_lines(out)), (0, ["parked: clean"]), "a store with nothing parked was not clean: " + out)
+
 
 # --unread: the on-demand pass over the answers the writer has not read back (waiting-page SKILL.md). It reads four saved
 # files in one folder and writes none. Each list file holds [{"id", "data"}] entries, the shape an ArtifactData list returns.
@@ -2372,7 +2640,7 @@ class ParkedStale(FolderCase):
 WOKE = "2026-11-05T13:10:00Z"
 EARLY = "2026-11-05T02:40:00Z"  # long before WOKE: the incident shape, an answer that stayed unread that long
 LATER_REPLY = "2026-11-05T03:40:00Z"  # an item reply an hour after EARLY, still before WOKE
-UNREAD_LINE = re.compile(r"answer-unread \S+ \(|answer-needs-reply \S+ \(|lane-missing \S+ \(|unread: clean$|unknown: ")  # the mode's own line shapes
+UNREAD_LINE = re.compile(r"answer-unread \S+ \(|answer-needs-reply \S+ \(|lane-missing \S+ \(|notify-step-lane \S+ \(|notify-lane \S+ \(|answer-undelivered \S+ \(|unread: clean$|unknown: |note: ")  # the mode's own line shapes; notify-lane matches too, so a run that prints the old name reaches the rename check, not the shape check
 
 
 def good_files(meta=None):
@@ -2423,6 +2691,48 @@ def none_answer_entry(item_id, at, note):
 
 ROUTED_READ = "2026-11-05T03:00:00Z"  # the routing session's read, an hour after EARLY: it writes this receipt when it routes the answer
 
+# The answer's delivery to its step's lane. A step file's `lane` is the lane's address, `session_<id>` (roadmap SKILL.md, "Lane and grants").
+# LANE_A is the address a lane had before it was retried: a delivery to it is not a delivery to LANE_B.
+NOTE = "zq-note-7731"  # an answer's note: no notify or undelivered line may print it
+LANE_A, LANE_B = "session_0a1ce", "session_0b2ce"
+STEP_ID = "live-lane"  # the step an item's `home` names in these cases
+
+
+def lane_step(lane, status="open"):
+    """A step file as roadmap/data/steps holds it: `lane` is its `lane` field, and None leaves the field out."""
+    data = {"title": "A step", "status": status}
+    if lane is not None:
+        data["lane"] = lane
+    return data
+
+
+def noted_answer_entry(item_id, at):
+    """A pick answer whose note is NOTE, so a line that prints the note is caught."""
+    return {"id": item_id, "data": {"item": item_id, "n": 143, "at": at, "choice": "a", "note": NOTE}}
+
+
+def notify_line(addr, item_id, n=143, step=STEP_ID):
+    """The line --unread prints to name the step's lane to notify of an answer on item `item_id`, whose home step is `step`. Its name is notify-step-lane;
+    close-batch's notify-lane <slug> is another line, named in CloseBatch.notify_lines."""
+    return "notify-step-lane %s (item %s, %s, step %s)" % (addr, n, item_id, step)
+
+
+def undelivered_line(item_id, addr, n=143, step=STEP_ID):
+    """The line that names an answered item whose step lane `addr` has no delivery recorded."""
+    return "answer-undelivered %s (item %s, step %s, lane %s)" % (item_id, n, step, addr)
+
+
+CUTOFF = "2026-12-07T09:43:00Z"  # DELIVERY_CUTOFF (stale_pages.py): an answer given at or before it is never named answer-undelivered
+AFTER_CUTOFF = "2026-12-07T09:43:01Z"  # one second past it: judged
+BEFORE_LATE = "2026-12-07T09:50:00Z"  # after the cutoff but before LATE: a send to a lane that the answer postdates
+LATE = "2026-12-07T10:00:00Z"  # an answer after the cutoff, the kind --unread judges for answer-undelivered
+SENT = "2026-12-07T10:05:00Z"  # a send or read after LATE, as a receipt written at routing or close holds it
+
+
+def closed_routed_item(item_id, n, home):
+    """A closed item whose answer is in `lastAnswer` (after the cutoff), as --close-batch leaves it: the answer is no longer in the answers folder."""
+    return item_entry(item_id, "closed", n=n, owner="triage", home=home, lastAnswer={"choice": "a", "note": "", "at": LATE})
+
 
 class UnreadStale(FolderCase):
     """The --unread mode. Each case writes its own four files, then runs the script on them."""
@@ -2443,9 +2753,27 @@ class UnreadStale(FolderCase):
     def assert_no_listed_line(self, out, why):
         self.assertEqual([line for line in output_lines(out) if line.startswith("answer-unread")], [], "%s: %s" % (why, out))
 
-    def run_unread(self, codes=(0, 1)):
-        """Runs the mode on the folder through Stale.run_script, the one runner of CMD in this file."""
-        r = Stale.run_script(self, "--unread", self.folder)
+    def step_env(self, steps, raw=None):
+        """The env that names the step folder ROADMAP_STEPS_FOLDER reads: one <step id>.json per entry of `steps`, and each `raw` name written as its text."""
+        folder = self.docs_folder(steps, "steps", complete=False)
+        for step_id, text in (raw or {}).items():
+            write_text(os.path.join(folder, step_id + ".json"), text)
+        return {FOUND_ENV: folder}
+
+    def assert_no_old_notify(self, out):
+        """No --unread line keeps the old name notify-lane: the step's lane line is notify-step-lane."""
+        self.assertEqual([line for line in output_lines(out) if line.startswith("notify-lane ")], [],
+                         "the --unread notify line is named notify-lane, not notify-step-lane: " + out)
+
+    def assert_notify_lines(self, out, want):
+        """The notify lines of a run are exactly `want`, in any order."""
+        self.assert_no_old_notify(out)
+        got = [line for line in output_lines(out) if line.startswith("notify-step-lane ")]
+        self.assertCountEqual(got, want, "the notify lines are not the ones due: " + out)
+
+    def run_unread(self, codes=(0, 1), env=None):
+        """Runs the mode on the folder through Stale.run_script, the one runner of CMD in this file. `env` adds variables, such as ROADMAP_STEPS_FOLDER."""
+        r = Stale.run_script(self, "--unread", self.folder, extra_env=env)
         self.assert_mode_lines(r.stdout, r.stderr)
         self.assertIn(r.returncode, codes, "the --unread mode exited %d, want one of %s: %s" % (r.returncode, codes, r.stdout + r.stderr))
         return r.returncode, r.stdout
@@ -2670,6 +2998,41 @@ class UnreadStale(FolderCase):
         self.store(items=[item_entry("colour-pick", "open", n=143, owner="triage")], answers=[pick_answer_entry("colour-pick", EARLY)])
         rc, out = self.run_unread()
         self.assertEqual((rc, output_lines(out)), (1, [unread_line("colour-pick", 143, "triage", EARLY)]), "an answer on an item with no lane changed its line: " + out)
+        # Each case below keeps the plain line and names no lane: the step has no lane, the folder is unset, or the item is on another repo.
+        # Each run also holds a scope item on a laned step. Its notify line shows the folder was read, so a run that names no lane is not clean by accident.
+        scope_answer = pick_answer_entry("scope-pick", EARLY)
+        scope = item_entry("scope-pick", "open", n=144, owner="triage", home="step scope-step")
+        scope_plain = unread_line("scope-pick", 144, "triage", EARLY)
+        plain_line = unread_line("colour-pick", 143, "triage", EARLY)
+        with self.subTest(case="the step has no lane"):
+            self.clear_store()
+            self.store(items=[item_entry("colour-pick", "open", n=143, owner="triage", home="step " + STEP_ID), scope],
+                       answers=[pick_answer_entry("colour-pick", EARLY), scope_answer])
+            rc, out = self.run_unread(env=self.step_env({STEP_ID: lane_step(None), "scope-step": lane_step(LANE_B)}))
+            self.assertEqual(rc, 1, "exit %d, want 1: %s" % (rc, out))
+            self.assertIn(plain_line, output_lines(out), "the answer on a step with no lane lost its plain line: " + out)
+            self.assert_notify_lines(out, [notify_line(LANE_B, "scope-pick", 144, "scope-step")])
+        with self.subTest(case="ROADMAP_STEPS_FOLDER unset"):
+            self.clear_store()
+            self.store(items=[item_entry("colour-pick", "open", n=143, owner="triage", home="step " + STEP_ID), scope],
+                       answers=[pick_answer_entry("colour-pick", EARLY), scope_answer])
+            rc, out = self.run_unread()
+            # The one `note:` line that the unset folder adds is judged by its own case; here the plain lines are what is compared.
+            plain = [line for line in output_lines(out) if not line.startswith("note: ")]
+            self.assertEqual((rc, plain), (1, [plain_line, scope_plain]), "the folder unset changed the plain lines: " + out)
+            rc, out = self.run_unread(env=self.step_env({STEP_ID: lane_step(LANE_B), "scope-step": lane_step(LANE_B)}))
+            self.assert_notify_lines(out, [notify_line(LANE_B, "colour-pick"), notify_line(LANE_B, "scope-pick", 144, "scope-step")])
+        with self.subTest(case="the item is on another repo"):
+            self.clear_store()
+            other = item_entry("colour-pick", "open", n=143, owner="triage", home="step " + STEP_ID, repo=OTHER_REPO)
+            here = item_entry("scope-pick", "open", n=144, owner="triage", home="step scope-step", repo=ON_PAGE_REPO)
+            self.store(items=[other, here], answers=[pick_answer_entry("colour-pick", EARLY), scope_answer])
+            # The page's repo is the origin of the checkout that holds the steps, so the one item on this repo is the only notify.
+            env = {FOUND_ENV: self.steps_checkout(ON_PAGE_ORIGIN, {STEP_ID: lane_step(LANE_B), "scope-step": lane_step(LANE_B)})}
+            rc, out = self.run_unread(env=env)
+            self.assertEqual(rc, 1, "exit %d, want 1: %s" % (rc, out))
+            self.assertIn(plain_line, output_lines(out), "the answer on another repo's item lost its plain line: " + out)
+            self.assert_notify_lines(out, [notify_line(LANE_B, "scope-pick", 144, "scope-step")])
 
     # A routed answer is the busy-lane path's: its item's lane and lastAnswer.at equal the answer's at. It is skipped only when a
     # receipt with a `read` at or after the answer's at exists: the routing session writes that receipt when it routes the answer.
@@ -2871,6 +3234,25 @@ class UnreadStale(FolderCase):
         rc, out = self.run_unread(codes=(0,))
         self.assertEqual((rc, output_lines(out)), (0, ["unread: clean"]), "a pick answer with a question note was listed as needing a reply: " + out)
 
+    # Build plan slice 1 (rulings 6 and 11, Dec 9, 2026 CST): a task note with no `done` asks back, as page.html asksBack reads it. So --unread names it
+    # as needing a reply, as it names a none question. The rule is one home: asks_back, which asks_question no longer copies.
+    def test_a_task_note_with_no_done_and_no_reply_is_listed_as_needing_reply(self):
+        for extra in ({}, {"done": False}):
+            with self.subTest(done=extra):
+                answer = {"id": "plug-in", "data": dict({"item": "plug-in", "n": 144, "at": EARLY, "note": "Plugged it in."}, **extra)}
+                self.store(items=[item_entry("plug-in", "open", n=144, owner="ops", kind="task")], answers=[answer],
+                           receipts=[receipt_entry("plug-in", read=EARLY)])
+                rc, out = self.run_unread()
+                self.assertEqual((rc, output_lines(out)), (1, [needs_reply_line("plug-in", 144, "ops", EARLY)]),
+                                 "a task note with %r and no reply was not listed as needing a reply: %s" % (extra, out))
+
+    # Control: a task note marked done asks nothing back, so it is never listed as needing a reply.
+    def test_a_task_note_marked_done_is_not_listed_as_needing_reply(self):
+        answer = {"id": "plug-in", "data": {"item": "plug-in", "n": 144, "at": EARLY, "done": True, "note": "Plugged it in."}}
+        self.store(items=[item_entry("plug-in", "open", n=144, owner="ops", kind="task")], answers=[answer], receipts=[receipt_entry("plug-in", read=EARLY)])
+        rc, out = self.run_unread(codes=(0,))
+        self.assertEqual((rc, output_lines(out)), (0, ["unread: clean"]), "a task note marked done was listed as needing a reply: " + out)
+
     def test_a_full_store_lists_each_none_question_with_no_reply_and_no_other(self):
         count = 120  # a full page of answers: every third asks a question and has no reply, the others are picks
         items = [item_entry("item-%03d" % i, "open", n=i + 1, owner="ops") for i in range(count)]
@@ -2923,11 +3305,281 @@ class UnreadStale(FolderCase):
                              "a full store of waiting items, each with a receipt read at its answer, still listed a none question: " + out[:300])
 
 
+    # The notify line. An answer's item names its step in `home`, and the step file's `lane` names the lane to tell. The item has no `lane`
+    # of its own here, so a line that names the lane can only come from the step. Each run with the folder set reads the step's origin
+    # through git, which the no-PATH case above does not cover: that case runs with the folder unset.
+
+    def test_an_unread_answer_on_an_item_whose_step_has_a_lane_names_that_lane_to_notify(self):
+        """The item's home step names its lane. The run prints one notify line that names the lane, the item and the step, beside the
+        answer's plain line. The answer's note is never printed."""
+        with self.subTest(case="one item"):
+            self.store(items=[item_entry("colour-pick", "open", n=143, owner="triage", home="step " + STEP_ID)],
+                       answers=[noted_answer_entry("colour-pick", EARLY)])
+            rc, out = self.run_unread(env=self.step_env({STEP_ID: lane_step(LANE_B)}))
+            self.assertEqual(rc, 1, "exit %d, want 1: %s" % (rc, out))
+            self.assert_no_old_notify(out)
+            self.assertCountEqual(output_lines(out), [unread_line("colour-pick", 143, "triage", EARLY), notify_line(LANE_B, "colour-pick")],
+                                  "the answer on a laned step did not name its lane beside its plain line: " + out)
+            self.assertNotIn(NOTE, out, "the run printed the answer's note: " + out)
+        with self.subTest(case="a full store, every third item on a laned step"):
+            self.clear_store()
+            count = 120
+            items, answers, steps, expected = [], [], {}, []
+            for i in range(count):
+                item_id, step_id = "item-%03d" % i, "step-%03d" % i
+                lane = LANE_B if i % 3 == 0 else None
+                steps[step_id] = lane_step(lane)
+                items.append(item_entry(item_id, "open", n=i + 1, owner="triage", home="step " + step_id))
+                answers.append(pick_answer_entry(item_id, EARLY))
+                expected.append(unread_line(item_id, i + 1, "triage", EARLY))
+                if lane is not None:
+                    expected.append(notify_line(LANE_B, item_id, i + 1, step_id))
+            self.store(items=items, answers=answers)
+            rc, out = self.run_unread(env=self.step_env(steps))
+            self.assertEqual(rc, 1, "exit %d, want 1: %s" % (rc, out[:300]))
+            self.assertCountEqual(output_lines(out), expected, "a full store did not name each laned step's lane once: " + out[:300])
+        with self.subTest(case="an empty store with the folder set"):
+            self.clear_store()
+            self.store()
+            rc, out = self.run_unread(codes=(0,), env=self.step_env({STEP_ID: lane_step(LANE_B)}))
+            self.assertEqual((rc, output_lines(out)), (0, ["unread: clean"]), "an empty store with the folder set did not read clean: " + out)
+
+    def test_an_unread_answer_whose_step_file_cannot_be_read_is_unknown_and_exits_2(self):
+        """A step file that is not JSON cannot name the item's lane, so the run prints an unknown line that names the step and exits 2.
+        The answer's plain line stays listed: the unknown does not hide it."""
+        self.store(items=[item_entry("colour-pick", "open", n=143, owner="triage", home="step " + STEP_ID)],
+                   answers=[pick_answer_entry("colour-pick", EARLY)])
+        rc, out = self.run_unread(codes=(2,), env=self.step_env({}, raw={STEP_ID: "{ not json"}))
+        self.assert_unknown(rc, out, STEP_ID)
+        self.assertIn(unread_line("colour-pick", 143, "triage", EARLY), output_lines(out), "the unreadable step hid the listed answer: " + out)
+
+    def note_lines(self, out):
+        """The run's `note:` lines, in order."""
+        return [line for line in output_lines(out) if line.startswith("note:")]
+
+    def test_with_the_step_folder_unset_a_step_home_answer_newer_than_the_cutoff_or_unread_gets_one_note_line(self):
+        """With ROADMAP_STEPS_FOLDER unset, no step lane is checked. An answered item newer than DELIVERY_CUTOFF, or an unread answer, whose
+        home is a step gets one `note:` line that says so and names the variable, however many there are. The exit code is the one the run
+        gives without the note. Each silent control holds a scope line, so the run read the store, and prints no note."""
+        with self.subTest(case="an item answered after the cutoff"):
+            self.clear_store()
+            self.store(items=[closed_routed_item("colour-pick", 143, "step " + STEP_ID)])
+            rc, out = self.run_unread(codes=(0,))
+            notes = self.note_lines(out)
+            self.assertEqual(len(notes), 1, "an answer after the cutoff on a step home printed %d note lines, want 1: %s" % (len(notes), out))
+            self.assertIn(FOUND_ENV, notes[0], "the note does not name %s: %s" % (FOUND_ENV, notes[0]))
+            self.assertTrue("step lane" in notes[0] and "checked" in notes[0], "the note does not say no step lane was checked: " + notes[0])
+        with self.subTest(case="an unread answer"):
+            self.clear_store()
+            self.store(items=[item_entry("colour-pick", "open", n=143, owner="triage", home="step " + STEP_ID)],
+                       answers=[pick_answer_entry("colour-pick", EARLY)])
+            rc, out = self.run_unread(codes=(1,))
+            notes = self.note_lines(out)
+            self.assertEqual(len(notes), 1, "an unread answer on a step home printed %d note lines, want 1: %s" % (len(notes), out))
+            self.assertIn(unread_line("colour-pick", 143, "triage", EARLY), output_lines(out), "the note hid the unread answer's line: " + out)
+        with self.subTest(case="a full store of step homes"):
+            self.clear_store()
+            items = [closed_routed_item("item-%03d" % i, i + 1, "step step-%03d" % i) for i in range(120)]
+            self.store(items=items)
+            rc, out = self.run_unread(codes=(0,))
+            notes = self.note_lines(out)
+            self.assertEqual(len(notes), 1, "120 answers on step homes printed %d note lines, want one for the run: %s" % (len(notes), out[:300]))
+        scope = item_entry("scope-pick", "open", n=144, owner="triage")
+        scope_answer = pick_answer_entry("scope-pick", EARLY)
+        for label, item in (
+                ("an answer at the cutoff", item_entry("boundary-item", "closed", n=143, owner="triage", home="step " + STEP_ID,
+                                                       lastAnswer={"choice": "a", "note": "", "at": CUTOFF})),
+                ("an answer on a decision home", item_entry("colour-pick", "closed", n=143, owner="triage", home="decision colour-decision",
+                                                            lastAnswer={"choice": "a", "note": "", "at": LATE}))):
+            with self.subTest(case="silent: " + label):
+                self.clear_store()
+                self.store(items=[item, scope], answers=[scope_answer])
+                rc, out = self.run_unread(codes=(1,))
+                self.assertIn(unread_line("scope-pick", 144, "triage", EARLY), output_lines(out), "the scope line is missing, so the run read nothing: " + out)
+                self.assertEqual(self.note_lines(out), [], "%s printed a note: %s" % (label, out))
+        with self.subTest(case="silent: an answer read back"):
+            self.clear_store()
+            self.store(items=[item_entry("colour-pick", "open", n=143, owner="triage", home="step " + STEP_ID), scope],
+                       answers=[pick_answer_entry("colour-pick", EARLY), scope_answer], receipts=[receipt_entry("colour-pick", read=SENT)])
+            rc, out = self.run_unread(codes=(1,))
+            self.assertIn(unread_line("scope-pick", 144, "triage", EARLY), output_lines(out), "the scope line is missing, so the run read nothing: " + out)
+            self.assertEqual(self.note_lines(out), [], "an answer read back printed a note: " + out)
+        with self.subTest(case="silent: the folder set"):
+            self.clear_store()
+            self.store(items=[closed_routed_item("colour-pick", 143, "step " + STEP_ID)])
+            rc, out = self.run_unread(codes=(1,), env=self.step_env({STEP_ID: lane_step(LANE_B)}))
+            self.assertEqual(self.note_lines(out), [], "the folder set, and the run printed a note: " + out)
+
+    # The undelivered line. A closed item keeps its answer in `lastAnswer`, and its answer leaves the answers folder, so an answered item is
+    # read from items and receipts. The step's lane must hold a delivery in the receipt, or the answer is named.
+
+    def undelivered_run(self, env):
+        """Runs the mode with `env` and returns (exit code, its answer-undelivered lines, its output)."""
+        rc, out = self.run_unread(env=env)
+        return rc, [line for line in output_lines(out) if line.startswith("answer-undelivered ")], out
+
+    def test_an_answered_item_whose_step_lane_has_no_delivery_is_named_answer_undelivered(self):
+        """A closed item with its answer in `lastAnswer` gets an answer-undelivered line that names the step's lane when its receipt holds no
+        delivery to that lane. A receipt with no delivery, no receipt at all, and a delivery to a lane's earlier address (a retried lane has a
+        new address) are each named. The answer's note is never printed."""
+        env = self.step_env({STEP_ID: lane_step(LANE_B)})
+        item = closed_routed_item("colour-pick", 143, "step " + STEP_ID)
+        with self.subTest(case="no receipt"):
+            self.clear_store()
+            self.store(items=[item])
+            rc, got, out = self.undelivered_run(env)
+            self.assertEqual((rc, got), (1, [undelivered_line("colour-pick", LANE_B)]), "an answered item with no receipt was not named: " + out)
+        with self.subTest(case="a receipt with no delivery"):
+            self.clear_store()
+            self.store(items=[item], receipts=[receipt_entry("colour-pick", read=SENT, filed=SENT)])
+            rc, got, out = self.undelivered_run(env)
+            self.assertEqual((rc, got), (1, [undelivered_line("colour-pick", LANE_B)]), "an answered item whose receipt holds no delivery was not named: " + out)
+        with self.subTest(case="a delivery to the lane's earlier address"):
+            self.clear_store()
+            earlier = [{"addr": LANE_A, "msg": "m-1", "at": SENT}]
+            self.store(items=[item], receipts=[receipt_entry("colour-pick", read=SENT, filed=SENT, delivered=earlier)])
+            rc, got, out = self.undelivered_run(env)
+            self.assertEqual((rc, got), (1, [undelivered_line("colour-pick", LANE_B)]),
+                             "a delivery to the lane's earlier address counted as a delivery to its step's lane: " + out)
+        with self.subTest(case="a full store, every third item delivered"):
+            self.clear_store()
+            count = 120
+            items, receipts, want = [], [], []
+            for i in range(count):
+                item_id = "item-%03d" % i
+                items.append(closed_routed_item(item_id, i + 1, "step " + STEP_ID))
+                if i % 3 == 0:
+                    receipts.append(receipt_entry(item_id, read=SENT, filed=SENT,
+                                                  delivered=[{"addr": LANE_B, "msg": "m-%d" % i, "at": SENT}]))
+                else:
+                    want.append(undelivered_line(item_id, LANE_B, i + 1))
+            self.store(items=items, receipts=receipts)
+            rc, got, out = self.undelivered_run(env)
+            self.assertEqual(rc, 1, "exit %d, want 1: %s" % (rc, out[:300]))
+            self.assertCountEqual(got, want, "a full store did not name each undelivered answer and no delivered one: " + out[:300])
+
+    def test_an_answered_item_delivered_to_its_step_lane_or_on_a_step_with_no_lane_is_not_named_answer_undelivered(self):
+        """A delivery to the step's lane, a step with no lane, and an open item whose answer is still unread are not named answer-undelivered.
+        Each run holds a scope item, closed with no delivery on a laned step, so the run names that item and the check is read."""
+        env = self.step_env({STEP_ID: lane_step(LANE_B), "bare-step": lane_step(None), "scope-step": lane_step(LANE_B)})
+        scope = closed_routed_item("scope-item", 144, "step scope-step")
+        scope_line = undelivered_line("scope-item", LANE_B, 144, "scope-step")
+        with self.subTest(case="delivered to the step's lane"):
+            self.clear_store()
+            delivered = [{"addr": LANE_B, "msg": "m-1", "at": SENT}]
+            self.store(items=[closed_routed_item("colour-pick", 143, "step " + STEP_ID), scope],
+                       receipts=[receipt_entry("colour-pick", read=SENT, filed=SENT, delivered=delivered)])
+            rc, got, out = self.undelivered_run(env)
+            self.assertEqual(got, [scope_line], "a delivery to the step's lane was named undelivered, or the scope item was not: " + out)
+        with self.subTest(case="the step has no lane"):
+            self.clear_store()
+            self.store(items=[closed_routed_item("colour-pick", 143, "step bare-step"), scope])
+            rc, got, out = self.undelivered_run(env)
+            self.assertEqual(got, [scope_line], "an answer on a step with no lane was named undelivered, or the scope item was not: " + out)
+        with self.subTest(case="the answer is still unread"):
+            self.clear_store()
+            self.store(items=[item_entry("colour-pick", "open", n=143, owner="triage", home="step " + STEP_ID), scope],
+                       answers=[pick_answer_entry("colour-pick", EARLY)])
+            rc, got, out = self.undelivered_run(env)
+            self.assertEqual(got, [scope_line], "an unread answer was named undelivered, or the scope item was not: " + out)
+
+    def test_an_answer_at_the_delivery_cutoff_is_not_named_answer_undelivered(self):
+        """DELIVERY_CUTOFF: an answer given at the cutoff had no way to record a send, so it is never named. One second after the cutoff it
+        is named. Each run holds a scope answer after the cutoff, so the run names that answer and the check is read."""
+        env = self.step_env({STEP_ID: lane_step(LANE_B), "scope-step": lane_step(LANE_B)})
+        scope = closed_routed_item("scope-item", 144, "step scope-step")
+        scope_line = undelivered_line("scope-item", LANE_B, 144, "scope-step")
+        for label, at, want in (("at the cutoff", CUTOFF, []), ("one second after the cutoff", AFTER_CUTOFF, [undelivered_line("boundary-item", LANE_B)])):
+            with self.subTest(case=label):
+                self.clear_store()
+                boundary = item_entry("boundary-item", "closed", n=143, owner="triage", home="step " + STEP_ID,
+                                      lastAnswer={"choice": "a", "note": "", "at": at})
+                self.store(items=[boundary, scope])
+                rc, got, out = self.undelivered_run(env)
+                self.assertCountEqual(got, want + [scope_line], "the answer at %s was judged against the cutoff wrongly: %s" % (at, out))
+
+    def test_notify_lane_prints_for_an_answer_newer_than_the_wake(self):
+        """An answer given after `woke` is not listed as unread, and its step's lane is still named: the notify line is due whatever the wake."""
+        self.store(items=[item_entry("colour-pick", "open", n=143, owner="triage", home="step " + STEP_ID)],
+                   answers=[pick_answer_entry("colour-pick", LATE)])
+        rc, out = self.run_unread(env=self.step_env({STEP_ID: lane_step(LANE_B)}))
+        self.assertEqual((rc, output_lines(out)), (1, [notify_line(LANE_B, "colour-pick")]),
+                         "an answer newer than the wake did not name its step's lane as its only line: " + out)
+
+    def test_a_send_dated_before_the_answer_does_not_count_and_one_at_its_time_does(self):
+        """A `delivered` send to the step's lane counts for an answer only when it is at or after that answer. A send dated before the answer
+        leaves the lane to tell (notify) and the closed item undelivered. A send at the answer's own time counts."""
+        env = self.step_env({STEP_ID: lane_step(LANE_B)})
+        open_item = item_entry("colour-pick", "open", n=143, owner="triage", home="step " + STEP_ID)
+        with self.subTest(case="notify: a send before the answer"):
+            self.clear_store()
+            self.store(items=[open_item], answers=[pick_answer_entry("colour-pick", LATE)],
+                       receipts=[receipt_entry("colour-pick", delivered=[{"addr": LANE_B, "msg": "m-0", "at": BEFORE_LATE}])])
+            rc, out = self.run_unread(env=env)
+            self.assertEqual(output_lines(out), [notify_line(LANE_B, "colour-pick")], "a send dated before the answer counted as delivered: " + out)
+        with self.subTest(case="notify: a send at the answer's time"):
+            self.clear_store()
+            self.store(items=[open_item], answers=[pick_answer_entry("colour-pick", LATE)],
+                       receipts=[receipt_entry("colour-pick", delivered=[{"addr": LANE_B, "msg": "m-1", "at": LATE}])])
+            rc, out = self.run_unread(codes=(0,), env=env)
+            self.assertEqual((rc, output_lines(out)), (0, ["unread: clean"]), "a send at the answer's own time did not count as delivered: " + out)
+        with self.subTest(case="undelivered: a send before the answer"):
+            self.clear_store()
+            self.store(items=[closed_routed_item("colour-pick", 143, "step " + STEP_ID)],
+                       receipts=[receipt_entry("colour-pick", read=SENT, filed=SENT, delivered=[{"addr": LANE_B, "msg": "m-0", "at": BEFORE_LATE}])])
+            rc, got, out = self.undelivered_run(env)
+            self.assertEqual((rc, got), (1, [undelivered_line("colour-pick", LANE_B)]), "a send dated before the answer counted as delivered: " + out)
+        with self.subTest(case="undelivered: a send at the answer's time"):
+            self.clear_store()
+            self.store(items=[closed_routed_item("colour-pick", 143, "step " + STEP_ID)],
+                       receipts=[receipt_entry("colour-pick", read=SENT, filed=SENT, delivered=[{"addr": LANE_B, "msg": "m-1", "at": LATE}])])
+            rc, got, out = self.undelivered_run(env)
+            self.assertEqual((rc, got), (0, []), "a send at the answer's own time did not count as delivered: " + out)
+
+    def test_notify_names_the_steps_lane_and_never_the_items_lane(self):
+        """The lane to tell is the step file's `lane`. An item's own `lane` names another address, and that one is never the lane told."""
+        self.store(items=[item_entry("colour-pick", "open", n=143, owner="triage", home="step " + STEP_ID, lane=LANE_A)],
+                   answers=[pick_answer_entry("colour-pick", LATE)])
+        rc, out = self.run_unread(env=self.step_env({STEP_ID: lane_step(LANE_B)}))
+        self.assertEqual((rc, output_lines(out)), (1, [notify_line(LANE_B, "colour-pick")]),
+                         "the notify did not name the step's lane alone, or named the item's: " + out)
+
+    def test_a_routed_parked_or_open_item_or_one_with_no_step_file_is_not_named_answer_undelivered(self):
+        """The undelivered line is for an answered closed item only. A routed closed item (its item has a `lane` and a lastAnswer, the busy-lane
+        path), a parked lastAnswer (`act` park), an open item with a lastAnswer, and an item whose step has no file are silent. Each run holds a
+        scope item that is named, so the run reads the folder."""
+        env = self.step_env({STEP_ID: lane_step(LANE_B), "scope-step": lane_step(LANE_B)})
+        scope = closed_routed_item("scope-item", 144, "step scope-step")
+        scope_line = undelivered_line("scope-item", LANE_B, 144, "scope-step")
+        last = {"choice": "a", "note": "", "at": LATE}
+        cases = (
+            ("a routed closed item", item_entry("colour-pick", "closed", n=143, owner="triage", home="step " + STEP_ID, lane=LANE_A, lastAnswer=last)),
+            ("an open item with a lastAnswer", item_entry("colour-pick", "open", n=143, owner="triage", home="step " + STEP_ID, lastAnswer=last)),
+            ("a parked lastAnswer", item_entry("colour-pick", "closed", n=143, owner="triage", home="step " + STEP_ID,
+                                               lastAnswer={"act": "park", "note": "Later.", "at": LATE})),
+            ("a step with no file", item_entry("colour-pick", "closed", n=143, owner="triage", home="step no-such-step", lastAnswer=last)),
+        )
+        for label, item in cases:
+            with self.subTest(case=label):
+                self.clear_store()
+                self.store(items=[item, scope])
+                rc, got, out = self.undelivered_run(env)
+                self.assertEqual(got, [scope_line], "%s was named answer-undelivered, or the scope item was not: %s" % (label, out))
+
+    def test_an_answered_item_whose_answer_time_is_unreadable_is_judged_and_named(self):
+        """An unreadable `lastAnswer.at` is judged as new, as home_judged judges an unreadable `added`: with no send to the step's lane, it is named."""
+        item = item_entry("colour-pick", "closed", n=143, owner="triage", home="step " + STEP_ID,
+                          lastAnswer={"choice": "a", "note": "", "at": "not-a-time"})
+        self.store(items=[item])
+        rc, got, out = self.undelivered_run(self.step_env({STEP_ID: lane_step(LANE_B)}))
+        self.assertEqual((rc, got), (1, [undelivered_line("colour-pick", LANE_B)]), "an answer with an unreadable time was not judged: " + out)
+
 # The close batch (SKILL.md, "Route and close", steps 1 and 2 as one write). The mode reads no clock: its time is `--now`.
 CLOSE_ID = "colour-pick"
 CLOSE_NOW = "2026-11-13T13:40:00Z"
 CLOSE_AT = "2026-11-13T13:20:00Z"  # the answer's time, before CLOSE_NOW
 CLOSE_EARLIER = "2026-11-13T12:00:00Z"  # the lastAnswer.at of an earlier answer to the item: not CLOSE_AT, so the answer is not routed
+REPLY_AFTER = "2026-11-13T13:30:00Z"  # a reply time after CLOSE_AT and before CLOSE_NOW: a reply to that answer, or a wait change that re-stamped `replied`
 
 
 def item_data(**extra):
@@ -2943,6 +3595,44 @@ def answer_data(**extra):
 def dropped(data, key):
     """The same data with `key` left out."""
     return {k: v for k, v in data.items() if k != key}
+
+
+def clock(hhmm):
+    """A time on the day of the close cases, from its hour and minute, in the same ISO form as CLOSE_AT."""
+    return "2026-11-13T%s:00Z" % hhmm
+
+
+def apply_writes(item, writes):
+    """The item's data after the items update of a batch payload: a field set to {"__delete__": true} is removed, every other field is set."""
+    update = next(w for w in writes if isinstance(w, dict) and w.get("collection") == "items")
+    data = dict(item)
+    for key, value in update["data"].items():
+        if isinstance(value, dict) and value.get("__delete__") is True:
+            data.pop(key, None)
+        else:
+            data[key] = value
+    return data
+
+
+def rounds_of(item):
+    """The item's rounds in reading order: its earlier rounds, then its own lastAnswer and reply."""
+    return list(item.get("earlier") or []) + [{"answer": item.get("lastAnswer"), "reply": item.get("reply")}]
+
+
+def thread_of(item):
+    """The item's thread as the page reads it: each round's answer, then its reply, earlier rounds first. A round with no answer shows its reply only."""
+    lines = []
+    for rnd in rounds_of(item):
+        if isinstance(rnd.get("answer"), dict):
+            lines.append("answer " + rnd["answer"].get("note", ""))
+        if isinstance(rnd.get("reply"), str) and rnd["reply"].strip():
+            lines.append("reply " + rnd["reply"])
+    return lines
+
+
+def reply_texts(item):
+    """The reply text of every round in the item's thread, earlier rounds first."""
+    return [rnd["reply"] for rnd in rounds_of(item) if isinstance(rnd.get("reply"), str) and rnd["reply"].strip()]
 
 
 # A routed lane item: the busy-lane path sent its answer to the lane, so lastAnswer.at is the answer's at. Only that match holds it open.
@@ -2965,14 +3655,14 @@ class CloseBatch(FolderCase):
         if answer is not None:
             self.write_doc("answer.json", answer_data() if answer == "default" else answer, 2)
 
-    def close(self, *extra, now=CLOSE_NOW):
-        """Runs the mode on the item and answer files. `extra` adds flags, such as --reply."""
-        return Stale.run_script(self, "--close-batch", "--item", os.path.join(self.folder, "item.json"),
+    def close(self, *extra, now=CLOSE_NOW, mode="--close-batch"):
+        """Runs the mode on the item and answer files. `extra` adds flags, such as --reply. `mode` is --close-batch or --reply-batch."""
+        return Stale.run_script(self, mode, "--item", os.path.join(self.folder, "item.json"),
                                 "--answer", os.path.join(self.folder, "answer.json"), "--now", now, *extra)
 
-    def good_payload(self, *extra):
-        """The writes of a close that must succeed: exit 0 and one {"writes": [...]} payload."""
-        r = self.close(*extra)
+    def good_payload(self, *extra, mode="--close-batch", now=CLOSE_NOW):
+        """The writes of a close that must succeed: exit 0 and one {"writes": [...]} payload. `now` is the batch's time."""
+        r = self.close(*extra, now=now, mode=mode)
         self.assertEqual(r.returncode, 0, "the close exited %d, want 0: %s" % (r.returncode, r.stdout + r.stderr))
         try:
             doc = json.loads(r.stdout)
@@ -3013,6 +3703,13 @@ class CloseBatch(FolderCase):
         self.assertEqual((item.get("op"), item.get("doc_id")), ("update", CLOSE_ID), "the items write is not an update of the item: %r" % item)
         self.assertEqual(item.get("data"), {"status": "closed", "closed": CLOSE_NOW, "lastAnswer": {"choice": "a", "note": "Red please", "at": CLOSE_AT}},
                          "the item update does not close it with the answer copied into lastAnswer: %r" % item)
+        # A comment answer's commentOnly mark and its message list are copied into lastAnswer too, as SKILL.md (Route and close) says.
+        self.store(answer=answer_data(choice="none", note="Which shade?", commentOnly=True, messages=[{"text": "Which shade?", "at": CLOSE_AT}]))
+        item = self.write_for(self.good_payload("--reply", "Red, not grey."), "items")
+        self.assertIsNotNone(item, "the close batch has no single items write")
+        self.assertEqual(item.get("data", {}).get("lastAnswer"),
+                         {"choice": "none", "note": "Which shade?", "at": CLOSE_AT, "commentOnly": True, "messages": [{"text": "Which shade?", "at": CLOSE_AT}]},
+                         "lastAnswer of a comment answer does not copy its commentOnly mark and its message list: %r" % item)
 
     def test_the_close_batch_pins_the_item_update_to_the_version_read(self):
         self.store()
@@ -3026,6 +3723,98 @@ class CloseBatch(FolderCase):
         self.assertIsNotNone(answer, "the close batch has no single answers write")
         self.assertEqual((answer.get("op"), answer.get("doc_id"), answer.get("if_version")), ("delete", CLOSE_ID, 2),
                          "the answer write is not a delete of answers/<id> pinned to its version: %r" % answer)
+
+    # A close that overwrites a round keeps that round in `earlier`: the old lastAnswer as `answer`, with the old reply and its time when
+    # the item had them, after the rounds already there (SKILL.md, "Route and close", step 2; the page draws them as the thread's earlier messages).
+    # An old reply not newer than the answer being closed is a round of its own: it files with the old answer it answers, or alone when there is no
+    # lastAnswer, with or without --reply. A reply newer than that answer answers it: with no --reply it stays on the item, and a new --reply
+    # replaces it, unfiled. Dropping `waits` sets `replied` to now (SKILL.md, the `waits` bullet), so a reply written to an older answer can read
+    # as newer than this one; the item cannot tell the two apart, so the rule reads it as this answer's.
+    def test_a_close_that_overwrites_a_round_appends_that_round_to_earlier(self):
+        with self.subTest(case="a routed item closed with done, whose lastAnswer is the answer being closed"):  # no earlier round to keep: green on the old code
+            self.store(item=item_data(**ROUTED_LANE))
+            item = self.write_for(self.good_payload("--done"), "items")
+            self.assertIsNotNone(item, "the --done close of a routed item has no single items write")
+            self.assertNotIn("earlier", item.get("data", {}),
+                             "the --done close of a routed item appends its own answer to earlier, so the page would draw it twice: %r" % item)
+        first = {"answer": {"choice": "c", "note": "", "at": "2026-11-12T09:00:00Z"}, "reply": "Green is not ready.", "replied": "2026-11-12T10:00:00Z"}
+        old = {"answer": {"choice": "b", "note": "Blue first", "at": CLOSE_EARLIER}, "reply": "Blue is not ready.", "replied": "2026-11-13T12:30:00Z"}
+        with self.subTest(case="a new reply over an overwritten round whose reply is older than the answer"):  # the old reply is not newer, so it files with its round
+            self.store(item=item_data(earlier=[first], lastAnswer=old["answer"], reply=old["reply"], replied=old["replied"]))
+            item = self.write_for(self.good_payload("--reply", "Red, not grey."), "items")
+            self.assertIsNotNone(item, "the close batch has no single items write")
+            self.assertEqual(item.get("data", {}).get("earlier"), [first, old],
+                             "a close with a new reply does not file the old reply, not newer than its answer, with its round in earlier: %r" % item)
+        with self.subTest(case="an overwritten answer with no reply"):  # no reply to keep, so the round is the answer alone
+            self.store(item=item_data(lastAnswer=old["answer"]))
+            item = self.write_for(self.good_payload("--reply", "Red, not grey."), "items")
+            self.assertIsNotNone(item, "the close batch has no single items write")
+            self.assertEqual(item.get("data", {}).get("earlier"), [{"answer": old["answer"]}],
+                             "an overwritten answer with no reply is not appended to earlier as the answer alone: %r" % item)
+        with self.subTest(case="an overwritten round with a reply, closed with no reply"):  # the old reply is older than the answer, so it answers the old one
+            self.store(item=item_data(earlier=[first], lastAnswer=old["answer"], reply=old["reply"], replied=old["replied"]))
+            item = self.write_for(self.good_payload(), "items")
+            self.assertIsNotNone(item, "the close batch has no single items write")
+            self.assertEqual(item.get("data", {}).get("earlier"), [first, old],
+                             "a close with no reply does not append the old reply and its time to earlier with their round: %r" % item)
+            for key in ("reply", "replied"):
+                self.assertEqual(item.get("data", {}).get(key), {"__delete__": True},
+                                 "a close with no reply keeps the old %s on the item: %r" % (key, item))
+        with self.subTest(case="a reply newer than the answer, with an overwritten answer, closed with no reply"):
+            self.store(item=item_data(earlier=[first], lastAnswer=old["answer"], reply=old["reply"], replied=REPLY_AFTER))
+            item = self.write_for(self.good_payload(), "items")
+            self.assertIsNotNone(item, "the close batch has no single items write")
+            self.assertEqual(item.get("data", {}).get("earlier"), [first, {"answer": old["answer"]}],
+                             "a close with no reply files the reply newer than the answer under the answer it overwrote: %r" % item)
+            for key in ("reply", "replied"):
+                self.assertNotIn(key, item.get("data", {}),
+                                 "a close with no reply moves or clears the item's %s, which answers the answer being closed: %r" % (key, item))
+        with self.subTest(case="a reply newer than the answer, with no lastAnswer, closed with no reply"):  # nothing is filed above the answer it answers
+            self.store(item=item_data(reply=old["reply"], replied=REPLY_AFTER))
+            item = self.write_for(self.good_payload(), "items")
+            self.assertIsNotNone(item, "the close batch has no single items write")
+            self.assertNotIn("earlier", item.get("data", {}),
+                             "a close with no lastAnswer files the reply newer than the answer in earlier, above the answer it answers: %r" % item)
+            for key in ("reply", "replied"):
+                self.assertNotIn(key, item.get("data", {}),
+                                 "a close with no lastAnswer moves or clears the item's %s, which answers the answer being closed: %r" % (key, item))
+        with self.subTest(case="a new reply over an overwritten answer whose reply is newer than the answer"):
+            self.store(item=item_data(earlier=[first], lastAnswer=old["answer"], reply=old["reply"], replied=REPLY_AFTER))
+            item = self.write_for(self.good_payload("--reply", "Red, not grey."), "items")
+            self.assertIsNotNone(item, "the close batch has no single items write")
+            self.assertEqual(item.get("data", {}).get("earlier"), [first, {"answer": old["answer"]}],
+                             "a close with a new reply files the reply it replaces, newer than the answer, in earlier: %r" % item)
+            self.assertEqual(item.get("data", {}).get("reply"), "Red, not grey.",
+                             "a close with a new reply does not put the new reply on the item: %r" % item)
+        with self.subTest(case="a new reply over a reply newer than the answer, with no lastAnswer"):
+            self.store(item=item_data(reply=old["reply"], replied=REPLY_AFTER))
+            item = self.write_for(self.good_payload("--reply", "Red, not grey."), "items")
+            self.assertIsNotNone(item, "the close batch has no single items write")
+            self.assertNotIn("earlier", item.get("data", {}),
+                             "a close with a new reply and no lastAnswer files the reply it replaces in earlier, as a round of its own: %r" % item)
+        with self.subTest(case="a new reply over an old reply with no lastAnswer"):  # the old reply is not newer, so it is a round of its own
+            self.store(item=item_data(reply=old["reply"], replied=old["replied"]))
+            item = self.write_for(self.good_payload("--reply", "Red, not grey."), "items")
+            self.assertIsNotNone(item, "the close batch has no single items write")
+            self.assertEqual(item.get("data", {}).get("earlier"), [{"reply": old["reply"], "replied": old["replied"]}],
+                             "a close with a new reply does not file the old reply, not newer than the answer, as a round of its own in earlier: %r" % item)
+        with self.subTest(case="an old reply with no lastAnswer, closed with no reply"):  # the old reply is older than the answer: a round of its own
+            self.store(item=item_data(reply=old["reply"], replied=old["replied"]))
+            item = self.write_for(self.good_payload(), "items")
+            self.assertIsNotNone(item, "the close batch has no single items write")
+            self.assertEqual(item.get("data", {}).get("earlier"), [{"reply": old["reply"], "replied": old["replied"]}],
+                             "a close with no lastAnswer does not move the old reply to earlier as a round of its own: %r" % item)
+            for key in ("reply", "replied"):
+                self.assertEqual(item.get("data", {}).get(key), {"__delete__": True},
+                                 "a close with no lastAnswer keeps the old %s on the item: %r" % (key, item))
+
+    # A task note with no done and no reply closes. Only a none answer that asks a question needs the written reply before the close.
+    def test_a_close_batch_does_not_refuse_a_task_note_with_no_done_and_no_reply(self):
+        self.store(item=item_data(kind="task"), answer=dropped(answer_data(note="Plugged it in."), "choice"))
+        item = self.write_for(self.good_payload(), "items")
+        self.assertIsNotNone(item, "the close batch has no single items write")
+        self.assertEqual(item.get("data", {}).get("lastAnswer"), {"note": "Plugged it in.", "at": CLOSE_AT},
+                         "the close batch refuses or misreads a task note with no done and no reply: %r" % item)
 
     def test_a_close_batch_refuses_when_the_answer_is_missing(self):
         self.store(answer=None)
@@ -3179,6 +3968,206 @@ class CloseBatch(FolderCase):
         before = self.tree()
         self.close()
         self.assertEqual(self.tree(), before, "the close batch wrote or removed a file")
+
+    # The delivery record. A send to a lane is recorded in the receipt as {addr, msg, at}, with `at` the close's --now. The receipt write
+    # is a set, so a close that sets it again keeps the deliveries the receipt already holds: a close with no send drops none.
+
+    def test_a_close_batch_keeps_the_delivered_entries_its_receipt_already_holds(self):
+        """A close with no send keeps the deliveries of the receipt it sets, so a receipt's record of a send survives the close."""
+        self.store()
+        earlier = [{"addr": LANE_A, "msg": "m-0", "at": CLOSE_EARLIER}]
+        self.write_doc("receipt.json", {"read": CLOSE_EARLIER, "filed": CLOSE_EARLIER, "delivered": earlier}, 3)
+        receipt = self.write_for(self.good_payload("--receipt", os.path.join(self.folder, "receipt.json")), "receipts")
+        self.assertIsNotNone(receipt, "the close batch has no single receipts write")
+        self.assertEqual(receipt.get("data"), {"read": CLOSE_NOW, "filed": CLOSE_NOW, "delivered": earlier},
+                         "the close dropped the deliveries its receipt already held: %r" % receipt)
+
+    def test_a_close_batch_with_a_delivered_to_records_the_send_and_keeps_the_entries_already_there(self):
+        """--delivered-to names the lane a send went to, --msg names the message, and `at` is the close's --now. The record is appended
+        to the deliveries the receipt already holds, and a close with no receipt file records only the send."""
+        self.store()
+        send = {"addr": LANE_B, "msg": "m-1", "at": CLOSE_NOW}
+        with self.subTest(case="no receipt file"):
+            receipt = self.write_for(self.good_payload("--delivered-to", LANE_B, "--msg", "m-1"), "receipts")
+            self.assertIsNotNone(receipt, "the close batch has no single receipts write")
+            self.assertEqual(receipt.get("data"), {"read": CLOSE_NOW, "filed": CLOSE_NOW, "delivered": [send]},
+                             "the close did not record the send in a new receipt: %r" % receipt)
+        with self.subTest(case="a receipt that holds an earlier send"):
+            earlier = {"addr": LANE_A, "msg": "m-0", "at": CLOSE_EARLIER}
+            self.write_doc("receipt.json", {"read": CLOSE_EARLIER, "filed": CLOSE_EARLIER, "delivered": [earlier]}, 3)
+            receipt = self.write_for(self.good_payload("--receipt", os.path.join(self.folder, "receipt.json"), "--delivered-to", LANE_B, "--msg", "m-1"),
+                                     "receipts")
+            self.assertIsNotNone(receipt, "the close batch has no single receipts write")
+            self.assertEqual(receipt.get("data"), {"read": CLOSE_NOW, "filed": CLOSE_NOW, "delivered": [earlier, send]},
+                             "the send was not appended to the deliveries the receipt already held: %r" % receipt)
+
+    def test_a_close_batch_refuses_a_lone_delivered_to_or_msg_and_a_receipt_whose_delivered_is_not_a_list(self):
+        """--delivered-to and --msg go together, each with text: one alone exits 2 with an unknown line and no payload. A receipt whose
+        `delivered` is not a list exits 2 the same way, since the receipt write is a set and that record could not be carried."""
+        self.store()
+        with self.subTest(case="--delivered-to alone"):
+            self.assert_refused(self.close("--delivered-to", LANE_B), "--delivered-to")
+        with self.subTest(case="--msg alone"):
+            self.assert_refused(self.close("--msg", "m-1"), "--msg")
+        self.write_doc("receipt.json", {"read": CLOSE_EARLIER, "filed": CLOSE_EARLIER, "delivered": "m-0"}, 3)
+        bad = os.path.join(self.folder, "receipt.json")
+        with self.subTest(case="a receipt whose delivered is not a list"):
+            self.assert_refused(self.close("--receipt", bad), "delivered")
+        with self.subTest(case="a receipt whose delivered is not a list, with a send"):
+            self.assert_refused(self.close("--receipt", bad, "--delivered-to", LANE_B, "--msg", "m-1"), "delivered")
+
+    # The reply mode, --reply-batch (SKILL.md, "Route and close", step 4): a written reply that leaves the item open. It is shaped like
+    # the close batch: a receipt set, the item update and the answer delete, each pinned to the version read. The item stays open, so the
+    # update has no status and no closed. It copies the answer into lastAnswer, writes the reply and its time, and keeps the answer it overwrites
+    # in earlier, with its old reply, unless that reply is newer than the answer and the new one replaces it.
+    def reply_payload(self, *extra):
+        """The writes of a reply that must succeed, with the reply text the cases share."""
+        return self.good_payload("--reply", "Red, not grey.", *extra, mode="--reply-batch")
+
+    def test_a_reply_batch_holds_the_receipt_the_item_update_and_the_answer_delete_together(self):
+        self.store()
+        collections = sorted(str(w.get("collection")) for w in self.reply_payload() if isinstance(w, dict))
+        self.assertEqual(collections, ["answers", "items", "receipts"],
+                         "the reply batch does not hold one receipts, one items and one answers write: %r" % (collections,))
+
+    def test_a_reply_batch_leaves_the_item_open_with_the_answer_in_lastanswer_and_the_reply_and_its_time(self):
+        self.store()
+        item = self.write_for(self.reply_payload(), "items")
+        self.assertIsNotNone(item, "the reply batch has no single items write")
+        self.assertEqual((item.get("op"), item.get("doc_id")), ("update", CLOSE_ID), "the items write is not an update of the item: %r" % item)
+        self.assertEqual(item.get("data"), {"lastAnswer": {"choice": "a", "note": "Red please", "at": CLOSE_AT}, "reply": "Red, not grey.", "replied": CLOSE_NOW},
+                         "the reply update does not leave the item open with the answer in lastAnswer and the reply and its time: %r" % item)
+
+    def test_a_reply_batch_sets_the_receipt_read_to_the_given_time_and_keeps_the_deliveries_it_holds(self):
+        self.store()
+        receipt = self.write_for(self.reply_payload(), "receipts")
+        self.assertIsNotNone(receipt, "the reply batch has no single receipts write")
+        self.assertEqual(receipt.get("data"), {"read": CLOSE_NOW}, "the reply receipt is not a set of read to the given time: %r" % receipt)
+        earlier = [{"addr": LANE_A, "msg": "m-0", "at": CLOSE_EARLIER}]
+        self.write_doc("receipt.json", {"read": CLOSE_EARLIER, "delivered": earlier}, 3)
+        receipt = self.write_for(self.reply_payload("--receipt", os.path.join(self.folder, "receipt.json")), "receipts")
+        self.assertIsNotNone(receipt, "the reply batch has no single receipts write")
+        self.assertEqual(receipt.get("data"), {"read": CLOSE_NOW, "delivered": earlier},
+                         "the reply receipt drops the deliveries it already holds: %r" % receipt)
+
+    def test_a_reply_batch_keeps_the_round_it_overwrites_in_earlier(self):
+        first = {"answer": {"choice": "c", "note": "", "at": "2026-11-12T09:00:00Z"}, "reply": "Green is not ready.", "replied": "2026-11-12T10:00:00Z"}
+        old = {"answer": {"choice": "b", "note": "Blue first", "at": CLOSE_EARLIER}, "reply": "Blue is not ready.", "replied": "2026-11-13T12:30:00Z"}
+        with self.subTest(case="a new reply over an overwritten round whose reply is older than the answer"):  # the old reply is not newer, so it files with its round
+            self.store(item=item_data(earlier=[first], lastAnswer=old["answer"], reply=old["reply"], replied=old["replied"]))
+            item = self.write_for(self.reply_payload(), "items")
+            self.assertIsNotNone(item, "the reply batch has no single items write")
+            self.assertEqual(item.get("data", {}).get("earlier"), [first, old],
+                             "a reply batch does not file the old reply, not newer than its answer, with its round in earlier: %r" % item)
+        with self.subTest(case="the lastAnswer is the answer being replied to"):  # the same answer is not a round it overwrites
+            self.store(item=item_data(lastAnswer={"choice": "a", "note": "Red please", "at": CLOSE_AT}))
+            item = self.write_for(self.reply_payload(), "items")
+            self.assertIsNotNone(item, "the reply batch has no single items write")
+            self.assertNotIn("earlier", item.get("data", {}),
+                             "the reply batch appends the answer it replies to as a round of earlier: %r" % item)
+        with self.subTest(case="an old reply with no lastAnswer"):  # the old reply is not newer than the answer, so it is a round of its own
+            self.store(item=item_data(reply=old["reply"], replied=old["replied"]))
+            item = self.write_for(self.reply_payload(), "items")
+            self.assertIsNotNone(item, "the reply batch has no single items write")
+            self.assertEqual(item.get("data", {}).get("earlier"), [{"reply": old["reply"], "replied": old["replied"]}],
+                             "a reply batch does not file the old reply, not newer than the answer, as a round of its own in earlier: %r" % item)
+        with self.subTest(case="a reply newer than the answer, with a lastAnswer"):  # the old answer is the round it overwrites; its reply is not
+            self.store(item=item_data(lastAnswer=old["answer"], reply=old["reply"], replied=REPLY_AFTER))
+            item = self.write_for(self.reply_payload(), "items")
+            self.assertIsNotNone(item, "the reply batch has no single items write")
+            self.assertEqual(item.get("data", {}).get("earlier"), [{"answer": old["answer"]}],
+                             "the reply batch files the reply it replaces, newer than the answer, in earlier: %r" % item)
+        with self.subTest(case="a reply newer than the answer, with no lastAnswer"):
+            self.store(item=item_data(reply=old["reply"], replied=REPLY_AFTER))
+            item = self.write_for(self.reply_payload(), "items")
+            self.assertIsNotNone(item, "the reply batch has no single items write")
+            self.assertNotIn("earlier", item.get("data", {}),
+                             "the reply batch files the reply it replaces, newer than the answer, in earlier as a round of its own: %r" % item)
+
+    def test_a_reply_batch_pins_the_item_update_and_the_answer_delete_to_the_version_read(self):
+        self.store()
+        writes = self.reply_payload()
+        item = self.write_for(writes, "items")
+        self.assertIsNotNone(item, "the reply batch has no single items write")
+        self.assertEqual(item.get("if_version"), 4, "the item update is not pinned to the version read: %r" % item)
+        answer = self.write_for(writes, "answers")
+        self.assertIsNotNone(answer, "the reply batch has no single answers write")
+        self.assertEqual((answer.get("op"), answer.get("doc_id"), answer.get("if_version")), ("delete", CLOSE_ID, 2),
+                         "the answer write is not a delete of answers/<id> pinned to its version: %r" % answer)
+
+    def test_a_reply_batch_refuses_an_empty_reply(self):
+        self.store()
+        r = self.close("--reply", "", mode="--reply-batch")
+        self.assert_refused(r, CLOSE_ID)
+        self.assertTrue(any("reply" in line for line in output_lines(r.stdout) if line.startswith("unknown:")),
+                        "the refusal does not name the empty reply: " + r.stdout)
+
+    # An answer older than the item's lastAnswer is stale: a later answer already holds the item. The close and the reply refuse it with
+    # an unknown line and write nothing, so the newer answer is not moved into earlier as the one it overwrote.
+    def test_a_close_or_reply_refuses_an_answer_older_than_the_items_last_answer(self):
+        newer = {"choice": "b", "note": "Blue instead", "at": "2026-11-13T14:00:00Z"}
+        for mode in ("--close-batch", "--reply-batch"):
+            with self.subTest(mode=mode):
+                self.store(item=item_data(lastAnswer=newer))
+                extra = ["--reply", "Red, not grey."] if mode == "--reply-batch" else []
+                self.assert_refused(self.close(*extra, mode=mode), CLOSE_ID)
+
+    # Three runs in a row keep the thread in reading order: each run's answer, then its reply. A reply batch leaves the item open; the close closes it.
+    def test_a_chain_of_reply_batches_and_a_close_keeps_each_answer_and_reply_in_order(self):
+        runs = (  # (mode, answer note, answer time, reply text, run time): each answer is later than the one before, and each reply is older than the next answer
+            ("--reply-batch", "Blue first", clock("12:00"), "Blue is not ready.", clock("12:30")),
+            ("--reply-batch", "Green first", clock("13:00"), "Green is not ready.", clock("13:10")),
+            ("--close-batch", "Red please", CLOSE_AT, "Red, not grey.", CLOSE_NOW),
+        )
+        item, thread = item_data(), []
+        for step, (mode, note, at, text, now) in enumerate(runs, 1):
+            self.store(item=item, answer=answer_data(choice="b", note=note, at=at))
+            item = apply_writes(item, self.good_payload("--reply", text, mode=mode, now=now))
+            thread += ["answer " + note, "reply " + text]
+            self.assertEqual(thread_of(item), thread,
+                             "after run %d the thread does not read each answer then its reply, in order, with every earlier reply kept: %r" % (step, item))
+
+    # A reply in the thread leaves it in no run of either batch, unless a reply newer than the new answer is the one a --reply replaces. The shapes
+    # are an older or a newer reply, with or without --reply; the scenarios must reach all four, or the invariant has not been tested on each.
+    def test_no_reply_in_the_thread_leaves_it_in_a_run_except_a_newer_one_that_a_new_reply_replaces(self):
+        earlier = [{"answer": {"choice": "c", "note": "Green first", "at": "2026-11-12T09:00:00Z"}, "reply": "Green is not ready.", "replied": "2026-11-12T10:00:00Z"}]
+        old_pick = {"choice": "a", "note": "Old pick", "at": clock("09:00")}
+        populated = item_data(earlier=earlier, lastAnswer=old_pick, reply="Old reply.", replied=clock("09:30"))  # the old reply is older than the next answers
+        populated_newer = item_data(earlier=earlier, lastAnswer=old_pick, reply="Old reply.", replied=clock("10:30"))  # newer than the 10:10 answer below
+        # (name, the item before the first run, runs as (mode, with --reply, answer time, run time, the thread's reply newer than the answer?)).
+        # The last field is None when the thread holds no reply before that run.
+        scenarios = (
+            ("empty, older replies, each run with a reply", None, (
+                ("--reply-batch", True, "10:00", "10:30", None), ("--reply-batch", True, "11:00", "11:30", False),
+                ("--close-batch", True, "12:00", "12:30", False))),
+            ("populated, older reply, close with no reply", populated, (
+                ("--reply-batch", True, "10:00", "10:30", False), ("--close-batch", False, "11:00", "11:30", False))),
+            ("empty, newer reply, close with no reply", None, (
+                ("--reply-batch", True, "10:00", "10:30", None), ("--close-batch", False, "10:10", "10:40", True))),
+            ("empty, newer reply, replaced by a new reply", None, (
+                ("--reply-batch", True, "10:00", "10:30", None), ("--reply-batch", True, "10:10", "10:40", True))),
+            ("populated, newer reply, close with no reply", populated_newer, (
+                ("--close-batch", False, "10:10", "10:40", True),)),
+        )
+        # The table itself reaches each shape of a reply in the thread: older or newer, with or without --reply.
+        shapes = {(newer, with_reply) for _, _, runs in scenarios for (_, with_reply, _, _, newer) in runs if newer is not None}
+        self.assertEqual(shapes, {(False, False), (False, True), (True, False), (True, True)},
+                         "the scenarios do not reach each shape of a reply, older or newer, with or without --reply: %r" % sorted(shapes))
+        for name, start, runs in scenarios:
+            with self.subTest(case=name):
+                item = start if start is not None else item_data()
+                for step, (mode, with_reply, at, now, newer) in enumerate(runs, 1):
+                    before, answered = item, clock(at)
+                    held = before["reply"] if isinstance(before.get("reply"), str) and before["reply"].strip() else None
+                    found = None if held is None else (before.get("replied") is None or before["replied"] > answered)  # the strict test of reply_newer_than
+                    self.assertEqual(found, newer, "run %d finds its thread's reply newer than the answer as %r, not as the scenario names: %r" % (step, found, before))
+                    self.store(item=before, answer=answer_data(choice="b", note="Pick %d" % step, at=answered))
+                    writes = self.good_payload(*(["--reply", "Reply %d." % step] if with_reply else []), mode=mode, now=clock(now))
+                    after = apply_writes(before, writes)
+                    replaced = {held} if held is not None and found and with_reply else set()
+                    lost = set(reply_texts(before)) - set(reply_texts(after)) - replaced
+                    self.assertEqual(lost, set(), "run %d (%s) takes a reply out of the thread that no new reply replaces: %r" % (step, mode, after))
+                    item = after
 
 
 # --awaiting: the on-demand pass over a waiting page's open threads (waiting-page SKILL.md). It reads two saved files in one
