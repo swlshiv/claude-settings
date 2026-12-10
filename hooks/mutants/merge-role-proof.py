@@ -16,4 +16,8 @@ ROWS = [
      "def _lane_branch_proves(step, root):",
      "def _lane_branch_proves(step, root):\n    return github_repo(root) == LANE_MERGE_REPO and _lane_branch_of(root) == step",
      "guard", "a lane on lane/<its step>, the other head form, allows"),
+    ("merge-role-proof: _unproved_confirm ignores the --role step, so a lane's --role lane --step confirm names no step and is refused",
+     '            step = flags.step if flags.role == ROLE_WITH_STEP else ""',
+     '            step = ""',
+     "guard", "a lane's --role lane --step confirm from its step's branch in claude-settings is allowed"),
 ]

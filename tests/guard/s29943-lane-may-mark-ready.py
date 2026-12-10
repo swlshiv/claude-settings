@@ -50,17 +50,28 @@ sh("merge-role-proof: a lane marks its lane PR ready when the head is lane/<its 
    LANE_READY_NOW, "allow", silent=True, cwd=LANE_BR_FORM, env=LANE_READY_ENV, transcript=role_path("lane-step"),
    env_path=lane_ready_path(LANE_READY_FORM), config=LT_EMPTY)
 # Case 1c (red on the old guard): the tagged record names the step, the head is the step's branch, and the checkout is main. The
-# tags prove the step on the old guard; the checkout must prove it, so the mark is refused from main.
+# tags prove the step on the old guard; the checkout must prove it, so the mark is refused from main. role_proof_hit refuses it first
+# (6a, the checkout is not on the step's branch), so this case never reaches _lane_ready_own_pr. The head cases from the step's branch
+# below do.
 sh("merge-role-proof: a lane marks its lane PR ready from a checkout on main is refused, though its tagged record names the step",
    LANE_READY_NOW, "deny", rule=ROLE_RULE, cwd=LANE_REPO, env=LANE_READY_ENV, transcript=role_path("lane-step"),
    env_path=lane_ready_path(LANE_READY_OWN), config=LT_EMPTY)
 
-# Case 2 (control, green on the old guard): the same lane on a pull request whose head is not its step's branch is refused.
+# Case 2 (control, green on the old guard): the same lane on a pull request whose head is not its step's branch is refused. From main,
+# role_proof_hit refuses these before the head is read; the cases from the step's branch after them reach the head check.
 sh("merge-role-proof: a lane marks a lane PR ready when its head is another step's branch is refused",
    LANE_READY_NOW, "deny", rule=ROLE_RULE, cwd=LANE_REPO, env=LANE_READY_ENV, transcript=role_path("lane-step"),
    env_path=lane_ready_path(LANE_READY_OTHER), config=LT_EMPTY)
 sh("merge-role-proof: a lane marks a lane PR ready when its head is a prefix of its step's slug is refused",
    LANE_READY_NOW, "deny", rule=ROLE_RULE, cwd=LANE_REPO, env=LANE_READY_ENV, transcript=role_path("lane-step"),
+   env_path=lane_ready_path(LANE_READY_PREFIX), config=LT_EMPTY)
+# Case 2b (reaches _lane_ready_own_pr): the checkout is on the step's branch, so the role check and the repo check pass, and the pull
+# request's head is another step's branch. lane_ready_hit refuses the head (rule merge-role-proof), not the checkout.
+sh("merge-role-proof: a lane on its step's branch marks a lane PR ready whose head is another step's branch is refused by the head check",
+   LANE_READY_NOW, "deny", rule=ROLE_RULE, cwd=LANE_BR_ON, env=LANE_READY_ENV, transcript=role_path("lane-step"),
+   env_path=lane_ready_path(LANE_READY_OTHER), config=LT_EMPTY)
+sh("merge-role-proof: a lane on its step's branch marks a lane PR ready whose head is a prefix of its step's slug is refused by the head check",
+   LANE_READY_NOW, "deny", rule=ROLE_RULE, cwd=LANE_BR_ON, env=LANE_READY_ENV, transcript=role_path("lane-step"),
    env_path=lane_ready_path(LANE_READY_PREFIX), config=LT_EMPTY)
 # A pull request read that cannot run is refused, whatever rule names it: the guard fails closed.
 sh("merge-role-proof: a lane marks a lane PR ready when the pull request read fails is refused",
