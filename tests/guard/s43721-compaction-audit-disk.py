@@ -157,16 +157,17 @@ def cd_bash(folder, cfg, reading, command, tag):
     return cd_call(folder, cfg, reading, "Bash", {"command": command}, tag)
 
 
-# THE AUDIT SPAWN AT A FULL MEMORY. A pending audit must be able to clear when memory is over 95%: its spawn marks it sent,
+# THE AUDIT SPAWN AT A FULL MEMORY. A pending audit must be able to clear when memory is over 90%: its spawn marks it sent,
 # and the next call opens the hold and clears it. A recovery control must not depend on the state it recovers
 # (verification-recovery-independent-of-state). The spawn is judged by the whole guard, so these cases hold wherever the
 # exemption is placed.
-def cd_spawn_allowed_check(name, reading, label):
-    """The Audit: spawn while the audit is owed, as the whole guard judges it under `reading`: allowed."""
+def cd_spawn_allowed_check(name, reading, label, tool_input=None):
+    """The Audit: spawn while the audit is owed, as the whole guard judges it under `reading`: allowed. `tool_input` is the brief
+    (CA_AUDIT when None)."""
     folder, cfg, _flag, why = cd_owed(name)
     if why:
         return False, why
-    decision, reason, _side, why = cd_call(folder, cfg, reading, "Agent", CA_AUDIT, name)
+    decision, reason, _side, why = cd_call(folder, cfg, reading, "Agent", tool_input or CA_AUDIT, name)
     if why:
         return False, why
     problem = ov_want(decision, reason, "allow", "compaction-audit")
@@ -429,13 +430,16 @@ CD_CHECKS = (
                               cd_sweep_root(CD_WIN_DQ_BS) + ";rm -rf /tmp/claude-disk-cleanup/run-2", "wdqsemi")),
     ("compaction-audit: the cloud disk-full refusal shows the sweep with a double-quoted --root, so a Windows shell keeps its backslashes",
      cd_remedy_check),
-    ("compaction-audit: an owed audit with an Audit: brief that names no transcript path is refused and stays owed, at memory over 95%",
+    ("compaction-audit: an owed audit with an Audit: brief that names no transcript path is refused and stays owed, at memory over 90%",
      lambda: cd_pathless_refused_check("spawn-mem-pathless", CD_MEMORY_FULL, "at memory 96% and a fine disk")),
-    ("compaction-audit: an owed audit at memory over 95% and a fine disk lets the Audit: spawn through",
+    ("compaction-audit: an owed audit at memory over 90% and a fine disk lets the Audit: spawn through",
      lambda: cd_spawn_allowed_check("spawn-mem-allowed", CD_MEMORY_FULL, "at memory 96% and a fine disk")),
-    ("compaction-audit: an Audit: spawn that passes at memory over 95% marks the audit flag sent, and the next call opens the hold",
+    ("compaction-audit: an owed audit at memory 90.1%, over the full point and under 96%, lets an Audit: spawn with run_in_background true through",
+     lambda: cd_spawn_allowed_check("spawn-mem-901-bg", {"memory_pct": 90.1, "disk_free_gb": 500.0, "disk_total_gb": 926.0},
+                                    "at memory 90.1% and a fine disk, run_in_background true", tool_input=CA_AUDIT_BG)),
+    ("compaction-audit: an Audit: spawn that passes at memory over 90% marks the audit flag sent, and the next call opens the hold",
      lambda: cd_spawn_marks_sent_check("spawn-mem-marks", CD_MEMORY_FULL, "at memory 96% and a fine disk")),
-    ("compaction-audit: after an Audit: spawn that passes at memory over 95%, an ordinary Bash call is allowed",
+    ("compaction-audit: after an Audit: spawn that passes at memory over 90%, an ordinary Bash call is allowed",
      lambda: cd_spawn_then_bash_check("spawn-mem-bash", CD_MEMORY_FULL, "at memory 96% and a fine disk")),
     ("compaction-audit: control, an owed audit at memory 40% lets the Audit: spawn through, marks the flag sent, and the next call opens the hold",
      lambda: cd_spawn_marks_sent_check("spawn-fine", CD_FINE, "at memory 40% and a fine disk")),
