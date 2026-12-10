@@ -331,6 +331,8 @@ override lifted. It reads the local ref `origin/roadmap` in the call's cwd and n
 it fetches `origin/roadmap`; until then the refusal stays. Kind of risk: likely. Landed 2026-10-29. Incident:
 the Opus reviewer spawn of step c202, ask-in-chat-first, waited about 2 hours on the ask.
 
+**The agent compact window.** The agent files `designer` (400000), `test-author` (300000) and `design-reviewer` (300000) carry the frontmatter key `autoCompactWindow`, so a long run compacts at that size. Model and effort are unchanged (owner rulings). The values are computed from run sizes, not measured on live role files. The runs: designer peak median 343k, 272 of 300 runs over 200k; test-author 170 of 300 over 200k; design-reviewer 177 of 300 over 200k. The probe of 2026-12-06 showed the key is honoured: compaction fired near 83-85k under a 100000 key. The PreCompact skip (PR 4461, decision `precompact-handoff`) means an agent's compaction no longer touches the parent session's handoff.
+
 **Measured.** (measured 2026-10-30, 5 lanes) Tokens per agent run, in thousands (k), from the lane reports. The models are the models the lane reports name. They are not checked against the table above. The lane reports name sonnet for each agent unless the line names a model.
 
 - `small-fixes`: builder 84k; reviewer round 1 84k (4 findings); reviewer round 2 82k (0 findings).
