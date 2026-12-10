@@ -43,16 +43,11 @@ Designer kind: informed. No mockup: no visible text changes (items 2 and 4).
 4. One title on every tab, with no part suffix. Gain: one name, as the ruling says. Loss: the
    browser tab no longer says which part is open; the tab row still does. Pick: one title.
 
-## Changes outside the design folder (for the builder)
+## Changes outside the design folder
 
-- `skills/waiting-page/page.html`: line 2 `<title>CNS</title>`; the line 1356 comment; line 1360
-  `document.title`, with no " · Status" suffix.
-- `hooks/guard_pages.py` `PAGE_EMPTY_REASON` (line 111): remedy says "CNS: <repo>". Guard text, so
-  the lane gets a reviewer.
-- `hooks/test_guard.py` line 14154 (`title_text="claude-settings Queue"`).
-- `docs/decisions/page-stale-publish.md` line 14, and `docs/debts/notes.md` line 914.
-- Failure class, silent no-op: `test_stale_pages.py` line 174 does
-  `.replace("<title>Queue</title>", ...)` on main's page. Once the title changes, the replace does
-  nothing and the test passes on the wrong page. Re-point it, red then green.
+- Landed in code on this branch: `skills/waiting-page/page.html` (line 2 `<title>CNS</title>`, the
+  line 1356 comment, line 1360 `document.title`, with no " · Status" suffix), `hooks/guard_pages.py`
+  `PAGE_EMPTY_REASON` (remedy says "CNS: <repo>"), and `skills/waiting-page/splice.py` (`PAGE_NAME` is
+  "CNS").
 - Optional: add "CNS" to `GLOSSARY.md` as the page's title, with "waiting page" kept as the term
-  (`speak-one-name-per-thing`).
+  (`speak-one-name-per-thing`). Open: note `cns-page-glossary-row` asks the owner to pick the term.
