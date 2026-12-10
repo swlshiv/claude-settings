@@ -37,9 +37,9 @@ Home: lint/report_guard.py
 
 - The roles lane started the text reading as logging only. It writes one guard.log line per Stop with a hit, and never changes the Stop verdict.
 - Owner words, relayed by the Windows consultant on Dec 8: "leave it log only for now maybe?" (13:50 CST) and "i mean it could've started on it right the question was just enforcing or logging?" (14:51 CST).
-- Log only is not an owner ruling. The consultant, at 10:16 CST Dec 10, names it as its own pick (option e of item 1045). The interim basis is the owner's Dec 8 words above; he decides later (Dec 8, 17:50 CST). Waiting-page item 1045 (when the check acts) is open. Its recommendation is c.
+- Log only is not an owner ruling. The ruling `own-keep-going-one-concept` (roadmap, 09:25 CST Dec 10) says log only is the consultant's pick, not the owner's (option e of item 1045). The interim basis is the owner's Dec 8 words above; he decides later (Dec 8, 17:50 CST). Waiting-page item 1045 (when the check acts) is open. Its recommendation is c.
 - Option e, log only, was added to item 1045 in its reply of Dec 9 (15:24 CST), in case it is the owner's pick. Section 5 lists the options.
-- Sources: `roadmap/data/steps/keep-going-stop-check.json` (ref roadmap); `waiting/items/keep-going-refuse-unstarted.json` (ref roadmap).
+- Sources: `roadmap/data/steps/keep-going-stop-check.json`, `roadmap/rulings/own-keep-going-one-concept.json` and `waiting/items/keep-going-refuse-unstarted.json` (ref roadmap).
 
 ## 5. Later: the options of waiting-page item 1045
 
