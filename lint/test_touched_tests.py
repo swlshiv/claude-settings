@@ -304,8 +304,7 @@ class SelectorBase(unittest.TestCase):
 # A change or a delete of a path in the script's GUARD_TRIGGERS runs the whole guard suite on the Linux leg (decision
 # draft-until-reviewed), so the guard cases run before the ready mark. Each GUARD_SHARD value of checks-guard to checks-guard-4
 # gets one entry. Windows and macOS keep the HEAVY skip. Any other hooks/ file gets the default selection. The trigger list and the
-# suite's path are read from the script (guard_triggers and guard_suite), never copied here. The shard count is the ruled four.
-GUARD_SHARDS = ["1/4", "2/4", "3/4", "4/4"]
+# suite's path are read from the script (guard_triggers, guard_suite and guard_shards), never copied here.
 GUARD_CORE = "hooks/guard_core.py"
 # The owner approved this trigger at 10:03 CST Dec 10, 2026. Its row is explicit, so a list that lacks it fails by name.
 QUESTION_FORM = "hooks/question_form.py"
@@ -422,6 +421,12 @@ class Selector(SelectorBase):
         self.assertIsInstance(value, str, f"the selector's GUARD_SUITE is {value!r}, not a path")
         return value
 
+    def guard_shards(self):
+        """The GUARD_SHARD values the guard suite runs in on Linux: one per shard of the script's GUARD_SHARD_COUNT."""
+        count = getattr(self.selector_module(), "GUARD_SHARD_COUNT", None)
+        self.assertIsInstance(count, int, f"the selector's GUARD_SHARD_COUNT is {count!r}, not a count")
+        return [f"{k}/{count}" for k in range(1, count + 1)]
+
     def guard_base(self):
         """The base of the guard cases: each guard trigger, the question_form trigger, and the suite, under a checks.yml that runs the
         suite on each OS. question_form is in the base, so a change to it is a modify and not an add."""
@@ -445,34 +450,47 @@ class Selector(SelectorBase):
         return entries
 
     def test_a_guard_trigger_change_lists_the_whole_guard_suite_in_each_linux_shard(self):
-        """A change to a guard trigger, or a delete of one, lists the whole guard suite in each Linux shard."""
+        """A change to a guard trigger, or a delete of one, lists the whole guard suite in each Linux shard. The trigger list
+        itself is pinned last to the ruled ten paths."""
         suite = self.guard_suite()
+        expected = self.guard_shards()
         # The change arm has an explicit row for hooks/question_form.py. It fails by name while the script's list lacks that path.
         for module in dict.fromkeys([*self.guard_triggers(), QUESTION_FORM]):
             with self.subTest(module=module, change=True):
                 outputs, stdout = self.run_outputs(self.guard_base(), {module: "new\n"})
                 self.assertIn(f"touched {module}", stdout, f"the selector did not read the change to {module}, so this case probes nothing")
                 shards = sorted(str(e["env"].get("GUARD_SHARD")) for e in self.guard_entries(outputs))
-                self.assertEqual(shards, GUARD_SHARDS,
+                self.assertEqual(shards, expected,
                                  f"a change to {module} lists {suite} on Linux in shards {shards}, not one entry per shard "
-                                 f"{GUARD_SHARDS}: {outputs.get('matrix')}")
-        # The delete arm uses every trigger but hooks/guard.py, as the brief asks: a delete of another trigger, with no edit to guard.py.
+                                 f"{expected}: {outputs.get('matrix')}")
+        # A deleted trigger counts as touched, so every trigger here is a delete row, hooks/guard.py included.
         for module in self.guard_triggers():
-            if module == "hooks/guard.py":
-                continue
             with self.subTest(module=module, delete=True):
                 outputs, _ = self.run_outputs(self.guard_base(), delete=[module])
                 shards = sorted(str(e["env"].get("GUARD_SHARD")) for e in self.guard_entries(outputs))
-                self.assertEqual(shards, GUARD_SHARDS,
+                self.assertEqual(shards, expected,
                                  f"a delete of {module} lists {suite} on Linux in shards {shards}, not one entry per shard "
-                                 f"{GUARD_SHARDS}: {outputs.get('matrix')}")
+                                 f"{expected}: {outputs.get('matrix')}")
+        # The loops read the list from the script, so they cannot see a dropped or an added path. This pins the ruled set: nine guard
+        # modules and hooks/question_form.py. Its home is decision draft-until-reviewed, ruling 106a.
+        ruled = {
+            "hooks/guard_core.py", "hooks/guard.py", "hooks/override.py",
+            "hooks/guard_agent_spawn.py", "hooks/guard_brief.py", "hooks/guard_throwaway.py",
+            "hooks/guard_review_policy.py", "hooks/guard_lane_start.py", "hooks/guard_pages.py",
+            "hooks/question_form.py",
+        }
+        triggers = self.guard_triggers()
+        self.assertEqual(len(triggers), len(set(triggers)), f"the selector's GUARD_TRIGGERS repeats a path: {triggers}")
+        self.assertEqual(set(triggers), ruled,
+                         f"the selector's GUARD_TRIGGERS is not the ruled ten paths of decision draft-until-reviewed, ruling 106a: "
+                         f"missing {sorted(ruled - set(triggers))}, extra {sorted(set(triggers) - ruled)}")
 
     def test_each_whole_guard_suite_linux_entry_names_its_file_its_command_and_its_shard_value(self):
         suite = self.guard_suite()
         outputs, stdout = self.run_outputs(self.guard_base(), {GUARD_CORE: "new\n"})
         self.assertIn(f"touched {GUARD_CORE}", stdout, f"the selector did not read the change to {GUARD_CORE}")
         entries = self.guard_entries(outputs)
-        self.assertEqual(len(entries), len(GUARD_SHARDS),
+        self.assertEqual(len(entries), len(self.guard_shards()),
                          f"a change to {GUARD_CORE} gives {len(entries)} Linux entries for {suite}, not one per shard: "
                          f"{outputs.get('matrix')}")
         for entry in entries:
