@@ -3579,6 +3579,7 @@ CLOSE_ID = "colour-pick"
 CLOSE_NOW = "2026-11-13T13:40:00Z"
 CLOSE_AT = "2026-11-13T13:20:00Z"  # the answer's time, before CLOSE_NOW
 CLOSE_EARLIER = "2026-11-13T12:00:00Z"  # the lastAnswer.at of an earlier answer to the item: not CLOSE_AT, so the answer is not routed
+REPLY_AFTER = "2026-11-13T13:30:00Z"  # a reply time after CLOSE_AT and before CLOSE_NOW: a reply to that answer, or a wait change that re-stamped `replied`
 
 
 def item_data(**extra):
@@ -3687,6 +3688,9 @@ class CloseBatch(FolderCase):
 
     # A close that overwrites a round keeps that round in `earlier`: the old lastAnswer as `answer`, with the old reply and its time when
     # the item had them, after the rounds already there (SKILL.md, "Route and close", step 2; the page draws them as the thread's earlier messages).
+    # A reply newer than the answer being closed answers that answer: it stays on the item, and no round of the old answer takes it. A new
+    # --reply replaces the old reply, and the old one is not filed. Dropping `waits` sets `replied` to now (SKILL.md, the `waits` bullet), so a
+    # reply written to an older answer can read as newer than this one; the item cannot tell the two apart, so the rule reads it as this answer's.
     def test_a_close_that_overwrites_a_round_appends_that_round_to_earlier(self):
         with self.subTest(case="a routed item closed with done, whose lastAnswer is the answer being closed"):  # no earlier round to keep: green on the old code
             self.store(item=item_data(**ROUTED_LANE))
@@ -3696,18 +3700,19 @@ class CloseBatch(FolderCase):
                              "the --done close of a routed item appends its own answer to earlier, so the page would draw it twice: %r" % item)
         first = {"answer": {"choice": "c", "note": "", "at": "2026-11-12T09:00:00Z"}, "reply": "Green is not ready.", "replied": "2026-11-12T10:00:00Z"}
         old = {"answer": {"choice": "b", "note": "Blue first", "at": CLOSE_EARLIER}, "reply": "Blue is not ready.", "replied": "2026-11-13T12:30:00Z"}
-        self.store(item=item_data(earlier=[first], lastAnswer=old["answer"], reply=old["reply"], replied=old["replied"]))
-        item = self.write_for(self.good_payload("--reply", "Red, not grey."), "items")
-        self.assertIsNotNone(item, "the close batch has no single items write")
-        self.assertEqual(item.get("data", {}).get("earlier"), [first, old],
-                         "the close does not append the round it overwrote to earlier, oldest first: %r" % item)
+        with self.subTest(case="a new reply over an overwritten round whose reply is older than the answer"):  # the new reply replaces the old, and the old is not filed
+            self.store(item=item_data(earlier=[first], lastAnswer=old["answer"], reply=old["reply"], replied=old["replied"]))
+            item = self.write_for(self.good_payload("--reply", "Red, not grey."), "items")
+            self.assertIsNotNone(item, "the close batch has no single items write")
+            self.assertEqual(item.get("data", {}).get("earlier"), [first, {"answer": old["answer"]}],
+                             "a close with a new reply files the old reply in earlier, where the new reply replaces it: %r" % item)
         with self.subTest(case="an overwritten answer with no reply"):  # no reply to keep, so the round is the answer alone
             self.store(item=item_data(lastAnswer=old["answer"]))
             item = self.write_for(self.good_payload("--reply", "Red, not grey."), "items")
             self.assertIsNotNone(item, "the close batch has no single items write")
             self.assertEqual(item.get("data", {}).get("earlier"), [{"answer": old["answer"]}],
                              "an overwritten answer with no reply is not appended to earlier as the answer alone: %r" % item)
-        with self.subTest(case="an overwritten round with a reply, closed with no reply"):  # the old reply and its time go with their round
+        with self.subTest(case="an overwritten round with a reply, closed with no reply"):  # the old reply is older than the answer, so it answers the old one
             self.store(item=item_data(earlier=[first], lastAnswer=old["answer"], reply=old["reply"], replied=old["replied"]))
             item = self.write_for(self.good_payload(), "items")
             self.assertIsNotNone(item, "the close batch has no single items write")
@@ -3716,7 +3721,39 @@ class CloseBatch(FolderCase):
             for key in ("reply", "replied"):
                 self.assertEqual(item.get("data", {}).get(key), {"__delete__": True},
                                  "a close with no reply keeps the old %s on the item: %r" % (key, item))
-        with self.subTest(case="an old reply with no lastAnswer, closed with no reply"):  # the reply and its time are a round of their own
+        with self.subTest(case="a reply newer than the answer, with an overwritten answer, closed with no reply"):
+            self.store(item=item_data(earlier=[first], lastAnswer=old["answer"], reply=old["reply"], replied=REPLY_AFTER))
+            item = self.write_for(self.good_payload(), "items")
+            self.assertIsNotNone(item, "the close batch has no single items write")
+            self.assertEqual(item.get("data", {}).get("earlier"), [first, {"answer": old["answer"]}],
+                             "a close with no reply files the reply newer than the answer under the answer it overwrote: %r" % item)
+            for key in ("reply", "replied"):
+                self.assertNotIn(key, item.get("data", {}),
+                                 "a close with no reply moves or clears the item's %s, which answers the answer being closed: %r" % (key, item))
+        with self.subTest(case="a reply newer than the answer, with no lastAnswer, closed with no reply"):  # nothing is filed above the answer it answers
+            self.store(item=item_data(reply=old["reply"], replied=REPLY_AFTER))
+            item = self.write_for(self.good_payload(), "items")
+            self.assertIsNotNone(item, "the close batch has no single items write")
+            self.assertNotIn("earlier", item.get("data", {}),
+                             "a close with no lastAnswer files the reply newer than the answer in earlier, above the answer it answers: %r" % item)
+            for key in ("reply", "replied"):
+                self.assertNotIn(key, item.get("data", {}),
+                                 "a close with no lastAnswer moves or clears the item's %s, which answers the answer being closed: %r" % (key, item))
+        with self.subTest(case="a new reply over an overwritten answer whose reply is newer than the answer"):
+            self.store(item=item_data(earlier=[first], lastAnswer=old["answer"], reply=old["reply"], replied=REPLY_AFTER))
+            item = self.write_for(self.good_payload("--reply", "Red, not grey."), "items")
+            self.assertIsNotNone(item, "the close batch has no single items write")
+            self.assertEqual(item.get("data", {}).get("earlier"), [first, {"answer": old["answer"]}],
+                             "a close with a new reply files the reply it replaces, newer than the answer, in earlier: %r" % item)
+            self.assertEqual(item.get("data", {}).get("reply"), "Red, not grey.",
+                             "a close with a new reply does not put the new reply on the item: %r" % item)
+        with self.subTest(case="a new reply over a reply newer than the answer, with no lastAnswer"):
+            self.store(item=item_data(reply=old["reply"], replied=REPLY_AFTER))
+            item = self.write_for(self.good_payload("--reply", "Red, not grey."), "items")
+            self.assertIsNotNone(item, "the close batch has no single items write")
+            self.assertNotIn("earlier", item.get("data", {}),
+                             "a close with a new reply and no lastAnswer files the reply it replaces in earlier, as a round of its own: %r" % item)
+        with self.subTest(case="an old reply with no lastAnswer, closed with no reply"):  # the old reply is older than the answer: a round of its own
             self.store(item=item_data(reply=old["reply"], replied=old["replied"]))
             item = self.write_for(self.good_payload(), "items")
             self.assertIsNotNone(item, "the close batch has no single items write")
@@ -3936,9 +3973,8 @@ class CloseBatch(FolderCase):
 
     # The reply mode, --reply-batch (SKILL.md, "Route and close", step 4): a written reply that leaves the item open. It is shaped like
     # the close batch: a receipt set, the item update and the answer delete, each pinned to the version read. The item stays open, so the
-    # update has no status and no closed. It copies the answer into lastAnswer, writes the reply and its time, and keeps the round it overwrites.
-    # On the old code --reply-batch is not built: it is refused with exit 2, so these cases are red as not built. The assert red comes
-    # from a mutant after the build (P3).
+    # update has no status and no closed. It copies the answer into lastAnswer, writes the reply and its time, and keeps the answer it overwrites
+    # in earlier, without the old reply when the new one replaces it.
     def reply_payload(self, *extra):
         """The writes of a reply that must succeed, with the reply text the cases share."""
         return self.good_payload("--reply", "Red, not grey.", *extra, mode="--reply-batch")
@@ -3972,23 +4008,36 @@ class CloseBatch(FolderCase):
     def test_a_reply_batch_keeps_the_round_it_overwrites_in_earlier(self):
         first = {"answer": {"choice": "c", "note": "", "at": "2026-11-12T09:00:00Z"}, "reply": "Green is not ready.", "replied": "2026-11-12T10:00:00Z"}
         old = {"answer": {"choice": "b", "note": "Blue first", "at": CLOSE_EARLIER}, "reply": "Blue is not ready.", "replied": "2026-11-13T12:30:00Z"}
-        self.store(item=item_data(earlier=[first], lastAnswer=old["answer"], reply=old["reply"], replied=old["replied"]))
-        item = self.write_for(self.reply_payload(), "items")
-        self.assertIsNotNone(item, "the reply batch has no single items write")
-        self.assertEqual(item.get("data", {}).get("earlier"), [first, old],
-                         "the reply batch does not append the round it overwrote to earlier, oldest first: %r" % item)
+        with self.subTest(case="a new reply over an overwritten round whose reply is older than the answer"):  # the new reply replaces the old, and the old is not filed
+            self.store(item=item_data(earlier=[first], lastAnswer=old["answer"], reply=old["reply"], replied=old["replied"]))
+            item = self.write_for(self.reply_payload(), "items")
+            self.assertIsNotNone(item, "the reply batch has no single items write")
+            self.assertEqual(item.get("data", {}).get("earlier"), [first, {"answer": old["answer"]}],
+                             "the reply batch files the old reply in earlier, where the new reply replaces it, or drops the answer it overwrote: %r" % item)
         with self.subTest(case="the lastAnswer is the answer being replied to"):  # the same answer is not a round it overwrites
             self.store(item=item_data(lastAnswer={"choice": "a", "note": "Red please", "at": CLOSE_AT}))
             item = self.write_for(self.reply_payload(), "items")
             self.assertIsNotNone(item, "the reply batch has no single items write")
             self.assertNotIn("earlier", item.get("data", {}),
                              "the reply batch appends the answer it replies to as a round of earlier: %r" % item)
-        with self.subTest(case="an old reply with no lastAnswer"):  # no answer is overwritten, but the old reply is a round of its own
+        with self.subTest(case="an old reply with no lastAnswer"):  # the new reply replaces the old one, and the old one is not filed
             self.store(item=item_data(reply=old["reply"], replied=old["replied"]))
             item = self.write_for(self.reply_payload(), "items")
             self.assertIsNotNone(item, "the reply batch has no single items write")
-            self.assertEqual(item.get("data", {}).get("earlier"), [{"reply": old["reply"], "replied": old["replied"]}],
-                             "the reply batch does not move the old reply with no lastAnswer to earlier as a round of its own: %r" % item)
+            self.assertNotIn("earlier", item.get("data", {}),
+                             "the reply batch files the old reply with no lastAnswer in earlier, where the new reply replaces it: %r" % item)
+        with self.subTest(case="a reply newer than the answer, with a lastAnswer"):  # the old answer is the round it overwrites; its reply is not
+            self.store(item=item_data(lastAnswer=old["answer"], reply=old["reply"], replied=REPLY_AFTER))
+            item = self.write_for(self.reply_payload(), "items")
+            self.assertIsNotNone(item, "the reply batch has no single items write")
+            self.assertEqual(item.get("data", {}).get("earlier"), [{"answer": old["answer"]}],
+                             "the reply batch files the reply it replaces, newer than the answer, in earlier: %r" % item)
+        with self.subTest(case="a reply newer than the answer, with no lastAnswer"):
+            self.store(item=item_data(reply=old["reply"], replied=REPLY_AFTER))
+            item = self.write_for(self.reply_payload(), "items")
+            self.assertIsNotNone(item, "the reply batch has no single items write")
+            self.assertNotIn("earlier", item.get("data", {}),
+                             "the reply batch files the reply it replaces, newer than the answer, in earlier as a round of its own: %r" % item)
 
     def test_a_reply_batch_pins_the_item_update_and_the_answer_delete_to_the_version_read(self):
         self.store()
