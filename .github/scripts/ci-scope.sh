@@ -82,7 +82,7 @@ if [ -n "$files" ]; then
       # The sim-test suite imports the guard family through bin/sim-lease (hooks/guard_load_brake.py and what it imports), so each
       # guard_*.py edit also sets $S: shell_macos names every edit that can change that suite's result.
       hooks/guard.py|hooks/guard_*.py|hooks/guard-set.txt) on="$on $W $R $Z $X $S code guard sweep " ;;
-      # janitor/mutate_sweep.py imports it, so sweep stays on. No sim-test module reads it, so $S stays off.
+      # No sim-test module reads either file, so $S stays off. janitor/mutate_sweep.py imports mutate_shared.py, so sweep stays on.
       hooks/mutate_shared.py|hooks/precompact_handoff.py) on="$on $W $R $Z $X code guard sweep " ;;
       # settings.json: the same jobs, plus merge/test_merge.py (CloudAllow reads it).
       settings.json) on="$on $M $W $R $Z $X code guard sweep " ;;
@@ -164,7 +164,7 @@ if [ -n "$files" ]; then
     # checks-rest on pull requests (step "sim-test fixture suite") and in shell-macos and shell-macos-2. Each hooks/ file it reads sets $S,
     # in the list below, not by a hooks/* arm: that would start the suite for modules it never reads. cc_compaction_baseline.json is read at run
     # time by a module the suite reads. The guard family (hooks/guard.py, guard_*.py, guard-set.txt) and every file hooks/guard-set.txt
-    # names take $S in the guard arm above, so the list holds only the files outside that manifest. The walk fails on a file missing
+    # names, except the old-path shim, take $S in the guard arm above, so the list holds only the files outside that manifest. The walk fails on a file missing
     # here or in the manifest, and on a module outside both that sets $S.
     case "$f" in
       hooks/compile_queue.py|hooks/config_watch.py|hooks/launch_guard.py|hooks/sim_boot_record.py|hooks/cc_compaction_baseline.json) on="$on $S " ;;
