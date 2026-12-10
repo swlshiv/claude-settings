@@ -43,5 +43,40 @@
     "item": { "id": "arbiter-ruling", "status": "closed", "arbiter": true },
     "expect": "placed",
     "why": "An arbiter ruling passes with no rank and no reason."
+  },
+  {
+    "item": { "id": "rank-as-text", "status": "open", "group": "release", "rank": "1", "rankWhy": "Blocks the release." },
+    "expect": "not placed",
+    "why": "A rank typed as text is not a number, so it is no rank."
+  },
+  {
+    "item": { "id": "rank-is-true", "status": "open", "group": "release", "rank": true, "rankWhy": "Blocks the release." },
+    "expect": "not placed",
+    "why": "A boolean is not a rank."
+  },
+  {
+    "item": { "id": "reason-not-text", "status": "open", "group": "release", "rank": 2, "rankWhy": 5 },
+    "expect": "not placed",
+    "why": "A reason that is not text is no reason."
+  },
+  {
+    "item": { "id": "no-group-placed", "status": "open", "rank": 1, "rankWhy": "Blocks the release." },
+    "expect": "placed",
+    "why": "A group is optional: an item with its own rank and a reason is placed with no group."
+  },
+  {
+    "item": { "id": "alone-placed", "status": "open", "alone": true, "rank": 1, "rankWhy": "Blocks the release." },
+    "expect": "placed",
+    "why": "alone marks an item with no group, and it is optional."
+  },
+  {
+    "item": { "id": "no-status-no-placement", "group": "release" },
+    "expect": "not placed",
+    "why": "An item with no status is open, so it needs a placement."
+  },
+  {
+    "item": { "id": "open-arbiter", "status": "open", "arbiter": true },
+    "expect": "placed",
+    "why": "An arbiter ruling is exempt whatever its status."
   }
 ]

@@ -603,8 +603,10 @@ def drive_test_guard(tree):
 
 
 def split_row(run):
-    """The one output row for the split_segments check, or None."""
-    rows = [line for line in run.stdout.splitlines() if SPLIT_LABEL in line]
+    """The one result row for the split_segments check, or None. A MUTATE_ONLY run prints a `selected:` line
+    naming that check ahead of its result row, so only a line with a result prefix counts."""
+    rows = [line for line in run.stdout.splitlines()
+            if SPLIT_LABEL in line and line.startswith(("PASS", "FAIL", "SKIP"))]
     return rows[0] if rows else None
 
 

@@ -172,7 +172,7 @@ Run it from inside the repo, or name the repo's checkout with `-C PATH` (`--repo
 merge <pr>              preview: what it would claim and merge. Presses nothing.
 merge <pr> --confirm [--session NAME]   lock, claim, rebuild the records page, push, merge, move the local main, clean up.
                         A confirm that pushes a claim commit stops there: run it again to merge. NAME shows in the lock to a waiting run.
-merge <pr> --ready      mark a lane's draft ready after its review, and again after any return to draft: on the default branch, a merge of origin/main into a head that lacks its tip (when clean), the records step, and the repo's ready checks, then at most one push (none when the head holds the tip and its page is current) and the mark. Merges no PR, takes no lock.
+merge <pr> --ready      mark a lane's draft ready after its review, and again after any return to draft: on the default branch, the records step and the repo's ready checks (a head that lacks main's tip but merges cleanly is kept, and no merge of main is made), then at most one push (none when its page is current) and the mark. Merges no PR, takes no lock.
 merge --unlock [BRANCH] remove the merge lock on BRANCH (default: the default branch). Never checks the holder. A cloud run reads the lock first and skips one already released.
 merge -C PATH <pr> ...  act in the checkout at PATH, not the one the process stands in. Works with every form above and with --lane-lint. The last -C wins.
 merge <pr> --review-record --head SHA --kind K --guard yes|no [--round N:ROLE:MODEL:VERDICT ...] [--net-value V]
@@ -282,11 +282,12 @@ Exit 1 has two causes. Read the output to tell them apart. A line that starts
 
 ## Troubleshooting
 
-* **The STE lint or guard hooks do nothing.** They need Python 3.9+ as `python3` or `python` on
-  PATH. Hook commands run under `sh` on Windows, so put Python on Git Bash's own PATH there.
-  Python 3 ships with the Command Line Tools on macOS. When it is missing, run
-  `xcode-select --install`. When Python is missing, the hook command exits silently, so a
-  machine without it just runs without the guards.
+* **The guard refuses calls, or the advisory hooks do nothing.** The hooks need Python 3.9+ as
+  `python3` or `python` on PATH. Hook commands run under `sh` on Windows, so put Python on Git
+  Bash's own PATH there. Python 3 ships with the Command Line Tools on macOS. When it is missing,
+  run `xcode-select --install`. With Python or the guard script missing, the guard refuses each
+  guarded call and names the remedy. With Python missing, the advisory hooks (lint, judges, notes)
+  do nothing, and the call judge prints one line and lets the call through.
 * **A symlink did not take on Windows.** Enable Developer Mode. Re-run `install.ps1` once, to
   replace the copies with real symlinks.
 * **An existing `~/.claude/CLAUDE.md` or `settings.json` had content you wanted to keep.** Both
@@ -399,13 +400,17 @@ the roster, a brief and a role handoff note. A repo adopts it only on the owner'
   runs `merge/install_from_main.sh`, which switches only the pin
   and never one with tracked changes. A failed fetch,
   move, skip or pin install writes one line to the install log, with its own reason.
-  Cost, per session start or resume: one detached child, at most one network fetch and one
-  `git ls-remote` that asks whether `origin` still has `stable`. A local
+  Cost, per session start or resume: one detached child, at most one `git ls-remote` and one network fetch. On success
+  that is one `ls-remote`, which asks which of `main`, `stable` and `roadmap` `origin` has, then one fetch of only those, so
+  it downloads no other branch. With `CLAUDE_SETTINGS_REF=main` the hook runs one plain `git fetch -q origin` of every
+  branch and no `ls-remote`. When the `ls-remote` fails the hook makes no fetch and logs one fetch-failed line that names
+  its error. When the `ls-remote` succeeds and the fetch then fails, the hook has made one `ls-remote` and one
+  failed fetch. A local
   `git fetch .` runs only when `main` moves by ref because no tree holds it. The helper and the
   installer start only when the pin is not at `origin/stable` (local `main` with no `stable`). Files written: the lock directory, made and removed each time.
   The install-log lines are written only on a failure or a missing `stable`, plus the start and end lines of the
   helper and of the installer when they run. The install log's reader is the owner; no hook reads it. Case 34 of
-  `merge/test_install_from_main.sh` proves the no-move cost: no log line, no installer, one fetch.
+  `merge/test_install_from_main.sh` proves the no-move cost: no log line, no installer, one `ls-remote`, one fetch that names each of `main`, `stable` and `roadmap` that `origin` has. Case 76 proves the `main` pin runs one plain fetch and no `ls-remote`.
 * **Why agents cannot nest.** `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1` removes the `Agent`
   tool from every agent, so only the main conversation fans out. A nested child's completion
   notice can misroute. This stalls the agent that launched it

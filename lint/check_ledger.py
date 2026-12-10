@@ -79,7 +79,7 @@ MERGE_TIMEOUT = 300  # time-pinned-ok: a hang guard on the one merge-tool read
 PR_READ_MAX = 200  # time-pinned-ok: our own cap on the REST reads of one push; a PR past it reads as unknown, never as a pass
 PR_READ_BUDGET = 120  # time-pinned-ok: seconds for all the REST reads of one push, a hang guard
 
-# The repo this check lives in: a PR entry that names it is judged like a bare number. Not precompact_handoff.own_repo(cwd):
+# The repo this check lives in: a PR entry that names it is judged like a bare number. Not swlshiv_precompaction.own_repo(cwd):
 # it reads GH_REPO first, so an environment variable could make a PR of this repo count as another repo's and go unjudged.
 THIS_REPO = "claude-settings"
 DECISIONS = layout.kinds()["decisions"]["path"].strip("/") + "/"  # the layout's own folder: this check reads claude-settings only
@@ -460,13 +460,13 @@ def pr_proof(text, states):
 def transcript_reads(path):
     """The Read tool calls of the session's own transcript since its newest compaction boundary (none: since the start), as
     lower-case paths with /; None when the transcript cannot be read. The transcript lookup and the boundary lines are
-    hooks/precompact_handoff.py's."""
+    hooks/swlshiv_precompaction.py's."""
     for folder in (HERE, HOOKS):
         if folder not in sys.path:
             sys.path.insert(0, folder)
     import _transcript
-    import precompact_handoff
-    boundary = max(precompact_handoff._boundary_lines(path), default=0)
+    import swlshiv_precompaction
+    boundary = max(swlshiv_precompaction._boundary_lines(path), default=0)
     records = []
     try:
         with open(path, "rb") as handle:
@@ -518,8 +518,8 @@ def handoff_problems(folder, plans, handoff, transcript):
                         "pass the transcript named <session id>.jsonl, or leave out --transcript")]
     if not transcript:
         sys.path.insert(0, HOOKS)
-        import precompact_handoff
-        transcript = precompact_handoff.find_transcript(session_id(handoff))
+        import swlshiv_precompaction
+        transcript = swlshiv_precompaction.find_transcript(session_id(handoff))
     reads = transcript_reads(transcript) if transcript and os.path.isfile(transcript) else None
     if reads is None:
         return [Problem("UNKNOWN", handoff, None, "the session's transcript could not be read (%s)" % (transcript or "not found"),
