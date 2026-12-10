@@ -27,6 +27,7 @@ gh read and three git reads, about 6 processes with the tool itself (decision ch
 import fnmatch
 import json
 import os
+import posixpath
 import re
 import sys
 from collections import namedtuple
@@ -44,8 +45,10 @@ from _transcript import result_text, tool_results, tool_uses
 # closed one together list every state.
 # `sources` is (searched, total) from the `sources searched: N/N` line of a `--prior-work` run (None for any other search), and
 # `unknown` the labels of the sources that run printed as `unknown: <label> (...)`.
-Search = namedtuple("Search", "words sheet pr_all lenient roots zero stores pr_state sources unknown",
-                    defaults=(None, False, None, None, None, ()))
+# `hits` is the tuple of paths of the hit lines an item-search printed. `capped` says it printed `(N more hits not shown)`:
+# the tool shows at most SHOWN_MAX lines across all its stores in order, so `hits` may leave out a store's hits.
+Search = namedtuple("Search", "words sheet pr_all lenient roots zero stores pr_state sources unknown hits capped",
+                    defaults=(None, False, None, None, None, (), (), False))
 # A claim: the line, each term as a set of word stems, and whether the line's result says none.
 Claim = namedtuple("Claim", "line terms none")
 
@@ -442,6 +445,8 @@ UNKNOWN_RE = re.compile(r"^unknown: (?P<label>[^()\r\n]+?)(?: \(.*?\))?\r?$", re
 # The last line item-search prints, always: `N hits in <stores> for <words>`. Read from a line start, so a hit line
 # (`path:line: text`) never reads as one.
 ITEM_LAST_RE = re.compile(r"^(?P<count>\d+) hits? in (?P<stores>.+?) for (?P<words>.+?)\r?$", re.M)  # a result may keep its CR
+MORE_HITS_RE = re.compile(r"^\(\d+ more hits not shown\)\r?$", re.M)  # `\r?`: a Windows console ends each line in CRLF
+HIT_LINE_RE = re.compile(r"^(?P<path>.+?):\d+: ", re.M)  # `path:line: text`; the path may hold a drive colon (`C:/x.py:3: t`)
 PYTHON_NAME_RE = re.compile(r"(?:python[\d.]*|py)(?:\.exe)?$")
 PATH_SPLIT_RE = re.compile(r"[\\/]")
 # A redirect token: `2>&1`, `>f`, `2>>f`, `>&2`. With no target glued on (`>`, `2>`), the next token is the target.
@@ -519,7 +524,11 @@ def _item_searches(command, text):
         call = _item_call(_tokens(segment.replace("\\", "/"), guard_core))
         if call is not None:
             calls.append(call if _keeps_last_line(segments, ends, index) else None)
-    printed = ITEM_LAST_RE.findall(text)
+    printed, start = [], 0
+    for last in ITEM_LAST_RE.finditer(text):  # the hit lines of a call sit between the last line before it and its own
+        hits = tuple(m.group("path").replace("\\", "/") for m in HIT_LINE_RE.finditer(text[start:last.start()]))
+        printed.append((last.group("count"), last.group("stores"), hits, bool(MORE_HITS_RE.search(text[start:last.start()]))))
+        start = last.end()
     if not calls or len(calls) != len(printed):
         return []
     # Each --prior-work call pairs with the last sources line printed before its last line (the run prints it first and again
@@ -531,14 +540,14 @@ def _item_searches(command, text):
         at = last.end()
     unknown = tuple(m.group("label").strip() for m in UNKNOWN_RE.finditer(text))
     found = []
-    for call, (count, stores, _), source in zip(calls, printed, sources):
+    for call, (count, stores, hits, capped), source in zip(calls, printed, sources):
         if not call or not call[0]:
             continue
         words, prior = call
         labels = tuple(w.strip() for w in stores.split(", "))
         run = {"sources": (int(source[0]), int(source[1])), "unknown": unknown} if prior and source else {}
         found.append(Search(words_of(" ".join(words)), _names_sheet(labels), False, False,
-                            roots_of(words_of(" ".join(words), True)), int(count) == 0, labels, **run))
+                            roots_of(words_of(" ".join(words), True)), int(count) == 0, labels, hits=hits, capped=capped, **run))
     return found
 
 
@@ -725,23 +734,59 @@ def covers_sentence(claim, sentence):
     return claim.none and any(roots_of(term) <= have for term in claim.terms)
 
 
-def covers_sheet_file(found, path, gripe=""):
-    """True when a Search in `found` is an item-search whose printed stores line names the sheet file at `path` (a store
-    with that file's name, any case, or the ledger folder when the sheet sits in a folder named ledger) and, when `gripe`
-    (the first line of a gripe, less its Check mark) is given, whose words share a root with it. A grep or a Read of the sheet is no
-    item-search and covers nothing here: the check wants the tool's search."""
-    path = path.replace("\\", "/")
-    name = path.rsplit("/", 1)[-1].lower()
-    in_ledger = path.rsplit("/", 2)[-2:-1] == ["ledger"]
-    have = roots_of(words_of(CHECK_MARK_RE.sub(" ", gripe), True))
+def _holds_path(label, path, root=None):
+    """True when the hit `path` (as a hit line prints it, repo-relative) lies in the store `label`: the label is `.`, or
+    names the path or a folder above it. An absolute label under `root` (the repo folder) is read as repo-relative first,
+    as the hit lines print it (_shown_path)."""
+    if root and os.path.isabs(label):
+        label = _shown_path(label, root)
+    folder = posixpath.normpath(label)
+    return folder == "." or path == folder or path.startswith(folder.rstrip("/") + "/")
+
+
+def _tree_holds(folder, wanted, root):
+    """True when a file under `folder` (read against `root`, PRUNED_DIRS not entered) has a repo-relative path `wanted` accepts."""
+    top = os.path.join(root, folder)
+    for here, dirs, names in os.walk(top):
+        dirs[:] = [d for d in dirs if d not in PRUNED_DIRS]
+        for name in names:
+            if wanted(os.path.relpath(os.path.join(here, name), root).replace("\\", "/")):
+                return True
+    return False
+
+
+def covers_store(found, wanted, text="", by_hits=False, root=None):
+    """True when a Search in `found` is an item-search whose printed stores line holds a store label that `wanted(label)`
+    accepts and, when `text` is given, whose words share a root with it (a Check mark is left out of the text). A grep or a Read
+    is no item-search and covers nothing here: the check wants the tool's search. With `by_hits`, a label also counts when
+    `wanted` accepts the path of a hit line printed from inside it: a folder such as `lint` or `.` that holds tests among
+    other files is a test folder when the search's own hits name a test file. A search that printed `(N more hits not shown)`
+    may have left such a hit out, so with a `root` (the repo folder) its label is read from the tree instead: a folder that
+    holds a file `wanted` accepts."""
+    have = roots_of(words_of(CHECK_MARK_RE.sub(" ", text), True))
     for search in found:
-        if gripe and not (search.roots and search.roots & have):
+        if text and not (search.roots and search.roots & have):
             continue
         for label in search.stores or ():
             label = label.replace("\\", "/")
-            if label.rsplit("/", 1)[-1].lower() == name or (in_ledger and SHEET_DIR_RE.search(label)):
+            if wanted(label):
+                return True
+            if by_hits and any(_holds_path(label, path, root) and wanted(path) for path in search.hits):
+                return True
+            if by_hits and search.capped and root and not search.zero and _tree_holds(label, wanted, root):
                 return True
     return False
+
+
+def covers_sheet_file(found, path, gripe=""):
+    """True when a Search in `found` is an item-search whose printed stores line names the sheet file at `path` (a store
+    with that file's name, any case, or the ledger folder when the sheet sits in a folder named ledger) and, when `gripe`
+    (the first line of a gripe, less its Check mark) is given, whose words share a root with it (covers_store)."""
+    path = path.replace("\\", "/")
+    name = path.rsplit("/", 1)[-1].lower()
+    in_ledger = path.rsplit("/", 2)[-2:-1] == ["ledger"]
+    return covers_store(found, lambda label: label.rsplit("/", 1)[-1].lower() == name or (in_ledger and SHEET_DIR_RE.search(label)),
+                        gripe)
 
 
 GRIPES_HEADING_RE = re.compile(r"^##[ \t]+Open gripes", re.I)  # a prefix: the sheet's heading goes on, `, not yet planned`

@@ -315,6 +315,44 @@ CLI_BLOCKED = (
 PAGE_NOTE_REMEDY = "Jot it by hand"  # the remedy's words; the case checks where they sit, not how the line is laid out
 
 
+def case_page_note_saves_an_added_message_once():
+    """--page-note, an answer that gains a later message (Add to your question): the added message reaches the inbox once, the first message is
+    not saved again, and a second read of the same answer saves nothing new. Build plan slice 1 (Dec 9, 2026 CST): an answer holds messages, each
+    {text, at}, and each is keyed by its own time."""
+    import glob
+    root = tempfile.mkdtemp(prefix="page_note_added_", dir=ROOT)
+    cfg = os.path.join(root, "cfg")
+    os.makedirs(cfg)
+    env = dict(os.environ, CLAUDE_CONFIG_DIR=cfg, HOME=cfg, USERPROFILE=cfg)
+    for name in ("MAILBOX_REPO", "MAILBOX_CACHE", REMOTE_ENV):
+        env.pop(name, None)
+    url = "https://claude.ai/artifact/page-note-added-fixture"
+    first = [{"text": "Which shade?", "at": "2026-12-10T10:00:00Z"}]
+    added = first + [{"text": "Blue would also do.", "at": "2026-12-10T11:00:00Z"}]
+
+    def read(messages):
+        """One `get` of answers/colour-pick, the record holding `messages`, through the --page-note hook."""
+        record = {"id": "colour-pick", "data": {"item": "colour-pick", "n": 143, "at": "2026-12-10T10:00:00Z", "choice": "none",
+                                                "note": "Which shade?", "messages": messages}}
+        body = {"hook_event_name": "PostToolUse", "session_id": "page-note-added", "tool_name": "ArtifactData",
+                "tool_input": {"action": "get", "collection": "answers", "url": url}, "tool_response": json.dumps(record)}
+        return subprocess.run([sys.executable, MODULE_PATH, "--page-note"], input=json.dumps(body), capture_output=True, text=True,
+                              env=env, timeout=30)
+
+    try:
+        for messages in (first, added, added):
+            read(messages)
+        inboxes = glob.glob(os.path.join(cfg, "**", "*.inbox.md"), recursive=True)
+        text = open(inboxes[0], encoding="utf-8").read() if inboxes else ""
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    # The scope first: the first message really was saved, so the count below is about the added one.
+    check("page note with messages: the first message reaches the inbox once",
+          text.count("Which shade?") == 1, "inbox=%r" % text[-300:])
+    check("page note with messages: the added message reaches the inbox once, and the first message is not saved again",
+          text.count("Blue would also do.") == 1 and text.count("Which shade?") == 1, "inbox=%r" % text[-300:])
+
+
 def case_page_note_failure_remedy_first():
     """--page-note, a note the inbox cannot save: additionalContext opens with the remedy, and the reason follows it."""
     root = tempfile.mkdtemp(prefix="page_note_", dir=ROOT)
@@ -1839,7 +1877,7 @@ def case_side_frame_after_app_block_is_not_the_owners_turn():
     """an earlier owner turn naming haiku, then a record of an app block and a side-sessions frame: the reader skips the frame
     record and returns the owner's earlier words, so the model name still holds. The control is the earlier turn alone."""
     override, _ = hooks_modules()
-    import guard  # the model-name reader (hooks/guard.py owner_names_model), loaded as test_start_check loads it
+    import guard  # the model-name reader (hooks/guard_lane_start.py owner_names_model), loaded as test_start_check loads it
     earlier = "use haiku for the explorer agents"
     alone = transcript_file([owner_turn(earlier)])
     check("override: control: an earlier owner turn alone is the latest owner text",
@@ -2077,15 +2115,15 @@ def case_override_fail_open():
 
 
 def case_override_capture_failure_keeps_the_grant():
-    # capture() raises when its helper is missing: _session_base imports precompact_handoff. A capture that raises must
+    # capture() raises when its helper is missing: _session_base imports swlshiv_precompaction. A capture that raises must
     # not stop the owner's keyword grant. The precondition check proves the child failed on that import, not elsewhere.
     cfg = ov_cfg()
-    proc = ov_type(cfg, "override 15m", hide=("precompact_handoff",))
+    proc = ov_type(cfg, "override 15m", hide=("swlshiv_precompaction",))
     stderr = proc.stderr if proc else ""
-    check("override: with precompact_handoff missing, the capture fails on that import (precondition)",
-          "precompact_handoff" in stderr, "stderr %r" % stderr.strip()[-160:])
+    check("override: with swlshiv_precompaction missing, the capture fails on that import (precondition)",
+          "swlshiv_precompaction" in stderr, "stderr %r" % stderr.strip()[-160:])
     got = ov_pass(cfg)
-    check("override: with precompact_handoff missing, `override 15m` still grants a 15-minute override",
+    check("override: with swlshiv_precompaction missing, `override 15m` still grants a 15-minute override",
           proc is not None and proc.returncode == 0 and ends_after(got, "timed", timedelta(minutes=15)),
           "rc=%s; got %r; files %r" % (proc and proc.returncode, got, ov_files(cfg)))
 
@@ -3437,7 +3475,8 @@ def case_opus_model_ask_typed_forms_write_the_held_file():
 
 
 # THE EVERY-ROLE FILE FIRST (decision owner-override). The prompt hook can be killed while the scope read runs: its timeout
-# is 60 s in settings.json. With no scope the grant is every role, so the every-role file is written before the read, and
+# is its row, local-time-hook-timeout, in settings.json. With no scope the grant is every role, so the every-role file
+# is written before the read, and
 # a valid answer then narrows it. A kill during the read leaves the every-role file.
 def case_opus_scope_read_sees_every_role_before_it_runs():
     cfg = ov_cfg()
@@ -4755,11 +4794,13 @@ sys.exit(t.main())
 
 # The prompt hook's plain stdout is capped (the stdout row of hooks/limits.json). A case runs a copy of the hook beside a
 # fixture limits.json with a small cap, and a fake mail module whose open messages are the real mail.render output, so the
-# cut is the hook's and the message lines are real. The fixture folder holds the copy, so the live file is never read.
+# cut is the hook's and the message lines are real. The fixture folder holds the copy and the stdout row; only the four mail rows come from the live file.
 MAIL_CUT_NOW = "2026-12-02T22:17:00-06:00"  # the synthetic clock: the time line reads 22:17 CST
 MAIL_CUT_EPOCH = 1796271420.0  # MAIL_CUT_NOW in Unix seconds: message ages never read the real clock
 MAIL_CUT_CAP = 1000  # small enough that 80 open messages must be cut
 MAIL_CUT_SESSION = "mail-cut-session-0001"
+# hooks/mail.py reads its four git bounds from these rows when it loads, so the fixture limits file carries them beside the cap.
+MAIL_ROW_IDS = ("mail-remote-seconds", "mail-fetch-seconds", "mail-grep-seconds", "mail-log-seconds")
 MAIL_CUT_ROW = {"id": "fixture-stdout-cap", "value": MAIL_CUT_CAP, "unit": "chars", "imposer": "Claude Code hooks",
                 "source": 'https://example.invalid/stdout, "a hook\'s stdout is capped at 1,000 characters"',
                 "date": "2026-12-02", "source_kind": "outside-doc",
@@ -4767,6 +4808,7 @@ MAIL_CUT_ROW = {"id": "fixture-stdout-cap", "value": MAIL_CUT_CAP, "unit": "char
 MAIL_CUT_DRIVER = ("import importlib.util, json, os, runpy, sys, types\n"
                    "folder, hook, real, spec = sys.argv[1], sys.argv[2], sys.argv[3], json.loads(sys.argv[4])\n"
                    "sys.path.insert(0, folder)\n"  # the fixture copies of local_time, hook_text and limits come first
+                   "import limits\n"  # the fixture copy loads first, so mail.py and hook_text read the fixture rows, not the live file
                    "sys.path.append(os.path.dirname(real))\n"  # mail.py imports hooks/_nowindow.py
                    "mail_spec = importlib.util.spec_from_file_location('mail_real', real)\n"
                    "mail_real = importlib.util.module_from_spec(mail_spec)\n"
@@ -4793,7 +4835,9 @@ def mail_cut_run(count):
     if os.path.isfile(os.path.join(HERE, "hook_text.py")):
         shutil.copy(os.path.join(HERE, "hook_text.py"), folder)
     with open(os.path.join(folder, "limits.json"), "w", encoding="utf-8") as handle:
-        json.dump({"rows": [MAIL_CUT_ROW]}, handle)
+        with open(os.path.join(HERE, "limits.json"), encoding="utf-8") as live:
+            mail_rows = [row for row in json.load(live)["rows"] if row["id"] in MAIL_ROW_IDS]
+        json.dump({"rows": [MAIL_CUT_ROW] + mail_rows}, handle)
     cfg = tempfile.mkdtemp(prefix="cfg_", dir=ROOT)
     payload = {"hook_event_name": "UserPromptSubmit", "session_id": MAIL_CUT_SESSION, "cwd": cfg, "prompt": "continue"}
     spec = json.dumps({"messages": mail_messages(count), "now": MAIL_CUT_EPOCH})
@@ -4875,6 +4919,7 @@ def suite_cases():
         case_cli_agent,
         case_cli_agent_old_flag,
         case_page_note_failure_remedy_first,
+        case_page_note_saves_an_added_message_once,
         case_cli_no_tz_database,
         case_cwd_gone_prints_one_remedy_line,
         case_cwd_present_prints_no_remedy_line,

@@ -244,7 +244,7 @@ import ruling_home  # noqa: E402  the one home of a ruling's git reads (hooks/ru
 LT_PATH =os.environ.get("LOCAL_TIME_UNDER_TEST") or os.path.join(HERE, "local_time.py")
 GUARD_PATH = os.environ.get("FEEDBACK_GUARD_UNDER_TEST") or os.path.join(HERE, "feedback_guard.py")
 PRECOMPACT_PATH = os.environ.get("PRECOMPACT_HANDOFF_UNDER_TEST") or os.path.join(
-    HERE, "precompact_handoff.py")
+    HERE, "swlshiv_precompaction.py")
 ROOT = _test_temp.run_folder()
 FAILED = []
 RED_CASES = []

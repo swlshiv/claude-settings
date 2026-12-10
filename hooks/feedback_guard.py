@@ -192,7 +192,7 @@ import local_time  # noqa: E402  the one home of the inbox paths
 import report_guard  # noqa: E402  the one home of the Stop output and its correction line
 import override  # noqa: E402  the one home of the roadmap record ref and folder
 import ruling_home  # noqa: E402  the one home of "a branch's tree holds this file"
-import precompact_handoff  # noqa: E402  the one home of the handoff path
+import swlshiv_precompaction  # noqa: E402  the one home of the handoff path
 import reread_check  # noqa: E402  the one home of the compaction-audit hold's reading (audit_held)
 from shared_names import MACHINE_TAGS, PRE_MOVE_SETTINGS_REPOS, SETTINGS_REPO, TEMPLATE_DIR  # noqa: E402  the one home of the machine notice tags, the repo, and the template dir
 from guard_core import SHELL_TOOLS  # noqa: E402  the one home of the shell tool names (Bash, PowerShell)
@@ -633,7 +633,7 @@ class Homes:
         None. It reads no branch, so a home that fails here never reaches the git read."""
         if kind == "task" and OLD_NOTES_KEY in layout.kinds(root) and rel == layout.path(root, OLD_NOTES_KEY).strip("/"):
             return ("%s [task]: %s is the frozen old notes file, which takes deletes only. A new note is a file in the "
-                    "notes folder, or name a todo or debt file or `step:<slug>`" % (item_id, rel))
+                    "notes folder, or name `step:<slug>`, a debt file or a todo file" % (item_id, rel))
         if not (grant and kind == "ruling" and rel in GRANT_ROOT_HOMES):
             homes = kind_homes(layout, root, kind)
             keys = ", ".join(HOME_KINDS[kind])
@@ -1962,7 +1962,7 @@ def inbox_stop(hook):
             reasons = found = ["the inbox file %s cannot be read" % os.path.basename(inbox)]
         else:
             try:
-                with open(precompact_handoff.handoff_path(hook["session_id"]), encoding="utf-8",
+                with open(swlshiv_precompaction.handoff_path(hook["session_id"]), encoding="utf-8",
                           errors="replace") as f:
                     handoff = f.read()
             except OSError:

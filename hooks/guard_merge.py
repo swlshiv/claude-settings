@@ -2062,6 +2062,32 @@ def _replaying(top):
     return any(os.path.exists(os.path.join(git_dir, mark)) for mark in ("MERGE_HEAD", *REPLAY_MARKS))
 
 
+def _readable_commit_message(args, bodies):
+    """The message of a `git commit` call that the guard can read, else None: an unreadable one (`_commit_message`), an
+    `--amend` with no `-m`, and an `-m` with a `$` or a backtick but no heredoc body (a substitution it cannot read)."""
+    readable, message = _commit_message(args, bodies)
+    if not readable or message is None or (not bodies and set(message) & set("$`")):
+        return None
+    return message
+
+
+def commit_messages(stripped, raw):
+    """The readable message of each `git commit` segment of a call (`_readable_commit_message`). `stripped` is the command
+    less its heredoc bodies and `raw` the command as typed, from which a segment's own bodies are read. It reads no git."""
+    found, heads_before = [], 0
+    for segment in split_segments(stripped):
+        if not segment.strip():
+            continue
+        before, heads_before = heads_before, heads_before + len(heredoc_heads(segment)[0])
+        call = git_call_of(segment)
+        if call is None or call[0] != "commit":
+            continue
+        message = _readable_commit_message(call[1], own_heredoc_bodies(segment, raw, before) if raw and "<<" in segment else ())
+        if message is not None:
+            found.append(message)
+    return found
+
+
 def _commit_red_run(args, bodies, check_red_run, top, read_adds):
     """`([row], "new", False)` for a lone `git commit` (no push after it in the call) that adds lines to a test path
     and whose own `-m` message holds no valid Red-run trailer, else None. `read_adds()` gives the test paths the
@@ -2069,8 +2095,8 @@ def _commit_red_run(args, bodies, check_red_run, top, read_adds):
     message the guard cannot read (`_commit_message`; an `-m` with a `$` or a backtick but no heredoc body is a
     substitution it cannot read), an `--amend` with no `-m`, a merge or another replay in progress, a revert's own
     message, and a commit with no test line added."""
-    readable, message = _commit_message(args, bodies)
-    if not readable or message is None or (not bodies and set(message) & set("$`")):
+    message = _readable_commit_message(args, bodies)
+    if message is None:
         return None
     if check_red_run.has_trailer(message) or _replaying(top):
         return None

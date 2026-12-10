@@ -72,7 +72,7 @@ Times are CST. Each quote is the owner's text as written, typos included, except
 1. Is the record a decision, a principle, or a rule? Question 48's R2 asked for a decision record. It is filed as one, with `Kind: process`. The owner has not ruled on the kind.
 2. Do the speed terms (Nov 11 11:12, Nov 14 20:17, Nov 20 10:23 and 13:02 CST) and the outcome terms (Nov 26 00:50 and Nov 28 16:46 CST) become one sentence? Where does "cheap" (Nov 28 16:46 CST) rank against "fast"?
 3. Does the owner's "culture" item (Nov 26 15:55 CST: "the "culture" my claude ought to operate with") fall under this record, or get its own?
-4. What is the mechanized form? Candidates: the where-else judge widened across repos, the refuter read, or both. Parts 1-2 are granted (outline item 9), so both are in scope. Answered in part by decision `shared-savings-every-surface`: three reads (prior work by depth, a ruling with a home, the concept index) that every check surface calls.
+4. What is the mechanized form? Candidates: the where-else judge widened across repos, the refuter read, or both. Parts 1-2 are granted (outline item 9), so both are in scope. The lane's design for it, not yet an owner ruling in full, is in decision `shared-savings-every-surface`: three reads (prior work by depth, a ruling with a home, the concept index) that every check surface calls.
 5. Does waiting-page item 814's "A yes" (Nov 13 23:31:35 CST) cover only the print-only judge? UNKNOWN. Triage read it that way without checking.
 
 ### Unknown
