@@ -84,29 +84,34 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 .ov-head { display: flex; align-items: center; gap: 7px; min-height: 32px; color: var(--ink); text-decoration: none; font: 700 16px var(--body); font-variant-numeric: tabular-nums; }
 .ov-head .ct { margin-left: auto; padding-left: 8px; color: var(--muted); font-weight: 600; }
 @media (pointer: coarse) { .ov-head { min-height: 44px; } }
-.chips-n { display: flex; flex-wrap: wrap; gap: 6px; }
-.nchip { width: 48px; height: 32px; padding: 0; border-radius: 8px; border: 1.5px solid var(--line); background: var(--surface); color: var(--ink); font: 600 13.5px var(--mono); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.chips-n { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 8px; }
+.nchip { width: 56px; height: 32px; padding: 0; border-radius: 8px; border: 1.5px solid var(--line); background: var(--surface); color: var(--ink); font: 600 13.5px var(--mono); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
 .nchip:hover { border-color: var(--acc); }
+/* Triage's turn: the chip is quiet (not in the owner's hands), and the disc names why, so the turn never rests on colour alone. A ready chip keeps its accent fill. */
+.nchip.tri { background: var(--chip); border-color: transparent; color: var(--muted); }
+.nchip.tri:hover { border-color: var(--acc); }
 .nchip.ready { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
 .nchip.sent { background: var(--good-soft); border-color: transparent; color: var(--good); }
 .nchip.sent::before { content: "\2713"; margin-right: 3px; }
-.nchip.sent:not(.filed)::before { content: "\25CB"; }
-.pairchips { display: inline-flex; flex-wrap: wrap; max-width: 100%; gap: 4px; padding: 4px; border: 1.5px dashed color-mix(in srgb, var(--acc) 60%, var(--line)); border-radius: 12px; }
-.pairchips .nchip { height: 32px; width: 48px; }
+.nchip.sent:not(.filed)::before { content: "\25CB"; margin-right: 0; }
+/* The frame keeps its padding and border, and centres its chips so a framed chip shares the row's centre line. */
+.pairchips { display: inline-flex; flex-wrap: wrap; align-items: center; max-width: 100%; gap: 8px; padding: 4px; border: 1.5px dashed color-mix(in srgb, var(--acc) 60%, var(--line)); border-radius: 12px; }
+.pairchips .nchip { height: 32px; width: 56px; }
 .nchip .nt { display: none; }
 .ov-tier, .chips-n, .pairchips { min-width: 0; }
 .nchip { min-width: 0; overflow: hidden; }
 @media (min-width: 961px) {
   .chips-n, .pairchips { flex-direction: column; flex-wrap: nowrap; align-items: stretch; }
   .chips-n { gap: 4px; }
-  .pairchips { display: flex; }
+  /* The frame sits in the rail's padding, so a framed number starts on the same edge as an unframed one. */
+  .pairchips { display: flex; gap: 4px; margin-inline: -5.5px; }
   .nchip.sent::before { flex: none; margin-right: 0; }
   .nchip, .pairchips .nchip { width: 100%; height: 32px; justify-content: flex-start; gap: 8px; padding-inline: 8px; }
   .nchip .no { flex: none; min-width: 2ch; text-align: end; font-variant-numeric: tabular-nums; }
   .nchip .nt { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 13px var(--body); }
 }
 @media (pointer: coarse) { .nchip, .pairchips .nchip { height: 44px; } }
-@media (max-width: 960px) { .main { grid-template-columns: minmax(0, 1fr); } .main > .rail { position: static; padding: 12px; gap: 10px; } .ov-tier { padding-top: 8px; } }
+@media (max-width: 960px) { .main { grid-template-columns: minmax(0, 1fr); } .main > .rail { position: static; padding: 16px; gap: 16px; } .ov-tier { padding-top: 12px; gap: 12px; } }
 
 .list { display: grid; gap: 30px; min-width: 0; grid-column: 2; }
 @media (max-width: 960px) { .list { grid-column: 1; } }
@@ -278,10 +283,12 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
    so the cell is always as tall as the longest line at the current width: the tail is never cut and the cards never move. */
 .readybox { display: grid; }
 .readybox > * { grid-area: 1 / 1; min-width: 0; }
+/* The cell keeps the height of the longest hidden line; the live line sits on its centre, which beside the buttons is their centre line. */
+.readybox > .ready { align-self: center; }
 .readyfit { visibility: hidden; margin: 0; font-size: 14.5px; font-weight: 600; }
 .ready.on::before, .readyfit::before { content: "\2713  "; }
 /* The row under the thread: the one-press answers (None of these on a decision, Mark done on a task, then Park), the ready line and the card's own Send. */
-.sendrow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; position: relative; container-type: inline-size; }
+.sendrow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; position: relative; container-type: inline-size; padding-bottom: 8px; }
 .alts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .sendrow > .ready, .sendrow > .readybox { flex: 1 1 0; min-width: 0; text-align: right; }
 .btn.csend { margin-left: auto; min-width: 88px; justify-content: center; }
@@ -896,14 +903,13 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 .turn.tri { background: var(--chip); color: var(--muted); }
 .turn .g.wait, .tn .g.wait, .tlegend .g.wait { width: 10px; height: 10px; border-width: 1.5px; }
 .turn.bare { padding: 0; background: none; box-shadow: none; }
-/* The shape on a rail chip, and the one place of the list that names both shapes. */
-.nchip .tn { display: inline-flex; flex: none; margin-left: 4px; color: var(--acc); }
+/* The disc on a rail chip whose question is Triage's turn, and the legend that names it. Your turn has no mark on a chip. */
+.nchip .tn { display: inline-flex; flex: none; color: var(--acc); }
 @media (min-width: 961px) { .nchip .tn { margin-left: auto; } }
 .nchip.ready .tn { color: var(--on-acc); }
 .nchip.ready .tn .g.wait { border-color: var(--on-acc); background: linear-gradient(90deg, var(--on-acc) 50%, transparent 50%); }
 .tlegend { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 0; font-size: 13px; color: var(--muted); }
 .tlegend > span { display: inline-flex; align-items: center; gap: 5px; }
-.tlegend svg { color: var(--acc); }
 /* Waiting on triage: one line per question. The line is one button; it opens the thread and the add box. */
 #tier-wait { gap: 8px; }
 .card.wl { padding: 0; gap: 0; }
@@ -1132,8 +1138,8 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 .subhead .rule { flex: 1 1 0; min-width: 24px; border-top: 1px solid var(--line); }
 .rmark { flex: none; width: 22px; height: 22px; border-radius: 6px; background: var(--chip); color: var(--ink); display: grid; place-items: center; font: 800 12px/1 var(--wm); }
 /* The rail: each repo's run of chips starts with the same tile and the name, and the run wraps as one so a phone row never ends on a lone tile. */
-.rrun { display: inline-flex; flex-wrap: wrap; gap: 6px; max-width: 100%; min-width: 0; }
-@media (min-width: 961px) { .rrun { display: flex; flex-direction: column; gap: 4px; } }
+.rrun { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 12px 8px; max-width: 100%; min-width: 0; }
+@media (min-width: 961px) { .rrun { display: flex; flex-direction: column; align-items: stretch; gap: 4px; } }
 .rrepo { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; min-height: 32px; color: var(--muted); font: 600 13px var(--body); }
 .rrepo .rmark { width: 20px; height: 20px; font-size: 11px; }
 /* The name shows at every size: two repos may share a first letter, so the tile alone never names a repo. */
@@ -1214,7 +1220,7 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 <!-- /roadmap:data -->
 
 <script>
-const state = { tab: "q", items: [], rulings: [], rulingsOpen: true, answeredOpen: true, sunk: null, known: null, answers: {}, meta: null, groups: {}, receipts: {}, draft: {}, add: {}, adding: {}, waitOpen: {}, changing: {}, details: {}, moreReply: {}, allMsgs: {}, unfold: {}, seen: null, sendAt: null, notice: {}, routed: {}, db: null, comments: null, loaded: false, sending: false, barNote: "", copyOffer: false, sentPanel: null, lines: [], lineOpen: {}, mark: {}, hidItems: null, showReadItems: false, filter: { step: null, repo: null }, cleared: false };
+const state = { tab: "q", items: [], rulings: [], rulingsOpen: true, answeredOpen: true, sunk: null, known: null, answers: {}, meta: null, groups: {}, receipts: {}, draft: {}, add: {}, adding: {}, waitOpen: {}, changing: {}, details: {}, moreReply: {}, allMsgs: {}, unfold: {}, seen: null, sendAt: null, notice: {}, routed: {}, db: null, comments: null, loaded: false, sending: false, barNote: "", copyOffer: false, sentPanels: [], lines: [], lineOpen: {}, mark: {}, hidItems: null, showReadItems: false, filter: { step: null, repo: null }, cleared: false };
 try { state.draft = JSON.parse(localStorage.getItem("waiting.draft") || "{}"); } catch (e) {}
 // What the owner types under a question that waits on triage. It lives apart from the answer drafts: it is added to the saved answer, never a new one.
 try { state.add = JSON.parse(localStorage.getItem("waiting.add") || "{}"); } catch (e) {}
@@ -1457,14 +1463,15 @@ function freezeSunk() {
 // unless the answer it would restore is older than the item's added: that one is stale, and the card opens.
 function releaseReopened() {
   const open = (it) => !isRuling(it) && !savedOf(it) && !answeredByWait(it);
-  const p = state.sentPanel;
-  const held = (it) => !!p && p.wrote.some((w) => w.withdrawn && w.it.id === it.id && w.prior && !staleAnswer(it, w.prior));
+  const held = (it) => state.sentPanels.some((p) => p.wrote.some((w) => w.withdrawn && w.it.id === it.id && w.prior && !staleAnswer(it, w.prior)));
   state.items.forEach((it) => { if (state.sunk.has(it.id) && open(it) && !held(it)) state.sunk.delete(it.id); });
-  if (!p || p.busy) return;
-  const left = p.wrote.filter((w) => !state.items.some((it) => it.id === w.it.id && open(it) && !held(it)));
-  if (left.length === p.wrote.length) return;
-  p.wrote = left;
-  if (!left.length) closeSent();
+  state.sentPanels.slice().forEach((p) => {
+    if (p.busy) return;
+    const left = p.wrote.filter((w) => !state.items.some((it) => it.id === w.it.id && open(it) && !held(it)));
+    if (left.length === p.wrote.length) return;
+    p.wrote = left;
+    if (!left.length) closeSent(p);
+  });
 }
 // A card sent on this visit joins the set under "sink", and the write records it, so Undo leaves a card that was already sunk where it is.
 function sinkSent(it) {
@@ -2292,8 +2299,9 @@ async function addToQuestion(it) {
   finally { delete state.adding[it.id]; render(); }
 }
 // The card a card's own Send just sent, while its Undo window is open.
-const soloOf = (it) => !!state.sentPanel && !!state.sentPanel.solo && state.sentPanel.solo.id === it.id;
-const movesText = (p) => "It moves to Answered in " + undoLeft(p) + " s.";
+const panelOf = (it) => state.sentPanels.find((p) => p.solo && p.solo.id === it.id);
+const soloOf = (it) => !!panelOf(it);
+const movesText = (p) => "No. " + p.solo.n + " moves to Answered in " + undoLeft(p) + " s.";
 // What the owner picked, in the receipt's words.
 function pickedWords(it) {
   const a = state.answers[it.id] || {};
@@ -2304,7 +2312,7 @@ function pickedWords(it) {
   return "You picked " + letterOf(it, a.choice) + ", " + String(((it.options || []).find((o) => o.key === a.choice) || {}).label || "") + ".";
 }
 function soloCard(it) {
-  const p = state.sentPanel;
+  const p = panelOf(it);
   return h("article", { class: "card just " + tierOf(it), id: "item-" + it.id, "aria-labelledby": "t-" + it.id },
     h("div", { class: "top" }, h("span", { class: "num" }, "No. " + it.n)),
     h("h3", { class: "title", id: "t-" + it.id }, it.title),
@@ -2312,7 +2320,7 @@ function soloCard(it) {
       h("p", {}, h("b", {}, "Sent alone. " + pickedWords(it))),
       h("p", { id: "left-" + it.id }, movesText(p)),
       h("p", { id: "told-" + it.id }, p.status),
-      h("button", { class: "btn alt", type: "button", id: "undo-" + it.id, onclick: undoSend }, "Undo"))));
+      h("button", { class: "btn alt", type: "button", id: "undo-" + it.id, onclick: () => undoSend(p) }, "Undo"))));
 }
 function buildCard(it) {
   if (soloOf(it)) return soloCard(it);
@@ -2945,16 +2953,17 @@ const shortOf = (it) => typeof it.short === "string" && it.short.trim() && it.sh
 function renderRail() {
   if (holdingForMeta()) { $("rail").hidden = true; $("rail").replaceChildren(); return; }
   const rail = $("rail"), by = sorted(), active = document.activeElement, focusId = active && rail.contains(active) ? active.id : "";
-  const total = state.items.length, sent = state.items.filter(isAnswered).length, ready = staged().filter((i) => !isRuling(i) && !i.park).length + pendingAdds().length;
+  // An answer that waits on triage is not sent yet: a comment-only Send or a None of these with a note stays out of the count until triage replies and the owner answers.
+  const total = state.items.length, sent = state.items.filter((i) => isAnswered(i) && !withTriage(i)).length, ready = staged().filter((i) => !isRuling(i) && !i.park).length + pendingAdds().length;
   rail.hidden = !total && !state.rulings.length;
   const kids = !total ? [] : [h("div", { class: "ov-prog" },
     h("div", { class: "big" }, h("b", {}, String(sent)), "of " + total + " sent"),
     h("div", { class: "sub" + (ready ? "" : " none") }, h("i", { class: "sw" }), ready + " ready to send"),
     h("div", { class: "track", "aria-hidden": "true" }, h("i", { class: "s", style: "width:" + (total ? (sent / total) * 100 : 0) + "%" }), h("i", { class: "r", style: "width:" + (total ? (ready / total) * 100 : 0) + "%" })))];
-  // Whose turn a chip's question is; none for an answered one.
+  // Whose turn a chip's question is; none for an answered one. A chip with no mark is the owner's turn.
   const turnOf = (it) => (it.status === "closed" ? "" : withTriage(it) ? "tri" : !isSunk(it) && !isAnswered(it) ? "you" : "");
   const unsent = new Set(pendingAdds().map((i) => i.id));
-  const chip = (it) => h("button", { type: "button", id: "c-" + it.id, class: "nchip" + (it.status === "closed" ? " sent filed" : withTriage(it) ? (unsent.has(it.id) ? " ready" : "") : isSaved(it) ? " sent" + (rcOf(it).filed ? " filed" : "") : isByWait(it) ? " sent" : draftReady(it) ? " ready" : ""), "aria-label": "No. " + it.n + ", " + it.title + (turnOf(it) ? ", " + TURN[turnOf(it)] : "") + (it.status === "closed" ? ", closed" : withTriage(it) ? (unsent.has(it.id) ? ", ready to send" : "") : isSaved(it) ? (rcOf(it).filed ? ", answered, filed" : ", answered, filing pending") : isByWait(it) ? ", answered, waits on " + waitWords(waitsOf(it)) : draftReady(it) ? ", ready to send" : ", open") + (repoKey(it) ? ", about " + repoLabel(repoKey(it)) : ""), title: it.title, onclick: () => { if (((isSunk(it) && !withTriage(it)) || it.status === "closed") && !state.answeredOpen) { state.answeredOpen = true; render(); } jump($("item-" + it.id) ? "item-" + it.id : "line-" + it.n); } }, h("span", { class: "no" }, String(it.n)), h("span", { class: "nt" }, shortOf(it)), turnOf(it) ? h("span", { class: "tn", "aria-hidden": "true" }, turnShape(turnOf(it))) : null);
+  const chip = (it) => h("button", { type: "button", id: "c-" + it.id, class: "nchip" + (turnOf(it) === "tri" ? " tri" : "") + (it.status === "closed" ? " sent filed" : withTriage(it) ? (unsent.has(it.id) ? " ready" : "") : isSaved(it) ? " sent" + (rcOf(it).filed ? " filed" : "") : isByWait(it) ? " sent" : draftReady(it) ? " ready" : ""), "aria-label": "No. " + it.n + ", " + it.title + (turnOf(it) ? ", " + TURN[turnOf(it)] : "") + (it.status === "closed" ? ", closed" : withTriage(it) ? (unsent.has(it.id) ? ", ready to send" : "") : isSaved(it) ? (rcOf(it).filed ? ", answered, filed" : ", answered, filing pending") : isByWait(it) ? ", answered, waits on " + waitWords(waitsOf(it)) : draftReady(it) ? ", ready to send" : ", open") + (repoKey(it) ? ", about " + repoLabel(repoKey(it)) : ""), title: it.title, onclick: () => { if (((isSunk(it) && !withTriage(it)) || it.status === "closed") && !state.answeredOpen) { state.answeredOpen = true; render(); } jump($("item-" + it.id) ? "item-" + it.id : "line-" + it.n); } }, h("span", { class: "no" }, String(it.n)), h("span", { class: "nt" }, shortOf(it)), turnOf(it) === "tri" ? h("span", { class: "tn", "aria-hidden": "true" }, turnShape("tri")) : null);
   // The chips of a tier or of the Answered section, a group's chips side by side.
   const chipsOf = (list, into) => {
     const seen = new Set();
@@ -2979,14 +2988,14 @@ function renderRail() {
     kids.push(h("div", { class: "ov-tier" }, h("a", { class: "ov-head", href: "#tier-" + T.k, "aria-label": open + " open, " + T.name, onclick: (e) => { e.preventDefault(); jump("tier-" + T.k); } }, glyph(T.k), T.name, h("span", { class: "ct" }, String(open))), row));
   });
   if (by.wait.length) kids.push(h("div", { class: "ov-tier" }, h("a", { class: "ov-head", href: "#tier-wait", "aria-label": by.wait.length + " " + WAIT.name.toLowerCase(), onclick: (e) => { e.preventDefault(); jump("tier-wait"); } }, glyph(WAIT.k), WAIT.name, h("span", { class: "ct" }, String(by.wait.length))), headsOn(WAIT.k, by.repos.wait) ? repoRuns(by.repos.wait) : chipRow(by.wait)));
-  // The legend names the two shapes once, on the list; the chips have no room for the words.
-  if (by.wait.length || TIERS.some((T) => by[T.k].some((x) => turnOf(x)))) kids.splice(1, 0, h("p", { class: "tlegend", "aria-hidden": "true" }, Object.keys(TURN).map((who) => h("span", {}, turnShape(who), TURN[who]))));
   // The Answered row: the section's chips. Its count is the section's size, and a press opens a folded section before it jumps.
   const ans = answeredOrder([...by.answered, ...shownLines()]).filter((it) => !itemDropped(it)), ansPlan = answeredPlan(ans);
   if (ans.length) kids.push(h("div", { class: "ov-tier" }, h("a", { class: "ov-head", href: "#tier-answered", "aria-label": ans.length + " answered", onclick: (e) => { e.preventDefault(); state.answeredOpen = true; render(); jump("tier-answered"); } }, glyph("done"), "Answered", h("span", { class: "ct" }, String(ans.length))), headsOn("answered", ansPlan) ? repoRuns(ansPlan) : chipRow(ans)));
   // One row for the rulings: no chips, so a ruling never counts as open or sent.
   if (state.rulings.length) kids.push(h("div", { class: "ov-tier" }, h("a", { class: "ov-head", href: "#tier-ruled", "aria-label": state.rulings.length + (state.rulings.length === 1 ? " ruling" : " rulings") + ", Arbiter rulings", onclick: (e) => { e.preventDefault(); state.rulingsOpen = true; render(); jump("tier-ruled"); } }, glyph("ruled"), "Arbiter rulings", h("span", { class: "ct" }, String(state.rulings.length)))));
   kids.push(askRailRow());
+  // The legend names the disc, and only while a disc is on the rail; the chips have no room for the words.
+  if (kids.some((k) => k.querySelector(".tn"))) kids.splice(1, 0, h("p", { class: "tlegend", "aria-hidden": "true" }, h("span", {}, turnShape("tri"), TURN.tri)));
   rail.replaceChildren(...kids);
   if (focusId && $(focusId)) $(focusId).focus({ preventScroll: true });
 }
@@ -3097,7 +3106,7 @@ async function sendAll(list, solo) {
       try { await state.db.collection("answers").doc(it.id).set(body); }
       catch (e) { state.barNote = "Not saved (" + (e && e.code || "error") + ")" + (wrote.length ? " from " + nList([it.n]) : "") + ". Copy the answers and paste them in chat."; state.copyOffer = true; refused = true; break; }
       const folds = !!solo && it.id === solo.id && !it.park && !("waits" in it) && !asksBack(it, body);
-      wrote.push({ it, prior, draft: state.draft[it.id] || null, changing: !!state.changing[it.id], act: body.act, folds, sank: !folds && sinkSent(it) });
+      wrote.push({ it, prior, draft: state.draft[it.id] || null, changing: !!state.changing[it.id], act: body.act, comment: body.commentOnly === true, folds, sank: !folds && sinkSent(it) });
       state.answers[it.id] = body; delete state.draft[it.id]; delete state.changing[it.id]; delete state.notice[it.id];
       entries.push(it.park ? { n: it.n, choice: body.act, owner: it.owner } : { n: it.n, act: body.act, choice: body.choice, commentOnly: body.commentOnly, done: body.done, note: body.note, owner: it.owner });
     }
@@ -3113,7 +3122,7 @@ async function sendAll(list, solo) {
     idle();
     saveDraft();
     const folded = wrote.find((w) => w.folds);
-    if (wrote.length) openSent(wrote, at, folded && folded.it);
+    const panel = wrote.length ? openSent(wrote, at, folded && folded.it) : null;
     // A line that took added text stays where it is, and so does a folded card, so no hold follows either.
     const moved = wrote.filter((w) => !w.added && !w.folds);
     sentNow = moved.filter((w) => !w.withdrawn).map((w) => w.it.id);
@@ -3124,67 +3133,76 @@ async function sendAll(list, solo) {
     if (folded) { const u = $("undo-" + folded.it.id); if (u) u.focus(); }
     if (entries.length) {
       const told = await notifyClaude(noticeText(entries, "Saved on the waiting page."), can);
-      setSentStatus(told === true ? TOLD : ANSWER_NOT_TOLD(told));
+      setSentStatus(panel, told === true ? TOLD : ANSWER_NOT_TOLD(told));
     }
   } finally { idle(); state.sending = false; renderBar(); }
 }
 
 /* The panel above the bar: stamp, who was told, and 8 seconds to take it back. */
-let undoTimer, closeTimer;
+// state.sentPanels holds one panel per Send, oldest first, each with its own window, timers and Undo. A card's own Send folds in its slot (`solo`), and the
+// receipts of two such Sends stay side by side. The page's Send fills the one panel above the bar, which a newer such Send replaces.
 // The window is read from the clock, so a throttled tab cannot stretch it past what a session waits.
 const undoLeft = (p) => Math.max(0, Math.ceil((Date.parse(p.at) + UNDO_S * 1000 - Date.now()) / 1000));
-// A folded card moves to Answered: when its Undo window ends, or when another Send takes the window.
-function settleSolo() {
-  const p = state.sentPanel; if (!p || !p.solo) return;
+// A folded card moves to Answered when its Undo window ends, or when its panel closes.
+function settleSolo(p) {
+  if (!p.solo) return;
   const it = p.solo, w = p.wrote.find((x) => x.it.id === it.id);
   p.solo = null;
   const hold = holdView([it.id]);
   if (w) w.sank = sinkSent(it);
   render(); hold();
 }
+function dropPanel(p) { settleSolo(p); clearInterval(p.undoTimer); clearTimeout(p.closeTimer); state.sentPanels = state.sentPanels.filter((x) => x !== p); }
 function openSent(wrote, at, solo) {
-  settleSolo();
-  clearInterval(undoTimer); clearTimeout(closeTimer);
-  state.sentPanel = { wrote, at, solo: solo || null, status: wrote.some((w) => !w.withdrawn) ? "Telling Claude…" : "" };
+  if (!solo) state.sentPanels.filter((x) => !x.solo).forEach(dropPanel);
+  const p = { wrote, at, solo: solo || null, status: wrote.some((w) => !w.withdrawn) ? "Telling Claude…" : "" };
+  state.sentPanels.push(p);
   renderSent();
-  undoTimer = setInterval(() => {
-    const p = state.sentPanel; if (!p) return clearInterval(undoTimer);
+  p.undoTimer = setInterval(() => {
+    if (!state.sentPanels.includes(p)) return clearInterval(p.undoTimer);
     if (undoLeft(p) <= 0) {
-      clearInterval(undoTimer);
-      // A folded card whose session was told needs no panel after it. One that was not told keeps the panel, which says so.
-      if (p.solo && !p.busy) { const told = p.status === TOLD; settleSolo(); if (told) return closeSent(); }
+      clearInterval(p.undoTimer);
+      // A folded card whose session was told needs no panel after it. One that was not told keeps the panel, which says so, in the place of the page's own panel.
+      if (p.solo && !p.busy) {
+        const told = p.status === TOLD; settleSolo(p);
+        if (told) return closeSent(p);
+        state.sentPanels.filter((x) => x !== p && !x.solo).forEach(dropPanel);
+      }
     }
     renderSent();
   }, 1000);
-  closeTimer = setTimeout(closeSent, 20000);
+  p.closeTimer = setTimeout(() => closeSent(p), 20000);
+  return p;
 }
-function setSentStatus(s) { if (state.sentPanel) { state.sentPanel.status = s; renderSent(); } }
-function closeSent() { settleSolo(); clearInterval(undoTimer); clearTimeout(closeTimer); state.sentPanel = null; renderSent(); }
+function setSentStatus(p, s) { if (p && state.sentPanels.includes(p)) { p.status = s; renderSent(); } }
+function closeSent(p) { dropPanel(p); renderSent(); }
 function renderSent() {
-  const p = state.sentPanel, box = $("sent");
   // A folded card carries its own count, status and Undo, so the panel stays away while it is folded.
-  if (p && p.solo) {
-    const left = $("left-" + p.solo.id), told = $("told-" + p.solo.id);
-    if (left) left.textContent = movesText(p);
-    if (told) told.textContent = p.status;
-  }
-  box.hidden = !p || !!p.solo;
-  if (!p || p.solo) { $("sentIn").replaceChildren(); return; }
+  state.sentPanels.filter((q) => q.solo).forEach((q) => {
+    const left = $("left-" + q.solo.id), told = $("told-" + q.solo.id);
+    if (left) left.textContent = movesText(q);
+    if (told) told.textContent = q.status;
+  });
+  const p = state.sentPanels.find((q) => !q.solo), box = $("sent");
+  box.hidden = !p;
+  if (!p) { $("sentIn").replaceChildren(); return; }
+  // A comment sent with no pick is no answer: it waits on triage, so the receipt says that instead of counting it.
   const n = p.wrote.filter((w) => !w.withdrawn).length, wd = p.wrote.length - n, blk = p.wrote.filter((w) => w.it.holds && !w.withdrawn && !w.added).length;
-  const said = [n ? n + (n === 1 ? " answer sent." : " answers sent.") : "", wd ? wd + (wd === 1 ? " answer withdrawn." : " answers withdrawn.") : ""].filter(Boolean).join(" ") + " ";
+  const cm = p.wrote.filter((w) => w.comment && !w.withdrawn).length, an = n - cm;
+  const said = [an ? an + (an === 1 ? " answer sent." : " answers sent.") : "", cm ? (cm === 1 ? "Comment sent." : cm + " comments sent.") + " Waiting on triage." : "", wd ? wd + (wd === 1 ? " answer withdrawn." : " answers withdrawn.") : ""].filter(Boolean).join(" ") + " ";
   const what = h("div", { class: "sent-what" },
     h("p", { class: "sent-line" }, h("b", {}, said), h("span", { id: "sentStatus" }, p.status),
       blk ? h("span", {}, " " + blk + " blocking " + (blk === 1 ? "item" : "items") + " can move again once read.") : null),
     h("ul", { class: "sent-list" }, p.wrote.map((w) => { const rc = rcOf(w.it); if (w.it.park) return h("li", { title: "Goes to " + w.it.owner }, h("span", { class: "no" }, ACT_NAME[w.act] || "Parked"), h("span", { class: "pkref" }, w.it.park.ref)); return h("li", { title: "Goes to " + w.it.owner }, h("span", { class: "no" }, "No. " + w.it.n), rc.read || rc.filed ? h("span", { class: "dstate on" }, rc.filed ? "Filed" : "Read") : null); })));
-  const row = h("div", { class: "row" }, undoLeft(p) > 0 ? h("button", { class: "btn alt", type: "button", id: "undoBtn", onclick: undoSend }, (n ? "Undo send (" : "Undo withdraw (") + undoLeft(p) + ")") : null, h("button", { class: "btn quiet", type: "button", id: "sentClose", onclick: closeSent }, "Close"));
+  const row = h("div", { class: "row" }, undoLeft(p) > 0 ? h("button", { class: "btn alt", type: "button", id: "undoBtn", onclick: () => undoSend(p) }, (n ? "Undo send (" : "Undo withdraw (") + undoLeft(p) + ")") : null, h("button", { class: "btn quiet", type: "button", id: "sentClose", onclick: () => closeSent(p) }, "Close"));
   const old = $("sentIn").querySelector(".sent-head"), key = p.at + "|" + n;
   if (old && old.dataset.k === key) { old.lastElementChild.replaceWith(what); $("sentIn").lastElementChild.replaceWith(row); return; } // the stamp is not rebuilt, so it does not settle again each second
   const head = h("div", { class: "sent-head", "data-k": key }, h("span", { class: "stamp" }, n ? "Sent" : "Withdrawn", h("small", {}, fmt(p.at, false))), what);
   $("sentIn").replaceChildren(head, row);
 }
 // Undo puts back what each write replaced: the earlier answer, or nothing. The owner's picks come back as drafts.
-async function undoSend() {
-  const p = state.sentPanel; if (!p || p.busy || undoLeft(p) <= 0) return;
+async function undoSend(p) {
+  if (!state.sentPanels.includes(p) || p.busy || undoLeft(p) <= 0) return;
   p.busy = true;
   const undone = [], late = [], failed = [];
   // Deletes come first and each one checks the clock, so none runs after the window a session waits out.
@@ -3207,7 +3225,7 @@ async function undoSend() {
   undone.forEach(unsinkSent);
   if (p.solo && undone.some((w) => w.it.id === p.solo.id)) p.solo = null;
   const hold = holdView(undone.map((w) => w.it.id), new Map(undone.filter((w) => w.top != null).map((w) => [w.it.id, w.top])));
-  saveDraft(); saveAdd(); closeSent(); render();
+  saveDraft(); saveAdd(); closeSent(p); render();
   hold();
   const told = undone.filter((w) => !w.withdrawn); // a withdraw told no session, so its undo tells none
   if (told.length) {
@@ -3237,6 +3255,8 @@ function answerLine() {
       else if ((tnote || "").trim()) parts.push(it.n + " note, not done (" + tnote + ")");
     }
   });
+  // Text typed under a waiting question and not yet sent is a line too, in the words noticeText gives an add.
+  pendingAdds().sort((a, b) => a.n - b.n).forEach((it) => parts.push(it.n + " added (" + plain(typedAdd(it)).slice(0, MAX_NOTE) + ")"));
   // A staged park act is a line to the writer: the act, then the line's text in quotes, since the text may hold commas.
   parkItems().filter((it) => !isSaved(it) && draftReady(it)).forEach((it) => parts.push(ACT_NAME[state.draft[it.id].act] + ' "' + plain(it.park.ref) + '"'));
   return parts.join(", ");
