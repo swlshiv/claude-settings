@@ -20600,7 +20600,24 @@ class MergeRoleCheck(CloudSession):
         self.put_role("lane", step="feat")  # the lane tier is the one the writer records, so the earlier record it must leave alone is a lane's
         self.assert_writer_refused("--role", "lane")
         with self.cloud():
-            self.assertEqual(merge.read_merge_role(self.co), "lane")
+            self.assertTrue(hasattr(merge, "lane_role_record"),
+                            "merge/merge.py defines no lane_role_record(): the lane role file has no one reader of its step")
+            self.assertEqual(merge.lane_role_record(), {"role": "lane", "step": "feat"})
+
+    # Ruling own-998-b-lane-branch-proof: the lane role file is read in one place, lane_role_record(), which takes no argument and
+    # returns {"role": "lane", "step": <step>} for this session's lane file, or None. The guard reads the step from it on a confirm.
+    def test_the_lane_role_record_gives_the_step_of_this_sessions_lane_file(self):
+        self.put_role("lane", step="feat")
+        with self.cloud():
+            self.assertTrue(hasattr(merge, "lane_role_record"),
+                            "merge/merge.py defines no lane_role_record(): the lane role file has no one reader of its step")
+            self.assertEqual(merge.lane_role_record(), {"role": "lane", "step": "feat"})
+
+    def test_the_lane_role_record_is_none_with_no_lane_file(self):
+        with self.cloud():
+            self.assertTrue(hasattr(merge, "lane_role_record"),
+                            "merge/merge.py defines no lane_role_record(): the lane role file has no one reader of its step")
+            self.assertIsNone(merge.lane_role_record())
 
     def test_role_refuses_outside_the_cloud_and_writes_nothing(self):
         for remote in (None, "", "false", "1", "TRUE"):
