@@ -172,7 +172,7 @@ Run it from inside the repo, or name the repo's checkout with `-C PATH` (`--repo
 merge <pr>              preview: what it would claim and merge. Presses nothing.
 merge <pr> --confirm [--session NAME]   lock, claim, rebuild the records page, push, merge, move the local main, clean up.
                         A confirm that pushes a claim commit stops there: run it again to merge. NAME shows in the lock to a waiting run.
-merge <pr> --ready      mark a lane's draft ready after its review, and again after any return to draft: on the default branch, a merge of origin/main into a head that lacks its tip (when clean), the records step, and the repo's ready checks, then at most one push (none when the head holds the tip and its page is current) and the mark. Merges no PR, takes no lock.
+merge <pr> --ready      mark a lane's draft ready after its review, and again after any return to draft: on the default branch, the records step and the repo's ready checks (a head that lacks main's tip but merges cleanly is kept, and no merge of main is made), then at most one push (none when its page is current) and the mark. Merges no PR, takes no lock.
 merge --unlock [BRANCH] remove the merge lock on BRANCH (default: the default branch). Never checks the holder. A cloud run reads the lock first and skips one already released.
 merge -C PATH <pr> ...  act in the checkout at PATH, not the one the process stands in. Works with every form above and with --lane-lint. The last -C wins.
 merge <pr> --review-record --head SHA --kind K --guard yes|no [--round N:ROLE:MODEL:VERDICT ...] [--net-value V]
@@ -282,11 +282,12 @@ Exit 1 has two causes. Read the output to tell them apart. A line that starts
 
 ## Troubleshooting
 
-* **The STE lint or guard hooks do nothing.** They need Python 3.9+ as `python3` or `python` on
-  PATH. Hook commands run under `sh` on Windows, so put Python on Git Bash's own PATH there.
-  Python 3 ships with the Command Line Tools on macOS. When it is missing, run
-  `xcode-select --install`. When Python is missing, the hook command exits silently, so a
-  machine without it just runs without the guards.
+* **The guard refuses calls, or the advisory hooks do nothing.** The hooks need Python 3.9+ as
+  `python3` or `python` on PATH. Hook commands run under `sh` on Windows, so put Python on Git
+  Bash's own PATH there. Python 3 ships with the Command Line Tools on macOS. When it is missing,
+  run `xcode-select --install`. With Python or the guard script missing, the guard refuses each
+  guarded call and names the remedy. With Python missing, the advisory hooks (lint, judges, notes)
+  do nothing, and the call judge prints one line and lets the call through.
 * **A symlink did not take on Windows.** Enable Developer Mode. Re-run `install.ps1` once, to
   replace the copies with real symlinks.
 * **An existing `~/.claude/CLAUDE.md` or `settings.json` had content you wanted to keep.** Both

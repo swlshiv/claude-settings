@@ -1,0 +1,1 @@
+- held-model-interrupt-untested: PR #4453, no case pins the `INTERRUPT_NOTE` skip in `hooks/override.py`; with the skip removed, `hooks/test_local_time.py` still passes, and an Esc would end a held model (decision `owner-override`). Seen: 2026-12-06 x1

@@ -313,6 +313,17 @@ def is_waiting_page_url(root, url, any_form=False):
     return bool(wanted) and any(artifact_id(link["url"]) == wanted for link in _page_links(root))
 
 
+def names_a_registered_artifact(root, artifact):
+    """True when `artifact`, an artifact id or a link, is the id of any link in `root`'s registry or of its page.
+    A registry that cannot be read names none."""
+    wanted = artifact_id(artifact) or artifact
+    try:
+        links = [link["url"] for entry in artifacts(root) for link in entry["links"]] + [l["url"] for l in _page_links(root)]
+    except LayoutError:
+        return False
+    return wanted in {artifact_id(url) for url in links}
+
+
 ARTIFACTS = "artifacts"  # the extras key: the registry, a list of {id, role, links, collections, export}
 WAITING_ROLE = "waiting-page"  # the role of the registry entry that is the repo's waiting page
 ARTIFACT_ID = re.compile(r"[A-Za-z0-9_-]{1,32}")  # a slug of 32 characters or fewer, as a record slug is (git-slug-then-claim-number)
@@ -503,7 +514,7 @@ def waiting_page(root, account=None):
 
 def set_waiting_page(root, url, account):
     """Write the waiting page URL into `root`'s extras file, creating the file when missing. A registry entry with the
-    role "waiting-page" gets the link of `account` set: replaced when that account has one, else added after the others.
+    role "waiting-page" gets the link of `account` set: replaced when that account has one, in place, else added first. A read with no account returns the account added last, not the one re-set last.
     True when that changed the file, False when the account's link already names the same artifact. With no such entry, the
     old "waiting-page" key is written once: True when it wrote; False when the key is already set (a null value is unset),
     with the file left byte-identical. LayoutError when `url` is not an artifact link with an id, or `account` is no plain label
@@ -520,7 +531,7 @@ def set_waiting_page(root, url, account):
             links = data[ARTIFACTS][[e["id"] for e in found].index(held["id"])]["links"]
             same = next((link for link in links if link["account"] == account), None)
             if same is None:
-                links.append({"account": account, "url": url})
+                links.insert(0, {"account": account, "url": url})
             elif artifact_id(same["url"]) == artifact_id(url):
                 return False
             else:

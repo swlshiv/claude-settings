@@ -561,7 +561,7 @@ def merge_hang_timeout_case():
     note = ("denied as unknown in %.1fs; the wall-time bound is skipped on Windows, a `.cmd` "
             "fake gh cannot be killed on time here (see this case's docstring)" % elapsed
             if os.name == "nt" else
-            "denied as unknown in %.1fs, inside the %gs bound and the 60s hook budget" % (elapsed, bound))
+            "denied as unknown in %.1fs, inside the %gs bound and the command-hook-timeout row" % (elapsed, bound))
     return True, note
 
 

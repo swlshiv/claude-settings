@@ -4794,10 +4794,10 @@ guardset1() {
 }
 
 guardset3() {
-  name="guardset3: the guard set holds question_form.py, precompact_handoff.py, proc_env.py and reread_check.py, each equal to the flat copy"
+  name="guardset3: the guard set holds question_form.py, swlshiv_precompaction.py, precompact_handoff.py, proc_env.py and reread_check.py, each equal to the flat copy"
   guardset_install guardset3
   missing=""
-  for m in question_form.py precompact_handoff.py proc_env.py reread_check.py; do
+  for m in question_form.py swlshiv_precompaction.py precompact_handoff.py proc_env.py reread_check.py; do
     if [ ! -f "$cfg/hooks/guard.d/$set_id/$m" ]; then
       missing="$missing $m (not in the set)"
     elif ! cmp -s "$cfg/hooks/guard.d/$set_id/$m" "$cfg/hooks/$m"; then
@@ -4957,7 +4957,7 @@ guardset6() {
 }
 
 # guardset7: the closure. guardset4 and guardset5 read the guard files' own imports, so a module that a listed
-# module imports (override.py loads local_time.py in its override lift, precompact_handoff.py loads feedback_guard.py
+# module imports (override.py loads local_time.py in its override lift, swlshiv_precompaction.py loads feedback_guard.py
 # in its inbox note) is walked by neither. The walk runs from the guard files through every reached flat module,
 # at any depth, so a lazy import needs no edit here. A module outside the set loads from the flat copy, which
 # install.sh replaces file by file, so one guard run can judge with a mix of old and new modules.
@@ -4991,7 +4991,7 @@ guardset8() {
 # cap). The pairs are hand-kept: a new sidecar read needs its pair here. A read through `..` is not beside the
 # module and is not listed. A pair counts only when its module is in the manifest, so a module the
 # set does not ship is not asked of.
-GUARDSET_SIDECARS="ci_wait_cap.py:ci_wait_cap.json route_match.py:route_rows.json precompact_handoff.py:precompact_handoff_prompt.md limits.py:limits.json"
+GUARDSET_SIDECARS="ci_wait_cap.py:ci_wait_cap.json route_match.py:route_rows.json swlshiv_precompaction.py:precompact_handoff_prompt.md limits.py:limits.json"
 
 in_manifest() {  # $1 a file name: true when it is a whole entry of the manifest
   [ -r "$GUARD_SET_MANIFEST" ] && manifest_lines "$GUARD_SET_MANIFEST" | grep -Fx -- "$1" >/dev/null
@@ -6415,10 +6415,11 @@ merge_rule_count() { jq "$MERGE_RULE_COUNT_JQ" "$h/.claude-cfg/settings.json" 2>
 # rules, and install adds merge/cloud_allow.json's rules after them. The repo's rules are the ones test_merge.py's RepoMergeRules pins.
 want_repo_merge_count() { git -C "$fx/src" show HEAD:settings.json | jq "$MERGE_RULE_COUNT_JQ"; }
 want_cloud_count() { git -C "$fx/src" show HEAD:merge/cloud_allow.json | jq '.permissions.allow | length'; }
-want_merge_count() { wmc_r=$(want_repo_merge_count); wmc_c=$(want_cloud_count); echo $(( ${wmc_r:-0} + ${wmc_c:-0} )); }
+want_cloud_merge_count() { git -C "$fx/src" show HEAD:merge/cloud_allow.json | jq "$MERGE_RULE_COUNT_JQ"; }
+want_merge_count() { wmc_r=$(want_repo_merge_count); wmc_c=$(want_cloud_merge_count); echo $(( ${wmc_r:-0} + ${wmc_c:-0} )); }
 
-# The count is main's merge rules plus the rules file's, so a tier added to the rules file needs no edit here. The rules file itself
-# must hold rules: an empty file would otherwise pass as 0 = 0.
+# The count is main's merge-prefixed rules plus the rules file's merge-prefixed rules, so a tier added to the rules file needs no
+# edit here. The rules file itself must hold rules: an empty file would otherwise pass as 0 = 0.
 caseM1() {
   name="caseM1: a clean, detached checkout on an old main commit moves to main and gets the merge allow rules"
   if ! command -v jq >/dev/null 2>&1; then skip "$name" "jq not found"; return; fi
@@ -6431,7 +6432,7 @@ caseM1() {
   elif ! [ "$(want_cloud_count)" -gt 0 ]; then
     bad "$name" "main's merge/cloud_allow.json in the fixture has no allow rules, so the count proves nothing"
   elif [ "$(merge_rule_count)" != "$(want_merge_count)" ]; then
-    bad "$name" "settings.json has $(merge_rule_count) merge allow rules, not $(want_merge_count): main's $(want_repo_merge_count) read-only merge rules plus its $(want_cloud_count) from merge/cloud_allow.json"
+    bad "$name" "settings.json has $(merge_rule_count) merge allow rules, not $(want_merge_count): main's $(want_repo_merge_count) read-only merge rules plus its $(want_cloud_merge_count) merge-prefixed rules from merge/cloud_allow.json"
   elif [ "$(git -C "$co" rev-parse --is-shallow-repository)" != false ]; then
     bad "$name" "the fetch made the checkout shallow"
   else
