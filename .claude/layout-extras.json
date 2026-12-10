@@ -24,6 +24,7 @@
   "kinds": {
     "actions": {"path": "actions"},
     "agents": {"path": "agents"},
+    "behaviours": {"path": "docs/behaviours"},
     "bin": {"path": "bin"},
     "concepts": {"path": "docs/concepts"},
     "githooks": {"path": "githooks"},
