@@ -1602,7 +1602,9 @@ test("a task note with no Mark done makes the card ready, live as the owner type
   assert.equal(await page.locator("#send").isDisabled(), true, "Send is open on a blank note");
 });
 
-test("a note-only task sends its note with no done; the notice says note, not done and the receipt says Not marked done", async (t) => {
+// Ruling 6 (Dec 9, 2026 CST): a comment with no pick, no None of these and no Park is a question for triage. Its card leaves its tier
+// for Waiting on triage, so a note-only task draws no receipt, and "Not marked done" is not its words.
+test("a note-only task sends its note with no done, and its card moves to Waiting on triage; the notice says note, not done", async (t) => {
   const page = await open(t); if (!page) return;
   await addNote(page, TASK, "Which cable?");
   assert.equal(await page.locator("#send").isDisabled(), false, "Send is shut on a note-only task");
@@ -1613,23 +1615,19 @@ test("a note-only task sends its note with no done; the notice says note, not do
   assert.ok(!("done" in a), "a note-only answer carries done");
   await page.waitForFunction(() => window.__sent.length === 1);
   assert.match((await sent(page))[0].text, /28 note, not done \(Which cable\?\)/);
-  await card(page, TASK).locator(".receipt").waitFor();
-  assert.match(await card(page, TASK).locator(".receipt").textContent(), /Not marked done/);
+  assert.equal(await groupOf(page, TASK), "tier-wait", `No. ${TASK.n} did not move to Waiting on triage after its note was sent`);
 });
 
-test("a saved note-only answer shows Not marked done with its note, and Change keeps the note", async (t) => {
+// Ruling 6 and ruling 10 (Dec 9, 2026 CST): a saved note-only answer asks triage back with no reply newer than it, so it is a line in Waiting on
+// triage. The line opens to the thread and the reply box only. A line has no receipt and no Change, so this case does not pin Change.
+test("a saved note-only answer sits in Waiting on triage as a line, and opening the line shows its note in the thread", async (t) => {
   const page = await open(t, { answers: NOTE_ONLY }); if (!page) return;
-  const c = card(page, TASK);
-  assert.match(await c.locator(".receipt").textContent(), /Not marked done/);
-  // The note sits in the fold, closed on load (answered-sink notes, pick 2): open it to read the note.
-  await need(c.locator("button.unfold"), "the saved note-only answer has no fold control");
-  await c.locator("button.unfold").click();
-  assert.match(await c.locator(".rnote").textContent(), /^Note: Which cable\?$/);
-  await c.getByRole("button", { name: "Change" }).click();
-  assert.equal(await page.inputValue(`#n-${TASK.id}`), "Which cable?");
-  assert.equal(await c.locator(".ready").textContent(), "Ready to send: note, not done.");
-  await page.fill(`#n-${TASK.id}`, "");
-  assert.equal(await page.locator("#send").textContent(), "Withdraw answer");
+  assert.equal(await groupOf(page, TASK), "tier-wait", `No. ${TASK.n} is not in Waiting on triage, though its saved note asks back`);
+  await need(page.locator(`#wl-${TASK.id}`), `No. ${TASK.n} has no line in Waiting on triage to open`);
+  await page.locator(`#wl-${TASK.id}`).click();
+  await need(page.locator(`#add-${TASK.id}`), `No. ${TASK.n}'s open line has no reply box`);
+  assert.match(await page.locator(`#wlb-${TASK.id}`).textContent(), /Which cable\?/, `No. ${TASK.n}'s open line does not show its note in the thread`);
+  assert.equal(await card(page, TASK).locator(".receipt").count(), 0, `No. ${TASK.n}'s line draws a receipt`);
 });
 
 test("the Copy line names a note-only task as note, not done", async (t) => {
@@ -9383,7 +9381,15 @@ test("a card with none of lastAnswer, reply and lane draws as today, and so does
   const plainD = mk("as-d", 1), plainT = { ...TASK, id: "as-t", n: 2 };
   const emptyD = mk("em-d", 3, { reply: "", lane: "", lastAnswer: null }), emptyT = { ...TASK, id: "em-t", n: 4, reply: "", lane: "", lastAnswer: null };
   const page = await open(t, { items: [plainD, plainT, emptyD, emptyT] }); if (!page) return;
-  const shape = (it) => card(page, it).evaluate((c) => ({ kids: [...c.children].map((e) => e.tagName + "." + e.className), top: c.querySelector(".top").innerText.replace(/No\. \d+/, "").replace(/\s+/g, " ").trim() }));
+  // The turn mark's words show once, on the first card (ruling 9, Dec 9, 2026 CST), so the top row is read with each mark hidden: the mark is
+  // not a field of the card. Each mark's display is put back as it was.
+  const shape = (it) => card(page, it).evaluate((c) => {
+    const marks = [...c.querySelectorAll(".turn")], was = marks.map((e) => e.style.display);
+    marks.forEach((e) => { e.style.display = "none"; });
+    const top = c.querySelector(".top").innerText.replace(/No\. \d+/, "").replace(/\s+/g, " ").trim();
+    marks.forEach((e, i) => { e.style.display = was[i]; });
+    return { kids: [...c.children].map((e) => e.tagName + "." + e.className), top };
+  });
   // The children of a plain open card, plus the always-open note box (step note-always-open) and the Not placed box, which an open item with no rank and rankWhy draws after its title. The Recommended line (step page-recommend-and-waiting-on) is the one added child of a decision, drawn only when the decision has a valid recommendation: `recommended`, or the old `pick`, which this fixture has. A build that adds a wrapper or a row to a card with nothing to show fails here.
   const TODAY = { decision: ["DIV.top", "H3.title", "DIV.status unplaced", "P.ctx", "P.about", "DIV.recline", "DIV.opts", "P.ready", "DIV.alts", "DIV.note", "P.dest"], task: ["DIV.top", "H3.title", "DIV.status unplaced", "P.ctx", "P.about", "OL.steps", "P.ready", "DIV.alts", "DIV.note", "P.dest"] };
   for (const [plain, empty] of [[plainD, emptyD], [plainT, emptyT]]) {
