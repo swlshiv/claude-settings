@@ -63,10 +63,11 @@ def owner_with_app_block(text):
     return rec
 
 
-def queued_owner(text):
-    """An owner prompt typed while the session runs: a queued_command attachment whose prompt is the typed text, with no peer
-    origin (the shape lint/_transcript.py owner_text reads as the owner's)."""
-    return {"type": "attachment", "isSidechain": False, "attachment": {"type": "queued_command", "prompt": text}}
+def queued_owner(prompt):
+    """An owner prompt typed while the session runs: a queued_command attachment whose prompt is the typed text, or a list of
+    content blocks (an app block and the words, or the words and an image), with no peer origin (the shape lint/_transcript.py
+    owner_text reads as the owner's)."""
+    return {"type": "attachment", "isSidechain": False, "attachment": {"type": "queued_command", "prompt": prompt}}
 
 
 def side_frame(body=""):
@@ -160,8 +161,9 @@ class RelayTurnTests(unittest.TestCase):
 
     def test_rl_green_owner_turn_long_reply_passes(self):
         # Catches: the one-line rule reads the owner's own turn as a relay turn and refuses a long reply to the owner. The owner's
-        # prompt typed while a peer note's turn runs is a queued_command attachment: the turn is the owner's from that prompt on.
-        plain = [owner("start the lane"), trg.assistant_text("Started."), owner("status?"), trg.assistant_text(THREE_LINES)]
+        # prompt typed while a peer note's turn runs is a queued_command attachment: the turn is the owner's from that prompt on,
+        # whether its prompt is a string or a list of blocks.
+        plain =[owner("start the lane"), trg.assistant_text("Started."), owner("status?"), trg.assistant_text(THREE_LINES)]
         self.assert_passes(plain, "owner, plain prompt")
         boxed = [owner("start the lane"), trg.assistant_text("Started."), owner_with_app_block("status?"),
                  trg.assistant_text(THREE_LINES)]
@@ -169,6 +171,17 @@ class RelayTurnTests(unittest.TestCase):
         queued = [owner("start the lane"), trg.assistant_text("Started."), trg.peer_msg("status?"),
                   trg.assistant_text(ONE_LINE), queued_owner("status, please?"), trg.assistant_text(THREE_LINES)]
         self.assert_passes(queued, "owner's queued prompt after a peer note")
+        # A queued prompt that holds blocks, as the app sends it: the app block and the words, or the words and an image.
+        # Both are the owner's turn too, so the three-line reply passes.
+        image = {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "iVBORw0KGgo="}}
+        shapes = (("app block and words", [{"type": "text", "text": APP_BLOCK}, {"type": "text", "text": "Sorry, that was too terse."}]),
+                  ("words and an image", [{"type": "text", "text": "Sorry, that was too terse."}, image]))
+        for label, prompt in shapes:
+            with self.subTest(prompt=label):
+                self.assertIsInstance(queued_owner(prompt)["attachment"]["prompt"], list, "scope: the prompt is a list of blocks")
+                records = [owner("start the lane"), trg.assistant_text("Started."), trg.peer_msg("status?"),
+                           trg.assistant_text(ONE_LINE), queued_owner(prompt), trg.assistant_text(THREE_LINES)]
+                self.assert_passes(records, "owner's queued prompt as blocks (%s) after a peer note" % label)
 
     def test_rl_green_app_block_owner_turn_still_counts_as_the_owner(self):
         # Catches: a prompt that opens with an app block is read as no owner message, so its landed turn skips the report check.
