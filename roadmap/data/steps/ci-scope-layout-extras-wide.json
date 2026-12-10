@@ -1,0 +1,12 @@
+{
+  "id": "ci-scope-layout-extras-wide",
+  "title": "CI scope: a link edit in layout-extras and one lint test line switch on the guard-wide jobs; unchecked whether that is needed",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-10T16:18:13-06:00",
+  "why": "Owner 16:17 CST Dec 10: \"id mark that as a gap\". PR 4587 changed two lines (.claude/layout-extras.json and one test line in lint/test_layout.py) and its ready run ran 34 jobs, 51 skipped, in about 40 minutes. .github/scripts/ci-scope.sh says layout-extras sets all four record lints, and its lint/ path rules turn on the code and guard jobs.",
+  "note": "Gap, not yet a debt record on main. Unchecked: whether a page-link edit in .claude/layout-extras.json needs the guard, code and mutation jobs, or only the record lints; whether a one-line test re-point needs the whole guard set. Read from the run's scope job log 15:5x CST Dec 10 (run 48652892875). Next: read ci-scope.sh against that diff, then narrow the rule or record why it stays wide.",
+  "source": "Owner words 16:17 CST Dec 10 in chat (reply to triage's note on PR 4587's CI cost)."
+}

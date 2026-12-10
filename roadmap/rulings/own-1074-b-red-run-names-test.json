@@ -1,0 +1,11 @@
+{
+  "id": "own-1074-b-red-run-names-test",
+  "at": "2026-12-10T16:16:39-06:00",
+  "title": "A change to a lint check must name that check's test in its Red-run line",
+  "ruling": "Owner, 16:16 CST Dec 10, page item 1074, picked option b: extend the existing red-run check so a pull request that changes a lint check names that check's test in its Red-run line.",
+  "quote": "Pick: \"B: Extend the existing red-run check: a pull request that changes a lint check must name that check's test in its Red-run line\"",
+  "source": "Owner, saved on the waiting page 16:16 CST Dec 10 (answers/<item> on the gmail page, read by triage), not relayed.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "check-judged-by-main-copy"
+}

@@ -1,0 +1,11 @@
+{
+  "id": "own-1079-a-cloudflare-worker",
+  "at": "2026-12-10T16:16:39-06:00",
+  "title": "The hosted waiting page runs on a Cloudflare Worker",
+  "ruling": "Owner, 16:16 CST Dec 10, page item 1079, picked option a: a Cloudflare Worker hosts the page. No Face ID or passkey check (own-1079-no-face-id). The build and any deploy are the lane's, each under its own grant.",
+  "quote": "Pick: \"A: A Cloudflare Worker\"",
+  "source": "Owner, saved on the waiting page 16:16 CST Dec 10 (answers/<item> on the gmail page, read by triage), not relayed.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "page-moves-off-artifacts"
+}
