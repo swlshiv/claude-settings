@@ -145,6 +145,12 @@ class RelayTurnTests(unittest.TestCase):
         # Catches: a relay turn that asks the owner a question is refused for its length, when the question is the reason to speak.
         self.assert_passes(relay_turn(trg.peer_msg("status?"), QUESTION_LINES), "peer note, question")
 
+    def test_rl_green_relay_turn_with_a_broken_word_passes(self):
+        # Catches: the broken-word exemption is dropped, so a three-line reply that reports a failure is refused for its length.
+        # The reply names the trouble in its second line and asks nothing, so only that word can save it.
+        reply = "Still working through the cases.\nThe second file failed.\nNothing needs you yet."
+        self.assert_passes(relay_turn(trg.peer_msg("status?"), reply), "peer note, reply holds a broken word")
+
     def test_rl_green_relay_turn_that_lands_passes_with_its_report(self):
         # Catches: a relay turn that commits, pushes or merges is judged by its report, not by its length.
         for command in LANDING_COMMANDS:
