@@ -17,7 +17,9 @@ FAMILY = "brief-ids-in-roster"  # the family of the bare-id check on lane briefs
 ROSTER_RULE = "brief-ids-in-roster"
 ROSTER_SEND = "mcp__claude-code-remote__send_message"
 ROSTER_TITLE = "Lane brief-ids-from-roster: check the ids a brief names"
-ROSTER_GRANT = "Grant: owner 20:41 CST Nov 13, the roster check"
+# The Grant line quotes the owner's words from the sender's own log (section 15172), so the relay rule passes it, and the
+# brief is judged on its ids alone. The roster lines are sent by RELAY_SENDER, so they carry that log's folder.
+ROSTER_GRANT = 'Grant: "%s" (owner, 13:19 CST Nov 10) covers the roster check.' % OWNER_GO
 ROSTER_TASK = "Task: step brief-ids-from-roster "
 GRANT_TASK = ROSTER_GRANT + "\n" + ROSTER_TASK
 
@@ -138,6 +140,8 @@ def _bad_ids(bad):
 
 def roster_send(name, expected, message, cwd=ROSTER_REPO, target=ROSTER_RUNNER, bad=None, **kw):
     """A send_message the guard judges. A deny names its rule, and never the bad id."""
+    kw.setdefault("session", RELAY_SENDER)
+    kw.setdefault("config", RELAY_CFG)
     if expected == "deny":
         add(name, "deny", rule=ROSTER_RULE, tool=ROSTER_SEND, cwd=cwd, session_id=target, message=message,
             lacks=_bad_ids(bad), **kw)
@@ -283,7 +287,7 @@ roster_send("brief-ids-in-roster: an uppercase wrong id is refused", "deny",
 # judged, and the reason is the one text every bare id gets.
 add("brief-ids-in-roster: the refusal says to name the slug or role, and names no backticks, double quotes or CLAUDE.md",
     "deny", rule=ROSTER_RULE, tool=ROSTER_SEND, cwd=ROSTER_REPO, session_id=ROSTER_RUNNER,
-    message=GRANT_TASK + "Runner 10 is " + ROSTER_WRONG + ".",
+    session=RELAY_SENDER, config=RELAY_CFG, message=GRANT_TASK + "Runner 10 is " + ROSTER_WRONG + ".",
     carries=("slug", "role"), lacks=(ROSTER_WRONG, "backticks", "double quotes", "CLAUDE.md"))
 roster_start("brief-ids-in-roster: a lane start with a stray double quote before a wrong id is refused", "deny",
              ROSTER_GRANT + "\n" + ROSTER_TASK + 'The 5" monitor; wake ' + ROSTER_WRONG + ' and tell "them" to go.',
