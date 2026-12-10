@@ -2437,10 +2437,13 @@ case74() {
 
 # ---- Case 75: origin holds no main, but its stable and roadmap are one commit past the clone's copies -> the refresh moves both ----
 # A fetch that names a branch origin lacks fails as a whole, so the refresh names main only when origin holds it. The clone's
-# origin/stable and origin/roadmap start at c0, so the refresh must move both.
+# origin/stable and origin/roadmap start at c0, so the refresh must move both. The clone's origin/main is one commit ahead of
+# local main, as a copy left from an earlier fetch of a main that origin has since deleted. With origin holding no main, the
+# refresh must not fast-forward local main to that copy.
 case75() {
-  name="case75: SessionStart hook with origin holding no main moves origin/stable and origin/roadmap one commit ahead and logs no failed fetch of origin/main"
+  name="case75: SessionStart hook with origin holding no main moves origin/stable and origin/roadmap one commit ahead, logs no failed fetch of origin/main, and leaves local main"
   d="$work/case75"; hook_fixture "$d" trunk ahead
+  git -C "$d/clone" fetch -q origin main
   git -C "$d/origin.git" update-ref -d refs/heads/main
   git -C "$d/pusher" push -q origin "$c1:refs/heads/roadmap"
   git -C "$d/clone" update-ref refs/remotes/origin/stable "$c0"
@@ -2448,18 +2451,22 @@ case75() {
   if git -C "$d/origin.git" rev-parse -q --verify refs/heads/main >/dev/null \
      || [ "$(git -C "$d/origin.git" rev-parse -q --verify refs/heads/stable)" != "$c1" ] \
      || [ "$(git -C "$d/origin.git" rev-parse -q --verify refs/heads/roadmap)" != "$c1" ] \
+     || [ "$(git -C "$d/clone" rev-parse -q --verify refs/remotes/origin/main)" != "$m1" ] \
+     || [ "$(git -C "$d/clone" rev-parse -q --verify refs/heads/main)" != "$c0" ] \
      || [ "$c1" = "$c0" ]; then
-    bad "$name" "FIXTURE origin still holds main, or its stable or roadmap is not one commit past $c0"
+    bad "$name" "FIXTURE origin still holds main, or its stable or roadmap is not one commit past $c0, or the clone's origin/main is not $m1 over local main $c0"
     return
   fi
   run_hook "$d" || { bad "$name" "no SessionStart command reads CLAUDE.md in $HOOK_SETTINGS"; return; }
   log=$(cat "$d/home/.claude-cfg/claude-settings-install.log" 2>/dev/null)
   stable=$(git -C "$d/clone" rev-parse -q --verify refs/remotes/origin/stable)
   roadmap=$(git -C "$d/clone" rev-parse -q --verify refs/remotes/origin/roadmap)
+  local_main=$(git -C "$d/clone" rev-parse -q --verify refs/heads/main)
   if [ "$hrc" -ne 0 ]; then bad "$name" "hook exited $hrc: $hout"
   elif printf '%s\n' "$log" | grep -q -F "fetch of origin/main failed"; then bad "$name" "the refresh named origin/main, which origin does not hold, so its fetch failed: $log"
   elif [ "$stable" != "$c1" ]; then bad "$name" "origin/stable is ${stable:-absent} after the refresh, want origin's stable $c1"
   elif [ "$roadmap" != "$c1" ]; then bad "$name" "origin/roadmap is ${roadmap:-absent} after the refresh, want origin's roadmap $c1"
+  elif [ "$local_main" != "$c0" ]; then bad "$name" "local main is ${local_main:-absent} after the refresh, want it left at $c0: origin holds no main to fast-forward it to"
   else ok "$name"; fi
 }
 
