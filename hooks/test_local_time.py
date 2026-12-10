@@ -315,6 +315,44 @@ CLI_BLOCKED = (
 PAGE_NOTE_REMEDY = "Jot it by hand"  # the remedy's words; the case checks where they sit, not how the line is laid out
 
 
+def case_page_note_saves_an_added_message_once():
+    """--page-note, an answer that gains a later message (Add to your question): the added message reaches the inbox once, the first message is
+    not saved again, and a second read of the same answer saves nothing new. Build plan slice 1 (Dec 9, 2026 CST): an answer holds messages, each
+    {text, at}, and each is keyed by its own time."""
+    import glob
+    root = tempfile.mkdtemp(prefix="page_note_added_", dir=ROOT)
+    cfg = os.path.join(root, "cfg")
+    os.makedirs(cfg)
+    env = dict(os.environ, CLAUDE_CONFIG_DIR=cfg, HOME=cfg, USERPROFILE=cfg)
+    for name in ("MAILBOX_REPO", "MAILBOX_CACHE", REMOTE_ENV):
+        env.pop(name, None)
+    url = "https://claude.ai/artifact/page-note-added-fixture"
+    first = [{"text": "Which shade?", "at": "2026-12-10T10:00:00Z"}]
+    added = first + [{"text": "Blue would also do.", "at": "2026-12-10T11:00:00Z"}]
+
+    def read(messages):
+        """One `get` of answers/colour-pick, the record holding `messages`, through the --page-note hook."""
+        record = {"id": "colour-pick", "data": {"item": "colour-pick", "n": 143, "at": "2026-12-10T10:00:00Z", "choice": "none",
+                                                "note": "Which shade?", "messages": messages}}
+        body = {"hook_event_name": "PostToolUse", "session_id": "page-note-added", "tool_name": "ArtifactData",
+                "tool_input": {"action": "get", "collection": "answers", "url": url}, "tool_response": json.dumps(record)}
+        return subprocess.run([sys.executable, MODULE_PATH, "--page-note"], input=json.dumps(body), capture_output=True, text=True,
+                              env=env, timeout=30)
+
+    try:
+        for messages in (first, added, added):
+            read(messages)
+        inboxes = glob.glob(os.path.join(cfg, "**", "*.inbox.md"), recursive=True)
+        text = open(inboxes[0], encoding="utf-8").read() if inboxes else ""
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    # The scope first: the first message really was saved, so the count below is about the added one.
+    check("page note with messages: the first message reaches the inbox once",
+          text.count("Which shade?") == 1, "inbox=%r" % text[-300:])
+    check("page note with messages: the added message reaches the inbox once, and the first message is not saved again",
+          text.count("Blue would also do.") == 1 and text.count("Which shade?") == 1, "inbox=%r" % text[-300:])
+
+
 def case_page_note_failure_remedy_first():
     """--page-note, a note the inbox cannot save: additionalContext opens with the remedy, and the reason follows it."""
     root = tempfile.mkdtemp(prefix="page_note_", dir=ROOT)
@@ -1839,7 +1877,7 @@ def case_side_frame_after_app_block_is_not_the_owners_turn():
     """an earlier owner turn naming haiku, then a record of an app block and a side-sessions frame: the reader skips the frame
     record and returns the owner's earlier words, so the model name still holds. The control is the earlier turn alone."""
     override, _ = hooks_modules()
-    import guard  # the model-name reader (hooks/guard.py owner_names_model), loaded as test_start_check loads it
+    import guard  # the model-name reader (hooks/guard_lane_start.py owner_names_model), loaded as test_start_check loads it
     earlier = "use haiku for the explorer agents"
     alone = transcript_file([owner_turn(earlier)])
     check("override: control: an earlier owner turn alone is the latest owner text",
@@ -2077,15 +2115,15 @@ def case_override_fail_open():
 
 
 def case_override_capture_failure_keeps_the_grant():
-    # capture() raises when its helper is missing: _session_base imports precompact_handoff. A capture that raises must
+    # capture() raises when its helper is missing: _session_base imports swlshiv_precompaction. A capture that raises must
     # not stop the owner's keyword grant. The precondition check proves the child failed on that import, not elsewhere.
     cfg = ov_cfg()
-    proc = ov_type(cfg, "override 15m", hide=("precompact_handoff",))
+    proc = ov_type(cfg, "override 15m", hide=("swlshiv_precompaction",))
     stderr = proc.stderr if proc else ""
-    check("override: with precompact_handoff missing, the capture fails on that import (precondition)",
-          "precompact_handoff" in stderr, "stderr %r" % stderr.strip()[-160:])
+    check("override: with swlshiv_precompaction missing, the capture fails on that import (precondition)",
+          "swlshiv_precompaction" in stderr, "stderr %r" % stderr.strip()[-160:])
     got = ov_pass(cfg)
-    check("override: with precompact_handoff missing, `override 15m` still grants a 15-minute override",
+    check("override: with swlshiv_precompaction missing, `override 15m` still grants a 15-minute override",
           proc is not None and proc.returncode == 0 and ends_after(got, "timed", timedelta(minutes=15)),
           "rc=%s; got %r; files %r" % (proc and proc.returncode, got, ov_files(cfg)))
 
@@ -3437,7 +3475,8 @@ def case_opus_model_ask_typed_forms_write_the_held_file():
 
 
 # THE EVERY-ROLE FILE FIRST (decision owner-override). The prompt hook can be killed while the scope read runs: its timeout
-# is 30 s in settings.json. With no scope the grant is every role, so the every-role file is written before the read, and
+# is its row, local-time-hook-timeout, in settings.json. With no scope the grant is every role, so the every-role file
+# is written before the read, and
 # a valid answer then narrows it. A kill during the read leaves the every-role file.
 def case_opus_scope_read_sees_every_role_before_it_runs():
     cfg = ov_cfg()
@@ -4439,9 +4478,109 @@ def case_one_rule_opus_builders_hold_is_judged():
           "take() returned %r for a reviewer spawn" % (reviewer,))
 
 
+def stamped(line, when):
+    """A transcript line with the timestamp `when` (an aware datetime): the instant the hold readers compare with a hold's `at`."""
+    rec = json.loads(line)
+    rec["timestamp"] = when.isoformat()
+    return json.dumps(rec)
+
+
+def write_hold(cfg, model, end, role=None, at=OV_NOW, hours=2):
+    """A judged hold for `model`, written to the session's Opus pass file as the judge's yes writes it: `at`, `until` `hours`
+    later, the role, and `end` ("report" for a plain ask; None, no key, for a stated length)."""
+    body = {"kind": "opus", "until": (at + timedelta(hours=hours)).isoformat(), "role": role, "model": model, "at": at.isoformat()}
+    if end:
+        body["end"] = end
+    path = os.path.join(cfg, "state", "override", "opus", OV_SESSION + ".json")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(body, handle)
+    return cfg
+
+
+def hold_readers(cfg, path, at):
+    """What the hold readers say at `at` for the transcript at `path`, as a tuple: model_override read from the parsed records
+    (the turn-end line's reader), model_override read from the path (the guard's held_model), and the Opus take for a builder
+    spawn on opus (the reader the Opus ceiling uses). A reader that holds the hold live answers with the hold, or with a lift."""
+    override, _ = hooks_modules()
+    with open(path, encoding="utf-8") as handle:
+        records = [json.loads(line) for line in handle if line.strip()]
+    with config_dir_env(cfg):
+        by_records = override.model_override(OV_SESSION, records=records, at=at)
+        by_path = override.model_override(OV_SESSION, transcript=path, at=at)
+        taken = override.take(OV_SESSION, None, at, rule=override.OPUS_RULE, spawn_role="builder", cwd=None, transcript=path)
+    return by_records, by_path, taken
+
+
+def case_typed_prompt_after_the_naming_prompt_ends_a_report_hold():
+    """A judged hold that ends at the report (no length) ends when the owner's typed prompt comes after the prompt that named
+    it. The three readers agree: none of them reads the hold as live, so a spawn of that model is refused again."""
+    for model, prompt in (("opus", "Use opus for the builders."), ("haiku", "Run the model audit on haiku.")):
+        cfg, _, _, _ = opus_type(prompt, answer={"ok": True, "model": model}, head=model_head())
+        check("held model ask: setup, `%s` writes a judged %s hold that ends at the report" % (prompt, model),
+              (hold_json(cfg) or {}).get("end") == "report", "pass file %r" % (hold_json(cfg),))
+        path = transcript_file([stamped(owner_turn(prompt), OV_NOW), stamped(owner_turn("Now fix the docs."), OV_NOW + timedelta(minutes=5))])
+        by_records, by_path, taken = hold_readers(cfg, path, OV_NOW + timedelta(minutes=10))
+        check("held model ask: a typed prompt after the naming %s prompt ends the hold for the records reader" % model,
+              by_records is None, "hold still live: %r" % (by_records,))
+        check("held model ask: a typed prompt after the naming %s prompt ends the hold for the path reader" % model,
+              by_path is None, "hold still live: %r" % (by_path,))
+        if model == "opus":
+            check("held model ask: a typed prompt after the naming opus prompt refuses a builder spawn on opus again",
+                  not lifted(taken), "take() lifted the builder spawn: %r" % (taken,))
+
+
+def case_the_naming_prompt_never_ends_its_own_hold_on_either_side_of_at():
+    """The naming prompt's record may be stamped before the hold's `at` or after it. Alone, it leaves the hold live. With a
+    typed prompt after it, the hold ends. The control and the red twin differ only by that later prompt."""
+    for label, naming_at in (("before", OV_NOW - timedelta(minutes=1)), ("after", OV_NOW + timedelta(minutes=1))):
+        cfg, _, _, _ = opus_type("Use opus for the builders.", answer={"ok": True, "model": "opus"}, head=model_head())
+        alone = transcript_file([stamped(owner_turn("Use opus for the builders."), naming_at)])
+        by_records, by_path, taken = hold_readers(cfg, alone, OV_NOW + timedelta(minutes=10))
+        check("held model ask: control, the naming prompt stamped %s the hold's at does not end its hold" % label,
+              by_records is not None and by_path is not None and lifted(taken),
+              "records %r, path %r, take %r" % (by_records, by_path, taken))
+        later = transcript_file([stamped(owner_turn("Use opus for the builders."), naming_at),
+                                 stamped(owner_turn("Now fix the docs."), OV_NOW + timedelta(minutes=5))])
+        by_records, by_path, taken = hold_readers(cfg, later, OV_NOW + timedelta(minutes=10))
+        check("held model ask: a typed prompt after a naming prompt stamped %s the hold's at ends the hold" % label,
+              by_records is None and by_path is None and not lifted(taken),
+              "records %r, path %r, take %r" % (by_records, by_path, taken))
+
+
+def case_notices_after_the_naming_prompt_do_not_end_the_hold():
+    """A task-notification, a side-session frame, a CI monitor frame and a peer message are not the owner's typed words, so none
+    of them ends a report hold. Each is a control: the hold stays live for all three readers."""
+    notices = (("a task-notification", raw_turn("<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n"
+                                                "</task-notification>")),
+               ("a side-session event", raw_turn("<side-sessions-event>\nAnother session finished.\n</side-sessions-event>")),
+               ("a CI monitor event", raw_turn("<ci-monitor-event>\nCI is green.\n</ci-monitor-event>")),
+               ("a peer message", json.dumps({"type": "user", "origin": {"kind": "peer", "from": "coordinator"},
+                                              "message": {"role": "user", "content": "The lane is done."}})))
+    for label, notice in notices:
+        cfg, _, _, _ = opus_type("Use opus for the builders.", answer={"ok": True, "model": "opus"}, head=model_head())
+        path = transcript_file([stamped(owner_turn("Use opus for the builders."), OV_NOW),
+                                stamped(notice, OV_NOW + timedelta(minutes=5))])
+        by_records, by_path, taken = hold_readers(cfg, path, OV_NOW + timedelta(minutes=10))
+        check("held model ask: control, %s after the naming prompt does not end the hold" % label,
+              by_records is not None and by_path is not None and lifted(taken),
+              "records %r, path %r, take %r" % (by_records, by_path, taken))
+
+
+def case_a_stated_length_hold_is_not_ended_by_a_typed_prompt():
+    cfg = write_hold(ov_cfg(), "opus", end=None, role="builder")
+    path = transcript_file([stamped(owner_turn("Use opus for the builders for 2 hours."), OV_NOW),
+                            stamped(owner_turn("Now fix the docs."), OV_NOW + timedelta(minutes=5))])
+    by_records, by_path, taken = hold_readers(cfg, path, OV_NOW + timedelta(minutes=10))
+    check("held model ask: control, a hold with a stated length is not ended by a later typed prompt",
+          by_records is not None and by_path is not None and lifted(taken),
+          "records %r, path %r, take %r" % (by_records, by_path, taken))
+
+
 def case_one_rule_negated_opus_ends_a_judged_hold():
     """A held Opus ends when the owner's latest turn negates Opus with no un-negated Opus word. The control turn both
-    negates Opus and names it, so it keeps the hold: the test is whether a mention is un-negated, not whether one is negated."""
+    negates Opus and names it, so it keeps the hold: the test is whether a mention is un-negated, not whether one is negated.
+    The hold is a stated-length one (end None), so a later typed prompt does not end it and only the negation is in play."""
     override, _ = hooks_modules()
     cases = (("don't use opus for the audit", False),
              ("don't use haiku, use opus", True),
@@ -4450,6 +4589,7 @@ def case_one_rule_negated_opus_ends_a_judged_hold():
         cfg, _, _, _ = opus_type("Use opus for the reviewers.", answer={"ok": True, "model": "opus"}, head=model_head())
         check("one rule: setup, `Use opus for the reviewers.` writes a judged opus hold",
               (hold_json(cfg) or {}).get("model") == "opus", "pass file %r" % (hold_json(cfg),))
+        write_hold(cfg, "opus", end=None, role="reviewer")
         path = transcript_file([owner_turn("Use opus for the reviewers."), owner_turn(prompt)])
         with config_dir_env(cfg):
             live = override.model_override(OV_SESSION, transcript=path, at=OV_NOW + timedelta(minutes=5)) is not None
@@ -4654,11 +4794,13 @@ sys.exit(t.main())
 
 # The prompt hook's plain stdout is capped (the stdout row of hooks/limits.json). A case runs a copy of the hook beside a
 # fixture limits.json with a small cap, and a fake mail module whose open messages are the real mail.render output, so the
-# cut is the hook's and the message lines are real. The fixture folder holds the copy, so the live file is never read.
+# cut is the hook's and the message lines are real. The fixture folder holds the copy and the stdout row; only the four mail rows come from the live file.
 MAIL_CUT_NOW = "2026-12-02T22:17:00-06:00"  # the synthetic clock: the time line reads 22:17 CST
 MAIL_CUT_EPOCH = 1796271420.0  # MAIL_CUT_NOW in Unix seconds: message ages never read the real clock
 MAIL_CUT_CAP = 1000  # small enough that 80 open messages must be cut
 MAIL_CUT_SESSION = "mail-cut-session-0001"
+# hooks/mail.py reads its four git bounds from these rows when it loads, so the fixture limits file carries them beside the cap.
+MAIL_ROW_IDS = ("mail-remote-seconds", "mail-fetch-seconds", "mail-grep-seconds", "mail-log-seconds")
 MAIL_CUT_ROW = {"id": "fixture-stdout-cap", "value": MAIL_CUT_CAP, "unit": "chars", "imposer": "Claude Code hooks",
                 "source": 'https://example.invalid/stdout, "a hook\'s stdout is capped at 1,000 characters"',
                 "date": "2026-12-02", "source_kind": "outside-doc",
@@ -4666,6 +4808,7 @@ MAIL_CUT_ROW = {"id": "fixture-stdout-cap", "value": MAIL_CUT_CAP, "unit": "char
 MAIL_CUT_DRIVER = ("import importlib.util, json, os, runpy, sys, types\n"
                    "folder, hook, real, spec = sys.argv[1], sys.argv[2], sys.argv[3], json.loads(sys.argv[4])\n"
                    "sys.path.insert(0, folder)\n"  # the fixture copies of local_time, hook_text and limits come first
+                   "import limits\n"  # the fixture copy loads first, so mail.py and hook_text read the fixture rows, not the live file
                    "sys.path.append(os.path.dirname(real))\n"  # mail.py imports hooks/_nowindow.py
                    "mail_spec = importlib.util.spec_from_file_location('mail_real', real)\n"
                    "mail_real = importlib.util.module_from_spec(mail_spec)\n"
@@ -4692,7 +4835,9 @@ def mail_cut_run(count):
     if os.path.isfile(os.path.join(HERE, "hook_text.py")):
         shutil.copy(os.path.join(HERE, "hook_text.py"), folder)
     with open(os.path.join(folder, "limits.json"), "w", encoding="utf-8") as handle:
-        json.dump({"rows": [MAIL_CUT_ROW]}, handle)
+        with open(os.path.join(HERE, "limits.json"), encoding="utf-8") as live:
+            mail_rows = [row for row in json.load(live)["rows"] if row["id"] in MAIL_ROW_IDS]
+        json.dump({"rows": [MAIL_CUT_ROW] + mail_rows}, handle)
     cfg = tempfile.mkdtemp(prefix="cfg_", dir=ROOT)
     payload = {"hook_event_name": "UserPromptSubmit", "session_id": MAIL_CUT_SESSION, "cwd": cfg, "prompt": "continue"}
     spec = json.dumps({"messages": mail_messages(count), "now": MAIL_CUT_EPOCH})
@@ -4774,6 +4919,7 @@ def suite_cases():
         case_cli_agent,
         case_cli_agent_old_flag,
         case_page_note_failure_remedy_first,
+        case_page_note_saves_an_added_message_once,
         case_cli_no_tz_database,
         case_cwd_gone_prints_one_remedy_line,
         case_cwd_present_prints_no_remedy_line,
@@ -4937,6 +5083,10 @@ def suite_cases():
         case_one_rule_seed_turn_naming_opus_writes_no_file,
         case_one_rule_fable_ask_takes_roles_from_the_earlier_prompt,
         case_one_rule_judged_opus_hold_ends_at_the_report,
+        case_typed_prompt_after_the_naming_prompt_ends_a_report_hold,
+        case_the_naming_prompt_never_ends_its_own_hold_on_either_side_of_at,
+        case_notices_after_the_naming_prompt_do_not_end_the_hold,
+        case_a_stated_length_hold_is_not_ended_by_a_typed_prompt,
         case_one_rule_opus_explorers_hold_is_explore_only,
         case_one_rule_keyword_file_without_a_model_still_lifts_opus,
         case_override_after_app_block_timed,

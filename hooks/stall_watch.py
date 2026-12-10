@@ -115,10 +115,12 @@ Stop: stall_watch.py --stop
   `CI red` line keeps it open and voids the check-ins before it. A later send_later, create_trigger,
   CronCreate or ScheduleWakeup call covers it, unless its tool_result has is_error true. An open wait with no check-in prints
   {"decision": "block", "reason": ...} naming the PR (the systemMessage of any stale job rides in the same
-  line). Rule git-ci-wait-checks-in. The block names every tool in CI_CHECKIN_TOOLS (CI_REMEDY is built from it).
-  A desktop session (records with "entrypoint": "claude-desktop") whose app has Auto-fix on for the waited PR is not
-  asked for a timer, since it has the CI wake hook's green wake and the app's wake on failures, conflicts and
-  comments: a non-error mcp__ccd_pr__set_monitor whose input turns auto_fix on for that PR, or a non-error
+  line). Rule git-ci-wait-checks-in. The block names every tool in CI_CHECKIN_TOOLS (CI_REMEDY is built from it),
+  except a desktop session's: CI_REMEDY_DESKTOP names Auto-fix first, then create_trigger as the one green check-in.
+  A desktop session (records with "entrypoint": "claude-desktop") whose app has Auto-fix on for the waited PR gets the
+  block too, for the green check-in: Auto-fix wakes on failures, conflicts and comments, and green comes from that
+  check-in (owner, 00:36 CST Dec 8, 2026, option a). Its reason says Auto-fix covers red (CI_REMEDY_DESKTOP_WATCHED).
+  Auto-fix is on by a non-error mcp__ccd_pr__set_monitor whose input turns auto_fix on for that PR, or a non-error
   mcp__ccd_pr__get_status that reports it bound with monitor.auto_fix on, the last such call of the PR winning
   (a get_status that reports nothing bound clears them all). The PR is its repo and its number. bind_pr alone,
   auto_fix off, an errored call and another PR (or the same number in another repo) change nothing; a wait that
@@ -210,9 +212,11 @@ except ImportError:  # without it a wrapped merge reads as the wrapper and close
         return 0 if tokens else None
 try:
     from shared_names import CI_CHECKIN_TOOLS, TASK_NOTIFICATION_TAG  # the one home of the notice tag and the check-in tools
+    from shared_names import DESKTOP_CHECKIN_TOOL, DESKTOP_MISSING_CHECKIN_TOOL  # the one home of the desktop remedy's tool names
 except ImportError:  # without the tag no notice can close a job, so Stop prints nothing; without the tools no check-in can be seen, so no CI wait or long-running agent reads as open and Stop never refuses on its own failure
     CI_CHECKIN_TOOLS = ()
     TASK_NOTIFICATION_TAG = None
+    DESKTOP_CHECKIN_TOOL = DESKTOP_MISSING_CHECKIN_TOOL = ""
 try:
     from shared_names import AGENT_WAITING_TEXT  # the one home of the waiting notice's text
 except ImportError:  # without the text no notice says waiting: an agent's notice closes it, as before
@@ -1164,6 +1168,25 @@ CI_VALUE_FLAGS = frozenset(("-R", "--repo", "--hostname", "-C", "--session", "-b
 CI_REMEDY = ("The CI watcher wakes this session on red or green. As the fallback, set one one-time check-in "
              "(%s) at the run's expected end (rule git-ci-wait-checks-in), then stop. Set the next one after each red CI "
              "verdict, never past 55 minutes." % ", ".join(CI_CHECKIN_TOOLS))
+# The remedy for a desktop session. A CronCreate or ScheduleWakeup timer makes the app refuse start_session, so Auto-fix is named
+# first and asks for no timer; the check-in tool is only the green fallback (decision ci-wait-reads-run-status).
+CI_REMEDY_DESKTOP = ("This session runs in the desktop app. First turn on Auto-fix for this PR: call mcp__ccd_pr__set_monitor "
+                     "with auto_fix true. It arms no timer, so the app still takes start_session, and it wakes this session on "
+                     "a red check, a merge conflict or a review comment. It did not wake on green in a draft run (probe, "
+                     "2026-12-07), so also set one one-time check-in for green with %s at the run's expected end "
+                     "(rule git-ci-wait-checks-in), then stop. The desktop app has no %s. A push that Auto-fix makes is a "
+                     "new head: it needs a fix verifier and counts toward the three-round review cap. Set the next "
+                     "check-in after each red CI verdict, never past 55 minutes."
+                     % (DESKTOP_CHECKIN_TOOL, DESKTOP_MISSING_CHECKIN_TOOL))
+# The same, for a desktop session whose app has Auto-fix on for the waited PR. Auto-fix covers red, so the one thing left
+# to ask is the green check-in (owner, 00:36 CST Dec 8, 2026, option a; decision ci-wait-reads-run-status).
+CI_REMEDY_DESKTOP_WATCHED = ("Auto-fix is on for this PR: it covers red CI, merge conflicts and review comments, with no "
+                             "timer. It did not wake on green in a draft run (probe, 2026-12-07), so set one one-time "
+                             "check-in for green with %s at the run's expected end (rule git-ci-wait-checks-in), then "
+                             "stop. The desktop app has no %s. A push that Auto-fix makes is a new head: it needs a fix "
+                             "verifier and counts toward the three-round review cap. Set the next check-in after each "
+                             "red CI verdict, never past 55 minutes."
+                             % (DESKTOP_CHECKIN_TOOL, DESKTOP_MISSING_CHECKIN_TOOL))
 
 
 def unquoted(command, keep_quoted=False):
@@ -1690,7 +1713,10 @@ def app_watches(watch, number, repo):
 
 
 def scan_ci_wait(transcript):
-    """(open_ci_wait's answer, cancels, live). cancels is the check-ins to delete, as (PR, tool, returned id, fire
+    """(open_ci_wait's answer, cancels, live, desktop, autofix). desktop is true when a record read says the session is the
+    desktop app's (its remedy then names Auto-fix first, CI_REMEDY_DESKTOP). autofix is true when the app has Auto-fix on
+    for the open wait's PR (app_watches): the block then says Auto-fix covers red (CI_REMEDY_DESKTOP_WATCHED).
+    cancels is the check-ins to delete, as (PR, tool, returned id, fire
     time in epoch ms) tuples. live is the wait still open at the end when its PR has a number, as (PR, repo, its
     check-ins in the same tuple form), else None: the caller reads that PR's state, for a PR merged by hand.
     The first is the PR of a CI wait that is open with no check-in, as a string ('' when the call named none), or
@@ -1702,7 +1728,8 @@ def scan_ci_wait(transcript):
     A red verdict keeps it open and voids the check-ins before it. A check-in after the anchor
     covers it, unless its result was an error. A ready call that a PreToolUse hook refused
     never marked anything: it opens no wait and leaves the wait it found. One streamed read, records in file order.
-    A wait whose PR the desktop app has on Auto-fix (app_watches) is no wait with no check-in: the app wakes the session.
+    A wait whose PR the desktop app has on Auto-fix (app_watches) is a wait with no check-in: Auto-fix wakes the
+    session on red, conflicts and comments, not on green.
 
     A merge that took effect in the current turn (since the last user prompt) hands the check-ins its wait held to
     cancels, when their result gave a fire time, minus those a CronDelete cancelled. A close or a return to draft
@@ -1723,6 +1750,7 @@ def scan_ci_wait(transcript):
     id_marks = set()  # the ids of those calls, and of each tracked call, as bytes: a result line holds no CI word, only the id of its call
     prs = OpenedPRs()  # the PRs this session opened, and the branches and heads that tie a status read to one
     tracked = {}  # call id -> [its track events (kind, data, folder), the check-ins set since the call], until its result is read
+    desktop = False  # true once a record says the session is the desktop app's
 
     def hits(w, ev):  # does this merge, close or return to draft close the wait w?
         return ev[0] == "mergeany" or (ev[0] in ("merge", "undo") and (not w[0].isdigit() or w[0] == ev[1]))
@@ -1742,6 +1770,7 @@ def scan_ci_wait(transcript):
                 if starts_turn(rec):
                     pending = []
                 events = ci_events(rec) if ci else []
+                desktop = desktop or rec.get("entrypoint") == "claude-desktop"
             except Exception:  # a bad or half-written line is skipped
                 continue
             for ev in events:
@@ -1832,8 +1861,8 @@ def scan_ci_wait(transcript):
     if wait is not None and wait[0].isdigit():
         live = (wait[0], wait[2], [(wait[0], kinds.get(c), placed[c][0], placed[c][1]) for c in placed
                                    if c in wait[1] and placed[c][0] not in gone])
-    open_pr = wait[0] if wait and not wait[1] and not app_watches(watch, wait[0], wait[2]) else None
-    return open_pr, cancels, live
+    open_pr = wait[0] if wait and not wait[1] else None
+    return open_pr, cancels, live, desktop, bool(wait) and app_watches(watch, wait[0], wait[2])
 
 
 def open_ci_wait(transcript):
@@ -2010,7 +2039,7 @@ def stop():
         SESSION_CWD = call.get("cwd") if isinstance(call.get("cwd"), str) else None
         now = float(os.environ.get("STALL_WATCH_NOW") or time.time())
         if CI_CHECKIN_TOOLS:  # with no tool names no check-in can be seen, so no wait is read
-            pr, cancels, live = scan_ci_wait(call["transcript_path"])
+            pr, cancels, live, desktop, autofix = scan_ci_wait(call["transcript_path"])
             if live:
                 # The one GitHub read of a Stop. A numbered wait the transcript left open may have been merged by hand:
                 # read it only when a check-in not yet fired could need deleting. A wait with no check-in starts no
@@ -2024,7 +2053,7 @@ def stop():
                         pass
             if pr is not None:
                 out["decision"] = "block"
-                out["reason"] = "PR %s has a CI run to wait on (it is marked ready, or its checks read as still running) and no check-in is set (decision ci-wait-reads-run-status). %s" % (pr or "(this branch)", CI_REMEDY)
+                out["reason"] = "PR %s has a CI run to wait on (it is marked ready, or its checks read as still running) and no check-in is set (decision ci-wait-reads-run-status). %s" % (pr or "(this branch)", (CI_REMEDY_DESKTOP_WATCHED if autofix else CI_REMEDY_DESKTOP) if desktop else CI_REMEDY)
             # additionalContext reaches the model; a top-level systemMessage is shown to the owner only
             line = cancel_line(cancels, now)
             if line:

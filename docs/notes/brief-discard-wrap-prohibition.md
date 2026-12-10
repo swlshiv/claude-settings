@@ -1,0 +1,1 @@
+- brief-discard-wrap-prohibition: a prohibition hard-wrapped across lines ("Never run these commands in the shared tree:" then a span on the next line, or a comma list split across lines) is denied, because the text before a span is read per line (hooks/guard_brief.py `_brief_prohibits`). Decision: brief-destructive-git. Seen: 2026-12-08 x1

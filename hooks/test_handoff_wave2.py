@@ -95,11 +95,12 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from test_precompact_handoff import (  # noqa: E402
-    HANDOFF_WITH_PREMISES, RUN_FOLDER, checkpoint_clock, ids_in, put, put_bytes, set_checkpoint_mtime, transcript_line,
-    write_transcript)
+    HANDOFF_WITH_PREMISES, PLAN_LINE, PLAN_PATH, PLAN_POINTER, PLAN_SLUG, PLAN_TITLE, RUN_FOLDER, check_out_plan,
+    checkpoint_clock, commit_record, ids_in, put, put_bytes, put_record_plan, record_name, record_ref,
+    set_checkpoint_mtime, transcript_line, write_transcript)
 
 PRECOMPACT = os.environ.get("PRECOMPACT_HANDOFF_UNDER_TEST") or os.path.join(
-    HERE, "precompact_handoff.py")
+    HERE, "swlshiv_precompaction.py")
 READ_CHECK = os.environ.get("READ_CHECK_UNDER_TEST") or os.path.join(HERE, "reread_check.py")
 GUARD = os.environ.get("GUARD_UNDER_TEST") or os.path.join(HERE, "guard.py")
 PROMPT_NAME = os.path.join("hooks", "precompact_handoff_prompt.md")
@@ -366,16 +367,53 @@ def write_gh_stub():
     return folder
 
 
-def stub_path(folder):
-    """PATH with the stand-in folder first. Every folder that holds a real gh is left off, so a bare `gh` finds the stand-in."""
+# The stand-in `git`: one file per start in GIT_STUB_LOG, then the real git at GIT_STUB_REAL, by its absolute path.
+# stub_path drops every folder that holds a real gh, and on Ubuntu that folder holds git too, so git gets its own folder,
+# kept first. Each case counts its git starts through this stand-in (git_starts), the record's cost line.
+GIT_REAL = shutil.which("git") or "git"
+GIT_STUB_SRC = '''import json, os, subprocess, sys, time
+LOG = os.environ.get("GIT_STUB_LOG")
+if LOG:
+    with open("%s.%d.%d" % (LOG, time.time_ns(), os.getpid()), "w", encoding="utf-8") as f:
+        f.write(json.dumps(sys.argv[1:]))
+sys.exit(subprocess.call([os.environ["GIT_STUB_REAL"]] + sys.argv[1:]))
+'''
+
+
+def write_git_stub():
+    """The git stand-in's folder: a launcher that runs GIT_STUB_SRC, for sh and for Windows (git.cmd)."""
+    folder = os.path.join(RUN_FOLDER, "git-stub")
+    os.makedirs(folder, exist_ok=True)
+    stub_py = os.path.join(folder, "git_stub.py")
+    with open(stub_py, "w", encoding="utf-8") as f:
+        f.write(GIT_STUB_SRC)
+    with open(os.path.join(folder, "git.cmd"), "w", encoding="utf-8", newline="") as f:
+        f.write('@echo off\r\n"%s" "%s" %%*\r\n' % (sys.executable, stub_py))
+    launcher = os.path.join(folder, "git")
+    with open(launcher, "w", encoding="utf-8", newline="\n") as f:
+        f.write('#!/bin/sh\nexec "%s" "%s" "$@"\n' % (sys.executable, stub_py))
+    os.chmod(launcher, 0o755)
+    return folder
+
+
+def stub_path(folder, git_folder):
+    """PATH with the gh stand-in folder, then the git stand-in folder, first. Every other folder that holds a real gh is
+    left off, so a bare `gh` finds the stand-in and a bare `git` finds the counting stand-in."""
     names = ("gh", "gh.exe", "gh.cmd", "gh.bat")
     keep = [p for p in os.environ.get("PATH", "").split(os.pathsep)
             if p and not any(os.path.isfile(os.path.join(p, n)) for n in names)]
-    return os.pathsep.join([folder] + keep)
+    return os.pathsep.join([folder, git_folder] + keep)
 
 
 GH_FOLDER = write_gh_stub()
-GH_PATH = stub_path(GH_FOLDER)
+GIT_FOLDER = write_git_stub()
+GH_PATH = stub_path(GH_FOLDER, GIT_FOLDER)
+
+
+def git_starts(c):
+    """How many git processes the stand-in started in this case: one file per start, in the case's root."""
+    folder, base = os.path.split(c.git_log)
+    return sum(1 for name in os.listdir(folder) if name.startswith(base + "."))
 
 
 def gh_calls(c):
@@ -423,6 +461,8 @@ class Case(object):
         self.proj = self.dir("proj")
         self.gh_log = os.path.join(self.root, "gh.log")
         self.gh_fixture = os.path.join(self.root, "gh.json")
+        self.git_log = os.path.join(self.root, "git-starts")
+        self.git_real = GIT_REAL   # a case that makes git fail sets this to a path that is not a program
 
     def dir(self, name):
         path = os.path.join(self.root, name)
@@ -432,6 +472,8 @@ class Case(object):
     def env(self):
         env = {k: v for k, v in os.environ.items() if k.upper() not in GH_ENV_DROP}   # every spelling of PATH goes
         env["PATH"] = GH_PATH
+        env["GIT_STUB_REAL"] = self.git_real
+        env["GIT_STUB_LOG"] = self.git_log
         env["GH_REPO"] = GH_LOCAL_REPO
         env["GH_STUB_LOCAL"] = GH_LOCAL_REPO
         env["GH_STUB_LOG"] = self.gh_log
@@ -1008,12 +1050,12 @@ def case_read_by_8dot3_spelling_clears_flag():
 
 
 def sibling_dir(c, tag, sibling):
-    """A scratch dir with a copy of reread_check.py, and a precompact_handoff.py beside it holding
+    """A scratch dir with a copy of reread_check.py, and a swlshiv_precompaction.py beside it holding
     `sibling` (text). `sibling` None leaves the sibling out. The one home of these copies."""
     d = c.dir("sib_" + tag)
     shutil.copy(READ_CHECK, os.path.join(d, "reread_check.py"))
     if sibling is not None:
-        put(os.path.join(d, "precompact_handoff.py"), sibling)
+        put(os.path.join(d, "swlshiv_precompaction.py"), sibling)
     return d
 
 
@@ -1870,7 +1912,7 @@ def case_reader_follows_the_home_constant():
         d = c.dir("home_probe")
         put(os.path.join(d, "shared_names.py"), home.replace(line, 'EXPLORE_AUDIT_MARKER = "Probe:"'))
         shutil.copy(READ_CHECK, os.path.join(d, "reread_check.py"))
-        shutil.copy(PRECOMPACT, os.path.join(d, "precompact_handoff.py"))
+        shutil.copy(PRECOMPACT, os.path.join(d, "swlshiv_precompaction.py"))
         code = ("import json, sys; import reread_check as r; "
                 "print(json.dumps(r.audit_spawn(json.loads(sys.argv[1]), ('Agent', 'Task'))))")
 
@@ -1899,11 +1941,11 @@ def case_stale_sibling_without_audit_flag_path_exits_zero():
     try:
         stale = cut_function(real_sibling(), "audit_flag_path")
         if not step("the real sibling defines audit_flag_path, so there is a name to remove",
-                    "" if stale is not None else "hooks/precompact_handoff.py defines no audit_flag_path"):
+                    "" if stale is not None else "hooks/swlshiv_precompaction.py defines no audit_flag_path"):
             return
         d = sibling_dir(c, "stale", stale)
         probe_import = subprocess.run(
-            [sys.executable, "-c", "import precompact_handoff as p; "
+            [sys.executable, "-c", "import swlshiv_precompaction as p; "
              "print(hasattr(p, 'reread_flag_path'), hasattr(p, 'audit_flag_path'))"],
             cwd=d, capture_output=True, text=True, env=c.env(), timeout=120)
         if not step("the stale sibling imports, keeps reread_flag_path and lacks audit_flag_path",
@@ -2059,7 +2101,7 @@ def case_stop_remedy_spawn_clears_unpatched_home():
 
 # The audit helper's command is the one the compaction-audit refusal prints (AUDIT_REMEDY in hooks/reread_check.py,
 # carried by COMPACTION_AUDIT_REASON in hooks/guard.py). The cases read it from the refusal text, never copy it here.
-HELPER_NAME = "precompact_handoff.py"
+HELPER_NAME = "swlshiv_precompaction.py"
 
 
 def remedy_commands(text):
@@ -2135,11 +2177,11 @@ def case_f1_other_commands_stay_refused_while_owed():
 
 
 def hook_dir(c, name):
-    """The hooks/ folder of a scratch install root: copies of reread_check.py, precompact_handoff.py and shared_names.py,
+    """The hooks/ folder of a scratch install root: copies of reread_check.py, swlshiv_precompaction.py and shared_names.py,
     with lint/_transcript.py beside hooks/. The root holds hooks/ and lint/ as the repo does, so shared_names.install_root
     finds lint/ and reread_check imports BLOB_TYPE from it. The one home of the copies a child process imports from."""
     d = c.dir(os.path.join(name, "hooks"))
-    for src, dst in ((READ_CHECK, "reread_check.py"), (PRECOMPACT, "precompact_handoff.py"),
+    for src, dst in ((READ_CHECK, "reread_check.py"), (PRECOMPACT, "swlshiv_precompaction.py"),
                      (os.path.join(HERE, "shared_names.py"), "shared_names.py")):
         shutil.copy(src, os.path.join(d, dst))
     lint = c.dir(os.path.join(name, "lint"))
@@ -3503,7 +3545,7 @@ def rewrite_flow(c, sid, tokens, mode="sync", probe_log=None, reply=None, baseli
         text = rewrite_text if rewrite_text is not None else full_handoff(work=tok_lines(tokens))
         write = guard_proc(c, sid, "Write", {"file_path": c.handoff(sid), "content": text})
         put(c.handoff(sid), text)
-        c.read(sid, c.handoff(sid))   # the whole read a guarded rewrite owes (rewrite_read_owed), before Stop
+        c.read(sid, c.handoff(sid))   # a read before Stop, owed by no rewrite (ruling of 16:34 CST Dec 6, 2026); it keeps each Stop case on the judgment it tests
     else:
         put(c.handoff(sid), handoff_with(tokens))
     if before_stop is not None:
@@ -3928,7 +3970,7 @@ def case_f3_closed_feedback_done_may_be_dropped():
 
 
 def parse_audit_run(c, text):
-    """parse_audit of `text`, run as the hook loads it: scratch copies of reread_check.py, precompact_handoff.py and
+    """parse_audit of `text`, run as the hook loads it: scratch copies of reread_check.py, swlshiv_precompaction.py and
     shared_names.py in one dir. Returns (parsed, why): why names the one cause when the run itself fails."""
     d = hook_dir(c, "parse_audit")
     code = "import json, sys; import reread_check as r; print(json.dumps(r.parse_audit(sys.stdin.read())))"
@@ -4111,15 +4153,15 @@ def case_audit_reply_skips_request_blob():
 
 # --------------------------------------------------------------------------- part 11
 # The checkpoint flag (decision precompact-handoff, rule 3). The Stop-hook checkpoint block leaves <sid>.checkpoint for
-# the handoff write it asks for. That one write owes no read, and it consumes the flag. Every other handoff write owes
-# its read. PostCompact drops the flag. The SessionEnd clear and the sweep are in part 1, and the nudge's own drop and
-# write are in hooks/test_precompact_handoff.py. Without the flag, a main-session write in the rewrite window owes its one
-# whole read: tests/guard/s43741-compaction-audit-hold.py, _ah_rewrite_after_report_sets_read_flag and its twin
+# the handoff write it asks for. That one write owes no read, and it consumes the flag. An agent's other handoff writes
+# owe their read. PostCompact drops the flag. The SessionEnd clear and the sweep are in part 1, and the nudge's own drop
+# and write are in hooks/test_precompact_handoff.py. The main session's own rewrite owes no read (ruling of 16:34 CST
+# Dec 6, 2026): tests/guard/s43741-compaction-audit-hold.py, _ah_rewrite_after_report_sets_no_read_flag and its twin
 # _ah_second_rewrite_same_window_sets_no_flag, which run under hooks/test_guard.py.
 
 
 def case_agent_checkpoint_write_in_rewrite_window_owes_nothing():
-    """Inside the post-compaction window (the rewrite flag on disk, unmarked), with the checkpoint flag on disk, an agent's
+    """Inside the post-compaction window (the rewrite flag on disk), with the checkpoint flag on disk, an agent's
     Write of the handoff owes no read: no reread flag, the checkpoint flag consumed, the rewrite flag left as it was, and
     the session's next Bash call allowed. Red on the old code, which sets the reread flag on every agent write in the
     window."""
@@ -4146,10 +4188,10 @@ def case_agent_checkpoint_write_in_rewrite_window_owes_nothing():
 
 
 def case_main_checkpoint_write_in_rewrite_window_owes_nothing():
-    """Inside the post-compaction window (the rewrite flag on disk, unmarked), the main session's Write of the handoff
-    that the checkpoint asked for owes no read: no reread flag, the checkpoint flag consumed, and the rewrite flag not
-    marked as read. Red on the old code, whose rewrite_read_owed sets the read flag on the session's first write in the
-    window."""
+    """Inside the post-compaction window (the rewrite flag on disk), the main session's Write of the handoff that the
+    checkpoint asked for owes no read: no reread flag, the checkpoint flag consumed, and the rewrite flag left as it was.
+    Green on the old code and the new: take_checkpoint consumes the checkpoint flag before the rewrite owes anything,
+    so this write owes no read on either (ruling of 16:34 CST Dec 6, 2026, drops the rewrite's own read)."""
     c = Case("main-checkpoint-window")
     try:
         seed_window_flag(rewrite_flag(c, SID))
@@ -4163,7 +4205,7 @@ def case_main_checkpoint_write_in_rewrite_window_owes_nothing():
               not flag_set(c, SID), "the main session's checkpoint write set the reread flag")
         check("the main session's checkpoint write in the rewrite window consumes the checkpoint flag",
               not os.path.isfile(checkpoint_flag(c, SID)), "the checkpoint flag is still on disk")
-        check("the main session's checkpoint write leaves the rewrite flag unmarked, so no read is owed",
+        check("the main session's checkpoint write leaves the rewrite flag as it was",
               flag_text(rewrite_flag(c, SID)) == "1", "the rewrite flag reads %r" % flag_text(rewrite_flag(c, SID)))
         step("the main session's Bash call is allowed after its checkpoint write in the rewrite window",
              allowed_why(guard_call(c, SID, "Bash", BASH)))
@@ -4682,11 +4724,13 @@ def case_step_missing_id_is_refused():
 
 
 def case_precompact_state_holds_step_and_lane_ids():
-    """Fails on the old code. PreCompact keeps the handoff's step: and lane: ids in state.json, as it keeps #N and fb- ids."""
+    """Fails on the old code. PreCompact keeps the handoff's step:, lane: and plan: ids in state.json, as it keeps #N and fb-
+    ids. The plan is on disk, so the id is one a rewrite may not drop (the plan cases below)."""
     c = Case("state-step-lane")
     try:
+        put_record_plan(c.proj)
         put(c.handoff(SID), full_handoff(work=["- `step:foo-bar` open step with its own words here",
-                                               "- `lane:lane-one` lane with its own words here"]))
+                                               "- `lane:lane-one` lane with its own words here", PLAN_LINE]))
         write_transcript_at(c, [rec("user", [{"type": "text", "text": "hello"}])])
         pre = pre_compact_at(c, SID)
         if not step("PreCompact exits 0", exit_why(pre)):
@@ -4695,7 +4739,7 @@ def case_precompact_state_holds_step_and_lane_ids():
         if not step("state.json records a good digest run (ok true)",
                     "" if (json_or_none(raw) or {}).get("ok") is True else "state.json: %r" % tail(raw, 120)):
             return
-        for token in ("step:foo-bar", "lane:lane-one"):
+        for token in ("step:foo-bar", "lane:lane-one", PLAN_POINTER):
             step("state.json holds the baseline id %s" % token, "" if token in raw else "state.json lacks %s" % token)
     finally:
         c.cleanup()
@@ -4994,6 +5038,345 @@ def run_case(case):
     case()
 
 
+# --------------------------------------------------------------------------- plan pointers
+# The guard refuses an Agent or Task spawn by the main session whose brief names a plan the handoff points at, while the
+# session has not read that plan since the last compaction, or has read a version of it that has changed since. A Read of
+# the plan stamps it as read, and so does a bare `git show <ref>:<path>` or `git -C <dir> show <ref>:<path>` (no pipe, no
+# redirect). The reorient print is not a read: it shows the description and title only. A plan that is not on the record
+# branch owes no read. A spawn whose payload carries
+# agent_id passes. The seams: guard.py through guard_call, one PreToolUse payload per call, for the spawn and the Bash read;
+# precompact_handoff.py --reorient for the print. The Bash read's seam is this file's assumption, not the brief's.
+PLAN_SPAWN = {"description": "restart", "prompt": "Restart the reread slice. Read %s first." % PLAN_PATH}
+# A Task spawn gets the Prior work line by hand: guard_proc adds it to Agent calls only, and without it the
+# spawn-searches-existing-builds rule refuses the Task before any plan rule can speak.
+PLAN_TASK = dict(PLAN_SPAWN, prompt=PLAN_SPAWN["prompt"] + "\n" + PRIOR_WORK_DEFAULT)
+def git_show(root, pipe=""):
+    """The bare read of the plan on the record ref, as a session runs it: git show <ref>:<path>, plus any pipe."""
+    return "git show origin/%s:%s%s" % (record_name(root), PLAN_PATH, pipe)
+
+
+def plan_refused(got):
+    """'' when the guard refused the spawn and the reason names the plan's slug."""
+    if got[0] != "deny":
+        return "%s: %s, want a refusal that names %s" % (got[0], got[1][:80], PLAN_SLUG)
+    return "" if PLAN_SLUG in got[1] else "the refusal does not name %s: %s" % (PLAN_SLUG, got[1][:80])
+
+
+def plan_path(c):
+    """The checked-out copy of the plan under the session's project folder."""
+    return os.path.join(c.proj, PLAN_PATH)
+
+
+def reorient_at(c, sid):
+    """SessionStart after a compaction: the reorient print."""
+    return c.run(PRECOMPACT, "--reorient", {"session_id": sid, "hook_event_name": "SessionStart",
+                                            "source": "compact", "cwd": c.proj})
+
+
+def start_plan_case(c, label, precompact=False):
+    """The shared opening: an optional PreCompact, a handoff that names the plan, PostCompact, the handoff's Read, and the
+    audit's settle (an Audit: spawn, then a call with no transcript that opens the hold). The plan is the caller's to put.
+    True when every step held."""
+    if precompact:
+        write_transcript_at(c, [rec("user", [{"type": "text", "text": "hello"}])])
+        if not step("%s: PreCompact exits 0" % label, exit_why(pre_compact_at(c, SID))):
+            return False
+    put(c.handoff(SID), full_handoff(work=[PLAN_LINE]))
+    post = c.post_compact(SID)
+    if not step("%s: --post-compact exits 0" % label, exit_why(post)):
+        return False
+    rd = c.read(SID, c.handoff(SID))
+    if not step("%s: the Read of the handoff exits 0" % label, exit_why(rd)):
+        return False
+    if not step("%s: the Audit: spawn is allowed" % label, allowed_why(guard_call(c, SID, "Agent", AUDIT_SPAWN))):
+        return False
+    return step("%s: the next call, with no transcript to read, opens the audit hold" % label,
+                allowed_why(guard_call(c, SID, "Bash", BASH)))
+
+
+def case_plan_unread_refuses_an_agent_or_task_spawn():
+    """After a compaction, a plan the handoff points at is owed a read: the main session's Agent or Task spawn that names
+    it is refused, and the reason names the plan. A spawn that names no plan is allowed (the scope, checked first)."""
+    c = Case("plan-unread")
+    try:
+        put_record_plan(c.proj)
+        if not start_plan_case(c, "plan unread"):
+            return
+        step("a spawn that names no plan is allowed", allowed_why(guard_call(c, SID, "Agent", PLAIN_SPAWN)))
+        step("an Agent spawn that names the unread plan is refused, and the reason names the plan",
+             plan_refused(guard_call(c, SID, "Agent", PLAN_SPAWN)))
+        step("a Task spawn that names the unread plan is refused, and the reason names the plan",
+             plan_refused(guard_call(c, SID, "Task", PLAN_TASK)))
+    finally:
+        c.cleanup()
+
+
+def case_plan_read_with_the_read_tool_clears_the_debt():
+    """A Read of the plan stamps it as read: the spawn that names it is refused before the Read and allowed after it."""
+    c = Case("plan-read")
+    try:
+        put_record_plan(c.proj)
+        if not start_plan_case(c, "plan read"):
+            return
+        step("before the plan is read, the spawn that names it is refused",
+             plan_refused(guard_call(c, SID, "Agent", PLAN_SPAWN)))
+        check_out_plan(c.proj)
+        rp = c.read(SID, plan_path(c))
+        step("the Read of the plan exits 0 and denies nothing",
+             "" if read_allowed(rp) else "rc=%r out=%r" % (rp.returncode, tail(rp.stdout)))
+        step("after the Read, the spawn that names the plan is allowed", allowed_why(guard_call(c, SID, "Agent", PLAN_SPAWN)))
+    finally:
+        c.cleanup()
+
+
+def case_plan_changed_after_its_read_is_refused_again():
+    """The stamp is the plan's text: a plan changed after its Read is owed a read again, so the spawn that names it is refused."""
+    c = Case("plan-changed")
+    try:
+        put_record_plan(c.proj)
+        if not start_plan_case(c, "plan changed"):
+            return
+        check_out_plan(c.proj)
+        rp = c.read(SID, plan_path(c))
+        if not step("the Read of the plan exits 0 and denies nothing",
+                    "" if read_allowed(rp) else "rc=%r out=%r" % (rp.returncode, tail(rp.stdout))):
+            return
+        step("after the Read, the spawn that names the plan is allowed", allowed_why(guard_call(c, SID, "Agent", PLAN_SPAWN)))
+        commit_record(c.proj, {PLAN_PATH: "# %s\n\nA changed body the reader has not seen.\n" % PLAN_TITLE}, record_ref(c.proj))
+        step("after the plan changed, the spawn that names it is refused", plan_refused(guard_call(c, SID, "Agent", PLAN_SPAWN)))
+    finally:
+        c.cleanup()
+
+
+def case_plan_spawn_from_an_agent_passes_and_clears_nothing():
+    """A spawn whose payload carries agent_id passes while the main session owes the read; it clears nothing, so the main
+    session's spawn that names the plan is still refused after it."""
+    c = Case("plan-agent")
+    try:
+        put_record_plan(c.proj)
+        if not start_plan_case(c, "plan agent"):
+            return
+        step("a spawn whose payload carries agent_id and names the unread plan is allowed",
+             allowed_why(guard_call(c, SID, "Agent", PLAN_SPAWN, agent_id=AGENT_ID)))
+        step("then the main session's spawn that names the plan is still refused",
+             plan_refused(guard_call(c, SID, "Agent", PLAN_SPAWN)))
+    finally:
+        c.cleanup()
+
+
+def case_plan_removed_after_the_compaction_clears_the_debt():
+    """A plan the handoff names that is no longer on disk owes no read: once it is gone its spawn is allowed (no lock-up)."""
+    c = Case("plan-removed")
+    try:
+        put_record_plan(c.proj)
+        if not start_plan_case(c, "plan removed"):
+            return
+        step("while the plan is on disk, the spawn that names it is refused",
+             plan_refused(guard_call(c, SID, "Agent", PLAN_SPAWN)))
+        commit_record(c.proj, {PLAN_PATH: None}, record_ref(c.proj))
+        step("once the plan is gone, the spawn that names it is allowed", allowed_why(guard_call(c, SID, "Agent", PLAN_SPAWN)))
+    finally:
+        c.cleanup()
+
+
+def case_plan_read_before_a_compaction_does_not_count_after_it():
+    """A plan read after one compaction is cleared by the next PreCompact, so after the second compaction the spawn that
+    names the plan is refused again, though the plan's text has not changed. A GREEN control: before the second compaction
+    the same spawn is allowed."""
+    c = Case("plan-read-before")
+    try:
+        put_record_plan(c.proj)
+        if not start_plan_case(c, "first compaction"):
+            return
+        check_out_plan(c.proj)
+        rp = c.read(SID, plan_path(c))
+        if not step("the Read of the plan after the first compaction exits 0 and denies nothing",
+                    "" if read_allowed(rp) else "rc=%r out=%r" % (rp.returncode, tail(rp.stdout))):
+            return
+        step("before the second compaction, the spawn that names the plan is allowed",
+             allowed_why(guard_call(c, SID, "Agent", PLAN_SPAWN)))
+        if not start_plan_case(c, "second compaction", precompact=True):
+            return
+        step("after the second compaction, the spawn that names the plan is refused again",
+             plan_refused(guard_call(c, SID, "Agent", PLAN_SPAWN)))
+    finally:
+        c.cleanup()
+
+
+def case_plan_reorient_print_is_not_a_read():
+    """The reorient print shows the plan's description and title only, so it is not a read: after the print the spawn that
+    names the plan is still refused. A real read, the bare git show of the plan, clears it."""
+    c = Case("plan-print-no-read")
+    try:
+        put_record_plan(c.proj)
+        if not start_plan_case(c, "reorient print", precompact=True):
+            return
+        step("before the reorient print, the spawn that names the plan is refused",
+             plan_refused(guard_call(c, SID, "Agent", PLAN_SPAWN)))
+        ro = reorient_at(c, SID)
+        if not step("--reorient exits 0", exit_why(ro)):
+            return
+        step("after the reorient print, the spawn that names the plan is still refused",
+             plan_refused(guard_call(c, SID, "Agent", PLAN_SPAWN)))
+        step("a real read, the bare git show of the plan, is allowed",
+             allowed_why(guard_call(c, SID, "Bash", {"command": git_show(c.proj)})))
+        step("after the real read, the spawn that names the plan is allowed",
+             allowed_why(guard_call(c, SID, "Agent", PLAN_SPAWN)))
+    finally:
+        c.cleanup()
+
+
+def case_plan_bare_git_show_counts_as_a_read():
+    """A bare `git show <ref>:<path>` is a read of the plan at that ref: the spawn that names the plan is allowed after it."""
+    c = Case("plan-gitshow")
+    try:
+        put_record_plan(c.proj)
+        if not start_plan_case(c, "git show"):
+            return
+        step("before any read, the spawn that names the plan is refused", plan_refused(guard_call(c, SID, "Agent", PLAN_SPAWN)))
+        step("the bare git show of the plan is allowed", allowed_why(guard_call(c, SID, "Bash", {"command": git_show(c.proj)})))
+        step("after the bare git show, the spawn that names the plan is allowed",
+             allowed_why(guard_call(c, SID, "Agent", PLAN_SPAWN)))
+    finally:
+        c.cleanup()
+
+
+def case_plan_git_dash_c_show_counts_as_a_read():
+    """`git -C <dir> show <ref>:<path>` is a bare read of the plan too: the spawn that names the plan is allowed after it."""
+    c = Case("plan-git-c")
+    try:
+        put_record_plan(c.proj)
+        if not start_plan_case(c, "git -C show"):
+            return
+        step("before any read, the spawn that names the plan is refused", plan_refused(guard_call(c, SID, "Agent", PLAN_SPAWN)))
+        command = "git -C %s show origin/%s:%s" % (c.proj, record_name(c.proj), PLAN_PATH)
+        step("the git -C show of the plan is allowed", allowed_why(guard_call(c, SID, "Bash", {"command": command})))
+        step("after the git -C show, the spawn that names the plan is allowed",
+             allowed_why(guard_call(c, SID, "Agent", PLAN_SPAWN)))
+    finally:
+        c.cleanup()
+
+
+def case_plan_piped_git_show_counts_as_no_read():
+    """A git show with a pipe is not a read: the spawn that names the plan stays refused after it."""
+    c = Case("plan-piped")
+    try:
+        put_record_plan(c.proj)
+        if not start_plan_case(c, "piped git show"):
+            return
+        step("before any read, the spawn that names the plan is refused", plan_refused(guard_call(c, SID, "Agent", PLAN_SPAWN)))
+        step("the piped git show is allowed (the guard lets the call run)",
+             allowed_why(guard_call(c, SID, "Bash", {"command": git_show(c.proj, " | head -n 3")})))
+        step("after the piped git show, the spawn that names the plan is still refused",
+             plan_refused(guard_call(c, SID, "Agent", PLAN_SPAWN)))
+    finally:
+        c.cleanup()
+
+
+def case_plan_pointer_dropped_by_a_rewrite_is_refused_while_the_plan_exists():
+    """A rewrite that drops a plan pointer whose plan is still on disk is refused at Stop, and the block names the plan."""
+    c = Case("plan-drop")
+    try:
+        put_record_plan(c.proj)
+        f = rewrite_flow(c, SID, (), reply=NO_LIST, full=True, baseline_text=full_handoff(work=[PLAN_LINE]),
+                         rewrite_text=full_handoff(work=[job_line(JOB_NEW)]))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that drops the plan pointer is refused at Stop, and the block names the plan",
+             rewrite_block_why(f["stop"], PLAN_POINTER))
+    finally:
+        c.cleanup()
+
+
+def case_plan_pointer_dropped_once_the_plan_is_gone_passes():
+    """GREEN control: the same drop passes Stop once the plan has gone from disk before Stop."""
+    c = Case("plan-drop-gone")
+    try:
+        put_record_plan(c.proj)
+        f = rewrite_flow(c, SID, (), reply=NO_LIST, full=True, baseline_text=full_handoff(work=[PLAN_LINE]),
+                         rewrite_text=full_handoff(work=[job_line(JOB_NEW)]),
+                         before_stop=lambda cc: commit_record(cc.proj, {PLAN_PATH: None}, record_ref(cc.proj)))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("with the plan gone at Stop, the rewrite that drops its pointer passes Stop",
+             "" if passes(f["stop"]) else "Stop blocked: %r" % tail(f["stop"].stdout))
+    finally:
+        c.cleanup()
+
+
+def case_plan_pointer_is_kept_when_the_git_read_fails():
+    """A failed git read proves nothing gone: a rewrite that drops a plan pointer is still refused at Stop when git cannot
+    read the record branch. The case makes git fail: the stand-in's real git is a path that is not a program."""
+    c = Case("plan-drop-git-fails")
+    try:
+        put_record_plan(c.proj)
+        c.git_real = os.path.join(c.root, "no-such-git")
+        f = rewrite_flow(c, SID, (), reply=NO_LIST, full=True, baseline_text=full_handoff(work=[PLAN_LINE]),
+                         rewrite_text=full_handoff(work=[job_line(JOB_NEW)]))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("with git unable to read the record branch, a rewrite that drops the plan pointer is refused at Stop",
+             rewrite_block_why(f["stop"], PLAN_POINTER))
+    finally:
+        c.cleanup()
+
+
+def case_plan_pointer_line_needs_words_beside_it():
+    """A plan pointer with no words beside it is refused by handoff-item-desc at the rewrite's Write. The same line with its
+    description is allowed (GREEN control, second)."""
+    for label, line, allowed in (("bare", "- `%s`" % PLAN_POINTER, False), ("described", PLAN_LINE, True)):
+        c = Case("plan-desc-" + label)
+        try:
+            put_record_plan(c.proj)
+            f = rewrite_flow(c, SID, (), reply=NO_LIST, full=True, baseline_text=full_handoff(work=[PLAN_LINE]),
+                             rewrite_text=full_handoff(work=[line, job_line(JOB_NEW)]))
+            if not step("%s: the compaction and the Read exit 0" % label, exit_why(f["post"]) or exit_why(f["read"])):
+                continue
+            verdict = guard_verdict(f["write"])[:2]
+            if allowed:
+                step("%s: the Write that leaves the line is allowed" % label, allowed_why(verdict))
+            else:
+                step("%s: the Write that leaves the bare plan line is refused by handoff-item-desc" % label,
+                     refused_by(verdict, "handoff-item-desc"))
+        finally:
+            c.cleanup()
+
+
+def case_plan_spawn_starts_git_at_most_once():
+    """The record's cost line: a spawn that names a pointed plan starts git at most once. The refusal is checked first, so
+    the count is the refusal's."""
+    c = Case("plan-git-cost")
+    try:
+        put_record_plan(c.proj)
+        if not start_plan_case(c, "git cost"):
+            return
+        before = git_starts(c)
+        refused = guard_call(c, SID, "Agent", PLAN_SPAWN)
+        delta = git_starts(c) - before
+        if not step("the spawn that names the unread plan is refused", plan_refused(refused)):
+            return
+        step("the spawn that names a pointed plan starts git at most once",
+             "" if delta <= 1 else "%d git starts" % delta)
+    finally:
+        c.cleanup()
+
+
+def case_plain_spawn_under_plan_debt_starts_no_git():
+    """The record's cost line: with a plan owed a read, a spawn that names no pointed plan starts no git and is allowed."""
+    c = Case("plan-git-none")
+    try:
+        put_record_plan(c.proj)
+        if not start_plan_case(c, "git none"):
+            return
+        before = git_starts(c)
+        allowed = guard_call(c, SID, "Agent", PLAIN_SPAWN)
+        delta = git_starts(c) - before
+        step("the spawn that names no plan is allowed", allowed_why(allowed))
+        step("a spawn that names no pointed plan starts no git", "" if delta == 0 else "%d git starts" % delta)
+    finally:
+        c.cleanup()
+
+
 def main() -> int:
     # Line buffering on both streams: each PASS, FAIL and case line reaches the CI log as it prints, so a hang names its case.
     sys.stdout.reconfigure(line_buffering=True)
@@ -5182,6 +5565,22 @@ def main() -> int:
     run_case(case_step_hyphen_slug_is_not_held_by_its_prefix)
     run_case(case_step_missing_id_is_refused)
     run_case(case_precompact_state_holds_step_and_lane_ids)
+    run_case(case_plan_unread_refuses_an_agent_or_task_spawn)
+    run_case(case_plan_read_with_the_read_tool_clears_the_debt)
+    run_case(case_plan_changed_after_its_read_is_refused_again)
+    run_case(case_plan_spawn_from_an_agent_passes_and_clears_nothing)
+    run_case(case_plan_removed_after_the_compaction_clears_the_debt)
+    run_case(case_plan_read_before_a_compaction_does_not_count_after_it)
+    run_case(case_plan_reorient_print_is_not_a_read)
+    run_case(case_plan_bare_git_show_counts_as_a_read)
+    run_case(case_plan_git_dash_c_show_counts_as_a_read)
+    run_case(case_plan_piped_git_show_counts_as_no_read)
+    run_case(case_plan_pointer_dropped_by_a_rewrite_is_refused_while_the_plan_exists)
+    run_case(case_plan_pointer_dropped_once_the_plan_is_gone_passes)
+    run_case(case_plan_pointer_is_kept_when_the_git_read_fails)
+    run_case(case_plan_pointer_line_needs_words_beside_it)
+    run_case(case_plan_spawn_starts_git_at_most_once)
+    run_case(case_plain_spawn_under_plan_debt_starts_no_git)
     run_case(case_audit_brief_asks_for_step_and_lane_ids)
     run_case(case_fb_suffix_holds_its_feedback_id)
     run_case(case_lease_brake_holds_lease_at_stop)

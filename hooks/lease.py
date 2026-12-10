@@ -17,6 +17,8 @@ reads as free.
 
 take    one force-with-lease push that names the sha it expects (empty when the ref is absent), so one of two takes at once
         loses. The holder taking again is `own` and pushes nothing. Another holder's live lease is `held`.
+        A take of a hat (`coordinator`, `triage`, `consultant`, `batch-runner`) that ends `taken` or `own` also prints the paths of the hat's
+        role text (the operating model's bullet for it) and its brief template, so the session that took the hat reads them. It reads no file and starts no process.
 give back  the holder's release. `not-holder` for anyone else, `free` when no live lease is there.
 lift    the owner's release. It reads only the ref's sha, never the commit message, so a corrupt record can still be lifted.
 show    prints the state and the holder.
@@ -60,6 +62,11 @@ import override  # noqa: E402  the one home of the cloud session id (hooks/overr
 READ_BUDGET_S = 10  # all the git calls of one read, together: a read past it is UNKNOWN, so a guard never hangs on a dead remote
 PUSH_TIMEOUT_S = 30
 REF_PREFIX = "refs/heads/lease/"
+BATCH_HAT = "batch-runner"  # the hat whose lease makes a session a batch runner (merge/merge.py and hooks/guard_merge.py read it)
+STANDING_HATS = ("coordinator", "triage", "consultant")  # the hats whose lease makes a session the standing merge role (ruling own-993-a-standing-leases)
+HATS = (BATCH_HAT, *STANDING_HATS)  # the hats that name a session role: a take of one prints that role's text and brief paths
+TEMPLATES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "skills", "project-ops", "templates")  # the one home of role text and briefs
+ROLE_TEXT_FILE = "operating-model.md"
 LOCAL_ENV = "CLAUDE_CODE_SESSION_ID"
 READ_REF_PREFIX = "refs/lease-read/"  # the dry-run fetch names a ref it never writes; the old-git fallback writes and deletes one
 GIT_USAGE_EXIT = 129  # git exits 129 for an option it does not know
@@ -544,6 +551,24 @@ def run_act(repo, remote, name, holder, cmd, roster=None):
     return code, note
 
 
+def role_paths(hat):
+    """-> (role text file, role text label, brief file) for a hat that names a session role, else None. The role text is the
+    `- **<Role>.**` bullet of the operating model; the brief is templates/brief-<hat>.md (hat names are the brief names)."""
+    if hat not in HATS:
+        return None
+    label = "- **%s.**" % hat.replace("-", " ").capitalize()
+    return (os.path.join(TEMPLATES, ROLE_TEXT_FILE), label, os.path.join(TEMPLATES, "brief-%s.md" % hat))
+
+
+def _role_lines(hat):
+    """The lines a take of `hat` prints after its result: where the role text and the brief are. [] for a name that is no hat."""
+    paths = role_paths(hat)
+    if paths is None:
+        return []
+    text, label, brief = paths
+    return ["role text: %s (the bullet that starts \"%s\")" % (text, label), "brief: %s" % brief]
+
+
 def _show(record, name):
     if record is None:
         return "lease %s is free" % name
@@ -617,6 +642,8 @@ def main(argv=None):
             print("lease %s is held by %s; ask the owner to lift it (lease lift %s)" % (args.name, got.holder, args.name), file=sys.stderr)
             return 1
         print("lease %s: %s by %s" % (args.name, got.status, got.holder))
+        for line in _role_lines(args.name):
+            print(line)
         return 0
     except Unknown as err:
         print("lease: UNKNOWN: %s" % err, file=sys.stderr)

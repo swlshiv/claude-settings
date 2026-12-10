@@ -6,7 +6,7 @@ Four modes: export (--fetched, --out), rebuild (--rebuild, --batches), merge (--
 Export, the writer's step at each wake and before each republish:
 
     python3 ~/.claude/skills/waiting-page/export_page.py --fetched DIR --out WAITING_DIR [--page FETCHED.html]
-        [--allow-empty COLLECTION]
+        [--allow-empty COLLECTION] [--no-commit]
 
 DIR holds `<collection>/<doc_id>.json` for each of the six collections, as `ArtifactData list ... out_dir=DIR`
 saves them; an empty collection is an empty folder. A script cannot call that tool, so the session fetches first.
@@ -26,23 +26,38 @@ Another closed item the copy does not hold is copied only while the page holds i
 page's: another role's `items` collection, and --rebuild or --merge with --collections, keep a closed doc.
 WAITING_DIR is the `waiting-data` folder of the record branch (`layout.py path <root> waiting-data`). With --page,
 the page's bytes land in `page/page.html`, and its designData block in `page/designData.json`. A file is written
-only when its bytes differ. The script never runs git: the session commits.
+only when its bytes differ.
+
+An export into a git checkout, --all too, first runs the "Record branch check" below, so a checkout that fails it is
+`unknown` and nothing is written or committed. One difference: a copy folder with no commit yet, a repo's first export,
+passes when HEAD holds the record branch tip. A run that exports then commits what is uncommitted in the copy folder, and
+no other path, so what else is staged stays staged. A clean copy folder gets no commit. A run that writes nothing but
+finds the copy uncommitted, as an earlier run left it, says `changed` and not `same`. It never pushes: the session
+pushes, under the roadmap-one-writer guard. A commit that deletes starts `DELETE:` and lists each deleted
+path of the checkout. --all makes at most one commit. --no-commit writes the copy and makes none. A folder in no checkout
+is written and not committed.
+It commits only on the record branch or on a detached HEAD that holds its tip, never on a lane branch, and never when
+a copy folder is the checkout root. It prints `committed <hash>`, or `not committed: <why>` and exits 3 with the copy
+written: before the verdict in a single export, after the last artifact line under --all. A run whose picture check did
+not run because node is missing commits nothing, under --all for no artifact, and exits 2.
 
 Verdict, one line, then exit:
-  changed N  N files written or deleted in WAITING_DIR; exit 0. `changed N deleted K` when K of them were deletes:
-             the session commits them with DELETE in the message
+  changed N  N files written or deleted in WAITING_DIR, or left uncommitted there by an earlier run; exit 0. `changed N
+             deleted K` when K of them were deletes
   same       nothing differs; exit 0
   refused    a value or key has the shape of a secret or of personal data; one line per find (file, JSON path,
              kind, never the value); nothing is written; exit 1
-  unknown    a collection folder or its marker is missing, a file is not one JSON doc, a collection emptied, or the
-             page has no or two designData blocks; nothing is written; exit 2
+  unknown    a collection folder or its marker is missing, a file is not one JSON doc, a collection emptied, the
+             page has no or two designData blocks, or the checkout fails the record branch check; nothing is written; exit 2
   unknown    the run crashed (one line, nothing written); exit 3
+  not committed: <why>   with a `changed` verdict: the copy is written and not committed; exit 3, or 2 with node missing
 Picture check, with --page: after the copy is written, each fetched item that carries a picture and that the page draws as an
 open decision (not closed, not a ruling, not answered) is run through check_designs.mjs, the page's own `pictureProblem` in
 Chromium (page_check.py is the one home). A miss prints `held item <n>: <the page's sentence>` after the verdict line, one
 per item, and the run exits 4: fix the item, export again, and do not republish while one is held. A check that cannot run
 (no node, no Playwright or Chromium), or an open pictured item with no page file, prints one `checks unknown: <why>` line
-before the verdict; the copy is written and the exit code is as without checks. The checker gets the fetched answers
+before the verdict; the copy is written. With node missing the run exits 2 and makes no commit. For each other cause the
+exit code and the commit are as without checks. The checker gets the fetched answers
 (`--answers`) and skips an item the page's own `isAnswered` draws as answered. One time budget (page_check.CHECK_BUDGET)
 spans the items of a run: items left unchecked when it runs out print `checks unknown: time budget spent, <k> item(s) not
 checked`, with the exit code as without checks. Under --all, a waiting-page entry whose own `collections` lacks `items` or
@@ -87,7 +102,7 @@ name. A named collection with no folder is empty and fine; a folder not named is
 Every artifact, the step "Before you switch Claude accounts":
 
     python3 ~/.claude/skills/waiting-page/export_page.py --all REPO_ROOT --fetched DIR --worktree RECORD_WORKTREE
-        [--allow-empty COLLECTION] [--account LABEL]
+        [--allow-empty COLLECTION] [--account LABEL] [--no-commit]
 
 REPO_ROOT holds the extras file with the artifacts registry (lint/layout.py `artifacts()`). DIR holds one folder per
 artifact id, each laid out as in a single export, plus `page.html` and `files/<path>` (the page's supporting files).
@@ -124,7 +139,7 @@ a live collection with no marker, a folder that is no collection in either, a do
 --live-page or a live page with no designData block, or nothing left to write.
 `--merge` without `--live` or `--batches` is a usage error, exit 2. `--collections` works as with --rebuild.
 
-Record branch check, --rebuild and --merge. A copy folder in a git checkout: each run fetches the record branch
+Record branch check, --rebuild, --merge and an export into a checkout. A copy folder in a git checkout: each run fetches the record branch
 from `origin` first, and prints `unknown` (exit 2, no batch file) when the fetch fails, when the copy's commit (the last
 commit that changed the copy folder) is not the branch tip or an ancestor of it, or when the tip changed the copy folder
 after that commit, or when git cannot read it. A copy is in a checkout when its folder or a parent holds a `.git` entry.
@@ -133,7 +148,10 @@ branch in its own worktree, and needs no git. It also prints `unknown` when lint
 record branch.
 
 Cost: one python process, one read of each file, writes only for a changed doc. A --rebuild or --merge run adds a few git
-calls, one of them a fetch from origin. No timer.
+calls, one of them a fetch from origin. An export into a checkout adds 7 git starts for its check, one the fetch, 3 to
+find an uncommitted copy, and up to 6 more when there is one to commit. A run that writes nothing adds 3 more to give its
+verdict. --all runs the check and that find per artifact,
+with one fetch for the run, and commits once. No timer.
 """
 import argparse
 import json
@@ -755,6 +773,11 @@ def check_lacks(collections):
     return [name for name in CHECK_COLLECTIONS if name not in collections]
 
 
+def node_missing(unknown):
+    """True when `export`'s `checks unknown` line says node is missing, so no picture was checked."""
+    return bool(unknown) and unknown.startswith("checks unknown: " + page_check.NODE_MISSING)
+
+
 def export(fetched, out, page, allow_empty, collections=COLLECTIONS, prefix="", design=True, files=None, account=None):
     """(verdict, `checks unknown` line or None, held item lines). The picture check runs after the copy is written, on the
     waiting page's own export only (`design`), and never on a refused or unknown run."""
@@ -848,11 +871,11 @@ def export(fetched, out, page, allow_empty, collections=COLLECTIONS, prefix="", 
             held, unknown = picture_checks(page, docs)
         elif page_check.pictured_items(docs["items"])[0]:  # a pictured item and no page: the check cannot run
             unknown = "checks unknown: no page file"
-    verdict = ("changed %d" % changed + (" deleted %d" % deleted if deleted else "")) if changed else "same"
+    verdict = changed_verdict(changed, deleted) if changed else "same"
     return verdict, unknown, held
 
 
-def export_all(root, fetched, worktree, allow_empty, account=None):
+def export_all(root, fetched, worktree, allow_empty, account=None, commit=True):
     """Export each registry artifact of the repo at `root`; print one line per artifact; the exit code."""
     sys.path.insert(0, os.path.join(HERE, "..", "..", "lint"))
     sys.path.insert(1, os.path.join(os.path.expanduser("~"), ".claude", "lint"))
@@ -866,7 +889,8 @@ def export_all(root, fetched, worktree, allow_empty, account=None):
     if account is not None and not any(link["account"] == account for entry in entries for link in entry["links"]):
         # a mistyped or empty label would otherwise skip every entry and still exit 0, which reads as a clean copy
         raise Stop("unknown - --account %r matches no link of any registry entry, so nothing was exported" % account, UNKNOWN)
-    worst, held_any = 0, False
+    worst, held_any, unchecked = 0, False, False
+    exported, fetches = [], set()
     for entry in entries:
         name = entry["id"]
         if entry["export"] is False:  # held in the registry, never exported: no folder needed, nothing written
@@ -884,11 +908,19 @@ def export_all(root, fetched, worktree, allow_empty, account=None):
                 raise Stop("unknown - the fetched folder has no %s folder" % name, UNKNOWN)
             if not entry["collections"] and not os.path.isfile(page):  # a page-only entry has nothing else to export, so "same" would hide a failed fetch
                 raise Stop("unknown - the fetched folder has no %s, and this page-only entry exports nothing else" % PAGE_FILE, UNKNOWN)
-            verdict, unknown, held = export(folder, os.path.join(worktree, *entry["export"].split("/")),
+            out = os.path.join(worktree, *entry["export"].split("/"))
+            if in_checkout(out):
+                check_record_branch(out, first=True, fetches=fetches)  # before any write
+            verdict, unknown, held = export(folder, out,
                              page if os.path.isfile(page) else None, allow_empty, tuple(entry["collections"]), "%s: " % name,
                              entry["role"] == layout.WAITING_ROLE, supporting_files(files) if os.path.isdir(files) else None,
                              account if entry["role"] == layout.WAITING_ROLE else None)  # sightings are the waiting page's
             code = UNKNOWN if entry["role"] == layout.WAITING_ROLE and check_lacks(entry["collections"]) else 0
+            if node_missing(unknown):
+                code, unchecked = UNKNOWN, True
+            if commit:
+                verdict = leftover_verdict(verdict, out)
+            exported.append(out)  # a `same` one too: commit_copies skips a clean copy
         except Stop as stop:
             verdict, unknown, held, code = str(stop), None, [], stop.code
         except Exception as err:  # one artifact's crash must not hide the verdict of the others
@@ -900,6 +932,8 @@ def export_all(root, fetched, worktree, allow_empty, account=None):
             print("%s: %s" % (name, line))
         held_any = held_any or bool(held)
         worst = max(worst, code)
+    if commit and not commit_copies(exported, unchecked) and not unchecked:  # unchecked already exits 2
+        worst = max(worst, CRASH)
     return worst or (HELD if held_any else 0)  # a held item is 4 only when nothing worse (1, 2 or 3) happened
 
 
@@ -990,15 +1024,36 @@ def in_checkout(folder):
         here = parent
 
 
-def git_out(top, *args):
-    """(code, stdout) of one git call in `top`. A git that cannot start is unknown. No time bound: a hang is the hang
-    stop's to end (decision hang-stop), and no limits row fits a git read."""
+def git_run(top, *args):
+    """One finished git call in `top`. A git that cannot start is unknown. No time bound: a hang is the hang stop's to
+    end (decision hang-stop), and no limits row fits a git call."""
     import _nowindow  # the one home of a no-window child start (hooks/_nowindow.py); page_check put hooks/ on the path
     try:
-        run = _nowindow.run(["git", "-C", top] + list(args), capture_output=True, text=True)
+        return _nowindow.run(["git", "-C", top] + list(args), capture_output=True, text=True)
     except OSError as err:
         raise Stop("unknown - git %s did not run (%s)" % (args[0], type(err).__name__), UNKNOWN)
+
+
+def git_out(top, *args):
+    """(code, stdout) of one git call in `top`."""
+    run = git_run(top, *args)
     return run.returncode, run.stdout.strip()
+
+
+def place_in_checkout(copy):
+    """(checkout top, the folder's path in it) for a copy folder that may not exist yet, as before a first export."""
+    base = os.path.abspath(copy)
+    while not os.path.isdir(base):
+        base = os.path.dirname(base)
+    code, top = git_out(base, "rev-parse", "--show-toplevel")
+    if code != 0 or not top:
+        raise Stop("unknown - git could not place the copy folder %s in a checkout. Run the same rev-parse by hand and read "
+                   "its error" % copy, UNKNOWN)
+    code, prefix = git_out(base, "rev-parse", "--show-prefix")
+    if code != 0:
+        raise Stop("unknown - git could not place the copy folder in its checkout", UNKNOWN)
+    rest = os.path.relpath(os.path.abspath(copy), base).replace(os.sep, "/")
+    return top, os.path.normpath(prefix + rest).replace(os.sep, "/")
 
 
 def record_branch_of(top):
@@ -1017,36 +1072,44 @@ def record_branch_of(top):
         raise Stop("unknown - the record branch name cannot be read: %s" % err, UNKNOWN)
 
 
-def check_record_branch(copy):
+def holds_commit(top, commit):
+    """True when HEAD of the checkout `top` holds `commit`. A failed read is False."""
+    return git_out(top, "merge-base", "--is-ancestor", commit, "HEAD")[0] == 0
+
+
+def check_record_branch(copy, first=False, fetches=None):
     """For a copy folder: Stop (unknown) unless it is in a git checkout and the record branch fetches from origin, and the copy's
     commit (the last one that changed the folder) is the branch tip or an ancestor of it with no newer change to the
     folder on the tip. Every failed git read stops: a read that could not run is never clear. A copy with no `.git` entry
     in its folder or a parent is in no checkout and stops (unknown) before any git runs: it has no commit to check, so a
-    rebuild or merge from it could set older answers over newer ones on the page (decision waiting-data-in-repo)."""
+    rebuild or merge from it could set older answers over newer ones on the page (decision waiting-data-in-repo).
+    `first`, an export: a folder with no commit passes when HEAD holds the tip, so the tip has no copy to overwrite.
+    `fetches` names the (checkout, branch) pairs this run already fetched, so --all fetches once."""
     if not in_checkout(copy):
         raise Stop("unknown - the copy folder %s sits in no git checkout, so nothing shows it is the record branch's copy "
                    "(decision waiting-data-in-repo). Check out the record branch in its own worktree and run on the copy "
                    "folder there" % copy, UNKNOWN)
-    code, top = git_out(copy, "rev-parse", "--show-toplevel")
-    if code != 0 or not top:
-        raise Stop("unknown - git could not place the copy folder %s in a checkout. Run the same rev-parse by hand and read "
-                   "its error" % copy, UNKNOWN)
+    top, where = place_in_checkout(copy)
     branch = record_branch_of(top)
     ref = "refs/remotes/origin/" + branch
-    code, _ = git_out(top, "fetch", "--quiet", "origin", "+refs/heads/%s:%s" % (branch, ref))
-    if code != 0:
-        raise Stop("unknown - git could not fetch the record branch %s from origin. Run the same fetch by hand and read "
-                   "its error" % branch, UNKNOWN)
+    if fetches is None or (top, branch) not in fetches:
+        code, _ = git_out(top, "fetch", "--quiet", "origin", "+refs/heads/%s:%s" % (branch, ref))
+        if code != 0:
+            raise Stop("unknown - git could not fetch the record branch %s from origin. Run the same fetch by hand and read "
+                       "its error" % branch, UNKNOWN)
+        if fetches is not None:
+            fetches.add((top, branch))
     code, tip = git_out(top, "rev-parse", "--verify", "--quiet", ref + "^{commit}")
     if code != 0 or not tip:
         raise Stop("unknown - origin has no record branch %s. Push the record branch to origin, then run again" % branch, UNKNOWN)
-    code, here = git_out(copy, "rev-parse", "--show-prefix")
-    if code != 0:
-        raise Stop("unknown - git could not place the copy folder in its checkout", UNKNOWN)
-    where = here.rstrip("/") or "."
     code, mine = git_out(top, "log", "-1", "--format=%H", "HEAD", "--", where)
     if code != 0:
         raise Stop("unknown - git could not read the copy's commit", UNKNOWN)
+    if not mine and first:
+        if not holds_commit(top, tip):
+            raise Stop("unknown - the copy folder %s holds no commit, and HEAD does not hold the tip of the record branch %s. "
+                       "Move the worktree of that branch to its tip, then run again" % (copy, branch), UNKNOWN)
+        return
     if not mine:
         raise Stop("unknown - the copy folder %s holds no commit. Commit and push it to the record branch %s, then run again"
                    % (copy, branch), UNKNOWN)
@@ -1063,6 +1126,85 @@ def check_record_branch(copy):
         raise Stop("unknown - the record branch %s changed the copy after commit %s (%d file(s), first %s). Move the "
                    "worktree to the branch tip, then run again" % (branch, mine[:10], len(newer.splitlines()),
                                                                    newer.splitlines()[0]), UNKNOWN)
+
+
+def uncommitted(top, where):
+    """The `git status` lines of the files under `where` that no commit holds. A failed read is unknown."""
+    code, found = git_out(top, "status", "--porcelain", "--untracked-files=all", "--no-renames", "--", where)
+    if code != 0:
+        raise Stop("unknown - git could not read the status of %s. Commit the copy by hand" % where, UNKNOWN)
+    return found.splitlines()
+
+
+def changed_verdict(changed, deleted):
+    return "changed %d" % changed + (" deleted %d" % deleted if deleted else "")
+
+
+def leftover_verdict(verdict, folder):
+    """`verdict`, but `changed` for a `same` copy that an earlier run left uncommitted: a `same` line reads as exported
+    (hooks/feedback_guard.py), and what this run commits is not pushed."""
+    if verdict != "same" or not in_checkout(folder):
+        return verdict
+    found = uncommitted(*place_in_checkout(folder))
+    if not found:
+        return verdict
+    return changed_verdict(len(found), sum("D" in line.split()[0] for line in found))
+
+
+def commit_copies(folders, unchecked=False):
+    """One commit of what is uncommitted under the copy `folders` of one checkout, and of no other path. It never
+    pushes: the push stays the session's own act, which the roadmap-one-writer guard reads. A folder in no checkout is
+    skipped, and clean folders are True with no commit and no line. False, after a `not committed` line with the reason,
+    when nothing may be committed (`unchecked`, a folder that is the checkout root, HEAD neither on the record branch nor
+    detached at its tip) or git refused: the copy is written either way."""
+    folders = [folder for folder in folders if in_checkout(folder)]
+    if not folders:
+        return True
+    try:
+        placed = [place_in_checkout(folder) for folder in folders]
+        top, wheres = placed[0][0], []
+        # this read comes before each refusal, so a clean copy is never refused; a clean folder also stays out of the add
+        for _top, where in placed:
+            if uncommitted(top, where):
+                wheres.append(where)
+        if not wheres:
+            return True
+        if unchecked:
+            raise Stop("no picture was checked (%s). Once node runs, export again: that run commits the copy"
+                       % page_check.NODE_MISSING, UNKNOWN)
+        # each refusal comes before the add, so nothing is staged
+        if "." in wheres:
+            raise Stop("a copy folder is the checkout root, so a commit would take every file. Export into the copy's own "
+                       "folder", UNKNOWN)
+        branch = record_branch_of(top)
+        code, head = git_out(top, "symbolic-ref", "--quiet", "HEAD")  # exit 1 is a detached HEAD
+        if head != "refs/heads/" + branch and not (code == 1 and holds_commit(top, "refs/remotes/origin/" + branch)):
+            raise Stop("HEAD is neither on the record branch %s nor detached at its tip. Export in a worktree of that "
+                       "branch" % branch, UNKNOWN)
+        run = git_run(top, "add", "-A", "--", *wheres)
+        if run.returncode == 0:
+            # --no-renames: a moved doc is a delete too, and the DELETE message lists every path that leaves
+            run = git_run(top, "diff", "--cached", "--name-status", "--no-renames", "-z", "--", *wheres)
+        if run.returncode == 0:
+            fields = run.stdout.split("\0")
+            staged = dict(zip(fields[1::2], fields[0::2]))  # {path: status letter}
+            if not staged:  # the writes put back what HEAD already holds
+                return True
+            deleted = sorted(path for path, status in staged.items() if status == "D")
+            message = ["-m", "Export the page copy: %d file(s)" % len(staged)]
+            if deleted:
+                message = ["-m", "DELETE: %d file(s) from the page copy, %d changed in all" % (len(deleted), len(staged)),
+                           "-m", "\n".join(deleted)]
+            held = [w for w in wheres if any(path.startswith(w + "/") for path in staged)]
+            run = git_run(top, "commit", "-q", *message, "--", *held)  # naming paths leaves other staged files staged
+        if run.returncode == 0:
+            print("committed %s" % git_out(top, "rev-parse", "--short", "HEAD")[1])
+            return True
+        why = "commit it by hand. %s" % (run.stderr + run.stdout).strip()
+    except Stop as stop:
+        why = str(stop)
+    print("not committed: the copy is written; %s" % why)
+    return False
 
 
 def rebuild(waiting, batches, collections=COLLECTIONS, page_rules=True):
@@ -1173,6 +1315,7 @@ def main(argv):
                     help="a collection that really emptied: lifts the unknown stop; deletes no waiting doc")
     ap.add_argument("--all", help="the repo root whose artifacts registry lists each artifact to export")
     ap.add_argument("--worktree", help="with --all: the record branch worktree each artifact's export path is under")
+    ap.add_argument("--no-commit", action="store_true", help="with --all or an export: write the copy and make no commit")
     ap.add_argument("--check", action="store_true", help="with --fetched and --page: run the picture checks only, write nothing")
     ap.add_argument("--account", help="with --all: export only the entries of this account label; with --all or an export: "
                                       "record this account's open sightings, which a delete needs")
@@ -1204,6 +1347,8 @@ def main(argv):
         ap.error("use --fetched DIR --out DIR [--page FILE], or --all ROOT --fetched DIR --worktree DIR, or --rebuild DIR --batches DIR, or --merge DIR --live DIR --batches DIR")
     if args.account is not None and (args.check or not (all_mode or export_mode)):
         ap.error("--account goes with --all")
+    if args.no_commit and (args.check or not (all_mode or export_mode)):
+        ap.error("--no-commit goes with --all or an export")
     if args.check:  # after the --account usage error, so a misused --account fails as it does without --check
         if all_mode or rebuild_mode or args.out or not (args.fetched and args.page):
             ap.error("--check takes --fetched DIR --page FILE and nothing else")
@@ -1219,10 +1364,16 @@ def main(argv):
         ap.error("--allow-empty names one of: %s" % ", ".join(COLLECTIONS))
     try:
         if all_mode:
-            return export_all(os.path.abspath(args.all), args.fetched, args.worktree, args.allow_empty, args.account)
-        unknown, held = None, []
+            return export_all(os.path.abspath(args.all), args.fetched, args.worktree, args.allow_empty, args.account,
+                              not args.no_commit)
+        unknown, held, committed = None, [], True
         if export_mode:
+            if in_checkout(args.out):
+                check_record_branch(args.out, first=True)  # before any write
             verdict, unknown, held = export(args.fetched, args.out, args.page, args.allow_empty, account=args.account)
+            if not args.no_commit:
+                verdict = leftover_verdict(verdict, args.out)
+                committed = commit_copies([args.out], node_missing(unknown))
         elif merge_mode:
             if os.path.isdir(args.merge):
                 check_record_branch(args.merge)
@@ -1243,6 +1394,10 @@ def main(argv):
     print(verdict)
     for line in held:
         print(line)
+    if node_missing(unknown):
+        return UNKNOWN
+    if not committed:
+        return CRASH
     return HELD if held else 0
 
 

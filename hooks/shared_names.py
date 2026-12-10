@@ -36,6 +36,10 @@ REMOTE_OUTWARD_TOOLS = tuple(REMOTE_SERVER + "__" + short for short in (
 # The tools that set a check-in: a scheduled wake the session sets for itself. The one home: hooks/stall_watch.py reads
 # a CI-wait check-in from it, and lint/report_guard.py reads the check-in that confirms a queued desktop send.
 CI_CHECKIN_TOOLS = ("send_later", "create_trigger", "CronCreate", "ScheduleWakeup")
+# The desktop app's check-in for a green wake: its Auto-fix is the first remedy, and the app has no send_later, so
+# create_trigger is the one-time fallback. hooks/stall_watch.py builds its desktop remedy from these.
+DESKTOP_CHECKIN_TOOL = "create_trigger"
+DESKTOP_MISSING_CHECKIN_TOOL = "send_later"
 
 # The one home of the model families, lowest to highest by the order roles run them (opus and fable sit above sonnet; the
 # guard ranks fable above opus). The guard's role rank, the owner's model word (hooks/override.py), the turn-end model
@@ -234,6 +238,9 @@ def repo_tag_names(tag: object, slug: str) -> bool:
 DATA_TOOL = "ArtifactData"
 # The tool that reads, watches, replies to and resolves comment threads on an artifact (hooks/guard.py rule page-thread-reply).
 COMMENTS_TOOL = "ArtifactComments"
+# The claude-artifacts page db tools' name prefix; the verb is the tool name's tail, never an input action. The one home: lint/_transcript.py
+# maps these calls, and hooks/guard.py and hooks/call_judge.py gate the import of that mapping on it. A guard copy with no lint/ still reads it here.
+CLAUDE_ARTIFACTS_DB = "mcp__claude-artifacts__db_"
 
 # The folder under the config dir that holds per-hook state files.
 STATE_DIR_NAME = "state"
