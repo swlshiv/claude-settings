@@ -3688,7 +3688,7 @@ test("triage group: questions that asked back with no newer reply draw one line 
 
 // Ruling 6 (Dec 9, 2026 CST): a comment sent with no pick leaves its tier for Waiting on triage at once, in the same render. Its card does not say
 // "None of these.": the comment is marked commentOnly, so only a real None of these draws that words.
-test("triage group: a comment sent with no pick moves its card into Waiting on triage at once, and draws no 'None of these.'", async (t) => {
+test("triage group: a comment sent with no pick moves its card into Waiting on triage at once, draws no 'None of these.', and leaves the rail's sent count alone", async (t) => {
   const it = mk("tg-comment", 1, { added: at(5) }), other = mk("tg-comment-o", 2, { added: NEW_ADDED });
   const page = await open(t, { items: [it, other], clock: LOAD_AT }); if (!page) return;
   await need(page.locator(`#n-${it.id}`), `No. ${it.n} has no note box`);
@@ -3702,6 +3702,39 @@ test("triage group: a comment sent with no pick moves its card into Waiting on t
   await page.locator(`#wl-${it.id}`).click();
   assert.match(await card(page, it).textContent(), /Can we keep the old rail\?/, `No. ${it.n}'s open line does not show its comment`);
   assert.ok(!(await card(page, it).textContent()).includes("None of these."), `No. ${it.n}'s card draws "None of these." for a comment with no pick`);
+  // The rail's sent figure is read last, after the card's own checks above.
+  assert.equal((await page.locator("#rail .ov-prog .big").textContent()).replace(/\s+/g, ""), "0of2sent", "the rail counts the comment as a sent answer");
+});
+
+// The rail's "N of M sent" figure, read from its rendered text with the spaces removed. A comment-only Send is not a sent answer (its card sits in
+// Waiting on triage), so it does not count; a Send with a pick does, and its receipt reads as it always has.
+const railSent = (page) => page.locator("#rail .ov-prog .big").textContent().then((s) => s.replace(/\s+/g, ""));
+test("comment receipt: a comment-only Send reads Comment sent. Waiting on triage., Undo puts the card back in its tier, and the rail's sent count stays", async (t) => {
+  const it = mk("cr-comment", 1, { added: at(5) }), other = mk("cr-comment-o", 2, { added: NEW_ADDED });
+  const page = await open(t, { items: [it, other], clock: LOAD_AT }); if (!page) return;
+  const tierBefore = await sectionOf(page, it);
+  await need(page.locator(`#n-${it.id}`), `No. ${it.n} has no note box`);
+  await page.fill(`#n-${it.id}`, "Can we keep the old rail?");
+  await send(page);
+  await page.waitForFunction((id) => !!window.__answers()[id], it.id);
+  const receipt = (await page.locator("#sent").textContent()).replace(/\s+/g, " ").trim();
+  assert.match(receipt, /Comment sent\. Waiting on triage\./, `the receipt of a comment-only Send reads "${receipt}", not "Comment sent. Waiting on triage."`);
+  await need(page.locator("#undoBtn"), `the receipt of a comment-only Send has no Undo`);
+  await page.locator("#undoBtn").click();
+  await page.waitForFunction((id) => !(id in window.__answers()), it.id);
+  assert.equal(await sectionOf(page, it), tierBefore, `Undo did not put No. ${it.n} back in its tier`);
+  assert.equal(await railSent(page), "0of2sent", "Undo moved the rail's sent count");
+});
+
+test("comment receipt: a Send with a pick still counts toward the rail's sent figure and reads 1 answer sent, as today", async (t) => {
+  const it = mk("cr-pick", 1), other = mk("cr-pick-o", 2, { added: NEW_ADDED });
+  const page = await open(t, { items: [it, other] }); if (!page) return;
+  assert.equal(await railSent(page), "0of2sent", "the rail counts a card nobody sent");
+  await choose(page, it, "a");
+  await send(page);
+  await page.waitForFunction((id) => !!window.__answers()[id], it.id);
+  assert.equal(await railSent(page), "1of2sent", "a Send with a pick does not count toward the rail's sent figure");
+  assert.match(await page.locator("#sent").textContent(), /1 answer sent\./, "the receipt of a Send with a pick no longer reads 1 answer sent.");
 });
 
 // A linked group stays whole in its tier while one member is still open, and its waiting member reads Triage's turn there. The group goes to
