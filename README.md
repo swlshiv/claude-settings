@@ -282,11 +282,12 @@ Exit 1 has two causes. Read the output to tell them apart. A line that starts
 
 ## Troubleshooting
 
-* **The STE lint or guard hooks do nothing.** They need Python 3.9+ as `python3` or `python` on
-  PATH. Hook commands run under `sh` on Windows, so put Python on Git Bash's own PATH there.
-  Python 3 ships with the Command Line Tools on macOS. When it is missing, run
-  `xcode-select --install`. When Python is missing, the hook command exits silently, so a
-  machine without it just runs without the guards.
+* **The guard refuses calls, or the advisory hooks do nothing.** The hooks need Python 3.9+ as
+  `python3` or `python` on PATH. Hook commands run under `sh` on Windows, so put Python on Git
+  Bash's own PATH there. Python 3 ships with the Command Line Tools on macOS. When it is missing,
+  run `xcode-select --install`. With Python or the guard script missing, the guard refuses each
+  guarded call and names the remedy. With Python missing, the advisory hooks (lint, judges, notes)
+  do nothing, and the call judge prints one line and lets the call through.
 * **A symlink did not take on Windows.** Enable Developer Mode. Re-run `install.ps1` once, to
   replace the copies with real symlinks.
 * **An existing `~/.claude/CLAUDE.md` or `settings.json` had content you wanted to keep.** Both

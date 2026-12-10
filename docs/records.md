@@ -423,7 +423,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `start-checks-after-call` | Every started session runs two checks on itself. | [`docs/decisions/start-checks-after-call.md`](../docs/decisions/start-checks-after-call.md) |
 | `start-session-not-pretooluse` | Owner, typed in the triage chat 00:12 CST Nov 14, 2026 (ruling `own-809-reopen-hook-card`, item 809 reopened): "Reopen 809." No PreToolUse matcher in `settings.json` lists `mcp__ccd_session__start_session`, and none is a regex or `*` that matches it. | [`docs/decisions/start-session-not-pretooluse.md`](../docs/decisions/start-session-not-pretooluse.md) |
 | `two-worktrees-one-branch` | Coordinator, 2026-11-07 14:29 CST, under lane override-plain-ask: the incident below gets its guard now. | [`docs/decisions/two-worktrees-one-branch.md`](../docs/decisions/two-worktrees-one-branch.md) |
-| `usage-brake` | Owner, 2026-11-26 13:57 CST, the newest words on the thresholds. | [`docs/decisions/usage-brake.md`](../docs/decisions/usage-brake.md) |
+| `usage-brake` | Owner, 2026-12-06 14:51 CST, typed in the usage-brake lane: "thresholds lik 85%, 88%, 90%, 92%, and 95%". | [`docs/decisions/usage-brake.md`](../docs/decisions/usage-brake.md) |
 | `windows-shell-job-keeper` | Lane pick, step stop-kills-child-tree, 04:36 CST Dec 4, 2026. | [`docs/decisions/windows-shell-job-keeper.md`](../docs/decisions/windows-shell-job-keeper.md) |
 
 ## Debts
@@ -488,6 +488,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `cost-pins-line-range-suffix` | `LINE_SUFFIX` drops only a trailing `:digits`. | [`docs/debts/cost-pins-line-range-suffix.md`](../docs/debts/cost-pins-line-range-suffix.md) |
 | `cost-pins-time-noun-missing` | `COST_NOUN` has `times` but not `time`, so a count before the singular noun passes unflagged. | [`docs/debts/cost-pins-time-noun-missing.md`](../docs/debts/cost-pins-time-noun-missing.md) |
 | `cost-pins-verb-past-tense` | `WORK_VERB` has no past tense, so a count after a past verb passes unflagged. | [`docs/debts/cost-pins-verb-past-tense.md`](../docs/debts/cost-pins-verb-past-tense.md) |
+| `crash-texts-not-compared` | The guard holds the guard-crash refusal text twice, by the owner's go. | [`docs/debts/crash-texts-not-compared.md`](../docs/debts/crash-texts-not-compared.md) |
 | `decision-claims-unchecked` | A decision can say what `merge/merge.py` does ("enforces", "refuses", "prints") with no check that runs the named function. | [`docs/debts/decision-claims-unchecked.md`](../docs/debts/decision-claims-unchecked.md) |
 | `departs-word-list-limits` | `question-departs` reads a no-change word in the first clause of the change side. | [`docs/debts/departs-word-list-limits.md`](../docs/debts/departs-word-list-limits.md) |
 | `design-branch-deleted-unmerged` | An unmerged design branch was deleted, and its mockup is on no ref. | [`docs/debts/design-branch-deleted-unmerged.md`](../docs/debts/design-branch-deleted-unmerged.md) |
@@ -510,6 +511,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `floor-check-drop-rules-unpinned` | The `IntMemberReceiver` case pins only what stays dropped. | [`docs/debts/floor-check-drop-rules-unpinned.md`](../docs/debts/floor-check-drop-rules-unpinned.md) |
 | `fork-actions-setting-unchecked` | The Mac runner is safe from fork code only while the repository's Actions setting for fork pull request workflows is `all_external_contributors` (read by REST at 14:05 CST Nov 25 2026). | [`docs/debts/fork-actions-setting-unchecked.md`](../docs/debts/fork-actions-setting-unchecked.md) |
 | `fork-step-grants-read-roadmap` | In a fork worktree, the Opus step-grant lookup reads `origin/roadmap`, main's record branch. | [`docs/debts/fork-step-grants-read-roadmap.md`](../docs/debts/fork-step-grants-read-roadmap.md) |
+| `fresh-review-round2-pass-stuck` | A head that moved after round 3 owes a fresh full review. | [`docs/debts/fresh-review-round2-pass-stuck.md`](../docs/debts/fresh-review-round2-pass-stuck.md) |
 | `frozen-dup-in-subshell` | From a frozen working folder (the live pin `<clone>-live`, or `~/.claude/hooks`), the frozen-path rule still refuses `x=$(ls 2>&1)`, `(ls 2>&1)`, a backtick form, and `ls 2>&1&`. | [`docs/debts/frozen-dup-in-subshell.md`](../docs/debts/frozen-dup-in-subshell.md) |
 | `gh-scan-misses-forms` | `bare_gh_starts` in the GhStartsResolve test does not see a `gh` start when the argv is held in a variable. | [`docs/debts/gh-scan-misses-forms.md`](../docs/debts/gh-scan-misses-forms.md) |
 | `gh-version-unpinned` | Nothing pins or checks the gh version the merge tool reads. | [`docs/debts/gh-version-unpinned.md`](../docs/debts/gh-version-unpinned.md) |
@@ -668,7 +670,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `send-tool-lists-drift` | `lint/_transcript.py` SEND_TOOLS names the desktop session send tool, `mcp__ccd_session_mgmt__send_message`. | [`docs/debts/send-tool-lists-drift.md`](../docs/debts/send-tool-lists-drift.md) |
 | `session-home-lane-visit` | A top-level session whose `cwd` enters a non-agent lane tree gets a session-home record naming it, and a return to the primary does not clear it. | [`docs/debts/session-home-lane-visit.md`](../docs/debts/session-home-lane-visit.md) |
 | `session-start-bare-fetch` | The `SessionStart` hook in `settings.json` runs a bare `git fetch -q origin`, which fetches every branch (2,715 remote-tracking refs counted on 2026-11-12). | [`docs/debts/session-start-bare-fetch.md`](../docs/debts/session-start-bare-fetch.md) |
-| `session-start-reads-main` | The freshness check in `hooks/session_start.sh` reads literal `origin/main` and skips only `claude-settings.cloudMirror` clones. | [`docs/debts/session-start-reads-main.md`](../docs/debts/session-start-reads-main.md) |
 | `sharables-adopts-the-stamp` | claude-sharables claims record ids with its own `scripts/check_records.py --claim-ids --apply`. | [`docs/debts/sharables-adopts-the-stamp.md`](../docs/debts/sharables-adopts-the-stamp.md) |
 | `shard-stops-unpinned` | Three `raise Stop` in the mutation test run have no test that reaches them. | [`docs/debts/shard-stops-unpinned.md`](../docs/debts/shard-stops-unpinned.md) |
 | `short-copy-passes` | A child line that copies a claude-settings grant in under 12 words passes the restates group. | [`docs/debts/short-copy-passes.md`](../docs/debts/short-copy-passes.md) |
