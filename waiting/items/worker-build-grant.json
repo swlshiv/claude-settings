@@ -1,0 +1,61 @@
+{
+  "added": "2026-12-10T16:46:30-06:00",
+  "context": "Goal: the waiting page runs on a Cloudflare Worker, with Send working from it.\nProblem (rule): you ruled that building and deploying each need their own grant, so the lane may write only the record until you grant the build.\nBased on (ruling): your 16:16 CST Dec 10 pick of a Cloudflare Worker for the page host, and that build and deploy each need their own grant.\nBased on (notes): the lane's plan and its refuter's slice order, reported 16:45 CST Dec 10: slice 1 is a mail message builder with a contract test, then a Worker that only accepts Send and shows a bare form to a test address. The Send button on the current page stays live meanwhile.\nDeparts from: main \u2014 no Worker code exists; option a adds the message builder and the Send route under skills/waiting-page/host/, option b adds slices 1 and 2, option c adds nothing.\nWaiting on: nothing stopped; the off-artifacts lane writes the record meanwhile and builds only after your grant.\nAlso open for you later, not asked here: a reword of the relayed-grant entry (it gates whether a mail answer counts as a grant), and whether one GitHub App serves both repos or a second read-only App is made, since a leaked key on one App can write claude-settings.",
+  "home": "step page-moves-off-artifacts",
+  "kind": "decision",
+  "n": 1094,
+  "options": [
+    {
+      "gain": "Tested code is ready the day you deploy.",
+      "how": "The lane builds the mail message builder, the Send route of the Worker and their tests. It deploys nothing.",
+      "id": "build-slice-one",
+      "key": "a",
+      "label": "Grant the build of slice 1 only, no deploy",
+      "lose": "One more review set for you to read."
+    },
+    {
+      "gain": "No further build ask before cutover.",
+      "how": "The lane builds slices 1 and 2. It deploys nothing.",
+      "id": "build-slices-one-two",
+      "key": "b",
+      "label": "Grant the build of everything before cutover (slices 1 and 2)",
+      "lose": "You grant slice 2 without seeing it."
+    },
+    {
+      "gain": "Nothing is built that you did not see first.",
+      "how": "The lane writes only the record.",
+      "id": "wait-no-build",
+      "key": "c",
+      "label": "Wait, build nothing yet",
+      "lose": "Nothing moves toward the Worker."
+    }
+  ],
+  "owner": "local_93884138-3a60-4845-a0a0-ef2e64f6ef8b",
+  "port": false,
+  "rank": 26,
+  "rankWhy": "Nothing is stopped; the lane keeps writing the record.",
+  "recommended": "a",
+  "ref": "step page-moves-off-artifacts (the Worker build, from the lane's 16:45 CST report)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Worker build grant",
+  "shown": [
+    {
+      "id": "build-slice-one",
+      "key": "a",
+      "label": "Grant the build of slice 1 only, no deploy"
+    },
+    {
+      "id": "build-slices-one-two",
+      "key": "b",
+      "label": "Grant the build of everything before cutover (slices 1 and 2)"
+    },
+    {
+      "id": "wait-no-build",
+      "key": "c",
+      "label": "Wait, build nothing yet"
+    }
+  ],
+  "status": "open",
+  "title": "May the lane build the Worker page, and how much of it?",
+  "why": "It is the lane's pick: it gives you tested code to look at before any deploy and asks for the smallest grant."
+}
