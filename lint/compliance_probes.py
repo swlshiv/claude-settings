@@ -6,6 +6,7 @@
     python3 lint/compliance_probes.py lanecap <child root>
     python3 lint/compliance_probes.py playwright <child root>
     python3 lint/compliance_probes.py ios <child root>
+    python3 lint/compliance_probes.py excel <child root>
     python3 lint/compliance_probes.py words <child root>
     python3 lint/compliance_probes.py supersede <child root>
     python3 lint/compliance_probes.py slugs <child root>
@@ -1208,10 +1209,20 @@ def probe_ios(root):
 EXCEL_BOOK = re.compile(r"\.(xlsx|xlsm|xlsb|xlam|xltx|xltm|xls)$", re.I)
 # .bas, .frm and .cls also name Basic and LaTeX files, so they count only when they open like a VBA export.
 EXCEL_VBA_FILE = re.compile(r"\.(bas|frm|cls)$", re.I)
-EXCEL_VBA_HEAD = re.compile(r"^(VERSION\s+\d+\.\d+(\s+CLASS)?|Attribute\s+VB_Name)\b", re.M)
+EXCEL_VBA_HEAD = re.compile(rb"^(VERSION\s+\d+\.\d+(\s+CLASS)?|Attribute\s+VB_Name)\b", re.M)
 EXCEL_ACTIONS = ("hidden-starts", "excel-checks")
 ACTIONS_DIR = os.path.join(os.path.dirname(HERE), "actions")  # the shared actions; read at call time so a case can point it elsewhere
 EXCEL_EXTRAS = ".claude/layout-extras.json"
+
+
+def is_vba_export(root, rel):
+    """True when the file opens like a VBA export. Read as bytes: Excel writes the system ANSI code page, so a UTF-8 read would drop it."""
+    try:
+        with open(os.path.join(root, *rel.split("/")), "rb") as handle:
+            head = handle.read(65536)
+    except OSError:
+        return False
+    return bool(EXCEL_VBA_HEAD.search(head.removeprefix(bytes([0xEF, 0xBB, 0xBF]))))
 
 
 def excel_kind(root):
@@ -1233,7 +1244,7 @@ def excel_kind(root):
 
 def probe_excel(root):
     files = tracked(root)
-    if not any(EXCEL_BOOK.search(f) or EXCEL_VBA_FILE.search(f) and EXCEL_VBA_HEAD.search(read(root, f) or "") for f in files):
+    if not any(EXCEL_BOOK.search(f) or EXCEL_VBA_FILE.search(f) and is_vba_export(root, f) for f in files):
         return finish("excel", [], "n/a - no Excel or VBA file", 0)
     grades, lines = [], []
 

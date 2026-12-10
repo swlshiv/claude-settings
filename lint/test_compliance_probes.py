@@ -1321,6 +1321,18 @@ class Excel(unittest.TestCase):
         code, out = self.run_excel(repo.root, self.actions())
         self.verdict(code, out, "n/a", 0)
 
+    # Excel writes the system ANSI code page and may start a VBA export with a UTF-8 BOM, so the header is read as bytes.
+
+    def test_a_utf8_bom_before_the_vba_header_is_in_scope(self):
+        self.assert_in_scope(self.put_bytes(Repo(self), "src/bom.bas", b'\xef\xbb\xbfAttribute VB_Name = "M"\r\n'))
+
+    def test_a_cp1252_byte_in_a_bas_comment_is_in_scope(self):
+        self.assert_in_scope(self.put_bytes(Repo(self), "src/ansi.bas", b'Attribute VB_Name = "M"\r\n\' Caf\xe9\r\n'))
+
+    def test_a_cp1252_caption_in_a_frm_export_is_in_scope(self):
+        data = b'VERSION 5.00\r\nBegin VB.Form Form1\r\n   Caption = "Caf\xe9"\r\nEnd\r\n'
+        self.assert_in_scope(self.put_bytes(Repo(self), "src/form.frm", data))
+
     def test_an_untracked_workbook_is_not_in_scope(self):
         repo = Repo(self).write("src/app.py")
         path = os.path.join(repo.root, "finance", "budget.xlsx")
