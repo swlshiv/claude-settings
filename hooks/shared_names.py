@@ -218,6 +218,12 @@ def lane_brief_line(slug: str, topic: str) -> str:
     return "%s %s. Topic: %s." % (LANE_BRIEF_MARKER, slug, topic)
 
 
+def lane_switch_line(slug: str) -> str:
+    """The prompt line that follows the Lane brief line (ruling own-1051-a-lane-switches-to-lane-branch): the lane switches its checkout to its lane branch
+    first, since the guard proves a cloud lane by that branch (ruling own-998-b-lane-branch-proof) and the branch is one of lane_head_refs."""
+    return "Before any other act, run `git switch -c lane/%s`: this lane's checkout must sit on that branch, which proves the lane to the merge guard." % slug
+
+
 def lane_head_refs(slug: str) -> tuple[str, str]:
     """The head refs a lane's pull request may carry for its step `slug`: the bare slug and `lane/<slug>`. The one
     home, read by the roadmap build (idle lanes, stalled steps) and by the archive guard, so the two forms cannot

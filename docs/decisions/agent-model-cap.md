@@ -228,7 +228,7 @@ Kind of risk: likely.
 `lane-title-slug`) and refused once: the reason opens with `N lane-start rules broken:` and lists each rule with its own
 remedy. One broken rule keeps its own refusal. An override names one rule and lifts only that one; the call then
 goes on to the rules still broken. `bin/lane-start <slug> <topic> <grant-line> <brief-file>` prints the start's fields
-from the constants in `hooks/shared_names.py` (`LANE_EFFORT`, `LANE_MODEL`, the tag prefixes, `LANE_BRIEF_MARKER`) and runs
+from the constants in `hooks/shared_names.py` (`LANE_EFFORT`, `LANE_MODEL`, the tag prefixes, `LANE_BRIEF_MARKER`, `lane_switch_line`) and runs
 the same collected check before it prints, so the helper and the guard cannot differ; a session's handoff names the helper
 and carries no recipe. Outcome: a lane starts in one try, not four or five (the incident of 2026-11-15, two sessions
 each refused once per rule). Known gap: the helper judges the checkout's repo tag only when it reads the repo itself.
