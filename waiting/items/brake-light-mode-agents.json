@@ -1,0 +1,53 @@
+{
+  "added": "2026-12-10T00:06:36-06:00",
+  "context": "Goal: light mode keeps the Mac quiet.\nProblem (goal): new background agents still start when the Mac is busy, so light mode alone would not stop them piling up.\nBased on (read): hooks/guard_load_brake.py:372 on main says an agent call that leaves the background setting out passes the busy line.\nDeparts from: main lets new agents start when the Mac is busy \u2014 option a makes light mode refuse new agents and workflows then.\nWaiting on: the mode build; the lint-load lane acts next.",
+  "group": "load-brake-modes",
+  "holds": "The mode build in lane lint-load waits on this.",
+  "holdsLane": true,
+  "home": "step brake-light-turbo-modes",
+  "kind": "decision",
+  "n": 1090,
+  "options": [
+    {
+      "gain": "The agent count stops climbing.",
+      "how": "Light mode refuses a new agent or workflow once the Mac is busy.",
+      "id": "light-refuses-agents",
+      "key": "a",
+      "label": "Refuse them in light mode",
+      "lose": "Work queues until the load falls."
+    },
+    {
+      "gain": "Agents keep starting.",
+      "how": "Light mode lowers the lines and starts work as today.",
+      "id": "agents-still-start",
+      "key": "b",
+      "label": "Let them keep starting",
+      "lose": "They can be stopped mid-work at the full line, leaving unsaved changes."
+    }
+  ],
+  "owner": "ac076a47-3c5d-4d70-90a5-af23e78b68c9",
+  "rank": 6,
+  "rankWhy": "Without it light mode would not stop agents piling up.",
+  "recommended": "a",
+  "ref": "step brake-light-turbo-modes (light and turbo load limits)",
+  "repo": "swlshiv/claude-settings",
+  "short": "New agents in light",
+  "shown": [
+    {
+      "id": "light-refuses-agents",
+      "key": "a",
+      "label": "Refuse them in light mode"
+    },
+    {
+      "id": "agents-still-start",
+      "key": "b",
+      "label": "Let them keep starting"
+    }
+  ],
+  "status": "open",
+  "stops": [
+    "lane lint-load"
+  ],
+  "title": "In light mode, should new agents wait when the Mac is busy?",
+  "why": "The lane's pick: a stopped start costs less than an agent stopped halfway."
+}

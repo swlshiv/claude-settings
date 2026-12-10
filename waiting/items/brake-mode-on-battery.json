@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-10T00:06:36-06:00",
+  "context": "Goal: low load on battery.\nProblem (goal): you mentioned battery, and a mode can be switched by hand or by itself.\nBased on (assumed): the lane's plan finds a possible battery read on each system, not yet tried on the Mac.\nDeparts from: main has no modes or battery rule \u2014 option a adds switching by hand, option b also a battery rule.\nWaiting on: nothing stopped; the lint-load lane acts next.",
+  "group": "load-brake-modes",
+  "home": "step brake-light-turbo-modes",
+  "kind": "decision",
+  "n": 1091,
+  "options": [
+    {
+      "gain": "Simple, with no surprises.",
+      "how": "You type the mode you want.",
+      "id": "switch-by-hand",
+      "key": "a",
+      "label": "I switch by hand",
+      "lose": "You have to remember."
+    },
+    {
+      "gain": "Automatic.",
+      "how": "The Mac drops to light when it runs on battery.",
+      "id": "battery-switches",
+      "key": "b",
+      "label": "Battery switches to light by itself",
+      "lose": "More code, untried, and a mode you did not pick."
+    }
+  ],
+  "owner": "ac076a47-3c5d-4d70-90a5-af23e78b68c9",
+  "rank": 23,
+  "rankWhy": "A later part of the mode build.",
+  "recommended": "a",
+  "ref": "step brake-light-turbo-modes (light and turbo load limits)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Battery switching",
+  "shown": [
+    {
+      "id": "switch-by-hand",
+      "key": "a",
+      "label": "I switch by hand"
+    },
+    {
+      "id": "battery-switches",
+      "key": "b",
+      "label": "Battery switches to light by itself"
+    }
+  ],
+  "status": "open",
+  "title": "Should the Mac switch to light mode on battery by itself?",
+  "why": "The lane's pick: no surprises."
+}

@@ -1,0 +1,53 @@
+{
+  "added": "2026-12-10T00:06:36-06:00",
+  "context": "Goal: a light and a turbo mode on this Mac.\nProblem (goal): you named the modes but gave no numbers.\nBased on (notes): the lint-load lane says you approved CPU 4 and 8 per core as the normal mode at 23:48 CST Dec 9, with memory at 85% and 95%; I have not seen your words.\nDeparts from: main has one set of limits and no modes \u2014 option a adds a wide pair of light and turbo numbers, option b a narrower pair.\nWaiting on: the mode build; the lint-load lane acts next.",
+  "group": "load-brake-modes",
+  "holds": "The mode build in lane lint-load waits on this.",
+  "holdsLane": true,
+  "home": "step brake-light-turbo-modes",
+  "kind": "decision",
+  "n": 1089,
+  "options": [
+    {
+      "gain": "A big difference between modes: on 15 cores light holds at load 15 and turbo at 120.",
+      "how": "Light: busy at 1 and full at 2 per core, memory 70% and 85%. Turbo: 8 and 16 per core, memory unchanged.",
+      "id": "wide-pair",
+      "key": "a",
+      "label": "Wide: light very quiet, turbo high",
+      "lose": "Light holds almost everything."
+    },
+    {
+      "gain": "Light mode still lets some work run.",
+      "how": "Light: busy at 2 and full at 4 per core, memory 75% and 90%. Turbo: 6 and 12 per core.",
+      "id": "narrow-pair",
+      "key": "b",
+      "label": "Narrow: light still lets work run",
+      "lose": "Less quiet on battery."
+    }
+  ],
+  "owner": "ac076a47-3c5d-4d70-90a5-af23e78b68c9",
+  "rank": 5,
+  "rankWhy": "A build waits and you said the load is too high.",
+  "recommended": "a",
+  "ref": "step brake-light-turbo-modes (light and turbo load limits)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Light and turbo numbers",
+  "shown": [
+    {
+      "id": "wide-pair",
+      "key": "a",
+      "label": "Wide: light very quiet, turbo high"
+    },
+    {
+      "id": "narrow-pair",
+      "key": "b",
+      "label": "Narrow: light still lets work run"
+    }
+  ],
+  "status": "open",
+  "stops": [
+    "lane lint-load"
+  ],
+  "title": "What numbers should light and turbo mode use?",
+  "why": "The lane's pick: a wide spread makes the modes worth switching."
+}
