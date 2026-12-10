@@ -2383,7 +2383,7 @@ function buildCard(it) {
   // The required form (decision question-form) shows its Goal and Problem lines in full. Any other context shows its first paragraph, and a long one
   // clamped. One Details control after them opens the rest of the context and the facts.
   const lines = ctxText.split("\n"), at = lines.findIndex((l) => l.trim());
-  // The line patterns of hooks/question_form.py, which the page cannot import.
+  // The line labels as FORM_LINE_TEXT in hooks/question_form.py reads them, copied because the page cannot import it.
   const goal = (l) => /^[ \t]*Goal:/i.test(l), problem = (l) => /^[ \t]*Problem[ \t]*(\([^()\n]*\))?:/i.test(l);
   const form = lines.some(goal) && lines.some(problem), shows = form ? (l) => goal(l) || problem(l) : (l, i) => i === at;
   const first = lines.filter(shows).join("\n"), rest = lines.filter((l, i) => !shows(l, i)).join("\n").trim();

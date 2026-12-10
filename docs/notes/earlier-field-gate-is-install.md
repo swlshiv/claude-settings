@@ -1,1 +1,0 @@
-- earlier-field-gate-is-install: The waiting-card combo design notes say the field guard refuses `earlier` until a republish, but `item_field_hit` in hooks/question_form.py reads the installed page.html, not the published one.
