@@ -3685,6 +3685,29 @@ class CloseBatch(FolderCase):
         self.assertEqual((answer.get("op"), answer.get("doc_id"), answer.get("if_version")), ("delete", CLOSE_ID, 2),
                          "the answer write is not a delete of answers/<id> pinned to its version: %r" % answer)
 
+    # A close that overwrites a round keeps that round in `earlier`: the old lastAnswer as `answer`, with the old reply and its time when
+    # the item had them, after the rounds already there (SKILL.md, "Route and close", step 2; the page draws them as the thread's earlier messages).
+    def test_a_close_that_overwrites_a_round_appends_that_round_to_earlier(self):
+        with self.subTest(case="a routed item closed with done, whose lastAnswer is the answer being closed"):  # no earlier round to keep: green on the old code
+            self.store(item=item_data(**ROUTED_LANE))
+            item = self.write_for(self.good_payload("--done"), "items")
+            self.assertIsNotNone(item, "the --done close of a routed item has no single items write")
+            self.assertNotIn("earlier", item.get("data", {}),
+                             "the --done close of a routed item appends its own answer to earlier, so the page would draw it twice: %r" % item)
+        first = {"answer": {"choice": "c", "note": "", "at": "2026-11-12T09:00:00Z"}, "reply": "Green is not ready.", "replied": "2026-11-12T10:00:00Z"}
+        old = {"answer": {"choice": "b", "note": "Blue first", "at": CLOSE_EARLIER}, "reply": "Blue is not ready.", "replied": "2026-11-13T12:30:00Z"}
+        self.store(item=item_data(earlier=[first], lastAnswer=old["answer"], reply=old["reply"], replied=old["replied"]))
+        item = self.write_for(self.good_payload("--reply", "Red, not grey."), "items")
+        self.assertIsNotNone(item, "the close batch has no single items write")
+        self.assertEqual(item.get("data", {}).get("earlier"), [first, old],
+                         "the close does not append the round it overwrote to earlier, oldest first: %r" % item)
+        with self.subTest(case="an overwritten answer with no reply"):  # no reply to keep, so the round is the answer alone
+            self.store(item=item_data(lastAnswer=old["answer"]))
+            item = self.write_for(self.good_payload("--reply", "Red, not grey."), "items")
+            self.assertIsNotNone(item, "the close batch has no single items write")
+            self.assertEqual(item.get("data", {}).get("earlier"), [{"answer": old["answer"]}],
+                             "an overwritten answer with no reply is not appended to earlier as the answer alone: %r" % item)
+
     # A task note with no done and no reply closes. Only a none answer that asks a question needs the written reply before the close.
     def test_a_close_batch_does_not_refuse_a_task_note_with_no_done_and_no_reply(self):
         self.store(item=item_data(kind="task"), answer=dropped(answer_data(note="Plugged it in."), "choice"))
