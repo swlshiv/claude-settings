@@ -24,6 +24,8 @@ Earlier rulings kept: question above its answers; options adapt to content and w
 only; tier headers inside the sheet; only linked questions sit tight, every other pair has a
 visible gap; one linked group drawn (Rail rows); nothing preselected; gain and loss visible
 without a click; no vertical space spent on small facts.
+Owner, 15:32 CST Dec 9: "this area should become a reply thread like the comments board between
+me and the triage", in place of "your last answer".
 
 ## The owner's answers to the open choices (Dec 9, 2026, 23:22 CST)
 

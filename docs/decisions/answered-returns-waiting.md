@@ -90,7 +90,7 @@ Layer 2, the page. `skills/waiting-page/page.html`:
   has no filing receipt at or after the answer, its answer asked something back, and `replied` is later than
   the answer's `at`. Both times must read.
 - A superseded answer is no saved answer. The card leaves the group and sorts into the open list in its place
-  (Blocking, Upcoming or Whenever), marked "New reply". Its thread still shows "Your last answer".
+  (Blocking, Upcoming or Whenever), marked "New reply". Its thread still shows that answer as a "You" row.
 - A plain option pick never returns on the page, and layer 1 never names one.
 - On load, an item that could supersede (open, reply newer than its answer, answer asks back) waits for its
   receipts before it sorts. Every other saved answer sorts at once. A filing receipt that arrives
