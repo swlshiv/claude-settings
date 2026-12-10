@@ -32,6 +32,13 @@ def _db_prefix():
 CLAUDE_ARTIFACTS_DB = _db_prefix()
 
 SEND_TOOLS = ("mcp__claude-code-remote__send_message", "mcp__ccd_session_mgmt__send_message", "SendMessage")
+
+
+def send_remedy():
+    """One plain sentence for a refusal's remedy: it names every tool in SEND_TOOLS, built from the constant."""
+    return "Send it with one of these tools: %s or %s." % (", ".join(SEND_TOOLS[:-1]), SEND_TOOLS[-1])
+
+
 # A desktop send's tool result ends with "(delivery: <state>; message_id: ...)". The state is delivered, queued or undelivered.
 DESKTOP_DELIVERY = "(delivery: "
 DESKTOP_DELIVERED = DESKTOP_DELIVERY + "delivered;"  # the state that means the message reached its session

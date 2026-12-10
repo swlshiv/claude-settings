@@ -1,0 +1,1 @@
+- premise-strip-overcut-statement: PR 4466 review, finding F9. The premise-check stripper (strip_premise_checks, hooks/swlshiv_precompaction.py) over-cuts. A premise line with no check date but a capital Checked in its statement loses its statement and its Source. Decision precompact-handoff (the precompact handoff decision). Seen: 2026-12-07 x1

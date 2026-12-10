@@ -6,7 +6,7 @@ question-form holds the ruling; rule `style-question-form` holds the text.
     chat_hit(tool_input) -> (rule, matched)   an AskUserQuestion input; judges each question with 2+ options
     item_hit(op, entry, cwd) -> (rule, matched)   one waiting-page write: set, update or str_replace
 
-("", "") is a pass. hooks/call_judge.py calls chat_hit and page_item_hit; hooks/guard.py data_tool_hit calls
+("", "") is a pass. hooks/call_judge.py calls chat_hit and page_item_hit; hooks/guard_pages.py data_tool_hit calls
 page_item_hit, which filters the ArtifactData writes by collection and url and then calls item_hit; a write to another page gets only the check for an option keyed none. Nothing here writes a file. The only processes it starts are the git reads of past_rulings (the roadmap step notes, and the ruled store: one ls-tree, one cat-file, and one more when an entry names `lands_in`), for a caller that makes a model call anyway, and the one `git cat-file --batch` of the roadmap steps that rule `item-home-step` starts for an open decision or task added after HOME_CUTOFF.
 
     past_rulings(text, repo_root) -> (candidates, unknown)   the decision, debt and step rulings the judge reads
@@ -80,7 +80,7 @@ def install_path(*parts):
     return os.path.join(HOOKS_HOME, "..", *parts)
 
 
-from precompact_handoff import PREMISE_KINDS  # noqa: E402  the one home of the premise kinds
+from swlshiv_precompaction import PREMISE_KINDS  # noqa: E402  the one home of the premise kinds
 from own_session import _SESSION_ID as SESSION_ID  # noqa: E402  cloud shape only: a local writer has no own id, so a local checked-with proves nothing
 from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, SETTINGS_ORG, SETTINGS_REPO  # noqa: E402  the one home of the gh logins
 
@@ -1259,6 +1259,9 @@ def item_hit(op, entry, cwd="", session_id=None):
     if op == "str_replace":
         if entry.get("field") in CROSS_REPO_FIELDS:
             return CROSS_REPO_RULE, CROSS_REPO_EDIT_REASON
+        hit = placed_edit_hit(entry)
+        if hit:
+            return PLACED_RULE, hit
         hit = task_str_replace_hit(entry)
         if hit[0]:
             return hit
@@ -1283,6 +1286,9 @@ def item_hit(op, entry, cwd="", session_id=None):
     hit = stops_hit(op, data)
     if hit:
         return STOPS_RULE, hit
+    hit = placed_hit(op, entry, data)
+    if hit:
+        return PLACED_RULE, hit
     hit = home_step_hit(op, data, cwd)
     if hit:
         return HOME_RULE, hit
@@ -1826,7 +1832,7 @@ def _own_bare_letters(text, item_id) -> dict:
 
 class UnreadChat(ValueError):
     """The chat cites the item and writes a line the check cannot read as an option. The guard allows the write and
-    logs one `noted` line (hooks/guard.py data_tool_label_hit)."""
+    logs one `noted` line (hooks/guard_pages.py data_tool_label_hit)."""
 
 
 def unread_chat_line(item_id, options, chat_text) -> str:
@@ -1985,15 +1991,14 @@ ITEM_FIELD_REASON = ("The waiting page draws only the top-level item fields that
                      "(decision item-field-rendered, a waiting item names only fields the page draws)")
 
 
-def _item_fields(path):
-    """The list in the page's itemFields block, found with an HTML parser (script text is data, so a
-    string or a template literal holds no block). None when the file, the block or the list does not read,
-    and when the list is empty: a block that names no field is not a list to judge by."""
+def _page_block(path, block_id):
+    """The JSON in the page's <script> block `block_id`, found with an HTML parser (script text is data, so a
+    string or a template literal holds no block). None when the file, the block or its JSON does not read."""
     class Block(HTMLParser):
         text, done = None, False
 
         def handle_starttag(self, tag, attrs):
-            if tag == "script" and self.text is None and dict(attrs).get("id") == "itemFields":
+            if tag == "script" and self.text is None and dict(attrs).get("id") == block_id:
                 self.text = []
 
         def handle_data(self, data):
@@ -2009,9 +2014,15 @@ def _item_fields(path):
             block = Block()
             block.feed(f.read())
             block.close()
-        fields = json.loads("".join(block.text or []))
+        return json.loads("".join(block.text or []))
     except Exception:
         return None
+
+
+def _item_fields(path):
+    """The list in the page's itemFields block. None when it does not read, and when the list is empty: a block
+    that names no field is not a list to judge by."""
+    fields = _page_block(path, "itemFields")
     return fields if isinstance(fields, list) and fields and all(isinstance(x, str) for x in fields) else None
 
 
@@ -2060,8 +2071,8 @@ N_REASON = ("An item's `n` is a number such as 929, not the text \"929\". The pa
 
 
 def n_lead(matched) -> str:
-    """The write to fix first, ahead of the n correction: the item id and what its n is, from `matched`. A batch holds
-    up to 50 writes, so the posted reason must say which one. guard.py joins it to PAGE_REASONS["item-n-number"], so
+    """The write to fix first, ahead of a correction: the item id and what is wrong in it, from `matched`. A batch holds
+    up to 50 writes, so the posted reason must say which one. guard.py joins it to a PAGE_REASONS text, so
     the refusal audit still reads that subscript at the call."""
     found = str(matched)
     if found.endswith(N_MARK):
@@ -2266,6 +2277,91 @@ def stops_hit(op, data) -> str:
     return ""
 
 
+# ------------------------------------------------------------------ an open item is placed
+#
+# Decision lucidity-design (Placement): an open item says where it sits and why, at the write. The page's
+# placementForms block is the one list of the fields that place an item; tests/placement_cases.json ties this
+# rule to the page's placementProblem.
+PLACED_RULE = "item-placed"
+# Set at merge. A `set` of an item added at or before this is not judged: `export_page.py --rebuild` and
+# `--merge` send stored items as `set`, and page recovery must not depend on items written before the rule.
+# For the same reason an `update` that carries an older `added` is no reopen: a real reopen sends `added` now.
+PLACED_FROM = "2026-12-07T00:23:00-06:00"
+PLACED_REASON = ("An open item on the page is placed by its own `rank`, a number, and `rankWhy`, one "
+                 "sentence that says why it sits there (it may say it shares its group's priority). Write both in "
+                 "the same call. (decision lucidity-design, an open item is placed)")
+_PLACEMENT_KINDS = {"number": page_number, "text": _filled}
+
+
+def _placement_forms(path):
+    """The forms in the page's placementForms block, each {field: kind}. None when the block does not read or
+    names a kind this rule cannot judge."""
+    forms = _page_block(path, "placementForms")
+    if not (isinstance(forms, list) and forms and all(
+            isinstance(f, dict) and f and all(k in tuple(_PLACEMENT_KINDS) for k in f.values()) for f in forms)):
+        return None
+    return forms
+
+
+def _added_after_cutoff(added, unreadable=False) -> bool:
+    """True when `added` is an ISO time after PLACED_FROM, and `unreadable` for a time that does not read. The
+    stdlib parses it here, since a judged item write must not need the skills folder."""
+    try:
+        at = datetime.datetime.fromisoformat(str(added).replace("Z", "+00:00")).timestamp()
+    except (ValueError, OverflowError, OSError):
+        return unreadable
+    return at > datetime.datetime.fromisoformat(PLACED_FROM).timestamp()
+
+
+def _page_placement_forms():
+    return _placement_forms(os.environ.get(ITEM_FIELDS_SEAM) or install_path(*ITEM_FIELDS_PAGE_PARTS))
+
+
+def _not_placed(entry, needs) -> str:
+    return "item %s: not placed, needs %s" % (str(entry.get("doc_id") or "?")[:80], needs)
+
+
+def placed_edit_hit(entry) -> str:
+    """The matched text when a str_replace puts blank text into a reason field. The stored reason is unseen, so the
+    edit is judged by the text it puts in."""
+    field = entry.get("field")
+    if _filled(entry.get("new_str")) or not isinstance(field, str):
+        return ""
+    if not any(form.get(field) == "text" for form in _page_placement_forms() or []):
+        return ""
+    return _not_placed(entry, field)
+
+
+def placed_hit(op, entry, data) -> str:
+    """The matched text when this write leaves an open item unplaced, else "". A closed item and an arbiter ruling
+    pass. A `set` is the whole item, so it fills one form, and so does a reopen (an `update` with status open and
+    an `added` after PLACED_FROM, or one that does not read). Any other `update` is judged by the fields it
+    carries, since the stored item is unseen: none is removed or blanked, and a new number carries its reason. A
+    page with no readable block reads as unknown, and the write passes."""
+    if op not in ("set", "update") or not isinstance(data, dict):
+        return ""
+    if data.get("status") == "closed" or data.get("arbiter") is True:
+        return ""
+    if op == "set" and data.get("added") not in (None, "") and not _added_after_cutoff(data["added"]):
+        return ""
+    new_item = op == "set" or (data.get("status") == "open" and "added" in data
+                               and _added_after_cutoff(data["added"], unreadable=True))
+    forms = _page_placement_forms()
+    if forms is None:
+        return ""
+    misses = []
+    for form in forms:
+        if not new_item and not any(field in data for field in form):
+            return ""
+        whole = new_item or any(kind == "number" and field in data for field, kind in form.items())
+        miss = [field for field, kind in form.items()
+                if (whole or field in data) and not _PLACEMENT_KINDS[kind](data.get(field))]
+        if not miss:
+            return ""
+        misses.append(" and ".join(miss))
+    return _not_placed(entry, ", or ".join(misses))
+
+
 # ------------------------------------------------------------------ home: an open item's home names a roadmap step
 #
 # An answer goes back to the step its item's `home` names, so a new open decision or task whose home names no step has no receiver
@@ -2329,7 +2425,7 @@ def home_step_hit(op, data, cwd="") -> str:
 
 # ------------------------------------------------------------------ the reasons, one table per surface
 
-PAGE_REASONS = {STOPS_RULE: STOPS_REASON, HOME_RULE: HOME_REASON,"port-question": PORT_REASON, "uniform-pick": WIDENS_REASON, "press-link": PRESS_LINK_REASON,
+PAGE_REASONS = {STOPS_RULE: STOPS_REASON, PLACED_RULE: PLACED_REASON, HOME_RULE: HOME_REASON, "port-question": PORT_REASON, "uniform-pick": WIDENS_REASON, "press-link": PRESS_LINK_REASON,
                 "command-in-item": COMMAND_REASON, "gh-login-switch": GH_LOGIN_REASON,
                 "task-names-check": TASK_REASON, WHY_RULE: WHY_CITED_REASON, CROSS_REPO_RULE: CROSS_REPO_REASON,
                 FORM_RULE: PAGE_FORM_REASON, STAKE_RULE: STAKE_REASON, "item-field-rendered": ITEM_FIELD_REASON,

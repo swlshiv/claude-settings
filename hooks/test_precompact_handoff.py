@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cases for hooks/precompact_handoff.py. Standard library only, and no test runner.
+"""Cases for hooks/swlshiv_precompaction.py. Standard library only, and no test runner.
 
 Run it from the repository root:
 
@@ -20,6 +20,7 @@ import importlib.util
 import json
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -29,7 +30,7 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(HERE)
 MODULE = os.environ.get("PRECOMPACT_HANDOFF_UNDER_TEST") or os.path.join(
-    HERE, "precompact_handoff.py")
+    HERE, "swlshiv_precompaction.py")
 sys.path.insert(0, os.path.join(REPO_ROOT, "lint"))
 import _test_git  # noqa: E402  test-run signing opt-out (lint/_test_git.py)
 import layout  # noqa: E402  the one home of the record branch's name (lint/layout.py)
@@ -80,7 +81,7 @@ FAKE_CLAUDE = (
 
 
 def _git(cwd, *args):
-    subprocess.run(["git", "-C", cwd] + list(args), capture_output=True, text=True, check=True)
+    return subprocess.run(["git", "-C", cwd] + list(args), capture_output=True, text=True, check=True)
 
 
 def make_repo(root):
@@ -222,6 +223,60 @@ class Case(object):
 
 
 # --------------------------------------------------------------------------- PreCompact
+# An agent's compaction fires PreCompact with the PARENT's session_id and transcript_path, plus
+# agent_id and agent_type. Such a run must leave the parent's digest and state alone.
+
+PARENT_STATE_TIME = "2000-01-01T00:00:00+00:00"  # fixed: any rewrite of the state shows, no clock read
+
+
+def read_text(path):
+    if not os.path.isfile(path):
+        return None
+    with open(path, "r", encoding="utf-8") as f:
+        return f.read()
+
+
+def short(text, n=200):
+    return repr((text or "")[:n])
+
+
+def run_precompact_as(c, tpath, agent_id):
+    payload = {"session_id": c.session_id, "transcript_path": tpath, "cwd": c.repo,
+               "hook_event_name": "PreCompact", "agent_id": agent_id, "agent_type": "probe:agent"}
+    return c.run([], payload)
+
+
+def run_after_parent_compaction(c, tpath, grown_text, agent_id):
+    """Pin the parent's state time, grow the parent's transcript, then run PreCompact as `agent_id`.
+    Returns (proc, (digest, state) text before, (digest, state) text after)."""
+    state = c.read_state() or {}
+    state["time"] = PARENT_STATE_TIME
+    put(c.state_path(), json.dumps(state))
+    before = (c.read_digest(), read_text(c.state_path()))
+    with open(tpath, "a", encoding="utf-8") as f:
+        f.write(transcript_line("user", [{"type": "text", "text": grown_text}]) + "\n")
+    proc = run_precompact_as(c, tpath, agent_id)
+    after = (c.read_digest(), read_text(c.state_path()))
+    return proc, before, after
+
+
+def agent_rows(c, tpath):
+    """Rows of the agent skip on the parent's files. An agent's PreCompact writes neither the digest nor
+    the state. An empty agent_id is no agent, so it still writes."""
+    proc, before, after = run_after_parent_compaction(c, tpath, "AGENTROWMARK", "a7c133e7ebe87e487")
+    check("agent: PreCompact with an agent_id exits 0", proc.returncode == 0,
+          "returncode=%r stderr=%r" % (proc.returncode, proc.stderr[-300:]))
+    check("agent: an agent's PreCompact leaves the parent's digest file as it was",
+          after[0] == before[0], "digest now: %s" % short(after[0]))
+    check("agent: an agent's PreCompact leaves the parent's state file as it was",
+          after[1] == before[1], "state now: %s" % short(after[1]))
+
+    proc, before, after = run_after_parent_compaction(c, tpath, "EMPTYAGENTROWMARK", "")
+    check("no agent: an empty agent_id still writes the digest",
+          after[0] is not None and "EMPTYAGENTROWMARK" in after[0],
+          "digest now: %s" % short(after[0]))
+    check("no agent: an empty agent_id still writes the state",
+          after[1] is not None and after[1] != before[1], "state now: %s" % short(after[1]))
 
 
 def case_precompact_writes_digest_and_state():
@@ -280,6 +335,7 @@ def case_precompact_writes_digest_and_state():
                   state_names_path(state, c.digest_path()), "state: %r" % state)
             check("basic: state names the repo top level",
                   state_names_path(state, c.repo), "state: %r" % state)
+        agent_rows(c, tpath)
     finally:
         c.cleanup()
 
@@ -392,13 +448,13 @@ def case_settings_json():
     precompact = entries("PreCompact")
     # Not pinning a timeout value here: the design does its work inline, with no model call to
     # budget for, so any timeout number is fine.
-    found = [h for (_, h) in precompact if "precompact_handoff.py" in h.get("command", "")]
-    check("settings: a PreCompact hook runs precompact_handoff.py",
+    found = [h for (_, h) in precompact if "swlshiv_precompaction.py" in h.get("command", "")]
+    check("settings: a PreCompact hook runs swlshiv_precompaction.py",
           bool(found), "PreCompact hooks: %r" % precompact)
 
     session_start = entries("SessionStart")
     found2 = [(m, h) for (m, h) in session_start
-              if m == "compact" and "precompact_handoff.py" in h.get("command", "")
+              if m == "compact" and "swlshiv_precompaction.py" in h.get("command", "")
               and "--reorient" in h.get("command", "")]
     check("settings: a SessionStart hook, matcher 'compact', runs it with --reorient",
           bool(found2), "SessionStart hooks: %r" % session_start)
@@ -805,8 +861,8 @@ def case_nudge_settings():
     with open(os.path.join(REPO_ROOT, "settings.json"), "r", encoding="utf-8") as f:
         stop = json.load(f).get("hooks", {}).get("Stop", [])
     cmds = [h.get("command", "") for g in stop for h in g.get("hooks", [])]
-    check("settings: a Stop hook runs precompact_handoff.py with --nudge",
-          any("precompact_handoff.py" in x and "--nudge" in x for x in cmds), "Stop: %r" % cmds)
+    check("settings: a Stop hook runs swlshiv_precompaction.py with --nudge",
+          any("swlshiv_precompaction.py" in x and "--nudge" in x for x in cmds), "Stop: %r" % cmds)
 
 
 # --------------------------------------------------------------------------- compact threshold
@@ -1992,6 +2048,108 @@ def case_premise_kinds_one_home():
              if re.search(r"\[[^\]\n]*\b%s\b[^\]\n]*\]" % k, prompt)}
     check("kinds home: the prompt shows each kind in brackets, so a session writes a kind the "
           "parser accepts", shown == PREMISE_KIND_NAMES, "shown: %r" % sorted(shown))
+
+
+# The record's cheap check for a stale premise: the git commands backticked on its `Cheap check:` line, and the clause
+# that says when the check is unknown.
+CHEAP_CHECK_LINE = re.compile(r"^[^\n]*Cheap check:[^\n]*$", re.M)
+BACKTICKED = re.compile(r"`([^`\n]+)`")
+UNKNOWN_CLAUSE = re.compile(r"exits non-zero, or origin/main is missing, the check is unknown, never fresh\.")
+
+
+def case_premise_cheap_check_reads_origin_main():
+    """decision premise-format: a `read` or `measured` premise goes stale when its files change on origin/main or in this
+    checkout. The record's cheap check is two git log commands, one ending at origin/main and one at HEAD, and the check
+    is unknown when either exits non-zero or origin/main is missing. Outcome: each command, run as the record writes it
+    with the cited commit and a path, prints the change it watches for: origin/main's change in the first, this
+    checkout's own commit in the second. Control: a command prints nothing for a path it does not watch, and the
+    origin/main command prints nothing for a change only this checkout made. With origin/main missing, the origin/main
+    command exits non-zero."""
+    with open(os.path.join(REPO_ROOT, "docs", "decisions", "premise-format.md"), "r", encoding="utf-8") as f:
+        found = CHEAP_CHECK_LINE.search(f.read())
+    line = " ".join(found.group(0).split()) if found else ""
+    check("premise cheap check unknown: the record says a non-zero exit or a missing origin/main makes the check "
+          "unknown, never fresh", UNKNOWN_CLAUSE.search(line) is not None, "record line: %r" % line)
+    tail = line[line.index("Cheap check:"):] if found else ""
+    commands = [shlex.split(c) for c in BACKTICKED.findall(tail)]
+    by_end = {}
+    for argv in commands:
+        for part in argv:
+            if ".." in part:
+                by_end[part.split("..", 1)[1]] = argv
+    wired = (len(commands) == 2 and all(argv[:2] == ["git", "log"] for argv in commands)
+             and set(by_end) == {"origin/main", "HEAD"})
+    check("premise cheap check: the record writes two git log commands, one ending at origin/main and one at HEAD",
+          wired, "the record's cheap check commands: %r" % [" ".join(argv) for argv in commands])
+    if not wired:
+        return
+    origin_cmd, head_cmd = by_end["origin/main"], by_end["HEAD"]
+    root = tempfile.mkdtemp(prefix="premise-stale-", dir=RUN_FOLDER)
+    origin = os.path.join(root, "origin.git")
+    work = os.path.join(root, "work")
+    other = os.path.join(root, "other")
+    _git(root, "init", "-q", "--bare", "-b", "main", "origin.git")
+    make_repo(work)
+    _git(work, "branch", "-M", "main")
+    _git(work, "remote", "add", "origin", origin)
+    put(os.path.join(work, "f.txt"), "one\n")
+    put(os.path.join(work, "g.txt"), "never changes\n")
+    _git(work, "add", "-A")
+    _git(work, "commit", "-q", "-m", "two files")
+    _git(work, "push", "-q", "origin", "main")
+    cited = _git(work, "rev-parse", "HEAD").stdout.strip()
+    _git(root, "clone", "-q", origin, other)
+    _git(other, "config", "user.email", "t@example.com")
+    _git(other, "config", "user.name", "t")
+    put(os.path.join(other, "f.txt"), "two\n")
+    _git(other, "commit", "-q", "-am", "f changes at origin")
+    _git(other, "push", "-q", "origin", "HEAD:main")
+    _git(work, "fetch", "-q", "origin")
+    moved = _git(work, "rev-parse", "origin/main").stdout.strip()
+    head = _git(work, "rev-parse", "HEAD").stdout.strip()
+    check("premise cheap check scope: the checkout's HEAD is the cited commit and origin/main moved past it",
+          head == cited and moved != cited, "HEAD %s, cited %s, origin/main %s" % (head[:7], cited[:7], moved[:7]))
+
+    def run_cheap(argv_template, path):
+        """The record's command with its <commit> and <path> filled in, run in the checkout: the completed process."""
+        argv = [part.replace("<commit>", cited).replace("<path>", path) for part in argv_template]
+        return subprocess.run(argv, cwd=work, capture_output=True, text=True, timeout=60)
+
+    changed = run_cheap(origin_cmd, "f.txt")
+    check("premise cheap check: run as the record writes it, the origin/main command prints the change that "
+          "origin/main made after the cited commit", changed.returncode == 0 and changed.stdout.strip() != "",
+          "it printed %r for f.txt, which origin/main changed" % changed.stdout.strip())
+    unchanged = run_cheap(origin_cmd, "g.txt")
+    check("premise cheap check control: the origin/main command prints nothing for g.txt, which never changed",
+          unchanged.returncode == 0 and unchanged.stdout.strip() == "",
+          "it printed %r for g.txt" % unchanged.stdout.strip())
+
+    put(os.path.join(work, "h.txt"), "local\n")
+    _git(work, "add", "-A")
+    _git(work, "commit", "-q", "-m", "h changes in this checkout only")
+    local_head = _git(work, "rev-parse", "HEAD").stdout.strip()
+    still_moved = _git(work, "rev-parse", "origin/main").stdout.strip()
+    check("premise cheap check scope: this checkout's own commit moved HEAD past the cited commit, and origin/main "
+          "did not move", local_head != cited and still_moved == moved,
+          "HEAD %s, origin/main %s, moved %s" % (local_head[:7], still_moved[:7], moved[:7]))
+    at_origin = run_cheap(origin_cmd, "h.txt")
+    check("premise cheap check control: the origin/main command prints nothing for h.txt, which only this checkout "
+          "changed", at_origin.returncode == 0 and at_origin.stdout.strip() == "",
+          "it printed %r for h.txt" % at_origin.stdout.strip())
+    own = run_cheap(head_cmd, "h.txt")
+    check("premise cheap check: run as the record writes it, the HEAD command prints the change this checkout made "
+          "after the cited commit", own.returncode == 0 and own.stdout.strip() != "",
+          "it printed %r for h.txt, which this checkout changed" % own.stdout.strip())
+
+    _git(work, "update-ref", "-d", "refs/remotes/origin/main")
+    gone = subprocess.run(["git", "-C", work, "rev-parse", "--verify", "-q", "refs/remotes/origin/main"],
+                          capture_output=True, text=True, timeout=60)
+    check("premise cheap check unknown scope: origin/main is missing from the checkout", gone.returncode != 0,
+          "rev-parse still resolves it to %r" % gone.stdout.strip())
+    missing = run_cheap(origin_cmd, "f.txt")
+    check("premise cheap check unknown: with origin/main missing, the origin/main command exits non-zero, so the "
+          "check is unknown and never reads as clean", missing.returncode != 0,
+          "it exited %d and printed %r for f.txt" % (missing.returncode, missing.stdout.strip()))
 
 
 # Runs `--reorient` in a child where precompact_handoff.PREMISE_KINDS is replaced by argv[2]
@@ -3793,7 +3951,7 @@ def nudge_hook_timeout():
     with open(os.path.join(REPO_ROOT, "settings.json"), "r", encoding="utf-8") as f:
         stop = json.load(f).get("hooks", {}).get("Stop", [])
     found = [h.get("timeout") for g in stop for h in g.get("hooks", [])
-             if "precompact_handoff.py" in h.get("command", "") and "--nudge" in h.get("command", "")]
+             if "swlshiv_precompaction.py" in h.get("command", "") and "--nudge" in h.get("command", "")]
     return found[0] if found else None
 
 
@@ -4367,6 +4525,50 @@ def case_f3_audit_brief_done_names_answered_items():
         c.cleanup()
 
 
+def case_old_path_forwards_run_and_import():
+    """The old path, hooks/precompact_handoff.py, is a forwarding shim kept for one release: installed settings still
+    run it by that path, and loaded hooks still import it by that name. Run half: a reorient run by the old path exits 0
+    and prints what the new script prints, which first names the prompt file (the marker, checked before the compare).
+    Import half: `import precompact_handoff` runs, and returns the new module itself."""
+    c = Case("old-path")
+    new_path = os.path.join(HERE, "swlshiv_precompaction.py")
+    old_path = os.path.join(HERE, "precompact_handoff.py")
+    try:
+        tpath = os.path.join(c.root, "transcript.jsonl")
+        write_transcript(tpath, [transcript_line("user", [{"type": "text", "text": "hello"}])])
+        c.run_precompact(tpath)  # a real PreCompact run first, so the reorient has a digest to name
+        payload = {"session_id": c.session_id, "hook_event_name": "SessionStart", "source": "compact",
+                   "cwd": c.repo}
+        runs = {}
+        for label, path in (("new", new_path), ("old", old_path)):
+            runs[label] = subprocess.run([sys.executable, path, "--reorient"], input=json.dumps(payload),
+                                         capture_output=True, text=True, env=c.env(), cwd=c.repo)
+        new_out = runs["new"].stdout or ""
+        check("old-path: the new script names the prompt file on reorient, so the compare has a marker",
+              c.prompt_path() in new_out, "stdout: %r" % new_out)
+        check("old-path: a reorient run by the old path exits 0, as the new script does",
+              runs["old"].returncode == 0,
+              "rc=%r stderr=%r" % (runs["old"].returncode, runs["old"].stderr[-300:]))
+        check("old-path: a reorient run by the old path prints what the new script prints",
+              (runs["old"].stdout or "") == new_out,
+              "old: %r new: %r" % (runs["old"].stdout, new_out))
+        code = ("import sys\n"
+                "sys.path.insert(0, sys.argv[1])\n"
+                "import precompact_handoff as old\n"
+                "import swlshiv_precompaction as new\n"
+                "print('imported')\n"
+                "print('same module' if old is new else 'different modules')\n")
+        imp = subprocess.run([sys.executable, "-c", code, HERE], capture_output=True, text=True,
+                             env=c.env(), cwd=c.repo)
+        check("old-path: `import precompact_handoff` runs and returns",
+              imp.returncode == 0 and "imported" in (imp.stdout or ""),
+              "rc=%r stdout=%r stderr=%r" % (imp.returncode, imp.stdout, imp.stderr[-300:]))
+        check("old-path: `import precompact_handoff` returns the new module itself",
+              "same module" in (imp.stdout or ""), "stdout: %r" % imp.stdout)
+    finally:
+        c.cleanup()
+
+
 def main() -> int:
     case_prompt_names_audit_agent()
     case_precompact_writes_digest_and_state()
@@ -4375,6 +4577,7 @@ def main() -> int:
     case_reorient_no_state_says_digest_missing()
     case_reorient_failed_state_says_digest_missing()
     case_settings_json()
+    case_old_path_forwards_run_and_import()
     case_settings_window_reader_reads_550k()
     case_nudge()
     case_nudge_silent_stop_keeps_fresh_checkpoint_flag()
@@ -4423,6 +4626,7 @@ def main() -> int:
     case_handoff_inherit_copy_drops_checked_dates()
     case_nudge_points_at_step4()
     case_premise_kinds_one_home()
+    case_premise_cheap_check_reads_origin_main()
     case_premise_strength_comes_from_kinds()
     case_summary_fraction_table()
     case_summary_fraction_exact_key_beats_default()
