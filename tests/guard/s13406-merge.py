@@ -1349,8 +1349,7 @@ role_refuse("a step in quotes is one argument, not the --step flag", MERGE_SHIM 
 role_refuse("a lane's --role lane with its step is refused outside a cloud session", LANE_ROLE, role_path("lane-step"), env=None,
             cwd=LANE_BR_ON)
 # Ruling own-998-b-lane-branch-proof: the checkout proves the lane. Its record's tags do not. Each case below names one refusal or allow.
-# Red on main: the old guard reads only the tags, so it allows a lane whose checkout is not its step's branch, and refuses a lane
-# whose checkout is its step's branch but whose record has no tags.
+# A lane whose checkout is not its step's branch is refused, and a lane whose checkout is its step's branch is allowed, whatever its tags say.
 role_allow("a lane with no tags on its record allows from its step's branch: the checkout proves the lane", LANE_ROLE,
            role_path("lane-untagged"), cwd=LANE_BR_ON)
 role_refuse("a lane whose record names its step is refused from a checkout on main: its branch is not the step's", LANE_ROLE,
