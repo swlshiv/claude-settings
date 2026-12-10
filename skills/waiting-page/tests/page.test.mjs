@@ -9556,7 +9556,9 @@ test("a lane shows 'waits on lane <slug>' as one text run in the top row, after 
   await need(top.getByText("waits on lane ci-done-comment", { exact: true }), "the top row has no single text run 'waits on lane ci-done-comment'");
   assert.match((await top.innerText()).replace(/\s+/g, " "), /waited .* waits on lane ci-done-comment$/, "the lane does not follow the wait in the top row");
   assert.equal(await card(page, on).getByText(/waits on lane/i).count(), 1, "the lane shows more than once on the card");
-  assert.equal(await laPanel(page, on).count(), 0, "a lane alone draws a last-answer panel");
+  // The owner's reply thread (owner, 15:32 CST Dec 9) sits on every open card, so the card has its thread, and a lane adds no message to it.
+  assert.equal(await laPanel(page, on).count(), 1, "the open card with a lane has no thread");
+  assert.equal(await laPanel(page, on).locator(".msgrow.you, .msgrow.triage").count(), 0, "a lane alone draws a message in the card's thread");
   assert.equal(await card(page, off).getByText(/waits on lane/i).count(), 0);
   assert.ok(Math.abs((await laBox(card(page, on))).h - (await laBox(card(page, off))).h) <= 1, "the lane added height to the card");
 });
@@ -9682,7 +9684,11 @@ test("a card with none of lastAnswer, reply and lane draws as today, and so does
   // The child list is not pinned: rulings 2 and 13 (Dec 9, 2026 CST) move the thread under the choices and the None of these, Park and Send row, so the
   // builder sets the order. The case holds the claim that matters: empty thread fields add nothing to the card, and a plain card is not changed by them.
   for (const [plain, empty] of [[plainD, emptyD], [plainT, emptyT]]) {
-    assert.equal(await laPanel(page, plain).count() + await laPanel(page, empty).count(), 0, `${plain.id}: a panel is drawn with nothing to show`);
+    // Every open card has its thread (owner, 15:32 CST Dec 9); with nothing in it, the thread holds no message, only the box.
+    for (const it of [plain, empty]) {
+      assert.equal(await laPanel(page, it).count(), 1, `${it.id}: the open card has no thread`);
+      assert.equal(await laPanel(page, it).locator(".msgrow.you, .msgrow.triage").count(), 0, `${it.id}: a message is drawn with nothing to show`);
+    }
     assert.doesNotMatch(await card(page, plain).innerText() + await card(page, empty).innerText(), /Your last answer|Reply:|waits on lane/i);
     assert.deepEqual(await shape(empty), await shape(plain), `${empty.id}: empty fields change the card`);
   }
