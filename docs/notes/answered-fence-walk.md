@@ -1,0 +1,1 @@
+- answered-fence-walk: _prose_rows closes a fence on any run of 3 backticks or tildes, so a 4-tick fence or a closer with an info string is misread (lint/report_guard.py). It serves the answered, page-path and cannot-claim checks. Decision: answered-needs-source. Seen: 2026-12-10 x1
