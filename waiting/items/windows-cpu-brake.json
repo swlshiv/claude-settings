@@ -1,10 +1,16 @@
 {
   "added": "2026-12-10T11:58:00-06:00",
+  "closed": "2026-12-10T22:10:28Z",
   "context": "Goal: heavy work, such as a second merge --ready pass, slows down when the Windows PC is busy.\nProblem (rule): the Windows busy line is a number only you set, and each reading adds a short wait to the calls that take one.\nBased on (measured): the lane measured on that PC (24 CPUs, other sessions live) at 0.1 s: 0.58 to 0.91 busy; 0.25 s: 0.51 to 0.93; 0.5 s: 0.71 to 0.84; 1.0 s: 0.71 to 0.97 (8 samples each). Windows has no load average, so the lane reads CPU busy time, 0 to 1. The queue-length reading is unusable (1 to 2 at about 75% busy).\nBased on (ruling): your 23:48 CST Dec 9 ruling sets the line per machine, 4 busy and 8 full on the Mac. Windows rows are not set, and no Mac number carries over.\nDeparts from: main judges no CPU on Windows (the limits table has Mac rows only) \u2014 this adds Windows rows and a Windows reader.\nWaiting on: lane win-cpu-brake builds nothing; the Windows consultant brings the lane your Busy and Full lines, as a busy fraction, with any option. It is also measuring whether averaging 3 to 5 s of samples steadies the reading.",
   "holds": "Lane win-cpu-brake builds nothing until you answer.",
   "holdsLane": true,
   "home": "step cpu-load-brake-for-windows-and",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-10T22:08:37.499Z",
+    "choice": "c",
+    "note": ""
+  },
   "n": 1093,
   "options": [
     {
@@ -56,7 +62,7 @@
       "label": "Wait first, per-call later if it proves out"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "stops": [
     "lane win-cpu-brake"
   ],
