@@ -42,6 +42,10 @@ ios: drift from the iOS standard of skills/ios-apps, one item per line: the make
   pull request, test diagnostics (each `xcodebuild test` run in a workflow, the Makefile or a tracked
   shell script sets `-collect-test-diagnostics never`), and account IDs in the repo. A repo with no
   iOS app is n/a. Comments do not count.
+excel: a repo with a tracked workbook or VBA file, one item per line: its declared kind (`excel` in
+  .claude/layout-extras.json) and its use of the shared hidden-starts and excel-checks actions in a workflow. An
+  action that is not in this checkout's actions/ folder yet, or a file that cannot be read, is unknown, never pass.
+  A repo with no Excel or VBA file is n/a. Comments do not count.
 words: each retired word in a checked repo, one item per line: `  <word>: <file>:<line> <detail>`, with `-` for
   the line of a path hit. The word list is read live from lint/check_glossary.py and the GLOSSARY.md beside
   it: its path, identifier, rule anchor, record slug and hook message reads, run on what the child's change
@@ -1201,6 +1205,60 @@ def probe_ios(root):
     return finish("ios", lines, worst, 0 if worst == "in shape" else 1)
 
 
+EXCEL_BOOK = re.compile(r"\.(xlsx|xlsm|xlsb|xlam|xltx|xltm|xls)$", re.I)
+# .bas, .frm and .cls also name Basic and LaTeX files, so they count only when they open like a VBA export.
+EXCEL_VBA_FILE = re.compile(r"\.(bas|frm|cls)$", re.I)
+EXCEL_VBA_HEAD = re.compile(r"^(VERSION\s+\d+\.\d+(\s+CLASS)?|Attribute\s+VB_Name)\b", re.M)
+EXCEL_ACTIONS = ("hidden-starts", "excel-checks")
+ACTIONS_DIR = os.path.join(os.path.dirname(HERE), "actions")  # the shared actions; read at call time so a case can point it elsewhere
+EXCEL_EXTRAS = ".claude/layout-extras.json"
+
+
+def excel_kind(root):
+    """(grade, why) for the declared kind. The extras file is read as JSON here, since layout rejects a kind it does not list."""
+    full = os.path.join(root, *EXCEL_EXTRAS.split("/"))
+    if not os.path.lexists(full):
+        return "gap", "no %s naming kind excel" % EXCEL_EXTRAS
+    text = read(root, EXCEL_EXTRAS)
+    try:
+        extras = json.loads(text) if text is not None else None
+    except ValueError:
+        extras = None
+    if not isinstance(extras, dict):
+        return "unknown", "%s cannot be read as a JSON object" % EXCEL_EXTRAS
+    if extras.get("kind") == "excel":
+        return "pass", "%s names kind excel" % EXCEL_EXTRAS
+    return "gap", "%s names kind %r, not excel" % (EXCEL_EXTRAS, extras.get("kind"))
+
+
+def probe_excel(root):
+    files = tracked(root)
+    if not any(EXCEL_BOOK.search(f) or EXCEL_VBA_FILE.search(f) and EXCEL_VBA_HEAD.search(read(root, f) or "") for f in files):
+        return finish("excel", [], "n/a - no Excel or VBA file", 0)
+    grades, lines = [], []
+
+    def item(name, grade, why):
+        grades.append(grade)
+        lines.append("  %s: %s - %s" % (name, grade, why))
+
+    item("kind", *excel_kind(root))
+    flows = [f for f in files if WORKFLOW.search(f)]
+    texts = {f: read(root, f) for f in flows}
+    unreadable = [f for f, t in texts.items() if t is None]
+    body = "\n".join("\n".join(uncommented(t)) for t in texts.values() if t is not None)
+    for name in EXCEL_ACTIONS:
+        if not os.path.isdir(os.path.join(ACTIONS_DIR, name)):
+            item(name, "unknown", "the shared action %s does not exist yet in %s" % (name, ACTIONS_DIR))
+        elif re.search(r"\buses:\s*[^\s,}]*/actions/%s@" % re.escape(name), body):
+            item(name, "pass", "a workflow uses the shared %s action" % name)
+        elif unreadable:
+            item(name, "unknown", "%s cannot be read, so a use of %s may hide there" % (", ".join(unreadable), name))
+        else:
+            item(name, "gap", "no workflow uses the shared %s action" % name)
+    worst = "out" if "gap" in grades else "unknown" if "unknown" in grades else "in shape"
+    return finish("excel", lines, worst, {"out": 1, "unknown": 2}.get(worst, 0))
+
+
 SCORES = "in shape|partial|out|parent-covered|n/a|unknown|not rolled out"
 GRADES = "pass|gap|known gap|" + SCORES  # an item line's grade, as item() in the probes prints it
 # A probe's own group line may end at its score ("design: out"), or go on with no " - ".
@@ -1824,7 +1882,7 @@ def probe_facts(root):
 
 
 GROUPS = {"layout": probe_layout, "design": probe_design, "lanecap": probe_lanecap, "playwright": probe_playwright,
-          "ios": probe_ios, "words": probe_words, "supersede": probe_supersede, "slugs": probe_slugs,
+          "ios": probe_ios, "excel": probe_excel, "words": probe_words, "supersede": probe_supersede, "slugs": probe_slugs,
           "restates": probe_restates, "aligned": probe_aligned, "hooks": probe_hooks, "facts": probe_facts,
           "scorecard": scorecard}
 

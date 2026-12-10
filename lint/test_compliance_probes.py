@@ -1222,7 +1222,9 @@ class Excel(unittest.TestCase):
     KIND = ".claude/layout-extras.json"
     REF = "c5c1778d89c5c1778d89c5c1778d89c5c1778d89"
     PLAIN = "on: pull_request\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n"
-    EXTENSIONS = (".xlsx", ".xlsm", ".xlsb", ".xlam", ".xltx", ".xltm", ".xls", ".bas", ".frm", ".cls")
+    WORKBOOKS = (".xlsx", ".xlsm", ".xlsb", ".xlam", ".xltx", ".xltm", ".xls")  # in scope by name alone
+    VBA = (".bas", ".frm", ".cls")  # in scope only when the text opens like a VBA export
+    VBA_MODULE = 'Attribute VB_Name = "Module1"\n'
 
     def uses(self, action):
         """A workflow whose one step uses the shared `action`, pinned, with a trailing comment after the pin."""
@@ -1290,13 +1292,29 @@ class Excel(unittest.TestCase):
 
     # Trigger: a tracked workbook or VBA file puts the repo in scope. Anything else is n/a, exit 0.
 
-    def test_each_workbook_and_vba_extension_puts_the_repo_in_scope(self):
-        for ext in self.EXTENSIONS:
+    def assert_in_scope(self, repo):
+        """The group judges the repo: a group line, and not n/a. Scope first, so an absent group line fails here."""
+        code, out = self.run_excel(repo.root, self.actions())
+        self.assertTrue(head(out).startswith("excel: "), "no excel group line:\n" + out)
+        self.assertFalse(head(out).startswith("excel: n/a"), out)
+
+    def test_each_workbook_extension_puts_the_repo_in_scope_by_name(self):
+        for ext in self.WORKBOOKS:
             with self.subTest(ext=ext):
-                repo = Repo(self).write("src/file" + ext)
+                self.assert_in_scope(Repo(self).write("src/file" + ext, ""))  # an empty workbook still counts by its name
+
+    def test_each_vba_extension_with_a_vba_marker_puts_the_repo_in_scope(self):
+        for ext, text in [(ext, self.VBA_MODULE) for ext in self.VBA] + [(".cls", "VERSION 1.0 CLASS\n")]:
+            with self.subTest(ext=ext, text=text):
+                self.assert_in_scope(Repo(self).write("src/file" + ext, text))
+
+    def test_a_vba_extension_without_a_vba_marker_is_na(self):
+        # .bas, .frm and .cls also name Basic and LaTeX files: a LaTeX class, or an empty module, is no Excel repo.
+        for rel, text in (("thesis/main.cls", "\\NeedsTeXFormat{LaTeX2e}\n"), ("vba/empty.bas", "")):
+            with self.subTest(rel=rel):
+                repo = Repo(self).write(rel, text)
                 code, out = self.run_excel(repo.root, self.actions())
-                self.assertTrue(head(out).startswith("excel: "), "no excel group line for a tracked " + ext + ":\n" + out)
-                self.assertFalse(head(out).startswith("excel: n/a"), out)
+                self.verdict(code, out, "n/a", 0)
 
     def test_a_repo_with_no_excel_file_is_na_and_exits_0(self):
         repo = Repo(self).write("src/app.py")
@@ -1371,6 +1389,22 @@ class Excel(unittest.TestCase):
         code, out = self.run_excel(self.excel_repo(workflows={".github/workflows/ci.yml": text}).root, self.both())
         self.assertEqual(self.item(out, "hidden-starts")[0], "pass", out)
         self.assertEqual(self.item(out, "excel-checks")[0], "pass", out)
+        self.verdict(code, out, "in shape", 0)
+
+    def test_an_action_path_quoted_in_a_run_line_is_a_gap(self):
+        text = self.PLAIN + ('      - run: echo "owner/claude-settings/actions/hidden-starts@v1"\n'
+                             '      - run: echo "owner/claude-settings/actions/excel-checks@v1"\n')
+        code, out = self.run_excel(self.excel_repo(workflows={".github/workflows/ci.yml": text}).root, self.both())
+        self.assertEqual(self.item(out, "hidden-starts")[0], "gap", out)
+        self.assertEqual(self.item(out, "excel-checks")[0], "gap", out)
+        self.verdict(code, out, "out", 1)
+
+    def test_a_yaml_workflow_that_uses_both_actions_is_in_shape(self):
+        text = self.PLAIN + ("      - uses: owner/claude-settings/actions/hidden-starts@%s  # v1\n"
+                             "      - uses: owner/claude-settings/actions/excel-checks@%s  # v1\n") % (self.REF, self.REF)
+        code, out = self.run_excel(self.excel_repo(workflows={".github/workflows/ci.yaml": text}).root, self.both())
+        for name in ("kind", "hidden-starts", "excel-checks"):
+            self.assertEqual(self.item(out, name)[0], "pass", out)
         self.verdict(code, out, "in shape", 0)
 
     def test_a_use_in_a_later_workflow_among_many_passes(self):
