@@ -14,7 +14,7 @@ Session pick, not ruled (planner, 2026-12-10; undone by an edit here): option 3.
 
 ## Where it lives
 
-- The rule is in skill `excel-windows`, section "Zoom and fit". The layout has no field for view zoom or for which tab fits to window: `lint/layout.json` keeps `devices` and `app-kinds` (lines 93 to 129) and nothing else about a view. The layout kind of lane L2 lists the two screen sizes as two devices of an `excel` app kind. Zoom stays in the skill because the layout cannot hold it.
+- The rule is in skill `excel-windows`, section "Zoom and fit". The layout has no field for view zoom or for which tab fits to window: `lint/layout.json` keeps `devices` and `app-kinds` (lines 93 to 129) and nothing else about a view. The layout kind (the layout-kind lane of wave 1, not on main yet) will list the two screen sizes as two devices of an `excel` app kind. Zoom stays in the skill because the layout cannot hold it.
 - The global rule to check each screen at every size and theme it ships in (`CLAUDE.md`, rule `verification-screens-verdict`) then reaches a workbook through those two devices. What a "screen" is for a workbook is open (record `excel-on-windows`, "Not settled").
 - The master plan notes two places where the kit departs from these rulings (one tab at 115% view zoom, and a 1366x768 pop-up target at 125% Windows scaling). That is the kit coordinator's to weigh. This record rules nothing on them.
 
