@@ -169,8 +169,9 @@ Exit 2 with one `unknown:` line and no payload when the item is open and routed,
 {addr, msg, at: --now} after the entries of the --receipt file, which are always kept (the write is a set, so without --receipt they are lost).
 Exit 2 too when one of the two flags has no partner or no text, or the receipt's `delivered` is not a list. Cost: one python process, reads up to 3 files, writes none, starts no git, no timer.
 When the item holds a `lastAnswer` of another answer (a different `at`), the update overwrites that exchange, so it appends it to `earlier` as {answer, reply, replied}, oldest
-first. With no `lastAnswer`, a `reply` with text is appended as {reply, replied}. A close with no --reply then removes the item's `reply` and `replied` ({"__delete__": true}),
-so the old reply never reads as the answer to the new message.
+first. The old `reply` and `replied` are filed there only when not newer than the new answer (with no `lastAnswer`, as {reply, replied} alone), with or without --reply.
+With --reply the item then holds the new reply, which also replaces a newer old one. A close with no --reply removes a filed `reply` and `replied` from the item
+({"__delete__": true}), so the old reply never reads as the answer to the new message, and keeps a newer one.
 
 Reply-batch mode, `--reply-batch` with the same flags, run for a written reply that leaves the item open (SKILL.md, "Route and close", step 4). --reply is needed. The same
 files, versions and refusals apply. The receipt holds `read` and no `filed`, the update writes `lastAnswer`, `reply`, `replied` and `earlier` with no `status` or `closed`,
@@ -1276,15 +1277,16 @@ def read_doc(path):
 
 def overwritten_round(item, answered, replying):
     """The item fields an update adds when its `lastAnswer` overwrites that of another answer (`answered` is the new answer's `at`, parsed): `earlier`
-    with the old exchange after the ones there. The old `reply` and `replied` join that exchange, and are removed, only with no new reply (`replying`
-    False) and when they are not newer than the new answer: a newer reply answers it, so it stays on the item. A new reply replaces the old one, which
-    is not filed. With no `lastAnswer`, an old `reply` that goes is an exchange of its own. {} when there is nothing to file, or `lastAnswer` is this answer."""
+    with the old exchange after the ones there. The old `reply` and `replied` join that exchange when they are not newer than the new answer, with or
+    without a new reply (`replying`); with no new reply they are also removed from the item. A newer reply answers the new answer, so it is not filed: it
+    stays on the item, or the new reply replaces it. With no `lastAnswer`, a filed `reply` is an exchange of its own. {} when there is nothing to file,
+    or `lastAnswer` is this answer."""
     old = item.get("lastAnswer")
     if isinstance(old, dict) and parse_utc(old.get("at")) == answered:
         return {}
-    stays = replying or reply_newer_than(item, answered)
+    newer = reply_newer_than(item, answered)
     kept = {"answer": old} if isinstance(old, dict) else {}
-    if not stays and has_text(item.get("reply")):
+    if not newer and has_text(item.get("reply")):
         kept["reply"] = item["reply"]
         if "replied" in item:
             kept["replied"] = item["replied"]
@@ -1292,7 +1294,7 @@ def overwritten_round(item, answered, replying):
         return {}
     past = item.get("earlier")
     fields = {"earlier": (past if isinstance(past, list) else []) + [kept]}
-    if not stays:
+    if not newer and not replying:  # a new reply is already set on the update, so a delete would remove it
         fields.update({k: {"__delete__": True} for k in ("reply", "replied") if k in item})
     return fields
 
