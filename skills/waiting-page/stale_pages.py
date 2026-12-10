@@ -1276,24 +1276,23 @@ def read_doc(path):
 
 def overwritten_round(item, answered, replying):
     """The item fields an update adds when its `lastAnswer` overwrites that of another answer (`answered` is the new answer's `at`, parsed): `earlier`
-    with the old exchange after the ones there, and, with no new reply (`replying` False), the removal of the old `reply` and `replied`, which went
-    with it. A `reply` with no `lastAnswer` is an exchange of its own. {} when there is no old exchange, or `lastAnswer` is this answer."""
+    with the old exchange after the ones there. The old `reply` and `replied` join that exchange, and are removed, only with no new reply (`replying`
+    False) and when they are not newer than the new answer: a newer reply answers it, so it stays on the item. A new reply replaces the old one, which
+    is not filed. With no `lastAnswer`, an old `reply` that goes is an exchange of its own. {} when there is nothing to file, or `lastAnswer` is this answer."""
     old = item.get("lastAnswer")
-    if isinstance(old, dict):
-        if parse_utc(old.get("at")) == answered:
-            return {}
-        kept = {"answer": old}
-    elif has_text(item.get("reply")):
-        kept = {}
-    else:
+    if isinstance(old, dict) and parse_utc(old.get("at")) == answered:
         return {}
-    if has_text(item.get("reply")):
+    stays = replying or reply_newer_than(item, answered)
+    kept = {"answer": old} if isinstance(old, dict) else {}
+    if not stays and has_text(item.get("reply")):
         kept["reply"] = item["reply"]
         if "replied" in item:
             kept["replied"] = item["replied"]
+    if not kept:
+        return {}
     past = item.get("earlier")
     fields = {"earlier": (past if isinstance(past, list) else []) + [kept]}
-    if not replying:
+    if not stays:
         fields.update({k: {"__delete__": True} for k in ("reply", "replied") if k in item})
     return fields
 

@@ -1,1 +1,1 @@
-- copy-answers-omits-typed-add: the waiting page's Copy answers leaves out text typed under a waiting question and not yet sent (decision `answered-returns-waiting`).
+- copy-answers-omits-typed-add: the page's Copy answers leaves out text typed under a waiting question and not yet sent (decision `answered-returns-waiting`).

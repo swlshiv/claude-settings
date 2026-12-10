@@ -1,0 +1,1 @@
+- waits-restamps-old-reply: a `waits` write sets `replied` to now, so a reply to an older answer reads as newer than the new one and stays under it after the close (`stale_pages.py` `overwritten_round`).

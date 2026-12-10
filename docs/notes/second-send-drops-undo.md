@@ -1,1 +1,1 @@
-- second-send-drops-undo: a second card Send within 8 seconds of the first drops the first card's Undo on the waiting page.
+- second-send-drops-undo: a second card Send within 8 seconds of the first drops the first card's Undo on the page.

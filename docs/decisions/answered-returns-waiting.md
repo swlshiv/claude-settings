@@ -69,7 +69,8 @@ never named.
   receipt with `read`, and delete `answers/<id>` (pinned). Put all three in one `batch` call.
 
 `stale_pages.py` reads the same test (`asks_back`) for `--unread` (`answer-needs-reply`) and for
-`--close-batch` (a reply is required).
+`--close-batch`, which requires a reply only for a `choice: "none"` answer that asks back. A task note
+that is not done closes with no reply.
 
 Layer 2, the page. `skills/waiting-page/page.html`:
 
