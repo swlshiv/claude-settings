@@ -2662,9 +2662,13 @@ class SessionStartFetchTests(GitFixtureMixin, SessionStartAgentWorktreeNoticeTes
         self.checkout_lane()
         self.assertEqual(self.resolve("refs/heads/main"), self.resolve("origin/main"),
                          "scope: local main differs from origin/main")
+        # The lane sits at origin/main's tip, zero commits behind: the base line prints nothing, not "0 commits behind".
+        self.assertEqual(self.head_sha(), self.resolve("origin/main"), "scope: the lane is not at origin/main's tip")
         lines = self.run_checked()
         self.assertEqual([line for line in lines if LOCAL_MAIN.match(line)], [],
                          "a local main line printed for equal refs: %r" % lines)
+        self.assertEqual(neutral_base_lines(lines), [],
+                         "a base line printed for a lane at origin/main's tip: %r" % lines)
 
     def test_no_local_main_prints_no_local_main_line(self):
         self.advance_origin_main()
