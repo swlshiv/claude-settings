@@ -1,1 +1,0 @@
-- lane-board-done-flag-vs-idle-lanes: refuter 2026-12-10 on plan coordinator-role: open question 1 could be settled by dropping the `done` flag from the lane board, since `merge --idle-lanes` already lists done lanes; the owner decides.
