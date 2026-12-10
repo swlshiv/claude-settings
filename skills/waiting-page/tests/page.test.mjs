@@ -406,6 +406,8 @@ test("a card's own Send sends that card alone, folds it to a receipt with Undo a
   await choose(page, d1, "b");
   await takePick(page, d2);
   await need(own(d1), `No. ${d1.n} has no Send of its own, named Send No. ${d1.n} only`);
+  // A session writes the item again after the picks, so the items list holds a new object for it, as a live store does.
+  await page.evaluate((it) => window.__putItem(it), d1);
   await own(d1).click();
   await page.waitForFunction((id) => !!window.__answers()[id], d1.id);
   assert.deepEqual(Object.keys(await answers(page)), [d1.id], `the card's own Send wrote more than No. ${d1.n}, or not No. ${d1.n}`);
