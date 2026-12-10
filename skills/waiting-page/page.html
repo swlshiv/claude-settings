@@ -267,8 +267,21 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 .ready.multi, .readyfit { white-space: normal; overflow: visible; }
 .readyfit { visibility: hidden; margin: 0; font-size: 14.5px; font-weight: 600; }
 .ready.on::before, .readyfit::before { content: "\2713  "; }
-/* The row under the body: None of these on a decision, Mark done on a task. */
-.alts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+/* The row under the body: None of these on a decision, Mark done on a task, then Park, the ready line and the card's own Send. */
+.alts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; position: relative; container-type: inline-size; }
+.alts > .ready, .alts > .readybox { flex: 1 1 0; min-width: 0; text-align: right; }
+.btn.csend { margin-left: auto; min-width: 88px; justify-content: center; }
+.btn.csend[aria-disabled="true"] { background: var(--chip); color: var(--muted); border-color: var(--line); cursor: default; }
+/* Why a card's Send has nothing to send. It floats over the card, so it takes no row, and shows on hover, focus or a tap of that Send. */
+.csend-why { position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 3; width: max-content; max-width: min(320px, 100%); margin: 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); box-shadow: 0 4px 12px color-mix(in srgb, #000 20%, transparent); font-size: 14px; visibility: hidden; }
+.csend-why:empty { display: none; }
+.csend[aria-disabled="true"]:hover + .csend-why, .csend[aria-disabled="true"]:focus + .csend-why, .alts.tip .csend-why { visibility: visible; }
+/* In a narrow card the three buttons keep one row, and the ready line takes the row under them. */
+@container (max-width: 699px) { .alts > .btn { padding-inline: 10px; } .btn.csend { min-width: 64px; } .alts > .ready, .alts > .readybox { order: 2; flex-basis: 100%; text-align: left; } }
+/* The facts behind a card's Details. */
+.facts { display: grid; gap: 8px; padding-top: 8px; border-top: 1px dashed var(--line); }
+.departs { margin: 0; font-size: 14px; max-width: 70ch; overflow-wrap: anywhere; }
+.facts .about { overflow-wrap: anywhere; }
 .btn { min-height: 44px; padding: 8px 16px; border-radius: var(--r); border: 1.5px solid var(--acc); background: var(--acc); color: var(--on-acc); font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
 .btn.alt { background: transparent; color: var(--acc); }
 .btn.quiet { border-color: transparent; background: transparent; color: var(--muted); font-weight: 500; padding-inline: 10px; }
@@ -1135,7 +1148,7 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
   <div class="in">
     <div class="brow"><span class="st" id="barStatus"></span>
       <button class="btn quiet" type="button" id="copy" hidden>Copy answers</button>
-      <button class="btn send" type="button" id="send" disabled>Send answers</button></div>
+      <button class="btn send" type="button" id="send" aria-describedby="barStatus" disabled>Send</button></div>
     <textarea id="copyBox" rows="2" hidden readonly></textarea>
   </div>
 </div>
@@ -1173,9 +1186,9 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 <!-- /roadmap:data -->
 
 <script>
-const state = { tab: "q", items: [], rulings: [], rulingsOpen: true, answeredOpen: true, sunk: null, known: null, answers: {}, meta: null, groups: {}, receipts: {}, draft: {}, add: {}, adding: {}, waitOpen: {}, changing: {}, more: {}, moreReply: {}, unfold: {}, seen: null, sendAt: null, notice: {}, routed: {}, db: null, comments: null, loaded: false, sending: false, barNote: "", copyOffer: false, sentPanel: null, lines: [], lineOpen: {}, mark: {}, hidItems: null, showReadItems: false, filter: { step: null, repo: null }, cleared: false };
+const state = { tab: "q", items: [], rulings: [], rulingsOpen: true, answeredOpen: true, sunk: null, known: null, answers: {}, meta: null, groups: {}, receipts: {}, draft: {}, add: {}, adding: {}, waitOpen: {}, changing: {}, more: {}, details: {}, moreReply: {}, unfold: {}, seen: null, sendAt: null, notice: {}, routed: {}, db: null, comments: null, loaded: false, sending: false, barNote: "", copyOffer: false, sentPanel: null, lines: [], lineOpen: {}, mark: {}, hidItems: null, showReadItems: false, filter: { step: null, repo: null }, cleared: false };
 try { state.draft = JSON.parse(localStorage.getItem("waiting.draft") || "{}"); } catch (e) {}
-// What the owner types under a question that waits on triage. It lives apart from the answer drafts, so the page's Send never takes it.
+// What the owner types under a question that waits on triage. It lives apart from the answer drafts: it is added to the saved answer, never a new one.
 try { state.add = JSON.parse(localStorage.getItem("waiting.add") || "{}"); } catch (e) {}
 const saveAdd = () => { try { localStorage.setItem("waiting.add", JSON.stringify(state.add)); } catch (e) {} };
 const $ = (id) => document.getElementById(id);
@@ -1806,6 +1819,32 @@ function readyText(it) {
   if (isMulti(it)) return validKeys(it, d.choice) ? "Ready to send: " + namesOf(it, d.choice) + (it.ranked === true ? ", your order." : ", your choice.") : "";
   return "Ready to send: " + optName(it, d.choice) + ", your choice.";
 }
+// Why a card's own Send has nothing to send, or "" when it has.
+function noSendWhy(it) {
+  if (draftReady(it)) return "";
+  const d = eff(it) || {};
+  return "Nothing to send yet: " + (blocked(it) ? "this item cannot be sent." : d.choice === NONE ? "None of these needs a note." : it.kind === "task" ? "press Mark done or write a comment." : "pick an answer or write a comment.");
+}
+// None of these with no note is not ready, and the bar names its card.
+const needsNote = (it) => { const d = eff(it) || {}; return !blocked(it) && d.choice === NONE && !d.act && !(d.note || "").trim(); };
+// aria-disabled, not disabled: the button keeps focus and hover, which show the reason.
+function setSend(b, why, it) {
+  const w = noSendWhy(it);
+  why.textContent = w;
+  if (w) { b.setAttribute("aria-disabled", "true"); b.setAttribute("aria-describedby", why.id); }
+  else { b.removeAttribute("aria-disabled"); b.removeAttribute("aria-describedby"); }
+}
+// The card's own Send and its reason. A press with nothing to send shows the reason, for a screen with no hover.
+function cardSend(it) {
+  const why = h("p", { class: "csend-why", id: "sendwhy-" + it.id });
+  const b = h("button", { class: "btn csend", type: "button", id: "b-send-" + it.id, "aria-label": "Send No. " + it.n + " only" }, "Send");
+  b.addEventListener("click", () => {
+    if (!noSendWhy(it)) { sendAll([it]); return; }
+    const row = b.parentNode; row.classList.add("tip"); setTimeout(() => row.classList.remove("tip"), 3000);
+  });
+  setSend(b, why, it);
+  return [b, why];
+}
 // The longest lines a multi item's ready line can show: every option ticked, with each ending, and the lines with no tick.
 function readyFits(it) {
   const all = "Ready to send: " + namesOf(it, (it.options || []).map((o) => o.key));
@@ -1818,11 +1857,12 @@ function sparkle(decor) {
   b.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M10 4c.7 4.6 2.9 6.8 7.5 7.5-4.6.7-6.8 2.9-7.5 7.5-.7-4.6-2.9-6.8-7.5-7.5C7.1 10.8 9.3 8.6 10 4z"/><path d="M19 2.5c.3 1.8 1 2.5 2.8 2.8-1.8.3-2.5 1-2.8 2.8-.3-1.8-1-2.5-2.8-2.8 1.8-.3 2.5-1 2.8-2.8z"/><path d="M19 15c.25 1.4.8 1.95 2.2 2.2-1.4.25-1.95.8-2.2 2.2-.25-1.4-.8-1.95-2.2-2.2 1.4-.25 1.95-.8 2.2-2.2z"/></svg>';
   return b;
 }
-// The Waiting on line is the first context line that starts "Waiting on:" with some text. It is drawn on its own, and the context drops it.
-function splitWait(ctx) {
-  const lines = String(ctx || "").split("\n"), i = lines.findIndex((l) => /^Waiting on:\s*\S/.test(l));
-  if (i < 0) return { ctx: ctx || "", wait: "" };
-  return { wait: lines[i].replace(/^Waiting on:\s*/, ""), ctx: lines.filter((_, j) => j !== i).join("\n") };
+// The Waiting on and Departs from lines are the first context lines that start with those words and some text. Each is a fact behind Details, and the context drops it.
+function splitFacts(ctx) {
+  const lines = String(ctx || "").split("\n");
+  const take = (re) => { const i = lines.findIndex((l) => re.test(l)); return i < 0 ? "" : lines.splice(i, 1)[0].replace(re, ""); };
+  const wait = take(/^Waiting on:\s*(?=\S)/), departs = take(/^Departs from:\s*(?=\S)/);
+  return { ctx: lines.join("\n"), wait, departs };
 }
 // The card-level Recommended line. It is a plain div: a tap on it picks nothing, and the page never preselects. Only the star on an option card picks.
 // It draws only for a recommendation that fits the item (pickKeys), and holds the why, which no option card prints.
@@ -2163,7 +2203,7 @@ function lineBody(it, a, msgs) {
   ta.value = state.add[it.id] || "";
   const idle = () => !state.db || blocked(it) || !!state.adding[it.id] || !ta.value.trim();
   const go = h("button", { class: "btn alt", type: "button", id: "add-send-" + it.id, "aria-label": "Send what you add to No. " + it.n, title: "Write something to add, then send it", disabled: idle(), onclick: () => addToQuestion(it) }, "Send");
-  ta.addEventListener("input", () => { state.add[it.id] = ta.value; saveAdd(); go.disabled = idle(); });
+  ta.addEventListener("input", () => { state.add[it.id] = ta.value; saveAdd(); go.disabled = idle(); renderRail(); renderBar(); });
   return h("div", { class: "wlb", id: "wlb-" + it.id },
     outsideFilter(it) ? h("span", { class: "outtag" }, "Outside your filter: " + outsideWhy(it)) : null,
     warnEls(it),
@@ -2175,22 +2215,34 @@ function lineBody(it, a, msgs) {
     state.notice[it.id] ? h("p", { class: "status", role: "status" }, state.notice[it.id]) : null,
     go);
 }
-// Add to your question: re-read the answer, keep every message the owner sent, each with its own time, and tell the session the added text only,
-// so no note reaches the inbox twice. The answer keeps its `at`. The writer's pinned delete catches an add that lands between its read and its reply.
+const typedAdd = (it) => String(state.add[it.id] || "").trim();
+// Text typed under a waiting question and not yet sent. The page's Send takes it with the ready answers.
+const pendingAdds = () => state.items.filter((it) => withTriage(it) && !blocked(it) && !state.adding[it.id] && !!typedAdd(it));
+const addedEntry = (it, text) => ({ n: it.n, act: "added", note: text, owner: it.owner });
+const notAdded = (e) => "Not added (" + (e && e.code || "error") + "). Your text is still in the box: copy it and paste it in chat.";
+// Re-read the answer, keep every message the owner sent, each with its own time, and write them back. The answer keeps its `at`. The writer's pinned
+// delete catches an add that lands between its read and its reply. Gives the record it replaced, or null when the question changed and nothing was written.
+async function writeAdd(it, text) {
+  const ref = state.db.collection("answers").doc(it.id), cur = await ref.get(), prior = cur.exists ? cur.data() : null;
+  if (!prior || !asksBack(it, prior)) { state.notice[it.id] = "This question changed since this page read it, so nothing was added. Reload before you add to it."; return null; }
+  const body = { ...prior, messages: [...messagesOf(prior), { text, at: new Date().toISOString() }] };
+  await ref.set(body);
+  state.answers[it.id] = body;
+  if (typedAdd(it) === text) { delete state.add[it.id]; saveAdd(); }
+  return { prior };
+}
+// Add to your question, from its line. The session is told the added text only, so no note reaches the inbox twice.
 async function addToQuestion(it) {
-  const text = (state.add[it.id] || "").trim();
+  const text = typedAdd(it);
   if (!text || !state.db || state.adding[it.id]) return;
   state.adding[it.id] = true; delete state.notice[it.id]; render();
   try {
     const can = await canTell();
-    const ref = state.db.collection("answers").doc(it.id), cur = await ref.get(), a = cur.exists ? cur.data() : null;
-    if (!a || !asksBack(it, a)) { state.notice[it.id] = "This question changed since this page read it, so nothing was added. Reload before you add to it."; return; }
-    const body = { ...a, messages: [...messagesOf(a), { text, at: new Date().toISOString() }] };
-    await ref.set(body);
-    state.answers[it.id] = body; delete state.add[it.id]; saveAdd(); render();
-    const told = await notifyClaude(noticeText([{ n: it.n, act: "added", note: text, owner: it.owner }], "Added on the page."), can);
+    if (!await writeAdd(it, text)) return;
+    render();
+    const told = await notifyClaude(noticeText([addedEntry(it, text)], "Added on the page."), can);
     if (told !== true) state.notice[it.id] = ANSWER_NOT_TOLD(told);
-  } catch (e) { state.notice[it.id] = "Not added (" + (e && e.code || "error") + "). Your text is still in the box: copy it and paste it in chat."; }
+  } catch (e) { state.notice[it.id] = notAdded(e); }
   finally { delete state.adding[it.id]; render(); }
 }
 function buildCard(it) {
@@ -2221,10 +2273,12 @@ function buildCard(it) {
   else if (wt) top.append(h("span", { class: "onlane waits" }, waitLink(wt, "waits on ")));
   else if (showLane) top.append(h("span", { class: "onlane" }, "waits on lane " + laneOf(it)));
   card.append(top, h("h3", { class: "title", id: "t-" + it.id }, it.title), ...warnEls(it));
-  // The reason the item sits where it does, or what is missing. It blocks nothing, so the box is no alert and no status (it is not .status.broken).
+  // The reason the item sits where it does is a fact behind Details. What is missing stays in sight. It blocks nothing, so the box is no alert and
+  // no status (it is not .status.broken).
+  let why = null;
   if (!saved) {
     const miss = placementProblem(it);
-    if (!miss.length) card.append(h("p", { class: "whyhere" }, svgEl(ORDER_SVG), h("span", {}, placeFirst(it, showsWhy) ? [h("span", { class: "w" }, "Why here:"), " "] : h("span", { class: "sr" }, "Why here: "), it.rankWhy.trim())));
+    if (!miss.length) why = h("p", { class: "whyhere" }, svgEl(ORDER_SVG), h("span", {}, placeFirst(it, showsWhy) ? [h("span", { class: "w" }, "Why here:"), " "] : h("span", { class: "sr" }, "Why here: "), it.rankWhy.trim()));
     else card.append(h("div", { class: "status unplaced" }, h("span", {}, "Not placed. Its place in this list is a guess until the page writer adds:"), h("ul", {}, miss.map((m) => h("li", {}, m)))));
   }
   if (saved && sunk) {
@@ -2246,20 +2300,30 @@ function buildCard(it) {
     const left = Date.parse(it.by) - Date.now();
     card.append(h("p", { class: "stake due" }, glyph("due"), h("span", {}, left >= 0 ? "Answer by " + fmt(it.by) + ", " + span(left) + " from now." : "Answer was due " + fmt(it.by) + ", " + span(left) + " ago.")));
   }
-  const { ctx: ctxText, wait } = splitWait(it.context);
-  if (wait) card.append(h("p", { class: "waitline", id: "wait-" + it.id }, h("b", {}, "Waiting on:"), " " + wait));
-  const thread = threadEl(it);
-  if (thread) card.append(thread);
+  const { ctx: ctxText, wait, departs } = splitFacts(it.context);
+  const facts = [
+    wait ? h("p", { class: "waitline", id: "wait-" + it.id }, h("b", {}, "Waiting on:"), " " + wait) : null,
+    departs ? h("p", { class: "departs" }, h("b", {}, "Departs from:"), " " + departs) : null,
+    it.ref ? h("p", { class: "about" }, h("b", {}, "Goes to:"), " ", it.ref) : null,
+    why,
+  ].filter(Boolean);
+  if (facts.length) {
+    const open = !!state.details[it.id];
+    card.append(h("button", { class: "morebtn", id: "b-details-" + it.id, type: "button", "aria-expanded": String(open), "aria-controls": "facts-" + it.id, onclick: () => { state.details[it.id] = !open; repaint(it); } }, "Details"),
+      h("div", { class: "facts", id: "facts-" + it.id, hidden: !open }, ...facts));
+  }
   const more = !!state.more[it.id];
   card.append(h("p", { class: "ctx" + (more || ctxText.length <= 220 ? "" : " clamp"), id: "ctx-" + it.id }, ctxText));
   if (ctxText.length > 220) card.append(h("button", { class: "morebtn", id: "b-more-" + it.id, type: "button", "aria-expanded": String(more), "aria-controls": "ctx-" + it.id, onclick: () => { state.more[it.id] = !more; repaint(it); } }, more ? "Less" : "More context"));
-  if (it.ref) card.append(h("p", { class: "about" }, it.ref));
   if (state.notice[it.id]) card.append(h("p", { class: "status", role: "status" }, state.notice[it.id]));
   // A sunk card changed on the page (a Change keeps it in the Answered section) folds every part the owner answers with, behind one control. An item the owner still owes never folds. Outside the fold: the top row, title, stakes, thread, context and the Lands-in line.
   let ncmd = 0; const fold = sunk ? [] : null, put = (...n) => (fold ? fold.push(...n) : card.append(...n));
   const multi = isMulti(it);
   const ready = h("p", { class: "ready" + (multi ? " multi" : "") + (draftReady(it) ? " on" : ""), "aria-live": "polite" }, readyText(it));
   const readyRow = multi ? h("div", { class: "readybox" }, ready, readyFits(it).map((t) => h("p", { class: "readyfit", "aria-hidden": "true" }, t))) : ready;
+  // The row under the thread: the card's one-press answers, the ready line, then its own Send. A card in the Answered section has no Send of its own.
+  const row = (first) => h("div", { class: "alts" }, first, parkBtn(it, d), readyRow, sunk ? null : cardSend(it));
+  let main;
   if (it.kind === "decision") {
     // data-d names each option's pictures, so a pick keeps the frames already drawn (see syncOpts).
     const opts = h("div", { class: "opts" + (hasPics(it) ? " pics" : "") + (it.ranked === true ? " ranked" : "") + (hasOptLinks(it) ? " olinks" : ""), role: multi ? "group" : "radiogroup", "aria-label": "Options for No. " + it.n, "aria-describedby": multi ? "mh-" + it.id : null, "data-d": hasPics(it) ? (it.options || []).map((o) => o.key + ":" + optionDesigns(it, o).map((d) => d.slug + "@" + (d.focus || "") + "#" + (d.state || "")).join("+")).join() : null });
@@ -2267,17 +2331,18 @@ function buildCard(it) {
     const rec = recLine(it);
     if (rec) put(rec);
     if (multi) put(h("p", { class: "multihint", id: "mh-" + it.id }, it.ranked === true ? "Tick any that apply, then order them, best first." : "Tick any that apply."));
-    put(opts, ...((it.options || []).some((o) => marks(it, o).length) ? [h("p", { class: "difkey" }, ne(), h("span", {}, "marks what sets an option apart."))] : []), readyRow,
-      h("div", { class: "alts" },
-        h("button", { class: "btn dash nonebtn", type: "button", id: "b-none-" + it.id, "aria-label": "None of these on No. " + it.n, "aria-pressed": String(d.choice === NONE), onclick: () => choose(it, d.choice === NONE ? null : NONE) }, "None of these"), parkBtn(it, d)));
+    put(opts, ...((it.options || []).some((o) => marks(it, o).length) ? [h("p", { class: "difkey" }, ne(), h("span", {}, "marks what sets an option apart."))] : []));
+    main = h("button", { class: "btn dash nonebtn", type: "button", id: "b-none-" + it.id, "aria-label": "None of these on No. " + it.n, "aria-pressed": String(d.choice === NONE), onclick: () => choose(it, d.choice === NONE ? null : NONE) }, "None of these");
   } else {
     const cmds = cmdBlocks(it); ncmd = cmds.length;
     put(h("ol", { class: "steps" }, (it.steps || []).map((s) => h("li", {}, s))));
     put(...cmds);
     if (linksOf(it).length) put(h("div", { class: "links" }, linksOf(it).map(linkEl)));
-    put(ready, h("div", { class: "alts" },
-      h("button", { class: "btn dash donebtn", type: "button", id: "b-done-" + it.id, "aria-label": "Mark done on No. " + it.n, "aria-pressed": String(!!d.done), onclick: () => { edited(); setDraft(it, { done: !d.done, act: null }); repaint(it); } }, "Mark done"), parkBtn(it, d)));
+    main = h("button", { class: "btn dash donebtn", type: "button", id: "b-done-" + it.id, "aria-label": "Mark done on No. " + it.n, "aria-pressed": String(!!d.done), onclick: () => { edited(); setDraft(it, { done: !d.done, act: null }); repaint(it); } }, "Mark done");
   }
+  // The back-and-forth with triage sits under the choices. On a card that folds its choices it stays outside the fold.
+  const thread = threadEl(it);
+  if (thread && !fold) card.append(thread);
   const need = d.choice === NONE, nb = h("div", { class: "note" + (need && !(d.note || "").trim() ? " need" : "") });
   const ta = h("textarea", { id: "n-" + it.id, placeholder: need ? "Say what you want instead." : "Anything the session should know" });
   ta.value = d.note || "";
@@ -2286,22 +2351,25 @@ function buildCard(it) {
     nb.classList.toggle("need", need && !ta.value.trim());
     const cardEl = ta.closest(".card"), rd = cardEl.querySelector(".ready"), ub = cardEl.querySelector(":scope > .unfold");
     rd.textContent = readyText(it); rd.classList.toggle("on", draftReady(it));
+    const own = cardEl.querySelector(".csend");
+    if (own) setSend(own, cardEl.querySelector(".csend-why"), it);
     // The note is not in signature(), so a push never rebuilds this box under the owner's typing. The lock flips here, in place.
     if (ub) { if (foldLocked(it)) ub.setAttribute("aria-disabled", "true"); else ub.removeAttribute("aria-disabled"); }
     renderRail(); renderBar();
   });
   nb.append(h("label", { for: "n-" + it.id }, need ? "What do you want instead? (needed)" : "Note to the session (optional)"), ta);
-  put(nb);
+  put(nb, row(main));
   if (fold) card.append(...foldEls(it, fold, ncmd));
+  if (fold && thread) card.append(thread);
   if (blocked(it)) card.querySelectorAll(".opts input, .mv, .nonebtn, .donebtn, .parkbtn, .note textarea").forEach((e) => { e.disabled = true; });
   if (typeof it.home === "string" && it.home.trim()) card.append(h("p", { class: "dest" }, "Lands in " + it.home + "." + (validT(it.added) ? " Added " + fmt(it.added) + "." : "")));
   return card;
 }
 // Withdraw deletes the saved record of each changed answer left empty. The page cannot pin a delete to a version,
 // so it re-reads the record first and leaves one that is no longer the answer it holds. A refused delete keeps the answer.
-async function withdrawAll() {
+async function withdrawAll(list) {
   const done = [];
-  for (const it of withdrawn()) {
+  for (const it of list) {
     const prior = state.answers[it.id];
     try {
       if (!state.db) throw { code: "no store" };
@@ -2378,7 +2446,7 @@ function holdView(ids, back) {
 const hourBucket = () => Math.floor(Date.now() / 36e5);
 function signature(it) {
   const d = eff(it) || {};
-  return JSON.stringify([it, tierOf(it), state.answers[it.id], state.changing[it.id], d.choice, d.done, d.act, state.more[it.id], state.moreReply[it.id], isSeen(it), isSunk(it), state.unfold[it.id], replyFirst(it), state.notice[it.id], state.receipts[it.id], mates(it).map((m) => m.n), aboutOf(it), outsideFilter(it), outsideWhy(it), showsWhy(it) && placeFirst(it, showsWhy), showsAlone(it) && placeFirst(it, showsAlone), withTriage(it), state.waitOpen[it.id], state.adding[it.id], hourBucket()]);
+  return JSON.stringify([it, tierOf(it), state.answers[it.id], state.changing[it.id], d.choice, d.done, d.act, state.more[it.id], state.details[it.id], state.moreReply[it.id], isSeen(it), isSunk(it), state.unfold[it.id], replyFirst(it), state.notice[it.id], state.receipts[it.id], mates(it).map((m) => m.n), aboutOf(it), outsideFilter(it), outsideWhy(it), showsWhy(it) && placeFirst(it, showsWhy), showsAlone(it) && placeFirst(it, showsAlone), withTriage(it), state.waitOpen[it.id], state.adding[it.id], hourBucket()]);
 }
 const copyAttrs = (to, from) => { [...to.attributes].forEach((a) => to.removeAttribute(a.name)); [...from.attributes].forEach((a) => to.setAttribute(a.name, a.value)); };
 // Replace old's children with nu's but leave each kept node ([old node, nu stand-in, optional sync]) in place: moving an iframe reloads it.
@@ -2801,7 +2869,7 @@ const shortOf = (it) => typeof it.short === "string" && it.short.trim() && it.sh
 function renderRail() {
   if (holdingForMeta()) { $("rail").hidden = true; $("rail").replaceChildren(); return; }
   const rail = $("rail"), by = sorted(), active = document.activeElement, focusId = active && rail.contains(active) ? active.id : "";
-  const total = state.items.length, sent = state.items.filter(isAnswered).length, ready = staged().filter((i) => !isRuling(i) && !i.park).length;
+  const total = state.items.length, sent = state.items.filter(isAnswered).length, ready = staged().filter((i) => !isRuling(i) && !i.park).length + pendingAdds().length;
   rail.hidden = !total && !state.rulings.length;
   const kids = !total ? [] : [h("div", { class: "ov-prog" },
     h("div", { class: "big" }, h("b", {}, String(sent)), "of " + total + " sent"),
@@ -2809,7 +2877,8 @@ function renderRail() {
     h("div", { class: "track", "aria-hidden": "true" }, h("i", { class: "s", style: "width:" + (total ? (sent / total) * 100 : 0) + "%" }), h("i", { class: "r", style: "width:" + (total ? (ready / total) * 100 : 0) + "%" })))];
   // Whose turn a chip's question is; none for an answered one.
   const turnOf = (it) => (it.status === "closed" ? "" : withTriage(it) ? "tri" : !isSunk(it) && !isAnswered(it) ? "you" : "");
-  const chip = (it) => h("button", { type: "button", id: "c-" + it.id, class: "nchip" + (it.status === "closed" ? " sent filed" : withTriage(it) ? "" : isSaved(it) ? " sent" + (rcOf(it).filed ? " filed" : "") : isByWait(it) ? " sent" : draftReady(it) ? " ready" : ""), "aria-label": "No. " + it.n + ", " + it.title + (turnOf(it) ? ", " + TURN[turnOf(it)] : "") + (it.status === "closed" ? ", closed" : withTriage(it) ? "" : isSaved(it) ? (rcOf(it).filed ? ", answered, filed" : ", answered, filing pending") : isByWait(it) ? ", answered, waits on " + waitWords(waitsOf(it)) : draftReady(it) ? ", ready to send" : ", open") + (repoKey(it) ? ", about " + repoLabel(repoKey(it)) : ""), title: it.title, onclick: () => { if (((isSunk(it) && !withTriage(it)) || it.status === "closed") && !state.answeredOpen) { state.answeredOpen = true; render(); } jump($("item-" + it.id) ? "item-" + it.id : "line-" + it.n); } }, h("span", { class: "no" }, String(it.n)), h("span", { class: "nt" }, shortOf(it)), turnOf(it) ? h("span", { class: "tn", "aria-hidden": "true" }, turnShape(turnOf(it))) : null);
+  const unsent = new Set(pendingAdds().map((i) => i.id));
+  const chip = (it) => h("button", { type: "button", id: "c-" + it.id, class: "nchip" + (it.status === "closed" ? " sent filed" : withTriage(it) ? (unsent.has(it.id) ? " ready" : "") : isSaved(it) ? " sent" + (rcOf(it).filed ? " filed" : "") : isByWait(it) ? " sent" : draftReady(it) ? " ready" : ""), "aria-label": "No. " + it.n + ", " + it.title + (turnOf(it) ? ", " + TURN[turnOf(it)] : "") + (it.status === "closed" ? ", closed" : withTriage(it) ? (unsent.has(it.id) ? ", ready to send" : "") : isSaved(it) ? (rcOf(it).filed ? ", answered, filed" : ", answered, filing pending") : isByWait(it) ? ", answered, waits on " + waitWords(waitsOf(it)) : draftReady(it) ? ", ready to send" : ", open") + (repoKey(it) ? ", about " + repoLabel(repoKey(it)) : ""), title: it.title, onclick: () => { if (((isSunk(it) && !withTriage(it)) || it.status === "closed") && !state.answeredOpen) { state.answeredOpen = true; render(); } jump($("item-" + it.id) ? "item-" + it.id : "line-" + it.n); } }, h("span", { class: "no" }, String(it.n)), h("span", { class: "nt" }, shortOf(it)), turnOf(it) ? h("span", { class: "tn", "aria-hidden": "true" }, turnShape(turnOf(it))) : null);
   // The chips of a tier or of the Answered section, a group's chips side by side.
   const chipsOf = (list, into) => {
     const seen = new Set();
@@ -2848,19 +2917,23 @@ function renderRail() {
 
 /* ---------- Bar and Send ---------- */
 function renderBar() {
-  const st = staged(), open = state.items.filter((i) => !isAnswered(i)), sa = $("send");
+  const st = staged(), adds = pendingAdds(), ready = st.length + adds.length, open = state.items.filter((i) => !isAnswered(i)), sa = $("send");
   const over = st.filter(isRuling).length, pks = st.filter((i) => i.park).length, toPark = st.filter((i) => !i.park && (eff(i) || {}).act === "park").length, left = open.length - (st.length - over - pks);
   const parts = [];
   if (state.barNote) parts.push(state.barNote);
   else {
-    if (st.length) { parts.push(h("b", {}, String(st.length)), " ready"); const hid = st.filter((i) => !isRuling(i) && !i.park && !passesFilter(i)).length; if (hid) parts.push(", ", h("b", {}, String(hid)), " of them hidden by your filters"); const why = [toPark && toPark + " to park", over && over + " overturn", pks && pks + " on " + (pks === 1 ? "a parked line" : "parked lines")].filter(Boolean); if (why.length) parts.push(" (" + why.join(", ") + ")"); parts.push(". "); }
+    const needs = answerable().filter((i) => !isAnswered(i) && needsNote(i));
+    if (ready) { parts.push(h("b", {}, String(ready)), " ready"); const hid = [...st, ...adds].filter((i) => !isRuling(i) && !i.park && !passesFilter(i)).length; if (hid) parts.push(", ", h("b", {}, String(hid)), " of them hidden by your filters"); const why = [toPark && toPark + " to park", over && over + " overturn", pks && pks + " on " + (pks === 1 ? "a parked line" : "parked lines")].filter(Boolean); if (why.length) parts.push(" (" + why.join(", ") + ")"); parts.push(". "); }
+    if (needs.length) parts.push(nList(needs.map((i) => i.n)) + (needs.length === 1 ? " needs a note before it can go. " : " need a note before they can go. "));
     if (left) parts.push(h("b", {}, String(left)), left === 1 ? " stays open." : " stay open.");
     if (state.items.length && !open.length) parts.push(h("b", {}, "All answered."));
+    // Send is off with nothing ready, so the bar says what would turn it on.
+    else if (open.length && !ready && !needs.length && !withdrawn().length) parts.push(" Pick an answer or write a comment to send.");
   }
   $("barStatus").replaceChildren(...parts);
   const wd = withdrawn().length;
-  sa.disabled = !state.db || state.sending || holdingForMeta() || !(st.length || wd);
-  sa.textContent = !st.length && wd ? (wd === 1 ? "Withdraw answer" : "Withdraw " + wd + " answers") : st.length ? "Send " + st.length + (st.length === 1 ? " answer" : " answers") : "Send answers";
+  sa.disabled = !state.db || state.sending || holdingForMeta() || !(ready || wd);
+  sa.textContent = !ready && wd ? (wd === 1 ? "Withdraw answer" : "Withdraw " + wd + " answers") : ready > 1 ? "Send all " + ready : ready ? "Send 1" : "Send";
   $("copy").hidden = !(state.db === false || state.copyOffer);
 }
 
@@ -2926,29 +2999,46 @@ async function notifyClaude(text, can) {
   } catch (e) { return codeOf(e); }
 }
 
-async function sendAll() {
+// One home for sending. The page's Send takes every ready answer and every typed add; a card's own Send takes its card alone.
+async function sendAll(list) {
   if (!state.db || state.sending) return;
-  const st = staged();
-  if (!st.length && !withdrawn().length) return;
+  const only = list && new Set(list.map((it) => it.id)), mine = (it) => !only || only.has(it.id);
+  const st = staged().filter(mine), adds = pendingAdds().filter(mine), off = withdrawn().filter(mine);
+  if (!st.length && !adds.length && !off.length) return;
   state.sending = true; edited(); renderBar();
-  const gone = withdrawn().length ? await withdrawAll() : [];
-  if (!st.length) { if (gone.length) openSent(gone, new Date().toISOString()); render(); state.sending = false; renderBar(); return; }
-  const wrote = [...gone], entries = [];
+  const gone = off.length ? await withdrawAll(off) : [];
+  if (!st.length && !adds.length) { if (gone.length) openSent(gone, new Date().toISOString()); render(); state.sending = false; renderBar(); return; }
+  const wrote = [...gone], entries = [], typed = new Map(adds.map((it) => [it.id, typedAdd(it)]));
+  adds.forEach((it) => { state.adding[it.id] = true; delete state.notice[it.id]; });
+  const idle = () => adds.forEach((it) => { delete state.adding[it.id]; });
   try {
     const can = await canTell();
     const at = new Date().toISOString();
+    let refused = false;
     for (const it of st) {
       const d = eff(it), prior = state.answers[it.id] || null, body = answerBody(it, d, at);
       try { await state.db.collection("answers").doc(it.id).set(body); }
-      catch (e) { state.barNote = "Not saved (" + (e && e.code || "error") + ")" + (wrote.length ? " from " + nList([it.n]) : "") + ". Copy the answers and paste them in chat."; state.copyOffer = true; break; }
+      catch (e) { state.barNote = "Not saved (" + (e && e.code || "error") + ")" + (wrote.length ? " from " + nList([it.n]) : "") + ". Copy the answers and paste them in chat."; state.copyOffer = true; refused = true; break; }
       wrote.push({ it, prior, draft: state.draft[it.id] || null, changing: !!state.changing[it.id], act: body.act, sank: sinkSent(it) });
       state.answers[it.id] = body; delete state.draft[it.id]; delete state.changing[it.id]; delete state.notice[it.id];
       entries.push(it.park ? { n: it.n, choice: body.act, owner: it.owner } : { n: it.n, act: body.act, choice: body.choice, commentOnly: body.commentOnly, done: body.done, note: body.note, owner: it.owner });
     }
+    for (const it of refused ? [] : adds) {
+      const text = typed.get(it.id);
+      let done = null;
+      try { done = await writeAdd(it, text); }
+      catch (e) { state.notice[it.id] = notAdded(e); state.barNote = "Not added (" + (e && e.code || "error") + ") to " + nList([it.n]) + ". Your text is still in the box."; break; }
+      if (!done) { state.barNote = "Not added to " + nList([it.n]) + ". That question changed: reload."; continue; }
+      wrote.push({ it, prior: done.prior, added: text });
+      entries.push(addedEntry(it, text));
+    }
+    idle();
     saveDraft();
     if (wrote.length) openSent(wrote, at);
-    sentNow = wrote.filter((w) => !w.withdrawn).map((w) => w.it.id);
-    const hold = holdView(wrote.map((w) => w.it.id));
+    // A line that took added text stays where it is, so no hold follows it.
+    const moved = wrote.filter((w) => !w.added);
+    sentNow = moved.filter((w) => !w.withdrawn).map((w) => w.it.id);
+    const hold = holdView(moved.map((w) => w.it.id));
     wrote.forEach((w) => { if (w.sank && hold.tops.has(w.it.id)) w.top = hold.tops.get(w.it.id); });
     render();
     hold();
@@ -2956,7 +3046,7 @@ async function sendAll() {
       const told = await notifyClaude(noticeText(entries, "Saved on the waiting page."), can);
       setSentStatus(told === true ? TOLD : ANSWER_NOT_TOLD(told));
     }
-  } finally { state.sending = false; renderBar(); }
+  } finally { idle(); state.sending = false; renderBar(); }
 }
 
 /* The panel above the bar: stamp, who was told, and 8 seconds to take it back. */
@@ -2976,7 +3066,7 @@ function renderSent() {
   const p = state.sentPanel, box = $("sent");
   box.hidden = !p;
   if (!p) { $("sentIn").replaceChildren(); return; }
-  const n = p.wrote.filter((w) => !w.withdrawn).length, wd = p.wrote.length - n, blk = p.wrote.filter((w) => w.it.holds && !w.withdrawn).length;
+  const n = p.wrote.filter((w) => !w.withdrawn).length, wd = p.wrote.length - n, blk = p.wrote.filter((w) => w.it.holds && !w.withdrawn && !w.added).length;
   const said = [n ? n + (n === 1 ? " answer sent." : " answers sent.") : "", wd ? wd + (wd === 1 ? " answer withdrawn." : " answers withdrawn.") : ""].filter(Boolean).join(" ") + " ";
   const what = h("div", { class: "sent-what" },
     h("p", { class: "sent-line" }, h("b", {}, said), h("span", { id: "sentStatus" }, p.status),
@@ -3004,6 +3094,7 @@ async function undoSend() {
     } catch (e) { todo.slice(i).forEach((x) => failed.push(x.it.n)); state.barNote = "Undo failed (" + (e && e.code || "error") + "). Not undone: " + nList(failed) + "."; break; }
     if (w.prior) state.answers[w.it.id] = w.prior; else delete state.answers[w.it.id];
     if (w.draft) { state.draft[w.it.id] = w.draft; if (isRuling(w.it)) state.rulingsOpen = true; } if (w.changing) state.changing[w.it.id] = true;
+    if (w.added) state.add[w.it.id] = w.added;
     undone.push(w);
     // A stale receipt must not show on a re-sent answer, but a failed delete here stops nothing else, and the old receipt leaves the page state either way.
     if (!w.prior && state.receipts[w.it.id]) { try { await state.db.collection("receipts").doc(w.it.id).delete(); } catch (e) {} delete state.receipts[w.it.id]; }
@@ -3011,7 +3102,7 @@ async function undoSend() {
   if (late.length) { late.sort((x, y) => x - y); state.barNote = "Too late to undo " + nList(late) + "."; }
   undone.forEach(unsinkSent);
   const hold = holdView(undone.map((w) => w.it.id), new Map(undone.filter((w) => w.top != null).map((w) => [w.it.id, w.top])));
-  saveDraft(); closeSent(); render();
+  saveDraft(); saveAdd(); closeSent(); render();
   hold();
   const told = undone.filter((w) => !w.withdrawn); // a withdraw told no session, so its undo tells none
   if (told.length) {
@@ -3019,7 +3110,8 @@ async function undoSend() {
     // An undone overturn leaves the ruling in force, so it is told apart from items that are open again.
     const tell = (ws, tail) => ws.length ? notifyClaude(noticeText(ws.map((w) => ({ n: w.it.n, owner: w.it.owner })), "Undone on the waiting page.", tail), can) : null;
     const rul = told.filter((w) => isRuling(w.it)), rest = told.filter((w) => !isRuling(w.it));
-    await tell(rest.filter((w) => !w.it.park), " are open again.");
+    await tell(rest.filter((w) => !w.it.park && !w.added), " are open again.");
+    await tell(rest.filter((w) => w.added), " added text taken back.");
     await tell(rest.filter((w) => w.it.park), " taken back.");
     await tell(rul, rul.length === 1 ? " ruling stands again." : " rulings stand again.");
   }
@@ -3052,7 +3144,7 @@ $("copy").addEventListener("click", async () => {
   else { box.hidden = false; box.value = text; box.select(); state.barNote = "Select and copy the text in the box."; }
   renderBar();
 });
-$("send").addEventListener("click", sendAll);
+$("send").addEventListener("click", () => sendAll());
 
 /* ---------- Ask box: the owner's free text; a session answers under it (asks/<id>). Never mixed with Send answers. ---------- */
 // The page writes id, text and at once, at Send, and `re` with them when the ask is a reply to an answer. Later, at the owner's press, it writes `dismissed` on a thread's root ask with update (Mark read: an ISO time; Mark unread: null). Sessions write only owner, read, reply, answered, home, filed (SKILL.md, "The database").

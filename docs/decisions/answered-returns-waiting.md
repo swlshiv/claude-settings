@@ -81,7 +81,7 @@ Layer 2, the page. `skills/waiting-page/page.html`:
   member keeps the line in the group's frame in its tier, and with none open the line moves to "Waiting on triage".
 - A line opens to the owner's messages and the box "Add to your question". It has no
   option to pick and no Change. The add re-reads the answer, saves `messages` (a list of {text, at}, first
-  the note), keeps `at`, and tells the session the added text only. The page's Send never takes this text.
+  the note), keeps `at`, and tells the session the added text only. The page's Send in the bottom bar takes this text too.
 - A card in a tier is marked "Your turn", a line "Triage's turn", and an answered card has no mark. Each
   word shows on the first mark of its kind, then the shape alone. The left list's legend names both.
 - `superseded()` is true when the item is open (status not `closed`), not a ruling, has reply text, has no `waits` (a malformed
@@ -112,7 +112,6 @@ Layer 2, the page. `skills/waiting-page/page.html`:
 
 ## Known limits
 
-- The page's Send does not take what is typed under a waiting question; its line has its own Send.
 - Layer 1 does not read the filing receipt that layer 2 reads. The remedy's delete can return a filed item to
   the open list. How often this happens is unmeasured.
 - A reply with no `replied` time: layer 1 names the item, because a reply with no time counts as newer. The
