@@ -40,4 +40,5 @@ ruling_home.py
 shared_names.py
 stale_install.py
 stall_watch.py
+swlshiv_precompaction.py
 wait_common.py

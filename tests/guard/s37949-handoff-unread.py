@@ -25,7 +25,7 @@ def hu_config(config):
 
 
 def hu_paths(config, session):
-    """(handoff, flag) under `config`, from precompact_handoff, the one home of both paths."""
+    """(handoff, flag) under `config`, from swlshiv_precompaction, the one home of both paths."""
     with hu_config(config):
         return ph.handoff_path(session), ph.reread_flag_path(session)
 
@@ -186,7 +186,7 @@ def hu_cost_check():
 
 def hu_copy_check(drop="reread_check.py"):
     """install-hooks-whole (decision install-hooks-whole): with `drop` missing beside guard.py, the guard never
-    allows a call. A failed import of reread_check or of precompact_handoff takes the same wait-then-refuse path
+    allows a call. A failed import of reread_check or of swlshiv_precompaction takes the same wait-then-refuse path
     as a missing sibling: the guard loads again for about 5 s, then refuses each call as guard-crash. The intact
     copy is the control, so the fixture is shown to bite. `echo hi` is allowed by every rule, so the dropped
     copy must also refuse a call another rule denies: an Agent spawn on Haiku, which the intact copy refuses
@@ -327,7 +327,7 @@ def hu_contract_check():
 
 
 def hu_import_check():
-    """Importing reread_check never ends the process, even when its sibling precompact_handoff cannot
+    """Importing reread_check never ends the process, even when its sibling swlshiv_precompaction cannot
     import. The copy stands alone in its folder, so the sibling import fails."""
     folder = os.path.join(ROOT, "hu-import")
     os.makedirs(folder, exist_ok=True)
@@ -341,7 +341,7 @@ def hu_import_check():
     if run.returncode != 0 or "imported" not in run.stdout:
         return False, "exit %d, stdout %r: the import ended the process before the next line" % (
             run.returncode, run.stdout.strip()[:60])
-    return True, "reread_check imports with no sibling precompact_handoff, and the process goes on"
+    return True, "reread_check imports with no sibling swlshiv_precompaction, and the process goes on"
 
 
 
@@ -352,13 +352,13 @@ for _label, pr2015__check in (
      hu_cost_check),
     ("handoff-unread: install-hooks-whole: a guard copy without reread_check.py refuses as guard-crash, never allows",
      hu_copy_check),
-    ("handoff-unread: install-hooks-whole: a guard copy without precompact_handoff.py refuses as guard-crash, never allows",
-     lambda: hu_copy_check("precompact_handoff.py")),
+    ("handoff-unread: install-hooks-whole: a guard copy without swlshiv_precompaction.py refuses as guard-crash, never allows",
+     lambda: hu_copy_check("swlshiv_precompaction.py")),
     ("handoff-unread: an owner override lifts the refusal once, and the spent override refuses again",
      hu_override_check),
     ("handoff-unread: unread_handoff returns the path only when every condition holds, and never raises",
      hu_contract_check),
-    ("handoff-unread: importing reread_check does not end the process when precompact_handoff cannot import",
+    ("handoff-unread: importing reread_check does not end the process when swlshiv_precompaction cannot import",
      hu_import_check),
 ):
     LOG_CHECKS_EXTRA.append((_label, pr2015__check))
@@ -385,15 +385,15 @@ def hu_stub_check(module, text):
     return True, "%s replaced: a flagged call is refused as guard-crash" % module
 
 
-# Two stubs that the guard's load check must refuse at load, never allow. A precompact_handoff that imports and names
+# Two stubs that the guard's load check must refuse at load, never allow. A swlshiv_precompaction that imports and names
 # nothing: reread_check nulls its ph (PH_NAMES), so the load check raises. A reread_check with no callable
 # unread_handoff: the load check raises the same way. Each must refuse a flagged call as guard-crash.
 for _label, pr2015__check in (
-    ("handoff-unread: install-hooks-whole: a precompact_handoff that imports but names nothing refuses a flagged call as guard-crash",
-     lambda: hu_stub_check("precompact_handoff.py",
-                           '"""precompact_handoff, replaced by the case: it imports and names nothing."""\n')),
+    ("handoff-unread: install-hooks-whole: a swlshiv_precompaction that imports but names nothing refuses a flagged call as guard-crash",
+     lambda: hu_stub_check("swlshiv_precompaction.py",
+                           '"""swlshiv_precompaction, replaced by the case: it imports and names nothing."""\n')),
     ("handoff-unread: install-hooks-whole: a reread_check with no unread_handoff refuses a flagged call as guard-crash",
-     lambda: hu_stub_check("reread_check.py", "import precompact_handoff as ph\n")),
+     lambda: hu_stub_check("reread_check.py", "import swlshiv_precompaction as ph\n")),
 ):
     LOG_CHECKS_EXTRA.append((_label, pr2015__check))
 
@@ -409,7 +409,7 @@ for _label, _check in (
      hu_override_check),
     ("handoff-unread: unread_handoff returns the path only when every condition holds, and never raises",
      hu_contract_check),
-    ("handoff-unread: importing reread_check does not end the process when precompact_handoff cannot import",
+    ("handoff-unread: importing reread_check does not end the process when swlshiv_precompaction cannot import",
      hu_import_check),
 ):
     LOG_CHECKS_EXTRA.append((_label, _check))

@@ -397,9 +397,9 @@ sh("merge-checks: a flag value is no pull request", "gh pr merge -b note 12 -R y
 add("merge-checks: the host merge tool reads the pull request and repo it names", "allow",
     silent=True, tool="mcp__github__merge_pull_request", cwd=NOGIT, pullNumber=12, repo="x",
     owner="y", env_path=NEED_ON, config=MERGECFG)
-# A guard still judging at the hook's 60 s budget is past the point where the hook is cut off, so the case
-# stops it there, not after every slow call (4 calls x 20 s, its mutant took 98 s). The correct guard ends near
-# MERGE_READ_TIMEOUT (25 s). Off Windows only: a `.cmd` fake cannot be killed on time there.
+# A case whose guard is still judging at HOOK_BUDGET_S (this case's wall-time cap, in s00442-misc.py) fails there,
+# not after every slow call (4 calls x 20 s, its mutant took 98 s). The app's limit is the command-hook-timeout row, not this cap.
+# The correct guard ends near MERGE_READ_TIMEOUT (25 s). Off Windows only: a `.cmd` fake cannot be killed on time there.
 add("merge-checks: a gh slower than the guard waits is unknown, and denies", "deny", "merge-checks",
     carries="could not run", cwd=NOGIT, env_path=GHSLOW + os.pathsep + PY_PATH, config=MERGECFG,
     max_seconds=HOOK_BUDGET_S if os.name != "nt" else None, command="gh pr merge 12 --squash")

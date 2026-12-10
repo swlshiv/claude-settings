@@ -1,0 +1,1 @@
+- case-new-test-file-name: The guard test file `tests/guard/s43889-case-new-searched.py` is not a `test_*` name, so `lint/check_cost_pins.py` cannot read it as a pin for a decision's Cost sentence. The Cost sentences of decision case-new-searched name it only in words for that reason, and its other sections name the path. Renaming the file is a builder change. Seen: 2026-12-07 x1

@@ -1312,7 +1312,7 @@ class NoBuildThreshold(unittest.TestCase):
 
 # The verdict of combine_train.batch_verdict(members, measures): fold exactly when k * lint_seconds > lint_seconds + clash_rate * rebuild_seconds, with
 # k the count of members that hold no proof (decision session-tiers, item 2). A member is {"number": N, "proof": bool}; measures is the four inputs,
-# each a number or None (unknown). A load at or over the limit (5 per CPU, the 5-minute load average) goes alone. Any unknown goes alone, named.
+# each a number or None (unknown). A load at or over the limit (4 per CPU, the 5-minute load average) goes alone. Any unknown goes alone, named.
 MEASURE_NAMES = ("lint_seconds", "clash_rate", "rebuild_seconds", "load")
 
 
@@ -1368,10 +1368,10 @@ class BatchVerdictByMinutes(unittest.TestCase):
 
     def test_a_load_at_the_limit_goes_alone_and_below_it_folds(self):
         members = [member(n) for n in range(1, 5)]
-        under = verdict_of(self, members, measures(load=4.9))
-        self.assertTrue(under.fold, "a load of 4.9 per CPU is under the limit, so the backlog must fold: %s" % under.reason)
-        at = verdict_of(self, members, measures(load=5.0))
-        self.assertFalse(at.fold, "a load of 5.0 per CPU is at the limit, so the backlog must go alone: %s" % at.reason)
+        under = verdict_of(self, members, measures(load=3.9))
+        self.assertTrue(under.fold, "a load of 3.9 per CPU is under the limit, so the backlog must fold: %s" % under.reason)
+        at = verdict_of(self, members, measures(load=4.0))
+        self.assertFalse(at.fold, "a load of 4.0 per CPU is at the limit, so the backlog must go alone: %s" % at.reason)
         self.assertTrue(names_measure(at.reason, "load"), "the reason does not name the load limit: %s" % at.reason)
 
     def test_equal_minutes_and_a_single_member_go_alone(self):
