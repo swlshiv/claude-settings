@@ -2966,9 +2966,8 @@ def case_agent_write_sets_read_flag():
 def case_agent_write_outside_window_owes_nothing():
     """Outside the post-compaction window (no audit flag and no rewrite flag on disk), an agent's Write of the handoff
     owes the session nothing: no reread flag is set, and the session's next Bash call is allowed. Only a write inside
-    the window owes the read (owner ruling, 20:26 CST Dec 9, 2026: a read is forced after compaction, not after every
-    rewrite). The Edit and MultiEdit paths share reread_check.agent_rewrite's tool-name test with the Write path, so this
-    one Write case covers them (decision precompact-handoff, rule 3)."""
+    the window owes the read. The Edit and MultiEdit paths share reread_check.agent_rewrite's tool-name test with the
+    Write path, so this one Write case covers them (decision precompact-handoff, rule 3)."""
     c = Case("agent-write-outside-window")
     try:
         put_bytes(c.handoff(SID), handoff_text(600).encode("utf-8"))
