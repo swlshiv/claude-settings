@@ -15,7 +15,7 @@ parent_session_id alone makes no lane: triage and the batch runner carry one (de
 the readings and the decision, and tells the session what to do. A session with the tag does no work and tells its parent
 (send_message @parent) what it started in. A session without the tag (the owner's own, the coordinator, triage, the batch
 runner) goes on. A Haiku start is not flagged: the spawn guard already checked the owner's model name
-(guard.owner_names_model). In a local session it reads the load once (guard.read_load) and asks guard.load_full for the
+(owner_names_model in hooks/guard_lane_start.py, re-exported by guard.py). In a local session it reads the load once (guard.read_load) and asks guard.load_full for the
 readings over the full point. A cloud session is never load-flagged.
 
 A started session also records its own model there (the hook input's optional `model`) and its caller, in one state file
@@ -27,7 +27,7 @@ UserPromptSubmit (rule roles-sonnet-is-the-ceiling; decision agent-model-cap). T
 matched to the caller's start_session call whose trimmed `prompt` is contained in it (read from the caller's transcript;
 the host wraps the seed message, so equality never matches). When the recorded
 model is above Sonnet (Opus, Fable) the hook prints {"decision": "block", "reason": ...} unless that call named that
-model's family, or the owner's last typed turn before that call names it (guard.owner_names_family, the one reader of an
+model's family, or the owner's last typed turn before that call names it (owner_names_family in hooks/guard_lane_start.py, re-exported by guard.py; the one reader of an
 owner-typed model word). A named Sonnet does not lift an Opus run. A blocked session stays blocked: its state file is kept
 with a `blocked` mark, and each later prompt is blocked until the owner's override under the started session's id lifts
 it. A first prompt that no call matches, a caller with no transcript and a model of no known family pass and log an
