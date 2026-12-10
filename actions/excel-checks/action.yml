@@ -1,0 +1,31 @@
+name: Excel checks
+description: >
+  Source and workbook checks for an Excel repo, read from the files alone (no Excel, no Office): macro source
+  holds ASCII, has Option Explicit, uses no reserved word as a name and no glyph font; no workbook or macro
+  string puts IFERROR inside SUMPRODUCT; a workbook passes the accessibility rules that its XML can show.
+  Scans *.bas, *.cls, *.frm, *.xlsx and *.xlsm under the root, skipping .git. Fails on an error, prints a
+  warning without failing, and reports UNKNOWN (exit 2) for a file it cannot read. The caller needs
+  actions/checkout and setup-python (Python 3.9 or newer).
+inputs:
+  root:
+    description: Folder to scan, relative to the workspace.
+    required: false
+    default: "."
+  checks:
+    description: >
+      Comma list of check ids, or all. Ids: ascii-source, option-explicit, reserved-names, glyphs,
+      sumproduct-iferror, a11y-alt-text, a11y-table-header, a11y-red-only-negative, a11y-table-structure,
+      a11y-sheet-name, a11y-hyperlink-text, a11y-contrast.
+    required: false
+    default: "all"
+runs:
+  using: composite
+  steps:
+    - name: Check Excel files
+      shell: bash
+      env:
+        ROOT: ${{ inputs.root }}
+        CHECKS: ${{ inputs.checks }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        python3 "$ACTION_PATH/excel_checks.py" --root "$ROOT" --checks "$CHECKS"

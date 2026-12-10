@@ -546,6 +546,7 @@ jobs:
           bash actions/stable-mover/test_action.sh
           python3 actions/stable-mover/test_proof_step.py
           python3 actions/readme-links/test_readme_links.py
+          python3 actions/excel-checks/test_excel_checks.py
           bash githooks/main-ref/test_hook.sh
           bash githooks/test_pre_commit.sh
           node --test testing/skip-locally-fail-in-ci.test.mjs
