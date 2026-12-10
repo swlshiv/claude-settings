@@ -11,12 +11,14 @@ or a landing GitHub MCP tool (LANDING_TOOLS, which includes delete_file, update_
 and enable_pr_auto_merge) after the last human message, refuse once unless the reply ends with one blockquote holding
 the bold labels Done, Deviations, Input Needed, Next, in that order (CLAUDE.md, "Reports, in
 order"; the blockquote and no-fence rule lives in the `shiv-stylisms` output style). Prose may sit above the report on any turn. Nothing may follow the report.
-When stop_hook_active is set, the reply is already a rewrite, so the guard stays quiet, with one
-exception: a refusal for the missing report or a wrong model name leaves a marker file
+When stop_hook_active is set, the reply is already a rewrite, so the guard stays quiet, with two
+exceptions. The first: a refusal for notification markup leaves its own empty marker
+(local_time.notification_marker_path), and the next stop_hook_active Stop checks the rewrite once for that markup
+alone. The second: a refusal for the missing report or a wrong model name leaves a marker file
 (local_time.report_marker_path, holding the index of the turn's human record, and for a wrong name the word
 "names"). The next stop_hook_active Stop consumes it and checks the rewrite once for model names (a "names"
 marker: the wrong name alone), the `Unstarted:` line, an unsourced "answered" line, an unsourced recovered
-item and the plain-form faults (a bare id, a UTC time, a contradiction with no question). A failure is refused with a correction.
+item, the notification markup and the plain-form faults (a bare id, a UTC time, a contradiction with no question). A failure is refused with a correction.
 Cost: one small file per missing-report or wrong-name refusal, written at that refusal, deleted at the next Stop with
 stop_hook_active; no process, timer or log. A correction's refusal leaves no marker, so no loop follows.
 
@@ -70,6 +72,21 @@ later than the turn. With no such stamp the sentence passes. "In place" alone do
 with no record file or a failed git read passes. Cost: one regex read of the reply, and only on a reply
 that matches it, one `git log -1` process per distinct cited id with a record file in the reply, at most
 REWRITE_CAP; no file written, no timer, no log.
+
+The notification-markup check (rule `no-self-written-notification`): on every Stop that is not a stop_hook_active
+rewrite, landed or not, with or without a human record, it refuses each line of the last reply that holds notification
+markup as an opening tag (NOTIFICATION_TAGS: `<task-notification`, `<cross-session-message`, `<webhook-payload`,
+`<system-reminder`, `<local-command-caveat`, `<child-session-event`, `<wake` with `reason=`, `<event` with `source=`; any
+case, mid-line or in a blockquote), outside fences and inline code spans, read as CommonMark: a fence closes at a bare run
+of its own character at least as long as its opener, and a backslash before a backtick makes it plain text. An unclosed
+fence runs to the end of the reply. One refusal per turn lists the lines and joins any other reason. It does not read a
+Stop when the hook is no Stop, its JSON is bad, the transcript is missing or unreadable, or stop_hook_active is set with
+no marker. A rewrite after a missing-report refusal is checked too. A refusal of this check leaves a marker
+(local_time.notification_marker_path, an empty file): the next stop_hook_active Stop consumes it and checks the rewrite
+once for the markup only, and the Stop after that is quiet. An error inside the check adds a systemMessage
+"Notification-markup guard: UNKNOWN, the check did not run". Risk kind and incident: decision no-self-written-notification.
+Cost: one read of the last reply at Stop, no process, no log; one empty file per refusal of this check, written at the
+block and deleted at the next Stop.
 
 The answered-source check (rule `answered-needs-source`): on any turn, landed or not, it refuses each line of the last reply
 that holds the whole word "answered" (any case, outside fences and inline code spans, not hyphen-joined to another word)
@@ -261,6 +278,7 @@ def _hooks_on_path():
 _hooks_on_path()
 from shared_names import CI_CHECKIN_TOOLS, CONSULTANT_TAG, LANE_TAG  # noqa: E402  the one home of the lane, consultant and check-in names, shared with hooks/guard_merge.py (lane and consultant), hooks/guard_load_brake.py (lane) and hooks/stall_watch.py (check-in)
 from shared_names import MODEL_FAMILIES  # noqa: E402  the one home of the model list, shared with hooks/guard.py and hooks/override.py
+from shared_names import PEER_FRAME_NAME, SYSTEM_REMINDER_TAG, TASK_NOTIFICATION_TAG  # noqa: E402  the one home of the machine tag names, so NOTIFICATION_TAGS repeats no literal
 
 # guard.py owns the one shell parser this repo trusts: quote-aware segment splitting,
 # heredoc-body stripping, and `git_calls`, which resolves each `git` invocation past `sudo`
@@ -980,6 +998,99 @@ def answered_problem(text):
             continue
         bad.append(body)
     return ANSWERED_REASON + "".join("\n- " + b for b in bad) if bad else ""
+
+
+# no-self-written-notification: a reply that holds notification markup as an opening tag reads, to the session and
+# its reader, as an agent, a result or an owner event that never happened. One constant names the tags: the value
+# is the attribute the same tag must carry (None: the tag name alone is enough), so a plain `<wake up>` or `<event>`
+# is no markup. The three names that shared_names holds are read from it. A quote prefix is stripped before the fence
+# walk, as in _prose_rows; an unclosed fence runs to the end. The fence and code-span reads below follow CommonMark
+# and are this check's own.
+NOTIFICATION_TAGS = {
+    TASK_NOTIFICATION_TAG.strip("<>"): None,
+    PEER_FRAME_NAME: None,
+    "webhook-payload": None,
+    SYSTEM_REMINDER_TAG.strip("<>"): None,
+    "local-command-caveat": None,
+    "child-session-event": None,
+    "wake": "reason",
+    "event": "source",
+}
+NOTIFICATION_RE = re.compile(
+    "|".join(
+        r"<%s(?=[\s>/])" % re.escape(name) if attr is None
+        else r"<%s\s[^<>]*?\b%s\s*=" % (re.escape(name), re.escape(attr))
+        for name, attr in NOTIFICATION_TAGS.items()),
+    re.I)
+NOTIFICATION_REASON = owner_line(
+    "Notification-markup guard (rule no-self-written-notification)",
+    "each line below holds notification markup as an opening tag, which reads as an agent, result or owner event "
+    "that never happened; a mention of the tag in an inline code span or a fence is no markup") + " Lines: "
+
+
+# CommonMark fences for this check's own walk: an opener is a run of 3 or more backticks or tildes (a backtick
+# opener's info string holds no backtick, so a span of three backticks at the line start opens nothing). A closer is
+# a bare run of the opener's character, at least as long as the opener, with no info string.
+NOTIFICATION_FENCE_OPEN_RE = re.compile(r"(`{3,})[^`]*$|(~{3,}).*$")
+NOTIFICATION_FENCE_CLOSE_RE = re.compile(r"(`{3,}|~{3,})[ \t]*$")
+
+
+def _notification_fence_closes(body, opener):
+    m = NOTIFICATION_FENCE_CLOSE_RE.match(body)
+    return bool(m) and m.group(1)[0] == opener[0] and len(m.group(1)) >= len(opener)
+
+
+def _outside_code_spans(body):
+    """The line with each inline code span blanked (CommonMark): a span opens at a run of backticks and closes at
+    the next run of the same length, a backtick or a backslash after a backslash opens nothing, and a run with no
+    closer is plain text. A backslash inside a span is a plain backslash."""
+    out, i, size = [], 0, len(body)
+    while i < size:
+        ch = body[i]
+        if ch == "\\" and body[i + 1:i + 2] in ("`", "\\"):
+            out.append("  ")
+            i += 2
+        elif ch == "`":
+            j = i
+            while j < size and body[j] == "`":
+                j += 1
+            ticks, close, k = j - i, -1, j
+            while close < 0 and k < size:
+                k = body.find("`", k)
+                if k < 0:
+                    break
+                e = k
+                while e < size and body[e] == "`":
+                    e += 1
+                if e - k == ticks:
+                    close = e
+                k = e
+            out.append(" " if close >= 0 else body[i:j])
+            i = close if close >= 0 else j
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
+def notification_markup_problem(text):
+    """The refusal for reply lines that hold notification markup as an opening tag, else ''."""
+    if "<" not in text:
+        return ""
+    bad, fence = [], ""
+    for line in text.splitlines():
+        body = QUOTE_PREFIX.sub("", line, count=1).strip()
+        if fence:
+            if _notification_fence_closes(body, fence):
+                fence = ""
+            continue
+        opened = NOTIFICATION_FENCE_OPEN_RE.match(body)
+        if opened:
+            fence = opened.group(1) or opened.group(2)
+            continue
+        if NOTIFICATION_RE.search(body) and NOTIFICATION_RE.search(_outside_code_spans(body)):
+            bad.append(body)
+    return NOTIFICATION_REASON + "".join("\n- " + b for b in bad) if bad else ""
 
 
 # An old Home Assistant page path in a reply. App pages are /<app slug> now, so a /hassio/... page path opens
@@ -3670,6 +3781,9 @@ def rewrite_problems(hook):
         answered = answered_problem(text)
         if answered:
             reasons.append(answered)
+        notification = notification_markup_problem(text)
+        if notification:
+            reasons.append(notification)
         hassio = hassio_path_problem(text)
         if hassio:
             reasons.append(hassio)
@@ -3680,6 +3794,49 @@ def rewrite_problems(hook):
         return reasons
     except Exception:
         return []
+
+
+def _notification_marker_path(hook):
+    _hooks_on_path()
+    import local_time
+    return local_time.notification_marker_path(hook.get("session_id"))
+
+
+def write_notification_marker(hook):
+    """Arm one re-check of the next stop_hook_active rewrite for notification markup. The file holds nothing:
+    its existence is the signal, so a turn with no human record arms it too. Fails open."""
+    try:
+        marker = _notification_marker_path(hook)
+        if marker is not None:
+            os.makedirs(os.path.dirname(marker), exist_ok=True)
+            with open(marker, "w", encoding="utf-8"):
+                pass
+    except Exception:
+        pass
+
+
+def clear_notification_marker(hook):
+    """True when a marker was there; it is deleted either way. Fails open."""
+    try:
+        marker = _notification_marker_path(hook)
+        if marker is None:
+            return False
+        os.remove(marker)
+        return True
+    except Exception:
+        return False
+
+
+def rewrite_notification_problem(hook):
+    """The refusal for a rewrite after this check's own block, or ''. The marker is consumed first, so a second
+    rewrite finds none and stays quiet. Only the markup check runs here: the other rewrite checks belong to
+    rewrite_problems and a missing-report block. Fails open on any error."""
+    try:
+        if not clear_notification_marker(hook):
+            return ""
+        return notification_markup_problem(last_reply(hook))
+    except Exception:
+        return ""
 
 
 # The marker's second word after a wrong-name refusal; a missing-report marker holds the index alone.
@@ -4261,6 +4418,9 @@ def _stop_hook():
     if active:
         pending_refusals(hook, last_reply(hook))  # clears what the rewrite names; never blocks on a refusal
         reasons = rewrite_problems(hook)
+        marked = rewrite_notification_problem(hook)  # a block of the notification check armed this re-check
+        if marked and marked not in reasons:  # a missing-report block's rewrite checks the markup already
+            reasons.append(marked)
         reasons += rewrite_relay(hook)
         if hold and not reasons:
             emit_stop({"decision": "block", "reason": hold_reason(hold)})
@@ -4276,6 +4436,7 @@ def _stop_hook():
         os.remove(_marker_path(hook))
     except Exception:
         pass
+    clear_notification_marker(hook)
 
     # Route-row flags ride in the systemMessage of whichever line this Stop prints, and never change its decision.
     # The refusals file is read for them before pending_refusals settles it.
@@ -4353,7 +4514,12 @@ def _stop_hook():
         review, review_note = review_record_problem(hook, text)
     except Exception as err:  # a check that could not run is UNKNOWN, never silence and never a block
         review_note = "Review-record guard: UNKNOWN, the check did not run (%s)." % type(err).__name__
-    note = " ".join(filter(None, [note, hand_note, review_note]))
+    notification, notification_note = "", ""
+    try:
+        notification = notification_markup_problem(text)  # every Stop, with or without a human record
+    except Exception as err:  # a check that could not run is UNKNOWN, never silence and never a block
+        notification_note = "Notification-markup guard: UNKNOWN, the check did not run (%s)." % type(err).__name__
+    note = " ".join(filter(None, [note, hand_note, review_note, notification_note]))
     relay = []
     if last_human_idx is not None:  # a transcript with no human message never ran the relay and answered checks
         relay = relay_reasons(after, text, hook.get("cwd"), hook.get("session_id"))
@@ -4369,6 +4535,7 @@ def _stop_hook():
             relay.append(placeholder_problem(text))
         except Exception:
             pass
+    relay.append(notification)
     cannot = ""
     if last_human_idx is not None and cannot_refused is not None:
         try:
@@ -4412,6 +4579,8 @@ def _stop_hook():
             pick = [r for r in pick if r]
             if pick:
                 reason = " ".join(pick) + " (rule reports-order-of-labels)"
+                if notification:
+                    write_notification_marker(hook)
                 finish({"decision": "block", "reason": reason})
             else:
                 finish({"systemMessage": note} if note else None)
@@ -4487,6 +4656,8 @@ def _stop_hook():
             write_marker(hook, last_human_idx)
         elif WRONG_NAME_MARK in models:
             write_marker(hook, last_human_idx, NAMES_MARKER)
+        if notification:
+            write_notification_marker(hook)
         finish({"decision": "block", "reason": reason}, missing_report=not shape_ok)
     else:
         finish({"systemMessage": note} if note else None)
