@@ -5,6 +5,7 @@ A relay turn is one whose first message is a peer note (origin.kind peer), a tas
 frame. On a relay turn the reply is one non-blank line, unless the turn (a) landed something (a commit, push, merge or PR:
 such a turn still ends with the report), (b) reports something broken, or (c) carries a question for the owner. An
 owner-typed turn (origin.kind human) is never judged by this check, even when its prompt opens with the desktop app's block.
+A transcript with no owner message at all (a pure lane) is judged the same way: it gets no exemption.
 
 The refusal cases fail without such a check. The controls (one line, a question, a landing turn, the owner's turns) pass
 without it, and the builder must keep them passing. Two controls pin behaviour the Stop guard already has, and their red
@@ -62,6 +63,12 @@ def owner_with_app_block(text):
     return rec
 
 
+def queued_owner(text):
+    """An owner prompt typed while the session runs: a queued_command attachment whose prompt is the typed text, with no peer
+    origin (the shape lint/_transcript.py owner_text reads as the owner's)."""
+    return {"type": "attachment", "isSidechain": False, "attachment": {"type": "queued_command", "prompt": text}}
+
+
 def side_frame(body=""):
     """A side-sessions-event frame: no origin, and its text opens with an app block, then the frame element."""
     frame = "<side-sessions-event>The sessions you started have finished; their notes are above." + body + "</side-sessions-event>"
@@ -100,13 +107,25 @@ class RelayTurnTests(unittest.TestCase):
         self.assertNotEqual(decision, "block", "%s: the Stop guard blocked it: %r" % (label, reason))
 
     def test_rl_red_relay_turn_long_reply_blocks(self):
-        # Catches: a reply of three lines passes when the turn began with a lane's peer note or a task-notification.
+        # Catches: a reply of three lines passes when the turn began with a lane's peer note or a task-notification, as a user
+        # record or as a queued_command attachment (the form the app queues while a session runs).
         # Scope first: the peer note and the notice are the turn's first message, the shape the check reads.
         self.assertEqual(relay_turn(trg.peer_msg("status?"), THREE_LINES)[2]["origin"]["kind"], "peer")
-        shapes = (("peer note", trg.peer_msg("status?")), ("task-notification", mlt.task_notice()))
+        queued = trg.background_agent_done(0)
+        self.assertEqual(queued["attachment"]["type"], "queued_command", "scope: the notice is queued, as the app queues it")
+        shapes = (("peer note", trg.peer_msg("status?")), ("task-notification", mlt.task_notice()),
+                  ("task-notification queued as an attachment", queued))
         for label, first in shapes:
             with self.subTest(first=label):
                 self.assert_refused(relay_turn(first, THREE_LINES), label)
+
+    def test_rl_red_pure_lane_relay_turn_long_reply_blocks(self):
+        # Catches: a lane's relay turn passes a three-line reply when the transcript holds no owner message at all. A lane's
+        # input is peer messages alone, so the check judges it: a pure lane gets no exemption.
+        records = [trg.peer_msg("status?"), trg.assistant_text(THREE_LINES)]
+        self.assertFalse(any(rec["type"] == "user" and rec.get("origin", {}).get("kind") != "peer" for rec in records),
+                         "scope: the transcript holds no owner message")
+        self.assert_refused(records, "pure lane, peer note")
 
     def test_rl_red_side_sessions_event_long_reply_blocks(self):
         # Catches: the app's side-sessions-event frame, which has no origin, opens a turn whose three-line reply passes.
@@ -140,12 +159,16 @@ class RelayTurnTests(unittest.TestCase):
         self.assertIn("Report-shape guard", reason)
 
     def test_rl_green_owner_turn_long_reply_passes(self):
-        # Catches: the one-line rule reads the owner's own turn as a relay turn and refuses a long reply to the owner.
+        # Catches: the one-line rule reads the owner's own turn as a relay turn and refuses a long reply to the owner. The owner's
+        # prompt typed while a peer note's turn runs is a queued_command attachment: the turn is the owner's from that prompt on.
         plain = [owner("start the lane"), trg.assistant_text("Started."), owner("status?"), trg.assistant_text(THREE_LINES)]
         self.assert_passes(plain, "owner, plain prompt")
         boxed = [owner("start the lane"), trg.assistant_text("Started."), owner_with_app_block("status?"),
                  trg.assistant_text(THREE_LINES)]
         self.assert_passes(boxed, "owner, prompt after an app block")
+        queued = [owner("start the lane"), trg.assistant_text("Started."), trg.peer_msg("status?"),
+                  trg.assistant_text(ONE_LINE), queued_owner("status, please?"), trg.assistant_text(THREE_LINES)]
+        self.assert_passes(queued, "owner's queued prompt after a peer note")
 
     def test_rl_green_app_block_owner_turn_still_counts_as_the_owner(self):
         # Catches: a prompt that opens with an app block is read as no owner message, so its landed turn skips the report check.
