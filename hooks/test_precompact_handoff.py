@@ -20,6 +20,7 @@ import importlib.util
 import json
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -80,7 +81,7 @@ FAKE_CLAUDE = (
 
 
 def _git(cwd, *args):
-    subprocess.run(["git", "-C", cwd] + list(args), capture_output=True, text=True, check=True)
+    return subprocess.run(["git", "-C", cwd] + list(args), capture_output=True, text=True, check=True)
 
 
 def make_repo(root):
@@ -1992,6 +1993,108 @@ def case_premise_kinds_one_home():
              if re.search(r"\[[^\]\n]*\b%s\b[^\]\n]*\]" % k, prompt)}
     check("kinds home: the prompt shows each kind in brackets, so a session writes a kind the "
           "parser accepts", shown == PREMISE_KIND_NAMES, "shown: %r" % sorted(shown))
+
+
+# The record's cheap check for a stale premise: the git commands backticked on its `Cheap check:` line, and the clause
+# that says when the check is unknown.
+CHEAP_CHECK_LINE = re.compile(r"^[^\n]*Cheap check:[^\n]*$", re.M)
+BACKTICKED = re.compile(r"`([^`\n]+)`")
+UNKNOWN_CLAUSE = re.compile(r"exits non-zero, or origin/main is missing, the check is unknown, never fresh\.")
+
+
+def case_premise_cheap_check_reads_origin_main():
+    """decision premise-format: a `read` or `measured` premise goes stale when its files change on origin/main or in this
+    checkout. The record's cheap check is two git log commands, one ending at origin/main and one at HEAD, and the check
+    is unknown when either exits non-zero or origin/main is missing. Outcome: each command, run as the record writes it
+    with the cited commit and a path, prints the change it watches for: origin/main's change in the first, this
+    checkout's own commit in the second. Control: a command prints nothing for a path it does not watch, and the
+    origin/main command prints nothing for a change only this checkout made. With origin/main missing, the origin/main
+    command exits non-zero."""
+    with open(os.path.join(REPO_ROOT, "docs", "decisions", "premise-format.md"), "r", encoding="utf-8") as f:
+        found = CHEAP_CHECK_LINE.search(f.read())
+    line = " ".join(found.group(0).split()) if found else ""
+    check("premise cheap check unknown: the record says a non-zero exit or a missing origin/main makes the check "
+          "unknown, never fresh", UNKNOWN_CLAUSE.search(line) is not None, "record line: %r" % line)
+    tail = line[line.index("Cheap check:"):] if found else ""
+    commands = [shlex.split(c) for c in BACKTICKED.findall(tail)]
+    by_end = {}
+    for argv in commands:
+        for part in argv:
+            if ".." in part:
+                by_end[part.split("..", 1)[1]] = argv
+    wired = (len(commands) == 2 and all(argv[:2] == ["git", "log"] for argv in commands)
+             and set(by_end) == {"origin/main", "HEAD"})
+    check("premise cheap check: the record writes two git log commands, one ending at origin/main and one at HEAD",
+          wired, "the record's cheap check commands: %r" % [" ".join(argv) for argv in commands])
+    if not wired:
+        return
+    origin_cmd, head_cmd = by_end["origin/main"], by_end["HEAD"]
+    root = tempfile.mkdtemp(prefix="premise-stale-", dir=RUN_FOLDER)
+    origin = os.path.join(root, "origin.git")
+    work = os.path.join(root, "work")
+    other = os.path.join(root, "other")
+    _git(root, "init", "-q", "--bare", "-b", "main", "origin.git")
+    make_repo(work)
+    _git(work, "branch", "-M", "main")
+    _git(work, "remote", "add", "origin", origin)
+    put(os.path.join(work, "f.txt"), "one\n")
+    put(os.path.join(work, "g.txt"), "never changes\n")
+    _git(work, "add", "-A")
+    _git(work, "commit", "-q", "-m", "two files")
+    _git(work, "push", "-q", "origin", "main")
+    cited = _git(work, "rev-parse", "HEAD").stdout.strip()
+    _git(root, "clone", "-q", origin, other)
+    _git(other, "config", "user.email", "t@example.com")
+    _git(other, "config", "user.name", "t")
+    put(os.path.join(other, "f.txt"), "two\n")
+    _git(other, "commit", "-q", "-am", "f changes at origin")
+    _git(other, "push", "-q", "origin", "HEAD:main")
+    _git(work, "fetch", "-q", "origin")
+    moved = _git(work, "rev-parse", "origin/main").stdout.strip()
+    head = _git(work, "rev-parse", "HEAD").stdout.strip()
+    check("premise cheap check scope: the checkout's HEAD is the cited commit and origin/main moved past it",
+          head == cited and moved != cited, "HEAD %s, cited %s, origin/main %s" % (head[:7], cited[:7], moved[:7]))
+
+    def run_cheap(argv_template, path):
+        """The record's command with its <commit> and <path> filled in, run in the checkout: the completed process."""
+        argv = [part.replace("<commit>", cited).replace("<path>", path) for part in argv_template]
+        return subprocess.run(argv, cwd=work, capture_output=True, text=True, timeout=60)
+
+    changed = run_cheap(origin_cmd, "f.txt")
+    check("premise cheap check: run as the record writes it, the origin/main command prints the change that "
+          "origin/main made after the cited commit", changed.returncode == 0 and changed.stdout.strip() != "",
+          "it printed %r for f.txt, which origin/main changed" % changed.stdout.strip())
+    unchanged = run_cheap(origin_cmd, "g.txt")
+    check("premise cheap check control: the origin/main command prints nothing for g.txt, which never changed",
+          unchanged.returncode == 0 and unchanged.stdout.strip() == "",
+          "it printed %r for g.txt" % unchanged.stdout.strip())
+
+    put(os.path.join(work, "h.txt"), "local\n")
+    _git(work, "add", "-A")
+    _git(work, "commit", "-q", "-m", "h changes in this checkout only")
+    local_head = _git(work, "rev-parse", "HEAD").stdout.strip()
+    still_moved = _git(work, "rev-parse", "origin/main").stdout.strip()
+    check("premise cheap check scope: this checkout's own commit moved HEAD past the cited commit, and origin/main "
+          "did not move", local_head != cited and still_moved == moved,
+          "HEAD %s, origin/main %s, moved %s" % (local_head[:7], still_moved[:7], moved[:7]))
+    at_origin = run_cheap(origin_cmd, "h.txt")
+    check("premise cheap check control: the origin/main command prints nothing for h.txt, which only this checkout "
+          "changed", at_origin.returncode == 0 and at_origin.stdout.strip() == "",
+          "it printed %r for h.txt" % at_origin.stdout.strip())
+    own = run_cheap(head_cmd, "h.txt")
+    check("premise cheap check: run as the record writes it, the HEAD command prints the change this checkout made "
+          "after the cited commit", own.returncode == 0 and own.stdout.strip() != "",
+          "it printed %r for h.txt, which this checkout changed" % own.stdout.strip())
+
+    _git(work, "update-ref", "-d", "refs/remotes/origin/main")
+    gone = subprocess.run(["git", "-C", work, "rev-parse", "--verify", "-q", "refs/remotes/origin/main"],
+                          capture_output=True, text=True, timeout=60)
+    check("premise cheap check unknown scope: origin/main is missing from the checkout", gone.returncode != 0,
+          "rev-parse still resolves it to %r" % gone.stdout.strip())
+    missing = run_cheap(origin_cmd, "f.txt")
+    check("premise cheap check unknown: with origin/main missing, the origin/main command exits non-zero, so the "
+          "check is unknown and never reads as clean", missing.returncode != 0,
+          "it exited %d and printed %r for f.txt" % (missing.returncode, missing.stdout.strip()))
 
 
 # Runs `--reorient` in a child where precompact_handoff.PREMISE_KINDS is replaced by argv[2]
@@ -4468,6 +4571,7 @@ def main() -> int:
     case_handoff_inherit_copy_drops_checked_dates()
     case_nudge_points_at_step4()
     case_premise_kinds_one_home()
+    case_premise_cheap_check_reads_origin_main()
     case_premise_strength_comes_from_kinds()
     case_summary_fraction_table()
     case_summary_fraction_exact_key_beats_default()

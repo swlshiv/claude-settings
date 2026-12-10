@@ -315,6 +315,44 @@ CLI_BLOCKED = (
 PAGE_NOTE_REMEDY = "Jot it by hand"  # the remedy's words; the case checks where they sit, not how the line is laid out
 
 
+def case_page_note_saves_an_added_message_once():
+    """--page-note, an answer that gains a later message (Add to your question): the added message reaches the inbox once, the first message is
+    not saved again, and a second read of the same answer saves nothing new. Build plan slice 1 (Dec 9, 2026 CST): an answer holds messages, each
+    {text, at}, and each is keyed by its own time."""
+    import glob
+    root = tempfile.mkdtemp(prefix="page_note_added_", dir=ROOT)
+    cfg = os.path.join(root, "cfg")
+    os.makedirs(cfg)
+    env = dict(os.environ, CLAUDE_CONFIG_DIR=cfg, HOME=cfg, USERPROFILE=cfg)
+    for name in ("MAILBOX_REPO", "MAILBOX_CACHE", REMOTE_ENV):
+        env.pop(name, None)
+    url = "https://claude.ai/artifact/page-note-added-fixture"
+    first = [{"text": "Which shade?", "at": "2026-12-10T10:00:00Z"}]
+    added = first + [{"text": "Blue would also do.", "at": "2026-12-10T11:00:00Z"}]
+
+    def read(messages):
+        """One `get` of answers/colour-pick, the record holding `messages`, through the --page-note hook."""
+        record = {"id": "colour-pick", "data": {"item": "colour-pick", "n": 143, "at": "2026-12-10T10:00:00Z", "choice": "none",
+                                                "note": "Which shade?", "messages": messages}}
+        body = {"hook_event_name": "PostToolUse", "session_id": "page-note-added", "tool_name": "ArtifactData",
+                "tool_input": {"action": "get", "collection": "answers", "url": url}, "tool_response": json.dumps(record)}
+        return subprocess.run([sys.executable, MODULE_PATH, "--page-note"], input=json.dumps(body), capture_output=True, text=True,
+                              env=env, timeout=30)
+
+    try:
+        for messages in (first, added, added):
+            read(messages)
+        inboxes = glob.glob(os.path.join(cfg, "**", "*.inbox.md"), recursive=True)
+        text = open(inboxes[0], encoding="utf-8").read() if inboxes else ""
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    # The scope first: the first message really was saved, so the count below is about the added one.
+    check("page note with messages: the first message reaches the inbox once",
+          text.count("Which shade?") == 1, "inbox=%r" % text[-300:])
+    check("page note with messages: the added message reaches the inbox once, and the first message is not saved again",
+          text.count("Blue would also do.") == 1 and text.count("Which shade?") == 1, "inbox=%r" % text[-300:])
+
+
 def case_page_note_failure_remedy_first():
     """--page-note, a note the inbox cannot save: additionalContext opens with the remedy, and the reason follows it."""
     root = tempfile.mkdtemp(prefix="page_note_", dir=ROOT)
@@ -4881,6 +4919,7 @@ def suite_cases():
         case_cli_agent,
         case_cli_agent_old_flag,
         case_page_note_failure_remedy_first,
+        case_page_note_saves_an_added_message_once,
         case_cli_no_tz_database,
         case_cwd_gone_prints_one_remedy_line,
         case_cwd_present_prints_no_remedy_line,
