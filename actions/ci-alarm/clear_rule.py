@@ -32,9 +32,14 @@ pull request whose run passed (decision push-skip-on-proven-tree; checks.yml, jo
 push-skip job. `empty_without_evidence` is that test; a caller walks past such a run to the group's newest run that is not, and when the
 group has none keeps the newest run. A schedule run is left as it is.
 
-The one command (alarm.sh makes this one call): clear_rule.py --judge RUNS_JSON --flows FLOWS_JSON --repo OWNER/REPO [--self NAME]. RUNS_JSON is the array that `gh run list --json workflowName,workflowDatabaseId,
+The cap end (decision no-merge-onto-red-main, the CI alarm bullet; owner page items 549 a and 588 a, ruling R53). A job that a cancel stopped after it ran its whole job-level `timeout-minutes` is a cap end, the one test `capped`
+makes (a job with no cap has GitHub's own, CAP_DEFAULT). `job_caps` reads each cap from the workflow file at the run's head: the one cap reader, which merge/merge.py calls too. `alarm_wakes` finds the cap ends of every cancelled or failed
+run on the page, in its newest attempt, and of every earlier attempt of a re-run, cleared or not. A cap end is no red job and opens no issue: it wakes the batch runner through actions/ci-alarm/wake.sh.
+
+The one command (alarm.sh makes this one call): clear_rule.py --judge RUNS_JSON --flows FLOWS_JSON --repo OWNER/REPO [--self NAME] [--branch NAME] [--wakes OUT_JSON]. RUNS_JSON is the array that `gh run list --json workflowName,workflowDatabaseId,
 databaseId,conclusion,createdAt,url,event,headSha,status,attempt` prints (in-flight runs included), FLOWS_JSON the workflow objects of the workflows API. This file reads the jobs of a run and a
-workflow file itself, with `gh api`. It prints `green`, `red` or `unknown` on line one, then the red runs (`- workflow (conclusion): url`) or the reason it is unknown. Exit 0 on a verdict, 2 on an unreadable input or any other command line.
+workflow file itself, with `gh api`. It prints `green`, `red`, `alarm` (no red run, a cap end) or `unknown` on line one, then the red runs (`- workflow (conclusion): url`), the cap-end lines, or the reason it is unknown. With `--wakes` it writes the
+cap ends to wake, one {key, sha, text} each, and the cap pass's notes (an attempt it could not read). Exit 0 on a verdict, 2 on an unreadable input or any other command line.
 """
 import argparse
 import collections
@@ -55,6 +60,7 @@ EVENTS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "events.j
 CONCLUSION_BUCKET = {"success": "pass", "neutral": "skipping", "skipped": "skipping", "cancelled": "cancel"}  # a job's conclusion to its bucket; a job not completed is pending, any other conclusion is a fail
 QUIET_BUCKETS = ("pass", "skipping", "pending")  # a bucket that is not red
 TIMED_OUT = "timed out"  # the start of the bucket of a cancelled job that ran its full cap
+CAP_DEFAULT = 360  # minutes: GitHub's own cap for a job with no job-level timeout-minutes
 
 
 def top_level_split(expr, op):
@@ -313,6 +319,47 @@ def clears(r_jobs, n_jobs, n_event, text):
     return all(passed_in(x, n_jobs) for x in needed_names(r_jobs, n_event, text))
 
 
+class JobCaps(dict):
+    """{job id or job name: timeout-minutes}, read by `get`. A job named with an expression (a matrix job's `run (${{ matrix.os }})`) is keyed by that
+    text, and its check runs are named by the expanded text (`run (windows-latest)`), so `get` also matches a name against each such key, the
+    expression standing for any text. The matrix values are not in the file (`fromJSON` of a step's output), so a key cannot be expanded.
+    The readers of a cap, merge.py's Host.buckets and `job_buckets` and `cap_ends` here, look it up with `get`."""
+    def get(self, name, default=None):
+        if name in self:
+            return self[name]
+        hits = [cap for key, cap in self.items() if "${{" in key and (m := expression_name(key)) and m.fullmatch(name)]
+        return max(hits) if hits else default
+
+
+def expression_name(key):
+    """-> the pattern a job name written with expressions matches once expanded, or None when it has no text beside the expressions (such a key would match every name)."""
+    parts = re.split(r"\$\{\{.*?\}\}", key)
+    return re.compile(".+".join(re.escape(p) for p in parts)) if any(parts) else None
+
+
+def job_caps(texts):
+    """-> JobCaps ({job id or job name: timeout-minutes}) from workflow file texts. The one home of the cap reader: merge/merge.py's `job_caps` calls it, and the CI alarm
+    reads each run's cap from the workflow file at the run's head. A line scan, since the repo has no YAML reader:
+    only a job's own keys count, at four spaces under a two-space job id under `jobs:`. A step's cap, a comment, a block scalar
+    and a quoted string are deeper or start with another character. A quoted number counts. An expression (`${{ ... }}`) in timeout-minutes is unknown: the job has no cap."""
+    caps = JobCaps()
+    for text in texts:
+        in_jobs, job, jobs = False, None, []
+        for line in text.splitlines():
+            if re.match(r"[^\s#]", line):
+                in_jobs, job = line.startswith("jobs:"), None
+            elif in_jobs and (m := re.match(r"^ {2}([\w-]+):\s*(?:#.*)?$", line)):
+                job = {"ids": [m.group(1)], "cap": None}
+                jobs.append(job)
+            elif job and (m := re.match(r"^ {4}name:\s*(.+?)\s*$", line)):
+                job["ids"].append(m.group(1).strip("'\""))
+            elif job and (m := re.match(r"^ {4}timeout-minutes:\s*['\"]?(\d+)['\"]?\s*(?:#.*)?$", line)):
+                job["cap"] = int(m.group(1))
+        for i, cap in ((i, j["cap"]) for j in jobs if j["cap"] for i in j["ids"]):
+            caps[i] = max(cap, dict.get(caps, i, 0))  # one id in two files: the larger cap, so neither the floor nor the warning runs short; dict.get, since JobCaps.get also matches a pattern and would read another job's cap
+    return caps
+
+
 def job_minutes(row):
     """Minutes a check row ran, from startedAt to completedAt. None when either is missing or the job has not finished (gh gives a pending one the zero time)."""
     try:
@@ -342,6 +389,20 @@ def job_buckets(jobs, caps):
         d = run_row(j, j.get("html_url"))
         got.setdefault(d["name"], []).append((capped(d["bucket"], caps.get(d["name"]), job_minutes(d)), d.get("link") or ""))
     return got
+
+
+def cap_ends(jobs, caps):
+    """-> [(job name, cap, whole minutes run)] for the jobs API rows `jobs` of one attempt that ended at their cap: completed, cancelled, and run for at least the cap
+    (`capped`, the one test). A job with no cap in `caps` has GitHub's default, CAP_DEFAULT. A job with no start or end time, or that ended at its start (cancelled before it ran), is no cap end."""
+    ends = []
+    for j in jobs:
+        if j.get("status") != "completed" or j.get("conclusion") != "cancelled":
+            continue
+        used = job_minutes(run_row(j, None))
+        cap = caps.get(j["name"]) or CAP_DEFAULT
+        if capped("cancel", cap, used).startswith(TIMED_OUT):
+            ends.append((j["name"], cap, int(used)))
+    return ends
 
 
 def red_jobs(jobs, caps, ignore=()):
@@ -577,9 +638,9 @@ def gh_api(args):
     return done.stdout if done.returncode == 0 else None
 
 
-def gh_jobs(repo, run_id):
-    """The jobs of a run over every page, or None when a read fails or its answer is not a list of jobs."""
-    out = gh_api([f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=100", "--paginate"])
+def gh_jobs(repo, run_id, attempt=None):
+    """The jobs of a run over every page (of its attempt `attempt` when given, else its newest), or None when a read fails or its answer is not a list of jobs."""
+    out = gh_api([f"repos/{repo}/actions/runs/{run_id}{f'/attempts/{attempt}' if attempt else ''}/jobs?per_page=100", "--paginate"])
     if out is None:
         return None
     docs, decoder, i = [], json.JSONDecoder(), 0
@@ -603,25 +664,75 @@ def gh_text(repo, path, ref):
     return gh_api([f"repos/{repo}/contents/{path}?ref={ref}", "-H", "Accept: application/vnd.github.raw+json"]) or None
 
 
-def alarm_verdict(rows, workflows, repo, own):
-    """-> (verdict, lines) for the CI alarm: `judge` over the rows of `gh run list` (alarm_runs). red: a line `- workflow (conclusion): url` per red run, newest first. unknown: one line,
-    the reason: a re-run in flight (the older run under it is the one being re-run) or a failed read. green: the rest. A cancelled run with no red job is green, since a cancelled run never
-    alarms (decision no-merge-onto-red-main); its jobs are not read, so a red job of it counts for nothing. The alarm has no job caps, so a job cancelled at its cap reads as a cancel."""
+Wake = collections.namedtuple("Wake", "key sha text")  # one cap-end attempt to report: the wake.sh KEY (`cap:<run id>:<attempt>`), the run's head commit, and the comment text
+
+
+def alarm_wakes(runs, branch, jobs_read, text_of):
+    """-> (wakes, notes): a Wake for each attempt with a cap end, newest run first, and the reasons an attempt could not be judged. Every cap end in the page of `runs` (alarm_runs) counts,
+    cleared or not (owner, page item 549 a, Nov 12 2026): a job of a cancelled or failed run's newest attempt, and of each earlier attempt of any run that was re-run (item 588 a). A run of a
+    first attempt still going, and a run that passed or was skipped on its first attempt, are not read. `jobs_read(run id, attempt)` is the jobs of that attempt (attempt None: the newest), None on
+    a failed read; `text_of(run)` the workflow file at the run's head, None on a failed read. Each attempt costs one jobs read; the workflow file is read once per file and head, and only when a job was
+    cancelled after a full minute. A failed read is a note, never a cap end and never green."""
+    wakes, notes, texts = [], [], {}
+    for r in runs:
+        attempt = r["run_attempt"]
+        reads = [(attempt, None)] if r["status"] == "completed" and r["conclusion"] in ("cancelled", *ALARM_RED) else []
+        reads += [(a, a) for a in range(1, attempt)]
+        for number, arg in reads:
+            jobs = jobs_read(r["id"], arg)
+            if jobs is None:
+                notes.append(f"the jobs of run {r['id']} attempt {number} could not be read, so its cap ends are not judged")
+                continue
+            if not any(j.get("status") == "completed" and j.get("conclusion") == "cancelled" and (job_minutes(run_row(j, None)) or 0) >= 1 for j in jobs):
+                continue
+            key = (r["path"], r.get("head_sha"))
+            if key not in texts:
+                texts[key] = text_of(r)
+            if texts[key] is None:
+                notes.append(f"the workflow file of run {r['id']} could not be read, so its cap ends are not judged")
+                continue
+            ends = cap_ends(jobs, job_caps([texts[key]]))
+            if not ends:
+                continue
+            lines = [f"  cap end: job {name} ran {used} min, cap {cap} min, run {r['id']} attempt {number}" for name, cap, used in ends]
+            text = "\n".join([f"CI job hit its time cap on {branch}: {ends[0][0]}", "", f"- {r['name']} ({r['conclusion'] or r['status']}): {r['url']}", *lines])
+            wakes.append(Wake(f"cap:{r['id']}:{number}", r.get("head_sha") or "", text))
+    return wakes, notes
+
+
+def alarm_verdict(rows, workflows, repo, own, branch="main"):
+    """-> (verdict, lines, wakes, notes) for the CI alarm: `judge` over the rows of `gh run list` (alarm_runs), then `alarm_wakes` over the same runs.
+    red: a line `- workflow (conclusion): url` per red run, newest first. alarm: no red run and at least one cap end; the lines are the cap-end lines of the wakes. unknown: no wake, and one line,
+    the reason: a re-run in flight (the older run under it is the one being re-run), a failed read of the judge, or a note of the cap pass. green: the rest.
+    A cancelled run with no red job is never red (decision no-merge-onto-red-main): the judge reads none of its jobs, so a red job of it counts for nothing. The cap pass does read them, since a cap end
+    wakes the batch runner and opens no issue (owner, R53). The judge has no job caps, so a job cancelled at its cap reads as a cancel there. A wake is made whatever the judge says: a red run
+    does not hide a cap end, and a re-run in flight does not."""
     runs = alarm_runs(rows, workflows, own)
+    read = {}  # (run id, attempt) -> jobs: each read once, for the judge and the cap pass
+
+    def jobs_read(run_id, attempt=None):
+        if (run_id, attempt) not in read:
+            read[(run_id, attempt)] = gh_jobs(repo, run_id, attempt)
+        return read[(run_id, attempt)]
 
     def jobs_of(r):
-        return [] if r["conclusion"] == "cancelled" else gh_jobs(repo, r["id"])
+        return [] if r["conclusion"] == "cancelled" else jobs_read(r["id"])
 
     def text_of(n):
         return gh_text(repo, n["path"].split("@")[0], n.get("head_sha"))
     j = judge(runs, sorted({r["path"] for r in runs}), (), {}, jobs_of, text_of, detail=False)
+    wakes, notes = alarm_wakes(runs, branch, jobs_read, text_of)
     if j.red:
-        return "red", [f"- {e.run['name']} ({e.run['conclusion']}): {e.run['url']}" for e in j.red]
+        return "red", [f"- {e.run['name']} ({e.run['conclusion']}): {e.run['url']}" for e in j.red], wakes, notes
+    if wakes:
+        return "alarm", [line for w in wakes for line in w.text.splitlines() if line.startswith("  cap end:")], wakes, notes
     if j.unknown:
-        return "unknown", ["; ".join(f"run {r['id']} of {r['name']} is being re-run (attempt {r['run_attempt']}, {r['status']}): {r['url']}" for r in j.unknown)]
+        return "unknown", ["; ".join(f"run {r['id']} of {r['name']} is being re-run (attempt {r['run_attempt']}, {r['status']}): {r['url']}" for r in j.unknown)], wakes, notes
     if j.verdict == "unknown" and not j.cancelled:  # a read gave None: never a green
-        return "unknown", ["a read of the jobs of a run or of a workflow file failed"]
-    return "green", []
+        return "unknown", ["a read of the jobs of a run or of a workflow file failed"], wakes, notes
+    if notes:
+        return "unknown", ["; ".join(notes)], wakes, notes
+    return "green", [], wakes, notes
 
 
 def main(argv):
@@ -630,6 +741,8 @@ def main(argv):
     p.add_argument("--flows", metavar="FLOWS_JSON")
     p.add_argument("--repo")
     p.add_argument("--self", dest="own", default="", help="the alarm's own workflow name, left out of the runs")
+    p.add_argument("--branch", default="main", help="the branch the runs are of, named in a wake's text")
+    p.add_argument("--wakes", metavar="OUT_JSON", help="write the cap pass here, as {wakes: [{key, sha, text}], notes: [text]}")
     a = p.parse_args(argv)
     try:
         if a.judge:
@@ -639,7 +752,10 @@ def main(argv):
                 rows = json.load(f)
             with open(a.flows, encoding="utf-8") as f:
                 workflows = json.load(f)
-            verdict, lines = alarm_verdict(rows, workflows, a.repo, a.own)
+            verdict, lines, wakes, notes = alarm_verdict(rows, workflows, a.repo, a.own, a.branch)
+            if a.wakes:
+                with open(a.wakes, "w", encoding="utf-8") as f:
+                    json.dump({"wakes": [w._asdict() for w in wakes], "notes": notes}, f)
             print("\n".join([verdict, *lines]))
             return 0
         raise ValueError("--judge is the only command")

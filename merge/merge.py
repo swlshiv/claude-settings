@@ -3287,42 +3287,9 @@ def workflow_name(filename, text):
             jobs.add(m.group(1).strip("'\""))
     return name or f".github/workflows/{filename}", jobs
 
-class JobCaps(dict):
-    """{job id or job name: timeout-minutes}, read by `get`. A job named with an expression (a matrix job's `run (${{ matrix.os }})`) is keyed by that
-    text, and its check runs are named by the expanded text (`run (windows-latest)`), so `get` also matches a name against each such key, the
-    expression standing for any text. The matrix values are not in the file (`fromJSON` of a step's output), so a key cannot be expanded.
-    Both readers of a cap, Host.buckets and clear_rule.job_buckets, look it up with `get`."""
-    def get(self, name, default=None):
-        if name in self:
-            return self[name]
-        hits = [cap for key, cap in self.items() if "${{" in key and (m := expression_name(key)) and m.fullmatch(name)]
-        return max(hits) if hits else default
-
-def expression_name(key):
-    """-> the pattern a job name written with expressions matches once expanded, or None when it has no text beside the expressions (such a key would match every name)."""
-    parts = re.split(r"\$\{\{.*?\}\}", key)
-    return re.compile(".+".join(re.escape(p) for p in parts)) if any(parts) else None
-
 def job_caps(texts):
-    """-> JobCaps ({job id or job name: timeout-minutes}) from workflow file texts. A line scan, since the repo has no YAML reader:
-    only a job's own keys count, at four spaces under a two-space job id under `jobs:`. A step's cap, a comment, a block scalar
-    and a quoted string are deeper or start with another character. A quoted number counts. An expression (`${{ ... }}`) in timeout-minutes is unknown: the job has no cap."""
-    caps = JobCaps()
-    for text in texts:
-        in_jobs, job, jobs = False, None, []
-        for line in text.splitlines():
-            if re.match(r"[^\s#]", line):
-                in_jobs, job = line.startswith("jobs:"), None
-            elif in_jobs and (m := re.match(r"^ {2}([\w-]+):\s*(?:#.*)?$", line)):
-                job = {"ids": [m.group(1)], "cap": None}
-                jobs.append(job)
-            elif job and (m := re.match(r"^ {4}name:\s*(.+?)\s*$", line)):
-                job["ids"].append(m.group(1).strip("'\""))
-            elif job and (m := re.match(r"^ {4}timeout-minutes:\s*['\"]?(\d+)['\"]?\s*(?:#.*)?$", line)):
-                job["cap"] = int(m.group(1))
-        for i, cap in ((i, j["cap"]) for j in jobs if j["cap"] for i in j["ids"]):
-            caps[i] = max(cap, dict.get(caps, i, 0))  # one id in two files: the larger cap, so neither the floor nor the warning runs short; dict.get, since JobCaps.get also matches a pattern and would read another job's cap
-    return caps
+    """-> JobCaps ({job id or job name: timeout-minutes}) from workflow file texts: `job_caps` of actions/ci-alarm/clear_rule.py, the one home of the cap reader, which the CI alarm reads too."""
+    return load_clear_rule().job_caps(texts)
 
 def base_workflows(root, ref):
     """The workflow files on `ref`, read with git (the base branch, never the local tree)."""

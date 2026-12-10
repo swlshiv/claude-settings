@@ -9,7 +9,15 @@ description: >
   pull_request only), so a newer green push run that ran those jobs clears a red nightly. Cost: per clear candidate one read of the workflow file at the green
   run's head (contents API, once), besides the jobs reads; the step needs python3 and runs `clear_rule.py` from the action path.
   Runs of other events, and of deleted workflows, are not judged. A failed read or write is "unknown", never red. Call it from a scheduled
-  workflow with `permissions: {actions: read, contents: read, issues: write}` (contents: the clear reads the workflow file); it needs no checkout. A merge-triggered failure shows on no PR, so main can sit red unnoticed.
+  workflow with `permissions: {actions: read, contents: read, issues: write, pull-requests: write}` (contents: the clear and the cap read the workflow file; pull-requests: the wake
+  reads and comments on the merged pull request); it needs no checkout. A merge-triggered failure shows on no PR, so main can sit red unnoticed.
+
+  Cap end (owner, R53 and page items 549 a and 588 a): a job a cancel stopped after it ran its whole job-level `timeout-minutes` (GitHub's 360 when it has none)
+  wakes the batch runner, in any cancelled or failed run of the 100-run window and in every earlier attempt of a re-run, cleared or not. The wake is one comment on the
+  merged pull request that holds the run's commit (`wake.sh`, once per run attempt, its hidden marker the memory), and no issue. The step prints `alarm` when only a cap end is
+  named. A commit with no merged pull request cannot be woken: the step ends red and names the run and attempt. Cost per call, besides the above: one jobs read for each cancelled
+  and each failed run of the window (at most 100, unmeasured), one for each earlier attempt of a re-run, and one contents read of a run's workflow file when one of its jobs was cancelled after
+  a full minute; per woken attempt one pulls read, one comments read per 100 comments and at most one comment write. No long-lived process starts, and the step writes only temp files it removes.
 
   Opt-in `dropped-start: 'true'` also flags an open, ready pull request, updated over 300 s ago, whose head
   commit has no real `all-jobs-passed` run (a dropped `pull_request` event; a skipped run counts as absent).
@@ -41,7 +49,8 @@ runs:
         SELF: ${{ github.workflow }}
       run: bash "${{ github.action_path }}/alarm.sh"
     - name: Flag pull requests whose check run never started
-      if: inputs.dropped-start == 'true'
+      # Not skipped by the alarm step's own red exit (a cap end that no merged pull request can be woken for).
+      if: ${{ !cancelled() && inputs.dropped-start == 'true' }}
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
