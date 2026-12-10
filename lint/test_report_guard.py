@@ -2798,6 +2798,32 @@ class UnstartedItemsTests(unittest.TestCase):
             except Exception as exc:
                 self.fail("log_keep_going raised %s when stderr was a closed pipe: %s" % (type(exc).__name__, exc))
 
+    def test_kg_log_writes_nothing_to_stdout_when_stderr_is_none(self):
+        # Catches: with sys.stderr None, print(file=None) falls back to stdout, so an unwritable log's line lands on the
+        # Stop's stdout, before its JSON. Control: the same unwritable log with a working stderr writes its line to
+        # stderr only, and nothing to stdout.
+        import guard_core
+        config = self.new_config()
+        os.makedirs(os.path.join(config, "guard.log"))  # a folder where the log file goes: each append fails
+        control_out, control_err = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": config}), \
+                mock.patch.object(guard_core, "_log_session", guard_core._log_session), \
+                mock.patch("sys.stdout", control_out), mock.patch("sys.stderr", control_err):
+            RG.log_keep_going(self.next_reply(self.KG_HIT), "sess-kg-1")
+        self.assertEqual(control_out.getvalue(), "", "the control wrote to stdout: %r" % control_out.getvalue())
+        self.assertEqual(control_err.getvalue().count("keep-going log line not written"), 1,
+                         "the control did not name its unwritable line once on stderr: %r" % control_err.getvalue())
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": config}), \
+                mock.patch.object(guard_core, "_log_session", guard_core._log_session), \
+                mock.patch("sys.stdout", out), mock.patch("sys.stderr", None):
+            try:
+                RG.log_keep_going(self.next_reply(self.KG_HIT), "sess-kg-1")
+            except Exception as exc:
+                self.fail("log_keep_going raised %s when stderr was None: %s" % (type(exc).__name__, exc))
+        self.assertEqual(out.getvalue(), "", "the unwritable log wrote to stdout, before the Stop's JSON: %r"
+                         % out.getvalue())
+
     def test_kg_contracted_future_verbs_log_as_promises(self):
         # Catches: a contracted promise ("I'll start", "I'll begin", "I'm starting") is in no KEEP_GOING_PHRASES entry,
         # so it writes no line. Control: KG_HIT, the uncontracted form, writes its tagged line. One line per Stop.
