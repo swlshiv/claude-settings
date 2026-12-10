@@ -1,0 +1,14 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "id": "ready-pr-push-reads-red-as-green",
+  "title": "The ready-push guard calls a head green while jobs in another workflow are red",
+  "status": "todo",
+  "owner": "triage",
+  "lane": null,
+  "blockedBy": [],
+  "source": "Mailaudit Coordinator via the Resource Manager, 06:20 CST Dec 10",
+  "updatedAt": "2026-12-10T06:21:35-06:00",
+  "note": "Not started; no builder. Incident (relayed, not re-checked): on Mailaudit PR 461 the ready-pr-push guard read the head as green while duo-ui and pro-ui-d were red. Triage's read of main 9c30e51a56, not reproduced: hooks/guard_merge.py _ready_push_run counts a red job only in the run that carries the all-jobs-passed rollup, and calls the head green once every row is complete. Mailaudit's duo-ui and pro-ui-d jobs run in other workflow runs than its rollup, so their red is ignored. Prior work: PR 3980 (push lock); decisions standing-merge-grant and run-cancel.",
+  "why": "A fix push to a red ready pull request is refused, and the way out is a return to draft."
+}
