@@ -1,0 +1,12 @@
+{
+  "id": "own-brake-memory-80-90",
+  "at": "2026-12-10T16:41:00-06:00",
+  "title": "The load brake's memory lines are 80% Busy and 90% Full, in every mode",
+  "ruling": "Owner, 16:41 CST Dec 10, typed in lane lint-load's chat, relayed by that lane (local_066d13a7): memory Busy 80% and Full 90% (were 85% and 95%), the same in every mode. The lane reads it as covering every platform that reads memory, the cloud Full test included; he has not confirmed the cloud scope. Record home: docs/decisions/machine-load-brake.md, in the modes PR.",
+  "quote": "\"I'd prefer 80% and 90%\" (answering the lane's line \"Memory stays at 85% and 95% in every mode\")",
+  "source": "Relayed by lane lint-load (cross-session message, 16:43 CST Dec 10); he typed it in that lane's chat, session 9793e8b0-e8b6-4c93-8f31-2bc8bb95d167. Marked relayed.",
+  "relayed": true,
+  "status": "open",
+  "supersedes_none": true,
+  "step": "brake-light-turbo-modes"
+}
