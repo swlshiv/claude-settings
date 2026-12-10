@@ -9404,6 +9404,35 @@ test("the last answer and the reply are a thread of rows marked You and Triage, 
   assert.equal(after, 0, `${after} row(s) sit below the reply box in the thread`);
 });
 
+// Slice 3 of the build plan: an item's `earlier` holds its past rounds, oldest first. A round is { lastAnswer, reply, replied }. The thread draws
+// the earlier rounds above the current one, and folds to the last two messages once it holds more than three.
+const EARLIER = [
+  { lastAnswer: { choice: "a", at: "2026-10-27T10:00:00Z" }, reply: "Round one: option C is not ready.", replied: "2026-10-27T12:00:00Z" },
+  { lastAnswer: { choice: "b", at: "2026-10-28T10:00:00Z" }, reply: "Round two: keep it as it is.", replied: "2026-10-28T12:00:00Z" },
+];
+test("a thread of more than three messages shows the last two, and one control opens the earlier rounds", async (t) => {
+  const it = mk("th-fold", 1, { earlier: EARLIER, lastAnswer: { choice: "b", at: LA_AT }, reply: "Current round: pick again." });
+  const page = await open(t, { items: [it] }); if (!page) return;
+  const c = card(page, it);
+  await need(laPanel(page, it), `No. ${it.n} draws no reply thread`);
+  assert.equal(await c.getByText("Round one: option C is not ready.").isVisible(), false, "the earliest round shows with the thread folded");
+  await need(c.getByRole("button", { name: "Show 4 earlier messages", exact: true }), `No. ${it.n} has no control for its 4 earlier messages`);
+  assert.equal(await c.getByText("Current round: pick again.").isVisible(), true, "the last round is not shown with the thread folded");
+  await c.getByRole("button", { name: "Show 4 earlier messages", exact: true }).click();
+  assert.equal(await c.getByText("Round one: option C is not ready.").isVisible(), true, "the control did not open the earlier rounds");
+});
+
+test("a thread of three messages draws no fold control", async (t) => {
+  const it = mk("th-three", 1, { earlier: [{ lastAnswer: { choice: "a", at: "2026-10-27T10:00:00Z" } }], lastAnswer: { choice: "b", at: LA_AT }, reply: "Current round: pick again." });
+  const page = await open(t, { items: [it] }); if (!page) return;
+  const c = card(page, it);
+  await need(laPanel(page, it), `No. ${it.n} draws no reply thread`);
+  // Three messages are all drawn: the earlier round's answer shows, and nothing folds.
+  await need(c.getByText("You chose A: Red."), `No. ${it.n}'s earlier round is not drawn in the thread`);
+  assert.equal(await c.getByRole("button", { name: /earlier message/ }).count(), 0, "a thread of three messages has a fold control");
+  assert.equal(await c.getByText("Current round: pick again.").isVisible(), true, "the current round is not shown");
+});
+
 test("the reply shows as a Triage row, alone or after the last answer's You row", async (t) => {
   const both = mk("rp-both", 1, { lastAnswer: { choice: "a", at: LA_AT }, reply: "I added option C. Pick again." });
   const last = mk("rp-last", 2, { lastAnswer: { choice: "a", at: LA_AT } });
@@ -9674,7 +9703,7 @@ for (const scheme of ["light", "dark"]) test(`a long lane slug and an unbroken r
 
 // The list of fields an item may carry is the page's own, in one JSON block, so a writer and a guard read it and the page warns by it.
 // The block is read from the loaded page, as a browser parses it.
-test("page.html carries one itemFields JSON block whose list holds reply, lastAnswer, lane, rankWhy and alone and every field a fixture item has", async (t) => {
+test("page.html carries one itemFields JSON block whose list holds reply, lastAnswer, lane, rankWhy, alone and earlier and every field a fixture item has", async (t) => {
   const page = await open(t, { items: [DECISION] }); if (!page) return;
   const blocks = await page.evaluate(() => [...document.querySelectorAll("script#itemFields")].map((e) => ({ type: e.getAttribute("type"), text: e.textContent })));
   assert.equal(blocks.length, 1, 'page.html has no single <script type="application/json" id="itemFields">');
@@ -9682,7 +9711,7 @@ test("page.html carries one itemFields JSON block whose list holds reply, lastAn
   const list = JSON.parse(blocks[0].text);
   assert.ok(Array.isArray(list) && list.every((f) => typeof f === "string"), "itemFields is not a list of strings");
   assert.equal(new Set(list).size, list.length, "itemFields repeats a field");
-  for (const f of ["reply", "lastAnswer", "lane", "rankWhy", "alone"]) assert.ok(list.includes(f), `itemFields lacks ${f}`);
+  for (const f of ["reply", "lastAnswer", "lane", "rankWhy", "alone", "earlier"]) assert.ok(list.includes(f), `itemFields lacks ${f}`);
   for (const f of [...Object.keys(DECISION), ...Object.keys(TASK)]) assert.ok(list.includes(f), `itemFields lacks ${f}, a field the page reads today`);
 });
 
