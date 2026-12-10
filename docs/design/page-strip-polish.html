@@ -327,7 +327,9 @@ function draw() {
     h("div", { class: "pair" }, themes.map((t) => { const f = frame(w, t, (t || "page theme") + ", " + (S.v === "new" ? "New" : "Today"), first); first = false; return f; })))));
   controls();
   if (S.check) document.fonts.ready.then(check);
-  if (S.focus && $(S.focus)) $(S.focus).scrollIntoView({ block: "center" });
+  // The hash value is only compared with ids already in the page, never used as a lookup key.
+  const target = S.focus ? [...document.querySelectorAll("[id]")].find((e) => e.id === S.focus) : null;
+  if (target) target.scrollIntoView({ block: "center" });
 }
 /* &check=1: a chip on a row shares the row's centre (1 px), a column's numbers share one left edge, no number is cut, nothing leaves the rail. */
 function check() {
