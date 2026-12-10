@@ -51,6 +51,12 @@ Not read (named so the gap is known; each needs a case of its own before it coun
   - .sh, .cmd, .bat and .vbs files, and any file kind not listed above;
   - os.startfile, `& exe`, [Diagnostics.Process]::Start, and a PowerShell start built from joined or computed pieces;
   - `start` and `saps` aliases inside a Python string;
+  - a PowerShell start inside a `-Command "..."` argument string, or behind `cmd /c powershell ...` in one string (the
+    file gate wants powershell at the front of a string); Invoke-Item (ii); WScript.Shell Run;
+  - a UTF-16 .ps1 file: it reads as clean, because no UTF-8 text matches;
+  - false alarms the kit has too: a file with a powershell string plus prose that holds `Start-Process`, and an argv
+    list whose items spell a hidden start one item at a time;
+  - a `nowindow:` text inside a PowerShell string handed to powershell is a live comment there, so it excuses;
   - Python: os.system, os.popen, subprocess.getoutput and getstatusoutput; a subprocess name referenced but not
     called; JavaScript: a windowsHide value that is not the literal true, and an options object held in a variable
     (that one fails: the literal must be inline).
