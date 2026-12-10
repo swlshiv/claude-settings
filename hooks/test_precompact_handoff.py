@@ -20,6 +20,7 @@ import importlib.util
 import json
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -80,7 +81,7 @@ FAKE_CLAUDE = (
 
 
 def _git(cwd, *args):
-    subprocess.run(["git", "-C", cwd] + list(args), capture_output=True, text=True, check=True)
+    return subprocess.run(["git", "-C", cwd] + list(args), capture_output=True, text=True, check=True)
 
 
 def make_repo(root):
@@ -1992,6 +1993,65 @@ def case_premise_kinds_one_home():
              if re.search(r"\[[^\]\n]*\b%s\b[^\]\n]*\]" % k, prompt)}
     check("kinds home: the prompt shows each kind in brackets, so a session writes a kind the "
           "parser accepts", shown == PREMISE_KIND_NAMES, "shown: %r" % sorted(shown))
+
+
+# The record's cheap check for a stale premise: one backticked git command, with <commit> and <path> to fill in.
+CHEAP_CHECK = re.compile(r"Cheap check: `([^`\n]+)`")
+
+
+def case_premise_cheap_check_reads_origin_main():
+    """decision premise-format: a `read` or `measured` premise goes stale when its files change on origin/main, and the
+    record's cheap check is the command that shows it. Outcome: run the command as the record writes it, with the cited
+    commit and a path, in a checkout whose origin/main moved past that commit while its HEAD did not. It must print the
+    change. Control: the same command prints nothing for a path that never changed. The `..HEAD` form printed nothing for
+    the change, so a premise read against the checkout went stale unseen."""
+    with open(os.path.join(REPO_ROOT, "docs", "decisions", "premise-format.md"), "r", encoding="utf-8") as f:
+        found = CHEAP_CHECK.search(f.read())
+    check("premise cheap check: the record writes its cheap check as one backticked git command",
+          found is not None and shlex.split(found.group(1))[:2] == ["git", "log"],
+          "no `Cheap check: git log ...` command in decisions/premise-format.md")
+    if found is None:
+        return
+    template = shlex.split(found.group(1))
+    root = tempfile.mkdtemp(prefix="premise-stale-", dir=RUN_FOLDER)
+    origin = os.path.join(root, "origin.git")
+    work = os.path.join(root, "work")
+    other = os.path.join(root, "other")
+    _git(root, "init", "-q", "--bare", "-b", "main", "origin.git")
+    make_repo(work)
+    _git(work, "branch", "-M", "main")
+    _git(work, "remote", "add", "origin", origin)
+    put(os.path.join(work, "f.txt"), "one\n")
+    put(os.path.join(work, "g.txt"), "never changes\n")
+    _git(work, "add", "-A")
+    _git(work, "commit", "-q", "-m", "two files")
+    _git(work, "push", "-q", "origin", "main")
+    cited = _git(work, "rev-parse", "HEAD").stdout.strip()
+    _git(root, "clone", "-q", origin, other)
+    _git(other, "config", "user.email", "t@example.com")
+    _git(other, "config", "user.name", "t")
+    put(os.path.join(other, "f.txt"), "two\n")
+    _git(other, "commit", "-q", "-am", "f changes at origin")
+    _git(other, "push", "-q", "origin", "HEAD:main")
+    _git(work, "fetch", "-q", "origin")
+    moved = _git(work, "rev-parse", "origin/main").stdout.strip()
+    head = _git(work, "rev-parse", "HEAD").stdout.strip()
+    check("premise cheap check scope: the checkout's HEAD is the cited commit and origin/main moved past it",
+          head == cited and moved != cited, "HEAD %s, cited %s, origin/main %s" % (head[:7], cited[:7], moved[:7]))
+
+    def run_cheap(path):
+        """The record's command, its <commit> and <path> filled in, run in the checkout: the completed process."""
+        argv = [part.replace("<commit>", cited).replace("<path>", path) for part in template]
+        return subprocess.run(argv, cwd=work, capture_output=True, text=True, timeout=60)
+
+    changed = run_cheap("f.txt")
+    check("premise cheap check: run as the record writes it, the command prints the change that origin/main has and HEAD does not",
+          changed.returncode == 0 and changed.stdout.strip() != "",
+          "it printed %r for f.txt, which origin/main changed after the cited commit" % changed.stdout.strip())
+    unchanged = run_cheap("g.txt")
+    check("premise cheap check control: the same command prints nothing for g.txt, which never changed",
+          unchanged.returncode == 0 and unchanged.stdout.strip() == "",
+          "it printed %r for g.txt" % unchanged.stdout.strip())
 
 
 # Runs `--reorient` in a child where precompact_handoff.PREMISE_KINDS is replaced by argv[2]
@@ -4468,6 +4528,7 @@ def main() -> int:
     case_handoff_inherit_copy_drops_checked_dates()
     case_nudge_points_at_step4()
     case_premise_kinds_one_home()
+    case_premise_cheap_check_reads_origin_main()
     case_premise_strength_comes_from_kinds()
     case_summary_fraction_table()
     case_summary_fraction_exact_key_beats_default()
