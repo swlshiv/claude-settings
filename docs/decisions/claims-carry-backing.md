@@ -8,7 +8,7 @@ Coordinator pick, 2026-11-06 11:47 CST, process-only, reversible: facts about ou
 
 A route row has the fields `id`, `act`, `route`, `surface`, `outcome`, `measured`, `cc_version`, `evidence`, `by` and `pattern`. `pattern` is a regex over the tool call, read by `hooks/route_match.py` (the route matcher). A row may also carry `alternates`, the other acts that reach the same outcome.
 
-Backing form, 2026-11-06 12:28 CST, process-only: a backing is `(KIND source)`, with KIND from `PREMISE_KINDS` (the kinds list in `hooks/precompact_handoff.py`). The weak kinds `notes` and `assumed` do not back a claim. `(test path::name)` and `(read path:line)` back a claim only if the file exists at head. Spec: Backing form below.
+Backing form, 2026-11-06 12:28 CST, process-only: a backing is `(KIND source)`, with KIND from `PREMISE_KINDS` (the kinds list in `hooks/swlshiv_precompaction.py`). The weak kinds `notes` and `assumed` do not back a claim. `(test path::name)` and `(read path:line)` back a claim only if the file exists at head. Spec: Backing form below.
 
 Code spans, 2026-11-06 12:28 CST, process-only: a code span used as a claim's subject still counts as a claim.
 
@@ -61,7 +61,7 @@ Coordinator, 2026-11-07 14:36 CST, process-only: the waiting page judges a task'
 
 A definitive claim in prose carries one of these backings:
 
-- `(KIND source)`, with KIND from `PREMISE_KINDS` (the kinds list in `hooks/precompact_handoff.py`). The weak kinds `notes` and `assumed` do not back a claim.
+- `(KIND source)`, with KIND from `PREMISE_KINDS` (the kinds list in `hooks/swlshiv_precompaction.py`). The weak kinds `notes` and `assumed` do not back a claim.
 - `(route <id>)`, citing a route row.
 - `(test path::name)` or `(read path:line)`. Either backs a claim only if the file exists at head.
 

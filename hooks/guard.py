@@ -32,7 +32,7 @@ set_override_veto and session_home_keep):
                        unread, or an agent rewrote it (the main session's own write sets nothing; main() sets the flag
                        through reread_check.agent_rewrite once judge() lets an agent's write through). The reason
                        names the handoff, the lines still unread, and says to Read it in pages. A payload with
-                       `agent_id` passes. An override lifts it. A failed import of reread_check, or of its sibling precompact_handoff, refuses as guard-crash at load.
+                       `agent_id` passes. An override lifts it. A failed import of reread_check, or of its sibling swlshiv_precompaction, refuses as guard-crash at load.
                        (precompact-handoff, item 9)
   compaction-audit     deny. Text: hooks/guard_handoff.py
   handoff-plan-unread  deny. Text: hooks/guard_handoff.py
@@ -1162,7 +1162,18 @@ while True:
         )
         _loading = "guard_pages"
         import guard_pages  # noqa: F401  its name comes in by the from-import below
-        from guard_pages import _question_form_module
+        from guard_pages import (
+            PAGE_EMPTY_REASON,  # noqa: F401  re-export: guard.PAGE_EMPTY_REASON and the notes that cite hooks/guard.py keep binding
+            PAGE_THREAD_REPLY_REASON,
+            PAGE_TOOL,
+            _question_form_module,
+            data_tool_judge,
+            data_tool_label_hit,
+            mockup_home_hit,
+            page_design_hit,
+            page_stale_hit,
+        )
+        guard_pages.use_guard_home(_HERE)
         _loading = "guard_impeccable"
         import guard_impeccable  # noqa: F401  its names come in by the from-import below
         from guard_impeccable import (
@@ -1337,7 +1348,7 @@ while True:
         # reread_check never raises on its sibling, so the guard reads the gap: ph is None when the sibling is
         # missing, will not import, or lacks a name in PH_NAMES. A reread_check with no unread_handoff is as bad.
         if reread_check.ph is None:
-            raise ImportError("reread_check could not use precompact_handoff")
+            raise ImportError("reread_check could not use swlshiv_precompaction")
         if not callable(getattr(reread_check, "unread_handoff", None)):
             raise ImportError("reread_check has no unread_handoff")
         # The rest of what judge() and main() take from it: a stale copy that lacks one would raise mid-judge, and main()
@@ -1358,7 +1369,7 @@ while True:
                 _forgot_bytecode = True
                 _forget_bytecode()
             time.sleep(_LOAD_STEP_SECONDS)
-            for _name in ("git_reads", "guard_core", "reread_check", "precompact_handoff", "proc_env") + _FAMILY_MODULES:
+            for _name in ("git_reads", "guard_core", "reread_check", "swlshiv_precompaction", "proc_env") + _FAMILY_MODULES:
                 sys.modules.pop(_name, None)
             importlib.invalidate_caches()
             _loading = "guard_core"
@@ -2057,266 +2068,9 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     if typed:
         settle_ask(tool, raw)
 
-# ------------------------------------------------------------------ a waiting-page item states the question form
-#
-# hooks/question_form.py is the one home of the rules (`port-question`, `uniform-pick`, `press-link`,
-# `command-in-item`, `gh-login-switch`, `task-names-check`, `task-why-cited`, `owner-judge`, `question-form`, `question-departs`, `option-letter-keys`, `option-letters-frozen`). This check runs them only for a
-# write to this repo's waiting page. `option-labels-match-chat` runs after them (data_tool_label_hit): it
-# reads the transcript, and starts that read only for a write that carries options.
+
+# judge() reads these three tool names; the page rules that read DATA_TOOL live in hooks/guard_pages.py.
 from shared_names import CLAUDE_ARTIFACTS_DB, COMMENTS_TOOL, DATA_TOOL  # noqa: E402  the one home of the tool name, shared with hooks/call_judge.py
-
-
-def data_tool_judge(tool_input, cwd="", session_id=None):
-    """((rule, matched), writes): data_tool_hit's verdict and the item writes it judged, for the rule that
-    reads the writes again (page-item-design)."""
-    question_form = _question_form_module()
-    return question_form.page_item_hit(tool_input, cwd, session_id)
-
-
-def data_tool_label_hit(item_writes, transcript_path, cwd=""):
-    """(rule, matched) of rule `option-labels-match-chat` for the item writes the page rules passed: a label that
-    differs from the chat question's text for its letter. It runs here, not in question_form.item_hit, because it
-    reads the transcript. An unreadable transcript, or a payload with no transcript_path, is unknown: it allows
-    and logs one `noted` line."""
-    import question_form
-    try:
-        rule, matched = question_form.page_label_hit(item_writes, transcript_path, cwd)
-    except Exception as err:  # page_label_hit never raises; this keeps an unexpected error from denying a write
-        rule, matched = question_form.LABELS_UNKNOWN, type(err).__name__ + ": " + str(err)
-    if rule == question_form.LABELS_UNKNOWN:
-        record(DATA_TOOL, "noted", "option-labels-match-chat", "unknown: " + cap_safe(matched, 100))
-        return "", ""
-    return rule, matched
-
-
-def data_tool_hit(tool_input, cwd="", session_id=None):
-    """(rule, matched) for the first write of a waiting item that a rule refuses, else ("", ""). The write
-    filter and the page check live in hooks/question_form.py, which hooks/call_judge.py also reads."""
-    return data_tool_judge(tool_input, cwd, session_id)[0]
-
-
-# ------------------------------------------------------------------ a waiting page behind main is not published
-#
-# Rule `page-stale` (decision page-stale-publish). A publish of this repo's waiting page from a file whose
-# code is not main's skills/waiting-page/page.html is refused. The compare is skills/waiting-page/stale_pages.py
-# `matches`, the one home of "current" (the designData, roadmap block and title text are ignored, so a
-# page the writer's --write built passes). Main is origin/main of the checkout that holds stale_pages.py.
-# Known limit: a live page that is itself untouched (placeholder title, empty blocks) is refused too; the guard cannot read the live page.
-# A read, a list, an asset upload, a publish of another page, an unreadable file or an unreadable main
-# is not judged: unknown allows and logs one line. A republish of main's untouched template, with its title
-# and its designData and roadmap blocks all equal to main's own (stale_pages.carries_data), is refused too:
-# it would drop the live page's data. A first publish, with no url, is not judged. A current page with data writes the stamp
-# (stale_pages.STAMP, main's blob sha) that hooks/session_start.sh reads back.
-PAGE_TOOL = "Artifact"
-# Rule `page-thread-reply` (decision questions-go-to-owner, "Answer on the page, not in a comment thread"). A reply into a
-# comment thread on this repo's waiting page is refused; reads, watches, resolves and other artifacts pass.
-PAGE_THREAD_REPLY_REASON = ("answer on the waiting page, not in a comment thread: rewrite the item the comment is about, "
-                            "and say in one line in the session what changed. "
-                            "(decision questions-go-to-owner, the answer goes on the page)")
-PAGE_STALE_REASON = ("this file is behind main's skills/waiting-page/page.html, so a publish would put old page code on the "
-                     "waiting page. Read the live page (Artifact action read), run the waiting-page skill's "
-                     "stale_pages.py with `--page <saved live page> --write <out>`, and publish <out> to the same url. "
-                     "(decision page-stale-publish, a waiting page behind main is not published)")
-PAGE_EMPTY_REASON = ("this file's designData and roadmap blocks are the empty ones, so a republish would drop the live page's "
-                     "data. Read the live page (Artifact action read), run the waiting-page skill's stale_pages.py "
-                     "with `--page <saved live page> --write <out>`, and publish <out> to the same url. If <out> is "
-                     "refused again, the live page is itself untouched: set the `<title>` of <out> to \"<repo> Cockpit\" "
-                     "and publish it to the same url. "
-                     "(decision page-stale-publish, a waiting page behind main is not published)")
-
-
-def _waiting_page_folder(name):
-    """The waiting-page skill folder that holds `name`: the one beside this hooks folder, else the config
-    folder's copy. None when neither does."""
-    for folder in (os.path.join(_HERE, "..", "skills", "waiting-page"),
-                   os.path.join(guard_core.config_dir(), "skills", "waiting-page")):
-        if os.path.isfile(os.path.join(folder, name)):
-            return folder
-    return None
-
-
-def _stale_pages_module():
-    """stale_pages.py from the skill folder beside this hooks folder, else the config folder's copy; None
-    when neither exists. Loaded here and not at the top, so a call that is no waiting-page publish
-    never pays for it."""
-    folder = _waiting_page_folder("stale_pages.py")
-    if folder is None:
-        return None
-    if folder not in sys.path:
-        sys.path.insert(0, folder)  # stale_pages imports splice from its own folder
-    return importlib.import_module("stale_pages")
-
-
-def page_stale_hit(tool_input, cwd):
-    """(reason, matched) when the call publishes this repo's waiting page from a file behind main, else
-    None. A call that is no such publish leaves before any import. Fails open: any unread state allows."""
-    path, url = tool_input.get("file_path"), tool_input.get("url")
-    if (tool_input.get("action") not in (None, "", "publish") or tool_input.get("asset") is True
-            or not isinstance(path, str) or not path or not isinstance(url, str) or not url):
-        return None
-    try:
-        import contextlib
-        import io
-        question_form = _question_form_module()
-        root = question_form.waiting_page_root(tool_input, cwd)
-        if not root:
-            return None
-        stale_pages = _stale_pages_module()
-        if stale_pages is None:
-            record(PAGE_TOOL, "noted", "page-stale", "unknown: stale_pages.py not found")
-            return None
-        with contextlib.redirect_stderr(io.StringIO()):  # stale_pages says why main is unreadable; the log line does here
-            template = stale_pages.find_template(None)
-        if not template:
-            record(PAGE_TOOL, "noted", "page-stale", "unknown: main's page.html cannot be read")
-            return None
-        with open(os.path.join(cwd, path) if cwd else path, encoding="utf-8", errors="replace", newline="") as handle:
-            live = handle.read()
-    except OSError as err:
-        record(PAGE_TOOL, "noted", "page-stale", "unknown: " + cap_safe(str(err.strerror or err), 100))
-        return None
-    except Exception as err:  # a layout that cannot be read: not judged
-        record(PAGE_TOOL, "noted", "page-stale", "unknown: " + cap_safe(type(err).__name__ + ": " + str(err), 100))
-        return None
-    text, _source, blob = template
-    if not stale_pages.normal(live):  # an empty file is unread, as stale_pages --page reads it
-        record(PAGE_TOOL, "noted", "page-stale", "unknown: the file is empty")
-        return None
-    if not stale_pages.matches(text, live):
-        return PAGE_STALE_REASON, path
-    if not stale_pages.carries_data(text, live):
-        return PAGE_EMPTY_REASON, path
-    if blob and not stale_pages.write_stamp(root, blob):
-        record(PAGE_TOOL, "noted", "page-stale", "unknown: the stamp cannot be written")
-    # The file an item write's picture check loads (rule page-item-design): the absolute path of this publish.
-    stale_pages.write_published(root, os.path.abspath(os.path.join(cwd, path) if cwd else path))
-    return None
-
-
-# ------------------------------------------------------------------ a design picture is checked at write
-#
-# Rule `page-item-design` (decision page-item-design). An ArtifactData set or update of a waiting item
-# whose data carries `designs` or an option `design` runs skills/waiting-page/check_designs.mjs against the page
-# file the last allowed publish stamped (stale_pages.PUBLISHED). The checker runs the page's own code, so the
-# sentence a miss quotes is the page's. A miss denies. Unknown (no node, no stamp, the file gone, the checker
-# unable to render, a run past its cap) allows and logs one `noted` line. A write with no picture starts no node.
-# One deadline for every pictured item of one call, under the guard hook's timeout (row `command-hook-timeout`). A run never outlasts what is left of it.
-PAGE_ITEM_DESIGN_BATCH_SECONDS = 45
-_design_deadline = [None]  # time.monotonic() of the deadline of the call being judged; read by _run_check_designs
-PAGE_ITEM_DESIGN_FIX = " (decision page-item-design, a waiting item's design picture is checked when the item is written). Republish the design (the waiting-page skill, \"Add a design\"), then write the item again."
-
-
-def _page_check_module():
-    """skills/waiting-page/page_check.py, the one home of the picture check, or None when it is not found."""
-    folder = _waiting_page_folder("page_check.py")
-    if folder is None:
-        return None
-    if folder not in sys.path:
-        sys.path.insert(0, folder)
-    return importlib.import_module("page_check")
-
-
-def _run_check_designs(page_file, item):
-    """(code, text) from the checker on `item` (a dict) against `page_file`: code 0 pass, 1 miss with the page's
-    sentence as text, 3 unknown with the reason as text. The seam of the guard; skills/waiting-page/page_check.py
-    is the one home that starts node, and this call only sets the cap from the call's deadline."""
-    page_check = _page_check_module()
-    if page_check is None:
-        return 3, "page_check.py not found"
-    cap = page_check.CHECK_DESIGNS_CAP
-    if _design_deadline[0] is not None:
-        cap = max(1.0, min(cap, _design_deadline[0] - time.monotonic()))
-    return page_check.run_check_designs(page_file, item, cap)
-
-
-# ------------------------------------------------------------------ a design names its file, in a mockup home
-#
-# Rule `mockup-home` (decision mockup-home). An ArtifactData set or update of a waiting item whose data carries `designs`
-# is denied when a design has no `file`, or a `file` outside the repo's design folder (lint/layout.py mockup_home_problem;
-# a machine-home path is outside it). It judges the path's shape only, so it reads no file, asks no origin and starts no
-# node; the roadmap build checks that origin holds the file. It runs before `page-item-design`. An item that is closed or
-# has no `designs` is not judged. An unreadable layout allows and logs one `noted` line.
-MOCKUP_HOME_FIX = " (decision mockup-home, a mockup kept off the repo is gone with the machine or the account that holds it)"
-
-
-def mockup_home_hit(writes, tool_input, cwd):
-    """(reason, matched) for the first `designs` entry of `writes` with no `file` or a refused one, else None.
-    Fails open on any unread state."""
-    question_form = _question_form_module()
-    try:
-        root = question_form.waiting_page_root(tool_input, cwd)
-        found = question_form.design_file_problems(writes, root) if root else []
-    except Exception as err:
-        record(DATA_TOOL, "noted", "mockup-home", "unknown: " + cap_safe(type(err).__name__ + ": " + str(err), 100))
-        return None
-    if not found:
-        return None
-    doc_id, slug, problem = found[0]
-    return "design " + cap_safe(slug, 40) + ": " + problem + MOCKUP_HOME_FIX, "item " + cap_safe(str(doc_id or "?"), 40)
-
-
-def page_design_hit(writes, tool_input, cwd):
-    """(reason, matched) for the first write in `writes` whose picture the page would refuse, else None. A write
-    with no picture leaves before the record is read. A set is judged whole. An update is judged only when it
-    carries both `options` and `designs`: the checker needs the other half, which the write does not hold, so a
-    partial update is allowed with one noted line. The pictured items of one call share one deadline. Fails open
-    on any unread state."""
-    question_form = _question_form_module()
-    pictured = []
-    for op, doc_id, data in question_form.design_writes(writes):
-        if op == "update" and not (data.get("options") and data.get("designs")):
-            record(DATA_TOOL, "noted", "page-item-design",
-                   "partial: an update of item %s carries only %s, so its picture is not checked"
-                   % (cap_safe(str(doc_id or data.get("id") or "?"), 40), "options" if data.get("options") else "designs"))
-            continue
-        pictured.append((doc_id, data))
-    if not pictured:
-        return None
-    try:
-        root = question_form.waiting_page_root(tool_input, cwd)
-        stale_pages = _stale_pages_module()
-        if stale_pages is None:
-            record(DATA_TOOL, "noted", "page-item-design", "unknown: stale_pages.py not found")
-            return None
-        page_file = stale_pages.read_published(root) if root else None
-    except Exception as err:
-        record(DATA_TOOL, "noted", "page-item-design", "unknown: " + cap_safe(type(err).__name__ + ": " + str(err), 100))
-        return None
-    if not page_file or not os.path.isfile(page_file):
-        record(DATA_TOOL, "noted", "page-item-design",
-               "unknown: " + ("no published page stamped" if not page_file else "the stamped page file is gone"))
-        return None
-    try:
-        page_check = _page_check_module()
-    except Exception as err:
-        record(DATA_TOOL, "noted", "page-item-design", "unknown: " + cap_safe(type(err).__name__ + ": " + str(err), 100))
-        return None
-    if page_check is None:
-        record(DATA_TOOL, "noted", "page-item-design", "unknown: page_check.py not found")
-        return None
-
-    def run_one(entry):
-        doc_id, data = entry
-        try:
-            return _run_check_designs(page_file, dict(data, id=doc_id or data.get("id") or "item"))
-        except Exception as err:
-            return 3, type(err).__name__ + ": " + str(err)
-
-    _design_deadline[0] = time.monotonic() + PAGE_ITEM_DESIGN_BATCH_SECONDS
-    try:
-        results, left = page_check.run_within_budget(pictured, PAGE_ITEM_DESIGN_BATCH_SECONDS, run_one, stop_on_miss=True)
-    finally:
-        _design_deadline[0] = None
-    for (doc_id, data), code, text in results:
-        if code == 1:
-            return text + PAGE_ITEM_DESIGN_FIX, "item " + str(doc_id or data.get("id") or "?")
-        if code != 0:
-            record(DATA_TOOL, "noted", "page-item-design", "unknown: " + cap_safe(text, 100))
-    if left:
-        record(DATA_TOOL, "noted", "page-item-design",
-               "unknown: the %d s budget of this call is spent, %d item(s) not checked"
-               % (PAGE_ITEM_DESIGN_BATCH_SECONDS, left))
-    return None
 
 
 # ------------------------------------------------------------------ SendMessage to a cloud session

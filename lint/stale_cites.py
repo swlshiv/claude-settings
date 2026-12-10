@@ -168,7 +168,7 @@ sys.dont_write_bytecode = True  # the cost contract: a run writes no file, so no
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "hooks"))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 import layout  # noqa: E402  the one home of where a repo keeps its decisions (lint/layout.py)
-from precompact_handoff import PREMISE_KINDS  # noqa: E402  the one home of the premise kinds (hooks/precompact_handoff.py)
+from swlshiv_precompaction import PREMISE_KINDS  # noqa: E402  the one home of the premise kinds (hooks/swlshiv_precompaction.py)
 import route_match  # noqa: E402  the one home of the route rows file's path (hooks/route_match.py)
 from rule_audit import ANCHOR_RE, RULE_FILES  # noqa: E402  the one home of the anchor pattern and the rule files
 

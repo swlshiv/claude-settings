@@ -3122,12 +3122,12 @@ MUTATIONS = [
      "guard", 'hand-made worktree: the refusal text'),
     # THE ONE-ACT OVERRIDE (hooks/override.py). A spend that skips the claim lifts a second act.
     ("override: a one-act override is spent with no claim, so a late reader is let through",
-     '    if not _claim(path, raw):\n        return None\n',
+     '    if not _claim(path, raw):\n        return LIFTED if parent is not None and _spent_by_parent(path, raw, parent) else None\n',
      '',
      "override", 'override: a call that read a one-act override before it was spent is refused'),
     ("override: the claim marker names the session, not the override, so a new override is refused",
-     'marker = "%s.%s.claim" % (path, hashlib.sha256(raw).hexdigest()[:32])',
-     'marker = "%s.claim" % path',
+     'marker = "%s.%s.claim" % (path, hashlib.sha256(raw).hexdigest()[:32])\n    try:\n        fd = os.open(',
+     'marker = "%s.claim" % path\n    try:\n        fd = os.open(',
      "override", 'override: a call that read a one-act override before it was spent is refused'),
     # THE OPUS OVERRIDE (hooks/override.py). It lifts only the Opus spawn ask, of its own role, until it ends.
     ("opus override: the scope check is dropped, so the Opus override lifts any refusal",
@@ -3637,10 +3637,10 @@ MUTATIONS = [
      '            _print_crash_refuse()\n        sys.exit(0)',
      '            pass\n        sys.exit(0)',
      "guard", "a guard copy without reread_check.py refuses as guard-crash"),
-    ("handoff-unread: a reread_check without its precompact_handoff sibling is let load again",
+    ("handoff-unread: a reread_check without its swlshiv_precompaction sibling is let load again",
      '        if reread_check.ph is None:',
      '        if False:',
-     "guard", "a guard copy without precompact_handoff.py refuses as guard-crash"),
+     "guard", "a guard copy without swlshiv_precompaction.py refuses as guard-crash"),
     ("install-hooks-whole: a failed import of proc_env falls back to a foreign-pid read again",
      'from proc_env import holds_session_tag  # the one home of the exec-environment read (hooks/proc_env.py)\n',
      'try:\n    from proc_env import holds_session_tag\nexcept ImportError:\n'
@@ -3657,7 +3657,7 @@ MUTATIONS = [
      '        if not sid or not isinstance(sid, str) or not os.path.isfile(ph.reread_flag_path(sid)):',
      "guard", "handoff-unread: a payload that carries agent_id is allowed"),
     # The checkpoint flag's consume (decision precompact-handoff, rule 3). take_checkpoint in reread_check.py, the one home that
-    # agent_rewrite and rewrite_read_owed both call, returns False without removing the flag, so the handoff write the checkpoint
+    # agent_rewrite and checkpoint_write_seen both call, returns False without removing the flag, so the handoff write the checkpoint
     # asked for owes the read again. The anchor is the take_checkpoint test line, the one line of that shape in the guard family.
     # Its case is test_handoff_wave2.py's, so the row names target "audit".
     ("handoff-unread: the checkpoint flag is not consumed, so the write it asked for owes the read",
@@ -3696,7 +3696,7 @@ MUTATIONS = [
      "audit", "after the read, a Bash call is refused by compaction-audit"),
     ("compaction-audit: the audit helper allows any command that names the helper, so a chained or copied call passes",
      '    return tool == "Bash" and isinstance(command, str) and reread_check.audit_helper_allows(command, handoff)',
-     '    return tool == "Bash" and isinstance(command, str) and "precompact_handoff.py" in command',
+     '    return tool == "Bash" and isinstance(command, str) and "swlshiv_precompaction.py" in command',
      "audit", "the helper command with a chained rm stays refused"),
     ("compaction-audit: the refusal drops the session's transcript path, so an Audit: brief cannot name it",
      "COMPACTION_AUDIT_REASON % pending + note",
@@ -4334,9 +4334,11 @@ GUARD_MODULE_FAMILIES = {
     # hooks/guard_run_cancel.py holds the run-cancel rule: a cancel of a CI run is refused while its jobs show it moving,
     # finished, or on the default branch. Its mutants meet that family's section.
     "hooks/guard_run_cancel.py": ["run-cancel"],
-    # hooks/guard_pages.py holds the question-form loader the page rules call, and the family copy of the crash refusal it prints.
-    # Its mutants meet the port-question and page-stale sections.
-    "hooks/guard_pages.py": ["port-question", "page-stale"],
+    # hooks/guard_pages.py holds the question-form loader the page rules call, the family copy of the crash refusal it prints,
+    # and the page-family rules moved from guard.py. Its two anchored mutants (the copy's install folder and its crash exit)
+    # meet the port-question section. The page-stale section holds the cases of page_stale_hit, and page-item-design holds
+    # the cases of mockup_home_hit and page_design_hit. No mutant is anchored in those rules yet.
+    "hooks/guard_pages.py": ["port-question", "page-stale", "page-item-design"],
     # hooks/guard.py holds the rules that no guard_<x>.py module owns. A mutant of it meets six families that read those rules.
     "hooks/guard.py": ["write", "paths", "diff", "model-cap", "cite", "hook-bypass"],
 }

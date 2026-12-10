@@ -243,7 +243,7 @@ FAMILIES = {
     "fail-closed": "a missing sibling module refuses the call, and never allows it",
     "reload-stamp": "a hook file broken, missing or mis-stamped: the guard waits and reloads, then refuses, never allows",
     "override": "the owner override: one act or a timed override, one session, the exclusions it never lifts",
-    "handoff-unread": "after compaction, the guard refuses each call it judges until the session reads its handoff: the refusals, the allows, the cost, the copies without reread_check.py or precompact_handoff.py (refused, never allowed), and the override",
+    "handoff-unread": "after compaction, the guard refuses each call it judges until the session reads its handoff: the refusals, the allows, the cost, the copies without reread_check.py or swlshiv_precompaction.py (refused, never allowed), and the override",
     "handoff-plan-unread": "after compaction, a main-session Agent or Task spawn that names a plan the handoff points at is refused until the session reads the plan's text on the record branch: the refusal, the allows (agent_id, no plan named, a plan the branch does not give)",
     "handoff-item-desc": "a write to a session handoff whose line holds a step: or lane: token with fewer than 4 words beside its tokens and no pointer (a tracked path, #N, page:N, or a step blob) is refused, naming the rule and a remedy of a 4-word description or a pointer; a line with 4 words or a pointer passes, and so does a line of several step: ids that share one description; a write to a file that is not a session handoff is not judged",
     "handoff-sections": "a write that leaves a session's handoff without a section the prompt's marker names is refused, naming the sections; the marker is the one list; the fail-open copies; and the cost",
@@ -503,7 +503,7 @@ MACOS_REACH = {
     # No guard case reaches this arm. The Stop hook's goal-order line calls it (run_nudge), and
     # hooks/test_precompact_handoff.py proves that line. The row names the handoff family, the nearest
     # reach in the same module, so the arm check passes.
-    ("hooks/precompact_handoff.py", "_lint_targets"): lambda family, session: family == "handoff-sections",
+    ("hooks/swlshiv_precompaction.py", "_lint_targets"): lambda family, session: family == "handoff-sections",
     # No guard case reaches this arm. bin/verdict's hang stop and the stall watch's wrappers call it, and
     # lint/test_verdict.py and hooks/test_stall_watch.py prove them. The row names the kill family, the nearest
     # reach in the same module (descendants above), so the arm check passes.

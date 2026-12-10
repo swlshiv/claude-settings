@@ -5,8 +5,8 @@ calls turn_start_lines on each UserPromptSubmit. The cache is a bare clone (MAIL
 plumbing touches it, never a working tree. No log is written.
 
 Cost of a turn start: one git process (ls-remote) when the ref has not moved, and no file written. When it moved: at most four
-(ls-remote, fetch, grep, log), and files written only in the cache. The four bounds sum to 30 s, so a hung remote costs the
-prompt at most 30 s. A failure prints "mail unknown: <reason>", never "no mail".
+(ls-remote, fetch, grep, log), and files written only in the cache. The four bounds sum to 30 s, so on POSIX a hung remote costs
+the prompt at most 30 s (Windows is unmeasured, see debt mail-windows-timeout-hang). A failure prints "mail unknown: <reason>", never "no mail".
 
 Cost of `mail wait`: one process, one lock file, and one ls-remote per interval (30 s) while the ref has not moved. A moved
 ref adds one fetch and one grep. A wake adds one show (the subject) and the grep's age lookup, one log. Nothing else is
@@ -30,7 +30,7 @@ import limits  # noqa: E402  the one home of the limit rows
 REF = "refs/heads/mail"
 # The git bounds of one moved turn start, in seconds, read from the owner's rows mail-remote-seconds, mail-fetch-seconds,
 # mail-grep-seconds and mail-log-seconds. Each step may run its full bound, so the four sum to the longest a hung remote can
-# hold a prompt. A bandaid: ls-remote measured above the old 3 s, and no error rate is measured.
+# hold a prompt on POSIX (Windows is unmeasured, see debt mail-windows-timeout-hang). A bandaid: ls-remote measured above the old 3 s, and no error rate is measured.
 REMOTE_BOUND, FETCH_BOUND, GREP_BOUND, LOG_BOUND = (
     limits.limit(row) for row in ("mail-remote-seconds", "mail-fetch-seconds", "mail-grep-seconds", "mail-log-seconds"))
 TRANSFER_BOUND = 30  # every git call of bin/mail send, read, take and wait, and the grep and log of open_messages for read and wait: no prompt waits on them. The turn start passes GREP_BOUND and LOG_BOUND
@@ -283,7 +283,7 @@ def git_config(start):
 
 def repo_parts(start):
     """(owner, repo) from the origin url in .git/config, or None. The one reader of that url: repo_slug and the handoff
-    checks (precompact_handoff.own_repo) call it."""
+    checks (swlshiv_precompaction.own_repo) call it."""
     config = git_config(start) if start else None
     if not config or not os.path.exists(config):
         return None
