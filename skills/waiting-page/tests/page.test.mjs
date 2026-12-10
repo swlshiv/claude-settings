@@ -437,6 +437,10 @@ test("the nothing-to-send reason shows on hover and on focus of the card's own S
   const height = () => card(page, d).evaluate((c) => c.getBoundingClientRect().height);
   const rest = await height();
   assert.equal(await shown(), false, `the reason of No. ${d.n} shows at rest, before any hover or focus`);
+  // At rest the reason holds no row: taken out of the flow, the card is the same height. A reason that holds a row at rest reads hidden and still
+  // adds height, so the card's height at rest is judged against the height without it.
+  const without = await reason.evaluate((e) => { const was = e.style.display; e.style.display = "none"; const h = e.closest(".card").getBoundingClientRect().height; e.style.display = was; return h; });
+  assert.ok(Math.abs(rest - without) <= 1, `the reason of No. ${d.n} holds a row at rest: No. ${d.n} is ${rest} px at rest and ${without} px without it`);
   await own.hover();
   assert.equal(await shown(), true, `the reason of No. ${d.n} does not show on hover`);
   assert.ok(Math.abs((await height()) - rest) <= 1, `the reason takes a row: No. ${d.n} is ${await height()} px on hover, ${rest} px at rest`);
@@ -620,12 +624,26 @@ test("times are 24-hour Chicago time with the zone named", async (t) => {
   assert.match(text, /Answer by Oct 27, 09:45 CDT/);
 });
 
-test("long context folds to three lines and opens on More context", async (t) => {
-  const page = await open(t, { items: [mk("longone", 1, { context: LONG })] }); if (!page) return;
-  const ctx = page.locator("#ctx-longone");
-  assert.match(await ctx.getAttribute("class"), /clamp/);
-  await page.getByRole("button", { name: "More context" }).click();
-  assert.doesNotMatch(await ctx.getAttribute("class"), /clamp/);
+// Brief item 5 (Dec 9, 2026 CST, the approved mockup): the context's first paragraph shows, then one Details control. Details opens the rest of
+// the context and then the facts. A context has no More context control. Paragraphs are the context's lines, as splitFacts reads them.
+const FIRST_PARA = "The first paragraph of the context, which stays in sight.";
+const REST_PARA = "The rest of the context, which only Details opens. ".repeat(6).trim();
+const CTX_TWO = `${FIRST_PARA}\n${REST_PARA}`;
+test("the context's first paragraph shows, and one Details control after it opens the rest of the context and then the facts", async (t) => {
+  const it = mk("longone", 1, { context: CTX_TWO });
+  const page = await open(t, { items: [it] }); if (!page) return;
+  const c = card(page, it);
+  assert.equal(await c.getByRole("button", { name: "More context" }).count(), 0, "a More context control is still drawn");
+  await need(c.getByRole("button", { name: "Details", exact: true }), `No. ${it.n} has no Details control`);
+  const details = await laBox(c.getByRole("button", { name: "Details", exact: true }));
+  const first = await laBox(c.getByText(FIRST_PARA));
+  assert.ok(first.bottom <= details.top + 1, `Details starts at ${details.top}, above the first paragraph's end at ${first.bottom}`);
+  assert.equal(await c.getByText(REST_PARA).isVisible(), false, "the rest of the context shows before Details is pressed");
+  await c.getByRole("button", { name: "Details", exact: true }).click();
+  await need(c.getByText("Goes to:"), `Details of No. ${it.n} opens no facts`);
+  const rest = await laBox(c.getByText(REST_PARA)), goes = await laBox(c.getByText("Goes to:"));
+  assert.equal(await c.getByText(REST_PARA).isVisible(), true, "Details did not open the rest of the context");
+  assert.ok(rest.bottom <= goes.top + 1, "the facts do not sit after the rest of the context");
 });
 
 test("A to C pick on the focused card, and Ctrl+Enter sends", async (t) => {
@@ -9367,16 +9385,17 @@ test("a reply of 220 characters has no More of the reply button, and one of 221 
 });
 
 test("an opened reply stays open while the owner picks an option, and does not open the context", async (t) => {
-  const it = mk("rp-keep", 1, { context: LONG, reply: LA_LONG });
+  const it = mk("rp-keep", 1, { context: CTX_TWO, reply: LA_LONG });
   const page = await open(t, { items: [it] }); if (!page) return;
   await need(card(page, it).getByRole("button", { name: "More of the reply", exact: true }), "no More of the reply button");
   await card(page, it).getByRole("button", { name: "More of the reply", exact: true }).click();
-  assert.match(await page.locator(`#ctx-${it.id}`).getAttribute("class"), /clamp/, "More of the reply opened the context");
-  await need(card(page, it).getByRole("button", { name: "More context", exact: true }), "More of the reply changed the context's button");
+  assert.equal(await card(page, it).getByText(REST_PARA).isVisible(), false, "More of the reply opened the context's rest");
+  await need(card(page, it).getByRole("button", { name: "Details", exact: true }), "More of the reply changed the context's Details control");
+  assert.equal(await card(page, it).getByRole("button", { name: "Details", exact: true }).getAttribute("aria-expanded"), "false", "More of the reply opened Details");
   await choose(page, it, "b"); // a pick repaints the card
   await need(card(page, it).getByRole("button", { name: "Less", exact: true }), "the reply folded when the card repainted");
   assert.ok((await laReplyLines(page, it)) > 3.5, "the reply folded when the card repainted");
-  assert.match(await page.locator(`#ctx-${it.id}`).getAttribute("class"), /clamp/);
+  assert.equal(await card(page, it).getByText(REST_PARA).isVisible(), false, "the card repaint opened the context's rest");
 });
 
 // Enter on the reply's button keeps keyboard focus on it through the repaint that the press causes.
@@ -9393,30 +9412,33 @@ test("Enter on More of the reply keeps focus on that button, which then reads Le
   assert.deepEqual(at, { tag: "BUTTON", text: "Less", controls: "rp-" + it.id }, "focus did not stay on the reply's button after Enter");
 });
 
-// The context's More button keeps keyboard focus through the repaint its press causes, as the reply's button does.
-test("Enter on More context keeps focus on that button, which then reads Less", async (t) => {
-  const it = mk("cx-focus", 1, { context: LONG });
+// The one Details control keeps keyboard focus through the repaint its press causes, as the reply's button does (item 5).
+test("Enter on Details keeps focus on that button, which then reads expanded", async (t) => {
+  const it = mk("cx-focus", 1, { context: CTX_TWO });
   const page = await open(t, { items: [it] }); if (!page) return;
-  const more = card(page, it).getByRole("button", { name: "More context", exact: true });
-  await need(more, "no More context button on a long context");
-  await more.focus();
+  const details = card(page, it).getByRole("button", { name: "Details", exact: true });
+  await need(details, `No. ${it.n} has no Details control`);
+  await details.focus();
   await page.keyboard.press("Enter");
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => r())));
-  await need(card(page, it).getByRole("button", { name: "Less", exact: true }), "More context did not become Less");
-  const at = await page.evaluate(() => ({ tag: document.activeElement.tagName, text: document.activeElement.textContent.trim(), controls: document.activeElement.getAttribute("aria-controls") }));
-  assert.deepEqual(at, { tag: "BUTTON", text: "Less", controls: "ctx-" + it.id }, "focus did not stay on the context's button after Enter");
+  const at = await page.evaluate(() => ({ tag: document.activeElement.tagName, expanded: document.activeElement.getAttribute("aria-expanded"), inCard: !!document.activeElement.closest("article.card") }));
+  assert.deepEqual(at, { tag: "BUTTON", expanded: "true", inCard: true }, "focus did not stay on Details, expanded, after Enter");
 });
-test("More context still controls its context and reads Less once it is open", async (t) => {
-  const it = mk("cx-guard", 1, { context: LONG });
+test("Details controls the rest of its context and the facts, and reads expanded once open", async (t) => {
+  const it = mk("cx-guard", 1, { context: CTX_TWO });
   const page = await open(t, { items: [it] }); if (!page) return;
-  const more = card(page, it).getByRole("button", { name: "More context", exact: true });
-  await need(more, "no More context button on a long context");
-  assert.equal(await more.getAttribute("aria-controls"), "ctx-" + it.id, "More context does not control its context");
-  await more.click();
-  const less = card(page, it).getByRole("button", { name: "Less", exact: true });
-  await need(less, "More context did not become Less");
-  assert.equal(await less.getAttribute("aria-expanded"), "true", "Less does not say the context is expanded");
-  assert.equal(await less.getAttribute("aria-controls"), "ctx-" + it.id, "Less does not control its context");
+  const details = card(page, it).getByRole("button", { name: "Details", exact: true });
+  await need(details, `No. ${it.n} has no Details control`);
+  // The control's name may change once it is open ("Hide details"), so each read finds it again by its name, either way.
+  const btn = () => card(page, it).getByRole("button", { name: /^(Details|Hide details)$/ });
+  assert.equal(await btn().getAttribute("aria-expanded"), "false", "Details is open before it is pressed");
+  const ctrl = await btn().getAttribute("aria-controls");
+  assert.ok(ctrl, "Details names no region");
+  assert.equal(await card(page, it).locator(`[id="${ctrl}"]`).count(), 1, "Details controls no region in its card");
+  assert.equal(await card(page, it).getByText(REST_PARA).isVisible(), false, "the rest of the context shows before Details is pressed");
+  await btn().click();
+  assert.equal(await btn().getAttribute("aria-expanded"), "true", "Details does not say it is expanded");
+  assert.equal(await card(page, it).getByText(REST_PARA).isVisible(), true, "Details did not open the rest of the context");
 });
 
 // Each button of an item's alternatives names its item after its visible words (docs/design/a11y.md).
@@ -9446,6 +9468,45 @@ test("a lane shows 'waits on lane <slug>' as one text run in the top row, after 
   assert.ok(Math.abs((await laBox(card(page, on))).h - (await laBox(card(page, off))).h) <= 1, "the lane added height to the card");
 });
 
+// Brief item 4 (the approved mockup, header line 2; ruling 8, Dec 9, 2026 CST): the header is two lines. Line 1 is the title. Line 2 holds the turn
+// mark, the stake or the deadline, and the small facts, all below the title. Both fixtures are read at 1280 px with a fixed clock, so a deadline's
+// text does not move with the real time.
+test("the card header is two lines: the title, then one line with the turn mark, the stake or deadline and the small facts", async (t) => {
+  const blocking = mk("hdr-hold", 1, { holds: "A lane waits.", minutes: 3, added: ASKED_AFTER_SEND });
+  const upcoming = mk("hdr-due", 2, { by: "2026-12-12T00:00:00Z", minutes: 3, added: ASKED_AFTER_SEND });
+  const page = await open(t, { items: [blocking, upcoming], clock: "2026-12-10T12:00:00Z" }); if (!page) return;
+  for (const [it, stake] of [[blocking, ".stake.holds"], [upcoming, ".stake.due"]]) {
+    const c = card(page, it);
+    await need(c.locator(stake), `No. ${it.n} draws no ${stake} on its header line 2`);
+    await need(c.getByText("about 3 min", { exact: true }), `No. ${it.n} draws no small fact on its header`);
+    const title = await laBox(c.locator(".title")), turn = await laBox(c.locator(".turn")), st = await laBox(c.locator(stake));
+    const mins = await laBox(c.getByText("about 3 min", { exact: true }));
+    assert.ok(title.bottom <= turn.top + 1, `No. ${it.n}: the turn mark sits at ${Math.round(turn.top)}, above the title's end at ${Math.round(title.bottom)}`);
+    assert.ok(Math.abs(st.top - turn.top) <= 2, `No. ${it.n}: the stake is at ${Math.round(st.top)}, not on the turn mark's line at ${Math.round(turn.top)}`);
+    assert.ok(Math.abs(mins.top - turn.top) <= 2, `No. ${it.n}: the small facts are at ${Math.round(mins.top)}, not on the turn mark's line at ${Math.round(turn.top)}`);
+  }
+});
+
+// Brief item 6 (the approved mockup): the note box is the last row inside the thread frame, which holds the messages and the reply box. A card
+// with no messages draws the same frame with the note box alone (the mockup's Comment on frame), so both cards are read.
+test("the note box is the last row inside the thread frame, with messages and with none", async (t) => {
+  const withMsgs = mk("nf-msg", 1, { reply: "I added option C. Pick again." });
+  const plain = mk("nf-plain", 2);
+  const page = await open(t, { items: [withMsgs, plain] }); if (!page) return;
+  for (const it of [withMsgs, plain]) {
+    const frame = card(page, it).locator(`#thread-${it.id}`);
+    await need(frame, `No. ${it.n} draws no thread frame`);
+    await need(frame.locator(`textarea#n-${it.id}`), `No. ${it.n}'s note box is not inside its thread frame`);
+    const below = await frame.evaluate((f, id) => {
+      const ta = document.getElementById("n-" + id), top = ta.getBoundingClientRect().top, bottom = ta.getBoundingClientRect().bottom, fb = f.getBoundingClientRect().bottom;
+      const later = [...f.querySelectorAll("*")].filter((e) => !e.contains(ta) && !ta.contains(e) && e.getBoundingClientRect().top > top + 1).length;
+      return { later, outside: bottom > fb + 1 };
+    }, it.id);
+    assert.equal(below.later, 0, `No. ${it.n}: ${below.later} row(s) sit below the note box inside its thread frame`);
+    assert.equal(below.outside, false, `No. ${it.n}: the note box runs past the bottom of its thread frame`);
+  }
+});
+
 test("on an open card the panel sits after the stake lines and under the options, and stays put while an option is picked", async (t) => {
   const it = mk("pl-1a", 1, { added: ASKED_AFTER_SEND, holds: "A lane waits.", by: new Date(Date.now() + 3 * 864e5).toISOString(), lastAnswer: { choice: "a", note: "Only if cheap.", at: LA_AT }, reply: "I added option C. Pick again." });
   const page = await open(t, { items: [it] }); if (!page) return;
@@ -9453,7 +9514,9 @@ test("on an open card the panel sits after the stake lines and under the options
   await laText(page, it);
   const title = await laBox(c.locator(".title")), holds = await laBox(c.locator(".stake.holds")), due = await laBox(c.locator(".stake.due"));
   const th = await laBox(laPanel(page, it)), ctx = await laBox(c.getByText("Which colour?", { exact: true })), opts = await laBox(c.locator(".opts"));
-  assert.ok(title.bottom <= holds.top + 1 && holds.bottom <= due.top + 1, "the stake lines are not first under the title");
+  // Brief item 4: the stake and the deadline share header line 2, below the title, so they sit side by side and not stacked.
+  assert.ok(title.bottom <= holds.top + 1 && title.bottom <= due.top + 1, "the stake lines are not first under the title");
+  assert.ok(Math.abs(holds.top - due.top) <= 2, "the stake and the deadline are stacked, not on the header's line 2");
   assert.ok(th.top >= due.bottom - 1, `the panel starts at ${th.top}, above the last stake line's end at ${due.bottom}`);
   // Ruling 2 (Dec 9, 2026 CST; answer 2 at 23:22 CST): the back-and-forth with triage sits under the choices, so the panel starts below them.
   assert.ok(opts.bottom <= th.top + 1, `the panel starts at ${th.top}, above the options' end at ${opts.bottom}: the thread is not under the choices`);
@@ -9490,7 +9553,8 @@ test("a card with a saved answer keeps its receipt where it lands today, holds t
   assert.deepEqual(await card(page, plain).evaluate((e) => [...e.children].map((k) => k.tagName + "." + k.className)), ["DIV.top", "H3.title", "DIV.receipt"], "a saved card with no thread fields is not drawn as today");
 });
 
-test("pressing Change on a saved card with a thread opens the card with one panel, between the title and the context", async (t) => {
+// Ruling 2 (Dec 9, 2026 CST): the back-and-forth with triage sits under the choices, not above the context.
+test("pressing Change on a saved card with a thread opens the card with one panel, under the choices and above the answer row", async (t) => {
   const it = mk("rc-change", 7, { lastAnswer: { choice: "b", at: LA_AT }, reply: "I added option C. Pick again." });
   const page = await open(t, { items: [it], answers: laSaved(it, "a") }); if (!page) return;
   const c = card(page, it);
@@ -9499,8 +9563,14 @@ test("pressing Change on a saved card with a thread opens the card with one pane
   await need(c.locator(".opts"), "Change did not open the card");
   assert.doesNotMatch(await c.getAttribute("class"), /answered/);
   await laText(page, it); // still exactly one panel
-  const title = await laBox(c.locator(".title")), th = await laBox(laPanel(page, it)), ctx = await laBox(c.getByText("Which colour?", { exact: true }));
-  assert.ok(th.top >= title.bottom - 1 && th.bottom <= ctx.top + 1, "the panel is not between the title and the context");
+  const th = await laBox(laPanel(page, it)), ctx = await laBox(c.getByText("Which colour?", { exact: true })), opts = await laBox(c.locator(".opts"));
+  // The row holds None of these and Park, and the card's Send where the card has one.
+  await need(c.locator(".sendrow"), `No. ${it.n} draws no answer row`);
+  const row = await laBox(c.locator(".sendrow"));
+  assert.ok(th.h > 0, "the panel has no height");
+  assert.ok(ctx.bottom <= opts.top + 1, "the context is not above the choices");
+  assert.ok(opts.bottom <= th.top + 1, `the panel starts at ${th.top}, above the choices' end at ${opts.bottom}: the thread is not under the choices`);
+  assert.ok(th.bottom <= row.top + 1, `the panel ends at ${th.bottom}, below the Send row at ${row.top}`);
 });
 
 test("a card with none of lastAnswer, reply and lane draws as today, and so does one whose three fields are empty", async (t) => {
@@ -11011,13 +11081,19 @@ test("a pick-one answer carries its label, A: Red, beside its choice", async (t)
   assert.match(a.label, /^a: Red$/i);
 });
 
+// Ruling 6 (Dec 9, 2026 CST): a comment with no pick is a comment, so this case presses None of these and writes its note (ruling 12: a None
+// of these with no note is not ready). The label must come from the button, not from a comment: the answer is not marked commentOnly.
 test("a none answer carries the label none of these, and its choice stays none", async (t) => {
   const page = await open(t); if (!page) return;
+  const none = card(page, DECISION).getByRole("button", { name: `None of these on No. ${DECISION.n}`, exact: true });
+  await need(none, `No. ${DECISION.n} has no None of these button`);
+  await none.click();
   await addNote(page, DECISION, "Green please");
   await send(page);
   await page.waitForFunction((id) => !!window.__answers()[id], DECISION.id);
   const a = (await answers(page))[DECISION.id];
   assert.equal(a.choice, "none");
+  assert.notEqual(a.commentOnly, true, "the answer is a comment, not a None of these press: " + JSON.stringify(a));
   assert.ok(typeof a.label === "string", "the none answer has no label: " + JSON.stringify(a));
   assert.match(a.label, /^none of these$/i);
 });
@@ -11156,21 +11232,23 @@ test("Waiting on line: the context's Waiting on line is drawn as its own line, a
   assert.ok(ctx.includes("Meanwhile: nothing else waits."), "the context lost its Meanwhile line with the Waiting on line");
 });
 
-test("Waiting on line: it sits above the context", async (t) => {
+// Brief item 5: the facts come after the rest of the context, so the Waiting on line sits below the context's last paragraph.
+test("Waiting on line: it sits below the context", async (t) => {
   const it = mk("wait-above", 59, { context: WAIT_CTX });
   const page = await open(t, { items: [it] }); if (!page) return;
   await openDetails(page, it);
   await need(waitLineOf(page, it), `No. ${it.n} draws no Waiting on line`);
   const wb = await waitLineOf(page, it).boundingBox(), cb = await ctxOf(page, it).boundingBox();
-  assert.ok(wb.y + wb.height <= cb.y, "the Waiting on line sits below the context");
+  assert.ok(cb.y + cb.height <= wb.y + 1, "the Waiting on line sits above the context's last line");
 });
 
-test("Waiting on line: it stays whole when the context runs past the 220-character clamp", async (t) => {
+test("Waiting on line: it stays whole when the context runs past 220 characters", async (t) => {
   const it = mk("wait-clamp", 60, { context: `${LONG}\nWaiting on: ${WAIT}` });
   const page = await open(t, { items: [it] }); if (!page) return;
   await openDetails(page, it);
   await need(waitLineOf(page, it), `No. ${it.n} draws no Waiting on line`);
-  assert.match(await ctxOf(page, it).getAttribute("class"), /\bclamp\b/, `the context of No. ${it.n} is not clamped, so the case proves nothing`);
+  // Scope: the context is long enough that a cut would show. A clamp class is no longer the test of that (brief item 5).
+  assert.ok((await ctxOf(page, it).textContent()).length > 220, `the context of No. ${it.n} is not past 220 characters, so the case proves nothing`);
   assert.equal(await lineText(waitLineOf(page, it)), "Waiting on: " + WAIT, "the Waiting on line is cut or changed past the clamp");
   assert.equal(await waitLineOf(page, it).evaluate((el, id) => !!el.closest("#ctx-" + id), it.id), false, "the Waiting on line sits inside the clamped context");
 });
