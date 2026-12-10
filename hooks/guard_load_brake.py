@@ -93,7 +93,7 @@ def read_load_per_cpu():
 # THE WINDOWS CPU READ (decision machine-load-brake, "How it reads"). Windows has no load average, so its CPU reading is the busy share
 # of CPU time over a short window: two GetSystemTimes samples CPU_WINDOW_S apart, through ctypes in this process (no child process, no
 # file). Only wait_for_cpu takes it, and only where the platform has a CPU row; the per-call brake never samples or sleeps.
-CPU_WINDOW_S = 5.0   # time-pinned-ok: only how long one busy-share sample spans; it bounds and refuses nothing
+CPU_WINDOW_S = 1.0   # time-pinned-ok: only how long one busy-share sample spans; it bounds and refuses nothing
 
 
 def _system_times():
