@@ -9252,8 +9252,14 @@ def read_merge_record(repo_dir=None):
         if where not in _lease_reads:
             _lease_reads[where] = local_batch_runner_record(repo_dir)
         record = _lease_reads[where]
-    if record or not sid:
-        return record
+    return record or lane_role_record()
+
+def lane_role_record():
+    """This cloud session's lane role file as {"role": "lane", "step": <step>}, or None: the one reader of that file, which read_merge_record and the guard share.
+    No session id, another session's file, another role, an unreadable or malformed file and a lane with no step are each None."""
+    sid = os.environ.get("CLAUDE_CODE_REMOTE_SESSION_ID")
+    if not sid:
+        return None
     try:
         data = json.loads(role_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):  # UnicodeDecodeError and JSONDecodeError are ValueErrors
