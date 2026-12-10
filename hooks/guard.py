@@ -232,7 +232,8 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        with no cs-topic is judged by its cs-step tags: the brief's step must be one. The marker matches
                        without case, after optional markdown lead characters. A set_session_tags call on the target after
                        its record, and a marker brief with no record of the target, are refusals. A `Grant:` line before the marker
-                       that holds a `<` or no letter or digit is a refusal. A lane `create_session` whose prompt has the marker
+                       that holds a `<` or no letter or digit is a refusal. A `Grant:` line is also judged by relay-grant-words.
+                       A lane `create_session` whose prompt has the marker
                        line is judged the same way against its own tags, with no transcript read. A message without the marker reads no transcript. An
                        override lifts it.
   lane-step-dup       deny. A lane brief (the lane-one-topic marker) or a `create_session` tagged `cs-step:<step>` while
@@ -522,6 +523,7 @@ Other tools, in `judge` order:
                        deny. Text: hooks/guard_search_claim.py
   ci-wait-cap          deny. Text: hooks/guard_ci_wait.py
   run-cancel           deny. Text: hooks/guard_run_cancel.py
+  relay-grant-words    deny. Text: hooks/guard_relay_grant.py
   merge-checks, draft-pr, impeccable-review-only
                        deny. The MCP merge, pull request and Skill forms of the rules above.
   simulator-boot-bypass  deny. Text: hooks/guard_simulator.py
@@ -606,7 +608,8 @@ _FAMILY_MODULES = ("guard_branch_worktree", "guard_shared_tree", "guard_pointer"
                    "guard_search_claim", "guard_agent_tree_scratch", "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
                    "guard_handoff", "guard_paths", "guard_scratchpad_owner", "guard_pages",
                    "guard_impeccable", "guard_simulator", "guard_workflow_args", "guard_ci_wait",
-                   "guard_mask_script", "guard_wsl", "guard_rule9", "guard_load_brake", "guard_agent_spawn", "guard_brief", "guard_throwaway", "guard_review_policy", "guard_lane_start")
+                   "guard_mask_script", "guard_wsl", "guard_rule9", "guard_load_brake", "guard_agent_spawn", "guard_brief", "guard_throwaway", "guard_review_policy", "guard_lane_start",
+                   "guard_relay_grant")
 # guard.py and each guard_*.py the installer copies carry `INSTALL_ID = "<id>"`, one value per install
 # run, stamped at copy time in place of the whole commented placeholder line below. A file with no such line is a placeholder
 # (the repo copy, or an old file from before the stamp). A set of all placeholders matches, which is the
@@ -1340,6 +1343,8 @@ while True:
         )
         _loading = "guard_search_claim"
         import guard_search_claim  # noqa: F401  its hit(call) runs through guard_core.run_family_hits
+        _loading = "guard_relay_grant"
+        import guard_relay_grant  # noqa: F401  its hit(call) runs through guard_core.run_family_hits
         # Flat modules the guard reads on every call. A failed import takes this same wait-then-refuse
         # path (decision install-hooks-whole), never a fallback that judges with the read missing.
         # guard_kill imports proc_env above, so its failure surfaces under guard_kill's name.
