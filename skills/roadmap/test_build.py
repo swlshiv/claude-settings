@@ -7235,12 +7235,12 @@ class LaneBoard(UpkeepFixture):
         blocker = {"c1": self.lane_step("folded", "s_a"), "c2": self.lane_step("todo", blockedBy=["c1"]),
                    "c3": self.lane_step("doing", "s_b", express=True)}
         # Each check is a subtest, so each red cause reports on its own.
-        for name, fixture, expect, message in (
+        for name, lane_fixture, expect, message in (
                 ("folded express", folded, ["s_b (c3; express; no PR)"], "a folded express step's lane is nudged"),
                 ("folded blocker", blocker, ["s_b (c3; express; no PR)"],
                  "a folded step that an open step is blocked on has its lane nudged")):
             with self.subTest(name):
-                self.assertEqual(self.nudge(sessions, fixture), expect, message)
+                self.assertEqual(self.nudge(sessions, lane_fixture), expect, message)
         # Controls, green on the old code: a folded waiter counts for nothing, while an open waiter lists its lane.
         waiter = {"c1": self.lane_step("doing", "s_a"), "c2": self.lane_step("folded", blockedBy=["c1"])}
         open_waiter = {"c1": self.lane_step("doing", "s_a"), "c2": self.lane_step("todo", blockedBy=["c1"])}
