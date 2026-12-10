@@ -58,7 +58,7 @@ judges nothing. `gaps` and `judge` never read a Case trailer.
 Changed check (the CLI only): each non-merge, non-revert commit that adds, modifies or renames a `lint/check_*.py` file (a
 test path, such as `check_x_test.py`, is not a check) names that check's suite in a valid Red-run line, as a whole word:
 
-    Red-run: python3 lint/test_<name>.py -> 2 failed on abc1234     <name> is the check's file name, with or without `check_`
+    Red-run: python3 lint/test_<name>.py -> 2 failed on <sha>       <name> is the check's file name, with or without `check_`
 
 The suite is `lint/test_<stem>.py` or `lint/test_<stem without check_>.py`, as the commit's own tree holds it (git's tree,
 never the disk); naming either one passes when both are there. A commit with no valid Red-run line, or none that names the
