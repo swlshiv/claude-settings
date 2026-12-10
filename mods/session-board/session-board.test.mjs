@@ -693,10 +693,10 @@ await test('command: /board text prints without a pane; /board opens one', async
   same([h.opened, p.text], [[{ id: PANE, title: 'Session board' }], 'Session board opened.'], 'pane path')
 })
 
-await test('register: session start registers /board and /safe-stop', async () => {
+await test('register: session start registers /board, /brake and /safe-stop', async () => {
   const h = await start()
   await fire(h, 'session.start', {})
-  same(h.registered, ['board', 'safe-stop'], 'commands')
+  same(h.registered, ['board', 'brake', 'safe-stop'], 'commands')
 })
 
 await test('safe-stop plan: prints the plan, names the handoff file, sends nothing', async () => {
@@ -1811,22 +1811,109 @@ const LADDER_PROBES = [
   ['reviewer Agent', 'Agent', { subagent_type: 'reviewer', prompt: 'look' }],
   ['main Bash', 'Bash', { command: 'make test' }],
 ]
-await test('usage brake ladder: at 87%, 88%, 90%, 92% and 95%, each reading refuses every probe the reading below refuses, and at least one more', async () => {
-  const refusedAt = async level => {
-    const h = await brakeHost()
-    await measure(h, [win('seven_day', level)])
-    const names = []
-    for (const [name, tool, input] of LADDER_PROBES) if ((await attempt(h, tool, input)).refused) names.push(name)
-    return names
+const LEVELS_KEY = 'brake-levels' // the store key /brake writes: { levels: [a, b, c, d], at }
+// Each ladder (the four lines and the rung under the lowest) refuses every probe the rung below refuses, and one more.
+for (const [name, lines, seed] of [['default', [88, 90, 92, 95], []], ['saved', [60, 70, 80, 90], [[LEVELS_KEY, { levels: [60, 70, 80, 90], at: 1 }]]]]) {
+  await test(`usage brake ladder (${name} lines ${lines.join('/')}): at each rung, every probe the rung below refuses is refused, and at least one more`, async () => {
+    const refusedAt = async level => {
+      const h = await brakeHost({ seed })
+      await measure(h, [win('seven_day', level)])
+      const names = []
+      for (const [probe, tool, input] of LADDER_PROBES) if ((await attempt(h, tool, input)).refused) names.push(probe)
+      return names
+    }
+    const rungs = [lines[0] - 1, ...lines]
+    const sets = []
+    for (const level of rungs) sets.push(await refusedAt(level))
+    same(sets[0], [], `probes refused at ${rungs[0]}%`)
+    for (let i = 1; i < rungs.length; i++) {
+      for (const probe of sets[i - 1]) assert.ok(sets[i].includes(probe), `${rungs[i]}% no longer refuses ${probe}, which ${rungs[i - 1]}% refuses`)
+      assert.ok(sets[i].length > sets[i - 1].length, `${rungs[i]}% refuses no probe that ${rungs[i - 1]}% does not: ${JSON.stringify(sets[i])}`)
+    }
+  })
+}
+
+// ---- the brake's read-out and /brake: the four lines are saved in the store and read at each reading.
+const brakeCmd = (h, args, origin) => fire(h, 'command.run', { command: 'brake', args, ...(origin ? { origin } : {}) })
+const WORKFLOW = { script: 'x' }
+
+await test('usage brake read-out: /brake and /board text show the last reading, its reset, the level in force, the next line and the lines in force; no reading says so', async () => {
+  const h = await brakeHost()
+  assert.match((await brakeCmd(h, '')).text, /no reading/i, 'read-out before any reading')
+  await measure(h, [{ kind: 'seven_day', percentUsed: 91.2, resetsAt: '2026-12-12T19:00:00Z' }])
+  const t = (await brakeCmd(h, '')).text
+  assert.match(t, /91\.2%/, 'percent'); assert.match(t, /Dec 1[23]/, 'reset day'); assert.match(t, /90%[^\n]*no new session/i, 'level in force')
+  assert.match(t, /92%[^\n]*wind-down/i, 'next line'); assert.match(t, /88 90 92 95/, 'lines in force'); assert.match(t, /default/, 'marks the default')
+  assert.match(await boardText(h), /91\.2%/, '/board text carries the read-out')
+  await measure(h, [{ kind: 'seven_day', percentUsed: 50, resetsAt: 'not a date' }])
+  assert.match((await brakeCmd(h, '')).text, /50%/, 'a bad reset time does not hide the percent')
+  expectRuns(await attempt(h, 'Workflow', WORKFLOW), 'the read-out changes no refusal: Workflow at 50%')
+})
+
+await test('usage brake /brake: only the person saves the four lines; they apply at once here and at the next reading in another session', async () => {
+  const h = await brakeHost()
+  const other = await brakeHost({ seed: [] })
+  await measure(h, [win('seven_day', 80)]); await measure(other, [win('seven_day', 80)])
+  expectRuns(await attempt(h, 'Workflow', WORKFLOW), 'Workflow at 80% on the default lines')
+  assert.match((await brakeCmd(h, '80 85 90 95', { kind: 'plugin' })).text, /only the person/i)
+  assert.equal(h.store.has(LEVELS_KEY), false, 'a plugin-origin /brake wrote the store')
+  assert.match((await brakeCmd(h, '80 85 90 95')).text, /80 85 90 95/)
+  same(h.store.get(LEVELS_KEY).levels, [80, 85, 90, 95], 'saved lines')
+  expectRefused(await attempt(h, 'Workflow', WORKFLOW), 'Workflow at 80% right after /brake in this session')
+  other.store.set(LEVELS_KEY, h.store.get(LEVELS_KEY)) // one store file on the machine
+  expectRuns(await attempt(other, 'Workflow', WORKFLOW), 'the other session before its next reading')
+  await measure(other, [win('seven_day', 80)])
+  expectRefused(await attempt(other, 'Workflow', WORKFLOW), 'the other session at its next reading')
+})
+
+await test('usage brake /brake: input that is not four ascending numbers saves nothing and says the lines in force', async () => {
+  const h = await brakeHost()
+  for (const bad of ['90 88 92 95', '88 88 92 95', '88 90 92', '88 90 92 95 99', 'a b c d', '88 90 92 101', '0 90 92 95', '-1 90 92 95', '']) {
+    const r = await brakeCmd(h, bad === '' ? 'x' : bad)
+    assert.match(r.text, /88 90 92 95/, `reply for "${bad}" names the lines in force`)
+    assert.equal(h.store.has(LEVELS_KEY), false, `"${bad}" wrote the store`)
   }
-  const rungs = [87, 88, 90, 92, 95]
-  const sets = []
-  for (const level of rungs) sets.push(await refusedAt(level))
-  same(sets[0], [], 'probes refused at 87%')
-  for (let i = 1; i < rungs.length; i++) {
-    for (const name of sets[i - 1]) assert.ok(sets[i].includes(name), `${rungs[i]}% no longer refuses ${name}, which ${rungs[i - 1]}% refuses`)
-    assert.ok(sets[i].length > sets[i - 1].length, `${rungs[i]}% refuses no probe that ${rungs[i - 1]}% does not: ${JSON.stringify(sets[i])}`)
+})
+
+await test('usage brake saved lines: a bad, missing or out-of-order store value falls back to 88/90/92/95, never to no brake; a store read that throws does too', async () => {
+  const bads = [null, 'junk', 5, {}, { levels: 'x' }, { levels: [90, 88, 92, 95] }, { levels: [88, 90, 92] }, { levels: [88, 90, 92, 'a'] }, { levels: [88, 90, 92, 200] }, THROWS]
+  for (const bad of bads) {
+    const h = await brakeHost({ seed: [[LEVELS_KEY, bad]] })
+    await measure(h, [win('seven_day', 87)])
+    expectRuns(await attempt(h, 'Workflow', WORKFLOW), `Workflow at 87% with store value ${JSON.stringify(bad)}`)
+    await measure(h, [win('seven_day', 88)])
+    expectRefused(await attempt(h, 'Workflow', WORKFLOW), `Workflow at 88% with store value ${JSON.stringify(bad)}`)
+    await measure(h, [win('seven_day', 95)])
+    expectRefused(await attempt(h, 'Bash', { command: 'make test' }), `Bash at 95% with store value ${JSON.stringify(bad)}`)
   }
+})
+
+await test('usage brake saved lines: read at each reading, so an edit between readings is picked up, and an edit back to bad falls back at once', async () => {
+  const h = await brakeHost()
+  await measure(h, [win('seven_day', 85)])
+  expectRuns(await attempt(h, 'Workflow', WORKFLOW), 'Workflow at 85%, default')
+  h.store.set(LEVELS_KEY, { levels: [84, 86, 88, 90], at: 1 })
+  expectRuns(await attempt(h, 'Workflow', WORKFLOW), 'no read between readings')
+  await measure(h, [win('seven_day', 85)])
+  expectRefused(await attempt(h, 'Workflow', WORKFLOW), 'Workflow at 85% on 84/86/88/90')
+  h.store.set(LEVELS_KEY, 'broken')
+  await measure(h, [win('seven_day', 85)])
+  expectRuns(await attempt(h, 'Workflow', WORKFLOW), 'Workflow at 85% after the value broke: default 88')
+})
+
+await test('usage brake saved lines: moving the wind-down line mid-crossing sends no second /safe-stop prompt', async () => {
+  const h = await brakeHost({ python: pyOk() })
+  await measure(h, [win('seven_day', 93)])
+  same(h.submitted.length, 1, 'prompts at 93% on the default lines')
+  for (const lines of [[88, 90, 94, 96], [88, 90, 91, 95], [88, 90, 92, 95], [88, 90, 94, 96]]) {
+    h.store.set(LEVELS_KEY, { levels: lines, at: 1 })
+    await measure(h, [win('seven_day', 93)])
+    same(h.submitted.length, 1, `prompts at 93% after the lines became ${lines.join('/')}`)
+  }
+  h.store.set(LEVELS_KEY, { levels: [88, 90, 92, 95], at: 1 })
+  await measure(h, [win('seven_day', 91)]) // the crossing ends under the line it began at
+  await measure(h, [win('seven_day', 93)])
+  same(h.submitted.length, 2, 'a new crossing sends once more')
 })
 
 const fails = results.filter(r => r.startsWith('FAIL')).length

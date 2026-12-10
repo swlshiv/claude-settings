@@ -1,6 +1,6 @@
 # session-board
 
-A mod. It adds two commands. `/board` shows the local sessions and agents and what each one is doing. `/safe-stop` checks that a session has no running work before you stop it. It also refuses a question box while the session's own work runs. It draws nothing else. It calls no model.
+A mod. It adds three commands. `/board` shows the local sessions and agents and what each one is doing. `/brake` shows and sets the usage brake lines. `/safe-stop` checks that a session has no running work before you stop it. It also refuses a question box while the session's own work runs. It draws nothing else. It calls no model.
 
 ## /board
 
@@ -77,7 +77,7 @@ The python call runs with `-I` and with the config folder as its working directo
 - The order of hooks in the desktop app. The mod clears a permission ask after the tool call returns. This assumes that the host runs the permission check inside the tool call. A headless run did not confirm it.
 - Whether the pane draws well in the desktop app. Only a terminal or the app can show it. Headless runs cannot.
 - Whether `$.process` works in the desktop app. The API says "CLI only". If it fails there, branch, readiness, and the `claude agents` seed are missing. The board then shows store entries alone, and no session is ready.
-- Whether the app and the terminal share one store. Same config folder should do it.
+- Whether the app and the terminal share one store. Same config folder should do it. Unmeasured; the brake's saved lines depend on it.
 - Whether a prompt sent from a command starts a turn in the desktop app (`/safe-stop`).
 - The time of the git call in the biggest repo. In the q_max clone, one run took 0.11 s with a warm cache. That is one run on one machine. The real per-turn cost is not measured.
 - Context percent reads 0 in a headless `-p` run.
@@ -122,6 +122,8 @@ AskUserQuestion is refused while an agent, a background command or a workflow of
 - Each refusal writes one `guard.log` line through `hooks/guard_core.py`, rule `question-box-while-work`.
 
 ## The usage brake
+
+The four lines below are the defaults. `/brake` shows the last `seven_day` reading, its reset time, the level in force, the next line and the lines in force (`/board text` shows the same, once a reading exists). `/brake 88 90 92 95` saves four ascending numbers in the store key `brake-levels`; only the person can run it. Each session reads that key at its next `session.measure` reading, so a save reaches every session on the machine, and a missing, bad or out-of-order value gives the defaults. A session at 88% to 92% can still edit that store file: no guard sits on it (decision `usage-brake`, "Saved lines").
 
 On a subscription account, the level is the all-models `seven_day` window of the session's own `session.measure` event. `five_hour`, a per-model window and `spend_limit` set no level. An account with no `seven_day` window never brakes. The rows live in one table, `BRAKE_LEVELS` in `hooks/lib.mjs`, and each row adds to the rows under it.
 

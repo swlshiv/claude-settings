@@ -59,7 +59,7 @@ Cost, per `outcomes-mechanize-rules`: process starts, none on a box allowed afte
 
 ## The usage brake
 
-Rule `usage-brake` refuses calls from the `tool.call` hook once the account's usage reaches the owner's lines (decision `usage-brake`: 88%, 90%, 92%, 95%, subscription accounts only, the mod and not the guard). The level is the all-models `seven_day` window from the session's own `session.measure` event. An empty list, or `five_hour` alone, sets no level. The rows are one table, `BRAKE_LEVELS`, and each row adds to the rows under it.
+Rule `usage-brake` refuses calls from the `tool.call` hook once the account's usage reaches the owner's lines (decision `usage-brake`: 88%, 90%, 92%, 95%, subscription accounts only, the mod and not the guard). The level is the all-models `seven_day` window from the session's own `session.measure` event. An empty list, or `five_hour` alone, sets no level. The rows are one table, `BRAKE_LEVELS`, and each row adds to the rows under it. The numbers below are the defaults: the person can save others with `/brake 88 90 92 95`, kept in the store key `brake-levels` and read at each `session.measure` reading (decision `usage-brake`, "Saved lines"). `/brake` and `/board text` show the reading and the lines in force. A session at 88% to 92% can still edit that store file; the owner accepted that gap.
 
 - **88%.** Refused: `Workflow`.
 - **90%.** Also refused: the two session starts. Every `Agent` and `Task` spawn passes.
@@ -72,7 +72,7 @@ Why: a subscription account that runs out mid-work loses the unsaved work (decis
 
 Risk kind: owner ruling, per `building-guard-needs-incident`: the owner set the lines on 2026-12-06 14:51 CST and chose the mod on 2026-12-04 22:59 CST.
 
-Cost, per `outcomes-mechanize-rules`: process starts, none while nothing is refused and no 92% crossing happens. One python start per refusal, a second with `python` when `python3` fails, which also writes its one `guard.log` line; and one for each 92% crossing's prompt, with nothing refused, as `/safe-stop` runs it (unmeasured). Files written: that line; one store key per crossing. How often: once per refused tool call (unmeasured). No timer and no watcher; the level is set by an event the host raises. `mods/session-board/session-board.test.mjs` (the "usage brake" cases) pins the zero starts while nothing is refused, at most one per refusal when `python3` runs, and one store write per crossing.
+Cost, per `outcomes-mechanize-rules`: process starts, none while nothing is refused and no 92% crossing happens. One python start per refusal, a second with `python` when `python3` fails, which also writes its one `guard.log` line; and one for each 92% crossing's prompt, with nothing refused, as `/safe-stop` runs it (unmeasured). Files written: that line; one store key per crossing. How often: once per refused tool call (unmeasured). No timer and no watcher; the level is set by an event the host raises. `mods/session-board/session-board.test.mjs` (the "usage brake" cases) pins the zero starts while nothing is refused, at most one per refusal when `python3` runs, and one store write per crossing. The saved lines are read once from the store at each `session.measure` reading (unmeasured, not pinned by a test), with no process and no timer. `/brake` with four numbers writes one store key (unmeasured).
 
 ## A missed notice
 

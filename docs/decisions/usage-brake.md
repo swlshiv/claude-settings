@@ -6,6 +6,8 @@ Owner, 2026-12-06 14:51 CST, typed in the usage-brake lane: "thresholds lik 85%,
 
 ## The rule
 
+The numbers in this table are the defaults, not the live numbers. The person can save other lines (see "Saved lines" below), so this table can drift from what a session enforces. `/brake` shows the lines in force.
+
 | at | action | refuses | still passes |
 |---|---|---|---|
 | 88 | no big work | `Workflow` | the rest |
@@ -15,6 +17,14 @@ Owner, 2026-12-06 14:51 CST, typed in the usage-brake lane: "thresholds lik 85%,
 
 - Wind-down: close work lands, far work is saved, committed and marked in the handoff.
 - The level is the all-models `seven_day` reading (owner, 2026-12-06 16:31 CST: "the seven day is all we need of all models"). Per-model windows do not count. The reading comes from the session's own `session.measure` event, the account that session runs on, never from a shell login: a `claude -p` probe on 2026-12-06 read the other account (98%, while the session's account read 61%). `five_hour` is dropped: a probe on 2026-12-06 saw only `seven_day` in the `rateLimits` list.
+
+## Saved lines
+
+The four lines are the defaults. The person can save others with `/brake 88 90 92 95` (owner, Dec 10 2026, afternoon CST, typed in the usage-brake lane chat; not yet filed on main, so this record cites the lane's brief). The mod keeps them in its store under the key `brake-levels` and reads that key at each `session.measure` reading, so a save reaches every session on the machine at its next reading, and nothing is read on a tool call. The same reading is shown by `/brake` and `/board text`: percent, reset time, the level in force, the next line and the lines in force. Input that is not four ascending numbers from 1 to 100 saves nothing. A stored value that is missing, bad, out of order or unreadable gives the defaults, never no brake. The wind-down prompt marker `brake:<id>` records the line it was set under, and a crossing ends under the lower of that line and the line now, so moving the line mid-crossing sends no second prompt.
+
+Gap, accepted (owner, Dec 10 2026, afternoon CST, same chat; ruling (b)): the store file is plain JSON at `~/.claude/plugins/store/session-board_<install>.json` with no guard on it. A session at 88% to 92% can still edit that file, and so move or loosen the lines. The owner chose to add no guard. The person wakes sessions by hand, and the mod never messages or wakes another session.
+
+Whether the desktop app and a terminal share one store file is unmeasured. Observed 2026-12-10: one `session-board_claude-settings-*.json` exists on this Mac, last written 2026-12-05.
 
 ## Why
 
@@ -44,6 +54,7 @@ The brake applies to subscription accounts only. Token-billed accounts have no l
 
 Built in `mods/session-board`. These are design picks, not owner rulings. Each one agrees with the ruled levels above. The type file read for the picks is `mods/types/claude-code.d.ts` of the claude-code-plugins marketplace (not tracked in this repo).
 
+- Lines: `BRAKE_LEVELS` holds the defaults. `brakeRows` in `lib.mjs` builds the rows in force from the saved lines at each reading; `/brake` is in `register.mjs`.
 - Table: one list, `BRAKE_LEVELS` in `mods/session-board/hooks/lib.mjs`. A level is a row (`at`, the refusal text, a test for the calls it stops). Each row adds to the rows under it, and the refusal text is built from the row, so it never names a stale number. A new level is a row, not a branch.
 - Read: the `session.measure` event of the session itself. Its `rateLimits` list holds windows `{ kind, percentUsed, resetsAt }`. The level is the `seven_day` window only. `five_hour`, per-model windows and `spend_limit` are ignored. An empty list, or no reading yet, means no brake: a token-billed account never brakes, and a subscription account is free until its first reading.
 - At 88%: `tool.call` returns `{ deny }` for `Workflow`.
