@@ -1,6 +1,6 @@
 # Coordinator role: plan (approved 19:36 CST Dec 7, ruling own-1066-a-approve-coordinator-plan)
 
-Refuter: refuter opus, 2026-12-10, HOLDS WITH CHANGES (read after the build; its changes are in `docs/notes/coordinator-board-review-nits.md`, section Refuter findings 2026-12-10)
+Refuter: refuter opus, 2026-12-10, HOLDS WITH CHANGES (read after the build; its changes are filed as notes `lane-board-one-bad-row`, `lane-nudge-proxy-is-updated-at` and `lane-board-done-flag-vs-idle-lanes`, and as step `make-live-copies-updated-at`)
 
 Lane: coordinator-role. Owner picks so far (Dec 6, 17:19 to 17:40 CST, typed in this lane's chat): all checks in one plan; lane board built fresh from R54 after an agent scans the old branches; role text delivered by all three paths (a, b, c).
 
