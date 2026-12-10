@@ -15,7 +15,7 @@ writes, so a session cannot grant itself an override. It is valid only while now
   A scoped grant names one rule and lifts only that rule's refusals (decision owner-override: the override is as narrow as
   the block). `override <rule-id>` is a one-act grant of that rule, `override <rule-id> <n>[m|h]` a timed one. The one-act
   id is accepted only when this session's guard.log holds a refusal of it within ONCE_WINDOW of the prompt (_recent_refusal).
-  The timed id is accepted on a refusal of it at any age, else when the rule list names it (_known_rule), so it may be typed
+  The timed id is accepted on a refusal of it in the log's tail (the last 256 KiB), else when the rule list names it (_known_rule), so it may be typed
   in advance. An unknown id grants nothing: a hyphenated word that is no such rule is no reason either. A bare `override`, or one
   with a reason, binds to the rule of the newest refusal made by the session's own calls in that window, else the newest
   made by an agent (_recent_refusal; an agent's rule is lifted by `override <rule-id>`), and is the blanket one-act
@@ -336,7 +336,7 @@ def _log_reader():
 
 def _refusal_rows(session_id, at, decisions=REFUSALS, window=ONCE_WINDOW):
     """(rule, by_agent) of each row of a decision in `decisions` this session's guard.log holds within `window` before `at`
-    (None: at any age, the FUTURE_SLACK bound still holds),
+    (None: any age within the log's tail, the last 256 KiB; the FUTURE_SLACK bound still holds),
     newest first, each pair once. The decisions are the refusals' unless a caller adds the wait's. `by_agent` is true when
     the line's seventh field names an agent (guard_core.log_line). Each line is read by guard_log_report.parse_line, the one
     reader. It reads the log's tail. A log that cannot be read, or a line that is no
@@ -388,7 +388,7 @@ def _recent_refusal(session_id, at, rule=None, window=ONCE_WINDOW):
     of it by the session or by an agent. With none named, the newest refusal made by the session's own calls, else the
     newest made by an agent, else None. A rule named also binds to the rule's own `wait` row (WAITS), which a lint writes while
     the CPU holds it: the owner's `override load-brake` is typed in answer to that wait, with no refusal behind it. `window` is how far back the
-    named rule's row may sit (None: any age); the unnamed choice always reads ONCE_WINDOW."""
+    named rule's row may sit (None: any age within the log's tail, the last 256 KiB); the unnamed choice always reads ONCE_WINDOW."""
     if rule is not None:
         rows = _refusal_rows(session_id, at, REFUSALS + WAITS, window)
         return next((r for r, _ in rows if r.lower() == rule.lower()), None)
@@ -968,11 +968,11 @@ def _grant_first_word(session_id, prompt, at, defer=True, source=None):
         return None  # a plain ask with a length: grant_override_ask judges it
     form = None if word else _scoped_form(reason)
     if form:
-        timed = form[1] is not None
-        # The timed form takes a refusal of the rule at any age, else an id on the rule list (owner, 10:31 CST Dec 10 2026,
-        # "ah ok fix that then"); the one-act form needs a refusal within ONCE_WINDOW.
+        timed = form[1] is not None and form[3]
+        # The timed hyphenated id takes a refusal of the rule in the log's tail, else an id on the rule list (owner, 10:31 CST
+        # Dec 10 2026, "ah ok fix that then"); every other scoped form needs a refusal within ONCE_WINDOW.
         found = _recent_refusal(session_id, at, form[0], None if timed else ONCE_WINDOW)
-        if not found and timed and form[3]:
+        if not found and timed:
             found = _known_rule(form[0])
         if found:  # a rule this session was refused, or the list names: the grant is for that rule alone
             kind = "once" if form[1] is None else "timed"
