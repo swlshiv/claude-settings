@@ -88,6 +88,69 @@ def read_load_per_cpu():
         return None
 
 
+# THE WINDOWS CPU READ (decision machine-load-brake, "How it reads"). Windows has no load average, so its CPU reading is the busy share
+# of CPU time over a short window: two GetSystemTimes samples CPU_WINDOW_S apart, through ctypes in this process (no child process, no
+# file). Only wait_for_cpu takes it, and only where the platform has a CPU row; the per-call brake never samples or sleeps.
+CPU_WINDOW_S = 5.0   # time-pinned-ok: only how long one busy-share sample spans; it bounds and refuses nothing
+
+
+def _system_times():
+    """Cumulative (idle, kernel, user) CPU time since boot, from kernel32 GetSystemTimes. Kernel time includes idle time. Raises
+    OSError when the call fails; only Windows has the call."""
+    import ctypes
+    from ctypes import wintypes
+
+    class FileTime(ctypes.Structure):
+        _fields_ = [("low", wintypes.DWORD), ("high", wintypes.DWORD)]
+
+    idle, kernel, user = FileTime(), FileTime(), FileTime()
+    if not ctypes.windll.kernel32.GetSystemTimes(ctypes.byref(idle), ctypes.byref(kernel), ctypes.byref(user)):
+        raise OSError("GetSystemTimes failed")
+    return tuple((t.high << 32) | t.low for t in (idle, kernel, user))
+
+
+def read_busy_fraction(window_s, sample=None, sleep=time.sleep, platform=None):
+    """The share of CPU time busy over a `window_s`-second window on Windows: (kernel + user - idle) / (kernel + user) between two
+    samples (`sample`, _system_times when none is passed) with one `sleep` of the window between them. None off Windows, on a
+    failed read, and when no CPU time passed in the window."""
+    if (platform or sys.platform) != "win32":
+        return None
+    try:
+        sample = sample or _system_times
+        idle_0, kernel_0, user_0 = sample()
+        sleep(window_s)
+        idle_1, kernel_1, user_1 = sample()
+        total = (kernel_1 - kernel_0) + (user_1 - user_0)
+        if total <= 0:
+            return None
+        return min(1.0, max(0.0, (total - (idle_1 - idle_0)) / total))
+    except Exception:
+        return None
+
+
+def _is_windows(platform):
+    return (platform or sys.platform) == "win32"
+
+
+def _cpu_reader(platform):
+    """wait_for_cpu's default reader for `platform`: the busy share over CPU_WINDOW_S on Windows, the 5-minute load per CPU elsewhere.
+    The Windows read sleeps a window, so it reads only where a CPU row exists: with none the brake judges no CPU and the wait costs
+    nothing. read_busy_fraction is looked up at call time."""
+    if not _is_windows(platform):
+        return read_load_per_cpu
+
+    def read():
+        return None if cpu_limit(platform) is None else read_busy_fraction(CPU_WINDOW_S)
+    return read
+
+
+def _cpu_text(per_cpu, platform):
+    """What a CPU reading says in a waiting line: the busy share on Windows, the 5-minute load per CPU elsewhere."""
+    if _is_windows(platform):
+        return "%.0f%% of CPU time busy over %.0f s" % (100 * per_cpu, CPU_WINDOW_S)
+    return "5-minute load %.2f per CPU" % per_cpu
+
+
 def cpu_limit(platform=None):
     """The load per CPU at which the CPU is over, for `platform` (this machine's sys.platform when none is given), or None
     when that platform has no row."""
@@ -120,8 +183,8 @@ def judge_cpu(per_cpu, caller, platform=None) -> dict:
 class CpuWaitTimeout(Exception):
     """wait_for_cpu ran past its `limit_s` with the CPU still over. `per_cpu` is the last reading."""
 
-    def __init__(self, per_cpu):
-        super().__init__("the CPU is over the load brake's limit (5-minute load %.2f per CPU)" % per_cpu)
+    def __init__(self, per_cpu, platform=None):
+        super().__init__("the CPU is over the load brake's limit (%s)" % _cpu_text(per_cpu, platform))
         self.per_cpu = per_cpu
 
 
@@ -167,8 +230,9 @@ def wait_for_cpu(caller, say=_say_stderr, sleep=time.sleep, read=None, platform=
     ends with the owner's override line. After each reading that is over it asks `lift` (the owner's `override load-brake`,
     _owner_lift when none is passed), and returns when it says yes. It has no time cap unless the caller passes `limit_s`; past it, raises
     CpuWaitTimeout. `say`, `sleep`, `read`, `platform` and `lift` are the stand-ins a test or the compile queue's env stand-ins pass; `read` left out reads
-    the machine's load (read_load_per_cpu)."""
-    read = read or read_load_per_cpu
+    the machine's CPU (_cpu_reader: the 5-minute load per CPU, or on Windows the busy share over CPU_WINDOW_S). The wait takes no lock
+    and writes only its guard.log rows."""
+    read = read or _cpu_reader(platform)
     lift = lift or _owner_lift
 
     def over():
@@ -186,11 +250,11 @@ def wait_for_cpu(caller, say=_say_stderr, sleep=time.sleep, read=None, platform=
     if per_cpu is None or lift():
         return
     start = last_said = time.monotonic()
-    tell("waiting: the CPU is over the load brake's limit (5-minute load %.2f per CPU), %s waits for it to fall" % (per_cpu, caller))
+    tell("waiting: the CPU is over the load brake's limit (%s), %s waits for it to fall" % (_cpu_text(per_cpu, platform), caller))
     while True:
         now = time.monotonic()
         if limit_s is not None and now - start >= limit_s:
-            raise CpuWaitTimeout(per_cpu)
+            raise CpuWaitTimeout(per_cpu, platform)
         sleep(poll if limit_s is None else max(0.0, min(poll, start + limit_s - now)))
         per_cpu = over()
         if per_cpu is None or lift():
@@ -198,7 +262,7 @@ def wait_for_cpu(caller, say=_say_stderr, sleep=time.sleep, read=None, platform=
         now = time.monotonic()
         if now - last_said >= CPU_SAY_EVERY_S:
             last_said = now
-            tell("still waiting: the CPU is over the load brake's limit (5-minute load %.2f per CPU), %.0f s so far" % (per_cpu, now - start))
+            tell("still waiting: the CPU is over the load brake's limit (%s), %.0f s so far" % (_cpu_text(per_cpu, platform), now - start))
 
 
 def override_offer():
