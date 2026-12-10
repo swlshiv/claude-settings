@@ -2177,6 +2177,15 @@ UNREFRESHED = re.compile(r"^checkout .+: CLAUDE\.md differs from origin/main at 
                          r"grants with git show origin/main:CLAUDE\.md; origin/main is unrefreshed$")
 LOCAL_MAIN = re.compile(r"^checkout .+: local main is (\d+) commits? behind origin/main(?: and (\d+) commits? ahead)?$")
 DEFAULT_BEHIND = re.compile(r"^checkout .+: main is (\d+) commits behind origin/main; pull before you read it$")
+# A checkout on another branch (a lane, or an agent worktree, which is detached): its base is behind origin/main. The line is
+# neutral, since a lane is behind by design, and it tells the reader to read code outside its own diff from origin/main.
+LANE_BEHIND = re.compile(r"^checkout .+: .+ is (\d+) commits? behind origin/main")
+
+
+def neutral_base_lines(lines):
+    """The lines that count a checkout's base behind origin/main on a branch other than the default one: the local main line
+    and the default branch's pull line are left out."""
+    return [line for line in lines if LANE_BEHIND.match(line) and not LOCAL_MAIN.match(line) and not DEFAULT_BEHIND.match(line)]
 
 
 class SessionStartFetchTests(GitFixtureMixin, SessionStartAgentWorktreeNoticeTests):
@@ -2251,6 +2260,16 @@ class SessionStartFetchTests(GitFixtureMixin, SessionStartAgentWorktreeNoticeTes
         match = LOCAL_MAIN.match(found[0])
         self.assertEqual(match.group(1), behind, "the behind count is wrong: %r" % found[0])
         self.assertEqual(match.group(2), ahead, "the ahead count is wrong: %r" % found[0])
+
+    def assert_one_neutral_base_line(self, lines, behind):
+        """Exactly one neutral line for a checkout on another branch: it counts the base `behind` commits behind origin/main,
+        it says no pull, and it tells the reader to read code outside its own diff from origin/main."""
+        found = neutral_base_lines(lines)
+        self.assertEqual(len(found), 1, "want one neutral base line for a checkout on another branch, got %r" % lines)
+        self.assertEqual(LANE_BEHIND.match(found[0]).group(1), behind, "the base line counts the wrong commits: %r" % found[0])
+        self.assertNotIn("pull before", found[0], "a checkout on another branch is told to pull: %r" % found[0])
+        self.assertRegex(found[0], r"outside.*diff.*origin/main",
+                         "the base line does not tell the reader to read code outside its own diff from origin/main: %r" % found[0])
 
     # The refresh, on any branch and in any checkout.
 
@@ -2669,7 +2688,36 @@ class SessionStartFetchTests(GitFixtureMixin, SessionStartAgentWorktreeNoticeTes
         self.assertEqual(behind, ["2"], "want one pull line saying main is 2 commits behind origin/main, got %r" % lines)
         self.assertEqual([line for line in lines if LOCAL_MAIN.match(line)], [],
                          "a local main line printed beside the pull line for the same branch: %r" % lines)
+        # The default branch gets its pull line and no neutral base line: the neutral line is for another branch only.
+        behind_lines = [line for line in lines if "behind origin/main" in line]
+        self.assertEqual(len(behind_lines), 1, "the default branch prints more than its pull line: %r" % behind_lines)
         self.assertEqual(self.resolve("refs/heads/main"), main_before, "the session start moved local main")
+
+    def test_a_lane_checkout_behind_origin_main_prints_one_neutral_base_line(self):
+        self.advance_origin_main(commits=2)
+        self.checkout_lane()
+        self.assertEqual(self.resolve("origin/main"), self.head_sha(), "scope: the lane is not at origin/main's stale tip")
+        lines = self.run_checked()
+        self.assert_one_neutral_base_line(lines, "2")
+
+    def test_a_detached_checkout_behind_origin_main_prints_one_neutral_base_line(self):
+        # An agent worktree is detached, so its checkout is not on the default branch: it gets the same neutral line.
+        self.advance_origin_main(commits=2)
+        vcs(self.primary, "checkout", "-q", "--detach")
+        self.assertEqual(self.resolve("origin/main"), self.head_sha(), "scope: the detached checkout is not at origin/main's stale tip")
+        lines = self.run_checked()
+        self.assert_one_neutral_base_line(lines, "2")
+
+    def test_a_lane_checkout_whose_fetch_fails_prints_no_neutral_base_line(self):
+        # Control: an earlier fetch put origin/main ahead of the lane, then this refresh fails. A count against that ref
+        # would read as fresh, so no base line may print. The refresh's own did-not-run line may print.
+        self.advance_origin_main(commits=2)
+        self.checkout_lane()
+        vcs(self.primary, "fetch", "-q", "origin")
+        self.assertNotEqual(self.resolve("origin/main"), self.head_sha(), "scope: origin/main is not ahead of the lane")
+        vcs(self.primary, "remote", "set-url", "origin", os.path.join(self.root, "missing.git"))
+        lines = self.run_checked()
+        self.assertEqual(neutral_base_lines(lines), [], "a base line printed although the refresh failed: %r" % lines)
 
     # The watchdog: when the fetch returns first, the hook's TERM must end the watchdog's sleep.
 
