@@ -25,6 +25,17 @@ only; tier headers inside the sheet; only linked questions sit tight, every othe
 visible gap; one linked group drawn (Rail rows); nothing preselected; gain and loss visible
 without a click; no vertical space spent on small facts.
 
+## The owner's answers to the open choices (Dec 9, 2026, 23:22 CST)
+
+Overall: "Build it with the changes in my note". These replace what items 3, 5, 6, 11 and 12 below say.
+
+9. Turn words show once, then a small shape (item 3).
+10. Opening a waiting question shows the thread and reply box only (item 12).
+11. None of these with a note goes to Waiting on triage (item 11).
+12. None of these with no note: the page's Send still sends the other ready answers (item 8).
+13. None of these, Park and the card's Send share one row, under the thread (items 5, 6).
+14. The "Nothing to send yet" reason shows on hover or focus of Send, or on a tap; it takes no row.
+
 ## Design choices
 
 1. Tier names. Blocking, Upcoming, Whenever (ruling 1). This closes item 3 of the round-4 notes,

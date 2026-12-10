@@ -319,15 +319,16 @@ dialog .dh h2 { flex: 1; font-size: 16px; }
 .copy { min-height: 28px; padding: 0 10px; font-size: 13px; }
 @media (pointer: coarse) { .btn, .c-rank button, .copy { min-height: 44px; } }
 
-/* The card's own Send: always shown, at the card's foot, beside the line that says what it sends or why it cannot. */
-.sendrow { display: flex; align-items: center; gap: 6px 12px; padding-top: 2px; }
-.ready { flex: 1 1 0; min-width: 0; font-size: 13.5px; color: var(--muted); }
-.ready.on { color: var(--ink); font-weight: 600; }
-.ready.need { color: var(--holds); font-weight: 600; }
-/* Ready: filled, so a card that can go reads at a glance. Off: the shared disabled look, with the reason beside it. */
-.csend { flex: none; min-width: 88px; background: var(--acc); border-color: var(--acc); color: var(--on-acc); font-weight: 700; }
-.csend:hover { background: color-mix(in srgb, var(--acc) 82%, var(--ink)); border-color: color-mix(in srgb, var(--acc) 82%, var(--ink)); }
-@container sheet (max-width: 599px) { .sendrow { align-items: flex-end; } }
+/* The card's own Send: always shown, at the right end of the None of these and Park row.
+   Ready: the line beside it says what goes. Not ready: the reason shows on hover, focus or a tap. */
+.foot { position: relative; }
+.csend { flex: none; order: 3; margin-left: auto; min-width: 88px; background: var(--acc); border-color: var(--acc); color: var(--on-acc); font-weight: 700; }
+.csend:hover:not([aria-disabled]) { background: color-mix(in srgb, var(--acc) 82%, var(--ink)); border-color: color-mix(in srgb, var(--acc) 82%, var(--ink)); }
+.ready { margin: 0; font-size: 13.5px; }
+.ready.on { order: 2; flex: 1 1 0; min-width: 0; text-align: right; color: var(--ink); font-weight: 600; }
+.ready:not(.on) { position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 3; width: max-content; max-width: min(320px, 100%); padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); box-shadow: 0 4px 12px color-mix(in srgb, #000 35%, transparent); color: var(--ink); visibility: hidden; }
+.csend:hover ~ .ready:not(.on), .csend:focus-visible ~ .ready:not(.on), .foot.tip .ready:not(.on) { visibility: visible; }
+@container sheet (max-width: 599px) { .ready.on { order: 4; flex-basis: 100%; } }
 
 /* Sent alone: the card folds in place, with Undo where the press was, then sinks to Answered. */
 .rb.just { background: color-mix(in srgb, var(--good-soft) 45%, var(--surface)); }
@@ -518,7 +519,7 @@ function load() {
   S.sunk = [...(p.sunk || [])]; S.undo = p.undo || 0; S.lastSend = p.lastSend || null; S.snap = null;
   S.just = p.just || 0; S.justLeft = p.justLeft || 0;
   S.empty = !!p.empty; S.failed = !!p.failed;
-  S.labels = q.get("labels") !== "off"; S.turnOnce = q.get("turn") === "once";
+  S.labels = q.get("labels") !== "off"; S.turnOnce = q.get("turn") !== "every";
   const t = q.get("t"); S.theme = t === "light" || t === "dark" ? t : "";
   if (S.theme) document.documentElement.setAttribute("data-theme", S.theme); else document.documentElement.removeAttribute("data-theme");
 }
@@ -612,7 +613,7 @@ function readyOf(it) {
     return { on: false, t: "Nothing to send yet: press Mark done or write a comment." };
   }
   if (!p && note) return { on: true, com: true, t: "Ready: your comment. Nothing is picked, so Send moves this to Waiting on triage until triage replies." };
-  if (p === "none") return note ? { on: true, t: "Ready: None of these, with your note." } : { on: false, need: true, t: "Nothing to send yet: None of these needs a note." };
+  if (p === "none") return note ? { on: true, com: true, t: "Ready: None of these, with your note. Send moves this to Waiting on triage until triage replies." } : { on: false, need: true, t: "Nothing to send yet: None of these needs a note." };
   if (Array.isArray(p) && p.length) return { on: true, t: "Ready, in your order: " + p.map((k) => L(k) + ", " + it.options.find((o) => o.key === k).label).join("; then ") + (note ? ", with your comment." : ".") };
   if (p && !Array.isArray(p)) { const o = it.options.find((x) => x.key === p); return { on: true, t: "Ready: " + L(p) + ", " + o.label + (note ? ", with your comment." : ".") }; }
   return { on: false, t: "Nothing to send yet: pick an answer or write a comment." };
@@ -638,10 +639,10 @@ function threadHtml(it, rd) {
   return `<div class="thread" role="group" aria-label="${all.length ? "Comments with triage on" : "Comment on"} No. ${it.n}">${fold}${msgs}${wait}${reply}</div>`;
 }
 
-/* The card's own Send (picks 4 and 5): always shown; when off, it keeps its place and the line beside it says why. */
-function sendRow(it, rd) {
+/* The card's own Send (picks 4 and 5): always shown. "lead" holds None of these and Park, which share its row. */
+function sendRow(it, rd, lead) {
   const off = !rd.on;
-  return `<div class="sendrow"><p class="ready${rd.on ? " on" : ""}${rd.need ? " need" : ""}" id="rd${it.n}" aria-live="polite">${esc(rd.t)}</p><button class="btn csend" type="button" data-act="csend" data-n="${it.n}" aria-label="Send No. ${it.n} only" aria-describedby="rd${it.n}"${off ? ` aria-disabled="true" title="${esc(rd.t)}"` : ""}>Send</button></div>`;
+  return `<div class="foot">${lead || ""}<button class="btn csend" type="button" data-act="csend" data-n="${it.n}" aria-label="Send No. ${it.n} only" aria-describedby="rd${it.n}"${off ? ' aria-disabled="true"' : ""}>Send</button><p class="ready${rd.on ? " on" : ""}" id="rd${it.n}" aria-live="polite">${esc(rd.t)}</p></div>`;
 }
 
 function rowBlock(it, inGroup) {
@@ -671,9 +672,8 @@ function rowBlock(it, inGroup) {
       <p class="meta">${meta}</p>
       ${bg}<div class="facts"${open ? "" : " hidden"}>${facts}</div>
       <div class="ans">${answer}</div>
-      <div class="foot">${first}<button class="btn dash" type="button" data-act="park" data-n="${it.n}" aria-pressed="${p === "park"}">Park</button></div>
       ${tlab}${thread}
-      ${slab}${sendRow(it, rd)}
+      ${slab}${sendRow(it, rd, `${first}<button class="btn dash" type="button" data-act="park" data-n="${it.n}" aria-pressed="${p === "park"}">Park</button>`)}
     </div>
   </article>`;
 }
@@ -796,7 +796,7 @@ function sendBar() {
   }
   const ready = readyList();
   const needs = ITEMS.filter((it) => isOpenItem(it) && readyOf(it).need);
-  const chip = (it) => { const p = S.picks[it.n], com = readyOf(it).com; const v = com ? "comment" : p === "park" ? "Park" : p === "done" ? "done" : p === "none" ? "none, note" : Array.isArray(p) ? p.map(L).join(" then ") : L(p); return `<span class="ans-chip${com ? " com" : ""}">No. ${it.n}: ${v}</span>`; };
+  const chip = (it) => { const p = S.picks[it.n], com = readyOf(it).com; const v = p === "none" ? "none, note" : com ? "comment" : p === "park" ? "Park" : p === "done" ? "done" : Array.isArray(p) ? p.map(L).join(" then ") : L(p); return `<span class="ans-chip${com ? " com" : ""}">No. ${it.n}: ${v}</span>`; };
   const why = needs.length ? `No. ${needs[0].n} needs a note before it can go.` : ready.length ? "" : "Pick an answer or write a comment on any question first.";
   const blocked = !ready.length;
   const label = ready.length > 1 ? `Send all ${ready.length}` : ready.length ? "Send 1" : "Send";
@@ -812,7 +812,7 @@ function controls() {
   return `<span>State: ${st.map((s) => a(withS(s), s, S.key === s)).join("")}</span>
     <span>Theme: ${a(hashWith("t", null), "auto", !S.theme)}${a(hashWith("t", "light"), "light", S.theme === "light")}${a(hashWith("t", "dark"), "dark", S.theme === "dark")}</span>
     <span>Labels: ${a(hashWith("labels", null), "shown", S.labels)}${a(hashWith("labels", "off"), "hidden", !S.labels)}</span>
-    <span>Turn words: ${a(hashWith("turn", null), "every question", !S.turnOnce)}${a(hashWith("turn", "once"), "once", S.turnOnce)}</span>`;
+    <span>Turn words: ${a(hashWith("turn", "every"), "every question", !S.turnOnce)}${a(hashWith("turn", null), "once", S.turnOnce)}</span>`;
 }
 
 let undoTimer = null, justTimer = null;
@@ -831,9 +831,9 @@ function render(focusId) {
 
 function refreshChrome(n) {
   const it = byN(n), rd = readyOf(it), el = document.getElementById("rd" + n);
-  if (el) { el.textContent = rd.t; el.className = "ready" + (rd.on ? " on" : "") + (rd.need ? " need" : ""); }
+  if (el) { el.textContent = rd.t; el.className = "ready" + (rd.on ? " on" : ""); }
   const b = document.querySelector(`[data-act="csend"][data-n="${n}"]`);
-  if (b) { if (rd.on) { b.removeAttribute("aria-disabled"); b.removeAttribute("title"); } else { b.setAttribute("aria-disabled", "true"); b.setAttribute("title", rd.t); } }
+  if (b) { if (rd.on) b.removeAttribute("aria-disabled"); else b.setAttribute("aria-disabled", "true"); }
   const app = document.querySelector(".app");
   const old = app.querySelector(".sendbar"); if (old) old.outerHTML = sendBar();
   const r = app.querySelector(".rail"); if (r) r.outerHTML = rail();
@@ -842,7 +842,7 @@ function refreshChrome(n) {
 /* Sending: a pick goes to Answered; a comment with no pick, no None of these and no Park goes to Waiting on triage (pick 6). */
 function sendOne(it) {
   const note = (S.notes[it.n] || "").trim(), rd = readyOf(it);
-  if (rd.com) { S.posted[it.n] = [...(S.posted[it.n] || []), { who: "you", when: "Dec 9, 11:02 AM", text: note }]; S.ago[it.n] = "just now"; delete S.notes[it.n]; S.awaiting.add(it.n); return "com"; }
+  if (rd.com) { const text = (S.picks[it.n] === "none" ? "None of these. " : "") + note; delete S.picks[it.n]; S.posted[it.n] = [...(S.posted[it.n] || []), { who: "you", when: "Dec 9, 11:02 AM", text }]; S.ago[it.n] = "just now"; delete S.notes[it.n]; S.awaiting.add(it.n); return "com"; }
   return "ans";
 }
 
@@ -877,7 +877,7 @@ document.addEventListener("click", (e) => {
   if (act === "viewpic") { const it = byN(n), o = it.options.find((x) => x.key === k); document.getElementById("picDlgT").textContent = L(o.key) + ", " + o.label; document.getElementById("picDlgB").innerHTML = picFor(o); document.getElementById("picDlg").showModal(); return; }
   if (act === "closepic") { document.getElementById("picDlg").close(); return; }
   if (act === "csend") {
-    if (b.getAttribute("aria-disabled") === "true") return;
+    if (b.getAttribute("aria-disabled") === "true") { const f = b.closest(".foot"); f.classList.add("tip"); setTimeout(() => f.classList.remove("tip"), 3000); return; }
     const it = byN(n);
     if (sendOne(it) === "com") { render(); const w = document.querySelector(`[data-act="wl"][data-n="${n}"]`); if (w) w.focus(); return; }
     if (S.just) S.sunk = [S.just, ...S.sunk];
@@ -888,12 +888,12 @@ document.addEventListener("click", (e) => {
   if (act === "undoone") { clearInterval(justTimer); S.just = 0; render(); const cb = document.querySelector(`[data-act="csend"][data-n="${n}"]`); if (cb) cb.focus(); return; }
   if (act === "send") {
     if (b.getAttribute("aria-disabled") === "true") return;
-    S.snap = JSON.stringify({ sunk: S.sunk, awaiting: [...S.awaiting], posted: S.posted, notes: S.notes, ago: S.ago });
+    S.snap = JSON.stringify({ picks: S.picks, sunk: S.sunk, awaiting: [...S.awaiting], posted: S.posted, notes: S.notes, ago: S.ago });
     let ans = 0, com = 0; const goes = [];
     for (const it of readyList()) { if (sendOne(it) === "com") com++; else { ans++; goes.push(it.n); } }
     S.sunk = [...goes.reverse(), ...S.sunk]; S.lastSend = { ans, com }; startUndo(); return;
   }
-  if (act === "undo") { if (S.snap) { const o = JSON.parse(S.snap); S.sunk = o.sunk; S.awaiting = new Set(o.awaiting); S.posted = o.posted; S.notes = o.notes; S.ago = o.ago; } S.undo = 0; clearInterval(undoTimer); render(); return; }
+  if (act === "undo") { if (S.snap) { const o = JSON.parse(S.snap); S.picks = o.picks; S.sunk = o.sunk; S.awaiting = new Set(o.awaiting); S.posted = o.posted; S.notes = o.notes; S.ago = o.ago; } S.undo = 0; clearInterval(undoTimer); render(); return; }
   if (act === "change") { S.sunk = S.sunk.filter((x) => x !== n); render(); return; }
   if (act === "retry") { S.failed = false; S.empty = false; render(); return; }
 });
