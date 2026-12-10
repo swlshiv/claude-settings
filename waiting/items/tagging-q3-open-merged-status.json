@@ -1,9 +1,20 @@
 {
   "added": "2026-12-06T16:02:57-06:00",
   "context": "Goal: tagging closed pull requests lands once, for every repo, so a reader can find lost work.\nProblem (rule): you asked at 15:52 CST Dec 6 to be asked the remaining tagging questions one at a time; this is question 3 of the seven still open (question 6 was answered by your 1019 A). Mailaudit's `live` word tags an open PR; the built rule says open and merged PRs carry none.\nBased on (ruling): your 14:28 CST Dec 6 pick own-1019-a-pointer-on-superseded answered question 6 only; decision pr-ledger (questions 36 to 38: no label from idle time; PRs closed before Nov 14 stay unknown; a draft with no hold label shows no label); your 13:28 CST rulings own-1018-a-one-home-pr-tagging and own-1019-research-tagging-first.\nBased on (read): my lean, from the 13:36 CST Sonnet audit of origin/main, origin/roadmap and PRs by number; not re-read since. Child-repo prose for degen, joyous, banchi, q_max, home and ios-adblock was not read.\nDeparts from: main's rule (pr-ledger.md:129-134) gives open and merged PRs no status and mailaudit's `live` conflicts with it \u2014 option a keeps the rule; option b changes it.\nWaiting on: item 1005 (the Windows haiku tagging run) and the one decision wait for these seven answers; Mailaudit Triage keeps to tag files only; nothing else is stopped; a record-writer files the decision after the seven picks.\nGrouped with items 1005 and 1018: one rule for tagging pull requests in every repo.\nYour note, 17:27 CST Dec 6: ''live' I believe is supposed to mean open PRs that are actively being worked on? merged PRs I guess could get their category tag right of plumbing / design / etc?'. Both exist or are planned: mailaudit's `live` word means an open PR being worked on, and the merge tool already sets type labels (plumbing, design and so on) on PRs from the files they change (decision pr-ledger, Type labels; backfilled on open PRs Dec 2).",
+  "earlier": [
+    {
+      "replied": "2026-12-07T20:22:40-06:00",
+      "reply": "Your question: does a tag carry the type of pull request (design, plumbing, prose) and whether it landed? In option c, yes for merged ones: the merge tool already writes the type label from the files the pull request changed, and merged is the landed state. Open pull requests being worked on carry live, and closed ones carry their reason word, with no type. If you want a type and a landed yes or no on every pull request, open, merged and closed, say so and I add it as an option. Still open."
+    }
+  ],
   "group": "pr-tagging-one-rule",
   "home": "step ledger-tag-prs-haiku-sets-of-100",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-10T22:57:39.473Z",
+    "choice": "c",
+    "note": "I only want C if we can prove that we have a good/approved system to show what determines a PR is live, if we can't do that reliably, let's not use \"live\" "
+  },
   "n": 1030,
   "options": [
     {
@@ -36,8 +47,8 @@
   "rankWhy": "Third tagging question, same group.",
   "recommended": "c",
   "ref": "step ledger-tag-prs-haiku-sets-of-100; decision pr-ledger; items 1005, 1018, 1019, 1026",
-  "replied": "2026-12-07T20:22:40-06:00",
-  "reply": "Your question: does a tag carry the type of pull request (design, plumbing, prose) and whether it landed? In option c, yes for merged ones: the merge tool already writes the type label from the files the pull request changed, and merged is the landed state. Open pull requests being worked on carry live, and closed ones carry their reason word, with no type. If you want a type and a landed yes or no on every pull request, open, merged and closed, say so and I add it as an option. Still open.",
+  "replied": "2026-12-10T23:03:16Z",
+  "reply": "Your pick c is saved with your condition: use live only if what makes a pull request live can be proven. Today no approved definition exists: mailaudit sets the word by hand, and who keeps it true is a separate open question. One reliable signal already exists: the ledger knows whether a live lane session holds a pull request's branch (it prints 'no live lane' when none does). So live could mean: open, and a lane session holds its branch. That is read from data, not set by hand. If you want that as the definition, say c with it; if not, a (no live word). Not filed yet.",
   "repo": "swlshiv/claude-settings",
   "short": "Tagging 3: open, merged",
   "shown": [

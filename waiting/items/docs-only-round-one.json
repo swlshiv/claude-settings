@@ -5,15 +5,25 @@
     {
       "replied": "2026-12-07T20:28:10-06:00",
       "reply": "Answer from the review lane, read from the test file and the scope script on main: no, CI does not review docs for being right; it checks their form only. On a docs-only pull request most test and build jobs skip. The jobs that still read the text check sentence length, that a changed decision declares its kind, that a record and the rules citing it change together, and links, glossary homes and cost lines. None judges meaning, and no CI step calls a model. The only meaning check is a local hook on a session's own edits to decisions, which a session can skip. So the exemption rests on cost alone, plus those form checks. The lane still recommends a; if you pick b, docs pull requests would get the only meaning check besides the local hook. Still open."
+    },
+    {
+      "answer": {
+        "at": "2026-12-10T22:16:39.860Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "How come it seems only certain docs within the docs folder get this pass, not all docs?"
+      },
+      "replied": "2026-12-10T22:19:23Z",
+      "reply": "The exemption is by what a change can do, not by folder. Your 2026-09-26 words and the decision say it covers a pull request that changes only prose or docs and touches no rule, guard, check or product code. Records and rules sit in the docs folder too (decision records, the CLAUDE.md rules), and a change to one can move a verdict, so those get a full review, as does any docs change that rides beside code. The merge tool also counts the model record as a guard path even for a docs-only edit. Whether any exemption should stay is what this item asks: option a keeps it, option b ends it."
     }
   ],
   "home": "step docs-only-round-one",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-10T22:16:39.860Z",
+    "at": "2026-12-10T22:57:39.473Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "How come it seems only certain docs within the docs folder get this pass, not all docs?"
+    "note": "I thought a lot of this gets regenerated though?"
   },
   "n": 1065,
   "options": [
@@ -39,8 +49,8 @@
   "rankWhy": "The lane builds the rest meanwhile; this is a one-row pick.",
   "recommended": "a",
   "ref": "Lane uniform-review, relayed",
-  "replied": "2026-12-10T22:19:23Z",
-  "reply": "The exemption is by what a change can do, not by folder. Your 2026-09-26 words and the decision say it covers a pull request that changes only prose or docs and touches no rule, guard, check or product code. Records and rules sit in the docs folder too (decision records, the CLAUDE.md rules), and a change to one can move a verdict, so those get a full review, as does any docs change that rides beside code. The merge tool also counts the model record as a guard path even for a docs-only edit. Whether any exemption should stay is what this item asks: option a keeps it, option b ends it.",
+  "replied": "2026-12-10T23:03:15Z",
+  "reply": "Yes, much of the docs folder is generated, and those files are not what this item is about. The concept pages and the records index are produced by tools, the merge tool regenerates its own index pages (decision records-index-at-merge), and a check compares each with its source, so no reviewer reads them. What is left is hand-written prose: decision records, rules and plans. The exemption covers only that part. I have not counted generated against hand-written files in the docs folder (unmeasured). The item stays open for your pick of a or b.",
   "repo": "swlshiv/claude-settings",
   "short": "Docs-only review round",
   "shown": [

@@ -5,15 +5,25 @@
     {
       "replied": "2026-12-07T20:46:52-06:00",
       "reply": "Answer from the Windows consultant (it searched its transcripts, the records and the ledger; I have not re-read its sources). You were right that it exists. Resuming a timed-out run is built for lane lint (it keeps finished steps and reruns the one that timed out) and for the mutation checks (their verdict is saved, so a rerun skips the finished part). CI itself reruns whole failed jobs, and the command for that is only printed as advice, never run automatically. You asked for this on Nov 23, parked it, and released it that evening; on Nov 25 you wrote that the detailed plans just need executing. No record has the full loop of bounce back, find the hang, fix it, resume in place. Your second question: no, a hang is not supposed to break main. On a pull request a job cut at its time cap reads red and refuses the merge. The gap is on main itself: a job cut at its cap there is skipped, neither red nor unknown, so a hang on main's own run does not turn main red. GitHub requires no status check on main; the merge tool does the stopping. Still open for your pick between a and b."
+    },
+    {
+      "answer": {
+        "at": "2026-12-10T22:16:39.860Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "would stable go red then though? also, the command is only printed as advice, is it ever followed? why only as advice?"
+      },
+      "replied": "2026-12-10T22:19:23Z",
+      "reply": "Would stable go red: stable moves only on green (rule git-red-main-reverts). Under option a a hang is never red, so a hang alone would not hold stable back; under b a second hang turns the check red and holds it. I have not read the stable mover, so I do not know whether it counts a job cut at its cap as green. The command: it is advice to a session, not run by itself. A red main's first act is that rerun, by your ruling own-1015-a-rerun-first (13:30 CST Dec 6), then the session waits for the run and reads it again. So it is followed when a session reads the line. I found no record that says why it is not automatic. Your pick between a, b and c is still open."
     }
   ],
   "home": "step time-limits-end-hangs-only",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-10T22:16:39.860Z",
+    "at": "2026-12-10T22:57:39.473Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "would stable go red then though? also, the command is only printed as advice, is it ever followed? why only as advice?"
+    "note": "this needs more thought into it, and also ask windows if it already worked on this or no"
   },
   "n": 1049,
   "options": [
@@ -48,8 +58,8 @@
   "rankWhy": "A rule record is written after your answer.",
   "recommended": "a",
   "ref": "Records R3, ruling 557a, hang-stop.md line 22; Windows mail bbbb06458c03",
-  "replied": "2026-12-10T22:19:23Z",
-  "reply": "Would stable go red: stable moves only on green (rule git-red-main-reverts). Under option a a hang is never red, so a hang alone would not hold stable back; under b a second hang turns the check red and holds it. I have not read the stable mover, so I do not know whether it counts a job cut at its cap as green. The command: it is advice to a session, not run by itself. A red main's first act is that rerun, by your ruling own-1015-a-rerun-first (13:30 CST Dec 6), then the session waits for the run and reads it again. So it is followed when a session reads the line. I found no record that says why it is not automatic. Your pick between a, b and c is still open.",
+  "replied": "2026-12-10T23:03:16Z",
+  "reply": "Asked the Windows consultant whether it or any lane already built hang handling beyond the rerun command (resuming a timed-out run, the saved verdicts of the mutation checks, your Nov 23 plan), and what exists. Your pick between a, b and c waits for that and for your thinking. Nothing is blocked.",
   "repo": "swlshiv/claude-settings",
   "short": "Hang: hung or red?",
   "shown": [

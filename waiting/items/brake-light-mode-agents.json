@@ -1,10 +1,21 @@
 {
   "added": "2026-12-10T00:06:36-06:00",
+  "closed": "2026-12-10T23:03:14Z",
   "context": "Goal: light mode keeps the Mac quiet.\nProblem (goal): new background agents still start when the Mac is busy, so light mode alone would not stop them piling up.\nBased on (read): hooks/guard_load_brake.py:372 on main says an agent call that leaves the background setting out passes the busy line.\nDeparts from: main lets new agents start when the Mac is busy \u2014 option a makes light mode refuse new agents and workflows then.\nWaiting on: the mode build; the lint-load lane acts next.",
   "earlier": [
     {
       "replied": "2026-12-10T16:05:24-06:00",
       "reply": "Why it is allowed today: you chose it on 2026-10-22. The reason was that a memory spike must not stall a session that cannot choose a foreground form. In this desktop app an agent call that leaves the background setting out still runs in the background, and the app does not offer that setting. So the busy line no longer slows agent calls here; only the full line does. Source: the machine load brake decision, and the comment in hooks/guard_load_brake.py on main. This item asks whether light mode should change that. Option a would refuse new agents and workflows in light mode once the Mac is busy; option b leaves it as today."
+    },
+    {
+      "answer": {
+        "at": "2026-12-10T22:08:37.499Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "I think rather than letting them start or refuse maybe they just get \"queued\" ?and that be true for both light mode or turbo/normal mode?"
+      },
+      "replied": "2026-12-10T22:11:04Z",
+      "reply": "Your idea is now option c: a new agent or workflow waits its turn instead of starting or being refused, in light, normal and turbo alike. One thing is unproven: whether the guard can hold a start call until the load falls without stalling the session. The lane has to show that before it builds c. Pick a, b or c."
     }
   ],
   "group": "load-brake-modes",
@@ -13,10 +24,10 @@
   "home": "step brake-light-turbo-modes",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-10T22:08:37.499Z",
-    "choice": "none",
+    "at": "2026-12-10T22:57:39.473Z",
+    "choice": "c",
     "commentOnly": true,
-    "note": "I think rather than letting them start or refuse maybe they just get \"queued\" ?and that be true for both light mode or turbo/normal mode?"
+    "note": ""
   },
   "n": 1090,
   "options": [
@@ -50,8 +61,6 @@
   "rankWhy": "Without it light mode would not stop agents piling up.",
   "recommended": "a",
   "ref": "step brake-light-turbo-modes (light and turbo load limits)",
-  "replied": "2026-12-10T22:11:04Z",
-  "reply": "Your idea is now option c: a new agent or workflow waits its turn instead of starting or being refused, in light, normal and turbo alike. One thing is unproven: whether the guard can hold a start call until the load falls without stalling the session. The lane has to show that before it builds c. Pick a, b or c.",
   "repo": "swlshiv/claude-settings",
   "short": "New agents in light",
   "shown": [
@@ -71,7 +80,7 @@
       "label": "Queue them in every mode"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "stops": [
     "lane lint-load"
   ],
