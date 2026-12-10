@@ -368,7 +368,7 @@ function tallyList(h) {
   else {
     const nw = (x, p) => `<span class="nw">${x}${p}</span>`;
     const mine = c.y === 0
-      ? `<span class="tl-well">All is well.</span> `
+      ? `<span class="tl-well">Nothing waits on you.</span> `
       : `${nw(tb("yours", `<b>${c.y}</b> ${shape("y")} wait on you`), ",")} ${nw(tb("blocking", `<b>${c.yb}</b> of them block work`), ".")} `;
     const unk = c.u ? ` ${nw(tb("unknown", `<b>${c.u}</b> ${shape("u")} have no known turn`), ".")}` : "";
     tally = `<div class="tl-dock"><p class="tl-tally">${mine}${nw(tb("helpers", `<b>${c.h}</b> ${shape("h")} wait on a helper`), ",")} ${nw(tb("answered", `<b>${c.a}</b> ${shape("a")} answered`), ".")} ${nw(tb("bundles", `<b>${c.bundles}</b> <span class="bglyph" aria-hidden="true"></span> bundles`), ".")}${unk}</p></div>`;
@@ -424,7 +424,7 @@ function court(h) {
   const farCount = items.filter(q => q.turn === "h" || q.turn === "a").length;
   const nearScore = c.y
     ? `<b>${c.y}</b><span>your turn</span>`
-    : `<span class="well">All is well.</span>`;
+    : `<span class="well">Nothing waits on you.</span>`;
   return `<div class="app ct">
     <header class="ct-head"><h1>Questions</h1></header>
     <div class="ct-court">

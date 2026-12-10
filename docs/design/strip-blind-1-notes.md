@@ -42,9 +42,10 @@ desktop width, `f` filter (Tally list), `q` the question shown as pressed, `hide
 3. **Tally list: tiers are columns on desktop, sections on a phone.** Inside a tier, his rows come
    first, then a helper's turn, then answered.
    Gain: all 30 fit in one desktop screen.
-   Loss: on a phone the list runs about four screens of 44 px rows. The sentence gives the counts at
-   once, but the set itself does not fit.
-   Pick: keep; Court is the answer to phone length.
+   Loss: on a phone the list runs about 1830 px, a little over two screens of 844 px. The sentence
+   gives the counts at once, but the set itself does not fit. Court is no shorter (about 1960 px);
+   its phone gain is that the score stays on screen and the page opens on his side.
+   Pick: keep.
 
 4. **Court: the side shows whose turn it is.** His side holds every question with a part on his
    turn. The helpers' side holds a helper's turn and answered. The net holds the score: "13 your
@@ -92,11 +93,13 @@ desktop width, `f` filter (Tally list), `q` the question shown as pressed, `hide
    Loss: none in the design; the meaning is open.
    Pick: show the data's own count. See Input Needed.
 
-10. **Nothing on him reads "All is well."** In the `clear` state the tally sentence and the Court
-    score say "All is well." in place of his count. The helpers' counts still show, since the brief
-    asks to see everything that waits.
-    Gain: meets ux-all-is-well (a status summary names only what is not normal).
-    Loss: the helpers' counts stay beside it.
+10. **Nothing on him reads "Nothing waits on you."** In the `clear` state the tally sentence and
+    the Court score say it in place of his count. The helpers' counts still show, since the brief
+    asks to see everything that waits. The house phrase "All is well." is kept out: ux-all-is-well
+    (a status summary names only what is not normal) lets it stand only alone, and questions still
+    wait on helpers.
+    Gain: a true sentence; his part reads as done at a glance.
+    Loss: a second phrase beside the house one.
     Pick: keep.
 
 11. **A turn not known is its own state.** In Tally list it has its own shape and count. In Court it
