@@ -2,7 +2,7 @@
 
 ## The ruling
 
-Status: accepted for host, as of 16:46 CST Dec 10, 2026. A Cloudflare Worker hosts the page (`own-1079-a-cloudflare-worker`, the host ruling, 16:16 CST Dec 10). The build and any deploy each need their own grant. No Face ID or passkey check on the page, so a tap sends (`own-1079-no-face-id`, 11:17 CST Dec 10). Slice 0 and the page address have landed. Nothing else is built, and no deploy is granted.
+Status: accepted for host, as of 16:46 CST Dec 10, 2026. A Cloudflare Worker hosts the page (the host ruling, 16:16 CST Dec 10, 2026, in the ruled store). The build and any deploy each need their own grant. No Face ID or passkey check on the page, so a tap sends (`own-1079-no-face-id`, 11:17 CST Dec 10). Slice 0 and the page address have landed. Nothing else is built, and no deploy is granted.
 
 Owner, 2026-12-06 12:52 CST, typed in the Coordinator's chat: "is it time to graduate off of claude artifacts then for the page itself and move somewehre more durable (it would kill the need for all this account swapping bullshit too frankly, i lean strongly towards having it, especially now that i've learned about stuff like agentaiton that can wake a claude session -- go send a full two rounds of plan and refute on how to move off claude artifact pages)". At 13:23 CST he moved the work to the lane `off-artifacts`. At 14:17 CST he said the design holds for any host. The host stayed open until the 16:16 CST Dec 10 ruling.
 
@@ -90,7 +90,7 @@ Measured 2026-12-07 21:32 CST by this lane, on main's code after PR 4484: a `mai
 
 ### Open questions for the owner
 
-- Q1, the host: answered 16:16 CST Dec 10 (`own-1079-a-cloudflare-worker`). A Cloudflare Worker hosts the page.
+- Q1, the host: answered 16:16 CST Dec 10 (the host ruling, in the ruled store). A Cloudflare Worker hosts the page.
 - Q2, how the Worker reads claude-settings. Options: (a) `raw.githubusercontent.com`, with no App, up to about 5 minutes of CDN lag; (b) a second read-only App. Recommend (a). The write App stays off claude-settings either way.
 - Q3, the Relayed Grant reword. Reword the entry in `settings.json` (line 109) to name "an answer `page_grant.py` reads". The grant refuses a change to its own entry, so only his typed word can make it. It is needed before the artifact Send is frozen. Recommend yes.
 - Q4, retirements at cutover: `export_check`, the stale-publish guard and the comments. Recommend yes, at slice 3.
