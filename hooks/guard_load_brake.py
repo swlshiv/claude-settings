@@ -62,7 +62,7 @@ LOAD_LINT_DISK_REASON = ("the disk is full (%s). No lint starts until space is f
                          + " (preview first, then add --confirm), then retry. " + LOAD_LINT_CITE)
 
 
-# THE CPU READ (owner B1 a, 18:02 CST Dec 3 2026, scoped to darwin at 18:03 CST; the numbers 5 and 10, owner 22:05 CST Dec 6 2026;
+# THE CPU READ (owner B1 a, 18:02 CST Dec 3 2026, scoped to darwin at 18:03 CST; the numbers 4 and 8, owner 23:48 CST Dec 9 2026;
 # decision machine-load-brake). The one home of the CPU limits and of what each caller does when the CPU is over them. Busy is the row
 # `load-per-cpu-<platform>` of hooks/limits.json and Full is the row `load-per-cpu-full-<platform>`; a platform with no row judges no
 # CPU. The reading is the 5-minute load average per CPU (the 1-minute value is a burst, not a load). Over is at or above the limit. A
