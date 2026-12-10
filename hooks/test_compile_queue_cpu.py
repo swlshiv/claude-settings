@@ -430,7 +430,9 @@ SYNTH_AT = datetime.datetime.fromisoformat(SYNTH)
 # scheduled or agent text grants nothing). The owner's typed words carry OWNER_SOURCE, the value the plain asks read as the owner.
 NON_OWNER_SOURCES = ("agent", "loop_wakeup", "schedule_wakeup", "poll_event", "sdk")
 OWNER_SOURCE = "user"
-Run = collections.namedtuple("Run", "returned said sleeps reads end")  # one wait: returned at all, the lines said, the sleeps, the reads
+Run = collections.namedtuple("Run", "returned said sleeps reads end windows")  # one wait: returned at all, the lines said, the sleeps, the reads, the end, the windows asked for
+WIN32 = "win32"  # the platform whose CPU reading is the Busy share from GetSystemTimes (hooks/guard_load_brake.py read_busy_fraction)
+WIN_BUSY_LIMIT = 0.8  # a fixture Busy row for win32: a stand-in, not the owner's value (hooks/limits.json has no win32 row)
 
 
 class Parked(BaseException):
@@ -466,17 +468,25 @@ class CpuWaitHarness(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
 
-    def wait_run(self, load_at, platform="darwin", caller="lint", after=None, cap=None, pid=None, ppid=None):
+    def wait_run(self, load_at, platform="darwin", caller="lint", after=None, cap=None, pid=None, ppid=None, win_row=WIN_BUSY_LIMIT):
         """Runs wait_for_cpu as `caller` with no lift argument, so the wait's own lift is what a case tests. `load_at(s)` is the
-        5-minute load per CPU at fake second s. `after(n)` runs inside the fake sleep after its n-th poll, so a case can type a
-        grant while the wait waits. `cap` parks the wait: the fake sleep raises Parked after that many polls. `pid` and `ppid`
-        stand in for this process's ids, so a case can play a spender, its child and an unrelated process. -> Run."""
+        5-minute load per CPU at fake second s, or, on platform "win32", the Busy share of the CPU at fake second s. `after(n)` runs
+        inside the fake sleep after its n-th poll, so a case can type a grant while the wait waits. `cap` parks the wait: the fake
+        sleep raises Parked after that many polls. `pid` and `ppid` stand in for this process's ids, so a case can play a spender,
+        its child and an unrelated process. A win32 run calls wait_for_cpu as the callers do, with no reader and no platform: the
+        default reader is read_busy_fraction, stood in here, and each window it is asked for is recorded; the platform is win32;
+        the limits give win32 the Busy row `win_row` (None: no win32 row). -> Run."""
         import guard_load_brake
-        clock, said, sleeps, reads = [0.0], [], [], []
+        import limits
+        clock, said, sleeps, reads, windows = [0.0], [], [], [], []
 
         def read():
             reads.append(clock[0])
             return load_at(clock[0])
+
+        def window_read(window_s=None, *args, **kwargs):
+            windows.append(window_s)
+            return read()
 
         def sleep(seconds):
             sleeps.append(seconds)
@@ -486,18 +496,31 @@ class CpuWaitHarness(unittest.TestCase):
             if cap is not None and len(sleeps) >= cap:
                 raise Parked(len(sleeps))
 
+        real_row = limits.platform_limit
+
+        def win_rows(base, platform_name, path=None):
+            if platform_name == WIN32 and base == guard_load_brake.CPU_LIMIT_BASE:
+                return win_row
+            return real_row(base, platform_name, path)
+
         patches = [mock.patch.object(time, "monotonic", lambda: clock[0]), mock.patch.object(time, "time", lambda: clock[0])]
         if pid is not None:
             patches += [mock.patch.object(os, "getpid", lambda: pid), mock.patch.object(os, "getppid", lambda: ppid)]
+        if platform == WIN32:
+            patches += [mock.patch.object(sys, "platform", WIN32), mock.patch.object(limits, "platform_limit", win_rows),
+                        mock.patch.object(guard_load_brake, "read_busy_fraction", window_read, create=True)]
         returned = True
         with contextlib.ExitStack() as stack:
             for patch in patches:
                 stack.enter_context(patch)
             try:
-                guard_load_brake.wait_for_cpu(caller, say=said.append, sleep=sleep, read=read, platform=platform)
+                if platform == WIN32:
+                    guard_load_brake.wait_for_cpu(caller, say=said.append, sleep=sleep)
+                else:
+                    guard_load_brake.wait_for_cpu(caller, say=said.append, sleep=sleep, read=read, platform=platform)
             except Parked:
                 returned = False
-        return Run(returned, said, sleeps, reads, clock[0])
+        return Run(returned, said, sleeps, reads, clock[0], windows)
 
     def wait(self, load_at, platform="darwin", caller="lint"):
         """Runs wait_for_cpu as `caller`, with the 5-minute load per CPU that `load_at(s)` reads at fake second s. -> (the lines
@@ -539,6 +562,78 @@ class SharedCpuWaitTest(CpuWaitHarness):
     def test_control_the_same_load_on_darwin_waits(self):
         said, slept, _ = self.wait(lambda s: 9.0 if s < 60 else 3.9, platform="darwin")
         self.assertTrue(slept, "the control did not wait on darwin at 9.0 per CPU, so the linux case above proves nothing")
+
+    def config_files(self):
+        """Every file under this case's config folder, as a path relative to it."""
+        return {os.path.relpath(os.path.join(folder, name), self.config) for folder, _, names in os.walk(self.config) for name in names}
+
+    def wait_cost(self, load_at, **kwargs):
+        """One win32 wait, with a watch on the child processes it starts and the files it makes. -> (the Run, the commands started,
+        the relative paths of the files made)."""
+        before = self.config_files()
+        started = []
+        real_popen = subprocess.Popen
+
+        def counting_popen(*args, **more):
+            started.append(args[0] if args else more.get("args"))
+            return real_popen(*args, **more)
+
+        with mock.patch.object(subprocess, "Popen", counting_popen):
+            run = self.wait_run(load_at, platform=WIN32, **kwargs)
+        return run, started, self.config_files() - before
+
+    def test_win32_a_busy_share_over_the_limit_holds_the_wait_with_its_waiting_line(self):
+        """On Windows the wait reads the Busy share of the CPU and holds while it is at or over the win32 Busy row (decision
+        machine-load-brake). The wait says the existing waiting line."""
+        run = self.wait_run(lambda s: 0.9, platform=WIN32, cap=3)
+        self.assertTrue(run.sleeps, "the wait did not hold at a Windows busy share of 0.9, over the fixture Busy row %s: it returned "
+                        "at once, so the wait does not read the Windows CPU" % WIN_BUSY_LIMIT)
+        self.assertEqual(len(run.said), 1, "the wait said %d lines at its start, want the one waiting line: %s" % (len(run.said), run.said))
+        self.assertTrue(run.said[0].startswith("waiting:"), "the wait's first line is not the existing waiting line: %s" % run.said[0])
+
+    def test_win32_a_busy_share_at_the_limit_holds_the_wait(self):
+        """The Busy row holds at or over, as on darwin: a share equal to the row is over."""
+        run = self.wait_run(lambda s: WIN_BUSY_LIMIT, platform=WIN32, cap=3)
+        self.assertTrue(run.sleeps, "the wait did not hold at a Windows busy share equal to the fixture Busy row %s: at or over must hold"
+                        % WIN_BUSY_LIMIT)
+
+    def test_win32_the_wait_returns_once_the_busy_share_falls_under_the_limit(self):
+        said, slept, end = self.wait(lambda s: 0.9 if s < 60 else 0.5, platform=WIN32)
+        self.assertTrue(slept, "the wait did not hold at a Windows busy share of 0.9 before the fall at 60 s, so no release is shown")
+        self.assertGreaterEqual(end, 60, "the wait returned at fake second %s, before the busy share fell at 60 s" % end)
+        self.assertLessEqual(end, 120, "the wait returned at fake second %s, two polls or more after the fall at 60 s" % end)
+
+    def test_win32_control_a_busy_share_under_the_limit_returns_at_once(self):
+        said, slept, _ = self.wait(lambda s: 0.5, platform=WIN32)
+        self.assertEqual(slept, [], "the wait slept at a Windows busy share of 0.5, under the fixture Busy row %s" % WIN_BUSY_LIMIT)
+        self.assertEqual(said, [], "the wait said a line at a Windows busy share of 0.5: %s" % said)
+
+    def test_win32_the_default_reader_is_asked_for_a_five_second_window(self):
+        """The wait reads the Busy share over a window of 5.0 s (CPU_WINDOW_S): each read is two samples that far apart."""
+        run = self.wait_run(lambda s: 0.5, platform=WIN32)
+        self.assertTrue(run.windows, "the wait read no Windows busy share: the default reader was never asked for a window")
+        self.assertEqual(run.windows[0], 5.0, "the wait asked for a window of %r s, want 5.0 s" % (run.windows[0],))
+
+    def test_win32_control_no_busy_row_reads_no_share_and_never_waits(self):
+        """With no win32 row the brake judges no CPU, so the wait reads nothing: a read would cost a window of sleep on every Windows
+        lint and ready check."""
+        run = self.wait_run(lambda s: 9.0, platform=WIN32, win_row=None)
+        self.assertEqual(run.windows, [], "the wait read a Windows busy share with no win32 row: %s" % (run.windows,))
+        self.assertEqual(run.sleeps, [], "the wait slept with no win32 row: %s" % (run.sleeps,))
+        self.assertEqual(run.said, [], "the wait said a line with no win32 row: %s" % (run.said,))
+
+    def test_win32_control_a_wait_under_the_limit_starts_no_child_and_makes_no_file(self):
+        """The wait takes nothing (owner ruled no per-machine pass lock, #4130): under the Busy row it starts no process and makes no file."""
+        _, started, made = self.wait_cost(lambda s: 0.5)
+        self.assertEqual(started, [], "the wait under the Busy row started %d child process(es): %r" % (len(started), started[:3]))
+        self.assertEqual(made, set(), "the wait under the Busy row made %d file(s): %s" % (len(made), sorted(made)[:3]))
+
+    def test_win32_a_wait_over_the_limit_starts_no_child_and_writes_only_the_guard_log_row(self):
+        """Over the Busy row the wait starts no process and makes one file: the guard.log row each waiting line lands in."""
+        run, started, made = self.wait_cost(lambda s: 0.9, cap=3)
+        self.assertTrue(run.said, "the wait said no line at a Windows busy share of 0.9, so no row is shown: the wait did not hold")
+        self.assertEqual(started, [], "the wait over the Busy row started %d child process(es): %r" % (len(started), started[:3]))
+        self.assertEqual(made, {"guard.log"}, "the wait over the Busy row made %s, want only the guard.log row" % (sorted(made)[:3],))
 
 
 class OverrideLiftTest(CpuWaitHarness):
@@ -603,14 +698,25 @@ class OverrideLiftTest(CpuWaitHarness):
             return []
         return [fields for fields in (line.split("\t") for line in lines) if len(fields) >= 6 and fields[2] == "wait"]
 
-    def test_the_owners_load_brake_grant_lifts_a_wait_while_the_cpu_stays_over(self):
+    def assert_lift_by_the_grant(self, platform, load):
+        """The owner's scoped once grant lifts a wait while the CPU stays over: the wait holds through three polls, the grant is typed
+        at poll 3, and the wait returns within one poll of it. `load` is the reading the wait sees on `platform`."""
         granted = []
-        run = self.wait_run(lambda s: 4.1, cap=40, after=self.typing_at(3, "override load-brake", granted))
+        run = self.wait_run(lambda s: load, platform=platform, cap=40, after=self.typing_at(3, "override load-brake", granted))
+        self.assertGreaterEqual(len(run.sleeps), 3, "scope: the wait did not hold through 3 polls on %s at %s, so the lift below proves "
+                                "nothing: %d polls" % (platform, load, len(run.sleeps)))
         self.assert_scoped_once(granted, "override load-brake")
         self.assertTrue(run.returned, "the wait did not return after the owner's scoped once grant: it parked through %d polls, "
                         "the CPU still over" % len(run.sleeps))
         self.assertLessEqual(len(run.sleeps), 4, "the wait returned after %d polls, want within one poll of the grant at poll 3"
                              % len(run.sleeps))
+
+    def test_the_owners_load_brake_grant_lifts_a_wait_while_the_cpu_stays_over(self):
+        self.assert_lift_by_the_grant("darwin", 4.1)
+
+    def test_win32_the_owners_grant_lifts_a_wait_while_the_busy_share_stays_over(self):
+        """The same lift on Windows: the Busy share over the fixture row, lifted by the same scoped grant (decision owner-override)."""
+        self.assert_lift_by_the_grant(WIN32, 0.9)
 
     def test_with_no_grant_the_wait_parks_reads_the_override_once_per_poll_and_writes_one_row_per_said_line(self):
         import override
