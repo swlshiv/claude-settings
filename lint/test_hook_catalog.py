@@ -694,10 +694,13 @@ class ForcedLocalRefspec(unittest.TestCase):
         "+main:main",
         "+main:refs/heads/main",
         "+refs/heads/main:main",
+        "+refs/heads/*:refs/heads/*",
+        "+refs/heads/${b}:refs/heads/${b}",
     )
     REMOTE = (
         "+refs/heads/main:refs/remotes/origin/main",
         "+main:refs/remotes/origin/main",
+        "+refs/heads/main:remotes/origin/main",
         "refs/remotes/origin/main:refs/heads/main",
     )
 
