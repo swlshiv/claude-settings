@@ -1,0 +1,1 @@
+- brief-discard-reason-no-marker: the brief-destructive-git refusal does not name the `Must deny:` and `Add a case:` markers, so a test-author brief that quotes a case gets no hint (hooks/guard_brief.py `BRIEF_DESTRUCTIVE_REASON`). Decision: brief-destructive-git. Seen: 2026-12-08 x1

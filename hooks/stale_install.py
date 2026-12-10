@@ -77,11 +77,11 @@ SEEN_KEEP = 20
 SHORT = 7
 # Seconds for one local git read.
 GIT_TIMEOUT = 10
-# Seconds for one installer run. CLAUDE_SETTINGS_REINSTALL_TIMEOUT replaces it. The hook's own limit in settings.json
-# is 120. A turn also makes up to 8 local git reads of up to GIT_TIMEOUT each, and a stop takes TERM_GRACE. A git read
-# takes milliseconds unless git hangs. The default leaves room for a typical turn. Hung reads on all 8 would pass the
-# hook's limit, and the harness would end the advisory hook.
-INSTALL_TIMEOUT = 60
+# The bound of one installer run is the limits row INSTALL_ROW, read in install_timeout; CLAUDE_SETTINGS_REINSTALL_TIMEOUT
+# replaces it. Budget: that bound, plus up to 9 local git reads of GIT_TIMEOUT each (a read takes milliseconds unless git
+# hangs), plus TERM_GRACE, must stay under the hook's own timeout in settings.json, the command-hook-timeout row. The harness
+# ends the advisory hook past it.
+INSTALL_ROW = "stale-install-run-seconds"
 # Seconds the installer gets to run its EXIT trap after SIGTERM, before SIGKILL.
 TERM_GRACE = 5
 # The hook input a reinstall passes. install.sh reads the session source from it, and no SessionStart entry
@@ -135,11 +135,13 @@ def load_record():
 
 
 def install_timeout():
+    import limits  # the one reader of the fixed limits (hooks/limits.json); read here so the hook starts without it
+    default = limits.limit(INSTALL_ROW)
     try:
         value = float(os.environ.get("CLAUDE_SETTINGS_REINSTALL_TIMEOUT", ""))
     except ValueError:
-        return INSTALL_TIMEOUT
-    return value if value > 0 else INSTALL_TIMEOUT
+        return default
+    return value if value > 0 else default
 
 
 def git_run(source, *args):

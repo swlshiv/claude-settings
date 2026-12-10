@@ -13,7 +13,7 @@ The notes are defined under "The covered span".
 
 ## Why
 
-Owner, 00:50 CST Nov 25 2026, on the pace line "minutes with no lane running: unknown" (owner task fb-0050-2, the pace-gap task in `docs/todo.md`), word for word: "how is stuff like this unknown? seems like a gap?"
+Owner, 00:50 CST Nov 25 2026, on the pace line "minutes with no lane running: unknown" (owner task fb-0050-2, the pace-gap task, then in the todo list, now archived on branch `archive/todo-md`), word for word: "how is stuff like this unknown? seems like a gap?"
 
 Git, GitHub and guard.log hold no agent start or end, so numbers two and three had no source there. The session transcript holds each Agent or Task spawn and each task notice, with its time.
 

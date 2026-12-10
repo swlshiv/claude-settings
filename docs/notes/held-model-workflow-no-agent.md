@@ -1,0 +1,1 @@
+- held-model-workflow-no-agent: PR #4453, `lint/report_guard.py` `_turn_spawned` counts any Workflow call as a spawn, so a script with no agent() call asks the model line (decision `agent-model-cap`). Seen: 2026-12-06 x1

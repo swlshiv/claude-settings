@@ -1,0 +1,1 @@
+- stub-vs-standin-word: `_claude_stub_first_on_path` (hooks/test_decision_watch.py line 978) says "stub" for what lint/_test_standin.py calls a "stand-in" (`write_standin`). GLOSSARY.md has a row for neither word, so the two names for one thing stay. Pick one and add its row. Found by PR #4505's round 1 review (claude-haiku-5-5, 2026-12-07). Seen: 2026-12-07 x1

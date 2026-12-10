@@ -1,0 +1,1 @@
+- held-model-audit-no-transcript: PR #4453, `hooks/start_session_audit.py` passes no transcript to `override._take_opus`, so its audit does not see a hold that a report or a typed prompt ended (decision `owner-override`). Seen: 2026-12-06 x1

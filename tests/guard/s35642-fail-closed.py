@@ -10,11 +10,17 @@ def _guard_siblings(folder):
                   if e.startswith("guard_") and e.endswith(".py"))
 
 
-# The modules the write-family move adds (decision guard-split-by-family). This section is their one home: the
-# fail-closed, order, load and stamp checks below read this list. Each one is a guard_*.py that guard.py imports.
-FAMILY_MOVE_MODULES = ("guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
-                       "guard_handoff", "guard_paths", "guard_scratchpad_owner", "guard_pages",
-                       "guard_impeccable", "guard_simulator", "guard_workflow_args", "guard_ci_wait")
+# The modules the family moves add to guard.py's load list. This section is their one home: the fail-closed, order,
+# load and stamp checks below read these tuples. Each one is a guard_*.py that guard.py imports.
+# EARLY: the write-family move (decision guard-split-by-family). Its block sits directly before guard_mask_script.
+EARLY_MOVE_MODULES = ("guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
+                      "guard_handoff", "guard_paths", "guard_scratchpad_owner", "guard_pages",
+                      "guard_impeccable", "guard_simulator", "guard_workflow_args", "guard_ci_wait")
+# LATE: the later family moves, which load after guard_mask_script and guard_wsl (guard_mask_script is the earlier
+# split's module, and guard_wsl is a new rule, not a move: neither is listed).
+LATE_MOVE_MODULES = ("guard_rule9", "guard_load_brake", "guard_agent_spawn", "guard_brief", "guard_throwaway",
+                     "guard_review_policy", "guard_lane_start")
+FAMILY_MOVE_MODULES = EARLY_MOVE_MODULES + LATE_MOVE_MODULES
 FAILCLOSED_MODULES = tuple(sorted(set(_guard_siblings(os.path.dirname(GUARD))) | set(FAMILY_MOVE_MODULES)))
 FAILCLOSED_REMEDY = ("install.sh", "install.ps1")
 FAILCLOSED_CALL = "ls"                # harmless: a refusal can only come from the missing module
@@ -188,16 +194,21 @@ else:
     LOG_CHECKS_EXTRA.append((NO_CTYPES_LABEL, no_ctypes_case()))
 
 
-def _guard_family_constant(path):
-    """The module list the guard loads, ("guard_core",) + _FAMILY_MODULES, read from `path` with the
-    language's own parser. Matching text would read a comment or a string as a module name."""
+def _family_constant_node(path):
+    """(source text, value node) of the _FAMILY_MODULES assignment in `path`, read with the language's own parser.
+    Matching text would read a comment or a string as a module name."""
     with open(path, encoding="utf-8") as handle:
-        tree = ast.parse(handle.read(), filename=path)
-    for node in tree.body:
+        text = handle.read()
+    for node in ast.parse(text, filename=path).body:
         if isinstance(node, ast.Assign) and any(
                 isinstance(t, ast.Name) and t.id == "_FAMILY_MODULES" for t in node.targets):
-            return ("guard_core",) + tuple(ast.literal_eval(node.value))
+            return text, node.value
     raise ValueError("no _FAMILY_MODULES assignment in %s" % path)
+
+
+def _guard_family_constant(path):
+    """The module list the guard loads, ("guard_core",) + _FAMILY_MODULES, read from `path`."""
+    return ("guard_core",) + tuple(ast.literal_eval(_family_constant_node(path)[1]))
 
 
 def _list_names_every_sibling():
@@ -223,13 +234,13 @@ def _constant_drop_goes_red():
     global GUARD
     folder = _guard_copy("constant-drop", None)
     path = os.path.join(folder, "guard.py")
-    with open(path, encoding="utf-8") as handle:
-        text = handle.read()
-    needle = '"guard_rule9", "guard_load_brake")'
-    if text.count(needle) != 1:
-        return False, "the guard's constant no longer reads %s once, so the drop cannot be made" % needle
+    text, value = _family_constant_node(path)
+    constant = ast.get_source_segment(text, value)
+    drop = '"guard_rule9", '
+    if constant.count(drop) != 1 or text.count(constant) != 1:
+        return False, "the guard's constant does not hold %s once, so the drop cannot be made" % drop
     with open(path, "w", encoding="utf-8") as handle:
-        handle.write(text.replace(needle, '"guard_load_brake")'))
+        handle.write(text.replace(constant, constant.replace(drop, "")))
     saved, GUARD = GUARD, path
     try:
         ok, note = _list_names_every_sibling()
@@ -338,18 +349,23 @@ LOG_CHECKS_EXTRA.append(("install-stamp: a stamped copy allows the plain call, n
 
 
 def _moved_modules_load_in_list_order():
-    """The moved modules sit in guard._FAMILY_MODULES, in FAMILY_MOVE_MODULES' order, just before guard_mask_script.
-    The tuple still ends guard_mask_script, guard_wsl, guard_rule9, guard_load_brake: the tail the list pin above reads."""
+    """The moved modules load in guard._FAMILY_MODULES, in FAMILY_MOVE_MODULES' order. The early block sits just before
+    guard_mask_script, and the tuple still ends guard_mask_script, guard_wsl, then the late moves: the tail the list pin above reads."""
     order = _guard_family_constant(GUARD)[1:]
     absent = [name for name in FAMILY_MOVE_MODULES if name not in order]
     if absent:
         return False, "not in guard._FAMILY_MODULES: %s" % ", ".join(absent)
     stop = order.index("guard_mask_script")
-    if order[stop - len(FAMILY_MOVE_MODULES):stop] != FAMILY_MOVE_MODULES:
+    if order[stop - len(EARLY_MOVE_MODULES):stop] != EARLY_MOVE_MODULES:
         return False, "not directly before guard_mask_script, in list order"
-    if order[-4:] != ("guard_mask_script", "guard_wsl", "guard_rule9", "guard_load_brake"):
-        return False, "the tuple no longer ends guard_mask_script, guard_wsl, guard_rule9, guard_load_brake"
-    return True, "the %d moved modules sit just before guard_mask_script, in list order" % len(FAMILY_MOVE_MODULES)
+    spots = [order.index(name) for name in FAMILY_MOVE_MODULES]
+    if spots != sorted(spots):
+        return False, "not in FAMILY_MOVE_MODULES order in guard._FAMILY_MODULES"
+    tail = ("guard_mask_script", "guard_wsl") + LATE_MOVE_MODULES
+    if order[-len(tail):] != tail:
+        return False, "the tuple no longer ends %s" % ", ".join(tail)
+    return True, ("the %d moved modules load in list order; the %d early ones sit just before guard_mask_script"
+                  % (len(FAMILY_MOVE_MODULES), len(EARLY_MOVE_MODULES)))
 
 
 def _loader_imports_moved_modules():
@@ -369,7 +385,93 @@ def _loader_imports_moved_modules():
     return True, "the loader's retry loop imports each of the %d moved modules" % len(FAMILY_MOVE_MODULES)
 
 
-LOG_CHECKS_EXTRA.append(("write family move: the moved modules sit in _FAMILY_MODULES in list order, before guard_mask_script",
+LOG_CHECKS_EXTRA.append(("moved modules: the early block sits just before guard_mask_script, and each moved module loads in list order",
                          _moved_modules_load_in_list_order))
-LOG_CHECKS_EXTRA.append(("write family move: the retry loop imports each moved module by name",
+LOG_CHECKS_EXTRA.append(("moved modules: the retry loop imports each moved module by name",
                          _loader_imports_moved_modules))
+
+
+# The page setter. guard.py's loader calls `guard_pages.use_guard_home(_HERE)` inside its try, so a setter that raises is one
+# more load failure, and it gets the refusal a missing module gets (decision guard-hooks-fail-closed). The raise is a
+# redefinition appended to the copy's guard_pages.py: every name still imports, and only the call fails.
+PAGES_SETTER_MARKER = "page setter raises for the case"
+
+
+def pages_setter_raises_case():
+    """With the copy's use_guard_home raising, a plain Bash call is refused as guard-crash, with the refusal a copy missing
+    guard_pages.py gets. guard.log names the setter's raise, so the refusal is shown to come from the setter."""
+    def check():
+        control = _run_copy(_guard_copy("setter-intact", None), FAILCLOSED_CONTROL, "setter-intact")
+        if _decision(control)[0] != "deny":
+            return False, "the intact copy did not deny the control call: %r" % (_decision(control),)
+        folder = _guard_copy("setter-raises", None)
+        with open(os.path.join(folder, "guard_pages.py"), "a", encoding="utf-8") as handle:
+            handle.write('\n\ndef use_guard_home(path):\n    raise RuntimeError("%s")\n' % PAGES_SETTER_MARKER)
+        run = _run_copy(folder, FAILCLOSED_CALL, "setter-raises")
+        decision, reason = _decision(run)
+        if decision != "deny" or GUARD_CRASH not in reason:   # one cause per message
+            return False, "with use_guard_home raising, the call is %r, want deny as guard-crash: %r" % (
+                decision, reason[:90])
+        if run.returncode != control.returncode:
+            return False, "with use_guard_home raising, exit %d, the control denies exit %d" % (
+                run.returncode, control.returncode)
+        missing = _run_copy(_guard_copy("setter-missing", "guard_pages.py"), FAILCLOSED_CALL, "setter-missing")
+        if (_decision(missing)[1], missing.returncode) != (reason, run.returncode):
+            return False, "the refusal differs from a copy with guard_pages.py missing: %r, exit %d" % (
+                reason[:90], missing.returncode)
+        try:
+            with open(os.path.join(ROOT, "failclosed-cfg", "setter-raises", "guard.log"), encoding="utf-8") as handle:
+                log = handle.read()
+        except OSError:
+            log = ""
+        if "guard_pages: RuntimeError: %s" % PAGES_SETTER_MARKER not in log:
+            return False, "guard.log does not name the setter's raise, so the refusal has some other cause"
+        return True, ("with use_guard_home raising, a plain call is refused as guard-crash, as a missing module is; "
+                      "guard.log names the setter")
+    return check
+
+
+LOG_CHECKS_EXTRA.append(("install-hooks-whole fail-closed: a load whose page setter raises refuses a Bash call as guard-crash, "
+                         "as a missing page module does", pages_setter_raises_case()))
+
+
+# The folder the page rules read. guard.py sets it through use_guard_home, so during a cloud generation switch the rules
+# read guard.py's own folder, not the folder the stamped copy came from.
+PAGES_HOME_FILE = "pages-home-probe.py"  # a made-up name: no copy of the skill holds it, so only the setter's folder can answer
+
+
+def pages_home_case():
+    """After a load, guard_pages._HERE is guard.py's folder in the flat layout. After use_guard_home(other), the waiting-page
+    lookup finds the skills folder beside other, other/../skills/waiting-page. The copy's own lookup finds nothing."""
+    def check():
+        folder = _guard_copy("pages-home", None)
+        home = os.path.join(ROOT, "pages-home")
+        other = os.path.join(home, "hooks")
+        os.makedirs(other, exist_ok=True)  # a real folder: Linux walks `hooks` before the `..`, Windows folds the `..` away
+        skill = os.path.join(home, "skills", "waiting-page")
+        write(os.path.join(skill, PAGES_HOME_FILE), "")
+        probe = ("import json, sys\n"
+                 "sys.path.insert(0, %r)\n"
+                 "import guard, guard_pages\n"
+                 "flat = [guard_pages._HERE, guard._HERE]\n"
+                 "guard_pages.use_guard_home(%r)\n"
+                 "print(json.dumps({'flat': flat, 'moved': guard_pages._waiting_page_folder(%r)}))\n") % (
+            folder, other, PAGES_HOME_FILE)
+        run = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, cwd=folder,
+                             env=_copy_env("pages-home"), timeout=120)
+        lines = run.stdout.strip().splitlines()
+        if run.returncode != 0 or not lines:
+            return False, "the probe did not load and print: exit %d, stderr %r" % (run.returncode, run.stderr[-90:])
+        got = json.loads(lines[-1])
+        page_here, guard_here = (os.path.normcase(os.path.realpath(path)) for path in got["flat"])
+        if page_here != guard_here:
+            return False, "guard_pages._HERE %r is not guard._HERE %r in the flat layout" % (got["flat"][0], got["flat"][1])
+        if got["moved"] is None:
+            return False, "after use_guard_home(other) the waiting-page lookup finds nothing beside other"
+        if os.path.normcase(os.path.normpath(got["moved"])) != os.path.normcase(os.path.normpath(skill)):
+            return False, "after use_guard_home(other) the lookup resolved to %r, want %r" % (got["moved"], skill)
+        return True, "a loaded guard_pages reads guard.py's folder, and use_guard_home(other) moves the page lookup beside other"
+    return check
+
+
+LOG_CHECKS_EXTRA.append(("page-folder: after a load the page rules read the folder their setter was given", pages_home_case()))

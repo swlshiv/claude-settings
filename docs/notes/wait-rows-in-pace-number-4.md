@@ -1,0 +1,1 @@
+- wait-rows-in-pace-number-4: The `wait` rows that `wait_for_cpu` writes (rule `load-brake`) appear in pace number four (`lint/guard_log_report.py --rule load-brake`), so that count mixes brake refusals with CPU waits. Unmeasured; not split yet. Seen from the lift review. Seen: 2026-12-07 x1

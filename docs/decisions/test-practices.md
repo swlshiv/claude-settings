@@ -76,7 +76,7 @@ P12. Remold before add. Before a test-author writes a case, it searches the suit
 - Owner, 2026-12-03 19:38 CST, via Degen, in part: "it should be more like how decisions are done where if it's relevant it just expands/rewrites a current decision (i think it does osmething like that) and only when like past work isn't there then it makes a new thing".
 The rest is our reading, not the owner's words. A ruling needs a red case only when it changes behaviour a test can reach. The red case remolds an existing case where one covers the behaviour. A process ruling names its home instead (decision `rulings-declare-kind`).
 Applies to: every test-author case that adds or remolds a test.
-`lint/check_red_run.py` holds part of P12: a commit's `Case:` trailer names the case it remolds, which must exist in the commit's parent tree, or says `new: none covers <behaviour>`, which needs a real red run (decision `red-run-trailer-on-test-commits`, item 10).
+`lint/check_red_run.py` holds part of P12: a commit's `Case:` trailer names the case it remolds, which must exist in the commit's parent tree, or says `new: none covers <behaviour>`, which needs a real red run (decision `red-run-trailer-on-test-commits`, item 10). Guard `case-new-searched` holds the other part, the one search before a new case (decision `case-new-searched`).
 
 P2 (red on a named old commit) is held by lint/check_red_run.py (decision red-run-trailer-on-test-commits).
 

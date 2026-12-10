@@ -3510,7 +3510,8 @@ class TouchedTests(LaneFixture):
         rc, text = self.flagged("--lane-lint", "lane-i", "--touched-tests")
         self.assertEqual(rc, 0, "a batch of three touched tests was refused (rc %r): %s" % (rc, text))
         tree = self.lint_tree()
-        real = {"lint/test_one.py": sys.executable, "lint/two.test.sh": shutil.which("bash"), "lint/three.test.mjs": shutil.which("node")}
+        # On Windows, Git Bash reports its own $BASH as /usr/bin/bash (the WSL launcher's is /bin/bash), so that is the form to expect there
+        real = {"lint/test_one.py": sys.executable, "lint/two.test.sh": "/usr/bin/bash" if os.name == "nt" else shutil.which("bash"), "lint/three.test.mjs": shutil.which("node")}
         for path in files:
             with self.subTest(test=path):
                 runs = self.ran(path)

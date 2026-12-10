@@ -228,12 +228,20 @@ def pd_noted(rows):
     return [r for r in rows if len(r) == 6 and r[2] == "noted" and r[3] == "page-item-design"]
 
 
+def pd_page_rules():
+    """The module the page-item-design rules live in. _load_guard_module pops and re-imports guard_pages, so this is
+    read after a load, never cached at section top."""
+    return sys.modules["guard_pages"]
+
+
 def pd_judged(payload, name, seam=None, patches=None):
     """(seam calls, printed output, guard.log rows) for one call, judged in this process with its own config folder.
-    The seam is the real _run_check_designs unless `seam` replaces it. `patches` sets module constants, created when absent."""
+    The seam is the real _run_check_designs unless `seam` replaces it. `patches` replaces constants of the page rules,
+    which must exist there: a name missing from guard_pages fails the patch, it is not created on guard."""
     from unittest import mock
     module = _load_guard_module()
-    real = module._run_check_designs
+    pages = pd_page_rules()
+    real = pages._run_check_designs
     calls = []
 
     def spy(*args, **kwargs):
@@ -245,9 +253,9 @@ def pd_judged(payload, name, seam=None, patches=None):
     os.environ["CLAUDE_CONFIG_DIR"] = folder
     try:
         with contextlib.ExitStack() as stack:
-            stack.enter_context(mock.patch.object(module, "_run_check_designs", spy))
+            stack.enter_context(mock.patch.object(pages, "_run_check_designs", spy))
             for key, value in (patches or {}).items():
-                stack.enter_context(mock.patch.object(module, key, value, create=True))
+                stack.enter_context(mock.patch.object(pages, key, value))
             out = stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
             try:
                 module.judge(payload)
@@ -263,9 +271,9 @@ def pd_judged(payload, name, seam=None, patches=None):
 
 def pd_seam_case():
     """The guard calls _run_check_designs once for a write with designs, and never for a write without them."""
-    module = _load_guard_module()
-    if not hasattr(module, "_run_check_designs"):
-        return False, "the guard has no _run_check_designs seam"
+    _load_guard_module()
+    if not hasattr(pd_page_rules(), "_run_check_designs"):
+        return False, "guard_pages has no _run_check_designs seam"
     repo = pd_repo("seam", PD_PAGE)
     with_calls, with_out, _ = pd_judged(pd_body(repo, pd_item()), "seam-with")
     without_calls, without_out, _ = pd_judged(pd_body(repo, pd_plain()), "seam-without")

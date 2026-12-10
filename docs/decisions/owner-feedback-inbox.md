@@ -113,7 +113,7 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   in-flight notes, so they are never the home of a ruling or a task (owner, 2026-10-26, "re-point it").
   The homes come from `lint/layout.json` and the repo's extras file: layout keys `decisions`, `rules`,
   `claude-md`, `agents-md` for a ruling, and `todo` (a repo's extras key), `debts`, `notes` for a
-  task. The frozen old notes file (`debt-notes`) is no task home: it takes deletes only. A task may instead name `step:<slug>`, when a branch holds roadmap/data/steps/<slug>.json; a ruling
+  task. The frozen old notes file (`debt-notes`) is no task home: it takes deletes only. In claude-settings the `todo` file is an empty stub (Dec 6 2026: its open items are roadmap steps; the done ones landed on main; the key stays for repos that keep a todo file), so a task here names a debt or `step:<slug>`, when a branch holds roadmap/data/steps/<slug>.json; a ruling
   never does. `question` (answered in the reply): `answered`. `note` (context with no decision): `noted`, or
   `not-a-grant` when the message holds a grant word that is no grant. `standing` (a session-only process):
   the handoff's process-only section, re-read after compaction. Promote it to a ruling to keep it.

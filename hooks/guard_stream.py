@@ -1735,6 +1735,12 @@ FG_CPU_CI_JOB_EXEMPT = ("--lint", "--plan")
 def _fg_word_hit(tokens, at: int, cpu: bool = False) -> str:
     """The matched text when the command at `tokens[at]` can run long, else ''. `cpu`: see FG_CPU_RECOVERY_WORDS."""
     word, args = program_name(tokens[at]), tokens[at + 1:]
+    if cpu and word not in CHECK_COMMANDS:
+        # An interpreter that runs the ci-job script (`python3 bin/ci-job x`, `bash bin/ci-job x`) is a ci-job run. _script_run
+        # reads the python spellings; a shell or other fg interpreter runs its first non-flag operand.
+        script = _script_run(tokens, at) or (_script_operand(tokens, at) if word in FG_INTERPRETERS else "")
+        if script.replace("\\", "/").endswith(CHECK_SCRIPT_TAIL):
+            word = CHECK_COMMANDS[0]
     positional = _fg_positional(args)
     if _fg_info_read(word, args) or _fg_lookup(tokens, at):
         return ""
@@ -1856,7 +1862,12 @@ def cpu_heavy_hit(segments) -> str:
     """The matched text when a shell call runs a heavy command, one the CPU brake holds while the CPU is Busy, else ''.
     The foreground long list (fg_long_hit) read in `cpu` mode: the same programs, installers and test files, with no timeout
     clause, and with recovery commands (merge, git, `ci-job --lint` and `--plan`, and the verdict wrapper's sweep) never heavy."""
-    return next((hit for hit in (fg_long_segment(segment, cpu=True) for segment in segments) if hit), "")
+    return next(iter(cpu_heavy_hits(segments)), "")
+
+
+def cpu_heavy_hits(segments) -> list:
+    """The matched text of each segment that runs a heavy command (cpu_heavy_hit's read), in order; [] when none."""
+    return [hit for hit in (fg_long_segment(segment, cpu=True) for segment in segments) if hit]
 
 
 def fg_long_hit(segments, timeout_ms=None) -> str:

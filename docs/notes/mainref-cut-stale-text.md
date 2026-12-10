@@ -1,0 +1,1 @@
+- mainref-cut-stale-text: Two spots are stale. session_start.sh:221 says the main-ref list is capped at 400 characters, but the cut at :244 counts bytes; fix: say "400 bytes" at :221. outsider-fixed-numbers.md:35 says main-ref lines are not cut; fix: say the main-ref list part is cut at the row session-start-body-cut-chars. Seen: 2026-12-09 x1

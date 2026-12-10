@@ -208,7 +208,7 @@ _hooks_dirs_answer = None  # hooks_dirs() sets it on its first call
 def hooks_dirs():
     """The hooks folders to import helpers from, first to last. The installer stamps hooks/guard.py with
     `INSTALL_ID = "<id>"` and lands guard.py, the guard_*.py files, shared_names, git_reads, question_form, own_session
-    and precompact_handoff in hooks/guard.d/<id>/ (install.sh land_guard_set). A stamp with that folder present puts it
+    and swlshiv_precompaction in hooks/guard.d/<id>/ (install.sh land_guard_set). A stamp with that folder present puts it
     before the flat one. A module the folder lacks falls through to the flat one. No stamp (the repo copy), an
     unreadable file or no folder gives the flat folder alone.
 

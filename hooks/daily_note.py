@@ -36,7 +36,7 @@ fires on ordinary days (debt note daily-note-no-volume-check).
 A line carries its UTC offset (an old line has none). Its day is the date of the reader-local `when`.
 
 Before the done-today stamp check, at every start, it also prints the one line of
-precompact_handoff.cc_version_check(): the installed Claude Code changed a compaction fact the
+swlshiv_precompaction.cc_version_check(): the installed Claude Code changed a compaction fact the
 handoff hooks rely on (docs/decisions/precompact-handoff.md, item 12). That check reads the binary
 only when its path, size or mtime is new, so a normal start costs a cache read and one stat. It prints nothing
 when the facts match, and it starts no process.
@@ -201,8 +201,8 @@ def main():
         stamp_path = os.path.join(config, "daily-note.stamp")
         today = central_today()
         try:
-            import precompact_handoff
-            line = precompact_handoff.cc_version_check()
+            import swlshiv_precompaction
+            line = swlshiv_precompaction.cc_version_check()
             if line:
                 print(line[:240])
         except Exception as err:  # fail open: the guard.log checks below still run

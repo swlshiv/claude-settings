@@ -62,6 +62,8 @@ REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  the one home of the run folder and its sweep (lint/_test_temp.py)
+sys.path.append(os.path.join(HERE, "..", "hooks"))  # append: the Git Bash lookup's module (hooks/git_bash.py), after lint's own modules
+from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup; a bare "bash" can be the WSL launcher on Windows
 
 CHECK = os.path.join(REPO, "lint", "check_list_lines.py")
 CHECK_REL = "lint/check_list_lines.py"
@@ -613,12 +615,16 @@ class ListLinesCase(unittest.TestCase):
         self.assertTrue(all(line.strip().endswith("|\\") for line in lines[start + 1:last]),
                         "an alternative line before the last does not end in |\\: %r" % lines[start:last + 2])
         self.assertTrue(lines[last + 1].strip().startswith("echo hit"), "the action is not on its own line: %r" % lines[last:last + 2])
-        for shell in ("sh", "bash"):
-            syntax = subprocess.run([shell, "-n", path], capture_output=True, text=True, timeout=TIMEOUT)
+        bash = find_git_bash() if os.name == "nt" else "bash"  # Windows: Git Bash, never the WSL launcher
+        if bash is None:
+            self.skipTest("no Git Bash found on this Windows PC (find_git_bash() is None); a bare bash would be the WSL launcher")
+        sh = os.path.join(os.path.dirname(bash), "sh.exe") if os.name == "nt" else "sh"  # Git for Windows keeps sh.exe beside bash.exe
+        for shell, exe in (("sh", sh), ("bash", bash)):
+            syntax = subprocess.run([exe, "-n", path], capture_output=True, text=True, timeout=TIMEOUT)
             self.assertEqual(syntax.returncode, 0, "%s -n rejects the fixed arm: %s" % (shell, syntax.stderr))
-            hit = subprocess.run([shell, path, "item07"], capture_output=True, text=True, timeout=TIMEOUT).stdout.strip()
+            hit = subprocess.run([exe, path, "item07"], capture_output=True, text=True, timeout=TIMEOUT).stdout.strip()
             self.assertEqual(hit, "hit", "%s no longer matches item07 to the arm: %r" % (shell, hit))
-            miss = subprocess.run([shell, path, "zz"], capture_output=True, text=True, timeout=TIMEOUT).stdout.strip()
+            miss = subprocess.run([exe, path, "zz"], capture_output=True, text=True, timeout=TIMEOUT).stdout.strip()
             self.assertEqual(miss, "miss", "%s matches a value outside the arm: %r" % (shell, miss))
 
     def test_fix_does_not_sort_ordered_list_or_dict_keys(self):

@@ -2,13 +2,16 @@
 """Selects the test files a draft lane PR touches, for .github/workflows/lane-touched-tests.yml.
 
 Input (env): BASE_SHA, the PR's base commit. The checkout is at HEAD.
+Optional (env): GREEN_HEAD, the head of the PR's newest earlier green draft run (green-head.sh), and PR_HEAD, the PR's own head. When the
+change GREEN_HEAD..PR_HEAD only modifies or deletes .md files that select no test (green_head_skip), the run selects none: any=false,
+an empty matrix. Any doubt keeps the whole-diff pick below.
 Output: lines written to $GITHUB_OUTPUT (stdout when unset):
   files, any                    every test the Windows or macOS job runs (their union; the Linux leg's tests are in matrix and commands_linux only), and whether it is non-empty
   files_windows, any_windows    the tests the Windows job runs
   files_macos, any_macos        the tests the macOS job runs, less the shared hooks suites (MACOS_SHARED, read for MACOS_WORDS), which are skipped with a reason
   matrix                        {"include": [{"os", "files"}]}, one entry per Windows or macOS leg that has tests, and one per non-empty Linux shard
                                 (LINUX_SHARDS); files is a JSON list as text. A Linux entry also has "name" (`ubuntu-latest, shard 1 of 3`, which the
-                                run job shows as its name) and "commands" ({path: cmd} over its own files, as JSON text). A draft that touches
+                                run job shows as its name) and "commands" ({path: cmd} over its own files, as JSON text). A draft that changes or deletes
                                 GUARD_TRIGGERS adds GUARD_SHARD_COUNT more Linux entries for the whole guard suite, each also with "env"
                                 ({"GUARD_SHARD": "k/n"} as JSON text) that the Linux run step exports
   commands_windows, commands_macos, commands_linux   {path: cmd} over that OS's files. cmd is the interpreter its checks.yml run line starts
@@ -89,12 +92,29 @@ RUNNER_SCRIPTS = {
     ".github/scripts/mod-tests.sh": {"mods": MODS_TESTS, "skill": SKILL_TESTS, "": MODS_TESTS + SKILL_TESTS},
 }
 
-# A draft that touches one of GUARD_TRIGGERS (ruling 106a of decision draft-until-reviewed) also runs the whole guard suite on
+# A draft that changes or deletes one of GUARD_TRIGGERS (ruling 106a of decision draft-until-reviewed) also runs the whole guard suite on
 # the Linux leg, as GUARD_SHARD_COUNT entries, one per GUARD_SHARD value, the way checks.yml's checks-guard jobs shard it. Windows and macOS
 # keep the HEAVY skip. Any other hooks/ change keeps today's behaviour.
 GUARD_SUITE = "hooks/test_guard.py"
-GUARD_TRIGGERS = ("hooks/guard_core.py", "hooks/guard.py", "hooks/override.py")
+GUARD_TRIGGERS = (
+    "hooks/guard_core.py",
+    "hooks/guard.py",
+    "hooks/override.py",
+    "hooks/guard_agent_spawn.py",
+    "hooks/guard_brief.py",
+    "hooks/guard_throwaway.py",
+    "hooks/guard_review_policy.py",
+    "hooks/guard_lane_start.py",
+    "hooks/guard_pages.py",
+    "hooks/question_form.py",
+)
 GUARD_SHARD_COUNT = 4
+
+# A delta since the newest earlier green draft head that holds one of these paths never skips (see green_head_skip): the selector,
+# its workflow, the reader of the green head, the mutation guard and checks.yml decide what a green head proved.
+GREEN_HEAD_REFUSED = (".github/scripts/touched-tests.py", ".github/workflows/lane-touched-tests.yml", ".github/scripts/green-head.sh",
+                      "hooks/mutate_guard.py", CI_PATH)
+FULL_SHA = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
 
 # The suites checks.yml runs in shard jobs or under a step cap of its own (glob -> reason).
 HEAVY = {
@@ -875,6 +895,46 @@ def write_outputs(windows, macos, cmds, linux=(), extra=()):
         sys.stdout.write(lines)
 
 
+def quiet_git(*args):
+    """True when the git command exits 0. Its output is dropped: a failed read is no error here, the caller keeps the whole-diff pick."""
+    return subprocess.run(["git", *args], capture_output=True).returncode == 0
+
+
+def green_head_skip(tracked, cache):
+    """True when the change since the newest earlier green draft head (env GREEN_HEAD) maps to no test, so this run selects none.
+    The green head's own run proved everything up to it. Every doubt is False and keeps the whole-diff pick (decision
+    ci-unknown-is-red): a GREEN_HEAD that is not a full hex sha, names no commit or is no ancestor of the end, a failed read, an
+    empty delta, a file that is not plainly modified or deleted, a path that is not .md, a path of GREEN_HEAD_REFUSED or
+    GUARD_TRIGGERS, or a path that maps to any test. The delta runs to PR_HEAD, the pull request's own head, when that is a full hex commit and an ancestor of HEAD
+    (HEAD is the merge commit, which holds the base's changes too), else to HEAD, as ci-scope.sh does. A deleted path counts by its old name."""
+    green = os.environ.get("GREEN_HEAD", "").strip()
+    if not FULL_SHA.match(green):
+        return False
+    end = "HEAD"
+    pr_head = os.environ.get("PR_HEAD", "").strip()
+    if FULL_SHA.match(pr_head) and quiet_git("cat-file", "-e", f"{pr_head}^{{commit}}") and quiet_git("merge-base", "--is-ancestor", pr_head, "HEAD"):
+        end = pr_head
+    if not quiet_git("cat-file", "-e", f"{green}^{{commit}}") or not quiet_git("merge-base", "--is-ancestor", green, end):
+        return False
+    r = subprocess.run(["git", "diff", "--name-status", "--no-renames", "-z", f"{green}..{end}"], capture_output=True)
+    if r.returncode:
+        return False
+    fields = r.stdout.decode(errors="replace").split("\0")
+    if fields[-1:] == [""]:
+        fields.pop()
+    if not fields or len(fields) % 2:
+        return False
+    delta = [(fields[i], fields[i + 1]) for i in range(0, len(fields), 2)]
+    # Only .md paths: the pick below does not see every test that runs a script, such as an extensionless one.
+    if any(code not in ("M", "D") or not path.endswith(".md") or path in GREEN_HEAD_REFUSED or path in GUARD_TRIGGERS for code, path in delta):
+        return False
+    paths = sorted(path for _, path in delta)
+    if any(candidates(path, tracked, cache=cache) or reason(path, HEAVY) for path in paths):
+        return False
+    print(f"touched-tests: green head {green}: the change since it ({', '.join(paths)}) has no test that maps to it, so this run selects none")
+    return True
+
+
 def main():
     base = os.environ.get("BASE_SHA", "").strip()
     if not base:
@@ -883,11 +943,20 @@ def main():
     status = {fields[i + 1]: fields[i] for i in range(0, len(fields) - 1, 2) if fields[i + 1]}
     tracked = set(git("ls-tree", "-r", "--name-only", "-z", "HEAD").split("\0")) - {""}
     touched = sorted(p for p in status if p in tracked)
+    deleted = sorted(p for p in status if status[p] == "D")  # gone at HEAD, so it selects by its old name only
     selected = set()
     cache = {}  # one profile of each tracked file, for every path and for the added-file read
+    if green_head_skip(tracked, cache):
+        write_outputs([], [], {"windows": {}, "macos": {}, "linux": {}})
+        return
     for path in touched:
         found = sorted(candidates(path, tracked, cache=cache))
         print(f"touched {path} -> {', '.join(found) if found else 'no test file maps to it'}")
+        selected |= set(found)
+    for path in deleted:
+        # candidates returns a test or HEAVY name as itself, and the tracked filter drops it: a deleted file is never selected.
+        found = sorted(c for c in candidates(path, tracked, cache=cache) if c in tracked)
+        print(f"deleted {path} -> {', '.join(found) if found else 'no test file maps to it'}")
         selected |= set(found)
     added = [path for path in touched if status[path] == "A"]
     if added:
@@ -947,7 +1016,7 @@ def main():
         if listed:
             print(f"run {test} on {' and '.join(listed)}")
     guard = []
-    changed = [path for path in GUARD_TRIGGERS if path in touched]
+    changed = [path for path in GUARD_TRIGGERS if path in touched or path in deleted]
     if changed:
         cmd, env = command_for(GUARD_SUITE, texts["linux"], env_ok=True)
         if cmd is None or env:

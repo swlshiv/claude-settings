@@ -6,7 +6,7 @@ import {
   AGENTS_TIMEOUT_MS, GC_MS, GIT_IDLE_MS, GIT_TIMEOUT_MS, GRACE_MS, HEARTBEAT_MS, MAX_KEYS, MAX_PATH, MAX_POLLS, READ_BUDGET_MS,
   bandText, baseName, clean, cleanPath, detailLines, gitArgs, headerText, isSessionId, isUserOrigin, makeTracker,
   agentRows, configDir, mergeRows, num, parseStatus, readDetail, readEntry, rowText, safeStopMessage, safeStopPlan,
-  BRAKE_PY, BRAKE_RULE, BRAKE_CAUTION, BRAKE_WIND_DOWN, SAFE_STOP_SENT, brakeLevel, brakeRefusal,
+  BRAKE_PY, BRAKE_RULE, BRAKE_LOWEST, BRAKE_WIND_DOWN, SAFE_STOP_SENT, brakeLevel, brakeRefusal,
   GUARD_PY, QUESTION_RULE, answered, liveAgentCount, questionRefusal, startedCount, startsSession, stoppedTaskId, goneTaskId, taskNotice,
 } from './lib.mjs'
 
@@ -30,7 +30,7 @@ let started = 0 // sessions this one started; kept in its start record (started:
 let startedFor = '' // the id whose start record holds the count now; '' makes the next write store it
 let startedLoad = true // the bound id's start record is not read yet: true at each session start and after a resume
 let startedOwner = '' // the id the count belongs to; '' while none is bound
-let usage = null // the higher of the five_hour and seven_day windows at the last session.measure, or null with no reading
+let usage = null // the all-models seven_day window at the last session.measure, or null with no reading
 let windFor = '' // the id whose wind-down marker (store key brake:<id>) is known to be set
 let windClear = '' // the id whose wind-down marker is known to be absent
 let winding = false // a wind-down is being sent
@@ -135,12 +135,12 @@ export function register(on) {
     }
   }).catch(($, e, next) => next(e))
 
-  // The usage brake (rule usage-brake), 90% and 97%. Refused here, in tool.call, because only this event carries the agent's
-  // id: the main loop and each agent are stopped alike. Below 90% it reads nothing and starts nothing. A refusal asks
+  // The usage brake (rule usage-brake), the rows of BRAKE_LEVELS. Refused here, in tool.call, because only this event carries the agent's
+  // id: the main loop and each agent are stopped alike. Under the lowest row it reads nothing and starts nothing. A refusal asks
   // hooks/override.py in one python start, which also writes the guard.log line. It sits inside the hook above, so a
   // refused call still reaches that hook's cleanup. A failure here lets the call through.
   on('tool.call', async ($, e, next) => {
-    if (typeof usage !== 'number' || usage < BRAKE_CAUTION) return next(e)
+    if (typeof usage !== 'number' || usage < BRAKE_LOWEST) return next(e)
     const id = await ident($)
     const refusal = brakeRefusal(usage, e.tool, e.input, id, e.agentId)
     if (!refusal) return next(e)
@@ -149,7 +149,7 @@ export function register(on) {
     return { deny: refusal.reason + (verdict.offer ? ' ' + verdict.offer : '') }
   }).catch(($, e, next) => next(e))
 
-  // The rate-limit windows. 93%: one wind-down prompt per crossing. The level is set first and synchronously, so the next
+  // The rate-limit windows. At the wind-down row: one prompt per crossing. The level is set first and synchronously, so the next
   // call already sees it.
   on('session.measure', async ($, e, next) => {
     try { usage = brakeLevel(e.rateLimits) } catch { usage = null }
@@ -231,8 +231,9 @@ export function register(on) {
   })
 }
 
-// At 93% and over, one /safe-stop prompt per crossing, the same text /safe-stop sends. The marker brake:<id> in the store
-// keeps the crossing across a reload; a reading under 93% removes it, so the next crossing sends again.
+// At the wind-down row (92%) and over, one /safe-stop prompt per crossing, the same text /safe-stop sends. The marker
+// brake:<id> in the store keeps the crossing across a reload. It clears at the first reading under 92%, so the next
+// crossing sends again; a jump from 80% to 96% is one crossing and sends one prompt.
 async function windDown($) {
   if (winding) return
   winding = true

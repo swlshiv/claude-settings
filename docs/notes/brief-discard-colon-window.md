@@ -1,0 +1,1 @@
+- brief-discard-colon-window: the 4-word prohibition window crosses a colon, so "If there are no conflicts: run `<discard>`" passes (hooks/guard_brief.py `_brief_prohibits`). Decision: brief-destructive-git. Seen: 2026-12-08 x1

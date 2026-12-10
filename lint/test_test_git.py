@@ -19,6 +19,8 @@ import json, os, re, shutil, subprocess, sys, tempfile, time, unittest, uuid
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import _test_temp  # noqa: E402  test-temp-standard: the run folder's one home (lint/_test_temp.py)
+sys.path.append(os.path.join(HERE, "..", "hooks"))  # append: the Git Bash lookup's module (hooks/git_bash.py), after lint's own modules
+from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup; a bare "bash" can be the WSL launcher on Windows
 
 TWIN_SH = os.path.join(HERE, "_test_git.sh")
 TWIN_MJS = os.path.join(HERE, "_test_git.mjs")
@@ -231,7 +233,10 @@ class SigningOptOut(unittest.TestCase):
         env, log = signing_env(self.case)
         repo = self.new_repo(env)
         script = 'set -e; source "$1"; git commit -q --allow-empty -m shell; git tag -a v1 -m shell'
-        r = subprocess.run(["bash", "-c", script, "bash", TWIN_SH], cwd=repo, env=env,
+        bash = find_git_bash() if os.name == "nt" else "bash"  # Windows: Git Bash, never the WSL launcher
+        if bash is None:
+            self.skipTest("no Git Bash found on this Windows PC (find_git_bash() is None); a bare bash would be the WSL launcher")
+        r = subprocess.run([bash, "-c", script, "bash", TWIN_SH], cwd=repo, env=env,
                            capture_output=True, text=True, timeout=120)
         self.assertEqual(r.returncode, 0, "sourcing lint/_test_git.sh failed:\n" + r.stderr)
         self.assertEqual(signer_log(log), "", "the signer was called from the sourced shell twin")

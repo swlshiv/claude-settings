@@ -2153,11 +2153,31 @@ def literal_names(path, names):
     return found
 
 
+def remedy_texts(source):
+    """(line, text) of each string literal inside a CI_REMEDY* assignment of source (module text). The parser reads the
+    literals, so a comment, and a constant whose name is not CI_REMEDY*, never count."""
+    found = []
+    for node in ast.parse(source).body:
+        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id.startswith("CI_REMEDY")
+                                                for t in node.targets):
+            found += [(sub.lineno, sub.value) for sub in ast.walk(node.value)
+                      if isinstance(sub, ast.Constant) and isinstance(sub.value, str)]
+    return found
+
+
+def remedy_copies(source, names):
+    """(line, name) of each check-in tool name that a CI remedy text holds as a word, inside a sentence or alone."""
+    return [(ln, name) for ln, text in remedy_texts(source) for name in sorted(names)
+            if re.search(r"\b%s\b" % re.escape(name), text)]
+
+
 @case
 def ci_keys_hold_no_literal_copy_of_the_checkin_tools():
-    """14. hooks/stall_watch.py holds no literal copy of a check-in tool name. Its CI key list is built from
-    shared_names.CI_CHECKIN_TOOLS, the one home. The same scan of shared_names.py is the control: it finds every name
-    there as a literal, so the scan is not blind."""
+    """14. hooks/stall_watch.py holds no literal copy of a check-in tool name, alone or as a word in a CI remedy text
+    (CI_REMEDY and each CI_REMEDY*, a desktop one included). Its CI key list is built from shared_names.CI_CHECKIN_TOOLS,
+    the one home. The same scan of shared_names.py is the control: it finds every name there as a literal, so the scan
+    is not blind. The remedy control is a source with a sentence, a multi-line string, a comment opener and a lone quote
+    inside strings, and a comment; it finds the two names in its strings only."""
     from shared_names import CI_CHECKIN_TOOLS  # the one home of the check-in tools (hooks/shared_names.py)
     names = set(CI_CHECKIN_TOOLS)
     homes = {text for _, text in literal_names(os.path.join(HERE, "shared_names.py"), names)}
@@ -2166,6 +2186,18 @@ def ci_keys_hold_no_literal_copy_of_the_checkin_tools():
     copies = literal_names(MODULE, names)
     problems += expect(not copies, "literal copies of a check-in tool name in %s at lines %s: %s"
                        % (MODULE, sorted({ln for ln, _ in copies}), sorted({text for _, text in copies})))
+    with open(MODULE, encoding="utf-8") as f:
+        remedy = remedy_copies(f.read(), names)
+    problems += expect(not remedy, "a CI remedy text in %s names a check-in tool as a word, at lines %s: %s"
+                       % (MODULE, sorted({ln for ln, _ in remedy}), sorted({name for _, name in remedy})))
+    control = ('CI_REMEDY_DESKTOP = ("Auto-fix first, don\'t stop # not a comment: "\n'
+               '                     "then send_later")\n'
+               'CI_REMEDY_TEXT = """one line\n'
+               'then create_trigger"""\n'
+               '# a comment naming CronCreate is no literal\n')
+    found = sorted({name for _, name in remedy_copies(control, names)})
+    problems += expect(found == ["create_trigger", "send_later"],
+                       f"scope: the remedy scan of its control found {found}, want send_later and create_trigger only")
     return problems
 
 

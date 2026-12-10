@@ -5,10 +5,10 @@
 # Refuses, and changes no file, when the old handoff is missing or the new path already holds an entry.
 # Written only when a session runs it (or the SessionStart reorient calls the same helper): no timer, no process.
 # Exit 0: copied (one stdout line). Exit 1: refused (one stderr line). Exit 2: usage.
-# The logic is hooks/precompact_handoff.py inherit_handoff and run_inherit, the one home.
+# The logic is hooks/swlshiv_precompaction.py inherit_handoff and run_inherit, the one home.
 import os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks"))
-import precompact_handoff  # noqa: E402
+import swlshiv_precompaction  # noqa: E402
 
 if __name__ == "__main__":
-    sys.exit(precompact_handoff.run_inherit(sys.argv[1:]))
+    sys.exit(swlshiv_precompaction.run_inherit(sys.argv[1:]))

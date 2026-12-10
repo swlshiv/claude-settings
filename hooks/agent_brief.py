@@ -88,6 +88,13 @@ SCOPE = {
     "design-reviewer": "Scope: design-reviewer. Never edit, write, stage, commit, or push. Read and render only.",
     REFUTER_ROLE: "Scope: refuter. Never edit, write, stage, commit, or push. Read only.",
 }
+# The one line for the read-only roles that read code to decide. The reviewer and design-reviewer already read a named ref
+# (agents/reviewer.md), and claude-code-guide reads docs, so none of them gets it. The hook starts no git to print it.
+CODE_READ_ROLES = {"Explore", "Plan", REFUTER_ROLE}
+CODE_READ_LINE = (
+    "- Read code from a ref, not from your cwd, which may be behind: for how code works now, run git fetch origin once, then read "
+    "origin's default branch (origin/main) with git show <ref>:<path> and git grep <pattern> <ref>; for what a session runs, read "
+    "origin/stable; for a change under review, read its head and git diff origin/main...<head>. Name the SHA you read.")
 GENERAL = ("Scope: do only what your brief names. A builder never edits tests; "
            "a test-author never edits product code; a reviewer and Explore never edit; "
            "a record-writer edits Markdown only.")
@@ -143,6 +150,8 @@ def build(agent_type, form=None, notes=(), when=None):
     key = agent_type.lower() if isinstance(agent_type, str) else agent_type  # the match ignores case
     writes = key not in {t.lower() for t in READ_ONLY}
     lines = [t for always, t in COMMON if (always or writes) and t is not None]  # a reset line that did not load is None
+    if key in {r.lower() for r in CODE_READ_ROLES}:
+        lines.append(CODE_READ_LINE)
     head = "\n".join(lines).format(scope=next((v for k, v in SCOPE.items() if k.lower() == key), GENERAL))
     items = ["- " + rule for rule in notes]  # a rule may hold braces: none of it goes through format()
     # a form may hold braces, so it stays out of format()

@@ -205,7 +205,7 @@ def judge_in_process(command, cwd, prepare=None):
 
 
 # Ratio bounds for the timing cases. The speed bound exists because the guard must finish inside its
-# hook timeout (60 s, settings.json; decision guard-hooks-fail-closed). One
+# hook timeout (the command-hook-timeout row, hooks/limits.json; decision guard-hooks-fail-closed). One
 # wall-clock case stays live. An absolute bound flaked on busy
 # runners, so each big case is judged in this process next to a small case of the same shape, one
 # eighth of its size. Linear work takes about the scaled baseline, a ratio of 1. The quadratic

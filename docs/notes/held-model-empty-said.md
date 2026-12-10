@@ -1,0 +1,1 @@
+- held-model-empty-said: PR #4453, with empty `said`, a naming record stamped after `at` ends its own hold in `override._typed_prompt_since`; `grant_model_ask` writes no empty `said` (decision `owner-override`). Seen: 2026-12-06 x1

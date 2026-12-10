@@ -1,0 +1,1 @@
+- brake-refusal-number-untested: PR 4455 (usage brake ladder), review finding F2. No test reads the number in the refusal text's "over the N% line" (`expectRefused` in `mods/session-board/session-board.test.mjs`), so a hard-coded number passes the suite. Seen: 2026-12-06 x1
