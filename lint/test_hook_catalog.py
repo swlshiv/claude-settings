@@ -314,16 +314,20 @@ def fixture_git(root, *args):
 
 
 # Text markers the SessionStart refresh must keep: the remote exit, the fast-forward-only move of
-# main, and the pin helper it runs. It must not contain stash, reset, switch, checkout, --force or a
-# force refspec. Behaviour is pinned by the cases in merge/test_install_from_main.sh; no case runs
-# those words, so this text lint is the only guard on them.
+# main, and the pin helper it runs. It must not contain stash, reset, switch, checkout or --force.
+# It must not force a refspec into a local branch: a forced update of remote-tracking refs loses no
+# local work, a forced update into refs/heads/ can. Behaviour is pinned by the cases in
+# merge/test_install_from_main.sh; no case runs those words, so this text lint is the only guard on them.
 SESSION_REFRESH_MUST = (
     '[ -n "$CLAUDE_CODE_REMOTE" ] && exit 0',
     'refs/remotes/origin/main:refs/heads/main',
     'merge -q --ff-only origin/main',
     'merge/install_from_main.sh',
 )
-SESSION_REFRESH_MUST_NOT = ("stash", "reset", "switch", "checkout", "--force", "+refs/")
+SESSION_REFRESH_MUST_NOT = ("stash", "reset", "switch", "checkout", "--force")
+# A `+` refspec whose destination is a local branch: a source after `+refs/`, then `:refs/heads/`.
+# The source stops at a space, quote, `;` or `:`, so the one refspec is matched on its own.
+FORCED_LOCAL_REFSPEC = re.compile(r"\+refs/[^\s;\"':]*:refs/heads/[^\s;\"']*")
 
 
 # ---- real repo -------------------------------------------------------------------------------
@@ -484,6 +488,7 @@ class RealRepo(unittest.TestCase):
         self.assertEqual(len(refresh), 1, "want one SessionStart startup|resume refresh that reads CLAUDE.md, found %d" % len(refresh))
         missing = [m for m in SESSION_REFRESH_MUST if m not in refresh[0]]
         found = [m for m in SESSION_REFRESH_MUST_NOT if m in refresh[0]]
+        found += FORCED_LOCAL_REFSPEC.findall(refresh[0])
         self.assertFalse(missing, "the SessionStart refresh lost: %s" % ", ".join(missing))
         self.assertFalse(found, "the SessionStart refresh now has: %s" % ", ".join(found))
 
