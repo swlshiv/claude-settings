@@ -426,7 +426,8 @@ test("a card's own Send sends that card alone, folds it to a receipt with Undo a
 // to a point more than 1 s from any 8 s edge. No. 1 is sent first, then No. 2 three seconds later.
 const runTo = async (page, target) => { const now = await page.evaluate(() => Date.now()); if (target > now) await page.clock.runFor(target - now); };
 async function sendTwoAlone(t) {
-  const d1 = mk("two-one", 1), d2 = mk("two-two", 2);
+  // No. 1 is the newer item, so the page lists it above No. 2 before any Send: the card order then matches the send order.
+  const d1 = mk("two-one", 1, { added: NEW_ADDED }), d2 = mk("two-two", 2);
   const page = await open(t, { items: [d1, d2], timers: true }); if (!page) return null;
   const own = (it) => card(page, it).getByRole("button", { name: `Send No. ${it.n} only`, exact: true });
   await choose(page, d1, "b");
@@ -3759,7 +3760,7 @@ const railSent = (page) => page.locator("#rail .ov-prog .big").textContent().the
 test("comment receipt: a comment-only Send reads Comment sent. Waiting on triage., Undo puts the card back in its tier, and the rail's sent count stays", async (t) => {
   const it = mk("cr-comment", 1, { added: at(5) }), other = mk("cr-comment-o", 2, { added: NEW_ADDED });
   const page = await open(t, { items: [it, other], clock: LOAD_AT }); if (!page) return;
-  const tierBefore = await sectionOf(page, it);
+  const sectionBefore = await sectionOf(page, it);
   await need(page.locator(`#n-${it.id}`), `No. ${it.n} has no note box`);
   await page.fill(`#n-${it.id}`, "Can we keep the old rail?");
   await send(page);
@@ -3769,7 +3770,7 @@ test("comment receipt: a comment-only Send reads Comment sent. Waiting on triage
   await need(page.locator("#undoBtn"), `the receipt of a comment-only Send has no Undo`);
   await page.locator("#undoBtn").click();
   await page.waitForFunction((id) => !(id in window.__answers()), it.id);
-  assert.equal(await sectionOf(page, it), tierBefore, `Undo did not put No. ${it.n} back in its tier`);
+  assert.equal(await sectionOf(page, it), sectionBefore, `Undo did not put No. ${it.n} back in its section`);
   assert.equal(await railSent(page), "0of2sent", "Undo moved the rail's sent count");
 });
 
