@@ -2704,12 +2704,15 @@ class UnstartedItemsTests(unittest.TestCase):
     ])
 
     def test_kg_incident_replay_logs_one_line_and_keeps_the_verdict(self):
-        # Catches: the promise in the replayed report ("I begin them this turn's follow-up") writes no line,
-        # because no phrase in KEEP_GOING_PHRASES matches it. Control: the same report with that sentence reworded
+        # Catches: the replayed report does not log one promise line, tagged "promise: " and starting with its first Next
+        # line ("I'm starting the GitHub loading repair"). Control: both promise sentences reworded, so no phrase matches,
         # writes no line and gets the same verdict. A log that cannot be written gets the same verdict as one that can.
         # Run with no spawn, and with one builder spawn: the replay does not carry the session's spawns.
-        reworded = self.INCIDENT_REPLAY.replace("I begin them this turn's follow-up", "They are on the list above")
+        first = "I'm starting the GitHub loading repair"
+        reworded = self.INCIDENT_REPLAY.replace(first, "The GitHub loading repair is under way").replace(
+            "I begin them this turn's follow-up", "They are on the list above")
         self.assertNotEqual(reworded, self.INCIDENT_REPLAY, "the control reword found no sentence to change")
+        self.assertEqual(RG.next_future_lines(reworded), [], "the control reword still holds a future-verb line")
         for spawns in ([], [self.BUILDER]):
             with self.subTest(spawns=len(spawns)):
                 logged_config, control_config = self.new_config(), self.new_config()
@@ -2717,9 +2720,10 @@ class UnstartedItemsTests(unittest.TestCase):
                 os.makedirs(os.path.join(unwritable, "guard.log"))  # a folder where the log file goes: each append fails
                 out_logged, _ = self.run_stop(self.INCIDENT_REPLAY, spawns, logged_config)
                 logged = self.keep_going_rows(logged_config)
-                self.assertEqual(len(logged), 1, "the replay wrote %d %s lines, not one (its verdict: %r): no phrase "
-                                 "matches \"I begin them\"" % (len(logged), self.KEEP_GOING, out_logged))
-                self.assertIn("I begin them", logged[0][4], "the matched field is %r" % logged[0][4])
+                self.assertEqual(len(logged), 1, "the replay wrote %d %s lines, not one (its verdict: %r)"
+                                 % (len(logged), self.KEEP_GOING, out_logged))
+                self.assertTrue(logged[0][4].startswith("promise: " + first),
+                                "the matched field is %r, not a promise tag on the first Next line" % logged[0][4])
                 judged = [row.split("\t")[3] for row in gl_lines(logged_config) or [] if row.count("\t") >= 3]
                 self.assertNotIn(DW.JUDGE_CALL_RULE, judged, "the replay started a model call (a judge-call line)")
                 out_unwritable, _ = self.run_stop(self.INCIDENT_REPLAY, spawns, unwritable)
