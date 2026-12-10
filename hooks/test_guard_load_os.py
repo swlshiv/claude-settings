@@ -14,8 +14,8 @@ that is off by a wide margin brakes a healthy machine or lets a full one run, an
 hooks/test_guard.py cannot see it, because they replace the reader. Here the real reader runs and
 each reading is compared with the OS's own tool, taken a moment later, within a tolerance. The
 tolerances are wide on purpose: the machine moves between two reads, and the brake needs the right
-level, not the exact digit. This file checks memory and disk only, so no CPU reading is checked here
-(decision machine-load-brake).
+level, not the exact digit. This file checks memory and disk against the OS's tools. The Windows busy share is not compared
+with an OS tool here: its cases feed read_busy_fraction fixed samples and check the arithmetic (decision machine-load-brake).
 
 THE READER. read_load() is the function named in the load-brake section of hooks/test_guard.py. It
 returns a dict, and each reading is defined here:
@@ -122,12 +122,71 @@ def check_reading(key):
             "%s read %.1f, the OS tool %.1f, gap %.1f, tolerance %.1f" % (key, reading, reference, gap, tolerance))
 
 
+# THE BUSY SHARE, IN PROCESS (decision machine-load-brake). read_busy_fraction(window_s, sample, sleep, platform) is the Windows CPU
+# reading: the share of CPU time busy over two GetSystemTimes samples window_s apart. Kernel time includes idle time, so the busy
+# share is (kernel + user - idle) / (kernel + user) over the window. These cases feed fixed samples and a counting sleep, so no
+# case waits or reads this host. `sample` yields one (idle, kernel, user) cumulative total per call.
+WINDOWS = ("win32", "darwin", "linux")
+
+
+def busy_reader():
+    """read_busy_fraction from hooks/guard_load_brake.py. Until the function exists, a stand-in returns None, so each case that
+    expects a reading fails on its value and not on an import error."""
+    import guard_load_brake
+    return getattr(guard_load_brake, "read_busy_fraction", lambda *args, **kwargs: None)
+
+
+def fixed_samples(*samples):
+    """A sample function that yields each (idle, kernel, user) in turn. A call past the last one raises, so a loop cannot hang."""
+    queue = list(samples)
+
+    def sample():
+        if not queue:
+            raise RuntimeError("the reader asked for more samples than the case gives")
+        return queue.pop(0)
+    return sample
+
+
+def busy_want_check(samples, want, platform="win32"):
+    """read_busy_fraction over `samples` on `platform` gives `want`, or no reading when `want` is None."""
+    def check():
+        got = busy_reader()(5.0, sample=fixed_samples(*samples), sleep=lambda seconds: None, platform=platform)
+        if want is None:
+            return got is None, "read_busy_fraction returned %r, want no reading (None)" % (got,)
+        return got is not None and abs(got - want) < 1e-9, "read_busy_fraction returned %r, want %r" % (got, want)
+    return check
+
+
+def busy_window_check():
+    """The reader sleeps once for the window between its two samples, and no other time."""
+    sleeps = []
+    busy_reader()(5.0, sample=fixed_samples((0, 0, 0), (50, 100, 100)), sleep=sleeps.append, platform="win32")
+    return sleeps == [5.0], "read_busy_fraction slept %r between its samples, want one sleep of 5.0 s" % (sleeps,)
+
+
+def busy_failed_sample_check():
+    """A sample that raises gives no reading, and the failed read counts as normal (decision machine-load-brake)."""
+    def failing():
+        raise OSError("the fake sampler fails")
+    got = busy_reader()(5.0, sample=failing, sleep=lambda seconds: None, platform="win32")
+    return got is None, "read_busy_fraction returned %r on a failed sample, want no reading (None)" % (got,)
+
+
 CASES = [
     ("memory in use matches the OS tool", lambda: check_reading("memory_pct"), ("win32", "darwin")),
     ("disk free on the home drive matches the OS tool", lambda: check_reading("disk_free_gb"),
      ("win32", "darwin")),
     ("disk size on the home drive matches the OS tool", lambda: check_reading("disk_total_gb"),
      ("win32", "darwin")),
+    ("busy share: 50 idle of 200 CPU time over the window reads 0.75 busy",
+     busy_want_check(((0, 0, 0), (50, 100, 100)), 0.75), WINDOWS),
+    ("busy share: no idle time over the window reads 1.0 busy", busy_want_check(((0, 0, 0), (0, 100, 100)), 1.0), WINDOWS),
+    ("busy share: all idle over the window reads 0.0 busy", busy_want_check(((0, 0, 0), (200, 200, 0)), 0.0), WINDOWS),
+    ("busy share: one sleep of the window between the two samples", busy_window_check, WINDOWS),
+    ("busy share: no CPU time over the window reads no reading", busy_want_check(((0, 0, 0), (0, 0, 0)), None), WINDOWS),
+    ("busy share: a failed sample reads no reading", busy_failed_sample_check, WINDOWS),
+    ("busy share: off Windows reads no reading, even with a sample",
+     busy_want_check(((0, 0, 0), (50, 100, 100)), None, platform="darwin"), WINDOWS),
 ]
 
 
