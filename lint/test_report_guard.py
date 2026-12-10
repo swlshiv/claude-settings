@@ -1763,9 +1763,9 @@ class UnstartedItemsTests(unittest.TestCase):
     def verdict(self, reply, spawns, config=None):
         return self.run_stop(reply, spawns, config)[0]
 
-    def run_stop(self, reply, spawns, config=None):
+    def run_stop(self, reply, spawns, config=None, session_id=None):
         """(the Stop's decision or None, the Stop's stderr). `config` is this Stop's CLAUDE_CONFIG_DIR, so its guard.log
-        is read from the case's own folder."""
+        is read from the case's own folder. `session_id`, when given, is the hook's own session id."""
         records = [human("do the task")]
         for spawn in spawns:
             records += [tool_use_msg("Agent", spawn), tool_result_msg()]
@@ -1773,6 +1773,8 @@ class UnstartedItemsTests(unittest.TestCase):
                     assistant_text(reply)]
         path = write_transcript(records, self.tmp.name)
         hook = {"hook_event_name": "Stop", "transcript_path": path, "stop_hook_active": False}
+        if session_id is not None:
+            hook["session_id"] = session_id
         env = dict(os.environ, CLAUDE_CODE_SUBAGENT_MODEL="sonnet")
         if config is not None:
             env["CLAUDE_CONFIG_DIR"] = config
@@ -2762,6 +2764,61 @@ class UnstartedItemsTests(unittest.TestCase):
                          % self.tree(quiet_config))
         self.assertEqual(starts.call_count, 0, "the quiet log tried to start a process %d times" % starts.call_count)
         self.assertEqual(err.getvalue(), "", "the quiet log wrote to stderr: %r" % err.getvalue())
+
+    def test_kg_log_returns_when_stderr_is_a_broken_pipe(self):
+        # Catches: the unwritable log's stderr line raises when stderr is a closed pipe, so log_keep_going escapes after
+        # the log failed. Control: the same unwritable log with a working stderr returns and names its line once.
+        import guard_core
+        config = self.new_config()
+        os.makedirs(os.path.join(config, "guard.log"))  # a folder where the log file goes: each append fails
+
+        class BrokenPipe(object):
+            def write(self, text):
+                raise BrokenPipeError(32, "Broken pipe")
+
+            def flush(self):
+                pass
+
+        stream = io.StringIO()
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": config}), \
+                mock.patch.object(guard_core, "_log_session", guard_core._log_session), \
+                mock.patch("sys.stderr", stream):
+            RG.log_keep_going(self.next_reply(self.KG_HIT), "sess-kg-1")
+        self.assertEqual(stream.getvalue().count("keep-going log line not written"), 1,
+                         "the control did not name its unwritable line once: %r" % stream.getvalue())
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": config}), \
+                mock.patch.object(guard_core, "_log_session", guard_core._log_session), \
+                mock.patch("sys.stderr", BrokenPipe()):
+            try:
+                RG.log_keep_going(self.next_reply(self.KG_HIT), "sess-kg-1")
+            except Exception as exc:
+                self.fail("log_keep_going raised %s when stderr was a closed pipe: %s" % (type(exc).__name__, exc))
+
+    def test_kg_contracted_future_verbs_log_as_promises(self):
+        # Catches: a contracted promise ("I'll start", "I'll begin", "I'm starting") is in no KEEP_GOING_PHRASES entry,
+        # so it writes no line. Control: KG_HIT, the uncontracted form, writes its tagged line. One line per Stop.
+        lines = ("I'll start the lint lane after the CI run", "I'll begin the record", "I'm starting the lint lane now")
+        for line in (self.KG_HIT,) + lines:
+            with self.subTest(line=line):
+                config = self.new_config()
+                out, _ = self.run_stop(self.next_reply(line), [self.BUILDER], config)
+                self.assertIsNone(out, "%r: the turn was refused: %r" % (line, out))
+                logged = self.keep_going_rows(config)
+                self.assertEqual(len(logged), 1, "%r wrote %d %s lines, not one"
+                                 % (line, len(logged), self.KEEP_GOING))
+                self.assertEqual(logged[0][4], "promise: " + line, "%r: the matched field is %r" % (line, logged[0][4]))
+
+    def test_kg_row_carries_the_stops_session_id(self):
+        # Catches: the row is written with no session, so a reader cannot tell which session's Stop logged it. The
+        # session is guard.log's sixth field (guard_core.log_line's session). Control: the row keeps its promise tag.
+        config = self.new_config()
+        out, _ = self.run_stop(self.next_reply(self.KG_HIT), [self.BUILDER], config, session_id="sess-kg-1")
+        self.assertIsNone(out, "the turn was refused: %r" % (out,))
+        logged = self.keep_going_rows(config)
+        self.assertEqual(len(logged), 1, "wrote %d %s lines, not one" % (len(logged), self.KEEP_GOING))
+        self.assertEqual(logged[0][4], "promise: " + self.KG_HIT, "the matched field is %r" % logged[0][4])
+        self.assertEqual(logged[0][5:6], ["sess-kg-1"],
+                         "the row's session column is %r, not the Stop's session: %r" % (logged[0][5:6], logged[0]))
 
 
 class NoResendTests(unittest.TestCase):
