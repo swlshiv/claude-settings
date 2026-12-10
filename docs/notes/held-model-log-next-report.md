@@ -1,0 +1,1 @@
+- held-model-log-next-report: PR #4453, the grant log text in `hooks/override.py` says "(or the next report)" and leaves out the owner's next typed prompt; a test pins its length (decision `owner-override`). Seen: 2026-12-06 x1

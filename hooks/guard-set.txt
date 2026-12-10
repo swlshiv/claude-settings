@@ -8,6 +8,7 @@
 _nowindow.py
 agent_brief.py
 answered_claims.py
+blind_brief.py
 call_judge.py
 cap_deadline.py
 ci_wait_cap.json
@@ -39,4 +40,5 @@ ruling_home.py
 shared_names.py
 stale_install.py
 stall_watch.py
+swlshiv_precompaction.py
 wait_common.py

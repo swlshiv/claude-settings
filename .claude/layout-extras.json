@@ -1,6 +1,6 @@
 {
   "artifacts": [
-    {"id": "queue", "role": "waiting-page", "export": "waiting", "links": [{"account": "current", "url": "https://claude.ai/artifact/RddcgXbB6SvTrFZHPmsvFx"}]},
+    {"id": "queue", "role": "waiting-page", "export": "waiting", "links": [{"account": "dec7", "url": "https://claude.ai/artifact/LrRQYs6e9mSutn364Yo1aj"}, {"account": "outlook", "url": "https://claude.ai/artifact/9bia4YZRso3r194PnvMmmh"}, {"account": "gmail", "url": "https://claude.ai/artifact/RddcgXbB6SvTrFZHPmsvFx"}]},
     {"id": "waiting-mockups-v13", "role": "reference", "export": "artifacts/waiting-mockups-v13", "links": [{"account": "outlook", "url": "https://claude.ai/artifact/2DodmME3zxVTmi26B3KzBR"}], "collections": []},
     {"id": "c103-brief", "role": "reference", "export": "artifacts/c103-brief", "links": [{"account": "outlook", "url": "https://claude.ai/artifact/NGf6aaaVp2bF1i3kyhF5HD"}], "collections": []},
     {"id": "c127-survey", "role": "reference", "export": "artifacts/c127-survey", "links": [{"account": "outlook", "url": "https://claude.ai/artifact/K4ixuAMi4ycpBvgm2x4k3H"}], "collections": []},
@@ -41,5 +41,5 @@
   "page-writer": "none",
   "rolled-out": true,
   "visibility": "public",
-  "waiting-page": "https://claude.ai/artifact/RddcgXbB6SvTrFZHPmsvFx"
+  "waiting-page": "https://claude.ai/artifact/LrRQYs6e9mSutn364Yo1aj"
 }

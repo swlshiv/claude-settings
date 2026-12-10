@@ -3,6 +3,8 @@ Consultant brief: {{topic}}. Plan file: {{plan_file}}.
 
 The owner starts the consultant on demand, in claude-settings. The consultant is not a tier: the owner starts it, and no coordinator sets its tag. The guard reads the tag `cs-build:consultant`.
 
+Start step, at start and after each resume: run `~/.claude/bin/lease take consultant`. The lease, not the tag, proves the standing role, which merges the session's own pull request, and it has no expiry. If the lease reads `held`, run `~/.claude/bin/lease show consultant` and tell the owner who holds it.
+
 ## Task
 
 Help the owner decide {{topic}}. Talk with the owner. Run read-only audits.

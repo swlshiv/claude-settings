@@ -19,7 +19,7 @@ The layout:
 - Core, every repo: `CLAUDE.md`; `AGENTS.md`, a symlink to `CLAUDE.md`; `.claude/rules/`;
   `docs/decisions/`; `docs/debts/` with `README.md` and `notes.md`; `docs/plans/`, each plan deleted
   when its work ships; `docs/specs/`, how a shipped feature works now; `docs/records.md`, generated.
-  Also `docs/todo.md`, the tasks a session catches.
+  Also `docs/todo.md`, the tasks a session catches. (Owner, 17:57 CST Dec 6 2026, relayed by the session that started the lane: he approved retiring claude-settings' todo items. Its open items were ported to roadmap steps; the done ones landed on main. The parent lane's pick, not the owner's: the file stays as an empty stub and the `todo` kind stays in the layout for repos that keep a todo file.)
 - Repos with screens add: `docs/design/` (`DESIGN.md`, `mockups/`, `reference/`); `tokens/tokens.json`;
   `shots/`, ignored by git.
 - Repos with a `map.config.json` add `docs/map/`, the plain-English map that skill plain-english-map writes.
@@ -35,6 +35,8 @@ repo keeps in a place of its own (q_max's `specs/todo.md`) is read there until t
 The layout's `legacy-repos` map holds that place, keyed by the repo's GitHub name. A rolled-out repo's extras
 file may repeat a path that map keeps for the kind, never name another. The last roll-out deletes both legacy maps.
 
+Sim Manager's reading, not the owner's words: a repo's `waiting-page` entry in its extras file holds a list of page addresses. The owner said "like 2-3". Each address is tried until one this account can read. A session that makes its own page adds its page to the list and never replaces another's. The code does not do this yet. `lint/layout.py` `live_pages` reads only the first link of each repo, and `lint/layout.py` `set_waiting_page` replaces the link of the same account label. The build step is roadmap step `extras-page-urls-not-found`, which makes readers try each link. No builder is assigned to it. This paragraph is dated by the code: it goes stale when `lint/layout.py` `live_pages` tries each link in turn.
+
 - Owner ruling, 2026-10-22: the same folders in every repo, not a per-repo declaration.
 - Owner ruling, 2026-10-17: claude-settings moves first. Each child repo moves in its own roll-out.
 - Owner ruling, 2026-10-20: no copied `DESIGN.md` template. Each repo's `DESIGN.md` points at the shared
@@ -47,6 +49,7 @@ file may repeat a path that map keeps for the kind, never name another. The last
 - Owner ruling, 2026-10-28 (waiting-page item 32, answer c): home gets its mark at its own roll-out, not
   before. Home's roll-out (home PR 370) landed with the mark on 2026-10-28.
 - Owner ruling, 2026-11-25 10:19 CST: "it should be a more outcomes based plan as well ie any repo that pulls in claude settings ought to be able to know how to properly be using files yanno rather than just keeping it all in one area".
+- Owner ruling, 2026-12-06 12:31 CST (typed in the Sim Manager's chat, relayed by the Sim Manager): "it's more like there'll be a list of addresses that need to be tried because acounts will have access to different pages at any given time, and yet currently sessions just replace the link with their account's page rather than having like 2-3 links - make sense?"
 - Files that many lanes edit: where they go is in this record; how their lines are shaped is in `lists-one-line-per-item`.
 - A move keeps each file name. No record is renumbered or renamed (one-shared-record-stamp).
 

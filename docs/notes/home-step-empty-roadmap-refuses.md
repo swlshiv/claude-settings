@@ -1,0 +1,1 @@
+- home-step-empty-roadmap-refuses: a `roadmap` ref whose steps folder is empty reads as ok with 0 steps (hooks/question_form.py _read_steps), so home_step_hit refuses every home there, `decision foo` too, in a repo such as ios-adblock or q_max that names a record. Found by the round 2 reviewer (F9). Seen: 2026-12-06 x1

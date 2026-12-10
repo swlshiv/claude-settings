@@ -25,7 +25,7 @@ IF_VALUE = {"n": 929, "port": False, "stands": True, "rank": 3, "multi": True, "
             "status": "open", "options": [{"key": "a", "label": "Keep the blue"}], "pick": "a",
             "steps": ["Open the page."], "links": [{"label": "Page", "url": "https://example.com/p"}],
             "command": CMD_BOTH_SHELLS, "lastAnswer": IF_LAST}
-IF_OWN = '["id", "n", "kind", "status", "title", "context", "options", "recommended", "why", "shown", "zzCustom"]'  # a block of a page of its own; the decision fields are drawn
+IF_OWN = '["id", "n", "kind", "status", "added", "title", "context", "options", "recommended", "why", "shown", "zzCustom"]'  # a block of a page of its own; the decision fields are drawn
 os.makedirs(os.path.join(ROOT, "ifr"), exist_ok=True)
 
 
@@ -83,8 +83,10 @@ ifr("a set of listed fields only is allowed", "allow", if_item())
 ifr("a set that carries reply, lastAnswer and lane is allowed", "allow",
     if_item(reply="Use the blue.", lastAnswer=IF_LAST, lane="page-shows-last-answer", group="logo", rank=2, by="owner"))
 for _field in IF_REQUIRED:
-    ifr("an update of %s is allowed once the page lists it" % _field, "allow", {_field: IF_VALUE.get(_field, "x")},
-        action="update")
+    value = {_field: IF_VALUE.get(_field, "x")}
+    if _field == "rank":  # placed by rank plus rankWhy (own-1036-a-placed-rank-plus-reason, 17:27 CST Dec 6)
+        value["rankWhy"] = "Blocks the release."
+    ifr("an update of %s is allowed once the page lists it" % _field, "allow", value, action="update")
 
 # __delete__ removes a field, so it passes on an update, and only there.
 ifr("an update that deletes an unlisted field is allowed", "allow", {IF_BOGUS: {"__delete__": True}}, action="update")
@@ -110,7 +112,8 @@ ifr_replace("on the title is allowed", "allow", "title")
 
 # A batch is judged entry by entry, whatever the entry's position or op.
 ifr_batch("a batch with an unlisted field in its last write is denied", "deny",
-          [ifr_write(if_item()), ifr_write({"rank": 3}, "update"), ifr_write({IF_BOGUS: "x"}, "update")])
+          [ifr_write(if_item()), ifr_write({"rank": 3, "rankWhy": "Blocks the release."}, "update"),
+           ifr_write({IF_BOGUS: "x"}, "update")])
 ifr_batch("a batch with an unlisted field in its first write is denied", "deny",
           [ifr_write(if_item(**{IF_BOGUS: "x"})), ifr_write({"rank": 3}, "update")])
 ifr_batch("a batch with a str_replace on an unlisted field is denied", "deny",
@@ -144,7 +147,7 @@ add("item field: a read is not judged", "allow", tool="ArtifactData", cwd=PQ_REP
 
 # The guard reads the block of the page it is handed, so no copy of the list sits in the guard. The
 # block spans lines here, as a hand-edited page may.
-IF_PRETTY = if_page("pretty", if_block('[\n  "id",\n  "n",\n  "kind",\n  "status",\n  "title",\n  "context",\n  "options",\n  "recommended",\n  "why",\n  "shown",\n  "zzCustom"\n]'))
+IF_PRETTY = if_page("pretty", if_block('[\n  "id",\n  "n",\n  "kind",\n  "status",\n  "added",\n  "title",\n  "context",\n  "options",\n  "recommended",\n  "why",\n  "shown",\n  "zzCustom"\n]'))
 ifr_seam("a page of its own lists zzCustom, so a set that carries it is allowed", "allow", IF_PRETTY,
          if_item(zzCustom="x"))
 ifr_seam("a page of its own omits reply, so a set that carries it is denied", "deny", IF_PRETTY,

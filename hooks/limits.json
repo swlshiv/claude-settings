@@ -28,7 +28,7 @@
       "source": "https://code.claude.com/docs/en/hooks.md, Common fields, row timeout: \"Defaults: 600 for command, http, and mcp_tool; 30 for prompt; 60 for agent.\"",
       "date": "2026-12-02",
       "source_kind": "outside-doc",
-      "note": "The default timeout of a command hook. The PreToolUse guard hook in settings.json carries it (ruling 58b), and so does each command hook that makes a model-judge call (ruling 86e, owner, 01:38 CST Dec 4 2026: \"86e approved and we follow up later\"), except local_time on UserPromptSubmit, which keeps its present 30 s (the Mac lane's pick 93a of 02:57 CST Dec 4, 2026, not an owner ruling; the owner was told and may overrule). The reply judge waits it whole. The question and page reviewer, the prose judge, the Agent spawn check, the past-ruling vetter and the feedback repeat check wait it less their judge-margin row and the time since their hook started (limits.judge_seconds_left). The SendMessage judges wait until a deadline of it less judge-margin-send-busy, the wording call ending judge-margin-send-wording earlier. Each refusal so prints before the app's cut (owner, 09:26 CST Dec 4, 2026, ruling 92: \"just ensure they're not timing out as in bandaid for now and then we measure and cut as we can\"; the flat 600 s is pick 92b, not an owner ruling). A stuck judge call can hold one Stop or one tool call for up to this many seconds."
+      "note": "The default timeout of a command hook. The PreToolUse guard hook in settings.json carries it (ruling 58b), and so does each command hook that makes a model-judge call (ruling 86e, owner, 01:38 CST Dec 4 2026: \"86e approved and we follow up later\"), and local_time on UserPromptSubmit carries it too, through its own row, local-time-hook-timeout (600 s for now; the same number by the owner's page save of 20:12 CST Dec 7 2026). The reply judge waits it whole. The question and page reviewer, the prose judge, the Agent spawn check, the past-ruling vetter and the feedback repeat check wait it less their judge-margin row and the time since their hook started (limits.judge_seconds_left). The SendMessage judges wait until a deadline of it less judge-margin-send-busy, the wording call ending judge-margin-send-wording earlier. Each refusal so prints before the app's cut (owner, 09:26 CST Dec 4, 2026, ruling 92: \"just ensure they're not timing out as in bandaid for now and then we measure and cut as we can\"; the flat 600 s is pick 92b, not an owner ruling). The stale-install hook on UserPromptSubmit carries it too, above its installer bound and its git reads (row `stale-install-run-seconds`). A stuck judge call can hold one Stop or one tool call for up to this many seconds."
     },
     {
       "id": "compaction-blocking-margin",
@@ -65,7 +65,7 @@
       "value": 0.2,
       "unit": "fraction",
       "imposer": "Claude Code compaction",
-      "source": "hooks/cc_compaction_baseline.json facts.summary_fraction_default (Claude Code 2.1.316); hooks/precompact_handoff.py DEFAULT_SUMMARY_FRACTION; decision precompact-handoff item 1 (summary point 0.8 x E, only when remote flags turn it on)",
+      "source": "hooks/cc_compaction_baseline.json facts.summary_fraction_default (Claude Code 2.1.316); hooks/swlshiv_precompaction.py DEFAULT_SUMMARY_FRACTION; decision precompact-handoff item 1 (summary point 0.8 x E, only when remote flags turn it on)",
       "date": "2026-11-01",
       "source_kind": "outside-code",
       "note": "Date is the record's code read of Claude Code 2.1.316; this lane re-read the record and baseline on 2026-12-02. Remote flags can change it."
@@ -255,21 +255,77 @@
       "imposer": "owner",
       "owner_picked": true,
       "platform": "darwin",
-      "source": "owner, B1 a, 18:02 CST Dec 3 2026: \"let's just do 4 per cpu for now and leave it at that and decide to step down after it's implemented for a little bit\"; scope, 18:03 CST: \"(for this mac specifically btw obviously, ...)\" (the rest of the line is about who lands it). The scope is darwin only",
-      "date": "2026-12-03",
+      "source": "owner, 23:48 CST Dec 9 2026: \"1. 4 and 8 approved\" (4 is the Busy limit, 8 the Full limit); it replaces 5 and 10 (22:05 CST Dec 6 2026); scope, 18:03 CST Dec 3: \"(for this mac specifically btw obviously, ...)\". The rows are keyed by platform and only darwin has one; per-machine settings (23:48 CST Dec 9) are not built",
+      "date": "2026-12-09",
       "source_kind": "owner-ruling",
-      "note": "The 5-minute load average per CPU at which the one load brake (hooks/guard_load_brake.py load_verdict) reads the CPU as over. Over is at or above the limit. Windows and Linux have no row, so they judge no CPU. No step-down machinery: the owner decides a lower value after it runs a while."
+      "note": "The 5-minute load average per CPU at which the one load brake (hooks/guard_load_brake.py load_verdict) reads the CPU as Busy (over). Over is at or above the limit. Windows and Linux have no row, so they judge no CPU. No step-down machinery: the owner decides a different value after it runs a while."
     },
     {
-      "id": "merge-lint-seconds",
-      "value": 5400,
+      "id": "load-per-cpu-full-darwin",
+      "value": 8.0,
+      "unit": "load per CPU",
+      "imposer": "owner",
+      "owner_picked": true,
+      "platform": "darwin",
+      "source": "owner, 23:48 CST Dec 9 2026: \"1. 4 and 8 approved\" (8 is the Full limit, 4 the Busy limit); it replaces 10 and 5 (22:05 CST Dec 6 2026); scope, 18:03 CST Dec 3: \"(for this mac specifically btw obviously, ...)\". The rows are keyed by platform and only darwin has one; per-machine settings (23:48 CST Dec 9) are not built",
+      "date": "2026-12-09",
+      "source_kind": "owner-ruling",
+      "note": "The 5-minute load average per CPU at which a running agent's or a lane's shell and file-write calls stop (hooks/guard_load_brake.py running_agent_hit, lane_session_hit). At or above the limit. Windows and Linux have no row, so they judge no CPU."
+    },
+    {
+      "id": "local-time-hook-timeout",
+      "value": 600,
       "unit": "s",
       "imposer": "owner",
       "owner_picked": true,
-      "source": "owner, 13:51 CST Nov 30 2026, relayed by Sim Manager, on raising the bound from 3600 s to 5400 s: \"yeah thats right\"; owner, 00:51 CST Dec 6 2026, relayed word for word by the Mac lane, option c: \"c: merge PR 4115 (5400 s) first, then remove the bound under a.\" then \"approved\"",
-      "date": "2026-12-06",
+      "source": "owner, 20:12 CST Dec 7 2026, his page save on page item 1060, typed: \"i think i told windows alrdy to raise it to 600s for now\". Triage read it as option a, 600 s for now; the item invites him to say so if he meant 60 s. It follows his chat words at 13:56 CST Dec 7 2026, \"approved raise it to 60\".",
+      "date": "2026-12-07",
       "source_kind": "owner-ruling",
-      "note": "The bound on the merge tool's lint run of a lane's merge result, and again on the suites that run hits (merge/merge.py LINT_SECONDS). A run that goes past it is stopped and reads as unknown. Measure: a Windows local ready pass takes 3062 s to 3552.5 s on a quiet machine and over 3600 s under load (3 runs). The owner ruled to remove the bound after this row lands (decision ci-job-caps)."
+      "note": "The timeout in settings.json of the hook entry that runs hooks/local_time.py on UserPromptSubmit. 600 s for now. A typed prompt waits up to this long if the hook hangs. The app's default is set by hook type (row prompt-hook-timeout): 600 s for a command hook, 30 s for a prompt hook. local_time is a command hook, so its default is 600 s. The hook's own asks are far shorter (the judge ask and the mail bounds), so a hang is the only way to reach it."
+    },
+    {
+      "id": "mail-fetch-seconds",
+      "value": 10,
+      "unit": "s",
+      "imposer": "owner",
+      "owner_picked": true,
+      "source": "owner, 13:00 CST Dec 7 2026, typed in the Sim Manager's chat: \"approved, land the cache now and then also bump its time limit to 10s for now rather than the arbitrary 3s limit, nothing shd be limited so low for now (bandaid fix)\". Then 13:30 CST Dec 7 2026, \"ok do so\", said on the Sim Manager's proposal of 10, 10, 5 and 5 (the proposal is not his words). Before both, at 11:20 CST Dec 7 2026, he asked \"add those into the table?\".",
+      "date": "2026-12-07",
+      "source_kind": "owner-ruling",
+      "note": "Seconds the fetch step of the mail check at a prompt may run (hooks/mail.py FETCH_BOUND). The four mail rows (remote read, fetch, grep, log) are 10, 10, 5 and 5 and sum to 30 s, so on POSIX a hung remote holds a prompt for at most 30 s (Windows is unmeasured, see debt mail-windows-timeout-hang). A bandaid: ls-remote measured 2.3 to 3.9 s against the old 3 s. No error rate is measured."
+    },
+    {
+      "id": "mail-grep-seconds",
+      "value": 5,
+      "unit": "s",
+      "imposer": "owner",
+      "owner_picked": true,
+      "source": "owner, 13:00 CST Dec 7 2026, typed in the Sim Manager's chat: \"approved, land the cache now and then also bump its time limit to 10s for now rather than the arbitrary 3s limit, nothing shd be limited so low for now (bandaid fix)\". Then 13:30 CST Dec 7 2026, \"ok do so\", said on the Sim Manager's proposal of 10, 10, 5 and 5 (the proposal is not his words). Before both, at 11:20 CST Dec 7 2026, he asked \"add those into the table?\".",
+      "date": "2026-12-07",
+      "source_kind": "owner-ruling",
+      "note": "Seconds the grep step of the mail check at a prompt may run (hooks/mail.py GREP_BOUND). The four mail rows (remote read, fetch, grep, log) are 10, 10, 5 and 5 and sum to 30 s, so on POSIX a hung remote holds a prompt for at most 30 s (Windows is unmeasured, see debt mail-windows-timeout-hang). A bandaid: ls-remote measured 2.3 to 3.9 s against the old 3 s. No error rate is measured."
+    },
+    {
+      "id": "mail-log-seconds",
+      "value": 5,
+      "unit": "s",
+      "imposer": "owner",
+      "owner_picked": true,
+      "source": "owner, 13:00 CST Dec 7 2026, typed in the Sim Manager's chat: \"approved, land the cache now and then also bump its time limit to 10s for now rather than the arbitrary 3s limit, nothing shd be limited so low for now (bandaid fix)\". Then 13:30 CST Dec 7 2026, \"ok do so\", said on the Sim Manager's proposal of 10, 10, 5 and 5 (the proposal is not his words). Before both, at 11:20 CST Dec 7 2026, he asked \"add those into the table?\".",
+      "date": "2026-12-07",
+      "source_kind": "owner-ruling",
+      "note": "Seconds the log step of the mail check at a prompt may run (hooks/mail.py LOG_BOUND). The four mail rows (remote read, fetch, grep, log) are 10, 10, 5 and 5 and sum to 30 s, so on POSIX a hung remote holds a prompt for at most 30 s (Windows is unmeasured, see debt mail-windows-timeout-hang). A bandaid: ls-remote measured 2.3 to 3.9 s against the old 3 s. No error rate is measured."
+    },
+    {
+      "id": "mail-remote-seconds",
+      "value": 10,
+      "unit": "s",
+      "imposer": "owner",
+      "owner_picked": true,
+      "source": "owner, 13:00 CST Dec 7 2026, typed in the Sim Manager's chat: \"approved, land the cache now and then also bump its time limit to 10s for now rather than the arbitrary 3s limit, nothing shd be limited so low for now (bandaid fix)\". Then 13:30 CST Dec 7 2026, \"ok do so\", said on the Sim Manager's proposal of 10, 10, 5 and 5 (the proposal is not his words). Before both, at 11:20 CST Dec 7 2026, he asked \"add those into the table?\".",
+      "date": "2026-12-07",
+      "source_kind": "owner-ruling",
+      "note": "Seconds the remote read (ls-remote) of the mail check at a prompt may run (hooks/mail.py REMOTE_BOUND). The four mail rows (remote read, fetch, grep, log) are 10, 10, 5 and 5 and sum to 30 s, so on POSIX a hung remote holds a prompt for at most 30 s (Windows is unmeasured, see debt mail-windows-timeout-hang). A bandaid: ls-remote measured 2.3 to 3.9 s against the old 3 s. No error rate is measured."
     },
     {
       "id": "prompt-cache-ttl",
@@ -333,6 +389,28 @@
       "date": "2026-12-02",
       "source_kind": "owner-ruling",
       "note": "Round 4 needs the owner's grant."
+    },
+    {
+      "id": "session-start-body-cut-chars",
+      "value": 400,
+      "unit": "bytes",
+      "imposer": "owner",
+      "owner_picked": true,
+      "source": "owner, 15:22 CST Dec 8 2026, typed in the consultant's chat, \"add it\", in answer to the consultant's offer to add the 400-character cap to hooks/limits.json; it followed his 14:51 CST question \"do they exist in the table of static numbers\" (words as relayed by the consultant, mail 21519b7355a5). His typed \"add it\" picked 400, the number hooks/session_start.sh already cuts at: at 11:5x CST Dec 9 2026 (minute not relayed) he typed \"approved\" in the consultant's chat, on the consultant's option that his \"add it\" picked 400 (words as relayed by the consultant).",
+      "date": "2026-12-09",
+      "source_kind": "owner-ruling",
+      "note": "Size of the list part of the main-ref check text that hooks/session_start.sh prints at SessionStart (mr_body, `cut -c1-400`); the Remedy line is never cut. The owner's words say \"400-character\"; GNU cut (Git Bash, Linux) counts bytes here, so the unit is bytes (a cut can end inside a multi-byte character): 300 \"é\" through `cut -c1-400` print 400 bytes (reviewer run, 2026-12-08); macOS cut is unmeasured. The shell keeps its own literal, since it does not read this file; a test pins the literal of the one live cut line and the row to each other. The value is the cut the shell held before the row, so no behaviour changes."
+    },
+    {
+      "id": "stale-install-run-seconds",
+      "value": 300,
+      "unit": "s",
+      "imposer": "owner",
+      "owner_picked": true,
+      "source": "owner, 00:28 CST Dec 5 2026, typed on the Mac, question 109: \"can you just do whatever's generous in making sure it works for rn with no  time worry\". The owner then asked in the Sim Manager's chat, 11:20 CST Dec 7 2026, \"add those into the table?\", and at 14:17 CST Dec 7 2026 he asked whether every static number is in the table and said to add any that are missing (a paraphrase of his typed words). He then picked 300 s: 17:47 CST Dec 7 2026, option a of page item 1061 (a 300 s stale-install bound with a 600 s hook time-out), typed in the Mac triage chat and relayed by Triage (mail 99589441774d), filed as ruling own-1061-a-300s-hook-600s. The option text is the proposal, not his words. The installer's real duration is unmeasured.",
+      "date": "2026-12-07",
+      "source_kind": "owner-ruling",
+      "note": "Seconds one pin refresh or reinstall may run in hooks/stale_install.py (install_timeout; CLAUDE_SETTINGS_REINSTALL_TIMEOUT replaces it). It was a literal 60 s in the hook and timed out: \"pin refresh failed (timed out after 60 s)\" seven times in the Sim Manager's transcript. 300 is the option he picked at 17:47 CST Dec 7 2026 (page item 1061, option a), after his typed answer \"generous\". The actual installer duration is unmeasured. The hook runs on UserPromptSubmit, so a hung installer holds each typed prompt for up to this bound: 300 s, was 60 s. The hook's budget is this row, plus up to 9 git reads of GIT_TIMEOUT each, plus TERM_GRACE, and it must stay under the hook's timeout in settings.json (the command-hook-timeout row)."
     },
     {
       "id": "transcript-cleanup-days",

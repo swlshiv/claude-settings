@@ -32,7 +32,7 @@ Second mistake, 2026-12-01 09:43 CST: a session ran a detached `git checkout` of
 - A call is read by command word and shape, never by substring. `git status`, `cat`, `grep` and `ls` stay in the foreground.
 - A call that sets `run_in_background`, a call from an agent, and a call made when the transcript is missing or unreadable all pass. A missing transcript fails open, as the question box does.
 - The rule judges the PowerShell tool the same as Bash.
-- Order: it runs before `check-timeout` (`background-check-through-verdict`). A foreground `merge --lane-lint` under background work gets this refusal. Its rerun in the background then meets `check-timeout`'s limit. With no background work, `check-timeout` is unchanged.
+- Order: it runs before `check-timeout` (`background-check-through-verdict`). A foreground `merge --lane-lint` under background work gets this refusal. Its rerun in the background then meets `check-timeout`, which refuses any `timeout` on a lane lint (decision `background-check-through-verdict`), so the rerun goes with no `timeout`. With no background work, `check-timeout` refuses a `timeout` on a lane lint too.
 
 ## The merge exemption
 
