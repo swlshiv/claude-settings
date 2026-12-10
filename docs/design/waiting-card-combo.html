@@ -510,7 +510,7 @@ function hashParams() { return new URLSearchParams(location.hash.slice(1)); }
 function load() {
   const q = hashParams();
   const sk = ALIAS[q.get("s")] || q.get("s");
-  S.key = PRESET[sk] ? sk : "open";
+  S.key = Object.keys(PRESET).find((k) => k === sk) || "open";
   const p = PRESET[S.key];
   S.picks = JSON.parse(JSON.stringify(p.picks || {})); S.notes = { ...(p.notes || {}) };
   S.open = new Set(p.open || []); S.threadOpen = new Set(p.threadOpen || []); S.wlOpen = new Set(p.wlOpen || []);
@@ -520,10 +520,14 @@ function load() {
   S.just = p.just || 0; S.justLeft = p.justLeft || 0;
   S.empty = !!p.empty; S.failed = !!p.failed;
   S.labels = q.get("labels") !== "off"; S.turnOnce = q.get("turn") !== "every";
-  const t = q.get("t"); S.theme = t === "light" || t === "dark" ? t : "";
+  const t = q.get("t"); S.theme = t === "light" ? "light" : t === "dark" ? "dark" : "";
   if (S.theme) document.documentElement.setAttribute("data-theme", S.theme); else document.documentElement.removeAttribute("data-theme");
 }
-function hashWith(k, v) { const q = hashParams(); q.set("s", S.key); if (v == null) q.delete(k); else q.set(k, v); return "#" + q.toString(); }
+// Links are built from page state, never from the address bar's text, which would then reach innerHTML.
+function hashWith(k, v) {
+  const q = { s: S.key, t: S.theme, labels: S.labels ? "" : "off", turn: S.turnOnce ? "" : "every", [k]: v };
+  return "#" + Object.entries(q).filter(([, x]) => x).map(([n, x]) => n + "=" + x).join("&");
+}
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const STAR = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M10 4c.7 4.6 2.9 6.8 7.5 7.5-4.6.7-6.8 2.9-7.5 7.5-.7-4.6-2.9-6.8-7.5-7.5C7.1 10.8 9.3 8.6 10 4z"/><path d="M19 2.5c.3 1.8 1 2.5 2.8 2.8-1.8.3-2.5 1-2.8 2.8-.3-1.8-1-2.5-2.8-2.8 1.8-.3 2.5-1 2.8-2.8z"/></svg>';
@@ -808,8 +812,7 @@ function sendBar() {
 function controls() {
   const st = ["open", "picked", "sent-one", "comment", "waiting", "replied", "details"];
   const a = (href, text, cur) => `<a href="${href}"${cur ? ' aria-current="true"' : ""}>${text}</a>`;
-  const withS = (s) => { const q = hashParams(); q.set("s", s); return "#" + q.toString(); };
-  return `<span>State: ${st.map((s) => a(withS(s), s, S.key === s)).join("")}</span>
+  return `<span>State: ${st.map((s) => a(hashWith("s", s), s, S.key === s)).join("")}</span>
     <span>Theme: ${a(hashWith("t", null), "auto", !S.theme)}${a(hashWith("t", "light"), "light", S.theme === "light")}${a(hashWith("t", "dark"), "dark", S.theme === "dark")}</span>
     <span>Labels: ${a(hashWith("labels", null), "shown", S.labels)}${a(hashWith("labels", "off"), "hidden", !S.labels)}</span>
     <span>Turn words: ${a(hashWith("turn", "every"), "every question", !S.turnOnce)}${a(hashWith("turn", null), "once", S.turnOnce)}</span>`;
