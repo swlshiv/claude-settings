@@ -629,6 +629,21 @@ if [ -n "$default_branch" ] && [ "$branch" = "$default_branch" ] \
   fi
 fi
 
+# A checkout on any other branch, or a detached one (a lane worktree, an agent worktree): say how far its base is behind
+# origin's default branch (gm_default, the remote HEAD's target the refresh read), so a read of code outside its own diff
+# goes to that ref and not to this older tree. One rev-list against the refs the refresh above left; no fetch of its own. A refresh that failed or never ran prints no count, since
+# a stale ref would read as fresh. The line is neutral: a lane is behind by design, and it never says pull. Advice only.
+if [ -n "$gm_default" ] && [ -n "$branch" ] && [ "$branch" != "$gm_default" ] && [ "${gm_fetch_rc:-1}" -eq 0 ] 2>/dev/null \
+   && [ -z "$gm_unref" ]; then
+  base_behind=$(cd "$toplevel" 2>/dev/null && git rev-list --count "HEAD..origin/$gm_default" 2>/dev/null)
+  if [ -n "$base_behind" ] && [ "$base_behind" -gt 0 ] 2>/dev/null; then
+    base_noun=commits
+    [ "$base_behind" = 1 ] && base_noun=commit
+    printf 'checkout %s: %s is %s %s behind origin/%s; read code outside your own diff from origin/%s (git show origin/%s:<path>)\n' \
+      "$toplevel" "$branch" "$base_behind" "$base_noun" "$gm_default" "$gm_default" "$gm_default"
+  fi
+fi
+
 # More than AGENT_WORKTREE_LIMIT `.claude/worktrees/agent-*` worktrees: one notice with the count
 # Agent end and the janitor remove finished ones; this says when they
 # pile up anyway. Counted with grep from the one worktree listing read above (wl_out). A failed read is
