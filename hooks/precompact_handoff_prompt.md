@@ -34,8 +34,9 @@ Use the compaction summary above. Read the digest file the reorient message name
 it named one. Together they cover the work since the handoff's last write.
 
 After a compaction, also send one Explore agent on Sonnet to audit the handoff. Print its
-brief with `python3 <hooks dir>/precompact_handoff.py --audit-brief --handoff <your handoff path>`
-(the guard's refusal and the Stop block print the exact command), and send that brief as it is.
+brief with the command that the guard's refusal and the Stop block print, which ends in
+`--audit-brief --handoff <your handoff path>`. After you read the handoff, the guard refuses a
+Bash call until the audit runs, so a refusal gives you the command. Send that brief as it is.
 Its first line is `Audit:`, and it names this session's transcript path: a spawn whose brief
 lacks the path clears nothing. It reads the session transcript from the previous
 "This session is being continued" marker to the end (with no earlier marker, from the start),
@@ -49,9 +50,8 @@ token: MISSING (rulings, facts and work in the transcript that the handoff lacks
 or whose question or feedback id is answered, closed or withdrawn). After the spawn, end your turn: the
 guard holds every other call (a Read, the printed helper command, a disk cleanup and a second `Audit:` spawn still
 pass) until the agent reports or ends, and its end wakes you. Then rewrite the handoff whole (step 4) from
-that report, and read the rewritten handoff whole once (that is the one re-read it owes; a checkpoint write before
-the compaction owes none). One agent per compaction, never per Stop
-checkpoint.
+that report. The rewrite owes no re-read: you wrote the text yourself (owner, 16:34 CST Dec 6, 2026). One agent
+per compaction, never per Stop checkpoint.
 
 After that rewrite, the next Stop checks it. Keep each `#N`, `fb-`, `step:` and `lane:` id the old
 handoff held, each token the audit lists MISSING, and each job or agent that still runs. A token may

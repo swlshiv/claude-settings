@@ -32,7 +32,7 @@ set_override_veto and session_home_keep):
                        unread, or an agent rewrote it (the main session's own write sets nothing; main() sets the flag
                        through reread_check.agent_rewrite once judge() lets an agent's write through). The reason
                        names the handoff, the lines still unread, and says to Read it in pages. A payload with
-                       `agent_id` passes. An override lifts it. A failed import of reread_check, or of its sibling precompact_handoff, refuses as guard-crash at load.
+                       `agent_id` passes. An override lifts it. A failed import of reread_check, or of its sibling swlshiv_precompaction, refuses as guard-crash at load.
                        (precompact-handoff, item 9)
   compaction-audit     deny. Text: hooks/guard_handoff.py
   handoff-plan-unread  deny. Text: hooks/guard_handoff.py
@@ -518,7 +518,7 @@ Other tools, in `judge` order:
                        it: no answers file and no lastAnswer. A sentence ending in `?`, text in a fence or inline code,
                        and a claim by an id slug alone pass. A number not in the store, an absent ref or registry, a git
                        error or a timeout passes with one stderr line. An override lifts it. (answered-claims-match-page)
-  search-claim-matches-search, check-before-add
+  search-claim-matches-search, check-before-add, case-new-searched
                        deny. Text: hooks/guard_search_claim.py
   ci-wait-cap          deny. Text: hooks/guard_ci_wait.py
   run-cancel           deny. Text: hooks/guard_run_cancel.py
@@ -606,7 +606,7 @@ _FAMILY_MODULES = ("guard_branch_worktree", "guard_shared_tree", "guard_pointer"
                    "guard_search_claim", "guard_agent_tree_scratch", "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
                    "guard_handoff", "guard_paths", "guard_scratchpad_owner", "guard_pages",
                    "guard_impeccable", "guard_simulator", "guard_workflow_args", "guard_ci_wait",
-                   "guard_mask_script", "guard_wsl", "guard_rule9", "guard_load_brake")
+                   "guard_mask_script", "guard_wsl", "guard_rule9", "guard_load_brake", "guard_agent_spawn", "guard_brief", "guard_throwaway", "guard_review_policy", "guard_lane_start")
 # guard.py and each guard_*.py the installer copies carry `INSTALL_ID = "<id>"`, one value per install
 # run, stamped at copy time in place of the whole commented placeholder line below. A file with no such line is a placeholder
 # (the repo copy, or an old file from before the stamp). A set of all placeholders matches, which is the
@@ -651,8 +651,11 @@ def _install_ids_differ():
 
 
 def _print_crash_refuse():
-    """Print the guard-crash refusal, the one text of it. It reads nothing from a guard module, so the load
-    failure below, which cannot trust one, prints it too."""
+    """Print the guard-crash refusal for the load failure below. It reads nothing from a guard module, because
+    that failure cannot trust one (rule verification-recovery-independent-of-state). The family copy,
+    `_family_crash_refuse` in hooks/guard_pages.py, prints the same text for a failed question_form import: a
+    guard family module must not import the printer from another guard module, while this copy must not depend
+    on any guard module."""
     print(json.dumps({"hookSpecificOutput": {
         "hookEventName": "PreToolUse", "permissionDecision": "deny",
         "permissionDecisionReason": (
@@ -693,18 +696,16 @@ while True:
         _loading = "guard_core"
         import guard_core
         from guard_core import (
-            AUTHOR_ROLE, BUILDER_ROLE, DESIGNER_ROLE, GIT_WORK_TREE_RE, POWERSHELL_CALL, PRIOR_WORK_EXEMPT_ROLES, READ_ONLY_TOOLS, REDIRECTION, REFUTER_ROLE, SHELL_TOOLS,
+            AUTHOR_ROLE, BUILDER_ROLE, DESIGNER_ROLE, GIT_WORK_TREE_RE, POWERSHELL_CALL, READ_ONLY_TOOLS, REDIRECTION, SHELL_TOOLS,
             WRITER_ROLE, WRITE_TOOLS, _absolute, _force_utf8_streams,
             _expanded,  # noqa: F401  re-export: tests patch and read guard._expanded
             _resolved,  # noqa: F401  re-exported: hooks/config_watch.py calls guard._resolved
-            _run_dir, _segment_git_c_target, agent_role, basename, cap_safe,
+            _run_dir, _segment_git_c_target, agent_role, cap_safe,
             command_root, git_calls, is_cloud, is_worktree, log_path_and_text,
             norm,
-            _segment_cd_target, path_is_inside, primary_checkout, record, refuse, resolve_command,
-            resolve_default_base,  # noqa: F401  re-exported: janitor/test_sweep.py calls guard.resolve_default_base
+            _segment_cd_target, record, refuse, resolve_default_base,  # noqa: F401  re-exported: janitor/test_sweep.py calls guard.resolve_default_base
             segment_tokens, split_segments, strip_heredoc_bodies,
-            _git_subcommand_index, amp_pieces, dir_before_segment, dirs_before_segments, shell_abs, layout_module as _layout_module,
-            INLINE_CRASHES, inline_command_texts,
+            amp_pieces, dir_before_segment, dirs_before_segments, INLINE_CRASHES, inline_command_texts,
         )
         _loading = "guard_branch_worktree"
         from guard_branch_worktree import (
@@ -716,11 +717,11 @@ while True:
         from guard_shared_tree import (
             PUSH_DENY_REASON, STACK_DENY_REASON, TREE_DENY_REASON, TREE_WORKTREE_REFUSE_REASON,  # glossary-ok: the pinned names of existing reasons
             checkout_conflict_resolve, names_only_files, one_place, session_id_of, shared_tree_match,
-            in_any_session_scratchpad, stash_takes_the_stack, subject_state, under_session_scratchpad,
+            stash_takes_the_stack, subject_state, under_session_scratchpad,
         )
         _loading = "guard_pointer"
         from guard_pointer import (
-            POINTER_EDIT_REASON, POINTER_HEAD_REASON, head_root, pointer_checkout, pointer_edit_hit, pointer_head_hit,
+            POINTER_EDIT_REASON, POINTER_HEAD_REASON, head_root, pointer_edit_hit, pointer_head_hit,
         )
         _loading = "guard_push_delete"
         from guard_push_delete import (
@@ -739,8 +740,7 @@ while True:
             HOOK_BYPASS_REASON, conflict_markers_hit, hook_bypass_hit, octopus_push_hit, red_run_reason, _push_calls, gh_write_of, merge_call_of, merge_check, merge_check_reason, merge_tool_merges, merge_tool_target, record_writer_hit,
             records_page_hit, repo_proof_hit, role_proof_hit, lane_ready_hit, lane_mcp_ready_hit,
             settings_roots,  # noqa: F401  re-export: tests patch guard.settings_roots
-            DEFAULT_RECORD_BRANCH, record_reason, TRUST_REASON, archive_hit, brief_hit, brief_roster_hit, prior_work_agent_hit, prior_work_lane_hit, header_time_hit, step_dup_hit, step_pr_hit, target_roster_hit, trust_card_hit, written_time_hit,
-            BRIEF_ID_REASON, BRIEF_TOPIC_REASON, STEP_DUP_REASON,
+            record_reason, TRUST_REASON, archive_hit, brief_hit, brief_roster_hit, header_time_hit, step_dup_hit, step_pr_hit, target_roster_hit, trust_card_hit, written_time_hit,
             undrafted_pr_create, uses_merge_tool, ready_page_hit, ready_mark_hit, ready_push_hit, create_pr_link_hit,
         )
         _loading = "guard_run_cancel"
@@ -854,7 +854,6 @@ while True:
             cap_change,
             write_content_parts,
             cap_ask_reason,
-            lift_past_deadline,
             PENDING_ASK,
             FORCED_PUSH_LABEL,
             ASK_ALONE_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding
@@ -896,7 +895,6 @@ while True:
             LANE_QUOTED,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             LANE_REASON,
             lane_number_named,
-            _unexpanded,
         )
         _loading = "guard_checkout"
         import guard_checkout  # noqa: F401  its names come in by the from-import below
@@ -1163,7 +1161,19 @@ while True:
             agent_tree_scratch_hit,
         )
         _loading = "guard_pages"
-        import guard_pages  # noqa: F401  empty until its family moves
+        import guard_pages  # noqa: F401  its name comes in by the from-import below
+        from guard_pages import (
+            PAGE_EMPTY_REASON,  # noqa: F401  re-export: guard.PAGE_EMPTY_REASON and the notes that cite hooks/guard.py keep binding
+            PAGE_THREAD_REPLY_REASON,
+            PAGE_TOOL,
+            _question_form_module,
+            data_tool_judge,
+            data_tool_label_hit,
+            mockup_home_hit,
+            page_design_hit,
+            page_stale_hit,
+        )
+        guard_pages.use_guard_home(_HERE)
         _loading = "guard_impeccable"
         import guard_impeccable  # noqa: F401  its names come in by the from-import below
         from guard_impeccable import (
@@ -1228,14 +1238,8 @@ while True:
             AGENT_NO_MCP_REASON,
             mcp_allow_entries,
             mcp_allow_covers,
-            LANE_EFFORT_REASON,
-            LANE_REPO_TAG_REASON,
-            LANE_START_SETTINGS_REASON,
-            LANE_TITLE_REASON,
             FULL_REPO_TAG,  # noqa: F401  re-export: guard.<name> and its cites keep binding
-            HAIKU_ROLES,
             MODEL_FLOOR_REASON,
-            LANE_MODEL_FLOOR_REASON,
             AGENT_CALL,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             SCRIPT_PAIR,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             script_opts,  # noqa: F401  re-export: guard.<name> and its cites keep binding
@@ -1246,17 +1250,9 @@ while True:
             SCRIPT_ESCAPE,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             SCRIPT_ESCAPES,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             script_group_end,  # noqa: F401  re-export: guard.<name> and its cites keep binding
-            script_agent_calls,
-            FLOOR_WORD,
-            below_the_floor,
             floor_spawn,  # noqa: F401  re-export: guard.<name> and its cites keep binding
-            floor_hit,
             floor_call,
             held_model,
-            lane_effort_hit,
-            lane_repo_tag_hit,
-            lane_start_settings_hit,
-            lane_title_hit,
         )
         _loading = "guard_load_brake"
         import guard_load_brake  # noqa: F401  its names come in by the from-import below
@@ -1302,6 +1298,46 @@ while True:
             audit_cleanup_form,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             audit_disk_cleanup_hit,
         )
+        _loading = "guard_agent_spawn"
+        import guard_agent_spawn  # noqa: F401  its names come in by the from-import below
+        from guard_agent_spawn import (
+            step_up_hit,
+            ROLE_DEFAULT,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            ROLE_NO_MODEL_MATCH,
+            role_key,
+            BRIEF_LITERAL_REMEDY,
+            role_model_check,
+            model_spawn_reason,
+            WORKFLOW_TOOL,
+            lift_passed_hit,
+            opus_spawn_hit,
+        )
+        _loading = "guard_brief"
+        import guard_brief  # noqa: F401  its names come in by the from-import below
+        from guard_brief import (
+            READ_ONLY,
+            brief_claim_check,
+            spawn_search_check,
+            brief_destructive_check,
+        )
+        _loading = "guard_throwaway"
+        import guard_throwaway  # noqa: F401  its names come in by the from-import below
+        from guard_throwaway import (
+            agent_owned_worktree,
+            in_throwaway,
+        )
+        _loading = "guard_review_policy"
+        import guard_review_policy  # noqa: F401  its names come in by the from-import below
+        from guard_review_policy import (
+            record_branch_of,
+        )
+        _loading = "guard_lane_start"
+        import guard_lane_start  # noqa: F401  its names come in by the from-import below
+        from guard_lane_start import (
+            lane_start_hits,
+            owner_names_model,
+            refuse_lane_start,
+        )
         _loading = "guard_search_claim"
         import guard_search_claim  # noqa: F401  its hit(call) runs through guard_core.run_family_hits
         # Flat modules the guard reads on every call. A failed import takes this same wait-then-refuse
@@ -1312,7 +1348,7 @@ while True:
         # reread_check never raises on its sibling, so the guard reads the gap: ph is None when the sibling is
         # missing, will not import, or lacks a name in PH_NAMES. A reread_check with no unread_handoff is as bad.
         if reread_check.ph is None:
-            raise ImportError("reread_check could not use precompact_handoff")
+            raise ImportError("reread_check could not use swlshiv_precompaction")
         if not callable(getattr(reread_check, "unread_handoff", None)):
             raise ImportError("reread_check has no unread_handoff")
         # The rest of what judge() and main() take from it: a stale copy that lacks one would raise mid-judge, and main()
@@ -1333,7 +1369,7 @@ while True:
                 _forgot_bytecode = True
                 _forget_bytecode()
             time.sleep(_LOAD_STEP_SECONDS)
-            for _name in ("git_reads", "guard_core", "reread_check", "precompact_handoff", "proc_env") + _FAMILY_MODULES:
+            for _name in ("git_reads", "guard_core", "reread_check", "swlshiv_precompaction", "proc_env") + _FAMILY_MODULES:
                 sys.modules.pop(_name, None)
             importlib.invalidate_caches()
             _loading = "guard_core"
@@ -1383,1459 +1419,16 @@ def __getattr__(name):
     raise AttributeError("module %r has no attribute %r" % (__name__, name))
 
 
-def _git_option_tokens(tokens):
-    """The words of a segment's git call that sit before its subcommand: git's own options."""
-    index = resolve_command(tokens)
-    if index is None or basename(tokens[index]) not in ("git", "git.exe"):
-        return []
-    return tokens[index + 1:_git_subcommand_index(tokens, index)]
-
-
-def _git_dir_target(tokens):
-    """The `--git-dir` the git call names before its subcommand, either spelling, or None."""
-    options = _git_option_tokens(tokens)
-    for at, token in enumerate(options):
-        if token.startswith("--git-dir="):
-            return token[len("--git-dir="):]
-        if token == "--git-dir":
-            return options[at + 1] if at + 1 < len(options) else None
-    return None
-
-
-# The writes that change the work tree as well as the repository. `commit`, `tag` and a `fetch`
-# write only the repository.
-WORK_TREE_WRITES = ("merge", "rebase", "cherry-pick", "pull")
-
-
-def in_throwaway(segments, number: int, cwd: str, ends=()) -> bool:
-    """True when the write in `segments[number]` runs under the temp folder, where a lost trace
-    costs nothing real. Only a local git write counts: a `push`, `gh pr merge` or `make merge`
-    reaches past the folder, wherever it runs. The folder is read the way
-    the shell reads it (`dir_before_segment`: cd, pushd, Set-Location, cd -, a subshell's cd),
-    then its own `-C`, then its own `--git-dir`, which names the repository and outranks `-C`.
-    A `--git-dir` leaves the work tree in the folder, so a write that changes the work tree
-    (WORK_TREE_WRITES) needs that folder under the temp folder too. A
-    path that holds a variable, an unknown cwd, a `GIT_DIR` or `--work-tree` all read as not
-    throwaway: this fails closed."""
-    if any(subcommand == "push" for subcommand, _ in git_calls(segments[number])):
-        return False
-    tokens = segment_tokens(segments[number])
-    index = resolve_command(tokens) if tokens else None
-    if index is None or basename(tokens[index]) not in ("git", "git.exe"):
-        return False
-    where = dir_before_segment(segments, number, cwd, ends)
-    options = _git_option_tokens(tokens)
-    if any(t.startswith(("GIT_DIR=", "GIT_WORK_TREE=")) for t in tokens[:index]) or any(
-            t.startswith("--work-tree") for t in options):
-        return False
-    judged = []
-    for named in (_segment_git_c_target(tokens), _git_dir_target(tokens)):
-        if named is not None:
-            where = None if _unexpanded(named) else shell_abs(named, where)
-        judged.append(where)
-    # judged[0] is the work tree, judged[1] the repository
-    if not any(subcommand in WORK_TREE_WRITES for subcommand, _ in git_calls(segments[number])):
-        judged = judged[1:]
-    import tempfile   # lazy: only a silenced write reaches here
-    return all(folder and path_is_inside(folder, tempfile.gettempdir()) for folder in judged)
-
-
-# agent-worktree-discard-is-noted: inside a worktree the harness made FOR an agent
-# (`<primary>/.claude/worktrees/<name>`, the same shape `agent_worktree_home` above reads), a
-# discard is ALLOWED and logged as a note, not asked. MEASURED: 18 shared-tree asks in
-# ~/.claude/guard.log since 2026-09-16, and the owner reports the prompt is frequent in
-# agent-heavy repos and carries nothing to judge there, because the lane is the agent's own and
-# its commits already sit on its own branch and in its own reflog. A worktree anywhere else keeps
-# "ask": the loss there may still be a person's own work in a lane they made by hand.
-def agent_owned_worktree(root: str):
-    """True when `root` resolves under some primary checkout's own `.claude/worktrees/`, the
-    folder the harness makes agent worktrees in. False when it plainly does not, None when
-    either path could not be resolved. Real paths only (CLAUDE.md "building-allow-list-is-the-
-    constant"): a `..` or a symlink that climbs back out must not pass."""
-    primary = primary_checkout(root)
-    if not primary:
-        return None
-    return path_is_inside(root, os.path.join(primary, ".claude", "worktrees"))
-
-
 from shared_names import (  # noqa: E402  the one home; lint/check_agent_models.py reads REMOTE_SERVER and LANE_EFFORT from here
     CREATE_SESSION_TOOL, LANE_EFFORT, REMOTE_OUTWARD_TOOLS, REMOTE_SERVER, is_lane_create_session, lane_tags,  # noqa: F401  REMOTE_SERVER and LANE_EFFORT re-exported: lint/check_agent_models.py reads guard.REMOTE_SERVER and guard.LANE_EFFORT
 )
-from shared_names import opens_fence  # noqa: E402
 
-
-def owner_names_family(payload, family, role=None, turn=None) -> bool:
-    """True when the session holds the model `family` (held_model, scoped to the roles it names, hold_covers_role), or when
-    the owner's last typed turn names `family` and no mention of it is negated. The one reader of an owner-typed model word,
-    for any family of shared_names.MODEL_FAMILIES: owner_names_model reads it for the floor's Haiku, hooks/start_check.py for
-    the model a started session runs. A hold that names other roles lifts no spawn of `role`, though the text match below
-    may. A hold the latest turn negates ("Do not use haiku") is no hold (override.model_override). The plain text match
-    stays beside the hold, so a judge that fails never refuses what the text match lets through. The turn is
-    override.latest_owner_text, read from the payload's transcript_path on demand, and its mentions are read by
-    override.model_mentions (pasted and machine blocks stripped: that text is not the owner's words; a mention is a word
-    that holds the family word, so `claude-haiku-4-5` and `haiku-4.5` count; one negated mention refuses the whole turn, "use
-    haiku. No, not haiku, use sonnet"; "Not sonnet but haiku" and "Instead use haiku" name it). No transcript_path, an
-    unreadable transcript or no mention is False. `turn`, when it is a string, is the owner's words to read in place of the
-    transcript's last turn: a caller that judges an earlier turn (hooks/start_check.py reads the turn before a start_session
-    call) passes it, and "" is a turn with no words."""
-    held = held_model(payload)
-    if held and held["model"] == family and hold_covers_role(held, role):
-        return True
-    transcript = payload.get("transcript_path") if isinstance(payload, dict) else None
-    if not isinstance(turn, str) and (not isinstance(transcript, str) or not transcript):
-        return False
-    try:
-        import override
-        named, negated = override.model_mentions(turn if isinstance(turn, str) else override.latest_owner_text(transcript), family)
-    except Exception:
-        return False
-    return named and not negated
-
-
-def owner_names_model(payload, model, role=None) -> bool:
-    """True when the owner names the floor's model `model` (a Haiku name): owner_names_family for FLOOR_WORD. A model that
-    is not Haiku is False, so the refusal stands. The Opus ceiling (agent-model-cap) never reads it."""
-    return below_the_floor(model) and owner_names_family(payload, FLOOR_WORD, role)
-
-
-# The lane-start rules, judged together for one create_session that tags a lane. The order is the order the rules refused
-# in one at a time, so the first broken rule is the one a refusal is filed under. Each rule keeps its own override.
-LANE_START_COUNT = "%d lane-start rules broken:"
-
-
-def lane_start_hits(tool: str, tool_input, cwd: str, transcript: str = "", judge_step: bool = True,
-                    session_id: str = "") -> list:
-    """[(rule, reason, matched)] for each lane-start rule a create_session call that tags a lane breaks, in judge order,
-    or [] for a call that is no lane start or breaks none. The seven rules come first; lane-step-dup (part one, the live
-    carrier read from `transcript`) follows them. The one collection, read by judge() and by bin/lane-start, so the
-    helper checks its own start with the rules the guard applies. Each rule is judged by its own function, so a read that
-    fails open there fails open here. `judge_step` False leaves lane-step-dup out, for a caller with no transcript to
-    read: with none, step_dup_hit can only answer "unknown", which is a refusal."""
-    if not is_lane_create_session(tool, tool_input):
-        return []
-    hits = []
-    briefed = brief_hit(tool, tool_input, transcript)
-    if briefed:
-        hits.append(("lane-one-topic", briefed[1], briefed[0]))
-    # lane-step-dup part two sits where main judged it, right after lane-one-topic and ahead of the rest, so a start that
-    # breaks another rule and holds a step an open pull request holds is still filed under it and names the pull request.
-    held = step_pr_hit(tool, tool_input, transcript) if judge_step else None
-    if held:
-        hits.append(("lane-step-dup", held[1], held[0]))
-    named_id = brief_roster_hit(tool, tool_input, cwd)
-    if named_id:
-        hits.append(("brief-ids-in-roster", named_id[1], named_id[0]))
-    floor_model = floor_hit(tool, tool_input)
-    # The owner's model name lifts the floor here as at step 9; the transcript is read only when the floor fires.
-    if floor_model and not owner_names_model({"transcript_path": transcript, "session_id": session_id}, floor_model):
-        hits.append(("agent-model-floor", LANE_MODEL_FLOOR_REASON, floor_model))
-    lane_prompt = lane_effort_hit(tool, tool_input)
-    if lane_prompt:
-        hits.append(("lane-effort-pin", LANE_EFFORT_REASON, lane_prompt))
-    repo_tag_hit_tags, lane_repo = lane_repo_tag_hit(tool, tool_input, cwd)
-    if repo_tag_hit_tags:
-        hits.append(("lane-repo-tag", LANE_REPO_TAG_REASON % (REPO_TAG + (lane_repo or "<owner>/<name>")), repo_tag_hit_tags))
-    lane_missing = lane_start_settings_hit(tool, tool_input)
-    if lane_missing:
-        hits.append(("lane-start-settings", LANE_START_SETTINGS_REASON, lane_missing))
-    lane_title = lane_title_hit(tool, tool_input)
-    if lane_title:
-        hits.append(("lane-title-slug", LANE_TITLE_REASON, lane_title))
-    doubled = step_dup_hit(tool, tool_input, transcript) if judge_step else None
-    if doubled:
-        hits.append(("lane-step-dup", doubled[1], doubled[0]))
-    return hits
-
-
-def lane_start_text(hits: list) -> str:
-    """The refusal text for the broken rules `hits`: their own remedy for one, else a count line and a line per rule."""
-    if len(hits) == 1:
-        return hits[0][1]
-    return "\n".join([LANE_START_COUNT % len(hits)] + [rule + ": " + reason for rule, reason, _ in hits])
-
-
-def refuse_lane_start(tool: str, hits: list) -> None:
-    """Refuse once for the broken lane-start rules `hits`, under the first one's name, listing every one still broken. An
-    override names one rule: when it lifts the first, the call goes on to the rules still broken, refused the same way
-    under the next one's name. When it lifts the last, refuse() ends the call as for any lifted rule. Never lifts another
-    rule's refusal."""
-    for at in range(len(hits)):
-        rest = hits[at:]
-        rule, _, matched = rest[0]
-        # The table gives the refusal audit a literal id for each lane-start rule, with a reason that rule can print. The
-        # printed text is lane_start_text(rest). An id outside the table still refuses, under lane-one-topic.
-        code, why = {
-            "lane-one-topic": ("lane-one-topic", BRIEF_TOPIC_REASON),
-            "lane-step-dup": ("lane-step-dup", STEP_DUP_REASON),
-            "brief-ids-in-roster": ("brief-ids-in-roster", BRIEF_ID_REASON),
-            "agent-model-floor": ("agent-model-floor", LANE_MODEL_FLOOR_REASON),
-            "lane-effort-pin": ("lane-effort-pin", LANE_EFFORT_REASON),
-            "lane-repo-tag": ("lane-repo-tag", LANE_REPO_TAG_REASON),
-            "lane-start-settings": ("lane-start-settings", LANE_START_SETTINGS_REASON),
-            "lane-title-slug": ("lane-title-slug", LANE_TITLE_REASON),
-        }.get(rule, ("lane-one-topic", BRIEF_TOPIC_REASON))
-        last = len(rest) == 1
-        refuse(tool, "deny", code, lane_start_text(rest), matched if last else "; ".join(m for _, _, m in rest),
-               continue_on_lift=not last)
-
-
-# The one marker scanner reads shared_names.BRIEF_MARKERS; each row is compiled once, at import.
-from shared_names import BRIEF_MARKERS  # noqa: E402  the one home of the marker rows
-_MARKER_ROWS = tuple((kind, re.compile(text), position) for kind, text, position in BRIEF_MARKERS)
-
-
-def brief_first_line(brief) -> str:
-    """A brief's first non-blank line, or "" for a brief that is not text. The one home of the first-line pick."""
-    if not isinstance(brief, str):
-        return ""
-    return next((line for line in brief.split("\n") if line.strip()), "")
-
-
-def marker_scan(brief) -> list:
-    """The [(kind, n)] markers of a brief, read from BRIEF_MARKERS, in the order a reader meets them: each "line-start"
-    match in line order, then each "first-line" row's hit in table order. A "line-start" row reads every line of the
-    brief; a "first-line" row reads the first non-blank line alone. n is the row's group 1, or None for a row with none
-    (the audit marker). A brief that is not text has none. Pure: no I/O, no process, no file. The two positions read
-    different spans of the brief (decision agent-model-cap); BRIEF_MARKERS says which row uses which."""
-    if not isinstance(brief, str):
-        return []
-    first = brief_first_line(brief)
-    starts, leads = [], []
-    for kind, rx, position in _MARKER_ROWS:
-        if position == "line-start":
-            found = list(rx.finditer(brief))
-            starts.extend((hit.start(), kind, hit.group(1) if rx.groups else None) for hit in found)
-        else:
-            hit = rx.search(first)
-            found = [hit] if hit else []
-            leads.extend((kind, hit.group(1) if rx.groups else None) for hit in found)
-    return [(kind, n) for _, kind, n in sorted(starts)] + leads
-
-
-def marker_hits(brief) -> set:
-    """The {(kind, n)} markers of a brief: the one marker scanner (marker_scan) as a set."""
-    return set(marker_scan(brief))
-
-
-def brief_markers(brief) -> list:
-    """The [(kind, n)] round and try markers of a brief in line order, with the first-line one last: marker_scan
-    without the audit marker, which has no n. Line order picks which refusal text a reviewer brief gets."""
-    return [(kind, n) for kind, n in marker_scan(brief) if n is not None]
-
-
-# BRIEF CLAIMS NEED A PROBE (rule brief-claim-has-probe, decision brief-claim-has-probe). A brief to a builder or a
-# test-author that says what main, origin/main or "today" passes, allows, accepts, refuses, rejects or blocks for an
-# input must carry the probe that showed it: a command line that holds the input, and a result line under it. The scan
-# reads the brief in one pass, line by line, and masks each line's quoted spans once (_claim_mask). An input is a
-# backtick span, a double-quoted string (backticks inside it too, so a quoted case text is one data span, not a claim)
-# or a single-quoted one that opens after a non-word character; an apostrophe or a lone quote opens nothing, and a lone
-# backtick reads to the line's end. A claim is a clause in the active form (a subject, then the verb) or the passive
-# form (`X` is refused on main), and the clause ends at ", so", ", and" or ", then". The subject is `main` or
-# `origin/main` with the verb next to it (so "the main session" is no subject), or today with it, they, guard, hook,
-# rule or check. A backticked `main` is still the word. The verb may be negated (doesn't refuse, never refuses) or be
-# "lets ... through". The verb may be a base or -ing form before "on main" or "today" ("`a` and `b` pass on main",
-# "listed `X` as passing on main"). A leading "On main," or "Today" before the inputs and the verb is a claim too, and
-# so is a subject with "today" later ("The guard refuses `x` today"). With no input after the verb, the clause takes
-# every input of its own only when nothing but today, now or punctuation follows the verb. A claim clause with no
-# input of its own that says it or them, or says both, all, each or these at its end, before "of them", "of these"
-# or "of those", or before a count word (all three, both cases, each one, both today), takes the inputs of its own
-# sentence if it has any, else those of the sentence, or the run of list lines, right before it; one that ends with ":"
-# takes the list lines after it, up to a "Controls ...:" heading. Fenced text is read too. A NUL in a brief is a space. A path after in, at, from, under, inside, within or via is a locator, not an input.
-# Cost: pure text work inside the one guard call. No process, no file.
-BRIEF_CLAIM_ROLES = ("builder", "test-author")
-_CLAIM_VERB = r"(?:passes|passed|allows|allowed|accepts|accepted|refuses|refused|rejects|rejected|blocks|blocked)"
-_CLAIM_BASE = r"(?:pass|allow|accept|refuse|reject|block)"
-_CLAIM_THROUGH = r"\b(?=[^.!?;]*\bthrough\b)"   # lets counts as a verb only with through after it
-_CLAIM_NOT = r"(?:(?:does|did|do)\s+not|(?:does|did|do)n['\u2019]t)\s+"
-_CLAIM_ADVERB = r"(?:(?:still|also|now|today|currently|already|even|always|never)\s+)?"
-_CLAIM_MAIN = r"(?<![\w/.-])(?:origin/main|main)(?![\w/-])(?!\.\w)"
-_CLAIM_ING = r"(?:passing|allowing|accepting|refusing|rejecting|blocking)"
-_CLAIM_ANY = r"(?:" + _CLAIM_VERB + r"|" + _CLAIM_BASE + r"|" + _CLAIM_ING + r")"
-_CLAIM_SUBJECT = r"(?:it|they|guard|hook|rule|check)"
-_CLAIM_ACTS = (_CLAIM_ADVERB + r"(?:" + _CLAIM_VERB + r"\b|lets" + _CLAIM_THROUGH
-               + r"|" + _CLAIM_NOT + _CLAIM_ADVERB + r"(?:" + _CLAIM_BASE + r"\b|let" + _CLAIM_THROUGH + r"))")
-_CLAIM_ACTIVE_LEAD = (r"(?:" + _CLAIM_MAIN + r"|(?<![\w/.-])today,?\s+(?:(?:the|this)\s+)?" + _CLAIM_SUBJECT + r")\s+"
-                      + _CLAIM_ACTS)
-BRIEF_CLAIM_ACTIVE_LEAD = re.compile(_CLAIM_ACTIVE_LEAD, re.IGNORECASE)
-BRIEF_CLAIM_ACTIVE = re.compile(
-    _CLAIM_ACTIVE_LEAD
-    # A subject first and "today" later in the sentence: "The guard refuses `x` today."
-    + r"|(?<![\w/.-])(?:(?:the|this)\s+)?" + _CLAIM_SUBJECT + r"\s+" + _CLAIM_ACTS + r"(?=[^.!?;]*\btoday\b)",
-    re.IGNORECASE)
-BRIEF_CLAIM_TODAY = re.compile(r"\btoday\b", re.IGNORECASE)
-BRIEF_CLAIM_PASSIVE = re.compile(
-    r"(?:\b(?:is|are|was|were|gets|get)\s+)?\b" + _CLAIM_ANY + r"\b\s+"
-    r"(?:(?:on|by)\s+(?:origin/main|main)(?![\w/-])|today\b)", re.IGNORECASE)
-# A leading "On main," or "Today" then the inputs, then the verb: "On main, `a` passes." The inputs are the masked
-# spans between the frame and the verb.
-BRIEF_CLAIM_FRAMED = re.compile(
-    r"(?<![\w/.-])(?:on\s+(?:origin/main|main)(?![\w/-])|today\b),?\s+"
-    r"(?:\x00\d+\x00(?:\s*,\s*(?:and\s+)?|\s+and\s+|\s+)?)+" + _CLAIM_ADVERB + r"(?:" + _CLAIM_NOT + r")?"
-    + _CLAIM_ADVERB + _CLAIM_ANY + r"\b", re.IGNORECASE)
-BRIEF_CLAIM_SPAN = re.compile(
-    r"(`+)(.+?)\1(?!`)|`+(.*)$|\"([^\"\n]+)\"|(?<!\w)'([^'`\n]+)'(?!\w)")
-BRIEF_CLAIM_MASK = re.compile(r"\x00(\d+)\x00")
-BRIEF_CLAIM_LOCATOR = re.compile(r"\b(?:in|at|from|under|inside|within|via)\s+$", re.IGNORECASE)
-BRIEF_CLAIM_BREAK = re.compile(r",\s+(?:so|and|then)\b", re.IGNORECASE)
-# it and them are referents anywhere in the clause. both, all, each and these only at the clause end, or before
-# "of them", "of these" or "of those": "main passes all tests" has no referent, "main passes all of them" has one.
-BRIEF_CLAIM_REFERENT = re.compile(
-    r"\b(?:it|them)\b|\b(?:both|all|each|these)\b(?=[\s.!?:;,)]*$|\s+of\s+(?:them|these|those)\b)", re.IGNORECASE)
-# A count word that names the inputs before it: "all three", "both cases", "these two", "each one", "both today".
-_CLAIM_COUNT_WORD = r"(?:one|ones|two|three|four|five|six|seven|eight|nine|ten|\d+|cases?|inputs?)"
-BRIEF_CLAIM_COUNT = re.compile(
-    r"\b(?:both|all|each|these)\s+(?:" + _CLAIM_COUNT_WORD + r"\b(?:\s+(?:today|now)\b)?|(?:today|now)\b)[\s.!?:;,)]*$",
-    re.IGNORECASE)
-# What may follow a verb for the active form to take every input of its clause: today, now and punctuation only.
-BRIEF_CLAIM_BARE = re.compile(r"(?:\s|[.,:;!?)\"']|\b(?:today|now)\b)*", re.IGNORECASE)
-# A heading that closes a claimed list: "Controls that must still pass:", bare, bulleted or numbered.
-BRIEF_CLAIM_HEADING = re.compile(r"(?:(?:[-*+]|\d+[.)])\s+)?controls?\b[^:]*:\s*$", re.IGNORECASE)
-BRIEF_CLAIM_LIST = re.compile(r"(?:[-*+]|\d+[.)])\s")
-BRIEF_CLAIM_COMMAND = re.compile(
-    r"(?:(?:cd\s[^&|;\n]*&&|echo\s[^|\n]*\||[A-Za-z_]\w*=\S*|time)\s+)*"
-    r"(?:\S*/)?(?:python3?|git|verdict|bash|sh|node|npm|npx|pytest|gh|grep|rg|jq)(?=\s|$)")
-BRIEF_CLAIM_INLINE = re.compile(r"`([^`]+)`(.*)$")
-BRIEF_CLAIM_REASON = (
-    "The brief says what main, origin/main or today does with an input, and carries no probe for it. Add the probe, "
-    "or drop the claim. The probe is the command you ran, on a line of its own, that holds the input in quotes (in a "
-    "fence, in backticks, or after `$ `): for example `python3 ...`, `git show origin/main:<path>` piped into it, or "
-    "`verdict ...`; and its result line right under it. Each input with no probe: %s. "
-    "(decision brief-claim-has-probe, a brief's claim about main carries the probe that showed it)"
-)
-
-
-def _claim_mask(text: str):
-    """The line with each input masked as \\x00n\\x00, and the inputs in the order met. A backticked main stays the
-    word, so it can be a subject."""
-    spans = []
-    text = text.replace("\x00", " ")   # a NUL in a brief would read as a marker of its own
-
-    def mask(hit):
-        body = next((g for g in hit.groups()[1:] if g is not None), "").strip()
-        if hit.group(1) and body.lower() in ("main", "origin/main"):
-            return body
-        spans.append(body)
-        return "\x00%d\x00" % (len(spans) - 1)
-
-    return BRIEF_CLAIM_SPAN.sub(mask, text), spans
-
-
-def _claim_refers(text: str) -> bool:
-    """True when the clause text says it, them, or a count of inputs (both, all three, each one, these two today)."""
-    return bool(BRIEF_CLAIM_REFERENT.search(text) or BRIEF_CLAIM_COUNT.search(text))
-
-
-def _claim_active(sentence: str):
-    """The leftmost active-form match in one masked sentence, or None. The subject-first form needs "today" later in
-    its sentence, so it is searched only up to the last "today": its lookahead then ends there and the scan stays
-    linear in the sentence."""
-    clause = BRIEF_CLAIM_ACTIVE_LEAD.search(sentence)
-    late = None
-    for late in BRIEF_CLAIM_TODAY.finditer(sentence):
-        pass
-    if late is not None:
-        subject = BRIEF_CLAIM_ACTIVE.search(sentence, 0, late.end())
-        if subject is not None and (clause is None or subject.start() < clause.start()):
-            return subject
-    return clause
-
-
-def _claim_clause(sentence: str, marks: list):
-    """The claim in one masked sentence, or None. A claim is (claimed, refer): the inputs its clause names, and, when
-    it names none, "after" for a clause that ends with ":", "before" for one that says both, all, them, it, each or
-    these, else None. The active form names the inputs after its verb, the passive form those before it; either falls
-    back to every input in its clause. marks are the sentence's (offset, input) pairs."""
-    clause = _claim_active(sentence)
-    passive = clause is None
-    framed = False
-    if passive:
-        clause = BRIEF_CLAIM_PASSIVE.search(sentence)
-        if clause is None:
-            clause = BRIEF_CLAIM_FRAMED.search(sentence)
-            framed = True
-            if clause is None:
-                return None
-    lo = max((b.end() for b in BRIEF_CLAIM_BREAK.finditer(sentence, 0, clause.start())), default=0)
-    stop = BRIEF_CLAIM_BREAK.search(sentence, clause.end())
-    hi = stop.start() if stop else len(sentence)
-    first, last = (clause.start(), clause.end()) if framed else (lo, clause.start()) if passive else (clause.end(), hi)
-    claimed = [item for at, item in marks if first <= at < last]
-    if not claimed and (passive or BRIEF_CLAIM_BARE.fullmatch(sentence, clause.end(), hi)):
-        claimed = [item for at, item in marks if lo <= at < hi]
-    refers = _claim_refers(sentence[first:last])
-    if not claimed and not passive and refers:   # "Edit `x`, because main refuses it."
-        claimed = [item for at, item in marks if lo <= at < hi]
-    if claimed:
-        return claimed, None
-    if sentence[lo:hi].rstrip().endswith(":"):
-        return [], "after"
-    return [], "before" if refers else None
-
-
-def _claim_line(text: str) -> list:
-    """One line's sentences, in order, each as (inputs, claim): the sentence's inputs with locators left out, and its
-    claim from _claim_clause, or None."""
-    plain, spans = _claim_mask(text)
-    sentences = []
-    for sentence in re.split(r"(?<=[.!?;])\s+", plain):
-        marks = []
-        for m in BRIEF_CLAIM_MASK.finditer(sentence):
-            item = spans[int(m.group(1))]
-            locator = (bool(BRIEF_CLAIM_LOCATOR.search(sentence[:m.start()])) and len(item.split()) == 1
-                       and ("/" in item or "." in item))
-            if item and not locator:
-                marks.append((m.start(), item))
-        sentences.append(([item for _, item in marks], _claim_clause(sentence, marks)))
-    return sentences
-
-
-def _claim_rows(brief: str) -> list:
-    """The rows of a brief, in line order, for brief_claim_gaps: ("claim", [inputs]), ("cmd", text, result or None),
-    ("out", text) and ("fence", None). A result is only the row right after its command, so a fence marker or a claim
-    ends it. A fence marker with no partner is a plain line. A line that holds a claim is a claim row first, so it is
-    never its own probe. A claim that refers back takes the inputs of the sentence before it, or of the whole run of
-    list lines before it; a claim that ends with ":" takes the inputs of the list lines after it."""
-    lines = brief.split("\n")
-    marks = [i for i, line in enumerate(lines) if line.strip().startswith("```")]
-    if len(marks) % 2:
-        marks.pop()
-    marks = set(marks)
-    rows, fenced = [], False
-    before, block, waiting = [], [], None   # the inputs a referent takes; the list run; the claim that takes a list
-    for i, line in enumerate(lines):
-        if i in marks:
-            fenced = not fenced
-            rows.append(("fence", None))
-            continue
-        text = line.strip()
-        if not text:
-            continue
-        command = text if fenced else text[2:] if text[:2] in ("$ ", "> ") else None
-        if command is not None and BRIEF_CLAIM_COMMAND.match(command.lstrip("$> ")):
-            rows.append(("cmd", command, None))
-            before, block, waiting = [], [], None
-            continue
-        listed = bool(BRIEF_CLAIM_LIST.match(text))
-        sentences = _claim_line(text)
-        own = [item for inputs, _ in sentences for item in inputs]
-        if waiting is not None and not own and BRIEF_CLAIM_HEADING.match(text):
-            waiting = None
-        elif listed and waiting is not None:
-            waiting.extend(own)
-        else:
-            waiting = None
-        claimed, takes_list = [], False
-        for inputs, claim in sentences:
-            if claim:
-                items, refer = claim
-                claimed.extend(before if refer == "before" else items)
-                takes_list = takes_list or refer == "after"
-            before = inputs
-        block = (block + own) if listed else []
-        if listed:
-            before = block
-        if claimed or takes_list:
-            rows.append(("claim", claimed))
-            if takes_list:
-                waiting = claimed
-            continue
-        inline = BRIEF_CLAIM_INLINE.match(text) if text.startswith("`") and not fenced else None
-        if inline and BRIEF_CLAIM_COMMAND.match(inline.group(1).lstrip("$> ")):
-            rows.append(("cmd", inline.group(1), inline.group(2).strip(" -:=>–—→") or None))
-        else:
-            rows.append(("out", text))
-    return rows
-
-
-def _claim_probed(key: str, texts: list) -> bool:
-    """True when a probe line holds the input as a whole argument: the same text between quotes, or the whole line.
-    A longer input that merely contains it, such as `git push --force` for `git push`, is another input."""
-    shown = re.compile(r"(?:^|['\"`])" + re.escape(key) + r"(?:$|['\"`])")
-    return any(shown.search(text) for text in texts)
-
-
-def brief_claim_gaps(brief) -> list:
-    """The inputs a brief claims something about for main or today, with no probe, in the order claimed. An input has a
-    probe when a command line holds it, or the result line right under that command does, and that result line is
-    there (_claim_probed). A brief that is not text claims nothing. Pure."""
-    if not isinstance(brief, str):
-        return []
-    rows = _claim_rows(brief)
-    probes = []
-    for i, row in enumerate(rows):
-        if row[0] != "cmd":
-            continue
-        result = row[2]
-        if result is None and i + 1 < len(rows) and rows[i + 1][0] == "out":
-            result = rows[i + 1][1]
-        if result is not None:
-            probes.append([" ".join(row[1].split()), " ".join(result.split())])
-    gaps = []
-    for row in rows:
-        for item in row[1] if row[0] == "claim" else ():
-            key = " ".join(item.split())
-            if item not in gaps and not any(_claim_probed(key, texts) for texts in probes):
-                gaps.append(item)
-    return gaps
-
-
-def brief_claim_hit(tool: str, tool_input) -> list:
-    """Every input an Agent or Task brief to a builder or a test-author claims about main with no probe, or []."""
-    if tool not in SPAWN_TOOLS or role_key(tool_input.get("subagent_type")) not in BRIEF_CLAIM_ROLES:
-        return []
-    return brief_claim_gaps(tool_input.get("prompt"))
-
-
-# A BRIEF MUST NOT ORDER A DISCARD (rule brief-destructive-git, rule shared-trees-no-destructive-git). A brief that tells a
-# builder to run a command the shell guard refuses starts a lane that hits the refusal, or one that works around it. The
-# scan reads only the command-shaped parts of a brief: a backtick span, a line inside a fence, and a line led by `$ `.
-# Each part is cut by the shell guard's own `split_segments` and judged by its own `shared_tree_match`, so this rule holds
-# no git verb list. A brief has no tree, so no subject is read and the match alone decides. Only a working-tree discard counts:
-# the branch and worktree deletes `shared_tree_match` also returns stay with the shell guard. Only a writing role is
-# judged: READ_ONLY in hooks/agent_brief.py is the one home of the read-only roles, and a plugin prefix
-# (my-plugin:reviewer) is dropped as the SubagentStart hook drops it. Passes: a segment whose own `git -C` target, else
-# the `cd` before it, is under ANY session's scratchpad (parent ruling 11:42 CST; the shell guard passes only the calling
-# session's own); a line with `Must deny:` or `Add a case:` before the part (case data for a test-author); a part with a
-# negator in its own clause, within 4 words before it, where "avoid" and "without" count only as the word directly
-# before it (a prohibition); and a part under a negating heading. A negating heading is a line that ends with ":" once
-# `*`, `_` and a leading bullet are stripped, and holds a negator with a run verb within 2 words after it ("Never run:",
-# "Do not run any of these:"). Its cover holds across blank lines, over a fence opened under it, and over bullets nested
-# under it; it ends at the next prose line that is no bullet, or at a bullet no deeper than a bullet heading. A Workflow
-# script is read through `_brief_spawns`, which counts each agent() call whatever its model. Cost: pure text work inside
-# the one guard call. No process, no file.
-try:
-    from agent_brief import READ_ONLY  # noqa: E402  the one home of the read-only roles, shared with the SubagentStart hook
-except Exception:  # fail closed (decision guard-hooks-fail-closed): with no read-only list, every role is judged
-    READ_ONLY = frozenset()
-BRIEF_DESTRUCTIVE_SPAN = re.compile(r"(`+)(.+?)\1(?!`)")
-BRIEF_DESTRUCTIVE_CASE_DATA = re.compile(r"must deny:|add a case:", re.IGNORECASE)  # glossary-ok: the marker text briefs carry
-BRIEF_DESTRUCTIVE_NEGATORS = ("never", "no", "don't", "do-not", "shouldn't", "mustn't", "can't", "cannot")
-BRIEF_DESTRUCTIVE_NEXT_TO = ("avoid", "without")   # a negator only as the word directly before the part
-BRIEF_DESTRUCTIVE_RUN_VERBS = ("run", "use", "call", "execute", "type")
-BRIEF_DESTRUCTIVE_NOT = re.compile(r"\b(?:do|must|should|can)\s+not\b", re.IGNORECASE)
-BRIEF_DESTRUCTIVE_LIST_COMMA = re.compile(r"\x00\s*,\s*(?:(?:and|or|nor)\s+)*(?=\x00|$)", re.IGNORECASE)
-BRIEF_DESTRUCTIVE_BULLET = re.compile(r"\s*(?:[-*+]|\d+[.)])\s")
-BRIEF_DESTRUCTIVE_SKIP = ("branch-delete", "worktree-remove", "worktree-prune")
-BRIEF_DESTRUCTIVE_REASON = (
-    "The brief orders a command that throws away work in a checkout other sessions share, and no step puts it back. "
-    "Drop the order from the brief, or move that work to a scratch repo under the session's scratchpad. "
-    "(rule shared-trees-no-destructive-git; decision guard-guards-mistakes-only, a guard stops Claude's mistakes)"
-)
-
-
-def _brief_words(text: str) -> list:
-    """The lower-case words of `text`, with emphasis marks gone and each two-word "do not" form read as one word."""
-    text = BRIEF_DESTRUCTIVE_NOT.sub("do-not", re.sub(r"[*_]", "", text.replace("’", "'")))
-    return [w.strip("\"'()[]:").lower() for w in text.split()]
-
-
-def _brief_heading(line: str) -> bool:
-    """True for a line that heads a prohibited list: it ends with ":" and a negator has a run verb within 2 words."""
-    bullet = BRIEF_DESTRUCTIVE_BULLET.match(line)
-    text = re.sub(r"[*_]", "", line[bullet.end():] if bullet else line).strip()
-    if not text.endswith(":"):
-        return False
-    words = _brief_words(text)
-    return any(word in BRIEF_DESTRUCTIVE_NEGATORS + BRIEF_DESTRUCTIVE_NEXT_TO
-               and any(verb in BRIEF_DESTRUCTIVE_RUN_VERBS for verb in words[at + 1:at + 3])
-               for at, word in enumerate(words))
-
-
-def _brief_commands(prompt: str):
-    """Yield (command text, line text before it, covered) for each command-shaped part of a brief: a backtick span, a
-    line in a fence, and a line led by `$ `. `covered` is true for a part under a negating heading's cover.
-    A lone backtick opens nothing, and a line led by a triple-backtick span closed on itself is no fence."""
-    fenced, covered, cover_indent = False, False, -1
-    for line in prompt.replace("\x00", " ").splitlines():
-        stripped = line.strip()
-        if opens_fence(stripped):
-            fenced = not fenced
-            continue
-        if fenced:
-            yield stripped, "", covered   # a fence keeps the cover it opened under
-            continue
-        if not stripped:
-            continue                      # a blank line keeps the cover
-        bullet = bool(BRIEF_DESTRUCTIVE_BULLET.match(line))
-        indent = len(line) - len(line.lstrip())
-        heading = _brief_heading(line)
-        if heading:
-            covered, cover_indent = True, (indent if bullet else -1)
-        elif not bullet or indent <= cover_indent:
-            covered = False
-        if stripped.startswith("$ "):
-            yield stripped[2:], "", False
-        for span in BRIEF_DESTRUCTIVE_SPAN.finditer(line):
-            yield span.group(2).strip(), line[:span.start()], covered and not heading
-
-
-def _brief_prohibits(before: str) -> bool:
-    """True when a negator sits in the same clause as the command, within 4 words before it; "avoid" and "without"
-    count only as the word directly before it."""
-    # an earlier span reads as one word, so "Never run `a` or `b`" keeps its negation for `b`
-    # a comma after a span, with only "or"/"and" before the next span, continues the list and drops the earlier spans
-    # from the negator's window; a comma before plain words ends the clause
-    # a span becomes a NUL, which no prose word holds, so "fix, `git reset`" is no list; a NUL already in the brief
-    # reads as a space first, so it cannot pose as a span
-    spans = BRIEF_DESTRUCTIVE_SPAN.sub("\x00", before.replace("\x00", " "))
-    listed = BRIEF_DESTRUCTIVE_LIST_COMMA.sub("", spans)
-    words = _brief_words(re.split(r"[;.,]", listed)[-1])
-    return any(word in BRIEF_DESTRUCTIVE_NEGATORS for word in words[-4:]) \
-        or bool(words) and words[-1] in BRIEF_DESTRUCTIVE_NEXT_TO
-
-
-def _brief_target(segment: str, moved):
-    """(this segment's own target, the `cd` target in force after it): its `git -C` path, else the `cd` before it."""
-    words = segment_tokens(segment) if segment.strip() else None
-    if not words:
-        return moved, moved
-    own = _segment_git_c_target(words)
-    moved = _segment_cd_target(words) or moved
-    return (moved if own is None else own), moved
-
-
-def _brief_spawns(tool: str, tool_input):
-    """Yield each spawn whose brief this rule reads, as (`subagent_type`, `prompt`). Unlike spawn_inputs, a Workflow
-    agent() call counts whatever its model (none, or held in a variable). An agentType the scan cannot read is the
-    default role, which writes, so its brief is judged. A prompt the scan cannot read yields nothing."""
-    if tool == WORKFLOW_TOOL and isinstance(tool_input.get("script"), str):
-        for prompt, bodies in script_agent_calls(tool_input["script"]):
-            keys, unseen = {}, set()
-            for k, u, _ in bodies:
-                keys.update(k)
-                unseen |= u
-            if prompt is not None:
-                yield {"subagent_type": None if "agentType" in unseen else keys.get("agentType"), "prompt": prompt}
-    else:
-        yield from spawn_inputs(tool, tool_input)
-
-
-def brief_destructive_hit(tool: str, tool_input) -> str:
-    """The first command an Agent, Task or Workflow brief orders that discards a working tree, or ""."""
-    read_only = {role.lower() for role in READ_ONLY}
-    for spawn in _brief_spawns(tool, tool_input):
-        prompt = spawn.get("prompt")
-        role = role_key(spawn.get("subagent_type")).rsplit(":", 1)[-1]   # plugin prefix: my-plugin:reviewer
-        if not isinstance(prompt, str) or role in read_only:
-            continue
-        for command, before, covered in _brief_commands(prompt):
-            if covered or BRIEF_DESTRUCTIVE_CASE_DATA.search(before) or _brief_prohibits(before):
-                continue
-            moved = None
-            for segment in split_segments(command):
-                target, moved = _brief_target(segment, moved)
-                match = shared_tree_match(segment) if segment.strip() else None
-                if match and match[1] not in BRIEF_DESTRUCTIVE_SKIP \
-                        and not (target is not None and in_any_session_scratchpad(shell_abs(target, None) or target)):
-                    return command
-    return ""
-
-
-def brief_claim_check(tool: str, tool_input):
-    """(reason, matched) when a builder's or test-author's brief claims what main or today does with an input and shows
-    no probe (rule brief-claim-has-probe), else None."""
-    claimed = brief_claim_hit(tool, tool_input)
-    if not claimed:
-        return None
-    named = ", ".join("`" + item[:120].replace("`", "'") + "`" for item in claimed)
-    return BRIEF_CLAIM_REASON % named, named
-
-
-def spawn_search_check(tool: str, tool_input, transcript):
-    """(reason, matched) when a spawn not on PRIOR_WORK_EXEMPT_ROLES names no prior work it searched (rule
-    spawn-searches-existing-builds; the lane-brief check is the fallback), else None."""
-    unsearched = None
-    for spawn in _brief_spawns(tool, tool_input):  # an Agent or Task call is one spawn; a Workflow agent() call is read as one
-        unsearched = prior_work_agent_hit(SPAWN_TOOLS[0], spawn, PRIOR_WORK_EXEMPT_ROLES, transcript)
-        if unsearched:
-            break
-    if not unsearched:  # two plain bindings, so the refusal audit reads both reasons (an `or` it cannot read)
-        unsearched = prior_work_lane_hit(tool, tool_input, transcript)
-    if not unsearched:
-        return None
-    return unsearched[1], unsearched[0]
-
-
-def brief_destructive_check(tool: str, tool_input):
-    """(reason, matched) when a brief of any writing role orders a discard of a working tree (rule
-    brief-destructive-git), else None."""
-    ordered = brief_destructive_hit(tool, tool_input)
-    if not ordered:
-        return None
-    return BRIEF_DESTRUCTIVE_REASON, ordered
-
-
-def spawn_brief_hits(tool_input, transcript, tool: str = "Agent") -> list:
-    """[(rule, reason, matched)] for each brief check an Agent or Task call breaks, in judge order, or []. The three
-    checks above are the one home, read by judge() (which refuses on the first hit, each at its own literal-id site)
-    and by the brief printer, so a printed brief is one the guard lets through. An override lifts each: the owner may
-    mean the brief as it stands."""
-    hits = []
-    for rule, found in (("brief-claim-has-probe", brief_claim_check(tool, tool_input)),
-                        ("spawn-searches-existing-builds", spawn_search_check(tool, tool_input, transcript)),
-                        ("brief-destructive-git", brief_destructive_check(tool, tool_input))):
-        if found:
-            hits.append((rule, found[0], found[1][:120]))
-    return hits
-
-
-# A Workflow agent() call is read statically; one whose prompt or model the scan cannot read passes.
-def step_up_hit(tool: str, tool_input) -> str:
-    """The step-up reason for a spawn whose marker and model disagree, or "". Only a line
-    that starts with the marker, or the brief's first line, counts. A missing model runs the env default, which is Sonnet for a builder; a reviewer's
-    frontmatter model is haiku, so a reviewer on a later-round or fix-verifier brief must name sonnet. A reviewer on either that names Opus
-    passes here and is refused by the Opus ceiling (opus_spawn_hit), so the remedy names Sonnet only (decision agent-model-cap)."""
-    if tool in SPAWN_TOOLS and isinstance(tool_input.get("prompt"), str):
-        return step_up_reason(tool_input["prompt"], tool_input.get("subagent_type"), tool_input.get("model"))
-    if tool == WORKFLOW_TOOL and isinstance(tool_input.get("script"), str):
-        for prompt, bodies in script_agent_calls(tool_input["script"]):
-            keys, unseen = {}, set()
-            for k, u, _ in bodies:
-                keys.update(k)
-                unseen |= u
-            if prompt is None or "model" in unseen or "..." in unseen:
-                continue
-            role = None if "agentType" in unseen else keys.get("agentType")
-            reason = step_up_reason(prompt, role, keys.get("model"))
-            if reason:
-                return reason
-    return ""
-
-
-def step_up_reason(prompt: str, role, model, rounds=None) -> str:
-    """The step-up refusal for a brief whose marker and model disagree, or "". The model each marker needs is its round row
-    (role_round_model; `rounds` is role_round_table's read, read here when not given). The second round must name its row's model exactly.
-    A later round, a fix verifier or a guard-marked reviewer brief must not name a model below its row; above it passes here, and the Opus ceiling judges Opus."""
-    model = str(model or "").strip().lower()
-    role = role_key(role)
-    if rounds is None:
-        rounds = role_round_table(pointer_checkout())
-    named = role_model_rank(model) if model else None
-    for kind, n in brief_markers(prompt):
-        if role == "reviewer" and kind.lower() == "round" and n != "1":
-            want = role_round_model(rounds, role, n)
-            if want and (named is None or named < ROLE_MODEL_RANK.index(want)
-                         or (n in ROLE_ROUND_EXACT and named > ROLE_MODEL_RANK.index(want))):
-                return "Reviewer round %s runs on %s. Spawn it with model %s." % (n, want.capitalize(), want)
-    if role == "reviewer" and ("fixcheck", None) in marker_hits(prompt):
-        want = role_round_model(rounds, role, ROLE_ROUND_FIX)
-        if want and (not model or (named is not None and named < ROLE_MODEL_RANK.index(want))):
-            return "Reviewer fix verifier runs on %s. Spawn it with model %s." % (want.capitalize(), want)
-    if role == "reviewer" and review_guard_marked(prompt):
-        want = role_round_model(rounds, role, "1", "guard")
-        # A blank model runs the reviewer's role row (its agent file pins haiku), so it is below only a row above haiku.
-        if want and ((not model and ROLE_MODEL_RANK.index(want) > 0)
-                     or (named is not None and named < ROLE_MODEL_RANK.index(want))):
-            return "Reviewer round 1 on a guard or check change runs on %s. Spawn it with model %s." % (want.capitalize(), want)
-    return ""
-
-
-# THE ROLE MODEL ROW (rule agent-role-model, decision agent-model-cap). The model per role is read at each spawn from the
-# pointer checkout's decision record, so the guard holds no copy of the table. A row names a role in its first cell and a
-# model in its second; a first cell that holds anything but role words (a qualifier such as `reviewer, rounds 2 and 3`, a
-# skill, a hook) names no role, and the first row for a role wins. Cost per Agent or Task spawn: one read of the record and,
-# for a spawn with no model, one read of the agent files. No process starts and no file is written, except the one
-# `agent-role-model-unread` log line when a read fails.
-from shared_names import MODEL_FAMILIES  # noqa: E402  the one home of the model list, shared with lint/report_guard.py
-ROLE_MODEL_RANK = MODEL_FAMILIES  # the family a model name holds ranks by its place here; fable ranks above opus
-EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")  # the words an effort cell or an `effort:` key can hold
-ROLE_TABLE_FILE = "agent-model-cap.md"   # inside the record folder that lint/layout.py names
-ROLE_TABLE_MAX = 256 * 1024
-ROLE_WORD = re.compile(r"[A-Za-z][A-Za-z-]*$")
-ROLE_FIRST_WORD = re.compile(r"\W*([A-Za-z]+)")
-ROLE_PARENTHETICAL = re.compile(r"\([^)]*\)")
-ROLE_DEFAULT = "general-purpose"
-# A reviewer brief whose round has a round row above the reviewer's row (a `Round N of 3` marker, a guard marker line, a
-# fix verifier brief) may run on that row's model: role_round_table reads the rows, and ROLE_ROUND_FALLBACK stands in for any row the
-# record does not hold. A reviewer whose brief's first non-blank line starts with FIX_CHECK_MARKER (a fix verifier) runs its fix verifier row.
-# An Explore may run Sonnet, above its Haiku row, or Opus (opus_spawn_hit), only when its brief's first non-blank line carries
-# EXPLORE_AUDIT_MARKER (decision agent-model-cap). Case-sensitive, so lowercase prose does not count. It counts on the first line, with anything ahead of it, as BRIEF_MARKERS says; marker_hits reads it.
-from shared_names import EXPLORE_AUDIT_MARKER, FIX_CHECK_MARKER  # noqa: E402  the one home, shared with the spawn judge (hooks/call_judge.py)
-from shared_names import REVIEW_GUARD_MARKER  # noqa: E402  the one home of the guard marker, beside the audit marker
-from shared_names import REPO_TAG  # noqa: E402  the one home of the repo tag, shared with skills/roadmap/build.py
-EXPLORE_ROLE = "Explore"
-ROLE_REVIEWER_FREE_ROUNDS = ("2", "3")  # the rounds of ROLE_ROUND_FALLBACK's reviewer rows, one home for the default
-ROLE_MODEL_ENV = "CLAUDE_CODE_SUBAGENT_MODEL"
-ROLE_WORKFLOW_MODEL_ENV = "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"  # the model a no-model Workflow agent() call is served
-ROLE_MODEL_REASON = (
-    "Rule (configuration): this spawn names a model above the one its role runs on. Remedy: drop the model "
-    "field, or name the role's model%s. (decision agent-model-cap)"
-)
-# A reviewer has a second way past its row, so only its refusal names it. Rounds come from the constant at call time.
-ROLE_REVIEWER_ROUND_REMEDY = ", or, when this brief is for review round %s, open its first line with a `Round N of 3` marker (%s)"
-# Named only while the `1 guard` row sits above the reviewer's row: at the reviewer's own row the marker lifts nothing.
-ROLE_REVIEWER_GUARD_REMEDY = ", or, when it is for a guard or check diff, start a line with `%s`"
-ROLE_REVIEWER_FIX_CHECK_REMEDY = (", or, when this brief is a fix check, open its first line with the `%s` marker, "
-                                  "or with `Round N of 3 (fix check)` (N = %s)")
-# Last sentence of a reviewer's refusal. It says the first review runs on the role's model only while the first round has no row above the reviewer's row.
-ROLE_REVIEWER_FIRST_ROUND_NOTE = "; review round 1 and the test-author run on their role's model"
-ROLE_TEST_AUTHOR_NOTE = "; the test-author runs on its role's model"
-# An Explore has a second way past its row, so only its refusal names it, and only for a ranked model: the marker
-# does not lift a model the table does not rank.
-ROLE_EXPLORE_AUDIT_REMEDY = ", or, when this brief is an audit, open its first line with the `%s` marker"
-ROLE_NO_MODEL_MATCH = "no model, role "   # the matched text of the no-model refusal, which never_lifted reads
-ROLE_NO_MODEL_REASON = (
-    "Rule (configuration): this spawn names no model, its role has no model of its own, and no default "
-    "model is set, so it would run on its parent's model. Remedy: name the role's model%s. "
-    "(decision agent-model-cap)"
-)
-# A Workflow agent() call that names a role with a row and no model: the agent file's pin does not reach it, so it runs
-# the Workflow default model. It is refused when that default is unset or not the row's model. Its remedy names no model
-# for a Haiku row, as the reason above.
-ROLE_WORKFLOW_NO_MODEL_REASON = (
-    "Rule (configuration): this Workflow agent() call names a role that has a row in the role table, but no `model`, "
-    "and the Workflow default model is unset or is not that row's model, so it would not run on its role's model. "
-    "Remedy: add `model` to the call's options, and name the role's model%s. (decision agent-model-cap)"
-)
-
-
-def _question_form_module():
-    """hooks/question_form.py, told this file's folder, so a stamped copy in guard.d/<id>/ finds the install's
-    lint/ and skills/. The one home of the import. A copy whose question_form will not import, or lacks
-    use_hooks_home, refuses the call as guard-crash (decision install-hooks-whole): the SystemExit passes the
-    `except Exception` of each page check, so none of them allows on it."""
-    try:
-        import question_form
-        question_form.use_hooks_home(_HERE)
-    except Exception as exc:
-        record("", "deny", "guard-crash", cap_safe("question_form: " + type(exc).__name__ + ": " + str(exc), 200))
-        _print_crash_refuse()
-        sys.exit(0)
-    return question_form
-
-
-def record_branch_of(root):
-    """The record branch of the checkout at `root`: lint/layout.py record_branch, else "roadmap" when the
-    layout cannot be read."""
-    try:
-        layout = _layout_module()
-        return layout.record_branch(root)
-    except Exception:
-        return DEFAULT_RECORD_BRANCH
-
-
-def _role_rows(pointer_root):
-    """[(role, model word, effort cell)] for each role of each role row of the record, in file order, or None when the
-    record cannot be read. A row names roles in its first cell and a ranked model in its second; a row that names
-    neither is left out. The effort cell is the third cell as written ("" when the row has none). The one parser of the
-    role rows, shared by role_model_table and role_effort_table."""
-    text = _role_record_text(pointer_root)
-    if text is None:
-        return None
-    rows = []
-    for line in text.splitlines():
-        if not line.lstrip().startswith("|"):
-            continue
-        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
-        if len(cells) < 2:
-            continue
-        names = [part.strip() for part in ROLE_PARENTHETICAL.sub("", cells[0]).replace("`", "").split(",")]
-        word = ROLE_FIRST_WORD.match(cells[1].replace("`", ""))
-        if not all(ROLE_WORD.match(name) for name in names) or not word or word.group(1).lower() not in ROLE_MODEL_RANK:
-            continue
-        rows.extend((name, word.group(1).lower(), cells[2] if len(cells) > 2 else "") for name in names)
-    return rows
-
-
-def role_model_table(pointer_root):
-    """{role: first word of its Model cell} read from the pointer checkout's decision record, or None when the
-    record is missing, not text, or holds no row. The one reader of the table."""
-    table = {}
-    for name, model, _ in _role_rows(pointer_root) or ():
-        table.setdefault(name, model)
-    return table or None
-
-
-def role_effort_table(pointer_root):
-    """{role: first word of its Effort cell, lowercase} for the roles of role_model_table, the first row for a role
-    winning, or None when the record cannot be read or holds no row. A cell with no word gives "". The word may be no
-    effort level (`model default`, `n/a`): EFFORT_LEVELS says which are."""
-    table = {}
-    for name, _, effort in _role_rows(pointer_root) or ():
-        word = ROLE_FIRST_WORD.match(effort.replace("`", ""))
-        table.setdefault(name, word.group(1).lower() if word else "")
-    return table or None
-
-
-# THE ROUND ROWS (decision agent-model-cap, "The round rows"). A table under the header `Role | Round | Model | Effort` names the
-# model of each round: the key is (role, round, kind), the round a number or "fix verifier", the kind "guard" for a
-# first-round brief with the guard marker and "other" for every other brief. role_round_table is the one reader; the merge tool
-# reads it through the guard's helpers. A row the record lacks, or one whose model has no rank, falls back to
-# ROLE_ROUND_FALLBACK (haiku for a reviewer's `1 guard`, sonnet for later rounds and fix verifier, no row for the builder's third try, which runs its role row, sonnet (owner item 893); no `1 other` entry). Cost: one more read of the record per spawn.
-ROLE_ROUND_HEADER = ["role", "round", "model", "effort"]
-ROLE_ROUND_CELL = re.compile(r"(\d+|fix verifier)(?:\s+(guard|other))?$")
-ROLE_ROUND_FIX = "fix verifier"
-ROLE_ROUND_EXACT = ("2",)  # the second round above its row is refused at the step-up, where no override lifts it; a later round above its row falls to the Opus ceiling
-ROLE_ROUND_FALLBACK = dict([(("reviewer", n, "other"), "sonnet") for n in ROLE_REVIEWER_FREE_ROUNDS]
-                           + [(("reviewer", "1", "guard"), "haiku"), (("reviewer", ROLE_ROUND_FIX, "other"), "sonnet")])
-
-
-def _role_record_text(pointer_root):
-    """The text of the model record in the pointer checkout, or None when it is missing or not text. The one file read of the
-    record, shared by role_model_table and role_round_rows."""
-    if not pointer_root:
-        return None
-    layout = _layout_module()
-    try:
-        folder = layout.layout()["kinds"]["decisions"]["path"].strip("/")
-        with open(os.path.join(pointer_root, *folder.split("/"), ROLE_TABLE_FILE), encoding="utf-8") as handle:
-            return handle.read(ROLE_TABLE_MAX)
-    except (OSError, ValueError, layout.LayoutError):
-        return None
-
-
-def role_round_rows(pointer_root):
-    """[(role, round, kind, model word, row text)] for each row of the record's round table, the model word as written (lowercase,
-    ranked or not), or None when the record cannot be read. A row whose Round cell is none of a number, `N guard`, `N other` or
-    `fix verifier` names no round and is left out. Only the table under the round header is read: other four-cell tables are not."""
-    text = _role_record_text(pointer_root)
-    if text is None:
-        return None
-    rows, inside = [], False
-    for line in text.splitlines():
-        if not line.lstrip().startswith("|"):
-            inside = False
-            continue
-        cells = [cell.strip().replace("`", "") for cell in line.strip().strip("|").split("|")]
-        if [cell.lower() for cell in cells] == ROLE_ROUND_HEADER:
-            inside = True
-            continue
-        if not inside or len(cells) < 3:
-            continue
-        cell = ROLE_ROUND_CELL.match(cells[1].lower())
-        word = ROLE_FIRST_WORD.match(cells[2])
-        if cell and word:
-            rows.append((cells[0].lower(), cell.group(1), cell.group(2) or "other", word.group(1).lower(), line.strip()))
-    return rows
-
-
-def role_round_table(pointer_root):
-    """{(role, round, kind): model word} of the record's round rows, the first row for a key winning, or None when the record
-    cannot be read or holds no round row. The one reader of the round rows."""
-    rows = role_round_rows(pointer_root)
-    table = {}
-    for role, n, kind, word, _ in rows or ():
-        table.setdefault((role, n, kind), word)
-    return table or None
-
-
-def role_round_model(rounds, role, n, kind="other"):
-    """The model word the round row (role, n, kind) names, from `rounds` (role_round_table's read, or None) and else from
-    ROLE_ROUND_FALLBACK; None when neither holds a row. A record row whose model has no rank is skipped, as lint reports it."""
-    word = (rounds or {}).get((role, n, kind))
-    if word in ROLE_MODEL_RANK:
-        return word
-    return ROLE_ROUND_FALLBACK.get((role, n, kind))
-
-
-# THE REVIEW ROWS (decision agent-model-cap, "The round rows", second table). A table under the header `Kind | Guard or check |
-# Rounds owed after a pass | Last round | Net value owed after a failed last round` gives each change's review policy: the key is
-# (kind, guard), the value (owed, last, net): the round a pass must reach to end the review, the final round, and whether a failed
-# final round still owes its net value. review_policy_table is the one reader; the merge tool and lint read it through the guard.
-# A row the record lacks or cannot read falls back to REVIEW_POLICY_FALLBACK, which equals the shipped rows.
-REVIEW_POLICY_HEADER = ["kind", "guard or check", "rounds owed after a pass", "last round", "net value owed after a failed last round"]
-REVIEW_POLICY_KINDS = ("normal", "delete-only", "docs-only")
-REVIEW_POLICY_CAP = 3  # rule roles-review-cap-three: no row names a last round above this
-REVIEW_POLICY_FALLBACK = {("normal", "no"): (1, 3, False), ("normal", "yes"): (1, 3, True),
-                          ("delete-only", "no"): (1, 1, False), ("delete-only", "yes"): (1, 3, True),
-                          ("docs-only", "no"): (0, 3, False)}  # docs-only has no yes row: it touches no guard or check
-
-
-def review_policy_rows(pointer_root):
-    """[(cells, row text)] for each row of the record's review rows table, the cells as written (lowercase, backticks dropped), or
-    None when the record cannot be read. Only the table under the review header is read; its separator line is left out."""
-    text = _role_record_text(pointer_root)
-    if text is None:
-        return None
-    rows, inside = [], False
-    for line in text.splitlines():
-        if not line.lstrip().startswith("|"):
-            inside = False
-            continue
-        cells = [cell.strip().replace("`", "").lower() for cell in line.strip().strip("|").split("|")]
-        if cells == REVIEW_POLICY_HEADER:
-            inside = True
-        elif inside and not all(re.fullmatch(r":?-+:?", cell) for cell in cells):
-            rows.append((cells, line.strip()))
-    return rows
-
-
-def review_policy_row(cells):
-    """((kind, guard), (owed, last, net)) of one review row's cells, or None when the row is malformed: not five cells, a kind outside
-    REVIEW_POLICY_KINDS, a guard word other than yes or no, a round cell that is not a number, a last round outside 1..REVIEW_POLICY_CAP,
-    owed above last, or a net word other than yes or no, or a docs-only row with Guard or check yes (a docs-only change has none)."""
-    if len(cells) != len(REVIEW_POLICY_HEADER):
-        return None
-    kind, guard, owed, last, net = cells
-    if kind not in REVIEW_POLICY_KINDS or guard not in ("yes", "no") or net not in ("yes", "no"):
-        return None
-    if kind == "docs-only" and guard == "yes":
-        return None
-    if not (re.fullmatch(r"\d+", owed, re.ASCII) and re.fullmatch(r"\d+", last, re.ASCII)):
-        return None
-    if not 1 <= int(last) <= REVIEW_POLICY_CAP or int(owed) > int(last):
-        return None
-    return (kind, guard), (int(owed), int(last), net == "yes")
-
-
-def review_policy_table(pointer_root):
-    """{(kind, guard): (owed, last, net)} of the record's well-formed review rows, the first row for a key winning, or None when the
-    record cannot be read or holds no well-formed row. The one reader of the review rows."""
-    table = {}
-    for cells, _ in review_policy_rows(pointer_root) or ():
-        row = review_policy_row(cells)
-        if row:
-            table.setdefault(*row)
-    return table or None
-
-
-def review_policy(rows, kind, guard):
-    """(owed, last, net) for a change of this kind and Guard or check: its row in `rows` (review_policy_table's read, or None), else
-    REVIEW_POLICY_FALLBACK."""
-    return (rows or {}).get((kind, guard)) or REVIEW_POLICY_FALLBACK[(kind, guard)]
-
-
-def review_policy_drift(pointer_root):
-    """One line per problem in the review rows, [] when none or when the record cannot be read (the lint check reports that as unknown):
-    a malformed row, a (kind, guard) key that two well-formed rows hold (the first wins, so the second is dead), and a record that holds no
-    review row at all (a missing table, a renamed header or a header with no row), where the guard runs on REVIEW_POLICY_FALLBACK.
-    Lint-time only, like role_round_drift."""
-    rows = review_policy_rows(pointer_root)
-    if rows is None:
-        return []
-    if not rows:
-        return ["the record holds no review row (a missing table, a header other than `%s`, or a header with no row), so the guard runs on "
-                "its built-in fallback" % " | ".join(REVIEW_POLICY_HEADER)]
-    lines, seen = [], set()
-    for cells, text in rows:
-        row = review_policy_row(cells)
-        if row is None:
-            lines.append("review row is malformed (a kind of %s, a Guard or check of yes or no, docs-only with Guard or check no, whole-number "
-                         "round cells with a last round of 1 to %d and no more owed than last, and a net value of yes or no): %s"
-                         % (", ".join(REVIEW_POLICY_KINDS), REVIEW_POLICY_CAP, text))
-        elif row[0] in seen:
-            lines.append("review row repeats the key %s, Guard or check %s, which an earlier row holds: %s" % (row[0] + (text,)))
-        else:
-            seen.add(row[0])
-    return lines
-
-
-def role_round_drift(pointer_root):
-    """One line per round row whose model the guard cannot rank, [] when none or when the record cannot be read (the lint check
-    reports that as unknown). Lint-time only, like role_list_drift."""
-    return ["round row names a model the guard cannot rank (%r): %s" % (word, text)
-            for _, _, _, word, text in role_round_rows(pointer_root) or () if word not in ROLE_MODEL_RANK]
-
-
-def frontmatter_scalar(raw):
-    """A frontmatter value without its quotes or a trailing ` # comment`, "" when nothing is left. A value that is only
-    a comment (`# sonnet`) or an unquoted YAML null (`~`, `null`) holds no value. The one reader of a scalar's text."""
-    raw = str(raw).strip()
-    if raw[:1] in ("'", '"'):
-        close = raw.find(raw[0], 1)
-        return raw[1:close] if close > 0 else raw[1:]
-    value = re.split(r"(?:^|\s)#", raw, maxsplit=1)[0].strip()
-    return "" if value.lower() in ("~", "null") else value
-
-
-def role_model_rank(model):
-    """The index in ROLE_MODEL_RANK of the family a model name holds (`claude-opus-5-5`, `Haiku`), the highest family
-    when a name holds more than one, or None when it holds none. The value is read without a trailing comment
-    (frontmatter_scalar), so a family word in a comment never counts. The one normaliser of a model name to its family."""
-    value = frontmatter_scalar(model).lower()
-    return next((rank for rank, word in reversed(list(enumerate(ROLE_MODEL_RANK))) if word in value), None)
-
-
-def frontmatter_keys(lines):
-    """The top-level keys of frontmatter lines (the text between the two `---` lines): {key: raw value}, the first of
-    a key wins. An indented line is a continuation of the key above it (a block scalar), never a key. Values stay raw:
-    the caller strips comments and quotes. The one parser of agent frontmatter keys."""
-    keys = {}
-    for line in lines:
-        if line[:1].isspace():
-            continue
-        key, _, value = line.partition(":")
-        keys.setdefault(key.strip(), value.strip())
-    return keys
-
-
-def role_agent_keys(pointer_root):
-    """Yield the frontmatter keys of each agents/*.md file in the pointer checkout, one dict per file with
-    frontmatter, in file order, one file read at a time. Raises OSError when the folder or a file cannot be read, so
-    a caller that stops early never reads the files after its match. The reader of agent frontmatter for the role
-    rules. In lint/check_agent_models.py, main() reads the same files and passes their frontmatter to frontmatter_keys
-    for its pin check."""
-    folder = os.path.join(pointer_root, "agents")
-    for name in sorted(name for name in os.listdir(folder) if name.endswith(".md")):
-        try:
-            with open(os.path.join(folder, name), encoding="utf-8") as handle:
-                lines = handle.read(ROLE_TABLE_MAX).splitlines()
-        except ValueError as exc:
-            raise OSError("agent file is not text: %s" % name) from exc
-        if not lines or lines[0].strip() != "---":
-            continue
-        end = next((n for n, line in enumerate(lines[1:], 1) if line.strip() == "---"), len(lines))
-        yield frontmatter_keys(lines[1:end])
-
-
-def role_has_model_pin(pointer_root, role):
-    """True when an agent file in the pointer checkout's agents folder names this role and pins a `model:` in its
-    frontmatter, False when none does, None when the folder cannot be read."""
-    try:
-        for keys in role_agent_keys(pointer_root):
-            if keys.get("name", "").lower() == role.lower() and frontmatter_scalar(keys.get("model", "")):
-                return True
-    except OSError:
-        return None
-    return False
-
-
-# General-purpose and claude have no agents/ file, so they are listed here to count as real roles. Plan and Explore
-# have agents/ files and are listed too, so the check does not depend on those files.
-ROLE_BUILTINS = (ROLE_DEFAULT, "claude", "Plan", EXPLORE_ROLE)
-
-
-def role_list_drift(pointer_root):
-    """One line per disagreement between the role table and the three role lists, [] when all agree or when the
-    table or the agents folder cannot be read (the lint check reports that as unknown). Lint-time only. Cost per
-    lint run: each agent file is read 3 times and the table twice. main() in lint/check_agent_models.py reads each
-    file once (frontmatter() parses that text), role_list_problems reads the table and the files once to test
-    readability, and this function reads both again. floor_hit, opus_spawn_hit and hooks/override.py keep their constants.
-    A real role has an agents/ file `name` or is built in, which drops the table's non-role keys."""
-    table = role_model_table(pointer_root)
-    if table is None:
-        return []
-    try:
-        agents = list(role_agent_keys(pointer_root))
-    except OSError:
-        return []
-    import override
-    real = {keys["name"] for keys in agents if keys.get("name")} | set(ROLE_BUILTINS)
-    on = {word: {role for role, model in table.items() if model == word and role in real} for word in ROLE_MODEL_RANK}
-    standing_want = on["opus"]
-    # An Explore on Opus without the marker is lifted by a held Opus for explorers or by `override` (item 137 pick a, option b not picked).
-    override_want = {role for role in table if role in real} - on["opus"] - {EXPLORE_ROLE}
-    lists = (("HAIKU_ROLES", "hooks/guard.py", set(HAIKU_ROLES), on["haiku"], "a haiku row"),
-             ("OPUS_STANDING_ROLES", "hooks/guard.py", set(OPUS_STANDING_ROLES), standing_want, "an opus row"),
-             ("OPUS_ROLES", "hooks/override.py", set(override.OPUS_ROLES), override_want, "a row below opus"))
-    lines = []
-    for name, home, have, want, row in lists:
-        for role in sorted(have - want):
-            lines.append("%s lists %s, but the role table does not put it on %s (%s)" % (name, role, row, home))
-        for role in sorted(want - have):
-            lines.append("%s lacks %s, which the role table puts on %s (%s)" % (name, role, row, home))
-    return lines
-
-
-def role_key(subagent_type) -> str:
-    """The role a spawn names, without case and without surrounding space; an empty role is the default role. The one
-    normaliser in this file: role_name and opus_spawn_hit's Explore grant both read the role through it.
-    hooks/call_judge.py explore_off_model folds the Explore role on its own."""
-    return (str(subagent_type or "").strip() or ROLE_DEFAULT).lower()
-
-
-def role_name(table, subagent_type) -> str:
-    """The role a spawn names, as the table spells it: matched without case and without surrounding space.
-    A role the table lacks keeps its own spelling, stripped. An empty role is the default role."""
-    role = str(subagent_type or "").strip() or ROLE_DEFAULT
-    return next((name for name in table if role_key(name) == role_key(role)), role)
-
-
-# A Workflow spawn whose brief the scan could not read carries BRIEF_UNREAD. The role-model refusal (role_model_one) and the
-# Opus-ceiling refusal for a role other than builder add BRIEF_LITERAL_REMEDY: no builder marker grants Opus, so a readable
-# brief would not lift a builder's Opus refusal. The remedy stays lowercase mid-sentence, so both refusals carry the same words.
-BRIEF_UNREAD = "brief_unread"
-WORKFLOW_NO_MODEL = "workflow_no_model"   # set on a spawn_inputs yield for a Workflow call with a literal agentType and no model key
-WORKFLOW_ROLELESS = "workflow_roleless"   # also set on a yield with no agentType at all (only for a call judged under a model hold)
-BRIEF_LITERAL_REMEDY = "write the brief as a literal string so the marker is readable"
-
-
-def spawn_inputs(tool: str, tool_input, roleless=False):
-    """Yield each spawn a call makes, shaped as an Agent input (`subagent_type`, `model`, `prompt`). An Agent or Task
-    call is one spawn. A Workflow script yields one per agent() call that names a model, with agentType as the role
-    and the model read from the script, so the role and Opus checks judge it as they judge an Agent spawn
-    (decision agent-model-cap). A call with a literal agentType, no `model` key and no spread yields too, with
-    WORKFLOW_NO_MODEL set and an empty model: role_model_one refuses it when the role has a row and the Workflow default (ROLE_WORKFLOW_MODEL_ENV) is unset or not that row's model. A brief the scan cannot read (a variable, or a prompt key beside a spread) carries no
-    marker and grants nothing, so the spawn is judged with an empty brief and BRIEF_UNREAD set, and its refusal names
-    BRIEF_LITERAL_REMEDY (but not a builder's Opus refusal), so the author can make the marker readable. A
-    call whose model or agentType the scan cannot read is skipped, and so is one with no model and no literal
-    agentType, or with a spread that may hold the model: a static read never guesses a role or a model. A shorthand or a spread with no literal agentType may set the role, so it is unread;
-    a literal agentType beside a spread is read. step_up_hit still skips an unread brief, as a marker it cannot read
-    has no round to check. Other tools yield nothing. With `roleless`, a call with no `model` key, no spread and no
-    agentType yields too (the general-purpose role, WORKFLOW_ROLELESS set), for the owner's model hold, which judges the
-    model such a call is served; every other caller leaves it out."""
-    if tool in SPAWN_TOOLS:
-        yield tool_input
-    elif tool == WORKFLOW_TOOL and isinstance(tool_input.get("script"), str):
-        for prompt, bodies in script_agent_calls(tool_input["script"]):
-            keys, unseen = {}, set()
-            for k, u, _ in bodies:
-                keys.update(k)
-                unseen |= u
-            if unseen & {"model", "agentType"}:
-                continue
-            if not keys.get("model"):
-                if "model" not in keys and "..." not in unseen and keys.get("agentType"):
-                    yield {"subagent_type": keys["agentType"], "model": "", "prompt": prompt or "",
-                           BRIEF_UNREAD: prompt is None, WORKFLOW_NO_MODEL: True}
-                elif roleless and "model" not in keys and "..." not in unseen:
-                    yield {"subagent_type": None, "model": "", "prompt": prompt or "",
-                           BRIEF_UNREAD: prompt is None, WORKFLOW_NO_MODEL: True, WORKFLOW_ROLELESS: True}
-                continue
-            if "..." in unseen and "agentType" not in keys:
-                continue
-            yield {"subagent_type": keys.get("agentType"), "model": keys["model"], "prompt": prompt or "",
-                   BRIEF_UNREAD: prompt is None}
-
-
-def role_model_check(tool: str, tool_input, hold=None):
-    """(reason, matched, unread) for the spawns of an Agent, Task or Workflow call against their roles' rows: the
-    first refusal, else the first unread. `hold` is the session's live model hold (override.model_override), which
-    replaces the row of the roles it covers with its model as the ceiling (role_hold_verdict). Cost: one table read per
-    spawn."""
-    unread = ("", "", False)
-    for spawn in spawn_inputs(tool, tool_input, hold is not None):
-        verdict = role_model_one(spawn, hold)
-        if verdict[0]:
-            return verdict
-        if verdict[2] and not unread[2]:
-            unread = verdict
-    return unread
-
-
-def review_guard_marked(brief) -> bool:
-    """True when a line of the brief starts with REVIEW_GUARD_MARKER after any leading spaces or tabs, case-sensitive, so mid-line text does not count.
-    A line inside a ``` fence does not count: a quoted brief or example is not the brief's own marker.
-    The marker ends at the end of the line, whitespace or a full stop: a pasted template line `yes|no`, `yesterday`
-    or `yes-ish` is not a choice of yes."""
-    if not isinstance(brief, str):
-        return False
-    fenced = False
-    for line in brief.split("\n"):
-        if line.strip().startswith("```"):
-            fenced = not fenced
-        elif not fenced and line.lstrip(" \t").startswith(REVIEW_GUARD_MARKER):
-            if (line.lstrip(" \t")[len(REVIEW_GUARD_MARKER):] or " ")[0] in " \t\r.":
-                return True
-    return False
-
-
-def reviewer_round_models(rounds, prompt):
-    """The model words of the round rows a reviewer brief invokes: the `other` row of each `Round N of 3` marker, the `1 guard` row
-    when the brief carries the guard marker (on any round), and the fix verifier row on a fix verifier brief. A row the table lacks
-    gives no word, so a brief with no marker gives none."""
-    words = [role_round_model(rounds, "reviewer", n) for kind, n in brief_markers(prompt) if kind.lower() == "round"]
-    if review_guard_marked(prompt):
-        words.append(role_round_model(rounds, "reviewer", "1", "guard"))
-    if ("fixcheck", None) in marker_hits(prompt):
-        words.append(role_round_model(rounds, "reviewer", ROLE_ROUND_FIX))
-    return [word for word in words if word]
-
-
-def reviewer_free_rounds(rounds, row):
-    """The rounds whose `other` round row for a reviewer is above `row` (the reviewer's role-row model), in order: the rounds a
-    `Round N of 3` marker lifts a reviewer. The first round is in it only when its `other` row is above the role's row."""
-    rank = ROLE_MODEL_RANK.index(row)
-    found = {n for role, n, kind in set(ROLE_ROUND_FALLBACK) | set(rounds or ())
-             if role == "reviewer" and kind == "other" and n.isdigit()
-             and (word := role_round_model(rounds, role, n)) and ROLE_MODEL_RANK.index(word) > rank}
-    return tuple(sorted(found, key=int))
-
-
-ROLE_HOLD_REASON = (
-    "Rule (configuration): the owner named %s%s: run this spawn on %s. Remedy: set model %s on it (a Workflow agent(): in the "
-    "call's options). If that blocks the task, say so in your report; his `no %s` ends it. (decision agent-model-cap)"
-)
-
-
-def hold_covers_role(hold, role) -> bool:
-    """True when the model hold (override.model_override) covers a spawn of `role`: it names no role, or names this one."""
-    held = hold.get("role")
-    return held is None or role_key(role) in (held if isinstance(held, list) else [held])
-
-
-def hold_exempt(spawn, role, rounds) -> bool:
-    """True for a spawn the main rows already free from the row it runs under: a standing Opus role, an Explore on an audit
-    brief, a reviewer whose brief names a later round, a fix check or the guard marker. A hold that names no role leaves
-    these as they are; a role the hold names is followed, exempt or not."""
-    brief = spawn.get("prompt")
-    return (spawn.get("subagent_type") in OPUS_STANDING_ROLES
-            or (role_key(role) == role_key(EXPLORE_ROLE) and ("audit", None) in marker_hits(brief))
-            or (role == "reviewer" and bool(reviewer_round_models(rounds, brief))))
-
-
-def role_hold_verdict(hold, spawn, role, model, rounds):
-    """The owner's model hold against one spawn: None to leave the spawn to its role's row, else (reason, matched, unread).
-    Only a judged hold (override._read_hold `judged`: the file names its model) is a ceiling. An old keyword file left on
-    disk writes no model; it lifts the Opus spawn refusal alone and never the role row of a non-Opus spawn.
-    The hold's model replaces the row of every role it covers as the ceiling (hold_covers_role; hold_exempt spawns stay on
-    their rows when the hold names no role). A spawn above the ceiling is refused with the model and the time of his word;
-    one at or below it passes, even where its row would refuse it. A spawn on Opus or Fable is left to opus_spawn_hit,
-    which the hold lifts only when it holds that model. A Workflow agent() with no `model` is served the Workflow default
-    (ROLE_WORKFLOW_MODEL_ENV): it is judged on that model, and passes to its row when it is within the ceiling. An Agent
-    spawn with no model is not judged here: its default is read nowhere in this call."""
-    if (not hold.get("judged") or not hold_covers_role(hold, role)
-            or (hold.get("role") is None and hold_exempt(spawn, role, rounds))):
-        return None
-    served = model or (os.environ.get(ROLE_WORKFLOW_MODEL_ENV, "").strip() if spawn.get(WORKFLOW_NO_MODEL) else "")
-    if not served or "opus" in served.lower() or "fable" in served.lower():
-        return None
-    rank = role_model_rank(served)
-    if rank is not None and rank <= ROLE_MODEL_RANK.index(hold["model"]):
-        return ("", "", False) if model else None
-    at = hold.get("at")
-    import local_time  # lazy: the time line's own clock names the hour of his word
-    when = " at " + local_time.central_hhmm(at) if at else ""
-    return ROLE_HOLD_REASON % (hold["model"], when, hold["model"], hold["model"], hold["model"]), served, False
-
-
-def role_model_one(tool_input, hold=None):
-    """(reason, matched, unread) for one spawn against its role's row. `reason` is the deny, or "".
-    `unread` is true when the table or the agent files could not be read: the spawn then passes. With no pointer checkout the rule stands down, silent. A spawn on Opus or Fable is left to
-    opus_spawn_hit. An Explore on an audit brief
-    (EXPLORE_AUDIT_MARKER), a reviewer on a later-round brief and a reviewer on a fix check brief
-    (FIX_CHECK_MARKER) run above the row. Pure, so never_lifted may call it too.
-    An above-row refusal is liftable by the general override (decision agent-model-cap); the
-    no-model refusal (matched ROLE_NO_MODEL_MATCH...) is not, and never_lifted reads only that one.
-    With `hold`, the owner's model hold is judged first (role_hold_verdict)."""
-    pointer = pointer_checkout()
-    if not pointer:
-        return "", "", False  # no pointer checkout: nothing to read, as the pointer rules stand down
-    table = role_model_table(pointer)
-    if table is None:
-        return "", pointer, True
-    rounds = role_round_table(pointer)
-    role = role_name(table, tool_input.get("subagent_type"))
-    model = str(tool_input.get("model") or "").strip()
-    if isinstance(hold, dict) and hold:  # a hold is the dict override.model_override reads; anything else is no hold
-        held = role_hold_verdict(hold, tool_input, role, model, rounds)
-        if held is not None:
-            return held
-        if tool_input.get(WORKFLOW_ROLELESS):
-            return "", "", False  # judged only so the hold could see it: no row refuses a call that names no role
-    if model:
-        if "fable" in model.lower():
-            return "", "", False  # the Opus ceiling refuses it with no hold of his (opus_spawn_hit), as it refuses Opus
-        top = ROLE_MODEL_RANK.index("opus")
-        named = role_model_rank(model)
-        row = table.get(role)
-        if named is None or named > top:
-            # A model the table does not rank is above every row below the top rank. Its own rank is unruled, so none is guessed.
-            named = top if row == ROLE_MODEL_RANK[top] else top + 1
-        if named == top or row is None:
-            return "", "", False
-        if role == EXPLORE_ROLE and named < top and ("audit", None) in marker_hits(tool_input.get("prompt")):
-            return "", "", False
-        if role == "reviewer" and any(role_model_rank(word) >= named
-                                      for word in reviewer_round_models(rounds, tool_input.get("prompt"))):
-            return "", "", False
-        if named > ROLE_MODEL_RANK.index(row):
-            extra = ""
-            if role == EXPLORE_ROLE and named < top:
-                extra = ROLE_EXPLORE_AUDIT_REMEDY % EXPLORE_AUDIT_MARKER
-            if role == "reviewer":
-                free = reviewer_free_rounds(rounds, row)
-                extra = ROLE_REVIEWER_ROUND_REMEDY % (" or ".join(free), ", ".join("`Round %s of 3`" % n for n in free))
-                guard_row = role_round_model(rounds, role, "1", "guard")
-                if guard_row and ROLE_MODEL_RANK.index(guard_row) > ROLE_MODEL_RANK.index(row):
-                    extra += ROLE_REVIEWER_GUARD_REMEDY % REVIEW_GUARD_MARKER
-                extra += ROLE_REVIEWER_FIX_CHECK_REMEDY % (FIX_CHECK_MARKER, " or ".join(free))  # glossary-ok: the line keeps its names; only the rounds came from the rows
-            if tool_input.get(BRIEF_UNREAD):
-                extra += ", or " + BRIEF_LITERAL_REMEDY
-            if role == "reviewer":
-                extra += ROLE_TEST_AUTHOR_NOTE if "1" in free else ROLE_REVIEWER_FIRST_ROUND_NOTE
-            return ROLE_MODEL_REASON % extra, model, False
-        return "", "", False
-    if tool_input.get(WORKFLOW_NO_MODEL):
-        if role not in table:
-            return "", "", False
-        served = role_model_rank(os.environ.get(ROLE_WORKFLOW_MODEL_ENV, ""))
-        if served is not None and served == role_model_rank(table[role]):
-            return "", "", False  # the Workflow default is the role's own row
-        return (ROLE_WORKFLOW_NO_MODEL_REASON % ("" if table[role] == ROLE_MODEL_RANK[0] else " (%s)" % table[role]),
-                ROLE_NO_MODEL_MATCH + role, False)
-    if os.environ.get(ROLE_MODEL_ENV, "").strip():
-        return "", "", False
-    pinned = role_has_model_pin(pointer, role)
-    if pinned is None:
-        return "", pointer, True
-    if pinned:
-        return "", "", False
-    row = table.get(role, "sonnet")
-    # A remedy never names Haiku: a role on a Haiku row has an agent file that pins it, so it rarely gets here.
-    return ROLE_NO_MODEL_REASON % ("" if row == ROLE_MODEL_RANK[0] else " (%s)" % row), ROLE_NO_MODEL_MATCH + role, False
-
-
-OPUS_STANDING_ROLES = ("Plan", "designer", "design-reviewer", REFUTER_ROLE)
-MODEL_SPAWN_HEAD = (
-    "Rule (configuration): this spawn sets model %s, above its role's model. That model runs only on the owner's own "
-    "typed words that name it for this spawn, or his `override`"
-)
-# Opus only: Plan, the designer, the design reviewer, the refuter and the Audit: Explore are Opus grants, and none covers Fable.
-MODEL_SPAWN_STANDING = (
-    ", except Plan, the designer, the design reviewer, the refuter and an Explore whose brief's first line carries the "
-    "`%s` marker"
-)
-MODEL_SPAWN_TAIL = (
-    " (decision agent-model-cap). A step grant lifts the model its words name. Remedy: run this spawn on the role's "
-    "model now, and do not ask the owner for the model. If he named a model for this work, say in your report that his "
-    "word did not hold. A reviewer's Round 2 or Round 3 brief names sonnet. A builder's third try runs Sonnet."
-)
-
-
-def model_spawn_reason(model: str) -> str:
-    """The agent-model-cap refusal for a spawn on `model` (Opus or Fable), built from the parts above so the two share one
-    text. Only an Opus spawn names the standing grants and the Audit: marker; no standing grant lifts Fable."""
-    standing = "" if "fable" in model.lower() else MODEL_SPAWN_STANDING % EXPLORE_AUDIT_MARKER
-    return MODEL_SPAWN_HEAD % model + standing + MODEL_SPAWN_TAIL
-
-
-WORKFLOW_TOOL = "Workflow"  # the script tool that starts agents; with SPAWN_TOOLS, the call names that spawn one (lint/report_guard.py reads it too)
 
 LIFT_PASSED_REASON = (
     "Rule (configuration): a project settings file (%s) sets the agent model above Sonnet and its _agentCapUntil "
     "deadline has passed, so this spawn would run on an expired lift. Remedy: take the lift out of that file, or "
     "write a new deadline through a write the owner approves. (decision agent-model-cap)"
 )
-
-
-def lift_passed_hit(tool: str, cwd: str) -> str:
-    """The settings file whose cap lift is past its deadline, for an Agent, Task or Workflow spawn, else "". The reader is
-    guard_model_cap's lift_past_deadline; a file it cannot read gives "" and leaves the call to config_watch's own sweep."""
-    return lift_past_deadline(cwd) if tool in SPAWN_TOOLS or tool == WORKFLOW_TOOL else ""
-
-
-def opus_spawn_hit(tool: str, tool_input) -> tuple:
-    """(model, role, brief_unread) of the first spawn in an Agent, Task or Workflow call that sets Opus with no standing grant,
-    or sets Fable, else ("", "", False). `role` is the role the spawn names, "" for none. `brief_unread` is the spawn's BRIEF_UNREAD.
-    A standing grant
-    is the role Plan, designer, design-reviewer or refuter, or an Explore whose brief's first non-blank line carries EXPLORE_AUDIT_MARKER (decision agent-model-cap).
-    It is an Opus grant: a spawn on Fable has none (opus_without_grant). Any other spawn above its role's model is
-    refused (decision agent-model-cap), a reviewer on Opus too. The one rule is the same for both models: the refusal is
-    lifted by a held model on the spawn's own model, by a step grant whose words name it, or by an override
-    (override.take), so never_lifted does not read it."""
-    for spawn in spawn_inputs(tool, tool_input):
-        if opus_without_grant(spawn):
-            return str(spawn.get("model")), str(spawn.get("subagent_type") or ""), bool(spawn.get(BRIEF_UNREAD))
-    return "", "", False
-
-
-def opus_without_grant(tool_input) -> bool:
-    """True when the spawn sets Opus with no standing grant, or sets Fable. Fable ranks above Opus and needs the owner's
-    grant as Opus does, but no standing role or marker covers it: only his word for Fable (a held Fable or a step grant
-    whose words name it, override.take on the spawn's own model) or his `override` lifts it."""
-    if "fable" in str(tool_input.get("model") or "").lower():
-        return True
-    if "opus" not in str(tool_input.get("model") or "").lower():
-        return False
-    role, brief = tool_input.get("subagent_type"), tool_input.get("prompt")
-    if role in OPUS_STANDING_ROLES:
-        return False
-    # Only the Explore grant reads the role through role_key, as role_model_check does; the other standing roles
-    # stay exact-case, as they were.
-    if role_key(role) == role_key(EXPLORE_ROLE) and ("audit", None) in marker_hits(brief):
-        return False
-    return True
 
 
 def refuse_ready_page(tool: str, tool_input: dict, command: str, where: str, unjudged) -> None:
@@ -3475,266 +2068,9 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     if typed:
         settle_ask(tool, raw)
 
-# ------------------------------------------------------------------ a waiting-page item states the question form
-#
-# hooks/question_form.py is the one home of the rules (`port-question`, `uniform-pick`, `press-link`,
-# `command-in-item`, `gh-login-switch`, `task-names-check`, `task-why-cited`, `owner-judge`, `question-form`, `question-departs`, `option-letter-keys`, `option-letters-frozen`). This check runs them only for a
-# write to this repo's waiting page. `option-labels-match-chat` runs after them (data_tool_label_hit): it
-# reads the transcript, and starts that read only for a write that carries options.
+
+# judge() reads these three tool names; the page rules that read DATA_TOOL live in hooks/guard_pages.py.
 from shared_names import CLAUDE_ARTIFACTS_DB, COMMENTS_TOOL, DATA_TOOL  # noqa: E402  the one home of the tool name, shared with hooks/call_judge.py
-
-
-def data_tool_judge(tool_input, cwd="", session_id=None):
-    """((rule, matched), writes): data_tool_hit's verdict and the item writes it judged, for the rule that
-    reads the writes again (page-item-design)."""
-    question_form = _question_form_module()
-    return question_form.page_item_hit(tool_input, cwd, session_id)
-
-
-def data_tool_label_hit(item_writes, transcript_path, cwd=""):
-    """(rule, matched) of rule `option-labels-match-chat` for the item writes the page rules passed: a label that
-    differs from the chat question's text for its letter. It runs here, not in question_form.item_hit, because it
-    reads the transcript. An unreadable transcript, or a payload with no transcript_path, is unknown: it allows
-    and logs one `noted` line."""
-    import question_form
-    try:
-        rule, matched = question_form.page_label_hit(item_writes, transcript_path, cwd)
-    except Exception as err:  # page_label_hit never raises; this keeps an unexpected error from denying a write
-        rule, matched = question_form.LABELS_UNKNOWN, type(err).__name__ + ": " + str(err)
-    if rule == question_form.LABELS_UNKNOWN:
-        record(DATA_TOOL, "noted", "option-labels-match-chat", "unknown: " + cap_safe(matched, 100))
-        return "", ""
-    return rule, matched
-
-
-def data_tool_hit(tool_input, cwd="", session_id=None):
-    """(rule, matched) for the first write of a waiting item that a rule refuses, else ("", ""). The write
-    filter and the page check live in hooks/question_form.py, which hooks/call_judge.py also reads."""
-    return data_tool_judge(tool_input, cwd, session_id)[0]
-
-
-# ------------------------------------------------------------------ a waiting page behind main is not published
-#
-# Rule `page-stale` (decision page-stale-publish). A publish of this repo's waiting page from a file whose
-# code is not main's skills/waiting-page/page.html is refused. The compare is skills/waiting-page/stale_pages.py
-# `matches`, the one home of "current" (the designData, roadmap block and title text are ignored, so a
-# page the writer's --write built passes). Main is origin/main of the checkout that holds stale_pages.py.
-# Known limit: a live page that is itself untouched (placeholder title, empty blocks) is refused too; the guard cannot read the live page.
-# A read, a list, an asset upload, a publish of another page, an unreadable file or an unreadable main
-# is not judged: unknown allows and logs one line. A republish of main's untouched template, with its title
-# and its designData and roadmap blocks all equal to main's own (stale_pages.carries_data), is refused too:
-# it would drop the live page's data. A first publish, with no url, is not judged. A current page with data writes the stamp
-# (stale_pages.STAMP, main's blob sha) that hooks/session_start.sh reads back.
-PAGE_TOOL = "Artifact"
-# Rule `page-thread-reply` (decision questions-go-to-owner, "Answer on the page, not in a comment thread"). A reply into a
-# comment thread on this repo's waiting page is refused; reads, watches, resolves and other artifacts pass.
-PAGE_THREAD_REPLY_REASON = ("answer on the waiting page, not in a comment thread: rewrite the item the comment is about, "
-                            "and say in one line in the session what changed. "
-                            "(decision questions-go-to-owner, the answer goes on the page)")
-PAGE_STALE_REASON = ("this file is behind main's skills/waiting-page/page.html, so a publish would put old page code on the "
-                     "waiting page. Read the live page (Artifact action read), run the waiting-page skill's "
-                     "stale_pages.py with `--page <saved live page> --write <out>`, and publish <out> to the same url. "
-                     "(decision page-stale-publish, a waiting page behind main is not published)")
-PAGE_EMPTY_REASON = ("this file's designData and roadmap blocks are the empty ones, so a republish would drop the live page's "
-                     "data. Read the live page (Artifact action read), run the waiting-page skill's stale_pages.py "
-                     "with `--page <saved live page> --write <out>`, and publish <out> to the same url. If <out> is "
-                     "refused again, the live page is itself untouched: set the `<title>` of <out> to \"<repo> Cockpit\" "
-                     "and publish it to the same url. "
-                     "(decision page-stale-publish, a waiting page behind main is not published)")
-
-
-def _waiting_page_folder(name):
-    """The waiting-page skill folder that holds `name`: the one beside this hooks folder, else the config
-    folder's copy. None when neither does."""
-    for folder in (os.path.join(_HERE, "..", "skills", "waiting-page"),
-                   os.path.join(guard_core.config_dir(), "skills", "waiting-page")):
-        if os.path.isfile(os.path.join(folder, name)):
-            return folder
-    return None
-
-
-def _stale_pages_module():
-    """stale_pages.py from the skill folder beside this hooks folder, else the config folder's copy; None
-    when neither exists. Loaded here and not at the top, so a call that is no waiting-page publish
-    never pays for it."""
-    folder = _waiting_page_folder("stale_pages.py")
-    if folder is None:
-        return None
-    if folder not in sys.path:
-        sys.path.insert(0, folder)  # stale_pages imports splice from its own folder
-    return importlib.import_module("stale_pages")
-
-
-def page_stale_hit(tool_input, cwd):
-    """(reason, matched) when the call publishes this repo's waiting page from a file behind main, else
-    None. A call that is no such publish leaves before any import. Fails open: any unread state allows."""
-    path, url = tool_input.get("file_path"), tool_input.get("url")
-    if (tool_input.get("action") not in (None, "", "publish") or tool_input.get("asset") is True
-            or not isinstance(path, str) or not path or not isinstance(url, str) or not url):
-        return None
-    try:
-        import contextlib
-        import io
-        question_form = _question_form_module()
-        root = question_form.waiting_page_root(tool_input, cwd)
-        if not root:
-            return None
-        stale_pages = _stale_pages_module()
-        if stale_pages is None:
-            record(PAGE_TOOL, "noted", "page-stale", "unknown: stale_pages.py not found")
-            return None
-        with contextlib.redirect_stderr(io.StringIO()):  # stale_pages says why main is unreadable; the log line does here
-            template = stale_pages.find_template(None)
-        if not template:
-            record(PAGE_TOOL, "noted", "page-stale", "unknown: main's page.html cannot be read")
-            return None
-        with open(os.path.join(cwd, path) if cwd else path, encoding="utf-8", errors="replace", newline="") as handle:
-            live = handle.read()
-    except OSError as err:
-        record(PAGE_TOOL, "noted", "page-stale", "unknown: " + cap_safe(str(err.strerror or err), 100))
-        return None
-    except Exception as err:  # a layout that cannot be read: not judged
-        record(PAGE_TOOL, "noted", "page-stale", "unknown: " + cap_safe(type(err).__name__ + ": " + str(err), 100))
-        return None
-    text, _source, blob = template
-    if not stale_pages.normal(live):  # an empty file is unread, as stale_pages --page reads it
-        record(PAGE_TOOL, "noted", "page-stale", "unknown: the file is empty")
-        return None
-    if not stale_pages.matches(text, live):
-        return PAGE_STALE_REASON, path
-    if not stale_pages.carries_data(text, live):
-        return PAGE_EMPTY_REASON, path
-    if blob and not stale_pages.write_stamp(root, blob):
-        record(PAGE_TOOL, "noted", "page-stale", "unknown: the stamp cannot be written")
-    # The file an item write's picture check loads (rule page-item-design): the absolute path of this publish.
-    stale_pages.write_published(root, os.path.abspath(os.path.join(cwd, path) if cwd else path))
-    return None
-
-
-# ------------------------------------------------------------------ a design picture is checked at write
-#
-# Rule `page-item-design` (decision page-item-design). An ArtifactData set or update of a waiting item
-# whose data carries `designs` or an option `design` runs skills/waiting-page/check_designs.mjs against the page
-# file the last allowed publish stamped (stale_pages.PUBLISHED). The checker runs the page's own code, so the
-# sentence a miss quotes is the page's. A miss denies. Unknown (no node, no stamp, the file gone, the checker
-# unable to render, a run past its cap) allows and logs one `noted` line. A write with no picture starts no node.
-# One deadline for every pictured item of one call, under the guard hook's timeout (row `command-hook-timeout`). A run never outlasts what is left of it.
-PAGE_ITEM_DESIGN_BATCH_SECONDS = 45
-_design_deadline = [None]  # time.monotonic() of the deadline of the call being judged; read by _run_check_designs
-PAGE_ITEM_DESIGN_FIX = " (decision page-item-design, a waiting item's design picture is checked when the item is written). Republish the design (the waiting-page skill, \"Add a design\"), then write the item again."
-
-
-def _page_check_module():
-    """skills/waiting-page/page_check.py, the one home of the picture check, or None when it is not found."""
-    folder = _waiting_page_folder("page_check.py")
-    if folder is None:
-        return None
-    if folder not in sys.path:
-        sys.path.insert(0, folder)
-    return importlib.import_module("page_check")
-
-
-def _run_check_designs(page_file, item):
-    """(code, text) from the checker on `item` (a dict) against `page_file`: code 0 pass, 1 miss with the page's
-    sentence as text, 3 unknown with the reason as text. The seam of the guard; skills/waiting-page/page_check.py
-    is the one home that starts node, and this call only sets the cap from the call's deadline."""
-    page_check = _page_check_module()
-    if page_check is None:
-        return 3, "page_check.py not found"
-    cap = page_check.CHECK_DESIGNS_CAP
-    if _design_deadline[0] is not None:
-        cap = max(1.0, min(cap, _design_deadline[0] - time.monotonic()))
-    return page_check.run_check_designs(page_file, item, cap)
-
-
-# ------------------------------------------------------------------ a design names its file, in a mockup home
-#
-# Rule `mockup-home` (decision mockup-home). An ArtifactData set or update of a waiting item whose data carries `designs`
-# is denied when a design has no `file`, or a `file` outside the repo's design folder (lint/layout.py mockup_home_problem;
-# a machine-home path is outside it). It judges the path's shape only, so it reads no file, asks no origin and starts no
-# node; the roadmap build checks that origin holds the file. It runs before `page-item-design`. An item that is closed or
-# has no `designs` is not judged. An unreadable layout allows and logs one `noted` line.
-MOCKUP_HOME_FIX = " (decision mockup-home, a mockup kept off the repo is gone with the machine or the account that holds it)"
-
-
-def mockup_home_hit(writes, tool_input, cwd):
-    """(reason, matched) for the first `designs` entry of `writes` with no `file` or a refused one, else None.
-    Fails open on any unread state."""
-    question_form = _question_form_module()
-    try:
-        root = question_form.waiting_page_root(tool_input, cwd)
-        found = question_form.design_file_problems(writes, root) if root else []
-    except Exception as err:
-        record(DATA_TOOL, "noted", "mockup-home", "unknown: " + cap_safe(type(err).__name__ + ": " + str(err), 100))
-        return None
-    if not found:
-        return None
-    doc_id, slug, problem = found[0]
-    return "design " + cap_safe(slug, 40) + ": " + problem + MOCKUP_HOME_FIX, "item " + cap_safe(str(doc_id or "?"), 40)
-
-
-def page_design_hit(writes, tool_input, cwd):
-    """(reason, matched) for the first write in `writes` whose picture the page would refuse, else None. A write
-    with no picture leaves before the record is read. A set is judged whole. An update is judged only when it
-    carries both `options` and `designs`: the checker needs the other half, which the write does not hold, so a
-    partial update is allowed with one noted line. The pictured items of one call share one deadline. Fails open
-    on any unread state."""
-    question_form = _question_form_module()
-    pictured = []
-    for op, doc_id, data in question_form.design_writes(writes):
-        if op == "update" and not (data.get("options") and data.get("designs")):
-            record(DATA_TOOL, "noted", "page-item-design",
-                   "partial: an update of item %s carries only %s, so its picture is not checked"
-                   % (cap_safe(str(doc_id or data.get("id") or "?"), 40), "options" if data.get("options") else "designs"))
-            continue
-        pictured.append((doc_id, data))
-    if not pictured:
-        return None
-    try:
-        root = question_form.waiting_page_root(tool_input, cwd)
-        stale_pages = _stale_pages_module()
-        if stale_pages is None:
-            record(DATA_TOOL, "noted", "page-item-design", "unknown: stale_pages.py not found")
-            return None
-        page_file = stale_pages.read_published(root) if root else None
-    except Exception as err:
-        record(DATA_TOOL, "noted", "page-item-design", "unknown: " + cap_safe(type(err).__name__ + ": " + str(err), 100))
-        return None
-    if not page_file or not os.path.isfile(page_file):
-        record(DATA_TOOL, "noted", "page-item-design",
-               "unknown: " + ("no published page stamped" if not page_file else "the stamped page file is gone"))
-        return None
-    try:
-        page_check = _page_check_module()
-    except Exception as err:
-        record(DATA_TOOL, "noted", "page-item-design", "unknown: " + cap_safe(type(err).__name__ + ": " + str(err), 100))
-        return None
-    if page_check is None:
-        record(DATA_TOOL, "noted", "page-item-design", "unknown: page_check.py not found")
-        return None
-
-    def run_one(entry):
-        doc_id, data = entry
-        try:
-            return _run_check_designs(page_file, dict(data, id=doc_id or data.get("id") or "item"))
-        except Exception as err:
-            return 3, type(err).__name__ + ": " + str(err)
-
-    _design_deadline[0] = time.monotonic() + PAGE_ITEM_DESIGN_BATCH_SECONDS
-    try:
-        results, left = page_check.run_within_budget(pictured, PAGE_ITEM_DESIGN_BATCH_SECONDS, run_one, stop_on_miss=True)
-    finally:
-        _design_deadline[0] = None
-    for (doc_id, data), code, text in results:
-        if code == 1:
-            return text + PAGE_ITEM_DESIGN_FIX, "item " + str(doc_id or data.get("id") or "?")
-        if code != 0:
-            record(DATA_TOOL, "noted", "page-item-design", "unknown: " + cap_safe(text, 100))
-    if left:
-        record(DATA_TOOL, "noted", "page-item-design",
-               "unknown: the %d s budget of this call is spent, %d item(s) not checked"
-               % (PAGE_ITEM_DESIGN_BATCH_SECONDS, left))
-    return None
 
 
 # ------------------------------------------------------------------ SendMessage to a cloud session

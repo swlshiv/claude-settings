@@ -6,7 +6,7 @@ question-form holds the ruling; rule `style-question-form` holds the text.
     chat_hit(tool_input) -> (rule, matched)   an AskUserQuestion input; judges each question with 2+ options
     item_hit(op, entry, cwd) -> (rule, matched)   one waiting-page write: set, update or str_replace
 
-("", "") is a pass. hooks/call_judge.py calls chat_hit and page_item_hit; hooks/guard.py data_tool_hit calls
+("", "") is a pass. hooks/call_judge.py calls chat_hit and page_item_hit; hooks/guard_pages.py data_tool_hit calls
 page_item_hit, which filters the ArtifactData writes by collection and url and then calls item_hit; a write to another page gets only the check for an option keyed none. Nothing here writes a file. The only processes it starts are the git reads of past_rulings (the roadmap step notes, and the ruled store: one ls-tree, one cat-file, and one more when an entry names `lands_in`), for a caller that makes a model call anyway, and the one `git cat-file --batch` of the roadmap steps that rule `item-home-step` starts for an open decision or task added after HOME_CUTOFF.
 
     past_rulings(text, repo_root) -> (candidates, unknown)   the decision, debt and step rulings the judge reads
@@ -80,7 +80,7 @@ def install_path(*parts):
     return os.path.join(HOOKS_HOME, "..", *parts)
 
 
-from precompact_handoff import PREMISE_KINDS  # noqa: E402  the one home of the premise kinds
+from swlshiv_precompaction import PREMISE_KINDS  # noqa: E402  the one home of the premise kinds
 from own_session import _SESSION_ID as SESSION_ID  # noqa: E402  cloud shape only: a local writer has no own id, so a local checked-with proves nothing
 from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, SETTINGS_ORG, SETTINGS_REPO  # noqa: E402  the one home of the gh logins
 
@@ -1832,7 +1832,7 @@ def _own_bare_letters(text, item_id) -> dict:
 
 class UnreadChat(ValueError):
     """The chat cites the item and writes a line the check cannot read as an option. The guard allows the write and
-    logs one `noted` line (hooks/guard.py data_tool_label_hit)."""
+    logs one `noted` line (hooks/guard_pages.py data_tool_label_hit)."""
 
 
 def unread_chat_line(item_id, options, chat_text) -> str:
