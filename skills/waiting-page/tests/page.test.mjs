@@ -3680,6 +3680,19 @@ test("triage group: Add to your question re-reads the answer, keeps each message
   assert.ok(!last.includes("Which shade?"), `the wake for the add carries the first message again: ${last}`);
 });
 
+// The thread draws each added message with its own time (the owner's add keeps each one's time, as the add case above checks). The row that holds
+// an added message shows that message's time, not the last answer's.
+test("thread: an added message shows its own time, not the last answer's", async (t) => {
+  const ADDED_AT = "2026-10-27T09:30:00Z";
+  const it = mk("th-added", 1, { added: at(5), lastAnswer: { choice: "none", note: "Which shade?", at: ANSWERED_AT, messages: [{ text: "Which shade?", at: ANSWERED_AT }, { text: "Blue would also do.", at: ADDED_AT }] } });
+  const other = mk("th-added-o", 2, { added: NEW_ADDED });
+  const page = await open(t, { items: [other, it], clock: LOAD_AT }); if (!page) return;
+  const want = await page.evaluate((iso) => fmt(iso), ADDED_AT);
+  const row = card(page, it).locator(".msgrow", { hasText: "Blue would also do." });
+  assert.equal(await row.count(), 1, `No. ${it.n}'s thread does not draw the added message in one row`);
+  assert.ok((await row.innerText()).includes(want), `the row of the added message of No. ${it.n} shows no time of its own (wants "${want}"): ${await row.innerText()}`);
+});
+
 // Ruling 6 (Dec 9, 2026 CST): a filed question with no reply stays in Waiting on triage, since triage still owes the reply. A routed answer does not
 // (the test after the filed one): the busy-lane path closes it, and SKILL.md "Route and close" keeps its line in Answered.
 // Ruling 3 (Dec 9, 2026 CST; answer 3 at 23:22 CST): one Send for the whole page sends every ready answer. Text typed under a waiting question is one
