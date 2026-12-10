@@ -3424,7 +3424,7 @@ def _main_tool_calls(records):
 
 # One-line relay check (rule output-tracking-turn-one-line): a turn that began with a relay frame is a tracking turn, and
 # its reply is one line unless the turn landed something, the reply reports something broken, or it asks the owner.
-RELAY_FRAMES = (TASK_NOTIFICATION_TAG,) + tuple(f for f in NOTICE_FRAMES if f.startswith("<side-sessions-event"))
+ONE_LINE_FRAMES = (TASK_NOTIFICATION_TAG,) + tuple(f for f in NOTICE_FRAMES if f.startswith("<side-sessions-event"))
 RELAY_ONE_LINE_REASON = owner_line(
     "One-line relay guard (rule output-tracking-turn-one-line)",
     "this turn began with a peer note or an app notice, landed nothing, and the reply runs %d lines with nothing broken "
@@ -3436,13 +3436,13 @@ RELAY_BROKEN_RE = re.compile(
     r"conflicts?|regress(?:ed|es|ion)|timed out|cannot|can't|refused)\b", re.I)
 
 
-def relay_turn_opened(first):
+def one_line_turn_opened(first):
     """True when message record `first`, the one that began the turn, is a relay frame: a peer note, a task notice, or the
     app's side-sessions-event frame (also behind an app block). A record the owner typed (origin.kind human) never is."""
     origin = first.get("origin")
     if isinstance(origin, dict) and origin.get("kind") == "human":
         return False
-    return is_peer(first) or opens_with_frame(first, RELAY_FRAMES)
+    return is_peer(first) or opens_with_frame(first, ONE_LINE_FRAMES)
 
 
 def relay_reply_problem(records, start, text):
@@ -3451,7 +3451,7 @@ def relay_reply_problem(records, start, text):
     exempt when the turn landed something (turn_landed: the report rules judge it), reports something broken
     (RELAY_BROKEN_RE), or asks the owner (an Input Needed item or a prose line ending in `?`). Cost: a regex read of the
     reply, and the turn's records already in hand; no file, no process, no log."""
-    if start is None or not relay_turn_opened(records[start]):
+    if start is None or not one_line_turn_opened(records[start]):
         return ""
     lines = [line for line in text.splitlines() if line.strip()]
     if len(lines) <= 1 or turn_landed(records[start + 1:]):

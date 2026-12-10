@@ -62,17 +62,26 @@ def _is_peer(origin):
     return isinstance(origin, dict) and origin.get("kind") == "peer"
 
 
+def _block_text(content):
+    """`content` as text: a string as it is, a list of content blocks as its text blocks joined by newlines (an image or
+    other block adds nothing), anything else None."""
+    if isinstance(content, list):
+        return "\n".join(b["text"] for b in content if isinstance(b, dict) and b.get("type") == "text"
+                         and isinstance(b.get("text"), str))
+    return content if isinstance(content, str) else None
+
+
 def queued_prompt(rec):
-    """The prompt of a main-session queued_command attachment (a message that reached the session while it ran: an owner
-    prompt typed then, a task notice, a peer note), else None. _record_text and last_incoming_index read it here; owner_text
-    reads the same shape and keeps a prompt that is a list of text blocks."""
+    """The text of a main-session queued_command attachment's prompt (a message that reached the session while it ran: an
+    owner prompt typed then, a task notice, a peer note), else None. The prompt is a string or a list of content blocks
+    (_block_text: an app block and the words, or the words and an image). The one reader of this shape: owner_text,
+    _record_text and last_incoming_index read it here."""
     if rec.get("type") != "attachment" or rec.get("isSidechain"):
         return None
     att = rec.get("attachment")
     if not isinstance(att, dict) or att.get("type") != "queued_command":
         return None
-    prompt = att.get("prompt")
-    return prompt if isinstance(prompt, str) else None
+    return _block_text(att.get("prompt"))
 
 
 def is_peer(rec):
@@ -153,15 +162,10 @@ def owner_text(rec, notice_tags=(), app_notes=None):
     if rec.get("type") == "user":
         text = (rec.get("message") or {}).get("content") if is_last_human(rec) else None
     elif rec.get("type") == "attachment":
-        att = rec.get("attachment")
-        if not isinstance(att, dict) or att.get("type") != "queued_command" or is_peer(rec):
-            return None
-        text = att.get("prompt")
+        text = None if is_peer(rec) else queued_prompt(rec)
     else:
         return None
-    if isinstance(text, list):
-        text = "\n".join(b["text"] for b in text if isinstance(b, dict) and b.get("type") == "text"
-                         and isinstance(b.get("text"), str))
+    text = _block_text(text)
     if isinstance(text, str) and app_notes is not None:
         typed = strip_app_notes(text, app_notes)
         if typed is not text and not typed.strip():
