@@ -447,6 +447,7 @@ def pages_home_case():
         folder = _guard_copy("pages-home", None)
         home = os.path.join(ROOT, "pages-home")
         other = os.path.join(home, "hooks")
+        os.makedirs(other, exist_ok=True)  # a real folder: Linux walks `hooks` before the `..`, Windows folds the `..` away
         skill = os.path.join(home, "skills", "waiting-page")
         write(os.path.join(skill, PAGES_HOME_FILE), "")
         probe = ("import json, sys\n"
@@ -466,7 +467,7 @@ def pages_home_case():
         if page_here != guard_here:
             return False, "guard_pages._HERE %r is not guard._HERE %r in the flat layout" % (got["flat"][0], got["flat"][1])
         if got["moved"] is None:
-            return False, "after use_guard_home(other) the waiting-page lookup finds nothing: the rules read another folder"
+            return False, "after use_guard_home(other) the waiting-page lookup finds nothing beside other"
         if os.path.normcase(os.path.normpath(got["moved"])) != os.path.normcase(os.path.normpath(skill)):
             return False, "after use_guard_home(other) the lookup resolved to %r, want %r" % (got["moved"], skill)
         return True, "a loaded guard_pages reads guard.py's folder, and use_guard_home(other) moves the page lookup beside other"
