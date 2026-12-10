@@ -311,6 +311,8 @@ MAIN_KINDS = {
     "judge-margin-spawn-check": "owner-ruling",
     "load-per-cpu-darwin": "owner-ruling",
     "load-per-cpu-full-darwin": "owner-ruling",
+    "load-per-cpu-light-factor-darwin": "owner-ruling",
+    "load-per-cpu-turbo-factor-darwin": "owner-ruling",
     "local-time-hook-timeout": "owner-ruling",
     "mail-fetch-seconds": "owner-ruling",
     "mail-grep-seconds": "owner-ruling",
@@ -606,17 +608,40 @@ class PlatformLimitTest(ReaderCase):
         self.assertIsNone(module.platform_limit("load-per-cpu", "win32"),
                           "platform_limit gives the darwin row's limit on win32: a Windows machine would judge its CPU")
 
+    def test_shipped_mode_factors_read_on_darwin_and_give_no_limit_on_linux(self):
+        """The two mode factors of hooks/limits.json (MODE_FACTORS) are darwin rows: platform_limit gives each factor on darwin,
+        and none on linux, so a machine with no CPU row has no mode limit."""
+        with open(MAIN_LIMITS_JSON, encoding="utf-8") as handle:
+            module = self.reader(json.load(handle)["rows"])
+        for row_id, factor in sorted(MODE_FACTORS.items()):
+            base = row_id[:-len("-darwin")]
+            with self.subTest(row=row_id):
+                self.assertEqual(module.platform_limit(base, "darwin"), factor,
+                                 "platform_limit(%r, 'darwin') is not the row's factor %r" % (base, factor))
+                self.assertIsNone(module.platform_limit(base, "linux"),
+                                  "platform_limit(%r, 'linux') gives a mode factor: a linux machine would judge by a mode" % base)
+
+
+# The brake modes' factors (owner, 16:08 CST Dec 10 2026, own-1089-modes-third-less-quarter-more): light allows a third less load
+# than normal and turbo a quarter more. Each is a factor of the darwin Busy and Full limits (hooks/guard_load_brake.py).
+MODE_FACTORS = {"load-per-cpu-light-factor-darwin": 2 / 3, "load-per-cpu-turbo-factor-darwin": 1.25}
+MODE_FACTOR_CITES = {
+    "load-per-cpu-light-factor-darwin": ("16:08 CST Dec 10", "a third less"),
+    "load-per-cpu-turbo-factor-darwin": ("16:08 CST Dec 10", "a quarter more"),
+}
+
 
 # The owner rows below, with their expected values. The mail bounds (hooks/mail.py) and the local_time hook timeout
 # (settings.json) are read from their rows; the session-start cut is a shell literal pinned to its row (SessionStartCutTest).
 OWNER_ROWS = {"local-time-hook-timeout": 600, "mail-fetch-seconds": 10, "mail-grep-seconds": 5, "mail-log-seconds": 5,
-              "mail-remote-seconds": 10, "session-start-body-cut-chars": 400}
+              "mail-remote-seconds": 10, "session-start-body-cut-chars": 400, **MODE_FACTORS}
 # The owner's words each row's source must cite. local_time: the page save that settled Q122 (20:12 CST Dec 7, 2026) and the
 # earlier typed approval (13:56 CST Dec 7). Session-start cut: "add it" (15:22 CST Dec 8) and "approved" (Dec 9). Each quote is kept whole, typos included.
 OWNER_SOURCE_CITES = {
     "local-time-hook-timeout": ("20:12 CST Dec 7", "i think i told windows alrdy to raise it to 600s for now",
                                 "13:56 CST Dec 7", "approved raise it to 60"),
     "session-start-body-cut-chars": ("15:22 CST Dec 8", "add it", "Dec 9 2026", "approved"),
+    **MODE_FACTOR_CITES,
 }
 
 
