@@ -223,6 +223,60 @@ class Case(object):
 
 
 # --------------------------------------------------------------------------- PreCompact
+# An agent's compaction fires PreCompact with the PARENT's session_id and transcript_path, plus
+# agent_id and agent_type. Such a run must leave the parent's digest and state alone.
+
+PARENT_STATE_TIME = "2000-01-01T00:00:00+00:00"  # fixed: any rewrite of the state shows, no clock read
+
+
+def read_text(path):
+    if not os.path.isfile(path):
+        return None
+    with open(path, "r", encoding="utf-8") as f:
+        return f.read()
+
+
+def short(text, n=200):
+    return repr((text or "")[:n])
+
+
+def run_precompact_as(c, tpath, agent_id):
+    payload = {"session_id": c.session_id, "transcript_path": tpath, "cwd": c.repo,
+               "hook_event_name": "PreCompact", "agent_id": agent_id, "agent_type": "probe:agent"}
+    return c.run([], payload)
+
+
+def run_after_parent_compaction(c, tpath, grown_text, agent_id):
+    """Pin the parent's state time, grow the parent's transcript, then run PreCompact as `agent_id`.
+    Returns (proc, (digest, state) text before, (digest, state) text after)."""
+    state = c.read_state() or {}
+    state["time"] = PARENT_STATE_TIME
+    put(c.state_path(), json.dumps(state))
+    before = (c.read_digest(), read_text(c.state_path()))
+    with open(tpath, "a", encoding="utf-8") as f:
+        f.write(transcript_line("user", [{"type": "text", "text": grown_text}]) + "\n")
+    proc = run_precompact_as(c, tpath, agent_id)
+    after = (c.read_digest(), read_text(c.state_path()))
+    return proc, before, after
+
+
+def agent_rows(c, tpath):
+    """Rows of the agent skip on the parent's files. An agent's PreCompact writes neither the digest nor
+    the state. An empty agent_id is no agent, so it still writes."""
+    proc, before, after = run_after_parent_compaction(c, tpath, "AGENTROWMARK", "a7c133e7ebe87e487")
+    check("agent: PreCompact with an agent_id exits 0", proc.returncode == 0,
+          "returncode=%r stderr=%r" % (proc.returncode, proc.stderr[-300:]))
+    check("agent: an agent's PreCompact leaves the parent's digest file as it was",
+          after[0] == before[0], "digest now: %s" % short(after[0]))
+    check("agent: an agent's PreCompact leaves the parent's state file as it was",
+          after[1] == before[1], "state now: %s" % short(after[1]))
+
+    proc, before, after = run_after_parent_compaction(c, tpath, "EMPTYAGENTROWMARK", "")
+    check("no agent: an empty agent_id still writes the digest",
+          after[0] is not None and "EMPTYAGENTROWMARK" in after[0],
+          "digest now: %s" % short(after[0]))
+    check("no agent: an empty agent_id still writes the state",
+          after[1] is not None and after[1] != before[1], "state now: %s" % short(after[1]))
 
 
 def case_precompact_writes_digest_and_state():
@@ -281,6 +335,7 @@ def case_precompact_writes_digest_and_state():
                   state_names_path(state, c.digest_path()), "state: %r" % state)
             check("basic: state names the repo top level",
                   state_names_path(state, c.repo), "state: %r" % state)
+        agent_rows(c, tpath)
     finally:
         c.cleanup()
 
