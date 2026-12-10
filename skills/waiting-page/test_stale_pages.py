@@ -4008,6 +4008,16 @@ class CloseBatch(FolderCase):
         self.assertTrue(any("reply" in line for line in output_lines(r.stdout) if line.startswith("unknown:")),
                         "the refusal does not name the empty reply: " + r.stdout)
 
+    # An answer older than the item's lastAnswer is stale: a later answer already holds the item. The close and the reply refuse it with
+    # an unknown line and write nothing, so the newer answer is not moved into earlier as the one it overwrote.
+    def test_a_close_or_reply_refuses_an_answer_older_than_the_items_last_answer(self):
+        newer = {"choice": "b", "note": "Blue instead", "at": "2026-11-13T14:00:00Z"}
+        for mode in ("--close-batch", "--reply-batch"):
+            with self.subTest(mode=mode):
+                self.store(item=item_data(lastAnswer=newer))
+                extra = ["--reply", "Red, not grey."] if mode == "--reply-batch" else []
+                self.assert_refused(self.close(*extra, mode=mode), CLOSE_ID)
+
 
 # --awaiting: the on-demand pass over a waiting page's open threads (waiting-page SKILL.md). It reads two saved files in one
 # folder and writes none: threads.txt, the output of ArtifactComments read (one or more pages, concatenated), and report.md
