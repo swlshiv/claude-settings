@@ -4,14 +4,20 @@
 
 Owner, 2026-10-19 16:20 CDT: helper programs that hooks, mods and tools start use the "no window" option. Console windows came and went in the foreground, and that was very inconvenient.
 
-Outcome protected: the owner's screen stays still while hooks and tools run.
+Owner go, 13:26 CST Dec 10 2026 (wave 1 of the Excel subdivision): the scan that finds a start that shows a window becomes one shared module that any repo's CI can call. A shared guard for one agent's one-off windowed start is not part of this wave.
+
+Outcome protected: the owner's screen stays still while hooks and tools run, in this repo and in each child repo.
 
 ## The design
 
-- `hooks/_nowindow.py` is the one home. It wraps `subprocess` run, Popen, call, check_call and check_output. On Windows it adds `CREATE_NO_WINDOW` to the caller's creationflags, and it replaces a console or unreadable stdin with an empty one when the caller gives no stdin and no input. A pipe or a file passes through. A no-window child cannot use an inherited console stdin, and its own subprocess calls failed with WinError 6 on the owner's PC. On other platforms it adds nothing.
+- `hooks/_nowindow.py` is the one home of a start. It wraps `subprocess` run, Popen, call, check_call and check_output. On Windows it adds `CREATE_NO_WINDOW` to the caller's creationflags, and it replaces a console or unreadable stdin with an empty one when the caller gives no stdin and no input. A pipe or a file passes through. A no-window child cannot use an inherited console stdin, and its own subprocess calls failed with WinError 6 on the owner's PC. On other platforms it adds nothing there. A PowerShell start (a `powershell` or `pwsh` program, as a list or a string) also gets `-NonInteractive` and `-WindowStyle Hidden`, each only when the caller has not passed it, written before `-File`, `-Command` and `-EncodedCommand` so they never reach the script.
 - Each Node spawn passes `windowsHide: true`.
-- `lint/test_no_window_spawn.py` fails on any product spawn that goes around the helper. A site that needs a console carries a `# nowindow:` marker with its reason. Today that is `bin/merge`, `bin/ste-changed`, `merge/launch.py` and the afterMerge call in `merge/merge.py`. Each one prints straight to the terminal, and the flag could hide that output. Since the wrapper sets stdin, Python hands its child the caller's stdout and stderr; whether that output then shows is unmeasured, so these sites keep their marker.
-- A hook that cannot import the helper falls back to plain `subprocess`. A missing helper must never stop a guard. The popups return, but the guard still judges.
+- `lint/no_window_scan.py` is the one home of the scan. It fails on a product Python or Node spawn that goes around the helper (scope `settings`), and in any repo on a PowerShell, VBA or Python-string start that shows a window: Start-Process and its aliases without `-WindowStyle Hidden` or `-NoNewWindow`, Invoke-CimMethod or Invoke-WmiMethod of Win32_Process Create without a hidden startup, `cmd /c start` without `/b`, VBA `Shell` without `vbHide`, and PowerShell text that a Python file hands to powershell. The module docstring lists what it does not read. `lint/test_no_window_spawn.py` holds the rows that pin it.
+- A site that needs a window carries a marker comment with its reason: `# nowindow: <reason>`, `// nowindow: <reason>` or a PowerShell or VBA comment. The word stands alone and an empty reason excuses nothing. In Python and Node the marker sits on the call's line or the line above; in PowerShell, VBA and Python strings it sits on a line of the start's statement. Today the Python sites are `bin/merge`, `bin/ste-changed`, `merge/launch.py` and the afterMerge call in `merge/merge.py`. Each one prints straight to the terminal, and the flag could hide that output. Since the wrapper sets stdin, Python hands its child the caller's stdout and stderr; whether that output then shows is unmeasured, so these sites keep their marker.
+- A child repo calls `uses: swlshiv/claude-settings/actions/hidden-starts@stable` (scope `child`: PowerShell, VBA and Python-string text over every tracked file). It pins `@stable`, never a commit, and copies nothing (decision `action-pins-follow-sessions`, and `all-jobs-passed-pins-stable` for the `@stable` form). The step sets CI=true, so a tracked file the scan cannot read is red, not clean.
+- In scope `settings` the Python-string scan skips test files and files under a `tests/` folder: they hold the fixtures of these rules and the guard's cases.
+- A hook that cannot import the helper falls back to plain `subprocess`. A missing helper must never stop a guard. The popups return, but the guard still judges. The scan falls back the same way to run `git`.
+- No guard stops an agent's one-off windowed start (a start typed in a shell, not written in a tracked file). That guard is wave 2 and is not built.
 
 ## Safety holes, named
 
@@ -19,7 +25,9 @@ Outcome protected: the owner's screen stays still while hooks and tools run.
 - (b) A fallback logs nothing, so the popups return unseen. No test loads the fallback sites with the helper removed. Debt: `nowindow-fallback-silent`.
 - (c) Under the flag, Ctrl-C under `verdict` may leave orphan grandchildren. Unmeasured. Debt: `nowindow-ctrl-c-orphans`.
 - (d) A git terminal credential prompt in `merge/merge.py` `sh()` would hang. Git Credential Manager's window is not affected. Unmeasured. Debt: `nowindow-git-prompt-hangs`.
-- (e) The scan covers `subprocess` and Node `child_process` only. It does not read `os.system` or `os.popen`, and product code has none today. Debt: `nowindow-scan-misses-os-system`.
+- (e) The scan does not read `os.system` or `os.popen`, and product code has none today. Debt: `nowindow-scan-misses-os-system`.
+- (f) A clean run proves only the forms and files the module docstring names. It does not read `.sh`, `.cmd`, `.bat` or `.vbs` files, `& exe`, `[Diagnostics.Process]::Start`, a start built from joined pieces, or a Python subprocess start in a child repo (scope `child` reads Python only for PowerShell text). A start in such a form shows a window unseen.
+- (g) A child that pins `@stable` takes a scan change at once. A wrong change to the scan reaches every child together.
 
 Kind: process
 Home: hooks/_nowindow.py
