@@ -1,0 +1,1 @@
+- comment-only-counted-as-sent: a comment sent with no pick is counted in the rail's "N of M sent" and its receipt says "Sent", so the owner read it as answered although the card waits on triage (owner, 16:09 CST Dec 10). Seen: 2026-12-10 x1
