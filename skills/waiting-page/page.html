@@ -267,17 +267,18 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 .ready.multi, .readyfit { white-space: normal; overflow: visible; }
 .readyfit { visibility: hidden; margin: 0; font-size: 14.5px; font-weight: 600; }
 .ready.on::before, .readyfit::before { content: "\2713  "; }
-/* The row under the body: None of these on a decision, Mark done on a task, then Park, the ready line and the card's own Send. */
-.alts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; position: relative; container-type: inline-size; }
-.alts > .ready, .alts > .readybox { flex: 1 1 0; min-width: 0; text-align: right; }
+/* The row under the thread: the one-press answers (None of these on a decision, Mark done on a task, then Park), the ready line and the card's own Send. */
+.sendrow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; position: relative; container-type: inline-size; }
+.alts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.sendrow > .ready, .sendrow > .readybox { flex: 1 1 0; min-width: 0; text-align: right; }
 .btn.csend { margin-left: auto; min-width: 88px; justify-content: center; }
 .btn.csend[aria-disabled="true"] { background: var(--chip); color: var(--muted); border-color: var(--line); cursor: default; }
 /* Why a card's Send has nothing to send. It floats over the card, so it takes no row, and shows on hover, focus or a tap of that Send. */
 .csend-why { position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 3; width: max-content; max-width: min(320px, 100%); margin: 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); box-shadow: 0 4px 12px color-mix(in srgb, #000 20%, transparent); font-size: 14px; visibility: hidden; }
 .csend-why:empty { display: none; }
-.csend[aria-disabled="true"]:hover + .csend-why, .csend[aria-disabled="true"]:focus + .csend-why, .alts.tip .csend-why { visibility: visible; }
+.csend[aria-disabled="true"]:hover + .csend-why, .csend[aria-disabled="true"]:focus + .csend-why, .sendrow.tip .csend-why { visibility: visible; }
 /* In a narrow card the three buttons keep one row, and the ready line takes the row under them. */
-@container (max-width: 699px) { .alts > .btn { padding-inline: 10px; } .btn.csend { min-width: 64px; } .alts > .ready, .alts > .readybox { order: 2; flex-basis: 100%; text-align: left; } }
+@container (max-width: 699px) { .sendrow .btn { padding-inline: 10px; } .btn.csend { min-width: 64px; } .sendrow > .ready, .sendrow > .readybox { order: 2; flex-basis: 100%; text-align: left; } }
 /* The facts behind a card's Details. */
 .facts { display: grid; gap: 8px; padding-top: 8px; border-top: 1px dashed var(--line); }
 .departs { margin: 0; font-size: 14px; max-width: 70ch; overflow-wrap: anywhere; }
@@ -2316,13 +2317,13 @@ function buildCard(it) {
   card.append(h("p", { class: "ctx" + (more || ctxText.length <= 220 ? "" : " clamp"), id: "ctx-" + it.id }, ctxText));
   if (ctxText.length > 220) card.append(h("button", { class: "morebtn", id: "b-more-" + it.id, type: "button", "aria-expanded": String(more), "aria-controls": "ctx-" + it.id, onclick: () => { state.more[it.id] = !more; repaint(it); } }, more ? "Less" : "More context"));
   if (state.notice[it.id]) card.append(h("p", { class: "status", role: "status" }, state.notice[it.id]));
-  // A sunk card changed on the page (a Change keeps it in the Answered section) folds every part the owner answers with, behind one control. An item the owner still owes never folds. Outside the fold: the top row, title, stakes, thread, context and the Lands-in line.
+  // A sunk card changed on the page (a Change keeps it in the Answered section) folds every part the owner answers with, behind one control. An item the owner still owes never folds. Outside the fold: the top row, title, stakes, context and the Lands-in line.
   let ncmd = 0; const fold = sunk ? [] : null, put = (...n) => (fold ? fold.push(...n) : card.append(...n));
   const multi = isMulti(it);
   const ready = h("p", { class: "ready" + (multi ? " multi" : "") + (draftReady(it) ? " on" : ""), "aria-live": "polite" }, readyText(it));
   const readyRow = multi ? h("div", { class: "readybox" }, ready, readyFits(it).map((t) => h("p", { class: "readyfit", "aria-hidden": "true" }, t))) : ready;
   // The row under the thread: the card's one-press answers, the ready line, then its own Send. A card in the Answered section has no Send of its own.
-  const row = (first) => h("div", { class: "alts" }, first, parkBtn(it, d), readyRow, sunk ? null : cardSend(it));
+  const row = (first) => h("div", { class: "sendrow" }, h("div", { class: "alts" }, first, parkBtn(it, d)), readyRow, sunk ? null : cardSend(it));
   let main;
   if (it.kind === "decision") {
     // data-d names each option's pictures, so a pick keeps the frames already drawn (see syncOpts).
@@ -2340,9 +2341,9 @@ function buildCard(it) {
     if (linksOf(it).length) put(h("div", { class: "links" }, linksOf(it).map(linkEl)));
     main = h("button", { class: "btn dash donebtn", type: "button", id: "b-done-" + it.id, "aria-label": "Mark done on No. " + it.n, "aria-pressed": String(!!d.done), onclick: () => { edited(); setDraft(it, { done: !d.done, act: null }); repaint(it); } }, "Mark done");
   }
-  // The back-and-forth with triage sits under the choices. On a card that folds its choices it stays outside the fold.
+  // The back-and-forth with triage sits under the choices.
   const thread = threadEl(it);
-  if (thread && !fold) card.append(thread);
+  if (thread) put(thread);
   const need = d.choice === NONE, nb = h("div", { class: "note" + (need && !(d.note || "").trim() ? " need" : "") });
   const ta = h("textarea", { id: "n-" + it.id, placeholder: need ? "Say what you want instead." : "Anything the session should know" });
   ta.value = d.note || "";
@@ -2360,7 +2361,6 @@ function buildCard(it) {
   nb.append(h("label", { for: "n-" + it.id }, need ? "What do you want instead? (needed)" : "Note to the session (optional)"), ta);
   put(nb, row(main));
   if (fold) card.append(...foldEls(it, fold, ncmd));
-  if (fold && thread) card.append(thread);
   if (blocked(it)) card.querySelectorAll(".opts input, .mv, .nonebtn, .donebtn, .parkbtn, .note textarea").forEach((e) => { e.disabled = true; });
   if (typeof it.home === "string" && it.home.trim()) card.append(h("p", { class: "dest" }, "Lands in " + it.home + "." + (validT(it.added) ? " Added " + fmt(it.added) + "." : "")));
   return card;
