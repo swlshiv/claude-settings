@@ -318,6 +318,8 @@ MAIN_KINDS = {
     "mail-grep-seconds": "owner-ruling",
     "mail-log-seconds": "owner-ruling",
     "mail-remote-seconds": "owner-ruling",
+    "memory-busy": "owner-ruling",
+    "memory-full": "owner-ruling",
     "prompt-cache-ttl": "outside-doc",
     "prompt-hook-timeout": "outside-doc",
     "read-tool-tokens": "outside-doc",
@@ -634,13 +636,16 @@ MODE_FACTOR_CITES = {
 # The owner rows below, with their expected values. The mail bounds (hooks/mail.py) and the local_time hook timeout
 # (settings.json) are read from their rows; the session-start cut is a shell literal pinned to its row (SessionStartCutTest).
 OWNER_ROWS = {"local-time-hook-timeout": 600, "mail-fetch-seconds": 10, "mail-grep-seconds": 5, "mail-log-seconds": 5,
-              "mail-remote-seconds": 10, "session-start-body-cut-chars": 400, **MODE_FACTORS}
+              "mail-remote-seconds": 10, "session-start-body-cut-chars": 400, "memory-busy": 80.0, "memory-full": 90.0,
+              **MODE_FACTORS}
 # The owner's words each row's source must cite. local_time: the page save that settled Q122 (20:12 CST Dec 7, 2026) and the
 # earlier typed approval (13:56 CST Dec 7). Session-start cut: "add it" (15:22 CST Dec 8) and "approved" (Dec 9). Each quote is kept whole, typos included.
 OWNER_SOURCE_CITES = {
     "local-time-hook-timeout": ("20:12 CST Dec 7", "i think i told windows alrdy to raise it to 600s for now",
                                 "13:56 CST Dec 7", "approved raise it to 60"),
     "session-start-body-cut-chars": ("15:22 CST Dec 8", "add it", "Dec 9 2026", "approved"),
+    "memory-busy": ("16:41 CST Dec 10", "80%"),
+    "memory-full": ("16:41 CST Dec 10", "90%"),
     **MODE_FACTOR_CITES,
 }
 
