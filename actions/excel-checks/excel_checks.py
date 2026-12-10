@@ -7,7 +7,7 @@ Scans *.bas *.cls *.frm (macro source) and *.xlsx *.xlsm (workbooks) under root,
 `path: <check-id>: sheet | object | detail` for a workbook. The last line is
 `EXCEL CHECKS VERDICT PASS|FAIL|UNKNOWN: ...`.
 Exit: 0 = PASS (a WARN prints and is counted, and does not fail), 1 = FAIL (at least one ERROR hit),
-      2 = UNKNOWN (a file that cannot be read, a workbook that is not a package, or a crash). A FAIL outranks an
+      2 = UNKNOWN (a file or folder that cannot be read, a workbook that is not a package, or a crash). A FAIL outranks an
       UNKNOWN, and an UNKNOWN is never a PASS. No Excel file at all is a PASS that says "nothing to check".
 
 Checks (each hit is an ERROR unless the a11y list below says WARN):
@@ -18,11 +18,14 @@ Checks (each hit is an ERROR unless the a11y list below says WARN):
   reserved-names      a VBA reserved word as a declared name: a Sub, Function or Property name; a parameter; a
                       Dim, Const, Static, ReDim or module-level Public/Private/Global/Friend name; a For or For
                       Each variable. Case-blind. A parameter named `Tab` hung Excel.
-  glyphs              Wingdings, Webdings, Symbol or Marlett: a string that starts with the font name, a
+  glyphs              Wingdings, Webdings, Symbol or Marlett: a string that starts with the font name (Symbol only
+                      in a statement that sets a font name: it names Font, has `Name:=`, or assigns a `.Name`
+                      member, because "Symbol" is also an ordinary word), a
                       ChrW(n) literal in the private-use area 0xE000-0xF8FF (where Wingdings maps), or such a
                       font name in a workbook's xl/styles.xml. Only marks that both Calibri and Segoe UI have.
   sumproduct-iferror  an IFERROR( call anywhere inside a SUMPRODUCT( call, which returns 0 silently. Read from
-                      workbook formulas and from the string literals of one VBA statement (joined).
+                      workbook formulas and from the string literals of one VBA statement (joined; a formula built
+                      across statements is not read).
   a11y-alt-text, a11y-table-header, a11y-red-only-negative             ERROR
   a11y-table-structure, a11y-sheet-name, a11y-hyperlink-text, a11y-contrast   WARN
                       Microsoft's accessibility checker rules that fit a workbook, read from its XML. The
@@ -35,12 +38,19 @@ Checks (each hit is an ERROR unless the a11y list below says WARN):
                       is empty or is the address. contrast: a font and fill pair under 4.5:1 (3:1 for large text),
                       read from each named cell style and each cell format a cell with a value uses.
 
+A workbook that holds xl/vbaProject.bin prints a note line `path: note: vbaProject.bin not read; ...`. A note is
+counted in the verdict line and does not fail the run.
+
 NAMED LIMITS (a clean verdict does not cover them):
+  macros: the compiled project inside an .xlsm (xl/vbaProject.bin) is not scanned; only exported .bas, .cls and
+    .frm text is. Keep the macro text in git, as the kit's ruling says, and the source checks read it.
   glyphs: whether a ChrW code outside 0xE000-0xF8FF exists in both Calibri and Segoe UI; a ChrW argument that is
     not one literal number; a font named in a chart, a drawing or rich text.
-  reserved-names: names inside Type and Enum blocks, Event names, and `[bracketed]` names.
-  sumproduct-iferror: formulas outside a cell's <f> (defined names, conditional formats, validation); the
-    VBA statement's literals are joined with no variables between them.
+  reserved-names: names inside Type and Enum blocks, Event names, and `[bracketed]` names. `Name` is deliberately
+    not in RESERVED: `Property Get Name` is legal and common in a class.
+  sumproduct-iferror: formulas outside a cell's <f> (defined names, conditional formats, validation); in VBA,
+    only the string literals of one statement are joined, with no variables between them, so a formula built
+    across statements is not read, and a prose string that holds both words can read as a hit.
   a11y: conditional-format colours, a cell block that is not an Excel Table, form-control and ActiveX alt text,
     the IRM-protected package (it exits 2), text colour inside a chart or shape, reading order. Colours use the
     WCAG relative-luminance ratio; a gradient or pattern fill reads as white; a [ColorN] negative is not read as
@@ -379,10 +389,26 @@ def check_reserved_names(data):
     return hits
 
 
-def is_glyph_font(name):
-    """True for a font name that is, or starts as a word with, one of the glyph fonts."""
+def glyph_family(name):
+    """The glyph font a name is, or starts as a word with, or None."""
     low = name.strip().lower()
-    return any(low.startswith(f) and not low[len(f):len(f) + 1].isalpha() for f in GLYPH_FONTS)
+    return next((f for f in GLYPH_FONTS if low.startswith(f) and not low[len(f):len(f) + 1].isalpha()), None)
+
+
+def is_glyph_font(name):
+    return glyph_family(name) is not None
+
+
+def sets_font_name(st):
+    """True when a statement sets a font name: it names Font, has `Name:=`, or assigns to a `.Name` member."""
+    words = [_word(t) for t in st]
+    if "font" in words:
+        return True
+    eq = next((k for k, t in enumerate(st) if _is_op(t, "=")), len(st))
+    for k, t in enumerate(st):
+        if words[k] == "name" and ((k + 1 < len(st) and _is_op(st[k + 1], ":=")) or (k > 0 and _is_op(st[k - 1], ".") and k < eq)):
+            return True
+    return False
 
 
 def _chrw_literal(st, k):
@@ -411,7 +437,9 @@ def check_glyphs_source(data):
     hits = []
     for st in statements(data):
         for k, tok in enumerate(st):
-            if tok[0] == "str" and is_glyph_font(tok[1]):
+            family = glyph_family(tok[1]) if tok[0] == "str" else None
+            # "Symbol" is also an ordinary word, so it is a glyph font only where the statement sets a font name
+            if family and (family != "symbol" or sets_font_name(st)):
                 hits.append((tok[2], 'glyph font "%s"; use only marks that Calibri and Segoe UI both have' % tok[1]))
             elif _word(tok) == "chrw":
                 lit = _chrw_literal(st, k)
@@ -969,29 +997,35 @@ def check_sumproduct_book(z, sheets):
 
 
 def check_workbook(data, selected):
-    """All hits of the selected checks on one workbook's bytes: [(check id, sheet, object, detail)].
+    """(hits, notes) of the selected checks on one workbook's bytes: hits are [(check id, sheet, object, detail)].
 
+    A note is a limit of this run, not a finding: an embedded macro project is not read.
     Raises on a file that is not a readable workbook package, so the caller reports UNKNOWN.
     """
     z = zipfile.ZipFile(io.BytesIO(data))
     if "xl/workbook.xml" not in set(z.namelist()):
         raise zipfile.BadZipFile("no xl/workbook.xml: not a workbook package")
     sheets = sheet_list(z)
-    found = []
+    found, notes = [], []
+    if "xl/vbaProject.bin" in set(z.namelist()):
+        notes.append("vbaProject.bin not read; embedded compiled macros are not scanned, only exported .bas/.cls/.frm text")
     if "glyphs" in selected:
         found += check_glyphs_book(z, sheets)
     if "sumproduct-iferror" in selected:
         found += check_sumproduct_book(z, sheets)
     if any(c in selected for c in WORKBOOK_ONLY_IDS):
         found += [f for f in check_accessibility(z, sheets) if f[0] in selected]
-    return found
+    return found, notes
 
 
 # ---------- the run ----------
 def find_files(root):
-    """(source files, workbooks) under root as sorted relative paths with `/`, skipping .git and `~$` lock files."""
-    source, books = [], []
-    for dirpath, dirnames, filenames in os.walk(root):
+    """(source files, workbooks, errors) under root: sorted relative paths with `/`, skipping .git and `~$` lock files.
+
+    errors holds each OSError for a folder that could not be listed, whose files were never seen.
+    """
+    source, books, unlisted = [], [], []
+    for dirpath, dirnames, filenames in os.walk(root, onerror=unlisted.append):
         dirnames[:] = sorted(d for d in dirnames if d != ".git")
         for name in sorted(filenames):
             if name.startswith("~$"):
@@ -1002,7 +1036,7 @@ def find_files(root):
                 source.append(rel)
             elif ext in BOOK_EXT:
                 books.append(rel)
-    return source, books
+    return source, books, unlisted
 
 
 def _plural(n, word):
@@ -1020,11 +1054,11 @@ def run(root, selected, out):
         return 2
     source_ids = [c for c in SOURCE_CHECK_IDS if c in selected]
     book_ids = [c for c in BOOK_CHECK_IDS if c in selected]
-    source, books = find_files(root)
+    source, books, unlisted = find_files(root)
     source = source if source_ids else []
     books = books if book_ids else []
-    errors = warnings = 0
-    unknown = []
+    errors = warnings = notes = 0
+    unknown = [(exc.filename or root, "folder not listed: %s" % exc.strerror) for exc in unlisted]
     for rel in source:
         try:
             with open(os.path.join(root, rel), "rb") as fh:
@@ -1040,7 +1074,11 @@ def run(root, selected, out):
         try:
             with open(os.path.join(root, rel), "rb") as fh:
                 data = fh.read()
-            for check_id, sheet, obj, detail in check_workbook(data, book_ids):
+            found, book_notes = check_workbook(data, book_ids)
+            for note in book_notes:
+                print("%s: note: %s" % (rel, note), file=out)
+                notes += 1
+            for check_id, sheet, obj, detail in found:
                 warn = A11Y_SEVERITY.get(check_id) == "WARN"
                 print("%s: %s: %s | %s | %s%s" % (rel, check_id, _clean(sheet), _clean(obj),
                                                   "warning: " if warn else "", _clean(detail)), file=out)
@@ -1053,7 +1091,7 @@ def run(root, selected, out):
     for rel, why in unknown:
         print("UNKNOWN %s: could not read: %s" % (rel, why), file=out)
     checked = "%s checked" % _plural(len(source) + len(books), "file")
-    counts = "%s, %s" % (_plural(errors, "error"), _plural(warnings, "warning"))
+    counts = "%s, %s, %s" % (_plural(errors, "error"), _plural(warnings, "warning"), _plural(notes, "note"))
     if errors:
         print("EXCEL CHECKS VERDICT FAIL: %s, %s" % (counts, checked), file=out)
         return 1

@@ -4,8 +4,12 @@ description: >
   holds ASCII, has Option Explicit, uses no reserved word as a name and no glyph font; no workbook or macro
   string puts IFERROR inside SUMPRODUCT; a workbook passes the accessibility rules that its XML can show.
   Scans *.bas, *.cls, *.frm, *.xlsx and *.xlsm under the root, skipping .git. Fails on an error, prints a
-  warning without failing, and reports UNKNOWN (exit 2) for a file it cannot read. The caller needs
+  warning without failing, and reports UNKNOWN (exit 2) for a file or folder it cannot read. The caller needs
   actions/checkout and setup-python (Python 3.9 or newer).
+  Named limits: embedded compiled macros (xl/vbaProject.bin in a workbook) are not scanned, only exported
+  .bas, .cls and .frm text, and each such workbook prints a "vbaProject.bin not read" note. The SUMPRODUCT and
+  IFERROR scan of macro source joins the string literals of one statement only, so a formula built across
+  statements is not read. Name is deliberately not a reserved name, because Property Get Name is legal.
 inputs:
   root:
     description: Folder to scan, relative to the workspace.
