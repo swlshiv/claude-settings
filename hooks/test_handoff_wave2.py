@@ -100,7 +100,7 @@ from test_precompact_handoff import (  # noqa: E402
     set_checkpoint_mtime, transcript_line, write_transcript)
 
 PRECOMPACT = os.environ.get("PRECOMPACT_HANDOFF_UNDER_TEST") or os.path.join(
-    HERE, "precompact_handoff.py")
+    HERE, "swlshiv_precompaction.py")
 READ_CHECK = os.environ.get("READ_CHECK_UNDER_TEST") or os.path.join(HERE, "reread_check.py")
 GUARD = os.environ.get("GUARD_UNDER_TEST") or os.path.join(HERE, "guard.py")
 PROMPT_NAME = os.path.join("hooks", "precompact_handoff_prompt.md")
@@ -1050,12 +1050,12 @@ def case_read_by_8dot3_spelling_clears_flag():
 
 
 def sibling_dir(c, tag, sibling):
-    """A scratch dir with a copy of reread_check.py, and a precompact_handoff.py beside it holding
+    """A scratch dir with a copy of reread_check.py, and a swlshiv_precompaction.py beside it holding
     `sibling` (text). `sibling` None leaves the sibling out. The one home of these copies."""
     d = c.dir("sib_" + tag)
     shutil.copy(READ_CHECK, os.path.join(d, "reread_check.py"))
     if sibling is not None:
-        put(os.path.join(d, "precompact_handoff.py"), sibling)
+        put(os.path.join(d, "swlshiv_precompaction.py"), sibling)
     return d
 
 
@@ -1912,7 +1912,7 @@ def case_reader_follows_the_home_constant():
         d = c.dir("home_probe")
         put(os.path.join(d, "shared_names.py"), home.replace(line, 'EXPLORE_AUDIT_MARKER = "Probe:"'))
         shutil.copy(READ_CHECK, os.path.join(d, "reread_check.py"))
-        shutil.copy(PRECOMPACT, os.path.join(d, "precompact_handoff.py"))
+        shutil.copy(PRECOMPACT, os.path.join(d, "swlshiv_precompaction.py"))
         code = ("import json, sys; import reread_check as r; "
                 "print(json.dumps(r.audit_spawn(json.loads(sys.argv[1]), ('Agent', 'Task'))))")
 
@@ -1941,11 +1941,11 @@ def case_stale_sibling_without_audit_flag_path_exits_zero():
     try:
         stale = cut_function(real_sibling(), "audit_flag_path")
         if not step("the real sibling defines audit_flag_path, so there is a name to remove",
-                    "" if stale is not None else "hooks/precompact_handoff.py defines no audit_flag_path"):
+                    "" if stale is not None else "hooks/swlshiv_precompaction.py defines no audit_flag_path"):
             return
         d = sibling_dir(c, "stale", stale)
         probe_import = subprocess.run(
-            [sys.executable, "-c", "import precompact_handoff as p; "
+            [sys.executable, "-c", "import swlshiv_precompaction as p; "
              "print(hasattr(p, 'reread_flag_path'), hasattr(p, 'audit_flag_path'))"],
             cwd=d, capture_output=True, text=True, env=c.env(), timeout=120)
         if not step("the stale sibling imports, keeps reread_flag_path and lacks audit_flag_path",
@@ -2101,7 +2101,7 @@ def case_stop_remedy_spawn_clears_unpatched_home():
 
 # The audit helper's command is the one the compaction-audit refusal prints (AUDIT_REMEDY in hooks/reread_check.py,
 # carried by COMPACTION_AUDIT_REASON in hooks/guard.py). The cases read it from the refusal text, never copy it here.
-HELPER_NAME = "precompact_handoff.py"
+HELPER_NAME = "swlshiv_precompaction.py"
 
 
 def remedy_commands(text):
@@ -2177,11 +2177,11 @@ def case_f1_other_commands_stay_refused_while_owed():
 
 
 def hook_dir(c, name):
-    """The hooks/ folder of a scratch install root: copies of reread_check.py, precompact_handoff.py and shared_names.py,
+    """The hooks/ folder of a scratch install root: copies of reread_check.py, swlshiv_precompaction.py and shared_names.py,
     with lint/_transcript.py beside hooks/. The root holds hooks/ and lint/ as the repo does, so shared_names.install_root
     finds lint/ and reread_check imports BLOB_TYPE from it. The one home of the copies a child process imports from."""
     d = c.dir(os.path.join(name, "hooks"))
-    for src, dst in ((READ_CHECK, "reread_check.py"), (PRECOMPACT, "precompact_handoff.py"),
+    for src, dst in ((READ_CHECK, "reread_check.py"), (PRECOMPACT, "swlshiv_precompaction.py"),
                      (os.path.join(HERE, "shared_names.py"), "shared_names.py")):
         shutil.copy(src, os.path.join(d, dst))
     lint = c.dir(os.path.join(name, "lint"))
@@ -3970,7 +3970,7 @@ def case_f3_closed_feedback_done_may_be_dropped():
 
 
 def parse_audit_run(c, text):
-    """parse_audit of `text`, run as the hook loads it: scratch copies of reread_check.py, precompact_handoff.py and
+    """parse_audit of `text`, run as the hook loads it: scratch copies of reread_check.py, swlshiv_precompaction.py and
     shared_names.py in one dir. Returns (parsed, why): why names the one cause when the run itself fails."""
     d = hook_dir(c, "parse_audit")
     code = "import json, sys; import reread_check as r; print(json.dumps(r.parse_audit(sys.stdin.read())))"

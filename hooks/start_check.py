@@ -234,7 +234,7 @@ def first_prompt_block(payload):
             log_unknown(session_id, "the model %r names no known family" % (model,))
         return ""
     prompt = payload.get("prompt")
-    from precompact_handoff import find_transcript
+    from swlshiv_precompaction import find_transcript
     caller_transcript = find_transcript(caller)
     call = find_start_call(caller_transcript, session_id, prompt) if caller_transcript and isinstance(prompt, str) else None
     if call is None:

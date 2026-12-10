@@ -240,7 +240,7 @@ def _ah_held_allows_read_helper_cleanup_respawn():
     why = ov_want(read[0], read[1], "allow", AH_RULE)
     if why:
         return False, "a Read of the handoff while the audit agent runs was not allowed: %s" % why
-    helper = 'python3 "%s" --audit-brief --handoff "%s"' % (os.path.join(folder, "hooks", "precompact_handoff.py"), handoff)
+    helper = 'python3 "%s" --audit-brief --handoff "%s"' % (os.path.join(folder, "hooks", "swlshiv_precompaction.py"), handoff)
     got = ah_call(folder, cfg, where, "Bash", {"command": helper})
     why = ov_want(got[0], got[1], "allow", AH_RULE)
     if why:

@@ -34,7 +34,7 @@ Spec: docs/decisions/precompact-handoff.md, items 9 and 16. Four flag files per 
   audit_spawn(payload, spawn_tools) (import)  true for a spawn from the main session whose brief's
       first non-blank line carries the audit marker (shared_names.EXPLORE_AUDIT_MARKER, `Audit:`) and that names
       the session's transcript path (the payload's transcript_path, compared as a string; the brief that
-      `precompact_handoff.py --audit-brief` prints does). A payload with no transcript_path is judged by the marker
+      `swlshiv_precompaction.py --audit-brief` prints does). A payload with no transcript_path is judged by the marker
       alone. audit_mark_sent(payload) writes `sent` into the audit flag (no transcript_path: it clears at once, as
       audit_clear does); the guard's main() calls it when judge() returns, or when a later rule crashes after the spawn
       was marked. audit_held(payload) is the hold: while the flag reads `sent` it reads the transcript once and either
@@ -53,7 +53,7 @@ Spec: docs/decisions/precompact-handoff.md, items 9 and 16. Four flag files per 
       stop_hook_active, so it cannot loop. The flag stays set until the handoff is read,
       so it refuses once per turn. SessionEnd (clear) deletes both flags.
 
-Never exits 2: bad stdin, a failed import of the sibling precompact_handoff, and every
+Never exits 2: bad stdin, a failed import of the sibling swlshiv_precompaction, and every
 other failure exit 0. Importing this module never exits: without the sibling,
 `unread_handoff` and `audit_pending` return "".
 """
@@ -69,10 +69,10 @@ from datetime import datetime, timedelta, timezone
 
 try:
     sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-    import precompact_handoff as ph  # one home for the handoff and flag paths
+    import swlshiv_precompaction as ph  # one home for the handoff and flag paths
 except Exception as e:
     ph = None
-    sys.stderr.write("reread_check: cannot import precompact_handoff: %s\n" % e)
+    sys.stderr.write("reread_check: cannot import swlshiv_precompaction: %s\n" % e)
 
 try:
     import importlib.util
@@ -89,11 +89,11 @@ except Exception as e:
     BLOB_TYPE = None   # no skip without it; the rest of the audit read still runs
     sys.stderr.write("reread_check: cannot import _transcript: %s\n" % e)
 
-# The names this file takes from precompact_handoff. A copy that imports but lacks one is as good as no copy
+# The names this file takes from swlshiv_precompaction. A copy that imports but lacks one is as good as no copy
 # (decision install-hooks-whole): ph is None, and the guard's load check refuses it as guard-crash.
-PH_NAMES = ("same_dir", "handoff_path", "reread_flag_path", "checkpoint_flag_path")
+PH_NAMES = ("same_dir", "handoff_path", "reread_flag_path", "checkpoint_flag_path", "SCRIPT_NAME")
 if ph is not None and any(not hasattr(ph, name) for name in PH_NAMES):
-    sys.stderr.write("reread_check: precompact_handoff lacks %s\n" % ", ".join(
+    sys.stderr.write("reread_check: swlshiv_precompaction lacks %s\n" % ", ".join(
         name for name in PH_NAMES if not hasattr(ph, name)))
     ph = None
 
@@ -353,7 +353,7 @@ def audit_spawn(payload, spawn_tools):
     main session whose brief's first non-blank line carries the audit marker, as the one home reads it
     (shared_names.BRIEF_MARKERS, the first-line audit row: case-sensitive, text or markup may stand ahead of it),
     and whose brief names the payload's transcript_path as a string. That path rule enforces the brief that
-    `precompact_handoff.py --audit-brief` prints; a payload with no transcript_path skips it, since no remedy could
+    `swlshiv_precompaction.py --audit-brief` prints; a payload with no transcript_path skips it, since no remedy could
     satisfy it. A line quoted further down does not count. Never raises."""
     try:
         if not isinstance(payload, dict) or payload.get("agent_id") or payload.get("tool_name") not in spawn_tools:
@@ -446,7 +446,7 @@ def _esc(text):
 AUDIT_OWED = "context was compacted and the handoff audit is still owed. "
 # The audit helper's command, in the form the remedy prints. The guard's compaction-audit rule lets that exact text
 # through, and the spellings audit_helper_allows reads as the same call.
-AUDIT_HELPER_SCRIPT = os.path.join(os.path.dirname(os.path.realpath(__file__)), "precompact_handoff.py")
+AUDIT_HELPER_SCRIPT = os.path.join(os.path.dirname(os.path.realpath(__file__)), getattr(ph, "SCRIPT_NAME", ""))
 AUDIT_HELPER_HEAD = 'python3 "' + AUDIT_HELPER_SCRIPT + '" --audit-brief --handoff "'
 # Any character a shell would act on outside plain words: chaining, pipes, redirects, substitution, subshells, a new line.
 _AUDIT_SHELL_ACTIVE = re.compile(r"[;&|<>$`()\r\n]")
@@ -460,7 +460,7 @@ def audit_helper_command(handoff):
 def audit_helper_allows(command, handoff):
     """True when `command` is the remedy's helper call: the printed text, or the same four words spelled with other
     quotes or through a symlink to the helper. Argv is exactly `python3 <script> --audit-brief --handoff <handoff>`, the
-    script's real path is this folder's precompact_handoff.py, and the handoff is this session's. No shell operator or
+    script's real path is this folder's SCRIPT_NAME, and the handoff is this session's. No shell operator or
     substitution may appear anywhere in the text, so nothing else runs."""
     if not isinstance(command, str) or not isinstance(handoff, str) or not handoff:
         return False
@@ -755,7 +755,7 @@ def write_proofs(sid, tokens):
 
 def read_pr_states(numbers, cwd, max_ids=PROOF_MAX_IDS, budget=PROOF_BUDGET, repo=None):
     """{number: OPEN, CLOSED, MERGED, NOTPR or None (unknown)} from one REST read of each number, run PROOF_WORKERS at a
-    time and within `budget` seconds, by precompact_handoff's one PR read with a cache of its own (no state file). A
+    time and within `budget` seconds, by swlshiv_precompaction's one PR read with a cache of its own (no state file). A
     number past `max_ids` is None. `repo` ("OWNER/NAME") names the repo to read; with none, gh fills it from GH_REPO or the
     checkout. Never raises."""
     numbers = list(dict.fromkeys(numbers))
@@ -821,7 +821,7 @@ def repo_names(own, cwd):
 
 
 def names_a_repo(words, names):
-    """True when `words` (precompact_handoff.line_words of a line, or the words PreCompact stored) hold the bare name of a repo
+    """True when `words` (swlshiv_precompaction.line_words of a line, or the words PreCompact stored) hold the bare name of a repo
     in `names` (repo_names). A repo named like a common word keeps a `#N` on a line that holds it: the doubt keeps."""
     return not names.isdisjoint(words)
 

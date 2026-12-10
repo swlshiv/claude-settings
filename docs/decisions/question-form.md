@@ -7,7 +7,7 @@ Owner steer, 2026-10-30 12:50 CDT: a question to the owner has one form and one 
 - The form. A decision on the page (in `context`), or a chat question with two or more options (in the question text), has these lines in this order:
   - `Goal: <the goal, in the owner's terms>`
   - `Problem (<stake>): <the problem in one plain sentence, and why it needs his word>`. The stake is one of `goal`, `money`, `risk`, `rule`, `cannot undo` (constant `OWNER_STAKES`).
-  - one to three `Based on (<kind>): <one premise>` lines. The kind is one of `PREMISE_KINDS` in `hooks/precompact_handoff.py` (decision `premise-format`).
+  - one to three `Based on (<kind>): <one premise>` lines. The kind is one of `PREMISE_KINDS` in `hooks/swlshiv_precompaction.py` (decision `premise-format`).
   - `Departs from: <what on main> — <what changes>`, after the Based on lines. Decision `port-keeps-behaviour` (a port keeps the existing app's behaviour) holds the rule.
   - `Waiting on: <what is stopped until his answer>; <who acts next>`, a line in `context` that starts `Waiting on:`, on a page decision only, after the Departs from line. Write "nothing stopped; <who acts next>" when nothing waits.
 - An open page decision shows its recommendation and what waits (owner asked "is B better" and "what are we waiting on" on waiting-page items 836, 837, 844, 857 and 878, and could see neither).

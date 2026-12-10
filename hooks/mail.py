@@ -283,7 +283,7 @@ def git_config(start):
 
 def repo_parts(start):
     """(owner, repo) from the origin url in .git/config, or None. The one reader of that url: repo_slug and the handoff
-    checks (precompact_handoff.own_repo) call it."""
+    checks (swlshiv_precompaction.own_repo) call it."""
     config = git_config(start) if start else None
     if not config or not os.path.exists(config):
         return None

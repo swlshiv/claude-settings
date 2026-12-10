@@ -34,8 +34,9 @@ Use the compaction summary above. Read the digest file the reorient message name
 it named one. Together they cover the work since the handoff's last write.
 
 After a compaction, also send one Explore agent on Sonnet to audit the handoff. Print its
-brief with `python3 <hooks dir>/precompact_handoff.py --audit-brief --handoff <your handoff path>`
-(the guard's refusal and the Stop block print the exact command), and send that brief as it is.
+brief with the command that the guard's refusal and the Stop block print, which ends in
+`--audit-brief --handoff <your handoff path>`. After you read the handoff, the guard refuses a
+Bash call until the audit runs, so a refusal gives you the command. Send that brief as it is.
 Its first line is `Audit:`, and it names this session's transcript path: a spawn whose brief
 lacks the path clears nothing. It reads the session transcript from the previous
 "This session is being continued" marker to the end (with no earlier marker, from the start),
