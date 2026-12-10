@@ -96,7 +96,17 @@ RUNNER_SCRIPTS = {
 # the Linux leg, as GUARD_SHARD_COUNT entries, one per GUARD_SHARD value, the way checks.yml's checks-guard jobs shard it. Windows and macOS
 # keep the HEAVY skip. Any other hooks/ change keeps today's behaviour.
 GUARD_SUITE = "hooks/test_guard.py"
-GUARD_TRIGGERS = ("hooks/guard_core.py", "hooks/guard.py", "hooks/override.py")
+GUARD_TRIGGERS = (
+    "hooks/guard_core.py",
+    "hooks/guard.py",
+    "hooks/override.py",
+    "hooks/guard_agent_spawn.py",
+    "hooks/guard_brief.py",
+    "hooks/guard_throwaway.py",
+    "hooks/guard_review_policy.py",
+    "hooks/guard_lane_start.py",
+    "hooks/guard_pages.py",
+)
 GUARD_SHARD_COUNT = 4
 
 # A delta since the newest earlier green draft head that holds one of these paths never skips (see green_head_skip): the selector,
