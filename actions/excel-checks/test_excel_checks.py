@@ -9,16 +9,20 @@ green row also carries a control file that is red for the same check. The contro
 reached a file of that kind before the row asserts that its subject file has no hit. A missing module fails
 each row with self.fail, so main is red by FAIL lines and never by ERROR.
 """
+import contextlib
 import importlib.util
 import io
 import os
 import re
+import runpy
 import shutil
 import subprocess
 import sys
 import tempfile
+import traceback
 import unittest
 import zipfile
+from unittest import mock
 from xml.sax.saxutils import escape
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -79,6 +83,42 @@ def run_cli(root, checks=None):
         cmd += ["--checks", checks]
     done = subprocess.run(cmd, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=TIMEOUT)
     return Run(done.returncode, done.stdout.decode("utf-8", "replace"))
+
+
+def run_cli_listing_denied(root, denied):
+    """The CLI run in this process, with one folder the OS refuses to list. A subprocess would not see the patch.
+    The module runs as __main__, as the CLI does, and its exit code is the SystemExit code."""
+    target = os.path.normcase(os.path.abspath(denied))
+    real_scandir, real_listdir = os.scandir, os.listdir
+
+    def denied_scandir(path="."):
+        if os.path.normcase(os.path.abspath(path)) == target:
+            raise PermissionError(13, "Permission denied", path)
+        return real_scandir(path)
+
+    def denied_listdir(path=None):
+        where = "." if path is None else path
+        if os.path.normcase(os.path.abspath(where)) == target:
+            raise PermissionError(13, "Permission denied", where)
+        return real_listdir(path)
+
+    out = io.StringIO()
+    old_argv = sys.argv
+    sys.argv = [MODULE, "--root", root]
+    code = None
+    try:
+        with mock.patch.object(os, "scandir", denied_scandir), mock.patch.object(os, "listdir", denied_listdir), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            try:
+                runpy.run_path(MODULE, run_name="__main__")
+            except SystemExit as exc:
+                code = exc.code if isinstance(exc.code, int) else (0 if exc.code is None else 1)
+            except Exception:
+                traceback.print_exc(file=out)
+                code = 1
+    finally:
+        sys.argv = old_argv
+    return Run(code, out.getvalue())
 
 
 HIT_RE = re.compile(r": [a-z][a-z0-9-]*: ")
@@ -161,6 +201,14 @@ def zip_bytes(parts):
         for name, data in parts.items():
             z.writestr(name, data)
     return buf.getvalue()
+
+
+def with_parts(data, extra):
+    """The workbook `data` with more parts added, e.g. a macro project."""
+    src = zipfile.ZipFile(io.BytesIO(data))
+    parts = {name: src.read(name) for name in src.namelist()}
+    parts.update(extra)
+    return zip_bytes(parts)
 
 
 CONTENT_TYPES = (XML_DECL + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
@@ -445,6 +493,18 @@ GLYPH_SOURCE_ROWS = [
               mod("Public Sub Mark()", "    ' Wingdings bullet is ChrW(&HF0B7)", "End Sub")),
     green_src("a string that contains a glyph font but does not start with it",
               mod("Public Sub Mark(f As Font)", '    f.Name = "Calibri"', '    msg = "Use Wingdings font"', "End Sub")),
+    green_src("Symbol as a cell value is clean",
+              mod("Public Sub Mark(ws As Worksheet)", '    ws.Range("A1").Value = "Symbol"', "End Sub")),
+    green_src("Symbol at the start of a MsgBox string is clean",
+              mod("Public Sub Mark()", '    MsgBox "Symbol table not loaded"', "End Sub")),
+    red_src("Symbol as a Font.Name through a range", "glyphs",
+            mod("Public Sub Mark(ws As Worksheet)", '    ws.Range("A1").Font.Name = "Symbol"', "End Sub"), "Font.Name"),
+    red_src("Webdings as a cell value", "glyphs",
+            mod("Public Sub Mark(ws As Worksheet)", '    ws.Range("A1").Value = "Webdings"', "End Sub"), "Webdings"),
+    red_src("Marlett in a MsgBox string", "glyphs",
+            mod("Public Sub Mark()", '    MsgBox "Marlett"', "End Sub"), "Marlett"),
+    red_src("Wingdings in a MsgBox string", "glyphs",
+            mod("Public Sub Mark()", '    MsgBox "Wingdings"', "End Sub"), "Wingdings"),
 ]
 
 SUMPRODUCT_VBA_ROWS = [
@@ -774,6 +834,34 @@ class CliRows(CheckCase):
         self.assertHit(hits(run, "a11y-contrast"), book_hit("Book.xlsx", "a11y-contrast"))
         self.assertTrue(re.search(r"(?i)\b1\b[^\n]*warn|warn[^\n]*\b1\b", run.verdict_line),
                         "the verdict line must count one warning: %s" % run.verdict_line)
+
+    def test_folder_the_os_cannot_list_is_unknown_never_pass(self):
+        self.need_module()
+        root = self.new_root()
+        locked = os.path.join(root, "locked")
+        write_files(root, {
+            "Module1.bas": vba(CLEAN_MODULE),
+            "locked/Module1.bas": vba(mod("Public Sub Test()", "    Dim Tab As Long", "End Sub")),
+        })
+        control = run_cli_listing_denied(root, os.path.join(root, "nowhere"))
+        self.assertTrue(any(re.search(r"locked[\\/]Module1\.bas:\d+: reserved-names: ", ln)
+                            for ln in hits(control, "reserved-names")),
+                        "control: the locked folder's Dim Tab is not reached without the denial")
+        run = run_cli_listing_denied(root, locked)
+        self.assertEqual(run.verdict, "UNKNOWN", "verdict: a folder that cannot be listed is UNKNOWN, never PASS")
+        self.assertEqual(run.code, 2, "exit code: UNKNOWN is 2")
+
+    def test_vba_project_bin_is_noted_and_the_run_passes(self):
+        self.need_module()
+        root = self.new_root()
+        # The OLE compound-file header and filler: the macro body is never read, so its bytes do not matter.
+        vba_bin = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 512
+        write_files(root, {"Book.xlsm": with_parts(CLEAN_BOOK, {"xl/vbaProject.bin": vba_bin})})
+        run = run_cli(root)
+        self.assertEqual(run.verdict, "PASS", "verdict: a macro project that is not read does not fail the run")
+        self.assertEqual(run.code, 0, "exit code: a macro project that is not read does not fail the run")
+        self.assertTrue(any("vbaProject.bin not read" in ln for ln in run.body),
+                        "no visible note line says vbaProject.bin not read: %s" % run.text)
 
 
 if __name__ == "__main__":
