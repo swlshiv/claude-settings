@@ -122,6 +122,41 @@ button { font: inherit; color: inherit; }
 .tlegend { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 0; font-size: 13px; color: var(--muted); }
 .tlegend > span { display: inline-flex; align-items: center; gap: 5px; }
 .tlegend svg { color: var(--acc); }
+/* The card's foot, from page.html: .card (120), .top (128), .title (140), .ready to the narrow send row (275 to 294), .btn (299 to 303),
+   .dest (327), .receipt and .solo (360, 414 to 419). The comment box is drawn plainer than .msgbox. */
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: clamp(16px, 2.4cqi, 24px); display: grid; gap: 14px; align-content: start; min-width: 0; }
+.card.holds { border-left: 6px solid var(--holds); }
+.top { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; font-size: 14px; color: var(--muted); }
+.top .num { font: 600 15px var(--mono); color: var(--acc); }
+.title { margin: 0; font: 700 clamp(19px, 2cqi, 22px)/1.3 var(--body); max-width: 40ch; }
+.cbox { border: 1px solid var(--line); border-radius: 10px; padding: 0 14px; }
+.cbox textarea { display: block; width: 100%; min-height: 44px; resize: vertical; padding: 10px 0; border: 0; background: transparent; font: 15px/1.55 var(--body); color: var(--ink); }
+.cbox textarea::placeholder { color: var(--muted); }
+.ready { min-height: 1.55em; margin: 0; overflow-wrap: anywhere; font-size: 14.5px; color: var(--muted); }
+.ready.on { color: var(--good); font-weight: 600; }
+.readybox { display: grid; }
+.readybox > * { grid-area: 1 / 1; min-width: 0; }
+.readyfit { visibility: hidden; margin: 0; font-size: 14.5px; font-weight: 600; }
+.ready.on::before, .readyfit::before { content: "\2713  "; }
+.sendrow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; position: relative; container-type: inline-size; }
+.alts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.sendrow > .ready, .sendrow > .readybox { flex: 1 1 0; min-width: 0; text-align: right; }
+.btn { min-height: 44px; padding: 8px 16px; border-radius: 10px; border: 1.5px solid var(--acc); background: var(--acc); color: var(--on-acc); font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
+.btn.alt { background: transparent; color: var(--acc); }
+.btn.dash { border: 1.5px dashed var(--faint); background: transparent; color: var(--muted); font-weight: 500; }
+.btn.csend { margin-left: auto; min-width: 88px; justify-content: center; }
+.btn.csend[aria-disabled="true"] { background: var(--chip); color: var(--muted); border-color: var(--line); cursor: default; }
+.csend-why { position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 3; width: max-content; max-width: min(320px, 100%); margin: 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 14px; visibility: hidden; }
+.csend-why:empty { display: none; }
+@container (max-width: 699px) { .sendrow .btn { padding-inline: 10px; } .btn.csend { min-width: 64px; } .sendrow > .ready, .sendrow > .readybox { order: 2; flex-basis: 100%; text-align: left; } }
+.dest { margin: 0; padding-top: 12px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
+.receipt { display: grid; gap: 8px; }
+.card.just { background: color-mix(in srgb, var(--good-soft) 45%, var(--surface)); }
+.solo { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; font-size: 14.5px; color: var(--muted); }
+.solo p { margin: 0; }
+.solo b { color: var(--ink); }
+.solo .btn { margin-left: auto; }
+.railstub { min-height: 160px; }
 </style>
 <style id="newcss">
 /* ---------- New: the lane's rules. In page.html they follow the rules above; .v-new is the harness scope only. ---------- */
@@ -148,6 +183,11 @@ button { font: inherit; color: inherit; }
 /* 5. Option "Quiet chip": a Triage's-turn chip also drops its edge and takes the muted ink, so it reads "not in your hands" before the disc is seen. */
 .v-new:not(.no-quiet) .nchip.tri { background: var(--chip); border-color: transparent; color: var(--muted); }
 .v-new:not(.no-quiet) .nchip.tri:hover { border-color: var(--acc); }
+/* 10. Send row. The ready box keeps the height of its longest possible line, so the cards never move. The live line now sits on the box's
+   centre, not its top: beside the buttons it shares their centre line, and under them it sits in the middle of its reserved row. */
+.v-new .readybox > .ready { align-self: center; }
+/* Room under Send: 8 px more before the divider, so the gap above the rule (22 px) is clearly larger than the 8 px between the buttons. */
+.v-new .sendrow { padding-bottom: 8px; }
 </style>
 </head>
 <body>
@@ -179,20 +219,27 @@ const STATES = {
   open: { label: "Open items", tri: [], wait: [], sent: 2 },
   wait: { label: "Two waiting on triage", tri: [1093, 1079], wait: [1093, 1079], sent: 4 },
   mate: { label: "Group mate waiting", tri: [1030], wait: [], sent: 3 },
+  send: { label: "Send row: ready", card: "send", tri: [], wait: [], sent: 2 },
+  long: { label: "Send row: long line", card: "long", tri: [], wait: [], sent: 2 },
+  empty: { label: "Send row: nothing ready", card: "empty", tri: [], wait: [], sent: 2 },
+  cbefore: { label: "Comment: before Send", card: "comment", tri: [], wait: [], sent: 2 },
+  cafter: { label: "Comment: after Send", card: "receipt", tri: [1093], wait: [], sent: 3 },
   repos: { label: "Repo runs", tri: [], wait: [], sent: 2, repos: [["claude-settings", [1057, [1031, 1030, 1029, 1005], 1092, 1074, 1063, 1079, 1088, 1077, 1078, 1080, 1084, 1086, 1049, 1085, 1040]], ["home", [1045, 1065]]] },
 };
-const WIDTHS = [[390, "phone, touch: 44 px chips"], [700, "one column, mouse"], [1020, "side rail, mouse"]];
+const WIDTHS = [[390, "phone, touch: 44 px chips"], [700, "one column, mouse"], [1020, "side rail, mouse"], [1100, "the owner's screenshot width: the Send row fits one line"]];
+const ROWSTATES = ["send", "long", "empty"];
 
 const q = new URLSearchParams(location.hash.slice(1));
 const S = { s: q.get("s") in STATES ? q.get("s") : "open", v: q.get("v") === "today" ? "today" : "new", t: ["light", "dark", "both"].includes(q.get("t")) ? q.get("t") : "auto",
-  w: ["390", "700", "1020"].includes(q.get("w")) ? q.get("w") : "all", lab: q.get("lab") !== "off", hide: (q.get("hide") || "").split(",").filter(Boolean),
+  w: ["390", "700", "1020", "1100"].includes(q.get("w")) ? q.get("w") : "all", lab: q.get("lab") !== "off", hide: (q.get("hide") || "").split(",").filter(Boolean),
   p: ["coarse", "fine"].includes(q.get("p")) ? q.get("p") : "auto", check: q.get("check") === "1", focus: q.get("focus") || "" };
 if (q.get("o") === "disc" && !S.hide.includes("quiet")) S.hide.push("quiet");
 
 function rail(st, view, ids) {
   const isNew = view === "new", tri = new Set(st.tri), out = new Set(st.wait), lab = (txt) => (S.lab && isNew ? txt : null);
   const turn = (n) => (tri.has(n) ? "tri" : "you");
-  const total = 29, sent = st.sent;
+  // Item 11. Today counts every saved answer. New counts only an answer that does not wait on triage.
+  const total = 29, sent = isNew ? st.sent - st.tri.length : st.sent;
   const chip = (n, answered) => {
     const who = answered ? "" : turn(n), mark = who === "tri" ? glyph("wait") : who === "you" && !isNew ? svg(PEN) : null;
     return h("button", { type: "button", class: "nchip" + (answered ? " sent" : "") + (who === "tri" ? " tri" : ""), id: ids ? "c-" + n : null,
@@ -205,14 +252,14 @@ function rail(st, view, ids) {
   }));
   const count = (list) => list.flat().filter((n) => !out.has(n) && !tri.has(n)).length;
   const tier = (cls, name, g, ct, body, extra) => h("div", Object.assign({ class: "ov-tier" + (cls || "") }, extra || {}), h("a", { class: "ov-head", href: "#", id: ids ? "ov-" + name.toLowerCase().replace(/ /g, "-") : null }, glyph(g), name, h("span", { class: "ct" }, String(ct))), body);
-  const kids = [h("div", { class: "ov-prog", "data-lab": lab("Today: progress") }, h("div", { class: "big" }, h("b", {}, String(sent)), "of " + total + " sent"), h("div", { class: "sub none" }, "0 ready to send"),
+  const kids = [h("div", { class: "ov-prog", "data-lab": lab(st.card === "receipt" ? "New: the comment is not counted" : "Today: progress") }, h("div", { class: "big" }, h("b", {}, String(sent)), "of " + total + " sent"), h("div", { class: "sub none" }, "0 ready to send"),
     h("div", { class: "track", "aria-hidden": "true" }, h("i", { class: "s", style: "width:" + (sent / total) * 100 + "%" })))];
   // Legend. Today: both shapes whenever any chip has a mark. New: one entry, only while a disc is on screen.
   if (!isNew) kids.push(h("p", { class: "tlegend", "aria-hidden": "true" }, h("span", {}, svg(PEN), "Your turn"), h("span", {}, glyph("wait"), "Triage's turn")));
   else if (tri.size) kids.push(h("p", { class: "tlegend", "aria-hidden": "true", "data-lab": lab("New: one entry, only with a disc") }, h("span", {}, glyph("wait"), "Triage's turn")));
   kids.push(tier("", "Blocking", "holds", count(BLOCK), row(BLOCK, { "data-lab": lab("New: one centre line") })));
   const runs = () => h("div", { class: "chips-n", "data-lab": lab("New: repo runs share the line") }, st.repos.map(([name, list]) => { const r = row(list); return h("span", { class: "rrun", role: "group", "aria-label": name }, h("span", { class: "rrepo", title: name }, h("span", { class: "rmark", "aria-hidden": "true" }, name[0].toUpperCase()), h("span", { class: "rn" }, name)), ...r.childNodes); }));
-  if (st.repos) kids.push(tier("", "Whenever", "calm", count(WHEN), runs())); else kids.push(tier("", "Whenever", "calm", count(WHEN), row(WHEN, { "data-lab": lab(st.tri.length && !st.wait.length ? "New: disc stays on a mate" : "New: no pen, 8 px gaps") })));
+  if (st.repos) kids.push(tier("", "Whenever", "calm", count(WHEN), runs())); else kids.push(tier("", "Whenever", "calm", count(WHEN), row(WHEN, { "data-lab": lab(st.tri.includes(1030) ? "New: disc stays on a mate" : "New: no pen, 8 px gaps") })));
   if (st.wait.length) kids.push(tier("", "Waiting on triage", "wait", st.wait.length, h("div", { class: "chips-n", "data-lab": lab("New: Quiet chip + disc") }, st.wait.map((n) => chip(n)))));
   kids.push(tier("", "Answered", "done", ANS.length, h("div", { class: "chips-n" }, [...ANS].map((n) => chip(n, true)))));
   kids.push(tier(" zero", "Ask", "wait", 0, null, { "data-lab": lab("Today: Ask row") }));
@@ -223,9 +270,35 @@ function frame(w, theme, cap, ids) {
   const coarse = S.p === "coarse" || (S.p === "auto" && w === 390);
   const f = h("div", { class: "frame v-" + S.v + (theme ? " fr-" + theme : "") + (coarse ? " sim-coarse" : "") + (S.hide.includes("quiet") ? " no-quiet" : "") + (S.lab ? " lab-on" : ""), style: "width:" + w + "px", "data-w": w });
   const st = STATES[S.s];
-  const r = rail(st, S.v, ids);
-  f.append(h("div", { class: "in main" }, r, h("div", { class: "list" }, h("div", { class: "stub" }, "Today: the Step filter and the cards. Not drawn; this lane changes the rail only."))));
+  const r = ROWSTATES.includes(S.s) ? h("div", { class: "stub railstub" }, "Today: the rail. Not drawn in the Send row states.") : rail(st, S.v, ids);
+  const list = st.card ? card(st.card, S.v === "new", ids) : h("div", { class: "stub" }, "Today: the Step filter and the cards. Not drawn; this lane changes the rail only.");
+  f.append(h("div", { class: "in main" }, r, h("div", { class: "list" }, list)));
   return h("div", { class: "fwrap" }, h("div", { class: "fcap" }, h("span", {}, cap), h("span", { class: "verdict", hidden: true })), f);
+}
+/* The foot of question No. 1093 (title and options are placeholders). Options are shortened to 28 characters, as pickName does. */
+const OPTS = ["Wait first, per-call later on Windows", "Wake every Windows machine with the brake on", "Keep today's brake as it is"];
+const shorten = (t, n) => (t.length > n ? t.slice(0, n - 1).trimEnd() + "…" : t);
+function card(kind, isNew, ids) {
+  const lab = (txt) => (S.lab && isNew ? txt : null), names = OPTS.map((o) => shorten(o, 28)), multi = kind === "long";
+  const head = [h("div", { class: "top" }, h("span", { class: "num" }, "No. 1093")), h("h3", { class: "title" }, "Turn the CPU brake on for Windows lanes?")];
+  if (kind === "receipt") return h("article", { class: "card just holds", "data-lab": lab("New: receipt words") }, ...head,
+    h("div", { class: "receipt" }, h("div", { class: "solo", role: "status" },
+      h("p", {}, h("b", {}, isNew ? "Comment sent. Waiting on triage." : "Sent alone.")),
+      h("p", {}, isNew ? "It moves there in 8 s." : "It moves to Answered in 8 s."),
+      h("p", {}, "A wake was sent."),
+      h("button", { class: "btn alt", type: "button", id: ids ? "undo-1093" : null }, "Undo"))));
+  const live = kind === "send" ? "Ready to send: " + names[0] + ", your choice." : multi ? "Ready to send: " + names[0] + " and " + names[1] + ", your choice." : kind === "comment" ? "Ready to send: your comment." : "";
+  const fits = multi ? ["Ready to send: " + names[0] + ", " + names[1] + " and " + names[2] + ", your choice.", "Ready to send: none of these, with your note."] : [...names.map((n) => "Ready to send: " + n + ", your choice."), "Ready to send: none of these."];
+  const on = !!live;
+  return h("article", { class: "card holds" }, ...head,
+    h("div", { class: "stub" }, "Today: the context and the option cards. Not drawn."),
+    h("div", { class: "cbox" }, h("textarea", { rows: "1", placeholder: "Comment or ask triage", "aria-label": "Comment on No. 1093" }, kind === "comment" ? "Can this wait until the Windows machine is back next week?" : "")),
+    h("div", { class: "sendrow", "data-lab": lab("New: ready line on the centre line") },
+      h("div", { class: "alts" }, h("button", { class: "btn dash", type: "button", "aria-pressed": "false" }, "None of these"), h("button", { class: "btn dash", type: "button", "aria-pressed": "false" }, "Park")),
+      h("div", { class: "readybox" }, h("p", { class: "ready" + (multi ? " multi" : "") + (on ? " on" : ""), "aria-live": "polite" }, live), fits.map((t) => h("p", { class: "readyfit", "aria-hidden": "true" }, t))),
+      h("button", { class: "btn csend", type: "button", id: ids ? "b-send-1093" : null, "aria-label": "Send No. 1093 only", "aria-disabled": on ? null : "true" }, "Send"),
+      h("p", { class: "csend-why" }, on ? "" : "Nothing to send yet: pick an option or write a comment.")),
+    h("p", { class: "dest" }, "Lands in step cpu-load-brake-for-windows-and. Added Dec 10, 11:58 CST."));
 }
 function controls() {
   const c = $("ctl"), btn = (key, val, txt, cls) => h("button", { type: "button", class: cls || null, "aria-pressed": String(S[key] === val), "data-k": key, "data-v": val }, txt);
@@ -233,7 +306,7 @@ function controls() {
     h("span", { class: "grp" }, h("span", {}, "State"), Object.entries(STATES).map(([k, v]) => btn("s", k, v.label))),
     h("span", { class: "grp" }, h("span", {}, "View"), btn("v", "new", "New"), btn("v", "today", "Today")),
     h("span", { class: "grp" }, h("span", {}, "Theme"), ["auto", "light", "dark", "both"].map((t) => btn("t", t, t[0].toUpperCase() + t.slice(1)))),
-    h("span", { class: "grp" }, h("span", {}, "Width"), ["all", "390", "700", "1020"].map((x) => btn("w", x, x === "all" ? "All" : x))),
+    h("span", { class: "grp" }, h("span", {}, "Width"), ["all", "390", "700", "1020", "1100"].map((x) => btn("w", x, x === "all" ? "All" : x))),
     h("span", { class: "grp" }, h("span", {}, "Option"), h("button", { type: "button", class: "hide", id: "hide-quiet", "aria-pressed": String(S.hide.includes("quiet")), "data-k": "hide", "data-v": "quiet" }, S.hide.includes("quiet") ? "Show Quiet chip" : "Hide Quiet chip")),
     h("span", { class: "grp" }, h("button", { type: "button", "aria-pressed": String(!S.lab), "data-k": "lab" }, "Hide tags")));
   c.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
@@ -249,7 +322,7 @@ function draw() {
   if (S.t === "light" || S.t === "dark") document.documentElement.dataset.theme = S.t; else delete document.documentElement.dataset.theme;
   const themes = S.t === "both" ? ["light", "dark"] : [null];
   let first = true;
-  $("rows").replaceChildren(...WIDTHS.filter(([w]) => S.w === "all" || String(w) === S.w).map(([w, what]) => h("section", { class: "wrow" },
+  $("rows").replaceChildren(...WIDTHS.filter(([w]) => (w !== 1100 || ROWSTATES.includes(S.s) || S.w === "1100") && (S.w === "all" || String(w) === S.w)).map(([w, what]) => h("section", { class: "wrow" },
     h("h2", {}, w + " px ", h("small", {}, what)),
     h("div", { class: "pair" }, themes.map((t) => { const f = frame(w, t, (t || "page theme") + ", " + (S.v === "new" ? "New" : "Today"), first); first = false; return f; })))));
   controls();
@@ -259,7 +332,19 @@ function draw() {
 /* &check=1: a chip on a row shares the row's centre (1 px), a column's numbers share one left edge, no number is cut, nothing leaves the rail. */
 function check() {
   document.querySelectorAll(".frame").forEach((f) => {
-    const bad = [], rail = f.querySelector(".rail").getBoundingClientRect(), col = getComputedStyle(f.querySelector(".chips-n")).flexDirection === "column";
+    const bad = [], sr = f.querySelector(".sendrow");
+    if (sr) {
+      const rg = document.createRange(); rg.selectNodeContents(f.querySelector(".ready"));
+      const rb = rg.getBoundingClientRect(), box = f.querySelector(".readybox").getBoundingClientRect(), sd = f.querySelector(".csend").getBoundingClientRect(), al = f.querySelector(".alts").getBoundingClientRect(), dv = f.querySelector(".dest").getBoundingClientRect(), cd = f.querySelector(".card").getBoundingClientRect();
+      const inline = box.top < sd.bottom && box.bottom > sd.top, mid = (r) => (r.top + r.bottom) / 2;
+      if (inline && f.querySelector(".ready").textContent && Math.abs(mid(rb) - mid(sd)) > 1) bad.push("ready line " + (mid(sd) - mid(rb)).toFixed(1) + " px off Send's centre");
+      if (!inline && Math.abs(box.left - al.left) > 1) bad.push("ready line off the buttons' left edge");
+      if (dv.top - sd.bottom < 20) bad.push("divider " + (dv.top - sd.bottom).toFixed(0) + " px under Send");
+      if (box.right > cd.right || sd.right > cd.right) bad.push("row leaves the card");
+    }
+    const v0 = f.parentElement.querySelector(".verdict");
+    if (!f.querySelector(".rail")) { v0.hidden = false; v0.className = "verdict " + (bad.length ? "fail" : "pass"); v0.textContent = bad.length ? "check FAIL: " + bad.slice(0, 3).join("; ") : "check PASS"; return; }
+    const rail = f.querySelector(".rail").getBoundingClientRect(), col = getComputedStyle(f.querySelector(".chips-n")).flexDirection === "column";
     f.querySelectorAll(".chips-n").forEach((row) => {
       const cs = [...row.querySelectorAll(".nchip")].map((c) => ({ c, r: c.getBoundingClientRect() }));
       if (col) { const lefts = cs.map((x) => Math.round(x.c.querySelector(".no").getBoundingClientRect().left)); if (Math.max(...lefts) - Math.min(...lefts) > 1) bad.push("numbers off one left edge by " + (Math.max(...lefts) - Math.min(...lefts)) + " px"); }
