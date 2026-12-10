@@ -326,9 +326,10 @@ SESSION_REFRESH_MUST = (
 )
 SESSION_REFRESH_MUST_NOT = ("stash", "reset", "switch", "checkout", "--force")
 # A `+` refspec whose destination is a local branch: `:refs/heads/<name>`, or a short name outside refs/, which git
-# fetch reads as refs/heads/<name> (`+main:main`). A destination under refs/remotes/ is not matched. The character
-# classes stop at a space, quote, `;` or `:`, so the one refspec is matched on its own.
-FORCED_LOCAL_REFSPEC = re.compile(r"\+[A-Za-z][\w./$-]*:(?:refs/heads/|(?!refs/))[A-Za-z$][\w./$-]*")
+# fetch reads as refs/heads/<name> (`+main:main`). A destination under refs/remotes/, or remotes/, which git reads the
+# same, is not matched. A glob or a template (`*`, `${b}`) is part of a name. The character classes stop at a space,
+# quote, `;` or `:`, so the one refspec is matched on its own.
+FORCED_LOCAL_REFSPEC = re.compile(r"\+[A-Za-z][\w./$*{}-]*:(?:refs/heads/|(?!refs/|remotes/))[A-Za-z$*{}][\w./$*{}-]*")
 
 
 # ---- real repo -------------------------------------------------------------------------------
