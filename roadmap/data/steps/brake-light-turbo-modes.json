@@ -8,7 +8,7 @@
   "lane": null,
   "blockedBy": [],
   "source": "Lane lint-load, 00:05 CST Dec 10",
-  "updatedAt": "2026-12-10T10:49:45-06:00",
-  "note": "Owner, 23:48 CST Dec 9, typed in lane lint-load's chat (ruling own-brake-4-8-and-modes): CPU 4 and 8 per core on the Mac, set per machine, with modes he can switch, light and turbo, configurable per device and OS. the mode build waits on page items 1089 and 1090, and 1091 asks about battery. 4 and 8 are on main (PR 4570, 9c30e51a56, 03:18 CST Dec 10).",
+  "updatedAt": "2026-12-10T16:09:45-06:00",
+  "note": "Owner, 23:48 CST Dec 9, typed in lane lint-load's chat (ruling own-brake-4-8-and-modes): CPU 4 and 8 per core on the Mac, set per machine, with modes he can switch, light and turbo, configurable per device and OS. the mode build waits on page items 1089 and 1090, and 1091 asks about battery. 4 and 8 are on main (PR 4570, 9c30e51a56, 03:18 CST Dec 10). Dec 10 16:08 CST: page item 1089, he wrote the numbers: light a third less load, turbo a quarter more (own-1089-modes-third-less-quarter-more); item 1091 a, switch by hand (own-1091-battery-by-hand). Item 1090 (new agents in light mode): his idea is to queue them instead of start or refuse, in every mode; the item stays open with a new option c.",
   "why": "The owner wants the Mac quieter at times and faster at others."
 }

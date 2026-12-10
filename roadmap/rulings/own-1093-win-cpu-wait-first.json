@@ -1,0 +1,11 @@
+{
+  "id": "own-1093-win-cpu-wait-first",
+  "at": "2026-12-10T16:08:37-06:00",
+  "title": "Windows CPU brake: the wait first, per-call later if it proves out",
+  "ruling": "Owner, 16:08 CST Dec 10, page item 1093, picked option c: build the Windows CPU reading in the CPU wait only (heavy commands such as merge --ready yield when the PC is busy), 1 s reading; per-call refusals wait for a second lane if the wait proves out. He gave no Busy and Full lines: the lane still needs them as busy fractions, and they stay his to set.",
+  "quote": "Pick: \"C: Wait first, per-call later if it proves out\"",
+  "source": "Owner, saved on the waiting page 16:08 CST Dec 10 (answers/<item> on the gmail page, read by triage), not relayed.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "cpu-load-brake-for-windows-and"
+}

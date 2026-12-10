@@ -1,0 +1,11 @@
+{
+  "id": "own-1091-battery-by-hand",
+  "at": "2026-12-10T16:08:37-06:00",
+  "title": "Light mode is switched by hand, never by battery",
+  "ruling": "Owner, 16:08 CST Dec 10, page item 1091, picked option a: he switches the mode by hand. No battery rule.",
+  "quote": "Pick: \"A: I switch by hand\"",
+  "source": "Owner, saved on the waiting page 16:08 CST Dec 10 (answers/<item> on the gmail page, read by triage), not relayed.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "brake-light-turbo-modes"
+}
