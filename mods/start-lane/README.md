@@ -1,6 +1,6 @@
 # start-lane
 
-A mod. It adds one tool, `start_lane`, to the session. The tool starts a session by calling the desktop app's `start_session` tool from installed code. The Coordinator calls `start_lane` in place of `start_session` to start a lane.
+A mod. It adds one tool, `start_lane`, to the session. The tool starts a session by calling the desktop app's `start_session` tool from installed code. The Coordinator calls `start_lane` in place of `start_session` to start a lane. Every session that loads the mod is offered the tool, by intent, not only the Coordinator (owner ruling, 16:41 CST Dec 10, 2026).
 
 Why: the app refuses `mcp__ccd_session__start_session` on a turn the owner's own message did not open. A start made by installed code is allowed on such a turn. Record: `docs/decisions/start-lane-mod.md`.
 
@@ -11,13 +11,13 @@ Why: the app refuses `mcp__ccd_session__start_session` on a turn the owner's own
 - `initiation` is always `user_asked`. It is not an input.
 - It makes one `$.mcp.call("ccd_session", "start_session", args)` and returns the app's text as it came as `{ result }`. A refusal (`isError`, or text that begins "Not started:") or a thrown error comes back as `{ deny: text }`, an error result.
 - It never retries. It never throws: a thrown error returns `{ deny }` with text that says a session may have started and to check the session list before a second call.
-- An agent's call is refused: the `tool.run` hook returns `{ deny }` and no start is made (per host types, unmeasured live).
+- An agent's call is refused: the `tool.run` hook returns `{ deny }` and no start is made (per host types, unmeasured live). The agents `general-purpose`, `claude`, `designer` and `design-reviewer` withhold the tool.
+- Accepted cost (owner ruling, 16:41 CST Dec 10, 2026): any session that loads the mod can start a session on a turn the owner's message did not open. Every such start is labelled `user_asked`.
 - `use_worktree` is always `true`. `permission_mode` passes through unchanged; whether the app caps it is unmeasured.
 
 ## Not covered
 
 - The machine load brake and the model floor read a start only at PreToolUse, where no matcher lists `start_session` or `start_lane`. The post-call start audit, the started session's model check, and the session board's usage brake and started-session count do read `start_lane`.
-- The tool registers in every session that loads the mod. Whether a mod can read the session's role is unmeasured: a mod can read its session's transcript file (measured 19:26 CST Dec 7, 2026), but no role check is built on that read. The four agents `general-purpose`, `claude`, `designer` and `design-reviewer` withhold it. Any other session can call it.
 - How the host passes a `{ deny }` result to the audit and the session board is unmeasured. See the record.
 - An app version may close the gap this tool uses. Then the start is refused again and the tool returns the refusal text as an error.
 
