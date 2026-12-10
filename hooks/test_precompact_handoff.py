@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cases for hooks/precompact_handoff.py. Standard library only, and no test runner.
+"""Cases for hooks/swlshiv_precompaction.py. Standard library only, and no test runner.
 
 Run it from the repository root:
 
@@ -29,7 +29,7 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(HERE)
 MODULE = os.environ.get("PRECOMPACT_HANDOFF_UNDER_TEST") or os.path.join(
-    HERE, "precompact_handoff.py")
+    HERE, "swlshiv_precompaction.py")
 sys.path.insert(0, os.path.join(REPO_ROOT, "lint"))
 import _test_git  # noqa: E402  test-run signing opt-out (lint/_test_git.py)
 import layout  # noqa: E402  the one home of the record branch's name (lint/layout.py)
@@ -392,13 +392,13 @@ def case_settings_json():
     precompact = entries("PreCompact")
     # Not pinning a timeout value here: the design does its work inline, with no model call to
     # budget for, so any timeout number is fine.
-    found = [h for (_, h) in precompact if "precompact_handoff.py" in h.get("command", "")]
-    check("settings: a PreCompact hook runs precompact_handoff.py",
+    found = [h for (_, h) in precompact if "swlshiv_precompaction.py" in h.get("command", "")]
+    check("settings: a PreCompact hook runs swlshiv_precompaction.py",
           bool(found), "PreCompact hooks: %r" % precompact)
 
     session_start = entries("SessionStart")
     found2 = [(m, h) for (m, h) in session_start
-              if m == "compact" and "precompact_handoff.py" in h.get("command", "")
+              if m == "compact" and "swlshiv_precompaction.py" in h.get("command", "")
               and "--reorient" in h.get("command", "")]
     check("settings: a SessionStart hook, matcher 'compact', runs it with --reorient",
           bool(found2), "SessionStart hooks: %r" % session_start)
@@ -805,8 +805,8 @@ def case_nudge_settings():
     with open(os.path.join(REPO_ROOT, "settings.json"), "r", encoding="utf-8") as f:
         stop = json.load(f).get("hooks", {}).get("Stop", [])
     cmds = [h.get("command", "") for g in stop for h in g.get("hooks", [])]
-    check("settings: a Stop hook runs precompact_handoff.py with --nudge",
-          any("precompact_handoff.py" in x and "--nudge" in x for x in cmds), "Stop: %r" % cmds)
+    check("settings: a Stop hook runs swlshiv_precompaction.py with --nudge",
+          any("swlshiv_precompaction.py" in x and "--nudge" in x for x in cmds), "Stop: %r" % cmds)
 
 
 # --------------------------------------------------------------------------- compact threshold
@@ -3793,7 +3793,7 @@ def nudge_hook_timeout():
     with open(os.path.join(REPO_ROOT, "settings.json"), "r", encoding="utf-8") as f:
         stop = json.load(f).get("hooks", {}).get("Stop", [])
     found = [h.get("timeout") for g in stop for h in g.get("hooks", [])
-             if "precompact_handoff.py" in h.get("command", "") and "--nudge" in h.get("command", "")]
+             if "swlshiv_precompaction.py" in h.get("command", "") and "--nudge" in h.get("command", "")]
     return found[0] if found else None
 
 

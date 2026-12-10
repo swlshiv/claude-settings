@@ -2077,15 +2077,15 @@ def case_override_fail_open():
 
 
 def case_override_capture_failure_keeps_the_grant():
-    # capture() raises when its helper is missing: _session_base imports precompact_handoff. A capture that raises must
+    # capture() raises when its helper is missing: _session_base imports swlshiv_precompaction. A capture that raises must
     # not stop the owner's keyword grant. The precondition check proves the child failed on that import, not elsewhere.
     cfg = ov_cfg()
-    proc = ov_type(cfg, "override 15m", hide=("precompact_handoff",))
+    proc = ov_type(cfg, "override 15m", hide=("swlshiv_precompaction",))
     stderr = proc.stderr if proc else ""
-    check("override: with precompact_handoff missing, the capture fails on that import (precondition)",
-          "precompact_handoff" in stderr, "stderr %r" % stderr.strip()[-160:])
+    check("override: with swlshiv_precompaction missing, the capture fails on that import (precondition)",
+          "swlshiv_precompaction" in stderr, "stderr %r" % stderr.strip()[-160:])
     got = ov_pass(cfg)
-    check("override: with precompact_handoff missing, `override 15m` still grants a 15-minute override",
+    check("override: with swlshiv_precompaction missing, `override 15m` still grants a 15-minute override",
           proc is not None and proc.returncode == 0 and ends_after(got, "timed", timedelta(minutes=15)),
           "rc=%s; got %r; files %r" % (proc and proc.returncode, got, ov_files(cfg)))
 
