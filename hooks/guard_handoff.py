@@ -295,7 +295,7 @@ def handoff_stamp_hit(tool, tool_input, target, cwd, transcript, result):
                     before = handle.read()
             except FileNotFoundError:
                 before = ""
-        need = swlshiv_precompaction.stamp_changes(before, after, name)
+        need = swlshiv_precompaction.stamp_changes(before, after, name)  # glossary-ok: calls the existing stamp_changes
         backed = swlshiv_precompaction.backed_premises(transcript, need, path) if need else None
     except Exception:
         return None
