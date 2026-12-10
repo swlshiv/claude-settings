@@ -1213,6 +1213,225 @@ class Ios(unittest.TestCase):
         self.assertEqual(set(compliance_probes.ACCOUNT_KEYS), keys)
 
 
+class Excel(unittest.TestCase):
+    """The excel group: a repo with an Excel or VBA file grades its kind and two shared actions, hidden-starts and excel-checks.
+    Each case reads its own group or item line. Scope comes first: a probe with no excel group prints usage, not a line, so a
+    case that checked only the exit code would pass on that old code's 2."""
+
+    BOOK = "finance/budget.xlsx"
+    KIND = ".claude/layout-extras.json"
+    REF = "c5c1778d89c5c1778d89c5c1778d89c5c1778d89"
+    PLAIN = "on: pull_request\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n"
+    EXTENSIONS = (".xlsx", ".xlsm", ".xlsb", ".xlam", ".xltx", ".xltm", ".xls", ".bas", ".frm", ".cls")
+
+    def uses(self, action):
+        """A workflow whose one step uses the shared `action`, pinned, with a trailing comment after the pin."""
+        return self.PLAIN + "      - uses: owner/claude-settings/actions/%s@%s  # v1\n" % (action, self.REF)
+
+    def used(self):
+        """Two workflows, each with one step that uses a shared action."""
+        return {".github/workflows/hidden.yml": self.uses("hidden-starts"), ".github/workflows/checks.yml": self.uses("excel-checks")}
+
+    def excel_repo(self, kind="excel", workflows=None):
+        """A repo with one tracked workbook, the extras file naming `kind` (None: no file), and `workflows` ({path: text})."""
+        repo = Repo(self).write(self.BOOK)
+        if kind is not None:
+            repo.write(self.KIND, json.dumps({"kind": kind}) + "\n")
+        for rel, text in (workflows or {}).items():
+            repo.write(rel, text)
+        return repo
+
+    def shipped(self):
+        """Every item passes: kind excel, and one workflow that uses each shared action."""
+        return self.excel_repo(workflows=self.used())
+
+    def put_bytes(self, repo, rel, data):
+        """`data` (bytes) staged at `rel`: the bytes a text write cannot hold, such as invalid UTF-8."""
+        full = os.path.join(repo.root, *rel.split("/"))
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "wb") as handle:
+            handle.write(data)
+        return repo.git("add", "-f", rel)
+
+    def actions(self, *names):
+        """A shared-actions folder holding one folder per name, each with an action.yml."""
+        root = tempfile.mkdtemp(prefix="actions-", dir=RUN_FOLDER)
+        self.addCleanup(shutil.rmtree, root, True)
+        for name in names:
+            os.makedirs(os.path.join(root, name))
+            with open(os.path.join(root, name, "action.yml"), "w", encoding="utf-8") as handle:
+                handle.write("name: %s\n" % name)
+        return root
+
+    def both(self):
+        return self.actions("hidden-starts", "excel-checks")
+
+    def run_excel(self, root, actions):
+        """(exit code, stdout) of the excel group on `root`, with ACTIONS_DIR set to `actions` on a fresh probes module."""
+        probes = load_probes()
+        probes.ACTIONS_DIR = actions  # a fresh module per call: the patch reaches no other case
+        return in_process(root, "excel", probes)
+
+    def verdict(self, code, out, word, exit_code):
+        """The group line starts `excel: <word>`, and the exit code is `exit_code`."""
+        self.assertTrue(head(out).startswith("excel: "), "the probes print no excel group line:\n" + out)
+        self.assertTrue(head(out).startswith("excel: " + word), out)
+        self.assertEqual(code, exit_code, out)
+
+    def item(self, out, name):
+        """(grade, line) of item `name`. Scope first: the group judged an Excel repo and printed one line for the item."""
+        self.assertTrue(head(out).startswith("excel: ") and not head(out).startswith("excel: n/a"),
+                        "the group did not judge an Excel repo:\n" + out)
+        found = [raw for raw in out.splitlines() if raw.startswith("  %s:" % name)]
+        self.assertEqual(len(found), 1, "no single '%s' line in:\n%s" % (name, out))
+        match = re.match(r"^  %s: (\S+) - " % re.escape(name), found[0])
+        self.assertIsNotNone(match, found[0])
+        return match.group(1), found[0]
+
+    # Trigger: a tracked workbook or VBA file puts the repo in scope. Anything else is n/a, exit 0.
+
+    def test_each_workbook_and_vba_extension_puts_the_repo_in_scope(self):
+        for ext in self.EXTENSIONS:
+            with self.subTest(ext=ext):
+                repo = Repo(self).write("src/file" + ext)
+                code, out = self.run_excel(repo.root, self.actions())
+                self.assertTrue(head(out).startswith("excel: "), "no excel group line for a tracked " + ext + ":\n" + out)
+                self.assertFalse(head(out).startswith("excel: n/a"), out)
+
+    def test_a_repo_with_no_excel_file_is_na_and_exits_0(self):
+        repo = Repo(self).write("src/app.py")
+        code, out = self.run_excel(repo.root, self.actions())
+        self.verdict(code, out, "n/a", 0)
+
+    def test_an_untracked_workbook_is_not_in_scope(self):
+        repo = Repo(self).write("src/app.py")
+        path = os.path.join(repo.root, "finance", "budget.xlsx")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as handle:
+            handle.write(b"PK\x03\x04 a workbook git has not seen")
+        code, out = self.run_excel(repo.root, self.actions())
+        self.verdict(code, out, "n/a", 0)
+
+    def test_the_real_checkout_is_na(self):
+        code, out = self.run_excel(os.path.dirname(HERE), self.actions())
+        self.verdict(code, out, "n/a", 0)
+
+    # The kind item: the extras file's top-level "kind". Read as JSON here, not through layout, which rejects a kind it does not know.
+
+    def test_kind_excel_passes(self):
+        code, out = self.run_excel(self.shipped().root, self.both())
+        self.assertEqual(self.item(out, "kind")[0], "pass", out)
+
+    def test_no_extras_file_or_another_kind_is_a_kind_gap(self):
+        for kind in (None, "ios"):
+            with self.subTest(kind=kind):
+                repo = self.excel_repo(kind=kind, workflows=self.used())
+                code, out = self.run_excel(repo.root, self.both())
+                self.assertEqual(self.item(out, "kind")[0], "gap", out)
+                self.verdict(code, out, "out", 1)
+
+    def test_extras_that_do_not_parse_are_unknown_never_pass(self):
+        for label, data in (("invalid JSON", b'{"kind": "excel"'), ("invalid UTF-8", b'{"kind": "exc\xffl"}')):
+            with self.subTest(label):
+                repo = self.put_bytes(self.shipped(), self.KIND, data)
+                code, out = self.run_excel(repo.root, self.both())
+                self.assertEqual(self.item(out, "kind")[0], "unknown", out)
+                self.verdict(code, out, "unknown", 2)
+
+    # The shared-action items: a workflow's uncommented text holds `/actions/<name>@`, and the action is in ACTIONS_DIR.
+
+    def test_an_absent_action_is_unknown_even_when_a_workflow_uses_it(self):
+        code, out = self.run_excel(self.shipped().root, self.actions("excel-checks"))
+        grade, line = self.item(out, "hidden-starts")
+        self.assertEqual(grade, "unknown", line)
+        self.assertIn("does not exist", line)
+        self.assertIn("hidden-starts", line)
+        self.verdict(code, out, "unknown", 2)
+
+    def test_each_action_is_graded_on_its_own_use(self):
+        repo = self.excel_repo(workflows={".github/workflows/hidden.yml": self.uses("hidden-starts")})
+        code, out = self.run_excel(repo.root, self.both())
+        self.assertEqual(self.item(out, "hidden-starts")[0], "pass", out)
+        self.assertEqual(self.item(out, "excel-checks")[0], "gap", out)
+        self.verdict(code, out, "out", 1)
+
+    def test_a_mention_only_in_a_yaml_comment_is_a_gap(self):
+        text = self.PLAIN + ("      # - uses: owner/claude-settings/actions/hidden-starts@%s\n"
+                             "      - run: make ci  # uses: owner/claude-settings/actions/excel-checks@%s\n") % (self.REF, self.REF)
+        code, out = self.run_excel(self.excel_repo(workflows={".github/workflows/ci.yml": text}).root, self.both())
+        self.assertEqual(self.item(out, "hidden-starts")[0], "gap", out)
+        self.assertEqual(self.item(out, "excel-checks")[0], "gap", out)
+        self.verdict(code, out, "out", 1)
+
+    def test_comment_openers_inside_strings_do_not_hide_a_use(self):
+        text = self.PLAIN + ("      - name: Don't skip the check\n"
+                             "      - run: |\n          echo \"step #3\"\n"
+                             "      - {name: \"step #4\", uses: owner/claude-settings/actions/hidden-starts@%s}\n"
+                             "      - uses: owner/claude-settings/actions/excel-checks@%s  # v1\n") % (self.REF, self.REF)
+        code, out = self.run_excel(self.excel_repo(workflows={".github/workflows/ci.yml": text}).root, self.both())
+        self.assertEqual(self.item(out, "hidden-starts")[0], "pass", out)
+        self.assertEqual(self.item(out, "excel-checks")[0], "pass", out)
+        self.verdict(code, out, "in shape", 0)
+
+    def test_a_use_in_a_later_workflow_among_many_passes(self):
+        files = {".github/workflows/%d.yml" % n: self.PLAIN + "      - run: make ci\n" for n in range(1, 5)}
+        files[".github/workflows/5.yml"] = self.uses("hidden-starts")
+        files[".github/workflows/6.yml"] = self.uses("excel-checks")
+        code, out = self.run_excel(self.excel_repo(workflows=files).root, self.both())
+        self.assertEqual(self.item(out, "hidden-starts")[0], "pass", out)
+        self.assertEqual(self.item(out, "excel-checks")[0], "pass", out)
+        self.verdict(code, out, "in shape", 0)
+
+    def test_no_workflow_is_a_gap_for_each_action(self):
+        code, out = self.run_excel(self.excel_repo().root, self.both())
+        self.assertEqual(self.item(out, "hidden-starts")[0], "gap", out)
+        self.assertEqual(self.item(out, "excel-checks")[0], "gap", out)
+        self.verdict(code, out, "out", 1)
+
+    def test_an_unreadable_workflow_is_unknown_never_pass(self):
+        repo = self.put_bytes(self.excel_repo(), ".github/workflows/ci.yml",
+                              b"on: pull_request\njobs:\n  check:\n    steps:\n      - name: \xff\xfe\n")
+        code, out = self.run_excel(repo.root, self.both())
+        self.assertEqual(self.item(out, "hidden-starts")[0], "unknown", out)
+        self.assertEqual(self.item(out, "excel-checks")[0], "unknown", out)
+        self.verdict(code, out, "unknown", 2)
+
+    # The group score: any gap is out (1); else any unknown is unknown (2); only all-pass is in shape (0).
+
+    def test_every_item_passing_is_in_shape_exit_0(self):
+        code, out = self.run_excel(self.shipped().root, self.both())
+        for name in ("kind", "hidden-starts", "excel-checks"):
+            self.assertEqual(self.item(out, name)[0], "pass", out)
+        self.verdict(code, out, "in shape", 0)
+
+    def test_an_unknown_without_a_gap_is_unknown_exit_2_never_in_shape(self):
+        code, out = self.run_excel(self.shipped().root, self.actions("hidden-starts"))
+        self.assertEqual(self.item(out, "excel-checks")[0], "unknown", out)
+        self.verdict(code, out, "unknown", 2)
+        self.assertNotIn("in shape", out)
+
+    def test_a_gap_makes_the_group_out_exit_1(self):
+        code, out = self.run_excel(self.excel_repo(kind="ios", workflows=self.used()).root, self.both())
+        self.assertEqual(self.item(out, "kind")[0], "gap", out)
+        self.verdict(code, out, "out", 1)
+
+    def test_a_gap_beats_an_unknown(self):
+        code, out = self.run_excel(self.excel_repo(kind="ios", workflows=self.used()).root, self.actions("hidden-starts"))
+        self.assertEqual(self.item(out, "kind")[0], "gap", out)
+        self.assertEqual(self.item(out, "excel-checks")[0], "unknown", out)
+        self.verdict(code, out, "out", 1)
+
+    # Registration: the group is in GROUPS, and the usage line that main prints for a bad call lists it.
+
+    def test_excel_is_registered_in_groups(self):
+        self.assertIn("excel", load_probes().GROUPS)
+
+    def test_main_usage_line_lists_excel(self):
+        done = subprocess.run([sys.executable, PROBES], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 2, done.stderr)
+        self.assertRegex(done.stderr, r"usage: .*\{[^}]*\bexcel\b[^}]*\}", done.stderr)
+
+
 class LaneCap(unittest.TestCase):
     def test_guessed_cap_in_a_brief_is_red(self):
         repo = Repo(self).write("briefs/b.md", "Run lanes one or two at a time.\n")
