@@ -151,6 +151,13 @@ class RelayTurnTests(unittest.TestCase):
         reply = "Still working through the cases.\nThe second file failed.\nNothing needs you yet."
         self.assert_passes(relay_turn(trg.peer_msg("status?"), reply), "peer note, reply holds a broken word")
 
+    def test_rl_green_relay_turn_with_an_input_needed_item_passes(self):
+        # Catches: the Input Needed exemption is dropped, so a three-line reply that gives the owner an Input Needed item is refused
+        # for its length. The item has no question mark, so the prose-question exemption cannot save it.
+        reply = "Still working through the cases.\n\nInput Needed\n- Pick the cap: 2x or 3x.\n\nNothing else needs you."
+        self.assertNotIn("?", reply, "scope: the item asks with no question mark")
+        self.assert_passes(relay_turn(trg.peer_msg("status?"), reply), "peer note, reply with an Input Needed item")
+
     def test_rl_green_relay_turn_that_lands_passes_with_its_report(self):
         # Catches: a relay turn that commits, pushes or merges is judged by its report, not by its length.
         for command in LANDING_COMMANDS:
