@@ -24,9 +24,9 @@ Load and leases covers the caps on how much machine, usage or API budget a sessi
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 572dc1e8d4d436cf79fa598e45b3d4888d0fdd8d
+Built from store commit 3274fb4992956af6288e139c10b30a5bca05524e
 
-Built from records commit 17d64cf9d71ccf0079aa8c987c4ee0b3d544ab50
+Built from records commit 01de42e823b2eeb8006eef3274fafc3402f73f1d
 
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
 - owner, 2026-11-12T21:59:00-06:00: `"q1 d22 - there shud be as many sims there needs to be it shudnt be hard coded to a certain sim just load related brake"` — store sims-load-brake-only, step sim-lease-load-brake
@@ -37,7 +37,7 @@ Built from records commit 17d64cf9d71ccf0079aa8c987c4ee0b3d544ab50
 - owner, 2026-11-06T15:45:00-06:00: `"a"` — store load-def-memory-disk-309a, step one-load-definition
 - owner, 2026-11-06T15:24:00-06:00: `"a"` — store load-def-shared-304a, step one-load-definition
 - record, no date: "Readings." — machine-load-brake, no step
-- record, 2026-12-03: "The CPU limit (one home)." — machine-load-brake, no step
+- record, 2026-12-09: "The CPU limit (one home)." — machine-load-brake, no step
 - record, 2026-12-04: "Who reads the CPU today." — machine-load-brake, no step
 - record, 2026-10-22: "Busy." — machine-load-brake, no step
 - record, 2026-11-19: "Full." — machine-load-brake, no step
