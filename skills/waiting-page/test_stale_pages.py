@@ -3597,6 +3597,44 @@ def dropped(data, key):
     return {k: v for k, v in data.items() if k != key}
 
 
+def clock(hhmm):
+    """A time on the day of the close cases, from its hour and minute, in the same ISO form as CLOSE_AT."""
+    return "2026-11-13T%s:00Z" % hhmm
+
+
+def apply_writes(item, writes):
+    """The item's data after the items update of a batch payload: a field set to {"__delete__": true} is removed, every other field is set."""
+    update = next(w for w in writes if isinstance(w, dict) and w.get("collection") == "items")
+    data = dict(item)
+    for key, value in update["data"].items():
+        if isinstance(value, dict) and value.get("__delete__") is True:
+            data.pop(key, None)
+        else:
+            data[key] = value
+    return data
+
+
+def rounds_of(item):
+    """The item's rounds in reading order: its earlier rounds, then its own lastAnswer and reply."""
+    return list(item.get("earlier") or []) + [{"answer": item.get("lastAnswer"), "reply": item.get("reply")}]
+
+
+def thread_of(item):
+    """The item's thread as the page reads it: each round's answer, then its reply, earlier rounds first. A round with no answer shows its reply only."""
+    lines = []
+    for rnd in rounds_of(item):
+        if isinstance(rnd.get("answer"), dict):
+            lines.append("answer " + rnd["answer"].get("note", ""))
+        if isinstance(rnd.get("reply"), str) and rnd["reply"].strip():
+            lines.append("reply " + rnd["reply"])
+    return lines
+
+
+def reply_texts(item):
+    """The reply text of every round in the item's thread, earlier rounds first."""
+    return [rnd["reply"] for rnd in rounds_of(item) if isinstance(rnd.get("reply"), str) and rnd["reply"].strip()]
+
+
 # A routed lane item: the busy-lane path sent its answer to the lane, so lastAnswer.at is the answer's at. Only that match holds it open.
 ROUTED_LANE = {"lane": "batch-runner", "lastAnswer": {"choice": "a", "note": "Red please", "at": CLOSE_AT}}
 
@@ -3622,9 +3660,9 @@ class CloseBatch(FolderCase):
         return Stale.run_script(self, mode, "--item", os.path.join(self.folder, "item.json"),
                                 "--answer", os.path.join(self.folder, "answer.json"), "--now", now, *extra)
 
-    def good_payload(self, *extra, mode="--close-batch"):
-        """The writes of a close that must succeed: exit 0 and one {"writes": [...]} payload."""
-        r = self.close(*extra, mode=mode)
+    def good_payload(self, *extra, mode="--close-batch", now=CLOSE_NOW):
+        """The writes of a close that must succeed: exit 0 and one {"writes": [...]} payload. `now` is the batch's time."""
+        r = self.close(*extra, now=now, mode=mode)
         self.assertEqual(r.returncode, 0, "the close exited %d, want 0: %s" % (r.returncode, r.stdout + r.stderr))
         try:
             doc = json.loads(r.stdout)
@@ -3688,9 +3726,10 @@ class CloseBatch(FolderCase):
 
     # A close that overwrites a round keeps that round in `earlier`: the old lastAnswer as `answer`, with the old reply and its time when
     # the item had them, after the rounds already there (SKILL.md, "Route and close", step 2; the page draws them as the thread's earlier messages).
-    # A reply newer than the answer being closed answers that answer: it stays on the item, and no round of the old answer takes it. A new
-    # --reply replaces the old reply, and the old one is not filed. Dropping `waits` sets `replied` to now (SKILL.md, the `waits` bullet), so a
-    # reply written to an older answer can read as newer than this one; the item cannot tell the two apart, so the rule reads it as this answer's.
+    # An old reply not newer than the answer being closed is a round of its own: it files with the old answer it answers, or alone when there is no
+    # lastAnswer, with or without --reply. A reply newer than that answer answers it: with no --reply it stays on the item, and a new --reply
+    # replaces it, unfiled. Dropping `waits` sets `replied` to now (SKILL.md, the `waits` bullet), so a reply written to an older answer can read
+    # as newer than this one; the item cannot tell the two apart, so the rule reads it as this answer's.
     def test_a_close_that_overwrites_a_round_appends_that_round_to_earlier(self):
         with self.subTest(case="a routed item closed with done, whose lastAnswer is the answer being closed"):  # no earlier round to keep: green on the old code
             self.store(item=item_data(**ROUTED_LANE))
@@ -3700,12 +3739,12 @@ class CloseBatch(FolderCase):
                              "the --done close of a routed item appends its own answer to earlier, so the page would draw it twice: %r" % item)
         first = {"answer": {"choice": "c", "note": "", "at": "2026-11-12T09:00:00Z"}, "reply": "Green is not ready.", "replied": "2026-11-12T10:00:00Z"}
         old = {"answer": {"choice": "b", "note": "Blue first", "at": CLOSE_EARLIER}, "reply": "Blue is not ready.", "replied": "2026-11-13T12:30:00Z"}
-        with self.subTest(case="a new reply over an overwritten round whose reply is older than the answer"):  # the new reply replaces the old, and the old is not filed
+        with self.subTest(case="a new reply over an overwritten round whose reply is older than the answer"):  # the old reply is not newer, so it files with its round
             self.store(item=item_data(earlier=[first], lastAnswer=old["answer"], reply=old["reply"], replied=old["replied"]))
             item = self.write_for(self.good_payload("--reply", "Red, not grey."), "items")
             self.assertIsNotNone(item, "the close batch has no single items write")
-            self.assertEqual(item.get("data", {}).get("earlier"), [first, {"answer": old["answer"]}],
-                             "a close with a new reply files the old reply in earlier, where the new reply replaces it: %r" % item)
+            self.assertEqual(item.get("data", {}).get("earlier"), [first, old],
+                             "a close with a new reply does not file the old reply, not newer than its answer, with its round in earlier: %r" % item)
         with self.subTest(case="an overwritten answer with no reply"):  # no reply to keep, so the round is the answer alone
             self.store(item=item_data(lastAnswer=old["answer"]))
             item = self.write_for(self.good_payload("--reply", "Red, not grey."), "items")
@@ -3753,6 +3792,12 @@ class CloseBatch(FolderCase):
             self.assertIsNotNone(item, "the close batch has no single items write")
             self.assertNotIn("earlier", item.get("data", {}),
                              "a close with a new reply and no lastAnswer files the reply it replaces in earlier, as a round of its own: %r" % item)
+        with self.subTest(case="a new reply over an old reply with no lastAnswer"):  # the old reply is not newer, so it is a round of its own
+            self.store(item=item_data(reply=old["reply"], replied=old["replied"]))
+            item = self.write_for(self.good_payload("--reply", "Red, not grey."), "items")
+            self.assertIsNotNone(item, "the close batch has no single items write")
+            self.assertEqual(item.get("data", {}).get("earlier"), [{"reply": old["reply"], "replied": old["replied"]}],
+                             "a close with a new reply does not file the old reply, not newer than the answer, as a round of its own in earlier: %r" % item)
         with self.subTest(case="an old reply with no lastAnswer, closed with no reply"):  # the old reply is older than the answer: a round of its own
             self.store(item=item_data(reply=old["reply"], replied=old["replied"]))
             item = self.write_for(self.good_payload(), "items")
@@ -3974,7 +4019,7 @@ class CloseBatch(FolderCase):
     # The reply mode, --reply-batch (SKILL.md, "Route and close", step 4): a written reply that leaves the item open. It is shaped like
     # the close batch: a receipt set, the item update and the answer delete, each pinned to the version read. The item stays open, so the
     # update has no status and no closed. It copies the answer into lastAnswer, writes the reply and its time, and keeps the answer it overwrites
-    # in earlier, without the old reply when the new one replaces it.
+    # in earlier, with its old reply, unless that reply is newer than the answer and the new one replaces it.
     def reply_payload(self, *extra):
         """The writes of a reply that must succeed, with the reply text the cases share."""
         return self.good_payload("--reply", "Red, not grey.", *extra, mode="--reply-batch")
@@ -4008,24 +4053,24 @@ class CloseBatch(FolderCase):
     def test_a_reply_batch_keeps_the_round_it_overwrites_in_earlier(self):
         first = {"answer": {"choice": "c", "note": "", "at": "2026-11-12T09:00:00Z"}, "reply": "Green is not ready.", "replied": "2026-11-12T10:00:00Z"}
         old = {"answer": {"choice": "b", "note": "Blue first", "at": CLOSE_EARLIER}, "reply": "Blue is not ready.", "replied": "2026-11-13T12:30:00Z"}
-        with self.subTest(case="a new reply over an overwritten round whose reply is older than the answer"):  # the new reply replaces the old, and the old is not filed
+        with self.subTest(case="a new reply over an overwritten round whose reply is older than the answer"):  # the old reply is not newer, so it files with its round
             self.store(item=item_data(earlier=[first], lastAnswer=old["answer"], reply=old["reply"], replied=old["replied"]))
             item = self.write_for(self.reply_payload(), "items")
             self.assertIsNotNone(item, "the reply batch has no single items write")
-            self.assertEqual(item.get("data", {}).get("earlier"), [first, {"answer": old["answer"]}],
-                             "the reply batch files the old reply in earlier, where the new reply replaces it, or drops the answer it overwrote: %r" % item)
+            self.assertEqual(item.get("data", {}).get("earlier"), [first, old],
+                             "a reply batch does not file the old reply, not newer than its answer, with its round in earlier: %r" % item)
         with self.subTest(case="the lastAnswer is the answer being replied to"):  # the same answer is not a round it overwrites
             self.store(item=item_data(lastAnswer={"choice": "a", "note": "Red please", "at": CLOSE_AT}))
             item = self.write_for(self.reply_payload(), "items")
             self.assertIsNotNone(item, "the reply batch has no single items write")
             self.assertNotIn("earlier", item.get("data", {}),
                              "the reply batch appends the answer it replies to as a round of earlier: %r" % item)
-        with self.subTest(case="an old reply with no lastAnswer"):  # the new reply replaces the old one, and the old one is not filed
+        with self.subTest(case="an old reply with no lastAnswer"):  # the old reply is not newer than the answer, so it is a round of its own
             self.store(item=item_data(reply=old["reply"], replied=old["replied"]))
             item = self.write_for(self.reply_payload(), "items")
             self.assertIsNotNone(item, "the reply batch has no single items write")
-            self.assertNotIn("earlier", item.get("data", {}),
-                             "the reply batch files the old reply with no lastAnswer in earlier, where the new reply replaces it: %r" % item)
+            self.assertEqual(item.get("data", {}).get("earlier"), [{"reply": old["reply"], "replied": old["replied"]}],
+                             "a reply batch does not file the old reply, not newer than the answer, as a round of its own in earlier: %r" % item)
         with self.subTest(case="a reply newer than the answer, with a lastAnswer"):  # the old answer is the round it overwrites; its reply is not
             self.store(item=item_data(lastAnswer=old["answer"], reply=old["reply"], replied=REPLY_AFTER))
             item = self.write_for(self.reply_payload(), "items")
@@ -4066,6 +4111,63 @@ class CloseBatch(FolderCase):
                 self.store(item=item_data(lastAnswer=newer))
                 extra = ["--reply", "Red, not grey."] if mode == "--reply-batch" else []
                 self.assert_refused(self.close(*extra, mode=mode), CLOSE_ID)
+
+    # Three runs in a row keep the thread in reading order: each run's answer, then its reply. A reply batch leaves the item open; the close closes it.
+    def test_a_chain_of_reply_batches_and_a_close_keeps_each_answer_and_reply_in_order(self):
+        runs = (  # (mode, answer note, answer time, reply text, run time): each answer is later than the one before, and each reply is older than the next answer
+            ("--reply-batch", "Blue first", clock("12:00"), "Blue is not ready.", clock("12:30")),
+            ("--reply-batch", "Green first", clock("13:00"), "Green is not ready.", clock("13:10")),
+            ("--close-batch", "Red please", CLOSE_AT, "Red, not grey.", CLOSE_NOW),
+        )
+        item, thread = item_data(), []
+        for step, (mode, note, at, text, now) in enumerate(runs, 1):
+            self.store(item=item, answer=answer_data(choice="b", note=note, at=at))
+            item = apply_writes(item, self.good_payload("--reply", text, mode=mode, now=now))
+            thread += ["answer " + note, "reply " + text]
+            self.assertEqual(thread_of(item), thread,
+                             "after run %d the thread does not read each answer then its reply, in order, with every earlier reply kept: %r" % (step, item))
+
+    # A reply in the thread leaves it in no run of either batch, unless a reply newer than the new answer is the one a --reply replaces. The shapes
+    # are an older or a newer reply, with or without --reply; the scenarios must reach all four, or the invariant has not been tested on each.
+    def test_no_reply_in_the_thread_leaves_it_in_a_run_except_a_newer_one_that_a_new_reply_replaces(self):
+        earlier = [{"answer": {"choice": "c", "note": "Green first", "at": "2026-11-12T09:00:00Z"}, "reply": "Green is not ready.", "replied": "2026-11-12T10:00:00Z"}]
+        old_pick = {"choice": "a", "note": "Old pick", "at": clock("09:00")}
+        populated = item_data(earlier=earlier, lastAnswer=old_pick, reply="Old reply.", replied=clock("09:30"))  # the old reply is older than the next answers
+        populated_newer = item_data(earlier=earlier, lastAnswer=old_pick, reply="Old reply.", replied=clock("10:30"))  # newer than the 10:10 answer below
+        # (name, the item before the first run, runs as (mode, with --reply, answer time, run time, the thread's reply newer than the answer?)).
+        # The last field is None when the thread holds no reply before that run.
+        scenarios = (
+            ("empty, older replies, each run with a reply", None, (
+                ("--reply-batch", True, "10:00", "10:30", None), ("--reply-batch", True, "11:00", "11:30", False),
+                ("--close-batch", True, "12:00", "12:30", False))),
+            ("populated, older reply, close with no reply", populated, (
+                ("--reply-batch", True, "10:00", "10:30", False), ("--close-batch", False, "11:00", "11:30", False))),
+            ("empty, newer reply, close with no reply", None, (
+                ("--reply-batch", True, "10:00", "10:30", None), ("--close-batch", False, "10:10", "10:40", True))),
+            ("empty, newer reply, replaced by a new reply", None, (
+                ("--reply-batch", True, "10:00", "10:30", None), ("--reply-batch", True, "10:10", "10:40", True))),
+            ("populated, newer reply, close with no reply", populated_newer, (
+                ("--close-batch", False, "10:10", "10:40", True),)),
+        )
+        # The table itself reaches each shape of a reply in the thread: older or newer, with or without --reply.
+        shapes = {(newer, with_reply) for _, _, runs in scenarios for (_, with_reply, _, _, newer) in runs if newer is not None}
+        self.assertEqual(shapes, {(False, False), (False, True), (True, False), (True, True)},
+                         "the scenarios do not reach each shape of a reply, older or newer, with or without --reply: %r" % sorted(shapes))
+        for name, start, runs in scenarios:
+            with self.subTest(case=name):
+                item = start if start is not None else item_data()
+                for step, (mode, with_reply, at, now, newer) in enumerate(runs, 1):
+                    before, answered = item, clock(at)
+                    held = before["reply"] if isinstance(before.get("reply"), str) and before["reply"].strip() else None
+                    found = None if held is None else (before.get("replied") is None or before["replied"] > answered)  # the strict test of reply_newer_than
+                    self.assertEqual(found, newer, "run %d finds its thread's reply newer than the answer as %r, not as the scenario names: %r" % (step, found, before))
+                    self.store(item=before, answer=answer_data(choice="b", note="Pick %d" % step, at=answered))
+                    writes = self.good_payload(*(["--reply", "Reply %d." % step] if with_reply else []), mode=mode, now=clock(now))
+                    after = apply_writes(before, writes)
+                    replaced = {held} if held is not None and found and with_reply else set()
+                    lost = set(reply_texts(before)) - set(reply_texts(after)) - replaced
+                    self.assertEqual(lost, set(), "run %d (%s) takes a reply out of the thread that no new reply replaces: %r" % (step, mode, after))
+                    item = after
 
 
 # --awaiting: the on-demand pass over a waiting page's open threads (waiting-page SKILL.md). It reads two saved files in one
