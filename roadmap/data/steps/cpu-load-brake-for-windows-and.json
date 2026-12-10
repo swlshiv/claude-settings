@@ -1,12 +1,12 @@
 {
   "id": "cpu-load-brake-for-windows-and",
   "title": "CPU load brake for Windows, and whether cloud needs one (owner 14:13 CST Dec 3, typed in the OFCI session and relayed",
-  "status": "todo",
+  "status": "doing",
   "phase": "next",
   "blockedBy": [],
   "repo": "swlshiv/claude-settings",
-  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "updatedAt": "2026-12-10T11:55:50-06:00",
   "why": "CPU load brake for Windows, and whether cloud needs one (owner 14:13 CST Dec 3, typed in the OFCI session and relayed by it: \"wasn't part of the agenda supposed to be incoroprate cpu load braking? and that the mac side may have already done it for it and that it should be in sim manager's open work to do it for windows (and separately even cloud?)\"... Owner words kept: \"git could not be run\"",
-  "note": "Ported once from the open-work sheet. Lane: Machine lane. State: queued behind the process-starts plan (process-starts-windows-brief.md). PR none.",
+  "note": "Ported once from the open-work sheet. Lane: Machine lane. State: queued behind the process-starts plan (process-starts-windows-brief.md). PR none. Dec 10, 11:43 CST: he told the Windows consultant to spawn a lane for this, prior-work pass first, then land it (ruling own-win-cpu-brake-lane-and-backups, relayed). Lane win-cpu-brake, local_9c9fc518-f20a-4565-a2d9-fbc6694509b3 (sonnet), claims this step; it builds nothing until the consultant brings him the design and the busy value (page item 1093). It keeps the Dec 1 no-pass-lock ruling (PR 4130). Measured on that PC, 24 CPUs: busy time from kernel32 GetSystemTimes reads 0.51 to 0.97 across 0.1 to 1.0 s gaps; Processor Queue Length is unusable.",
   "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 519, a row with no id"
 }

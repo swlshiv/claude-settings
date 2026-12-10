@@ -1,5 +1,8 @@
 # claude-settings, branch `roadmap`: the roadmap record and briefs
 
+**The waiting page now (owner moved to his gmail login, 11:32 CST Dec 10; page rebuilt 11:55 CST from this branch's `waiting/` copy):
+https://claude.ai/artifact/D3iWB5L77HWMPCnZh6vFVo**, titled "claude-settings Cockpit". The dec7 and outlook pages are old and unreachable from this login. Main's `.claude/layout-extras.json` lists it first (PR 4579).
+
 This branch holds the record for the claude-settings project on claude.ai: the roadmap, briefs,
 plans and hand-off notes. It shares no history with main, needs no PR, and runs no CI. Never merge
 it into main. The project's instructions govern how to work; this file holds the mechanics only.
@@ -9,8 +12,8 @@ It moved here from shivinate7/advisor on Oct 26 (owner, step c51), with that rep
   over memory, and say when it and the repos disagree.
 - To file: `git fetch origin roadmap`, work on a checkout of `roadmap` (a worktree is fine), edit,
   run `python roadmap/build.py`, commit the JSON and roadmap/roadmap.html, `git push origin roadmap`.
-  Then the waiting-page writer (triage) splices the roadmap block into the waiting page's Status tab (title '<repo> Queue'),
-  https://claude.ai/artifact/RddcgXbB6SvTrFZHPmsvFx (skill waiting-page, "Update the roadmap block").
+  Then the waiting-page writer (triage) splices the roadmap block into the waiting page's Status tab (title '<repo> Cockpit'),
+  https://claude.ai/artifact/D3iWB5L77HWMPCnZh6vFVo (skill waiting-page, "Update the roadmap block").
   The old roadmap page gets no more publishes (skill roadmap, main).
 - Once per clone, run `sh roadmap/hooks/install.sh` (never set core.hooksPath): its pre-commit refuses a
   commit that adds or grows an open step's note past 250 words in a roadmap checkout (build.py

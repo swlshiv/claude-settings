@@ -1,0 +1,11 @@
+{
+  "id": "own-win-cpu-brake-lane-and-backups",
+  "at": "2026-12-10T11:43:00-06:00",
+  "title": "Windows CPU brake lane may start; autoCompactWindow may go; haiku round 1 was right",
+  "ruling": "Owner, Dec 10 (all CST, relayed). 11:43: start a lane for the Windows CPU load brake, with a prior-work pass for it first, then land it (lane win-cpu-brake; it builds nothing until the consultant brings him the design and the busy value). 11:43: on the override lane's six liftable rule ids that went missing, add the debt (PR 4575's lane files it and measures why the list drops them). 11:37: the 750000 autoCompactWindow setting in the backups may go; the power-automate plugin pick stays open. 11:37: round 1 correctly ran on haiku (the role's model); the brief that asked for sonnet was wrong. Process answers; the Windows busy line itself is a value only he sets (page item 1093).",
+  "quote": "\"ah i think maybe we never got the time to setup the windows side, spawn a lane to address this then with it first doing a prior work pass for windows cpu load braking and then we'll land that\" / \"i see ok add the debt, intersetsing though i thought the rules would be just dynamic so it's odd it was a list that dropped some somehow\" / \"ya the context window one confirmed for sure can go\" / \"it correctly ran on haiku, your brief asking for sonnet was what was wrong\"",
+  "source": "Owner, typed in the Windows consultant's chat; relayed in mail f279c8ce45f9 (11:48 CST Dec 10, taken by triage), not re-read by triage.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "cpu-load-brake-for-windows-and"
+}
