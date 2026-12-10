@@ -587,6 +587,53 @@ test("None of these, Park and the card's own Send share one row, under the threa
   assert.ok(thread.bottom <= row[0].top + 1, `the row starts at ${Math.round(row[0].top)}, above the thread's end at ${Math.round(thread.bottom)}`);
 });
 
+// Item 10 of the strip polish design: beside the buttons (a card 700 px wide or more, at 1100 px) the ready line sits on Send's centre line, whether
+// it wraps or not, and Send sits 20 px or more above the Lands in rule, with a ready line and with an empty one. The ready line is measured by its
+// text range, not by its paragraph box, since the paragraph fills its grid cell.
+// A multi question names every pick in its ready line, so three long picks wrap it, and its hidden cell holds the longest line.
+const WRAP_ROW = mk("row-wrap", 1, { multi: true, pick: null, options: [opt("a", "Blue with a long label that cannot fit on one line of the ready note"), opt("b", "Green with a long label that cannot fit on one line of the ready note"), opt("c", "Amber with a long label that cannot fit on one line of the ready note")] });
+// A one-line cell: short names, so the reserved room is one line tall and Send's row is as tall as its buttons.
+const SHORT_ROW = mk("row-short", 1, { pick: null, options: [opt("a", "Red"), opt("b", "Blue")] });
+const rowGeom = (page, id) => page.evaluate((cid) => {
+  const card = document.getElementById("item-" + cid), p = card.querySelector(".sendrow .ready"), send = card.querySelector(".csend"), dest = card.querySelector(".dest");
+  const r = document.createRange(); r.selectNodeContents(p);
+  const b = r.getBoundingClientRect(), s = send.getBoundingClientRect();
+  return {
+    cardW: card.getBoundingClientRect().width, text: p.textContent.trim(), lines: new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size,
+    cellH: p.parentElement.getBoundingClientRect().height, readyCentre: (b.top + b.bottom) / 2, readyTop: b.top, readyBottom: b.bottom,
+    sendTop: s.top, sendBottom: s.bottom, sendCentre: (s.top + s.bottom) / 2, dividerTop: dest ? dest.getBoundingClientRect().top : null,
+  };
+}, id);
+for (const scheme of ["light", "dark"]) {
+  test(`strip polish: card row: a wrapped ready line sits on Send's centre line at 1100px, ${scheme} scheme`, async (t) => {
+    const page = await open(t, { items: [WRAP_ROW], scheme, viewport: { width: 1100, height: 900 } }); if (!page) return;
+    for (const k of ["a", "b"]) await tick(page, WRAP_ROW, k);
+    const g = await rowGeom(page, WRAP_ROW.id);
+    assert.ok(g.cardW >= 700, `the card is ${g.cardW} px wide, under the 700 px where the line sits under the buttons`);
+    assert.ok(g.lines >= 2, `the ready line "${g.text}" does not wrap to two lines at this width, so the wrap is not tested`);
+    assert.ok(Math.abs(g.readyCentre - g.sendCentre) <= 2, `the ready text's centre is ${(g.readyCentre - g.sendCentre).toFixed(1)} px from Send's centre`);
+  });
+  test(`strip polish: card row: a one-line ready line sits on Send's centre line beside a two-line cell at 1100px, ${scheme} scheme`, async (t) => {
+    const page = await open(t, { items: [WRAP_ROW], scheme, viewport: { width: 1100, height: 900 } }); if (!page) return;
+    await tick(page, WRAP_ROW, "a");
+    const g = await rowGeom(page, WRAP_ROW.id);
+    assert.ok(g.cardW >= 700, `the card is ${g.cardW} px wide, under the 700 px where the line sits under the buttons`);
+    assert.ok(g.cellH > 30, `the ready cell is ${g.cellH.toFixed(1)} px high, one line, so the two-line cell is not in place`);
+    assert.equal(g.lines, 1, `the short ready line "${g.text}" wraps, so the one-line case is not tested`);
+    assert.ok(Math.abs(g.readyCentre - g.sendCentre) <= 2, `the ready text's centre is ${(g.readyCentre - g.sendCentre).toFixed(1)} px from Send's centre`);
+  });
+  test(`strip polish: card row: Send sits at least 20 px above the Lands in rule, with an empty ready line and with a picked one, at 1100px, ${scheme} scheme`, async (t) => {
+    const page = await open(t, { items: [SHORT_ROW], scheme, viewport: { width: 1100, height: 900 } }); if (!page) return;
+    let g = await rowGeom(page, SHORT_ROW.id);
+    assert.ok(g.cardW >= 700, `the card is ${g.cardW} px wide, under the 700 px where the line sits under the buttons`);
+    assert.ok(g.dividerTop !== null, "the card draws no Lands in rule to measure from");
+    assert.ok(g.dividerTop - g.sendBottom >= 20, `with an empty ready line, Send's bottom edge is ${(g.dividerTop - g.sendBottom).toFixed(1)} px above the Lands in rule, not 20 or more`);
+    await tick(page, SHORT_ROW, "a");
+    g = await rowGeom(page, SHORT_ROW.id);
+    assert.ok(g.dividerTop - g.sendBottom >= 20, `with a picked ready line, Send's bottom edge is ${(g.dividerTop - g.sendBottom).toFixed(1)} px above the Lands in rule, not 20 or more`);
+  });
+}
+
 test("Send shows a stamp with the Chicago time, and Undo takes back exactly what it wrote", async (t) => {
   const d1 = mk("d-one", 1), d2 = mk("d-two", 2);
   const page = await open(t, { items: [d1, d2] }); if (!page) return;
@@ -3735,6 +3782,35 @@ test("comment receipt: a Send with a pick still counts toward the rail's sent fi
   await page.waitForFunction((id) => !!window.__answers()[id], it.id);
   assert.equal(await railSent(page), "1of2sent", "a Send with a pick does not count toward the rail's sent figure");
   assert.match(await page.locator("#sent").textContent(), /1 answer sent\./, "the receipt of a Send with a pick no longer reads 1 answer sent.");
+});
+
+// Item 11 of the strip polish design: a decision sent as None of these with a note waits on triage, so it does not count toward the rail's sent
+// figure. Its receipt words do not change. A pick, a done task and a park still count.
+test("comment receipt: a decision sent as None of these with a note waits on triage, so the rail's sent count does not move, and its receipt reads as today", async (t) => {
+  const d = mk("nn-none", 1, { added: at(5) }), other = mk("nn-other", 2, { added: NEW_ADDED });
+  const page = await open(t, { items: [d, other], clock: LOAD_AT }); if (!page) return;
+  await need(card(page, d).getByRole("button", { name: `None of these on No. ${d.n}`, exact: true }), `No. ${d.n} has no None of these button`);
+  await card(page, d).getByRole("button", { name: `None of these on No. ${d.n}`, exact: true }).click();
+  await page.fill(`#n-${d.id}`, "Green, please");
+  await send(page);
+  await page.waitForFunction((id) => !!window.__answers()[id], d.id);
+  assert.equal(await sectionOf(page, d), "tier-wait", `No. ${d.n} did not wait on triage after its None of these with a note`);
+  assert.equal(await railSent(page), "0of2sent", `the rail counts No. ${d.n}, a None of these with a note that waits on triage`);
+  assert.match(await page.locator("#sent").textContent(), /1 answer sent\./, "the receipt words of a None of these with a note changed");
+});
+
+test("comment receipt: a pick, a task marked done and a park each still count toward the rail's sent figure", async (t) => {
+  const pick = mk("nc-pick", 1), park = mk("nc-park", 3), open4 = mk("nc-open", 4, { added: NEW_ADDED });
+  const page = await open(t, { items: [pick, TASK, park, open4] }); if (!page) return;
+  assert.equal(await railSent(page), "0of4sent", "the rail counts a card nobody sent");
+  await choose(page, pick, "a");
+  await need(card(page, TASK).getByRole("button", { name: "Mark done" }), `No. ${TASK.n} has no Mark done button`);
+  await card(page, TASK).getByRole("button", { name: "Mark done" }).click();
+  await need(card(page, park).getByRole("button", { name: `Park No. ${park.n}`, exact: true }), `No. ${park.n} has no Park button`);
+  await card(page, park).getByRole("button", { name: `Park No. ${park.n}`, exact: true }).click();
+  await send(page);
+  await page.waitForFunction(() => Object.keys(window.__answers()).length === 3);
+  assert.equal(await railSent(page), "3of4sent", "a pick, a done task and a park do not all count toward the rail's sent figure");
 });
 
 // A linked group stays whole in its tier while one member is still open, and its waiting member reads Triage's turn there. The group goes to
