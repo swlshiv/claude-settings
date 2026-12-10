@@ -78,7 +78,7 @@ window, so the rules sit here.
 
 ## The uniform look and the Compass colours
 
-The common practices are the same in every Excel repo and live in claude-settings: zoom, fit,
+The common practices are to be the same in every Excel repo, and they live in claude-settings: zoom, fit,
 two signals, glyphs, no colour typed in code, and the like. Compass's own colours are unique to the
 Compass workbooks and probably live in the child repos (owner, 13:26 CST Dec 10, as relayed to the
 lane that wrote this page; a paraphrase). Their specifics are planned later. That is a deferred
