@@ -1507,7 +1507,7 @@ class RepoKindAndCaution(Tree):
         self.assertEqual(len(lines), 2, out)
         for line, device, size in zip(lines, ("screen-2560x1440", "screen-1920x1080"), ("2560x1440", "1920x1080")):
             self.assertTrue(line.startswith(device + ":"), line)
-            self.assertIn(size, line, line)
+            self.assertIn("size %s (" % size, line, line)  # the size field, not the id or name that also hold the digits
             self.assertIn("excel-on-windows", line, line)
 
     def test_a_repo_lists_devices_only_where_it_differs(self):
