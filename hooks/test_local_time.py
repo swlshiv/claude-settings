@@ -963,8 +963,9 @@ def case_override_takes_words():
                   got, len(hits), ov_log(cfg), ov_files(cfg), proc.stderr.strip()[-120:] if proc else "timed out"))
 
 
-# SCOPED OVERRIDE. `override <rule-id>` lifts only the refusal of that rule, and only when this session's guard.log
-# holds a recent refusal of it. A bare typed `override` binds to the session's own newest refusal, or to an agent's newest
+# SCOPED OVERRIDE. `override <rule-id>` lifts only the refusal of that rule. The one-act form needs a recent refusal of it
+# in this session's guard.log; the timed form takes one at any age, or an id the rule list names. A bare typed `override`
+# binds to the session's own newest refusal, or to an agent's newest
 # when only an agent was refused (refuse_logged). The bare-override cases
 # pin that order, because a bare word that binds the wrong refusal lifts a block the owner did not name. These
 # cases seed that refusal through guard_core.log_line, then run refusals in this process (refuse_here) or in one child
@@ -1109,8 +1110,9 @@ def case_offer_names_the_refused_rule():
 
 def case_scoped_id_grant_needs_a_refusal_or_a_listed_id():
     # The scoped id's grant, by form. The one-act form (`override <rule-id>`) needs a refusal of its rule within ONCE_WINDOW.
-    # The timed form (`override <rule-id> <n>[m|h]`) also grants on a refusal of its rule at any age, or on an id the rule list
-    # names (rule_audit.emitted_rule_ids). An unknown id, an unreadable list and a bare `override` grant as they did before.
+    # The timed form (`override <rule-id> <n>[m|h]`) on a hyphenated id also grants on a refusal of its rule at any age, or on
+    # an id the rule list names (rule_audit.emitted_rule_ids). A one-word id keeps ONCE_WINDOW for its refusal. An unknown id,
+    # an unreadable list and a bare `override` grant as they did before.
     # Each "grants nothing" check follows a control with the same setup that grants.
     # The control first: with a recent refusal of the rule in this session, `override <rule-id>` writes a grant.
     cfg = ov_cfg()
@@ -1144,11 +1146,35 @@ def case_scoped_id_grant_needs_a_refusal_or_a_listed_id():
         ov_type(cfg, "override " + SCOPED_A + " 15m")
         check("scoped timed: a %s-old refusal of the rule lets `override <rule-id> 15m` write a 15-minute grant" % name,
               scoped_timed_grant(cfg, SCOPED_A), "files %r; body %r" % (ov_files(cfg), ov_pass_body(cfg)))
+    # A one-word id is no hyphenated rule id, so its refusal keeps ONCE_WINDOW: an 8-hour-old refusal of it writes no
+    # timed grant of the rule. The control is the same refusal 2 minutes old.
+    one_word = "waiter"
+    cfg = ov_cfg()
+    seed_refusal(cfg, one_word)
+    ov_type(cfg, "override " + one_word + " 15m")
+    check("scoped timed: control: a 2-minute-old refusal of a one-word id lets `override <id> 15m` write a 15-minute grant",
+          scoped_timed_grant(cfg, one_word), "files %r; body %r" % (ov_files(cfg), ov_pass_body(cfg)))
+    cfg = ov_cfg()
+    seed_refusal(cfg, one_word, age=timedelta(hours=8))
+    ov_type(cfg, "override " + one_word + " 15m")
+    check("scoped timed: an 8-hour-old refusal of a one-word id writes no 15-minute grant of the rule",
+          not scoped_timed_grant(cfg, one_word), "files %r; body %r" % (ov_files(cfg), ov_pass_body(cfg)))
     # The timed form on an id the rule list names, with no refusal of it.
     cfg = ov_cfg()
     grant_with_rule_list(cfg, "override " + SCOPED_A + " 15m", ids=[SCOPED_A])
     check("scoped timed: no refusal: an id the rule list names lets `override <rule-id> 15m` write a 15-minute grant",
           scoped_timed_grant(cfg, SCOPED_A), "files %r; body %r" % (ov_files(cfg), ov_pass_body(cfg)))
+    # The list's spelling is the grant's rule, whatever case the owner typed the id in. The row above is its control.
+    cfg = ov_cfg()
+    grant_with_rule_list(cfg, "override " + SCOPED_A.title() + " 15m", ids=[SCOPED_A])
+    check("scoped timed: no refusal: an id the rule list names in another case writes a 15-minute grant of the list's spelling",
+          scoped_timed_grant(cfg, SCOPED_A), "files %r; body %r" % (ov_files(cfg), ov_pass_body(cfg)))
+    # The one-act form does not read the list: an id the list names grants nothing with no refusal. The timed row above is
+    # the control for the same list.
+    cfg = ov_cfg()
+    grant_with_rule_list(cfg, "override " + SCOPED_A, ids=[SCOPED_A])
+    check("scoped one-act: no refusal: an id the rule list names grants nothing", not ov_pass_files(cfg),
+          "files %r" % ov_files(cfg))
     # An unknown id grants nothing, though another rule was refused 8 hours ago. The control is the same with a recent refusal.
     cfg = ov_cfg()
     seed_refusal(cfg, SCOPED_B)
@@ -1194,6 +1220,18 @@ def case_scoped_id_grant_needs_a_refusal_or_a_listed_id():
     body = ov_pass_body(cfg)
     check("bare override: a 30-minute-old refusal is not bound: the grant is the blanket one-act",
           isinstance(body, dict) and body.get("kind") == "once" and "rule" not in body, "body %r" % body)
+    # A timed grant for a vetoed rule is written, and it lifts nothing: the refusal prints the no-override line.
+    override, _ = hooks_modules()
+    cfg = ov_cfg()
+    seed_refusal(cfg, SCOPED_VETOED)
+    ov_type(cfg, "override " + SCOPED_VETOED + " 15m")
+    check("scoped timed: vetoed: control: the timed grant for the vetoed rule is written",
+          scoped_timed_grant(cfg, SCOPED_VETOED), "files %r; body %r" % (ov_files(cfg), ov_pass_body(cfg)))
+    lifted, reason = refuse_here(cfg, SCOPED_VETOED, vetoed=True)
+    check("scoped timed: vetoed: the timed grant for the rule lifts nothing", not lifted and bool(reason),
+          "lifted %r; reason %r" % (lifted, reason[-160:]))
+    check("scoped timed: vetoed: the refusal prints the no-override line", override.NO_OVERRIDE in reason,
+          "reason %r" % reason[-160:])
 
 
 def case_scoped_one_act_is_not_kept_as_a_reason():
