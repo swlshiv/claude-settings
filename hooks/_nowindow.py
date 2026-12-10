@@ -13,6 +13,12 @@ no-window child cannot use an inherited console stdin, and its own subprocess ca
 platform is read at call time, and the wrapper looks up `subprocess.<name>` at call time too, so a test patch
 on `subprocess.<name>` sees the call.
 
+A PowerShell start (powershell or pwsh, with or without .exe or a folder; a list or a string command) also gets
+`-NonInteractive` and `-WindowStyle Hidden` written right after the program, each only when the caller has not passed it.
+They land before -File, -Command and -EncodedCommand, so they reach PowerShell and never the script. The caller's list is
+never changed. Any other start passes through as it came. lint/no_window_scan.py reads PowerShell text for a start that
+shows a window; this is the helper's side of the same rule.
+
 Limit: on Windows, when the wrapper sets stdin, Python hands the child the caller's own stdout and stderr
 when the caller redirects neither (subprocess fills all three standard handles once one is set). Where that
 output lands under the flag is unmeasured. A site that must show a child's output on the caller's terminal
@@ -43,6 +49,94 @@ def hang_line(shown, rc, seconds, took, log):
     return f"HANG {shown} rc={rc} {HANG_WORDS} {seconds}s, stopped ({took}) log={log}"
 
 
+POWERSHELLS = ("powershell", "pwsh")
+PS_STYLES = ("hidden", "normal", "minimized", "maximized")
+PS_ENDS_OPTIONS = ("file", "command", "encodedcommand")  # PowerShell reads what follows as the script or its text
+PS_WORD = re.compile(r'(?:"[^"]*"|[^\s"])+')  # one word of a command string: a double-quoted part may hold spaces
+
+
+def _program_name(program):
+    """The lower-case name of a program: the text after the last slash or backslash, without a .exe ending. "" when it is not text."""
+    try:
+        text = os.fsdecode(program)
+    except TypeError:
+        return ""
+    name = text.replace("\\", "/").rsplit("/", 1)[-1].lower()
+    return name[:-4] if name.endswith(".exe") else name
+
+
+def _ps_option(arg):
+    """The lower-case option name of a PowerShell argument written -name, /name or -name:value; "" when it is not an option."""
+    text = str(arg)
+    if len(text) < 2 or text[0] not in "-/":
+        return ""
+    return text[1:].partition(":")[0].lower()
+
+
+def _ps_prefix(name, full, shortest):
+    """True when name is a prefix of the option `full` at least `shortest` characters long (PowerShell takes any unambiguous prefix)."""
+    return shortest <= len(name) <= len(full) and full.startswith(name)
+
+
+def _ps_holds_flags(args):
+    """(non_interactive, window_style): the PowerShell options in args[1:] before -File, -Command or -EncodedCommand, since what
+    follows those belongs to the script. -w is PowerShell's short -WindowStyle only with a window style after it (pwsh reads a
+    bare -w as -WorkingDirectory)."""
+    non_interactive = window_style = False
+    for i, arg in enumerate(args[1:], 1):
+        name = _ps_option(arg)
+        if name and any(_ps_prefix(name, full, 1) for full in PS_ENDS_OPTIONS):
+            break
+        value = str(arg).partition(":")[2] if ":" in str(arg) else (str(args[i + 1]) if i + 1 < len(args) else "")
+        if _ps_prefix(name, "noninteractive", 3):
+            non_interactive = True
+        elif _ps_prefix(name, "windowstyle", 2) or (name == "w" and value.lower() in PS_STYLES):
+            window_style = True
+    return non_interactive, window_style
+
+
+def _ps_missing(non_interactive, window_style):
+    """The PowerShell arguments to add for the flags the caller has not passed."""
+    extra = []
+    if not non_interactive:
+        extra.append("-NonInteractive")
+    if not window_style:
+        extra += ["-WindowStyle", "Hidden"]
+    return extra
+
+
+def _hidden_command(text):
+    """text with the PowerShell flags written after its first word, when that word is a PowerShell and the flags are missing; else text."""
+    words = list(PS_WORD.finditer(text))
+    if not words or _program_name(words[0].group().replace('"', "")) not in POWERSHELLS:
+        return text
+    extra = _ps_missing(*_ps_holds_flags([word.group().replace('"', "") for word in words]))
+    if not extra:
+        return text
+    end = words[0].end()
+    return text[:end] + " " + " ".join(extra) + text[end:]
+
+
+def hidden_args(args):
+    """args, or a new list with the PowerShell flags put right after the program when args start a PowerShell and lack them. A string
+    command is read word by word; a PowerShell one comes back as a new string, any other as it came."""
+    if isinstance(args, str):
+        return _hidden_command(args)
+    if not isinstance(args, (list, tuple)) or not args or _program_name(args[0]) not in POWERSHELLS:
+        return args
+    extra = _ps_missing(*_ps_holds_flags(args))
+    return [args[0], *extra, *args[1:]] if extra else args
+
+
+def _start(args, kwargs):
+    """(args, kwargs) with the PowerShell flags put into the command a wrapper was given, passed as the first argument or as `args=`."""
+    if args:
+        return (hidden_args(args[0]), *args[1:]), kwargs
+    if "args" in kwargs:
+        return args, dict(kwargs, args=hidden_args(kwargs["args"]))
+    return args, kwargs
+
+
 def _stdin_is_data():
     """True when this process's stdin is a pipe or a file: data a child may read, valid with no console."""
     try:
@@ -69,6 +163,7 @@ def run(*args, tree=False, **kwargs):
     """subprocess.run through the wrappers. `tree=True`, on Windows and with a timeout, ends the child's whole process tree when the timeout
     fires: subprocess.run kills the child alone, and its own children then point at a dead parent that taskkill /T can no longer walk from.
     Elsewhere, with no timeout, and while `subprocess.run` is patched, `tree` changes nothing: a faked run sees every call."""
+    args, kwargs = _start(args, kwargs)
     if tree and os.name == "nt" and kwargs.get("timeout") is not None and subprocess.run is _REAL_RUN:
         return _run_tree(*args, **kwargs)
     return subprocess.run(*args, **_flags(kwargs))
@@ -132,20 +227,24 @@ def Popen(*args, share_console=False, **kwargs):
     gives a child its own console, and a CTRL_BREAK reaches only a group on the caller's console. On Windows, when the caller has a console, that
     child inherits it (no window opens, because the console already exists) and gets no flag from here. With no console on the caller, or off
     Windows, it starts as any other wrapper child does."""
+    args, kwargs = _start(args, kwargs)
     if share_console and (sys.platform == "win32" or os.name == "nt") and _has_console():
         return subprocess.Popen(*args, **kwargs)
     return subprocess.Popen(*args, **_flags(kwargs))
 
 
 def call(*args, **kwargs):
+    args, kwargs = _start(args, kwargs)
     return subprocess.call(*args, **_flags(kwargs))
 
 
 def check_call(*args, **kwargs):
+    args, kwargs = _start(args, kwargs)
     return subprocess.check_call(*args, **_flags(kwargs))
 
 
 def check_output(*args, **kwargs):
+    args, kwargs = _start(args, kwargs)
     had_stdin = kwargs.get("stdin") is not None
     kwargs = _flags(kwargs)
     if not had_stdin and kwargs.get("stdin") is subprocess.DEVNULL and "input" in kwargs and kwargs["input"] is None:
