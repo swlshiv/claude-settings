@@ -1,13 +1,13 @@
 {
   "added": "2026-12-09T16:04:30-06:00",
-  "context": "Goal: a page you answer from any account or phone that wakes sessions when you save.\nProblem (risk): where it is hosted decides what you set up and who can read session mail.\nBased on (ruling): your 14:17 CST Dec 6 words that the host will not matter for the concept.\nBased on (notes): the lane's three reviews tonight say a static page and the mailbox repo need no server, and on github.io it would share browser storage with your mailaudit site.\nBased on (notes): the same lane says a Cloudflare Worker needs a deploy and a GitHub App.\nDeparts from: main \u2014 the page is a Claude artifact \u2014 option a serves it from a Cloudflare Worker, option b from a host you name, option c as a static page on a web address of your own; each answer gets a passkey.\nWaiting on: any host code and the deploy; the off-artifacts lane acts next.",
+  "context": "Goal: a page you answer from any account or phone that wakes sessions when you save.\nProblem (risk): where it is hosted decides what you set up and who can read session mail.\nBased on (ruling): your 11:17 CST Dec 10 words that you intend to be largely on local, so cloud is an afterthought.\nBased on (notes): the lane says a static page and the mailbox repo need no server, and on github.io it would share browser storage with your mailaudit site.\nBased on (notes): the lane says a Worker writing under its own GitHub app is what lets a session tell your answer from its own write.\nDeparts from: main \u2014 the page is a Claude artifact \u2014 option a serves it from a Cloudflare Worker, option b from a host you name, option c as a static page on a web address of your own.\nWaiting on: any host code and the deploy; the off-artifacts lane acts next.",
   "home": "step page-moves-off-artifacts",
   "kind": "decision",
   "n": 1079,
   "options": [
     {
-      "gain": "Free, and no GitHub token on your devices.",
-      "how": "The lane builds one Worker; the deploy needs your login.",
+      "gain": "A session can tell your answer from its own write. Free, and no GitHub token on your devices.",
+      "how": "The lane builds one Worker; the deploy needs your login. You just tap to answer.",
       "id": "yes-worker",
       "key": "a",
       "label": "A Cloudflare Worker",
@@ -40,14 +40,16 @@
           "url": "https://claude.ai/artifact/7cnzEQCUhQpQ4XVRoBTpBB"
         }
       ],
-      "lose": "About $10 a year, and a token you paste on each device."
+      "lose": "Nothing tells your answer apart from a session's write. About $10 a year, and a token you paste on each device."
     }
   ],
   "owner": "ac076a47-3c5d-4d70-90a5-af23e78b68c9",
   "rank": 16,
   "rankWhy": "A whole plan waits on the host, but host-free work goes on.",
-  "recommended": "c",
+  "recommended": "a",
   "ref": "step page-moves-off-artifacts (the page leaves Claude artifacts)",
+  "replied": "2026-12-10T11:19:00-06:00",
+  "reply": "You asked at 11:17 CST Dec 10 why there would be a Face ID check. It is gone: you just tap. With it gone, my pick moves back to the Cloudflare Worker.",
   "repo": "swlshiv/claude-settings",
   "short": "Page host",
   "shown": [
@@ -69,5 +71,5 @@
   ],
   "status": "open",
   "title": "Where should the waiting page be hosted?",
-  "why": "Tonight's reviews changed the lane's pick: with no server there is nothing to run or deploy."
+  "why": "With no extra check on your taps, only the Worker's own app lets a session tell your answer from its own write."
 }
