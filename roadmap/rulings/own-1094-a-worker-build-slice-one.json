@@ -1,0 +1,11 @@
+{
+  "id": "own-1094-a-worker-build-slice-one",
+  "title": "Grant the build of slice 1 of the Worker page only, no deploy",
+  "ruling": "Owner, 16:57 CST Dec 10, page item 1094, picked option a: the off-artifacts lane may build slice 1 (the mail message builder, the Send route of the Worker and their tests). No deploy; slice 2 and the deploy each need their own grant (ruling own-1079-a-cloudflare-worker).",
+  "quote": "Pick: option a (\"Grant the build of slice 1 only, no deploy\")",
+  "step": "page-moves-off-artifacts",
+  "at": "2026-12-10T16:57:42-06:00",
+  "source": "Owner, saved on the waiting page 16:57 CST Dec 10 (answers/<item> on the gmail page, read by triage), not relayed.",
+  "status": "open",
+  "supersedes_none": true
+}

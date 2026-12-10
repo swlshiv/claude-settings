@@ -8,7 +8,7 @@
   "lane": "local_4aa1613c-99b4-4895-be05-19d6f2909b6f",
   "blockedBy": [],
   "why": "Lane waiting-page. The owner reviews a mockup (version 8, claude.ai/artifact/42moRVnFd85u8YKg8c85qH); the card layout is held until he says.",
-  "note": "Owner, 23:22 CST Dec 9 (relayed by lane waiting-page): build it from mockup version 11 (ruling own-1081-build-from-mockup); Send sends the ready answers (ruling own-1083-send-ready-answers). Blocked: his 00:37 CST Dec 8 hold on opening PRs and merging stands. Still open on the page: list order (item 1084). Git copy of v11: artifacts/waiting-card-final-v11/page.html on this branch; the claude.ai link is on the old account.",
+  "note": "Owner, 23:22 CST Dec 9 (relayed by lane waiting-page): build it from mockup version 11 (ruling own-1081-build-from-mockup); Send sends the ready answers (ruling own-1083-send-ready-answers). Blocked: his 00:37 CST Dec 8 hold on opening PRs and merging stands. Still open on the page: list order (item 1084). Git copy of v11: artifacts/waiting-card-final-v11/page.html on this branch; the claude.ai link is on the old account. Dec 10 16:57 CST: item 1084 d, page rule as the floor, writer's rank on top (own-1084-d-rule-then-writer).",
   "source": "triage, 16:03 CST Dec 9",
-  "updatedAt": "2026-12-10T11:35:39-06:00"
+  "updatedAt": "2026-12-10T17:01:27-06:00"
 }

@@ -8,7 +8,7 @@
   "lane": null,
   "blockedBy": [],
   "why": "The owner's 22:11 CST Dec 7 pause: six Mac lanes still say they wait for a resume word (read 15:57 CST Dec 9: even-mechanization, messaging-lane, message-guards, remote-control-start, mods-work, guard-case-practices).",
-  "note": "Waits on the owner's answer on the waiting page. The Coordinator sends the resume word.",
+  "note": "Waits on the owner's answer on the waiting page. The Coordinator sends the resume word. Dec 10 16:57 CST: item 1075 a widened: resume all, and any session under the Coordinator that is not running (own-1075-a-resume-all-not-running).",
   "source": "triage, 15:57 CST Dec 9",
-  "updatedAt": "2026-12-09T15:57:54-06:00"
+  "updatedAt": "2026-12-10T17:01:27-06:00"
 }

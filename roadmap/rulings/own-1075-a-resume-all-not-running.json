@@ -1,0 +1,11 @@
+{
+  "id": "own-1075-a-resume-all-not-running",
+  "title": "Resume all paused lanes, and every other session under the Coordinator that is not running",
+  "ruling": "Owner, 16:57 CST Dec 10, page item 1075, picked option a (resume all six paused lanes) and widened it: not only the six, any session under the Coordinator that is not running.",
+  "quote": "\"not just the six any sessions under coordinator that aren't running\"",
+  "step": "paused-lanes-resume",
+  "at": "2026-12-10T16:57:42-06:00",
+  "source": "Owner, saved on the waiting page 16:57 CST Dec 10 (answers/<item> on the gmail page, read by triage), not relayed.",
+  "status": "open",
+  "supersedes_none": true
+}
