@@ -16,23 +16,23 @@ Scope (owner, 13:18 CST Dec 10, as relayed to this lane): only Excel practices c
 | 2 | 10:17 CST Dec 4: one session is the central planner. General Excel tests, CI and efficiencies go to it; the kit coordinator keeps only the board workbooks and decks. | Process only; no file holds it. |
 | 3 | 10:56 CST Dec 4: a ruling in a source repo (kit, OFCI, 77-rollover) is no law for the shared standard. Per the plan's wording: it enters only when all the repos agree, or when its record explains why. Any other one goes to the owner. | Skill `excel-windows`, column "Entry"; and ruling 8. |
 | 4 | 11:10 CST Dec 4: delivery is a PC install only, the iOS way. Nothing is copied or pinned into a consuming repo, except the look values ruling 14 allows. "Shared" means a shared machine resource. | This record, "Delivery" below. |
-| 5 | 11:38 CST Dec 4: a dead run's hidden Excel from any repo may be stopped, but only one whose pid and start time the shared start path recorded. Any other hidden Excel is counted and named, never stopped. | Skill row "Own-pid stop" and its note; the stop is planned in wave 2. |
+| 5 | 11:38 CST Dec 4: a dead run's hidden Excel from any repo may be stopped, but only one whose pid and start time the shared start path recorded. Any other hidden Excel is counted and named, never stopped. | Skill row "Dead run's Excel"; the stop is planned in wave 2. |
 | 6 | 14:14 CST Dec 4: load is the load brake's job. There is no slot count. "a lease is only needed if excel has some processes that must be run at a limited amount else they break". | This record, "Load and leases" below. |
 | 7 | 14:14 CST Dec 4: live formulas and who may write a workbook are left out of the standard. Each repo keeps its own rule. | Skill, "Left out". |
 | 8 | 02:10 CST Dec 6: a standard-table row that not every repo can back comes to the owner as its own question. | Skill, "How a row enters". |
-| 9 | 02:15 CST Dec 6: "upon verification its not stale i approbe that  sim manager takes it wide". The lease decision `lease` stands, and the packaged-app rule becomes a general Windows rule, written by the Sim Manager session. | Decision `lease`; the packaged-app rule is not on main (below). |
+| 9 | 02:15 CST Dec 6: "upon verification its not stale i approbe that  sim manager takes it wide". Read as, by the planner, not the owner's words: the lease decision `lease` stands, and the packaged-app rule becomes a general Windows rule, written by the Sim Manager session. | Decision `lease`; the packaged-app rule is not on main (below). |
 | 10 | 02:25 CST Dec 6 to 09:09 CST Dec 7: the row rulings. | Skill rows and "Advice, not scored". |
 | 11 | 10:41 and 11:37 CST Dec 7: legibility is judged on two screen sizes only, 2560x1440 and 1920x1080. | Decision `excel-view-zoom`. |
 | 12 | 10:15 and 11:37 CST Dec 7: the planner writes nothing into claude-settings yet. | Lifted by the owner's "go" at 13:26 CST Dec 10 for wave 1 (as relayed to this lane). |
 | 13 | 13:25 CST Dec 7, with the 09:35 CST Dec 10 follow-up: view zoom and fit-to-window. | Decision `excel-view-zoom`; skill section "Zoom and fit". |
 | 14 | 13:49 CST Dec 7: "yes that will be allowed", to the question whether a repo may commit a token block that a shared check binds to the shared theme. | This record, "Theme" below. |
-| 15 | 13:49 CST Dec 7: 77-rollover "should take the kits pallette", and a session in that repo may do the work. Read as, by the planner, not the owner's words: it is the first repo to try the committed block. | Work in the 77-rollover repo; not a claude-settings file. |
+| 15 | 13:49 CST Dec 7: 77-rollover "should take the kits pallette"; "if you wanna add it to your environment and/or spawn a subsession to go address that in 77-rollover's repo". Read as, by the planner, not the owner's words: a session in that repo may do the work, and it is the first repo to try the committed block. | Work in the 77-rollover repo; not a claude-settings file. |
 
 Ruling 12 is a limit on the planner session, not a rule for others. The Sim Manager session's own work was never covered by it.
 
 ### Delivery
 
-Ruling 4 and the shared-tool pattern of the repo agree. A child repo is to call a claude-settings tool from the PC install, and its GitHub run is to name a shared action at claude-settings' own form of pin, as the `all-jobs-passed` action does (decision `action-pins-follow-sessions`, CI pins follow the session's tools; `opt-in-ci-templates-composite`, opt-in shared CI actions). The owner has not ruled that pin form for Excel (master plan, section "What claude-settings already does"). No tool is copied or pinned into a child. The look-value block of ruling 14 is the one carve-out. A repo that differs from a shared format changes to fit it (decision `uniform-over-variants`, a repo matches the shared format).
+Ruling 4 and the shared-tool pattern of the repo agree. A child repo is to call a claude-settings tool from the PC install, and its GitHub run is to name a shared action at claude-settings' own form of pin, as the `all-jobs-passed` action (the one rollup check of a run) does (decision `action-pins-follow-sessions`, CI pins follow the session's tools; `opt-in-ci-templates-composite`, opt-in shared CI actions). The owner has not ruled that pin form for Excel (master plan, section "What claude-settings already does"). No tool is copied or pinned into a child. The look-value block of ruling 14 is the one carve-out. A repo that differs from a shared format changes to fit it (decision `uniform-over-variants`, a repo matches the shared format).
 
 ### Load and leases
 
@@ -52,7 +52,7 @@ Each item below has no file on main as of this record. A reader never takes a pl
 - The `excel` app kind and its two devices in `lint/layout.json` (the layout kind, a wave-1 lane). Today `app-kinds` holds `ios` and `web` only (`lint/layout.json` lines 115 to 129).
 - The theme generator and its check (wave 3).
 
-Known state of the Office entry guard, read for this lane's brief: commit `c6bc14008a` is on branches only, not on main. Roadmap step `agent-owned-processes` (processes an agent owns) is todo and its PR 3300 is closed (per the lane brief; live state not read). The master plan's note on the packaged-app rule was read on main on 2026-12-10: main holds only the note line `install-hkcu-msix-copy` (an MSIX install copy, `docs/debts/notes.md` line 594), the machine-local note is outside the repo, and no general rule is on main. The skill points to the rule by name only after it lands.
+Known state, from this lane's brief: the brief calls commit `c6bc14008a` an Office entry guard. A read of it shows a test in the janitor's sweep tests (an ended Office entry must not share a reused pid). It is on branches only, not on main. Roadmap step `agent-owned-processes` (processes an agent owns) is todo and its PR 3300 (the step's closed pull request) is closed, per the lane brief; live state not read. The master plan's note on the packaged-app rule was read on main on 2026-12-10: main holds only the note line `install-hkcu-msix-copy` (an MSIX install copy, `docs/debts/notes.md` line 594), the machine-local note is outside the repo, and no general rule is on main. The skill points to the rule by name only after it lands.
 
 ### Theme
 

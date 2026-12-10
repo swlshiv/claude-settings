@@ -18,7 +18,7 @@ Session pick, not ruled (planner, 2026-12-10; undone by an edit here): option 3.
 - The global rule to check each screen at every size and theme it ships in (`CLAUDE.md`, rule `verification-screens-verdict`) then reaches a workbook through those two devices. What a "screen" is for a workbook is open (record `excel-on-windows`, "Not settled").
 - The master plan notes two places where the kit departs from these rulings (one tab at 115% view zoom, and a 1366x768 pop-up target at 125% Windows scaling). That is the kit coordinator's to weigh. This record rules nothing on them.
 
-Outcome protected: a person who opens a dashboard on a 27 inch 1440p monitor or a 1080p screen reads it with no sideways scroll, and a working tab keeps the zoom the person set.
+Outcome protected: a person who opens a dashboard on a 27 inch 1440p monitor or a 1080p screen reads it with no sideways scroll, and a working tab stays at 100% view zoom.
 
 Kind: process
 Home: skills/excel-windows/SKILL.md

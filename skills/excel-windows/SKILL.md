@@ -1,9 +1,9 @@
 ---
 name: excel-windows
-description: Use in any repo that builds or tests an Excel workbook or a macro on Windows, before you start Excel from a script, before you write VBA or a workbook look, before you set a workbook's zoom or layout, or when the owner asks for a new Excel tool. Holds the one Excel-on-Windows standard every Excel repo follows, with the check for each row.
+description: Use in any repo that builds or tests an Excel workbook or a macro on Windows, before you start Excel from a script, before you write VBA or a workbook look, before you set a workbook's zoom or layout, or when the owner asks for a new Excel tool. Holds the one Excel-on-Windows standard every Excel repo is to follow, with a planned check named for each row.
 ---
 
-Every Excel repo of the owner works the same way on the PC: Excel starts hidden, a run stops only
+Every Excel repo of the owner is to work the same way on the PC; no tool holds a repo to it yet. Excel starts hidden, a run stops only
 its own Excel, and a workbook reads well on two screens. A macro showing no dialog under test is proposed, not ruled (see "Not yet ruled").
 This page is the standard. A repo's own board or tracker stays in that repo: only Excel practices
 live here (owner, 13:18 CST Dec 10, as relayed to the lane that wrote this page). Rulings and
@@ -52,8 +52,8 @@ ruling 10 in decision `excel-on-windows`). A source repo's ruling is no law for 
 | Watchdog outside the run | The watchdog that stops a hung test Excel starts outside the run's process tree. | Owner ruled (02:35 CST Dec 6). The shared start path will do it. | prose only | shared start path (wave 2) |
 | Error to file | Every error handler in a shipped macro writes one line to one fixed log file. | Owner ruled (09:09 CST Dec 7), in the kit's form. A shim log stays only inside a stopgap shim. | prose only | prose only |
 | Glyphs | A workbook uses only marks that both Calibri and Segoe UI have, never Wingdings. | Owner ruled (09:09 CST Dec 7). Scored when the probe lands. | prose only | `excel` probe group |
-| Look values | Colours, font sizes and cell looks are pointers to a token module, never numbers typed in code. Each repo keeps one token module of its own. | Owner ruled (09:09 CST Dec 7): "the pattern will live in claude-settings and all child repos will point to the shared theme". Ruling 14 (13:49 CST Dec 7) lets a repo commit a token block that a shared check binds to the theme. | prose only | theme generator and check (wave 3) |
-| Zoom and fit | See "Zoom and fit" below. | Owner ruled (13:25 CST Dec 7; 09:35 CST Dec 10). | prose only | prose only (the layout cannot hold it) |
+| Look values | Colours, font sizes and cell looks are pointers, never numbers typed in code. | Owner ruled (09:09 CST Dec 7): "the pattern will live in claude-settings and all child repos will point to the shared theme". Ruling 14 (13:49 CST Dec 7) lets a repo commit a token block that a shared check binds to the theme. Read as, by the planner: each repo keeps one token module of its own (kit rule `kit-look-defaults`, a kit-only rule). | prose only | theme generator and check (wave 3) |
+| Zoom and fit | See "Zoom and fit" below. | Owner ruled 13:25 CST Dec 7. At 09:35 CST Dec 10 he named option 1 or 3; the planner picked 3, unconfirmed. | prose only | prose only (the layout cannot hold it) |
 
 A row that is `prose only` in both columns has no check planned, because the practice is a way of
 working, not something a script can read.
@@ -67,12 +67,12 @@ window, so the rules sit here.
 - Judge legibility on two screen sizes only: 2560x1440 and 1920x1080.
 - Build at 100% view zoom. Check that a dashboard fits on 1920x1080 and that its text reads on
   2560x1440.
-- A dashboard tab fits its table to the window (Excel's Zoom to Selection). A working tab never
+- A dashboard tab fits its table to the window (Excel's Zoom to Selection, the planner's reading of his words). A working tab never
   uses fit-to-window. It stays at 100% view zoom.
 - A working tab is checked for readable text only. No Windows scaling value is set, and no check
   asks whether a working tab fits a laptop without sideways scroll. This is the planner's pick of
   option 3, which the owner has not confirmed (he wrote "1 or 3"). An edit here undoes it.
-- Laptops count, and most people open Excel on 27 inch 1440p monitors (owner, 13:25 CST Dec 7;
+- Laptops count (the planner's reading of his question "people may use this on their laptops, yes?"), and most people open Excel on 27 inch 1440p monitors (owner, 13:25 CST Dec 7;
   his words are in decision `excel-view-zoom`).
 - Print scale is a separate setting from view zoom.
 
@@ -89,7 +89,7 @@ page, and copy no token into a second module of a repo (kit decision `kit-look-d
 
 - Locate by name. Code finds a cell by a defined name or a header, not a fixed address. The kit's
   ruled board ranges are not a gap (owner, 02:25 CST Dec 6).
-- Short paths. Keep a test's file paths short. Windows sometimes deals poorly with long file paths
+- Short paths. Keep a test's file paths short. Windows sometimes deals with long file paths badly
   (owner, 02:35 CST Dec 6).
 
 ## Left out of the standard
