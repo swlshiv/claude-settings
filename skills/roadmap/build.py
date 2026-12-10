@@ -238,7 +238,7 @@ LANE_BOARD_LINE = "lane board"
 NUDGE_LINE = "lanes to nudge"
 # A WORKING lane whose session updated_at is older than this reads silent. Unmeasured: 60 is a guess at an hour of no
 # session activity, not read from how long working lanes go quiet; revise it once the ages are on record.
-LANE_SILENT_MINUTES = 60
+LANE_SILENT_MINUTES = 60  # time-pinned-ok: only changes which lanes the board prints as silent, no verdict reads it
 # A lane tagged ARCHIVE_READY_TAG:<slug> is listed with IDLE_HOLD when its handoff is not on the record branch. merge
 # --idle-lanes counts the held lanes by IDLE_HOLD_MARK, the text every such entry holds.
 IDLE_HANDOFF = "roadmap/outbox/%s-handoff.md"
