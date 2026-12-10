@@ -1,0 +1,14 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "id": "brake-light-turbo-modes",
+  "title": "Light and turbo modes for the load brake, switched by the owner",
+  "status": "todo",
+  "owner": "triage",
+  "lane": null,
+  "blockedBy": [],
+  "source": "Lane lint-load, 00:05 CST Dec 10",
+  "updatedAt": "2026-12-10T00:06:36-06:00",
+  "note": "From lane lint-load (relayed). He typed at 23:39 CST Dec 9 that the Mac's load is more than he prefers. The lane reports that he approved CPU 4 and 8 per core as normal, per-machine settings and modes he can switch (23:48 CST); triage has not seen those words. Lane ships 4 and 8 with PR 4518; the mode build waits on page items 1089 and 1090. Item 1091 asks about battery. Main's rows are 5 and 10 (his 22:05 CST Dec 6).",
+  "why": "The owner wants the Mac quieter at times and faster at others."
+}
