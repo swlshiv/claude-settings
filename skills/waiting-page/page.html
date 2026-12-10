@@ -1,5 +1,5 @@
 <meta charset="utf-8">
-<title>Cockpit</title>
+<title>CNS</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1353,11 +1353,11 @@ function applyIdentity() {
   }
   setTitle();
 }
-// The title is "<repo> Cockpit" on both tabs; with no repo name it is "Cockpit". `part` names the tab in the header only.
+// The title is "CNS: <repo>" on both tabs; with no repo name it is "CNS". `part` names the tab in the header only.
 function setTitle() {
   const name = state.meta && state.meta.identity && typeof state.meta.identity.name === "string" ? state.meta.identity.name.trim().slice(0, 40) : "";
   const part = state.tab === "s" ? "Status" : "Questions";
-  document.title = (name ? name + " " : "") + "Cockpit";
+  document.title = "CNS" + (name ? ": " + name : "");
   // With no name the tab row already shows the part's name, so the header shows the mark only; the h1 stays for a screen reader.
   $("repoName").textContent = name || part;
   $("repoName").classList.toggle("sr", !name);
