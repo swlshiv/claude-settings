@@ -259,7 +259,7 @@ def _hooks_on_path():
 
 
 _hooks_on_path()
-from shared_names import CI_CHECKIN_TOOLS, CONSULTANT_TAG, LANE_TAG  # noqa: E402  the one home of the lane, consultant and check-in names, shared with hooks/guard_merge.py (lane and consultant), hooks/guard_load_brake.py (lane) and hooks/stall_watch.py (check-in)
+from shared_names import CONSULTANT_TAG, LANE_TAG, checkin_tool  # noqa: E402  the one home of the lane, consultant and check-in names, shared with hooks/guard_merge.py (lane and consultant), hooks/guard_load_brake.py (lane) and hooks/stall_watch.py (check-in)
 from shared_names import MODEL_FAMILIES  # noqa: E402  the one home of the model list, shared with hooks/guard.py and hooks/override.py
 
 # guard.py owns the one shell parser this repo trusts: quote-aware segment splitting,
@@ -1858,11 +1858,11 @@ def _turn_acts(records, turn, acks):
 
 
 def _one_time_checkin(use, failed):
-    """True for a check-in call (CI_CHECKIN_TOOLS) that did not fail and fires once. CronCreate repeats unless its
+    """True for a check-in call (checkin_tool) that did not fail and fires once. CronCreate repeats unless its
     `recurring` input is false (the tool's default is true); another check-in tool is one-shot unless `recurring` is true."""
-    name = str(use.get("name", "")).rsplit("__", 1)[-1]
+    name = checkin_tool(str(use.get("name", "")))
     inp = use.get("input")
-    if name not in CI_CHECKIN_TOOLS or use.get("id") in failed or not isinstance(inp, dict):
+    if name is None or use.get("id") in failed or not isinstance(inp, dict):
         return False
     return inp.get("recurring") is False or (name != "CronCreate" and inp.get("recurring") is not True)
 
