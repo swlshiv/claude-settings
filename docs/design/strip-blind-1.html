@@ -1,0 +1,510 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Question strip, blind 1</title>
+<style>
+/* House steps: 4 px space step, 8 px radius, system font (~/.claude/docs/design/tokens.md).
+   Colour values are this designer's own choice; the house file gives roles only. */
+:root {
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px;
+  --space-5: 20px; --space-6: 24px; --space-8: 32px; --space-10: 40px;
+  --radius: 8px;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --fs-meta: .75rem; --fs-sm: .8125rem; --fs-body: .9375rem; --fs-lead: 1.125rem;
+  --fs-h1: 1.375rem; --fs-num: 1.5rem;
+  --bp-wide: 40rem; /* container width where each concept takes its wide frame */
+
+  --surface: #eef1f4;
+  --surface-raised: #ffffff;
+  --text: #161a20;
+  --text-muted: #555e6b;
+  --line: #c9d0d8;
+  --yours: #2f40c2;
+  --on-yours: #ffffff;
+  --theirs: #1f7166;
+  --block: #b3213d;
+  --unknown: #7a6a12;
+  --focus: #e0a100;
+  --sample-bg: #fff3c4;
+  --sample-text: #5c4300;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --surface: #10141a; --surface-raised: #1a2029; --text: #e7ebf0; --text-muted: #9ba5b2;
+    --line: #2f3742; --yours: #8291ff; --on-yours: #0a0e2c; --theirs: #5cc3b2; --block: #ff7089;
+    --unknown: #e0c95a; --focus: #ffcf4d; --sample-bg: #3b3000; --sample-text: #ffe38a;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --surface: #10141a; --surface-raised: #1a2029; --text: #e7ebf0; --text-muted: #9ba5b2;
+  --line: #2f3742; --yours: #8291ff; --on-yours: #0a0e2c; --theirs: #5cc3b2; --block: #ff7089;
+  --unknown: #e0c95a; --focus: #ffcf4d; --sample-bg: #3b3000; --sample-text: #ffe38a;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--surface); color: var(--text); font-family: var(--font);
+  font-size: var(--fs-body); line-height: 1.4; font-variant-numeric: tabular-nums; }
+button { font: inherit; color: inherit; }
+a { color: inherit; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ---------- Mockup chrome (not part of the design) ---------- */
+.sample { background: var(--sample-bg); color: var(--sample-text); padding: var(--space-2) var(--space-4);
+  font-size: var(--fs-sm); font-weight: 600; border-bottom: 1px solid var(--line); }
+.chrome { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-6);
+  padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line); font-size: var(--fs-sm); }
+.chrome-who { color: var(--text-muted); }
+.chrome-group { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+.chrome-group > span { color: var(--text-muted); padding-inline-end: var(--space-1); }
+.pick { border: 1px solid var(--line); background: var(--surface-raised); border-radius: var(--radius);
+  padding: var(--space-1) var(--space-3); min-height: 32px; cursor: pointer; }
+.pick[aria-pressed="true"] { background: var(--text); color: var(--surface); border-color: var(--text); }
+.pick--hide { color: var(--text-muted); }
+.chrome select { font: inherit; padding: var(--space-1) var(--space-2); border-radius: var(--radius);
+  border: 1px solid var(--line); background: var(--surface-raised); color: var(--text); min-height: 32px; }
+.stage { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-8); padding: var(--space-6) var(--space-4); }
+.frame { display: flex; flex-direction: column; gap: var(--space-2); }
+.frame-cap { font-size: var(--fs-sm); color: var(--text-muted); }
+.screen { container-type: inline-size; background: var(--surface); border: 1px solid var(--line);
+  border-radius: 20px; overflow: auto; overscroll-behavior: contain; position: relative; }
+.frame--phone .screen { width: 390px; height: 844px; }
+.frame--desk .screen { width: var(--desk-w, 1020px); height: 820px; border-radius: var(--radius); }
+.live .screen { width: 100%; height: auto; min-height: 100svh; border: 0; border-radius: 0; overflow: visible; }
+.live .stage { padding: 0; display: block; }
+.live .app { min-height: calc(100svh - 3rem); }
+.live .frame-cap { display: none; }
+.concept-gone { padding: var(--space-8) var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); align-items: flex-start; }
+
+/* ---------- Shared parts ---------- */
+.app { min-height: 100%; display: flex; flex-direction: column; }
+.shape { flex: none; display: inline-block; width: 12px; height: 12px; border-radius: 50%; vertical-align: -1px; }
+.shape--y { border: 6px solid var(--yours); }
+.shape--h { border: 2px solid var(--theirs); }
+.shape--a { width: 12px; height: 7px; border-radius: 0; border: solid var(--text-muted); border-width: 0 0 2.5px 2.5px;
+  transform: rotate(-45deg) translate(1px, -2px); }
+.shape--u { border: 2px dashed var(--unknown); }
+.tmark { flex: none; display: inline-block; width: 4px; align-self: stretch; border-radius: 2px; min-height: 1em; }
+.tmark--b { border-left: 4px solid var(--block); }
+.tmark--u { border-left: 4px solid var(--text-muted); }
+.tmark--w { border-left: 4px dotted var(--text-muted); }
+.bglyph { display: inline-block; width: 14px; height: 14px; border: 2px solid currentColor; border-right: 0;
+  border-radius: 4px 0 0 4px; vertical-align: -2px; }
+.state { padding: var(--space-8) var(--space-4); display: flex; flex-direction: column; gap: var(--space-3);
+  align-items: flex-start; max-width: 32rem; }
+.state p { margin: 0; }
+.btn { border: 1px solid var(--text); background: var(--text); color: var(--surface); border-radius: var(--radius);
+  padding: var(--space-2) var(--space-4); min-height: 44px; cursor: pointer; font-weight: 600; }
+details summary { cursor: pointer; color: var(--text-muted); font-size: var(--fs-sm); }
+details code { font-size: var(--fs-sm); }
+.skel { display: grid; gap: var(--space-2); width: 100%; }
+.skel i { display: block; height: 44px; border-radius: var(--radius); background: var(--line); opacity: .5; }
+.is-open { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+/* ---------- Concept: Tally list ---------- */
+.tl-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+  gap: var(--space-1) var(--space-4); padding: var(--space-4) var(--space-4) var(--space-2); }
+.tl-head h1 { margin: 0; font-size: var(--fs-h1); }
+.tl-sent { color: var(--text-muted); font-size: var(--fs-sm); }
+.tl-dock { order: 3; position: sticky; bottom: 0; z-index: 2; background: var(--surface-raised);
+  border-top: 1px solid var(--line); padding: var(--space-3) var(--space-4) var(--space-4); }
+.tl-tally { margin: 0; line-height: 1.9; font-size: var(--fs-body); }
+.tl-tally .nw { white-space: nowrap; }
+.tb { display: inline; border: 0; background: none; padding: 2px var(--space-1); margin: 0 -2px; border-radius: 6px;
+  cursor: pointer; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 4px;
+  text-decoration-thickness: 2px; white-space: nowrap; }
+.tb b { font-size: var(--fs-lead); }
+.tb[aria-pressed="true"] { background: var(--text); color: var(--surface); text-decoration: none; }
+.tb[aria-pressed="true"] .shape--a { border-color: var(--surface); }
+.tl-well { font-weight: 700; }
+.tl-body { order: 2; flex: 1; display: flex; flex-direction: column; gap: var(--space-5); padding: var(--space-2) var(--space-4) var(--space-6); }
+.tl-tier { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.tl-tier h2 { margin: 0; display: flex; align-items: center; gap: var(--space-2); font-size: var(--fs-sm); font-weight: 700; }
+.tl-tier h2 .n { color: var(--text-muted); font-weight: 400; }
+.tl-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.row { display: flex; align-items: center; gap: var(--space-3); min-height: 44px; padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius); text-decoration: none; background: var(--surface-raised); border: 1px solid transparent; }
+.row:hover { border-color: var(--line); }
+.row .num { font-weight: 700; min-width: 2.75rem; }
+.row .ttl { min-width: 0; overflow-wrap: anywhere; }
+.row--h .ttl, .row--a .ttl, .row--a .num { color: var(--text-muted); }
+.row--a { background: transparent; border: 1px dashed var(--line); }
+.row--u { border: 1px dashed var(--unknown); }
+.row--y { box-shadow: inset 3px 0 0 var(--yours); border-left: 1px solid var(--yours); }
+.tl-bundle { display: flex; gap: var(--space-2); }
+.tl-rail { flex: none; width: 22px; display: flex; flex-direction: column; align-items: center; gap: var(--space-1);
+  border: 2px solid var(--text-muted); border-right: 0; border-radius: var(--radius) 0 0 var(--radius);
+  padding-top: var(--space-2); font-size: var(--fs-meta); font-weight: 700; color: var(--text-muted); }
+.tl-bundle > .tl-rows { flex: 1; min-width: 0; }
+.tl-filtered { padding: var(--space-6) 0; display: flex; flex-direction: column; gap: var(--space-3); align-items: flex-start; }
+
+@container (min-width: 40rem) {
+  .tl-dock { order: 1; position: static; background: none; border: 0; padding: 0 var(--space-6) var(--space-4); }
+  .tl-head { padding: var(--space-6) var(--space-6) var(--space-2); }
+  .tl-tally { font-size: var(--fs-lead); line-height: 1.8; }
+  .tl-tally .tb b { font-size: var(--fs-num); }
+  .tl-body { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start;
+    gap: var(--space-6); padding: var(--space-2) var(--space-6) var(--space-8); }
+  .row { min-height: 40px; }
+}
+
+/* ---------- Concept: Court ---------- */
+.ct-head { padding: var(--space-4) var(--space-4) var(--space-2); display: flex; flex-direction: column; gap: var(--space-1); }
+.ct-head h1 { margin: 0; font-size: var(--fs-h1); }
+.ct-court { flex: 1; display: flex; flex-direction: column; }
+.ct-side { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-4); }
+.ct-side--near { flex-direction: column-reverse; padding-bottom: var(--space-8); }
+.ct-band { display: flex; gap: var(--space-3); }
+.ct-band-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.ct-tier { margin: 0; display: flex; align-items: baseline; gap: var(--space-2); font-size: var(--fs-sm); font-weight: 700; }
+.ct-tier .n { font-weight: 400; color: var(--text-muted); }
+.ct-none { margin: 0; font-size: var(--fs-sm); color: var(--text-muted); }
+.ct-toks { display: grid; gap: var(--space-2); grid-template-columns: repeat(auto-fill, minmax(min(9.5rem, 100%), 1fr)); }
+.tok { display: flex; flex-direction: column; gap: 2px; padding: var(--space-2) var(--space-3); min-height: 52px;
+  border-radius: var(--radius); text-decoration: none; overflow-wrap: anywhere; }
+.tok .num { font-size: var(--fs-sm); font-weight: 700; display: flex; align-items: center; gap: var(--space-2); }
+.tok .ttl { font-size: var(--fs-body); line-height: 1.3; }
+.tok--y { background: var(--yours); color: var(--on-yours); border: 2px solid var(--yours); }
+.tok--y .ttl { font-weight: 600; }
+.tok--h { background: var(--surface-raised); border: 2px solid var(--theirs); }
+.tok--a { border: 1.5px dashed var(--line); color: var(--text-muted); }
+.tok--u { border: 2px dashed var(--unknown); background: var(--surface-raised); }
+/* The far side packs: number and title share a line, and chips wrap like words, so the side he cannot act on stays short. */
+.ct-side--far .ct-toks, .ct-side--far .tokb { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.ct-side--far .tokb { gap: 3px; }
+.ct-side--far .tok { flex: 1 1 auto; flex-direction: row; align-items: baseline; gap: var(--space-2);
+  min-height: 40px; padding: var(--space-2) var(--space-3); }
+.ct-side--far .tok .ttl { font-size: var(--fs-sm); }
+.ct-side--far .tokb-tag { flex-basis: 100%; }
+.tokb { grid-column: 1 / -1; display: grid; gap: 3px; padding: 3px; padding-top: var(--space-1);
+  border: 2px solid var(--text-muted); border-radius: calc(var(--radius) + 3px);
+  grid-template-columns: repeat(auto-fill, minmax(min(9.5rem, 100%), 1fr)); }
+.tokb-tag { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--space-1); font-size: var(--fs-meta);
+  font-weight: 700; color: var(--text-muted); padding-inline-start: var(--space-1); }
+.ct-net { position: sticky; top: 0; bottom: 0; z-index: 2; background: var(--surface-raised);
+  border-top: 2px solid var(--text); border-bottom: 2px dashed var(--text); }
+.ct-net-in { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2) var(--space-4); }
+.ct-score { display: flex; gap: var(--space-2); }
+.ct-sc { flex: 1; display: flex; align-items: center; gap: var(--space-2); min-height: 44px; padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius); border: 1px solid var(--line); background: var(--surface); cursor: pointer; text-align: start; }
+.ct-sc b { font-size: var(--fs-num); line-height: 1; }
+.ct-sc span { white-space: nowrap; }
+.ct-sc--near { order: 2; border: 2px solid var(--yours); }
+.ct-sc--near b { color: var(--yours); }
+.ct-sc--far { order: 1; }
+.ct-arrow { color: var(--text-muted); }
+.ct-netline { margin: 0; font-size: var(--fs-sm); color: var(--text-muted); display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); align-items: center; }
+.ct-netline span { display: inline-flex; align-items: center; gap: var(--space-1); }
+.ct-netline .well { color: var(--text); font-weight: 700; }
+.ct-unk { display: flex; flex-direction: column; gap: var(--space-2); }
+.ct-unk .ct-toks { grid-template-columns: repeat(auto-fill, minmax(min(9.5rem, 100%), 1fr)); }
+.ct-arrow--wide { display: none; }
+
+@container (min-width: 40rem) {
+  .ct-head { padding: var(--space-6) var(--space-6) var(--space-3); }
+  .ct-court { flex-direction: row; align-items: stretch; padding: 0 var(--space-2) var(--space-6); }
+  .ct-side { flex: 1; min-width: 0; padding: var(--space-2) var(--space-4) var(--space-6); }
+  .ct-side--near { order: 1; flex: 1.35; flex-direction: column; }
+  .ct-side--far { order: 3; }
+  .ct-net { order: 2; width: 13rem; flex: none; position: static; align-self: stretch; border: 0;
+    border-inline: 2px solid var(--text); background: var(--surface);
+    background-image: linear-gradient(var(--line), var(--line)); background-size: 2px 100%;
+    background-position: center; background-repeat: no-repeat; }
+  .ct-net-in { position: sticky; top: var(--space-4); margin: var(--space-2); padding: var(--space-3);
+    background: var(--surface-raised); border-radius: var(--radius); border: 1px solid var(--line); }
+  .ct-score { flex-direction: column; }
+  .ct-sc--near { order: 1; }
+  .ct-sc--far { order: 2; }
+  .ct-arrow--tall { display: none; }
+  .ct-arrow--wide { display: inline; }
+  .ct-netline { flex-direction: column; align-items: flex-start; }
+  .ct-toks, .tokb { grid-template-columns: repeat(auto-fill, minmax(min(11rem, 100%), 1fr)); }
+  .ct-unk .ct-toks { grid-template-columns: 1fr; }
+}
+
+@media (forced-colors: active) {
+  .tok--y { border: 3px solid CanvasText; }
+  .row--y { border-left: 4px solid CanvasText; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .screen { scroll-behavior: smooth; }
+}
+</style>
+</head>
+<body>
+<noscript><p class="sample">This mockup draws its screens with a script. Turn on JavaScript to see them.</p></noscript>
+<div id="mock"></div>
+<script>
+"use strict";
+/* Sample data: every number and title is made up. turn: y = his turn, h = a helper's turn, a = answered, u = turn not known. */
+const SAMPLE = [
+  { n: 1071, t: "Retry limit for uploads", tier: "b", turn: "y" },
+  { n: 1075, t: "Split the billing table", tier: "b", turn: "y", bundle: "b1" },
+  { n: 1076, t: "Move old rows to archive", tier: "b", turn: "y", bundle: "b1" },
+  { n: 1077, t: "Keep the audit columns", tier: "b", turn: "a", bundle: "b1" },
+  { n: 1080, t: "Pick the release branch", tier: "b", turn: "y" },
+  { n: 1083, t: "Rename the sync command", tier: "b", turn: "h" },
+  { n: 1084, t: "Drop the nightly export", tier: "b", turn: "h" },
+  { n: 1088, t: "Cache size for previews", tier: "u", turn: "h", bundle: "b2" },
+  { n: 1089, t: "Evict on low memory", tier: "u", turn: "a", bundle: "b2" },
+  { n: 1090, t: "Font for the print view", tier: "u", turn: "y" },
+  { n: 1092, t: "Default sort for search", tier: "u", turn: "y" },
+  { n: 1093, t: "Sign-in error message wording", tier: "u", turn: "y" },
+  { n: 1095, t: "Show draft count in menu", tier: "u", turn: "y" },
+  { n: 1096, t: "Merge the two log folders", tier: "u", turn: "h" },
+  { n: 1097, t: "Weekly digest send time", tier: "u", turn: "a" },
+  { n: 1098, t: "Allow tabs in file names", tier: "u", turn: "h" },
+  { n: 1099, t: "Colour for warning rows", tier: "u", turn: "a" },
+  { n: 1100, t: "Timeout for slow mirrors", tier: "u", turn: "y" },
+  { n: 1101, t: "Remove the beta banner", tier: "u", turn: "a" },
+  { n: 1102, t: "Name for the new screen", tier: "w", turn: "y", bundle: "b3" },
+  { n: 1103, t: "Icon for the new screen", tier: "w", turn: "y", bundle: "b3" },
+  { n: 1104, t: "Order of the menu items", tier: "w", turn: "h", bundle: "b3" },
+  { n: 1105, t: "Empty-state sentence", tier: "w", turn: "h", bundle: "b3" },
+  { n: 1107, t: "Keep the legacy flag", tier: "w", turn: "y" },
+  { n: 1108, t: "Tidy the test fixtures", tier: "w", turn: "h" },
+  { n: 1110, t: "Archive the 2024 notes", tier: "w", turn: "a" },
+  { n: 1111, t: "Shorter commit trailers", tier: "w", turn: "a" },
+  { n: 1112, t: "Dark map tiles", tier: "w", turn: "h" },
+  { n: 1114, t: "Long-press to copy link", tier: "w", turn: "a" },
+  { n: 1115, t: "Sound on finished runs", tier: "w", turn: "y" },
+];
+const SENT = { sent: 8, of: 30 }; // shown as given; see notes item 9
+const TIERS = [["b", "Blocking"], ["u", "Upcoming"], ["w", "Whenever"]];
+const RANK = { y: 0, u: 1, h: 2, a: 3 };
+const TURN_WORD = { y: "your turn", h: "a helper's turn", a: "answered", u: "turn not known" };
+const CONCEPTS = [["list", "Tally list", "concept-tally-list"], ["court", "Court", "concept-court"]];
+const STATES = [["loaded", "Loaded"], ["loading", "Loading"], ["error", "Read failed"], ["empty", "Nothing open"],
+  ["unknown", "Two turns not known"], ["clear", "Nothing on him"], ["filtered", "Filter matches none"]];
+
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function readHash() {
+  const p = new URLSearchParams(location.hash.slice(1));
+  return {
+    c: p.get("c") === "court" ? "court" : "list",
+    s: STATES.some(x => x[0] === p.get("s")) ? p.get("s") : "loaded",
+    t: ["light", "dark"].includes(p.get("t")) ? p.get("t") : "",
+    v: ["both", "phone", "desk", "live"].includes(p.get("v")) ? p.get("v") : "both",
+    w: p.get("w") === "1440" ? "1440" : "1020",
+    f: p.get("f") || "",
+    hide: (p.get("hide") || "").split(",").filter(Boolean),
+    q: p.get("q") || "",
+  };
+}
+function writeHash(h) {
+  const p = new URLSearchParams();
+  p.set("c", h.c);
+  if (h.s !== "loaded") p.set("s", h.s);
+  if (h.t) p.set("t", h.t);
+  if (h.v !== "both") p.set("v", h.v);
+  if (h.w !== "1020") p.set("w", h.w);
+  if (h.f) p.set("f", h.f);
+  if (h.hide.length) p.set("hide", h.hide.join(","));
+  if (h.q) p.set("q", h.q);
+  history.replaceState(null, "", "#" + p.toString());
+  render();
+}
+
+function dataFor(s) {
+  if (s === "empty") return [];
+  if (s === "clear") return SAMPLE.map(q => q.turn === "y" ? { ...q, turn: "a" } : q);
+  if (s === "filtered") return SAMPLE.map(({ bundle, ...q }) => q); /* a kept filter on a set that no longer holds bundles */
+  if (s === "unknown") return SAMPLE.map(q => (q.n === 1098 || q.n === 1112) ? { ...q, turn: "u" } : q);
+  return SAMPLE;
+}
+/* A bundle stays one unit. It sorts by its most urgent part, inside the tier of its most urgent part. */
+function units(items) {
+  const out = [], seen = {};
+  for (const q of items) {
+    if (!q.bundle) { out.push({ items: [q] }); continue; }
+    if (!seen[q.bundle]) { seen[q.bundle] = { bundle: q.bundle, items: [] }; out.push(seen[q.bundle]); }
+    seen[q.bundle].items.push(q);
+  }
+  for (const u of out) u.rank = Math.min(...u.items.map(q => RANK[q.turn]));
+  return out.sort((a, b) => a.rank - b.rank || a.items[0].n - b.items[0].n);
+}
+function counts(items) {
+  const c = { y: 0, h: 0, a: 0, u: 0, yb: 0, bundles: new Set(items.filter(q => q.bundle).map(q => q.bundle)).size };
+  for (const q of items) { c[q.turn]++; if (q.turn === "y" && q.tier === "b") c.yb++; }
+  return c;
+}
+const shape = t => `<span class="shape shape--${t}" aria-hidden="true"></span>`;
+const label = q => `${q.n}, ${q.t}, ${TURN_WORD[q.turn]}`;
+
+function commonState(s) {
+  if (s === "loading") return `<div class="state" aria-busy="true"><p>Reading the questions.</p><div class="skel"><i></i><i></i><i></i><i></i><i></i></div></div>`;
+  if (s === "error") return `<div class="state" role="alert"><p>The questions could not be read, so this list is not shown.</p>
+    <button class="btn" type="button">Try again</button>
+    <details><summary>What the server said</summary><code>read failed: timed out after 10 s</code></details></div>`;
+  if (s === "empty") return `<div class="state"><p>No question is open. A new one shows here when a helper asks.</p>
+    <button class="btn" type="button">Check for questions</button></div>`;
+  return "";
+}
+
+/* ---------- Concept: Tally list ---------- */
+const FILTERS = {
+  yours: q => q.turn === "y", blocking: q => q.turn === "y" && q.tier === "b",
+  helpers: q => q.turn === "h", answered: q => q.turn === "a", bundles: q => !!q.bundle,
+};
+function listRow(q, open) {
+  return `<li><a class="row row--${q.turn}${open == q.n ? " is-open" : ""}" href="#q=${q.n}" data-q="${q.n}" aria-label="${esc(label(q))}">
+    ${shape(q.turn)}<span class="num">${q.n}</span><span class="ttl">${esc(q.t)}</span></a></li>`;
+}
+function tallyList(h) {
+  const st = commonState(h.s);
+  const items = dataFor(h.s);
+  const c = counts(items);
+  const f = h.s === "filtered" ? "bundles" : (FILTERS[h.f] || h.f === "unknown" ? h.f : "");
+  const tb = (key, inner) => `<button type="button" class="tb" data-f="${key}" aria-pressed="${f === key}">${inner}</button>`;
+  let tally;
+  if (st) tally = "";
+  else {
+    const nw = (x, p) => `<span class="nw">${x}${p}</span>`;
+    const mine = c.y === 0
+      ? `<span class="tl-well">All is well.</span> `
+      : `${nw(tb("yours", `<b>${c.y}</b> ${shape("y")} wait on you`), ",")} ${nw(tb("blocking", `<b>${c.yb}</b> of them block work`), ".")} `;
+    const unk = c.u ? ` ${nw(tb("unknown", `<b>${c.u}</b> ${shape("u")} have no known turn`), ".")}` : "";
+    tally = `<div class="tl-dock"><p class="tl-tally">${mine}${nw(tb("helpers", `<b>${c.h}</b> ${shape("h")} wait on a helper`), ",")} ${nw(tb("answered", `<b>${c.a}</b> ${shape("a")} answered`), ".")} ${nw(tb("bundles", `<b>${c.bundles}</b> <span class="bglyph" aria-hidden="true"></span> bundles`), ".")}${unk}</p></div>`;
+  }
+  let body = st;
+  if (!st) {
+    const pass = f === "unknown" ? (q => q.turn === "u") : (FILTERS[f] || (() => true));
+    const secs = TIERS.map(([k, name]) => {
+      const us = units(items.filter(q => q.tier === k)).filter(u => u.items.some(pass));
+      if (!us.length) return "";
+      const n = us.reduce((s, u) => s + u.items.length, 0);
+      const rows = us.map(u => u.bundle
+        ? `<li class="tl-bundle" aria-label="Bundle of ${u.items.length}"><span class="tl-rail" aria-hidden="true">${u.items.length}</span><ol class="tl-rows">${u.items.map(q => listRow(q, h.q)).join("")}</ol></li>`
+        : listRow(u.items[0], h.q)).join("");
+      return `<section class="tl-tier"><h2><span class="tmark tmark--${k}" aria-hidden="true"></span>${name} <span class="n">${n}</span></h2><ol class="tl-rows">${rows}</ol></section>`;
+    }).join("");
+    body = secs || `<div class="tl-filtered"><p>No question matches this filter.</p><button class="btn" type="button" data-f="">Show every question</button></div>`;
+  }
+  return `<div class="app tl">
+    <header class="tl-head"><h1>Questions</h1>${st ? "" : `<span class="tl-sent">Sent ${SENT.sent} of ${SENT.of}</span>`}</header>
+    ${tally}<div class="tl-body">${body}</div></div>`;
+}
+
+/* ---------- Concept: Court ---------- */
+function tok(q, open) {
+  return `<a class="tok tok--${q.turn}${open == q.n ? " is-open" : ""}" href="#q=${q.n}" data-q="${q.n}" aria-label="${esc(label(q))}">
+    <span class="num">${q.turn === "a" || q.turn === "u" ? shape(q.turn) : ""}${q.n}</span><span class="ttl">${esc(q.t)}</span></a>`;
+}
+function toks(us, open) {
+  return `<div class="ct-toks">${us.map(u => u.bundle
+    ? `<div class="tokb" aria-label="Bundle of ${u.items.length}"><span class="tokb-tag"><span class="bglyph" aria-hidden="true"></span>${u.items.length}</span>${u.items.map(q => tok(q, open)).join("")}</div>`
+    : tok(u.items[0], open)).join("")}</div>`;
+}
+function court(h) {
+  const st = commonState(h.s);
+  if (st) return `<div class="app ct"><header class="ct-head"><h1>Questions</h1></header>${st}</div>`;
+  const items = dataFor(h.s);
+  const c = counts(items);
+  /* A unit sits on his side when any part is his turn; on the net when its most urgent part has no known turn. */
+  const side = u => u.rank === 0 ? "near" : u.rank === 1 ? "net" : "far";
+  const near = TIERS.map(([k, name]) => {
+    const us = units(items.filter(q => q.tier === k)).filter(u => side(u) === "near");
+    const n = us.reduce((s, u) => s + u.items.filter(q => q.turn === "y").length, 0);
+    return `<section class="ct-band"><span class="tmark tmark--${k}" aria-hidden="true"></span><div class="ct-band-body">
+      <h2 class="ct-tier">${name} <span class="n">${n}</span></h2>${us.length ? toks(us, h.q) : `<p class="ct-none">None.</p>`}</div></section>`;
+  }).join("");
+  const far = TIERS.map(([k, name]) => {
+    const us = units(items.filter(q => q.tier === k)).filter(u => side(u) === "far");
+    if (!us.length) return "";
+    return `<section class="ct-band" aria-label="${name}"><span class="tmark tmark--${k}" aria-hidden="true"></span><div class="ct-band-body">${toks(us, h.q)}</div></section>`;
+  }).join("");
+  const netUnits = units(items).filter(u => side(u) === "net");
+  const farCount = items.filter(q => q.turn === "h" || q.turn === "a").length;
+  const nearScore = c.y
+    ? `<b>${c.y}</b><span>your turn</span>`
+    : `<span class="well">All is well.</span>`;
+  return `<div class="app ct">
+    <header class="ct-head"><h1>Questions</h1></header>
+    <div class="ct-court">
+      <div class="ct-side ct-side--far" data-side="far">${far}</div>
+      <div class="ct-net"><div class="ct-net-in">
+        <div class="ct-score">
+          <button type="button" class="ct-sc ct-sc--far" data-go="far"><span class="ct-arrow ct-arrow--tall" aria-hidden="true">&#9650;</span><b>${farCount}</b><span>with helpers</span><span class="ct-arrow ct-arrow--wide" aria-hidden="true">&#9654;</span></button>
+          <button type="button" class="ct-sc ct-sc--near" data-go="near"><span class="ct-arrow ct-arrow--tall" aria-hidden="true">&#9660;</span><span class="ct-arrow ct-arrow--wide" aria-hidden="true">&#9664;</span>${nearScore}</button>
+        </div>
+        <p class="ct-netline"><span>${shape("h")} ${c.h} wait on a helper</span><span>${shape("a")} ${c.a} answered</span><span><span class="bglyph" aria-hidden="true"></span> ${c.bundles} bundles</span><span>Sent ${SENT.sent} of ${SENT.of}</span></p>
+        ${netUnits.length ? `<div class="ct-unk"><p class="ct-netline"><span>${shape("u")} ${c.u} with no known turn</span></p>${toks(netUnits, h.q)}</div>` : ""}
+      </div></div>
+      <div class="ct-side ct-side--near" data-side="near">${near}</div>
+    </div></div>`;
+}
+
+/* ---------- Mockup frame ---------- */
+function render() {
+  const h = readHash();
+  const root = document.documentElement;
+  if (h.t) root.setAttribute("data-theme", h.t); else root.removeAttribute("data-theme");
+  const visible = CONCEPTS.filter(x => !h.hide.includes(x[0]));
+  let cur = CONCEPTS.find(x => x[0] === h.c);
+  const curHidden = h.hide.includes(h.c);
+  const app = h.c === "court" ? court(h) : tallyList(h);
+  const pk = (key, val, text, on) => `<button type="button" class="pick" data-k="${key}" data-v="${val}" aria-pressed="${on}">${text}</button>`;
+  const chrome = `
+    <div class="sample">Sample: no number, title or count on this page is real.</div>
+    <div class="chrome">
+      <span class="chrome-who">Blind designer, strip-blind-1</span>
+      <div class="chrome-group"><span>Concept</span>${visible.map(([k, name]) => pk("c", k, name, h.c === k)).join("")}
+        ${curHidden ? "" : `<button type="button" class="pick pick--hide" data-hide="${h.c}">Hide ${cur[1]}</button>`}
+        ${h.hide.length ? `<button type="button" class="pick pick--hide" data-unhide="1">Show hidden (${h.hide.length})</button>` : ""}</div>
+      <div class="chrome-group"><span>Theme</span>${pk("t", "", "System", !h.t)}${pk("t", "light", "Light", h.t === "light")}${pk("t", "dark", "Dark", h.t === "dark")}</div>
+      <div class="chrome-group"><span>Frames</span>${pk("v", "both", "Phone and desktop", h.v === "both")}${pk("v", "phone", "Phone", h.v === "phone")}${pk("v", "desk", "Desktop", h.v === "desk")}${pk("v", "live", "Fill window", h.v === "live")}</div>
+      <div class="chrome-group"><span>Desktop width</span>${pk("w", "1020", "1020", h.w === "1020")}${pk("w", "1440", "1440", h.w === "1440")}</div>
+      <label class="chrome-group"><span>State</span><select data-k="s">${STATES.map(([k, n]) => `<option value="${k}"${h.s === k ? " selected" : ""}>${n}</option>`).join("")}</select></label>
+    </div>`;
+  const frame = (cls, cap) => `<section class="frame frame--${cls}"><div class="frame-cap">${cap}</div><div class="screen">${app}</div></section>`;
+  let stage;
+  if (curHidden) {
+    stage = `<div class="concept-gone"><p>${cur[1]} is hidden.</p>${visible.length ? pk("c", visible[0][0], "Open " + visible[0][1], false) : `<button type="button" class="pick" data-unhide="1">Show every concept</button>`}</div>`;
+  } else if (h.v === "live") stage = frame("live", "");
+  else {
+    stage = (h.v !== "desk" ? frame("phone", "Phone, 390 px wide") : "") + (h.v !== "phone" ? frame("desk", `Desktop, ${h.w} px wide`) : "");
+  }
+  const mock = document.getElementById("mock");
+  mock.className = h.v === "live" ? "live" : "";
+  mock.style.setProperty("--desk-w", h.w + "px");
+  mock.innerHTML = (h.v === "live" ? `<div class="sample">Sample: no number, title or count on this page is real. Blind designer, strip-blind-1. ${cur[1]}.</div>` : chrome) +
+    `<main class="stage" id="${curHidden ? "concept-hidden" : cur[2]}" aria-label="${cur[1]}">${stage}</main>`;
+  if (h.c === "court" && !curHidden) {
+    /* The court opens at his end: scroll each phone-width screen to the bottom, so the net and his side show first. */
+    requestAnimationFrame(() => document.querySelectorAll(".screen").forEach(sc => {
+      if (sc.clientWidth < 640 && sc.scrollHeight > sc.clientHeight) { sc.style.scrollBehavior = "auto"; sc.scrollTop = sc.scrollHeight; sc.style.scrollBehavior = ""; }
+    }));
+  }
+}
+document.addEventListener("click", e => {
+  const h = readHash();
+  const t = e.target.closest("[data-k],[data-hide],[data-unhide],[data-f],[data-q],[data-go]");
+  if (!t) return;
+  if (t.dataset.q) { e.preventDefault(); h.q = h.q === t.dataset.q ? "" : t.dataset.q; return writeHash(h); }
+  if (t.dataset.go) {
+    const sc = t.closest(".screen"), side = sc && sc.querySelector(`[data-side="${t.dataset.go}"]`);
+    if (side) side.scrollIntoView({ block: t.dataset.go === "near" ? "end" : "start" });
+    return;
+  }
+  if (t.dataset.f !== undefined && !t.dataset.k) { h.f = h.f === t.dataset.f ? "" : t.dataset.f; if (h.s === "filtered") h.s = "loaded"; return writeHash(h); }
+  if (t.dataset.hide) { h.hide = [...new Set([...h.hide, t.dataset.hide])]; const v = CONCEPTS.find(x => !h.hide.includes(x[0])); if (v) h.c = v[0]; return writeHash(h); }
+  if (t.dataset.unhide) { h.hide = []; return writeHash(h); }
+  if (t.dataset.k && t.tagName === "BUTTON") { h[t.dataset.k] = t.dataset.v; if (t.dataset.k === "c") h.f = ""; return writeHash(h); }
+});
+document.addEventListener("change", e => {
+  const t = e.target.closest("select[data-k]");
+  if (!t) return;
+  const h = readHash(); h[t.dataset.k] = t.value; h.f = ""; writeHash(h);
+});
+window.addEventListener("hashchange", render);
+render();
+</script>
+</body>
+</html>
