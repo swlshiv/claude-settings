@@ -1,1 +1,1 @@
-- batch-conflict-reads-as-read: skill `waiting-page` reads a close batch conflict as the owner marking the item read, though a message he adds to the answer causes one too (`SKILL.md`, "Route and close", step 2).
+- batch-conflict-reads-as-read: skill `waiting-page` reads a close batch conflict as the owner marking the item read, though a message he adds to the answer causes one too (`SKILL.md`, "Route and close", step 2). Seen: 2026-12-10 x1

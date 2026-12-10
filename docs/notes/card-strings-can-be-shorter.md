@@ -1,1 +1,1 @@
-- card-strings-can-be-shorter: Two card strings in page.html can be shorter: `movesText` ("It moves to Answered in N s.") and the `needmsg` line ("Needed: None of these sends only with a note.").
+- card-strings-can-be-shorter: Two card strings in page.html can be shorter: `movesText` ("It moves to Answered in N s.") and the `needmsg` line ("Needed: None of these sends only with a note."). Seen: 2026-12-10 x1

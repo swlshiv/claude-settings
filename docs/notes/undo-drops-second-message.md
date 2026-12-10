@@ -1,1 +1,1 @@
-- undo-drops-second-message: Undo after a second message under a waiting question writes the record from before the Send, so it drops that message and does not return it to the box (`page.html` `undoSend`).
+- undo-drops-second-message: Undo after a second message under a waiting question writes the record from before the Send, so it drops that message and does not return it to the box (`page.html` `undoSend`). Seen: 2026-12-10 x1

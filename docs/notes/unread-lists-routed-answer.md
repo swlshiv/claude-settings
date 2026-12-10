@@ -1,1 +1,1 @@
-- unread-lists-routed-answer: `stale_pages.py --unread` prints `answer-needs-reply` for a routed answer that asked back, which the page shows in Answered (`unread_mode`, `routed_answer`).
+- unread-lists-routed-answer: `stale_pages.py --unread` prints `answer-needs-reply` for a routed answer that asked back, which the page shows in Answered (`unread_mode`, `routed_answer`). Seen: 2026-12-10 x1

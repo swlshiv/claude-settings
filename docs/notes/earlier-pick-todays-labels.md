@@ -1,1 +1,1 @@
-- earlier-pick-todays-labels: the page labels an earlier or last pick from the item's options of today, so a pick on an item with no `shown` whose options were reworked can read under another label (`page.html` `answerParts`).
+- earlier-pick-todays-labels: the page labels an earlier or last pick from the item's options of today, so a pick on an item with no `shown` whose options were reworked can read under another label (`page.html` `answerParts`). Seen: 2026-12-10 x1

@@ -1,1 +1,1 @@
-- older-answer-left-unowned: nothing says what a writer does with `answers/<id>` after `stale_pages.py` refuses it as older than the item's `lastAnswer` (`close_batch_mode`).
+- older-answer-left-unowned: nothing says what a writer does with `answers/<id>` after `stale_pages.py` refuses it as older than the item's `lastAnswer` (`close_batch_mode`). Seen: 2026-12-10 x1
