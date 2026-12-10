@@ -609,13 +609,13 @@ function readyOf(it) {
   if (it.kind === "task") {
     if (p === "done") return { on: true, t: "Ready: Mark done" + (note ? ", with your note." : ".") };
     if (note) return { on: true, com: true, t: "Ready: your comment. Nothing is done, so Send moves this to Waiting on triage until triage replies." };
-    return { on: false, t: "Nothing to send yet: press Mark done or Park, or write a comment." };
+    return { on: false, t: "Nothing to send yet: press Mark done or write a comment." };
   }
   if (!p && note) return { on: true, com: true, t: "Ready: your comment. Nothing is picked, so Send moves this to Waiting on triage until triage replies." };
   if (p === "none") return note ? { on: true, t: "Ready: None of these, with your note." } : { on: false, need: true, t: "Nothing to send yet: None of these needs a note." };
   if (Array.isArray(p) && p.length) return { on: true, t: "Ready, in your order: " + p.map((k) => L(k) + ", " + it.options.find((o) => o.key === k).label).join("; then ") + (note ? ", with your comment." : ".") };
   if (p && !Array.isArray(p)) { const o = it.options.find((x) => x.key === p); return { on: true, t: "Ready: " + L(p) + ", " + o.label + (note ? ", with your comment." : ".") }; }
-  return { on: false, t: "Nothing to send yet: pick " + (it.multi ? "one or more options" : "an option") + ", press None of these or Park, or write a comment." };
+  return { on: false, t: "Nothing to send yet: pick an answer or write a comment." };
 }
 
 function fact(k, word, text) {

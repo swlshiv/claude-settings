@@ -51,8 +51,9 @@ without a click; no vertical space spent on small facts.
 6. Card Send (rulings 4, 5). One row at the card's foot: the ready line, then Send at the right
    edge. Ready: filled accent. Nothing to send: the shared disabled look, `aria-disabled`, the
    reason in the ready line beside it, in its `title` on hover, and tied by `aria-describedby`
-   for focus (house rule `ux-control-earns-place`). The ready line now says why, for example
-   "Nothing to send yet: pick an option, press None of these or Park, or write a comment."
+   for focus (house rule `ux-control-earns-place`). The ready line now says why in one short
+   sentence, the same on every card: "Nothing to send yet: pick an answer or write a comment."
+   ("An answer" covers an option, None of these and Park.)
    Gain: every card says what its Send would do. Loss: one more control per card. Pick: keep.
 7. Card Send answer at the press. A card sent alone folds in its own slot to a receipt: "Sent
    alone. You picked A, ..." with Undo and an 8 s count, then sinks to Answered (house rule
@@ -107,5 +108,7 @@ without a click; no vertical space spent on small facts.
     Extras kept: `none`, `sent`, `thread`, `empty`, `failed`; old names `sheet` and `bgopen` open
     `open` and `details`. Frame switches: `labels=off` hides the dashed Today/New labels,
     `turn=once` (item 3), and `at=<id>` scrolls to a part, for example `at=band-wait`.
-21. Sizes: `layout.py devices` prints "unknown" for this repo, so the Mac is drawn at 1456 px (the
+21. Critique pass. The detector flags the 4 px tier bar as a "side-tab" accent. It is kept: the bar
+    is the owner's tier mark from his base and carries the tier, not decoration.
+22. Sizes: `layout.py devices` prints "unknown" for this repo, so the Mac is drawn at 1456 px (the
     brief's size) and the phone at 390 px, light and dark. The task card was also checked at 768 px.
