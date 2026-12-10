@@ -1,5 +1,6 @@
 {
   "added": "2026-12-09T16:04:30-06:00",
+  "closed": "2026-12-09T23:30:27-06:00",
   "context": "Goal: your answers go out.\nProblem (goal): a card with \"None of these\" and an empty note is not ready to send.\nBased on (read): skills/waiting-page/page.html:2763 on main sends the ready cards and leaves that one.\nDeparts from: skills/waiting-page/page.html:sendAll \u2014 option b holds the whole Send until every picked card has a note.\nWaiting on: the card build; the waiting page lane acts next.",
   "group": "page-card-redesign",
   "home": "step page-card-redesign",
@@ -29,6 +30,8 @@
   "rankWhy": "Part of the card build.",
   "recommended": "a",
   "ref": "step page-card-redesign (new question cards on the waiting page)",
+  "replied": "2026-12-09T23:30:27-06:00",
+  "reply": "Closed on your words in the lane's chat at 23:22 CST Dec 9: \"Send the answers that are ready\".",
   "repo": "swlshiv/claude-settings",
   "short": "Send with one unready",
   "shown": [
@@ -43,7 +46,7 @@
       "label": "Hold the whole Send"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "What should Send do when one card has \"None of these\" and no note?",
   "why": "One empty note should not hold your other answers."
 }

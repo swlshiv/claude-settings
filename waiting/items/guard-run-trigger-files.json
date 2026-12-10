@@ -1,17 +1,18 @@
 {
   "added": "2026-12-09T17:51:14-06:00",
-  "context": "Goal: a draft pull request that changes guard code gets the full guard test run.\nProblem (rule): your ruling names three files that start the full run, guard code has since moved into other modules, and only you can change the list.\nBased on (ruling): your ruling 106a, 22:55 CST Dec 4, widening the rule for three files only.\nBased on (notes): the Windows consultant says your 15:46 CST Dec 9 \"Yes, send it\" covered six named modules, and a review measured the wider rule at about 1.7 times the runs.\nDeparts from: main \u2014 the full run starts for three files \u2014 option a adds six named modules, option b adds every guard module and future ones.\nWaiting on: nothing stopped; the guard lane builds the six meanwhile.",
+  "context": "Goal: a draft pull request that changes guard code gets the full guard test run.\nProblem (rule): your ruling names three files that start the full run, the lane has since added six moved modules, and only you can widen or accept that list.\nBased on (ruling): your ruling 106a, 22:55 CST Dec 4, widening the rule for three files only.\nBased on (notes): the Windows consultant says your 15:46 CST Dec 9 \"Yes, send it\" covered the six now on main, and a review measured the wider rule at about 1.7 times the runs.\nBased on (notes): the question checker is guard code that starts no full run today; the added cost of listing it is unmeasured.\nDeparts from: main \u2014 the full run starts for nine files \u2014 option b adds every guard module and future ones, option c adds the question checker.\nWaiting on: nothing stopped; the six are merged.",
   "home": "step guard-run-trigger-list",
   "kind": "decision",
   "n": 1087,
   "options": [
     {
       "gain": "The moved code gets the full run, at a cost you can see.",
-      "how": "The agent spawn, brief, throwaway, review policy, lane start and pages guard modules join the three files.",
+      "how": "The six modules already merged are the list, with the three files.",
       "id": "six-named",
       "key": "a",
       "label": "Add the six named modules only",
-      "lose": "A future guard module needs its own edit to the list."
+      "lose": "A change to the question checker or a future module gets no full run on a draft.",
+      "note": "Now means: the six are on main; this adds nothing more."
     },
     {
       "gain": "A new module is covered with no edit.",
@@ -20,11 +21,19 @@
       "key": "b",
       "label": "Every guard module, future ones too",
       "lose": "About 1.7 times as many full guard runs."
+    },
+    {
+      "gain": "A change to the question checker gets the full run too.",
+      "how": "The question checker joins the nine files.",
+      "id": "six-plus-question-check",
+      "key": "c",
+      "label": "The six plus the question checker",
+      "lose": "A little more test time; a future module still needs its own edit."
     }
   ],
   "owner": "ac076a47-3c5d-4d70-90a5-af23e78b68c9",
   "rank": 17,
-  "rankWhy": "A pull request goes on with the narrow list meanwhile.",
+  "rankWhy": "The merged list is in use, so nothing waits.",
   "recommended": "a",
   "ref": "step guard-run-trigger-list (what starts the full guard run on a draft)",
   "repo": "swlshiv/claude-settings",
@@ -39,9 +48,14 @@
       "id": "all-guard-modules",
       "key": "b",
       "label": "Every guard module, future ones too"
+    },
+    {
+      "id": "six-plus-question-check",
+      "key": "c",
+      "label": "The six plus the question checker"
     }
   ],
   "status": "open",
   "title": "Which guard files should make a draft run every guard test?",
-  "why": "It covers the code that moved without growing the run count for modules nobody has written."
+  "why": "It is already merged, and the cost of adding more is unmeasured."
 }
