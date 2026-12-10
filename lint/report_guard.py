@@ -18,7 +18,24 @@ exception: a refusal for the missing report or a wrong model name leaves a marke
 marker: the wrong name alone), the `Unstarted:` line, an unsourced "answered" line, an unsourced recovered
 item and the plain-form faults (a bare id, a UTC time, a contradiction with no question). A failure is refused with a correction.
 Cost: one small file per missing-report or wrong-name refusal, written at that refusal, deleted at the next Stop with
-stop_hook_active; no process, timer or log. A correction's refusal leaves no marker, so no loop follows.
+stop_hook_active; no process, timer or log. A refusal for the CI line alone leaves one too, flagged ci-only, and its
+rewrite is checked for that line only. A correction's refusal leaves no marker, so no loop follows.
+
+On a turn that pushed a branch head (git push, not a dry run, a delete or a tag push; or the GitHub MCP push_files,
+create_or_update_file or delete_file), it reads that head's CI state once through hooks/ci_wake.py head_state and
+refuses the report until it names it (decision push-report-names-ci, a report after a push names its CI). Pending:
+`CI running on <sha7>` under Next and no BUILT or RECORDED Done item that names the head. Red: `CI red on <sha7>`.
+A read that failed or ran out of budget: `CI unknown on <sha7>`. Green, a draft PR and a branch with no PR need no
+line. Only the newest head of each branch counts. Cost: only on a Stop after a push that is not a stop_hook_active
+Stop, at most 2 gh processes per head (the branch's open PR, then the head's runs), a 3rd when the run list is empty
+(the workflow list, so a repo with no workflows reads none; then 2 git processes and 1 per workflow file, so a push
+no workflow path filter matches reads none), plus up to 3 git processes per name for a head the push
+output does not give, 1 more to read the branch of a bare or HEAD push, and 1 for a short head on main (the decision
+push-report-names-ci holds the exact count). Every
+read is inside one 20 s budget, 8 s at most each, under the Stop timeout in settings.json (the seam is
+ci_wake.Budget, passed to push_ci_states); a budget spent before a head is named reads unknown, and the line names
+the branch. No timer, no new long-lived process. The
+missing-report marker also holds each head's state (a line each), so the rewrite makes no second read.
 
 On landed turns whose report has the right shape, it also blocks a Deviations item that admits a mistake
 the writer made ("I broke ...", a first-person clause with a fault word and no negator before it) and names no
@@ -192,7 +209,7 @@ import time
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 from _transcript import (  # noqa: E402
-    ARTIFACT_DATA, SEND_TOOLS, delivered_tool_use_ids, failed_tool_use_ids, inactive_tool_use_ids, is_incoming, is_last_human, is_stop_feedback, items_write, last_incoming_index, last_reply, page_read_ran, page_writer_id, peer_sender, queued_tool_use_ids, tool_verb, undelivered_tool_use_ids,
+    ARTIFACT_DATA, SEND_TOOLS, delivered_tool_use_ids, failed_tool_use_ids, inactive_tool_use_ids, is_incoming, is_last_human, is_stop_feedback, items_write, last_incoming_index, last_reply, page_read_ran, page_writer_id, peer_sender, queued_tool_use_ids, result_text, tool_verb, undelivered_tool_use_ids,
     read_transcript, records_after_last_human, send_targets, tool_results, tool_uses)
 import layout  # noqa: E402
 import _clause  # noqa: E402
@@ -547,6 +564,274 @@ def turn_landed(records):
             elif name in LANDING_TOOLS and guard.merge_tool_merges(name, b.get("input") or {}):
                 return True   # the app's auto-merge switch turned off lands nothing, as `gh pr merge --disable-auto`
     return False
+
+
+# The CI check after a push (decision push-report-names-ci, a report after a push names its CI). A turn that
+# pushed a head holds its report until that head's CI state is known. Merges are out: merge-checks covers them.
+# A check that did not run on a push turn is a note, never a block (rule verification-report-unknown-reads).
+PUSH_UNKNOWN_NOTE = "Push-CI guard: UNKNOWN, the check did not run (%s)."
+PUSH_TOOLS = LANDING_TOOLS - {"mcp__github__merge_pull_request", "mcp__github__create_pull_request",
+                              "mcp__github__enable_pr_auto_merge"}
+# Per state the guard names, the word of the report line `CI <word> on <sha7>`.
+CI_WORDS = {"pending": "running", "red": "red", "unknown": "unknown"}
+# A git push option that takes the next word as its value.
+PUSH_VALUE_FLAGS = {"-o", "--push-option", "--repo", "--receive-pack", "--exec"}
+PUSH_REF_LINE = re.compile(r"^\s*[+*!=\- ]?\s*(?:([0-9a-f]{7,40})\.\.\.?([0-9a-f]{7,40})|\[new branch\])\s+\S+\s+->\s+(\S+)")
+
+
+def _push_call(args):
+    """-> (remote, refspecs, flags) of a `git push` call's args, or None when it pushes no branch head: a dry run,
+    a delete, or a call that gives no way to name a head. Refspecs come after the remote. An empty list means the
+    call named none (a bare push, or a push of --tags, --all or --mirror, which flags reports)."""
+    flags, words, skip = [], [], False
+    for arg in args:
+        if skip:
+            skip = False
+        elif arg in PUSH_VALUE_FLAGS:
+            skip = True
+        elif arg.startswith("--"):
+            flags.append(arg.split("=", 1)[0])
+        elif arg.startswith("-") and len(arg) > 1:
+            flags.extend("-" + letter for letter in arg[1:])
+        else:
+            words.append(arg)
+    if {"--dry-run", "-n", "--delete", "-d"} & set(flags) or any(w.startswith(":") for w in words[1:]):
+        return None
+    return (words[0] if words else ""), words[1:], flags
+
+
+def _push_folder(segments, number, ends, cwd):
+    """The folder segment `number` runs in: where the shell is after the `cd` segments before it
+    (guard_core.dir_before_segment, the guard's one reader of cd), else cwd; then its own `-C <dir>`."""
+    tokens = guard.guard_core.segment_tokens(segments[number]) or []
+    folder = guard.guard_core.dir_before_segment(segments, number, cwd, ends) if cwd is not None else None
+    folder = folder or cwd
+    for i, token in enumerate(tokens[:-1]):
+        if token == "-C" and cwd is not None:
+            folder = os.path.join(folder, tokens[i + 1])
+    return folder
+
+
+def _branch_of(refspec, folder, budget, ci_wake):
+    """The remote branch a push refspec updates, or "" for a tag or a ref it does not name. A `HEAD` refspec reads
+    the folder's branch (ci_wake.current_branch, inside the Stop's budget); a failed read raises ci_wake.Unknown."""
+    dst = refspec.lstrip("+").split(":")[-1]
+    if refspec.lstrip("+") == "HEAD":
+        dst = ci_wake.current_branch(folder, budget.next_timeout())
+    dst = dst[len("refs/heads/"):] if dst.startswith("refs/heads/") else dst
+    return "" if not dst or dst.startswith("refs/") or dst == "HEAD" else dst
+
+
+# A `! [rejected]` or `! [remote rejected]` ref line, a `fatal:` or `error:` line, or the all-up-to-date line, each
+# anchored at a line start: the word rejected inside a branch name is no rejection.
+PUSH_REJECTED_LINE = re.compile(r"^\s*!\s*\[(?:remote )?rejected\]|^\s*(?:error|fatal):|^Everything up-to-date",
+                               re.MULTILINE)
+
+
+# The reason of a pushed head no read could name, when no read raised: no remote-tracking ref names a commit.
+UNNAMED_HEAD = "no remote-tracking ref names the pushed head"
+
+
+PUSH_NEW_TAG_LINE = re.compile(r"^\s*\*?\s*\[new tag\]\s+\S+\s+->\s+(?:refs/tags/)?(\S+)", re.MULTILINE)
+
+
+def _reads_as_tag(name, bare, has_tag, has_branch):
+    """True when a short ref name a push gave with no ref line is a tag, so it names no head. Any local branch or
+    remote-tracking ref of the name makes it a branch, also when a local tag has the name too (a branch is checked).
+    With neither, a local tag makes it a tag, and so does a bare refspec (`git push origin v1.0`: no `:`), which
+    names no branch anywhere. A refspec with a `:` names its destination, so it stays a branch."""
+    return not has_branch and (has_tag or bare)
+
+
+def _source_ref(branch, refspecs):
+    """The local branch ref a push sends to `branch`: the source of the refspec whose destination is the branch when
+    it names a local branch (`feat2:feat`), else the local branch of the destination's name (a bare push, a refspec
+    with no `:`, and `HEAD:feat`, which names no branch of its own)."""
+    for spec in refspecs:
+        src, colon, dst = spec.lstrip("+").partition(":")
+        dst = dst if colon else src
+        if (dst[len("refs/heads/"):] if dst.startswith("refs/heads/") else dst) == branch:
+            src = src[len("refs/heads/"):] if src.startswith("refs/heads/") else src
+            return "refs/heads/" + src if src and src != "HEAD" and not src.startswith("refs/") else "refs/heads/" + branch
+    return "refs/heads/" + branch
+
+
+def _heads_of_git_push(args, output, folder, ci_wake, budget):
+    """-> [(sha, branch, why, old)] a push call updated; sha is None when the head could not be named, and why then
+    says which read failed (the Unknown message of a spent budget or a failed branch read, or UNNAMED_HEAD); why is
+    None when sha is named. old is the head the remote held before the push (the ref line's `old..new`), None for a
+    new branch or a push with no ref line. Read from the ref lines of its output (`old..new src -> dst`), so an accepted ref of a multi-ref
+    push counts past a rejected one; a new branch line, and a call whose output holds none (a verdict wrapper
+    prints no ref line), read the remote-tracking ref. With no accepted ref line, a rejected push or an
+    up-to-date one updated nothing."""
+    call = _push_call(args)
+    if call is None:
+        return []
+    remote, refspecs, flags = call
+    remote = remote or "origin"
+    seen = [(m.group(2), m.group(3), m.group(1)) for m in map(PUSH_REF_LINE.match, output.splitlines()) if m]
+    from_ref_lines = bool(seen)
+    if not seen and (PUSH_REJECTED_LINE.search(output) or set(flags) & {"--tags", "--all", "--mirror", "--prune"}):
+        return []
+
+    if not seen:
+        try:
+            names = ([_branch_of(r, folder, budget, ci_wake) for r in refspecs] if refspecs
+                     else [ci_wake.current_branch(folder, budget.next_timeout())])
+        except ci_wake.Unknown as unknown:
+            return [(None, (refspecs[0].lstrip("+").split(":")[-1] if refspecs else "HEAD") or "HEAD", str(unknown),
+                     None)]
+        seen = [(None, n, None) for n in names if n]
+    # A [new tag] line drops a name only when no ref line named it: a ref line (`[new branch]` too) is a branch head.
+    new_tags = set() if from_ref_lines else set(PUSH_NEW_TAG_LINE.findall(output))
+    bare = {r.lstrip("+") for r in refspecs if ":" not in r and r.lstrip("+") != "HEAD"}
+    heads = []
+    for sha, branch, old in seen:
+        if "\n" in branch or branch.startswith("refs/tags/") or branch in new_tags:
+            continue
+        branch = branch[len("refs/heads/"):] if branch.startswith("refs/heads/") else branch
+        why = None
+        if sha is None:
+            # The remote-tracking ref is read first: when it names a commit, the name is a branch whatever else holds
+            # it. Else the local ref the push sends names the head (a single-branch clone has no remote-tracking ref
+            # for a first push), and the tag read runs only when no local ref does (1 git process, else at most 3).
+            has_tag = False
+            try:
+                if ":" not in remote:
+                    sha = ci_wake.commit_read("refs/remotes/%s/%s" % (remote, branch), folder, budget.next_timeout())
+                if not sha:
+                    sha = ci_wake.commit_read(_source_ref(branch, refspecs), folder, budget.next_timeout())
+                if not sha:
+                    has_tag = bool(ci_wake.commit_read("refs/tags/" + branch, folder, budget.next_timeout()))
+            except ci_wake.Unknown as unknown:
+                heads.append((None, branch, str(unknown), old))
+                continue
+            if not sha and _reads_as_tag(branch, branch in bare, has_tag, False):
+                continue
+        if not sha:
+            # commit_read gives "" when no ref names a commit; a head left out here would pass the
+            # report with no CI line, so it reads as unknown on the branch.
+            sha, why = None, UNNAMED_HEAD
+        heads.append((sha, branch, why, old))
+    return heads
+
+
+def _mcp_head(name, tool_input, text):
+    """-> (sha, branch) of a GitHub MCP push tool call, or None. The sha is the result's `sha`, else `commit.sha`,
+    else `object.sha` (the shape of push_files is unmeasured here; the case file assumes `sha`)."""
+    branch = tool_input.get("branch") if isinstance(tool_input, dict) else None
+    if name not in PUSH_TOOLS or not isinstance(branch, str) or not branch:
+        return None
+    try:
+        body = json.loads(text)
+    except ValueError:
+        return None
+    if not isinstance(body, dict):
+        return None
+    for holder in (body, body.get("commit"), body.get("object")):
+        sha = holder.get("sha") if isinstance(holder, dict) else None
+        if isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{40}", sha):
+            return sha, branch
+    return None
+
+
+def pushed_heads(after, cwd, budget, ci_wake):
+    """-> [(sha, branch, folder, why, old)]: the newest head of each branch this turn pushed, in the order of each
+    branch's last push. sha is None for a head no read could name (read as unknown, never dropped); why is the
+    reason. old is the head the remote held before that push, or None when the push gave none."""
+    results = {}
+    for rec in after:
+        for block in tool_results(rec):
+            results[block.get("tool_use_id")] = result_text(block)
+    found = {}
+
+    def record(sha, branch, folder, why=None, old=None):
+        found.pop((folder, branch), None)
+        found[(folder, branch)] = (sha, why, old)
+
+    for rec in after:
+        for use in tool_uses(rec):
+            name, tool_input = use.get("name"), use.get("input") or {}
+            output = results.get(use.get("id"), "")
+            if name == "Bash":
+                command = tool_input.get("command")
+                if not isinstance(command, str) or not command.strip():
+                    continue
+                ends = []
+                segments = guard.split_segments(guard.strip_heredoc_bodies(command), ends)
+                for number, segment in enumerate(segments):
+                    for subcommand, args in guard.git_calls(segment):
+                        if subcommand != "push":
+                            continue
+                        folder = _push_folder(segments, number, ends, cwd)
+                        for sha, branch, why, old in _heads_of_git_push(args, output, folder, ci_wake, budget):
+                            record(sha, branch, folder, why, old)
+            elif name in PUSH_TOOLS:
+                head = _mcp_head(name, tool_input, output)
+                if head:
+                    record(head[0], head[1], cwd)
+    return [(sha, branch, folder, why, old) for (folder, branch), (sha, why, old) in found.items()]
+
+
+def may_push(records):
+    """True when a tool call in `records` may be a push, read without the shell parser: a push tool, or a Bash command
+    whose words hold git and push. It gates only the UNKNOWN note of a check that did not run (PUSH_UNKNOWN_NOTE),
+    when guard.py cannot parse or the check raised, so a loose read costs a note, never a block."""
+    for rec in records:
+        for use in tool_uses(rec):
+            name = use.get("name")
+            if name in PUSH_TOOLS:
+                return True
+            command = (use.get("input") or {}).get("command") if name == "Bash" else None
+            if isinstance(command, str) and {"git", "push"} <= set(re.findall(r"[\w-]+", command)):
+                return True
+    return False
+
+
+def push_ci_states(after, hook, budget=None):
+    """-> [(sha7, state, detail)], one per branch the turn pushed (ci_wake.head_state states), [] when it pushed none.
+    budget: a ci_wake.Budget, shared by every read of this Stop; the seam a test uses to move the clock.
+    Fails open on a read that cannot start: a head that cannot be named is not checked."""
+    if guard is None:
+        _load_guard()
+    if guard is None:
+        return []
+    sys.path.insert(0, os.path.join(HERE, "..", "hooks"))
+    import ci_wake
+    budget = budget or ci_wake.Budget()
+    cwd = hook.get("cwd") if isinstance(hook.get("cwd"), str) else None
+    states = []
+    for sha, branch, folder, why, old in pushed_heads(after, cwd, budget, ci_wake):
+        if sha is None:   # the report line then names the branch: no head was read
+            states.append((branch, "unknown", "the head was not named: %s" % why))
+            continue
+        state, detail = ci_wake.head_state(sha, branch, folder, budget, old)
+        states.append((sha[:7], state, detail))
+    return states
+
+
+def push_ci_problem(text, states):
+    """The block reason for a pushed head whose state the report does not name, or "". Pending needs `CI running on
+    <sha7>` under Next; red needs `CI red on <sha7>` anywhere in the reply; neither lets a BUILT or RECORDED Done
+    item name the head. An unknown read needs `CI unknown on <sha7>` anywhere in the reply. Green and no CI need nothing."""
+    reasons = []
+    for sha7, state, detail in states:
+        if state not in CI_WORDS:
+            continue
+        line = "CI %s on %s" % (CI_WORDS[state], sha7)
+        holder = report_section(text, "Next") if state == "pending" else text
+        if line.lower() not in holder.lower():
+            reasons.append("Push-CI guard: this turn pushed %s and its CI is %s (%s). Add the line `%s`%s, as a "
+                           "short correction." % (sha7, CI_WORDS[state], detail or "no detail", line,
+                                                    " under Next" if state == "pending" else ""))
+        elif state in ("pending", "red"):
+            claim = [i for i in report_section(text, "Done").splitlines()
+                     if sha7 in i and re.search(r"\b(?:BUILT|RECORDED)\b", i)]
+            if claim:
+                reasons.append("Push-CI guard: a Done item names %s as built while its CI is %s. Cite the "
+                               "PR or an earlier commit in Done, and keep the head in `%s`."
+                               % (sha7, "still running" if state == "pending" else "red", line))
+    return " ".join(reasons)
 
 
 def find_block_start(lines):
@@ -3589,6 +3874,9 @@ def _marker_path(hook):
     return local_time.report_marker_path(hook.get("session_id"))
 
 
+MARKER_CI_ONLY = "ci-only"   # the kind word after the index on a marker's first line, as NAMES_MARKER is
+
+
 def rewrite_problems(hook):
     """Reasons for the rewrite that follows a missing-report or a wrong-model refusal, or []. The marker is
     consumed before any check, so a second rewrite finds none and stays quiet. It holds the
@@ -3599,9 +3887,12 @@ def rewrite_problems(hook):
         if marker is None:
             return []
         with open(marker, encoding="utf-8") as f:
-            idx, _, kind = f.read().strip().partition(" ")
+            lines = f.read().split("\n")
+        idx, _, kind = lines[0].strip().partition(" ")
         idx = int(idx)
         os.remove(marker)
+        if kind == MARKER_CI_ONLY:   # the refusal asked for the CI line alone: so does the rewrite check
+            return [r for r in [push_ci_problem(last_reply(hook), marker_states(lines[1:]))] if r]
         path = hook.get("transcript_path")
         if not path or not os.path.exists(path):
             return []
@@ -3636,6 +3927,9 @@ def rewrite_problems(hook):
         if recovered:
             reasons.append(recovered)
         reasons += plain_form_reasons(text)
+        ci = push_ci_problem(text, marker_states(lines[1:]))
+        if ci:
+            reasons.append(ci)
         return reasons
     except Exception:
         return []
@@ -3645,13 +3939,29 @@ def rewrite_problems(hook):
 NAMES_MARKER = "names"
 
 
-def write_marker(hook, idx, kind=""):
+def marker_states(lines):
+    """The CI states a marker holds, one `<sha7> <state> <detail>` line each (write_marker), as push_ci_states returns them."""
+    states = []
+    for line in lines:
+        parts = line.split(" ", 2)
+        if len(parts) >= 2 and parts[1] in CI_WORDS:
+            states.append((parts[0], parts[1], parts[2] if len(parts) > 2 else ""))
+    return states
+
+
+def write_marker(hook, idx, kind="", states=()):
+    """The marker holds the turn's human index and the kind word, then each pushed head's CI state, so the rewrite
+    makes no second gh read. MARKER_CI_ONLY marks a refusal that asked for the CI line alone: the rewrite is then a
+    short correction, checked for that line only."""
     try:
         marker = _marker_path(hook)
         if marker is not None:
             os.makedirs(os.path.dirname(marker), exist_ok=True)
             with open(marker, "w", encoding="utf-8") as f:
-                f.write(("%s %s" % (idx, kind)).strip())
+                first = ("%s %s" % (idx, kind)).strip()
+                lines = [first] + ["%s %s %s" % (sha7, state, " ".join(detail.split())) for sha7, state, detail in states
+                                   if state in CI_WORDS]
+                f.write("\n".join(lines))
     except Exception:
         pass
 
@@ -4342,7 +4652,11 @@ def _stop_hook():
     except Exception as exc:  # a read that could not run is UNKNOWN, never a block
         print("search-claim guard: UNKNOWN, the check did not run (%s), so the claims went unchecked."
               % type(exc).__name__, file=sys.stderr)
-    if last_human_idx is None or not turn_landed(after):
+    landed = last_human_idx is not None and turn_landed(after)
+    if last_human_idx is not None and guard is None and may_push(after):
+        # turn_landed reads no landing when guard.py did not load, so the push check never runs.
+        note = " ".join(filter(None, [note, PUSH_UNKNOWN_NOTE % "guard.py did not load"]))
+    if not landed:
         # An unlanded turn is judged on the question check and the Departs from check alone. An error in
         # either fails open on its own: the Departs from check never drops the question refusal.
         pick = [pick_reason]
@@ -4388,6 +4702,17 @@ def _stop_hook():
         reasons.append(MODELS_REASON % models)
     if shape_ok and unstarted_problem(text, spawned):
         reasons.append(unstarted_problem(text, spawned))
+    states = []
+    ci = ""
+    try:
+        states = push_ci_states(after, hook)
+        ci = push_ci_problem(text, states)
+        if ci:
+            reasons.append(ci)
+    except Exception as exc:  # a read that could not run is UNKNOWN, never clear, and no block
+        print("push CI check failed open: %s: %s" % (type(exc).__name__, exc), file=sys.stderr)
+        if may_push(after):
+            note = " ".join(filter(None, [note, PUSH_UNKNOWN_NOTE % type(exc).__name__]))
     if pick_reason:
         reasons.append(pick_reason)
     try:
@@ -4436,9 +4761,11 @@ def _stop_hook():
         # marker's second word, NAMES_MARKER, limits that rewrite to the wrong name. A "no model named" refusal
         # leaves no marker.
         if not shape_ok:
-            write_marker(hook, last_human_idx)
+            write_marker(hook, last_human_idx, states=states)
         elif WRONG_NAME_MARK in models:
             write_marker(hook, last_human_idx, NAMES_MARKER)
+        elif ci and reasons == [ci]:
+            write_marker(hook, last_human_idx, MARKER_CI_ONLY, states)
         finish({"decision": "block", "reason": reason}, missing_report=not shape_ok)
     else:
         finish({"systemMessage": note} if note else None)
