@@ -1,0 +1,12 @@
+{
+  "id": "own-1073-a-route-22-five-lanes",
+  "at": "2026-12-10T16:44:00-06:00",
+  "title": "Route the 22 revived messaging pull requests as listed, in five lanes, merging only into a shared branch, never main or stable without his approval",
+  "ruling": "Owner, 16:44 CST Dec 10 (16:45 for the second part), page item 1073, option a: route all 22 into the five groups as listed; the messaging lane starts five lanes under it. None merges into main or stable without his approval. The five lanes may merge into each other off the messaging lane's branch claude/messaging-final-plan-76209d, so after their work the five are one shared in-sync branch, not main or stable.",
+  "quote": "\"Sure route as listed, you can spawn them as 5 lanes under you? Don't have any of them merge to main specifically without my approval (as I want to be thoughtful about when I switch over to messaging over this route and how). They can however all merge into eachother off of your branch so after 5's work is done they'll all expectedly are one shared in sync branch not main/stable though\"",
+  "source": "Relayed by the messaging lane (local_7759d757), quoting his words typed in that lane's chat. Marked relayed.",
+  "relayed": true,
+  "status": "open",
+  "supersedes_none": true,
+  "step": "messaging-via-git-goes-to-the-ro"
+}
