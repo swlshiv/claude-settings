@@ -3234,6 +3234,25 @@ class UnreadStale(FolderCase):
         rc, out = self.run_unread(codes=(0,))
         self.assertEqual((rc, output_lines(out)), (0, ["unread: clean"]), "a pick answer with a question note was listed as needing a reply: " + out)
 
+    # Build plan slice 1 (rulings 6 and 11, Dec 9, 2026 CST): a task note with no `done` asks back, as page.html asksBack reads it. So --unread names it
+    # as needing a reply, as it names a none question. The rule is one home: asks_back, which asks_question no longer copies.
+    def test_a_task_note_with_no_done_and_no_reply_is_listed_as_needing_reply(self):
+        for extra in ({}, {"done": False}):
+            with self.subTest(done=extra):
+                answer = {"id": "plug-in", "data": dict({"item": "plug-in", "n": 144, "at": EARLY, "note": "Plugged it in."}, **extra)}
+                self.store(items=[item_entry("plug-in", "open", n=144, owner="ops", kind="task")], answers=[answer],
+                           receipts=[receipt_entry("plug-in", read=EARLY)])
+                rc, out = self.run_unread()
+                self.assertEqual((rc, output_lines(out)), (1, [needs_reply_line("plug-in", 144, "ops", EARLY)]),
+                                 "a task note with %r and no reply was not listed as needing a reply: %s" % (extra, out))
+
+    # Control, green on main: a task note marked done asks nothing back, so it is never listed as needing a reply.
+    def test_a_task_note_marked_done_is_not_listed_as_needing_reply(self):
+        answer = {"id": "plug-in", "data": {"item": "plug-in", "n": 144, "at": EARLY, "done": True, "note": "Plugged it in."}}
+        self.store(items=[item_entry("plug-in", "open", n=144, owner="ops", kind="task")], answers=[answer], receipts=[receipt_entry("plug-in", read=EARLY)])
+        rc, out = self.run_unread(codes=(0,))
+        self.assertEqual((rc, output_lines(out)), (0, ["unread: clean"]), "a task note marked done was listed as needing a reply: " + out)
+
     def test_a_full_store_lists_each_none_question_with_no_reply_and_no_other(self):
         count = 120  # a full page of answers: every third asks a question and has no reply, the others are picks
         items = [item_entry("item-%03d" % i, "open", n=i + 1, owner="ops") for i in range(count)]
