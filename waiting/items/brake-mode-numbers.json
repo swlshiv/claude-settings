@@ -1,6 +1,6 @@
 {
   "added": "2026-12-10T00:06:36-06:00",
-  "context": "Goal: a light and a turbo mode on this Mac.\nProblem (goal): you named the modes but gave no numbers.\nBased on (notes): the lint-load lane says you approved CPU 4 and 8 per core as the normal mode at 23:48 CST Dec 9, with memory at 85% and 95%; I have not seen your words.\nDeparts from: main has one set of limits and no modes \u2014 option a adds a wide pair of light and turbo numbers, option b a narrower pair.\nWaiting on: the mode build; the lint-load lane acts next.",
+  "context": "Goal: a light and a turbo mode on this Mac.\nProblem (goal): you named the modes but gave no numbers.\nBased on (ruling): your \"4 and 8 approved\" at 23:48 CST Dec 9 sets the normal mode at 4 and 8 per core.\nBased on (notes): the lint-load lane says memory stays at 85% and 95% in the normal mode.\nDeparts from: main has one set of limits and no modes \u2014 option a adds a wide pair of light and turbo numbers, option b a narrower pair.\nWaiting on: the mode build; the lint-load lane acts next.",
   "group": "load-brake-modes",
   "holds": "The mode build in lane lint-load waits on this.",
   "holdsLane": true,
