@@ -494,12 +494,17 @@ def with_frozen_fields(data, ids=True):
     return found
 
 
+# An `added` before the placement cutoff, so a fixture item is not judged as a new set (rule item-placed). The
+# question-form cases take it from here. test_guard.py keeps its own copy: it does not import this module.
+FIXTURE_ADDED = "2026-11-01T09:00:00-06:00"
+
+
 def good_page_item(mark=PAGE_MARK, **over):
     """A waiting-page decision that passes the form. `mark` rides in option a's gain, so a case finds the item
     in the prompt. `over` replaces fields, for a case that changes one. Its options carry ids and `shown` (see
     with_frozen_fields), so a case that replaces `options` gets a matching `shown` too."""
     context = "\n".join((GOAL_LINE, PROBLEM_LINE, *BASED_LINES, DEPARTS_LINE, WAITING_LINE))
-    item = {"n": 928, "kind": "decision", "title": "Ship the change today?", "status": "open", "context": context,
+    item = {"n": 928, "kind": "decision", "title": "Ship the change today?", "status": "open", "added": FIXTURE_ADDED, "context": context,
             "recommended": "a", "why": "A ships the change today, and nothing else waits on it.",
             "options": [{"key": "a", "label": "Ship it", "gain": "The change lands today. " + mark,
                          "lose": "Nobody reads it first."},
@@ -522,7 +527,8 @@ TASK_FLAG = '{"ok": false, "reason": "a step that replaces text quotes the whole
 def good_task_item(step=GOOD_TASK_STEP, **over):
     """A task item that passes question_form.item_hit: its Why yours line in `context`, and one step. `over`
     replaces fields, for a case that changes one."""
-    item = {"n": 928, "kind": "task", "title": "Set the guard skip", "status": "open", "context": TASK_WHY, "steps": [step]}
+    item = {"n": 928, "kind": "task", "title": "Set the guard skip", "status": "open", "added": FIXTURE_ADDED,
+            "context": TASK_WHY, "steps": [step]}
     item.update(over)
     return item
 
@@ -2503,7 +2509,8 @@ class CostTests(unittest.TestCase):
                         "the two reads, back to back, end before the row's hook timeout")
 
     def test_the_local_time_asks_keep_their_twenty_and_eight_seconds(self):
-        # Control (pick 93a). The typed-prompt hook keeps its 60 s row, so its two asks keep their inner limits. The question
+        # Control (pick 93a). The typed-prompt hook keeps its own row, local-time-hook-timeout, so its two asks keep their
+        # inner limits. The question
         # and page calls moved to their row's time left: test_a_judged_question_costs_one_model_call_and_two_git_reads and
         # test_a_judged_page_write_costs_one_model_call_and_two_git_reads hold that.
         import call_judge

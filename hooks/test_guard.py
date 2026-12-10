@@ -34,6 +34,16 @@ GUARD_SHARD=<i>/<n> or GUARD_SHARD=<i>-<n> runs every n-th selected case, starti
 every case, so CI can split the suite across jobs and drop none. A malformed value stops the run
 before a case runs.
 
+MUTATE_ONLY=<case text> runs only the cases whose name holds the text: a substring, with commas part of the
+name and no list syntax. It combines with GUARD_FAMILY and GUARD_SHARD in that order: family, then shard, then
+name. It builds the lazy fixtures only for the cases it runs. The eager fixtures (build_fixtures() and
+_start_ghdev_check(), run at import) are built on every run. A name that matches a log check's label builds
+every lazy fixture except the diff and conflict-markers repos, unless that check is in FIXTURELESS_CHECKS. It
+fails with `ran 0 cases` when nothing matches, and prints the selected names, one `selected: <name>` line each.
+The "cases selected to run" count and the "case N of M" beat count the cases left after the name filter. With
+GUARD_SHARD, that count is the shard's share of the named cases, and a shard that holds none of them fails with
+`ran 0 cases`.
+
 GUARD_SECTION_DIR=<folder> reads the section files from that folder instead of tests/guard/. A folder with no
 section file, or with a set that lint/_guard_sections.py faults (two files that share a `# section <n>` number,
 or a name whose number disagrees with its header), stops the run before any case.
@@ -120,24 +130,29 @@ VCS = "g" + "it"
 os.environ["CLAUDE_CODE_SUBAGENT_MODEL"] = "sonnet"
 
 
-def _guard_constant(name):
-    """The string value of the module-level constant `name` in GUARD, read with the ast: the guard is not imported
+def _guard_constant(name, path=GUARD):
+    """The string value of the module-level constant `name` in `path`, read with the ast: the guard is not imported
     here, so this runs before any section loads. A constant that is not there stops the run, so a rename cannot
     leave the harness clearing nothing."""
-    with open(GUARD, encoding="utf-8") as f:
-        tree = ast.parse(f.read(), filename=GUARD)
+    with open(path, encoding="utf-8") as f:
+        tree = ast.parse(f.read(), filename=path)
     for node in tree.body:
         if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == name for t in node.targets):
             if isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
                 return node.value.value
-    sys.exit("fixture setup failed: %s has no string constant %s, the name the harness clears" % (GUARD, name))
+    sys.exit("fixture setup failed: %s has no string constant %s, the name the harness clears" % (path, name))
 
 
 # The Workflow default is the model a no-model Workflow agent() call is served. The shell may export it (settings.json
-# does), so the harness clears it here, under the name the guard reads. A case that needs it sets it through its own
-# `env`, so no verdict depends on the shell that starts the run.
-os.environ.pop(_guard_constant("ROLE_WORKFLOW_MODEL_ENV"), None)
+# does), so the harness clears it here, under the name the guard reads. The name lives in the agent-spawn family module
+# beside GUARD, not in GUARD. A case that needs it sets it through its own `env`, so no verdict depends on the shell that
+# starts the run.
+AGENT_SPAWN = os.path.join(os.path.dirname(GUARD), "guard_agent_spawn.py")
+os.environ.pop(_guard_constant("ROLE_WORKFLOW_MODEL_ENV", AGENT_SPAWN), None)
 
+# An `added` before the placement cutoff, so a section's item is not judged as a new set (rule item-placed). The sections run
+# in this module's globals, and test_guard does not import test_call_judge (an import there makes and sweeps a run folder).
+FIXTURE_ADDED = "2026-11-01T09:00:00-06:00"
 CASES = []
 
 # GUARD_TESTS=windows-slice keeps only the cases tagged "windows": the ones that reach Windows-only
@@ -194,7 +209,7 @@ FAMILIES = {
     "dispatch-pr-head": "a gh workflow run whose ref, or a local branch at its commit, is the head of an open pull request that already shows a completed run is refused, naming the empty-commit route and why a new branch at the same commit does not help, and never the branch; a dispatch with no ref, the default branch, a ref with no open pull request, a head with no completed run, a fork's pull request on the same branch name, an echo, a quoted string, a view or a repo with no merge tool is allowed; a pull request read that cannot run is allowed, with one stderr line that names the read; a matched dispatch makes at most two gh calls",
     "pr-create-session-link": "an MCP create_pull_request call in a merge-tool repo, from a cloud session with a known id, is refused unless its body holds this session's Session link; a draft false create still gets the draft-pr refusal first; a local session, a repo with no merge tool and the update tool pass; an override lifts the refusal once",
     "conflict-markers": "a git commit or --continue judged on the index and the files its adds or paths name, and a git push judged on the net change it sends: all three markers in one file's added lines are refused; a blind step before a commit, with a push after it, is refused only when the commit covers a triplet already in the tree; a chain that makes a conflict is refused, and a clean, whitespace-only, unstaged or half-marked file is allowed",
-    "octopus-push": "a git push whose range adds a merge commit of more than two parents is refused, with a two-parent remedy; a push that writes main is denied by force-push",
+    "octopus-push": "a git push whose range adds a merge commit of more than two parents is refused, with a two-parent remedy; a push that writes main is denied by force-push; a push whose unsent range, or a message from the same call, holds a Drops-lines: line that git does not read as a trailer is refused (drops-lines-trailer), with the empty-commit remedy",
     "red-run": "a git push judged on the test commits it sends: a test commit with no valid Red-run trailer (missing, malformed, or a none trailer with no colon) is refused; a valid red-run or none trailer, a push of docs only, a merge or rebase onto main, an empty push and an unreadable range pass; the refusal names only commit and push, and the check runs one git log and no diff per push",
     "cite": "cite by id",
     "scratchpad-message": "a git commit whose -F message file sits in a session scratchpad: an agent's call is refused in every flag form, through a link into the scratchpad, and an orchestrator's call, a heredoc, -m and a gh body file pass",
@@ -228,7 +243,7 @@ FAMILIES = {
     "fail-closed": "a missing sibling module refuses the call, and never allows it",
     "reload-stamp": "a hook file broken, missing or mis-stamped: the guard waits and reloads, then refuses, never allows",
     "override": "the owner override: one act or a timed override, one session, the exclusions it never lifts",
-    "handoff-unread": "after compaction, the guard refuses each call it judges until the session reads its handoff: the refusals, the allows, the cost, the copies without reread_check.py or precompact_handoff.py (refused, never allowed), and the override",
+    "handoff-unread": "after compaction, the guard refuses each call it judges until the session reads its handoff: the refusals, the allows, the cost, the copies without reread_check.py or swlshiv_precompaction.py (refused, never allowed), and the override",
     "handoff-plan-unread": "after compaction, a main-session Agent or Task spawn that names a plan the handoff points at is refused until the session reads the plan's text on the record branch: the refusal, the allows (agent_id, no plan named, a plan the branch does not give)",
     "handoff-item-desc": "a write to a session handoff whose line holds a step: or lane: token with fewer than 4 words beside its tokens and no pointer (a tracked path, #N, page:N, or a step blob) is refused, naming the rule and a remedy of a 4-word description or a pointer; a line with 4 words or a pointer passes, and so does a line of several step: ids that share one description; a write to a file that is not a session handoff is not judged",
     "handoff-sections": "a write that leaves a session's handoff without a section the prompt's marker names is refused, naming the sections; the marker is the one list; the fail-open copies; and the cost",
@@ -254,6 +269,7 @@ FAMILIES = {
     "pipe-hides-git-failure": "a git write (switch, checkout, merge, rebase, cherry-pick, revert, tag, branch, stash and the other write verbs) whose output is piped, with a later command after that pipeline in the same call (;, &&, a newline, || ): refused, since the pipeline's status is the filter's, unless covered; covered is pipefail set earlier with every join to the end of the call &&, or -e and pipefail both set earlier with no || right after the pipeline (set -euo pipefail, set -e -o pipefail, set -o errexit -o pipefail); pipefail or -e alone joined by ; is refused; a bare stash is a write, while stash list and show are reads; a piped git read, a piped write that is last in the call, a write that is not piped, and the form only mentioned in quoted, heredoc or multi-line text pass",
     "search-claim-matches-search": "a Sheet check line in an outgoing message (SendMessage, mcp__ccd_session_mgmt__send_message, mcp__claude-code-remote__send_message) is refused at send time unless a search of the open sheet ran earlier in the session; a quoted, blockquoted or template line is no claim; a send with no Sheet check line opens no transcript",
     "check-before-add": "an Edit that adds a top-level gripe under the open sheet's Open gripes heading states Check: new, Check: fits <id> or Check: changes <id>, after an item-search whose stores line names the sheet; the guard never judges whether the gripe is new",
+    "case-new-searched": "a git commit whose -m, or heredoc body given as -F - or inside $(cat), holds `Case: new: none covers <behaviour>` is refused unless the session's transcript, or an agent it spawned, holds an item-search whose words share a root with <behaviour> and whose printed stores line names a test folder, or whose printed hit lines name a test file (when the tool capped its hit lines, the store's tree is read for a test file); a Case: extended commit passes with no search, and the transcript is read at most once",
     "hook-timeout": "the PreToolUse guard.py hook's timeout, and each judge hook's (the command hooks the model table names, except local_time on UserPromptSubmit), equal the command-hook-timeout row in hooks/limits.json (rulings 58b, 86e); the SubagentStop entry is not judged",
     "run-cancel": "a cancel of a CI run (gh run cancel, gh api POST to .../cancel or .../force-cancel, or the MCP cancel_workflow_run call) is refused while the run's jobs show it moving: a job in progress whose step finished within the last few minutes, a run on the default branch, or a run whose jobs are all completed; a job in progress whose last step finished 2 h before passes; a failed jobs read passes (rests on owner question 95); quoted or heredoc text passes; a cancel makes exactly one gh call",
     "misc": "anything outside a tagged section",
@@ -487,7 +503,7 @@ MACOS_REACH = {
     # No guard case reaches this arm. The Stop hook's goal-order line calls it (run_nudge), and
     # hooks/test_precompact_handoff.py proves that line. The row names the handoff family, the nearest
     # reach in the same module, so the arm check passes.
-    ("hooks/precompact_handoff.py", "_lint_targets"): lambda family, session: family == "handoff-sections",
+    ("hooks/swlshiv_precompaction.py", "_lint_targets"): lambda family, session: family == "handoff-sections",
     # No guard case reaches this arm. bin/verdict's hang stop and the stall watch's wrappers call it, and
     # lint/test_verdict.py and hooks/test_stall_watch.py prove them. The row names the kill family, the nearest
     # reach in the same module (descendants above), so the arm check passes.
@@ -1222,14 +1238,23 @@ def run_cases():
     if mode and not total:
         say("GUARD_TESTS=%s: no case is tagged. Nothing ran." % mode)
         return 2
-    # One list, so a shard takes its share of the log checks too, and the shards stay disjoint.
-    picked = shard_of(cases + logs, GUARD_SHARD)
+    # MUTATE_ONLY: set by hooks/mutate_shared.py's first stage, run only the named cases.
+    only = os.environ.get("MUTATE_ONLY")
+
+    def named(item):  # a case is named by its name, a log check by its label
+        return not only or only in (item["name"] if isinstance(item, dict) else item[0])
+    # One list, so a shard takes its share of the log checks too, and the shards stay disjoint. The name filter
+    # comes after the shard, so a shard's share does not move when a name is given.
+    picked = [c for c in shard_of(cases + logs, GUARD_SHARD) if named(c)]
     cases = [c for c in picked if isinstance(c, dict)]
     logs = [c for c in picked if not isinstance(c, dict)]
     say("guard cases, %d in all" % (len(CASES) + len(LOG_CHECKS)))
     say("GUARD_TESTS=%s GUARD_FAMILY=%s: %d cases selected to run"
-        % (mode or "(unset)", fam or "(unset)", total))
+        % (mode or "(unset)", fam or "(unset)", len(picked) if only else total))
     say("GUARD_SHARD=%d/%d: %d of those cases run in this shard" % (GUARD_SHARD + (len(picked),)))
+    if only:  # a prefix that is no PASS, FAIL or SKIP, so the case-line count does not read these as results
+        for item in picked:
+            say("selected: " + (item["name"] if isinstance(item, dict) else "log: " + item[0]))
     say("fixtures under " + ROOT)
     say("")
     failed = 0
@@ -1240,11 +1265,7 @@ def run_cases():
             if any(LOG_FAMILY.get(label) == name for label, _ in LOG_CHECKS):
                 skipped += 1
                 say("SKIP  %s  (opt-in family, not run unless named: %s)" % (name, OPT_IN[name]))
-    # MUTATE_ONLY: set by hooks/mutate_shared.py's first stage, run only the named cases.
-    only = os.environ.get("MUTATE_ONLY")
     for case in cases:
-        if only and only not in case["name"]:
-            continue
         ran += 1
         beat("case %d of %d, before it runs" % (ran, len(cases)))
         fixture0, clock0 = _FIXTURE_S[0], time.perf_counter()
@@ -1286,11 +1307,9 @@ def run_cases():
     say("rule-total\t%d mismatches in %d cases with a rule, %d of them on a verdict that was right; "
         "%d deny or ask cases name no rule" % (RULE_EXACT_SEEN["mismatch"], RULE_EXACT_SEEN["rule"],
                                               RULE_EXACT_SEEN["mismatch_right"], RULE_EXACT_SEEN["unset"]))
-    if any((not only or only in label) and check not in FIXTURELESS_CHECKS for label, check in logs):
+    if any(check not in FIXTURELESS_CHECKS for label, check in logs):
         materialize_all()  # a log check names its fixtures in its own code, not in a case's fields
     for label, checker in logs:
-        if only and only not in label:
-            continue
         beat("log check, before it runs")
         fixture0, clock0 = _FIXTURE_S[0], time.perf_counter()
         ok, note = checker()

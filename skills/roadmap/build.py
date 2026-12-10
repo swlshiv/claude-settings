@@ -132,9 +132,14 @@ date with no year takes the build year, or the year before if it would be in the
 not exist is skipped. When the newest claim in a note is STALE_DAYS or more days old, the entry reads
 `<step id> (<date as written>)`. The row reads the notes only, so it needs no live file.
 
-The upkeep row "rulings with no step", just before the last row, names each open ruling in the store on origin/roadmap
+The upkeep row "rulings with no step", after the status-drift row, names each open ruling in the store on origin/roadmap
 that names no step (open as lint/ruled_store.py open_entries reads it, no step as its steps_of reads it). Each entry is
 the ruling's id. An unreadable store, or no named checkout, reads one unknown entry.
+
+The upkeep row "notes expired or undated" (notes_summary) counts the note files of the checkout whose last Seen date is
+over 30 days old (decision notes-sightings-expiry) plus those with no valid Seen date, and prints the split and the oldest
+expired slug. It lists no note per line and never changes the exit code. No named checkout, or an unreadable layout, reads
+unknown. Cost: one folder listing and one file read per note, inside the build; no process start, no file written.
 
 The last upkeep row, "done without check", names each done step that closed without showing its Done check green on
 main (step done-needs-check). Only a done step whose updatedAt is on or after DONE_CHECK_SINCE (an ISO UTC time) is read.
@@ -152,7 +157,9 @@ SCANNED, and writes no page.
 Cost per build: about six git processes, one read of each scanned file, one page written. No
 watcher, no timer, no log. The stale-step row adds no git process, file, timer or log to the build. It
 adds to triage's publish, already running: one more list_sessions walk (every page) and three more
-fields (id, session_status, tags) per session in the live file it already writes. The page-ruling row adds
+fields (id, session_status, tags) per session in the live file it already writes. The lane board and nudge rows
+(ruling R54 and R56) add one more per session (updated_at) and one optional key (lastReadAt), and no process, file,
+log or timer. The page-ruling row adds
 one read of the waiting page's items (n, status, home) to that same publish. This script adds no git
 process, file, timer or log for it. The dated-claim row adds no git process, file, timer or log: it reads
 the notes already loaded.
@@ -232,6 +239,11 @@ ITEM_DONE_STATUSES = ("closed",)
 ITEMS_MISSING_WHY = "unknown (the live file has no items list)"
 THREADS_MISSING_WHY = "unknown (the live file has no threads list)"
 IDLE_LANES_LINE = "lanes to archive"
+LANE_BOARD_LINE = "lane board"
+NUDGE_LINE = "lanes to nudge"
+# A WORKING lane whose session updated_at is older than this reads silent. Unmeasured: 60 is a guess at an hour of no
+# session activity, not read from how long working lanes go quiet; revise it once the ages are on record.
+LANE_SILENT_MINUTES = 60  # time-pinned-ok: only changes which lanes the board prints as silent, no verdict reads it
 # A lane tagged ARCHIVE_READY_TAG:<slug> is listed with IDLE_HOLD when its handoff is not on the record branch. merge
 # --idle-lanes counts the held lanes by IDLE_HOLD_MARK, the text every such entry holds.
 IDLE_HANDOFF = "roadmap/outbox/%s-handoff.md"
@@ -290,6 +302,7 @@ sys.path.insert(0, str(LINT))
 try:
     from report_guard import DONE_REF_RE  # noqa: E402  the one home of a source ref in a Done line (lint/report_guard.py)
     import ruled_store  # noqa: E402  the one home of the ruling store reader (lint/ruled_store.py)
+    import check_record_slugs  # noqa: E402  the one home of Seen dates, expired notes and open debts (lint/check_record_slugs.py)
 finally:
     sys.path.remove(str(LINT))
 
@@ -803,7 +816,9 @@ def live_work(path, steps, slug=None):
     `laneTags` holds the cs-topic: and cs-build: tags of the live sessions, for lane_live.
     Two more optional keys feed the lanes-to-archive row (idle_lanes): a sessions row's `status_bucket` (list_sessions'
     enum name; missing reads as not completed) and a pulls row's `head` (the head commit sha). `laneSessions` holds the
-    kept session rows, or None. Old files without them read as before.
+    kept session rows, or None. Old files without them read as before. A sessions row's `updated_at` (ISO time, text;
+    None when missing or not text) is copied the same way for the lane board and the nudge row; the live file's optional
+    `lastReadAt` (ISO time with a zone, the previous R54 read) is kept as `lastReadAt` for the nudge row.
     Two more optional keys on a sessions row feed the joint line (idle_lanes): `idle_since` (ISO time with a zone, when
     the lane last did anything) and `unarchived_epoch` (JSON int, the lane's commits not yet archived). `laneSessions`
     keeps each as the file has it, and idle_lanes reads their type; a missing or wrong-typed one never makes the lane joint.
@@ -916,6 +931,7 @@ def live_work(path, steps, slug=None):
         lane_tags = sorted({t for t in tags if t.startswith((TOPIC_TAG, BUILD_TAG))})
         lane_rows = [{"id": r["id"], "session_status": r["session_status"], "tags": r.get("tags") or [],
                           "status_bucket": r.get("status_bucket") if isinstance(r.get("status_bucket"), str) else None,
+                          "updated_at": r.get("updated_at") if isinstance(r.get("updated_at"), str) else None,
                           **{k: r[k] for k in JOINT_SESSION_KEYS if k in r}}
                          for r in sessions]
         if len(skipped) > before:
@@ -948,7 +964,8 @@ def live_work(path, steps, slug=None):
             "branches": branches, "skipped": skipped, "strays": strays,
             "sessionSteps": session_steps, "liveSteps": live_steps, "liveRows": live_rows, "laneTags": lane_tags, "staleWhy": stale_why, "pullWhy": pull_why,
             "pageItems": page_items, "itemsWhy": items_why, "laneSessions": lane_rows,  # glossary-ok: the returned key stays laneSessions, the name its readers use
-            "landedPulls": landed_pulls, "keepSessions": keep, "keepWhy": keep_why}
+            "landedPulls": landed_pulls, "keepSessions": keep, "keepWhy": keep_why,
+            "lastReadAt": raw.get("lastReadAt")}
 
 
 def keep_sessions(raw):
@@ -2003,6 +2020,35 @@ def rulings_with_no_step(repo):
     return sorted(str(e.get("id", "?")) for e in ruled_store.open_entries(entries, repo) if not ruled_store.steps_of(e))
 
 
+NOTES_ROW = "notes expired or undated"
+
+
+class Summary(list):
+    """An upkeep row that prints a count of its own and one detail line, not one entry per item."""
+
+
+def summary_row(count, detail):
+    row = Summary([detail] if detail else [])
+    row.count = count
+    return row
+
+
+def notes_summary(repo):
+    """(count, detail) of the upkeep row NOTES_ROW: the note files of the checkout whose last Seen date is over 30 days
+    old, and those with no valid Seen date (decision notes-sightings-expiry). The count is both added; the detail names the
+    split and the oldest expired note. One listing and one read per note, inside the build; it writes nothing."""
+    if repo is None:
+        return 1, "unknown (the checkout was not named)"
+    try:
+        expired, undated = check_record_slugs.expired_notes(repo, check_record_slugs.today())
+    except (check_record_slugs.layout.LayoutError, OSError, ValueError):  # a layout fault is named by the checks that own it
+        return 1, "unknown (the note folder could not be read)"
+    if not expired and not undated:
+        return 0, ""
+    oldest = " (%s)" % min(expired)[1] if expired else ""
+    return len(expired) + len(undated), "%d expired%s, %d undated" % (len(expired), oldest, len(undated))
+
+
 def shown_green(text):
     """True when the text holds `Done check green on main:` (GREEN_PHRASE) and then, with no word between, a ref
     that DONE_REF_RE accepts. A URL holds its ref inside the word, and `PR 12` holds a space, so a ref counts when only
@@ -2255,6 +2301,119 @@ def record_steps(repo, record_branch=None):
     return (source, load(source)["steps"], None) if source is not None else (None, None, why)
 
 
+# The lane board's flag for each status bucket. WORKING reads silent only by updated_at (lane_board).
+BOARD_FLAGS = {SESSION_BUCKETS[1]: "waiting for action", SESSION_BUCKETS[2]: "done", SESSION_BUCKETS[3]: "done",
+               SESSION_BUCKETS[4]: "failed"}
+WORKING_BUCKET = SESSION_BUCKETS[0]
+
+
+def bound_lanes(work, steps):
+    """([(row, step ids)], why): each live session row bound to a lane, sorted by id, or one `unknown (<why>)` reason.
+    A lane is a session some record-branch step names in its `lane` field (stripped), not archived. The binding is the
+    step `lane` field, never a session tag, so a standing session is never a lane unless a step names it. A row with a
+    missing or wrong-form status_bucket is returned for the caller to judge; when no bound row carries a bucket name
+    the reason is unknown."""
+    why = live_why(work)
+    if why:
+        return [], why
+    if not isinstance(steps, dict):
+        return [], "unknown (the steps could not be read)"
+    by_lane = {}
+    for k, d in sorted(steps.items()):
+        lane = d.get("lane")
+        if isinstance(lane, str) and lane.strip():
+            by_lane.setdefault(lane.strip(), []).append(k)
+    rows = [(row, by_lane[row["id"]]) for row in sorted(work.get("laneSessions") or [], key=lambda r: r["id"])  # glossary-ok: the key live_work returns
+            if row["id"] in by_lane and row["session_status"] != ARCHIVED_SESSION]
+    if rows and not any(row.get("status_bucket") in SESSION_BUCKETS for row, _ in rows):
+        return [], "unknown (no lane session row carries a status_bucket enum name)"
+    return rows, None
+
+
+def no_bucket(row):
+    return "unknown (lane %s has no status_bucket enum name)" % row["id"]
+
+
+def lane_pr(work, step_ids):
+    """The lowest-numbered open pull on a head ref of one of the lane's steps (lane_head_refs), as `PR #n`, else `no PR`."""
+    heads = {name for k in step_ids for name in lane_head_refs(k)}
+    numbers = [p["number"] for p in work["pulls"] if p.get("branch") in heads]
+    return "PR #%d" % min(numbers) if numbers else "no PR"
+
+
+def lane_board(work, steps, idle=()):
+    """Entries of the `lane board` row: each lane (bound_lanes) that needs an act, as
+    `<session id> (<flag>; <step ids>; <PR #n or no PR>)`, sorted, or one `unknown (<why>)` entry, never an empty list
+    when a read could not run. The flag comes from the status bucket: blocked reads `waiting for action`, completed and
+    review ready read `done`, failed reads `failed`, and working reads `silent` once updated_at is more than
+    LANE_SILENT_MINUTES old; a recent working lane is not listed. A working lane with no zoned updated_at, or one more
+    than FUTURE_MINUTES ahead, makes the whole row one unknown entry: a silent lane could hide behind the gap. So does
+    a lane with no status_bucket enum name.
+    `idle` is the `lanes to archive` entries: a done lane that row already names (its id as a whole word) is left off,
+    so the coordinator reads each lane's act once. The row reads `work` only, so it starts no process and reads no file."""
+    rows, why = bound_lanes(work, steps)
+    if why:
+        return [why]
+    now = datetime.datetime.now(datetime.timezone.utc)
+    out = []
+    for row, ids in rows:
+        bucket = row.get("status_bucket")
+        if bucket not in SESSION_BUCKETS:
+            return [no_bucket(row)]
+        flag = BOARD_FLAGS.get(bucket)
+        if bucket == WORKING_BUCKET:
+            at = zoned_time(row.get("updated_at"))
+            if at is None or (at - now).total_seconds() > FUTURE_MINUTES * 60:
+                return ["unknown (working lane %s has no usable updated_at)" % row["id"]]
+            if (now - at).total_seconds() > LANE_SILENT_MINUTES * 60:
+                flag = "silent"
+        if flag is None or (flag == "done" and any(
+                re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(row["id"]), line) for line in idle)):
+            continue
+        out.append("%s (%s; %s; %s)" % (row["id"], flag, " ".join(ids), lane_pr(work, ids)))
+    return sorted(out)
+
+
+def lanes_to_nudge(work, steps):
+    """Entries of the `lanes to nudge` row (ruling R56): each working lane (bound_lanes) whose step is waited on and
+    that has sent no report or message since the last R54 read, as `<session id> (<step ids>; <why waited on>; <PR>)`,
+    sorted. A step is waited on when another open step's `blockedBy` names it, or when its `express` field is true (the
+    express list of ruling R55 has no other machine home); a done or folded step is never waited on, and a lane's folded step is not its open step. The lane's updated_at at or
+    before the live file's `lastReadAt` stands for no report or message since then (a proxy: any session activity moves
+    updated_at, so a lane that works without messaging is not flagged). The coordinator sends each flagged lane one line;
+    nothing is broadcast. A waited-on lane with no status_bucket enum name makes the row one unknown entry. With a waited-on working lane, a missing `lastReadAt`, or an `updated_at` that is missing or more than FUTURE_MINUTES ahead (as in lane_board), makes the row one
+    unknown entry, never an empty list. The row reads `work` only."""
+    rows, why = bound_lanes(work, steps)
+    if why:
+        return [why]
+    blockers = {}
+    for k, d in steps.items():
+        if d.get("status") in ("done", "folded") or not isinstance(d.get("blockedBy"), list):
+            continue
+        for b in d["blockedBy"]:
+            if isinstance(b, str):
+                blockers.setdefault(b.strip(), []).append(k)
+    last = zoned_time(work.get("lastReadAt"))
+    now = datetime.datetime.now(datetime.timezone.utc)
+    out = []
+    for row, ids in rows:
+        open_ids = [k for k in ids if steps[k].get("status") not in ("done", "folded")]
+        waited = sorted({"blocks %s" % w for k in open_ids for w in blockers.get(k, []) if w != k}
+                        | {"express" for k in open_ids if steps[k].get("express") is True})
+        if not waited:
+            continue
+        if row.get("status_bucket") not in SESSION_BUCKETS:
+            return [no_bucket(row)]
+        if row["status_bucket"] != WORKING_BUCKET:
+            continue
+        at = zoned_time(row.get("updated_at"))
+        if last is None or at is None or (at - now).total_seconds() > FUTURE_MINUTES * 60:
+            return ["unknown (a waited-on lane needs the live file's lastReadAt and the lane's updated_at, with a time zone)"]
+        if at <= last:
+            out.append("%s (%s; %s; %s)" % (row["id"], " ".join(ids), ", ".join(waited), lane_pr(work, ids)))
+    return sorted(out)
+
+
 def idle_lanes_report(repo, live, record_branch=None, main_branch="main"):
     """The idle_lanes entries for the checkout `repo`, read as the build reads them (record branch, Step trailers on
     main, the repo's GitHub name, the live file). `merge --idle-lanes` calls this. A read that could not run is one
@@ -2410,6 +2569,8 @@ def upkeep(steps, added, marks, strays, work=None, slug=None, repo=None, main_br
             waiting.append("%s (%s%s)" % (k, got, "; device trial unreadable" if device_check(d) == "bad" else ""))
     ready = [k for k, d in open_ if d.get("status") in TODO_STATUS and READY_SENTENCE.search(d.get("note") or "")]
     drift, drift_why = status_drift(steps, work, repo, main_branch, ref)
+    idle = (idle_lanes(work or {"read": "unknown (no --live file)"}, steps, marks, slug, repo, main_branch, unread, record_ref)
+            if repo is not None else ["unknown (the checkout was not named)"])
     rows = [("notes over %d words" % NOTE_WORDS, long_), ("untouched %d days in a live phase" % STALE_DAYS, stale),
             ("no note in a live phase", empty), ("new in top %d with no placement line" % TOP, jumped),
             ("in progress with no live lane or open PR", unlaned(open_, marks, work)),
@@ -2417,21 +2578,23 @@ def upkeep(steps, added, marks, strays, work=None, slug=None, repo=None, main_br
             ("draft PRs over %d h with no live lane" % STALE_DRAFT_HOURS, stale_drafts(work, open_pulls_rest(slug), now, sessions_source, repo, slug)),
             ("dated claims to re-check before a lane starts", dated_claims(open_, now.date())),
             ("page rulings not on their step", unfiled(steps, work)),
-            (IDLE_LANES_LINE, idle_lanes(work or {"read": "unknown (no --live file)"}, steps, marks, slug, repo, main_branch, unread,
-                        record_ref)
-             if repo is not None else ["unknown (the checkout was not named)"]),
+            (IDLE_LANES_LINE, idle),
             ("landed, waiting for a device trial", waiting),
             ("landed, waiting for triage to close", closing),
             ("Step trailers naming no step", strays),
             ("live threads naming no open step", (work or {}).get("strays", [])),
             ("live file entries skipped", (work or {}).get("skipped", [])),
             ("open step waits on a closed unmerged PR", waits_on_closed_pulls(open_, work, repo, ref)),
+            (LANE_BOARD_LINE, lane_board(work or {"read": "unknown (no --live file)"}, steps, idle)),
+            (NUDGE_LINE, lanes_to_nudge(work or {"read": "unknown (no --live file)"}, steps)),
             (DRIFT_LINE, [drift_why] if drift_why else ["%s (hand %s, derived %s)" % t for t in drift]),
             ("rulings with no step", rulings_with_no_step(repo)),
+            (NOTES_ROW, summary_row(*notes_summary(repo))),  # a summary row: it names no note per line
             ("done without check", done_without_check(steps))]
     # A hold line is shown, never counted as a lane to archive.
     print("upkeep: " + "; ".join(
-        f"{label}: {len([x for x in v if not (label == IDLE_LANES_LINE and x.startswith('hold ('))])}" for label, v in rows))
+        f"{label}: {v.count if isinstance(v, Summary) else len([x for x in v if not (label == IDLE_LANES_LINE and x.startswith('hold ('))])}"
+        for label, v in rows))
     for label, v in rows:
         if v:
             print(f"  {label}: {', '.join(v)}")
