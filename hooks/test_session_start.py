@@ -470,8 +470,8 @@ def tearDownModule():
     shutil.rmtree(RUN_FOLDER, ignore_errors=True)  # test-temp-standard: teardown removes the run folder
 
 class SessionStartMergeRoleTests(unittest.TestCase):
-    """The tier line tells a cloud session how to record its merge role: `merge --role <tier>`, for the one tier that may run
-    `merge <pr> --confirm` (merge/merge.py MERGE_ROLES; decision session-tiers: the coordinator never merges).
+    """The tier line tells a cloud session how to prove its merge role: a lane records it with `merge --role lane`, and a batch
+    runner or a coordinator proves it with its hat lease (merge/merge.py MERGE_ROLES; decision session-tiers).
     It reads the hook's own text, so no repo fixture is built. The existing SessionStartTierLineTests prove the line prints
     once and only in the cloud."""
 
@@ -571,15 +571,27 @@ class SessionStartMergeRoleTests(unittest.TestCase):
         self.assertEqual(len(take), 1, "expected one sentence that takes the hat lease, found %d: %r" % (len(take), take))
         self.assertNotIn("cs-build:batch-runner", take[0], "the hat-lease sentence names a tag as the proof: %r" % take[0])
 
-    # decision session-tiers: no sentence of the tier line says a coordinator merges; "never merges" is not a merge
-    def test_no_sentence_of_the_tier_line_says_a_coordinator_merges(self):
-        told = [s for s in sentences(hook_role_line()) if self.says_coordinator_merges(s)]
-        self.assertEqual(told, [], "the tier line says a coordinator merges: %r" % told)
-
-    # decision session-tiers: the coordinator never merges, so one sentence of the tier line says so
-    def test_some_sentence_of_the_tier_line_says_the_coordinator_never_merges(self):
+    # decision session-tiers: no sentence of the tier line says the coordinator never merges
+    def test_no_sentence_of_the_role_line_says_the_coordinator_never_merges(self):
         told = [s for s in sentences(hook_role_line()) if self.says_coordinator_never_merges(s)]
-        self.assertTrue(told, "no sentence of the tier line says the coordinator never merges")
+        self.assertEqual(told, [], "the tier line says the coordinator never merges: %r" % told)
+
+    # ruling own-tiny-fixes-b (decision standing-merge-grant): the coordinator merges its own PR.
+    # Scope first: one sentence of the tier line says a coordinator merges, and each content assert reads that sentence.
+    def coordinator_merge_sentence(self):
+        """The one sentence of the tier line that says a coordinator merges. Asserts that scope before any content."""
+        found = [s for s in sentences(hook_role_line()) if self.says_coordinator_merges(s)]
+        self.assertEqual(len(found), 1, "expected one sentence that says the coordinator merges, found %d: %r" % (len(found), found))
+        return found[0]
+
+    def test_the_coordinator_merge_sentence_says_it_merges_its_own_pr(self):
+        self.assertIn("merges its own PR", self.coordinator_merge_sentence(), "the coordinator merge sentence does not say it merges its own PR")
+
+    def test_the_coordinator_merge_sentence_names_the_standing_merge_grant(self):
+        self.assertIn("standing merge grant", self.coordinator_merge_sentence(), "the coordinator merge sentence does not name the standing merge grant")
+
+    def test_the_coordinator_merge_sentence_names_ruling_own_tiny_fixes_b(self):
+        self.assertIn("own-tiny-fixes-b", self.coordinator_merge_sentence(), "the coordinator merge sentence does not name ruling own-tiny-fixes-b")
 
     # decision session-tiers: a session the owner started (no parent) merges its own PR under the merge grant, affirmatively
     def test_a_session_with_no_parent_merges_its_own_pr_under_the_merge_grant(self):
@@ -760,9 +772,9 @@ class SessionStartMergeRoleTests(unittest.TestCase):
         told = [s for s in self.idle_lanes_sentences(hook_role_line()) if re.search(r"after (?:each|every) merge", s, re.IGNORECASE)]
         self.assertTrue(told, "no sentence says to run merge --idle-lanes after each merge")
 
-    def test_the_idle_lanes_sentence_says_to_run_get_session_on_each_listed_lane_alone(self):
-        told = [s for s in self.idle_lanes_sentences(hook_role_line()) if self.binds(s, r"get_session", r"\balone\b")]
-        self.assertTrue(told, "no sentence says to run get_session on each listed lane alone")
+    def test_the_idle_lanes_sentence_says_to_run_get_session_on_each_listed_lane_in_one_message(self):
+        told = [s for s in self.idle_lanes_sentences(hook_role_line()) if self.binds(s, r"get_session", r"\bone message\b")]
+        self.assertTrue(told, "no sentence says to run get_session on each listed lane in one message")
 
     def test_the_idle_lanes_sentence_says_to_archive_each_lane_after_its_get_session(self):
         told = [s for s in self.idle_lanes_sentences(hook_role_line()) if self.archive_follows_get_session(s)]
