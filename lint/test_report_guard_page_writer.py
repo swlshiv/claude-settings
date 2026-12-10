@@ -38,6 +38,8 @@ REMOTE_ENV = "CLAUDE_CODE_REMOTE_SESSION_ID"  # set only in a lane; unset here, 
 DESKTOP_WRITER = "local_6f1c2a7e-0b8d-4c3e-9a51-2d7f4e8b9c01"  # the page writer id of a desktop session, as the extras key names it
 DESKTOP_PEER = "local_3e4d5c6b-7a89-4b0c-9d1e-2f3a4b5c6d7e"  # a desktop session that sends a peer message
 CLOUD_PEER = "session_peer1"  # a cloud session that sends a peer message
+REMOTE_TRIGGER = "mcp__claude-code-remote__create_trigger"  # the one-time check-in on the remote server: it counts
+NEON_TRIGGER = "mcp__Neon__create_trigger"  # another MCP server's tool with the same short name: it does not count
 MSG_ID = "5c1e9d20-3b7a-4f8e-a6d4-0b2c9e7f1a35"  # the message id a desktop send's result names
 # The two measured wordings of a queued desktop send, each the sentence the app puts after "Message queued for session".
 QUEUED_HOLDING = "that session is holding it (a turn is in progress there, or its host or process is away) and runs it when that clears."
@@ -432,24 +434,26 @@ class DesktopSendTests(PickFixture, unittest.TestCase):
         refusal = self.page_read_refusal(root, send)
         self.assertNotEqual(refusal, "", "a delivery marker in the send's input passed as delivery on the page-read path")
 
-    def checkin(self, recurring=False):
-        """The scheduling call that sets a check-in: CronCreate, whose `recurring` input says whether it repeats. A
-        one-time check-in has recurring false."""
-        return self.call("CronCreate", {"cron": "17 9 25 11 *", "prompt": "Read the target session and verify the send.",
-                                        "recurring": recurring}, result="Scheduled.")
+    def checkin(self, recurring=False, name="CronCreate"):
+        """The scheduling call that sets a check-in: CronCreate by default, whose `recurring` input says whether it
+        repeats. A one-time check-in has recurring false. name picks another tool, such as another server's create_trigger."""
+        return self.call(name, {"cron": "17 9 25 11 *", "prompt": "Read the target session and verify the send.",
+                                "recurring": recurring}, result="Scheduled.")
 
     def queued_send(self, marker, is_error=False):
         """A SendMessage to the desktop writer whose result is the queued form, with `marker`, one of QUEUED_WORDINGS."""
         return self.send(to=DESKTOP_WRITER, result=desktop_result("queued", wording=marker), is_error=is_error)
 
     def test_desktop_queued_send_with_a_same_turn_checkin_counts(self):
-        # Catches:a queued desktop send refused although the same turn set a one-time check-in for it
-        # (CronCreate with recurring false), so a send the rule counts still reads as not sent.
+        # Control, green on the old code. Catches:a queued desktop send refused although the same turn set a one-time
+        # check-in for it (CronCreate with recurring false, or create_trigger on the claude-code-remote server), so a
+        # send the rule counts still reads as not sent.
         root = self.desktop_root()
         for label, marker in QUEUED_WORDINGS:
-            with self.subTest(wording=label):
-                refusal = self.question_refusal(root, [*self.queued_send(marker), *self.checkin()])
-                self.assertEqual(refusal, "", "a queued desktop send with a same-turn one-time check-in was refused: %s" % refusal)
+            for name in ("CronCreate", REMOTE_TRIGGER):
+                with self.subTest(wording=label, checkin=name):
+                    refusal = self.question_refusal(root, [*self.queued_send(marker), *self.checkin(name=name)])
+                    self.assertEqual(refusal, "", "a queued desktop send with a same-turn one-time %s was refused: %s" % (name, refusal))
 
     def test_desktop_queued_send_refusal_tells_the_session_to_checkin_and_verify(self):
         # Catches:the refusal for a queued send with no same-turn check-in saying only that the send
@@ -473,13 +477,17 @@ class DesktopSendTests(PickFixture, unittest.TestCase):
                 self.assertNotEqual(refusal, "", "a queued desktop send with no check-in passed the pick check")
 
     def test_desktop_queued_send_with_a_recurring_checkin_is_refused(self):
-        # Control, green on the old code. Catches: a recurring schedule call counted as the one-time check-in, so a send
-        # whose check-in repeats is taken as a set check-in.
+        # Catches: a schedule call that is not this session's one-time check-in counted as one, so a send is taken as
+        # checked. Two shapes are refused: a recurring CronCreate (green on the old code), and another MCP server's
+        # create_trigger (Neon's database trigger), which the old check read by its last name part (red on the old code).
         root = self.desktop_root()
         for label, marker in QUEUED_WORDINGS:
-            with self.subTest(wording=label):
+            with self.subTest(wording=label, checkin="a recurring CronCreate"):
                 refusal = self.question_refusal(root, [*self.queued_send(marker), *self.checkin(recurring=True)])
                 self.assertNotEqual(refusal, "", "a queued desktop send with a recurring schedule call passed the pick check")
+            with self.subTest(wording=label, checkin="another MCP server's create_trigger"):
+                refusal = self.question_refusal(root, [*self.queued_send(marker), *self.checkin(name=NEON_TRIGGER)])
+                self.assertNotEqual(refusal, "", "a queued desktop send with another MCP server's create_trigger passed the pick check")
 
     def test_desktop_queued_send_with_a_checkin_from_an_earlier_turn_is_refused(self):
         # Control, green on the old code. Catches: a check-in set in an earlier turn counted for this turn's queued send.
