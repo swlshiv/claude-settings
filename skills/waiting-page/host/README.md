@@ -1,0 +1,30 @@
+# Waiting-page Worker, slice 1
+
+A Cloudflare Worker that takes an answer from the owner's phone and writes it as one mail file on the `mail` branch of
+the mailbox repo. Design: decision `page-moves-off-claude-artifacts` (slice 1).
+
+Not deployed; the deploy needs the owner's grant. Nothing here has run under wrangler.
+
+## Files
+
+- `message.mjs`: builds the message text. Held byte for byte to `hooks/mail.py` `build_message` by `message.test.mjs`.
+- `core.mjs`: `route(request, env, deps)`. `POST /send` checks the device key, then writes the file. `GET /` serves a
+  bare send form. Web globals only, so plain node runs it in `core.test.mjs`. Its default export is the Worker entry.
+- `wrangler.toml`: name, entry, compatibility date and the non-secret vars.
+
+## Environment names
+
+| Name | Kind | Holds |
+| --- | --- | --- |
+| `MAILBOX_REPO` | var | `owner/repo` of the mailbox |
+| `ALLOWED_ADDRS` | var | comma-joined page addresses a send may target |
+| `APP_ID`, `INSTALLATION_ID` | var, set by the owner | the GitHub App and its install on the mailbox repo |
+| `APP_PRIVATE_KEY` | secret | the App's PKCS#8 PEM key (`BEGIN PRIVATE KEY`) |
+| `DEVICE_KEY_HASHES` | secret | comma-joined `label:sha256hex`; the phone sends the key as `Authorization: Bearer <key>` |
+
+A PKCS#1 key (`BEGIN RSA PRIVATE KEY`) is refused with a 500. Convert it first:
+`openssl pkcs8 -topk8 -nocrypt -in <downloaded.pem> -out <pkcs8.pem>`.
+
+## Test
+
+    node --test skills/waiting-page/host/message.test.mjs skills/waiting-page/host/core.test.mjs
