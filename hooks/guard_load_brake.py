@@ -65,7 +65,8 @@ LOAD_LINT_DISK_REASON = ("the disk is full (%s). No lint starts until space is f
 # THE CPU READ (owner B1 a, 18:02 CST Dec 3 2026, scoped to darwin at 18:03 CST; the numbers 4 and 8, owner 23:48 CST Dec 9 2026;
 # decision machine-load-brake). The one home of the CPU limits and of what each caller does when the CPU is over them. Busy is the row
 # `load-per-cpu-<platform>` of hooks/limits.json and Full is the row `load-per-cpu-full-<platform>`; a platform with no row judges no
-# CPU. The reading is the 5-minute load average per CPU (the 1-minute value is a burst, not a load). Over is at or above the limit. A
+# CPU. The reading is the 5-minute load average per CPU on darwin (the 1-minute value is a burst, not a load) and the busy share of CPU
+# time, 0 to 1, on win32; the row's unit says which, and a win32 row above 1 is refused. Over is at or above the limit. A
 # caller names itself, and the table holds its word for an over CPU: the callers act on that word and keep no copy of the limits.
 # The table lists the exceptions only. A caller it does not list gets CPU_DEFAULT_ACTION, so a new caller that starts heavy work
 # waits for the load to fall, never runs unbraked.
@@ -140,7 +141,7 @@ def _cpu_reader(platform):
         return read_load_per_cpu
 
     def read():
-        return None if cpu_limit(platform) is None else read_busy_fraction(CPU_WINDOW_S)
+        return None if cpu_limit(platform) is None else read_busy_fraction(CPU_WINDOW_S, platform=platform)
     return read
 
 
@@ -151,16 +152,25 @@ def _cpu_text(per_cpu, platform):
     return "5-minute load %.2f per CPU" % per_cpu
 
 
+def _cpu_row(base, platform):
+    """The value of the CPU row `base` for `platform`, or None. A win32 row above 1 is refused: its reading is a busy share
+    (0 to 1), so a number such as a load per CPU's 4.0 would never be reached and the brake would never hold."""
+    value = limits.platform_limit(base, platform or sys.platform)
+    if (platform or sys.platform) == "win32" and isinstance(value, (int, float)) and not isinstance(value, bool) and value > 1:
+        return None
+    return value
+
+
 def cpu_limit(platform=None):
-    """The load per CPU at which the CPU is over, for `platform` (this machine's sys.platform when none is given), or None
-    when that platform has no row."""
-    return limits.platform_limit(CPU_LIMIT_BASE, platform or sys.platform)
+    """The reading at which the CPU is over, for `platform` (this machine's sys.platform when none is given): a load per CPU
+    on darwin, a busy share 0 to 1 on win32. None when that platform has no row, or a win32 row above 1."""
+    return _cpu_row(CPU_LIMIT_BASE, platform)
 
 
 def cpu_full_limit(platform=None):
-    """The load per CPU at which a running agent's or a lane's shell and file writes stop, for `platform` (this machine's
-    when none is given), or None when that platform has no Full row."""
-    return limits.platform_limit(CPU_FULL_LIMIT_BASE, platform or sys.platform)
+    """The reading at which a running agent's or a lane's shell and file writes stop, for `platform` (this machine's when none is
+    given): the same unit as cpu_limit. None when that platform has no Full row, or a win32 row above 1."""
+    return _cpu_row(CPU_FULL_LIMIT_BASE, platform)
 
 
 def _judge(per_cpu, limit, caller) -> dict:
@@ -228,10 +238,13 @@ def wait_for_cpu(caller, say=_say_stderr, sleep=time.sleep, read=None, platform=
     limit, an unread load, a platform with no row, a read that fails). Otherwise says one line, reads again every `poll` seconds, says one more line every
     CPU_SAY_EVERY_S, and returns when the CPU is under. Each line it says also lands in guard.log as a `wait` row (_wait_row) and
     ends with the owner's override line. After each reading that is over it asks `lift` (the owner's `override load-brake`,
-    _owner_lift when none is passed), and returns when it says yes. It has no time cap unless the caller passes `limit_s`; past it, raises
-    CpuWaitTimeout. `say`, `sleep`, `read`, `platform` and `lift` are the stand-ins a test or the compile queue's env stand-ins pass; `read` left out reads
+    _owner_lift when none is passed), and returns when it says yes. It has no time cap unless the caller passes `limit_s`; counted from the call, past it, raises
+    CpuWaitTimeout with the last reading, no later than `limit_s` plus one poll (a read that would end past that is not started). `say`, `sleep`, `read`, `platform` and `lift` are the stand-ins a test or the compile queue's env stand-ins pass; `read` left out reads
     the machine's CPU (_cpu_reader: the 5-minute load per CPU, or on Windows the busy share over CPU_WINDOW_S). The wait takes no lock
     and writes only its guard.log rows."""
+    start = time.monotonic()  # the limit counts from the call, so a first read's window counts against it
+    # What one read costs in seconds: the Windows window when the default reader sleeps it, else nothing.
+    read_s = CPU_WINDOW_S if read is None and _is_windows(platform) else 0.0
     read = read or _cpu_reader(platform)
     lift = lift or _owner_lift
 
@@ -249,13 +262,15 @@ def wait_for_cpu(caller, say=_say_stderr, sleep=time.sleep, read=None, platform=
     per_cpu = over()
     if per_cpu is None or lift():
         return
-    start = last_said = time.monotonic()
+    last_said = time.monotonic()
     tell("waiting: the CPU is over the load brake's limit (%s), %s waits for it to fall" % (_cpu_text(per_cpu, platform), caller))
     while True:
         now = time.monotonic()
         if limit_s is not None and now - start >= limit_s:
             raise CpuWaitTimeout(per_cpu, platform)
         sleep(poll if limit_s is None else max(0.0, min(poll, start + limit_s - now)))
+        if limit_s is not None and time.monotonic() + read_s > start + limit_s + poll:
+            raise CpuWaitTimeout(per_cpu, platform)  # a read that would end past the limit and one poll is not started
         per_cpu = over()
         if per_cpu is None or lift():
             return
