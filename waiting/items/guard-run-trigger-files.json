@@ -1,5 +1,6 @@
 {
   "added": "2026-12-09T17:51:14-06:00",
+  "closed": "2026-12-10T10:51:49-06:00",
   "context": "Goal: a draft pull request that changes guard code gets the full guard test run.\nProblem (rule): your ruling names three files that start the full run, the lane has since added six moved modules, and only you can widen or accept that list.\nBased on (ruling): your ruling 106a, 22:55 CST Dec 4, widening the rule for three files only.\nBased on (notes): the Windows consultant says your 15:46 CST Dec 9 \"Yes, send it\" covered the six now on main, and a review measured the wider rule at about 1.7 times the runs.\nBased on (notes): the question checker is guard code that starts no full run today; the added cost of listing it is unmeasured.\nDeparts from: main \u2014 the full run starts for nine files \u2014 option b adds every guard module and future ones, option c adds the question checker.\nWaiting on: nothing stopped; the six are merged.",
   "home": "step guard-run-trigger-list",
   "kind": "decision",
@@ -36,8 +37,8 @@
   "rankWhy": "The merged list is in use, so nothing waits.",
   "recommended": "a",
   "ref": "step guard-run-trigger-list (what starts the full guard run on a draft)",
-  "replied": "2026-12-10T10:40:40-06:00",
-  "reply": "No need to pick here yet. At 09:44 CST Dec 10 you told the Windows chat \"yes agreed\" to a rule that derives the list from file names, then asked for a best of both because every repo pays for the extra test runs. A mixed plan is being drawn up; this stays open until it comes back.",
+  "replied": "2026-12-10T10:51:49-06:00",
+  "reply": "Closed on your \"approved\" at 10:02 CST Dec 10 in the Windows chat: the question checker joins the nine files and delete handling gets fixed, with no touched-family step. A Windows lane is building it.",
   "repo": "swlshiv/claude-settings",
   "short": "Full guard run files",
   "shown": [
@@ -57,7 +58,7 @@
       "label": "The six plus the question checker"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Which guard files should make a draft run every guard test?",
   "why": "It is already merged, and the cost of adding more is unmeasured."
 }
