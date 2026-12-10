@@ -1,8 +1,20 @@
 {
   "added": "2026-12-09T16:04:30-06:00",
+  "closed": "2026-12-10T22:19:33Z",
   "context": "Goal: a page you answer from any account or phone that wakes sessions when you save.\nProblem (risk): where it is hosted decides what you set up and who can read session mail.\nBased on (ruling): your 11:17 CST Dec 10 words that you intend to be largely on local, so cloud is an afterthought.\nBased on (notes): the lane says a static page and the mailbox repo need no server, and on github.io it would share browser storage with your mailaudit site.\nBased on (notes): the lane says a Worker writing under its own GitHub app is what lets a session tell your answer from its own write.\nDeparts from: main \u2014 the page is a Claude artifact \u2014 option a serves it from a Cloudflare Worker, option b from a host you name, option c as a static page on a web address of your own.\nWaiting on: any host code and the deploy; the off-artifacts lane acts next.",
+  "earlier": [
+    {
+      "replied": "2026-12-10T11:19:00-06:00",
+      "reply": "You asked at 11:17 CST Dec 10 why there would be a Face ID check. It is gone: you just tap. With it gone, my pick moves back to the Cloudflare Worker."
+    }
+  ],
   "home": "step page-moves-off-artifacts",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-10T22:16:39.860Z",
+    "choice": "a",
+    "note": ""
+  },
   "n": 1079,
   "options": [
     {
@@ -48,8 +60,6 @@
   "rankWhy": "A whole plan waits on the host, but host-free work goes on.",
   "recommended": "a",
   "ref": "step page-moves-off-artifacts (the page leaves Claude artifacts)",
-  "replied": "2026-12-10T11:19:00-06:00",
-  "reply": "You asked at 11:17 CST Dec 10 why there would be a Face ID check. It is gone: you just tap. With it gone, my pick moves back to the Cloudflare Worker.",
   "repo": "swlshiv/claude-settings",
   "short": "Page host",
   "shown": [
@@ -69,7 +79,7 @@
       "label": "No server, your own web address"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Where should the waiting page be hosted?",
   "why": "With no extra check on your taps, only the Worker's own app lets a session tell your answer from its own write."
 }

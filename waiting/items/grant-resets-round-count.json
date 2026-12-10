@@ -1,8 +1,14 @@
 {
   "added": "2026-12-10T11:23:34-06:00",
+  "closed": "2026-12-10T22:19:33Z",
   "context": "Goal: a pull request stuck in review gets unstuck.\nProblem (rule): you allowed one pull request's rounds to be reset like a new one, and the record cannot tell whether that holds for every grant.\nBased on (ruling): your 09:25 CST Dec 10 words, \"i'll just allow you to reset the rounds it needed like a fresh PR\".\nBased on (notes): your 18:32 CST Dec 6 words called closing and reopening a pull request for fresh rounds a workaround.\nDeparts from: main \u2014 a grant allows a fourth round \u2014 option a makes every grant start the count over, option b starts it over for that one pull request only.\nWaiting on: one part of the round work; the Windows lane acts next.",
   "home": "step agent-model-cap-granted-round-4-row",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-10T22:16:39.860Z",
+    "choice": "a",
+    "note": ""
+  },
   "n": 1092,
   "options": [
     {
@@ -41,7 +47,7 @@
       "label": "Only that one pull request"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "When you grant more review rounds, does the count start over?",
   "why": "It does what you did once by hand, without the close and reopen you called a workaround."
 }

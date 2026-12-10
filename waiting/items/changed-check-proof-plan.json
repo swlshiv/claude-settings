@@ -1,8 +1,14 @@
 {
   "added": "2026-12-07T20:48:30-06:00",
+  "closed": "2026-12-10T22:19:33Z",
   "context": "Goal: a lane that changes a lint check cannot weaken it unnoticed, at the lowest cost to you.\nProblem (rule): the re-run plan you asked for adds a second proof layer against your each-layer-proves-once rule and still lets a weakened check pass, so only you can say how much proof a changed lint check needs.\nBased on (ruling): your earlier word: plan the re-run option first and bring the plan back.\nBased on (notes): the planning lane's counts, not re-read by me: 33 lint checks, all with a test file, 32 of 33 with a failing case in it; the bug-injection check has measured only 1 of 33; 15 of the last 300 merged pull requests changed a lint check, and 49 of the last 50 such pull requests already carried a Red-run line.\nDeparts from: main \u2014 a lint check a lane changed passes on the lane's own copy with no proof a test pins it \u2014 option a adds a re-run of a failing case at merge, and option b adds a rule that the pull request must name the check's test in its Red-run line.\nWaiting on: nothing stopped; the step stays blocked until you pick; the Coordinator acts next.",
   "home": "step check-judged-by-main-copy",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-10T22:16:39.860Z",
+    "choice": "b",
+    "note": ""
+  },
   "n": 1074,
   "options": [
     {
@@ -54,7 +60,7 @@
       "label": "Close the step as unmeasured and build nothing"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "How much proof should a changed lint check need before it merges?",
   "why": "It is the reviewer's simpler route: one existing check, one home, and it fits your each-layer-proves-once rule."
 }

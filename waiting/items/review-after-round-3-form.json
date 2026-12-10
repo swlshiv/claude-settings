@@ -3,6 +3,12 @@
   "context": "Goal: a pull request that changes after the third review round can still get a valid review record.\nProblem (rule): the review decision asks for a fresh full review then, but once the second round passed the merge tool refuses every form of that record.\nBased on (notes): the debt written for this on main, fresh-review-round2-pass-stuck.\nBased on (notes): the session start lane says a new pull request is what got its own stuck one through.\nDeparts from: main \u2014 such a record is refused and the lane has to work around it \u2014 option a makes a new pull request the way through, option b accepts a check of only the change, option c edits the tool to take the full review.\nWaiting on: nothing stopped; the session start lane acts next.",
   "home": "step review-after-round-3-form",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-10T22:13:18.369Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "isn't B what a \"Fix check\" is?"
+  },
   "n": 1088,
   "options": [
     {
@@ -15,10 +21,10 @@
     },
     {
       "gain": "No new pull request, and cheaper.",
-      "how": "A small review reads what changed since the last one.",
+      "how": "A fix check (fix verifier): a small review reads what changed since the last one.",
       "id": "fix-verifier",
       "key": "b",
-      "label": "A check of only the change, same pull request",
+      "label": "A fix check of only the change, same pull request",
       "lose": "After three rounds only the last change is read."
     },
     {
@@ -35,6 +41,8 @@
   "rankWhy": "No lane waits; it makes a stuck pull request a new one each time.",
   "recommended": "c",
   "ref": "step review-after-round-3-form (no accepted review record after round 3)",
+  "replied": "2026-12-10T22:13:36Z",
+  "reply": "Yes, option b is what your review rules call a fix check (fix verifier): a small review of only the change since the last round, on the same pull request. I renamed b to say so. The open point is whether a fix check is enough after round 3, since the review decision asks for a fresh full review then. That is your call. The lane leans to a; my pick stays c.",
   "repo": "swlshiv/claude-settings",
   "short": "Review after round 3",
   "shown": [
@@ -46,7 +54,7 @@
     {
       "id": "fix-verifier",
       "key": "b",
-      "label": "A check of only the change, same pull request"
+      "label": "A fix check of only the change, same pull request"
     },
     {
       "id": "fix-the-tool",

@@ -4,6 +4,12 @@
   "group": "page-card-redesign",
   "home": "step page-card-redesign",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-10T22:16:39.860Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "Probably a hierarchy to it like A+B depending on if theres a standing triage session etc + if you do a prior work check im sure you saw details about dates urgency etc"
+  },
   "n": 1084,
   "options": [
     {
@@ -29,6 +35,14 @@
       "key": "c",
       "label": "The page rule plus your pin",
       "lose": "One more thing for the page to store."
+    },
+    {
+      "gain": "It orders itself when no writer is awake, and a writer can still lift a small urgent question.",
+      "how": "A page rule is the floor (dates, what an item stops). When a standing triage session is awake, its rank lifts items above that floor.",
+      "id": "rule-then-writer",
+      "key": "d",
+      "label": "A page rule as the floor, the writer's rank on top when one is awake",
+      "lose": "Two sources of order to explain, and the rule needs a date or a stop on each item."
     }
   ],
   "owner": "ac076a47-3c5d-4d70-90a5-af23e78b68c9",
@@ -37,6 +51,8 @@
   "rankWhy": "Part of the card build.",
   "recommended": "a",
   "ref": "step page-card-redesign (new question cards on the waiting page)",
+  "replied": "2026-12-10T22:19:23Z",
+  "reply": "Your idea is now option d: a page rule is the floor, and the writer's rank lifts items on top of it when a standing triage session is awake. The rule can read what an item already carries: when it was added, an optional deadline, what it stops, and the writer's rank. There is no separate urgency field, so urgency comes from those. Pick a, b, c or d.",
   "repo": "swlshiv/claude-settings",
   "short": "List order",
   "shown": [
@@ -54,6 +70,11 @@
       "id": "rule-plus-pin",
       "key": "c",
       "label": "The page rule plus your pin"
+    },
+    {
+      "id": "rule-then-writer",
+      "key": "d",
+      "label": "A page rule as the floor, the writer's rank on top when one is awake"
     }
   ],
   "status": "open",
