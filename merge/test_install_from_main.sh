@@ -2411,27 +2411,30 @@ case73() {
   fi
 }
 
-# ---- Case 74: origin holds a roadmap one commit past the clone's copy -> the one narrowed fetch moves origin/roadmap ----
-# The roster reads origin/roadmap, so the refresh must keep naming it. The clone's copy starts at c0 and origin's roadmap
-# is one commit past it, so the refresh has to move the copy.
+# ---- Case 74: origin's roadmap force-moved to a commit with no history in common with the clone's copy -> the one fetch moves it ----
+# The roster reads origin/roadmap, so the refresh must keep naming it. The clone's copy starts at c0, and origin's roadmap is
+# rewritten to a commit that does not descend from c0. Only a forced refspec moves the copy; a fetch without the plus refuses
+# the update, and the refresh logs that failure.
 case74() {
-  name="case74: SessionStart hook with origin's roadmap one commit past the clone's origin/roadmap moves origin/roadmap in its one fetch"
+  name="case74: SessionStart hook with origin's roadmap force-moved past the clone's origin/roadmap moves origin/roadmap to origin's tip and logs no failed fetch"
   d="$work/case74"; hook_fixture "$d" main same
   git clone -q "$d/origin.git" "$d/pusher74"
   git -C "$d/pusher74" config user.email t@example.com
   git -C "$d/pusher74" config user.name t
-  git -C "$d/pusher74" commit -q --allow-empty -m "roadmap moves on"
-  git -C "$d/pusher74" push -q origin HEAD:refs/heads/roadmap
-  r1=$(git -C "$d/pusher74" rev-parse HEAD)
+  r1=$(git -C "$d/pusher74" commit-tree "$(git -C "$d/pusher74" rev-parse "$c0^{tree}")" -m "roadmap rewritten")
+  git -C "$d/pusher74" push -q -f origin "$r1:refs/heads/roadmap"
   git -C "$d/clone" update-ref refs/remotes/origin/roadmap "$c0"
-  if [ "$(git -C "$d/origin.git" rev-parse refs/heads/roadmap)" != "$r1" ] || [ "$r1" = "$c0" ]; then
-    bad "$name" "FIXTURE origin's roadmap is not $r1, one commit past $c0"
+  if [ "$(git -C "$d/origin.git" rev-parse refs/heads/roadmap)" != "$r1" ] \
+     || git -C "$d/pusher74" merge-base --is-ancestor "$c0" "$r1"; then
+    bad "$name" "FIXTURE origin's roadmap is not $r1, or $r1 descends from $c0"
     return
   fi
   run_hook "$d" || { bad "$name" "no SessionStart command reads CLAUDE.md in $HOOK_SETTINGS"; return; }
   got=$(git -C "$d/clone" rev-parse -q --verify refs/remotes/origin/roadmap)
+  log=$(hook_log_lines "$d/home/.claude-cfg/claude-settings-install.log")
   if [ "$hrc" -ne 0 ]; then bad "$name" "hook exited $hrc: $hout"
-  elif [ "$got" != "$r1" ]; then bad "$name" "origin/roadmap is ${got:-absent} after the refresh, want origin's roadmap $r1"
+  elif [ "$got" != "$r1" ]; then bad "$name" "origin/roadmap is ${got:-absent} after the refresh, want origin's forced roadmap $r1"
+  elif printf '%s\n' "$log" | grep -q -F "fetch of origin/main failed"; then bad "$name" "the refresh's fetch failed on the forced roadmap: [$log]"
   else ok "$name"; fi
 }
 
