@@ -677,26 +677,37 @@ test("times are 24-hour Chicago time with the zone named", async (t) => {
   assert.match(text, /Answer by Oct 27, 09:45 CDT/);
 });
 
-// Brief item 5 (Dec 9, 2026 CST, the approved mockup): the context's first paragraph shows, then one Details control. Details opens the rest of
-// the context and then the facts. A context has no More context control. Paragraphs are the context's lines, as splitFacts reads them.
+// The required form (decision question-form) keeps its Goal and Problem lines in sight. One Details control after them opens the Based on
+// line and the facts. A context has no More context control. Lines are the context's lines, as splitFacts reads them.
+const GOAL_LINE = "Goal: Pick the colour of the page header, in his terms.";
+const PROBLEM_LINE = "Problem (risk): The colour sets how the page reads, and only he can choose it.";
+const BASED_LINE = "Based on (ruling): The colour he ruled on last stays until he says otherwise.";
+const DEPARTS_LINE = "Departs from: main shows the old colour — the page takes the new one.";
+const WAIT_LINE = "Waiting on: the header colour is stopped until his answer; c1 acts next.";
+const FORM_CTX = [GOAL_LINE, PROBLEM_LINE, BASED_LINE, DEPARTS_LINE, WAIT_LINE].join("\n");
+// A context with no Goal or Problem line: its first paragraph shows, and Details opens the rest.
 const FIRST_PARA = "The first paragraph of the context, which stays in sight.";
 const REST_PARA = "The rest of the context, which only Details opens. ".repeat(6).trim();
 const CTX_TWO = `${FIRST_PARA}\n${REST_PARA}`;
-test("the context's first paragraph shows, and one Details control after it opens the rest of the context and then the facts", async (t) => {
-  const it = mk("longone", 1, { context: CTX_TWO });
+test("a context in the required form shows its Goal and Problem lines, and one Details control after them opens the rest and then the facts", async (t) => {
+  const it = mk("formctx", 1, { context: FORM_CTX });
   const page = await open(t, { items: [it] }); if (!page) return;
   const c = card(page, it);
   assert.equal(await c.getByRole("button", { name: "More context" }).count(), 0, "a More context control is still drawn");
   await need(c.getByRole("button", { name: "Details", exact: true }), `No. ${it.n} has no Details control`);
+  for (const line of [GOAL_LINE, PROBLEM_LINE, BASED_LINE, DEPARTS_LINE, WAIT_LINE]) await need(c.getByText(line), `No. ${it.n} does not draw the line "${line}"`);
+  assert.equal(await c.getByText(GOAL_LINE).isVisible(), true, "the Goal line is not in sight before Details is pressed");
+  assert.equal(await c.getByText(PROBLEM_LINE).isVisible(), true, "the Problem line is not in sight before Details is pressed");
   const details = await laBox(c.getByRole("button", { name: "Details", exact: true }));
-  const first = await laBox(c.getByText(FIRST_PARA));
-  assert.ok(first.bottom <= details.top + 1, `Details starts at ${details.top}, above the first paragraph's end at ${first.bottom}`);
-  assert.equal(await c.getByText(REST_PARA).isVisible(), false, "the rest of the context shows before Details is pressed");
+  const problem = await laBox(c.getByText(PROBLEM_LINE));
+  assert.ok(problem.bottom <= details.top + 1, `Details starts at ${details.top}, above the Problem line's end at ${problem.bottom}`);
+  for (const line of [BASED_LINE, DEPARTS_LINE, WAIT_LINE]) assert.equal(await c.getByText(line).isVisible(), false, `"${line}" shows before Details is pressed`);
   await c.getByRole("button", { name: "Details", exact: true }).click();
   await need(c.getByText("Goes to:"), `Details of No. ${it.n} opens no facts`);
-  const rest = await laBox(c.getByText(REST_PARA)), goes = await laBox(c.getByText("Goes to:"));
-  assert.equal(await c.getByText(REST_PARA).isVisible(), true, "Details did not open the rest of the context");
-  assert.ok(rest.bottom <= goes.top + 1, "the facts do not sit after the rest of the context");
+  assert.equal(await c.getByText(BASED_LINE).isVisible(), true, "Details did not open the Based on line");
+  const based = await laBox(c.getByText(BASED_LINE)), goes = await laBox(c.getByText("Goes to:"));
+  assert.ok(based.bottom <= goes.top + 1, "the facts do not sit after the Based on line");
+  for (const line of [DEPARTS_LINE, WAIT_LINE]) assert.equal(await c.getByText(line).isVisible(), true, `Details did not open "${line}"`);
 });
 
 test("A to C pick on the focused card, and Ctrl+Enter sends", async (t) => {
