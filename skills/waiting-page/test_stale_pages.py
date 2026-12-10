@@ -3707,6 +3707,15 @@ class CloseBatch(FolderCase):
             self.assertIsNotNone(item, "the close batch has no single items write")
             self.assertEqual(item.get("data", {}).get("earlier"), [{"answer": old["answer"]}],
                              "an overwritten answer with no reply is not appended to earlier as the answer alone: %r" % item)
+        with self.subTest(case="an overwritten round with a reply, closed with no reply"):  # the old reply and its time go with their round
+            self.store(item=item_data(earlier=[first], lastAnswer=old["answer"], reply=old["reply"], replied=old["replied"]))
+            item = self.write_for(self.good_payload(), "items")
+            self.assertIsNotNone(item, "the close batch has no single items write")
+            self.assertEqual(item.get("data", {}).get("earlier"), [first, old],
+                             "a close with no reply does not append the old reply and its time to earlier with their round: %r" % item)
+            for key in ("reply", "replied"):
+                self.assertEqual(item.get("data", {}).get(key), {"__delete__": True},
+                                 "a close with no reply keeps the old %s on the item: %r" % (key, item))
 
     # A task note with no done and no reply closes. Only a none answer that asks a question needs the written reply before the close.
     def test_a_close_batch_does_not_refuse_a_task_note_with_no_done_and_no_reply(self):
