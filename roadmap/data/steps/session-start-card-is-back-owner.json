@@ -5,8 +5,8 @@
   "phase": "next",
   "blockedBy": [],
   "repo": "swlshiv/claude-settings",
-  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "updatedAt": "2026-12-09T18:02:14-06:00",
   "why": "Session-start card is back (owner 16:05 and 16:14 Nov 28; seen again on Windows, owner 10:10 Nov 30). Decision start-session-not-pretooluse: the desktop app shows \"Allow Claude to start the session?\" when a hook covers `mcp__ccd_session__start_session`. [gate: owner test] Owner words kept: \"Yes your four starts showed me a card\" ; \"Whether a PostToolUse hook on start_session raises the card\" ; \"Let's keep this test as a plan then with a pointer in open work to this plan for me to run, and then run it at a quieter time\" Plan: group-plans/session-start-card-test.md",
-  "note": "Ported once from the open-work sheet. Lane: owner. State: needs owner test. PR none. Related step, only partly the same work: start-session-not-pretooluse (done).",
+  "note": "Ported once from the open-work sheet. Lane: owner. State: needs owner test. PR none. Related step, only partly the same work: start-session-not-pretooluse (done). From folded step session-start-card-cause: cause proven by his test about 18:30 CST Dec 3, removing the part of guard.py's PreToolUse matcher in settings.json that covers other mcp__ tools stopped the card; he restored the file.",
   "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 45, row id Session-start"
 }
