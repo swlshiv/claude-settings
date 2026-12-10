@@ -3167,10 +3167,16 @@ class SessionStartStableFreshnessTests(GitFixtureMixin, SessionStartAgentWorktre
         self.assertEqual(self.head_sha(), self.resolve("origin/stable"), "scope: the pin is not at origin/stable")
         self.assertEqual(self.resolve("origin/main"), self.resolve("main"), "scope: the hook's fetch already moved origin/main")
         lines = self.run_hook()
+        self.assert_hook_ran(lines)
+        self.assertEqual(vcs(self.primary, "rev-list", "--count", "HEAD..origin/main").stdout.strip(), "1",
+                         "scope: origin/main is not one commit past the pin after the hook's fetch")
         self.assertEqual([line for line in lines if "not main" in line], [],
                          "the pin at origin/stable's tip printed a pointer-not-main line: %r" % lines)
         self.assertEqual(self.stale_lines(lines), [],
                          "the pin at origin/stable's tip printed a stale line: %r" % lines)
+        # The pin follows origin/stable and counts as main, so origin/main being ahead of it is no reason for a base line.
+        self.assertEqual(neutral_base_lines(lines), [],
+                         "the pin at origin/stable's tip printed a base line against origin/main: %r" % lines)
 
     def test_no_origin_stable_counts_the_pin_behind_origin_main(self):
         # Characterization of the fallback (the builder's; a reviewer rules on it): with no origin/stable the stale
