@@ -3664,6 +3664,12 @@ class CloseBatch(FolderCase):
         self.assertEqual((item.get("op"), item.get("doc_id")), ("update", CLOSE_ID), "the items write is not an update of the item: %r" % item)
         self.assertEqual(item.get("data"), {"status": "closed", "closed": CLOSE_NOW, "lastAnswer": {"choice": "a", "note": "Red please", "at": CLOSE_AT}},
                          "the item update does not close it with the answer copied into lastAnswer: %r" % item)
+        # Review finding F5 (slice 1, Dec 9, 2026 CST): lastAnswer keeps the answer's choice, done, note and at, and not its comment mark or its message list.
+        self.store(answer=answer_data(choice="none", note="Which shade?", commentOnly=True, messages=[{"text": "Which shade?", "at": CLOSE_AT}]))
+        item = self.write_for(self.good_payload("--reply", "Red, not grey."), "items")
+        self.assertIsNotNone(item, "the close batch has no single items write")
+        self.assertEqual(item.get("data", {}).get("lastAnswer"), {"choice": "none", "note": "Which shade?", "at": CLOSE_AT},
+                         "lastAnswer of a comment answer carries its comment mark or its message list: %r" % item)
 
     def test_the_close_batch_pins_the_item_update_to_the_version_read(self):
         self.store()
@@ -3677,6 +3683,15 @@ class CloseBatch(FolderCase):
         self.assertIsNotNone(answer, "the close batch has no single answers write")
         self.assertEqual((answer.get("op"), answer.get("doc_id"), answer.get("if_version")), ("delete", CLOSE_ID, 2),
                          "the answer write is not a delete of answers/<id> pinned to its version: %r" % answer)
+
+    # Review finding F5 (slice 1, Dec 9, 2026 CST): a task note with no done and no reply closes. Only a none answer that asks a question needs the
+    # written reply before the close, as before slice 1.
+    def test_a_close_batch_does_not_refuse_a_task_note_with_no_done_and_no_reply(self):
+        self.store(item=item_data(kind="task"), answer=dropped(answer_data(note="Plugged it in."), "choice"))
+        item = self.write_for(self.good_payload(), "items")
+        self.assertIsNotNone(item, "the close batch has no single items write")
+        self.assertEqual(item.get("data", {}).get("lastAnswer"), {"note": "Plugged it in.", "at": CLOSE_AT},
+                         "the close batch refuses or misreads a task note with no done and no reply: %r" % item)
 
     def test_a_close_batch_refuses_when_the_answer_is_missing(self):
         self.store(answer=None)

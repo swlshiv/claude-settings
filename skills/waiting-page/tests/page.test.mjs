@@ -1563,6 +1563,13 @@ test("a note with no option picked is an answer: choice none plus the note", asy
   assert.equal(a.note, "Green please");
   // Ruling 6 (Dec 9, 2026 CST): a comment alone is saved as choice none with the mark commentOnly, so the page draws no "None of these." for it.
   assert.equal(a.commentOnly, true, `a comment with no pick is not marked commentOnly on its answer record: ${JSON.stringify(a)}`);
+  // Review finding F1 (slice 1): a comment with no pick reaches the record label and the Send wake as a comment, never as None of these.
+  assert.doesNotMatch(a.label || "", /none of these/i, `the record label of a comment alone reads none of these: ${a.label}`);
+  assert.match(a.label || "", /comment/i, `the record label of a comment alone does not say comment: ${a.label}`);
+  await page.waitForFunction(() => window.__sent.length === 1);
+  const wake = (await sent(page))[0].text;
+  assert.doesNotMatch(wake, /none of these/i, `the Send wake for a comment alone reads none of these: ${wake}`);
+  assert.match(wake, /27 comment \(Green please\)/, `the Send wake does not name the comment alone as a comment: ${wake}`);
 });
 
 // Re-pointed (rulings 6 and 11, Dec 9, 2026 CST): a saved None of these with a note now waits on triage, and a line has no option to pick. The
@@ -3446,7 +3453,30 @@ test("triage group: a comment sent with no pick moves its card into Waiting on t
   await send(page);
   await page.waitForFunction((id) => !!window.__answers()[id], it.id);
   assert.equal(await sectionOf(page, it), "tier-wait", `No. ${it.n} did not leave its tier for Waiting on triage after its comment was sent`);
+  // The card is a collapsed line here, so its words are read only once the line is open (review finding F6).
+  await need(page.locator(`#wl-${it.id}`), `No. ${it.n} has no line in Waiting on triage to open`);
+  await page.locator(`#wl-${it.id}`).click();
+  assert.match(await card(page, it).textContent(), /Can we keep the old rail\?/, `No. ${it.n}'s open line does not show its comment`);
   assert.ok(!(await card(page, it).textContent()).includes("None of these."), `No. ${it.n}'s card draws "None of these." for a comment with no pick`);
+});
+
+// Review finding (slice 1, Dec 9, 2026 CST): a linked group stays whole in its tier while one member is still open. Its waiting member reads
+// Triage's turn there. The group goes to Waiting on triage only when no member is open, the rule Answered already keeps (SKILL.md, the Answered paragraph).
+test("triage group: a linked group with one waiting member and one open member stays whole in its tier, and the waiting member reads Triage's turn", async (t) => {
+  const open1 = mk("grp-open", 1, { added: NEW_ADDED, group: "pair" }), wait1 = mk("grp-wait", 2, { added: at(5), group: "pair" });
+  const page = await open(t, { items: [open1, wait1], answers: answerOf(wait1, "none", { note: "Which shade?" }), clock: LOAD_AT }); if (!page) return;
+  const tier = await sectionOf(page, open1);
+  assert.notEqual(tier, "tier-wait", `No. ${open1.n} is in Waiting on triage though its group has an open member`);
+  assert.equal(await sectionOf(page, wait1), tier, `No. ${wait1.n} left its group's tier while No. ${open1.n} is still open`);
+  assert.equal(await card(page, wait1).locator(".turn.tri").count(), 1, `No. ${wait1.n} does not read Triage's turn in its group's tier`);
+});
+
+// Control: a linked group whose members all wait on triage is in Waiting on triage, as each member would be alone.
+test("triage group: control: a linked group whose members all wait on triage is in Waiting on triage", async (t) => {
+  const a = mk("grp-all-a", 1, { added: at(5), group: "pair" }), b = mk("grp-all-b", 2, { added: at(6), group: "pair" });
+  const page = await open(t, { items: [a, b], answers: { ...answerOf(a, "none", { note: "Which shade?" }), ...answerOf(b, "none", { note: "Which shade?" }) }, clock: LOAD_AT }); if (!page) return;
+  assert.equal(await sectionOf(page, a), "tier-wait", `No. ${a.n} is not in Waiting on triage though every member waits`);
+  assert.equal(await sectionOf(page, b), "tier-wait", `No. ${b.n} is not in Waiting on triage though every member waits`);
 });
 
 // Ruling 9 (Dec 9, 2026 CST; answer 9 at 23:22 CST): turn words show once, then a small shape. A card in a tier is "Your turn"; a line in Waiting on
