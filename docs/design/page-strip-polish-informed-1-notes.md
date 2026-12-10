@@ -2,10 +2,11 @@
 
 Mockup: `docs/design/page-strip-polish-informed-1.html`. Screen: `skills/waiting-page/page.html` at main d5d16bf8df:
 the rail CSS (lines 72 to 109), the turn mark CSS (lines 892 to 906), `TURN` and `turnShape` (line 2212), and `renderRail` (line 2945).
-Deep links: `#s=open|wait|mate`, `&v=new|today`, `&t=auto|light|dark|both`, `&w=all|390|700|1020`, `&p=auto|coarse|fine`,
+Deep links: `#s=open|wait|mate|repos`, `&v=new|today`, `&t=auto|light|dark|both`, `&w=all|390|700|1020`, `&p=auto|coarse|fine`,
 `&hide=quiet` (or `&o=disc`), `&lab=off`, `&check=1`, `&focus=<id>`.
 States: `open` is the owner's screenshot (27 open, 2 of 29 sent). `wait` puts 1093 and 1079 in "Waiting on triage" (4 of 29 sent).
 `mate` has 1030 waiting on triage while its group mates are open, so it stays in Whenever (3 of 29 sent).
+`repos` splits Whenever into two repo runs. The second repo, "home", is a placeholder.
 Sizes: 390 (phone, touch, 44 px chips), 700 (one column, mouse), 1020 (side rail, mouse). Light and dark.
 `layout.py devices` prints `unknown` for this repo, so these are the brief's sizes.
 The frames read their own width, not the window. In page.html the 961 px media query stays as it is.
@@ -24,6 +25,8 @@ The CSS the builder needs is in `<style id="newcss">`. Its `.v-new` scope is for
 - What: `.chips-n { align-items: center; }`. A chip in a dashed group frame now shares its row's centre line.
   Today `.chips-n` (line 87) sets no `align-items`, so a framed chip sits 5.5 px lower: 4 px padding plus a 1.5 px border.
   The frame keeps its padding and border.
+  A repo run (`.rrun`, line 1135) is its own flex row inside `.chips-n`, so it gets the same rule and the same gaps: `.rrun { align-items: center; gap: 12px 8px; }`.
+  In the side rail it stays a column with a 4 px gap.
 - Gain: every chip on a row lines up, on touch (44 px) and with a mouse (32 px).
 - Loss: a row with a frame stands 11 px taller than a row without one.
 - Pick: this one (owner agreed, 15:38 to 15:40 CST Dec 10).
@@ -94,7 +97,7 @@ The CSS the builder needs is in `<style id="newcss">`. Its `.v-new` scope is for
 
 ## 9. For the builder
 
-- Test, 390 and 700 (touch and mouse): each chip's vertical centre on a row equals its row neighbours' centres within 1 px, with a group in the row.
+- Test, 390 and 700 (touch and mouse): each chip's vertical centre on a row equals its row neighbours' centres within 1 px. Include a group in the row, both directly in `.chips-n` and inside a repo run.
 - Test, 1020: each `.nchip .no` left edge is equal within 1 px, framed or not.
 - Test: no pen SVG in `#rail`.
 - Test: `.tlegend` is absent when no chip is Triage's turn. It holds one entry when one is.

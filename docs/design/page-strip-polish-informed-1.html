@@ -72,6 +72,14 @@ button { font: inherit; color: inherit; }
 .g.wait { border: 2px solid var(--acc); border-radius: 50%; background: linear-gradient(90deg, var(--acc) 50%, transparent 50%); }
 .main { padding-block: 18px 40px; display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 28px; align-items: start; }
 .list { display: grid; gap: 30px; min-width: 0; grid-column: 2; }
+.rmark { flex: none; width: 22px; height: 22px; border-radius: 6px; background: var(--chip); color: var(--ink); display: grid; place-items: center; font: 800 12px/1 system-ui, sans-serif; }
+.rrun { display: inline-flex; flex-wrap: wrap; gap: 6px; max-width: 100%; min-width: 0; }
+@container pg (min-width: 961px) { .rrun { display: flex; flex-direction: column; gap: 4px; } }
+.rrepo { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; min-height: 32px; color: var(--muted); font: 600 13px var(--body); }
+.rrepo .rmark { width: 20px; height: 20px; font-size: 11px; }
+.rrepo .rn { min-width: 0; max-width: 14ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sim-coarse .rrepo { min-height: 44px; }
+@container pg (min-width: 961px) { .rrepo { min-height: 26px; margin-top: 4px; } .chips-n > .rrun:first-child .rrepo { margin-top: 0; } .rrepo .rn { max-width: none; } }
 .rail { display: grid; gap: 16px; align-content: start; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
 .ov-prog { display: grid; gap: 8px; }
 .ov-prog .big { font: 700 15px/1.3 var(--body); }
@@ -120,12 +128,15 @@ button { font: inherit; color: inherit; }
 /* 1. One centre line: every chip on a row shares its centre, framed or not. The frame keeps its padding; the row centres. */
 .v-new .chips-n { align-items: center; gap: 12px 8px; }
 .v-new .pairchips { align-items: center; gap: 8px; padding: 4px; }
+/* A repo run (.rrun, page.html line 1135) is its own flex row inside .chips-n, so it takes the same centre line and gaps. */
+.v-new .rrun { align-items: center; gap: 12px 8px; }
 /* 2. Room: wider chips, 8 px between chips inside and outside a frame, the phone rail keeps 16 px padding. */
 .v-new .nchip, .v-new .pairchips .nchip { width: 56px; gap: 4px; }
 .v-new .nchip.sent:not(.filed)::before { margin-right: 0; }
 @container pg (max-width: 960px) { .v-new .main > .rail { padding: 16px; gap: 16px; } .v-new .ov-tier { padding-top: 12px; gap: 12px; } }
 /* 3. Column form (side rail): the frame sits in the rail's padding, so a framed chip's number lines up with every other number. */
 @container pg (min-width: 961px) {
+  .v-new .rrun { align-items: stretch; gap: 4px; }
   .v-new .chips-n { align-items: stretch; gap: 4px; }
   .v-new .pairchips { align-items: stretch; gap: 4px; margin-inline: -5.5px; }
   .v-new .nchip, .v-new .pairchips .nchip { width: 100%; gap: 8px; }
@@ -168,6 +179,7 @@ const STATES = {
   open: { label: "Open items", tri: [], wait: [], sent: 2 },
   wait: { label: "Two waiting on triage", tri: [1093, 1079], wait: [1093, 1079], sent: 4 },
   mate: { label: "Group mate waiting", tri: [1030], wait: [], sent: 3 },
+  repos: { label: "Repo runs", tri: [], wait: [], sent: 2, repos: [["claude-settings", [1057, [1031, 1030, 1029, 1005], 1092, 1074, 1063, 1079, 1088, 1077, 1078, 1080, 1084, 1086, 1049, 1085, 1040]], ["home", [1045, 1065]]] },
 };
 const WIDTHS = [[390, "phone, touch: 44 px chips"], [700, "one column, mouse"], [1020, "side rail, mouse"]];
 
@@ -199,7 +211,8 @@ function rail(st, view, ids) {
   if (!isNew) kids.push(h("p", { class: "tlegend", "aria-hidden": "true" }, h("span", {}, svg(PEN), "Your turn"), h("span", {}, glyph("wait"), "Triage's turn")));
   else if (tri.size) kids.push(h("p", { class: "tlegend", "aria-hidden": "true", "data-lab": lab("New: one entry, only with a disc") }, h("span", {}, glyph("wait"), "Triage's turn")));
   kids.push(tier("", "Blocking", "holds", count(BLOCK), row(BLOCK, { "data-lab": lab("New: one centre line") })));
-  kids.push(tier("", "Whenever", "calm", count(WHEN), row(WHEN, { "data-lab": lab(st.tri.length && !st.wait.length ? "New: disc stays on a mate" : "New: no pen, 8 px gaps") })));
+  const runs = () => h("div", { class: "chips-n", "data-lab": lab("New: repo runs share the line") }, st.repos.map(([name, list]) => { const r = row(list); return h("span", { class: "rrun", role: "group", "aria-label": name }, h("span", { class: "rrepo", title: name }, h("span", { class: "rmark", "aria-hidden": "true" }, name[0].toUpperCase()), h("span", { class: "rn" }, name)), ...r.childNodes); }));
+  if (st.repos) kids.push(tier("", "Whenever", "calm", count(WHEN), runs())); else kids.push(tier("", "Whenever", "calm", count(WHEN), row(WHEN, { "data-lab": lab(st.tri.length && !st.wait.length ? "New: disc stays on a mate" : "New: no pen, 8 px gaps") })));
   if (st.wait.length) kids.push(tier("", "Waiting on triage", "wait", st.wait.length, h("div", { class: "chips-n", "data-lab": lab("New: Quiet chip + disc") }, st.wait.map((n) => chip(n)))));
   kids.push(tier("", "Answered", "done", ANS.length, h("div", { class: "chips-n" }, [...ANS].map((n) => chip(n, true)))));
   kids.push(tier(" zero", "Ask", "wait", 0, null, { "data-lab": lab("Today: Ask row") }));
