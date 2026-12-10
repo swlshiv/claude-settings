@@ -222,7 +222,7 @@ function controls() {
     h("span", { class: "grp" }, h("span", {}, "Theme"), ["auto", "light", "dark", "both"].map((t) => btn("t", t, t[0].toUpperCase() + t.slice(1)))),
     h("span", { class: "grp" }, h("span", {}, "Width"), ["all", "390", "700", "1020"].map((x) => btn("w", x, x === "all" ? "All" : x))),
     h("span", { class: "grp" }, h("span", {}, "Option"), h("button", { type: "button", class: "hide", id: "hide-quiet", "aria-pressed": String(S.hide.includes("quiet")), "data-k": "hide", "data-v": "quiet" }, S.hide.includes("quiet") ? "Show Quiet chip" : "Hide Quiet chip")),
-    h("span", { class: "grp" }, btn("lab", false, S.lab ? "Tags off" : "Tags on")));
+    h("span", { class: "grp" }, h("button", { type: "button", "aria-pressed": String(!S.lab), "data-k": "lab" }, "Hide tags")));
   c.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
     const k = b.dataset.k, v = b.dataset.v;
     if (k === "hide") S.hide = S.hide.includes(v) ? S.hide.filter((x) => x !== v) : [...S.hide, v];
