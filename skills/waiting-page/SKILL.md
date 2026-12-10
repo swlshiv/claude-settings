@@ -91,7 +91,7 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
     "Answered" section, after the open tiers and before "Arbiter rulings", newest answer first. An answer that asked
     something back (a `none` choice with a note, a comment with no pick included, or a task note with `done` not true) with no
     newer reply is not there: its item is one line in the "Waiting on triage" group, after the tiers and before "Answered",
-    filed or routed too. The line opens to the thread and an "Add to your question" box, with no options. A group sits in Answered only
+    filed or not. A routed answer, which a busy lane holds, stays in "Answered". The line opens to the thread and an "Add to your question" box, with no options. A group sits in Answered only
     when every member is answered, as one frame headed by its group title, or "Answered together" when it has none, at its newest member's time. A group with an
     open member stays whole in its tier. The page works this out once, when the items and answers have loaded, and keeps
     it: a receipt that arrives later moves no card until a reload. The page has one switch, `SENT_MOVE`. With "sink" (the
