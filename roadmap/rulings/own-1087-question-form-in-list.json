@@ -1,0 +1,11 @@
+{
+  "id": "own-1087-question-form-in-list",
+  "at": "2026-12-10T10:02:00-06:00",
+  "title": "Guard test trigger: add the question checker and fix delete handling",
+  "ruling": "Owner, 10:02 CST Dec 10, on page item 1087: add hooks/question_form.py to the nine guard trigger files and fix delete handling in the general test selector; no family tier.",
+  "quote": "\"approved\"",
+  "source": "Owner, typed in the Windows consultant's chat Dec 10; relayed by that consultant, mail 4fc80aee0a19.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "guard-run-trigger-list"
+}

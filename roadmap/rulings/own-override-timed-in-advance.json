@@ -1,0 +1,11 @@
+{
+  "id": "own-override-timed-in-advance",
+  "at": "2026-12-10T10:31:00-06:00",
+  "title": "Override: accept the timed form in advance",
+  "ruling": "Owner, 10:31 CST Dec 10: fix the override window. The lane builds only the timed form (`override <rule-id> 1h`), accepted in advance of a refusal and at any age. The other option stays his to decide.",
+  "quote": "\"ah ok fix that then\"",
+  "source": "Owner, typed in the Windows consultant's chat Dec 10; relayed by that consultant, mail 4fc80aee0a19.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "override-before-the-refusal"
+}
