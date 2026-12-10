@@ -1,0 +1,11 @@
+{
+  "id": "own-1081-build-from-mockup",
+  "at": "2026-12-09T23:22:00-06:00",
+  "title": "Card redesign: build it from the mockup",
+  "ruling": "Owner, 23:22 CST Dec 9, answering page item 1081: build the card redesign with the changes in the owner's note. Relayed: the changes are in the mockup, https://claude.ai/artifact/42moRVnFd85u8YKg8c85qH version 11. This is no new grant: the 00:37 CST Dec 8 hold on opening PRs and merging stands.",
+  "quote": "\"Build it with the changes in my note\"",
+  "source": "Owner, 23:22 CST Dec 9, typed into the waiting-page lane's chat (not saved on the page); relayed by lane waiting-page.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "page-card-redesign"
+}

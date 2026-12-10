@@ -1,0 +1,14 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "id": "case-none-accepted-at-commit",
+  "title": "The commit-time check accepts \"Case: none\", which the red-run check later refuses",
+  "status": "todo",
+  "owner": "triage",
+  "lane": null,
+  "blockedBy": [],
+  "source": "Windows consultant, mail 21519b7355a5, 15:30 CST Dec 8",
+  "updatedAt": "2026-12-09T23:31:54-06:00",
+  "note": "Not started; no builder. From the Windows consultant's mail 21519b7355a5 (Dec 8), seen on PR 4517: the commit-time hook accepts \"Case: none\", the ready pass's local checks pass, and check_red_run fails on the same head. The lane inferred the last part and did not read the failing run; triage has not checked it. First act: reproduce on main.",
+  "why": "A commit passes locally and fails only at the ready run, which costs a ready slot."
+}

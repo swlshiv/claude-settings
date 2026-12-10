@@ -1,0 +1,11 @@
+{
+  "id": "own-1083-send-ready-answers",
+  "at": "2026-12-09T23:22:00-06:00",
+  "title": "Card redesign: Send with an unready card",
+  "ruling": "Owner, 23:22 CST Dec 9, answering page item 1083: when a card is not ready, Send sends the answers that are ready.",
+  "quote": "\"Send the answers that are ready\"",
+  "source": "Owner, 23:22 CST Dec 9, typed into the waiting-page lane's chat (not saved on the page); relayed by lane waiting-page.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "page-card-redesign"
+}

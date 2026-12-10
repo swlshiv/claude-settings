@@ -3,12 +3,12 @@
   "phase": "next",
   "id": "usage-brake-leftover-notes",
   "title": "File the four leftover findings of the usage-brake ladder as notes",
-  "status": "todo",
+  "status": "done",
   "owner": "triage",
   "lane": "local_4164876e-ea99-490f-beb8-8f2c7302801d",
   "blockedBy": [],
   "why": "Lane usage-brake, Round 1 reviewer, decision usage-brake (as the lane reported them 17:50 CST Dec 9; not checked by triage).",
-  "note": "(1) No test reads the refusal's \"over the N% line\" number, so a hard-coded 90 passes. (2) docs/notes/board-brake-escaped-hash.md, board-safestop-no-config.md and board-spawn-types-exact-case.md still name the old 97/93/90 rows. (3) mods/session-board/hooks/register.mjs (about line 243) clears the wind-down marker on a null reading, not only under 92% (pre-existing). (4) docs/decisions/usage-brake.md line 23 says the mod reads the session's own account on one 68-vs-69 reading.",
+  "note": "(1) No test reads the refusal's \"over the N% line\" number, so a hard-coded 90 passes. (2) docs/notes/board-brake-escaped-hash.md, board-safestop-no-config.md and board-spawn-types-exact-case.md still name the old 97/93/90 rows. (3) mods/session-board/hooks/register.mjs (about line 243) clears the wind-down marker on a null reading, not only under 92% (pre-existing). (4) docs/decisions/usage-brake.md line 23 says the mod reads the session's own account on one 68-vs-69 reading. Landed as notes on main, PR 4568 (917d3e877e).",
   "source": "triage, 17:5x CST Dec 9",
-  "updatedAt": "2026-12-09T17:51:14-06:00"
+  "updatedAt": "2026-12-09T23:31:54-06:00"
 }

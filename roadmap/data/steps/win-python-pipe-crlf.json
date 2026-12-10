@@ -3,10 +3,10 @@
   "phase": "next",
   "blockedBy": [],
   "status": "todo",
-  "updatedAt": "2026-12-07T13:57:41-06:00",
+  "updatedAt": "2026-12-09T23:31:54-06:00",
   "id": "win-python-pipe-crlf",
   "title": "Python helpers that feed shell pipes write plain newlines at one source, with one Windows test that pins it",
   "why": "Shell tests on Windows compare Python output that carries CRLF, so they fail on a gap that is ours, not the install's.",
   "source": "Windows Sim Manager mail, relayed owner words, Dec 7 11:22 to 13:38 CST",
-  "note": "Not started; no builder. Owner, 11:20 CST Dec 7: on the CR bug in hooks/test_install_src.sh (Windows Python prints CRLF into a shell pipe), \"isnt that a gap\"; and at 11:25: is it a gap in the Windows Python install or our fault. Answer given to him: Python on Windows writes \\r\\n for \\n on text-mode stdout by design; our shell tests assumed Unix. Fix at the source, one home: the repo's Python helpers that feed shell pipes write plain \\n (for example sys.stdout.reconfigure(newline='\\n') in one shared spot), not a \\r strip in each reader; plus one Windows test that pins it. The win-lint lane lists the hits when it builds win-guardset-module-cr (mails 60c602637cda, 7f1faafb4c26). Near: step:checkout-lf-all-text-files."
+  "note": "Not started; no builder. Owner, 11:20 CST Dec 7: on the CR bug in hooks/test_install_src.sh (Windows Python prints CRLF into a shell pipe), \"isnt that a gap\"; and at 11:25: is it a gap in the Windows Python install or our fault. Answer given to him: Python on Windows writes \\r\\n for \\n on text-mode stdout by design; our shell tests assumed Unix. Fix at the source, one home: the repo's Python helpers that feed shell pipes write plain \\n (for example sys.stdout.reconfigure(newline='\\n') in one shared spot), not a \\r strip in each reader; plus one Windows test that pins it. The win-lint lane lists the hits when it builds win-guardset-module-cr (mails 60c602637cda, 7f1faafb4c26). Near: step:checkout-lf-all-text-files. Covers Windows' Dec 7 ask win-guardset-module-cr: cases 4, 7 and 8 of lint/check_guardset_lists.py fail because guard_set_modules keeps a CR; main still strips none (read Dec 9)."
 }
