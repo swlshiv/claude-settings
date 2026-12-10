@@ -194,7 +194,7 @@ test("a rule question starts blank, my pick is starred in its card, and a tap on
   assert.equal(await page.locator("#send").isDisabled(), true, "Send is open with nothing answered");
   await takePick(page, DECISION);
   assert.equal(await page.isChecked(`#o-${DECISION.id}-a`), true);
-  assert.equal(await page.locator("#send").textContent(), "Send 1 answer");
+  assert.equal(await page.locator("#send").textContent(), "Send 1");
   await send(page);
   await page.waitForFunction((id) => !!window.__answers()[id], DECISION.id);
   const a = (await answers(page))[DECISION.id];
@@ -371,23 +371,98 @@ test("the skill text names no pick that stands and no stands field", () => {
   assert.doesNotMatch(skillText(), /stands: true|Pick stands|stood pick|pick that stands|where my pick stands/, "the skill still names a pick that stands");
 });
 
-test("one Send writes every ready answer in the old record shape and leaves the rest open", async (t) => {
+// Ruling 12 (Dec 9, 2026 CST; answer 12 at 23:22 CST): None of these with no note is not ready, and it does not hold up the other ready answers.
+// The bar names it: "No. 3 needs a note before it can go."
+test("one Send writes every ready answer in the old record shape, leaves the rest open, and names the None of these card that needs a note", async (t) => {
   const d1 = mk("d-one", 1), d2 = mk("d-two", 2), d3 = mk("d-three", 3), task = { ...TASK };
   const page = await open(t, { items: [d1, d2, d3, task] }); if (!page) return;
   await choose(page, d1, "b");
   await takePick(page, d2);
   await card(page, task).getByRole("button", { name: "Mark done" }).click();
-  assert.equal(await page.locator("#send").textContent(), "Send 3 answers");
+  await need(card(page, d3).getByRole("button", { name: `None of these on No. ${d3.n}`, exact: true }), `No. ${d3.n} has no None of these button`);
+  await card(page, d3).getByRole("button", { name: `None of these on No. ${d3.n}`, exact: true }).click();
+  assert.match(await page.locator("#barStatus").textContent(), new RegExp(`No\\. ${d3.n} needs a note before it can go\\.`),
+    `the bar does not name No. ${d3.n}, None of these with no note, as the card that needs a note`);
+  assert.equal(await page.locator("#send").textContent(), "Send all 3");
   await send(page);
   await page.waitForFunction(() => Object.keys(window.__answers()).length === 3);
   const a = await answers(page);
-  assert.deepEqual(Object.keys(a).sort(), ["d-one", "d-two", TASK.id]);
+  assert.deepEqual(Object.keys(a).sort(), ["d-one", "d-two", TASK.id], `No. ${d3.n}, None of these with no note, was written`);
   assert.deepEqual([a["d-one"].item, a["d-one"].n, a["d-one"].choice, a["d-one"].note], ["d-one", 1, "b", ""]);
   assert.deepEqual([a["d-two"].choice, a["d-two"].note], ["a", ""]);
   assert.equal(a[TASK.id].done, true);
   assert.ok(!Number.isNaN(Date.parse(a["d-one"].at)), "at is an ISO time");
   assert.equal(await page.evaluate(() => window.__log.filter((l) => l[0] === "set").length), 3);
   assert.equal(await page.evaluate(() => window.__sent.length), 1, "one notice for the batch");
+});
+
+// Ruling 4 (Dec 9, 2026 CST; answer 4 at 23:22 CST): each card has its own Send, which sends that card alone. The page's bar then counts the other ready card.
+test("a card's own Send sends that card alone, and the page's bar counts the other ready card still open", async (t) => {
+  const d1 = mk("own-one", 1), d2 = mk("own-two", 2);
+  const page = await open(t, { items: [d1, d2] }); if (!page) return;
+  const own = (it) => card(page, it).getByRole("button", { name: `Send No. ${it.n} only`, exact: true });
+  await choose(page, d1, "b");
+  await takePick(page, d2);
+  await need(own(d1), `No. ${d1.n} has no Send of its own, named Send No. ${d1.n} only`);
+  await own(d1).click();
+  await page.waitForFunction((id) => !!window.__answers()[id], d1.id);
+  assert.deepEqual(Object.keys(await answers(page)), [d1.id], `the card's own Send wrote more than No. ${d1.n}, or not No. ${d1.n}`);
+  assert.equal(await page.locator("#send").textContent(), "Send 1", `the bar does not count No. ${d2.n}, still ready and open`);
+});
+
+// Ruling 5 (Dec 9, 2026 CST; answer 5 at 23:22 CST): a card's own Send is always drawn. With nothing to send it is disabled, and it points at the reason.
+test("a card's own Send is always drawn, and with nothing to send it is disabled and names its reason", async (t) => {
+  const d = mk("own-off", 1);
+  const page = await open(t, { items: [d, TASK] }); if (!page) return;
+  const own = card(page, d).getByRole("button", { name: `Send No. ${d.n} only`, exact: true });
+  await need(own, `No. ${d.n} has no Send of its own, named Send No. ${d.n} only`);
+  assert.equal(await own.getAttribute("aria-disabled"), "true", `No. ${d.n}'s own Send is not disabled with nothing picked`);
+  const ref = await own.getAttribute("aria-describedby");
+  assert.ok(ref, `No. ${d.n}'s own Send names no reason`);
+  assert.match(await page.locator(`[id="${ref}"]`).textContent(), /^Nothing to send yet: /, `the reason ${ref} does not say why nothing can be sent`);
+  await choose(page, d, "a");
+  assert.notEqual(await own.getAttribute("aria-disabled"), "true", `No. ${d.n}'s own Send is still disabled after a pick`);
+});
+
+// Ruling 14 (Dec 9, 2026 CST; answer 14 at 23:22 CST): the nothing-to-send reason shows on hover or focus of the card's Send, and takes no row.
+test("the nothing-to-send reason shows on hover and on focus of the card's own Send, and takes no row", async (t) => {
+  const d = mk("own-hover", 1);
+  const page = await open(t, { items: [d, TASK] }); if (!page) return;
+  const own = card(page, d).getByRole("button", { name: `Send No. ${d.n} only`, exact: true });
+  await need(own, `No. ${d.n} has no Send of its own, named Send No. ${d.n} only`);
+  const ref = await own.getAttribute("aria-describedby");
+  assert.ok(ref, `No. ${d.n}'s own Send names no reason`);
+  const reason = page.locator(`[id="${ref}"]`);
+  const shown = () => reason.evaluate((e) => { const cs = getComputedStyle(e), r = e.getBoundingClientRect(); return cs.display !== "none" && cs.visibility !== "hidden" && parseFloat(cs.opacity) > 0.5 && r.height > 0; });
+  const height = () => card(page, d).evaluate((c) => c.getBoundingClientRect().height);
+  const rest = await height();
+  assert.equal(await shown(), false, `the reason of No. ${d.n} shows at rest, before any hover or focus`);
+  await own.hover();
+  assert.equal(await shown(), true, `the reason of No. ${d.n} does not show on hover`);
+  assert.ok(Math.abs((await height()) - rest) <= 1, `the reason takes a row: No. ${d.n} is ${await height()} px on hover, ${rest} px at rest`);
+  await page.mouse.move(0, 0);
+  await own.focus();
+  assert.equal(await shown(), true, `the reason of No. ${d.n} does not show on focus`);
+  assert.ok(Math.abs((await height()) - rest) <= 1, `the reason takes a row on focus: No. ${d.n} is ${await height()} px, ${rest} px at rest`);
+});
+
+// Ruling 13 (Dec 9, 2026 CST; answer 13 at 23:22 CST): None of these, Park and the card's Send share one row, under the thread.
+test("None of these, Park and the card's own Send share one row, under the thread", async (t) => {
+  const d = mk("row-one", 1, { reply: "I added option C. Pick again." });
+  const page = await open(t, { items: [d, TASK] }); if (!page) return;
+  const c = card(page, d);
+  const none = c.getByRole("button", { name: `None of these on No. ${d.n}`, exact: true });
+  const park = c.getByRole("button", { name: `Park No. ${d.n}`, exact: true });
+  const own = c.getByRole("button", { name: `Send No. ${d.n} only`, exact: true });
+  await need(none, `No. ${d.n} has no None of these button named None of these on No. ${d.n}`);
+  await need(park, `No. ${d.n} has no Park button named Park No. ${d.n}`);
+  await need(own, `No. ${d.n} has no Send of its own, named Send No. ${d.n} only`);
+  await need(c.locator(`#thread-${d.id}`), `No. ${d.n} draws no thread, so there is no thread to sit above the row`);
+  const row = [await laBox(none), await laBox(park), await laBox(own)];
+  assert.ok(row.every((b) => Math.abs(b.top - row[0].top) <= 2), `None of these, Park and Send are not on one row: tops ${row.map((b) => Math.round(b.top)).join(", ")}`);
+  const thread = await laBox(c.locator(`#thread-${d.id}`)), opts = await laBox(c.locator(".opts"));
+  assert.ok(opts.bottom <= thread.top + 1, `the thread starts at ${Math.round(thread.top)}, above the choices' end at ${Math.round(opts.bottom)}`);
+  assert.ok(thread.bottom <= row[0].top + 1, `the row starts at ${Math.round(row[0].top)}, above the thread's end at ${Math.round(thread.bottom)}`);
 });
 
 test("Send shows a stamp with the Chicago time, and Undo takes back exactly what it wrote", async (t) => {
@@ -402,7 +477,7 @@ test("Send shows a stamp with the Chicago time, and Undo takes back exactly what
   assert.equal(await page.locator("#sent").isHidden(), true);
   assert.equal(await page.isChecked(`#o-d-one-a`), true, "Undo lost the owner's pick");
   assert.equal(await page.isChecked(`#o-d-two-b`), true);
-  assert.equal(await page.locator("#send").textContent(), "Send 2 answers");
+  assert.equal(await page.locator("#send").textContent(), "Send all 2");
 });
 
 test("Undo puts back the answer a change had replaced", async (t) => {
@@ -1493,7 +1568,7 @@ test("a changed answer left empty makes Send withdraw it", async (t) => {
   const page = await open(t, { answers: SAVED_A }); if (!page) return;
   const c = card(page, DECISION);
   await c.getByRole("button", { name: "Change" }).click();
-  assert.equal(await page.locator("#send").textContent(), "Send 1 answer", "withdraw is offered with the draft in place");
+  assert.equal(await page.locator("#send").textContent(), "Send 1", "withdraw is offered with the draft in place");
   await choose(page, DECISION, "a");
   assert.equal(await page.locator("#send").textContent(), "Withdraw answer");
   assert.equal(await page.locator("#send").isDisabled(), false);
@@ -1603,7 +1678,7 @@ test("a task note with no Mark done makes the card ready, live as the owner type
   assert.equal(await page.locator("#send").isDisabled(), true, "Send is open with nothing answered");
   await addNote(page, TASK, "Which cable?");
   assert.equal(await card(page, TASK).locator(".ready").textContent(), "Ready to send: note, not done.");
-  assert.equal(await page.locator("#send").textContent(), "Send 1 answer");
+  assert.equal(await page.locator("#send").textContent(), "Send 1");
   await page.fill(`#n-${TASK.id}`, "   ");
   assert.equal(await card(page, TASK).locator(".ready").textContent(), "");
   assert.equal(await page.locator("#send").isDisabled(), true, "Send is open on a blank note");
@@ -3168,7 +3243,7 @@ test("reopen: an answers record older than its item's added is no answer, so the
   assert.notEqual(await sentChip(page, it), true, `No. ${it.n}'s chip shows as sent`);
   assert.equal(await card(page, it).locator(".ans").count(), 0, `No. ${it.n} shows an answered pill`);
   await choose(page, it, "b");
-  assert.equal(await page.locator("#send").textContent(), "Send 1 answer", `No. ${it.n} cannot be answered again`);
+  assert.equal(await page.locator("#send").textContent(), "Send 1", `No. ${it.n} cannot be answered again`);
 });
 
 // A live snapshot that moves a sunk card's added past its answer: the card leaves the Answered section at once, with no reload.
@@ -3181,7 +3256,7 @@ test("reopen: a live snapshot that moves an answered item's added past its answe
   assert.notEqual(await sentChip(page, it), true, `No. ${it.n}'s chip still shows as sent`);
   assert.equal(await card(page, it).locator(".ans").count(), 0, `No. ${it.n} still shows an answered pill`);
   await choose(page, it, "b");
-  assert.equal(await page.locator("#send").textContent(), "Send 1 answer", `No. ${it.n} cannot be answered after the reopen`);
+  assert.equal(await page.locator("#send").textContent(), "Send 1", `No. ${it.n} cannot be answered after the reopen`);
 });
 
 // A reopen that lands while the Undo panel is open: the panel offers no Undo for the reopened item, and the card leaves the Answered section.
@@ -3279,7 +3354,7 @@ test("reopen: a reply newer than the owner's question answer returns its card to
   assert.notEqual(await sentChip(page, it), true, `No. ${it.n}'s chip shows as sent`);
   assert.equal(await card(page, it).locator(".ans").count(), 0, `No. ${it.n} shows an answered pill`);
   await choose(page, it, "b");
-  assert.equal(await page.locator("#send").textContent(), "Send 1 answer", `No. ${it.n} cannot be answered again`);
+  assert.equal(await page.locator("#send").textContent(), "Send 1", `No. ${it.n} cannot be answered again`);
 });
 
 // The same state on a live snapshot: the reply lands on the open page while the question waits on triage, and the card returns to its tier with no reload.
@@ -3537,6 +3612,26 @@ test("triage group: Add to your question re-reads the answer, keeps each message
 });
 
 // Ruling 6 (Dec 9, 2026 CST): a filed or routed question with no reply stays in Waiting on triage, since triage still owes the reply.
+// Ruling 3 (Dec 9, 2026 CST; answer 3 at 23:22 CST): one Send for the whole page sends every ready answer. Text typed under a waiting question is one
+// of them: the page's bottom Send adds it, as the line's own add box would. Today only that box's Send takes it.
+test("triage group: text typed under a waiting question goes with the page's bottom Send", async (t) => {
+  const it = mk("tg-bottom", 1, { added: at(5) }), other = mk("tg-bottom-o", 2, { added: NEW_ADDED });
+  const saved = { ...answerOf(it, "none", { note: "Which shade?", messages: [{ text: "Which shade?", at: ANSWERED_AT }] })[it.id] };
+  const page = await open(t, { items: [other, it], answers: { [it.id]: saved }, clock: LOAD_AT }); if (!page) return;
+  await need(page.locator(`#wl-${it.id}`), `No. ${it.n} has no line in Waiting on triage to open`);
+  await page.locator(`#wl-${it.id}`).click();
+  await need(page.locator(`#add-${it.id}`), `No. ${it.n}'s open line has no add box`);
+  await page.fill(`#add-${it.id}`, "Blue would also do.");
+  assert.equal(await page.locator("#send").isDisabled(), false, `the page's Send is shut on text typed under No. ${it.n}`);
+  await send(page);
+  await page.waitForFunction((id) => ((window.__answers()[id] || {}).messages || []).length === 2, it.id);
+  const body = (await answers(page))[it.id];
+  assert.equal(body.messages[1].text, "Blue would also do.", `the page's Send did not add the text typed under No. ${it.n}`);
+  await page.waitForFunction(() => window.__sent.length === 1);
+  const wake = (await sent(page))[0].text;
+  assert.ok(wake.includes("Blue would also do."), `the wake for the page's Send does not carry the added text: ${wake}`);
+});
+
 test("triage group: a filed question with no reply stays in Waiting on triage", async (t) => {
   const it = mk("tg-filed", 1, { added: at(5) }), other = mk("tg-filed-o", 2, { added: NEW_ADDED });
   const page = await open(t, { items: [other, it], answers: answerOf(it, "none", { note: "Which shade?" }), receipts: { [it.id]: { read: REPLIED_AT, filed: REPLIED_AT } }, clock: LOAD_AT }); if (!page) return;
@@ -6139,7 +6234,7 @@ test("a decision with a duplicate option key, no options, or a none key warns an
   // A staged draft on a broken item must still not go out; Send carries only the sound one.
   await page.evaluate(() => { for (const k of ["dup-keys", "none-key"]) setDraft(byId(k), { choice: "a", auto: true }); render(); });
   await takePick(page, { ...DECISION, id: "good" });
-  assert.equal(await page.locator("#send").textContent(), "Send 1 answer");
+  assert.equal(await page.locator("#send").textContent(), "Send 1");
   await send(page);
   await written(page);
   const log = await page.evaluate(() => window.__log.filter((l) => l[0] === "set").map((l) => l[2]));
@@ -8597,7 +8692,7 @@ test("a multi item draws checkboxes in a group, and two ticks send choice as a l
   assert.equal(await c.locator("input[type=radio]").count(), 0, "a radio is left on a multi item");
   await choose(page, it, "a"); await choose(page, it, "c");
   assert.deepEqual(await ticked(page, it), ["a", "c"]);
-  assert.equal(await page.locator("#send").textContent(), "Send 1 answer");
+  assert.equal(await page.locator("#send").textContent(), "Send 1");
   const a = await sendOne(page, it);
   assert.deepEqual([a.item, a.n, a.choice, a.note], [it.id, 31, ["a", "c"], ""]);
 });
@@ -8660,7 +8755,7 @@ test("a tap on the stars of a multi item and a ranked item writes each whole pic
   assert.deepEqual(await ticked(page, r), ["a", "c", "d"]);
   for (const [k, n] of [["c", "1st"], ["a", "2nd"], ["d", "3rd"]]) assert.match(await rankText(page, r, k), rank(n, 3), `rank of ${k}`);
   assert.match(await card(page, m).locator(".ready").textContent(), /^Ready to send: .+, your choice\.$/);
-  assert.equal(await page.locator("#send").textContent(), "Send 2 answers");
+  assert.equal(await page.locator("#send").textContent(), "Send all 2");
   await send(page);
   await page.waitForFunction(() => Object.keys(window.__answers()).length === 2);
   const a = await answers(page);
@@ -8960,7 +9055,7 @@ test("Undo puts a list pick back as a draft, in its order", async (t) => {
   assert.deepEqual(await ticked(page, m), ["a", "c"], "Undo lost the list");
   assert.deepEqual(await ticked(page, r), ["a", "c"]);
   assert.match(await rankText(page, r, "c"), rank("1st", 2), "Undo lost the order");
-  assert.equal(await page.locator("#send").textContent(), "Send 2 answers");
+  assert.equal(await page.locator("#send").textContent(), "Send all 2");
 });
 
 const FILL = [mk("take-fill-1", 50), mk("take-fill-2", 51), mk("take-fill-3", 52)];
@@ -9351,7 +9446,7 @@ test("a lane shows 'waits on lane <slug>' as one text run in the top row, after 
   assert.ok(Math.abs((await laBox(card(page, on))).h - (await laBox(card(page, off))).h) <= 1, "the lane added height to the card");
 });
 
-test("on an open card the panel sits after the stake lines, before the context, and stays put while an option is picked", async (t) => {
+test("on an open card the panel sits after the stake lines and under the options, and stays put while an option is picked", async (t) => {
   const it = mk("pl-1a", 1, { added: ASKED_AFTER_SEND, holds: "A lane waits.", by: new Date(Date.now() + 3 * 864e5).toISOString(), lastAnswer: { choice: "a", note: "Only if cheap.", at: LA_AT }, reply: "I added option C. Pick again." });
   const page = await open(t, { items: [it] }); if (!page) return;
   const c = card(page, it);
@@ -9360,7 +9455,8 @@ test("on an open card the panel sits after the stake lines, before the context, 
   const th = await laBox(laPanel(page, it)), ctx = await laBox(c.getByText("Which colour?", { exact: true })), opts = await laBox(c.locator(".opts"));
   assert.ok(title.bottom <= holds.top + 1 && holds.bottom <= due.top + 1, "the stake lines are not first under the title");
   assert.ok(th.top >= due.bottom - 1, `the panel starts at ${th.top}, above the last stake line's end at ${due.bottom}`);
-  assert.ok(th.bottom <= ctx.top + 1, `the panel ends at ${th.bottom}, below the context's start at ${ctx.top}`);
+  // Ruling 2 (Dec 9, 2026 CST; answer 2 at 23:22 CST): the back-and-forth with triage sits under the choices, so the panel starts below them.
+  assert.ok(opts.bottom <= th.top + 1, `the panel starts at ${th.top}, above the options' end at ${opts.bottom}: the thread is not under the choices`);
   assert.ok(ctx.bottom <= opts.top + 1, "the context is not above the options");
   const before = await laText(page, it), rel = th.top - (await laBox(c)).top;
   await choose(page, it, "b"); // an unsent pick: nothing in the panel changes
@@ -9420,12 +9516,11 @@ test("a card with none of lastAnswer, reply and lane draws as today, and so does
     marks.forEach((e, i) => { e.style.display = was[i]; });
     return { kids: [...c.children].map((e) => e.tagName + "." + e.className), top };
   });
-  // The children of a plain open card, plus the always-open note box (step note-always-open) and the Not placed box, which an open item with no rank and rankWhy draws after its title. The Recommended line (step page-recommend-and-waiting-on) is the one added child of a decision, drawn only when the decision has a valid recommendation: `recommended`, or the old `pick`, which this fixture has. A build that adds a wrapper or a row to a card with nothing to show fails here.
-  const TODAY = { decision: ["DIV.top", "H3.title", "DIV.status unplaced", "P.ctx", "P.about", "DIV.recline", "DIV.opts", "P.ready", "DIV.alts", "DIV.note", "P.dest"], task: ["DIV.top", "H3.title", "DIV.status unplaced", "P.ctx", "P.about", "OL.steps", "P.ready", "DIV.alts", "DIV.note", "P.dest"] };
+  // The child list is not pinned: rulings 2 and 13 (Dec 9, 2026 CST) move the thread under the choices and the None of these, Park and Send row, so the
+  // builder sets the order. The case holds the claim that matters: empty thread fields add nothing to the card, and a plain card is not changed by them.
   for (const [plain, empty] of [[plainD, emptyD], [plainT, emptyT]]) {
     assert.equal(await laPanel(page, plain).count() + await laPanel(page, empty).count(), 0, `${plain.id}: a panel is drawn with nothing to show`);
     assert.doesNotMatch(await card(page, plain).innerText() + await card(page, empty).innerText(), /Your last answer|Reply:|waits on lane/i);
-    assert.deepEqual((await shape(plain)).kids, TODAY[plain.kind], `${plain.id}: a card with no thread fields is not drawn as today`);
     assert.deepEqual(await shape(empty), await shape(plain), `${empty.id}: empty fields change the card`);
   }
 });
@@ -9626,7 +9721,7 @@ test("page-item-waits-on: No. 154 with waits and lastAnswer is staged for nothin
   await need(card(page, it), "No. 154 has no card");
   assert.equal(await page.locator("#send").isDisabled(), true, "No. 154 is staged though nothing is picked for the other item");
   await choose(page, other, "b");
-  assert.equal(await page.locator("#send").textContent(), "Send 1 answer", "the bar counts No. 154 among the ready answers");
+  assert.equal(await page.locator("#send").textContent(), "Send 1", "the bar counts No. 154 among the ready answers");
   await send(page);
   assert.ok(await holds(page, (id) => !!window.__answers()[id], other.id), "Send wrote no answer for the other item");
   assert.equal(it.id in (await answers(page)), false, "Send wrote answers/wt-154 for an item answered by its wait");
@@ -9713,7 +9808,7 @@ test("a stale pick draft under a ruling's id is not sent", async (t) => {
   await need(card(page, ARBITER), "the closed arbiter item has no card");
   assert.equal(await page.locator("#send").isDisabled(), true, "Send is open on a stale pick draft alone");
   await choose(page, DECISION, "a");
-  assert.equal(await page.locator("#send").textContent(), "Send 1 answer", "Send counts the stale draft");
+  assert.equal(await page.locator("#send").textContent(), "Send 1", "Send counts the stale draft");
   await send(page);
   await holds(page, (id) => !!window.__answers()[id], DECISION.id);
   assert.equal(ARBITER.id in await answers(page), false, "Send wrote an answer for the ruling from a stale draft");
@@ -9770,7 +9865,7 @@ test("Undo of a sent overturn removes the answer and the ruling card is back, wi
   assert.doesNotMatch(await card(page, ARBITER).innerText(), /You overturned/, "the ruling card still says it was overturned");
   // Undo hands the owner's pick back as a draft, as it does on a decision (undoSend): the Overturn is pressed again but unsent.
   assert.equal(await pressed(page), "true", "Undo lost the owner's pressed Overturn");
-  assert.equal(await page.locator("#send").textContent(), "Send 1 answer", "the undone overturn is not ready to send again");
+  assert.equal(await page.locator("#send").textContent(), "Send 1", "the undone overturn is not ready to send again");
 });
 
 test("Withdraw of a sent overturn removes the answer and the ruling card is back, unpressed", async (t) => {
@@ -9818,7 +9913,7 @@ test("Unpark then Send writes the parked act as an unpark record and no other wr
   await parkBtn(page, PARK_A, "unpark").click();
   assert.deepEqual(dialogs, [], "a press opened a dialog");
   assert.deepEqual(await parkWrites(page), [], "a press wrote before Send");
-  assert.equal(await page.locator("#send").textContent(), "Send 1 answer", "the Send bar does not count the staged Unpark");
+  assert.equal(await page.locator("#send").textContent(), "Send 1", "the Send bar does not count the staged Unpark");
   await send(page);
   await page.waitForFunction((k) => !!window.__answers()[k], parkKey(PARK_A));
   const rec = (await answers(page))[parkKey(PARK_A)];
@@ -9836,7 +9931,7 @@ test("Drop then Send writes the parked act as a drop record, and the line strike
   await parkBtn(page, PARK_A, "drop").click();
   assert.match((await parkLine(page, PARK_A).getAttribute("class")) || "", /\bdrop\b/, "the staged Drop does not strike the line");
   assert.deepEqual(await parkWrites(page), [], "a Drop press wrote before Send");
-  assert.equal(await page.locator("#send").textContent(), "Send 1 answer", "the Send bar does not count the staged Drop");
+  assert.equal(await page.locator("#send").textContent(), "Send 1", "the Send bar does not count the staged Drop");
   await send(page);
   await page.waitForFunction((k) => !!window.__answers()[k], parkKey(PARK_A));
   const rec = (await answers(page))[parkKey(PARK_A)];
@@ -9857,7 +9952,7 @@ test("Undo after a parked Send deletes the park record and hands the press back 
   await page.locator("#undoBtn").click();
   await page.waitForFunction((k) => !(k in window.__answers()), parkKey(PARK_A));
   assert.deepEqual((await parkWrites(page)).filter((l) => l[0] === "delete"), [["delete", "answers", parkKey(PARK_A)]], "Undo did not delete answers/park.<id> once");
-  assert.equal(await page.locator("#send").textContent(), "Send 1 answer", "Undo did not hand the Unpark back as a draft");
+  assert.equal(await page.locator("#send").textContent(), "Send 1", "Undo did not hand the Unpark back as a draft");
 });
 
 test("a parked line with no id has both acts off, a press on it stages nothing, and a line with an id stays live", async (t) => {
@@ -9928,7 +10023,7 @@ test("a parked entry with the id constructor has both acts on, and Unpark stages
     assert.equal(await parkOff(b), false, act + " is off for the id constructor");
   }
   await parkBtn(page, PARK_C, "unpark").click();
-  assert.equal(await page.locator("#send").textContent(), "Send 1 answer", "the staged Unpark on the id constructor is not counted");
+  assert.equal(await page.locator("#send").textContent(), "Send 1", "the staged Unpark on the id constructor is not counted");
   await send(page);
   await page.waitForFunction((k) => !!window.__answers()[k], parkKey(PARK_C));
 });
@@ -10071,7 +10166,7 @@ test("a Park press on a decision card stages with no write, and Send writes one 
   assert.equal(await pressedOf(parkPress(page, DECISION)), "true", "a Park press did not press Park");
   assert.deepEqual(await page.evaluate(() => window.__log), [], "a Park press wrote before Send");
   assert.equal(await card(page, DECISION).locator(".ready").textContent(), "Ready to send: park.", "the ready line does not name the staged Park");
-  assert.equal(await page.locator("#send").textContent(), "Send 1 answer", "the Send bar does not count the staged Park");
+  assert.equal(await page.locator("#send").textContent(), "Send 1", "the Send bar does not count the staged Park");
   await send(page);
   const rec = await recordOf(page, DECISION.id);
   assert.deepEqual(Object.keys(rec).sort(), PARK_RECORD_KEYS, "the park record has the wrong fields: " + Object.keys(rec).join(", "));
@@ -10161,7 +10256,7 @@ test("Park toggles off on a second press, a pick, None of these or Mark done cle
   await tp().click();
   assert.equal(await pressedOf(tp()), "true", "Park did not press over Mark done");
   assert.equal(await pressedOf(done()), "false", "Park did not clear Mark done");
-  assert.equal(await page.locator("#send").textContent(), "Send 2 answers", "the two staged Parks are not both counted");
+  assert.equal(await page.locator("#send").textContent(), "Send all 2", "the two staged Parks are not both counted");
   assert.deepEqual(await page.evaluate(() => window.__log), [], "the toggles wrote before Send");
 });
 
@@ -10177,7 +10272,7 @@ test("Undo within 8 s after a Park Send deletes the park record and hands the Pa
   await page.waitForFunction((k) => !(k in window.__answers()), DECISION.id);
   assert.deepEqual((await parkWrites(page)).filter((l) => l[0] === "delete"), [["delete", "answers", DECISION.id]], "Undo did not delete answers/<id> once");
   assert.equal(await pressedOf(parkPress(page, DECISION)), "true", "Undo did not hand the Park back as a draft");
-  assert.equal(await page.locator("#send").textContent(), "Send 1 answer", "the undone Park is not ready to send again");
+  assert.equal(await page.locator("#send").textContent(), "Send 1", "the undone Park is not ready to send again");
 });
 
 test("a sent Park shows the receipt Parked. with Change, and Change then a pick sends a normal choice record", async (t) => {
@@ -10953,6 +11048,14 @@ const WAIT_CTX = `Goal: pick one colour for the page.\nWaiting on: ${WAIT}\nMean
 const LONG_LABEL = "Keep all four tools and widen the shared list to take each one, as the ruling allows when a repo is set up for it. ".repeat(2).trim();
 const recLineOf = (page, it) => card(page, it).locator(".recline");
 const waitLineOf = (page, it) => card(page, it).locator(".waitline");
+// Ruling 8 (Dec 9, 2026 CST): Waiting on and Why here stay folded behind the card's Details control, closed on load. A case that reads the Waiting on
+// line opens Details first, with the one home of that press.
+const openDetails = async (page, it) => {
+  await need(card(page, it).getByRole("button", { name: "Details", exact: true }), `No. ${it.n} has no Details control to open the Waiting on line`);
+  await card(page, it).getByRole("button", { name: "Details", exact: true }).click();
+};
+// Shown: drawn with some height and not hidden, at any opacity above one half. A folded line that is not in the DOM is not shown.
+const waitShown = (page, it) => waitLineOf(page, it).evaluateAll((els) => els.some((e) => { const cs = getComputedStyle(e), r = e.getBoundingClientRect(); return cs.display !== "none" && cs.visibility !== "hidden" && parseFloat(cs.opacity) > 0.5 && r.height > 0; }));
 const ctxOf = (page, it) => card(page, it).locator(`#ctx-${it.id}`);
 const lineText = (loc) => loc.innerText().then((s) => s.replace(/\s+/g, " ").trim());
 // A decision whose recommended option is B. Its old pick is still A, so a line that reads the old field names A.
@@ -11044,6 +11147,8 @@ test("Recommended line: a tap on the line picks nothing, and no option is checke
 test("Waiting on line: the context's Waiting on line is drawn as its own line, and the context no longer prints it", async (t) => {
   const it = mk("wait-own", 58, { context: WAIT_CTX });
   const page = await open(t, { items: [it] }); if (!page) return;
+  assert.equal(await waitShown(page, it), false, `No. ${it.n}'s Waiting on line shows before Details is opened`);
+  await openDetails(page, it);
   await need(waitLineOf(page, it), `No. ${it.n} draws no Waiting on line`);
   assert.equal(await lineText(waitLineOf(page, it)), "Waiting on: " + WAIT, "the Waiting on line does not read the context's Waiting on line");
   const ctx = await ctxOf(page, it).textContent();
@@ -11054,6 +11159,7 @@ test("Waiting on line: the context's Waiting on line is drawn as its own line, a
 test("Waiting on line: it sits above the context", async (t) => {
   const it = mk("wait-above", 59, { context: WAIT_CTX });
   const page = await open(t, { items: [it] }); if (!page) return;
+  await openDetails(page, it);
   await need(waitLineOf(page, it), `No. ${it.n} draws no Waiting on line`);
   const wb = await waitLineOf(page, it).boundingBox(), cb = await ctxOf(page, it).boundingBox();
   assert.ok(wb.y + wb.height <= cb.y, "the Waiting on line sits below the context");
@@ -11062,6 +11168,7 @@ test("Waiting on line: it sits above the context", async (t) => {
 test("Waiting on line: it stays whole when the context runs past the 220-character clamp", async (t) => {
   const it = mk("wait-clamp", 60, { context: `${LONG}\nWaiting on: ${WAIT}` });
   const page = await open(t, { items: [it] }); if (!page) return;
+  await openDetails(page, it);
   await need(waitLineOf(page, it), `No. ${it.n} draws no Waiting on line`);
   assert.match(await ctxOf(page, it).getAttribute("class"), /\bclamp\b/, `the context of No. ${it.n} is not clamped, so the case proves nothing`);
   assert.equal(await lineText(waitLineOf(page, it)), "Waiting on: " + WAIT, "the Waiting on line is cut or changed past the clamp");
@@ -11071,6 +11178,7 @@ test("Waiting on line: it stays whole when the context runs past the 220-charact
 test("Waiting on line: an item with a Waiting on line and no valid recommendation draws the line and no Recommended line", async (t) => {
   const it = noRec(mk("wait-no-rec", 61, { context: WAIT_CTX }));
   const page = await open(t, { items: [it] }); if (!page) return;
+  await openDetails(page, it);
   await need(waitLineOf(page, it), `No. ${it.n} draws no Waiting on line`);
   assert.equal(await recLineOf(page, it).count(), 0, `No. ${it.n} draws a Recommended line with no recommendation`);
 });
@@ -11101,6 +11209,7 @@ for (const scheme of ["light", "dark"]) for (const width of [430, 390, 360]) {
     const it = sizeItem();
     const page = await open(t, { items: [it], viewport: { width, height: 900 }, scheme }); if (!page) return;
     await need(recLineOf(page, it), `No. ${it.n} draws no Recommended line to fit at ${width} px`);
+    await openDetails(page, it);
     await need(waitLineOf(page, it), `No. ${it.n} draws no Waiting on line to fit at ${width} px`);
     const right = await card(page, it).evaluate((c) => Math.max(...[c, ...c.querySelectorAll(".recline, .recline *, .waitline, .waitline *")].map((e) => e.getBoundingClientRect().right)));
     assert.ok(right <= width, `a line in No. ${it.n} runs to ${Math.round(right)} px, past the ${width} px screen`);
@@ -11113,6 +11222,7 @@ for (const scheme of ["light", "dark"]) {
   test(`the Recommended line and the Waiting on line read at 4.5:1 or more on their ground, ${scheme} scheme`, async (t) => {
     const it = sizeItem();
     const page = await open(t, { items: [it], scheme }); if (!page) return;
+    await openDetails(page, it);
     for (const [what, loc] of [["Recommended line", recLineOf(page, it)], ["Waiting on line", waitLineOf(page, it)]]) {
       await need(loc, `No. ${it.n} draws no ${what}`);
       const ink = await loc.evaluate((el) => getComputedStyle(el).color);
