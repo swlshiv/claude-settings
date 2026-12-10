@@ -4367,6 +4367,50 @@ def case_f3_audit_brief_done_names_answered_items():
         c.cleanup()
 
 
+def case_old_path_forwards_run_and_import():
+    """The old path, hooks/precompact_handoff.py, is a forwarding shim kept for one release: installed settings still
+    run it by that path, and loaded hooks still import it by that name. Run half: a reorient run by the old path exits 0
+    and prints what the new script prints, which first names the prompt file (the marker, checked before the compare).
+    Import half: `import precompact_handoff` runs, and returns the new module itself."""
+    c = Case("old-path")
+    new_path = os.path.join(HERE, "swlshiv_precompaction.py")
+    old_path = os.path.join(HERE, "precompact_handoff.py")
+    try:
+        tpath = os.path.join(c.root, "transcript.jsonl")
+        write_transcript(tpath, [transcript_line("user", [{"type": "text", "text": "hello"}])])
+        c.run_precompact(tpath)  # a real PreCompact run first, so the reorient has a digest to name
+        payload = {"session_id": c.session_id, "hook_event_name": "SessionStart", "source": "compact",
+                   "cwd": c.repo}
+        runs = {}
+        for label, path in (("new", new_path), ("old", old_path)):
+            runs[label] = subprocess.run([sys.executable, path, "--reorient"], input=json.dumps(payload),
+                                         capture_output=True, text=True, env=c.env(), cwd=c.repo)
+        new_out = runs["new"].stdout or ""
+        check("old-path: the new script names the prompt file on reorient, so the compare has a marker",
+              c.prompt_path() in new_out, "stdout: %r" % new_out)
+        check("old-path: a reorient run by the old path exits 0, as the new script does",
+              runs["old"].returncode == 0,
+              "rc=%r stderr=%r" % (runs["old"].returncode, runs["old"].stderr[-300:]))
+        check("old-path: a reorient run by the old path prints what the new script prints",
+              (runs["old"].stdout or "") == new_out,
+              "old: %r new: %r" % (runs["old"].stdout, new_out))
+        code = ("import sys\n"
+                "sys.path.insert(0, sys.argv[1])\n"
+                "import precompact_handoff as old\n"
+                "import swlshiv_precompaction as new\n"
+                "print('imported')\n"
+                "print('same module' if old is new else 'different modules')\n")
+        imp = subprocess.run([sys.executable, "-c", code, HERE], capture_output=True, text=True,
+                             env=c.env(), cwd=c.repo)
+        check("old-path: `import precompact_handoff` runs and returns",
+              imp.returncode == 0 and "imported" in (imp.stdout or ""),
+              "rc=%r stdout=%r stderr=%r" % (imp.returncode, imp.stdout, imp.stderr[-300:]))
+        check("old-path: `import precompact_handoff` returns the new module itself",
+              "same module" in (imp.stdout or ""), "stdout: %r" % imp.stdout)
+    finally:
+        c.cleanup()
+
+
 def main() -> int:
     case_prompt_names_audit_agent()
     case_precompact_writes_digest_and_state()
@@ -4375,6 +4419,7 @@ def main() -> int:
     case_reorient_no_state_says_digest_missing()
     case_reorient_failed_state_says_digest_missing()
     case_settings_json()
+    case_old_path_forwards_run_and_import()
     case_settings_window_reader_reads_550k()
     case_nudge()
     case_nudge_silent_stop_keeps_fresh_checkpoint_flag()
