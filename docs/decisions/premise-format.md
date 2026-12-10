@@ -17,7 +17,7 @@ A premise is a statement, not a fact. It is one line: `- P<n> [<kind>] <statemen
 | `assumed` | No source. | Weak |
 
 - Every fact in a compaction summary counts as `notes` until checked.
-- A `read` or `measured` premise goes stale when its files change. Cheap check: `git log <commit>..HEAD -- <path>` prints nothing.
+- A `read` or `measured` premise goes stale when its files change. Cheap check: `git log <commit>..origin/main -- <path>` prints nothing. It reads origin/main, so a checkout that is behind cannot hide a change.
 - Act on a weak or stale premise only after a check upgrades it. A check that confirms a premise rewrites its line with the new source and date. A check that refutes it deletes the line or replaces it with the true fact and its source. Keep no "was wrong" note. Fix the same fact in any brief, decision or plan that holds it. If work already rested on it, say so under Deviations in the next report.
 - A premise that becomes a ruling moves to its home. The premise line then cites that home as `ruling`.
 - A kind outside this table is weak: the handoff reorient lists it with the weak ones.
