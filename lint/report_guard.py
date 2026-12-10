@@ -1502,6 +1502,54 @@ def unstarted_problem(text, spawned):
             return UNSTARTED_FILE_REASON
     return ""
 
+# parallelism-keep-going, logging only: a Next line that promises work in the future ("will start ... next turn") says the
+# session could have started it now. KEEP_GOING_PHRASES is the one list of those phrases. A line that names a wait the
+# Unstarted guard allows (the owner's answer, or a PR or merge) is no promise broken, so it is exempt: the wait words and
+# readers above decide that, with no second list.
+KEEP_GOING_RULE = "keep-going-next-lines"
+KEEP_GOING_PHRASES = ("will start", "will begin", "will build", "will run", "will open", "will merge", "next turn",
+                      "then I start")
+_KEEP_GOING_RE = re.compile(r"(?<![\w-])(?:%s)(?![\w-])" % "|".join(re.escape(p) for p in KEEP_GOING_PHRASES), re.I)
+_NEXT_BULLET_RE = re.compile(r"^[\s>]*(?:[-*+]\s+)?")
+
+
+def _names_an_allowed_wait(line):
+    """True when the line has a waiting word followed by the owner's answer or by a PR or merge it waits on."""
+    wait = _UNSTARTED_WAIT_WORD_RE.search(line)
+    if not wait:
+        return False
+    return bool(_PERSON_WAIT_RE.search(line[wait.end():]) or _wait_targets(line))
+
+
+def next_future_lines(text):
+    """The lines of the reply's Next item, trimmed of their bullet, that use a future-verb phrase and name no allowed
+    wait. [] when the reply has no Next item or no such line."""
+    hits = []
+    for line in report_section(text, "Next").splitlines():
+        line = _NEXT_BULLET_RE.sub("", line, count=1).strip()
+        if line and _KEEP_GOING_RE.search(line) and not _names_an_allowed_wait(line):
+            hits.append(line)
+    return hits
+
+
+def log_keep_going(text, session):
+    """Append one guard.log line, rule keep-going-next-lines, when the reply's Next item holds a future-verb line; its
+    matched field is the first such line. Logging only: it never changes a verdict. Cost: one appended guard.log line
+    per Stop with a hit, no new file and no process. Reader: lint/guard_log_report.py (--rule keep-going-next-lines),
+    by the owner's pick (page item 1046). A log that cannot be written leaves one stderr line, and the verdict stands."""
+    try:
+        hits = next_future_lines(text)
+        if not hits:
+            return
+        _hooks_on_path()
+        import guard_core
+        guard_core.set_log_session(session)
+        line = guard_core.log_line("Stop", "noted", KEEP_GOING_RULE, hits[0])
+        guard_core.append_log_line(os.path.join(guard_core.config_dir(), "guard.log"), line)
+    except Exception as exc:
+        print("keep-going log line not written: %s: %s" % (type(exc).__name__, exc), file=sys.stderr)
+
+
 # decisions-reach-a-clickable-pick: "a pick with options" in the Input Needed item is either two or
 # more distinct option markers, or the phrase "A or B". A marker is a lettered or numbered item at
 # a line start (`A:`, `A)`, `A.`, `A (my pick):`, `1.`, `2)`), or an inline letter A to F followed by
@@ -4248,6 +4296,7 @@ def _stop_hook():
 
     # The hand-off cite reads the refusals file before pending_refusals settles it away.
     reply = last_reply(hook)  # one read of the reply for the hand-off cite, the refusals and the report checks
+    log_keep_going(reply, hook.get("session_id"))
     model_line = ""
     try:  # a live model hold asks a reply that spawned an agent for one line, until the report or his next typed prompt ends the hold
         model_line = model_line_problem(hook, records, reply)

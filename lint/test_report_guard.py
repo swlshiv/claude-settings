@@ -1760,7 +1760,12 @@ class UnstartedItemsTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory(dir=RUN_FOLDER)  # test-temp-standard: this run's folder
         self.addCleanup(self.tmp.cleanup)
 
-    def verdict(self, reply, spawns):
+    def verdict(self, reply, spawns, config=None):
+        return self.run_stop(reply, spawns, config)[0]
+
+    def run_stop(self, reply, spawns, config=None):
+        """(the Stop's decision or None, the Stop's stderr). `config` is this Stop's CLAUDE_CONFIG_DIR, so its guard.log
+        is read from the case's own folder."""
         records = [human("do the task")]
         for spawn in spawns:
             records += [tool_use_msg("Agent", spawn), tool_result_msg()]
@@ -1769,9 +1774,11 @@ class UnstartedItemsTests(unittest.TestCase):
         path = write_transcript(records, self.tmp.name)
         hook = {"hook_event_name": "Stop", "transcript_path": path, "stop_hook_active": False}
         env = dict(os.environ, CLAUDE_CODE_SUBAGENT_MODEL="sonnet")
+        if config is not None:
+            env["CLAUDE_CONFIG_DIR"] = config
         run = run_guard(REPORT_GUARD, hook, env=env)
-        self.assertEqual(run.returncode, 0)
-        return json.loads(run.stdout) if run.stdout.strip() else None
+        self.assertEqual(run.returncode, 0, run.stderr)
+        return (json.loads(run.stdout) if run.stdout.strip() else None), run.stderr
 
     BUILDER = {"subagent_type": "builder", "prompt": "build it"}
     DONE = "> **Done** BUILT the guard, PR #5 (builder sonnet)\n"
@@ -2503,6 +2510,136 @@ class UnstartedItemsTests(unittest.TestCase):
             (self.DONE + "> **Next** Unstarted: needs `merge_head` from PR #3916",
              "a symbol need with the symbol before from PR #3916"),
         ])
+
+    # keep-going-next-lines: a Next line that promises work ("will start ... next turn") writes one guard.log line per
+    # Stop, and the Stop's verdict does not move. Logging only: a hit never refuses. Each case pairs its hit with a
+    # control, read by verdict first and log count second.
+    KEEP_GOING = "keep-going-next-lines"
+    KG_HIT = "will start the merge pass next turn"
+
+    def new_config(self):
+        return tempfile.mkdtemp(dir=self.tmp.name)
+
+    def keep_going_rows(self, config):
+        """The guard.log lines of rule keep-going-next-lines in config, each split on tabs. [] when there is no log."""
+        rows = [row.split("\t") for row in (gl_lines(config) or [])]
+        return [row for row in rows if len(row) > 3 and row[3] == self.KEEP_GOING]
+
+    @staticmethod
+    def keep_going_stderr(err):
+        return [line for line in err.splitlines() if "keep-going" in line]
+
+    def next_reply(self, *items):
+        """A builder turn's report whose Next lists each item as a bullet, with `Unstarted: none` last."""
+        return self.DONE + "> **Next**\n" + "".join("> - %s\n" % item for item in items) + "> - Unstarted: none"
+
+    def refused_pair(self):
+        """A builder turn the Unstarted guard refuses (a PR wait, no file): with the future-verb line, and without."""
+        wait = "Unstarted: lint-stub waits on PR #3679 to merge"
+        return (self.DONE + "> **Next**\n> - %s\n> - %s" % (self.KG_HIT, wait),
+                self.DONE + "> **Next**\n> - merge the batch\n> - %s" % wait)
+
+    def test_kg_future_verb_next_line_logs_one_line_and_keeps_the_verdict(self):
+        # Catches: a Next line that promises work passes with no record, so the promise is never counted.
+        # Control: a Next line with no future verb passes the same way and writes no line.
+        hit_config, plain_config = self.new_config(), self.new_config()
+        out_hit, _ = self.run_stop(self.next_reply(self.KG_HIT, "will build the record next turn"), [self.BUILDER],
+                                   hit_config)
+        self.assertIsNone(out_hit, "a future-verb Next line changed the verdict: %r" % (out_hit,))
+        rows = self.keep_going_rows(hit_config)
+        self.assertEqual(len(rows), 1, "a Stop with a future-verb Next line wrote %d %s lines, not one: %r"
+                         % (len(rows), self.KEEP_GOING, gl_lines(hit_config)))
+        self.assertGreaterEqual(len(rows[0]), 5, "the line has no matched field: %r" % rows[0])
+        self.assertIn(self.KG_HIT, rows[0][4], "the matched field is not the first hit: %r" % rows[0])
+        self.assertNotIn("will build the record", rows[0][4], "the matched field names the second hit: %r" % rows[0])
+        self.assertNotIn(rows[0][2], ("deny", "ask"), "the line is a refusal, but the check only logs: %r" % rows[0])
+        out_plain, _ = self.run_stop(self.next_reply("merge the batch"), [self.BUILDER], plain_config)
+        self.assertIsNone(out_plain, "a Next line with no future verb was refused: %r" % (out_plain,))
+        self.assertEqual(self.keep_going_rows(plain_config), [], "a Next line with no future verb wrote a line")
+        # A turn with no spawn logs too: "on any Stop" means the check does not wait for a builder.
+        solo_config = self.new_config()
+        solo = "> **Done** BUILT the guard, PR #5\n> **Next**\n> - %s" % self.KG_HIT
+        out_solo, _ = self.run_stop(solo, [], solo_config)
+        self.assertIsNone(out_solo, "a solo turn's future-verb Next line changed the verdict: %r" % (out_solo,))
+        self.assertEqual(len(self.keep_going_rows(solo_config)), 1, "a solo turn wrote no %s line" % self.KEEP_GOING)
+
+    def test_kg_wait_named_in_the_next_line_writes_no_line(self):
+        # Catches: a future-verb line that names its wait is logged anyway, so a wait the session cannot act on counts
+        # as a broken promise. Control: the hit with no wait writes its one line; main writes none, so it fails there.
+        rows = [
+            (self.KG_HIT, 1, "control: a future verb with no wait"),
+            ("will start the lint lane; it waits on the owner's Go", 0, "a wait on the owner's Go"),
+            ("will start the lint lane; it waits on PR #123 CI", 0, "a wait on PR #123 CI"),
+        ]
+        for item, want, cause in rows:
+            with self.subTest(cause=cause):
+                config = self.new_config()
+                out, _ = self.run_stop(self.next_reply(item), [self.BUILDER], config)
+                self.assertIsNone(out, "%s: the turn was refused: %r" % (cause, out))
+                self.assertEqual(len(self.keep_going_rows(config)), want,
+                                 "%s: wrote %d %s lines" % (cause, len(self.keep_going_rows(config)), self.KEEP_GOING))
+
+    def test_kg_no_future_verb_in_next_writes_no_line(self):
+        # Catches: a Next line that names no future verb, or a future verb outside Next, is logged.
+        # Control: a future verb in Next writes one line, so the rows below that write none are read against it.
+        done_with_verb = ("> **Done** BUILT the guard, PR #5 (builder sonnet); " + self.KG_HIT + "\n"
+                          "> **Next**\n> - merge `#123`\n> - Unstarted: none")
+        rows = [
+            (self.next_reply(self.KG_HIT), 1, "control: a future verb in Next"),
+            (self.next_reply("merge `#123`"), 0, "Next with no future verb"),
+            (done_with_verb, 0, "a future verb in Done, not in Next"),
+        ]
+        for reply, want, cause in rows:
+            with self.subTest(cause=cause):
+                config = self.new_config()
+                out, _ = self.run_stop(reply, [self.BUILDER], config)
+                self.assertIsNone(out, "%s: the turn was refused: %r" % (cause, out))
+                self.assertEqual(len(self.keep_going_rows(config)), want,
+                                 "%s: wrote %d %s lines" % (cause, len(self.keep_going_rows(config)), self.KEEP_GOING))
+
+    def test_kg_unwritable_log_keeps_the_verdict_and_names_the_line_once(self):
+        # Catches: a log that cannot be written changes the Stop's verdict, or fails without a word on stderr.
+        # Control: the same Stop without the future-verb line, under the same unwritable folder.
+        config = self.new_config()
+        os.makedirs(os.path.join(config, "guard.log"))  # a folder where the log file goes: each append fails
+        refused_hit, refused_plain = self.refused_pair()
+        rows = [
+            (self.next_reply(self.KG_HIT), self.next_reply("merge the batch"), None, "a passing turn"),
+            (refused_hit, refused_plain, "block", "a refused turn"),
+        ]
+        for hit, plain, decision, cause in rows:
+            with self.subTest(cause=cause):
+                out_hit, err_hit = self.run_stop(hit, [self.BUILDER], config)
+                out_plain, err_plain = self.run_stop(plain, [self.BUILDER], config)
+                self.assertEqual(out_hit, out_plain, "%s: the unwritable log changed the verdict" % cause)
+                if decision is None:
+                    self.assertIsNone(out_hit, "%s: the turn was refused: %r" % (cause, out_hit))
+                else:
+                    self.assertEqual(out_hit["decision"], decision, "%s: %r" % (cause, out_hit))
+                    self.assertIn("Unstarted guard", out_hit["reason"], cause)
+                extra = len(self.keep_going_stderr(err_hit)) - len(self.keep_going_stderr(err_plain))
+                self.assertEqual(extra, 1, "%s: the unwritable log names the line %d times on stderr, not once: %r"
+                                 % (cause, extra, err_hit))
+
+    def test_kg_log_is_the_only_effect_on_refused_and_passing_turns(self):
+        # Catches: the logged line changes a refusal's text or a pass. Control: the same turn without the future-verb.
+        refused_hit, refused_plain = self.refused_pair()
+        rows = [
+            (refused_hit, refused_plain, "block", "a refused turn"),
+            (self.next_reply(self.KG_HIT), self.next_reply("merge the batch"), None, "a passing turn"),
+        ]
+        for hit, plain, decision, cause in rows:
+            with self.subTest(cause=cause):
+                hit_config, plain_config = self.new_config(), self.new_config()
+                out_hit, _ = self.run_stop(hit, [self.BUILDER], hit_config)
+                out_plain, _ = self.run_stop(plain, [self.BUILDER], plain_config)
+                self.assertEqual(out_hit, out_plain, "%s: the logged line changed the verdict or its text" % cause)
+                if decision is None:
+                    self.assertIsNone(out_hit, "%s: the turn was refused: %r" % (cause, out_hit))
+                else:
+                    self.assertEqual(out_hit["decision"], decision, "%s: %r" % (cause, out_hit))
+                self.assertEqual(len(self.keep_going_rows(hit_config)), 1, "%s: no %s line" % (cause, self.KEEP_GOING))
+                self.assertEqual(self.keep_going_rows(plain_config), [], "%s: the control wrote a line" % cause)
 
 
 class NoResendTests(unittest.TestCase):
