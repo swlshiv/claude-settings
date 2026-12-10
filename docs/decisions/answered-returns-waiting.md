@@ -84,7 +84,12 @@ Layer 2, the page. `skills/waiting-page/page.html`:
   option to pick and no Change. The add re-reads the answer, saves `messages` (a list of {text, at}, first
   the note), keeps `at`, and tells the session the added text only. The page's Send in the bottom bar takes this text too.
 - A card in a tier is marked "Your turn", a line "Triage's turn", and an answered card has no mark. Each
-  word shows on the first mark of its kind, then the shape alone. The left list's legend names both.
+  word shows on the first mark of its kind, then the shape alone. The left list's chips carry no mark for
+  "Your turn" (owner, 15:38 to 15:40 CST Dec 10, 2026: the pen on every chip was noise) and a disc on each
+  "Triage's turn" chip, wherever it sits. The legend holds that one entry and shows only while a disc is on screen.
+- The rail's "N of M sent" counts a pick, a done task and a park. A comment sent with no pick does not count, and
+  its receipt reads "Comment sent. Waiting on triage." (owner, 16:09 CST Dec 10, 2026: it read as answered).
+  "None of these" with a note is left uncounted for the same reason: the designer's recommendation, not yet ruled.
 - `superseded()` is true when the item is open (status not `closed`), not a ruling, has reply text, has no `waits` (a malformed
   one counts as `waits`), is not on a lane (a lane counts only when its `lastAnswer.at` equals the saved
   answer's `at`),
