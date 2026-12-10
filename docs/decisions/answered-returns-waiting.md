@@ -10,7 +10,9 @@ An answer asked something back when it is a comment with no pick, "None of these
 answer with a note and a `done` that is not `true`.
 
 - The group covers: an open item whose saved answer asked something back and has no newer reply. A filed
-  or routed item with no newer reply stays in the group, since triage still owes the reply.
+  or routed item with no newer reply stays in the group, since triage still owes the reply. A linked group with a
+  member still open stays whole in its tier, and its waiting member is marked "Triage's turn" there. It goes to the
+  group when no member is open.
 - The return covers: an open item whose saved answer asked something back, and whose reply is newer than
   that answer.
 - Neither covers: a plain option pick, a park answer, a closed item, an arbiter ruling or an item with
@@ -75,8 +77,9 @@ Layer 2, the page. `skills/waiting-page/page.html`:
   is either `choice: "none"` on a decision or a task whose `done` is not `true`. A comment with no pick is
   saved as `choice: "none"` with `commentOnly: true`, and the page draws no "None of these." for it.
 - `withTriage()` puts an item in the group: its answer asked something back, no reply is newer, it has no
-  `waits` and it is not a ruling. A group member leaves its group's frame and draws as its own line.
-- A line opens to the earlier round, the owner's messages, and the box "Add to your question". It has no
+  `waits` and it is not a ruling. It draws as one line. `inWait()` places that line: a linked group with an open
+  member keeps the line in the group's frame in its tier, and with none open the line moves to "Waiting on triage".
+- A line opens to the owner's messages and the box "Add to your question". It has no
   option to pick and no Change. The add re-reads the answer, saves `messages` (a list of {text, at}, first
   the note), keeps `at`, and tells the session the added text only. The page's Send never takes this text.
 - A card in a tier is marked "Your turn", a line "Triage's turn", and an answered card has no mark. Each

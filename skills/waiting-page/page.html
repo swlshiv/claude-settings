@@ -1536,7 +1536,7 @@ function repoPlan(list, cmp) {
 function sorted() {
   freezeKeys();
   const by = { holds: [], due: [], calm: [], wait: [], answered: [], repos: {} };
-  state.items.forEach((it) => { if ((isSunk(it) && itemAway(it)) || !passesFilter(it)) return; by[withTriage(it) ? "wait" : isSunk(it) ? "answered" : tierOf(it)].push(it); });
+  state.items.forEach((it) => { if ((isSunk(it) && itemAway(it)) || !passesFilter(it)) return; by[inWait(it) ? "wait" : isSunk(it) ? "answered" : tierOf(it)].push(it); });
   // Newest answer first; a group sits at its newest member's time.
   const sentAt = (it) => Math.max(...mates(it).map((x) => Date.parse(sentOf(x).at) || 0));
   by.answered.sort((a, b) => sentAt(b) - sentAt(a) || a.n - b.n);
@@ -1592,6 +1592,9 @@ const isSaved = (it) => !!savedOf(it) && !state.changing[it.id];
 // Waiting on triage: the saved answer asked something back and no reply is newer than it. A filed or routed question stays, since triage still owes the reply.
 // An item that waits on a run or a PR, and a ruling, never join.
 const withTriage = (it) => { const a = savedOf(it); return !!a && !isRuling(it) && !("waits" in it) && asksBack(it, a) && !repliedSince(it, a); };
+// A linked group stays whole while a member is still open, so a waiting question leaves its group's tier only when none is. A member the owner is
+// changing in the Answered section is not open: it stays there.
+const inWait = (it) => withTriage(it) && mates(it).every((x) => isAnswered(x) || (!!state.sunk && state.sunk.has(x.id)));
 // The messages of an answer, oldest first: its `messages` list once the owner has added to it, else its note.
 const messagesOf = (a) => (Array.isArray(a.messages) && a.messages.length ? a.messages.filter((m) => m && typeof m.text === "string") : [{ text: a.note, at: a.at }]);
 // An item the owner answered that now waits on a CI run or a PR: `waits` and `lastAnswer` are both set. The page keeps no answers record for it.
@@ -1762,8 +1765,8 @@ function answerBody(it, d, at) {
   const body = { item: it.id, n: it.n, at, note: typed };
   if (isRuling(it)) body.choice = OVERTURN; else if (it.kind === "decision") {
     body.choice = d.choice || NONE; body.label = choiceLabel(it, body.choice, d.picked);
-    // A comment with no pick is saved as `none` too. The mark keeps the page from drawing "None of these." for it.
-    if (!d.choice && typed.trim()) body.commentOnly = true;
+    // A comment with no pick is saved as `none` too. The mark and the label keep it from reading as "None of these".
+    if (!d.choice && typed.trim()) { body.commentOnly = true; body.label = "comment"; }
     const oid = choiceOptionId(it, body.choice, d.picked);
     if (oid != null) body.optionId = oid;
   } else if (d.done) body.done = true;
@@ -2185,7 +2188,7 @@ async function addToQuestion(it) {
     const body = { ...a, messages: [...messagesOf(a), { text, at: new Date().toISOString() }] };
     await ref.set(body);
     state.answers[it.id] = body; delete state.add[it.id]; saveAdd(); render();
-    const told = await notifyClaude(noticeText([{ n: it.n, act: "added", note: text, owner: it.owner }], "Added on the waiting page."), can);
+    const told = await notifyClaude(noticeText([{ n: it.n, act: "added", note: text, owner: it.owner }], "Added on the page."), can);
     if (told !== true) state.notice[it.id] = ANSWER_NOT_TOLD(told);
   } catch (e) { state.notice[it.id] = "Not added (" + (e && e.code || "error") + "). Your text is still in the box: copy it and paste it in chat."; }
   finally { delete state.adding[it.id]; render(); }
@@ -2710,7 +2713,7 @@ function renderList() {
   if (by.wait.length) {
     const te = tierEl(WAIT), body = [], plan = by.repos.wait, heads = headsOn(WAIT.k, plan);
     te.count.textContent = String(by.wait.length);
-    te.line.textContent = repoFirst(plan) + "Your comments wait here for triage. A reply brings each back to its tier, marked New reply.";
+    te.line.textContent = repoFirst(plan) + "Comments wait here for triage. A reply returns each to its tier, marked New reply.";
     plan.forEach((g) => {
       const part = g.items.map(entryFor);
       if (!heads) { body.push(...part); return; }
@@ -2885,7 +2888,7 @@ function fitBytes(text) {
 const ownerCut = (o) => { const cp = [...plain(o)]; return cp.length > MAX_OWNER ? cp.slice(0, MAX_OWNER - 1).join("") + "…" : cp.join("") || "?"; };
 function noticeText(entries, head, tail) {
   const owners = [...new Set(entries.map((e) => ownerCut(e.owner)))].join(", ");
-  const line = entries.map((e) => { const note = plain(e.note).slice(0, MAX_NOTE); return e.n + (tail ? "" : " " + (e.act === "park" ? "park" : e.act === "added" ? "added" : e.choice ? choiceText(e.choice) : e.done ? "done" : "note, not done") + (note ? " (" + note + ")" : "")); }).join(", ");
+  const line = entries.map((e) => { const note = plain(e.note).slice(0, MAX_NOTE); return e.n + (tail ? "" : " " + (e.act === "park" ? "park" : e.act === "added" ? "added" : e.commentOnly ? "comment" : e.choice ? choiceText(e.choice) : e.done ? "done" : "note, not done") + (note ? " (" + note + ")" : "")); }).join(", ");
   return fitBytes(head + " Owners: " + owners + ". Items: " + line + (tail || "."));
 }
 // Asked before the answer write, so only the write and the send sit between the click and the send.
@@ -2940,7 +2943,7 @@ async function sendAll() {
       catch (e) { state.barNote = "Not saved (" + (e && e.code || "error") + ")" + (wrote.length ? " from " + nList([it.n]) : "") + ". Copy the answers and paste them in chat."; state.copyOffer = true; break; }
       wrote.push({ it, prior, draft: state.draft[it.id] || null, changing: !!state.changing[it.id], act: body.act, sank: sinkSent(it) });
       state.answers[it.id] = body; delete state.draft[it.id]; delete state.changing[it.id]; delete state.notice[it.id];
-      entries.push(it.park ? { n: it.n, choice: body.act, owner: it.owner } : { n: it.n, act: body.act, choice: body.choice, done: body.done, note: body.note, owner: it.owner });
+      entries.push(it.park ? { n: it.n, choice: body.act, owner: it.owner } : { n: it.n, act: body.act, choice: body.choice, commentOnly: body.commentOnly, done: body.done, note: body.note, owner: it.owner });
     }
     saveDraft();
     if (wrote.length) openSent(wrote, at);
@@ -3029,7 +3032,7 @@ function answerLine() {
     const a = savedOf(it), d = eff(it) || {};
     const choice = d.choice || (a && a.choice), note = d.note != null ? d.note : ownNote(a && a.note);
     if (state.draft[it.id] ? d.act === "park" : !!(a && a.act === "park")) parts.push(it.n + " park" + (note ? " (" + note + ")" : ""));
-    else if ((it.kind === "decision" || isRuling(it)) && choice) parts.push(it.n + " " + choiceText(choice) + (note ? " (" + note + ")" : ""));
+    else if ((it.kind === "decision" || isRuling(it)) && choice) parts.push(it.n + " " + (!d.choice && a && a.commentOnly ? "comment" : choiceText(choice)) + (note ? " (" + note + ")" : ""));
     else if (it.kind === "task") {
       const live = !!state.draft[it.id] && draftReady(it); // only a draft that would send replaces the saved answer
       const done = live ? !!d.done : !!(a && a.done), tnote = live ? d.note : ownNote(a && a.note);

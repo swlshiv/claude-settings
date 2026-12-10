@@ -27,7 +27,7 @@ without a click; no vertical space spent on small facts.
 
 ## The owner's answers to the open choices (Dec 9, 2026, 23:22 CST)
 
-Overall: "Build it with the changes in my note". These replace what items 3, 5, 6, 11 and 12 below say.
+Overall: "Build it with the changes in my note". Design choices 3, 5, 6, 11 and 12 below follow these.
 
 9. Turn words show once, then a small shape (item 3).
 10. Opening a waiting question shows the thread and reply box only (item 12).
@@ -93,26 +93,24 @@ Today's page is the default for everything no ruling names. Slices, in order; ea
    the small facts, so the header stays two lines (ruling 8). The Pending disc is page.html's
    `.g.wait` shape, so one shape keeps one meaning: triage owes a reply. Gain: the turn sits at
    one x on every card. Loss: line 2 is a chip longer. Pick: keep.
-3. Turn words on every question, against house rule `ux-label-once` (a label shows once). Ruling
-   1 names the words; `label_once.py` flags "your turn" on the shot pages. The frame switch
-   `turn=once` shows the word on the first card and in the left list's legend only, the shape
-   elsewhere, with the word kept for screen readers; that mode passes `label_once.py` (only the
-   sender name "You" repeats, which is data). Owner grant: yes. Pick: words on every question,
-   as ruled, until he picks.
+3. Turn words show once, then a small shape (answer 9). The word shows on the first mark of its
+   kind in page order and in the left list's legend; the shape alone shows elsewhere, with the word
+   kept for screen readers (house rule `ux-label-once`). Gain: no word repeats. Loss: a later card
+   names its turn by shape. Pick: as ruled.
 4. Turn in the left list. Wide (961 px and up): each row shows number, name and the turn word;
    the rail grows from 232 px to 280 px so a name still reads. Phone strip: each chip shows the
    number and the turn shape, and one legend line names both shapes; the chips have no room for
    the words. Departs from: the round-4 rail width (232 px). Gain: the turn reads on every row.
    Loss: names cut a few letters sooner at 280 px than a no-turn row would. Pick: keep.
-5. Thread under the choices (ruling 2): the answers, then None of these and Park, then the
-   thread, then the card's Send line. The round-4 `place=above` switch is dropped. Pick: keep.
-6. Card Send (rulings 4, 5). One row at the card's foot: the ready line, then Send at the right
-   edge. Ready: filled accent. Nothing to send: the shared disabled look, `aria-disabled`, the
-   reason in the ready line beside it, in its `title` on hover, and tied by `aria-describedby`
-   for focus (house rule `ux-control-earns-place`). The ready line now says why in one short
-   sentence, the same on every card: "Nothing to send yet: pick an answer or write a comment."
-   ("An answer" covers an option, None of these and Park.)
-   Gain: every card says what its Send would do. Loss: one more control per card. Pick: keep.
+5. Thread under the choices (ruling 2, answer 13): the answers, then the thread, then one row with
+   None of these, Park and the card's Send. The round-4 `place=above` switch is dropped. Pick: as
+   ruled.
+6. Card Send (rulings 4 and 5, answers 13 and 14). Send sits at the right end of the None of these
+   and Park row. Ready: filled accent. Nothing to send: the shared disabled look and
+   `aria-disabled`; the reason, "Nothing to send yet: " and one short sentence, shows on hover or
+   focus of Send, or on a tap, takes no row, and is tied by `aria-describedby` (house rule
+   `ux-control-earns-place`). Gain: every card says what its Send would do. Loss: one more control
+   per card. Pick: as ruled.
 7. Card Send answer at the press. A card sent alone folds in its own slot to a receipt: "Sent
    alone. You picked A, ..." with Undo and an 8 s count, then sinks to Answered (house rule
    `ux-answer-at-press`). The page's bar keeps counting the other ready cards. Gain: the owner
@@ -135,14 +133,12 @@ Today's page is the default for everything no ruling names. Slices, in order; ea
    Answered and comes back once its reply is newer (`superseded`). Pick: keep, as ruled.
 10. Return on reply (ruling 6). `#s=replied`: 921 is back in Blocking in its sorted place, with
     "Your turn" and "New reply" on line 2 and triage's reply last in its thread. Pick: keep.
-11. None of these with a note. Ruling 6 names only a comment with no pick, no None of these and no
-    Park. So None of these with a note keeps today's path: it goes to Answered and comes back
-    when the reply is newer (page.html `asksBack`, `superseded`; PR #4417, an item you still owe
-    comes back from Answered). Gain: the ruling's words, read narrowly. Loss: two homes for an
-    answer that asks back. Owner grant: yes. Pick: keep until he rules.
-12. Picking from an opened waiting line. The open line shows the thread and the reply box only, as
-    ruling 7 says. To pick an option he waits for the reply, or the question has to come back
-    first. Owner grant: yes. Pick: thread and reply only.
+11. None of these with a note goes to Waiting on triage, as a comment alone does (answer 11). With
+    no note it is not ready: the page's Send still sends the other ready answers, and the bar names
+    the card (answer 12). Gain: one home for an answer that asks back. Loss: none named. Pick: as
+    ruled.
+12. An opened waiting line shows the thread and the reply box only (ruling 7, answer 10). To pick an
+    option he waits for the reply, or the question has to come back first. Pick: as ruled.
 13. Details (ruling 8). Details opens the rest of the background and the four facts: Waiting on,
     Departs from, Goes to, Why here. On a Blocking card, the stake on line 2 already names what
     waits, so its Waiting on fact says "the work named above; the batch runner merges next". This

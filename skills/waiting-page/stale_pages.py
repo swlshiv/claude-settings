@@ -1240,8 +1240,8 @@ LEGACY_NOTE = "accepted pick"  # page.html LEGACY_NOTE: the note an old pick car
 
 def asks_back(item, answer):
     """True when the saved answer asked something back, as page.html asksBack reads it: a note with text (not the legacy one), and either a decision's
-    `none` pick or a task whose `done` is not true. Such an answer needs a written reply (SKILL.md, "Route and close"). A plain pick, and a task note
-    marked done, ask nothing."""
+    `none` pick or a task whose `done` is not true. A plain pick, and a task note marked done, ask nothing. Of these, only the `none` pick needs
+    a written reply before a close (SKILL.md, "Route and close")."""
     note = answer.get("note")
     if not has_text(note) or note == LEGACY_NOTE or answer.get("act") == "park":
         return False
@@ -1328,7 +1328,7 @@ def close_batch_mode(argv):
         print("unknown: --now is not an ISO time (%s)" % now)
         return 2
     reply = args.reply
-    if asks_back(item, answer) and not has_text(reply):
+    if answer.get("choice") == "none" and asks_back(item, answer) and not has_text(reply):
         print("unknown: the answer of %s asks something back: it needs a written reply (--reply <text>)" % doc_id)
         return 2
     sending = args.delivered_to is not None or args.msg is not None
