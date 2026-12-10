@@ -31956,12 +31956,12 @@ class DraftReady(CloudSession):
 
     def shared_lane(self, n=101, page=False, debt=False):
         """Lane #n, which edits the top line of shared.txt. main holds the file before the lane branches off it. -> the lane's head."""
-        self.main_moves({self.SHARED: b"top\nmiddle\nbottom\n"})  # bytes: put writes them as given, so main holds LF on Windows as the lane's put_lf does
+        self.main_moves({self.SHARED: "top\nmiddle\nbottom\n"})
         return self.lane(n, files={self.SHARED: self.SHARED_LANE}, page=page, debt=debt)
 
     def main_shares_a_file(self):
         """main gains a commit that edits the bottom line of shared.txt, the file the lane edits: a clean merge with the lane."""
-        self.main_moves({self.SHARED: self.SHARED_MAIN.encode()})  # bytes, as in shared_lane
+        self.main_moves({self.SHARED: self.SHARED_MAIN})
 
     def touched(self, base, head):
         """The files `head` changes since `base`, as a set."""
