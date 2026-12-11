@@ -75,9 +75,9 @@ Owner-questions covers questions to the owner, their form, and the waiting page.
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 2518774ec0e68bc183037aba864d331241fd451e
+Built from store commit 52e242173c1b0bb8edb52622981399a17d7fa88e
 
-Built from records commit 2ae5c946645bd40f552790137b25747c4fbfb615
+Built from records commit 260cf0a6d07a14137e7c14e02d70b5205a504aa3
 
 - owner, 2026-11-15T11:30:50-06:00: `"a"` — store own-3476-successor-a, step question-checks-rulings-first
 - owner, 2026-11-15T02:48:00-06:00: `"(b). No reader, no record: delete the six writer-written receipts, close #3486 with a one-line pointer, lastAnswer is the record for chat answers. My (b)/(a) at 02:44-02:45 are withdrawn. Keep step writer-never-writes-receipts."` — store own-no-receipt-for-chat-answer, step writer-never-writes-receipts
