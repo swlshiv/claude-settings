@@ -2249,10 +2249,17 @@ class SessionStartFetchTests(GitFixtureMixin, SessionStartAgentWorktreeNoticeTes
     # refreshes both fetches that store once. WHERE_LOG is what make_store_stub writes: "<command> <folder>" for each fetch
     # and ls-remote, the folder git ran in.
     WHERE_LOG = "fetch-where.log"
-    # The rev-parse starts of one start on the shared-store fixture of test_a_start_makes_no_more_rev_parse_calls_than_origin_main,
-    # measured on origin/main before the store key. The key reads the common dir in the calls the start already makes, and it
-    # drops the two common-dir reads of the local-main check, so the count falls by two and never rises.
+    # The rev-parse starts of one start on the shared-store fixture of this row's test,
+    # test_a_start_makes_two_fewer_rev_parse_calls_and_no_new_git_command_than_origin_main, counted from git's trace on the code
+    # before the store key. The key reads the common dir in the calls the start already makes, and it drops the two common-dir
+    # reads of the local-main check, so the count falls by two.
     RP_MAIN = 7
+    # The git command names one start runs on the fixture of this row's test. They are counted from git's trace on the code
+    # before the store key (the hook of main at that point), under git 2.56.1. The names are the start's own calls and the
+    # children of its fetch (upload-pack, pack-objects, unpack-objects). A newer git may add or drop one: measure again then,
+    # do not widen the set.
+    BASE_GIT_NAMES = frozenset({"cat-file", "config", "fetch", "ls-remote", "ls-tree", "maintenance", "pack-objects", "remote",
+                                "rev-list", "rev-parse", "status", "symbolic-ref", "unpack-objects", "upload-pack", "worktree"})
 
     def point_pin_at(self, folder):
         """The config's CLAUDE.md names `folder` as the pinned clone, so the start refreshes it too."""
@@ -2500,22 +2507,26 @@ class SessionStartFetchTests(GitFixtureMixin, SessionStartAgentWorktreeNoticeTes
         self.assert_once_per_store(folder, [self.primary], "fetch")
         self.assert_once_per_store(folder, [self.primary], "ls-remote")
 
-    def test_a_start_makes_no_more_rev_parse_calls_than_origin_main(self):
-        # The session and its pin share a store, and the pin is behind origin/main, so origin/main runs the local-main
-        # check's two common-dir reads. The store key reads the common dir in the calls the start already makes.
+    def test_a_start_makes_two_fewer_rev_parse_calls_and_no_new_git_command_than_origin_main(self):
+        # The session and its pin share a store, and the pin is behind origin/main, so origin/main runs the local-main check's
+        # two common-dir reads. The store key reads the common dir in the calls the start already makes. Counted from git's own
+        # trace, by command name: the rev-parse count is at most two under origin/main's, and no command name is one origin/main
+        # does not run.
         self.advance_origin_main()
         lane = self.add_lane_worktree()
         self.point_pin_at(self.primary)
-        lines, starts = self.run_logged(session_cwd=lane)
+        lines, starts = self.run_traced(session_cwd=lane)
         behind = [line for line in lines if line.startswith("claude-settings: ") and "commits behind origin/main" in line]
         self.assertEqual(len(behind), 1, "scope: the pin is not behind origin/main, so the local-main reads do not run: %r"
                          % lines)
+        names = [start.split()[0] for start in starts]
+        self.assertEqual(sorted(set(names) - self.BASE_GIT_NAMES), [],
+                         "a start runs a git command that origin/main does not: %r" % starts)
+        self.assertLessEqual(names.count("rev-parse"), self.RP_MAIN - 2,
+                             "one start makes %d rev-parse calls, want at most %d (origin/main makes %d): %r"
+                             % (names.count("rev-parse"), self.RP_MAIN - 2, self.RP_MAIN, starts))
         self.assertEqual([line for line in lines if LOCAL_MAIN.match(line)], [],
                          "a local main line prints: the shared store must skip it, not the reads: %r" % lines)
-        rev = [start for start in starts if start.split()[0] == "rev-parse"]
-        self.assertLessEqual(len(rev), self.RP_MAIN - 2,
-                             "one start makes %d rev-parse calls, want at most %d (origin/main makes %d): %r"
-                             % (len(rev), self.RP_MAIN - 2, self.RP_MAIN, rev))
 
     def test_a_key_read_that_prints_nothing_still_fetches_each_store_once(self):
         # The key read answers nothing and the other fields print. Each store still gets its own fetch: an empty key must
