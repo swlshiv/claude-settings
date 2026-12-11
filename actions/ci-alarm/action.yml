@@ -17,7 +17,9 @@ description: >
   merged pull request that holds the run's commit (`wake.sh`, once per run attempt, its hidden marker the memory), and no issue. The step prints `alarm` when only a cap end is
   named. A commit with no merged pull request cannot be woken: the step ends red and names the run and attempt. Cost per call, besides the above: one jobs read for each cancelled
   and each failed run of the window (at most 100, unmeasured), one for each earlier attempt of a re-run, and one contents read of a run's workflow file when one of its jobs was cancelled after
-  a full minute; per woken attempt one pulls read, one comments read per 100 comments and at most one comment write. No long-lived process starts, and the step writes only temp files it removes.
+  a full minute. Every run of the alarm calls the wake for each attempt with a cap end in the window, woken before or not, so these reads repeat each cycle until the run leaves the window: one pulls read per such attempt
+  (before the marker check), then one comments read per 100 comments and at most one comment write (only when the marker is absent). A cap end on a commit with no merged pull request fails the step on every run
+  until the run leaves the 100-run window. No long-lived process starts, and the step writes only temp files it removes.
 
   Opt-in `dropped-start: 'true'` also flags an open, ready pull request, updated over 300 s ago, whose head
   commit has no real `all-jobs-passed` run (a dropped `pull_request` event; a skipped run counts as absent).
