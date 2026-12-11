@@ -227,9 +227,9 @@ def Popen(*args, share_console=False, **kwargs):
     gives a child its own console, and a CTRL_BREAK reaches only a group on the caller's console. On Windows, when the caller has a console, that
     child inherits it (no window opens, because the console already exists) and gets no flag from here. With no console on the caller, or off
     Windows, it starts as any other wrapper child does."""
-    args, kwargs = _start(args, kwargs)
     if share_console and (sys.platform == "win32" or os.name == "nt") and _has_console():
         return subprocess.Popen(*args, **kwargs)
+    args, kwargs = _start(args, kwargs)
     return subprocess.Popen(*args, **_flags(kwargs))
 
 
