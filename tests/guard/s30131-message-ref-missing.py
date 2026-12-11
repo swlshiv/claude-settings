@@ -33,6 +33,10 @@ MRF_TOOL_ENV = {"FAKE_GH_LOG": MRF_GH_LOG}
 MRF_MADE_UP = ("8c1f0e2a7", "0123abc", "3f9a1b2c")   # short shas no fixture holds
 MRF_MADE_UP_40 = hashlib.sha1(b"message-ref-missing: a made-up commit").hexdigest()
 MRF_DATE = "2026-01-02T03:04:05Z"                     # a fixed commit date, so each sha is the same on every run
+MRF_TREE = ("bin/mail", "hooks/guard.py", "lint/check.py", "tests/guard/test_x.py", "docs/notes/n.md",
+            ".github/workflows/ci.yml", "skills/foo-bar/SKILL.md")  # MRF_REPO's files: one top-level folder per path term
+MRF_PATH_TOP = ("bin", "hooks", "lint", "src", "tests", "docs", ".github", "skills")  # the folders MRF_REPO holds at top level
+MRF_NOT_TOP = ("main", "test", "bash", "and", "either", "w", "n", "y", "pass", "client")  # first segments no folder of it has
 # The fake gh. Comment 111 exists; any other comment is a 404. FAKE_GH_MODE=error is a 500, the non-404 failure.
 # FAKE_GH_MODE=url404 is a 500 whose URL holds /404/, so it is not a 404 answer. FAKE_GH_MODE=all200 answers
 # every comment as existing.
@@ -94,6 +98,8 @@ def mrf_build():
         os.makedirs(where, exist_ok=True)
     for where in (MRF_REPO, MRF_NOORIGIN, MRF_BADREMOTE, MRF_DEEP):
         _mrf_git(where, "init", "-q", "-b", "main", ".")
+    for rel in MRF_TREE:
+        write(os.path.join(MRF_REPO, rel), "x = 1\n")
     head = _mrf_commit(MRF_REPO, "x = 1\n", "base")
     _mrf_commit(MRF_NOORIGIN, "x = 1\n", "base")
     _mrf_commit(MRF_BADREMOTE, "x = 1\n", "base")
@@ -117,6 +123,11 @@ def mrf_build():
     rc, listed, _ = _mrf_try(MRF_REPO, VCS, "ls-remote", "origin")
     if rc != 0 or "refs/pull/7/head" not in listed or "refs/pull/8/head" in listed or "refs/pull/9001/head" in listed:
         sys.exit("fixture setup failed in mrf_build: the origin of MRF_REPO does not serve the live refs (git exit %d)" % rc)
+    rc, tops, _ = _mrf_try(MRF_REPO, VCS, "ls-tree", "--name-only", "HEAD")
+    top = set(tops.split())
+    if rc != 0 or not set(MRF_PATH_TOP) <= top or top & set(MRF_NOT_TOP):
+        sys.exit("fixture setup failed in mrf_build: MRF_REPO's top level is not the one the path terms need (git exit %d): %r"
+                 % (rc, sorted(top)))
     if _mrf_try(MRF_BADREMOTE, VCS, "ls-remote", "origin")[0] == 0:
         sys.exit("fixture setup failed in mrf_build: the origin of MRF_BADREMOTE reads, so it does not fail")
     rc, remotes, _ = _mrf_try(MRF_NOORIGIN, VCS, "remote")
@@ -393,6 +404,22 @@ MRF_OWN_FORMS = (
 for label, text, ref_named in MRF_OWN_FORMS:
     mrf_add("SendMessage, %s, is refused and named" % label, "deny", "SendMessage", {"to": "peer-lane", "message": text},
             rule=MRF_RULE, carries=(ref_named,))
+# A line that names an unmarked `a/b` token is judged when the token is a path of this repo's checkout or an English pair:
+# it names no other repo, so the line's made-up PR and sha are refused. Each line names both, so the reason names both.
+# MRF_PATH_TOP and MRF_NOT_TOP pin the checkout in mrf_build. The first five terms also go through a mail send heredoc.
+MRF_SLASH_TERMS = (
+    "bin/merge", "bin/ci-job", "bin/red-run", "hooks/guard_merge", "lint/foo", "src/main", "tests/guard", "docs/notes",
+    ".github/workflows", "skills/foo-bar", "main/stable",
+    "and/or", "either/or", "w/o", "n/a", "y/n", "pass/fail", "client/server", "test/lint", "bash/sh",
+)
+for term in MRF_SLASH_TERMS:
+    mrf_add("SendMessage, %s, with a PR and a sha, is refused and named" % term, "deny", "SendMessage",
+            {"to": "peer-lane", "message": "PR #8 touches %s at 8c1f0e2a7." % term}, rule=MRF_RULE,
+            carries=("#8", "8c1f0e2a7"))
+for term in MRF_SLASH_TERMS[:5]:
+    mrf_add("mail send heredoc, %s, with a PR and a sha, is refused and named" % term, "deny", "Bash",
+            {"command": "bin/mail send --to lane-a --kind inform --body-file - <<'EOF'\nPR #8 touches %s at 8c1f0e2a7.\nEOF"
+             % term}, rule=MRF_RULE, carries=("#8", "8c1f0e2a7"))
 # The PR words that are not a PR: no `#`, a closing verb, an issue word, a colour, a gap of seven words, another repo.
 MRF_PR_ALLOWED = (
     ("a PR with no number sign", "PR: 2500 lines changed."),
