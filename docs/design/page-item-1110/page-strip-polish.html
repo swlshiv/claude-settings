@@ -198,6 +198,23 @@ button { font: inherit; color: inherit; }
   <div class="ctl" id="ctl"></div>
 </div>
 <div class="rows" id="rows"></div>
+<!-- Static copies of the two options for the waiting page's picture check, which reads literal markup only. Option a keeps the Quiet chip (muted chip plus disc). Option b is the disc only (no-quiet: the chip keeps its edge and ink). -->
+<div class="rows" id="static-pictures">
+  <div class="frame v-new" data-state="wait" style="width:390px">
+    <nav class="rail" aria-label="Overview"><div class="ov-tier"><a class="ov-head" href="#"><span class="g wait" aria-hidden="true"></span>Waiting on triage<span class="ct">2</span></a>
+      <div class="chips-n">
+        <button type="button" class="nchip tri" aria-label="No. 1093, Windows CPU brake, Triage's turn, open"><span class="no">1093</span><span class="nt">Windows CPU brake</span><span class="tn" aria-hidden="true"><span class="g wait"></span></span></button>
+        <button type="button" class="nchip tri" id="c-1079" aria-label="No. 1079, Guard log reader, Triage's turn, open"><span class="no">1079</span><span class="nt">Guard log reader</span><span class="tn" aria-hidden="true"><span class="g wait"></span></span></button>
+      </div></div></nav>
+  </div>
+  <div class="frame v-new no-quiet" data-state="wait-disc" style="width:390px">
+    <nav class="rail" aria-label="Overview"><div class="ov-tier"><a class="ov-head" href="#"><span class="g wait" aria-hidden="true"></span>Waiting on triage<span class="ct">2</span></a>
+      <div class="chips-n">
+        <button type="button" class="nchip tri" aria-label="No. 1093, Windows CPU brake, Triage's turn, open"><span class="no">1093</span><span class="nt">Windows CPU brake</span><span class="tn" aria-hidden="true"><span class="g wait"></span></span></button>
+        <button type="button" class="nchip tri" id="c-1079-disc" aria-label="No. 1079, Guard log reader, Triage's turn, open"><span class="no">1079</span><span class="nt">Guard log reader</span><span class="tn" aria-hidden="true"><span class="g wait"></span></span></button>
+      </div></div></nav>
+  </div>
+</div>
 
 <script>
 const $ = (id) => document.getElementById(id);
@@ -243,7 +260,7 @@ function rail(st, view, ids) {
   const total = 29, sent = isNew ? st.sent - st.tri.length : st.sent;
   const chip = (n, answered) => {
     const who = answered ? "" : turn(n), mark = who === "tri" ? glyph("wait") : who === "you" && !isNew ? svg(PEN) : null;
-    return h("button", { type: "button", class: "nchip" + (answered ? " sent" : "") + (who === "tri" ? " tri" : ""), id: ids ? "c-" + n : null,
+    return h("button", { type: "button", class: "nchip" + (answered ? " sent" : "") + (who === "tri" ? " tri" : ""), id: ids && !document.getElementById("c-" + n) ? "c-" + n : null,
       "aria-label": "No. " + n + ", " + T[n] + (who === "tri" ? ", Triage's turn" : who === "you" ? ", Your turn" : "") + (answered ? ", answered, filing pending" : ", open") },
       h("span", { class: "no" }, String(n)), h("span", { class: "nt" }, T[n]), mark ? h("span", { class: "tn", "aria-hidden": "true" }, mark) : null);
   };
