@@ -11,7 +11,8 @@
       },
       "replied": "2026-12-10T23:03:16Z",
       "reply": "A new session does not share your tree unless it is started in the same folder. Sessions opened in the claude-settings folder itself, not in their own worktree, all stand in the same files. If start pulled that folder up to date while another session in it was mid-edit, files would change under it. A session in its own worktree has its own copy, so a pull there touches nobody. That is my reading of how sessions are started, not checked in code. If you only ever start sessions in their own worktrees, option b is safe and option a loses little."
-    }
+    },
+    "Understood: investigate first. I asked the session start lane to check how sessions are started (whether a new session shares a tree with another, and which sessions start in the claude-settings folder itself) and report, so your pick rests on that. The item stays open; nothing changes meanwhile."
   ],
   "home": "step fast-forward-clean-start",
   "kind": "decision",
@@ -45,8 +46,8 @@
   "rankWhy": "Nothing waits on it; it settles an old request that was never built.",
   "recommended": "a",
   "ref": "step fast-forward-clean-start (a session brings its own clean checkout up to date at start)",
-  "replied": "2026-12-11T19:29:16Z",
-  "reply": "Understood: investigate first. I asked the session start lane to check how sessions are started (whether a new session shares a tree with another, and which sessions start in the claude-settings folder itself) and report, so your pick rests on that. The item stays open; nothing changes meanwhile.",
+  "replied": "2026-12-11T13:40:26-06:00",
+  "reply": "The session start lane investigated (read of main, nothing run). Main's start already fast-forwards the primary checkout's main when a session starts, so the step adds little. A session started in a worktree gets its own copy of the record; a session started in the primary checkout gets none, so two sessions started there share its files, and how many do is unmeasured. The old branch adds only a clean-state check and one printed line saying why it did not fast-forward; its pull request was closed unmerged on Nov 19. The lane's recommendation: drop the step and archive the branch, unless you want the clean-state check and the printed line. That is your call: pick the drop option to take it, or the keep option to ask for the check and line.",
   "repo": "swlshiv/claude-settings",
   "short": "Pull checkouts at start",
   "shown": [
