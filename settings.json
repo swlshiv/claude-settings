@@ -623,7 +623,7 @@
       "source": {
         "source": "github",
         "repo": "anthropics/claude-code",
-        "ref": "v2.1.311"
+        "ref": "v2.1.332"
       }
     },
     "claude-settings": {
