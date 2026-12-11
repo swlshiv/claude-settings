@@ -1392,6 +1392,7 @@ elif any(re.match(r"^      if:", ln) for ln in alarm[0]): cause = "the alarm ste
 elif not dropped_steps: cause = "no step runs dropped.sh"
 elif not ifs: cause = "the dropped step has no if"
 elif not re.search(r"inputs\.dropped-start\s*==\s*'true'", ifs[0]): cause = "the dropped step's if does not test dropped-start == 'true'"
+elif not re.match(r"^\s*if:\s*(?:\$\{\{\s*)?!cancelled\(\)\s*&&", ifs[0]): cause = "the dropped step's if does not start with !cancelled()"
 else: cause = "ok"
 print(cause)
 PY
