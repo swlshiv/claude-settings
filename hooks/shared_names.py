@@ -53,12 +53,13 @@ TASK_NOTIFICATION_TAG = "<task-notification>"
 AGENT_WAITING_TEXT = "is waiting on its own background work"
 # An agent hand-back (CLI 2.1.316 text), bare or after a frame line: the plain one or the
 # mid-turn one. The tag name ends at `>` or whitespace.
-_HAND_BACK_TAGS = tuple("<agent-message" + end for end in "> \t\n\r")
+HAND_BACK_NAME = "agent-message"
+_HAND_BACK_TAGS = tuple("<" + HAND_BACK_NAME + end for end in "> \t\n\r")
 # Bandaid (debt inbox-saves-other-notices): a peer's send_message frame, bare at the start of the
 # prompt. The tag name ends at `>` or whitespace.
 PEER_FRAME_NAME = "cross-session-message"
 _PEER_FRAME_TAGS = tuple("<" + PEER_FRAME_NAME + end for end in "> \t\n\r")
-# lint/report_guard.py NOTIFICATION_TAGS reads PEER_FRAME_NAME, SYSTEM_REMINDER_TAG and TASK_NOTIFICATION_TAG, so it repeats no tag name.
+# lint/report_guard.py NOTIFICATION_TAGS reads HAND_BACK_NAME, PEER_FRAME_NAME, SYSTEM_REMINDER_TAG and TASK_NOTIFICATION_TAG, so it repeats no tag name.
 SYSTEM_REMINDER_TAG = "<system-reminder>"
 MACHINE_TAGS = (SYSTEM_REMINDER_TAG, TASK_NOTIFICATION_TAG) + _HAND_BACK_TAGS + tuple(
     frame + "\n" + tag
