@@ -506,6 +506,22 @@ class CitationTests(unittest.TestCase):
     def test_registered_case_resolves_and_a_commented_one_is_red(self):
         self.assertIsNone(self.problem('sh("a case name", "ls", "allow")\n', "a case name"))
         self.assertIn("no test", self.problem('# sh("a case name", "ls", "allow")\n', "a case name"))
+        # A label registered through a module wrapper resolves too.
+        # Catches: a section file's `tgt_send("label", ...)` wrapper over `add(name, ...)` reading as no registered case, so a Case
+        # trailer that extends such a case fails check_red_run though the case exists and runs.
+        wrap = 'def send(name, who):\n    add(name, "deny", who)\n\n'
+        self.assertIsNone(self.problem(wrap + 'send("a wrapped case", "x")\n', "a wrapped case"))
+        self.assertIn("no test", self.problem(wrap + '# send("a wrapped case", "x")\n', "a wrapped case"))
+        self.assertIn("no test", self.problem(wrap + 'send("another case", "x")\n', "a wrapped case"))
+        # check_red_run reads a Case trailer through exists_only, which sees a wrapper's label too.
+        self.assertIsNone(self.problem(wrap + 'send("a wrapped case", "x")\n', "a wrapped case", exists_only=True))
+        self.assertIn("no test", self.problem(wrap + 'send("another case", "x")\n', "a wrapped case", exists_only=True))
+        self.assertIn("no test", self.problem('def note(name):\n    print(name)\nnote("a wrapped case")\n', "a wrapped case",
+                                              exists_only=True))
+        # A def that takes a label but registers nothing, and one that registers a fixed label, are no wrappers.
+        self.assertIn("no test", self.problem('def note(name):\n    print(name)\nnote("a wrapped case")\n', "a wrapped case"))
+        self.assertIn("no test", self.problem('def send(name):\n    add("fixed", "deny", name)\nsend("a wrapped case")\n',
+                                              "a wrapped case"))
 
     def test_mjs_registration_resolves_and_a_comment_is_red(self):
         self.assertIsNone(self.problem(NODE_TEST + 'test("it works", () => {});\n', "it works", "t.mjs"))
