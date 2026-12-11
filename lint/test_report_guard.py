@@ -6604,10 +6604,21 @@ class PastRulingRelay(SameTurnWriter, unittest.TestCase):
         out, _ = self.stop(self.decided, RELAY, answer=tcj.JUDGE_REPLY, to_writer=True)
         self.assertIn(tcj.UNREADABLE_WHY, self.reason(out), out)
 
+    @staticmethod
+    def unvetted_sentence(reason):
+        """The Unvetted sentence of a refusal, from its check name to the record cite that ends its owner line. The form
+        refusal beside it names the Pick guard, whose name holds the order word `pick`, so the check reads this sentence."""
+        marker = "(" + RG.REMEDY_CITE + ")."
+        start = reason.find("Unvetted guard")
+        end = reason.find(marker, start) if start >= 0 else -1
+        return reason[start:end + len(marker)] if end >= 0 else ""
+
     def test_unreadable_reply_refusal_holds_none_of_the_judge_order_words(self):
         out, _ = self.stop(self.decided, RELAY, answer=tcj.JUDGE_REPLY, to_writer=True)
         self.assertIn("Unvetted guard", self.reason(out), out)
-        self.assertEqual(tcj.order_words_in(self.reason(out)), [], out)
+        sentence = self.unvetted_sentence(self.reason(out))
+        self.assertIn(tcj.UNREADABLE_WHY, sentence, "the Unvetted sentence is not cut from the refusal: %r" % out)
+        self.assertEqual(tcj.order_words_in(sentence), [], out)
 
     def test_unreadable_reply_still_refuses_as_unvetted(self):
         out, _ = self.stop(self.decided, RELAY, answer=tcj.JUDGE_REPLY, to_writer=True)
