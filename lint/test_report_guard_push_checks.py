@@ -68,6 +68,12 @@ UNKNOWN = "> **Done** BUILT abc123\n> **Next** CI unknown on %s" % HEAD7
 UNKNOWN_HEAD = "> **Done** BUILT abc123\n> **Next** CI unknown on HEAD"  # a push whose branch read failed
 UNKNOWN_BRANCH = "> **Done** BUILT abc123\n> **Next** CI unknown on %s" % BRANCH  # a push that named no head
 DONE_CLAIMS_HEAD = "> **Done** BUILT %s\n> **Next** CI running on %s" % (HEAD7, HEAD7)
+# A Done item with no BUILT, RECORDED or OTHER word: a format fault that sits beside the CI reason in one block.
+DONE_FORMAT_FAULT = "> **Done** Finished the cases\n> **Next** ship it"
+# The wrong-name pair: a Done line naming test-author sonnet, which the turn never ran, and the same line naming the
+# test-author haiku spawn the turn did run.
+WRONG_NAME_REPLY = "> **Done** BUILT abc123, PR #1430 (test-author sonnet)\n> **Next** ship it"
+RIGHT_NAME_REPLY = "> **Done** BUILT abc123, PR #1430 (test-author haiku)\n> **Next** ship it"
 # The states under `**Next:**` as a list item. The bare sha is the control: the list shape alone must pass. The
 # backticked sha is how a report writes a sha in code style, and it reads the same state.
 LIST_RUNNING = "> **Done:** BUILT abc123\n> **Next:**\n> - CI running on %s" % HEAD7
@@ -170,6 +176,12 @@ def mcp_push(use_id="tu_1"):
     """A GitHub MCP push_files call, and a result that names the commit it made."""
     tool_input = {"owner": "shivinate7", "repo": "claude-settings", "branch": BRANCH, "message": "x", "files": []}
     return call("mcp__github__push_files", tool_input, use_id) + result(json.dumps({"sha": HEAD}), use_id)
+
+
+def spawn_of(model, use_id="tu_spawn"):
+    """A finished test-author spawn on `model`, answered by a real result."""
+    tool_input = {"subagent_type": "test-author", "model": model, "prompt": "write the cases"}
+    return call("Agent", tool_input, use_id) + result("ok", use_id)
 
 
 def turn(reply, *steps):
@@ -731,6 +743,62 @@ class PushCheckTests(unittest.TestCase):
         self.assertEqual(decision, "block", "a report with no CI line was not blocked for the pending push")
         decision, reason, _ = self.stop(turn(RUNNING, steps), fixture_, stop_active=True, session_id=session)
         self.assertIsNone(decision, "a rewrite that names the running CI line was blocked: " + reason)
+
+    def test_done_format_fault_with_ci_block_rewrite_still_owes_the_ci_line(self):
+        # A Done item with no kind word is a format fault. The block holds it beside the CI reason, so the refusal
+        # must still leave a marker that carries the CI state, and the rewrite is checked for the line. Scope: the
+        # first reply is refused for both reasons.
+        session = uuid.uuid4().hex
+        steps = push(push_out(HEAD7))
+        fixture_ = answers(prs=[pr_entry()], runs=[PENDING])
+        decision, reason, _ = self.stop(turn(DONE_FORMAT_FAULT, steps), fixture_, session_id=session)
+        self.assertEqual(decision, "block", "scope: a Done format fault with no CI line was not blocked")
+        self.assertIn("CI running on " + HEAD7, reason, "scope: the block does not name the pending head: %s" % reason)
+        decision, reason, _ = self.stop(turn(REPORT, steps), fixture_, stop_active=True, session_id=session)
+        self.assertEqual(decision, "block", "the rewrite of a Done-format-fault block lacks the CI line and passed "
+                         "unchecked")
+        self.assertIn("CI running on " + HEAD7, reason,
+                      "the rewrite's block does not name the pending head: %s" % reason)
+
+    def test_done_format_fault_rewrite_that_names_the_ci_line_passes(self):
+        # Control for the case above: the same refusal, with a rewrite that holds the running line.
+        session = uuid.uuid4().hex
+        steps = push(push_out(HEAD7))
+        fixture_ = answers(prs=[pr_entry()], runs=[PENDING])
+        decision, reason, _ = self.stop(turn(DONE_FORMAT_FAULT, steps), fixture_, session_id=session)
+        self.assertEqual(decision, "block", "scope: a Done format fault with no CI line was not blocked")
+        self.assertIn("CI running on " + HEAD7, reason, "scope: the block does not name the pending head: %s" % reason)
+        decision, reason, _ = self.stop(turn(RUNNING, steps), fixture_, stop_active=True, session_id=session)
+        self.assertIsNone(decision, "a rewrite that names the running CI line was blocked: " + reason)
+
+    def test_wrong_name_with_ci_block_rewrite_still_owes_the_ci_line(self):
+        # A wrong model name leaves the names marker, which holds no CI state, so its rewrite is judged for the name
+        # alone. The rewrite that fixes the name must still hold the CI line. Scope: the first reply is refused for
+        # both reasons.
+        session = uuid.uuid4().hex
+        steps = [spawn_of("haiku"), push(push_out(HEAD7))]
+        fixture_ = answers(prs=[pr_entry()], runs=[PENDING])
+        decision, reason, _ = self.stop(turn(WRONG_NAME_REPLY, *steps), fixture_, session_id=session)
+        self.assertEqual(decision, "block", "scope: a wrong-name report with no CI line was not blocked")
+        self.assertIn("matches no test-author spawn", reason, "scope: the block does not name the wrong name: %s" % reason)
+        self.assertIn("CI running on " + HEAD7, reason, "scope: the block does not name the pending head: %s" % reason)
+        decision, reason, _ = self.stop(turn(RIGHT_NAME_REPLY, *steps), fixture_, stop_active=True,
+                                        session_id=session)
+        self.assertEqual(decision, "block", "the rewrite that fixed the name lacks the CI line and passed unchecked")
+        self.assertIn("CI running on " + HEAD7, reason,
+                      "the rewrite's block does not name the pending head: %s" % reason)
+
+    def test_wrong_name_rewrite_that_names_the_window_model_and_ci_line_passes(self):
+        # Control for the case above: the same refusal, with a rewrite that names the haiku spawn and holds the line.
+        session = uuid.uuid4().hex
+        steps = [spawn_of("haiku"), push(push_out(HEAD7))]
+        fixture_ = answers(prs=[pr_entry()], runs=[PENDING])
+        decision, reason, _ = self.stop(turn(WRONG_NAME_REPLY, *steps), fixture_, session_id=session)
+        self.assertEqual(decision, "block", "scope: a wrong-name report with no CI line was not blocked")
+        self.assertIn("matches no test-author spawn", reason, "scope: the block does not name the wrong name: %s" % reason)
+        named = "> **Done** BUILT abc123, PR #1430 (test-author haiku)\n> **Next** CI running on %s" % HEAD7
+        decision, reason, _ = self.stop(turn(named, *steps), fixture_, stop_active=True, session_id=session)
+        self.assertIsNone(decision, "a rewrite that names the window's model and the running line was blocked: " + reason)
 
     def test_pending_run_on_ready_pr_blocks_until_next_names_running(self):
         decision, reason, _ = self.stop(turn(REPORT, push(push_out(HEAD7))),
