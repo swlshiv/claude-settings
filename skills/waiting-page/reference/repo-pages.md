@@ -26,7 +26,7 @@ key. It never reuses main's.
    plain name for your Claude account, such as `work`, never an email. With no `label`, it uses this session's
    account label (see "This session's account" below) and exits 2 when there is none. When the repo's extras file,
    `.claude/layout-extras.json`, has a `waiting-page` role entry in `artifacts`, it sets that account's link in the
-   entry's `links`: it replaces the account's link, in place, or adds a new account's link first (a read with no account returns the account added last, not the one re-set last). With no such entry, it writes the
+   entry's `links`: it replaces the account's link, in place, or adds a new account's link first (a read with no account returns this session's account link when the session map names one, else the first link, which is the account added last). With no such entry, it writes the
    old `waiting-page` key once. Exit 0 wrote it. Exit 1 means nothing changed: the account's link names the same
    artifact, or the old key is already set. It prints the URL and writes nothing. Exit 2 means the URL is not an
    artifact link, the account is not a plain label, or the extras file cannot be read or written. The file alone

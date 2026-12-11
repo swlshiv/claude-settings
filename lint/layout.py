@@ -277,6 +277,7 @@ def _safe(found, where):
 WAITING_PAGE = "waiting-page"  # the extras key that holds the repo's waiting page URL
 ARTIFACT_LINK = ("https://claude.ai/artifact/", "https://claude.ai/code/artifact/")
 # What a write accepts. A read keeps the looser ARTIFACT_LINK prefix: other repos hold keys written before this.
+ACCOUNT_UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")  # an account id is no label: the tracked extras file never holds one
 ARTIFACT_URL = re.compile(r"https://claude\.ai/(?:code/)?artifact/[A-Za-z0-9_-]+")
 
 
@@ -357,8 +358,9 @@ def _links(found, where):
         if not isinstance(link, dict) or set(link) != {"account", "url"}:
             raise LayoutError("%s: not an object with account and url, in links" % at)
         account, url = link["account"], link["url"]
-        if not isinstance(account, str) or not account.strip() or account != account.strip() or "@" in account:
-            raise LayoutError("%s: account is not a plain label, and never an email, in links" % at)
+        if (not isinstance(account, str) or not account.strip() or account != account.strip() or "@" in account
+                or ACCOUNT_UUID.fullmatch(account)):
+            raise LayoutError("%s: account is not a plain label, and never an email or an account UUID, in links" % at)
         if not isinstance(url, str) or not ARTIFACT_URL.fullmatch(url):
             raise LayoutError("%s: url is not a claude.ai artifact link with an id, in links" % at)
         if account in seen:
@@ -579,7 +581,7 @@ def waiting_page(root, account=None):
 
 def set_waiting_page(root, url, account):
     """Write the waiting page URL into `root`'s extras file, creating the file when missing. A registry entry with the
-    role "waiting-page" gets the link of `account` set: replaced when that account has one, in place, else added first. A read with no account returns the account added last, not the one re-set last.
+    role "waiting-page" gets the link of `account` set: replaced when that account has one, in place, else added first. A read with no account returns this session's account link when the session map names one (session_account()), else the first link, which is the account added last.
     True when that changed the file, False when the account's link already names the same artifact. With no such entry, the
     old "waiting-page" key is written once: True when it wrote; False when the key is already set (a null value is unset),
     with the file left byte-identical. LayoutError when `url` is not an artifact link with an id, or `account` is no plain label
