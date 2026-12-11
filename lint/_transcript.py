@@ -14,22 +14,24 @@ import re
 import sys
 
 
-def _db_prefix():
-    """CLAUDE_ARTIFACTS_DB of hooks/shared_names.py beside this file, its one home; None when it cannot be read. Loaded by
-    path under a private name, with no sys.path entry: a `shared_names` this import registered would win over the stamped
-    guard.d copy that report_guard puts on the path after it imports this module."""
+def _shared_names():
+    """hooks/shared_names.py beside this file, the one home of CLAUDE_ARTIFACTS_DB and `checkin_tool`; None when it cannot
+    be read. Loaded by path under a private name, with no sys.path entry: a `shared_names` this import registered would win
+    over the stamped guard.d copy that report_guard puts on the path after it imports this module."""
     path = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks", "shared_names.py")
     try:
         spec = importlib.util.spec_from_file_location("_transcript_shared_names", path)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        return module.CLAUDE_ARTIFACTS_DB
-    except Exception as error:  # an older or missing copy: every reader here still loads, and reads no claude-artifacts db call
-        sys.stderr.write("_transcript: cannot read the claude-artifacts db prefix: %s\n" % error)
+        return module
+    except Exception as error:  # an older or missing copy: every reader here still loads, and reads no claude-artifacts db call and no check-in
+        sys.stderr.write("_transcript: cannot read hooks/shared_names.py: %s\n" % error)
         return None
 
 
-CLAUDE_ARTIFACTS_DB = _db_prefix()
+_SHARED_NAMES = _shared_names()
+CLAUDE_ARTIFACTS_DB = getattr(_SHARED_NAMES, "CLAUDE_ARTIFACTS_DB", None)
+_checkin_tool = getattr(_SHARED_NAMES, "checkin_tool", lambda name: None)
 
 SEND_TOOLS = ("mcp__claude-code-remote__send_message", "mcp__ccd_session_mgmt__send_message", "SendMessage")
 
@@ -448,7 +450,7 @@ def one_time_checkin(use, failed, checkin_tools):
     """True for a check-in call (a tool named in `checkin_tools`, shared_names.CI_CHECKIN_TOOLS) that did not fail and
     fires once. CronCreate repeats unless its `recurring` input is false (the tool's default is true); another
     check-in tool is one-shot unless `recurring` is true."""
-    name = str(use.get("name", "")).rsplit("__", 1)[-1]
+    name = _checkin_tool(str(use.get("name", "")))
     inp = use.get("input")
     if name not in checkin_tools or use.get("id") in failed or not isinstance(inp, dict):
         return False
@@ -529,19 +531,24 @@ def cron_fire_time(rec, pending):
     return None
 
 
-def queued_send_cleared(records, use_id, failed, checkin_tools):
+def queued_send_cleared(records, use_id, failed, checkin_tools, aliases=None):
     """True when the queued desktop send `use_id` is shown to have reached a live session: a later record is a peer
     message from the send's target; or a one-time check-in set after the send has fired (a later record whose time is the
     check-in's time plus its own delay) and, in a record after that, a send that did not fail goes to a session other than
     the target and its message names the target (the escalation). A target is a session id the send's `to` or `session_id`
     names. A one-time CronCreate fires at the nextFireAt its result gives; a recurring one, or one whose result gives none,
-    never fires. One forward pass over the records; the caller asks only for a queued send."""
+    never fires. `aliases` maps a target that names a session by alias (@parent) to that session's id, the id its peer
+    message carries. A check-in counts by its tool name (`one_time_checkin`), never by a part of it. One forward pass over
+    the records; the caller asks only for a queued send."""
+    def named(use):
+        return {(aliases or {}).get(t, t) for t in send_targets(use)}
+
     targets, fire_times, fired, crons = None, [], False, set()
     for rec in records:
         if targets is None:
             send = next((u for u in tool_uses(rec) if u.get("id") == use_id), None)
             if send is not None:
-                targets = send_targets(send)
+                targets = named(send)
                 if not targets:
                     return False
             continue
@@ -554,12 +561,12 @@ def queued_send_cleared(records, use_id, failed, checkin_tools):
         # The record's own time can fire a check-in set earlier, so a send in this record can be the escalation; a check-in
         # set in this record is added below, after the test, and never fires for itself.
         fired = fired or (at is not None and any(at >= t for t in fire_times))
-        if fired and any(send_targets(u) and not send_targets(u) & targets and u.get("id") not in failed
+        if fired and any(named(u) and not named(u) & targets and u.get("id") not in failed
                          and any(t in str((u.get("input") or {}).get("message") or "") for t in targets)
                          for u in uses):
             return True
         for use in uses:
-            if str(use.get("name", "")).rsplit("__", 1)[-1] == "CronCreate" and one_time_checkin(use, failed, checkin_tools):
+            if _checkin_tool(str(use.get("name", ""))) == "CronCreate" and one_time_checkin(use, failed, checkin_tools):
                 crons.add(use.get("id"))
         cron_at = cron_fire_time(rec, crons)
         if cron_at is not None:

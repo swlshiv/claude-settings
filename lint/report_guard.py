@@ -1932,18 +1932,19 @@ def _turn_acts(records, turn, acks):
     return uses, [send_targets(u) for u in uses]
 
 
-def _queued_to(records, uses, sends, writer):
-    """(queued, confirmed): the ids of this turn's non-failed queued desktop sends to `writer`, and those among them that
+def _queued_to(records, uses, sends, targets, aliases=None):
+    """(queued, confirmed): the ids of this turn's non-failed queued desktop sends to a target in `targets`, and those among them that
     count. A queued send says only that the target holds the message and has not run it, so it counts only when
     `queued_send_cleared` shows it reached a live session: the target replied, or a one-time check-in fired and a send to
     another session that names the target followed. A check-in set in the same turn is no cover by itself.
+    `aliases` maps a parent alias (PARENT_TARGETS) to the parent's id, for `queued_send_cleared`.
     Cost: one pass over the records per queued send."""
     queued = queued_tool_use_ids(records)
-    at = {u.get("id") for u, t in zip(uses, sends) if writer in t and u.get("id") in queued}
+    at = {u.get("id") for u, t in zip(uses, sends) if t & targets and u.get("id") in queued}
     if not at:
         return set(), set()
     failed = failed_tool_use_ids(records)
-    return at, {i for i in at if queued_send_cleared(records, i, failed, CI_CHECKIN_TOOLS)}
+    return at, {i for i in at if queued_send_cleared(records, i, failed, CI_CHECKIN_TOOLS, aliases)}
 
 
 QUEUED_FACT = ("its send was only queued, so it proves nothing by itself: the session holds the message and has not run it. "
@@ -1981,7 +1982,7 @@ def question_problem(records, turn, text, hook):
     acks = {writer: {writer}} if writer else {}
     uses, sends = _turn_acts(records, turn, acks)
     undelivered = undelivered_tool_use_ids(records)
-    queued, confirmed = _queued_to(records, uses, sends, writer) if writer else (set(), set())
+    queued, confirmed = _queued_to(records, uses, sends, {writer}) if writer else (set(), set())
     # A failed send with no delivery text is no send, except one that failed because the writer is inactive
     # (inactive_tool_use_ids), as on the key path. A failed result that still reports delivery keeps main's verdict.
     failed = (failed_tool_use_ids(records) - inactive_tool_use_ids(records)
@@ -1999,7 +2000,9 @@ def question_problem(records, turn, text, hook):
             uses, sends = _turn_acts(records, turn, acks)
         wanted = ({parent} if parent else set()) | ({writer} if writer else set()) | PARENT_TARGETS
         # A queued send to the parent counts only once `_queued_to` confirms it, as the writer's does above.
-        parent_queued, parent_confirmed = _queued_to(records, uses, sends, parent) if parent else (set(), set())
+        # The alias @parent, the form the remedy names, is the parent's id there.
+        parent_queued, parent_confirmed = (_queued_to(records, uses, sends, {parent} | PARENT_TARGETS,
+                                                      {a: parent for a in PARENT_TARGETS}) if parent else (set(), set()))
         held = (queued - confirmed) | (parent_queued - parent_confirmed)
         if any(t & wanted and u.get("id") not in held for u, t in zip(uses, sends)):
             return "", ""
@@ -2020,7 +2023,7 @@ def question_problem(records, turn, text, hook):
             # A send counts when its result shows delivery (the cloud body or the desktop text), when it was queued
             # and confirmed by `_queued_to`, or when it failed with session_inactive: no live writer exists to take
             # it. Any other failure, and no send at all, still refuse.
-            queued, confirmed = _queued_to(records, uses, sends, writer)
+            queued, confirmed = _queued_to(records, uses, sends, {writer})
             delivered = delivered_tool_use_ids(records) | inactive_tool_use_ids(records) | confirmed
             if any(writer in t and u.get("id") in delivered for u, t in zip(uses, sends)):
                 return "", ""
