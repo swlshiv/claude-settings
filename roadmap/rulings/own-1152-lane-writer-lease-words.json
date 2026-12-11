@@ -1,10 +1,10 @@
 {
   "id": "own-1152-lane-writer-lease-words",
-  "at": "2026-12-11T16:26:30-06:00",
-  "title": "His words on a lane that takes the triage lease when no Triage runs: a dead holder is ok; the printed-note route is better but not perfect",
-  "ruling": "Owner, 16:25 CST Dec 11, typed in the lease-verify side session's chat, replying to three lines of that session's report (relayed; page item 1152, no live Triage). To the risk \"a Triage that dies holding it blocks every lane until you lift it\": \"thats ok\". To the simpler route (store the writer's send id; with no live writer a send to the parent plus a printed note passes): \"it sounds better than what we currently have but still not perfect\"; he did not say what is imperfect. To \"or the lane takes the lease and writes\": \"correct\". This is not a pick between item 1152's options a and b: the side session reads it as picking b and accepting the dead-holder risk, and that reading is its own, so item 1152 stays open for a plain a or b. What stands as his: a dead lease holder blocking lanes until lifted is accepted.",
-  "quote": "thats ok; it sounds better than what we currently have but still not perfect; correct",
-  "source": "Relayed: side session lease-verify (local_dcada5f6) quoted his typed replies in a message to triage, Dec 11 16:26 CST; filed as his, marked relayed.",
+  "at": "2026-12-11T16:31:00-06:00",
+  "title": "With no live Triage, the lane takes the triage lease and writes the item itself; a dead lease holder is accepted; a plan and refute round may improve it",
+  "ruling": "Owner, 16:25 and 16:29 CST Dec 11, typed in the lease-verify side session's chat (relayed; page item 1152, option b). At 16:25 he replied \"correct\" to the line \"or the lane takes the lease and writes\"; at 16:29 he said that was a pick: \"i selected just some text and said correct, it was a pick of \\\"the lane takes the lease and writes\\\"\". So with no live Triage, a lane takes the triage lease and writes its question to the page itself. He accepts the dead-holder risk (\"thats ok\" to \"a Triage that dies holding it blocks every lane until you lift it\"). Of the simpler route, a printed note to the parent, he said it \"sounds better than what we currently have but still not perfect\", and then: \"thats correct it's not but idk how to improve it further so unless if u can get a aplan and refute to improve it more we go with that for now\". The lane's pick b stands meanwhile; the side session runs a planner and a refuter to improve the route.",
+  "quote": "i selected just some text and said correct, it was a pick of \"the lane takes the lease and writes\"; thats ok; it sounds better than what we currently have but still not perfect; thats correct it's not but idk how to improve it further so unless if u can get a aplan and refute to improve it more we go with that for now",
+  "source": "Relayed: side session lease-verify (local_dcada5f6) quoted his typed words in messages to triage, Dec 11 16:26 and 16:30 CST; filed as his, marked relayed.",
   "status": "open",
   "supersedes_none": true,
   "step": "question-reaches-writer"
