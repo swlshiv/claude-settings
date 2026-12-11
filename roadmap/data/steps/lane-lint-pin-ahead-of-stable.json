@@ -9,6 +9,6 @@
   "blockedBy": [],
   "why": "Owner ruling on item 727 pick a (11:57 CST Nov 15): a pin is compared to the stable branch head. Pull request 3551 also passes any ahead pin; round 1 (haiku) found an unmerged lane commit passes as a pin.",
   "source": "consultant relay 21:45 CST Nov 17, lane lane-lint-runs-local-tools; bin/ste-changed lines 112-114",
-  "note": "UNBLOCKED 14:28 CST Dec 6: his pick A on page item 1007 (ruling own-1007-a-pass-ahead-pin-close-3551). Close PR 3551 and archive its branch (Mac lane); small fix in bin/ste-changed: pass an ahead pin only if main already has that commit (3 to 6 lines, two flipped tests and one new case in lint/test_ci_job.py, the Sim Manager's estimate). Low priority: no repo pins ahead today. Not started; no builder.",
-  "updatedAt": "2026-12-06T14:31:26-06:00"
+  "note": "UNBLOCKED 14:28 CST Dec 6: his pick A on page item 1007 (ruling own-1007-a-pass-ahead-pin-close-3551). Close PR 3551 and archive its branch (Mac lane); small fix in bin/ste-changed: pass an ahead pin only if main already has that commit (3 to 6 lines, two flipped tests and one new case in lint/test_ci_job.py, the Sim Manager's estimate). Low priority: no repo pins ahead today. Not started; no builder. Verified 13:16 CST Dec 11 (origin/main 260cf0a6d0): pull request 3551 is closed unmerged, but its branch lane-lint-pin-tree-steps is still on origin (archive owed, Mac lane); bin/ste-changed still marks a pin that is ahead as drift with no check that main has reached it, so the fix is still needed. Low priority, no builder started.",
+  "updatedAt": "2026-12-11T13:16:33-06:00"
 }

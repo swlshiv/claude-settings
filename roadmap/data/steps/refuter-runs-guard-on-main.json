@@ -2,11 +2,11 @@
   "repo": "swlshiv/claude-settings",
   "phase": "next",
   "blockedBy": [],
-  "status": "todo",
-  "updatedAt": "2026-12-06T01:40:31-06:00",
+  "status": "done",
+  "updatedAt": "2026-12-11T13:16:33-06:00",
   "id": "refuter-runs-guard-on-main",
   "title": "A refuter or reviewer runs the guard on main for any premise about that guard's verdict, before it agrees",
   "why": "PR 4394 rested on the premise that main refused a plain `merge --review-record` call. Three review rounds and owner question 114 (page item 995) passed it. At 01:38 CST Dec 6 lane guard-split ran check_tail_hit in hooks/guard_stream.py on main: a plain call passes. The owner's pick b was already main's behaviour.",
   "source": "Windows mail 7ef20ffefa06, 01:39 CST Dec 6; asked as one note under decision plan-refuter. PR 4394 closed unmerged at 01:15 CST. Ruling own-995-b-keep-filter-refusal (owner pick b, relayed 01:12 CST, confirmed on the page 01:31 CST) stands: its words say keep refusing a filter and allow a plain call or `| tee <file>`, which main already does.",
-  "note": "Windows asked for a note under decision plan-refuter, a docs/decisions file on main, so it needs a PR by a record-writer: one sentence saying a refuter or reviewer runs the guard on main (the check, not a reading of the code) for any premise about that guard's verdict before it agrees. Not started. Open point: who builds it; the item 995 ruling needs no change."
+  "note": "Windows asked for a note under decision plan-refuter, a docs/decisions file on main, so it needs a PR by a record-writer: one sentence saying a refuter or reviewer runs the guard on main (the check, not a reading of the code) for any premise about that guard's verdict before it agrees. Not started. Open point: who builds it; the item 995 ruling needs no change. Done, read on origin/main 260cf0a6d0 at 13:16 CST Dec 11: docs/decisions/plan-refuter.md line 29 already holds the sentence (practice, not ruled; names this step). Nothing left to write."
 }
