@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "done",
+  "updatedAt": "2026-12-10T22:49:47-06:00",
+  "id": "send-remedy-line",
+  "title": "One shared send remedy line in the three feedback_guard refusals",
+  "why": "Lane 2 of page item 1024 (ruling own-1024-lane2-yes-lane1-plan-first): the feedback guard's three refusals each named the send tools their own way; one shared remedy line names every send tool.",
+  "source": "Lane message-guards report, 22:49 CST Dec 10 (relayed); PR 4450 read by REST: merged, merge commit 7ef1cfd60edba2c16e877eaa92b4658a89d64858.",
+  "note": "Done. Landed as PR 4450, merge commit 7ef1cfd60e (REST: merged true). Remedy text only. The lane's PRs 4449, 4450 and 4526 are all merged (4526 d2135b2c9a). Open findings from them are in draft PR 4622. The question path in lint/report_guard.py is a separate question, page item for step repo-item-counts-queued-send."
+}
