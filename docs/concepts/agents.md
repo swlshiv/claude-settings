@@ -54,6 +54,8 @@ Agents covers a spawned agent's role, brief, standing rules, tools and model. Th
 - ruling: own-ids-by-harness-roster
 - ruling: own-search-before-spawn
 - ruling: ack-check-reads-briefs
+- record: agent-tree-scratch
+- record: readonly-agent-moves-no-checkout
 
 ## Rulings
 
@@ -112,4 +114,6 @@ Built from records commit 036f809ab975660cd6a9dbb6a1ca16c17b6167ee
 - record, no date: An agent commits the message it wrote itself, never a file from the shared scratchpad, ruling text: `` The guard refuses a `git commit` from an agent's call when a `-F` or `--file` message file (not `-`) resolves, by real path, into any session's scratchpad. `` — scratchpad-commit-msg-owner, no step
 - record, 2026-09-06: An agent outside its home tree must stop, ruling text: `Each session writes only inside its own checkout.` — an-agent-outside-its-home-tree-must-stop, no step
 - record, 2026-10-03: A discard or remove in a worktree, ruling text: `` Owner rulings: 2026-10-03 (the agent-owned worktree), 2026-10-11 ("Allow per-file", the untracked link), 2026-10-17 11:40 CDT (the per-file allow outside `.clau… `` — agent-worktree-discard-is-noted, no step
+- record, no date: An agent's scratch files go in the scratchpad, never in a git folder, ruling text: `Owner, 22:49 CST Dec 2, 2026 (gripe fix, item 1 of 62a): refuse the write, and point the agent to the session scratchpad.` — agent-tree-scratch, no step
+- record, no date: A read-only agent moves no checkout it does not own, ruling text: `` Rule `readonly-shell-write` in `hooks/guard_readonly.py` also refuses a git verb that changes files or a branch, run by a read-only agent in a folder it did not… `` — readonly-agent-moves-no-checkout, no step
 <!-- concept-rulings:end -->
