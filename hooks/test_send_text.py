@@ -40,6 +40,7 @@ import contextlib
 import importlib.util
 import os
 import sys
+import threading
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -101,6 +102,26 @@ def stdin_at_eof():
         os.dup2(saved, 0)
         os.close(null)
         os.close(saved)
+
+
+HANG_CAP = 5  # seconds: a hang guard. A read of a small file ends in milliseconds, so only a blocked read reaches it.
+
+
+def bounded(fn, *args):
+    """("ok", fn(*args)) when the call ends within HANG_CAP seconds, ("raised", exc) when it raises, else ("hung", None).
+    The call runs in a daemon thread, so a read blocked on a FIFO stays blocked there and the suite goes on."""
+    box = []
+
+    def run():
+        try:
+            box.append(("ok", fn(*args)))
+        except Exception as exc:  # a raise is a result the case names, not a crash of the suite
+            box.append(("raised", exc))
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    thread.join(HANG_CAP)
+    return box[0] if box else ("hung", None)
 
 
 def bash(command, cwd=FILES, tool="Bash"):
@@ -387,6 +408,21 @@ class BodyUnreadableCases(unittest.TestCase):
         for form, payload in cases:
             with self.subTest(form=form):
                 self.assertIs(body_unreadable(payload), False, "a readable, absent or non-send case is not unreadable")
+
+
+@unittest.skipIf(os.name == "nt", "a FIFO is a POSIX file; Windows has no os.mkfifo")
+class FifoBodyCases(unittest.TestCase):
+    def test_a_fifo_body_file_with_no_writer_ends_the_read(self):
+        os.mkfifo(os.path.join(FILES, "no-writer.fifo"))
+        payload = bash(MAIL + " --body-file no-writer.fifo")
+        self.assertEqual(bodies(bash(MAIL + " --body-file body.md")), ["from a file"],
+                         "control: a readable --body-file is sent")
+        with self.subTest(call="send_texts"):
+            self.assertEqual(bounded(send_texts, payload), ("ok", []),
+                             "a --body-file FIFO with no writer ends the read and sends nothing")
+        with self.subTest(call="body_unreadable"):
+            self.assertEqual(bounded(body_unreadable, payload), ("ok", True),
+                             "a --body-file FIFO with no writer ends the read and is unreadable")
 
 
 class FailOpenControl(unittest.TestCase):
