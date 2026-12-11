@@ -15905,10 +15905,12 @@ class JobCapByCheckName(Env):
 
     def test_a_matrix_suffixed_cancel_of_a_plain_job_takes_no_cap_on_the_merge_verdict(self):
         """`checks (ubuntu-latest)` is a check run of the plain job `checks`, capped at 30. The merge verdict looks a check run up by its exact
-        name, as on main, so the suffix is no key: the cancel has no cap and is no timeout. A suffix-stripped lookup would make it one."""
+        name, as main does, so the suffix is no key: the cancel has no cap, so it reads as main reads a cancel (red, as a cancel), and it is no
+        timeout. A suffix-stripped lookup would find the cap of checks and call it a timeout at its cap."""
         host = CapsHost(self.co, [check("checks (ubuntu-latest)", "cancel", 30)], [run("cancelled")])
         (verdict, why), _ = self.read(host, lambda h: h.head_read(7))
-        self.assertEqual(verdict, "unknown", f"a cancel of checks (ubuntu-latest) at 30 minutes reads {verdict!r}: {why}")
+        self.assertEqual(verdict, "red", why)
+        self.assertNotIn(RE_CAP, why, "a cancel of checks (ubuntu-latest) at its 30-minute cap reads as a timeout: the suffix found the cap of checks")
 
     def test_an_exact_key_wins_over_a_matrix_pattern_and_a_matrix_leg_finds_its_cap(self):
         caps = merge.job_caps([cap_workflow(30, job="plain", name="run (foo)"),
