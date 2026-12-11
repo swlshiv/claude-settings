@@ -7,8 +7,13 @@ The brief withholds today's screen, so every outlined part is labelled "New:". N
 and no "Departs from:" line is given, because the current behaviour was not read.
 
 Deep links use the hash: `c=tabs|move`, `s=start|arrive|reading|ask|settled|empty|loading|failed`,
-`t=light|dark` (no `t` follows the system), `d=phone|laptop|both`, `tab=replies|questions|sent`
-(Replies first only), `labels=0` hides the New labels, `hide=tabs,move` hides options.
+`t=light|dark` (no `t` follows the system), `d=phone|laptop|both` (no `d` draws the phone alone
+on a screen under 1180 px, else both), `tab=replies|questions|sent` (Replies first only),
+`labels=0` hides the New labels, `hide=tabs,move` hides options, `old=search` draws item 6's other
+choice.
+
+Focus ids: `opt-replies-first` and `opt-whose-move` carry each option. `settled-count` (Replies
+first) and `settled-tally` (Whose move) carry items 5 and 6.
 
 Sizes drawn: phone 390 px and laptop 1100 px, the two devices the brief names. Themes: light and
 dark.
@@ -59,14 +64,17 @@ dark.
    - Gain: nothing piles up past one day, and no account switch is needed to clear it.
    - Loss: a settled reply is not on the page after midnight. It is still in the session's own
      record, but not one press away.
-   - Pick: clear at midnight. Other choices: clear at once, keep 7 days.
+   - Pick: clear at midnight. Other choices: clear at once, keep 7 days. The other choices change
+     one line of copy only, so they are not drawn.
    - Owner grant: yes. It changes what he can get back from the page.
 
 6. **The page keeps no list of older settled items.** After midnight, the page shows nothing about
    them, not even a search.
    - Gain: the page holds only what needs him.
    - Loss: to find an old reply, he asks a session or reads the records.
-   - Pick: no list. Other choice: a search field for older items in a menu.
+   - Pick: no list. Other choice: a search field for older settled replies, under the settled
+     count (Replies first) or in the tally list (Whose move). Deep link `old=search`, or the
+     "Search older settled" control.
    - Owner grant: yes. It removes a way back to old replies.
 
 7. **The side question asks from anywhere and keeps his place.** Replies first: a bottom sheet

@@ -81,6 +81,13 @@ h1, h2, h3, p { margin: 0; }
 .frame { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: 20px; background: var(--canvas); box-shadow: var(--shadow); }
 .frame.phone { inline-size: 390px; block-size: 780px; }
 .frame.wide { inline-size: 1100px; block-size: 700px; border-radius: 12px; }
+/* A phone viewport: the phone frame takes the full width, with no border or gutter. */
+@media (max-width: 439px) {
+  .stage { padding-inline: 0; inline-size: 100%; }
+  .device { inline-size: 100%; }
+  .device-name { padding-inline: var(--space-4); }
+  .frame.phone { inline-size: 100%; border: 0; border-radius: 0; box-shadow: none; }
+}
 .empty-page { padding: var(--space-8); text-align: center; color: var(--ink-2); }
 
 /* Shared app parts. */
@@ -302,7 +309,11 @@ function freshModel() {
 }
 
 let M = freshModel();
-const VIEW = { c: "tabs", s: "start", t: "system", d: "both", labels: true, hidden: new Set() };
+const VIEW = { c: "tabs", s: "start", t: "system", d: "both", labels: true, hidden: new Set(), old: "none" };
+// Notes item 6: with old=search, the settled list gains a field to find older settled replies.
+function oldSearch() {
+  return VIEW.old !== "search" ? "" : `<label class="stack-s" data-new="search older settled"><span class="meta">Older settled replies</span><input type="search" placeholder="Find a settled reply" style="border:1px solid var(--line);border-radius:var(--radius);background:var(--canvas);padding:var(--space-2) var(--space-3);min-block-size:44px"></label>`;
+}
 const timers = new Set();
 function later(ms, fn) { const id = setTimeout(() => { timers.delete(id); fn(); render(); }, ms); timers.add(id); }
 function clearTimers() { timers.forEach(clearTimeout); timers.clear(); }
@@ -320,6 +331,8 @@ function readHash() {
   if (p.get("s") && STATES.some((s) => s[0] === p.get("s"))) VIEW.s = p.get("s");
   if (["light", "dark", "system"].includes(p.get("t"))) VIEW.t = p.get("t");
   if (["phone", "laptop", "both"].includes(p.get("d"))) VIEW.d = p.get("d");
+  else if (window.innerWidth < 1180) VIEW.d = "phone"; // the laptop frame would scroll sideways
+  if (p.get("old") === "search") VIEW.old = "search";
   if (p.get("labels") === "0") VIEW.labels = false;
   if (["replies", "questions", "sent"].includes(p.get("tab"))) M.tab = p.get("tab");
   (p.get("hide") || "").split(",").filter(Boolean).forEach((k) => VIEW.hidden.add(k));
@@ -332,6 +345,7 @@ function writeHash() {
   if (!VIEW.labels) p.set("labels", "0");
   if (VIEW.c === "tabs" && M.tab !== "replies") p.set("tab", M.tab);
   if (VIEW.hidden.size) p.set("hide", [...VIEW.hidden].join(","));
+  if (VIEW.old === "search") p.set("old", "search");
   history.replaceState(null, "", "#" + p.toString());
 }
 function applyTheme() {
@@ -486,10 +500,11 @@ function followBox(r, sfx) {
 }
 function settledBlock() {
   if (!M.settled.length || M.load !== "ok") return "";
-  return `<div class="settled-row" data-new="settled count">
+  return `<div class="settled-row" id="settled-count" data-new="settled count">
     <div class="cluster"><span>${M.settled.length} settled today. They clear at midnight.</span>
     <button class="link" data-act="settled-toggle" aria-expanded="${M.settledOpen}">${M.settledOpen ? "Hide them" : "Show them"}</button></div>
     ${M.settledOpen ? `<ul class="settled-list">${M.settled.map((s) => `<li><span>${esc(s.first)}</span><button class="link" data-act="undo" data-id="${s.id}">Bring back</button></li>`).join("")}</ul>` : ""}
+    ${oldSearch()}
   </div>`;
 }
 function tabsListPhone() {
@@ -585,14 +600,14 @@ function tallyBtn() {
   const n = M.settled.length + M.replies.filter((r) => r.settling).length;
   let marks = "";
   for (let i = 1; i <= Math.min(n, 10); i++) marks += i % 5 === 0 ? '<i class="five"></i>' : "<i></i>";
-  return `<button class="tally${M.bump ? " bump" : ""}" data-act="tally" aria-expanded="${M.tallyOpen}" aria-label="${n} settled today" data-new="settled tally">
+  return `<button class="tally${M.bump ? " bump" : ""}" id="settled-tally" data-act="tally" aria-expanded="${M.tallyOpen}" aria-label="${n} settled today" data-new="settled tally">
     <span class="marks" aria-hidden="true">${marks}</span><span>${n} settled</span></button>`;
 }
 function tallyPop() {
   if (!M.tallyOpen) return "";
   const items = M.settled.map((s) => `<li><span>${esc(s.first)}</span><button class="link" data-act="undo" data-id="${s.id}">Bring back</button></li>`).join("");
   return `<div class="tally-pop" role="dialog" aria-label="Settled today"><p class="meta">Settled today. The tally resets at midnight; nothing piles up.</p>
-    ${items ? `<ul>${items}</ul>` : `<p>Nothing settled yet today.</p>`}<button class="btn quiet" data-act="tally">Close</button></div>`;
+    ${items ? `<ul>${items}</ul>` : `<p>Nothing settled yet today.</p>`}${oldSearch()}<button class="btn quiet" data-act="tally">Close</button></div>`;
 }
 function moveReply(r, sfx) {
   if (r.settling) return `<div class="slim" role="status"><span>Settled. One more mark on the tally.</span><button class="link" data-act="undo" data-id="${r.id}">Undo</button></div>`;
@@ -671,6 +686,7 @@ function chromeRender() {
     + vb("d", "phone", "Phone 390", VIEW.d === "phone") + vb("d", "laptop", "Laptop 1100", VIEW.d === "laptop") + vb("d", "both", "Both", VIEW.d === "both")
     + vb("t", "light", "Light", VIEW.t === "light") + vb("t", "dark", "Dark", VIEW.t === "dark") + vb("t", "system", "System", VIEW.t === "system")
     + vb("labels", "x", "New labels", VIEW.labels)
+    + vb("old", "x", "Search older settled", VIEW.old === "search")
     + `<button class="pill" data-chrome="play">Play: a reply arrives</button>`;
 }
 function render() {
@@ -707,6 +723,7 @@ document.addEventListener("click", (e) => {
     if (c.dataset.chrome === "d") VIEW.d = k;
     if (c.dataset.chrome === "t") { VIEW.t = k; applyTheme(); }
     if (c.dataset.chrome === "labels") VIEW.labels = !VIEW.labels;
+    if (c.dataset.chrome === "old") VIEW.old = VIEW.old === "search" ? "none" : "search";
     if (c.dataset.chrome === "play") { const o = M.out.find((x) => !x.going); if (o) arrive(o.id, 200); else { M.out.push({ id: "o" + (++M.seq), kind: "ask", session: "batch runner", age: "now", text: "Why did the last merge wait so long?", replyFirst: "It waited for a slow check that is now split in two.", replyBody: ["Sample reply."] }); arrive(M.out[M.out.length - 1].id, 600); } }
     render(); return;
   }
