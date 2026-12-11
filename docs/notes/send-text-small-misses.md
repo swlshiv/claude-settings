@@ -1,0 +1,1 @@
+- send-text-small-misses: `cd /x && ... --body-file rel.md` reads `rel.md` under the payload's cwd, not under `/x`. A wrapper `m() { bin/mail send "$@"; }` gives no body (`[]`) and `unreadable` is False. A 1 MB single-line echo takes about 10 s per call. Seen: 2026-12-10 x1
