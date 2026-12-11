@@ -16,6 +16,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash, createVerify, generateKeyPairSync } from "node:crypto";
+import { runInNewContext } from "node:vm";
 import { route } from "./core.mjs";
 
 const sha256 = (s) => createHash("sha256").update(s).digest("hex");
@@ -29,6 +30,7 @@ const DAY = 864e5;
 const BASE = Date.UTC(2031, 0, 1); // a fixed clock start, never the real date
 const GOOD = { addr: ADDR, id: "ans-1", re: "q-1", body: "Ship it — café ✓" };
 const MESSAGE_PATH = `https://api.github.com/repos/${MAILBOX}/contents/mail/${ADDR}/ans-1.md`;
+const GOOD_TEXT = `Msg ans-1 from page/phone to ${ADDR} kind answer re q-1 try 1\nReply-to: page/phone\n\nShip it — café ✓\n`;
 
 const { publicKey, privateKey } = generateKeyPairSync("rsa", {
   modulusLength: 2048,
@@ -46,16 +48,22 @@ const json = (body, status) =>
 
 /* A fresh world per case: an injected clock, a recording fake of GitHub, and the env the core reads.
    `puts` queues the answer to each PUT in order: a status, or "throw" for a PUT whose fetch rejects after the file was
-   written (the write committed, the reply was lost). A PUT past the queue is 201, or 422 when its path was already
-   written, as GitHub answers a PUT with no sha to a file that exists. */
+   written (the write committed, the reply was lost). A PUT past the queue is 201, or 422 when its path already holds a
+   file, as GitHub answers a PUT with no sha to a file that exists. A 422 carries GitHub's own message for that case.
+   `files` seeds the branch: path -> text. `gets` queues the answer to each GET of a file on the branch: a status, or
+   "throw". A GET past the queue reads the stored file as GitHub does (base64 with a line break every 60 characters),
+   or 404 when the path holds no file. */
+const NO_SHA = 'Invalid request.\n\n"sha" wasn\'t supplied.';
+const wrap64 = (text) => Buffer.from(text, "utf8").toString("base64").replace(/(.{60})/g, "$1\n");
 let worldNo = 0;
-function world({ puts = [] } = {}) {
+function world({ puts = [], files = {}, gets = [] } = {}) {
   worldNo++;
   const clock = { t: BASE + worldNo * 30 * DAY };
   const calls = [];
   const tokens = [];
   const putQueue = [...puts];
-  const written = new Set();
+  const getQueue = [...gets];
+  const store = new Map(Object.entries(files));
   const fetch = async (url, init = {}) => {
     const u = String(url);
     const method = (init.method || "GET").toUpperCase();
@@ -66,14 +74,26 @@ function world({ puts = [] } = {}) {
       return json({ token, expires_at: new Date(clock.t + 3600e3).toISOString() }, 201);
     }
     if (method === "PUT" && u.includes("/contents/mail/")) {
+      const text = Buffer.from(JSON.parse(init.body).content, "base64").toString("utf8");
       const next = putQueue.length ? putQueue.shift() : null;
       if (next === "throw") {
-        written.add(u);
+        store.set(u, text);
         throw new TypeError("fetch failed");
       }
-      const status = next ?? (written.has(u) ? 422 : 201);
-      if (status === 201) written.add(u);
-      return json(status === 201 ? { content: { path: u } } : { message: "does not match" }, status);
+      const status = next ?? (store.has(u) ? 422 : 201);
+      if (status === 201) {
+        store.set(u, text);
+        return json({ content: { path: u } }, 201);
+      }
+      return json({ message: status === 422 ? NO_SHA : "does not match" }, status);
+    }
+    if (method === "GET" && u.includes("/contents/mail/")) {
+      const next = getQueue.length ? getQueue.shift() : null;
+      if (next === "throw") throw new TypeError("fetch failed");
+      if (next !== null) return json({ message: "refused" }, next);
+      const path = u.split("?")[0];
+      if (!store.has(path)) return json({ message: "Not Found" }, 404);
+      return json({ type: "file", encoding: "base64", content: wrap64(store.get(path)), path }, 200);
     }
     if (method === "GET" && u.startsWith("https://api.github.com/")) {
       return json({ ref: "refs/heads/mail", object: { sha: "tip-1" } }, 200);
@@ -166,10 +186,12 @@ test("a good key gets 200 with the message id", async () => {
   assert.equal(JSON.parse(await res.text()).id, "ans-1", "good key: reply id");
 });
 
-test("a good key makes exactly one PUT", async () => {
+test("a good key makes exactly one PUT and no GET of the file", async () => {
   const w = world();
   await run(w, req());
   assert.equal(puts(w).length, 1, "good key: PUT count");
+  const reads = w.calls.filter((c) => c.method === "GET" && c.url.includes("/contents/"));
+  assert.equal(reads.length, 0, "good key: GET count of the file");
 });
 
 test("the PUT goes to the message path on branch mail", async () => {
@@ -184,11 +206,7 @@ test("the PUT carries the message text, with the body as UTF-8", async () => {
   const w = world();
   await run(w, req());
   assert.ok(puts(w).length >= 1, "no PUT was made");
-  assert.equal(
-    fileOf(puts(w)[0]).text,
-    `Msg ans-1 from page/phone to ${ADDR} kind answer re q-1 try 1\nReply-to: page/phone\n\nShip it — café ✓\n`,
-    "message text"
-  );
+  assert.equal(fileOf(puts(w)[0]).text, GOOD_TEXT, "message text");
 });
 
 test("from names the device whose key matched", async () => {
@@ -369,14 +387,23 @@ test("a second 409 makes no third PUT", async () => {
 
 /* ---------- a PUT that fails, and a repeat of the same id ---------- */
 
-test("a PUT that throws after the write may have committed gets 502 that names the id and says the send may have gone through", async () => {
-  const w = world({ puts: ["throw"] });
-  const res = await run(w, req());
-  const text = await res.text();
-  assert.equal(res.status, 502, "PUT throws: status");
-  assert.match(text, /may have gone through/, "PUT throws: text does not say the send may have gone through");
-  assert.ok(text.includes("ans-1"), "PUT throws: text does not name the id");
-});
+/* A PUT whose reply never came, or that answered 502 or 504: the write may have gone through, so the reply names the id
+   and says so. */
+const UNSURE_PUTS = [
+  ["throws after the write may have committed", "throw"],
+  ["is answered 502", 502],
+  ["is answered 504", 504],
+];
+for (const [what, reply] of UNSURE_PUTS) {
+  test(`a PUT that ${what} gets 502 that names the id and says the send may have gone through`, async () => {
+    const w = world({ puts: [reply] });
+    const res = await run(w, req());
+    const text = await res.text();
+    assert.equal(res.status, 502, `PUT ${what}: status`);
+    assert.ok(text.includes("ans-1"), `PUT ${what}: text does not name the id`);
+    assert.match(text, /may have gone through/, `PUT ${what}: text does not say the send may have gone through`);
+  });
+}
 
 test("a retry of the same id after a PUT that threw gets 200 with already true, in two PUTs", async () => {
   const w = world({ puts: ["throw"] });
@@ -387,12 +414,35 @@ test("a retry of the same id after a PUT that threw gets 200 with already true, 
   assert.equal(puts(w).length, 2, "retry after a throw: PUT count");
 });
 
+/* A PUT answered 422 means the path already holds a file. The Worker reads that file back on branch mail, and calls the
+   send done only when the file holds the text this send was about to write. */
+const HELD = { [MESSAGE_PATH]: GOOD_TEXT };
 test("a PUT answered 422 for the same id (the file exists) gets 200 with already true", async () => {
-  const w = world({ puts: [422] });
+  const w = world({ puts: [422], files: HELD });
   const res = await run(w, req());
   assert.equal(res.status, 200, "422: status");
   assert.deepEqual(JSON.parse(await res.text()), { id: "ans-1", already: true }, "422: body");
+  const reads = w.calls.filter((c) => c.method === "GET" && c.url.includes("/contents/"));
+  assert.equal(reads.length, 1, "422: GET count of the file");
+  assert.equal(reads[0].url, `${MESSAGE_PATH}?ref=mail`, "422: read-back URL");
 });
+
+const NOT_THE_SAME = [
+  ["holds other text", { [MESSAGE_PATH]: GOOD_TEXT.replace("Ship it", "Hold it") }, {}],
+  ["is missing (GET 404)", {}, {}],
+  ["cannot be read (GET throws)", HELD, { gets: ["throw"] }],
+  ["cannot be read (GET 500)", HELD, { gets: [500] }],
+];
+for (const [label, files, extra] of NOT_THE_SAME) {
+  test(`a PUT answered 422 for the same id, where the branch file ${label}, gets 502 that names the id and says not sent`, async () => {
+    const w = world({ puts: [422], files, ...extra });
+    const res = await run(w, req());
+    const text = await res.text();
+    assert.equal(res.status, 502, `422, file ${label}: status`);
+    assert.ok(text.includes("ans-1"), `422, file ${label}: text does not name the id`);
+    assert.match(text, /not sent/, `422, file ${label}: text does not say not sent`);
+  });
+}
 
 test("a PUT answered 422 for the same id makes one PUT (control)", async () => {
   const w = world({ puts: [422] });
@@ -475,4 +525,70 @@ test("GET /send gets 405", async () => {
   const w = world();
   const res = await run(w, req({ method: "GET", body: null }));
   assert.equal(res.status, 405, "GET /send: status");
+});
+
+/* ---------- GET /: the bare form keeps one id per answer until a 200 ---------- */
+
+/* The form's script, from the GET / body, run in node:vm against a fake DOM and a scripted fetch. A reply is a status,
+   or "throw" for a fetch that rejects. `sent` holds each body the script posted; submit() resolves once that send has
+   settled. This runs the served script, so it proves the form's id policy, not the browser's DOM. */
+async function bareForm(replies) {
+  const html = await (await run(world(), req(page))).text();
+  const script = (/<script nonce="[^"]+">([\s\S]*?)<\/script>/.exec(html) || [])[1];
+  assert.ok(script, "GET /: no nonce'd script to run");
+  const els = {
+    f: { listeners: {}, addEventListener(type, fn) { this.listeners[type] = fn; } },
+    key: { value: KEY, textContent: "" },
+    addr: { value: ADDR, textContent: "" },
+    re: { value: "", textContent: "" },
+    body: { value: "Ship it", textContent: "" },
+    out: { value: "", textContent: "" },
+  };
+  const sent = [];
+  let uuids = 0;
+  const sandbox = {
+    document: { getElementById: (id) => els[id] ?? null },
+    crypto: { randomUUID: () => `uuid${++uuids}` },
+    Date: { now: () => BASE },
+    fetch: async (_url, init) => {
+      sent.push(JSON.parse(init.body));
+      const reply = replies.shift();
+      if (reply === "throw") throw new TypeError("fetch failed");
+      return { ok: reply === 200, status: reply, text: async () => "refused" };
+    },
+  };
+  try {
+    runInNewContext(script, sandbox);
+  } catch (err) {
+    assert.fail(`GET /: the form's script did not load in the fake DOM: ${err.message}`);
+  }
+  assert.ok(els.f.listeners.submit, "GET /: the form's script registers no submit handler");
+  return {
+    sent,
+    submit: async () => {
+      try {
+        await els.f.listeners.submit({ preventDefault() {} });
+      } catch (err) {
+        assert.fail(`the form's submit handler threw: ${err.message}`);
+      }
+    },
+  };
+}
+
+for (const failure of [502, "throw"]) {
+  test(`a submit after a failed send (${failure}) carries the id of that send, not a new one`, async () => {
+    const form = await bareForm([failure, 200]);
+    await form.submit();
+    await form.submit();
+    assert.equal(form.sent.length, 2, "submits posted");
+    assert.equal(form.sent[1].id, form.sent[0].id, "id of the send after a failed one");
+  });
+}
+
+test("a submit after a 200 carries a new id (control)", async () => {
+  const form = await bareForm([200, 200]);
+  await form.submit();
+  await form.submit();
+  assert.equal(form.sent.length, 2, "submits posted");
+  assert.notEqual(form.sent[1].id, form.sent[0].id, "id of the send after a 200");
 });
