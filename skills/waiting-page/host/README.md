@@ -16,8 +16,12 @@ Not deployed; the deploy needs the owner's grant. Nothing here has run under wra
 
 - The id is one file name: `[A-Za-z0-9._-]` only, no `/`, and not `.` or `..`. Anything else gets 400.
 - The `body` field is at most 64 KB (65536 bytes of UTF-8). A larger one gets 413 before any call to GitHub.
-- The id is the retry key. A send whose id is already on the `mail` branch gets 200 `{id, already: true}`. A send whose
-  GitHub write was lost in flight gets 502 naming the id: send the same id again to find out.
+- The id is the retry key. When GitHub answers 422 (the file exists), the Worker reads the file back from the `mail`
+  branch. The same text gets 200 `{id, already: true}`. Other text, a missing file or a failed read gets 502 naming the
+  id and saying "not sent".
+- A GitHub write that was lost in flight, or answered 502 or 504, gets 502 naming the id and saying the send may have
+  gone through: send the same id again to find out.
+- The bare form keeps one id per answer until a 200, so a retry of a failed send reuses its id.
 
 ## Environment names
 

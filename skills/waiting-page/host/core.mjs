@@ -126,6 +126,23 @@ async function putMessage(env, deps, token, path, text, id) {
   return res;
 }
 
+const uncertainText = (id) => `send ${id} may have gone through; send the same id again to find out`;
+
+/* True only when the file on the mail branch decodes to exactly `text`. A missing file, other text, or a failed or
+   thrown read all give false, so the caller never calls the send done on a guess. */
+async function storedTextIs(env, deps, token, path, text) {
+  try {
+    const res = await deps.fetch(`${GITHUB}/repos/${env.MAILBOX_REPO}/contents/${path}?ref=${MAIL_BRANCH}`, { headers: ghHeaders(token) });
+    if (res.status !== 200) return false;
+    const file = await res.json();
+    if (file.encoding !== "base64" || typeof file.content !== "string") return false;
+    const bytes = Uint8Array.from(atob(file.content.replace(/\s/g, "")), (c) => c.charCodeAt(0));
+    return new TextDecoder().decode(bytes) === text;
+  } catch {
+    return false;
+  }
+}
+
 async function send(request, env, deps) {
   const bearer = /^Bearer (.+)$/.exec(request.headers.get("authorization") || "");
   const label = bearer ? await deviceOf(bearer[1], env) : null;
@@ -158,15 +175,21 @@ async function send(request, env, deps) {
     const token = await installationToken(env, deps);
     const res = await putMessage(env, deps, token, `mail/${addr}/${id}.md`, text, id);
     if (res.status === 200 || res.status === 201) return reply({ id }, 200);
-    // The PUT carries no sha, so GitHub answers 422 when the file exists: this id was already sent, by an earlier send
-    // or by a PUT whose reply was lost. The id is the idempotency key, so a repeat of it is a success.
-    if (res.status === 422) return reply({ id, already: true }, 200);
+    // The PUT carries no sha, so GitHub answers 422 when the file exists. That is no proof this send landed: another
+    // answer may hold the id, so the id counts as sent only when the stored file holds this send's text.
+    if (res.status === 422) {
+      return (await storedTextIs(env, deps, token, `mail/${addr}/${id}.md`, text))
+        ? reply({ id, already: true }, 200)
+        : reply({ error: `send ${id} not sent: the id is taken by a different file` }, 502);
+    }
+    // A gateway error leaves the same doubt as a lost reply: GitHub may have committed before it failed.
+    if (res.status === 502 || res.status === 504) return reply({ error: uncertainText(id) }, 502);
     if (res.status === 409) return reply({ error: "mailbox busy, try again" }, 503);
     if (res.status === 401) tokenCache.delete(`${env.APP_ID}:${env.INSTALLATION_ID}`);
     return reply({ error: `mailbox write refused (${res.status})` }, 502);
   } catch (err) {
     if (err instanceof ConfigError) return reply({ error: err.message }, 500);
-    if (err instanceof WriteUncertain) return reply({ error: `send ${id} may have gone through; send the same id again to find out` }, 502);
+    if (err instanceof WriteUncertain) return reply({ error: uncertainText(id) }, 502);
     return reply({ error: "mailbox unreachable" }, 502);
   }
 }
@@ -190,18 +213,25 @@ function formPage(env) {
     "frame-ancestors 'none'",
   ].join("; ");
   const script = `
-const $ = (id) => document.getElementById(id);
+const $ = (name) => document.getElementById(name);
+let id = null;
 $("f").addEventListener("submit", async (event) => {
   event.preventDefault();
   $("out").textContent = "sending";
-  const id = "ans-" + Date.now().toString(36) + "-" + crypto.randomUUID().slice(0, 8);
+  // The id is the retry key: a failed send keeps it so the retry cannot write the answer twice; only a 200 clears it.
+  id = id || "ans-" + Date.now().toString(36) + "-" + crypto.randomUUID().slice(0, 8);
   try {
     const res = await fetch("/send", {
       method: "POST",
       headers: { "content-type": "application/json", authorization: "Bearer " + $("key").value },
       body: JSON.stringify({ addr: $("addr").value, id, re: $("re").value || null, body: $("body").value }),
     });
-    $("out").textContent = res.ok ? "sent " + id : "failed: " + res.status + " " + (await res.text());
+    if (res.ok) {
+      $("out").textContent = "sent " + id;
+      id = null;
+    } else {
+      $("out").textContent = "failed: " + res.status + " " + (await res.text());
+    }
   } catch (err) {
     $("out").textContent = "failed: " + err.message;
   }
