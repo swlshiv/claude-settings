@@ -242,10 +242,12 @@ add(LSP_TOKEN + ": a lane start that breaks no lane-start rule is allowed silent
 add(LSP_TOKEN + ": a create_session with no lane tag is not judged by the lane-start rules", "allow", silent=True,
     tool=LANE_TOOL, cwd=LANE_REPO, **_lsp_fields(tags=None, effort="medium", source_url=None, title=LSP_BAD_TITLE))
 # send_message briefs keep one rule each: a brief with a bare session id and no lane start is refused under that rule alone.
+# The Grant line is the relay form with the owner's logged words (section 15172 logs them), so the relay rule passes it and
+# only brief-ids-in-roster refuses. An unquoted Grant line with a time is judged by the relay rule now, so it is not used here.
 add(f"{LSP_TOKEN}: a send_message brief that names a bare session id is refused under brief-ids-in-roster alone", "deny",
     "brief-ids-in-roster", tool="mcp__claude-code-remote__send_message",
-    message=LANE_GRANT + "\n" + LSP_BARE_ID_LINE, carries=(LSP_REMEDY["brief-ids-in-roster"],),
-    lacks=(LSP_COUNT_WORDS,))
+    message='Grant: "%s" (owner, 13:19 CST Nov 10) covers the lane start.' % OWNER_GO + "\n" + LSP_BARE_ID_LINE,
+    session=RELAY_SENDER, config=RELAY_CFG, carries=(LSP_REMEDY["brief-ids-in-roster"],), lacks=(LSP_COUNT_WORDS,))
 
 # ---- The helper's output, through the guard. A missing or wrong helper fails here, by its exit and its output.
 _lsp_log(LSP_TOKEN + ": the output of bin/lane-start is allowed as a create_session", _lsp_round_trip_check)
