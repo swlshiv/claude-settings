@@ -1,0 +1,11 @@
+{
+  "id": "own-cloud-cpu-gating-needed",
+  "at": "2026-12-11T16:54:40-06:00",
+  "title": "Cloud sessions do need CPU gating; it is unmeasured and is to be solved",
+  "ruling": "Owner, 16:53 CST Dec 11, typed in the lint-load lane's chat (relayed), correcting the lane's line that a cloud session's CPU skip was by his ruling: he said he later learned that cloud sessions do need CPU gating, that it is unmeasured, and that it is to be solved, and that this part was lost. This reverses the scope in decision machine-load-brake (Cloud sessions bullet: at a full disk or memory over 90%, and nothing else; his 2026-11-01 \"that's specific to local sessions\"). The lane found no earlier record of his later word (item search over 11 sources, 0 hits; no cloud CPU row in the ruled store), and neither did I in my inboxes. The decision's text is not edited by this filing: the work is to measure cloud CPU first (no reading exists), then add a cloud CPU row, and the lane builds nothing until a step carries his go.",
+  "quote": "i later said and it seems it was never corrected here but i learned that there does need to be cpu gating on cloud it's just unmeasured and we are to solve it it seems u lost that part",
+  "source": "Relayed: lane lint-load (local_066d13a7) quoted his typed words in a message to triage, Dec 11 16:5x CST; filed as his, marked relayed. His earlier message is not found.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "cloud-cpu-gating-measure"
+}

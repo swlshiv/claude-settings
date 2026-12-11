@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-11T16:54:45-06:00",
+  "id": "cloud-cpu-gating-measure",
+  "title": "Measure cloud-session CPU, then add a cloud CPU row to the machine load brake",
+  "why": "Owner, 16:53 CST Dec 11, typed in the lint-load lane's chat (relayed, ruling own-cloud-cpu-gating-needed): cloud sessions do need CPU gating; it is unmeasured and is to be solved.",
+  "note": "Today's home says the opposite scope: decision machine-load-brake, Cloud sessions bullet (\"at a full disk or at memory over 90%, and nothing else\"; his 2026-11-01 \"that's specific to local sessions\"), and the compile queue is a no-op in a cloud session (hooks/compile_queue.py). Work: (1) measure cloud CPU (no reading exists); (2) add a cloud CPU row to the decision. Stale-decision protocol: the Cloud sessions sentence is the stale-able one; do not edit the decision before his grant on the measured proposal. The lane builds nothing until this step carries his go. Owner of the work: lane lint-load (local_066d13a7) proposes, no builder yet. Related: step brake-light-turbo-modes. His earlier message with this word was not found by the lane (0 hits over 11 sources) or by me (my inboxes).",
+  "source": "Lane lint-load message to triage, Dec 11 16:5x CST, quoting his typed words of 16:53 CST (claims unchecked by me)"
+}
