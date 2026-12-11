@@ -1,0 +1,1 @@
+- wrapped-yday-header-false-alarm: a non-ISO yesterday time such as `Nov 14 01:40 CST: go` is read as a label plus an ahead time and refused once (a wrapped ISO form such as `[2026-11-14 01:40 CST] go` passes: its first word is date-shaped) (hooks/guard_merge.py `_STAMP_HEADER`). Decision: local-time-central. Fix: none, rare and harmless, one retry. Seen: 2026-12-10 x1

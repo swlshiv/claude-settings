@@ -106,7 +106,7 @@ GitHub, so the publisher reads them just before the build and passes one file:
 - `items`: `ArtifactData list items` of the repo's page, every page, each row copied with only
   `n`, `status`, `home`, `lane` and `owner`. `lane` is where the item's answer went: the lane's slug, a tier name
   such as `batch-runner`, or `null` for none. Copy it when the item has one; leave the key out when the
-  page row has none. `owner` is the session that reads the answer, also optional. The build keeps each
+  page row has none. `owner` is a session id that only an older item carries, also optional: a new item's receiver is its `home`, a roadmap step. The build keeps each
   exactly when its key is present. The upkeep list reads the items for page rulings and for lanes to archive,
   and the red line reads `lane` for stalled items. A live file with no `items` list still renders Live work.
 - `ledger`: each open pull request's next act. Triage's publish step runs one more command, `merge --reviewed --json`

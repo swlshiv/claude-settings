@@ -26,5 +26,6 @@ bin/verdict
 actions/ci-alarm/events.json
 actions/ci-alarm/clear_rule.py
 .github/stamp.json
+.ste-lint-exclude
 .claude/layout-extras.json
 package-lock.json
