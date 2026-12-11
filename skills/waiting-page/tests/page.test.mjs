@@ -4137,18 +4137,38 @@ const textUnderLine = (page) => page.evaluate(() => {
   }
   return hit;
 });
-for (const [w, h] of [[390, 844], [390, 700]]) {
-  for (const n of [3, 5]) {
+// The newest receipt's Undo and Close, and whether each lies in the box's visible area; the line must not push either out of reach at the bottom stop.
+const newestButtons = (page) => page.evaluate(() => {
+  const box = document.getElementById("sent").getBoundingClientRect(), row = document.querySelector("#sentIn > .sent-one:last-child .row");
+  const one = (el) => { const r = el ? el.getBoundingClientRect() : null; return r ? { top: r.top, bottom: r.bottom, h: r.height, inBox: r.top >= box.top - 0.5 && r.bottom <= box.bottom + 0.5 } : null; };
+  return { undo: one(row && row.querySelector(".btn.undo")), close: one(row && row.querySelector(".btn.quiet")) };
+});
+// A newest receipt taller than the box has no gap under the cut (fitSent), so the box keeps its 40% cap. The tall shape sets the newest receipt's
+// min-height at the cap plus each extra height, then a resize refits the box, as a render does. Several heights, since where a line lands moves with the height.
+const TALL_EXTRA = [0, 40, 80, 120, 160];
+for (const [w, h] of [[390, 844], [390, 700], [390, 600]]) {
+  for (const shape of ["three", "five", "tall"]) {
     for (const scheme of ["light", "dark"]) {
-      test(`strip polish: earlier line: ${scheme}: ${w} by ${h}, ${n} comment receipts scrolled to the bottom: no receipt's text lies under the line`, async (t) => {
-        const items = n === 3 ? EAR_THREE : STACK;
+      const label = shape === "tall" ? "three receipts, the newest taller than the box" : `${shape} comment receipts`;
+      test(`strip polish: earlier line: ${scheme}: ${w} by ${h}, ${label} scrolled to the bottom: no receipt's text lies under the line, and the newest receipt's Undo and Close are in the box, 44 px tall`, async (t) => {
+        const items = shape === "five" ? STACK : EAR_THREE;
         const page = await open(t, { items, viewport: { width: w, height: h }, hasTouch: true, scheme }); if (!page) return;
         await stackComments(page, items);
-        await scrollReceipts(page, "bottom");
-        const g = await checkEarlier(page, `${scheme}: ${w} by ${h}, ${n} receipts at the bottom`);
-        assert.ok(g.n >= 1, "no receipt is at or above the line's edge at the bottom, so this case cannot show a receipt under the line");
-        const hit = await textUnderLine(page);
-        assert.equal(hit.length, 0, `${hit.length} receipt text(s) lie under the earlier line at the bottom: ${hit.join(" | ")}`);
+        const cap = Math.ceil(0.4 * h);
+        for (const px of shape === "tall" ? TALL_EXTRA.map((k) => cap + k) : [null]) {
+          await page.evaluate((v) => { const rows = document.querySelectorAll("#sentIn > .sent-one"); rows[rows.length - 1].style.minHeight = v === null ? "" : v + "px"; dispatchEvent(new Event("resize")); }, px);
+          const at = px === null ? "" : ` with the newest receipt at ${px} px`;
+          await scrollReceipts(page, "bottom");
+          const g = await checkEarlier(page, `${scheme}: ${w} by ${h}, ${shape}${at}, at the bottom`);
+          assert.ok(g.n >= 1, `no receipt is at or above the line's edge at the bottom${at}, so this case cannot show a receipt under the line`);
+          const hit = await textUnderLine(page);
+          assert.equal(hit.length, 0, `${hit.length} receipt text(s) lie under the earlier line at the bottom${at}: ${hit.join(" | ")}`);
+          const b = await newestButtons(page);
+          assert.ok(b.undo && b.close, `the newest receipt has no Undo or no Close button${at}`);
+          assert.ok(b.undo.inBox, `the newest receipt's Undo is at ${Math.round(b.undo.top)} to ${Math.round(b.undo.bottom)} px, outside the box's visible area${at}`);
+          assert.ok(b.close.inBox, `the newest receipt's Close is at ${Math.round(b.close.top)} to ${Math.round(b.close.bottom)} px, outside the box's visible area${at}`);
+          assert.ok(b.undo.h >= 43.5 && b.close.h >= 43.5, `the newest receipt's Undo is ${Math.round(b.undo.h)} px tall and its Close ${Math.round(b.close.h)} px, under 44 px${at}`);
+        }
       });
     }
   }
