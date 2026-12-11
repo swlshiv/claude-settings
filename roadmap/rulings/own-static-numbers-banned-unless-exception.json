@@ -1,0 +1,11 @@
+{
+  "id": "own-static-numbers-banned-unless-exception",
+  "at": "2026-12-11T14:00:00-06:00",
+  "title": "Going forward, static number limits are banned unless a named exception cites why",
+  "ruling": "Owner, about 14:00 CST Dec 11 (relayed by the Coordinator from the waiting-page lane): going forward, a static number limit is banned unless it is specifically highlighted as an exception that cites why, the way a child repo may differ from claude-settings only by citing why. Ideally no static number limits remain anywhere, such as on word counts. The older, narrower decision outsider-fixed-numbers (Dec 2) is rewritten in place by these words. Open question, with the owner: whether anywhere covers display-only numbers (his Dec 2 12:06 CST carve-out); nothing builds until he answers. Sweep list for step fixed-number-limits-census: the handoff 10000-token limit, the review-round cap of 3, the page short title limit of 24 characters, the 3-message fold, the receipt box 40% cap, the 12 h woke window, NOTE_WORDS = 250, MAX_WORDS = 3, PROSE_JUDGE_MAX_LINES, and the 60 rows in hooks/limits.json. Exception forms today: time-pinned-ok: <reason> (lint/find_time_pinned.py) and the child-repo known exemption paragraph, where no reason is checked.",
+  "quote": "\"can you forward this to coordintaor to maybe havae it become a standing rule that going fwd static numbers are just banned unless specifically highlighted to be an exception\"; earlier: \"ideally we no longer have any static number limits like on word counts or anything, anywhere\"",
+  "source": "Owner, relayed by the Coordinator (message at 14:07 CST Dec 11) from the waiting-page lane, quoting his words; not read from the page by triage.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "fixed-number-limits-census"
+}
