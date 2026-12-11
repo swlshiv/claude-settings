@@ -74,7 +74,7 @@ A batch that changes `page.html` republishes each waiting page this account can 
 batch report. The pages are every link of the waiting-page entries in the repos' extras files,
 else their old `waiting-page` keys, read by `live_pages()` in `~/.claude/lint/layout.py`. Fetch each link:
 `stale_pages.py` judges a repo by the links it could read, and lists an unread link of a read repo as
-`other-account` (another account's page: no re-file line, no exit 1).
+`other-account` (a page this account could not read: no re-file line, no exit 1).
 
 1. Fetch each page with `Artifact` action `read` into one folder, as `<artifact id>.html`. A page
    that cannot be read gets an empty `<artifact id>.unreadable`. A read that gives a summary, not

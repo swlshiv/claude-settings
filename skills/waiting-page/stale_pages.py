@@ -15,8 +15,8 @@ Verdict, one line per page, then a total line:
   current  the fetched page holds page.html (white space, the designData mockups, the roadmap block and the document <title> text ignored)
   behind   the fetched page differs: republish it (skill waiting-page, "Update a repo's pages")
   unknown  the page was not read: another account, a missing file, an empty file, an .unreadable marker
-  other-account  a link of a repo that was not read, while another link of the same repo was: the repo is judged
-           by its read link, so this link is listed with its URL, gets no re-file line and does not count against the exit code
+  other-account  a link with no fetched .html (a marker or no file), while another link of the same repo has one (an empty
+           file counts as fetched, so it stays unknown): the repo is judged by its read link, so this link is listed with its URL, gets no re-file line and does not count against the exit code
   not-found  the page has a .notfound marker: not found from this account (deleted, or another account's).
            The line says to re-file the repo's items on the claude-settings waiting page: the URL recorded in the
            extras file of the claude-settings checkout that holds this script, not fetched. That target reads
@@ -28,7 +28,7 @@ The total line reads `waiting pages: N current, N behind, N unknown, N not-found
 A read page whose roadmap block holds only white space (no build baked it) gets one more line,
 `roadmap block: empty on <owner> page (bake it: skill waiting-page, "Update the roadmap block")`, in both modes
 (page mode says `this page`), and the run exits 1; the verdict word and the total line stay. A block baked with null data is not empty.
-Exit 0 only when every page is current and holds no empty roadmap block. A behind, unknown or not-found page exits 1: an unread page is never
+Exit 0 only when every page this run could read is current and holds no empty roadmap block. A behind, unknown or not-found page exits 1: an unread page is never
 counted current. An other-account link is not one of them. A host wrapper is tolerated, in both modes: the template must appear inside the
 page. The text before it may hold only a document skeleton (doctype, html, head, meta, title and
 body tags, white space) and style elements inside the leading head, before body opens. The text
@@ -226,7 +226,6 @@ run to its end or its 30 s cap before the next (a lane line starts none); no fil
 """
 import argparse
 import datetime
-import itertools
 import json
 import os
 import re
@@ -1571,17 +1570,17 @@ def main(argv):
     with open(TEMPLATE, encoding="utf-8") as f:
         template = f.read()
     try:
-        pages = layout.live_pages(roots)
+        repos = [layout.live_pages([root]) for root in roots]  # one list per root: two roots with one folder name stay two repos
     except layout.LayoutError as err:
         sys.exit("stale_pages: %s" % err)
     counts = {"current": 0, "behind": 0, "unknown": 0, "not-found": 0, "other-account": 0}
     unbaked = 0
-    for owner, group in itertools.groupby(pages, key=lambda page: page[0]):
-        judged = [(url,) + verdict(url, fetched, template) for _, url in group]
-        # A link read while another link of the repo was not: the unread one is another account's.
-        read = any(word in ("current", "behind") for _, word, _ in judged)
-        for url, word, why in judged:
-            if read and word not in ("current", "behind"):
+    for pages in repos:
+        judged = [(owner, url) + verdict(url, fetched, template) for owner, url in pages]
+        # A fetched .html file, even an empty one, is a read. A link with none, beside a read link, is another account's.
+        read = any(fetched_text(url, fetched) is not None for _, url, _, _ in judged)
+        for owner, url, word, why in judged:
+            if read and fetched_text(url, fetched) is None:
                 word, why = "other-account", "not read from this account; another link of the repo was"
             counts[word] += 1
             print("%s: %s%s (%s)" % (word, owner, " - " + why if why else "", url))
@@ -1593,7 +1592,7 @@ def main(argv):
     print("waiting pages: %d current, %d behind, %d unknown, %d not-found%s"
           % (counts["current"], counts["behind"], counts["unknown"], counts["not-found"],
              ", %d other-account" % counts["other-account"] if counts["other-account"] else ""))
-    return 0 if counts["current"] == len(pages) - counts["other-account"] and not unbaked else 1
+    return 0 if counts["current"] == sum(map(len, repos)) - counts["other-account"] and not unbaked else 1
 
 
 if __name__ == "__main__":
