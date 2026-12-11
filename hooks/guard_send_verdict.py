@@ -11,17 +11,19 @@ Rule index:
       it.", unless the claim is backed. The text is read only through hooks/send_text.py `send_texts`, the one reader of
       what a call sends. A claim is backed by a cite, `(test path::name)` when `name` is defined in that file at head and
       `(read path)` when the claim names that file, or by a Bash call of this turn that runs a file the claim names: a
-      runner (python, pytest, node, a shell) over the file, or the file itself. A read, a cat and a py_compile of the file
+      runner (python, pytest, node, a shell) over the file, its pytest node id or its module name, or the file itself, with a
+      `verdict` or `compile-queue run [--]` wrapper before it. A read, a cat and a py_compile of the file
       are no run. A claim that names no file, such as one about a pull request number, only a cite backs. A sentence is a
       claim when a forecast word is followed by a verdict verb that acts on it, this, them, the send, the change or a PR
-      (or a passive verb) and a check is the actor; a question, an ask word, a quote, a fence, a code span and a past
-      tense are no claim. A transcript that cannot be read allows with one stderr line. An override lifts it. There is no
+      (or a passive verb) and a check is the actor; a question, an ask word, a quote, a fence, a code span that quotes text and a past
+      tense are no claim; a code span that holds only a check word (`CI`) is the subject. A transcript that cannot be read allows with one stderr line. An override lifts it. There is no
       model call. (decision claims-carry-backing)
 
 Cost: a send with no forecast word and verdict word costs two regex passes: no import, no process, no transcript read.
 A send with both imports lint/stale_cites.py. Each cite to a file costs one `git show`. A claim that names a file and has
 no backing cite reads this turn's records once. Nothing is written but a refusal's guard.log line.
 """
+# INSTALL_ID = "uninstalled"
 import os
 import re
 import sys
@@ -218,7 +220,12 @@ def blank_mentions(unit, stale_cites):
     def blank(match):
         inner = match.group(0).strip("`\"“”")
         return match.group(0) if stale_cites.PATH_SPAN.match(inner) or is_path(inner, stale_cites) else " "
-    return stale_cites.MENTION.sub(blank, stale_cites.CODE_SPAN.sub(blank, unit))
+
+    def blank_span(match):
+        # A span that holds only a check word is a styled subject ("`CI` will pass."), so it is read as the word.
+        inner = match.group(0).strip("`").strip()
+        return inner if inner == "CI" or inner.lower() in _SUBJECTS else blank(match)
+    return stale_cites.MENTION.sub(blank, stale_cites.CODE_SPAN.sub(blank_span, unit))
 
 
 def verdict_claims(message, stale_cites):
@@ -289,6 +296,16 @@ def cite_backs(sentence, cwd, stale_cites):
     return False
 
 
+def word_files(word):
+    """The file names a command word can stand for: the word cut of a pytest `::name` tail, and a dotted module name
+    (`hooks.test_guard`) read as its file."""
+    word = word.split("::")[0]
+    names = [word]
+    if "/" not in word and re.fullmatch(r"[A-Za-z_]\w*(?:\.\w+)+", word):
+        names.append(word.replace(".", "/") + ".py")
+    return names
+
+
 def runs_file(command, files):
     """True when a segment of `command` runs one of `files`: a runner word over it, or the file itself as the program. A
     cat, a Read-like command and `python -m py_compile` name the file and run nothing."""
@@ -298,11 +315,15 @@ def runs_file(command, files):
         if index is None:
             continue
         words = tokens[index:]
+        wrapped = False
         while words and basename(words[0]) in RUN_WRAPPERS:
+            words, wrapped = words[1:], True
+        while wrapped and words and words[0] == "--":  # `compile-queue run -- python3 file`: the `--` ends the wrapper's flags
             words = words[1:]
         if not words or any(w in READ_ONLY_WORDS for w in words):
             continue
-        named = any(w == f or w.endswith("/" + f) or basename(w) == basename(f) for w in words for f in files)
+        named = any(n == f or n.endswith("/" + f) or basename(n) == basename(f)
+                    for w in words for n in word_files(w) for f in files)
         if named and (RUNNERS.fullmatch(basename(words[0])) or any(basename(words[0]) == basename(f) for f in files)):
             return True
     return False
