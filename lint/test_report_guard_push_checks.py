@@ -736,9 +736,15 @@ class PushCheckTests(unittest.TestCase):
         decision, reason, _ = self.stop(turn(REPORT, push(push_out(HEAD7))),
                                         answers(prs=[pr_entry()], runs=[PENDING]))
         self.assertEqual(decision, "block", "a push to a ready PR with a pending run passed with no CI line")
-        # The correction names the exact accepted form: the sha in backticks, the form TICKED_RUNNING passes with.
-        self.assertIn("CI running on `%s`" % HEAD7, reason,
-                      "the correction does not name the accepted form, the sha in backticks: %s" % reason)
+        self.assertIn("CI running on " + HEAD7, reason, "the block does not name the pending head")
+        # The correction names the exact accepted form: the line in backticks, posted under the Done line as written,
+        # passes. The guard words that line; this asserts only that the named line is the one it accepts.
+        self.assertIn("`", reason, "the correction names no line in backticks: %s" % reason)
+        named = reason.split("`")[1]
+        posted, posted_reason, _ = self.stop(turn("> **Done:** BUILT abc123\n" + named, push(push_out(HEAD7))),
+                                             answers(prs=[pr_entry()], runs=[PENDING]))
+        self.assertIsNone(posted, "the line the correction names, posted as written, was blocked: %r | %s"
+                          % (named, posted_reason))
 
     def test_red_run_on_ready_pr_blocks_until_next_names_red(self):
         decision, reason, _ = self.stop(turn(REPORT, push(push_out(HEAD7))),
