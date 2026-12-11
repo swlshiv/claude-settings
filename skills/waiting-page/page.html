@@ -485,7 +485,7 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
 .sent { background: var(--surface); border-bottom: 1px solid var(--line); max-height: 40vh; max-height: 40dvh; overflow-y: auto; overscroll-behavior: contain; }
 .sent .in { padding-block: 16px; display: grid; gap: 16px; font-size: 15px; }
 /* Sticks to the top of the scrolling box and says how many receipts are scrolled above it. It takes no height (negative margin), so showing it moves no receipt and cannot change its own count. */
-.sent .sent-earlier { position: sticky; top: 0; z-index: 1; display: block; height: 24px; margin-bottom: -24px; padding-block: 4px; background: var(--surface); border-bottom: 1px solid var(--line); font: 500 12px/16px var(--mono); color: var(--muted); }
+.sent .sent-earlier { position: sticky; top: 0; z-index: 1; height: 24px; margin-bottom: -24px; padding: 4px max(16px, env(safe-area-inset-right, 0px)) 4px max(16px, env(safe-area-inset-left, 0px)); background: var(--surface); border-bottom: 1px solid var(--line); font: 500 12px/16px var(--mono); color: var(--muted); }
 /* One receipt per Send, oldest first, each with its own stamp, words and Undo. */
 .sent-one { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
 .sent-one + .sent-one { padding-top: 16px; border-top: 1px solid var(--line); }
@@ -1184,7 +1184,7 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 </section>
 
 <div class="bar" id="bar">
-  <div class="sent" id="sent" hidden><div class="in sent-earlier" data-earlier hidden></div><div class="in" id="sentIn"></div></div>
+  <div class="sent" id="sent" hidden><div class="sent-earlier" data-earlier hidden></div><div class="in" id="sentIn"></div></div>
   <div class="in">
     <div class="brow"><span class="st" id="barStatus"></span>
       <button class="btn quiet" type="button" id="copy" hidden>Copy answers</button>
