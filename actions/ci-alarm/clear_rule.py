@@ -35,7 +35,7 @@ group has none keeps the newest run. A schedule run is left as it is.
 The cap end (decision no-merge-onto-red-main, the CI alarm bullet; owner page items 549 a and 588 a, ruling R53). A job that a cancel stopped after it ran its whole job-level `timeout-minutes` is a cap end, the one test `capped`
 makes (a job with no cap has GitHub's own, CAP_DEFAULT). `job_caps` reads each cap from the workflow file at the run's head: the one cap reader, which merge/merge.py calls too. `alarm_wakes` finds the cap ends of every cancelled or failed
 run on the page, in its newest attempt, and of every earlier attempt of a re-run, cleared or not. A cap end is no red job and opens no issue: it wakes the batch runner through actions/ci-alarm/wake.sh.
-A cap end that cannot be judged is unknown, never green (alarm_wakes): an attempt that cannot be read or has no jobs, a cancelled job with an end time and no start time, and a cancelled job whose workflow file does not name it or
+A cap end that cannot be judged is unknown, never green (alarm_wakes): an attempt that cannot be read or has no jobs, a cancelled job with an end time and no start time or a start time and no end time, and a cancelledjob whose workflow file does not name it or
 gives it a timeout-minutes that is no plain number. A cancelled push run that a newer run replaced, with no job started, is the one case with no note.
 
 The one command (alarm.sh makes this one call): clear_rule.py --judge RUNS_JSON --flows FLOWS_JSON --repo OWNER/REPO [--self NAME] [--branch NAME] [--wakes OUT_JSON]. RUNS_JSON is the array that `gh run list --json workflowName,workflowDatabaseId,
@@ -325,16 +325,19 @@ class JobCaps(dict):
     """{job id or job name: timeout-minutes}, read by `get`. A job named with an expression (a matrix job's `run (${{ matrix.os }})`) is keyed by that
     text, and its check runs are named by the expanded text (`run (windows-latest)`), so `get` also matches a name against each such key, the
     expression standing for any text. The matrix values are not in the file (`fromJSON` of a step's output), so a key cannot be expanded.
-    The readers of a cap, merge.py's Host.buckets and `job_buckets` and `cap_ends` here, look it up with `get`.
+    `get` has two readings. The default is the match merge.py's Host.buckets, `job_buckets` and merge's mutation-test cap read: an exact key, else an expression key. It is what `get` was
+    before the CI alarm, so merge's verdict on a job is unchanged (decision no-merge-onto-red-main). `matrix=True` is the alarm's (`cap_ends`, `cap_unread`): it also tries the name with its
+    matrix suffix ` (...)` dropped, a leg of a matrix job whose key has no expression. The one `get`, no second reader.
     `known` is every job id and job name of the files, capped or not, and `unread` the ones whose `timeout-minutes` is no plain number: with them the CI alarm tells a job with no
     cap (GitHub's default applies) from a job the files do not name or a cap it cannot read, where the cap end cannot be judged."""
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.known, self.unread = set(), set()
 
-    def get(self, name, default=None):
-        """The cap of the job `name`: the same match as `names` (an exact key, else an expression key, the exact name tried before the name with its matrix suffix ` (...)` dropped), so `get` and `knows` never disagree about which job a check run is."""
-        for candidate in (name, MATRIX_SUFFIX.sub("", name)):
+    def get(self, name, default=None, matrix=False):
+        """The cap of the job `name`: an exact key, else an expression key (the largest cap when several match). With `matrix`, the same on the name with its matrix suffix dropped
+        (`candidates`), so `get(matrix=True)` and `knows` never disagree about which job a check run is."""
+        for candidate in self.candidates(name) if matrix else (name,):
             if candidate in self:
                 return self[candidate]
             hits = [cap for key, cap in self.items() if "${{" in key and (m := expression_name(key)) and m.fullmatch(candidate)]
@@ -342,12 +345,20 @@ class JobCaps(dict):
                 return max(hits)
         return default
 
+    @staticmethod
+    def matches(name, ids):
+        """True when `name` is one of `ids` (job ids and names of the files), an expression in an id standing for any text."""
+        return name in ids or any("${{" in key and (m := expression_name(key)) and m.fullmatch(name) for key in ids)
+
+    def candidates(self, name):
+        """-> the job names a check run `name` may be: the name, then the name with its matrix suffix ` (...)` dropped. Not the second when the name is itself a job of the files:
+        `lint (docs)` with no cap is a job of its own (GitHub's 360), not a leg of `lint`."""
+        stripped = MATRIX_SUFFIX.sub("", name)
+        return (name,) if stripped == name or self.matches(name, self.known) else (name, stripped)
+
     def names(self, name, ids):
-        """True when `name` is one of `ids` (job ids and names of the files): the same match as `get`, the expression standing for any text, and a matrix suffix ` (...)` dropped."""
-        for candidate in (name, MATRIX_SUFFIX.sub("", name)):
-            if candidate in ids or any("${{" in key and (m := expression_name(key)) and m.fullmatch(candidate) for key in ids):
-                return True
-        return False
+        """True when `name` is one of `ids` by the match of `get(matrix=True)`: the expression standing for any text, and a matrix suffix ` (...)` dropped."""
+        return any(self.matches(candidate, ids) for candidate in self.candidates(name))
 
     def knows(self, name):
         """True when a job of the files has this id or name."""
@@ -355,7 +366,7 @@ class JobCaps(dict):
 
     def cap_unread(self, name):
         """True when the job's `timeout-minutes` is an expression or any other value that is no plain number, so it has no cap in `get`."""
-        return self.get(name) is None and self.names(name, self.unread)
+        return self.get(name, matrix=True) is None and self.names(name, self.unread)
 
 
 def expression_name(key):
@@ -431,16 +442,21 @@ def start_missing(job):
     return job.get("status") == "completed" and bool(job.get("completed_at")) and not job.get("started_at")
 
 
+def end_missing(job):
+    """True when a completed job row has a start time and no end time: how long it ran cannot be read (`job_minutes` is None), so whether a cancel stopped it at its cap cannot be judged."""
+    return job.get("status") == "completed" and bool(job.get("started_at")) and not job.get("completed_at")
+
+
 def cap_ends(jobs, caps):
     """-> [(job name, cap, whole minutes run)] for the jobs API rows `jobs` of one attempt that ended at their cap: completed, cancelled, and run for at least the cap
     (`capped`, the one test). A job with no cap in `caps` has GitHub's default, CAP_DEFAULT. The caller passes only jobs whose cap it has read: `alarm_wakes` leaves out a job the files do not name and one whose `timeout-minutes` is no plain number, since 360 would be a guess for them. A job with no start or end
-    time, or that ended at its start (cancelled before it ran), is no cap end here. A job with an end and no start is no cap end here either, but `start_missing` finds it, and `alarm_wakes` calls it unknown."""
-    ends = []
+    time, or that ended at its start (cancelled before it ran), is no cap end here. A job with an end and no start, or a start and no end, is no cap end here either, but `start_missing` and `end_missing` find it, and `alarm_wakes` calls it unknown."""
+    ends, caps = [], caps if isinstance(caps, JobCaps) else JobCaps(caps)  # a plain {name: minutes} reads as a JobCaps with no `known`
     for j in jobs:
         if j.get("status") != "completed" or j.get("conclusion") != "cancelled":
             continue
         used = job_minutes(run_row(j, None))
-        cap = caps.get(j["name"]) or CAP_DEFAULT
+        cap = caps.get(j["name"], matrix=True) or CAP_DEFAULT
         if capped("cancel", cap, used).startswith(TIMED_OUT):
             ends.append((j["name"], cap, int(used)))
     return ends
@@ -713,8 +729,8 @@ def alarm_wakes(runs, branch, jobs_read, text_of):
     cleared or not (owner, page item 549 a, Nov 12 2026): a job of a cancelled or failed run's newest attempt, and of each earlier attempt of any run that was re-run (item 588 a). A run of a
     first attempt still going, and a run that passed or was skipped on its first attempt, are not read. `jobs_read(run id, attempt)` is the jobs of that attempt (attempt None: the newest), None on
     a failed read; `text_of(run)` the workflow file at the run's head, None on a failed read. Each attempt costs one jobs read; the workflow file is read once per file and head, and only when a job was
-    cancelled after a full minute. A failed read is a note, never a cap end and never green. So is each case where an attempt cannot be judged: it has no jobs, a job a cancel stopped has an end time and no start time
-    (`start_missing`), or a job a cancel stopped after a full minute is not named in the workflow file or has a `timeout-minutes` that is no plain number (`JobCaps.knows`, `cap_unread`), since GitHub's 360 would be
+    cancelled after a full minute. A failed read is a note, never a cap end and never green. So is each case where an attempt cannot be judged: it has no jobs, a job a cancel stopped has an end time and no start time or a start time and no end time
+    (`start_missing`, `end_missing`), or a job a cancel stopped after a full minute is not named in the workflow file or has a `timeout-minutes` that is no plain number (`JobCaps.knows`, `cap_unread`), since GitHub's 360 would be
     a guess for it; a job so noted is left out of the cap ends, a note and never a wake. A job with a name and no `timeout-minutes` has that 360. A cancelled push run that a newer run of its file and group replaced, with no job started (`superseded_run`), proves nothing and is no note.
     Unmeasured: whether GitHub gives such a replaced run no jobs or rows of jobs that never ran; the test is the same one `judge` steps over it with."""
     wakes, notes, texts = [], [], {}
@@ -740,6 +756,8 @@ def alarm_wakes(runs, branch, jobs_read, text_of):
             for j in stopped:
                 if start_missing(j):
                     notes.append(f"job {j['name']} of run {r['id']} attempt {number} was cancelled with no start time, so its cap end is not judged")
+                elif end_missing(j):
+                    notes.append(f"job {j['name']} of run {r['id']} attempt {number} was cancelled with its end time not read, so its cap end is not judged")
             ran = [j["name"] for j in stopped if (job_minutes(run_row(j, None)) or 0) >= 1]
             if not ran:
                 continue
