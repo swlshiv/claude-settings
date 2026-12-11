@@ -153,6 +153,7 @@ The owner sent a comment with no pick. The rail counted it in "2 of 29 sent", an
 - Receipt (`soloCard`, line 2306):
   - Same style and the same Undo. The bold line reads "Comment sent. Waiting on triage." A "None of these" with a note and a note-only task read "Note sent. Waiting on triage."; an add to a waiting question reads "Message added. Waiting on triage."
   - Built, not drawn: every Send keeps its own receipt in the panel above the Send bar, oldest first, each with its own Undo and its own 8 s. A receipt is never replaced by a later card Send (round 2 of review; the mockup drew it inside the card).
+  - Built after round 2 of review, not drawn: the receipt box is capped at 40% of the screen height and scrolls inside itself, scrolled to the newest receipt (designer's pick; the other choice was one folded line per older receipt, each keeping its Undo). An older receipt's stamp never replays when a newer one arrives. The bar's height pushes the page's bottom padding, so no card's Send sits under it.
   - Drawn but not built: the second line "It moves there in 8 s." The builder found it would be false, since a comment-only Send asks back and never folds in its slot. What the built receipt says there is a review point.
   - The wake line stays as today ("A wake was sent.").
   - By my read of `pickedWords` (line 2298), today's bold line for a comment is "Sent alone. You picked , .", because a comment saves `choice: "none"` with no letter. Unmeasured on a live page.
