@@ -32,7 +32,8 @@ Stop, at most 2 gh processes per head (the branch's open PR, then the head's run
 no workflow path filter matches reads none), plus up to 3 git processes per name for a head the push
 output does not give, 1 more to read the branch of a bare or HEAD push, and 1 for a short head on main (the decision
 push-report-names-ci holds the exact count). Every
-read is inside one 20 s budget, 8 s at most each, under the Stop timeout in settings.json (the seam is
+read is inside one 20 s budget, 8 s at most each; the review-record check keeps its own budget, and the Stop entry
+in settings.json times out at 600 s (the seam is
 ci_wake.Budget, passed to push_ci_states); a budget spent before a head is named reads unknown, and the line names
 the branch. No timer, no new long-lived process. The
 missing-report marker also holds each head's state (a line each), so the rewrite makes no second read.
@@ -570,6 +571,7 @@ def turn_landed(records):
 # pushed a head holds its report until that head's CI state is known. Merges are out: merge-checks covers them.
 # A check that did not run on a push turn is a note, never a block (rule verification-report-unknown-reads).
 PUSH_UNKNOWN_NOTE = "Push-CI guard: UNKNOWN, the check did not run (%s)."
+PUSH_MARKER_NOTE = "Push-CI guard: UNKNOWN, the marker was not written (%s), so the rewrite's CI line goes unchecked."
 PUSH_TOOLS = LANDING_TOOLS - {"mcp__github__merge_pull_request", "mcp__github__create_pull_request",
                               "mcp__github__enable_pr_auto_merge"}
 # Per state the guard names, the word of the report line `CI <word> on <sha7>`.
@@ -791,7 +793,8 @@ def may_push(records):
 def push_ci_states(after, hook, budget=None):
     """-> [(sha7, state, detail)], one per branch the turn pushed (ci_wake.head_state states), [] when it pushed none.
     budget: a ci_wake.Budget, shared by every read of this Stop; the seam a test uses to move the clock.
-    Fails open on a read that cannot start: a head that cannot be named is not checked."""
+    A head that cannot be named reads unknown, and the report line names the branch. [] also when guard.py did not
+    load: main() then adds the UNKNOWN note."""
     if guard is None:
         _load_guard()
     if guard is None:
@@ -810,6 +813,11 @@ def push_ci_states(after, hook, budget=None):
     return states
 
 
+def _plain_ci(text):
+    """`text` lowered, with backticks and `*` dropped, so a sha in code ticks or a bold `**CI running on x**` matches."""
+    return text.replace("`", "").replace("*", "").lower()
+
+
 def push_ci_problem(text, states):
     """The block reason for a pushed head whose state the report does not name, or "". Pending needs `CI running on
     <sha7>` under Next; red needs `CI red on <sha7>` anywhere in the reply; neither lets a BUILT or RECORDED Done
@@ -820,10 +828,13 @@ def push_ci_problem(text, states):
             continue
         line = "CI %s on %s" % (CI_WORDS[state], sha7)
         holder = report_section(text, "Next") if state == "pending" else text
-        if line.lower() not in holder.lower():
-            reasons.append("Push-CI guard: this turn pushed %s and its CI is %s (%s). Add the line `%s`%s, as a "
-                           "short correction." % (sha7, CI_WORDS[state], detail or "no detail", line,
-                                                    " under Next" if state == "pending" else ""))
+        if _plain_ci(line) not in _plain_ci(holder):
+            if state == "pending":
+                form = "`> **Next:** %s`, a blockquote line with the bold label `Next:`" % line
+            else:
+                form = "`%s` anywhere in the correction (backticks or bold around the head are fine)" % line
+            reasons.append("Push-CI guard: this turn pushed %s and its CI is %s (%s). Add the line %s." %
+                           (sha7, CI_WORDS[state], detail or "no detail", form))
         elif state in ("pending", "red"):
             claim = [i for i in report_section(text, "Done").splitlines()
                      if sha7 in i and re.search(r"\b(?:BUILT|RECORDED)\b", i)]
@@ -3952,7 +3963,8 @@ def marker_states(lines):
 def write_marker(hook, idx, kind="", states=()):
     """The marker holds the turn's human index and the kind word, then each pushed head's CI state, so the rewrite
     makes no second gh read. MARKER_CI_ONLY marks a refusal that asked for the CI line alone: the rewrite is then a
-    short correction, checked for that line only."""
+    short correction, checked for that line only. Returns a note when the write failed and the marker held a CI state
+    (the rewrite's CI line then goes unchecked), else "". A note, never a block."""
     try:
         marker = _marker_path(hook)
         if marker is not None:
@@ -3962,8 +3974,10 @@ def write_marker(hook, idx, kind="", states=()):
                 lines = [first] + ["%s %s %s" % (sha7, state, " ".join(detail.split())) for sha7, state, detail in states
                                    if state in CI_WORDS]
                 f.write("\n".join(lines))
-    except Exception:
-        pass
+    except Exception as exc:
+        if any(state in CI_WORDS for _sha7, state, _detail in states):
+            return PUSH_MARKER_NOTE % type(exc).__name__
+    return ""
 
 
 # A relayed question (spec past-rulings): a coordinator puts a lane's question in its reply, under Input Needed or as
@@ -4760,13 +4774,17 @@ def _stop_hook():
         # the last human message, so only the marker lets the correction's rewrite read this turn's spawns. The
         # marker's second word, NAMES_MARKER, limits that rewrite to the wrong name. A "no model named" refusal
         # leaves no marker.
+        marker_note = ""
         if not shape_ok:
-            write_marker(hook, last_human_idx, states=states)
+            marker_note = write_marker(hook, last_human_idx, states=states)
         elif WRONG_NAME_MARK in models:
             write_marker(hook, last_human_idx, NAMES_MARKER)
         elif ci and reasons == [ci]:
-            write_marker(hook, last_human_idx, MARKER_CI_ONLY, states)
-        finish({"decision": "block", "reason": reason}, missing_report=not shape_ok)
+            marker_note = write_marker(hook, last_human_idx, MARKER_CI_ONLY, states)
+        payload = {"decision": "block", "reason": reason}
+        if marker_note:
+            payload["systemMessage"] = marker_note
+        finish(payload, missing_report=not shape_ok)
     else:
         finish({"systemMessage": note} if note else None)
 

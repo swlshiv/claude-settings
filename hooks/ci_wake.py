@@ -58,8 +58,9 @@ gh processes (the open PR of the branch, then the head's runs), plus 1 more when
 workflow list), plus 1 local process to name a short head on main. The path-filter read, paid only when the run list
 is empty, adds 2 git processes plus 1 per workflow file read, and stops at the first workflow that runs. A PR read that
 lags the push adds 1 git process, to read the pushed head direct.
-Budget: HEAD_READ seconds for each read, HEAD_TOTAL for all of a Stop's reads, under the Stop hook timeout in
-settings.json. The seam is `Budget(total, per_read, clock)`: a test passes a clock it controls, so the budget is
+Budget: HEAD_READ seconds for each read, HEAD_TOTAL for all of a Stop's push reads. The review-record check of the
+same Stop spends its own budget (REVIEW_CHECK_BUDGET in lint/report_guard.py), and the report_guard Stop entry in
+settings.json times out at 600 s. The seam is `Budget(total, per_read, clock)`: a test passes a clock it controls, so the budget is
 proved without real time.
 """
 import json
@@ -100,7 +101,7 @@ MAX_DETAIL = 12           # failing lines after a red line
 DETAIL_WIDTH = 200        # characters of one failing line
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 HEAD_READ = 8             # seconds for each read of head_state
-HEAD_TOTAL = 20           # seconds for every read of one Stop, under the Stop hook's 35 s timeout
+HEAD_TOTAL = 20           # seconds for the push reads of one Stop only; the Stop entry in settings.json times out at 600 s
 MAIN_BRANCHES = ("main", "master")   # a push here has no PR to read: the head's runs are read direct
 RUN_FIELDS = "databaseId,name,status,conclusion,workflowName,headSha,event"
 GOOD = ("success", "skipped", "neutral")
