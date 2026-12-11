@@ -115,7 +115,9 @@ def _send_args(words):
     while words and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", words[0]):
         words = words[1:]
     if words and INTERPRETER.fullmatch(os.path.basename(words[0])):
-        words = [w for w in words[1:] if not w.startswith("-")]
+        words = words[1:]
+        while words and words[0].startswith("-"):  # interpreter flags only; the script's own options stay, `--body-file` among them
+            words = words[1:]
     if len(words) >= 2 and os.path.basename(words[0].replace("\\", "/")) in MAIL_COMMANDS and words[1] == "send":
         return words[2:]
     return None
