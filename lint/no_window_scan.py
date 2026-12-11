@@ -1097,7 +1097,8 @@ def report(found):
 
 
 def main(argv):
-    """Scan the tracked files under --root (default: this repo) and return the exit code (0 clean, 1 hits, 2 bad call). Not a git
+    """Scan the tracked files under --root (default: this repo) and return the exit code. 0 clean. 1 a flagged start, or, under
+    CI=true, a file that could not be read. 2 a bad call, or a failed git read (for example --root outside any checkout). Not a git
     checkout means no enclosing checkout: a plain folder inside a checkout passes, because `git ls-files` walks up to the checkout
     and lists that folder's tracked files."""
     root, scope = ROOT, "child"
