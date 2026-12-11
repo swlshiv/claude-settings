@@ -1,0 +1,1 @@
+- pr4526-escalation-recipient: PR 4526 (queued-send count): the escalation recipient is only "a different session naming the target" (lint/_transcript.py:512-513). The parent is not enforced. Seen: 2026-12-10 x1

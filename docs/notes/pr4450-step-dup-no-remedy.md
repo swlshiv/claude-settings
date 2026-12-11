@@ -1,0 +1,1 @@
+- pr4450-step-dup-no-remedy: PR 4450 (shared send remedy line): hooks/guard_merge.py:3925 (STEP_DUP_REASON) names send_message alone and does not use send_remedy(). Seen: 2026-12-10 x1
