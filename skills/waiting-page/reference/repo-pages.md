@@ -14,7 +14,7 @@ key. It never reuses main's.
 1. Load the `artifact-capabilities` skill.
 2. Publish `page.html` from this skill folder as a new private artifact with the capabilities
    `db` and `comments` (the full form, `{comments: {}}`). Before you publish, set the page's
-   `<title>` to "<repo> Cockpit" (owner ruling, 2026-11-02 11:12 CST). Change nothing else. A republish keeps the title, and renames an old "Queue" or "Roadmap" title to "<repo> Cockpit" (`splice.carry`). A page
+   `<title>` to "CNS: <repo>" (owner, 16:39 CST Dec 10, 2026). Change nothing else. A republish (`splice.carry`) renames an old "Queue", "Roadmap", "Cockpit" or "Queue · Status" title, bare or after a repo name, to "CNS: <repo>" (bare "CNS" when there is no repo name). A title already in the new form, and any other title, carries as is. A page
    published with `db` only keeps working and wakes no one. Republish it with both capabilities
    to turn this on.
 3. Triage writes `meta/page` with `checked`, an empty `parked` and `identity`. Take `brand` and `icon` from

@@ -120,6 +120,8 @@ function pageName() {
   assert.ok(m, "splice.py has no PAGE_NAME line");
   return m[1];
 }
+// The title a page gives a repo: the page name, a colon and the repo name. With no repo name, the page name alone.
+function pageTitle(name) { return name ? pageName() + ": " + name : pageName(); }
 after(async () => { if (browser) await browser.close(); });
 
 // clock: a fixed browser time (an ISO string), so a case reads the page's clock without the real one. keepStorage: each storage key is set
@@ -885,9 +887,8 @@ for (const scheme of ["light", "dark"]) {
       return out.concat(v("--hdr") ? [] : ["--hdr empty"]);
     })()`);
     assert.deepEqual(bad, []);
-    // The title is "<repo> <page name>" on Questions.
-    assert.notEqual(await page.title(), "Agent Q Queue", "the title still names the old page name Queue");
-    assert.equal(await page.title(), "Agent Q " + pageName());
+    // The title is "<page name>: <repo>" on Questions.
+    assert.equal(await page.title(), pageTitle("Agent Q"));
   });
 }
 
@@ -8211,10 +8212,10 @@ test("a note typed on an item survives a press of Status and back, because Statu
   assert.equal(await page.inputValue(`#n-${DECISION.id}`), "keep this draft");
 });
 
-// The title is "<repo> <page name>" on Questions and on Status. Status adds no suffix.
-test("the document title names the repo and is the same on both tabs: <repo> <page name>", async (t) => {
+// The title is "<page name>: <repo>" on Questions and on Status. Status adds no suffix.
+test("the document title is <page name>: <repo> and the same on both tabs", async (t) => {
   const page = await open(t, { meta: { identity: { name: "Compass" } } }); if (!page) return;
-  const want = "Compass " + pageName();
+  const want = pageTitle("Compass");
   assert.equal(await titleOf(page, want), want);
   await openStatus(page);
   assert.equal(await titleOf(page, want), want, "the Status tab adds a suffix to the title");
@@ -8225,7 +8226,8 @@ test("the document title names the repo and is the same on both tabs: <repo> <pa
 // With no identity name the title is the page name alone, on both tabs.
 test("with no identity name the document title is the page name alone, on both tabs", async (t) => {
   const page = await open(t); if (!page) return;
-  const want = pageName();
+  const want = pageTitle("");
+  assert.notEqual(await titleOf(page, want), "Cockpit", "the title is still the old page name Cockpit");
   assert.equal(await titleOf(page, want), want);
   await openStatus(page);
   assert.equal(await titleOf(page, want), want, "the Status tab adds a suffix to the title");
@@ -8235,7 +8237,7 @@ test("with no identity name the document title is the page name alone, on both t
 test("a repo name over 40 characters is cut to 40 in the title", async (t) => {
   const name = "Repo-" + "x".repeat(60);
   const page = await open(t, { meta: { identity: { name } } }); if (!page) return;
-  const want = name.slice(0, 40) + " " + pageName();
+  const want = pageTitle(name.slice(0, 40));
   assert.equal(await titleOf(page, want), want);
 });
 
@@ -8244,6 +8246,7 @@ test("page.html's static title is the page name, read from splice.py", () => {
   const staticTitle = html.match(/<title>([^<]*)<\/title>/);
   assert.ok(staticTitle, "page.html has no static <title>");
   assert.notEqual(staticTitle[1], "Queue", "page.html's static title is still the old name Queue");
+  assert.notEqual(staticTitle[1], "Cockpit", "page.html's static title is still the old name Cockpit");
   assert.equal(staticTitle[1], pageName());
 });
 
