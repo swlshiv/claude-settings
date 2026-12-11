@@ -101,6 +101,10 @@ LOWER_NAME = re.compile(r"[a-z0-9_.-]+")
 FILE_END = re.compile(r"\.[A-Za-z0-9]{1,5}$")
 # A remote name or one of this repo's branch prefixes, as the owner part of an owner/repo, is never another repo.
 NOT_A_REPO = ("origin", "upstream") + tuple(prefix.rstrip("/") for prefix in BRANCH_PREFIXES)
+# Slash pairs of plain English: with no mark they are no repo.
+COMMON_PAIRS = frozenset(tuple(pair.split("/")) for pair in (
+    "and/or either/or w/o n/a y/n pass/fail client/server test/lint bash/sh main/stable read/write input/output yes/no "
+    "on/off true/false").split())
 NO_REPO = ("", "")  # origin_of's answer for a cwd in no git repo: its PR and comment refs are not judged, and not named
 
 
@@ -162,10 +166,29 @@ def origin_of(where):
     return (parts[0].lower(), parts[1].lower()) if parts else None
 
 
-def names_other_repo(line, this):
-    """True when `line` holds an owner/repo that is not `this`, marked or not: a ref on that line is that repo's. The `#`
-    and `@` marks count for any owner and name. With any other mark, or none, only a lowercase owner and name that are
-    not all digits count, so `CI/CD:`, `Done/Next:` and `2/3:` are labels."""
+def checkout_top(where):
+    """The names at the top level of the checkout that holds `where`, found by walking up to its `.git`. Empty when no
+    checkout or no listing can be read, so every token then reads as "not a path"."""
+    here = os.path.abspath(where) if where else ""
+    while here:
+        if os.path.exists(os.path.join(here, ".git")):
+            try:
+                return frozenset(os.listdir(here))
+            except OSError:
+                return frozenset()
+        parent = os.path.dirname(here)
+        if parent == here:
+            break
+        here = parent
+    return frozenset()
+
+
+def names_other_repo(line, this, top=frozenset()):
+    """True when `line` holds an owner/repo that is not `this`: a ref on that line is that repo's. The `#` and `@` marks
+    count for any owner and name. With any other mark, or none, only a lowercase owner and name that are not all digits
+    count, so `CI/CD:`, `Done/Next:` and `2/3:` are labels. Where no `#`, `@` or `:` mark and no `PR` word follows, the
+    token is no repo when its first segment is a top-level name of the checkout (`top`, so `bin/merge` is a path) or the
+    pair is in COMMON_PAIRS (`and/or`)."""
     bare = URL_WORD.sub(" ", GH_URL.sub(" ", line))
     for owner, repo, mark in REPO_MARKED.findall(bare):
         repo = repo.rstrip(".")  # a sentence's closing full stop
@@ -173,6 +196,8 @@ def names_other_repo(line, this):
             continue
         if mark not in ("#", "@") and not (LOWER_NAME.fullmatch(owner) and LOWER_NAME.fullmatch(repo)
                                            and not owner.isdigit() and not repo.isdigit()):
+            continue
+        if not mark and (owner in top or (owner, repo) in COMMON_PAIRS):
             continue
         if (owner.lower(), repo.lower()) != this:
             return True
@@ -247,6 +272,13 @@ def refs_of(text, where):
             origin.append(origin_of(where))
         return origin[0]
 
+    tops = []
+
+    def top():
+        if not tops:
+            tops.append(checkout_top(where))
+        return tops[0]
+
     shas, prs, comments, prs_seen, kept = [], [], [], set(), []
     for raw in text.split("\n"):
         line = unquoted(raw)
@@ -264,7 +296,7 @@ def refs_of(text, where):
             numbers += [ref.group(3) for ref in OWN_REF.finditer(line)
                         if (ref.group(1).lower(), ref.group(2).lower()) == this()
                         and not ISSUE_BEFORE.search(line, max(0, ref.start() - ISSUE_BEFORE_SPAN), ref.start())]
-        if (found or numbers) and REPO_MARKED.search(line) and this() is not None and names_other_repo(line, this()):
+        if (found or numbers) and REPO_MARKED.search(line) and this() is not None and names_other_repo(line, this(), top()):
             continue
         for sha in found:
             if sha not in shas:
