@@ -8,7 +8,7 @@ Reads: `origin/main` at a1174a78167e for code (agent audits), and 4b0e2941bf for
 
 - **Desktop never had a tag read or write.** No transcript on this Mac shows a tag tool call or a `tags` key in a `list_sessions` or `get_session` result, from 2026-11-01 to 12-11 (section 2).
 - **Tags exist on a second tool set**, the cloud server `claude-code-remote`: `set_session_tags`, a `tags` filter on `list_sessions`, a `tags` field on `create_session`. It appears in the tool list of 3 local sessions only (11-10 twice, 12-10 18:12 CST once). Nobody called it there (section 2).
-- **Every first-hand report in the repo of a tag read came from cloud sessions**, and none pastes a result. The two dated claims (11-12 "add and remove both work", 11-15 `tags` in rows) have no source on this Mac. They read as cloud measurements (section 2).
+- **The two dated claims came from cloud sessions, by commit trailer.** e9a60f133d (11-12, "add and remove both work") and 400fa66a92 (11-15, `tags` in rows) each carry `Claude-Session: https://claude.ai/code/session_...`, the web (cloud) session form. Their transcripts could not be read (`read_cloud_session`: "Session not found" for both). No repo text pastes a real result, so whether cloud tags work is UNKNOWN (section 2).
 - **Owner's hypothesis** (tags were only a relabeling of names): not supported as stated. The cloud schema has a real `tags` parameter. But in Desktop, tags never existed, so the rules were written for a tool set a Desktop session does not have. Whether cloud tags work is UNKNOWN: no cloud transcript was scanned.
 - **Today's effect**: most tag-reading guards never run in Desktop, so they cannot refuse. A few fail open (section 3). The text rules (find the writer by tag) cannot be followed.
 
@@ -20,17 +20,17 @@ Net: PR title, branch and body scanned for all 4635 PRs; `git log -S` over all b
 
 | Kind | Item | Date | Source |
 |---|---|---|---|
-| Earliest first-hand claim (described) | c6456babe7, lane c201-L3 outbox file, on `roadmap` and `archive/*` only: "`list_sessions mine:true` rows carry `tags`. The `tags` filter errors for in-session callers" | 2026-10-28 | agent 1 report |
-| First tool-name use | 0b855041e1 in PR 729 names `mcp__claude-code-remote__set_session_tags` | 2026-10-28 | same |
-| Tag tiers first written, no evidence cited | 017fae358b in PR 800 (merged) added "Tier tags" to `session-tiers` | 2026-10-29 | same |
-| Fixture built to look like the real record | 58e93080f5; later PRs 878, 897, 1095 (1095 built `roadmap-one-writer`) | 2026-10-30 to 11-02 | same |
-| Tested claim, the only verbatim text | e9a60f133d (PR 2848): "tested 2026-11-12: add and remove both work"; quotes the error "tags filter is not currently available" | 2026-11-12 | same |
-| Shape claim | 400fa66a92 (PR 3560): `{"ccr":{"data":[{"id","title","session_status","tags"...` "(measured 2026-11-15)", source of `brief-ids-in-roster` line 26 | 2026-11-15 | same |
-| Built on tags, fixtures only | PR 890 (merged 11-01), `lane-step-dup` PR 3285 (merged 11-15; cites a $37.51 duplicate lane on 11-08), PR 3310 (consultant tag), PR 3474 (merged 11-16; arbiter tag left open, debt `arbiter-merge-tag-unknown`) | Nov | same |
-| Built on tags, closed | PR 3124 (closed unmerged 11-19): "result shape `{"sessions":[{"id","tags"}]}` is assumed, not measured". Seed commit c3066c7a56 (11-13) holds its tests. | 11-13 to 11-19 | same |
-| Failed or empty reads | 85e563e00e and c6456babe7 (filter errors in-session); c601095393 and PR 1976 (closed): "`list_sessions` has no tag filter in cloud sessions", three sightings 11-08; PR 2572 (closed), f12c10942f, PR 3168: "`start_session` has no tags field" | 10-28 to 11-13 | same |
-| Moves away from tags | PR 4335 (merged 12-05) and PR 4585 (open): role proof by lease or branch, not tag | Dec | same |
-| This gap | PR 4634 (open): debt `session-tags-not-readable` | 12-11 | same |
+| Earliest first-hand claim (described) | c6456babe7, lane c201-L3 outbox file, on `roadmap` and `archive/*` only: "`list_sessions mine:true` rows carry `tags`. The `tags` filter errors for in-session callers" | 2026-10-28 | commit or PR named in the row |
+| First tool-name use | 0b855041e1 in PR 729 names `mcp__claude-code-remote__set_session_tags` | 2026-10-28 | commit or PR named in the row |
+| Tag tiers first written, no evidence cited | 017fae358b in PR 800 (merged) added "Tier tags" to `session-tiers` | 2026-10-29 | commit or PR named in the row |
+| Fixture built to look like the real record | 58e93080f5; later PRs 878, 897, 1095 (1095 built `roadmap-one-writer`) | 2026-10-30 to 11-02 | commit or PR named in the row |
+| Tested claim, the only verbatim text | e9a60f133d (PR 2848): "tested 2026-11-12: add and remove both work"; quotes the error "tags filter is not currently available" | 2026-11-12 | commit or PR named in the row |
+| Shape claim | 400fa66a92 (PR 3560): `{"ccr":{"data":[{"id","title","session_status","tags"...` "(measured 2026-11-15)", source of `brief-ids-in-roster` line 26 | 2026-11-15 | commit or PR named in the row |
+| Built on tags, fixtures only | PR 890 (merged 11-01), `lane-step-dup` PR 3285 (merged 11-15; cites a $37.51 duplicate lane on 11-08), PR 3310 (consultant tag), PR 3474 (merged 11-16; arbiter tag left open, debt `arbiter-merge-tag-unknown`) | Nov | commit or PR named in the row |
+| Built on tags, closed | PR 3124 (closed unmerged 11-19): "result shape `{"sessions":[{"id","tags"}]}` is assumed, not measured". Seed commit c3066c7a56 (11-13) holds its tests. | 11-13 to 11-19 | commit or PR named in the row |
+| Failed or empty reads | 85e563e00e and c6456babe7 (filter errors in-session); c601095393 and PR 1976 (closed): "`list_sessions` has no tag filter in cloud sessions", three sightings 11-08; PR 2572 (closed), f12c10942f, PR 3168: "`start_session` has no tags field" | 10-28 to 11-13 | commit or PR named in the row |
+| Moves away from tags | PR 4335 (merged 12-05) and PR 4585 (open): role proof by lease or branch, not tag | Dec | commit or PR named in the row |
+| This gap | PR 4634 (open): debt `session-tags-not-readable` | 12-11 | commit or PR named in the row |
 
 Where each decision claim came from (`git log --follow`, agent 1):
 - `session-tiers` line 56 (triage tag read): 7c383d55e2, 11-02, no result cited.
@@ -66,7 +66,7 @@ Timeline (UTC; "none" = ToolSearch found no tag tool):
 
 - Oldest and newest tag-tool evidence: the 11-10 and 12-11 tool lists. Real calls or tag-bearing results: none on this Mac.
 - The remote server's full tool set showed in only those 3 sessions, all in the `-Users-shivinate-Developer` project dir. From 10-26 to 11-09 the remote server showed only `send_message` (57 calls, results `{"status":"delivered"}`). Why only those 3: UNKNOWN.
-- The two dated claims (11-12 tested, 11-15 shape) were committed 11-12 16:27 and 11-15 20:12 (e9a60f133d, 400fa66a92). No local transcript holds their source. The `ccr` shape matches the remote server, whose `list_sessions` says "List Claude Code Remote sessions". Likely cloud sessions: UNKNOWN, since no cloud transcript was read.
+- The two dated claims (11-12 tested, 11-15 shape) were committed 11-12 16:27 and 11-15 20:12 (e9a60f133d, 400fa66a92). No local transcript holds their source. Each commit carries a `Claude-Session: https://claude.ai/code/session_...` trailer (session_013NEJKzCV3NzW5wxzNQ6fWU and session_013NEJL1dWDwSfTGh5nHwsZp), so both were cloud sessions. Their PRs are 2848 (branch `archive-flow-prose`) and 3560 (branch `session-roster-at-start`). Reading those sessions with `read_cloud_session` returned "Session not found" for both, so the real call and result stay unread. The `ccr` shape also matches the remote server, whose `list_sessions` says "List Claude Code Remote sessions".
 - App version: today 19.9903.0 (`/Applications/Claude.app/Contents/Info.plist`). Desktop logs show 18.19841.1 (12-02), 18.35363.x (12-04 to 12-10), 18.57950.x, then 19.9903.0 from 12-10 15:29 CST. November app version: UNKNOWN. The app UI bundle has a label "Updating session tags" for `set_session_tags`, next to the remote-server names `create_session`, `send_message`, `interrupt_session`: the label belongs to the remote tool set.
 - **What Desktop rows already carry** (measured in this lane, `list_sessions` and `get_session self`): `name` (short handle), `startedBy` and `parentSessionId` (the starter), `cwd` and `originCwd`, `branch`, `worktreeName`, `prNumber` and `prState`, `nestedUnder`, `state`. The tags tried to say repo, role, step and topic. Repo is `originCwd` or `cwd`; step is `name` or `branch`; the starter is `startedBy`.
 
@@ -113,11 +113,11 @@ Worst three, for the owner:
 3. Lane-start rules on Desktop: add a hook on `mcp__ccd_session__start_session` (it has none) that reads the prompt's `Lane brief:` line for the topic and the step slug, in place of tags. Same checks (one topic, step-dup, effort, repo), different carrier.
 4. Show the owner the fails-open rows (lane ready mark, lane-closes-after-records, report-guard review-record check, duplicate-coordinator check) in their own list, because they are today silent.
 
-**The guard that would have caught the drift** (queue as `step:` or debt; not built here): a lint that, for each tool name or field a rule or decision relies on (`set_session_tags`, `tags` filter, `tags` row field), requires the cite to carry a measured stamp of the form `(measured <date>, <cloud|desktop>)`, and fails when the stamp names `cloud` but the rule is read by a Desktop session, or when a rule has no stamp. A second part: a fixture-origin check, so a test that builds `tags` rows must name the captured real result it was copied from, or be marked invented. This stops the pattern in section 1, where one cloud measurement became a rule for every session. Cost: one lint pass over the rule texts per CI run, no process, no log.
+**The guard that would have caught the drift** (queue as `step:` or debt; not built here): a lint that, for each line naming a session tool or field (`set_session_tags`, `tags` filter, `tags` row field), requires a stamp `(measured <date>, cloud)` or `(measured <date>, desktop)`. It fails on a line with no stamp, and on a `cloud` stamp in text every session follows (briefs, templates, `session-tiers`) unless the line says "cloud only". A second part: a fixture-origin check, so a test that builds `tags` rows must name the captured real result it was copied from, or be marked invented. This stops the pattern in section 1, where one cloud measurement became a rule for every session. Cost: one lint pass over the rule texts per CI run, no process, no log.
 
 ## Unknown, stated as unknown
 
-- Whether cloud tags work today. No cloud transcript was read; the only cloud-side text is repo prose and one quoted error.
+- Whether cloud tags work today. The two cloud sessions that claimed it are unreadable ("Session not found"); the only cloud-side text is repo prose and one quoted error.
 - Why the cloud tool set showed in 3 Desktop sessions only.
 - Desktop's own `get_session` and `list_sessions` result shape for a missing tags key (key absent or `[]`); the guard table gives both outcomes.
 - The Desktop tool names for archive, trust and send beyond `send_message`.
