@@ -1,5 +1,7 @@
 # Triage hat rework: plan (lane triage-hat-rework; owner, 14:45 CST Dec 11, 2026, relayed: "yeah tell it to spawn a lane tackling the triage session in the same manner"; typed 15:08 CST Dec 11 in the coordinator-role lane chat: "do so")
 
+Step: triage-hat-rework (roadmap, filed by Triage, commit 8df918a58a)
+
 Refuter: refuter opus, 2026-12-11, HOLDS WITH CHANGES (all three taken below: moves before the shrink, lane-question receive side, test covers the brief's lease sentence)
 
 Pattern: plan `coordinator-role` (PR 4561, merge c40c0b811a). Prior work searched Dec 11: no open or closed PR, branch or main text does this; PRs 4408 and 4256 set the lease facts this plan reads.
