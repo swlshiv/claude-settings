@@ -17,10 +17,11 @@ Designer kind: informed. No mockup: no visible text changes (items 2 and 4).
 ## Design choices
 
 1. Live pages take the new name at their next republish. The gallery name is the page's static
-   `<title>`. `splice.carry` copies the live page's title into each republish, and renames an old
-   form by slicing (`splice.renamed_title`, `PAGE_NAME`): "Queue" and "Roadmap" become "CNS";
-   "<X> Queue", "<X> Queue · Status", "<X> Roadmap" and "<X> Cockpit" become "CNS: <X>". Any other
-   live title carries byte for byte. `stale_pages.carries_data` reads a live title through the same
+   `<title>`. `splice.carry` copies the live page's title into each republish. A republish renames an
+   old "Queue", "Roadmap", "Cockpit" or "Queue · Status" title, bare or after a repo name, to
+   "CNS: <repo>" (bare "CNS" when there is no repo name). `splice.renamed_title` does the rename,
+   from `PAGE_NAME`. A title already in the new form, and any other title, carries as is.
+   `stale_pages.carries_data` reads a live title through the same
    rename, so an untouched live page titled "Queue" with empty blocks is still refused. `setTitle()`
    sets the browser tab after the script runs.
    Gain: every repo renames with no hand step. Loss: one more title rule in the carry path.
