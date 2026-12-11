@@ -1,7 +1,7 @@
 {
   "added": "2026-12-11T13:55:38-06:00",
   "closed": "2026-12-11T17:31:49-06:00",
-  "context": "Goal: the overview strip of the page shows at a glance which items wait on you.\nProblem (goal): a designer drew a small grey chip for items that wait on the triage session's turn instead of yours; you never picked or rejected it, nothing is built, and the strip in draft pull request #4602 ships without it.\nBased on (notes): the waiting-page lane's handoff, read by the lane and not re-measured today.\nDeparts from: main \u2014 the overview strip has no chip for items that wait on the triage session; this adds a small grey chip with a disc for them.\nWaiting on: nothing stopped; the waiting-page lane acts on your pick.",
+  "context": "Goal: the overview strip of the page shows at a glance which items wait on you.\nProblem (goal): a designer drew a small grey chip for items that wait on the triage session's turn instead of yours; you never picked or rejected it, nothing is built, and draft pull request #4602 already holds the chip, with a test of its colours still to be added.\nBased on (notes): the waiting-page lane's handoff, read by the lane and not re-measured today.\nDeparts from: main \u2014 the overview strip has no chip for items that wait on the triage session; this adds a small grey chip with a disc for them.\nWaiting on: nothing stopped; the waiting-page lane acts on your pick.",
   "designs": [
     {
       "drawn": 390,
@@ -85,8 +85,8 @@
   "rankWhy": "Nothing is stopped and either choice can be undone.",
   "recommended": "b",
   "ref": "step page-card-redesign (strip polish, from the waiting-page lane at 13:55 CST Dec 11)",
-  "replied": "2026-12-11T17:31:49-06:00",
-  "reply": "Closed on your pick a: add the small grey chip with a disc for items that wait on the triage session. The waiting page lane builds it. Draft pull request 4602 ships the strip without the chip, so the chip comes in that pull request or a follow-up, as the lane decides. Ruling own-1110-a-quiet-chip.",
+  "replied": "2026-12-11T17:45:56-06:00",
+  "reply": "Closed on your pick a: add the small grey chip with a disc for items that wait on the triage session. The waiting page lane builds it. Draft pull request 4602 already holds the chip (the lane read it at 17:40 CST); a test of its painted colours is being added to the same combined pull request, and there is no follow-up pull request. Ruling own-1110-a-quiet-chip.",
   "repo": "swlshiv/claude-settings",
   "short": "Quiet chip for the strip",
   "shown": [

@@ -1,7 +1,12 @@
 {
   "added": "2026-12-09T16:04:30-06:00",
   "context": "Goal: your answers reach the lane that asked.\nProblem (goal): the page writer already lists each unsent answer when it wakes, so a second alarm exists only if you want it.\nBased on (notes): the waiting page lane says the wake check landed in its earlier pull request.\nDeparts from: main \u2014 only the writer's wake check lists unsent notices \u2014 option b also fails the roadmap build on one.\nWaiting on: nothing stopped; the waiting page lane acts next.",
-  "earlier": [],
+  "earlier": [
+    {
+      "replied": "2026-12-11T17:31:49-06:00",
+      "reply": "I asked the waiting page lane for a short plan for option b: what gets built, what it costs, and what could go wrong. It goes here when it arrives. Nothing is built meanwhile. For reference: option a does nothing new, since the page writer's wake check already lists answers whose notice was not sent; option b makes the roadmap build fail on such an answer."
+    }
+  ],
   "home": "step return-path-p3",
   "kind": "decision",
   "lastAnswer": {
@@ -34,8 +39,8 @@
   "rankWhy": "Nothing waits on it; a first check already exists.",
   "recommended": "a",
   "ref": "step return-path-p3 (a build failure for an unsent answer notice)",
-  "replied": "2026-12-11T17:31:49-06:00",
-  "reply": "I asked the waiting page lane for a short plan for option b: what gets built, what it costs, and what could go wrong. It goes here when it arrives. Nothing is built meanwhile. For reference: option a does nothing new, since the page writer's wake check already lists answers whose notice was not sent; option b makes the roadmap build fail on such an answer.",
+  "replied": "2026-12-11T17:45:56-06:00",
+  "reply": "Plan for option b, from the waiting page lane (read from main, nothing built). The item's text overstates option a: the writer's wake check lists an answer nobody has read, not an answer whose notice was not sent, and nothing records a notice to you at all. So b needs three parts: the writer records a delivery mark for each notice to you; the page export that feeds the roadmap build carries answers and receipts (it reads none today); and the build prints 'unsent notice: item N' and fails. Cost: three files plus tests; each build would read 432 answers and 531 receipts (time unmeasured). Risks: 432 old answers carry no delivery mark, so the first build goes red unless a start date is set; a red build that only the writer can clear blocks every other lane's build; two alarms with two clocks will disagree. The lane's lean, and mine: a (nothing new), and fix the item's text. Your pick: a or b.",
   "repo": "swlshiv/claude-settings",
   "short": "Second send alarm",
   "shown": [

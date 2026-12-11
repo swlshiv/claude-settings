@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-11T17:45:56-06:00",
+  "context": "Goal: a red scheduled full run on main reaches someone who acts on it.\nProblem (rule): the existing alarm only posts an issue and no session reads it, and your 17:22 CST words ask to \"fix it\", which would override your Dec 6 rule that a red main gets a rerun first; both need your word.\nBased on (ruling): own-1015-a-rerun-first (2026-12-06 13:30 CST) and decisions/no-merge-onto-red-main, may be stale: your 17:22 words say fix, not rerun.\nBased on (ruling): ruled:r53 (2026-11-12, who reads issues), may be stale: nothing reads the alarm's issue today.\nBased on (notes): the Coordinator's report at 17:36 CST Dec 11, read from GitHub and job logs; a scheduled full run was red on Dec 5, 8, 9 and 11 and a full run dispatched the night of Dec 11 passed; I did not re-read.\nDeparts from: main \u2014 a red scheduled run wakes no one and the full shards have no owner; option a calls the built alarm from the scheduled and dispatched runs and names the coordinator as its reader, option b adds a fix lane on top.\nWaiting on: nothing stopped; the Coordinator starts nothing until your pick.",
+  "home": "step scheduled-full-run-red-owner",
+  "kind": "decision",
+  "n": 1155,
+  "options": [
+    {
+      "gain": "Smallest change, and your Dec 6 rule stays.",
+      "how": "The built alarm action is called from the scheduled and dispatched full runs and opens or comments on one issue; the coordinator reads it; a red gets one rerun and a fix lane starts only if it stays red.",
+      "id": "wire-the-alarm",
+      "key": "a",
+      "label": "Wire the alarm and name the coordinator as reader; rerun first, fix only if the rerun stays red",
+      "lose": "A red waits for the coordinator's next read, not a wake."
+    },
+    {
+      "gain": "Owned fixes today.",
+      "how": "Everything in a, plus one lane that rewrites the 8-second sim-test check and makes the Windows rename retry-safe.",
+      "id": "do-a-and",
+      "key": "b",
+      "label": "Do a, and start a fix lane now for the sim-test timing case and the Windows file rename",
+      "lose": "Spend on a probable flake, and it overrides your Dec 6 rerun-first rule."
+    }
+  ],
+  "owner": "local_072434c6-b316-4775-a642-90bebfd0e80a",
+  "port": false,
+  "rank": 18,
+  "rankWhy": "A red full run hides until someone looks; no wake exists.",
+  "recommended": "a",
+  "ref": "step scheduled-full-run-red-owner (your 17:22 CST ask to fix the red full run)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Red full run: wake or fi",
+  "shown": [
+    {
+      "id": "wire-the-alarm",
+      "key": "a",
+      "label": "Wire the alarm and name the coordinator as reader; rerun first, fix only if the rerun stays red"
+    },
+    {
+      "id": "do-a-and",
+      "key": "b",
+      "label": "Do a, and start a fix lane now for the sim-test timing case and the Windows file rename"
+    }
+  ],
+  "status": "open",
+  "title": "Should a red scheduled full run wake the coordinator, with a rerun first, or start a fix lane now?",
+  "why": "Smallest change; the Dec 11 red looks like a flake because a full run the same night passed."
+}
