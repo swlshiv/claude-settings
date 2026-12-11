@@ -28,8 +28,8 @@ a turn end in these cases:
     pass unchecked and a systemMessage says so;
   - an open page item (`[page] -> page:<n>`: the owner answers waiting-page item n; checked in
     every block that holds one, burst or not; a `[closed]` one is never checked) has a home that is not
-    `page:<digits>`, or the session's transcript shows no send after the owner's message: send_message
-    or SendMessage naming n as a whole token, or an ArtifactData set, update or batch whose input has
+    `page:<digits>`, or the session's transcript shows no send after the owner's message: a send tool (SEND_TOOLS)
+    naming n as a whole token, or an ArtifactData set, update or batch whose input has
     key n equal to the item number under collection `items` (Pages; lint/_transcript.py reads the
     transcript). The k-th block with text T anchors to the k-th owner record with text T, line ends made
     the same. Owner records are user records and queued_command attachments (_transcript.owner_text):
@@ -40,7 +40,7 @@ a turn end in these cases:
     the home is read as a ruling home is (home_path): a matching pair of backticks or quotes comes off,
     a `#anchor` drops, a trailing `:,;.` strips; then each part must match `[A-Za-z0-9._-]+`, else the
     home is malformed and blocks; checked in every block that holds one, burst or not; a `[closed]` one is never checked) has no send after the owner's
-    message: send_message or SendMessage whose message names `<owner>/<name>` as a whole token, without
+    message: a send tool (SEND_TOOLS) whose message names `<owner>/<name>` as a whole token, without
     case (REPO_HOME, _names_repo). A sentence period or a URL path after the name still counts;
     `acme/widgets.v2` and `acme/widgets-x` are other names. It needs no handoff id. It shares the
     transcript read and the anchoring of the page check (Pages.sent takes the proof). Its stand-down systemMessage reads
@@ -914,7 +914,7 @@ class Pages:
 
     def __init__(self, path):
         self.path, self.records, self.owners, self.unread, self.skip = path, None, None, None, {}
-        self.failed = set()
+        self.failed, self.queued, self.delivered, self.cleared = set(), set(), set(), {}
 
     def _load(self):
         if self.records is None:
@@ -926,8 +926,12 @@ class Pages:
             except (OSError, ValueError) as e:
                 self.unread = "the transcript cannot be read: %s" % (" ".join(str(e).split())
                                                                       or type(e).__name__)
-            self.failed = (_transcript.failed_tool_use_ids(self.records)
-                           | _transcript.undelivered_tool_use_ids(self.records))
+            errored = _transcript.failed_tool_use_ids(self.records)
+            undelivered = _transcript.undelivered_tool_use_ids(self.records)
+            self.failed = errored | undelivered
+            # The queued ids are read only when a desktop send reports a state other than delivered: one more pass, once.
+            self.queued = _transcript.queued_tool_use_ids(self.records, errored) if undelivered else set()
+            self.delivered = _transcript.delivered_tool_use_ids(self.records) if undelivered else set()
             for i, rec in enumerate(self.records):
                 text = _transcript.owner_text(rec, MACHINE_TAGS)
                 if text is not None:
@@ -956,11 +960,59 @@ class Pages:
             return None
         return anchors[k - 1] + 1
 
+    def _walk(self, start):
+        """(use, state) for each tool_use after `start` that did not fail, in order. State "ok" counts. "held" is a queued
+        desktop send that nothing yet clears (its target has sent nothing later and no fired check-in has led to an
+        escalation): a queued send says only that the target holds the message, so it proves nothing by itself.
+        "resend" is a send of the same text to the same target after a held send, and is itself not delivered: a delivered
+        resend keeps its own verdict. Only a send (a call `_send_key` reads) enters the held or resend state, never a
+        call whose result merely quotes a queued state. A failed or undelivered send proves nothing and is not yielded. A send with no result yet still counts."""
+        held = set()
+        for r in self.records[start:]:
+            if r.get("type") != "assistant":
+                continue
+            for use in _transcript.tool_uses(r):
+                use_id, sent = use.get("id"), _send_key(use)
+                if sent is not None and sent in held and use_id not in self.delivered:
+                    yield use, "resend"
+                elif sent is not None and use_id in self.queued:
+                    if self._cleared(use_id):
+                        yield use, "ok"
+                    else:
+                        held.add(sent)
+                        yield use, "held"
+                elif use_id not in self.failed:
+                    yield use, "ok"
+
+    def _cleared(self, use_id):
+        if use_id not in self.cleared:
+            self.cleared[use_id] = _transcript.queued_send_cleared(self.records, use_id, self.failed,
+                                                                   shared_names.CI_CHECKIN_TOOLS)
+        return self.cleared[use_id]
+
     def _uses_after(self, start):
-        """The tool_use blocks after `start` whose result is no error and no queued or undelivered desktop send; a
-        failed or undelivered send proves nothing. A send with no result yet still counts."""
-        return (use for r in self.records[start:] if r.get("type") == "assistant"
-                for use in _transcript.tool_uses(r) if use.get("id") not in self.failed)
+        return (use for use, state in self._walk(start) if state == "ok")
+
+    def queued_note(self, text, k, proof, stamp, label="page"):
+        """The sentence that tells a session what to do next, for a block refused while a queued send that `proof`
+        accepts stands uncleared after the owner's message; "" when none does. A resend of that send's text to its target
+        gets the "queued once already" sentence too."""
+        start = self._start(text, k, stamp, label) if self.queued else None
+        if start is None:
+            return ""
+        walked = [(use, state) for use, state in self._walk(start) if state != "ok" and proof(use)]
+        held = [use for use, state in walked if state == "held"]
+        if not held:
+            return ""
+        targets = ", ".join(sorted(set().union(*(_transcript.send_targets(u) for u in held))))
+        note = ("The send to %s was only queued: its session holds the message and has not run it, so it proves nothing by"
+                " itself. Send once, do not resend. Set one one-time check-in (%s) for its reply. The item clears when the"
+                " target sends a later message, or when the check-in has fired with no reply and you send once to your"
+                " parent session, then to the owner if the parent does not answer, naming the stuck session (the escalation"
+                " route)." % (targets, ", ".join(shared_names.CI_CHECKIN_TOOLS)))
+        if any(state == "resend" for _, state in walked):
+            note += " The same text to the same session was queued once already; sending it again does not clear the item."
+        return note
 
     def proof_state(self, text, k, proof, stamp, label="page"):
         """True when a tool_use that `proof(use)` accepts follows the owner record that anchors the
@@ -992,6 +1044,15 @@ class Pages:
     def sent(self, text, k, proof, stamp, label="page"):
         """True when the proof is found, and true too when the check stands down (see proof_state)."""
         return self.proof_state(text, k, proof, stamp, label) is not False
+
+
+def _send_key(use):
+    """(the sessions a send names, its message text) for a send tool_use with a text, else None: the pair that a resend
+    repeats."""
+    tool_input = use.get("input")
+    if use.get("name") not in SEND_TOOLS or not isinstance(tool_input, dict) or not isinstance(tool_input.get("message"), str):
+        return None
+    return frozenset(_transcript.send_targets(use)), norm(tool_input["message"])
 
 
 def norm(text):
@@ -1066,8 +1127,15 @@ def page_problem(item_id, rest, text, k, stamp, pages, homes=None):
                 " `items` with no out_dir); then end the turn again"
                 % (item_id, n, branch, n, folder, branch, n))
     return ("%s [page] page:%s: the transcript shows no send of the owner's ruling to the page writer after"
-            " the owner's message; send the ruling to the page writer (send_message naming %s, or an"
-            " ArtifactData write with n %s)" % (item_id, m.group(1), m.group(1), m.group(1)))
+            " the owner's message; send the ruling to the page writer, naming %s in the message, or write"
+            " it with ArtifactData with n %s. %s%s" % (item_id, m.group(1), m.group(1), m.group(1), _transcript.send_remedy(),
+                                                      _queued_tail(pages, text, k, lambda use: _proves(use, n), stamp)))
+
+
+def _queued_tail(pages, text, k, proof, stamp, label="page"):
+    """The queued-send sentence for the end of a refusal, with its leading space, or "" when no queued send stands."""
+    note = pages.queued_note(text, k, proof, stamp, label)
+    return " " + note if note else ""
 
 
 def _names_repo(use, owner, name):
@@ -1122,8 +1190,9 @@ def repo_problem(item_id, rest, text, k, stamp, pages):
     if pages is None or pages.sent(text, k, lambda use: _names_repo(use, *m.groups()), stamp, "repo"):
         return None
     return ("%s [repo] repo:%s: the transcript shows no send naming %s after the owner's message; send the"
-            " owner's message to that repo's triage session (send_message naming %s)%s"
-            % (item_id, slug, slug, slug, paused_ignored(rest)))
+            " owner's message to that repo's triage session, naming %s in the message%s. %s"
+            % (item_id, slug, slug, slug, paused_ignored(rest), _transcript.send_remedy())
+            + _queued_tail(pages, text, k, lambda use: _names_repo(use, *m.groups()), stamp, "repo"))
 
 
 def answer_numbers(text):
@@ -1155,8 +1224,10 @@ def answer_problem(b, text, k, homes, pages):
     if not unsent:
         return None
     return ("the owner's chat answer at %s names page item %s, and the transcript shows no send of it to the"
-            " page writer after the owner's message; send each answer to the page writer (send_message naming"
-            " the item number, or an ArtifactData write with n set to it)" % (b["stamp"], ", ".join(unsent)))
+            " page writer after the owner's message; send each answer to the page writer, naming"
+            " the item number in the message, or write it with ArtifactData with n set to it. %s"
+            % (b["stamp"], ", ".join(unsent), _transcript.send_remedy())
+            + _queued_tail(pages, text, k, lambda use: any(_proves(use, n) for n in unsent), b["stamp"]))
 
 
 def unfenced(text):
