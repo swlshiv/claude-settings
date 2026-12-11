@@ -141,6 +141,10 @@ over 30 days old (decision notes-sightings-expiry) plus those with no valid Seen
 expired slug. It lists no note per line and never changes the exit code. No named checkout, or an unreadable layout, reads
 unknown. Cost: one folder listing and one file read per note, inside the build; no process start, no file written.
 
+The upkeep row "open debts" (debts_summary) counts the debt files of the checkout and prints `next: <slug>`, the slug that
+`lint/check_record_slugs.py --next-debt` names (open_debts and next_debt). It never changes the exit code. Cost: one folder
+listing and one file read per debt, inside the build; no process start, no file written.
+
 The last upkeep row, "done without check", names each done step that closed without showing its Done check green on
 main (step done-needs-check). Only a done step whose updatedAt is on or after DONE_CHECK_SINCE (an ISO UTC time) is read.
 Its note, why and ask are searched for the whole phrase `Done check` (any case; `Done checks` does not count). With no
@@ -2049,6 +2053,22 @@ def notes_summary(repo):
     return len(expired) + len(undated), "%d expired%s, %d undated" % (len(expired), oldest, len(undated))
 
 
+DEBTS_ROW = "open debts"
+
+
+def debts_summary(repo):
+    """(count, detail) of the upkeep row DEBTS_ROW: the debt files of the checkout, and `next: <slug>`, the debt that
+    `check_record_slugs.py --next-debt` names (open_debts and next_debt, the one home). One listing and one read per
+    debt, inside the build; it writes nothing."""
+    if repo is None:
+        return 1, "unknown (the checkout was not named)"
+    try:
+        found = check_record_slugs.open_debts(repo)
+        return len(found), ("next: " + check_record_slugs.next_debt(repo, found)) if found else ""
+    except (check_record_slugs.layout.LayoutError, OSError, ValueError):
+        return 1, "unknown (the debt folder could not be read)"
+
+
 def shown_green(text):
     """True when the text holds `Done check green on main:` (GREEN_PHRASE) and then, with no word between, a ref
     that DONE_REF_RE accepts. A URL holds its ref inside the word, and `PR 12` holds a space, so a ref counts when only
@@ -2589,7 +2609,8 @@ def upkeep(steps, added, marks, strays, work=None, slug=None, repo=None, main_br
             (NUDGE_LINE, lanes_to_nudge(work or {"read": "unknown (no --live file)"}, steps)),
             (DRIFT_LINE, [drift_why] if drift_why else ["%s (hand %s, derived %s)" % t for t in drift]),
             ("rulings with no step", rulings_with_no_step(repo)),
-            (NOTES_ROW, summary_row(*notes_summary(repo))),  # a summary row: it names no note per line
+            (NOTES_ROW, summary_row(*notes_summary(repo))),  # summary rows name no item per line
+            (DEBTS_ROW, summary_row(*debts_summary(repo))),
             ("done without check", done_without_check(steps))]
     # A hold line is shown, never counted as a lane to archive.
     print("upkeep: " + "; ".join(
