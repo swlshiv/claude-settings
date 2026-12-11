@@ -28,8 +28,8 @@ a turn end in these cases:
     pass unchecked and a systemMessage says so;
   - an open page item (`[page] -> page:<n>`: the owner answers waiting-page item n; checked in
     every block that holds one, burst or not; a `[closed]` one is never checked) has a home that is not
-    `page:<digits>`, or the session's transcript shows no send after the owner's message: send_message
-    or SendMessage naming n as a whole token, or an ArtifactData set, update or batch whose input has
+    `page:<digits>`, or the session's transcript shows no send after the owner's message: a send tool (SEND_TOOLS)
+    naming n as a whole token, or an ArtifactData set, update or batch whose input has
     key n equal to the item number under collection `items` (Pages; lint/_transcript.py reads the
     transcript). The k-th block with text T anchors to the k-th owner record with text T, line ends made
     the same. Owner records are user records and queued_command attachments (_transcript.owner_text):
@@ -40,7 +40,7 @@ a turn end in these cases:
     the home is read as a ruling home is (home_path): a matching pair of backticks or quotes comes off,
     a `#anchor` drops, a trailing `:,;.` strips; then each part must match `[A-Za-z0-9._-]+`, else the
     home is malformed and blocks; checked in every block that holds one, burst or not; a `[closed]` one is never checked) has no send after the owner's
-    message: send_message or SendMessage whose message names `<owner>/<name>` as a whole token, without
+    message: a send tool (SEND_TOOLS) whose message names `<owner>/<name>` as a whole token, without
     case (REPO_HOME, _names_repo). A sentence period or a URL path after the name still counts;
     `acme/widgets.v2` and `acme/widgets-x` are other names. It needs no handoff id. It shares the
     transcript read and the anchoring of the page check (Pages.sent takes the proof). Its stand-down systemMessage reads
@@ -192,7 +192,7 @@ import local_time  # noqa: E402  the one home of the inbox paths
 import report_guard  # noqa: E402  the one home of the Stop output and its correction line
 import override  # noqa: E402  the one home of the roadmap record ref and folder
 import ruling_home  # noqa: E402  the one home of "a branch's tree holds this file"
-import precompact_handoff  # noqa: E402  the one home of the handoff path
+import swlshiv_precompaction  # noqa: E402  the one home of the handoff path
 import reread_check  # noqa: E402  the one home of the compaction-audit hold's reading (audit_held)
 from shared_names import MACHINE_TAGS, PRE_MOVE_SETTINGS_REPOS, SETTINGS_REPO, TEMPLATE_DIR  # noqa: E402  the one home of the machine notice tags, the repo, and the template dir
 from guard_core import SHELL_TOOLS  # noqa: E402  the one home of the shell tool names (Bash, PowerShell)
@@ -439,6 +439,48 @@ def step_home(rest):
     return STEP_HOME.fullmatch(home_path(rest)) if home_word(rest) else None
 
 
+COMMIT_ID = re.compile(r"[0-9a-f]{40}")
+BATCH_HEADER = re.compile(r"[0-9a-f]{40} \w+ (\d+)")
+
+
+def _item_n(found):
+    """The item number of a parsed item file, as a digit string, or None when it holds none."""
+    v = found.get("n")
+    if isinstance(v, int) and not isinstance(v, bool):
+        return str(v)
+    if isinstance(v, str) and v.isdigit():
+        return str(int(v))
+    return None
+
+
+def _batch_numbers(out):
+    """The item numbers in the output of `git cat-file --batch`: a header line `<oid> <type> <size>`, then size bytes
+    and a newline, per object. A `missing` line, a header that does not parse and a blob that is no JSON object give
+    no number; the read stops at a header it cannot place, as the sizes after it would be misread."""
+    data, at, numbers = out.encode("utf-8"), 0, set()
+    while at < len(data):
+        end = data.find(b"\n", at)
+        if end < 0:
+            break
+        head = BATCH_HEADER.fullmatch(data[at:end].decode("utf-8", "replace"))
+        if head is None:
+            if data[at:end].endswith(b" missing"):
+                at = end + 1
+                continue
+            break
+        size = int(head.group(1))
+        body = data[end + 1:end + 1 + size]
+        at = end + 1 + size + 1
+        try:
+            found = json.loads(body.decode("utf-8"))
+        except ValueError:
+            continue
+        v = _item_n(found) if isinstance(found, dict) else None
+        if v is not None:
+            numbers.add(v)
+    return numbers
+
+
 def waiting_copy(layout, root):
     """(record branch, copy folder) of the waiting copy of `root`: the folder is the export of the waiting-page
     registry entry, else layout.path "waiting-data". The one home of that resolution, for the filing check
@@ -591,7 +633,7 @@ class Homes:
         None. It reads no branch, so a home that fails here never reaches the git read."""
         if kind == "task" and OLD_NOTES_KEY in layout.kinds(root) and rel == layout.path(root, OLD_NOTES_KEY).strip("/"):
             return ("%s [task]: %s is the frozen old notes file, which takes deletes only. A new note is a file in the "
-                    "notes folder, or name a todo or debt file or `step:<slug>`" % (item_id, rel))
+                    "notes folder, or name `step:<slug>`, a debt file or a todo file" % (item_id, rel))
         if not (grant and kind == "ruling" and rel in GRANT_ROOT_HOMES):
             homes = kind_homes(layout, root, kind)
             keys = ", ".join(HOME_KINDS[kind])
@@ -794,13 +836,44 @@ class Homes:
             if not isinstance(found, dict):
                 self.skip_filing = "an item file in the waiting copy at origin/%s is not a JSON object" % branch
                 return self._filed
-            v = found.get("n")
-            if isinstance(v, int) and not isinstance(v, bool):
-                numbers.add(str(v))
-            elif isinstance(v, str) and v.isdigit():
-                numbers.add(str(int(v)))
+            v = _item_n(found)
+            if v is not None:
+                numbers.add(v)
         self._filed = (numbers, branch, folder)
         return self._filed
+
+    def touched_since(self, since, n):
+        """True when a commit on the waiting copy's branch after `since` (epoch seconds) touched the file of item n:
+        an export deletes a closed item, so the tip no longer holds it and that delete is its filing. Reads the tip's
+        history only: two git starts however long the copy is, one `git log` for the touched paths and one
+        `git cat-file --batch` for their blobs, a deleted file read at its parent. Needs filed_numbers to have run.
+        True too when git cannot answer, as filed_numbers stands the check down on an unreadable copy."""
+        _, branch, folder = self._filed or (None, None, None)
+        root = self._cwd_root()
+        if branch is None or root is None:
+            return False
+        try:
+            log = ruling_home._run_git(root, ["log", "--since=@%d" % since, "--no-renames", "--name-status",
+                                              "--format=%H", "refs/remotes/origin/" + branch, "--", folder + "/items/"])
+            if log.returncode != 0:
+                self.skip_filing = "the history of the waiting copy at origin/%s cannot be read" % branch
+                return True
+            specs, commit = [], None
+            for ln in log.stdout.split("\n"):
+                if COMMIT_ID.fullmatch(ln):
+                    commit = ln
+                elif commit and ln[:2] in ("A\t", "M\t", "D\t"):
+                    specs.append("%s%s:%s" % (commit, "^" if ln[0] == "D" else "", ln[2:]))
+            if not specs:
+                return False
+            blobs = ruling_home._run_git(root, ["cat-file", "--batch"], input_text="\n".join(specs) + "\n")
+        except ruling_home._GitFailure as e:
+            self.skip_filing = " ".join(str(e).split()) or type(e).__name__
+            return True
+        if blobs.returncode != 0:
+            self.skip_filing = "the history of the waiting copy at origin/%s cannot be read" % branch
+            return True
+        return str(int(n)) in _batch_numbers(blobs.stdout)
 
     def homes_line(self):
         """`ruling -> <homes>; task -> <homes>; question -> answered; ...` for every kind in KINDS. The file homes
@@ -910,6 +983,12 @@ class Pages:
         return {use["input"].get("url") for use in self._uses_after(start)
                 if _reads_items(use) and _returns_n(results.get(use.get("id")), n)}
 
+    def owner_time(self, text, k, stamp):
+        """The epoch seconds of the owner record that anchors the k-th block with this text, or None when the check
+        stands down or the record carries no readable timestamp."""
+        start = self._start(text, k, stamp, "page")
+        return None if start is None else _ts(self.records[start - 1])
+
     def sent(self, text, k, proof, stamp, label="page"):
         """True when the proof is found, and true too when the check stands down (see proof_state)."""
         return self.proof_state(text, k, proof, stamp, label) is not False
@@ -962,7 +1041,8 @@ def _returns_n(result, n):
 def page_problem(item_id, rest, text, k, stamp, pages, homes=None):
     """None when the page item's home is page:<n>, the send is proved and n is filed, or the check stood down.
     The send check decides first; the filing check runs only for a proved send. n is filed when a read-back of
-    the waiting page returns it (Pages.read_back), else when the waiting copy holds it (Homes.filed_numbers)."""
+    the waiting page returns it (Pages.read_back), else when the waiting copy holds it (Homes.filed_numbers), else when a
+    commit on the copy's branch after the owner's message touched its file (Homes.touched_since)."""
     m = PAGE_HOME.fullmatch(home_word(rest))
     if m is None:
         return "%s [page] has a malformed page home: it needs `page:<digits>`" % item_id
@@ -976,6 +1056,9 @@ def page_problem(item_id, rest, text, k, stamp, pages, homes=None):
         numbers, branch, folder = homes.filed_numbers()
         if numbers is None or str(int(n)) in numbers:
             return None
+        since = pages.owner_time(text, k, stamp)
+        if since is not None and homes.touched_since(since, n):
+            return None
         return ("%s [page] page:%s: the waiting copy at origin/%s, as of the last fetch, holds no item with n %s,"
                 " and the transcript shows no read-back of it; ask the page writer to export the waiting copy"
                 " into folder `%s` on that branch and push it, then run `git fetch origin %s` (this hook fetches"
@@ -983,8 +1066,8 @@ def page_problem(item_id, rest, text, k, stamp, pages, homes=None):
                 " `items` with no out_dir); then end the turn again"
                 % (item_id, n, branch, n, folder, branch, n))
     return ("%s [page] page:%s: the transcript shows no send of the owner's ruling to the page writer after"
-            " the owner's message; send the ruling to the page writer (send_message naming %s, or an"
-            " ArtifactData write with n %s)" % (item_id, m.group(1), m.group(1), m.group(1)))
+            " the owner's message; send the ruling to the page writer, naming %s in the message, or write"
+            " it with ArtifactData with n %s. %s" % (item_id, m.group(1), m.group(1), m.group(1), _transcript.send_remedy()))
 
 
 def _names_repo(use, owner, name):
@@ -1039,8 +1122,8 @@ def repo_problem(item_id, rest, text, k, stamp, pages):
     if pages is None or pages.sent(text, k, lambda use: _names_repo(use, *m.groups()), stamp, "repo"):
         return None
     return ("%s [repo] repo:%s: the transcript shows no send naming %s after the owner's message; send the"
-            " owner's message to that repo's triage session (send_message naming %s)%s"
-            % (item_id, slug, slug, slug, paused_ignored(rest)))
+            " owner's message to that repo's triage session, naming %s in the message%s. %s"
+            % (item_id, slug, slug, slug, paused_ignored(rest), _transcript.send_remedy()))
 
 
 def answer_numbers(text):
@@ -1072,8 +1155,9 @@ def answer_problem(b, text, k, homes, pages):
     if not unsent:
         return None
     return ("the owner's chat answer at %s names page item %s, and the transcript shows no send of it to the"
-            " page writer after the owner's message; send each answer to the page writer (send_message naming"
-            " the item number, or an ArtifactData write with n set to it)" % (b["stamp"], ", ".join(unsent)))
+            " page writer after the owner's message; send each answer to the page writer, naming"
+            " the item number in the message, or write it with ArtifactData with n set to it. %s"
+            % (b["stamp"], ", ".join(unsent), _transcript.send_remedy()))
 
 
 def unfenced(text):
@@ -1879,7 +1963,7 @@ def inbox_stop(hook):
             reasons = found = ["the inbox file %s cannot be read" % os.path.basename(inbox)]
         else:
             try:
-                with open(precompact_handoff.handoff_path(hook["session_id"]), encoding="utf-8",
+                with open(swlshiv_precompaction.handoff_path(hook["session_id"]), encoding="utf-8",
                           errors="replace") as f:
                     handoff = f.read()
             except OSError:

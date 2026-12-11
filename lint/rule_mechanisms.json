@@ -78,7 +78,7 @@
       "mechanism": {
         "kind": "guard",
         "ref": "agent-model-cap",
-        "reason": "The guard (agent-model-cap, hooks/guard.py opus_without_grant) refuses an explicit Opus spawn that has no grant. It does not see a model name with no `opus` in it, such as `fable`, on a role with no table row. It does not see a spawn with no model whose model comes from CLAUDE_CODE_SUBAGENT_MODEL or an agent-file pin (lint/check_agent_models.py checks the pin against the role's row)."
+        "reason": "The guard (agent-model-cap, hooks/guard_agent_spawn.py opus_without_grant) refuses an explicit Opus spawn that has no grant. It does not see a model name with no `opus` in it, such as `fable`, on a role with no table row. It does not see a spawn with no model whose model comes from CLAUDE_CODE_SUBAGENT_MODEL or an agent-file pin (lint/check_agent_models.py checks the pin against the role's row)."
       },
       "test": "hooks/test_guard.py::ceiling: Agent with model opus and no role is denied"
     },
@@ -135,7 +135,7 @@
     "parallelism-no-mid-task-talk": {
       "mechanism": {
         "kind": "unmechanized",
-        "reason": "Judged by the SendMessage wording judge (model claude-sonnet-5-5, in hooks/sendmessage_state.py); it moves to a mechanism after the judge makes a real catch."
+        "reason": "Judged by the SendMessage wording judge (model claude-sonnet-5-5, in hooks/sendmessage_state.py) for every send except a reply to a peer and a send to a standing session, which pass with no judge call, and no board state is read; it moves to a mechanism after the judge makes a real catch."
       }
     },
     "parallelism-no-guessed-lane-cap": {

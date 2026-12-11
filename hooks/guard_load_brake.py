@@ -8,35 +8,39 @@ Other files reach these names through `guard`. The rule index stays in guard.py'
 # INSTALL_ID = "uninstalled"
 
 import os
+import collections
+import json
 import re
 import shlex
 import sys
+import tempfile
+import time
 
 import limits
 from guard_checkout import AGENT_ID
-from guard_core import SHELL_TOOLS, WRITE_TOOLS, is_cloud, strip_heredoc_bodies
+from guard_core import SHELL_TOOLS, WRITE_TOOLS, is_cloud, split_segments, strip_heredoc_bodies
 from guard_handoff import AUDIT_SPAWN_PASSED
 from guard_rule9 import SESSION_TOOL, SPAWN_TOOLS
-from guard_stream import lint_start_hit
+from guard_stream import CHECK_COMMANDS, cpu_heavy_hits, lint_start_hit
+from override import BRAKE_MODES, WAIT_RULE, brake_mode_path
 from shared_names import LANE_TAG
 
 
 # THE MACHINE-LOAD BRAKE (decision machine-load-brake). A start call (a call that starts a lane or an agent) reads the machine's load once. Memory in
 # use is a share of this machine's memory; disk free on the home drive is in GB (2**30 bytes) against the drive's
-# size. Busy (memory over 85%, or disk free under the smaller of 10% of the disk and 15 GB, or the CPU over its limit
+# size. Busy (memory over its Busy point, row memory-busy, or disk free under the smaller of 10% of the disk and 15 GB, or the CPU over its limit
 # on a platform that has a CPU row: judge_cpu below) refuses a Workflow and an
 # explicit background Agent or Task call. An Agent or Task call passes at busy only when it leaves
 # run_in_background out or sets it false. (In the desktop harness a left-out call still runs in the background
-# and the field is not offered, so busy does not slow an Agent call there.) Full (memory over 95%, disk free
+# and the field is not offered, so busy does not slow an Agent call there.) Full (memory over its Full point, row memory-full, disk free
 # under the smaller of 5% of the disk and 5 GB) refuses every start call. A reading that cannot be read counts as normal. Only an
 # agent's shell or file write also reads load (RUNNING_AGENT_TOOLS, below). A cloud session (CLAUDE_CODE_REMOTE
-# "true") brakes a start call at a full disk (read once from "/") or at memory over 95%, and skips busy and every
+# "true") brakes a start call at a full disk (read once from "/") or at memory over its Full point, and skips busy and every
 # running-agent call (decision machine-load-brake, "Cloud sessions").
 # SESSION_TOOL stays in the list, but no PreToolUse hook sees a start_session call (see SESSION_TOOL), so the brake does not
 # read the load for it. The audit after the call does not read load either.
 START_TOOLS = SPAWN_TOOLS + ("Workflow", SESSION_TOOL)
-LOAD_BUSY_MEMORY = 85.0
-LOAD_FULL_MEMORY = 95.0
+MEMORY_BUSY_ROW, MEMORY_FULL_ROW = "memory-busy", "memory-full"   # the rows of hooks/limits.json that hold the two memory points (owner, 16:41 CST Dec 10 2026)
 LOAD_BUSY_DISK_SHARE, LOAD_BUSY_DISK_GB = 10.0, 15.0   # busy: free under the smaller of the two
 LOAD_FULL_DISK_SHARE, LOAD_FULL_DISK_GB = 5.0, 5.0
 GIB = 2 ** 30
@@ -58,15 +62,24 @@ LOAD_LINT_DISK_REASON = ("the disk is full (%s). No lint starts until space is f
                          + " (preview first, then add --confirm), then retry. " + LOAD_LINT_CITE)
 
 
-# THE CPU READ (owner B1 a, 18:02 CST Dec 3 2026, scoped to darwin at 18:03 CST; decision machine-load-brake). The one home of the
-# CPU limit and of what each caller does when the CPU is over it. The limit is the row `load-per-cpu-<platform>` of
-# hooks/limits.json; a platform with no row judges no CPU. The reading is the 5-minute load average per CPU (the
-# 1-minute value is a burst, not a load). Over is at or above the limit. A caller names itself, and the table holds its
-# word for an over CPU: the callers act on that word and keep no copy of the limit.
+# THE CPU READ (owner B1 a, 18:02 CST Dec 3 2026, scoped to darwin at 18:03 CST; the numbers 4 and 8, owner 23:48 CST Dec 9 2026;
+# decision machine-load-brake). The one home of the CPU limits and of what each caller does when the CPU is over them. Busy is the row
+# `load-per-cpu-<platform>` of hooks/limits.json and Full is the row `load-per-cpu-full-<platform>`; a platform with no row judges no
+# CPU. The reading is the 5-minute load average per CPU (the 1-minute value is a burst, not a load). Over is at or above the limit. A
+# caller names itself, and the table holds its word for an over CPU: the callers act on that word and keep no copy of the limits.
+# The table lists the exceptions only. A caller it does not list gets CPU_DEFAULT_ACTION, so a new caller that starts heavy work
+# waits for the load to fall, never runs unbraked.
 CPU_LIMIT_BASE = "load-per-cpu"
-CPU_ACTIONS = {"agent": "refuse", "lint": "wait", "combine": "merge alone", "compile-queue": "wait", "sim-lease": "wait",
-               "session-start": "none"}
+CPU_FULL_LIMIT_BASE = "load-per-cpu-full"
+CPU_DEFAULT_ACTION = "wait"
+CPU_ACTIONS = {"agent": "refuse", "heavy-shell": "refuse", "combine": "merge alone", "session-start": "none"}
 CPU_NO_ACTION = "none"
+CPU_PUSH_OFFER = "Push and let GitHub CI run it, or wait."   # the line a wait or a refusal on the CPU gives for a run the web CI can do (owner, 17:05 CST Dec 10 2026)
+CPU_TURBO_OFFER = "To raise the limit, type `brake turbo 8h`."
+CPU_POLL_S = 30.0         # time-pinned-ok: only how soon a waiting run sees the load fall; it bounds and refuses nothing
+CPU_SAY_EVERY_S = 300.0   # time-pinned-ok: only how often a waiting run prints a line a person reads
+LOAD_BRAKE_RULE = WAIT_RULE  # the rule id the owner's `override load-brake` names; the wait's row and its lift carry it
+WAIT_DECISION, WAIT_TOOL = "wait", "wait_for_cpu"  # the guard.log decision and tool of a wait's own row
 
 
 def read_load_per_cpu():
@@ -77,35 +90,206 @@ def read_load_per_cpu():
         return None
 
 
-def cpu_limit(platform=None):
-    """The load per CPU at which the CPU is over, for `platform` (this machine's sys.platform when none is given), or None
-    when that platform has no row."""
-    return limits.platform_limit(CPU_LIMIT_BASE, platform or sys.platform)
+# THE BRAKE MODE (owner rulings own-1089-modes-third-less-quarter-more and own-1091-battery-by-hand, 16:08 CST Dec 10 2026; decision
+# machine-load-brake, the modes). The owner switches it by hand (override.grant_mode): the file <config dir>/state/brake-mode.json,
+# {"mode", "until"}. Light multiplies the CPU Busy and Full limits by the light factor row (2/3, "a third less"), turbo by the turbo
+# factor row (1.25, "a quarter more"). Memory and disk never change. A missing, unreadable or corrupt file, a mode that is none of
+# BRAKE_MODES, an `until` that is unreadable or not after now, and a cloud session all read normal. A mode with no factor row for
+# the platform judges by the normal limit, never as no brake. No timer: `until` is compared when the file is read.
+MODE_NORMAL = "normal"
+MODE_FACTOR_BASES = {"light": "load-per-cpu-light-factor", "turbo": "load-per-cpu-turbo-factor"}   # row id less its -<platform>
 
 
-def _judge(per_cpu, limit, caller) -> dict:
+def brake_mode(now=None):
+    """The brake mode now in force: one of BRAKE_MODES, MODE_NORMAL when the file says so or cannot be trusted. One open of the mode
+    file per call, and none in a cloud session. `now` is the clock a test passes (override.now, the prompt hook's clock, when none)."""
+    if is_cloud():
+        return MODE_NORMAL
+    try:
+        with open(brake_mode_path(), encoding="utf-8") as handle:
+            state = json.load(handle)
+        mode = state["mode"]
+        if mode not in BRAKE_MODES:
+            return MODE_NORMAL
+        until = state.get("until")
+        if until is not None:
+            import override
+            when = override._parse_when(until)
+            if when is None or when <= (now or override.now()):
+                return MODE_NORMAL
+        return mode
+    except Exception:
+        return MODE_NORMAL
+
+
+def mode_note(mode):
+    """The words that name a non-normal mode inside a wait or refusal line, ", mode light", else "". Every line that shows a CPU
+    limit says the mode that moved it."""
+    return "" if mode in (None, MODE_NORMAL) else ", mode %s" % mode
+
+
+def _mode_limit(base, platform, mode):
+    """The platform's `base` CPU limit times the factor of `mode`, or None when the platform has no `base` row. A normal mode, and a
+    mode with no factor row, give the base limit itself."""
+    where = platform or sys.platform
+    normal = limits.platform_limit(base, where)
+    if normal is None:
+        return None
+    mode = brake_mode() if mode is None else mode
+    factor_base = MODE_FACTOR_BASES.get(mode)
+    factor = limits.platform_limit(factor_base, where) if factor_base else None
+    return normal if factor is None else normal * factor
+
+
+def cpu_limit(platform=None, mode=None):
+    """The load per CPU at which the CPU is over, for `platform` (this machine's sys.platform when none is given) and `mode`
+    (the brake mode in force when none is given: brake_mode), or None when that platform has no row."""
+    return _mode_limit(CPU_LIMIT_BASE, platform, mode)
+
+
+def cpu_full_limit(platform=None, mode=None):
+    """The load per CPU at which a running agent's or a lane's shell and file writes stop, for `platform` (this machine's
+    when none is given) and `mode` (as cpu_limit), or None when that platform has no Full row."""
+    return _mode_limit(CPU_FULL_LIMIT_BASE, platform, mode)
+
+
+# The shipped points of the two memory rows, the fallback when hooks/limits.json cannot be read (a broken limits file must not turn
+# the brake off). Rows `memory-busy` and `memory-full` of hooks/limits.json hold the owner's values, so keep these equal to them.
+MEMORY_FALLBACK_POINTS = {MEMORY_BUSY_ROW: 80.0, MEMORY_FULL_ROW: 90.0}
+
+
+def memory_point(row_id):
+    """The memory percent a row of hooks/limits.json holds (MEMORY_BUSY_ROW, MEMORY_FULL_ROW). When the file or the row cannot be
+    read, the shipped point of that row (MEMORY_FALLBACK_POINTS): an unread point never counts as absent."""
+    try:
+        return float(limits.limit(row_id))
+    except Exception:
+        return MEMORY_FALLBACK_POINTS.get(row_id)
+
+
+def _judge(per_cpu, limit, caller, mode=MODE_NORMAL) -> dict:
     if limit is None or isinstance(per_cpu, bool) or not isinstance(per_cpu, (int, float)) or per_cpu < limit:
-        return {"cpu": "ok", "action": CPU_NO_ACTION}
-    return {"cpu": "over", "action": CPU_ACTIONS.get(caller, CPU_NO_ACTION)}
+        return {"cpu": "ok", "action": CPU_NO_ACTION, "mode": mode}
+    return {"cpu": "over", "action": CPU_ACTIONS.get(caller, CPU_DEFAULT_ACTION), "mode": mode}
 
 
 def judge_cpu(per_cpu, caller, platform=None) -> dict:
-    """{"cpu": "over" or "ok", "action": the caller's word} for a load per CPU a caller already holds, judged by the row of
-    `platform` (this machine's when none is given). "action" is CPU_NO_ACTION unless the CPU is over. A load that is unread
-    (None), a platform with no row and a limits file that cannot be read all judge "ok"."""
+    """{"cpu": "over" or "ok", "action": the caller's word, "mode": the brake mode it judged under} for a load per CPU a caller
+    already holds, judged by the row of `platform` (this machine's when none is given) in the brake mode in force. "action" is
+    CPU_NO_ACTION unless the CPU is over. A load that is unread (None), a platform with no row and a limits file that cannot be
+    read all judge "ok". One open of the mode file."""
+    mode = brake_mode()
     try:
-        limit = cpu_limit(platform)
+        limit = cpu_limit(platform, mode)
     except Exception:
         limit = None
-    return _judge(per_cpu, limit, caller)
+    return _judge(per_cpu, limit, caller, mode)
+
+
+class CpuWaitTimeout(Exception):
+    """wait_for_cpu ran past its `limit_s` with the CPU still over. `per_cpu` is the last reading."""
+
+    def __init__(self, per_cpu, mode=MODE_NORMAL):
+        super().__init__("the CPU is over the load brake's limit (5-minute load %.2f per CPU%s). %s"
+                         % (per_cpu, mode_note(mode), CPU_PUSH_OFFER))
+        self.per_cpu = per_cpu
+
+
+def _say_stderr(text):
+    print(text, file=sys.stderr, flush=True)
+
+
+def _owner_lift():
+    """True when the owner's grant lifts this wait: a once or timed grant scoped to the load brake (`override load-brake`), spent
+    here, or one that this process's parent spent (override._take_override). A blanket grant lifts nothing and stays unspent. The
+    session is the one the owner's grant is written for (lease.holder_id). Any error means no lift, and the wait goes on."""
+    try:
+        import lease
+        import override
+        session = lease.holder_id(os.environ)
+        if not session:
+            return False
+        return override._take_override(session, None, override.now(), rule=LOAD_BRAKE_RULE, scoped_only=True,
+                                       parent=os.getppid()) == override.LIFTED
+    except Exception:
+        return False
+
+
+def _wait_row(text):
+    """The wait's guard.log row, decision `wait`, rule load-brake: override._recent_refusal reads it, so the owner's
+    `override load-brake` binds to this wait. A session with no id writes none, and a write that fails loses the row only."""
+    try:
+        import lease
+        import guard_core
+        session = lease.holder_id(os.environ)
+        if session:
+            guard_core.set_log_session(session)
+            guard_core.record(WAIT_TOOL, WAIT_DECISION, LOAD_BRAKE_RULE, text)
+    except Exception:
+        pass
+
+
+def wait_for_cpu(caller, say=_say_stderr, sleep=time.sleep, read=None, platform=None, poll=CPU_POLL_S, limit_s=None, lift=None):
+    """The one wait for the CPU (owner, 19:01 CST Dec 6 2026, picked "Lint and ready checks wait on CPU"; the lane lint, the ready
+    checks and the compile queue all call it). Returns at once when the caller's word for the CPU is not "wait" (judge_cpu: under the
+    limit, an unread load, a platform with no row, a read that fails). Otherwise says one line, reads again every `poll` seconds, says one more line every
+    CPU_SAY_EVERY_S, and returns when the CPU is under. Each line it says also lands in guard.log as a `wait` row (_wait_row) and
+    ends with the owner's override line. After each reading that is over it asks `lift` (the owner's `override load-brake`,
+    _owner_lift when none is passed), and returns when it says yes. It has no time cap unless the caller passes `limit_s`; past it, raises
+    CpuWaitTimeout. `say`, `sleep`, `read`, `platform` and `lift` are the stand-ins a test or the compile queue's env stand-ins pass; `read` left out reads
+    the machine's load (read_load_per_cpu)."""
+    read = read or read_load_per_cpu
+    lift = lift or _owner_lift
+    judged = {"mode": MODE_NORMAL}   # the mode the latest poll judged under: each poll reads the mode file once, in judge_cpu
+
+    def over():
+        try:  # the brake's rule: a reading that fails counts as normal
+            per_cpu = read()
+            verdict = judge_cpu(per_cpu, caller, platform)
+            judged["mode"] = verdict["mode"]
+            return per_cpu if verdict["action"] == "wait" else None
+        except Exception:
+            return None
+
+    def tell(text):
+        offer = CPU_PUSH_OFFER + ("" if judged["mode"] == "turbo" else " " + CPU_TURBO_OFFER)
+        text += ". " + offer + " " + override_offer()
+        _wait_row(text)
+        say(text)
+    per_cpu = over()
+    if per_cpu is None or lift():
+        return
+    start = last_said = time.monotonic()
+    tell("waiting: the CPU is over the load brake's limit (5-minute load %.2f per CPU%s), %s waits for it to fall"
+         % (per_cpu, mode_note(judged["mode"]), caller))
+    while True:
+        now = time.monotonic()
+        if limit_s is not None and now - start >= limit_s:
+            raise CpuWaitTimeout(per_cpu, judged["mode"])
+        sleep(poll if limit_s is None else max(0.0, min(poll, start + limit_s - now)))
+        per_cpu = over()
+        if per_cpu is None or lift():
+            return
+        now = time.monotonic()
+        if now - last_said >= CPU_SAY_EVERY_S:
+            last_said = now
+            tell("still waiting: the CPU is over the load brake's limit (5-minute load %.2f per CPU%s), %.0f s so far"
+                 % (per_cpu, mode_note(judged["mode"]), now - start))
+
+
+def override_offer():
+    """The line that tells the owner how to lift a wait: override.offer for the load brake, the one home of that line."""
+    import override
+    return override.offer(LOAD_BRAKE_RULE)
 
 
 def judge_reading(reading, caller) -> dict:
     """judge_cpu for a read_load() reading. The reading carries the limit it was read under (`cpu_limit`), so the judge
-    needs no platform of its own. A reading with no CPU keys judges "ok"."""
+    needs no platform of its own, and the brake mode it was read under (`brake_mode`), so the judge opens no file. A reading with
+    no CPU keys judges "ok"."""
     if not isinstance(reading, dict):
         return _judge(None, None, caller)
-    return _judge(reading.get("load_per_cpu"), _load_value(reading, "cpu_limit"), caller)
+    return _judge(reading.get("load_per_cpu"), _load_value(reading, "cpu_limit"), caller, reading.get("brake_mode") or MODE_NORMAL)
 
 
 def load_verdict(caller) -> dict:
@@ -162,18 +346,69 @@ def _read_disk(path=None):
     return usage.free / GIB, usage.total / GIB
 
 
+# THE DISK READ (owner, 22:58 CST Dec 6 2026, "oh it shudda been the same that's the whole point of living them in one ocnce[t"). The one home of
+# the drives a call writes to and of the full floor. A drive is read by `read_drive`, the floor is `load_full` (min(5% of the drive, 5 GB)), and
+# `disk_floor` is the whole read: the drives, the floor, one safe sweep before it says full. The guard's start calls and its agent and lane
+# brakes read the home drive through `read_load`; the lane lint, the ready checks, cheap-lints (all through merge.refuse_full_disk) and the
+# compile queue read through `disk_floor`. No caller holds a second copy of the floor or of the drive list.
+DISK_DRIVES = ("home", "temp")   # the home folder's drive, and the temp folder's drive (where the lint tree and logs land)
+DiskFloor = collections.namedtuple("DiskFloor", "full unknown freed swept")
+
+
+def read_drive(name="home", start=False):
+    """(GB free, GB total) of one of DISK_DRIVES. `start`: the guard's own read at an Agent, Task, Workflow or lint start, which reads
+    "/" in a cloud session; every other read, a cloud one too, reads the home folder's drive."""
+    if name not in DISK_DRIVES:
+        raise ValueError("no drive named %r (DISK_DRIVES)" % (name,))
+    return _read_disk(tempfile.gettempdir() if name == "temp" else ("/" if start and is_cloud() else None))
+
+
+def disk_floor(drives=DISK_DRIVES, sweep=None) -> DiskFloor:
+    """The one read of the disk floor. -> DiskFloor(full, unknown, freed, swept): `full` the drives under the floor as text (a drive both
+    folders sit on is named once; [] when none is), `unknown` true when a drive could not be read (the others are still judged, and an
+    unread drive counts as normal), `freed` the GiB the sweep freed on a drive that read full before it, and `swept` None when no sweep ran,
+    else whether `sweep()` ran (a falsy return is a sweep that did not run or refused). A full drive runs `sweep` once, when one is passed,
+    reads the drives again, and names only the drives still under the floor. Memory and the CPU are never read here."""
+    def read_all():
+        """-> (the full drives as text, a drive was unread, each drive's free GiB or None, the positions of the full drives in that list)."""
+        full, unknown, frees, full_at = [], False, [], []
+        for at, name in enumerate(drives):
+            try:
+                free, total = read_drive(name)
+            except Exception:
+                unknown = True
+                frees.append(None)
+                continue
+            frees.append(free)
+            named = load_full({"disk_free_gb": free, "disk_total_gb": total}, disk_only=True)
+            if named:
+                full_at.append(at)
+            full += [t for t in named if t not in full]
+        return full, unknown, frees, full_at
+    full, unknown, before, full_at = read_all()
+    freed, swept = 0.0, None
+    if full and sweep is not None:
+        swept = bool(sweep())
+        full, unknown, after, _ = read_all()
+        # Only a drive that read full before the sweep counts: the other drive's free space moves with other work, not with this sweep.
+        freed = max([after[i] - before[i] for i in full_at if after[i] is not None and before[i] is not None] + [0.0])
+    return DiskFloor(full, unknown, freed, swept)
+
+
 def read_load() -> dict:
     """The readings: memory_pct (percent in use, clamped to 0-100), disk_free_gb
-    and disk_total_gb (GB, not clamped), load_per_cpu (the 5-minute load average per CPU, not clamped) and cpu_limit (the
-    limit it is judged by). No child
-    process and no file. A reading that fails or cannot be read is None, and one failure hides no other. The load is read
-    only on a platform that has a CPU row, so the reading itself says whether a CPU is judged."""
-    out = {}
+    and disk_total_gb (GB, not clamped), load_per_cpu (the 5-minute load average per CPU, not clamped), cpu_limit (the
+    Busy limit it is judged by), cpu_full_limit (the Full limit) and brake_mode (the mode both limits were set under, one
+    open of the mode file). No child process. A reading that fails or cannot be read is None, and one failure hides no other. The
+    load is read only on a platform that has a CPU row, so the reading itself says whether a CPU is judged."""
+    out = {"brake_mode": MODE_NORMAL}
     try:
-        out["cpu_limit"] = cpu_limit()
+        out["brake_mode"] = brake_mode()
+        out["cpu_limit"] = cpu_limit(mode=out["brake_mode"])
+        out["cpu_full_limit"] = cpu_full_limit(mode=out["brake_mode"])
         out["load_per_cpu"] = read_load_per_cpu() if out["cpu_limit"] is not None else None
     except Exception:
-        out["cpu_limit"] = out["load_per_cpu"] = None
+        out["cpu_limit"] = out["cpu_full_limit"] = out["load_per_cpu"] = None
     for key, read in (("memory_pct", _read_memory),):
         try:
             value = read()
@@ -182,7 +417,7 @@ def read_load() -> dict:
             out[key] = None
     try:
         # A cloud start reads "/": df "available" (f_bavail, the free that shutil reports) is what it can use.
-        out["disk_free_gb"], out["disk_total_gb"] = _read_disk("/" if is_cloud() else None)
+        out["disk_free_gb"], out["disk_total_gb"] = read_drive("home", start=True)
     except Exception:
         out["disk_free_gb"] = out["disk_total_gb"] = None
     return out
@@ -226,7 +461,7 @@ def lint_load_hit() -> tuple:
 def load_hit(tool: str, tool_input) -> tuple:
     """(rule reason, matched) when the machine's load refuses this start call, else ("", ""). The one
     read of the call: a failed read or an unread value counts as normal. A cloud session is braked at a full disk
-    or at memory over 95%: busy never refuses its start."""
+    or at memory over its Full point: busy never refuses its start."""
     if lint_start_hit_of(tool, tool_input):
         return lint_load_hit()
     if tool not in START_TOOLS:
@@ -266,8 +501,10 @@ def load_hit(tool: str, tool_input) -> tuple:
         return "", ""
     per_cpu, cpu_limit_now = _load_value(reading, "load_per_cpu"), _load_value(reading, "cpu_limit")
     cpu_over = judge_reading(reading, "agent")["cpu"] == "over"
-    busy = [t for t in (memory is not None and memory > LOAD_BUSY_MEMORY and "memory %.1f%% in use" % memory,
-                        cpu_over and "CPU load %.1f per CPU over 5 minutes, limit %.1f" % (per_cpu, cpu_limit_now),
+    busy_point = memory_point(MEMORY_BUSY_ROW)
+    busy = [t for t in (memory is not None and busy_point is not None and memory > busy_point and "memory %.1f%% in use" % memory,
+                        cpu_over and "CPU load %.1f per CPU over 5 minutes, limit %.1f%s"
+                        % (per_cpu, cpu_limit_now, mode_note(reading.get("brake_mode"))),
                         disk_under(LOAD_BUSY_DISK_SHARE, LOAD_BUSY_DISK_GB) and disk_text) if t]
     if busy:
         # The remedy matches the reading: load drops by waiting, disk space comes back only when it is freed.
@@ -301,7 +538,7 @@ def running_agent_hit(payload, tool: str) -> tuple:
         reading = read_load()
     except Exception:
         return "", ""
-    full = load_full(reading)
+    full = load_full(reading) + cpu_full(reading)
     return (LOAD_LANE_FULL_REASON % ", ".join(full), ", ".join(full)) if full else ("", "")
 
 
@@ -321,7 +558,8 @@ def lane_session_hit(payload, tool: str) -> tuple:
         own_id = override.remote_session_id()
         if own_id is None:
             return "", ""
-        full = load_full(read_load())
+        reading = read_load()
+        full = load_full(reading) + cpu_full(reading)
         transcript = payload.get("transcript_path")
         if not full or not isinstance(transcript, str) or not transcript:
             return "", ""
@@ -335,6 +573,18 @@ def lane_session_hit(payload, tool: str) -> tuple:
     return LOAD_SESSION_FULL_REASON % ", ".join(full), ", ".join(full)
 
 
+def cpu_full(reading) -> list:
+    """The CPU reading as text when it is at or over the Full limit, else []. A start call's Full (load_full) leaves the CPU out:
+    the CPU Full limit stops a running agent's or a lane's shell and file writes only (owner, 22:05 CST Dec 6 2026).
+    An unread or malformed reading counts as normal."""
+    if not isinstance(reading, dict):
+        return []
+    per_cpu, limit = _load_value(reading, "load_per_cpu"), _load_value(reading, "cpu_full_limit")
+    if per_cpu is None or limit is None or per_cpu < limit:
+        return []
+    return ["CPU load %.1f per CPU over 5 minutes, limit %.1f%s" % (per_cpu, limit, mode_note(reading.get("brake_mode")))]
+
+
 def load_full(reading, disk_only=False) -> list:
     """The readings over the full point, as text, or []. An unread or malformed reading counts as normal. `disk_only`
     leaves memory out."""
@@ -344,9 +594,49 @@ def load_full(reading, disk_only=False) -> list:
     disk, disk_total = _load_value(reading, "disk_free_gb"), _load_value(reading, "disk_total_gb")
     disk_full = (disk is not None and disk_total is not None
                  and disk < min(disk_total * LOAD_FULL_DISK_SHARE / 100.0, LOAD_FULL_DISK_GB))
-    return [t for t in (not disk_only and memory is not None and memory > LOAD_FULL_MEMORY
+    full_point = None if disk_only else memory_point(MEMORY_FULL_ROW)   # the memory row is read only when memory is judged
+    return [t for t in (not disk_only and memory is not None and full_point is not None and memory > full_point
                         and "memory %.1f%% in use" % memory,
                         disk_full and "disk %.1f GB free of %.0f GB" % (disk, disk_total)) if t]
+
+
+# A HEAVY SHELL COMMAND AT THE CPU BUSY LIMIT (owner, 22:05 CST Dec 6 2026; decision machine-load-brake). A heavy shell command (the
+# foreground long list, read by cpu_heavy_hit: a test run, a build, an installer) is refused while the CPU is at or over the Busy
+# limit, whoever runs it and in the foreground or the background: the orchestrator, a lane or an agent. Recovery commands are
+# never refused (cpu_heavy_hit), so the load can always be brought down. `compile-queue run` waits for the CPU itself (by default up to 540 s, then it exits 1 and the
+# command never starts) and then runs the command, so it is the remedy. The load is read only for a heavy command: any other call reads nothing.
+LOAD_CPU_SHELL_REASON = ("the CPU is busy (%s) and this command is heavy (%s). Push and let GitHub CI run it, or wait for the load to drop, then retry. Or run it through "
+                         "`compile-queue run -- <command>`, which waits for the CPU to fall (by default up to 540 s; past that it exits 1 and the command never starts) and then runs it. "
+                         "(decision machine-load-brake, a busy CPU holds a heavy shell command)")
+
+
+# A `ci-job <job>` run is the one heavy command whose remedy is not the compile queue: the web CI runs the same job, so the
+# remedy is to push and let CI run it there, but only when every heavy part of the call is such a run (CHECK_COMMANDS names
+# the matched text; `--lint` and `--plan` are never heavy). Any other heavy part gets the compile-queue remedy (owner, 22:05 CST Dec 6 2026, "every heavy command"; decision machine-load-brake).
+LOAD_CPU_CI_JOB_REASON = ("the CPU is busy (%s) and this command is heavy (%s). Push the branch and let CI run this job on the web, "
+                          "or wait for the load to drop, then retry. "
+                          "(decision machine-load-brake, a busy CPU holds a heavy shell command)")
+
+
+def cpu_shell_hit(tool: str, tool_input) -> tuple:
+    """(rule reason, matched) when this shell call runs a heavy command while the CPU is at or over the Busy limit, else ("", "").
+    A platform with no CPU row, an unread load and a call that cannot be read are never refused. Never raises."""
+    if tool not in SHELL_TOOLS or not isinstance(tool_input, dict) or is_cloud():   # a cloud host is Linux: no CPU row
+        return "", ""
+    try:
+        hits = cpu_heavy_hits(split_segments(strip_heredoc_bodies(tool_input.get("command") or "")))
+        if not hits:
+            return "", ""
+        heavy = next((hit for hit in hits if hit not in CHECK_COMMANDS), hits[0])   # name a local suite part first
+        ci_only = all(hit in CHECK_COMMANDS for hit in hits)
+        reading = read_load()
+        if judge_reading(reading, "heavy-shell")["action"] != "refuse":
+            return "", ""
+        text = "CPU load %.1f per CPU over 5 minutes, limit %.1f%s" % (_load_value(reading, "load_per_cpu"), _load_value(reading, "cpu_limit"),
+                                                                    mode_note(reading.get("brake_mode")))
+    except Exception:
+        return "", ""
+    return (LOAD_CPU_CI_JOB_REASON if ci_only else LOAD_CPU_SHELL_REASON) % (text, heavy), text
 
 
 # THE AUDIT'S DISK CLEANUP (decision machine-load-brake, with precompact-handoff). The owed audit refuses every shell call

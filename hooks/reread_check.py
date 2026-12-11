@@ -2,12 +2,14 @@
 """Claude Code hook: after compaction, check the session re-read its handoff.
 
 Modes:
-- --post-compact: After compaction, sets the session's flag that its handoff is not read, and
-  a second flag that the handoff audit (prompt step 3) is owed. An agent's compaction (`agent_id`,
+- --post-compact: After compaction, sets the session's flag that its handoff is not read,
+  a second flag that the handoff audit (prompt step 3) is owed, and a third that a spawn naming a pointed
+  plan needs a read of it (decision precompact-handoff, item 20). An agent's compaction (`agent_id`,
   or a transcript under a `subagents` folder) sets nothing: the agent shares its parent's session_id.
 - --pre-read: Before a Read of the session's handoff, adds the lines the Read covers to the flag
   file, and clears the flag once the ranges cover every line (decision precompact-handoff, "Every
-  handoff and compaction check", rule 2). Never refuses the read. A payload with `agent_id` (the hook
+  handoff and compaction check", rule 2). A Read of a checked-out pointed plan counts the same way
+  (item 20). Never refuses the read. A payload with `agent_id` (the hook
   fired inside an agent) changes nothing: only the session's own Read counts.
 - --stop: At Stop, while the session's flag that its handoff is not read is set and the
   handoff exists, refuses once per turn and names the handoff path. With that flag cleared
@@ -16,7 +18,7 @@ Modes:
   the ids it held at PreCompact, the audit's MISSING items and each running job or agent.
 
 Spec: docs/decisions/precompact-handoff.md, items 9 and 16. Four flag files per session,
-<config dir>/state/handoff/<session_id>.reread, .audit, .rewrite and .checkpoint (the Stop checkpoint's, take_checkpoint). Three modes, JSON on stdin:
+<config dir>/state/handoff/<session_id>.reread, .audit, .rewrite and .gone. Three modes, JSON on stdin:
 
   --post-compact (PostCompact)  sets both flags.
   --pre-read (PreToolUse, Read)  records the lines read when file_path is the session's own
@@ -32,13 +34,12 @@ Spec: docs/decisions/precompact-handoff.md, items 9 and 16. Four flag files per 
   audit_spawn(payload, spawn_tools) (import)  true for a spawn from the main session whose brief's
       first non-blank line carries the audit marker (shared_names.EXPLORE_AUDIT_MARKER, `Audit:`) and that names
       the session's transcript path (the payload's transcript_path, compared as a string; the brief that
-      `precompact_handoff.py --audit-brief` prints does). A payload with no transcript_path is judged by the marker
+      `swlshiv_precompaction.py --audit-brief` prints does). A payload with no transcript_path is judged by the marker
       alone. audit_mark_sent(payload) writes `sent` into the audit flag (no transcript_path: it clears at once, as
       audit_clear does); the guard's main() calls it when judge() returns, or when a later rule crashes after the spawn
       was marked. audit_held(payload) is the hold: while the flag reads `sent` it reads the transcript once and either
       opens (audit_clear drops the flag and sets the rewrite flag, <sid>.rewrite), re-owes a denied spawn, or holds the
       call until the agent's report, its own end notice or AUDIT_HOLD_CAP_SECONDS. A Stop while it holds prints nothing.
-      rewrite_read_owed(payload) sets the read flag once on the session's first own write to its handoff after the open.
   --stop (Stop), with the audit flag cleared and the rewrite flag set: judges the rewritten handoff (rewrite_check).
       Required: each `#N`, `fb-`, `step:` and `lane:` id the handoff held at PreCompact (the baseline in the state file),
       each token the audit's MISSING list names, and each job or agent that still runs (stall_watch.scan_jobs). A token
@@ -50,7 +51,7 @@ Spec: docs/decisions/precompact-handoff.md, items 9 and 16. Four flag files per 
       stop_hook_active, so it cannot loop. The flag stays set until the handoff is read,
       so it refuses once per turn. SessionEnd (clear) deletes both flags.
 
-Never exits 2: bad stdin, a failed import of the sibling precompact_handoff, and every
+Never exits 2: bad stdin, a failed import of the sibling swlshiv_precompaction, and every
 other failure exit 0. Importing this module never exits: without the sibling,
 `unread_handoff` and `audit_pending` return "".
 """
@@ -66,10 +67,10 @@ from datetime import datetime, timedelta, timezone
 
 try:
     sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-    import precompact_handoff as ph  # one home for the handoff and flag paths
+    import swlshiv_precompaction as ph  # one home for the handoff and flag paths
 except Exception as e:
     ph = None
-    sys.stderr.write("reread_check: cannot import precompact_handoff: %s\n" % e)
+    sys.stderr.write("reread_check: cannot import swlshiv_precompaction: %s\n" % e)
 
 try:
     import importlib.util
@@ -86,11 +87,11 @@ except Exception as e:
     BLOB_TYPE = None   # no skip without it; the rest of the audit read still runs
     sys.stderr.write("reread_check: cannot import _transcript: %s\n" % e)
 
-# The names this file takes from precompact_handoff. A copy that imports but lacks one is as good as no copy
+# The names this file takes from swlshiv_precompaction. A copy that imports but lacks one is as good as no copy
 # (decision install-hooks-whole): ph is None, and the guard's load check refuses it as guard-crash.
-PH_NAMES = ("same_dir", "handoff_path", "reread_flag_path", "checkpoint_flag_path")
+PH_NAMES = ("same_dir", "handoff_path", "reread_flag_path", "SCRIPT_NAME")
 if ph is not None and any(not hasattr(ph, name) for name in PH_NAMES):
-    sys.stderr.write("reread_check: precompact_handoff lacks %s\n" % ", ".join(
+    sys.stderr.write("reread_check: swlshiv_precompaction lacks %s\n" % ", ".join(
         name for name in PH_NAMES if not hasattr(ph, name)))
     ph = None
 
@@ -150,13 +151,13 @@ def handoff_digest(lines):
     return hashlib.sha256(b"\n".join(lines)).hexdigest()
 
 
-def read_flag(sid, digest):
-    """(ranges, agent) from the session's re-read flag file: the line ranges read so far of the handoff text `digest`
-    names, and whether an agent's rewrite set the flag. Ranges stored for other text, or with no digest (the old file
-    shape), are ranges for text never read: none. The text `1`, or any file that is not that JSON, is no ranges and no
-    agent."""
+def read_flag(sid, digest, path=None):
+    """(ranges, agent) from the session's re-read flag file, or from `path`, a plan's read file (ph.plan_read_path): the
+    line ranges read so far of the text `digest` names, and whether an agent's rewrite set the flag. Ranges stored for
+    other text, or with no digest (the old file shape), are ranges for text never read: none. The text `1`, or any file
+    that is not that JSON, is no ranges and no agent."""
     try:
-        with open(ph.reread_flag_path(sid), "r", encoding="utf-8") as f:
+        with open(path or ph.reread_flag_path(sid), "r", encoding="utf-8") as f:
             data = json.loads(f.read())
         agent = data.get("agent") is True
         if data.get("digest") != digest:
@@ -166,10 +167,10 @@ def read_flag(sid, digest):
         return [], False
 
 
-def write_flag(sid, digest="", ranges=(), agent=False):
-    """Write the flag file: {"ranges": [[first, last], ...], "agent": bool, "digest": sha256 of the text they were
-    read from}."""
-    flag = ph.reread_flag_path(sid)
+def write_flag(sid, digest="", ranges=(), agent=False, path=None):
+    """Write the flag file, or `path` in its shape: {"ranges": [[first, last], ...], "agent": bool, "digest": sha256 of
+    the text they were read from}."""
+    flag = path or ph.reread_flag_path(sid)
     os.makedirs(os.path.dirname(flag), exist_ok=True)
     with open(flag, "w", encoding="utf-8") as f:
         f.write(json.dumps({"ranges": [list(r) for r in ranges], "agent": bool(agent), "digest": digest}))
@@ -239,41 +240,19 @@ def unread_note(payload):
         return False, ""
 
 
-def checkpoint_age(sid):
-    """Seconds from the checkpoint flag's mtime to the hook's clock (local_time.clock, which LOCAL_TIME_NOW replaces in
-    tests). Called only with the flag present, inside take_checkpoint's callers' try, which fail open."""
-    import local_time
-    mtime = datetime.fromtimestamp(os.path.getmtime(ph.checkpoint_flag_path(sid)), timezone.utc)
-    return (local_time.clock() - mtime).total_seconds()
-
-
-def take_checkpoint(sid):
-    """True once, and the checkpoint flag is gone, when the Stop checkpoint block left the flag for the handoff write it
-    asked for; False when there is none, or when it is older than AUDIT_HOLD_CAP_SECONDS: that write owes the read
-    (decision precompact-handoff, rule 3). The first handoff write after the block takes it, whoever writes. One isfile
-    when absent. Called inside its callers' try, which fail open."""
-    if not os.path.isfile(ph.checkpoint_flag_path(sid)):
-        return False
-    if checkpoint_age(sid) > AUDIT_HOLD_CAP_SECONDS:
-        try:
-            os.remove(ph.checkpoint_flag_path(sid))
-        except OSError:
-            pass   # a racing writer took it
-        return False
-    try:
-        os.remove(ph.checkpoint_flag_path(sid))
-    except OSError:
-        pass   # a racing writer took it: the write is still the checkpoint's
-    return True
+def in_window(sid):
+    """True while the post-compaction window is open: the audit flag or the rewrite flag exists. A handoff write outside
+    it is the pre-compaction rewrite, which owes no read (decision precompact-handoff, rule 3). Two isfile calls."""
+    return os.path.isfile(ph.audit_flag_path(sid)) or os.path.isfile(ph.rewrite_flag_path(sid))
 
 
 def agent_rewrite(payload):
     """Set the session's re-read flag, marked as an agent's rewrite, when an agent's Write, Edit or MultiEdit names the
-    session's handoff, unless the write is the one the Stop checkpoint asked for: then take_checkpoint consumes the
-    checkpoint flag and nothing is owed. The flag stores no ranges, so the next read of the new text starts them. The
-    audit flag stays as it is. The main session's own write is rewrite_read_owed's. The guard calls this once judge() has
-    let the call through. Only a tool-name test runs on any other call, and one flag stat on an agent's Write, Edit or
-    MultiEdit that names the handoff. Never raises."""
+    session's handoff inside the post-compaction window (in_window). A write outside it, the pre-compaction rewrite,
+    owes nothing. The flag stores no ranges, so the next read of the new text starts them. The audit flag stays as it
+    is. The main session's own write owes nothing. The guard calls this once judge() has let the call through. Only a
+    tool-name test runs on any other call, and two flag stats on an agent's Write, Edit or MultiEdit that names the
+    handoff. Never raises."""
     try:
         if ph is None or payload.get("tool_name") not in ("Write", "Edit", "MultiEdit") or not from_agent(payload):
             return
@@ -281,9 +260,8 @@ def agent_rewrite(payload):
         tool_input = payload.get("tool_input") or {}
         fp = tool_input.get("file_path")
         if sid and isinstance(sid, str) and isinstance(fp, str) and fp and names_handoff(fp, sid):
-            if take_checkpoint(sid):
-                return
-            write_flag(sid, "", (), True)
+            if in_window(sid):
+                write_flag(sid, "", (), True)
     except Exception:
         pass
 
@@ -350,7 +328,7 @@ def audit_spawn(payload, spawn_tools):
     main session whose brief's first non-blank line carries the audit marker, as the one home reads it
     (shared_names.BRIEF_MARKERS, the first-line audit row: case-sensitive, text or markup may stand ahead of it),
     and whose brief names the payload's transcript_path as a string. That path rule enforces the brief that
-    `precompact_handoff.py --audit-brief` prints; a payload with no transcript_path skips it, since no remedy could
+    `swlshiv_precompaction.py --audit-brief` prints; a payload with no transcript_path skips it, since no remedy could
     satisfy it. A line quoted further down does not count. Never raises."""
     try:
         if not isinstance(payload, dict) or payload.get("agent_id") or payload.get("tool_name") not in spawn_tools:
@@ -443,7 +421,7 @@ def _esc(text):
 AUDIT_OWED = "context was compacted and the handoff audit is still owed. "
 # The audit helper's command, in the form the remedy prints. The guard's compaction-audit rule lets that exact text
 # through, and the spellings audit_helper_allows reads as the same call.
-AUDIT_HELPER_SCRIPT = os.path.join(os.path.dirname(os.path.realpath(__file__)), "precompact_handoff.py")
+AUDIT_HELPER_SCRIPT = os.path.join(os.path.dirname(os.path.realpath(__file__)), getattr(ph, "SCRIPT_NAME", ""))
 AUDIT_HELPER_HEAD = 'python3 "' + AUDIT_HELPER_SCRIPT + '" --audit-brief --handoff "'
 # Any character a shell would act on outside plain words: chaining, pipes, redirects, substitution, subshells, a new line.
 _AUDIT_SHELL_ACTIVE = re.compile(r"[;&|<>$`()\r\n]")
@@ -457,7 +435,7 @@ def audit_helper_command(handoff):
 def audit_helper_allows(command, handoff):
     """True when `command` is the remedy's helper call: the printed text, or the same four words spelled with other
     quotes or through a symlink to the helper. Argv is exactly `python3 <script> --audit-brief --handoff <handoff>`, the
-    script's real path is this folder's precompact_handoff.py, and the handoff is this session's. No shell operator or
+    script's real path is this folder's SCRIPT_NAME, and the handoff is this session's. No shell operator or
     substitution may appear anywhere in the text, so nothing else runs."""
     if not isinstance(command, str) or not isinstance(handoff, str) or not handoff:
         return False
@@ -646,55 +624,22 @@ def audit_state(transcript):
 
 
 def _held(text, token):
-    """True when `text` holds `token` as a whole word: `#38731` does not hold `#3873`. A `step:` or `lane:` token also ends
-    and starts at a hyphen, so `step:foo-bar` does not hold `step:foo` and `cs-step:foo` does not hold it either. Every
-    other token reads as it always did: a hyphen beside it still holds it (`lease-brake` holds `lease`)."""
-    if token.startswith(("step:", "lane:")):
+    """True when `text` holds `token` as a whole word: `#38731` does not hold `#3873`. A `step:`, `lane:` or `plan:` token
+    also ends and starts at a hyphen, so `step:foo-bar` does not hold `step:foo` and `cs-step:foo` does not hold it either.
+    Every other token reads as it always did: a hyphen beside it still holds it (`lease-brake` holds `lease`)."""
+    if token.startswith(("step:", "lane:", "plan:")):
         lead, end = r"(?<![\w-])", r"(?![\w-])"
     else:
         lead, end = "(?<!&)" if token.startswith("#") else r"(?<!\w)", r"(?!\w)"
     return re.search(lead + re.escape(token) + end, text) is not None
 
 
-# The rewrite flag holds the time of the text the last Stop block judged ("1" before any), and, on a second line, this
-# mark once the session's own rewrite has set the read flag (decision precompact-handoff, item 16, the one whole read
-# after the audit's rewrite). A block rewrites the time and keeps the mark, so a second rewrite sets no second read.
-REWRITE_READ_MARK = "read"
-
-
+# The rewrite flag holds `blocked:` and a digest of the text the last Stop block judged ("1" before any).
+# Only its first line is read; an older flag's second line is ignored.
 def rewrite_state(flag):
-    """(judged_at, marked) from the rewrite flag file: the first line, and whether the second line is the read mark.
-    Raises OSError when the file cannot be read."""
+    """The judged text's stamp from the rewrite flag file: its first line. Raises OSError when it cannot be read."""
     with open(flag, "r", encoding="utf-8") as f:
-        judged_at, _, rest = f.read().partition("\n")
-    return judged_at, rest.strip() == REWRITE_READ_MARK
-
-
-def rewrite_read_owed(payload):
-    """The session's first own Write, Edit or MultiEdit to its handoff while the rewrite flag is set and unmarked sets the
-    read flag once and marks the rewrite flag: the session reads the rewritten handoff whole before its next call. A
-    later write sets nothing, and nor does a write before the audit opened (no rewrite flag yet). The write the Stop
-    checkpoint asked for owes nothing: take_checkpoint consumes its flag first. An agent's write sets nothing here
-    (agent_rewrite). The guard calls this once judge() has let
-    the call through, and when it fails open. Never raises."""
-    try:
-        if ph is None or payload.get("tool_name") not in ("Write", "Edit", "MultiEdit") or from_agent(payload):
-            return
-        sid = payload.get("session_id")
-        fp = (payload.get("tool_input") or {}).get("file_path")
-        if not (sid and isinstance(sid, str) and isinstance(fp, str) and fp and names_handoff(fp, sid)):
-            return
-        if take_checkpoint(sid):
-            return
-        flag = ph.rewrite_flag_path(sid)
-        judged_at, marked = rewrite_state(flag)
-        if marked:
-            return
-        write_flag(sid)
-        with open(flag, "w", encoding="utf-8") as f:
-            f.write(judged_at + "\n" + REWRITE_READ_MARK)
-    except Exception:
-        pass
+        return f.read().partition("\n")[0]
 
 
 REWRITE_WHY = {"base": "in the handoff at compaction", "missing": "the audit lists it MISSING",
@@ -703,7 +648,8 @@ REWRITE_SHOWN = 12
 
 # The drop proofs the guard gathers at a rewrite write (gather_proofs). One REST read per distinct dropped `#N`, run
 # PROOF_WORKERS at a time, at most PROOF_MAX_IDS ids per write (an id past the cap is UNKNOWN and stays), all within
-# PROOF_BUDGET seconds. The PreToolUse guard's own timeout is 60 seconds (settings.json), so the budget leaves it room.
+# PROOF_BUDGET seconds. The PreToolUse guard's own timeout is the command-hook-timeout row (hooks/limits.json), so the
+# budget leaves it room.
 PROOF_WORKERS = 8
 PROOF_MAX_IDS = 24
 PROOF_BUDGET = 30
@@ -769,7 +715,7 @@ def write_proofs(sid, tokens):
 
 def read_pr_states(numbers, cwd, max_ids=PROOF_MAX_IDS, budget=PROOF_BUDGET, repo=None):
     """{number: OPEN, CLOSED, MERGED, NOTPR or None (unknown)} from one REST read of each number, run PROOF_WORKERS at a
-    time and within `budget` seconds, by precompact_handoff's one PR read with a cache of its own (no state file). A
+    time and within `budget` seconds, by swlshiv_precompaction's one PR read with a cache of its own (no state file). A
     number past `max_ids` is None. `repo` ("OWNER/NAME") names the repo to read; with none, gh fills it from GH_REPO or the
     checkout. Never raises."""
     numbers = list(dict.fromkeys(numbers))
@@ -835,7 +781,7 @@ def repo_names(own, cwd):
 
 
 def names_a_repo(words, names):
-    """True when `words` (precompact_handoff.line_words of a line, or the words PreCompact stored) hold the bare name of a repo
+    """True when `words` (swlshiv_precompaction.line_words of a line, or the words PreCompact stored) hold the bare name of a repo
     in `names` (repo_names). A repo named like a common word keeps a `#N` on a line that holds it: the doubt keeps."""
     return not names.isdisjoint(words)
 
@@ -903,10 +849,11 @@ def _remove(path):
 
 def rewrite_check(payload):
     """Judge the rewritten handoff once the audit spawn has set the rewrite flag. Returns the Stop block's reason, or
-    "" to pass. Required in the handoff: the `#N`, `fb-`, `step:` and `lane:` ids it held at PreCompact (the state file's
-    baseline), the tokens the audit's MISSING list names, and the jobs and agents that still run (stall_watch.scan_jobs).
-    A baseline token may go when the audit's DONE or STALE list names it, or when the guard's proof at the write frees
-    it (the .gone file; judge_items is the one judge). An audit reply the transcript cannot give leaves the baseline and the
+    "" to pass. Required in the handoff: the `#N`, `fb-`, `step:`, `lane:` and `plan:` ids it held at PreCompact (the
+    state file's baseline), the tokens the audit's MISSING list names, and the jobs and agents that still run
+    (stall_watch.scan_jobs). A baseline token may go when the audit's DONE or STALE list names it, when the guard's proof
+    at the write frees it (the .gone file; judge_items is the one judge), or, for a `plan:` id, when the record branch no
+    longer gives the plan. An audit reply the transcript cannot give leaves the baseline and the
     live jobs, and no token may go on the audit's word. It stays quiet while the audit agent itself runs. A state file with no usable
     baseline passes and clears the flag, with one line on stderr. A pass clears the flag and the .gone file. A block stamps the flag with
     the handoff's hash, and a Stop with stop_hook_active true on that same text passes. So it blocks once per Stop
@@ -923,7 +870,7 @@ def rewrite_check(payload):
         seen = "blocked:" + hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()
         if payload.get("stop_hook_active"):
             try:
-                if rewrite_state(flag)[0] == seen:
+                if rewrite_state(flag) == seen:
                     return ""   # one block per chain: this handoff is the one the last block judged
             except OSError:
                 pass
@@ -947,7 +894,8 @@ def rewrite_check(payload):
         if agent and agent in live:
             return ""   # the audit has not reported: nothing to judge against yet
         audit_gone = {t for key in ("DONE", "STALE") for t in (parsed or {}).get(key, [])}
-        need = [(t, "base") for t in judge_items(base, text, audit_gone, lambda _absent: read_proofs(sid))]
+        need = [(t, "base") for t in judge_items(
+            base, text, audit_gone, lambda absent: read_proofs(sid) | gone_plans(absent, payload.get("cwd")))]
         need += [(t, "missing") for t in (parsed or {}).get("MISSING", [])]
         need += [(t, "live") for t in live if t != agent]
         lacking = list(dict.fromkeys((t, REWRITE_WHY[why]) for t, why in need if not _held(text, t)))
@@ -955,22 +903,130 @@ def rewrite_check(payload):
             os.remove(flag)
             _remove(ph.gone_path(sid))
             return ""
-        marked = rewrite_state(flag)[1]
         with open(flag, "w", encoding="utf-8") as f:
-            f.write(seen + ("\n" + REWRITE_READ_MARK if marked else ""))
+            f.write(seen)
         shown = "; ".join("`%s` (%s)" % pair for pair in lacking[:REWRITE_SHOWN])
         more = " and %d more" % (len(lacking) - REWRITE_SHOWN) if len(lacking) > REWRITE_SHOWN else ""
         why_none = "" if parsed else " (the audit's reply could not be read, so none may go on its account)"
         return ("The handoff you rewrote after compaction leaves out %d item(s) that must stay: %s%s. "
                 "Remedy: write the whole handoff again and keep each token, in a few words on its line. A token may go "
                 "only when the audit's DONE or STALE list names it%s, when the guard proved it done at your write (GitHub "
-                "shows its pull request merged or closed, or the owner-feedback inbox marks it closed), or when it is a "
-                "job that no longer runs. If none of that holds, keep the token for this one rewrite. If the size limit "
-                "leaves no room, summarize text, never drop a token. (decision precompact-handoff)"
+                "shows its pull request merged or closed, or the owner-feedback inbox marks it closed), when it is a "
+                "`plan:` pointer whose plan the record branch no longer holds, or when it is a job that no longer runs. "
+                "If none of that holds, keep the token for this one rewrite. If the size limit leaves no room, summarize "
+                "text, never drop a token. (decision precompact-handoff)"
                 % (len(lacking), shown, more, why_none))
     except Exception as e:
         sys.stderr.write("reread_check: rewrite check: %s\n" % e)
         return ""
+
+
+# Plan pointers (decision precompact-handoff, item 20). A plan's read file holds the {ranges, digest} that the handoff's
+# re-read flag holds, so a changed plan is unread again by the same digest test.
+def plan_lines(data):
+    """A plan's lines, as split_lines counts them, with CRLF read as LF so a Windows checkout of the plan matches."""
+    return split_lines(data.replace(b"\r\n", b"\n"))
+
+
+def plans_owed(payload):
+    """The session id when this is the main session's event after a compaction, else ""."""
+    sid = payload.get("session_id")
+    if ph is None or not sid or not isinstance(sid, str) or from_agent(payload):
+        return ""
+    return sid if os.path.isfile(ph.plans_flag_path(sid)) else ""
+
+
+def mark_plan_read(sid, slug, data):
+    """Record a read of the whole plan whose text is `data`."""
+    lines = plan_lines(data)
+    write_flag(sid, handoff_digest(lines), [(1, len(lines))], path=ph.plan_read_path(sid, slug))
+
+
+def note_plan_copy_read(payload):
+    """A Read of a checked-out copy of a pointed plan (`.../plans/<slug>.md`): add the lines it covers, under the digest
+    of the copy read. A stale copy has another digest than the record branch's text, so it reads nothing there."""
+    sid = plans_owed(payload)
+    tool_input = payload.get("tool_input") or {}
+    path = tool_input.get("file_path")
+    if not sid or not isinstance(path, str):
+        return
+    folder, name = os.path.split(path)
+    slug = name[:-len(".md")]
+    if os.path.basename(folder) != "plans" or not name.endswith(".md") or slug not in ph.plan_pointers(sid):
+        return
+    with open(os.path.join(payload.get("cwd") or "", path), "rb") as f:
+        lines = plan_lines(f.read())
+    digest, kept = handoff_digest(lines), ph.plan_read_path(sid, slug)
+    got = read_range(tool_input, lines)
+    if got:
+        write_flag(sid, digest, read_flag(sid, digest, kept)[0] + [got], path=kept)
+
+
+def note_plan_show(payload):
+    """The main session's bare `git [-C <dir>] show origin/<record branch>:plans/<slug>.md` reads that plan: no pipe,
+    redirect, chain, substitution or background run. The guard calls this once the call is allowed. Never raises."""
+    try:
+        tool_input = payload.get("tool_input")
+        command = tool_input.get("command") if isinstance(tool_input, dict) else None
+        if payload.get("tool_name") not in ("Bash", "PowerShell") or not isinstance(command, str):
+            return
+        command = command.strip()
+        if _AUDIT_SHELL_ACTIVE.search(command) or tool_input.get("run_in_background"):
+            return
+        sid = plans_owed(payload)
+        if not sid:
+            return
+        from guard_core import layout_module
+        # The record branch keeps plans in the layout's legacy folder, whether or not the checkout has rolled out.
+        folder = layout_module().legacy("plans") + "/"
+        if folder not in command:
+            return
+        words, where = shlex.split(command), payload.get("cwd") or os.getcwd()
+        if words[:2] == ["git", "-C"] and len(words) > 3:
+            where, words = os.path.join(where, words[2]), ["git"] + words[3:]
+        if len(words) != 3 or words[:2] != ["git", "show"]:
+            return
+        asked = re.fullmatch(r"(?:refs/remotes/)?(origin/[^:]+):%s([\w-]+)\.md" % re.escape(folder), words[2])
+        if not asked or asked.group(2) not in ph.plan_pointers(sid):
+            return
+        ref, texts = ph.record_plans([asked.group(2)], where)
+        if asked.group(1) == ref and asked.group(2) in texts:
+            mark_plan_read(sid, asked.group(2), texts[asked.group(2)])
+    except Exception as e:
+        sys.stderr.write("reread_check: plan read: %s\n" % e)
+
+
+def unread_plans(payload):
+    """(record ref, slugs): the pointed plans that this spawn's brief names, by `plan:<slug>` or `plans/<slug>.md`, and
+    whose current text on the record branch the main session has not read since the compaction. A plan the branch does
+    not give owes nothing. At most one git start, and none when the brief names no pointed plan. Never raises."""
+    try:
+        sid = plans_owed(payload)
+        prompt = (payload.get("tool_input") or {}).get("prompt") if sid else None
+        if not isinstance(prompt, str):
+            return "", []
+        named = [slug for slug in ph.plan_pointers(sid) if _held(prompt, "plan:" + slug)
+                 or re.search(r"(?<![\w-])plans/%s\.md(?!\w)" % re.escape(slug), prompt)]
+        if not named:
+            return "", []
+        ref, texts = ph.record_plans(named, payload.get("cwd"))
+        unread = []
+        for slug, data in texts.items():
+            lines = plan_lines(data)
+            if unread_ranges(read_flag(sid, handoff_digest(lines), ph.plan_read_path(sid, slug))[0], len(lines)):
+                unread.append(slug)
+        return ref, unread
+    except Exception as e:
+        sys.stderr.write("reread_check: plan check: %s\n" % e)
+        return "", []
+
+
+def gone_plans(tokens, cwd):
+    """The `plan:` tokens of `tokens` whose plan the record branch does not hold: a rewrite may drop them. A failed git
+    read proves nothing gone, so it frees none. One git start, and none when `tokens` holds no `plan:` token."""
+    slugs = [t[len("plan:"):] for t in tokens if t.startswith("plan:")]
+    ref, texts = ph.record_plans(slugs, cwd) if slugs else ("", {})
+    return {"plan:" + slug for slug in slugs if ref and slug not in texts}
 
 
 def from_agent(payload):
@@ -1027,9 +1083,11 @@ def main():
                 f.write("1")
             with open(audit_flag, "w", encoding="utf-8") as f:
                 f.write("1")
-            for stale in (ph.rewrite_flag_path(sid), ph.gone_path(sid), ph.checkpoint_flag_path(sid)):
-                try:   # the last compaction's rewrite flag would judge against a baseline this compaction replaces; a
-                    os.remove(stale)   # checkpoint left before the compaction must not exempt a write after it
+            with open(ph.plans_flag_path(sid), "w", encoding="utf-8") as f:
+                f.write("1")
+            for stale in (ph.rewrite_flag_path(sid), ph.gone_path(sid)):
+                try:   # the last compaction's rewrite flag would judge against a baseline this compaction replaces
+                    os.remove(stale)
                 except OSError:
                     pass
         elif "--pre-read" in args:
@@ -1037,8 +1095,11 @@ def main():
                 return 0
             tool_input = payload.get("tool_input") or {}
             fp = tool_input.get("file_path")
-            if isinstance(fp, str) and fp and names_handoff(fp, sid) and os.path.isfile(flag):
-                note_read(sid, flag, tool_input)
+            if isinstance(fp, str) and fp and names_handoff(fp, sid):
+                if os.path.isfile(flag):
+                    note_read(sid, flag, tool_input)
+            else:
+                note_plan_copy_read(payload)
         elif "--stop" in args:
             if (not payload.get("stop_hook_active") and os.path.isfile(flag)
                     and os.path.isfile(ph.handoff_path(sid))):

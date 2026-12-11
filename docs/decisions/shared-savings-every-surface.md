@@ -2,7 +2,7 @@
 
 ## Why
 
-Some surfaces have strong checks (the question box, the waiting page, agent spawns, drafts and merges, the model judges) and others have prose only. They do not all use the owner's shared-savings idea (decision `shared-savings-mandate`), so the plumbing is unevenly mechanized. The owner, 13:37 CST Dec 6, 2026: "some parts of the plumbing of our repo have such strong and good checks (pre tool question use, page, agent spawns, drafts, etc, ai judges, etc) but they're not all using one shared savings concept (my core top thing) nor concepts page and so it's so unevenly mechanized". This record answers Undecided item 4 of `shared-savings-mandate` ("What is the mechanized form?").
+Some surfaces have strong checks (the question box, the waiting page, agent spawns, drafts and merges, the model judges) and others have prose only. They do not all use the owner's shared-savings idea (decision `shared-savings-mandate`), so the plumbing is unevenly mechanized. The owner, 13:37 CST Dec 6, 2026: "some parts of the plumbing of our repo have such strong and good checks (pre tool question use, page, agent spawns, drafts, etc, ai judges, etc) but they're not all using one shared savings concept (my core top thing) nor concepts page and so it's so unevenly mechanized". The three reads below are the lane's design, answering in part Undecided item 4 of `shared-savings-mandate` ("What is the mechanized form?"); the owner's own rulings are the numbered list under Ruling.
 
 ## The model
 
@@ -10,26 +10,27 @@ Three reads. Each surface calls them at its own moment. Nothing runs on every to
 
 1. **Read A, prior work, by depth.** One tool, `bin/item-search`, with a flag that searches every source in one bounded run: pull requests in every state, branches including `archive/*`, commit messages, decisions, debts, notes, concept pages, the glossary, the roadmap ref and the child-repo list. It prints every hit, then `sources searched: N/N`, then its existing last line. A `Prior work:` line passes only after that run in the session, with words that share roots with the brief. One keyword hit or a bare name does not pass. The model is `handoff-unread`, which enforces what a session read, not that it said so.
 2. **Read B, a ruling with a home.** A ruling, grant or premise a session leans on must resolve to a record by id. The question box and the handoff both use one id reader. Which reader is the one home is open (Open, 1).
-3. **Read C, the concept index.** Every decision is a member of a concept page. A lint in `hook_catalog.py --check` fails a decision on no page. Measured at origin/main, 13:39 CST Dec 6: 25 of 300 decisions on no page, among them `check-before-add`.
+3. **Read C, the concept index.** Every decision is a member of a concept page. A lint in `hook_catalog.py --check` fails a decision on no page. Measured by the lint on the S1 branch at 16:13 CST Dec 6: 23 of 301 decisions on no page (the coordinator's 13:39 CST read was 25 of 300), among them `check-before-add`.
 
-Homes are remolded, not added: Read A in `lint/search_claims.py` behind `bin/item-search` (the prior-work verdict moves out of `hooks/guard_merge.py` into it); Read C in `lint/hook_catalog.py`; the concept page is `docs/concepts/shared-savings.md` once the owner picks it (Open, 2).
+Homes are remolded, not added: Read A in `lint/search_claims.py` behind `bin/item-search` (the prior-work verdict moves out of `hooks/guard_merge.py` into it); Read C in `lint/hook_catalog.py`; the concept page is `docs/concepts/shared-savings.md` (ruling 7).
 
-## The owner's rulings (relayed by the lane from his question-box answers, Dec 6 2026, between 13:59 and 14:06 CST)
+## Ruling
 
-1. Depth and the saved index go together, atop the step `cite-resolver-one-home`, which is reworked rather than dropped. His words: "i mean probably the resolver step just needs reworking doesn't it? it should be depth and indexing atop".
+The owner's rulings, relayed by the lane from his question-box answers, Dec 6 2026, between 13:59 and 14:06 CST:
+
+1. Depth and indexing go together, atop the step `cite-resolver-one-home`, which is reworked rather than dropped. His words: "i mean probably the resolver step just needs reworking doesn't it? it should be depth and indexing atop".
 2. Rewrite decision `premise-format` so a `[ruling]` premise needs a resolving home. Option "Yes, rewrite it".
-3. The grant-ask check waits for a planner. His words: "send a planner first on this". Done: the plan and its refuter are in the lane's notes (side-session-notes, `even-mechanization-plan.md`); the plan found a repeat of a fact-fix over-ask is already caught while the ruling `own-fact-fix-needs-no-grant` is open, and the refuter found that catch ends when the step lands. See Open, 3.
+3. The grant-ask check waits for a planner. His words: "send a planner first on this". Done: the plan and its refuter are in the lane's notes (side-session-notes, `even-mechanization-plan.md`); the plan found a repeat of a fact-fix over-ask is already caught while the ruling `own-fact-fix-needs-no-grant` is open, and the refuter found that catch ends when the step lands.
 4. Relayed by the coordinator, owner 13:51 CST Dec 6: "agreed it ought to be templatized and frankly it's a one time run into being saved especially once we have PRs proprerly tagged in the past + our prose records properly sorted too like this can only be faster and more efficient over time". The coordinator's reading, not confirmed by the owner: one templated form for every repo, and a saved index of hits that later runs reuse and top up.
-
 5. Grant asks: file the ruling `own-fact-fix-needs-no-grant` in a decision record and widen `past_rulings` to read CLAUDE.md rule sentences. No new refusal rule. (Owner pick "Record plus wider read", question box, Dec 6 2026.)
-6. The saved index is one per repo, repo text only, never a secret. Only secrets stay out of this public repo (decision `public-paths-no-scrub`). Where it lives is a build detail the slice measures.
-7. The page `docs/concepts/shared-savings.md` is created only after the owner confirms that a Haiku audit read every pull request in every state, all prose records and the transcripts on this Mac, and found nothing already planned or landed. (Owner pick "yes new page", with that condition, question box, Dec 6 2026.)
+6. The saved index is one per repo and holds repo text. The lane's pick, after the owner rejected a premise that private text must stay out: "if it's not secrets/environment stuff it's al fair game" (owner, question box, Dec 6 2026). Secrets and environment values stay out, and so do the email, phone and postal data that decision `waiting-data-in-repo` refuses (`public-paths-no-scrub` points to it). Where the index lives is a build detail the slice measures.
+7. The page `docs/concepts/shared-savings.md` is created, after the Haiku audit (4446 pull requests in every state, 2718 working-tree files, 7471 roadmap-branch files, 335 ruled records, 34,276 owner turns) found earlier work on parts of the idea but no cross-surface model. Step `craft-book` (shivpedia) is closed as replaced by the practice records plus the page; the step edit goes to Triage. (Owner pick "Create page, close craft-book", question box, Dec 6 2026.)
 
 ## Slices (each red first, on a named old commit; one PR each, draft until reviewed)
 
 | Slice | Change | Stops (measured) | Cost |
 |---|---|---|---|
-| S1 `concept-index-lint` | Read C lint plus the 25 placements in the same PR | 25 of 300 decisions on no page | CI read, no hook |
+| S1 `concept-index-lint` | Read C lint plus the 23 placements in the same PR; a repo with no concept pages is not subject (opt-in, tested) | 23 of 301 decisions on no page, measured by the lint at 16:13 CST Dec 6 | CI read, no hook |
 | S2 `prior-work-search-depth` | Read A in `bin/item-search`, the spawn check reads the run, remolds step `cite-resolver-one-home`; adds the saved index (ruling 1) | 304 spawn denials on presence only; one-keyword passes | about 6 processes per full run, then 3 cheap git reads plus the changed part; written only when a session runs the tool |
 | S3 `ruling-premise-home` | A `[ruling]` handoff premise whose Source does not resolve is refused; edits `premise-format` (ruling 2); is Triage's step `handoff-ruling-guard` | the 13:13 CST over-ask | file reads on a handoff write |
 | S4 `prior-work-at-answer` | The question box reads Read A and folds `past_rulings` into it | no prior-work read at answer time | one transcript read per question |
@@ -38,10 +39,9 @@ Homes are remolded, not added: Read A in `lint/search_claims.py` behind `bin/ite
 
 Left to existing steps, not slices here: tool pins wired into CI (steps `tool-pins-wiring`, `pr-3968-tool-pins-run-the`); `bin/ci-job` has one writer at a time, in the order the tool-pins step, then `ci-job-runs-remote-cites` (draft PR 3551 was closed on the owner's page pick, item 1007). Whether the question vetting checks that Goal, Gain and Lose are true is step `option-cost-read-from-code`.
 
-## Open (the owner's word needed)
+## Open (a pick for the owner)
 
 1. The one id reader for Read B: `cited_rulings` over the `past_rulings` index, or `citation_problem` with a git read for ruled-store ids. The refuter found `citation_problem` reads only `path::name` and that the `past_rulings` index is filtered open entries only, so a valid id can fail it.
-2. The audit confirmation for the new page (ruling 7).
 
 ## The cost
 

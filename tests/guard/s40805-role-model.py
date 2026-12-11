@@ -225,6 +225,12 @@ role_model_allow("role-model: reviewer on sonnet with a Round 2 of 3 line is all
            "Round 2 of 3. Re-check the diff.")
 role_model_allow("role-model: reviewer on sonnet with a Round 3 of 3 line is allowed", "reviewer", "sonnet",
            "Round 3 of 3. Re-check the diff.")
+# A granted fourth pass runs on its round row's model, sonnet (decision agent-model-cap). Without that row the pass is refused
+# on sonnet. The control's line matches no marker, so the reviewer row refuses it with or without the row.
+role_model_allow("role-model: reviewer on sonnet with a granted Round 4 of 3 line is allowed",
+           "reviewer", "sonnet", "Round 4 of 3. Re-check the diff.")
+role_model_refuse("role-model: reviewer on sonnet with a Round 4 of 4 line is denied (no marker, the reviewer row stands)",
+          "reviewer", "sonnet", "Round 4 of 4. Re-check the diff.", carries=(ROLE_REMEDY, ROUND_MARKER) + FREE_ROUND_MARKERS)
 # The row reads a round line on line three too: the same scan the step-up reads.
 role_model_allow("role-model: reviewer on sonnet with a Round 2 of 3 line three is allowed", "reviewer", "sonnet",
            "Check the diff.\nThe lane is c204.\nRound 2 of 3. Re-check the diff.")
@@ -1733,10 +1739,15 @@ lazy_fixture([pw_path(name) for name in PW_LINES] + [pw_path("unreadable")], wri
 add("prior-work: a builder spawn whose Prior work line says none found is refused with no search in its transcript", "deny", PW_RULE,
     carries=PW_SEARCHES, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("unsearched"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE))
-def pw_raw_spawn(role, model, prompt):
+def pw_raw_spawn(role, model, prompt, tool="Agent"):
     """A spawn's payload as the harness sends it. decide() adds the default Prior work line to a build spawn with none, so a
     reader's row sends its payload raw: the guard reads it with no line, and a reader added to the build roles is refused."""
-    return json.dumps({"tool_name": "Agent", "tool_input": role_input(role, model, prompt)})
+    return json.dumps({"tool_name": tool, "tool_input": role_input(role, model, prompt)})
+
+
+def pw_raw_workflow(script):
+    """A Workflow payload as the harness sends it. Sent raw, decide() adds no default Prior work line to the script's agent() calls."""
+    return json.dumps({"tool_name": "Workflow", "tool_input": {"script": script}})
 
 
 add("prior-work: a reviewer spawn with no Prior work line is allowed", "allow",
@@ -1769,6 +1780,95 @@ add("prior-work: a plugin-prefixed reviewer spawn with no Prior work line is all
     config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("plugin:reviewer", "sonnet", "Round 2 of 3. Review the diff."))
 add("prior-work: a plugin-prefixed builder spawn with no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
     config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("plugin:builder", "sonnet", PW_BUILD))
+# A blind spawn skips the prior-work check (rule spawn-searches-existing-builds, the blind tag): a designer whose first non-blank
+# line is `Designer kind: blind`, and any other agent whose first non-blank line is `Blind: <reason>`. The designer brief is
+# built from the design-explore template, so it is the brief that skill sends, with its Job and Device filled in.
+BLIND_TEMPLATE = os.path.join(REPO, "skills", "design-explore", "blind-brief.md")
+BLIND_JOB = "A courier hands a parcel to a customer at a door. The customer signs on the phone, and the parcel is checked off."
+BLIND_DEVICE = "One phone, held in one hand, touch only."
+
+
+def blind_template_brief():
+    """A designer brief that follows skills/design-explore/blind-brief.md: its Designer line named, its Job and Device filled in,
+    and its House rules and Deliver sections kept word for word from the template."""
+    with open(BLIND_TEMPLATE, encoding="utf-8") as handle:
+        template = handle.read()
+    fixed = dict(re.findall(r"(?ms)^## (House rules|Deliver)\n(.*?)(?=^## |\Z)", template))
+    return "\n".join(["Designer kind: blind", "Designer: packages-blind-1", "", "## Job", BLIND_JOB, "", "## Device",
+                      BLIND_DEVICE, "", "## House rules", fixed["House rules"].strip(), "", "## Deliver",
+                      fixed["Deliver"].strip(), ""])
+
+
+add("prior-work: a designer spawn whose brief follows the blind-brief template is allowed with no Prior work line", "allow",
+    config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("designer", "opus", blind_template_brief()))
+add("prior-work: a builder spawn whose first line is a Blind tag is allowed with no Prior work line", "allow",
+    config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("builder", "sonnet", "Blind: owner asked a blind build\n" + PW_BUILD))
+# The tag counts only on the first non-blank line: a `Blind:` line after the brief's first line exempts nothing.
+add("prior-work: a builder spawn with Blind: on a later line and no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
+    config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("builder", "sonnet", PW_BUILD + "\nBlind: owner asked a blind build"))
+# A quote or a heading mark in front of the tag is no tag: a first line `> Blind: x` or `# Blind: x` gets no exemption.
+add("prior-work: a builder spawn whose first line is a quoted Blind: tag and has no Prior work line is refused", "deny", PW_RULE,
+    carries=PW_LINE, config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("builder", "sonnet", "> Blind: x\n" + PW_BUILD))
+add("prior-work: a builder spawn whose first line is a heading Blind: tag and has no Prior work line is refused", "deny", PW_RULE,
+    carries=PW_LINE, config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("builder", "sonnet", "# Blind: x\n" + PW_BUILD))
+# `Designer kind: blind` exempts a designer only. A builder, a test-author or a Plan spawn that opens with it is judged like
+# any maker (decision spawn-searches-existing-builds, the blind tag).
+add("prior-work: a builder spawn whose first line is Designer kind: blind and has no Prior work line is refused", "deny", PW_RULE,
+    carries=PW_LINE, config=ROLE_REAL_CFG, tool="Agent",
+    raw=pw_raw_spawn("builder", "sonnet", "Designer kind: blind\n" + PW_BUILD))
+add("prior-work: a test-author spawn whose first line is Designer kind: blind and has no Prior work line is refused", "deny", PW_RULE,
+    carries=PW_LINE, config=ROLE_REAL_CFG, tool="Agent",
+    raw=pw_raw_spawn("test-author", "haiku", "Designer kind: blind\nWrite the failing cases."))
+add("prior-work: a Plan spawn whose first line is Designer kind: blind and has no Prior work line is refused", "deny", PW_RULE,
+    carries=PW_LINE, config=ROLE_REAL_CFG, tool="Agent",
+    raw=pw_raw_spawn("Plan", "opus", "Designer kind: blind\nPlan the change."))
+# A `Blind:` tag needs a reason, and a reason the Prior work reader reads as empty names nothing (guard_merge
+# prior_work_lines: a `.`, a `_`, a backtick and a parenthesised qualifier are not words, and `,` or `|` split pieces).
+# `n/a` and `tbd` are the bare forms; the rest are forms the reader reads as empty. Each is refused like a bare line.
+BLIND_EMPTY_FORMS = ("n/a", "tbd", "n/a.", "tbd.", "_n/a_", "`n/a`", "n/a (new area)", "n/a, tbd", "n/a | tbd", "<reason>")
+# A none is no reason either. The reader reads `none` and `none found` as a none, which names no thing the brief is blind to,
+# so a blind tag that says only that is refused. The control, a real reason, is the allowed case above (`Blind: owner asked...`).
+BLIND_NONE_FORMS = ("none", "none found")
+for form in BLIND_EMPTY_FORMS + BLIND_NONE_FORMS:
+    add("prior-work: a builder spawn whose Blind: line says %s and has no Prior work line is refused" % form, "deny", PW_RULE,
+        carries=PW_LINE, config=ROLE_REAL_CFG, tool="Agent",
+        raw=pw_raw_spawn("builder", "sonnet", "Blind: %s\n%s" % (form, PW_BUILD)))
+# A blind tag the guard cannot read does not skip a build spawn's check: the blind reader is missing from this guard copy, so
+# the spawn is refused under the fail-closed reason, with the tag on its first line and no Prior work line. A reader's spawn
+# never reaches the blind reader (its role is exempt), so a reviewer on the same copy is still allowed: the control.
+BLIND_GONE_DIR = os.path.join(ROOT, "blind-gone")
+BLIND_GONE_GUARD = os.path.join(BLIND_GONE_DIR, "hooks", "guard.py")
+
+
+def build_blind_gone():
+    # The guard copy as flipped_guard_path builds one: its modules and data, and the lint folder beside hooks (the guard
+    # reads lint/layout.py from ../lint, and a copy without it crashes on every spawn).
+    shutil.rmtree(BLIND_GONE_DIR, ignore_errors=True)
+    hooks = os.path.dirname(BLIND_GONE_GUARD)
+    mutate_shared.guard_tree(hooks)
+    shutil.copytree(os.path.join(HERE, "..", "lint"), os.path.join(BLIND_GONE_DIR, "lint"),
+                    ignore=shutil.ignore_patterns("__pycache__"))
+    write(os.path.join(hooks, "blind_brief.py"), BROKEN_MODULE)
+
+
+lazy_fixture([BLIND_GONE_GUARD], build_blind_gone)
+add("prior-work: a builder spawn whose blind tag cannot be read is refused, not skipped, with no Prior work line", "deny", PW_RULE,
+    carries=("cannot read whether its brief is tagged blind",), config=ROLE_REAL_CFG, tool="Agent", guard=BLIND_GONE_GUARD,
+    raw=pw_raw_spawn("builder", "sonnet", "Blind: owner asked a blind build\n" + PW_BUILD))
+add("prior-work: a reviewer spawn on the copy whose blind reader is missing is allowed with no Prior work line", "allow",
+    config=ROLE_REAL_CFG, tool="Agent", guard=BLIND_GONE_GUARD, raw=pw_raw_spawn("reviewer", "sonnet", "Round 2 of 3. Review the diff."))
+# A blind tag reads the same on a Task spawn and on a Workflow agent() call as on an Agent spawn: a real reason exempts, and a
+# bare `-` names nothing. The payloads are raw, so decide() adds no default Prior work line that would pass the spawn anyway.
+add("prior-work: a Task builder spawn whose first line is a Blind tag with a reason is allowed with no Prior work line", "allow",
+    config=ROLE_REAL_CFG, tool="Task", raw=pw_raw_spawn("builder", "sonnet", "Blind: owner asked a blind build\n" + PW_BUILD, tool="Task"))
+add("prior-work: a Task builder spawn whose Blind: line says - and has no Prior work line is refused", "deny", PW_RULE,
+    carries=PW_LINE, config=ROLE_REAL_CFG, tool="Task", raw=pw_raw_spawn("builder", "sonnet", "Blind: -\n" + PW_BUILD, tool="Task"))
+PW_WF_BLIND = 'await agent({agentType: "builder", model: "sonnet", prompt: `Blind: owner asked a blind build\nRound 1 of 3. Start the fix.`})'
+PW_WF_BLANK = 'await agent({agentType: "builder", model: "sonnet", prompt: `Blind: -\nRound 1 of 3. Start the fix.`})'
+add("prior-work: a Workflow builder agent() call whose first line is a Blind tag with a reason is allowed with no Prior work line",
+    "allow", config=ROLE_REAL_CFG, tool="Workflow", raw=pw_raw_workflow(PW_WF_BLIND))
+add("prior-work: a Workflow builder agent() call whose Blind: line says - and has no Prior work line is refused", "deny", PW_RULE,
+    carries=PW_LINE, config=ROLE_REAL_CFG, tool="Workflow", raw=pw_raw_workflow(PW_WF_BLANK))
 # A Workflow agent() call that builds is judged as an Agent spawn is. The prompt's Prior work line sits on its own line inside a
 # template literal, so the line is read at a line start. A reviewer call is a reader's and passes with no line.
 PW_WF_BUILDER = 'await agent({agentType: "builder", model: "sonnet", prompt: "Build the widget."})'

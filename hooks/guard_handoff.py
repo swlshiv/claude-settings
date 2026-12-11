@@ -4,8 +4,16 @@ guard.py is the only entry point, and it calls these checks in its fixed order (
 audit, the write rules and the shell-write rule). Other files reach these names through `guard`. The
 `handoff-unread` entry stays in guard.py's index; its text and `handoff_unread_fields` live here.
 
-Rule index, in check order:
+Rule index, in check order (handoff-plan-unread runs right after compaction-audit):
 
+  handoff-plan-unread  deny. A main-session Agent or Task spawn, after a compaction, whose brief names a plan the
+                       handoff points at (`plan:<slug>` or `plans/<slug>.md`) while the session has not read the plan's
+                       current text on origin/<record branch> since then (reread_check.unread_plans). A read is a
+                       bare `git show origin/<record branch>:plans/<slug>.md`, or Reads that cover a checked-out copy
+                       with the same text; the reorient print is none. A plan the branch does not give, and any failed
+                       read, allow. An agent's spawn passes. An override lifts it. Cost: a tool-name test on any other
+                       call; file reads, and at most one git start per spawn that names a pointed plan.
+                       (precompact-handoff, item 20)
   compaction-audit     deny. After compaction, once the handoff is read, a call from the main session
                        until it spawns one agent (Agent or Task) whose brief's first non-blank line
                        starts with `Audit:`. That spawn marks the audit flag `sent` only once it has passed every
@@ -63,7 +71,7 @@ Rule index, in check order:
                        hook, file or process start. A Bash call that puts content on the session handoff is judged
                        too (see handoff-sections). (precompact-handoff, item 15)
   handoff-item-desc    deny. A Write, Edit or MultiEdit to a session handoff, on every write (no baseline, no REST read),
-                       that leaves a line holding a `step:` or `lane:` id with no description: fewer than 4 words outside
+                       that leaves a line holding a `step:`, `lane:` or `plan:` id with no description: fewer than 4 words outside
                        the ids, no pointer (a path, `#N`, `page:N`, or a `step:` id whose step file some branch holds) and
                        no lead-in (the text line directly above ends with `:` and has 4 or more words; a heading never
                        counts). One shared description on a line of several ids counts for the line. An Edit or MultiEdit
@@ -145,6 +153,24 @@ def audit_helper_hit(tool: str, tool_input, handoff: str) -> bool:
     return tool == "Bash" and isinstance(command, str) and reread_check.audit_helper_allows(command, handoff)
 
 
+# `%s`: the remedy commands, one per unread plan.
+HANDOFF_PLAN_UNREAD_REASON = (
+    "Rule (handoff-plan-unread): this brief names a plan the session handoff points at, and this session has not read "
+    "the plan's current text since its context was compacted. Remedy: run each command alone, with no pipe or "
+    "redirect, then repeat the call: %s. (decision precompact-handoff, item 20)"
+)
+
+
+def plan_unread_judge(payload, tool):
+    """Refuse a spawn whose brief names a pointed plan that is unread (reread_check.unread_plans)."""
+    if tool not in reread_check.SPAWN_NAMES:
+        return
+    ref, slugs = reread_check.unread_plans(payload)
+    if slugs:
+        commands = " ; ".join("`git show %s:plans/%s.md`" % (ref, slug) for slug in slugs)
+        refuse(tool, "deny", "handoff-plan-unread", HANDOFF_PLAN_UNREAD_REASON % commands, ", ".join(slugs))
+
+
 HANDOFF_SECTIONS_REASON = (
     "Rule (handoff-sections): this write would leave the session handoff without a section the "
     "installed handoff prompt requires. Missing: %s. "
@@ -156,7 +182,7 @@ HANDOFF_SECTIONS_REASON = (
 
 def session_handoff_path(target, cwd, shell=False):
     """The absolute path of `target` when it is a session handoff (`<config dir>/handoffs/<session id>.md`, the path
-    precompact_handoff.handoff_path builds; `<id>.inbox.md` and any other file there are not), else ''. A path a shell
+    swlshiv_precompaction.handoff_path builds; `<id>.inbox.md` and any other file there are not), else ''. A path a shell
     command names (`shell`) has its quotes dropped and its `$VAR` expanded too. A folder named `handoffs` in any letter
     case is also compared as a file, so a spelling the volume reads as the same folder counts (`HANDOFFS` on a
     case-insensitive one). A path compare and, for that name only, three stats: it reads no file."""
@@ -215,7 +241,7 @@ def handoff_target_path(target, cwd):
 
 def handoff_sections_hit(tool, tool_input, target, cwd, result=False):
     """The required handoff sections a write to a session handoff would drop, as one text, else "". The
-    list is the prompt's marker, read by precompact_handoff.missing_sections, which fails open: an unread
+    list is the prompt's marker, read by swlshiv_precompaction.missing_sections, which fails open: an unread
     prompt or marker gives none. A Write is refused for any name its text lacks. An Edit or MultiEdit is
     refused only for a name the result lacks and the file holds now: it drops nothing from a handoff that
     already lacked the name. The prompt is read once per call, and both texts are judged against that read.
@@ -227,7 +253,7 @@ def handoff_sections_hit(tool, tool_input, target, cwd, result=False):
                               and (result[0] is None or isinstance(result[0], str))):
         return ""
     try:
-        from precompact_handoff import missing_sections, required_sections
+        from swlshiv_precompaction import missing_sections, required_sections
         names = required_sections()
     except Exception:
         return ""
@@ -250,15 +276,15 @@ HANDOFF_STAMP_REASON = (
 def handoff_stamp_hit(tool, tool_input, target, cwd, transcript, result):
     """(remedy lines, ids) for the premises that a write to a session handoff restamps with no evidence in the
     session's transcript, else None. A premise's before kind judges it, a stamp spelled other than `Checked <value>`
-    counts, and only a read-type call that did not fail backs a token (precompact_handoff.backed_premises).
+    counts, and only a read-type call that did not fail backs a token (swlshiv_precompaction.backed_premises).
     `result` is handoff_sections_result's (before, after), None for no handoff. A Write has no before, so the handoff on disk is its before (a missing file holds none). Premise parsing and the
-    transcript scan are precompact_handoff's. The transcript is read once, and only when a stamp changed. Fails open:
+    transcript scan are swlshiv_precompaction's. The transcript is read once, and only when a stamp changed. Fails open:
     no transcript_path, an unreadable transcript, handoff or prompt, a prompt with no premises name, a failed import."""
     if result is None or not isinstance(transcript, str) or not transcript:
         return None
     try:
-        import precompact_handoff
-        name = precompact_handoff.premises_section()
+        import swlshiv_precompaction
+        name = swlshiv_precompaction.premises_section()
         if not name:
             return None
         before, after = result
@@ -269,8 +295,8 @@ def handoff_stamp_hit(tool, tool_input, target, cwd, transcript, result):
                     before = handle.read()
             except FileNotFoundError:
                 before = ""
-        need = precompact_handoff.stamp_changes(before, after, name)
-        backed = precompact_handoff.backed_premises(transcript, need, path) if need else None
+        need = swlshiv_precompaction.stamp_changes(before, after, name)  # glossary-ok: calls the existing stamp_changes
+        backed = swlshiv_precompaction.backed_premises(transcript, need, path) if need else None
     except Exception:
         return None
     if backed is None:
@@ -284,7 +310,7 @@ def handoff_stamp_hit(tool, tool_input, target, cwd, transcript, result):
 
 
 HANDOFF_ITEM_DESC_REASON = (
-    "Rule (handoff-item-desc): this write leaves a line in the session handoff that names a step: or lane: id and "
+    "Rule (handoff-item-desc): this write leaves a line in the session handoff that names a step:, lane: or plan: id and "
     "says nothing about it. Remedy: add a description of 4 words or a pointer (a file path, #N or page:N) to each such "
     "line, then repeat the call. Each such line needs words or a pointer of its own, or a lead-in directly above it: a "
     "text line that ends with a colon and says what the line lists. For a long list, put the ids on one line with one "
@@ -293,7 +319,7 @@ HANDOFF_ITEM_DESC_REASON = (
 )
 ITEM_DESC_WORDS = 4   # words outside the ids that describe an item, or that a lead-in line needs
 ITEM_DESC_RESOLVES = 10   # distinct step slugs one write may look up with git; a slug past it is let pass
-HANDOFF_ITEM_ID = re.compile(r"(?<![\w/-])(?:step|lane):[\w-]+")
+HANDOFF_ITEM_ID = re.compile(r"(?<![\w/-])(?:step|lane|plan):[\w-]+")
 # A pointer beside an id: a path with an extension (dir/file.ext, or file.ext of a known kind), `#N`, `page:N`.
 HANDOFF_POINTER = re.compile(
     r"[\w.-]+(?:/[\w.-]+)+\.[A-Za-z][A-Za-z0-9]{1,4}\b"
@@ -309,7 +335,7 @@ def _desc_words(text):
 
 
 def handoff_item_desc_lines(text, cwd):
-    """The lines of `text` that hold a `step:` or `lane:` id and describe none, in order. A line describes its ids when
+    """The lines of `text` that hold a `step:`, `lane:` or `plan:` id and describe none, in order. A line describes its ids when
     it has ITEM_DESC_WORDS or more words outside them, a pointer (HANDOFF_POINTER), a `step:` id whose step file some
     branch holds (ruling_home.resolve_values on override.STEP_DIR), or a lead-in: the line directly above is text (no
     heading, blank line, fence, or line that holds a `step:` or `lane:` id itself), ends with `:` and has ITEM_DESC_WORDS or
@@ -837,14 +863,14 @@ AUDIT_SPAWN_PASSED: list = []
 def audit_flag_clear_after_allow(payload) -> None:
     """Two acts once judge() returned, or main() failed open on a crash in it, so no rule refused the call (a refusal,
     an ask or an override lift all end judge() in sys.exit). When the call was the Audit: spawn, mark the audit flag
-    sent: the hold keeps the session until the audit agent ends (audit_hold_judge). When it was the session's own write
-    to its handoff while the rewrite flag is set, owe the one whole read of the rewrite (reread_check.rewrite_read_owed).
-    Then print the write's warnings (HANDOFF_WARNINGS) as one systemMessage.
+    sent: the hold keeps the session until the audit agent ends (audit_hold_judge). A bare `git show` of a
+    pointed plan counts as its read here, so a refused one counts for nothing (reread_check.note_plan_show). Then
+    print the write's warnings (HANDOFF_WARNINGS) as one systemMessage.
     The name stays: guard.py main() calls it on both paths. Never raises."""
     try:
         if AUDIT_SPAWN_PASSED:
             reread_check.audit_mark_sent(payload)
-        reread_check.rewrite_read_owed(payload)
+        reread_check.note_plan_show(payload)
     except Exception:
         pass
     if HANDOFF_WARNINGS:

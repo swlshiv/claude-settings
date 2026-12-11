@@ -532,12 +532,16 @@ class CiWiring(unittest.TestCase):
         self.assertFalse(only_keep_running_if(step), "a checks-job suite with another if: passed the pin")
 
 
+def real_record():
+    """The live text of the repo's session-tiers record, the one the check reads."""
+    return read_live(os.path.join(ROOT, *layout.path(ROOT, "decisions").split("/"), RECORD_NAME))
+
+
 class RealRepo(Fixture):
     def test_real_repo_has_text_and_a_template_for_each_role_and_passes_the_check(self):
         # Pins that each role the session roles sentence names has role text and a brief template. A gap is its own
         # subtest, so it names its role and cause. The check runs last.
-        record = read_live(os.path.join(ROOT, *layout.path(ROOT, "decisions").split("/"), RECORD_NAME))
-        roles = session_roles(record)
+        roles = session_roles(real_record())
         self.assertTrue(roles, "the session roles sentence names no roles in %s" % RECORD_NAME)
         model = read_live(os.path.join(ROOT, *MODEL.split("/")))
         for role in roles:
@@ -555,6 +559,49 @@ class RealRepo(Fixture):
                               encoding="utf-8", errors="replace", timeout=120)
         self.assertEqual(proc.returncode, 0, "the check on this repo exits non-zero: %s" % (proc.stdout + proc.stderr))
         self.assertEqual(proc.stdout + proc.stderr, "", "the check on this repo prints a problem line")
+
+
+class Reachable(unittest.TestCase):
+    """Each hat that `lease take` prints role lines for is a session role the sentence names, with a role text bullet in
+    operating-model.md and a brief template, and `lease._role_lines` prints the paths of those two files. A name that is no
+    hat prints no role lines. Reads the real repo; no fixture. lease is read through getattr, so a missing name fails its
+    own assert and names the cause."""
+
+    def lease(self):
+        hooks = os.path.join(ROOT, "hooks")
+        if hooks not in sys.path:
+            sys.path.insert(0, hooks)
+        import lease  # the one lease home (hooks/lease.py); it imports on the old tree too
+        return lease
+
+    def test_each_hat_is_a_session_role_with_role_text_and_a_brief_and_lease_prints_their_paths(self):
+        lease = self.lease()
+        hats = getattr(lease, "HATS", ())
+        self.assertTrue(hats, "lease names no hat, so no take of a hat prints its role text and brief paths")
+        role_lines = getattr(lease, "_role_lines", None)
+        self.assertIsNotNone(role_lines, "lease has no _role_lines, so no take prints the role text and brief paths")
+        roles = [role.lower() for role in session_roles(real_record())]
+        model = read_live(os.path.join(ROOT, *MODEL.split("/")))
+        templates = os.path.join(ROOT, *TEMPLATES.split("/"))
+        for hat in hats:
+            role = hat.replace("-", " ")
+            with self.subTest(hat=hat):
+                self.assertIn(role, roles, "hat `%s`: its role `%s` is not in the session roles sentence" % (hat, role))
+                self.assertTrue(role_text(model, role), "hat `%s`: no role text bullet for `%s` in %s" % (hat, role, MODEL))
+                lines = role_lines(hat)
+                self.assertEqual(len(lines), 2, "hat `%s`: want two role lines, got %r" % (hat, lines))
+                want_text = os.path.join(templates, "operating-model.md")
+                self.assertTrue(lines[0].startswith("role text: " + want_text),
+                                "hat `%s`: the role text line does not name %s: %r" % (hat, want_text, lines[0]))
+                want_brief = os.path.join(templates, brief_name(role))
+                self.assertEqual(lines[1], "brief: " + want_brief,
+                                 "hat `%s`: the brief line does not name the brief template %s" % (hat, want_brief))
+                self.assertTrue(os.path.isfile(want_brief), "hat `%s`: the brief template %s is missing" % (hat, want_brief))
+
+    def test_a_name_that_is_no_hat_prints_no_role_lines(self):
+        role_lines = getattr(self.lease(), "_role_lines", None)
+        self.assertIsNotNone(role_lines, "lease has no _role_lines, so the name `merge` cannot be checked for role lines")
+        self.assertEqual(role_lines("merge"), [], "a name that is no hat got role lines")
 
 
 def tearDownModule():

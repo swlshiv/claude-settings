@@ -321,9 +321,15 @@ class Matcher(unittest.TestCase):
 
     def test_guard_matcher_covers_artifact(self):
         # Rule page-stale refuses a waiting-page publish made by the Artifact tool, so the guard must see that call.
+        # The page writer's claude-artifacts db tools write the same items as ArtifactData, so the guard must see
+        # their writes too (db_write and db_str_replace).
         matchers = guard_matchers()
         self.assertTrue(any(re.fullmatch(m, "Artifact") for m in matchers),
                         "no guard matcher covers Artifact: %r" % matchers)
+        for tool in ("mcp__claude-artifacts__db_write", "mcp__claude-artifacts__db_str_replace"):
+            with self.subTest(tool=tool):
+                self.assertTrue(any(re.fullmatch(m, tool) for m in matchers),
+                                "no guard matcher covers %s: %r" % (tool, matchers))
 
     def test_guard_matcher_covers_artifact_comments(self):
         # Rule page-thread-reply refuses a reply into a comment thread on the waiting page, made by the
@@ -641,7 +647,7 @@ class JudgeModelIds(unittest.TestCase):
 DECISION_WATCH_PLUGIN = "decision-watch@claude-settings"
 STOP_SCRIPTS_AFTER_SWAP = sorted([
     "stall_watch.py", "report_guard.py", "config_watch.py", "ruling_home.py",
-    "precompact_handoff.py", "reply_judge.py", "feedback_guard.py", "reread_check.py",
+    "swlshiv_precompaction.py", "reply_judge.py", "feedback_guard.py", "reread_check.py",
 ])
 
 
@@ -777,6 +783,11 @@ class QuestionReviewer(unittest.TestCase):
                         "call_judge.py does not run on ArtifactData: matcher %r" % entry.get("matcher"))
         self.assertTrue(covers(entry, "Agent") and covers(entry, "AskUserQuestion"),
                         "call_judge.py lost a chat tool: matcher %r" % entry.get("matcher"))
+        # The page writer's db tools write the same items, so the same hook reviews their writes.
+        for tool in ("mcp__claude-artifacts__db_write", "mcp__claude-artifacts__db_str_replace"):
+            with self.subTest(tool=tool):
+                self.assertTrue(covers(entry, tool),
+                                "call_judge.py does not run on %s: matcher %r" % (tool, entry.get("matcher")))
 
     def test_no_prompt_or_agent_hook_on_the_waiting_page_write(self):
         bad = [h.get("type") for e in pre_tool_entries() if covers(e, "ArtifactData") for h in e["hooks"]
@@ -866,7 +877,7 @@ class QuestionReviewer(unittest.TestCase):
     def test_the_premise_table_kinds_equal_the_kinds_the_form_check_reads(self):
         sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
         import question_form
-        from precompact_handoff import PREMISE_KINDS
+        from swlshiv_precompaction import PREMISE_KINDS
         with open(PREMISE_FORMAT, encoding="utf-8") as f:
             table = table_kinds(f.read())
         self.assertTrue(table, "no kind rows in %s" % PREMISE_FORMAT)
@@ -874,7 +885,7 @@ class QuestionReviewer(unittest.TestCase):
                          "premise table kinds %s, question_form kinds %s: update the one that drifted"
                          % (table, list(question_form.PREMISE_KINDS)))
         self.assertIs(question_form.PREMISE_KINDS, PREMISE_KINDS,
-                      "question_form must import PREMISE_KINDS from precompact_handoff, never copy it")
+                      "question_form must import PREMISE_KINDS from swlshiv_precompaction, never copy it")
 
     def test_the_reviewer_prompt_lists_no_premise_kinds(self):
         # The form check is the one reader of the kinds; a list in the prompt would be a second copy.
@@ -948,20 +959,19 @@ class SteHooksRemoved(unittest.TestCase):
         self.assertTrue(covered, "no PreToolUse call_judge.py command hook has AskUserQuestion in its matcher")
 
 
-# The SendMessage judges must see the receiver's busy state and the override. A prompt hook
-# sees only its tool input (to, summary, message), so both are read by code: a command hook.
-# `claude agents --json` rows carry name, sessionId, status (busy, idle, waiting), cwd.
+# The SendMessage judge reads the roster and the sender's transcript, and the override. A prompt hook sees only
+# its tool input (to, summary, message), so these are read by code: a command hook.
 def pre_tool_hooks(matcher):
     return [h for e in json.load(open(SETTINGS))["hooks"]["PreToolUse"] if e["matcher"] == matcher
             for h in e["hooks"]]
 
 
 class SendMessageJudge(unittest.TestCase):
-    def test_sendmessage_has_a_hook_that_reads_receiver_state(self):
+    def test_sendmessage_has_a_hook_that_reads_the_roster_and_the_transcript(self):
         hooks = pre_tool_hooks("SendMessage")
         self.assertTrue(hooks, "no PreToolUse hook on SendMessage")
         self.assertTrue(any(h.get("type") in ("command", "agent") for h in hooks),
-                        "SendMessage has only prompt hooks, which cannot read the board's busy state")
+                        "SendMessage has only prompt hooks, which cannot read the Standing sessions roster or the sender's transcript")
 
 
 # Every judge in hooks/call_judge.py must have a row in the model-per-role table
@@ -1447,13 +1457,13 @@ class CiWakeFilter(unittest.TestCase):
 
 
 class RereadFilter(unittest.TestCase):
-    """reread_check runs on Read through a handler filtered by the handoff suffix (hooks/precompact_handoff.py
+    """reread_check runs on Read through a handler filtered by the handoff suffix (hooks/swlshiv_precompaction.py
     names the handoff path). The hook's own check decides which Read it acts on."""
 
     @classmethod
     def setUpClass(cls):
         cls.settings = settings_doc()
-        cls.precompact = hook_module("precompact_handoff")
+        cls.precompact = hook_module("swlshiv_precompaction")
 
     def covering(self):
         return [row for row in rows_running(self.settings, "reread_check.py") if pre_tool_covers(row[2], "Read")]

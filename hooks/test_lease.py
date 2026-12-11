@@ -798,6 +798,51 @@ class LeaseCommandTest(LeaseCase):
         self.assertIn(ALPHA, text, "the held refusal did not name the holder")
         self.assertIn("ask the owner to lift", text, "the held refusal did not say to ask the owner to lift")
 
+    def role_lines(self, run):
+        """The role-text and brief lines a take printed to stdout."""
+        return [line for line in run.stdout.splitlines() if line.startswith(("role text: ", "brief: "))]
+
+    def assert_role_lines(self, run, hat, cause):
+        """A take of `hat` printed two lines: the operating model (the role text) and the hat's brief template."""
+        templates = os.path.join(os.path.dirname(HERE), "skills", "project-ops", "templates")
+        lines = self.role_lines(run)
+        self.assertEqual(len(lines), 2, "%s: want two role lines on stdout, got %r" % (cause, lines))
+        text = os.path.join(templates, "operating-model.md")
+        self.assertTrue(lines[0].startswith("role text: " + text), "%s: the role text line does not name %s: %r" % (cause, text, lines[0]))
+        brief = os.path.join(templates, "brief-%s.md" % hat)
+        self.assertEqual(lines[1], "brief: " + brief, "%s: the brief line does not name %s: %r" % (cause, brief, lines[1]))
+
+    def test_a_take_of_a_hat_that_is_taken_prints_the_role_text_and_brief_paths(self):
+        self.need()
+        run = self.command("take", NAME, "--holder", ALPHA)
+        self.assertEqual(run.returncode, 0, "a take of a free hat did not exit 0: " + run.stdout + run.stderr)
+        self.assertIn("lease %s: taken by %s" % (NAME, ALPHA), run.stdout, "control: the take did not read taken")
+        self.assert_role_lines(run, NAME, "a taken take of the hat %s" % NAME)
+
+    def test_the_holders_own_take_of_a_hat_prints_the_role_text_and_brief_paths(self):
+        self.need()
+        self.assertEqual(self.command("take", NAME, "--holder", ALPHA).returncode, 0, "control: the first take did not exit 0")
+        run = self.command("take", NAME, "--holder", ALPHA)
+        self.assertEqual(run.returncode, 0, "the holder's own take did not exit 0: " + run.stdout + run.stderr)
+        self.assertIn("lease %s: own by %s" % (NAME, ALPHA), run.stdout, "control: the holder's take did not read own")
+        self.assert_role_lines(run, NAME, "the holder's own take of the hat %s" % NAME)
+
+    def test_a_take_of_a_hat_held_by_another_prints_no_role_lines(self):
+        self.need()
+        first = self.command("take", NAME, "--holder", ALPHA)
+        self.assertEqual(first.returncode, 0, "control: the first take did not exit 0")
+        self.assert_role_lines(first, NAME, "control: the holder's take of the hat %s prints the role lines" % NAME)
+        run = self.command("take", NAME, "--holder", BETA)
+        self.assertEqual(run.returncode, 1, "a take of a held hat by another did not exit 1: " + run.stdout + run.stderr)
+        self.assertEqual(self.role_lines(run), [], "a refused take of a held hat printed role lines: %r" % run.stdout)
+
+    def test_a_take_of_a_name_that_is_no_hat_prints_no_role_lines(self):
+        self.need()
+        run = self.command("take", "merge", "--holder", ALPHA)
+        self.assertEqual(run.returncode, 0, "a take of a free name did not exit 0: " + run.stdout + run.stderr)
+        self.assertIn("lease merge: taken by %s" % ALPHA, run.stdout, "control: the take did not read taken")
+        self.assertEqual(self.role_lines(run), [], "a take of a name that is no hat printed role lines: %r" % run.stdout)
+
     def test_give_back_exits_0_for_the_holder_and_1_for_another(self):
         self.need()
         self.assertEqual(self.command("take", NAME, "--holder", ALPHA).returncode, 0, "control: the take did not exit 0")
@@ -865,7 +910,7 @@ class LeaseCommandTest(LeaseCase):
 # when its wait starts. The queue is strict FIFO, except that a ticket holds back a free slot only while its run is live and waits:
 # a ticket whose run holds a slot, or whose pid has ended, holds back nothing. Liveness of a holder: its pid is alive and its start time
 # (git_reads._process_start_ms) is the one its record holds. Module hooks/compile_queue.py: slot_count(env, cpus) ->
-# int, and main(argv) -> int, which reads the brake's disk floor as guard.read_load()["disk_free_gb"].
+# int, and main(argv) -> int, which reads the brake's disk floor through guard_load_brake.disk_floor().
 # A simulator boot (`xcrun simctl boot`) or a test on an iOS Simulator destination exits 2 with one stderr line that names sim-test,
 # unless COMPILE_QUEUE_FROM_SIM_TEST=1: bin/sim-test sets that marker on the queue run it starts, and no other caller does.
 # The cases that pass --repo-dir and --remote are remote-only (drop them when the home is not the remote).
@@ -1831,11 +1876,15 @@ class CompileSlotCountTest(CompileCase):
 
 
 class CompileDiskTest(CompileCase):
-    """The brake's disk floor is read through guard.read_load()["disk_free_gb"]. Each case runs the command path (q.main) in a child,
-    with that one read patched, so the full-disk refusal is probed in a process of its own."""
+    """The brake's disk floor is read through guard_load_brake.disk_floor(), which reads the home drive through
+    guard_load_brake._read_disk. Each case runs the command path (q.main) in a child, with that one read patched: the home drive
+    (path None) carries the case's reading and the temp drive reads healthy, so the full-disk refusal is probed in a process of its own."""
 
     def run_main(self, reading, args, cmd):
-        body = host_body("Darwin") + "\nimport guard\nguard.read_load = lambda *a, **k: %r" % (reading,)
+        body = host_body("Darwin") + (
+            "\nimport guard_load_brake"
+            "\nguard_load_brake._read_disk = lambda path=None: %r if path is None else (400.0, 500.0)"
+        ) % ((reading["disk_free_gb"], reading["disk_total_gb"]),)
         return self.child(body, "sys.exit(q.main(%r))" % (["run", *args, "--", *cmd],), **self.queue_env())
 
     def test_a_full_disk_refuses_and_the_command_does_not_run(self):

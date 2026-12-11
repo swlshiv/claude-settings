@@ -558,16 +558,18 @@ class RealTreeTests(unittest.TestCase):
         found = {i for p, _, i in lint().prompt_ids(ROOT) if p == "hooks/reply_judge.py"}
         self.assertIn("output-start-with-point", found)
 
-    def test_real_tree_reads_the_id_named_in_build_prompt(self):
-        # Scope: build_prompt in hooks/sendmessage_state.py names the rule; the id's line must fall in that function.
+    def test_real_tree_reads_the_id_named_in_wording_prompt(self):
+        # Scope: WORDING_PROMPT, the module-level prompt of hooks/sendmessage_state.py, names the rule; the id's line must
+        # fall in that assignment.
         with open(os.path.join(ROOT, "hooks", "sendmessage_state.py"), encoding="utf-8") as f:
             tree = ast.parse(f.read())
-        defs = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "build_prompt"]
-        self.assertEqual(len(defs), 1, "scope: build_prompt is not a top-level function of hooks/sendmessage_state.py")
+        defs = [n for n in tree.body if isinstance(n, ast.Assign)
+                and any(isinstance(t, ast.Name) and t.id == "WORDING_PROMPT" for t in n.targets)]
+        self.assertEqual(len(defs), 1, "scope: WORDING_PROMPT is not a module-level assignment of hooks/sendmessage_state.py")
         lines = [line for p, line, i in lint().prompt_ids(ROOT)
                  if p == "hooks/sendmessage_state.py" and i == "parallelism-no-mid-task-talk"]
         self.assertTrue(any(defs[0].lineno <= n <= defs[0].end_lineno for n in lines),
-                        "the reader misses parallelism-no-mid-task-talk in build_prompt (read on lines %r)" % lines)
+                        "the reader misses parallelism-no-mid-task-talk in WORDING_PROMPT (read on lines %r)" % lines)
 
     def test_real_tree_reads_agent_files_templates_and_agent_brief(self):
         # Scope: the reader sees each surface on the real tree, so the real-tree problems check is not a pass over

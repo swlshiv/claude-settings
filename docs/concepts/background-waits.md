@@ -33,6 +33,7 @@ Background-waits covers how a session starts, watches, waits on or stops a backg
 - ruling: own-agent-owned-processes
 - ruling: r32
 - record: windows-shell-job-keeper
+- record: time-limits-end-hangs-only
 
 ## Rulings
 

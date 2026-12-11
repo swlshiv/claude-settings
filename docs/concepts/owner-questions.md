@@ -69,13 +69,15 @@ Owner-questions covers questions to the owner, their form, and the waiting page.
 - ruling: reply-form-close-first
 - ruling: widening-guideline-278
 - record: answered-returns-waiting
+- record: page-moves-off-claude-artifacts
+- record: parked-line-id
 
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 888e6c8e1b9446a8c21ce3bb83e3affcad8fd4a4
+Built from store commit c88b1ec44eabc1de51767acb51b72da801ee0703
 
-Built from records commit 6420f4b1c075da47c11eff55c15152d857d38c92
+Built from records commit 1da6f739f82f3e1dc9b651e8f84dd971d5479aac
 
 - owner, 2026-11-15T11:30:50-06:00: `"a"` — store own-3476-successor-a, step question-checks-rulings-first
 - owner, 2026-11-15T02:48:00-06:00: `"(b). No reader, no record: delete the six writer-written receipts, close #3486 with a one-line pointer, lastAnswer is the record for chat answers. My (b)/(a) at 02:44-02:45 are withdrawn. Keep step writer-never-writes-receipts."` — store own-no-receipt-for-chat-answer, step writer-never-writes-receipts
@@ -136,7 +138,7 @@ Built from records commit 6420f4b1c075da47c11eff55c15152d857d38c92
 - record, 2026-11-10: "Each page has one writer, and the writer ranks." — questions-go-to-owner, no step
 - record, 2026-10-29: "The page runs main's code" — questions-go-to-owner, no step
 - record, 2026-10-28: "Answer on the page, not in a comment thread" — questions-go-to-owner, no step
-- record, 2026-10-26: "Owners read their own answers" — questions-go-to-owner, no step
+- record, 2026-10-26: "An answer goes to the step its item names" — questions-go-to-owner, no step
 - record, no date: "The report." — questions-go-to-owner, no step
 - record, no date: "The message check." — questions-go-to-owner, no step
 - record, 2026-10-30: One question form, one guard, for the chat box and the waiting page, ruling text: `` Owner steer, 2026-10-30 12:50 CDT: a question to the owner has one form and one guard, for the chat question box (`AskUserQuestion`) and for a waiting-page item… `` — question-form, no step

@@ -208,7 +208,7 @@ _hooks_dirs_answer = None  # hooks_dirs() sets it on its first call
 def hooks_dirs():
     """The hooks folders to import helpers from, first to last. The installer stamps hooks/guard.py with
     `INSTALL_ID = "<id>"` and lands guard.py, the guard_*.py files, shared_names, git_reads, question_form, own_session
-    and precompact_handoff in hooks/guard.d/<id>/ (install.sh land_guard_set). A stamp with that folder present puts it
+    and swlshiv_precompaction in hooks/guard.d/<id>/ (install.sh land_guard_set). A stamp with that folder present puts it
     before the flat one. A module the folder lacks falls through to the flat one. No stamp (the repo copy), an
     unreadable file or no folder gives the flat folder alone.
 
@@ -1502,6 +1502,67 @@ def unstarted_problem(text, spawned):
             return UNSTARTED_FILE_REASON
     return ""
 
+# parallelism-keep-going, logging only: a Next line that promises work in the future ("will start ... next turn") says the
+# session could have started it now. KEEP_GOING_PHRASES is the one list of those phrases. A line that names a wait the
+# Unstarted guard allows (the owner's answer, or a PR or merge) is a wait, not a broken promise: it is still logged, but
+# tagged apart, and the wait words and readers above decide that, with no second list.
+KEEP_GOING_RULE = "keep-going-next-lines"
+KEEP_GOING_PHRASES = ("will start", "will begin", "will build", "will run", "will open", "will merge", "next turn",
+                      "then I start", "I begin", "I'll start", "I'll begin", "I'm starting")
+# An apostrophe in a phrase also matches the curly one a reply may carry.
+_KEEP_GOING_RE = re.compile(r"(?<![\w-])(?:%s)(?![\w-])"
+                            % "|".join(re.escape(p).replace("'", "['’]") for p in KEEP_GOING_PHRASES), re.I)
+_NEXT_BULLET_RE = re.compile(r"^[\s>]*(?:[-*+]\s+)?")
+KEEP_GOING_PROMISE, KEEP_GOING_WAIT = "promise", "wait"
+
+
+def _names_an_allowed_wait(line):
+    """True when the line has a waiting word followed by the owner's answer or by a PR or merge it waits on."""
+    wait = _UNSTARTED_WAIT_WORD_RE.search(line)
+    if not wait:
+        return False
+    return bool(_PERSON_WAIT_RE.search(line[wait.end():]) or _wait_targets(line))
+
+
+def next_future_lines(text):
+    """The lines of the reply's Next item, trimmed of their bullet, that use a future-verb phrase, as (kind, line) pairs:
+    kind is "promise", or "wait" when the line names an allowed wait. [] when the reply has no Next item or no such
+    line."""
+    hits = []
+    for line in report_section(text, "Next").splitlines():
+        line = _NEXT_BULLET_RE.sub("", line, count=1).strip()
+        if line and _KEEP_GOING_RE.search(line):
+            hits.append((KEEP_GOING_WAIT if _names_an_allowed_wait(line) else KEEP_GOING_PROMISE, line))
+    return hits
+
+
+def log_keep_going(text, session):
+    """Append at most one guard.log line, rule keep-going-next-lines, when the reply's Next item holds a future-verb
+    line. Its matched field is "promise: <first line that names no wait>" when one exists, else "wait: <first line that
+    names a wait>"; the two tags let the owner count promises apart from waits. Logging only: it never changes a
+    verdict. Cost: one appended guard.log line per Stop with a hit, 0 process starts, 0 new files, 0 writes on no hit.
+    Reader: lint/guard_log_report.py --between START END --rule keep-going-next-lines, which prints the tagged rows and
+    their session. By design, a Stop re-entered after a block (stop_hook_active) is not logged, so a promise written
+    only in the rewrite after a block is not counted. A log that cannot be written leaves one stderr line, and the
+    verdict stands; a stderr that cannot take that line (None, closed, broken pipe) gets none."""
+    try:
+        hits = next_future_lines(text)
+        if not hits:
+            return
+        kind, line = next((hit for hit in hits if hit[0] == KEEP_GOING_PROMISE), hits[0])
+        _hooks_on_path()
+        import guard_core
+        row = guard_core.log_line("Stop", "noted", KEEP_GOING_RULE, "%s: %s" % (kind, line),
+                                  guard_core.session_log_field(session))
+        guard_core.append_log_line(os.path.join(guard_core.config_dir(), "guard.log"), row)
+    except Exception as exc:
+        try:
+            if sys.stderr is not None:  # print(file=None) would write to stdout, the hook's verdict channel
+                print("keep-going log line not written: %s: %s" % (type(exc).__name__, exc), file=sys.stderr)
+        except (OSError, ValueError):
+            pass
+
+
 # decisions-reach-a-clickable-pick: "a pick with options" in the Input Needed item is either two or
 # more distinct option markers, or the phrase "A or B". A marker is a lettered or numbered item at
 # a line start (`A:`, `A)`, `A.`, `A (my pick):`, `1.`, `2)`), or an inline letter A to F followed by
@@ -1841,8 +1902,9 @@ def _is_page_writer(path):
     """True when this session's own newest get_session record carries cs-build:triage: the triage session is the
     repo's page writer, whatever parent id its record names (guard_merge's one triage reader)."""
     _hooks_on_path()
-    from guard_merge import _own_role_proved as session_role_proved
-    return session_role_proved(path, PAGE_WRITER_ROLE)
+    from guard_merge import ROLE_TAG_PREFIX, _own_proved_tags
+    tags = _own_proved_tags(path)  # the page right still reads the tag: ruling 992a moves the merge and triage proofs to the lease, and the page right is a later step
+    return tags is not None and ROLE_TAG_PREFIX + PAGE_WRITER_ROLE in tags
 
 
 def _turn_acts(records, turn, acks):
@@ -4037,33 +4099,50 @@ def triage_hold(hook, records, active):
 
 
 MODEL_LINE_REASON = (
-    "The owner's model hold is on (model %s%s): open your reply with one line that says so, in this form: "
-    "`Model %s is on for %s; say \"no %s\" to end it.` Only the reply that is your report, which ends the hold, goes "
-    "without it. (rule agent-model-cap, the owner's model name)")
+    "The owner's model hold is on (model %s) and this turn started agents: open your reply with one line that says so, in "
+    "this form: `Model %s is on for %s; say \"no %s\" to end it.` Only the reply that is your report, which ends the "
+    "hold, goes without it. (rule agent-model-cap, the owner's model name)")
 MODEL_LINE_WHY_MAX = 80  # characters of the owner's words the reason offers as the line's <why>
+
+
+def _turn_spawned(records, hook):
+    """True when the current turn holds a spawn call of the main session: the guard's spawn names (guard.SPAWN_TOOLS and
+    guard.WORKFLOW_TOOL). The turn starts at the last incoming message (last_incoming_index: the owner's typed prompt, a
+    machine notice such as a task-notification, or a peer message, never a tool_result record), read with the ack map as the
+    other turn readers read it: a peer's reply to a send of this turn is an ack and starts no turn. An agent's own call
+    (isSidechain) is no spawn of the session. A guard that does not load cannot say, so it counts no spawn (it asks for no
+    line)."""
+    start = last_incoming_index(records, _turn_acks(records, hook))
+    turn = records if start is None else records[start + 1:]
+    if guard is None:
+        _load_guard()
+    if guard is None:
+        return False
+    names = tuple(guard.SPAWN_TOOLS) + (guard.WORKFLOW_TOOL,)
+    return any(b.get("name") in names for rec in turn if not rec.get("isSidechain") for b in tool_uses(rec))
 
 
 def model_line_problem(hook, records, reply):
     """The reason the reply must carry the model line, or "". While the session's judged model hold is live
     (override.model_override, the one reader the guard also uses: no write here, so the line and the guard cannot
-    disagree) the reply carries one line `Model <m> is on for <why>; say "no <m>" to end it.` A reply that is a report
-    ends the hold and needs none, and a hold a keyword grant wrote (it names no model) asks for none. A rewrite
-    (stop_hook_active) is never asked again: main checks this before that branch. Cost: one open of the pass file, none
-    when it is absent; a hold that ends at the report also reads the replies since it from `records`, in memory."""
+    disagree) and the current turn spawned an agent (_turn_spawned), the reply carries one line
+    `Model <m> is on for <why>; say "no <m>" to end it.` A turn that spawned nothing asks for none: the line is there to
+    show the model an agent runs on. A reply that is a report ends the hold and needs none, and a hold a keyword grant wrote
+    (it names no model) asks for none. A rewrite (stop_hook_active) is never asked again: main checks this before that
+    branch. Cost: one open of the pass file, none when it is absent; a hold that ends at the report also reads the replies
+    and typed prompts since it from `records`, in memory; the spawn read walks the turn's records once."""
     if report_shape_ok(reply or ""):
         return ""
     import override  # the hooks folders are on sys.path (_hooks_on_path)
     hold = override.model_override(hook.get("session_id"), hook.get("transcript_path"), records, report_shape_ok)
-    if not hold or not hold.get("judged"):
+    if not hold or not hold.get("judged") or not _turn_spawned(records, hook):
         return ""
     model = hold["model"]
     if re.search(r'^Model %s is on for .+; say "no %s" to end it\.$' % (re.escape(model), re.escape(model)),
                  reply or "", re.M):
         return ""
     why = " ".join((hold.get("said") or "").replace(";", ",").split()).rstrip(".!?")[:MODEL_LINE_WHY_MAX] or "<his words>"
-    import local_time  # the time line's own clock names the hour the hold ends at the latest
-    ends_at = local_time.central_hhmm(hold["until"])
-    return MODEL_LINE_REASON % (model, " until %s at the latest" % ends_at if ends_at else "", model, why, model)
+    return MODEL_LINE_REASON % (model, model, why, model)
 
 
 # Search-claim check (decision search-claim-matches-search, rule search-claim-matches-search). Incident, Nov 30: three
@@ -4230,8 +4309,9 @@ def _stop_hook():
 
     # The hand-off cite reads the refusals file before pending_refusals settles it away.
     reply = last_reply(hook)  # one read of the reply for the hand-off cite, the refusals and the report checks
+    log_keep_going(reply, hook.get("session_id"))
     model_line = ""
-    try:  # the owner's model hold asks every reply for one line until the report ends it
+    try:  # a live model hold asks a reply that spawned an agent for one line, until the report or his next typed prompt ends the hold
         model_line = model_line_problem(hook, records, reply)
     except Exception as exc:  # a read that could not run is UNKNOWN, never a block
         print("model-line guard: UNKNOWN, the check did not run (%s), so the hold went unchecked."

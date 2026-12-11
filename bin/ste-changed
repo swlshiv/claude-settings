@@ -54,7 +54,7 @@ ACTION = os.path.join(ROOT, "actions", "ste-lint")
 # by path, and stale_cites with its direct imports. The walk starts at the linter's own entries, not stale_cites's.
 LINT_ENTRIES = ("lint/ste_lint.py", "lint/layout.py")
 LINT_HAND = ("actions/ste-lint/action.yml", "actions/ste-lint/run.sh", "lint/layout.json", "hooks/limits.json",
-             "lint/stale_cites.py", "lint/rule_audit.py", "hooks/precompact_handoff.py", "hooks/route_match.py",
+             "lint/stale_cites.py", "lint/rule_audit.py", "hooks/swlshiv_precompaction.py", "hooks/route_match.py",
              "skills/plain-english-map/scripts/lib/py-facts.py")
 LINT_FILES = pin_files.pin_files(ROOT, LINT_ENTRIES, LINT_HAND)
 # The one table of pinned actions: {action: (files CI runs for it, what the verdict lines call them, the

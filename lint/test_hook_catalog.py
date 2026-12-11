@@ -314,16 +314,22 @@ def fixture_git(root, *args):
 
 
 # Text markers the SessionStart refresh must keep: the remote exit, the fast-forward-only move of
-# main, and the pin helper it runs. It must not contain stash, reset, switch, checkout, --force or a
-# force refspec. Behaviour is pinned by the cases in merge/test_install_from_main.sh; no case runs
-# those words, so this text lint is the only guard on them.
+# main, and the pin helper it runs. It must not contain stash, reset, switch, checkout or --force.
+# It must not force a refspec into a local branch: a forced update of remote-tracking refs loses no
+# local work, a forced update into refs/heads/ can. Behaviour is pinned by the cases in
+# merge/test_install_from_main.sh; no case runs those words, so this text lint is the only guard on them.
 SESSION_REFRESH_MUST = (
     '[ -n "$CLAUDE_CODE_REMOTE" ] && exit 0',
     'refs/remotes/origin/main:refs/heads/main',
     'merge -q --ff-only origin/main',
     'merge/install_from_main.sh',
 )
-SESSION_REFRESH_MUST_NOT = ("stash", "reset", "switch", "checkout", "--force", "+refs/")
+SESSION_REFRESH_MUST_NOT = ("stash", "reset", "switch", "checkout", "--force")
+# A `+` refspec whose destination is a local branch: `:refs/heads/<name>`, or a short name outside refs/, which git
+# fetch reads as refs/heads/<name> (`+main:main`). A destination under refs/remotes/, or remotes/, which git reads the
+# same, is not matched. A glob or a template (`*`, `${b}`) is part of a name. The character classes stop at a space,
+# quote, `;` or `:`, so the one refspec is matched on its own.
+FORCED_LOCAL_REFSPEC = re.compile(r"\+[A-Za-z][\w./$*{}-]*:(?:refs/heads/|(?!refs/|remotes/))[A-Za-z$*{}][\w./$*{}-]*")
 
 
 # ---- real repo -------------------------------------------------------------------------------
@@ -484,6 +490,7 @@ class RealRepo(unittest.TestCase):
         self.assertEqual(len(refresh), 1, "want one SessionStart startup|resume refresh that reads CLAUDE.md, found %d" % len(refresh))
         missing = [m for m in SESSION_REFRESH_MUST if m not in refresh[0]]
         found = [m for m in SESSION_REFRESH_MUST_NOT if m in refresh[0]]
+        found += FORCED_LOCAL_REFSPEC.findall(refresh[0])
         self.assertFalse(missing, "the SessionStart refresh lost: %s" % ", ".join(missing))
         self.assertFalse(found, "the SessionStart refresh now has: %s" % ", ".join(found))
 
@@ -676,6 +683,35 @@ def lean(extra=None):
 def old_decision(body, title="# Old thing"):
     """A decision whose body sits on line 7, after a blank line."""
     return "%s\n\n## The question\n\nWhat is it?\n\n%s\n" % (title, body)
+
+
+class ForcedLocalRefspec(unittest.TestCase):
+    # FORCED_LOCAL_REFSPEC must find a forced refspec whose destination is a local branch, in the long or the short
+    # form (`+main:main` names refs/heads/main to git fetch). It must not find a forced refspec into refs/remotes/,
+    # nor a refspec without the plus, which fast-forwards and forces nothing.
+    LOCAL = (
+        "+refs/heads/main:refs/heads/main",
+        "+refs/remotes/origin/main:refs/heads/main",
+        "+main:main",
+        "+main:refs/heads/main",
+        "+refs/heads/main:main",
+        "+refs/heads/*:refs/heads/*",
+        "+refs/heads/${b}:refs/heads/${b}",
+    )
+    REMOTE = (
+        "+refs/heads/main:refs/remotes/origin/main",
+        "+main:refs/remotes/origin/main",
+        "+refs/heads/main:remotes/origin/main",
+        "refs/remotes/origin/main:refs/heads/main",
+    )
+
+    def test_every_forced_local_branch_form_is_found(self):
+        missed = [s for s in self.LOCAL if not FORCED_LOCAL_REFSPEC.search(s)]
+        self.assertFalse(missed, "FORCED_LOCAL_REFSPEC misses a forced refspec into a local branch: " + ", ".join(missed))
+
+    def test_a_forced_refspec_into_remote_tracking_refs_is_not_found(self):
+        found = [s for s in self.REMOTE if FORCED_LOCAL_REFSPEC.search(s)]
+        self.assertFalse(found, "FORCED_LOCAL_REFSPEC flags a refspec that is not forced into a local branch: " + ", ".join(found))
 
 
 class Tree(unittest.TestCase):

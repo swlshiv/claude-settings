@@ -121,6 +121,11 @@ add("agent-no-mcp-tools: %s from a designer agent is allowed by the control copy
 add("agent-no-mcp-tools: %s from the session itself is not judged when settings.json has no permissions key"
     % LISTED_MCP_CALL[0], "allow", raw=mcp_call(LISTED_MCP_CALL[0], LISTED_MCP_CALL[1]),
     guard=mcp_copy_guard("nokey"), silent=True)
+# A session's call to an mcp__ tool that is not a claude-artifacts db write, in a guard copy with no lint/ beside it. judge() loads
+# the transcript helper for every mcp__ call, and only a db write maps through it, so this call must pass with no guard-crash row.
+# The repo's own guard judges the same call allowed (the control, in the loop above).
+add("agent-no-mcp-tools: mcp__rea__list_names from the session is allowed by a guard copy with no lint/, with no crash row",
+    "allow", raw=mcp_call("mcp__rea__list_names", {}), guard=mcp_copy_guard("allowed"), silent=True)
 
 # The cost a watcher states for this rule (decision agent-no-remote-tools, Cost): one settings.json read per agent MCP call,
 # a second only when the first copy cannot be read, one guard.log line on a refusal, and no write on an allowed call. The
@@ -246,3 +251,30 @@ COST_CHECK_LABEL = ("agent-no-mcp-tools: one agent MCP call reads settings.json 
 LOG_FAMILY[COST_CHECK_LABEL] = FAMILY
 LOG_CHECKS = LOG_CHECKS + ((COST_CHECK_LABEL, agent_mcp_cost_case),)
 FIXTURELESS_CHECKS.add(agent_mcp_cost_case)  # it builds only the bad-JSON copy it names, not every fixture of the run
+
+# A claude-artifacts db_write is the mcp__ call that still loads the transcript helper. In a copy with no lint/ beside it, that
+# load fails and the guard logs a guard-crash row naming the import. A fix that skipped the load for every mcp__ call would log no
+# such row, so this check fails: it is the control that the load still runs where a write maps through it.
+DB_WRITE_PAYLOAD = json.dumps({"tool_name": "mcp__claude-artifacts__db_write", "cwd": NOGIT, "tool_input": {
+    "slug": "agent-no-mcp-tools-probe", "ops": [{"op": "set", "path": "items/probe", "data": {"a": 1}}]}})
+
+
+def db_write_import_case():
+    """A claude-artifacts db_write through a copy with no lint/ beside it logs a guard-crash row that names _transcript.
+    Returns (ok, reason)."""
+    materialize(mcp_copy_guard("allowed"))  # a log check runs outside any case, so it builds the copy it names
+    probe = probe_run("db-nolint", mcp_copy_guard("allowed"), DB_WRITE_PAYLOAD)
+    if probe is None:
+        return False, "the probe did not finish"
+    rows = [line for line in probe[2] if "guard-crash" in line and "_transcript" in line]
+    if not rows:
+        return False, ("a claude-artifacts db_write through a copy with no lint/ logged no guard-crash row naming _transcript, "
+                       "so the write did not load the transcript helper")
+    return True, "a claude-artifacts db_write through a copy with no lint/ still loads the transcript helper, and its row names it"
+
+
+DB_IMPORT_LABEL = ("agent-no-mcp-tools: a claude-artifacts db_write through a guard copy with no lint/ still loads the transcript "
+                   "helper, and its guard.log row names it")
+LOG_FAMILY[DB_IMPORT_LABEL] = FAMILY
+LOG_CHECKS = LOG_CHECKS + ((DB_IMPORT_LABEL, db_write_import_case),)
+FIXTURELESS_CHECKS.add(db_write_import_case)  # it builds only the copy it names
