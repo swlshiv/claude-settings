@@ -1,11 +1,11 @@
 {
   "id": "own-1084-d-rule-then-writer",
   "title": "The page lists questions by a page rule as the floor, with the writer's rank on top when a writer is awake",
-  "ruling": "Owner, 16:57 CST Dec 10, page item 1084, picked option d: a page rule is the floor (dates, what an item stops); when a standing triage session is awake, its rank lifts items above that floor.",
+  "ruling": "Owner, 16:57 CST Dec 10, page item 1084, picked option d: a page rule is the floor (dates, what an item stops); when a standing triage session is awake, its rank lifts items above that floor. Amended by the owner, 14:35 CST Dec 11, relayed by lane:waiting-page, which quotes his typed \"approved\" to its question \"replace the 12 h woke window with per-rank timing? (my pick: yes; this amends your option d ruling)\": the page stops trusting a writer rank by clock time (meta/page.woke under 12 hours). Each rank carries the time it was written (rankAt, an ISO time with offset, written by the page writer with rank and rankWhy), and the page trusts an item's rank unless the item changed after that time (its last activity is later than rankAt); an item with no rankAt falls to the floor order. No number of hours anywhere. Home: skills/waiting-page/page.html (rank live test, RANK_LIVE_HOURS) and SKILL.md (rank, woke); lane:waiting-page builds it after the last-activity change merges; the writer then writes rankAt next to each rank.",
   "quote": "Pick: option d (the page rule as the floor, the writer's rank on top when one is awake)",
   "step": "page-card-redesign",
   "at": "2026-12-10T16:57:42-06:00",
-  "source": "Owner, saved on the waiting page 16:57 CST Dec 10 (answers/<item> on the gmail page, read by triage), not relayed.",
+  "source": "Owner, saved on the waiting page 16:57 CST Dec 10 (answers/<item> on the gmail page, read by triage), not relayed. Amendment of 14:35 CST Dec 11: his word \"approved\" as the lane quotes it (relayed, filed as his), rewritten in place by triage 14:38 CST Dec 11.",
   "status": "open",
   "supersedes_none": true
 }
