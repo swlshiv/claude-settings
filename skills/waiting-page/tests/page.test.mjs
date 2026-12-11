@@ -2362,11 +2362,12 @@ test("rank never moves an item across tiers", async (t) => {
 });
 
 // ---------------------------------------------------------------- list order: the floor, and the live rank that lifts above it
-// With no live rank, a tier is ordered by the floor: the item that stops more work first, then the nearer deadline (a dated item before an undated one),
-// then the newer item. Whenever also keeps its decisions first, after the deadline. A live rank sorts above the floor in its own tier, in rank order.
+// With no live rank, each tier has its own floor. Blocking: the item that stops more work first, then the nearer deadline (a dated item before an
+// undated one), then the newer item. Upcoming: the nearer deadline, then the newer item; what an item stops does not count. Whenever: decisions
+// first, then the newer item; what an item stops does not count. A live rank sorts above the floor in its own tier, in rank order.
 // Each claim has its own case, so a red names one cause. Membership is asserted before the order (P7).
 
-test("floor order: in Upcoming, an item that stops work sorts before a nearer deadline that stops none", async (t) => {
+test("floor order: in Upcoming, the nearer deadline sorts before an item that stops work", async (t) => {
   const items = [
     mk("due-near", 1, { by: "2030-01-01T00:00:00Z", added: at(1) }),
     mk("due-stops", 2, { by: "2030-06-01T00:00:00Z", added: at(2), stops: ["a merge"] }),
@@ -2374,7 +2375,7 @@ test("floor order: in Upcoming, an item that stops work sorts before a nearer de
   const page = await open(t, { items }); if (!page) return;
   const due = orderIds(await order(page),"tier-due");
   assert.deepEqual([...due].sort(), ["due-near", "due-stops"], "the Upcoming tier does not hold both items");
-  assert.deepEqual(due, ["due-stops", "due-near"], "in Upcoming, the item that stops work did not sort before the nearer deadline");
+  assert.deepEqual(due, ["due-near", "due-stops"], "in Upcoming, the item that stops work sorted above the nearer deadline");
 });
 
 test("floor order: in Blocking with equal stops, a dated item sorts before an undated one, though the undated one is newer", async (t) => {
@@ -2407,8 +2408,8 @@ test("a live rank lifts an item above the floor: in Blocking, a ranked item that
   assert.deepEqual(blocking, ["hold-ranked", "hold-stops3"], "a live rank did not lift its item above the item that stops more work");
 });
 
-// A rank whose woke is stale, or missing, lifts nothing: the floor orders the tier, so the item that stops work leads.
-test("a stale woke lifts no rank: in Upcoming, a rank from more than 12 hours before the page's clock does not lift its item above one that stops work", async (t) => {
+// A rank whose woke is stale, or missing, lifts nothing: the floor orders the tier, so the nearer deadline leads.
+test("a stale woke lifts no rank: in Upcoming, a rank from more than 12 hours before the page's clock does not lift its item above the nearer deadline", async (t) => {
   const items = [
     mk("due-ranked", 1, { by: "2030-06-01T00:00:00Z", added: at(1), rank: 0 }),
     mk("due-stops", 2, { by: "2030-01-01T00:00:00Z", added: at(9), stops: ["a merge"] }),
@@ -2419,7 +2420,7 @@ test("a stale woke lifts no rank: in Upcoming, a rank from more than 12 hours be
   assert.deepEqual(due, ["due-stops", "due-ranked"], "a rank from a stale woke still lifted its item above the floor");
 });
 
-test("a missing woke lifts no rank: in Upcoming, a rank with no woke does not lift its item above one that stops work", async (t) => {
+test("a missing woke lifts no rank: in Upcoming, a rank with no woke does not lift its item above the nearer deadline", async (t) => {
   const items = [
     mk("due-ranked", 1, { by: "2030-06-01T00:00:00Z", added: at(1), rank: 0 }),
     mk("due-stops", 2, { by: "2030-01-01T00:00:00Z", added: at(9), stops: ["a merge"] }),
@@ -2430,8 +2431,8 @@ test("a missing woke lifts no rank: in Upcoming, a rank with no woke does not li
   assert.deepEqual(due, ["due-stops", "due-ranked"], "a rank with no woke still lifted its item above the floor");
 });
 
-// Equal live ranks fall to the floor. The brief leaves the tie open; this case takes the floor as the tie-break (see the commit's report).
-test("equal live ranks fall to the floor: in Upcoming, two items at one rank sort by stops before the deadline", async (t) => {
+// Equal live ranks fall to the floor, which in Upcoming is the nearer deadline.
+test("equal live ranks fall to the floor: in Upcoming, two items at one rank sort by the nearer deadline", async (t) => {
   const items = [
     mk("due-plain", 1, { by: "2030-01-01T00:00:00Z", added: at(9), rank: 2 }),
     mk("due-stops", 2, { by: "2030-06-01T00:00:00Z", added: at(1), rank: 2, stops: ["a merge"] }),
@@ -2439,7 +2440,7 @@ test("equal live ranks fall to the floor: in Upcoming, two items at one rank sor
   const page = await open(t, { items, ...rankClock(WOKE_LIVE) }); if (!page) return;
   const due = orderIds(await order(page),"tier-due");
   assert.deepEqual([...due].sort(), ["due-plain", "due-stops"], "the Upcoming tier does not hold both items");
-  assert.deepEqual(due, ["due-stops", "due-plain"], "two items at one live rank did not fall to the floor: the one that stops work sorted after the nearer deadline");
+  assert.deepEqual(due, ["due-plain", "due-stops"], "two items at one live rank did not fall to the floor: the item that stops work sorted above the nearer deadline");
 });
 
 // A group sits at its best member's place: a live rank on one member lifts the whole group above a newer unranked solo. The order inside the group is not asserted here.
