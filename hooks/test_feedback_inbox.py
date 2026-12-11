@@ -1282,12 +1282,12 @@ def expect_stand_down(name, p, word, prefix=PAGE_FAIL_OPEN):
           msg.startswith(prefix) and word in msg.lower(), p.desc())
 
 
-# A queued send's clearing reads record times from this fixed base, never from the clock: stamp_at(s) is s seconds after it.
+# A queued send's clearing reads record times from this fixed base, never from the clock: line_at(s) is s seconds after it.
 QUEUED_BASE = datetime.datetime(2026, 12, 7, 20, 0, 0, tzinfo=datetime.timezone.utc)
 OTHER_SESSION = "local_0a4e5c6d-7f8e-4a9b-8c1d-2e3f4a5b6c7d"  # a second desktop session that no case's target names
 
 
-def stamp_at(seconds):
+def line_at(seconds):
     return (QUEUED_BASE + datetime.timedelta(seconds=seconds)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
@@ -2985,8 +2985,8 @@ def case_queued_send_clears_after_a_fired_checkin_and_an_escalation():
     for kind, owner, items, message, cwd in item_kinds():
         for name, tool_input in desktop_sends(message):
             sent = [owner_rec(owner)] + queued_send(name, tool_input)
-            set_at = stamp_at(60)
-            fired = said_rec("Checking in.", at=stamp_at(661))
+            set_at = line_at(60)
+            fired = said_rec("Checking in.", at=line_at(661))
             prefix = "queued escalation, %s to %s" % (kind, name)
             p = page_run(new_cfg(), "queued-esc-other-" + kind + name, [(owner, items)],
                          sent + checkin_recs(ONE_TIME_WAKEUP, set_at) + [fired] + escalation(target=OTHER_SESSION),
@@ -2995,12 +2995,12 @@ def case_queued_send_clears_after_a_fired_checkin_and_an_escalation():
                                 kind, p)
             p = page_run(new_cfg(), "queued-esc-early-" + kind + name, [(owner, items)],
                          sent + checkin_recs(ONE_TIME_WAKEUP, set_at)
-                         + [said_rec("Still waiting.", at=stamp_at(300))] + escalation(), cwd=cwd)
+                         + [said_rec("Still waiting.", at=line_at(300))] + escalation(), cwd=cwd)
             expect_kind_refused("%s: an escalation sent before the check-in fires does not clear it" % prefix,
                                 kind, p)
             p = page_run(new_cfg(), "queued-esc-before-" + kind + name, [(owner, items)],
-                         [owner_rec(owner)] + checkin_recs(ONE_TIME_WAKEUP, stamp_at(0)) + queued_send(name, tool_input)
-                         + [said_rec("Checking in.", at=stamp_at(661))] + escalation(), cwd=cwd)
+                         [owner_rec(owner)] + checkin_recs(ONE_TIME_WAKEUP, line_at(0)) + queued_send(name, tool_input)
+                         + [said_rec("Checking in.", at=line_at(661))] + escalation(), cwd=cwd)
             expect_kind_refused("%s: a check-in set before the queued send does not clear it" % prefix, kind, p)
             p = page_run(new_cfg(), "queued-esc-recurring-" + kind + name, [(owner, items)],
                          sent + checkin_recs(dict(ONE_TIME_WAKEUP, recurring=True), set_at) + [fired]
@@ -3020,8 +3020,8 @@ def case_queued_send_fired_checkin_without_an_escalation_refuses_with_the_route(
         for name, tool_input in desktop_sends(message):
             p = page_run(new_cfg(), "queued-fired-no-esc-%s-%s" % (kind, name), [(owner, items)],
                          [owner_rec(owner)] + queued_send(name, tool_input)
-                         + checkin_recs(ONE_TIME_WAKEUP, stamp_at(60))
-                         + [said_rec("Checking in.", at=stamp_at(661))], cwd=cwd)
+                         + checkin_recs(ONE_TIME_WAKEUP, line_at(60))
+                         + [said_rec("Checking in.", at=line_at(661))], cwd=cwd)
             expect_kind_refused("queued fired, no escalation: the %s send to %s stays refused" % (kind, name), kind, p)
             expect_escalation_route("queued fired, no escalation: the %s refusal for the send to %s" % (kind, name),
                                     block_reason(p) or "")
@@ -3059,12 +3059,12 @@ def case_queued_send_clears_after_a_string_delay_minutes_and_an_escalation():
             prefix = "queued string delay, %s to %s" % (kind, name)
             wait = {"delay_minutes": "1", "prompt": "check on the queued message"}
             p = page_run(new_cfg(), "queued-str-early-" + kind + name, [(owner, items)],
-                         sent + checkin_recs(wait, stamp_at(60), name="send_later")
-                         + [said_rec("Still waiting.", at=stamp_at(90))] + escalation(), cwd=cwd)
+                         sent + checkin_recs(wait, line_at(60), name="send_later")
+                         + [said_rec("Still waiting.", at=line_at(90))] + escalation(), cwd=cwd)
             expect_kind_refused("%s: the check-in has not fired and does not clear it" % prefix, kind, p)
             p = page_run(new_cfg(), "queued-str-clears-" + kind + name, [(owner, items)],
-                         sent + checkin_recs(wait, stamp_at(60), name="send_later")
-                         + [said_rec("Checking in.", at=stamp_at(125))] + escalation(), cwd=cwd)
+                         sent + checkin_recs(wait, line_at(60), name="send_later")
+                         + [said_rec("Checking in.", at=line_at(125))] + escalation(), cwd=cwd)
             expect_silent("%s: the fired check-in and the escalation clear it" % prefix, p)
 
 
@@ -3075,18 +3075,18 @@ def case_queued_send_clears_after_an_at_time_and_an_escalation():
         for name, tool_input in desktop_sends(message):
             sent = [owner_rec(owner)] + queued_send(name, tool_input)
             prefix = "queued at time, %s to %s" % (kind, name)
-            wait = {"at": stamp_at(120), "prompt": "check on the queued message"}
+            wait = {"at": line_at(120), "prompt": "check on the queued message"}
             p = page_run(new_cfg(), "queued-at-early-" + kind + name, [(owner, items)],
-                         sent + checkin_recs(wait, stamp_at(60), name="send_later")
-                         + [said_rec("Still waiting.", at=stamp_at(100))] + escalation(), cwd=cwd)
+                         sent + checkin_recs(wait, line_at(60), name="send_later")
+                         + [said_rec("Still waiting.", at=line_at(100))] + escalation(), cwd=cwd)
             expect_kind_refused("%s: a record before the at time does not fire it" % prefix, kind, p)
             p = page_run(new_cfg(), "queued-at-clears-" + kind + name, [(owner, items)],
-                         sent + checkin_recs(wait, stamp_at(60), name="send_later")
-                         + [said_rec("Checking in.", at=stamp_at(125))] + escalation(), cwd=cwd)
+                         sent + checkin_recs(wait, line_at(60), name="send_later")
+                         + [said_rec("Checking in.", at=line_at(125))] + escalation(), cwd=cwd)
             expect_silent("%s: a record past the at time fires it, and the escalation clears it" % prefix, p)
 
 
-def cron_checkin_recs(recurring, fires_at=None, at=stamp_at(60), tool_id="c1"):
+def cron_checkin_recs(recurring, fires_at=None, at=line_at(60), tool_id="c1"):
     """A CronCreate check-in as the tool emits it: its input is a cron expression, `recurring` and a prompt, and its fire
     time is only in the result's toolUseResult.nextFireAt (epoch milliseconds). `fires_at` is seconds after QUEUED_BASE;
     None leaves nextFireAt out of the result."""
@@ -3108,7 +3108,7 @@ def case_queued_send_clears_after_a_one_time_cron_fires_at_its_next_fire_time():
         for name, tool_input in desktop_sends(message):
             sent = [owner_rec(owner)] + queued_send(name, tool_input)
             prefix = "queued cron, %s to %s" % (kind, name)
-            past = [said_rec("Checking in.", at=stamp_at(185))]
+            past = [said_rec("Checking in.", at=line_at(185))]
             p = page_run(new_cfg(), "queued-cron-recurring-" + kind + name, [(owner, items)],
                          sent + cron_checkin_recs(True, fires_at=180) + past + escalation(), cwd=cwd)
             expect_kind_refused("%s: a recurring check-in never counts as fired" % prefix, kind, p)
@@ -3132,10 +3132,10 @@ def case_queued_send_clears_when_the_escalation_is_in_the_first_record_past_the_
             prefix = "queued escalation at the fire time, %s to %s" % (kind, name)
             wait = {"delaySeconds": 600, "prompt": "check on the queued message"}
             p = page_run(new_cfg(), "queued-first-early-" + kind + name, [(owner, items)],
-                         sent + checkin_recs(wait, stamp_at(60)) + escalation(at=stamp_at(600)), cwd=cwd)
+                         sent + checkin_recs(wait, line_at(60)) + escalation(at=line_at(600)), cwd=cwd)
             expect_kind_refused("%s: an escalation before the check-in fires does not clear it" % prefix, kind, p)
             p = page_run(new_cfg(), "queued-first-clears-" + kind + name, [(owner, items)],
-                         sent + checkin_recs(wait, stamp_at(60)) + escalation(at=stamp_at(661)), cwd=cwd)
+                         sent + checkin_recs(wait, line_at(60)) + escalation(at=line_at(661)), cwd=cwd)
             expect_silent("%s: the escalation in the first record past the fire time clears it" % prefix, p)
 
 
@@ -3182,11 +3182,11 @@ def case_checkin_in_the_queued_sends_own_record_does_not_count():
     for kind, owner, items, message, cwd in item_kinds():
         for name, tool_input in desktop_sends(message):
             wait = {"delaySeconds": 600, "prompt": "check on the queued message"}
-            same = {"type": "assistant", "timestamp": stamp_at(60),
+            same = {"type": "assistant", "timestamp": line_at(60),
                     "message": {"content": [
                         {"type": "tool_use", "name": name, "input": tool_input, "id": "q1"},
                         {"type": "tool_use", "name": "ScheduleWakeup", "input": wait, "id": "c1"}]}}
-            tail = [said_rec("Checking in.", at=stamp_at(661))] + escalation()
+            tail = [said_rec("Checking in.", at=line_at(661))] + escalation()
             p = page_run(new_cfg(), "queued-same-record-%s-%s" % (kind, name), [(owner, items)],
                          [owner_rec(owner), same, result_rec("q1", desktop_result("queued")),
                           result_rec("c1", "scheduled")] + tail, cwd=cwd)
@@ -3195,7 +3195,7 @@ def case_checkin_in_the_queued_sends_own_record_does_not_count():
             p = page_run(new_cfg(), "queued-next-record-%s-%s" % (kind, name), [(owner, items)],
                          [owner_rec(owner), used_rec(name, tool_input, tool_id="q1"),
                           result_rec("q1", desktop_result("queued")),
-                          used_rec("ScheduleWakeup", wait, tool_id="c1", at=stamp_at(60)),
+                          used_rec("ScheduleWakeup", wait, tool_id="c1", at=line_at(60)),
                           result_rec("c1", "scheduled")] + tail, cwd=cwd)
             expect_silent("queued next record: a check-in set after the %s send to %s clears it" % (kind, name), p)
 
