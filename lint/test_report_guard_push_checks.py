@@ -903,6 +903,35 @@ class PushCheckTests(unittest.TestCase):
         self.assertIn(PUSH_UNKNOWN_NOTE, note,
                       "a push turn whose guard module did not load passed with no UNKNOWN note")
 
+    def test_failed_marker_write_names_a_note_and_adds_no_block(self):
+        # The CI-only refusal writes the missing-report marker. Here the marker path is a directory, so that write
+        # fails. The refusal stands as it does with a writable marker, and the failed write is a note in the
+        # systemMessage. Control: the same turn with a writable marker, which prints no marker note.
+        steps = push(push_out(HEAD7))
+        fixture_ = answers(prs=[pr_entry()], runs=[PENDING])
+        blocked = uuid.uuid4().hex
+        blocked_marker = local_time.report_marker_path(blocked)
+        self.assertIsNotNone(blocked_marker, "no missing-report marker path for this session")
+        os.makedirs(blocked_marker)
+        self.addCleanup(shutil.rmtree, blocked_marker, True)
+        done, _ = self.run_stop(turn(REPORT, steps), fixture_, session_id=blocked)
+        out = json.loads(done.stdout.strip() or "{}")
+        self.assertEqual(out.get("decision"), "block", "scope: the CI-only refusal did not block the pending push")
+        self.assertIn("CI running on " + HEAD7, out.get("reason") or "",
+                      "scope: the block does not name the pending head")
+        self.assertTrue(os.path.isdir(blocked_marker), "scope: the marker path is no longer a directory, so no write failed")
+        self.assertIn("marker", (out.get("systemMessage") or "").lower(),
+                      "a failed marker write left no note in the systemMessage: %r" % out)
+        writable = uuid.uuid4().hex
+        writable_marker = local_time.report_marker_path(writable)
+        self.addCleanup(lambda: os.path.isfile(writable_marker) and os.remove(writable_marker))
+        done_ok, _ = self.run_stop(turn(REPORT, steps), fixture_, session_id=writable)
+        ok = json.loads(done_ok.stdout.strip() or "{}")
+        self.assertEqual(ok.get("decision"), "block", "the control with a writable marker did not block")
+        self.assertEqual(ok.get("reason"), out.get("reason"), "the failed marker write changed the block's reason")
+        self.assertNotIn("marker", (ok.get("systemMessage") or "").lower(),
+                         "the control with a writable marker printed a marker note")
+
     def test_failed_branch_read_names_the_branch_read_not_the_budget(self):
         # A detached HEAD makes the branch read raise. The block reason must carry that read's own message, not a
         # read budget that was never spent.
