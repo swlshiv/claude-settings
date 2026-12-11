@@ -255,7 +255,8 @@ class Stale(unittest.TestCase):
         self.assertIn(URL % "NNN", other, "the not-found link is not listed as other-account")
         self.assertNotIn("re-file", out, "a repo with a read link gets a hub re-file line")
         self.assertEqual(code, 0, out)
-        self.assertEqual(code, 0, out)
+        self.assertEqual(self.total_line(out), "waiting pages: 1 current, 0 behind, 0 unknown, 0 not-found, 1 other-account",
+                         "the total line does not count the other-account link apart")
 
     def test_page_with_own_mockups_is_current(self):
         mock = NULLED_PAGE.replace('id="designData">', 'id="designData">{"a": "\\u003cp>mockup\\u003c/p>"}', 1)
