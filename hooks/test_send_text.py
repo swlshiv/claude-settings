@@ -474,13 +474,34 @@ class BodyUnreadableCases(unittest.TestCase):
                 self.assertIs(body_unreadable(payload), False, "a readable, absent or non-send case is not unreadable")
 
     def test_a_body_the_reader_cannot_resolve_is_unreadable(self):
+        def outcome(fn, payload):
+            try:
+                return fn(payload)
+            except Exception as exc:  # a raise is a result the case names, not a crash of the suite
+                return "raised %s" % type(exc).__name__
+
         self.assertEqual(bodies(heredoc_send("readable")), ["readable"], "control: a heredoc body is read")
         self.assertIs(body_unreadable(heredoc_send("readable")), False, "control: a heredoc body is not unreadable")
-        with self.subTest(form="an unknown producer piped in"):
-            payload = bash("python3 make_body.py | " + MAIL + " --body-file -")
-            self.assertIs(body_unreadable(payload), True,
-                          "a body piped from a producer the reader does not know is unreadable")
-            self.assertEqual(send_texts(payload), [], "a body the reader cannot read gives no text")
+        for cmd in ('git commit -m "mail send fix"', "grep 'mail send' x"):
+            with self.subTest(cmd=cmd):
+                self.assertIs(body_unreadable(bash(cmd)), False,
+                              "a command that only quotes mail send is not unreadable")
+        cases = (
+            ("an unknown producer piped in", "python3 make_body.py | " + MAIL + " --body-file -"),
+            ("a body echoed from a variable", 'echo "$MSG" | ' + MAIL + " --body-file -"),
+            ("a body here-string from a variable", MAIL + ' --body-file - <<< "$MSG"'),
+            ("a command held in a variable, run by name", 'CMD="' + MAIL + ' --body-file body.md"\n$CMD'),
+            ("a command held in a variable, run by sh -c", 'CMD="' + MAIL + ' --body-file body.md"; sh -c "$CMD"'),
+            ("a command name held in a variable",
+             "m=bin/mail; $m send --to cloud/session_b --kind inform --body-file body.md"),
+            ("a quote that never closes", "echo $'it\\'s' | " + MAIL + " --body-file -"),
+        )
+        for form, command in cases:
+            with self.subTest(form=form):
+                payload = bash(command)
+                self.assertIs(outcome(body_unreadable, payload), True,
+                              "a mail send whose body the reader cannot resolve is unreadable")
+                self.assertEqual(outcome(send_texts, payload), [], "a body the reader cannot resolve gives no text")
 
 
 @unittest.skipIf(os.name == "nt", "a FIFO is a POSIX file; Windows has no os.mkfifo")
