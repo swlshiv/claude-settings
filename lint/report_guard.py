@@ -192,7 +192,7 @@ import time
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 from _transcript import (  # noqa: E402
-    ARTIFACT_DATA, EXIT_FAIL_RE, SEND_TOOLS, delivered_tool_use_ids, failed_tool_use_ids, inactive_tool_use_ids, is_incoming, is_last_human, is_stop_feedback, items_write, last_incoming_index, last_reply, page_read_ran, page_writer_id, peer_sender, queued_tool_use_ids, tool_verb, undelivered_tool_use_ids,
+    ARTIFACT_DATA, EXIT_FAIL_RE, SEND_TOOLS, delivered_tool_use_ids, failed_tool_use_ids, inactive_tool_use_ids, is_incoming, is_last_human, is_stop_feedback, items_write, last_incoming_index, last_reply, mail_sent_tool_use_ids, page_read_ran, page_writer_id, peer_sender, queued_tool_use_ids, tool_verb, undelivered_tool_use_ids,
     read_transcript, records_after_last_human, send_targets, tool_results, tool_uses)
 import layout  # noqa: E402
 import _clause  # noqa: E402
@@ -1846,15 +1846,16 @@ def _is_page_writer(path):
     return tags is not None and ROLE_TAG_PREFIX + PAGE_WRITER_ROLE in tags
 
 
-def _turn_acts(records, turn, acks):
+def _turn_acts(records, turn, acks, mailed=frozenset()):
     """(main-session tool uses, the send targets of each) in the turn. `turn` ends at the last incoming
-    message; when that message is the ack of a send from a session in `acks`, the turn reaches back past it."""
+    message; when that message is the ack of a send from a session in `acks`, the turn reaches back past it. `mailed` is
+    the lane branch's `mail_sent_tool_use_ids`: only there does a Bash mail send count as a send."""
     cut = len(records) - len(turn)
     if cut and peer_sender(records[cut - 1]) in acks:
-        idx = last_incoming_index(records, acks)
+        idx = last_incoming_index(records, acks, mailed)
         turn = records if idx is None else records[idx + 1:]
     uses = [u for r in turn if not r.get("isSidechain") for u in tool_uses(r)]
-    return uses, [send_targets(u) for u in uses]
+    return uses, [send_targets(u, mailed) for u in uses]
 
 
 def _one_time_checkin(use, failed):
@@ -1941,7 +1942,7 @@ def question_problem(records, turn, text, hook):
     if lane:
         if parent:
             acks[parent] = {parent} | PARENT_TARGETS
-            uses, sends = _turn_acts(records, turn, acks)
+            uses, sends = _turn_acts(records, turn, acks, mail_sent_tool_use_ids(records))
         wanted = ({parent} if parent else set()) | ({writer} if writer else set()) | PARENT_TARGETS
         if any(t & wanted for t in sends):
             return "", ""

@@ -377,13 +377,14 @@ def peer_sender(rec):
     return found if isinstance(found, str) and found else None
 
 
-def last_incoming_index(records, acks=None):
+def last_incoming_index(records, acks=None, mailed=frozenset()):
     """Index of the last incoming message (is_incoming), or None when the transcript has none.
 
     `acks` maps a sender id to the send targets that reach it. A peer message from that sender, after a
     send of the same turn to one of those targets, is the ack of that send: it starts no turn, and the
     sends before it stay in the turn. The ack uses up that sender's targets, so only its first reply is an
-    ack; a later message from it starts a turn."""
+    ack; a later message from it starts a turn. `mailed` (mail_sent_tool_use_ids) names the `mail send` calls that count
+    as sends; with none, a Bash mail send is no send."""
     found, sent = None, set()
     for i, rec in enumerate(records):
         if is_incoming(rec):
@@ -394,7 +395,7 @@ def last_incoming_index(records, acks=None):
             found, sent = i, set()
         elif acks and not rec.get("isSidechain"):
             for use in tool_uses(rec):
-                sent |= send_targets(use)
+                sent |= send_targets(use, mailed)
     return found
 
 
@@ -492,15 +493,27 @@ def items_write(node, verb=None):
     return isinstance(node, list) and any(items_write(c) for c in node)
 
 
-def send_targets(use):
-    """The ids a send_message / SendMessage tool_use names (session_id and to), else an empty set."""
+def send_targets(use, mailed=frozenset()):
+    """The ids a send_message / SendMessage tool_use names (session_id and to), else an empty set. A Bash `mail send`
+    names a session by `--to cloud/<id>`: its id (`cloud/` stripped, the rest exact) counts only when the tool_use's id
+    is in `mailed` (mail_sent_tool_use_ids), so a send with no success line reaches no one. `parent`, `@parent` and an
+    address with no `cloud/` prefix name no session."""
     inp = use.get("input")
+    if use.get("name") == "Bash" and use.get("id") in mailed:
+        import layout  # lint/layout.py, the one home of the parent aliases; loaded only for a counted mail send
+        ids = {t[len(MAIL_CLOUD):] for t in mail_send_targets(use) if t.startswith(MAIL_CLOUD)}
+        return {i for i in ids if i and i not in layout.PARENT_TARGETS}
     if use.get("name") not in SEND_TOOLS or not isinstance(inp, dict):
         return set()
     return {v for v in (inp.get("session_id"), inp.get("to")) if isinstance(v, str)}
 
 
 MAIL_COMMANDS = ("mail", "mail.cmd")
+MAIL_CLOUD = "cloud/"  # the address prefix of a cloud session: `--to cloud/<session id>`
+# bin/mail send's success line (`sent <token_hex(6)> to <addr>`), printed once the message landed; no failure prints it.
+MAIL_SENT_RE = re.compile(r"^sent [0-9a-f]{12} to \S+[ \t]*$", re.M)
+HASH_MASK = "\ue000"  # a private-use character standing in for a mid-word `#` while shlex reads the line
+WORD_START_BEFORE = frozenset(" \t\r\n;&|()<>")  # a `#` after one of these starts a bash comment; after any other it is a word character
 INTERPRETER = re.compile(r"python[\d.]*")  # `python3 bin/mail send` runs the mail script
 SEGMENT_CHARS = frozenset(";&|()\n")  # shlex joins a run of these into one token, such as "|\n" or "&&"
 STDOUT_REDIRECTS = (">", ">>", ">&", "&>", "&>>")
@@ -517,12 +530,35 @@ def exit_failed_tool_use_ids(records):
             if isinstance(b.get("tool_use_id"), str) and EXIT_FAIL_RE.search(result_text(b))}
 
 
+def _hide_word_hashes(text):
+    """`text` with each `#` that is no comment start swapped for HASH_MASK. Bash reads a `#` as a comment only at the
+    start of a word, outside quotes; shlex cuts the line at any unquoted `#`, `Ruling#12` included. A quoted or escaped
+    `#` is left to shlex, which already keeps it."""
+    out, quote, i = [], None, 0
+    while i < len(text):
+        ch = text[i]
+        if ch == "\\" and quote != "'" and i + 1 < len(text):
+            out.append(text[i:i + 2])
+            i += 2
+            continue
+        if quote:
+            quote = None if ch == quote else quote
+        elif ch in "'\"":
+            quote = ch
+        elif ch == "#" and i and text[i - 1] not in WORD_START_BEFORE:
+            ch = HASH_MASK
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
 def _tokens(chunk):
     """The shell words and separators of one chunk of command text; ValueError when a quote is left open."""
-    lex = shlex.shlex(FD_REDIRECT.sub(lambda m: m.group(1) or "", chunk), posix=True, punctuation_chars=";&|<>()\n")
+    text = _hide_word_hashes(FD_REDIRECT.sub(lambda m: m.group(1) or "", chunk))
+    lex = shlex.shlex(text, posix=True, punctuation_chars=";&|<>()\n")
     lex.whitespace = " \t\r"
     lex.whitespace_split = True
-    return list(lex)
+    return [tok.replace(HASH_MASK, "#") for tok in lex]
 
 
 def _segments(command):
@@ -600,6 +636,44 @@ def _mail_send_bodies(command):
                 body = [" ".join(w for w in before["words"][1:] if not re.fullmatch(r"-[neE]+", w))]
         bodies.extend(body)
     return bodies
+
+
+def _mail_send_words(command):
+    """The word list of each `mail send` the command runs, past any env assignments or python interpreter."""
+    return [seg["words"] for seg in _segments(command) if _is_mail_send(seg["words"])]
+
+
+def is_mail_send_use(use):
+    """True for a Bash tool_use whose command runs `mail send` (see _is_mail_send); an echo that only names it is no send."""
+    inp = use.get("input")
+    command = inp.get("command") if isinstance(inp, dict) else None
+    return use.get("name") == "Bash" and isinstance(command, str) and "send" in command and bool(_mail_send_words(command))
+
+
+def mail_send_targets(use):
+    """The `--to` addresses of each `mail send` a Bash tool_use runs (`--to X` or `--to=X`); empty for any other call."""
+    if not is_mail_send_use(use):
+        return set()
+    found = set()
+    for words in _mail_send_words(use["input"]["command"]):
+        for n, word in enumerate(words):
+            if word == "--to" and n + 1 < len(words):
+                found.add(words[n + 1])
+            elif word.startswith("--to="):
+                found.add(word[len("--to="):])
+    return found
+
+
+def mail_sent_tool_use_ids(records):
+    """The tool_use ids of Bash `mail send` calls whose tool_result holds bin/mail's success line (MAIL_SENT_RE). A
+    send whose result is missing, empty, an error or `send failed` is not read as sent, whatever its command text says:
+    a `false && mail send` or a send behind `|| echo` has none. Results pair with their calls by tool_use_id, as
+    `delivered_tool_use_ids` pairs them."""
+    results = {b["tool_use_id"]: result_text(b) for r in records if r.get("type") == "user"
+               for b in tool_results(r) if isinstance(b.get("tool_use_id"), str)}
+    return {use["id"] for r in records if r.get("type") == "assistant" for use in tool_uses(r)
+            if isinstance(use.get("id"), str) and is_mail_send_use(use)
+            and MAIL_SENT_RE.search(results.get(use["id"], ""))}
 
 
 def sent_message(use):
