@@ -31,7 +31,8 @@ MRF_PATH = MRF_GH_BIN + os.pathsep + os.environ.get("PATH", "")
 MRF_LIVE_PRS = [7] + list(range(10, 31))              # the pull requests the bare repo serves; 8 and 9 are missing
 MRF_TOOL_ENV = {"FAKE_GH_LOG": MRF_GH_LOG}
 MRF_MADE_UP = ("8c1f0e2a7", "0123abc", "3f9a1b2c", "0b4a3831dbf5", "116087a7f825", "2c5e9a1d7f30", "7e3f0a9c1b52",
-               "a40b0243", "5a0c9e71", "d1e0b7f3", "8f2b6d1e0a47", "a7c3e0f92b15")   # shas and mail or session ids no fixture holds
+               "a40b0243", "5a0c9e71", "d1e0b7f3", "8f2b6d1e0a47", "a7c3e0f92b15",
+               "9d2e4f6a0b13", "4b7d0e21", "6f1d9b2e4a07", "3c7e1d9a0f54", "3e8a1f0c5d92")   # shas and mail or session ids no fixture holds
 MRF_MADE_UP_40 = hashlib.sha1(b"message-ref-missing: a made-up commit").hexdigest()
 MRF_DATE = "2026-01-02T03:04:05Z"                     # a fixed commit date, so each sha is the same on every run
 MRF_TREE = ("bin/mail", "hooks/guard.py", "lint/check.py", "tests/guard/test_x.py", "docs/notes/n.md",
@@ -393,6 +394,13 @@ MRF_SHA_FORMS = (
     ("link text on this repo's commit", "Upstream fix: [0123abc](https://github.com/o/r/commit/0123abc) merged.", "0123abc"),
     ("after a > mark", "x > landed as 0123abc", "0123abc"),
     ("after a closed quote and a > mark", '"x" > landed as 0123abc', "0123abc"),
+    # A commit sha is refused with 12 or 8 hex characters after commit, head, sha, at, or with no word: the mail, session and id
+    # skip above is by the word before the id, not by its length.
+    ("commit word, 12 hex", "Record link: commit 9d2e4f6a0b13 has the fix.", "9d2e4f6a0b13"),
+    ("head word, 8 hex", "Head 4b7d0e21 has the fix.", "4b7d0e21"),
+    ("sha word, 12 hex", "The sha 6f1d9b2e4a07 has the fix.", "6f1d9b2e4a07"),
+    ("at word, 12 hex", "Rebased at 3c7e1d9a0f54 on the lane.", "3c7e1d9a0f54"),
+    ("bare, 12 hex", "Pushed 3e8a1f0c5d92 to the lane.", "3e8a1f0c5d92"),
 )
 for label, text, ref_named in MRF_SHA_FORMS:
     mrf_add("SendMessage, %s, is refused and named" % label, "deny", "SendMessage", {"to": "peer-lane", "message": text},
