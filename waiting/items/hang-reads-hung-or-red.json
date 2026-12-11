@@ -39,7 +39,8 @@
       },
       "replied": "2026-12-11T19:31:19Z",
       "reply": "Yes, I will bring them. The open questions are the ones I listed as not built: the decision on time limits still has questions A to G open (computed job caps, the 40-minute stop, the audit hold cap), and one fact that decides a or b, whether a main run cut at its cap counts as success for the stable mover. I asked Windows to send each in question form, so I can put them on the page one at a time. The item stays open."
-    }
+    },
+    "Where they are: the seven time-limits questions come from the Windows consultant's list A to G. A, job caps, you answered as b on the closed item for job caps. B to G are not on the page yet, and I should have put them up; they were waiting on my own plan to ask one at a time. I am writing B now as a new item and will put the rest up one after another. The open fact on this item, whether a main run cut at its job cap counts as success for the stable branch mover, is with the Windows consultant to measure from past runs."
   ],
   "home": "step time-limits-end-hangs-only",
   "kind": "decision",
@@ -82,8 +83,8 @@
   "rankWhy": "A rule record is written after your answer.",
   "recommended": "a",
   "ref": "Records R3, ruling 557a, hang-stop.md line 22; Windows mail bbbb06458c03",
-  "replied": "2026-12-11T21:08:04Z",
-  "reply": "Where they are: the seven time-limits questions come from the Windows consultant's list A to G. A, job caps, you answered as b on the closed item for job caps. B to G are not on the page yet, and I should have put them up; they were waiting on my own plan to ask one at a time. I am writing B now as a new item and will put the rest up one after another. The open fact on this item, whether a main run cut at its job cap counts as success for the stable branch mover, is with the Windows consultant to measure from past runs.",
+  "replied": "2026-12-11T15:13:08-06:00",
+  "reply": "The fact you asked about, from the Windows consultant: no. A job cut at its cap ends cancelled and the whole run ends cancelled (main run on Nov 6: a Windows job ran 15.2 minutes against a 15 minute cap; a pull request run on Nov 9 did the same at 25 minutes). The alarm's judge counts cancelled as quiet, not red, and the stable mover needs success, so a cap-cut main run is quiet to the alarm and ignored by stable: a cap hides a hang from both. Caveat: in the newest 300 main runs no cap-cut job was found, so this rests on two older runs. It bears on dropping caps: it only helps if the hang stop catches the case. The time-limits questions: B is on the page as a new item; C to G follow. This item stays open.",
   "repo": "swlshiv/claude-settings",
   "short": "Hang: hung or red?",
   "shown": [

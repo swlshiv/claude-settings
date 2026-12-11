@@ -33,7 +33,8 @@
       },
       "replied": "2026-12-10T20:07:40-06:00",
       "reply": "You asked to be told when Windows lands it: the log-only change (option e) is merged on main at 20:04 CST Dec 10 (Windows' report, read through GitHub's API at 20:06; I have not read the diff). Your time-delay nudge idea is not started; it needed the log first, and the log now exists. The record change that writes the keep-going check down as one concept is still a draft. Your pick among a to e is still open; saying e now closes this item, and the nudge becomes a later question."
-    }
+    },
+    "I do not know. Nobody has reported reading the log: the log-only change merged on Dec 10 at 20:04 CST by Windows' report, and I have not read what it writes. I asked the Windows consultant to read the log and say what it shows before the time-delay nudge is built. The item stays open for your pick."
   ],
   "home": "step keep-going-stop-check",
   "kind": "decision",
@@ -91,8 +92,8 @@
   "rankWhy": "Log only is on main; your pick decides whether anything stronger follows.",
   "recommended": "c",
   "ref": "Rule parallelism-keep-going; Windows roles lane question 8 (keep-going Q1)",
-  "replied": "2026-12-11T21:08:04Z",
-  "reply": "I do not know. Nobody has reported reading the log: the log-only change merged on Dec 10 at 20:04 CST by Windows' report, and I have not read what it writes. I asked the Windows consultant to read the log and say what it shows before the time-delay nudge is built. The item stays open for your pick.",
+  "replied": "2026-12-11T15:13:08-06:00",
+  "reply": "Answer from the Windows consultant: nobody has read the log, and on the Windows PC there is nothing to read: the reader printed zero rows since the merge at 20:04 CST Dec 10, and the guard log has no such line. That is odd, since replies carry Next lines promising later work; a Stop re-entered after a block is not logged by design, which may explain some, not proven. I tried the Mac reader too: it printed rows of other rules and none for this check in what I read, which proves nothing either way. Nothing here shows the check fires or does not. The item stays open for your pick.",
   "repo": "swlshiv/claude-settings",
   "short": "Keep-going: when to refuse",
   "shown": [
