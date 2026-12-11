@@ -1,4 +1,4 @@
-Grant: <the coordinator's standing merge grant, as the owner gave it>, <time>
+Grant: "<exact words>" (owner, <time>) covers <act>
 Batch runner brief: {{repo}}. Checkout roots: {{roots}}.
 
 The coordinator starts the batch runner with triage, as a trio, before any lane. Its tags are `cs-repo:{{repo}}`

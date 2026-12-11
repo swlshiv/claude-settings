@@ -23,6 +23,17 @@ _LOCAL_ID = r"local_[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-
 _SESSION_ID = re.compile(r"session_[A-Za-z0-9_-]+")
 _CREATED_ID = re.compile(_SESSION_ID.pattern + "|" + _LOCAL_ID)
 _CREATED_LINE = re.compile(r"Created session (" + _CREATED_ID.pattern + ")")
+HOST_SESSION_ENV = "CLAUDE_CODE_HOST_SESSION_ID"
+
+
+def local_session_id(env):
+    """The `local_<uuid>` the Claude desktop app gives its own session, which the roster names a local session by, or None.
+    The app sets HOST_SESSION_ENV on the CLI process at launch (read from the exec-time environment of a desktop
+    session's CLI with proc_env), and the hooks and the Bash tool inherit it. The hook payload's session_id is another
+    value (the CLI's own uuid, `cliSessionId` in the app's record), so it names no roster row. A value of another
+    shape, and an unset one, is None. Cost: one regex."""
+    value = env.get(HOST_SESSION_ENV)
+    return value if isinstance(value, str) and re.fullmatch(_LOCAL_ID, value) else None
 
 
 def _created_session_id(body, is_error=False):

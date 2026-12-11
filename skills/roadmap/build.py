@@ -826,8 +826,8 @@ def live_work(path, steps, slug=None):
     A live file with no sessions list still renders Live work.
     "items" (optional, the waiting page's rows `{"n", "status", "home", "lane"?, "owner"?}`) feeds the page-ruling upkeep
     row, the stalled items and the lanes-to-archive row: `pageItems` holds the rows, or None with `itemsWhy` saying why
-    they read unknown. `lane` is where the item's answer went (text, or null for none) and `owner` is the session that
-    reads the answer; a row keeps each only when the file has the key.
+    they read unknown. `lane` is where the item's answer went (text, or null for none) and `owner` is a session id that only
+    an older item carries (a new item's receiver is its `home` step); a row keeps each only when the file has the key.
     `laneTags` holds the cs-topic: and cs-build: tags of the live sessions, for lane_live.
     Two more optional keys feed the lanes-to-archive row (idle_lanes): a sessions row's `status_bucket` (list_sessions'
     enum name; missing reads as not completed) and a pulls row's `head` (the head commit sha). `laneSessions` holds the

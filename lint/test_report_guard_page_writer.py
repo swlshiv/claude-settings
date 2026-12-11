@@ -83,7 +83,9 @@ class PickFixture(trg.SameTurnWriter):
     and the desktop cases (one home). A TestCase mixes it in. make_repo is QuestionReachesPageTests' fixture repo: an
     extras file that names the waiting page and, when given, the page writer."""
 
-    PICK = trg.QuestionReachesPageTests.PICK
+    # The reply in the chat form that a counted send to the writer requires (on_page_form_problem): the cite, the option
+    # lines, then the Departs-from line. chat_form_lines is test_report_guard's one home of that form.
+    PICK = trg.chat_form_lines(["fold the guard", "add a second hook"]) + [trg.QuestionReachesPageTests.DEPARTS]
     reply = trg.QuestionReachesPageTests.reply
     make_repo = trg.QuestionReachesPageTests.make_repo
     PAGE = trg.QuestionReachesPageTests.PAGE

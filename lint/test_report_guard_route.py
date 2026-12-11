@@ -121,12 +121,13 @@ class RouteTests(RouteFixture, unittest.TestCase):
                 self.assertNotIn("Lane pick guard", (out or {}).get("reason", ""), "read as a lane, not an owner")
                 self.assert_blocked(out, "Pick guard")
 
-    def test_rt_green_owner_record_sends_to_the_writer_passes(self):
-        # Catches: an owner-facing record's send to the writer refused. This is the route the ruling names.
+    def test_rt_green_owner_record_sends_to_the_writer_reaches_the_page(self):
+        # Catches: an owner-facing record's send to the writer not counted. The send counts, so the reply takes the
+        # options form and nothing longer.
         out = self.stop([human("decide"), *self.lane_record(tags=("coordinator",), parent=None),
                          *self.writer_read(self.WRITER), *self.send(session_id=self.WRITER),
                          assistant_text(self.reply(self.PICK))], env_id=self.LANE_ENV)
-        self.assertIsNone(out, "the owner's send to the writer was blocked")
+        trg.assert_on_the_page(self, out, trg.OPTIONS_FORM)
 
     # The question box. In a repo with a waiting page the box is no route: the question goes to the writer.
 
@@ -142,14 +143,15 @@ class RouteTests(RouteFixture, unittest.TestCase):
         out = self.stop([human("decide"), *self.box(), assistant_text(self.reply(self.PICK))])
         self.assert_blocked(out, "Pick guard")
 
-    def test_rt_green_box_with_a_send_to_the_writer_passes(self):
-        # Catches: a box in the turn stopping the writer's send from counting, with or without a remote id.
+    def test_rt_green_box_with_a_send_to_the_writer_reaches_the_page(self):
+        # Catches: a box in the turn stopping the writer's send from counting, with or without a remote id. The box
+        # adds nothing: the send alone puts the question on the page, so the options form decides the reply.
         writer_turn = [*self.writer_read(self.WRITER), *self.box(), *self.send(session_id=self.WRITER)]
-        self.assertIsNone(self.stop([human("decide"), *writer_turn, assistant_text(self.reply(self.PICK))]),
-                          "the box and the writer send were blocked with no remote id")
-        self.assertIsNone(self.stop([human("decide"), *self.lane_record(tags=("coordinator",), parent=None),
-                                     *writer_turn, assistant_text(self.reply(self.PICK))], env_id=self.LANE_ENV),
-                          "the box and the writer send were blocked with a remote id")
+        trg.assert_on_the_page(self, self.stop([human("decide"), *writer_turn, assistant_text(self.reply(self.PICK))]),
+                               trg.OPTIONS_FORM)
+        trg.assert_on_the_page(self, self.stop([human("decide"), *self.lane_record(tags=("coordinator",), parent=None),
+                                                *writer_turn, assistant_text(self.reply(self.PICK))],
+                                               env_id=self.LANE_ENV), trg.OPTIONS_FORM)
 
     def test_rt_green_box_alone_in_a_repo_with_no_page_passes(self):
         # Catches: a box alone refused in a repo with no waiting page. That repo asks in the reply or the box.

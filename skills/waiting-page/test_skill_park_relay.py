@@ -10,6 +10,10 @@ Reads prose only and runs none of the skill's code. Each case pins one claim:
   4. The untold-receiver note no longer says the receiver cannot be found while a close drops `lane`.
   5. In the park branch, every message is under a `lane` condition, and a park on an item with no `lane` just closes.
   6. The park tell names only the page URL, the item id and the act withdrawn, never the answer's note or text.
+  8. "Chat first" gives a reply with no options as the one line `Page item: <id>`, and never `on the page, item N` (8b).
+  9. "Chat first" gives a reply with options as `Page item: <id>` and one `a) <label>` line per option.
+  10. "Chat first" holds the options in that form and nothing longer.
+  11. "Add an item" says a taken slug gets a suffix and the final id goes back to the sender.
   7. The decision's option bullet (the one with the option shape `{key, label, how`) says a settings-change option's
      label names settings.json and the entry.
   8. "Route and close" answers a task comment (a task answer with no `done`) in `reply`, not in `context`, so the thread shows it.
@@ -24,6 +28,7 @@ SKILL = os.path.join(HERE, "SKILL.md")
 NOTES = os.path.join(REPO, "docs", "debts", "notes.md")
 
 ROUTE_HEADING = "## Route and close"
+CHAT_HEADING = "## Chat first"
 PARK_BRANCH = re.compile(r'answers/<item id>`[^\n]{0,40}act: "park"')  # the park branch's own anchor
 NOTE_ID = "relay-park-receiver-untold"
 
@@ -70,6 +75,15 @@ def blocks(text):
 def sentences(block):
     flat = " ".join(block.split())
     return [s for s in re.split(r"(?<=[.!?])\s+", flat) if s]
+
+
+def section(text, heading):
+    """The section under `heading`, up to the next "## " heading, or "" when the heading is missing."""
+    start = text.find(heading)
+    if start < 0:
+        return ""
+    end = text.find("\n## ", start + 1)
+    return text[start:] if end < 0 else text[start:end]
 
 
 def route_section(text):
@@ -232,6 +246,54 @@ class OptionLabelGuidance(unittest.TestCase):
         self.assertTrue(self.bullet, "SKILL.md has no decision option bullet with the option shape `{key, label, how`")
         self.assertRegex(self.bullet, SETTINGS_LABEL,
                          "the option guidance does not say a settings-change option's label names settings.json and the entry")
+
+
+# Cases 8 to 10: the "Chat first" section, read sentence by sentence, so a wrapped span still matches.
+CITE_LINE = re.compile(r"`Page item: <id>`")  # a session that is not the writer cites the id it sent
+NO_ITEM_NUMBER = re.compile(r"on the page, item")  # such a session never writes the item number, only the writer knows it
+OPTIONS_FORM = re.compile(r"`Page item: <id>`[^.]*`a\) <the option's label>`")
+ADD_ITEM_HEADING = "## Add an item"
+SUFFIX = re.compile(r"\bsuffix\b")  # the taken-slug step names the suffix ...
+FINAL_ID = re.compile(r"\bfinal id\b", re.I)  # ... the id the writer ends with ...
+SENDER = re.compile(r"\bsender\b", re.I)  # ... and the session it goes back to
+NO_OPTIONS = re.compile(r"\bno options?\b|\bwithout (?:any )?options?\b", re.I)
+NOTHING_LONGER = re.compile(r"\bnothing longer\b|\bnothing else\b|\bno prose\b", re.I)
+OPTIONS_WORD = re.compile(r"\boptions?\b", re.I)
+CHAT_WORD = re.compile(r"\bchat\b|\breply\w*", re.I)
+
+
+class ChatFirstForm(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.chat = section(read(SKILL), CHAT_HEADING)
+
+    def test_chat_first_section_is_present(self):
+        # Control and scope: the three cases below read this section, so its absence is named here first.
+        self.assertTrue(self.chat, "SKILL.md has no '## Chat first' section")
+
+    def test_8_chat_first_gives_a_no_option_reply_as_the_cite_line(self):
+        hits = [x for x in sentences(self.chat) if CITE_LINE.search(x) and NO_OPTIONS.search(x)]
+        self.assertTrue(hits, "Chat first does not give a reply with no options as the one line `Page item: <id>`")
+
+    def test_8b_chat_first_never_writes_the_item_number_on_the_page(self):
+        # Control: a session that is not the writer cites the id it sent; `on the page, item N` is not its form.
+        self.assertIsNone(NO_ITEM_NUMBER.search(self.chat), "Chat first gives `on the page, item N`, which only the writer can write")
+
+    def test_11_add_an_item_sends_the_final_id_back_to_the_sender(self):
+        # Gap: the writer adds a suffix when the slug is taken, and the sender then holds an id it was never told.
+        add = section(read(SKILL), ADD_ITEM_HEADING)
+        self.assertTrue(add, "SKILL.md has no '## Add an item' section")
+        hits = [x for x in sentences(add) if SUFFIX.search(x) and FINAL_ID.search(x) and SENDER.search(x)]
+        self.assertTrue(hits, "Add an item does not say that a taken slug gets a suffix and the final id goes back to the sender")
+
+    def test_9_chat_first_gives_the_options_form_in_the_reply(self):
+        hits = [x for x in sentences(self.chat) if OPTIONS_FORM.search(x)]
+        self.assertTrue(hits, "Chat first does not give a reply with options as `Page item: <id>` and `a) <label>` lines")
+
+    def test_10_chat_first_holds_the_options_in_the_form_and_nothing_longer(self):
+        hits = [x for x in sentences(self.chat) if NOTHING_LONGER.search(x) and OPTIONS_WORD.search(x)
+                and CHAT_WORD.search(x)]
+        self.assertTrue(hits, "Chat first does not say a reply with options holds the form and nothing longer")
 
 
 TASK_SCOPE = re.compile(r"A task answer with no `done`")  # the sentence that routes a task comment; the next sentences name where it is answered

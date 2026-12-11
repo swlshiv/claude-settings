@@ -1,0 +1,1 @@
+- send-text-stale-pipe-read: The same-command write check covers only `--body-file <path>`. After `printf new > CLAUDE.md && cat CLAUDE.md | bin/mail send --body-file -`, and with `< f` after a write to `f`, the reader reads the old file from disk and `unreadable` is False. Not seen in 250 real sends. Seen: 2026-12-10 x1

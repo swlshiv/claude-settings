@@ -8,6 +8,7 @@ Rule `sendmessage-session-id` in `hooks/guard.py` refuses a `SendMessage` call w
 - The harm: the hand-off could go missing, so the receiving session never hears it and the sender may believe it did. Whether `SendMessage` would deliver to such an id is unmeasured. The tool's own text says a bare name that matches one live agent or session delivers directly, even in the cloud.
 - A hit: `tool_name` is `SendMessage` and `to` is a string that starts `session_`. The match is on the start of the value, so a name with `session_` mid-name passes.
 - Passes: an agent name, `@parent`, an empty, missing or non-string `to`, and the `mcp__claude-code-remote__send_message` tool, whatever its `session_id`.
+- The same rule also judges a lane's send to a bare agentId (decision `agent-name-on-spawn`).
 - Steer: the reason names `mcp__claude-code-remote__send_message` and its `session_id` argument, the sure route.
 - An owner override lifts it (`owner-override`). A form that only an attacker would write is not read (`guard-guards-mistakes-only`).
 - Matcher: `settings.json` adds `SendMessage` to the guard's PreToolUse matcher. The separate `SendMessage` matcher for the state judge is unchanged.

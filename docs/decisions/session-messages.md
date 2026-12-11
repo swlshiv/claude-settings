@@ -3,7 +3,7 @@
 Kind: build
 Plan: docs/decisions/session-messages.md#build-in-work-order (all)
 
-Status: draft until build step 2 and the 20-message trial run. Q1 to Q4, page item 153 (the mailbox ruling) and page item 308 (the store) are answered.
+Status: built in part. On main: `mail send`, `read`, `take`, `wait` (the doorbell) and the mail read at turn start. Open: the 20-message trial (build step 5), read receipts, and the cut-over of cloud-to-cloud messages off `send_message`. The final plan is in work in lane messaging-final-plan; its PR list is docs/plans/messaging-prs.md. Q1 to Q4, page item 153 (the mailbox ruling) and page item 308 (the store) are answered.
 The mailbox build is on main: PR #1371 merged 2026-11-08 inside batch-65g (PR #2236). Follow-up PR #2484 merged 2026-11-10 in batch 71.
 A Windows round trip passed (request 8933ab505319 to the cloud, reply
 7292c549f4ee, both taken, 11:52 CST Nov 12; record: branch roadmap, commit b21c5d3dc). Cloud works for the owner's account; ssemwal-cdc is unmeasured.

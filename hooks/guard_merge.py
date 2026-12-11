@@ -921,9 +921,29 @@ def _dispatch_run_shown(host, head: str):
     return bool(runs), ""
 
 
+def mail_header_hit(call):
+    """Refuse a Bash or PowerShell call whose `mail send` body opens with a header stamp that is wrong for the clock
+    (rule message-time-matches-clock): the same text test as a send_message, on the body hooks/send_text.py reads.
+    Cost: one substring test per call, then one shlex pass over a call that names `send`. Fails open."""
+    raw = getattr(call, "raw", None)
+    if not raw or "send" not in raw:
+        return
+    try:
+        import send_text
+        bodies = send_text.send_texts(call.payload)
+    except Exception:
+        return
+    for body in bodies:
+        stamped = header_text_hit(body)
+        if stamped:
+            guard_core.refuse(call.tool, "deny", "message-time-matches-clock", stamped[1], stamped[0])
+
+
 def shell_hit(call):
-    """Refuse a `gh workflow run` whose ref is the head of an open pull request that shows a run (rule dispatch-pr-head).
+    """Refuse a `gh workflow run` whose ref is the head of an open pull request that shows a run (rule dispatch-pr-head),
+    and a `mail send` whose body header is off the clock (mail_header_hit).
     A failed read, or a ref the guard cannot read, lets the call through with one stderr line."""
+    mail_header_hit(call)
     stripped = getattr(call, "stripped", None)
     if not stripped or "workflow" not in stripped:
         return
@@ -2779,6 +2799,60 @@ def _own_record_is_lane(transcript: str) -> bool:
     return tags is not None and LANE_TAG in tags and _tags_name_lane_merge_repo(tags)
 
 
+_AGENT_REF = re.compile(r"\s*\[[^\]]*\]\s*$")  # a SendMessage reply address ends in ` [ref]`; the bare id is what stays
+_SPAWN_TOOL_NAMES = ("Agent", "Task")
+
+
+def spawn_kinds(transcript: str):
+    """{agentId: "named" | "unnamed" | "older"} for the Agent spawns in `transcript`, or None when it cannot be read.
+    The id is the launch result's toolUseResult.agentId; "named" is a spawn whose input carried a `name` that no newer
+    spawn took, "older" the earlier of two spawns that took one name, "unnamed" a spawn with no name."""
+    try:
+        from guard_core import lint_dir  # lazy: the one home of where lint/ is
+        lint = lint_dir()
+        if lint not in sys.path:
+            sys.path.insert(0, lint)
+        import _transcript
+        records = _transcript.read_transcript(transcript)
+    except Exception:
+        return None
+    given, spawns = {}, []  # tool_use id -> name; (agentId, name) in launch order
+    for rec in records:
+        for use in _transcript.tool_uses(rec):
+            if use.get("name") in _SPAWN_TOOL_NAMES and isinstance(use.get("id"), str):
+                name = (use.get("input") or {}).get("name")
+                given[use["id"]] = name.strip() if isinstance(name, str) else ""  # blank is no name
+        result = rec.get("toolUseResult")
+        if isinstance(result, dict) and isinstance(result.get("agentId"), str):
+            for block in _transcript.tool_results(rec):
+                if block.get("tool_use_id") in given:
+                    spawns.append((result["agentId"], given[block["tool_use_id"]]))
+    holder = {name: agent for agent, name in spawns if name}  # the newest spawn holds a name
+    return {agent: ("unnamed" if not name else "named" if holder[name] == agent else "older") for agent, name in spawns}
+
+
+def agent_send_hit(payload, tool: str, tool_input, transcript: str):
+    """Return ("deny", matched) when a lane's built-in SendMessage is addressed to the bare agentId of a spawn that had a
+    name, else None (rule sendmessage-session-id). The name addresses it. Passes: a name, `main`, an id no spawn holds, a
+    spawn with no name or a blank one (the SendMessage tool text prescribes the raw id for it, so no name can address it),
+    the older of two spawns that took one name (the newer holds the name, so the raw id is the only route), a send from
+    an agent, and a session that is not a lane or whose transcript cannot be read. A spawn with no name is not refused at
+    launch: the PreToolUse payload may strip `name`, unmeasured. Cost: a transcript read, only for a SendMessage from a
+    session that is a lane."""
+    if tool != "SendMessage" or not isinstance(tool_input, dict) or (payload or {}).get("agent_id"):
+        return None
+    target = tool_input.get("to")
+    if not isinstance(target, str) or not isinstance(transcript, str) or not transcript:
+        return None
+    target = _AGENT_REF.sub("", target)
+    if not target or not _own_record_is_lane(transcript):
+        return None
+    kind = (spawn_kinds(transcript) or {}).get(target)
+    if kind == "named":
+        return "deny", "SendMessage to a bare agent id"
+    return None
+
+
 def lane_mcp_ready_hit(tool: str, tool_input, transcript: str) -> str:
     """Return a label when a cloud session whose own record is a claude-settings lane's (_own_record_is_lane) marks a pull request ready through the MCP update tool (draft false), else ''.
     Only a draft of exactly False counts: a title edit, no draft field and draft true mark nothing ready. The refusal is LANE_READY_REASON, as for
@@ -4453,10 +4527,15 @@ def target_roster_hit(tool: str, tool_input, cwd: str, transcript: str = ""):
 # ---- send_message: a header stamp matches the clock (rule message-time-matches-clock)
 STAMP_LIMIT_MINUTES = 1  # a header stamp this far ahead of the clock passes; one more minute ahead is refused
 STAMP_QUOTE_MINUTES = 60  # an undated stamp more than this far ahead reads as a quote from an earlier day, and passes
-# A header is a label of 1 to 4 words, then `,` or `:` or a dash spaced on both sides, an optional date, then
-# `H:MM` or `HH:MM`, an optional `:SS`, and `CST` or `CDT` in any case. Anything may follow.
+# A header is a label of 1 to 4 words, then an optional `,` or `:` or a dash spaced on both sides (a plain space also
+# separates), an optional `[` or `(` before the time, an optional date, then `H:MM` or `HH:MM`, an optional `:SS`, and
+# `CST` or `CDT` in any case. Anything may follow. The label is lazy so a date after it is read as the date, and its
+# first word is never date-shaped, so a line that opens with a date is no header. A list marker (`-`, a bullet, a dash,
+# `N.`) before the label is read past. The first word holds a letter, so a bullet `-` or a table bar `|` before a time
+# is no label.
+_HEADER_LIST_MARKER = r"(?:(?:[-\u2022\u2014\u2013]|\d+[.)])\s+)?"
 _STAMP_HEADER = re.compile(
-    _MARKDOWN_LEAD + r"[^\s,:]+(?:\s+[^\s,:]+){0,3}(?:[,:]|\s[-\u2014\u2013])\s*"
+    _MARKDOWN_LEAD + _HEADER_LIST_MARKER + r"(?!\d{4}-\d{2}-\d{2})(?=[^\s,:]*[^\W\d_])[^\s,:]+(?:\s+[^\s,:]+){0,3}?(?:[,:]\s*|\s[-\u2014\u2013]\s*|\s+)[\[(]?"
     r"(?:(?P<date>\d{4}-\d{2}-\d{2})\s+)?"
     r"(?P<hour>\d{1,2}):(?P<minute>\d{2})(?::\d{2})?\s+(?P<zone>CST|CDT)\b", re.IGNORECASE)
 _STAMP_OFFSET_HOURS = {"CST": -6, "CDT": -5}
@@ -4480,7 +4559,16 @@ def _minutes_ahead(then, now) -> int:
 
 def header_time_hit(tool: str, tool_input):
     """Return (matched, reason) when this send_message opens with a header stamp that is wrong for the clock, else
-    None. Only the first non-blank line is read, and only its header stamp. Wrong means one of three things. The
+    None. The text test is header_text_hit."""
+    if tool != BRIEF_TOOL or not isinstance(tool_input, dict):
+        return None
+    return header_text_hit(tool_input.get("message"))
+
+
+def header_text_hit(message):
+    """Return (matched, reason) when the text opens with a header stamp that is wrong for the clock, else None. The one
+    test both the send_message path and the `mail send` path call. Only the first non-blank line is read, and only
+    its header stamp. Wrong means one of three things. The
     zone name is not the clock's own (local_time's DST rule names the current zone), whatever the minutes. A dated
     stamp is more than STAMP_LIMIT_MINUTES ahead, compared as an instant with its zone's offset, with no upper limit.
     An undated stamp is between STAMP_LIMIT_MINUTES (exclusive) and STAMP_QUOTE_MINUTES (inclusive) ahead, as a
@@ -4489,9 +4577,6 @@ def header_time_hit(tool: str, tool_input):
     The clock is local_time.clock(), and the reason's time comes from local_time.central_hhmm: one home of the
     clock and its DST rule. Cost: one clock read, no transcript, no file, no process. Fails open: the stamp is
     advice about a time, so a missing clock module or an impossible date lets the message through."""
-    if tool != BRIEF_TOOL or not isinstance(tool_input, dict):
-        return None
-    message = tool_input.get("message")
     first = next((ln.strip() for ln in message.splitlines() if ln.strip()), "") if isinstance(message, str) else ""
     found = _STAMP_HEADER.match(first)
     if not found:
