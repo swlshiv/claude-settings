@@ -71,7 +71,8 @@ function stubDb({ items, rawItems, answers, failDelete, failDeleteIn, failSet, f
   window.__answers = () => data.answers;
   // Pushes one item through the items listener, as a session adding an item after the page loaded would.
   // Writes one document as the store holds it, and tells its listeners: a session's write after the page loaded.
-  window.__putDoc = (name, id, body) => { (data[name] = data[name] || {})[id] = body; fire(name, id); };
+  // With keepItems, a written item is kept too, so a reload finds it as the store holds it (the same as an update write).
+  window.__putDoc = (name, id, body) => { (data[name] = data[name] || {})[id] = body; if (name === "items") keepItemsStore(); fire(name, id); };
   window.__putItem = (it) => window.__putDoc("items", it.id, it);
   // holdReceipts: the receipts' first snapshot waits for window.__releaseReceipts(), so a case can act before receipts arrive.
   // holdAsks: the asks' first snapshot waits for window.__releaseAsks(), so a case can act while the answers list reads Loading.
@@ -2453,6 +2454,26 @@ test("floor order: an earlier exchange's answer time counts, so an older item wi
   const calm = orderIds(await order(page), "tier-calm");
   assert.deepEqual([...calm].sort(), ["eans-new", "eans-old"], "the Whenever tier does not hold both items");
   assert.deepEqual(calm, ["eans-old", "eans-new"], "in Whenever, an earlier exchange's answer time did not lift the older item above the newer one");
+});
+
+// The freeze: a reply written after load moves no card until a reload, and the reload then sorts it by its activity.
+test("last activity is frozen at first sight: a reply written after load moves no card until a reload", async (t) => {
+  const newer = mk("frz-newer", 1, { added: at(5) }), older = mk("frz-older", 2, { added: at(1) });
+  const SYNC = mk("frz-sync", 50, { added: at(20) }); // a card written after the reply, so the page has drawn the reply's write before the order is read
+  const page = await open(t, { items: [newer, older], keepItems: true }); if (!page) return;
+  const before = orderIds(await order(page), "tier-calm");
+  assert.deepEqual([...before].sort(), [newer.id, older.id].sort(), "the Whenever tier does not hold both items");
+  assert.deepEqual(before, [newer.id, older.id], "at load, the newer item did not lead");
+  await page.evaluate((it) => window.__putItem(it), { ...older, reply: "Red, not grey.", replied: at(12) });
+  await page.evaluate((it) => window.__putItem(it), SYNC);
+  await card(page, SYNC).waitFor();
+  const after = orderIds(await order(page), "tier-calm").filter((id) => id !== SYNC.id);
+  assert.deepEqual(after, [newer.id, older.id], "a reply written after load moved its card before a reload");
+  await page.reload();
+  await page.waitForFunction("state.items.length > 0");
+  await card(page, newer).waitFor();
+  const reloaded = orderIds(await order(page), "tier-calm").filter((id) => id !== SYNC.id);
+  assert.deepEqual(reloaded, [older.id, newer.id], "after a reload the item with the later reply did not lead");
 });
 
 test("a live rank lifts an item above the floor: in Blocking, a ranked item that stops less work sorts above one that stops more", async (t) => {
