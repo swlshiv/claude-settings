@@ -1,0 +1,1 @@
+- pick-cite-quoted-status: A quoted pick (`> Pick: B`) and a status line (`Hold: lane 3`, `Decision: none needed`) are refused when they carry no cite. A retry or an override clears the refusal. Decision `pick-cites-ruling-before-send` (a pick cites its ruling before it is sent).

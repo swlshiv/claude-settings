@@ -1,0 +1,1 @@
+- pick-cite-one-word-slug: A decision record whose slug is one word is no cite. Only `lease` among 307 decision slugs is one word. Decision `pick-cites-ruling-before-send` (a pick cites its ruling before it is sent).
