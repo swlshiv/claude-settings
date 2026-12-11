@@ -2333,14 +2333,21 @@ test("inside a tier, the newest item comes first, and rank still leads", async (
   assert.deepEqual(by["tier-holds"], ["hold-new", "hold-old"]);
 });
 
-// A group sits at its newest member's time, as the Answered section does; an item with no valid date comes last among the new items.
-test("inside a tier, a group sits at its newest member, and an undated item comes last among the new items", async (t) => {
+// A group sits at its latest member's activity: the reply on grp-reply (its older member) lifts the group above solo-mid, which an `added` time
+// alone would not. An item with no valid time (garbage added, replied and lastAnswer) comes last among the new items, and throws nothing.
+test("inside a tier, a group sits at its latest member, and an undated item comes last among the new items", async (t) => {
   const items = [
-    mk("solo-mid", 1, { added: at(5) }), mk("solo-old", 2, { added: at(1) }), mk("undated", 3, { added: "garbage" }),
-    mk("grp-old", 4, { added: at(2), group: "g" }), mk("grp-new", 5, { added: at(9), group: "g" }),
+    mk("solo-mid", 1, { added: at(5) }), mk("solo-old", 2, { added: at(1) }),
+    mk("undated", 3, { added: "garbage", reply: "Red, not grey.", replied: "soon", lastAnswer: { choice: "a", at: "soon", messages: [{ text: "Blue would also do.", at: "soon" }] } }),
+    mk("grp-reply", 4, { added: at(1), reply: "Red, not grey.", replied: at(12), group: "g" }), mk("grp-added", 5, { added: at(4), group: "g" }),
   ];
-  const page = await open(t, { items }); if (!page) return;
-  assert.deepEqual((await order(page)).find((x) => x[0] === "tier-calm")[1], ["grp-new", "grp-old", "solo-mid", "solo-old", "undated"]);
+  const errors = [];
+  const page = await open(t, { items, errors }); if (!page) return;
+  assert.deepEqual(errors, [], "the page threw an error on an item with no valid time");
+  const calm = orderIds(await order(page), "tier-calm");
+  assert.deepEqual([...calm].sort(), items.map((it) => it.id).sort(), "the Whenever tier does not hold all five items");
+  assert.deepEqual(calm.slice(0, 2), ["grp-reply", "grp-added"], "the group did not sit at its latest member's activity: the reply on its older member did not count");
+  assert.deepEqual(calm.slice(2), ["solo-mid", "solo-old", "undated"], "the solo items did not keep their order, or the item with no valid time did not come last");
 });
 
 test("a group stays together at its best member's rank", async (t) => {
