@@ -224,6 +224,22 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   whose number no read-back returns (unmeasured). The read-back uses the transcript read Pages makes. No file written,
   no process left running. Risk kind: likely risk. Landed 2026-11-02. Known gap: it proves that item n exists in the copy
   or on the page, not that this answer was filed on it.
+- **Page answer clears a queued send.** A page item whose send to the page writer was only queued stays refused until
+  its target sends a later message. The page writer may instead answer the item on the page, so an answer after the
+  owner's message clears the queued send too. The page shows item n answered when a row with that `n` has status
+  `closed` or a non-empty `reply`, and a `replied` or `closed` time at or after the owner's message (Z or an offset
+  such as -06:00, both read as instants). Two sources: the waiting copy on `origin/<record branch>` (the same parse
+  that proves the filing, read as of the last fetch), and a read-back of the waiting page's `items` after the
+  message. It fails closed: no copy, an unreadable copy, an unparseable time, an answer with no time or an unknown
+  owner time leave the item refused, where the filing check passes on an unreadable copy. An answer with no send
+  clears nothing. The refusal's queued sentence names the route. Cost: no new read beyond the filing path's own worst
+  case. The one `git grep` of the copy's items, cached for the Stop, now also runs on this refusal path; the filing
+  path already ran it, then the history log and blob read. The grep waits at most 10 s (`ruling_home.GIT_TIMEOUT`),
+  so the 54 s that the repeat check's 90 s margin counts (`judge-margin-repeat-check`), plus 10 s, stay under 90 s.
+  The transcript is already loaded. No process, file, log or timer. Risk kind:
+  named incident: items 1040, 1112, 1077, 1078, 1086 and 1030 blocked the coordinator's Stop from about 14:20 CST on
+  Dec 11, 2026 after the page writer had answered them. Ask: owner, 16:20 CST Dec 11, 2026, "approved to land this
+  right now" (typed in the coordinator chat). Cases: `hooks/test_feedback_inbox.py`, the `queued_page_send` cases.
 - **Repeats.** A model matches each new item's owner message, by meaning, against older feedback and
   work, so the owner's words meet the code's names ("carousel" for code that says "wheel") with no
   glossary to keep up. It runs in the Stop guard, on every Stop including `stop_hook_active`. New
