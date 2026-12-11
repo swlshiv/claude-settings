@@ -1333,6 +1333,9 @@ def case_page_mail_send_proof_passes():
     for label, records in mail_sent_twins("Ruling on page item 98: a"):
         p = page_run(new_cfg(), "page-mail-twin", [("98: a", (PAGE_ITEM,))], [owner_rec("98: a"), *records])
         expect_silent("page: %s passes" % label, p)
+    crlf = mail_rec("Ruling on page item 98: a", result=sent_line("cloud/session_x") + "\r\n")
+    p = page_run(new_cfg(), "page-mail-crlf", [("98: a", (PAGE_ITEM,))], [owner_rec("98: a"), *crlf])
+    expect_silent("page: a mail send whose result ends CRLF still proves 98", p)
 
 
 def case_page_mail_send_exit_code_result_does_not_count():
@@ -1366,14 +1369,25 @@ def case_page_grep_quoting_a_heredoc_does_not_swallow_the_send():
 def case_page_mail_send_false_alarms_pass():
     """Shapes that send and must pass. An echo whose line ends in a backslash continues into `mail send`, so the pipe
     carries 5. `python3 bin/mail send` runs the mail script, as `bin/mail send` does. Bash reads a `#` as a comment
-    only at the start of a word, so `echo Ruling#12 item 5: a` sends its whole line, and the pipe carries item 5."""
+    only at the start of a word, so `echo Ruling#12 item 5: a` sends its whole line, and the pipe carries item 5. A word-start
+    comment line is read as no command, so the real send after it proves its item, and the comment's heredoc is no heredoc.
+    A `#` inside quotes is text, and a lone apostrophe in a comment line or a heredoc body breaks no read."""
     for label, command in (
             ("an echo 5 piped into a mail send on a continued line",
              "echo 5 | \\\nmail send --to pw --kind inform --body-file -"),
             ("python3 bin/mail send with a heredoc naming 5",
              "python3 bin/mail send --to pw --kind inform --body-file - <<'EOF'\nRuling on page item 5: a\nEOF"),
             ("an echo of Ruling#12 item 5 piped into a mail send, which bash sends whole",
-             "echo Ruling#12 item 5: a | mail send --to pw --kind inform --body-file -")):
+             "echo Ruling#12 item 5: a | mail send --to pw --kind inform --body-file -"),
+            ("a word-start # comment line with a heredoc, then a real send naming 5",
+             "# mail send --to cloud/session_y --kind inform --body-file - <<'EOF'\n"
+             "mail send --to pw --kind inform --body-file - <<'EOF'\nRuling on page item 5: a\nEOF"),
+            ("a comment line with a lone apostrophe, then a real send naming 5",
+             "# don't resend the ruling\nmail send --to pw --kind inform --body-file - <<'EOF'\nRuling on page item 5: a\nEOF"),
+            ("a heredoc body with a lone apostrophe, its send naming 5",
+             "mail send --to pw --kind inform --body-file - <<'EOF'\nIt's Ruling on page item 5: a\nEOF"),
+            ("an echo with a # inside quotes, and item 5 after the #",
+             'echo "see #1, Ruling on page item 5: a" | mail send --to pw --kind inform --body-file -')):
         p = page_run(new_cfg(), "page-false-alarm", [("5: a", ("- fb-0958-11 [page] -> page:5",))],
                      [owner_rec("5: a"), used_rec("Bash", {"command": command}, tool_id="e1"),
                       result_rec("e1", sent_line("pw"))])
@@ -1387,8 +1401,13 @@ def case_page_mail_send_refusals_block():
     of mail_not_sent. Each block names item 98 and the page writer. Each mail send here holds its success line, except
     the shapes of mail_not_sent, so each row is refused for its own cause alone."""
     owner = owner_rec("98: a")
+    # A comment's `mail send` after a `;` is no send: the comment is read as no command, so its here-string never proves 98.
+    comment_command = ("# was: true; mail send --to cloud/session_y --kind inform --body-file - <<< 'Ruling on page item 98: a'\n"
+                       "mail send --to cloud/session_x --kind inform --body-file - <<'EOF'\nNoted.\nEOF")
+    comment_send = [used_rec("Bash", {"command": comment_command}, tool_id="m1"), result_rec("m1", sent_line("cloud/session_x"))]
     rows = (
             ("no send at all", [owner, said_rec("Noted.")]),
+            ("a comment's mail send naming 98, and the real send's body Noted.", [owner, *comment_send]),
             ("a Bash ls that names 98", [owner, used_rec("Bash", {"command": "ls items/98"}), said_rec("Noted.")]),
             ("an echo that quotes a mail send naming 98",
              [owner, used_rec("Bash", {"command": "echo 'mail send --to cloud/session_x --body-file - Ruling on page item 98: a'"})]),
