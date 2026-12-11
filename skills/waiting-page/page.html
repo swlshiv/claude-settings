@@ -1487,7 +1487,14 @@ const ranksLive = () => {
 // The sort inputs of an item, kept from the first render after load (an arrival: from its first render), so a writer's update on the open page moves no card
 // (ux-order-holds-still). A reload works them out again. The tier stays live, as an item that gains `holds` must still change tier.
 // `rank` is kept only when live at that moment, so a clock tick that ages a rank out moves no card, and the tier key reads the same value.
-const keysOf = (it, live) => ({ rank: live && Number.isFinite(it.rank) ? it.rank : undefined, stops: stopsOf(it), added: it.added, by: it.by, repo: it.repo });
+// `activity` is the item's last activity: the latest of `added`, the owner's answer and each of his messages, the writer's reply, and each earlier exchange's reply and answer.
+// A time that is missing or unparseable counts as nothing; an item with none sorts oldest.
+const activityOf = (it) => {
+  const la = lastOf(it), times = [it.added, it.replied, ...(la ? [la.at, ...(Array.isArray(la.messages) ? la.messages : []).map((m) => m && m.at)] : []),
+    ...earlierOf(it).flatMap((r) => [r.replied, r.answer && r.answer.at])].map((x) => Date.parse(x)).filter(Number.isFinite);
+  return times.length ? Math.max(...times) : -Infinity;
+};
+const keysOf = (it, live) => ({ rank: live && Number.isFinite(it.rank) ? it.rank : undefined, stops: stopsOf(it), activity: activityOf(it), by: it.by, repo: it.repo });
 const sortKeys = {};
 function freezeKeys() {
   if (!state.known) return;
@@ -1561,17 +1568,17 @@ const outsideFilter = (it) => filterOn() && !matchesFilter(it) && passesFilter(i
 const counted = (it) => !isAnswered(it) && matchesFilter(it);
 // The words naming each filter that excluded a card, in the tag's own terms: "step c1", "no step", "repo y".
 const outsideWhy = (it) => FILTERS.filter((f) => isSet(f) && f.of(it) !== state.filter[f.k]).map((f) => f.k === "step" ? (f.of(it) ? "step " + f.of(it) : "no step") : "repo " + repoLabel(f.of(it))).join(" and ");
-// An item with no valid date counts as oldest, so it comes last among the new items (it is never seen, so seen items still follow it); a group sits at its newest member, as the Answered section does.
-const born = (x) => { const t = ts(K(x).added); return t === Infinity ? -Infinity : t; };
-// The order of two items that share a tier, group and age: newest added, then higher n. A decision comes before other kinds in the calm tier.
+// An item with no valid time counts as oldest, so it comes last among the new items (it is never seen, so seen items still follow it); a group sits at its latest member, as the Answered section does.
+const born = (x) => K(x).activity;
+// The order of two items that share a tier, group and age: latest activity, then higher n. A decision comes before other kinds in the calm tier.
 const byMember = (a, b) => born(b) - born(a) || b.n - a.n;
 const byKind = (a, b) => (a.kind === b.kind ? 0 : a.kind === "decision" ? -1 : 1);
 // The line under a tier head that names its key. It says "This repo first" only when the tier holds this repo and another.
 // "This repo first. " heads a line only when the list holds this repo and another.
 const repoFirst = (plan) => (plan.length > 1 && plan.some((g) => g.key === "") ? "This repo first. " : "");
 // Each tier's floor, worded for the key. A tier with no live ranked item has no triage order to name, so its key says only the floor (ux-statements-are-true).
-const TIER_KEY = { holds: "Triage's order first, then most stopped work, then nearest deadline, then newest.", due: "Triage's order first, then nearest deadline, then newest.", calm: "Triage's order first, then decisions, then newest." };
-const TIER_KEY_PLAIN = { holds: "Most stopped work first, then nearest deadline, then newest.", due: "Nearest deadline first, then newest.", calm: "Decisions first, then newest." };
+const TIER_KEY = { holds: "Triage's order first, then most stopped work, then nearest deadline, then last activity.", due: "Triage's order first, then nearest deadline, then last activity.", calm: "Triage's order first, then decisions, then last activity." };
+const TIER_KEY_PLAIN = { holds: "Most stopped work first, then nearest deadline, then last activity.", due: "Nearest deadline first, then last activity.", calm: "Decisions first, then last activity." };
 const tierKey = (k, plan, ranked) => repoFirst(plan) + (ranked ? TIER_KEY : TIER_KEY_PLAIN)[k];
 // One sub-group per repo: this repo first, then each other repo at its first item's place by cmp, A to Z on a tie. A group never splits. A tier and the Answered section both split this way.
 function repoPlan(list, cmp) {
@@ -1595,7 +1602,7 @@ function sorted() {
   by.answered.sort((a, b) => sentAt(b) - sentAt(a) || a.n - b.n);
   const age = (it) => Math.max(...mates(it).map(born));
   const dl = (it) => Math.min(...mates(it).map((x) => ts(K(x).by)));
-  // Newest first inside a tier (owner ruling page-newest-first, 2026-11-12 21:37 CST); rank and tiers still lead.
+  // Latest activity first inside a tier (owner ruling page-newest-first, 2026-11-12 21:37 CST; comment times count too, owner 13:35 CST Dec 11); rank and tiers still lead.
   const byAge = (a, b) => age(b) - age(a) || byMember(a, b);
   // A live `rank` (lower first) lifts an item above the floor of its tier; an item with none follows the ranked ones. A group takes its best member's rank.
   // Equal ranks, and items with none, fall to the floor.
@@ -1604,7 +1611,7 @@ function sorted() {
   // Blocking puts what stops the most work first; the number is the group's union, the same one its head shows.
   const byStops = (a, b) => stopsUnion(b, K).length - stopsUnion(a, K).length;
   // The floor, with no live rank. Blocking: most stopped work (a `stops` entry needs `holds`, so only Blocking counts it), the nearer deadline (a dated item before
-  // an undated one), then newest. Upcoming: the nearer deadline, then newest. Whenever: decisions first, then newest.
+  // an undated one), then last activity. Upcoming: the nearer deadline, then last activity. Whenever: decisions first, then last activity.
   const byDeadline = (a, b) => { const x = dl(a), y = dl(b); return x === y ? 0 : x < y ? -1 : 1; };
   // Inside a tier, an arrival after load comes first, then new items before seen ones; each part keeps the order above.
   const part = (f) => (a, b) => (isArrival(a) ? 0 : 1) - (isArrival(b) ? 0 : 1) || (isSeen(a) ? 1 : 0) - (isSeen(b) ? 1 : 0) || f(a, b);
