@@ -229,10 +229,12 @@ class Stale(unittest.TestCase):
     def test_a_not_found_link_beside_a_read_link_is_other_account_with_no_re_file_line(self):
         # The read link judges the repo. The not-found link comes first and is another account's: listed as
         # other-account, with no hub re-file line, and the repo exits 0. The hub is fixed so no real extras file leaks in.
+        # The read page is NULLED_PAGE: PAGE's empty roadmap block exits 1 whatever the verdict, so it would fail for a reason
+        # that is not this case's.
         script = self.hub_checkout(URL % "HUBLIVE0123")
         root = self.repo("multi", links=[("home", "NNN"), ("work", "PPP")])
         self.fetch("NNN", notfound=True)
-        self.fetch("PPP", PAGE)
+        self.fetch("PPP", NULLED_PAGE)
         code, out = self.run_cmd(root, script=script)
         current = self.line_starting(out, "current: multi")
         self.assertIn(URL % "PPP", current, "the repo is not judged by its read link")
