@@ -221,12 +221,29 @@ class BashBodyCases(unittest.TestCase):
                          "a here-string whose quoted text is the word EOF is the body")
 
     def test_each_command_form_of_mail_send_sends_its_body(self):
-        forms = ("bin/mail send", "python3 bin/mail send", "mail send", "mail.cmd send",
-                 "MAILBOX_REPO=/x/repo bin/mail send", "/x/repo/bin/mail send", "timeout 60 bin/mail send")
-        for form in forms:
+        send = " --to cloud/session_b --kind inform --body-file - <<EOF\nform body\nEOF"
+        forms = (  # (form, command, the text it sends)
+            ("bin/mail send", "bin/mail send" + send, "form body"),
+            ("python3 bin/mail send", "python3 bin/mail send" + send, "form body"),
+            ("mail send", "mail send" + send, "form body"),
+            ("mail.cmd send", "mail.cmd send" + send, "form body"),
+            ("MAILBOX_REPO=/x/repo bin/mail send", "MAILBOX_REPO=/x/repo bin/mail send" + send, "form body"),
+            ("/x/repo/bin/mail send", "/x/repo/bin/mail send" + send, "form body"),
+            ("timeout 60 bin/mail send", "timeout 60 bin/mail send" + send, "form body"),
+            ("env FOO=1", "env FOO=1 bin/mail send" + send, "form body"),
+            ("nice", "nice bin/mail send" + send, "form body"),
+            ("nohup", "nohup bin/mail send" + send, "form body"),
+            ("command", "command bin/mail send" + send, "form body"),
+            ("exec", "exec bin/mail send" + send, "form body"),
+            ("time", "time bin/mail send" + send, "form body"),
+            ("for loop", "for x in a; do bin/mail send" + send + "\ndone", "form body"),
+            ("if", "if true; then bin/mail send" + send + "\nfi", "form body"),
+            ("brace group", "{ bin/mail send" + send + "\n}", "form body"),
+            ("bash -c", "bash -c 'bin/mail send --to cloud/session_b --kind inform --body-file body.md'", "from a file"),
+        )
+        for form, cmd, text in forms:
             with self.subTest(form=form):
-                cmd = form + " --to cloud/session_b --kind inform --body-file - <<EOF\nform body\nEOF"
-                self.assertEqual(bodies(bash(cmd)), ["form body"], "a mail send in this form sends its body")
+                self.assertEqual(bodies(bash(cmd)), [text], "a mail send in this form sends its body")
 
     def test_python_interpreter_keeps_the_body_file_flag(self):
         # The interpreter's own flag (-u) is dropped, but --body-file after `send` is an argument of the mail script.
@@ -235,6 +252,10 @@ class BashBodyCases(unittest.TestCase):
                          "python3 bin/mail send reads its --body-file under the payload cwd")
         self.assertEqual(bodies(bash("python3 -u bin/mail send --to x --kind y --body-file body.md")), ["from a file"],
                          "python3 -u bin/mail send drops only the interpreter flag, and reads its --body-file")
+        for form in ("python3 -X dev bin/mail send", "py -3 bin/mail send"):
+            with self.subTest(form=form):
+                self.assertEqual(bodies(bash(form + " --to x --kind y --body-file body.md")), ["from a file"],
+                                 "an interpreter option with a value is dropped with its value, and --body-file is read")
 
     def test_powershell_call_sends_its_body(self):
         with self.subTest(form="piped body"):
