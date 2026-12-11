@@ -1241,6 +1241,34 @@ class Registry(Tree):
         self.assertEqual(self.stored("page01")["links"], [{"account": "outlook", "url": self.OTHER}],
                          "the link was not written as the session's account")
 
+    def test_cli_never_writes_a_uuid_shaped_label_into_the_extras_file(self):
+        """A UUID-shaped account label never reaches the tracked extras file. set-waiting-page refuses it with exit 2 and
+        leaves the file as it was: when the map names this session by one, when account-label recorded one first, and
+        when it is given as the label."""
+        extras = os.path.join(self.tree, *EXTRAS.split("/"))
+        account_label = [os.path.join(LINT, "layout.py"), "account-label", HEX_UUID]
+
+        def page_cli(*label):
+            return [os.path.join(LINT, "layout.py"), "set-waiting-page", self.tree, self.OTHER, *label]
+
+        states = (
+            ("a map that names this session by a UUID-shaped label", dict(labels={SESSION_UUID: HEX_UUID}), None, page_cli()),
+            ("account-label recorded a UUID, then set-waiting-page with no label", dict(), account_label, page_cli()),
+            ("a UUID-shaped label given to set-waiting-page", dict(), None, page_cli(HEX_UUID)),
+        )
+        for name, session, prepare, command in states:
+            with self.subTest(state=name):
+                self.registry([self.page_entry(links=[])])
+                self.set_session(**session)
+                if prepare is not None:
+                    run(prepare, self.tree)
+                with open(extras, "rb") as handle:
+                    before = handle.read()
+                code, out = run(command, self.tree)
+                self.assertEqual(code, 2, "%s: exit %d, not 2: %s" % (name, code, out))
+                with open(extras, "rb") as handle:
+                    self.assertEqual(handle.read(), before, "%s: the tracked extras file changed" % name)
+
     def test_page_for_an_account_with_no_link_reads_the_first_link(self):
         self.registry([self.page_entry(links=[{"account": "work", "url": self.PAGE},
                                               {"account": "outlook", "url": self.OTHER}])])
