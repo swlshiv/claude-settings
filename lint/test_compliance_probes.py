@@ -1222,7 +1222,7 @@ class Excel(unittest.TestCase):
     KIND = ".claude/layout-extras.json"
     REF = "c5c1778d89c5c1778d89c5c1778d89c5c1778d89"
     PLAIN = "on: pull_request\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n"
-    WORKBOOKS = (".xlsx", ".xlsm", ".xlsb", ".xlam", ".xltx", ".xltm", ".xls")  # in scope by name alone
+    WORKBOOKS = (".xlsx", ".xlsm", ".xlsb", ".xlam", ".xltx", ".xltm", ".xls", ".xla", ".xlt")  # in scope by name alone
     VBA = (".bas", ".frm", ".cls")  # in scope only when the text opens like a VBA export
     VBA_MODULE = 'Attribute VB_Name = "Module1"\n'
 
@@ -1333,6 +1333,28 @@ class Excel(unittest.TestCase):
         data = b'VERSION 5.00\r\nBegin VB.Form Form1\r\n   Caption = "Caf\xe9"\r\nEnd\r\n'
         self.assert_in_scope(self.put_bytes(Repo(self), "src/form.frm", data))
 
+    def test_a_legacy_xla_or_xlt_is_in_scope_by_name(self):
+        for ext in (".xla", ".xlt"):
+            with self.subTest(ext=ext):
+                self.assert_in_scope(Repo(self).write("src/file" + ext, ""))
+
+    def test_a_deleted_tracked_bas_keeps_the_repo_in_scope_as_unknown(self):
+        # Tracked in git, then deleted from the work tree: it may be a VBA export, so the group is unknown, never n/a.
+        with self.subTest("the workbook, kind and actions all pass"):
+            repo = self.put_bytes(self.shipped(), "src/M.bas", b'Attribute VB_Name = "M"\r\n')
+            os.remove(os.path.join(repo.root, "src", "M.bas"))
+            code, out = self.run_excel(repo.root, self.both())
+            self.assertFalse(head(out).startswith("excel: n/a"), out)
+            self.assertEqual(self.item(out, "vba files")[0], "unknown", out)
+            self.assertEqual(self.item(out, "kind")[0], "pass", out)
+            self.verdict(code, out, "unknown", 2)
+        with self.subTest("no workbook and no extras"):
+            bare = self.put_bytes(Repo(self), "src/M.bas", b'Attribute VB_Name = "M"\r\n')
+            os.remove(os.path.join(bare.root, "src", "M.bas"))
+            code, out = self.run_excel(bare.root, self.actions())
+            self.assertFalse(head(out).startswith("excel: n/a"), out)
+            self.assertEqual(self.item(out, "vba files")[0], "unknown", out)
+
     def test_an_untracked_workbook_is_not_in_scope(self):
         repo = Repo(self).write("src/app.py")
         path = os.path.join(repo.root, "finance", "budget.xlsx")
@@ -1359,6 +1381,18 @@ class Excel(unittest.TestCase):
                 code, out = self.run_excel(repo.root, self.both())
                 self.assertEqual(self.item(out, "kind")[0], "gap", out)
                 self.verdict(code, out, "out", 1)
+
+    def test_an_untracked_extras_file_naming_excel_is_a_kind_gap(self):
+        repo = self.excel_repo(kind=None, workflows=self.used())
+        full = os.path.join(repo.root, *self.KIND.split("/"))
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "w", encoding="utf-8") as handle:  # on disk, never git-added
+            handle.write(json.dumps({"kind": "excel"}) + "\n")
+        code, out = self.run_excel(repo.root, self.both())
+        grade, line = self.item(out, "kind")
+        self.assertEqual(grade, "gap", line)
+        self.assertIn("untracked", line)
+        self.verdict(code, out, "out", 1)
 
     def test_extras_that_do_not_parse_are_unknown_never_pass(self):
         for label, data in (("invalid JSON", b'{"kind": "excel"'), ("invalid UTF-8", b'{"kind": "exc\xffl"}')):

@@ -111,7 +111,7 @@ The lowest iOS, the tokens and the test style are read by hand in a repo visit.
 ## Excel
 
 `$PY $P/lint/compliance_probes.py excel .` grades each item on its own line. A child with no tracked workbook
-or VBA file (`.xlsx .xlsm .xlsb .xlam .xltx .xltm .xls .bas .frm .cls`) is `n/a`. Comments do not count. Exit 0:
+or VBA file (`.xlsx .xlsm .xlsb .xlam .xltx .xltm .xls .xla .xlt .bas .frm .cls`) is `n/a`. Comments do not count. Exit 0:
 in shape or n/a. Exit 1: a gap. Exit 2: unknown, with no gap.
 
 | Item | Pass when |

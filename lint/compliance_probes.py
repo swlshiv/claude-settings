@@ -1206,7 +1206,7 @@ def probe_ios(root):
     return finish("ios", lines, worst, 0 if worst == "in shape" else 1)
 
 
-EXCEL_BOOK = re.compile(r"\.(xlsx|xlsm|xlsb|xlam|xltx|xltm|xls)$", re.I)
+EXCEL_BOOK = re.compile(r"\.(xlsx|xlsm|xlsb|xlam|xltx|xltm|xls|xla|xlt)$", re.I)
 # .bas, .frm and .cls also name Basic and LaTeX files, so they count only when they open like a VBA export.
 EXCEL_VBA_FILE = re.compile(r"\.(bas|frm|cls)$", re.I)
 EXCEL_VBA_HEAD = re.compile(rb"^(VERSION\s+\d+\.\d+(\s+CLASS)?|Attribute\s+VB_Name)\b", re.M)
@@ -1216,20 +1216,22 @@ EXCEL_EXTRAS = ".claude/layout-extras.json"
 
 
 def is_vba_export(root, rel):
-    """True when the file opens like a VBA export. Read as bytes: Excel writes the system ANSI code page, so a UTF-8 read would drop it."""
+    """True when the file opens like a VBA export, None when it cannot be read. Read as bytes: Excel writes the system ANSI code page, so a UTF-8 read would drop it."""
     try:
         with open(os.path.join(root, *rel.split("/")), "rb") as handle:
             head = handle.read(65536)
     except OSError:
-        return False
+        return None
     return bool(EXCEL_VBA_HEAD.search(head.removeprefix(bytes([0xEF, 0xBB, 0xBF]))))
 
 
-def excel_kind(root):
+def excel_kind(root, files):
     """(grade, why) for the declared kind. The extras file is read as JSON here, since layout rejects a kind it does not list."""
     full = os.path.join(root, *EXCEL_EXTRAS.split("/"))
     if not os.path.lexists(full):
         return "gap", "no %s naming kind excel" % EXCEL_EXTRAS
+    if EXCEL_EXTRAS not in files:
+        return "gap", "%s is untracked; add it to git" % EXCEL_EXTRAS
     text = read(root, EXCEL_EXTRAS)
     try:
         extras = json.loads(text) if text is not None else None
@@ -1244,7 +1246,10 @@ def excel_kind(root):
 
 def probe_excel(root):
     files = tracked(root)
-    if not any(EXCEL_BOOK.search(f) or EXCEL_VBA_FILE.search(f) and is_vba_export(root, f) for f in files):
+    vba = {f: is_vba_export(root, f) for f in files if EXCEL_VBA_FILE.search(f)}
+    # An unreadable .bas, .frm or .cls may be a VBA export, so it keeps the repo in scope and grades unknown, never n/a.
+    unopened = [f for f, found in vba.items() if found is None]
+    if not (any(EXCEL_BOOK.search(f) for f in files) or any(vba.values()) or unopened):
         return finish("excel", [], "n/a - no Excel or VBA file", 0)
     grades, lines = [], []
 
@@ -1252,7 +1257,9 @@ def probe_excel(root):
         grades.append(grade)
         lines.append("  %s: %s - %s" % (name, grade, why))
 
-    item("kind", *excel_kind(root))
+    item("kind", *excel_kind(root, files))
+    if unopened:
+        item("vba files", "unknown", "%s cannot be read, so it may be a VBA export" % ", ".join(unopened))
     flows = [f for f in files if WORKFLOW.search(f)]
     texts = {f: read(root, f) for f in flows}
     unreadable = [f for f, t in texts.items() if t is None]
