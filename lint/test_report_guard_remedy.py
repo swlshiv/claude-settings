@@ -261,7 +261,9 @@ class RemedyReasons(trg.SameTurnWriter, unittest.TestCase):
                                                trg.assistant_text(trg.RELAY)], "past-ruling", decided,
                                               env={"CJ_ANSWER": judge_answer(
                                                   tcj.APPS_SLUG + " settles this. " + JUDGE_ORDER)}),
-            "keys": lambda: case([trg.human("decide"), *self.sent_to_writer(), trg.assistant_text(trg.KEYS_SAME)],
+            # The Departs from line answers the pick check, which would otherwise lead: the keys refusal is the first sentence.
+            "keys": lambda: case([trg.human("decide"), *self.sent_to_writer(),
+                                  trg.assistant_text(trg.KEYS_SAME + "\n> " + trg.PickGuardTests.DEPARTS_LINE)],
                                  "key", bare),
             "pick": lambda: case([trg.human("decide"), trg.assistant_text(trg.RELAY)], "pick", bare),
             # Recovered: a landed report after a compaction that carries no Recovered line.
