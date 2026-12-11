@@ -766,3 +766,4 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `stylisms-rules-table` | Plan: shiv-stylisms rules table | [`docs/plans/stylisms-rules-table.md`](../docs/plans/stylisms-rules-table.md) |
 | `test-ci-standard` | Plan: how good tests and CI are made, how far the repos are, and how to close the gap | [`docs/plans/test-ci-standard.md`](../docs/plans/test-ci-standard.md) |
 | `time-pinned-tests-go` | Time-pinned tests go: the plan | [`docs/plans/time-pinned-tests-go.md`](../docs/plans/time-pinned-tests-go.md) |
+| `triage-hat-rework` | Triage hat rework: plan (lane triage-hat-rework; owner, 14:45 CST Dec 11, 2026, relayed: "yeah tell it to spawn a lane tackling the triage session in the same manner"; typed 15:08 CST Dec 11 in the coordinator-role lane chat: "do so") | [`docs/plans/triage-hat-rework.md`](../docs/plans/triage-hat-rework.md) |
