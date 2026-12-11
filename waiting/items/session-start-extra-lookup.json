@@ -2,16 +2,26 @@
   "added": "2026-12-09T15:58:16-06:00",
   "context": "Goal: the start refresh downloads only what it needs and never gains work you did not want.\nProblem (rule): with the settings reference set to main instead of stable, the trimmed refresh first asks GitHub which branches exist, and your rule says session start may be cleaned but gains no new step.\nBased on (ruling): your 15:12 CST Dec 6 words \"if anything u're just making it even cleaner, then u are permitted if that's what's actually happening\".\nBased on (read): the start command at settings.json:242 downloads every branch on main and two named branches, after one lookup, on the lane's branch.\nBased on (read): the lane's branch also adds one local git read per folder at hooks/session_start.sh:124, so that a shared store is downloaded once.\nDeparts from: main \u2014 under that setting the start downloads every branch \u2014 option a downloads two named branches after one lookup, option b downloads only the main branch.\nWaiting on: the finished pull request waits to merge; the session start lane acts next.",
   "earlier": [
-    "I find no saved answer from you on this item and no record of one: the finished pull request still waits on it, and the lane's step says it merges after your answer on this page. If you told the session start lane directly, it has not passed that to me, so I asked it. The item stays open until the lane confirms or you pick a (count it as cleanup and keep it) or b (drop it)."
+    "I find no saved answer from you on this item and no record of one: the finished pull request still waits on it, and the lane's step says it merges after your answer on this page. If you told the session start lane directly, it has not passed that to me, so I asked it. The item stays open until the lane confirms or you pick a (count it as cleanup and keep it) or b (drop it).",
+    {
+      "answer": {
+        "at": "2026-12-11T19:27:42.810Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "I think I answered the session already that it can start on this "
+      },
+      "replied": "2026-12-11T13:38:29-06:00",
+      "reply": "The session start lane answered: you never told it to start on this one. Your only words to it on it, 11:25 CST Dec 10, were to leave the question with triage and treat it as outside its current work to land. Your 11:50 CST Dec 10 \"Yes, split it\" was about the narrower refresh, which merged; the extra-lookup part stays in the parked pull request. So this item is still unanswered. Pick a (count it as cleanup and keep it) or b (drop it) when you want it moved; nothing runs meanwhile."
+    }
   ],
   "holds": "PR 4456 (session start fetches only what it needs) waits to merge until you answer.",
   "home": "step session-start-fetch-once",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-11T19:27:42.810Z",
+    "at": "2026-12-11T20:07:10.343Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "I think I answered the session already that it can start on this "
+    "note": "ask a refuter if sessionstart is the best place to keep this"
   },
   "n": 1076,
   "options": [
@@ -37,8 +47,8 @@
   "rankWhy": "One finished pull request waits on it.",
   "recommended": "a",
   "ref": "step session-start-fetch-once (the start fetches a shared store once)",
-  "replied": "2026-12-11T13:38:29-06:00",
-  "reply": "The session start lane answered: you never told it to start on this one. Your only words to it on it, 11:25 CST Dec 10, were to leave the question with triage and treat it as outside its current work to land. Your 11:50 CST Dec 10 \"Yes, split it\" was about the narrower refresh, which merged; the extra-lookup part stays in the parked pull request. So this item is still unanswered. Pick a (count it as cleanup and keep it) or b (drop it) when you want it moved; nothing runs meanwhile.",
+  "replied": "2026-12-11T20:13:52Z",
+  "reply": "I asked the session start lane to put your question to a refuter: is session start the best place to keep this extra step, or is there a better home. Its earlier refuter tested its picks, not the placement. The finding comes back to me and I add it here. The item stays open.",
   "repo": "swlshiv/claude-settings",
   "short": "Start's extra lookup",
   "shown": [

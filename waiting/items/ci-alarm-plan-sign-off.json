@@ -4,6 +4,12 @@
   "holds": "Draft pull request #4611 stays unready and unmerged until you sign this plan.",
   "home": "step messaging-via-git-goes-to-the-ro",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-11T20:07:10.343Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "dont we prefer to not have time caps in general? this sounds penalizing?"
+  },
   "n": 1109,
   "options": [
     {
@@ -43,6 +49,8 @@
   "rankWhy": "It stops draft pull request 4611, nothing else.",
   "recommended": "a",
   "ref": "step messaging-via-git-goes-to-the-ro (the messaging lane's plan for your pick c, 13:51 CST Dec 11)",
+  "replied": "2026-12-11T20:13:52Z",
+  "reply": "Yes, that matches your new ruling: static number limits are banned unless a named exception cites why, and a time cap is a static number. The plan does not add a cap. It says how a job that already hits its existing cap (60 to 75 minutes today) is read: as red, so a hang that ran out its cap is not missed. I asked the messaging lane to say plainly whether the plan relies on any cap, and how it fits your ruling, and to revise it if not. The item stays open; nothing builds.",
   "repo": "swlshiv/claude-settings",
   "short": "Sign the alarm plan",
   "shown": [

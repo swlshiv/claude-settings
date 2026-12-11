@@ -4,6 +4,12 @@
   "holds": "Draft pull requests #4623, #4589 and #4588 cannot merge on the Windows PC until the path fix lands.",
   "home": "step ruled-store-git-status-long-line",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-11T20:07:10.343Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "what is chunking and how would it resolve this, and does it come with any added benefits too?\n"
+  },
   "n": 1107,
   "options": [
     {
@@ -43,6 +49,8 @@
   "rankWhy": "It stops three pull requests on the PC, but every other lane goes on.",
   "recommended": "a",
   "ref": "step ruled-store-git-status-long-line (Windows consultant's mail ce22dbcc760b, 13:45 CST Dec 11)",
+  "replied": "2026-12-11T20:13:52Z",
+  "reply": "Chunking means splitting one long list into several short ones. Windows cannot run a command longer than 32,767 characters, and the merge tool hands git 924 file paths in one command (35,720 characters), so it fails. Chunking sends the paths in batches, say a few hundred at a time, and joins the answers, so each command stays under the limit and the result is the same. Added benefit, from the consultant's account and not measured by me: any later lane with a large record page passes too, and nothing changes on Mac or Linux, where the limit is far higher. The item stays open for your pick.",
   "repo": "swlshiv/claude-settings",
   "short": "Chunk long git path list",
   "shown": [
