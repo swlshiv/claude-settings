@@ -83,10 +83,34 @@ def assert_refused(test, rc, out):
     test.assertIn("claude-settings", said)
 
 
+ACCOUNT_ENV = "CLAUDE_CODE_ACCOUNT_UUID"  # the session's account UUID, read from the environment by the waiting page
+SESSION_UUID = "00000000-0000-4000-8000-000000000001"  # fake account UUIDs: this session's, and another account's
+OTHER_UUID = "00000000-0000-4000-8000-000000000002"
+
+
 class Tree(unittest.TestCase):
     def setUp(self):
         self.tree = tempfile.mkdtemp(prefix="layout_", dir=RUN_FOLDER)
         self.addCleanup(tracked_tree.rm_tree, self.tree)
+        env = mock.patch.dict(os.environ)  # the caller's account is never read: each case sets its own, and it is restored after
+        env.start()
+        self.addCleanup(env.stop)
+        for name in (ACCOUNT_ENV, "CLAUDE_CONFIG_DIR"):
+            os.environ.pop(name, None)
+
+    def set_session(self, uuid=SESSION_UUID, labels=None, raw=None):
+        """This session's account, set for the case: `uuid` in the environment (None for no UUID), and a config folder of
+        this run whose account-labels.json holds `labels` ({uuid: label}) as JSON, or `raw` as it is. Neither: no map."""
+        config = tempfile.mkdtemp(prefix="config_", dir=RUN_FOLDER)
+        self.addCleanup(tracked_tree.rm_tree, config)
+        if labels is not None or raw is not None:
+            with open(os.path.join(config, "account-labels.json"), "w", encoding="utf-8") as handle:
+                handle.write(raw if raw is not None else json.dumps(labels))
+        os.environ["CLAUDE_CONFIG_DIR"] = config
+        if uuid is None:
+            os.environ.pop(ACCOUNT_ENV, None)
+        else:
+            os.environ[ACCOUNT_ENV] = uuid
 
     def put(self, rel, text="# Record\n"):
         path = os.path.join(self.tree, *rel.split("/"))
@@ -790,13 +814,30 @@ class SetWaitingPage(Tree):
             self.layout.set_waiting_page(self.tree, self.URL)
         self.assertFalse(os.path.exists(self.extras), "set_waiting_page wrote the extras file with no account label")
 
-    def test_cli_with_no_label_exits_non_zero_with_a_usage_line_naming_the_label(self):
-        """`set-waiting-page <root> <url>` with no label is refused: non-zero, a usage line that names the label, and no file."""
-        code, out = run([os.path.join(LINT, "layout.py"), "set-waiting-page", self.tree, self.URL], self.sub)
-        self.assertNotEqual(code, 0, "the CLI exits 0 with no account label: %s" % out)
-        self.assertIn("usage", out.lower(), "the refusal of a CLI call with no label prints no usage line: %s" % out)
-        self.assertIn("label", out, "the usage line does not name the label: %s" % out)
-        self.assertFalse(os.path.exists(self.extras), "the CLI wrote the extras file with no account label")
+    def test_cli_with_no_label_exits_2_when_no_account_resolves(self):
+        """`set-waiting-page <root> <url>` with no label, and no account this session resolves (no UUID, no map, a map
+        that does not name the UUID, an empty, malformed or list map, a label that is not a plain one, an email, or a
+        padded label): exit 2, a line that names the label, no traceback, and no file."""
+        states = (
+            ("no UUID in the environment", dict(uuid=None, labels={SESSION_UUID: "outlook"})),
+            ("no map in the config folder", dict()),
+            ("a map that does not name the UUID", dict(labels={OTHER_UUID: "outlook"})),
+            ("an empty map", dict(labels={})),
+            ("a malformed map", dict(raw="{not json")),
+            ("a map that is a list", dict(raw="[]")),
+            ("a label that is not a string", dict(labels={SESSION_UUID: 7})),
+            ("a label that is an email", dict(labels={SESSION_UUID: "someone@example.com"})),
+            ("an empty label", dict(labels={SESSION_UUID: ""})),
+            ("a label with a space at its end", dict(labels={SESSION_UUID: "outlook "})),
+        )
+        for name, session in states:
+            with self.subTest(state=name):
+                self.set_session(**session)
+                code, out = run([os.path.join(LINT, "layout.py"), "set-waiting-page", self.tree, self.URL], self.sub)
+                self.assertEqual(code, 2, "%s: the CLI exited %d with no account label, not 2: %s" % (name, code, out))
+                self.assertIn("label", out, "%s: the refusal does not name the label: %s" % (name, out))
+                self.assertNotIn("Traceback", out, "%s: the refusal printed a traceback: %s" % (name, out))
+                self.assertFalse(os.path.exists(self.extras), "%s: the CLI wrote the extras file with no account label" % name)
 
     def test_cli_writes_the_key_and_exits_0(self):
         code, out = self.cli()
@@ -1166,10 +1207,37 @@ class Registry(Tree):
         self.assertTakes(self.layout.waiting_page, "account")
         self.assertEqual(self.waiting(account="outlook"), self.OTHER, "the link of the account asked for was not read")
 
-    def test_page_without_an_account_reads_the_first_link(self):
+    def test_page_without_an_account_reads_the_session_accounts_link_else_the_first(self):
+        """With no account asked for, the page reads this session's own link: the one of the account its UUID maps to
+        in account-labels.json. With no UUID, no map, or a map that is not usable, the first link, and no raise."""
         self.registry([self.page_entry(links=[{"account": "work", "url": self.PAGE},
                                               {"account": "outlook", "url": self.OTHER}])])
-        self.assertEqual(self.waiting(), self.PAGE, "with no account the first link was not read")
+        states = (
+            ("no UUID in the environment", dict(uuid=None, labels={SESSION_UUID: "outlook"}), self.PAGE),
+            ("no map in the config folder", dict(), self.PAGE),
+            ("a map that does not name the UUID", dict(labels={OTHER_UUID: "outlook"}), self.PAGE),
+            ("a malformed map", dict(raw="{not json"), self.PAGE),
+            ("a map that is a list", dict(raw="[]"), self.PAGE),
+            ("the UUID mapped to the second account", dict(labels={SESSION_UUID: "outlook"}), self.OTHER),
+        )
+        for name, session, want in states:
+            with self.subTest(state=name):
+                self.set_session(**session)
+                try:
+                    got = self.layout.waiting_page(self.tree)
+                except Exception as err:  # a raise is a failure with its cause, never an error
+                    self.fail("%s: waiting_page raised %r" % (name, err))
+                self.assertEqual(got, want, "%s: the page did not read the link it should" % name)
+
+    def test_cli_with_no_label_writes_the_session_accounts_link_and_exits_0(self):
+        """`set-waiting-page <root> <url>` with no label writes the link of the account this session's UUID maps to,
+        and exits 0: the same write as the CLI with that label."""
+        self.registry([self.page_entry(links=[])])
+        self.set_session(labels={SESSION_UUID: "outlook"})
+        code, out = run([os.path.join(LINT, "layout.py"), "set-waiting-page", self.tree, self.OTHER], self.tree)
+        self.assertEqual(code, 0, "the CLI with no label and a mapped session did not exit 0: %s" % out)
+        self.assertEqual(self.stored("page01")["links"], [{"account": "outlook", "url": self.OTHER}],
+                         "the link was not written as the session's account")
 
     def test_page_for_an_account_with_no_link_reads_the_first_link(self):
         self.registry([self.page_entry(links=[{"account": "work", "url": self.PAGE},
