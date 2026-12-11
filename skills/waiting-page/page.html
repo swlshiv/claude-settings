@@ -3197,6 +3197,7 @@ function renderSent() {
   fitSent();
   if (grew) box.scrollTop = box.scrollHeight;
   updateEarlier();
+  syncBarH();
 }
 const earlierH = () => parseFloat(getComputedStyle($("sent")).getPropertyValue("--earlier-h"));
 // The earlier line covers the top of the box, so the box is cut to a height at which its bottom scroll stop leaves the line over the gap between two receipts, never over words.
@@ -3225,7 +3226,9 @@ function updateEarlier() {
 }
 $("sent").addEventListener("scroll", updateEarlier, { passive: true });
 addEventListener("resize", () => { fitSent(); updateEarlier(); });
-if (window.ResizeObserver) new ResizeObserver(() => document.documentElement.style.setProperty("--bar-h", $("bar").offsetHeight + "px")).observe($("bar"));
+// The bar's height is written at once after the receipts change, so a scroll to the page's end right after a Send already clears the bar; the observer covers every other change.
+const syncBarH = () => document.documentElement.style.setProperty("--bar-h", Math.ceil($("bar").getBoundingClientRect().height) + "px");
+if (window.ResizeObserver) new ResizeObserver(syncBarH).observe($("bar"));
 // What a Send did, in the receipt's words. A Send that lands in Waiting on triage says so and is no answer; a pick, a done task and a park read as answers.
 const WAIT_SENT = { comment: ["Comment sent.", " comments sent."], note: ["Note sent.", " notes sent."], added: ["Message added.", " messages added."] };
 function sentBlock(p, i) {
