@@ -1,0 +1,614 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockups in questions</title>
+<style>
+/* Tokens: page.html's own defaults (skills/waiting-page/page.html :root, lines 10 to 33), no repo brand. */
+:root, .fr-light {
+  --surface: #ffffff; --ink: #161b22; --muted: #565f6b; --faint: #5b6470; --line: #d9dee5; --chip: #eef1f4;
+  --holds: #b3261e; --due: #8a5300; --due-soft: #fbefd9; --calm: #56606e;
+  --good: #1d7445; --good-soft: #e0f2e7; --gold-soft: #fbf3d6; --gold-ink: #6b5000;
+  --ground: #f3f4f6; --hdr: #4b5a6b; --on-hdr: #ffffff;
+  --acc: #4b5a6b; --on-acc: #ffffff; --acc-soft: #eceff3;
+  --body: "Atkinson Hyperlegible Next", "Atkinson Hyperlegible", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --r: 10px;
+  --lab: #6b4fd8; --lab-ink: #ffffff; --today: #56606e; --pic-cue: #161b22; --on-pic-cue: #ffffff;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --surface: #191e26; --ink: #e8ecf1; --muted: #a3adba; --faint: #8b95a2; --line: #2c3440; --chip: #222a35;
+  --holds: #ff8b7f; --due: #f2b55c; --due-soft: #35270f; --calm: #a3adba;
+  --good: #6fcf98; --good-soft: #15301f; --gold-soft: #2f2a14; --gold-ink: #ecd37a;
+  --ground: #11151b; --hdr: #2b3440; --on-hdr: #ffffff;
+  --acc: #9fb0c2; --on-acc: #11151b; --acc-soft: #222a35; --lab: #a996ff; --lab-ink: #11151b; --today: #a3adba; color-scheme: dark } }
+:root[data-theme="dark"], .fr-dark {
+  --surface: #191e26; --ink: #e8ecf1; --muted: #a3adba; --faint: #8b95a2; --line: #2c3440; --chip: #222a35;
+  --holds: #ff8b7f; --due: #f2b55c; --due-soft: #35270f; --calm: #a3adba;
+  --good: #6fcf98; --good-soft: #15301f; --gold-soft: #2f2a14; --gold-ink: #ecd37a;
+  --ground: #11151b; --hdr: #2b3440; --on-hdr: #ffffff;
+  --acc: #9fb0c2; --on-acc: #11151b; --acc-soft: #222a35; --lab: #a996ff; --lab-ink: #11151b; --today: #a3adba; color-scheme: dark }
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 16px/1.55 var(--body); }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+
+/* ---------- Harness (not for the builder) ---------- */
+.sample { background: #6b4fd8; color: #fff; padding: 8px 16px; font: 700 14px/1.4 var(--body); }
+.harness { display: grid; gap: 12px; padding: 16px; max-width: 1100px; }
+.harness h1 { margin: 0; font: 700 20px/1.3 var(--body); }
+.harness p { margin: 0; font-size: 14px; color: var(--muted); max-width: 76ch; }
+.ctl { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; font-size: 14px; }
+.ctl .grp { display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.ctl .grp > span { color: var(--muted); margin-right: 4px; }
+.ctl button { min-height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); cursor: pointer; font-size: 13.5px; }
+.ctl button[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.rows { display: grid; gap: 24px; padding: 0 16px 48px; }
+.wrow { display: grid; gap: 8px; }
+.wrow > h2 { margin: 0; font: 700 15px/1.3 var(--body); }
+.wrow > h2 small { font-weight: 400; color: var(--muted); font-size: 13.5px; }
+.pair { display: flex; flex-wrap: wrap; gap: 16px; align-items: start; }
+.fwrap { max-width: 100%; overflow-x: auto; display: grid; gap: 4px; }
+.fcap { font-size: 12.5px; color: var(--muted); }
+.frame { container: pg / inline-size; position: relative; overflow: hidden; flex: none; background: var(--ground); color: var(--ink); border: 1px solid color-mix(in srgb, var(--ink) 18%, transparent); border-radius: 6px; }
+.frame.tall { overflow: hidden; }
+/* Annotation: a dashed outline and a tag; &lab=off removes both. */
+.lab-on [data-lab] { position: relative; outline: 1.5px dashed var(--lab); outline-offset: 3px; }
+.lab-on [data-lab]::after { content: attr(data-lab); position: absolute; right: -2px; top: -12px; z-index: 6; padding: 0 5px; border-radius: 4px; background: var(--lab); color: var(--lab-ink); font: 600 10.5px/16px var(--body); white-space: nowrap; pointer-events: none; }
+.lab-on [data-lab^="Today"] { outline-color: var(--today); }
+.lab-on [data-lab^="Today"]::after { background: var(--today); color: var(--surface); }
+.stub { border: 1.5px dashed var(--faint); border-radius: 12px; color: var(--muted); font-size: 13.5px; padding: 12px 16px; background: color-mix(in srgb, var(--surface) 50%, transparent); }
+#measure { position: absolute; left: -20000px; top: 0; visibility: hidden; }
+
+/* ---------- The page: today's CSS from page.html, as on origin/main ---------- */
+.hdr { background: var(--hdr); color: var(--on-hdr); }
+.hdr .in { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 6px 16px; }
+.mark { flex: none; width: 28px; height: 28px; border-radius: 7px; background: var(--on-hdr); color: var(--hdr); display: grid; place-items: center; font: 800 15px/1 system-ui; }
+.repo { font: 700 18px/1.2 system-ui; }
+.main { padding: 18px 16px 32px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: start; }
+@container pg (min-width: 961px) { .main { grid-template-columns: 240px minmax(0, 1fr); gap: 28px; } }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: clamp(16px, 2.4cqi, 24px); display: grid; gap: 14px; align-content: start; min-width: 0; }
+.top { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.num { font: 600 15px var(--mono); color: var(--acc); }
+.title { margin: 0; font: 700 clamp(19px, 2cqi, 22px)/1.3 var(--body); max-width: 40ch; text-wrap: balance; }
+.hline { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; font-size: 14px; color: var(--muted); margin-top: -8px; }
+.turn { display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; border-radius: 999px; border: 1.5px solid var(--acc); color: var(--ink); font-weight: 600; font-size: 13px; line-height: 20px; }
+.morebtn { justify-self: start; background: none; border: 0; padding: 0; min-height: 32px; color: var(--acc); font-weight: 600; cursor: pointer; font-size: 14.5px; }
+.recline { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 8px; padding: 8px 12px; border-radius: 8px; background: var(--gold-soft); max-width: 70ch; font-size: 15px; }
+.recline .spark { color: var(--gold-ink); }
+.recline p { margin: 0; }
+.opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 10px; }
+.opt { position: relative; display: grid; grid-template-rows: auto auto auto 1fr auto; gap: 8px; padding: 14px; border: 1.5px solid var(--line); border-radius: var(--r); background: var(--surface); cursor: pointer; min-width: 0; }
+.opt:hover { border-color: var(--faint); }
+.opt.sel { border-color: var(--acc); background: var(--acc-soft); box-shadow: inset 0 0 0 1px var(--acc); }
+.opt .head { display: flex; gap: 10px; align-items: flex-start; min-width: 0; }
+.key { flex: none; min-width: 26px; height: 26px; padding-inline: 6px; border-radius: 7px; border: 1.5px solid var(--line); text-align: center; font: 600 13px/23px var(--mono); color: var(--muted); }
+.opt.sel .key { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
+.opt .lab { font-weight: 700; line-height: 1.3; padding-top: 2px; min-width: 0; overflow-wrap: anywhere; }
+.opt .how { margin: 0; font-size: 14.5px; color: var(--muted); }
+.opt .tr { display: grid; gap: 4px; font-size: 14.5px; align-content: start; }
+.opt .tr div { display: grid; grid-template-columns: 18px minmax(0, 1fr); }
+.opt .tr .s { font: 600 15px/1.4 var(--mono); }
+.opt .tr .gain .s { color: var(--good); }
+.opt .tr .lose .s { color: var(--holds); }
+.opt .pick { justify-self: start; padding: 4px 8px; border-radius: 8px; background: var(--gold-soft); color: var(--gold-ink); font-size: 14px; }
+.opt .nopick { display: block; }
+.foot { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.btn { min-height: 44px; padding: 8px 16px; border-radius: var(--r); border: 1.5px solid var(--acc); background: var(--acc); color: var(--on-acc); font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.btn.alt { background: transparent; color: var(--acc); }
+.btn.quiet { border-color: transparent; background: transparent; color: var(--muted); font-weight: 500; padding-inline: 10px; }
+.btn.ghost { border-style: dashed; border-color: var(--line); background: transparent; color: var(--muted); font-weight: 500; }
+.btn.send { margin-left: auto; background: var(--chip); color: var(--muted); border-color: var(--line); }
+.btn .key { border-color: currentColor; color: inherit; height: 22px; min-width: 22px; line-height: 19px; font-size: 12px; padding-inline: 4px; }
+
+/* ---------- New: the picture on an option card ---------- */
+/* The picture is one button. Its box takes the shape of the question's part, so every picture of the question has the same shape, and the
+   cards in one row, being one width, give them one height. The mockup inside is scaled to the box's width and moved so the part is in frame. */
+.pic { position: relative; display: block; width: 100%; overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: #fff; cursor: zoom-in; padding: 0; }
+.picwrap { display: grid; min-width: 0; }
+.pic:hover { border-color: var(--faint); }
+.pic:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+.opt.sel .pic { border-color: var(--acc); box-shadow: 0 0 0 1px var(--acc); }
+.pic .mk { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; }
+.pic .xp { position: absolute; right: 8px; bottom: 8px; width: 36px; height: 36px; border-radius: 8px; background: color-mix(in srgb, var(--pic-cue) 86%, transparent); color: var(--on-pic-cue); display: grid; place-items: center; box-shadow: 0 0 0 1px color-mix(in srgb, var(--on-pic-cue) 55%, transparent); }
+.pic .xp svg { width: 18px; height: 18px; }
+.pic .schip { position: absolute; left: 8px; top: 8px; padding: 0 8px; border-radius: 999px; background: var(--pic-cue); color: var(--on-pic-cue); font: 600 12px/22px var(--body); }
+/* No picture and loading are plain states in the same box, so the row keeps one height and nothing is an empty frame. */
+.pic.none, .pic.loading { cursor: default; background: var(--chip); border-style: dashed; display: grid; place-items: center; text-align: center; padding: 12px; }
+.pic.none p, .pic.loading p { margin: 0; font-size: 14px; color: var(--muted); max-width: 26ch; }
+.pic.none b { display: block; color: var(--ink); font-size: 14.5px; }
+.pic.loading p { animation: none; }
+/* Sample once per question, and the compare entry, in one row above the options. */
+.picbar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between; }
+.sampline { margin: 0; display: inline-flex; gap: 8px; align-items: center; font-size: 14px; color: var(--muted); }
+.sampline .tag { padding: 0 8px; border-radius: 999px; background: var(--chip); color: var(--ink); font: 600 12px/22px var(--body); }
+.cmpbtn { display: none; }
+@container pg (min-width: 961px) { .cmpbtn { display: inline-flex; } }
+@container pg (max-width: 960px) { .picbar.cmponly { display: none; } }
+
+/* ---------- New: the full-screen view ---------- */
+.vw { position: absolute; inset: 0; z-index: 10; background: var(--ground); display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.vw-head { background: var(--hdr); color: var(--on-hdr); display: flex; align-items: center; gap: 8px; padding: 8px 12px; min-width: 0; }
+.vw-head h2 { margin: 0; flex: 1 1 0; min-width: 0; font: 700 17px/1.25 var(--body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vw-head .pos { font: 600 13px var(--mono); white-space: nowrap; }
+.vw-head .tag { padding: 0 8px; border-radius: 999px; background: color-mix(in srgb, var(--on-hdr) 18%, transparent); font: 600 12px/22px var(--body); }
+/* On a phone the title takes its own row under the buttons, so the device it names is never cut. */
+@container pg (max-width: 699px) {
+  .vw-head { flex-wrap: wrap; row-gap: 4px; }
+  .vw-head h2 { order: 2; flex: 1 0 100%; white-space: normal; font-size: 16px; }
+  .vw-head .pos { margin-right: auto; }
+}
+.vbtn { flex: none; min-height: 40px; min-width: 40px; padding: 0 10px; border-radius: var(--r); border: 1.5px solid color-mix(in srgb, var(--on-hdr) 50%, transparent); background: transparent; color: var(--on-hdr); font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.vbtn:focus-visible { outline-color: var(--on-hdr); }
+.vbtn .lg { display: none; }
+@container pg (min-width: 700px) { .vbtn .lg { display: inline; } .vbtn .sm { display: none; } }
+.vbtn.cmpv { display: none; }
+@container pg (min-width: 961px) { .vbtn.cmpv { display: inline-flex; } }
+.stage { position: relative; overflow: hidden; touch-action: none; cursor: grab; background: color-mix(in srgb, var(--ink) 6%, var(--ground)); }
+.stage:active { cursor: grabbing; }
+.stage .mk { position: absolute; left: 0; top: 0; transform-origin: 0 0; box-shadow: 0 0 0 1px var(--line), 0 6px 24px rgb(0 0 0 / .12); pointer-events: none; }
+.stage .none { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 24px; color: var(--muted); }
+.stage .none b { display: block; color: var(--ink); font-size: 17px; }
+.vw-foot { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px 12px 12px; background: var(--surface); border-top: 1px solid var(--line); }
+.vw-foot .hint { grid-column: 1 / -1; margin: 0; font-size: 13px; color: var(--muted); }
+@container pg (min-width: 700px) { .vw-foot { grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; padding: 10px 16px; } .vw-foot .hint { grid-column: auto; } }
+.vw-foot .hint b { color: var(--ink); }
+
+/* ---------- New: the wide compare view ---------- */
+.vw.cmp { grid-template-rows: auto auto minmax(0, 1fr); }
+.cmp-bar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 16px; background: var(--surface); border-bottom: 1px solid var(--line); }
+.cmp-bar .grp { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.cmp-bar .grp > span { font-size: 13.5px; color: var(--muted); }
+.ochip { min-height: 36px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px 0 6px; border-radius: 8px; border: 1.5px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; font-size: 14px; }
+.ochip[aria-pressed="true"] { border-color: var(--acc); background: var(--acc-soft); }
+.ochip[aria-pressed="true"] .key { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
+.ochip .key { height: 22px; min-width: 22px; line-height: 19px; font-size: 12px; padding-inline: 4px; }
+.ochip[aria-disabled="true"] { cursor: default; }
+.seg { display: inline-flex; border: 1.5px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { min-height: 36px; padding: 0 12px; border: 0; background: var(--surface); color: var(--muted); cursor: pointer; font-weight: 600; font-size: 14px; }
+.seg button[aria-pressed="true"] { background: var(--acc); color: var(--on-acc); }
+.cmp-bar .sp { flex: 1; }
+.cmp-grid { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 12px; padding: 12px 16px 16px; min-height: 0; }
+.cmp-col { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 8px; min-height: 0; min-width: 0; }
+.cmp-col .stage { border: 1px solid var(--line); border-radius: 10px; }
+.cmp-cap { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.cmp-cap .lab { flex: 1; min-width: 0; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmp-cap .btn { min-height: 40px; padding: 4px 12px; }
+.cmp-col:has(.cmp-cap .btn:focus-visible) .stage { outline: 2px solid var(--acc); outline-offset: 2px; }
+.cmp.flip .cmp-cap .lab { font-size: 18px; }
+@media (prefers-reduced-motion: no-preference) { .stage .mk.ease { transition: transform 160ms ease-out; } }
+
+/* ---------- The sample mockups: pictures of other screens, in their own fixed light colours ---------- */
+.mk { background: #fff; color: #1c2430; font: 14px/1.4 -apple-system, system-ui, sans-serif; text-align: left; }
+.mk * { box-sizing: border-box; }
+.m-sample { background: #fde68a; color: #3b2f00; font: 600 12px/1.3 system-ui; padding: 6px 12px; }
+.m-mark { position: relative; outline: 1.5px dashed #2563eb; outline-offset: 3px; }
+.m-mark::after { content: attr(data-mark); position: absolute; right: 0; top: -15px; background: #2563eb; color: #fff; font: 600 10px/14px system-ui; padding: 0 5px; border-radius: 3px; white-space: nowrap; }
+.m-mark.today { outline-color: #b45309; }
+.m-mark.today::after { background: #b45309; }
+.m-mark.plain { outline: 0; }
+.m-mark.plain::after { display: none; }
+.m-status { display: flex; justify-content: space-between; padding: 10px 22px 4px; font: 600 14px system-ui; }
+.m-h1 { font: 700 30px/1.15 system-ui; margin: 6px 18px 10px; letter-spacing: -0.01em; }
+.m-search { margin: 0 18px 12px; height: 36px; border-radius: 10px; background: #eef0f3; color: #7a8390; display: flex; align-items: center; padding: 0 12px; }
+.m-list { display: grid; }
+.m-row { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 12px; align-items: center; height: 64px; padding: 0 18px; border-bottom: 1px solid #e6e9ee; }
+.m-av { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; color: #fff; }
+.m-t b { display: block; font-weight: 600; font-size: 15.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.m-t small { display: block; color: #6b7480; font-size: 13px; }
+.m-due { font: 600 13.5px system-ui; color: #1d4ed8; background: #e8efff; border-radius: 6px; padding: 2px 8px; }
+.m-due.soon { color: #a3370a; background: #fdeadf; }
+.m-chev { color: #9aa3ae; font-size: 20px; }
+.m-tabs { position: absolute; left: 0; right: 0; bottom: 0; height: 82px; border-top: 1px solid #e6e9ee; background: #fafbfc; display: grid; grid-template-columns: repeat(4, 1fr); padding-top: 8px; text-align: center; font-size: 11px; color: #7a8390; }
+.m-tabs i { display: block; width: 24px; height: 24px; margin: 0 auto 4px; border-radius: 6px; background: #d5dae1; }
+.m-tabs .on { color: #1d4ed8; }
+.m-tabs .on i { background: #1d4ed8; }
+.m-sec { margin: 14px 16px 0; }
+.m-sec h3 { margin: 0 0 6px; font: 600 13px system-ui; color: #6b7480; }
+.m-box { border: 1px solid #e3e6eb; border-radius: 12px; padding: 12px; background: #fff; }
+.m-bar { display: flex; height: 18px; border-radius: 6px; overflow: hidden; background: #e5e7eb; }
+.m-bar i { display: block; height: 100%; }
+.m-kv { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #eef0f3; }
+.m-kv:last-child { border-bottom: 0; }
+.m-grid4 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.m-grid4 div { border: 1px solid #e3e6eb; border-radius: 10px; padding: 8px 10px; font-size: 12.5px; color: #6b7480; }
+.m-grid4 b { display: block; font-size: 18px; color: #1c2430; }
+.m-notes { margin: 18px 16px 0; padding: 12px; border: 1px solid #e3e6eb; border-radius: 10px; background: #f6f7f9; font-size: 12px; color: #4b5563; }
+.m-file { display: grid; grid-template-columns: 44px 1fr auto; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid #eef0f3; }
+.m-file i { width: 44px; height: 44px; border-radius: 8px; background: linear-gradient(135deg, #64748b, #94a3b8); }
+.m-book { display: grid; grid-template-columns: 1fr 20px 1fr; height: 100%; }
+.m-page { position: relative; background: #fff; overflow: hidden; }
+.m-hinge { background: linear-gradient(90deg, #cfd5dc, #9aa3ae, #cfd5dc); }
+.m-post { padding: 10px 16px; border-bottom: 1px solid #eef0f3; font-size: 13px; color: #374151; }
+.m-post b { display: block; font-size: 12px; color: #6b7480; font-weight: 600; }
+.m-post a { color: #1d4ed8; }
+.m-menu { position: absolute; width: 230px; background: rgba(250,250,252,.97); border-radius: 14px; box-shadow: 0 10px 40px rgba(0,0,0,.22); padding: 6px 0; font-size: 14px; }
+.m-menu div { padding: 9px 14px; border-bottom: 1px solid #eceef1; display: flex; gap: 10px; align-items: center; }
+.m-menu div:last-child { border-bottom: 0; }
+.m-menu i { width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid #4b5563; }
+.m-menu .addr { font-size: 11.5px; color: #6b7480; }
+.m-held { position: absolute; background: #fff; border-radius: 12px; box-shadow: 0 6px 22px rgba(0,0,0,.16); padding: 10px 14px; font-size: 13px; }
+.m-dim { position: absolute; inset: 0; background: rgba(30,35,45,.18); }
+.m-dash { display: grid; grid-template-columns: 220px 1fr; height: 100%; }
+.m-side { background: #f4f6f8; border-right: 1px solid #e3e6eb; padding: 18px 14px; display: grid; align-content: start; gap: 4px; font-size: 14px; color: #4b5563; }
+.m-side b { font-size: 16px; color: #1c2430; margin-bottom: 12px; }
+.m-side span { padding: 8px 10px; border-radius: 8px; }
+.m-side .on { background: #e3e9f6; color: #1d4ed8; font-weight: 600; }
+.m-body { padding: 22px 26px; display: grid; gap: 18px; align-content: start; }
+.m-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+.m-kpi { border: 1px solid #e3e6eb; border-radius: 12px; padding: 14px; }
+.m-kpi small { color: #6b7480; font-size: 12.5px; }
+.m-kpi b { display: block; font-size: 26px; }
+.m-chart { border: 1px solid #e3e6eb; border-radius: 12px; padding: 14px 16px; }
+.m-chart h4 { margin: 0 0 8px; font: 600 15px system-ui; }
+.m-tbl { border: 1px solid #e3e6eb; border-radius: 12px; overflow: hidden; font-size: 13px; }
+.m-tbl div { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; padding: 9px 14px; border-bottom: 1px solid #eef0f3; }
+.m-tbl div:first-child { background: #f6f7f9; color: #6b7480; font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="sample" id="sampleBanner">Sample: no figure on this page is real. The question, the options and every picture inside them are made up.</div>
+<div class="harness">
+  <h1>Mockups in questions: the picture on the card, the full-screen view, and compare</h1>
+  <p>Designer kind: informed. Designer page-mockup-crop-informed-1. Each option card shows the part of the mockup the question is about,
+    the same part at the same zoom for every option. The picture is the tap target. The full-screen view opens on that part. Wide screens add
+    a side-by-side compare and an in-place flip. Press any picture, Prev, Next, Whole screen, Pick, or drag and pinch in a view: the frames work.
+    Dashed purple tags mark what is new; grey tags mark what stays as today.</p>
+  <div class="ctl" id="ctl"></div>
+</div>
+<div class="rows" id="rows"></div>
+<div id="measure"></div>
+<script>
+"use strict";
+const h = (tag, a, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(a || {})) {
+    if (v == null || v === false) continue;
+    if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (k === "html") e.innerHTML = v;
+    else e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const k of kids.flat(9)) if (k != null && k !== false) e.append(k.nodeType ? k : document.createTextNode(String(k)));
+  return e;
+};
+const svg = (d) => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("fill", "none"); s.setAttribute("stroke", "currentColor"); s.setAttribute("stroke-width", "2.2"); s.setAttribute("stroke-linecap", "round"); s.setAttribute("aria-hidden", "true"); s.innerHTML = d; return s; };
+const EXPAND = '<path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/>';
+
+/* ---------- Sample mockups (pictures of other screens). Each has a Sample banner (data-sample) and, on a design sheet, designer notes
+   (data-notes). The part an option is about carries data-mark, drawn as the dashed New: or Today: box the designer rules ask for. ---------- */
+const markAttr = (marked, kind, text) => marked ? `class="m-mark${kind === "today" ? " today" : ""}" data-mark="${text}"` : `class="m-mark plain"`;
+const AV = ["#2563eb", "#0f766e", "#9333ea", "#b45309", "#be123c", "#4d7c0f", "#0369a1"];
+function phoneInbox(v, marked) {
+  const rows = [["Renew the parking permit", "Home admin", "Fri 12", 1], ["Water the back garden", "Garden", "Sat 13", 1], ["Return the library books", "Errands", "Mon 15"], ["Book the boiler service", "Home admin", "Tue 16"], ["Order printer paper", "Office", "Thu 18"], ["Pay the window cleaner", "Home admin", "Fri 19"], ["Plan Saturday lunch", "Family", "Sat 20"]];
+  const row = ([t, l, d, soon], i) => `<div class="m-row"><span class="m-av" style="background:${AV[i]}">${t[0]}</span><div class="m-t"><b>${t}</b><small>${l}${v === "under" ? ` &middot; <span style="color:${soon ? "#a3370a" : "#1d4ed8"};font-weight:600">Due ${d}</span>` : ""}</small></div>${v === "right" ? `<span class="m-due${soon ? " soon" : ""}">${d}</span>` : v === "today" ? `<span class="m-chev">&#8250;</span>` : "<span></span>"}</div>`;
+  const label = { right: "New: due date at the right edge", under: "New: due date under the title", today: "Today: no date on the row" }[v];
+  return { w: 390, html: `<div style="position:relative;height:844px"><div class="m-sample" data-sample>Sample: no figure here is real. Phone, 390 wide.</div>
+<div class="m-status"><span>9:41</span><span>&#9679;&#9679;&#9679;</span></div><div class="m-h1">Inbox</div><div class="m-search">Search tasks</div>
+<div class="m-list"><div ${markAttr(marked, v === "today" ? "today" : "new", label)}>${rows.slice(0, 4).map(row).join("")}</div>${rows.slice(4).map((r, i) => row(r, i + 4)).join("")}</div>
+<div class="m-tabs"><span class="on"><i></i>Inbox</span><span><i></i>Lists</span><span><i></i>Calendar</span><span><i></i>Settings</span></div></div>` };
+}
+function sheet(v, marked) {
+  const sum = v === "one"
+    ? `<div class="m-box"><div style="display:flex;justify-content:space-between;font-weight:600"><span>This phone</span><span style="color:#6b7480;font-weight:400">6.1 GB free</span></div>
+       <div class="m-bar" style="margin-top:8px"><i style="width:44%;background:#2563eb"></i><i style="width:18%;background:#111827"></i><i style="width:9%;background:#9333ea"></i><i style="width:6%;background:#0f766e"></i></div>
+       <div class="m-grid4"><div>Videos<b>29.1 GB</b></div><div>Photos<b>7.2 GB</b></div><div>Animations<b>2.3 GB</b></div><div>Cache<b>1.3 GB</b></div></div></div>`
+    : `<div class="m-box"><div style="font-weight:600">This phone</div><div class="m-bar" style="margin-top:8px"><i style="width:62%;background:#2563eb"></i><i style="width:10%;background:#111827"></i></div>
+       <div style="font-size:12.5px;color:#6b7480;margin:6px 0 10px">Videos 29.1 GB, photos 7.2 GB</div><div style="font-weight:600">Your server</div>
+       <div class="m-bar" style="margin-top:8px"><i style="width:30%;background:#0f766e"></i><i style="width:24%;background:#9ca3af"></i></div><div style="font-size:12.5px;color:#6b7480;margin-top:6px">On both 1,927, server only 6,804</div></div>`;
+  const label = v === "one" ? "New: one bar with four counts" : "Today: two bars";
+  const files = ["Night ride, helmet cam", "Workbench build, timelapse", "Film scan session", "Summit push, raw clip", "Finish line, both angles", "Rack tour, every shelf"].map((t, i) => `<div class="m-file"><i></i><div><b style="font-weight:600">${t}</b><div style="font-size:12px;color:#6b7480">Video, ${(2.4 - i * .3).toFixed(1)} GB</div></div><span style="font-size:13px">${(2.4 - i * .3).toFixed(1)} GB</span></div>`).join("");
+  const kv = (rows) => `<div class="m-box">${rows.map(([k, val]) => `<div class="m-kv"><span>${k}</span><span style="color:#6b7480">${val}</span></div>`).join("")}</div>`;
+  return { w: 390, html: `<div style="padding-bottom:20px"><div class="m-sample" data-sample>Sample: no figure here is real. A design sheet, drawn at phone width.</div>
+<div class="m-h1" style="font-size:26px;margin-top:14px">Storage</div>
+<div class="m-sec"><h3>When space runs low</h3>${kv([["Keep free on phone", "5 GB"], ["Big files go first over", "1 GB"], ["Order", "Oldest first"]])}</div>
+<div class="m-sec"><h3>Rules</h3>${kv([["Keep with no rule", "30 days"], ["Clear phone cache", ""], ["Check storage", ""]])}</div>
+<div class="m-sec"><h3>Space</h3><div ${markAttr(marked, v === "one" ? "new" : "today", label)}>${sum}</div></div>
+<div class="m-sec"><h3>Largest files, by size</h3><div class="m-box" style="padding-block:4px">${files}</div></div>
+<div class="m-sec"><h3>Server</h3>${kv([["Server", "Up"], ["Free space", "412 GB of 2 TB"], ["Server archive", "1.2 TB"], ["Last sync", "9:38"], ["Keep with no rule", "Forever"]])}</div>
+<div class="m-notes" data-notes><b>Designer notes.</b> Designer kind: informed. Sizes drawn: phone 390. The summary block is the part this question is about. Rows below it stay as built.</div></div>` };
+}
+function book(v, marked) {
+  const posts = ["Reply 1 of the sample thread, with enough words to take a few lines of its row.", "Reply 2 of the sample thread, with a link to <a>the second page</a> in it.", "Reply 3 of the sample thread, with enough words to take a few lines.", "Reply 4 of the sample thread.", "Reply 5 of the sample thread, with enough words to take a few lines of its row."].map((t, i) => `<div class="m-post"><b>Anonymous &middot; No. 1100${i}</b>${t}</div>`).join("");
+  const links = ["first link", "early link", "target link", "late link"].map((t, i) => `<div class="m-post"><b>127.0.0.1 &middot; Reply ${i + 1}</b><a>${t}</a></div>`).join("");
+  const menu = `<div class="m-menu" style="${v === "page" ? "left:190px;top:250px" : "left:-130px;top:250px"}"><div class="addr" style="display:block">http://127.0.0.1:9/target-link</div><div><i></i>Open in browser</div><div><i></i>Copy</div><div><i></i>Download</div><div><i></i>Go to post</div></div>`;
+  const label = v === "page" ? "New: menu on the page you hold" : "New: menu across the hinge";
+  return { w: 900, html: `<div style="height:620px;display:grid;grid-template-rows:auto 1fr"><div class="m-sample" data-sample>Sample: no figure here is real. Duo, open, two pages.</div>
+<div class="m-book"><div class="m-page"><div class="m-status"><span>/thread</span><span></span></div><div style="padding:0 16px 8px;font-weight:700">Sample thread title</div>${posts}</div><div class="m-hinge"></div>
+<div class="m-page"><div class="m-status"><span>Links</span><span>9:41</span></div>${links}<div class="m-dim"></div>
+<div class="m-held" style="left:40px;top:182px;width:300px"><b>target link</b><div style="font-size:11.5px;color:#6b7480">127.0.0.1 &middot; Reply 3</div></div></div></div>
+<div ${markAttr(marked, "new", label)} style="position:absolute;left:${v === "page" ? 490 : 320}px;top:196px;width:${v === "page" ? 395 : 490}px;height:246px;outline-offset:3px"></div>
+<div style="position:absolute;left:460px;top:0;width:440px;height:620px;pointer-events:none">${menu}</div></div>` };
+}
+function dash(v, marked) {
+  const weeks = [42, 55, 48, 61, 70, 66, 78, 74, 83, 80, 91, 88];
+  let chart;
+  if (v === "bars") chart = `<svg viewBox="0 0 700 220" width="700" height="220">${[0, 1, 2, 3].map((i) => `<line x1="30" x2="700" y1="${20 + i * 55}" y2="${20 + i * 55}" stroke="#eef0f3"/>`).join("")}${weeks.map((n, i) => `<rect x="${42 + i * 55}" y="${185 - n * 1.8}" width="34" height="${n * 1.8}" rx="4" fill="#2563eb"/>`).join("")}${weeks.map((n, i) => i % 2 ? "" : `<text x="${59 + i * 55}" y="205" font-size="11" text-anchor="middle" fill="#6b7480">Wk ${i + 1}</text>`).join("")}</svg>`;
+  else { const days = Array.from({ length: 84 }, (_, i) => 40 + 45 * (i / 84) + 10 * Math.sin(i / 3.2) + 6 * Math.sin(i * 1.7)); chart = `<svg viewBox="0 0 700 220" width="700" height="220">${[0, 1, 2, 3].map((i) => `<line x1="30" x2="700" y1="${20 + i * 55}" y2="${20 + i * 55}" stroke="#eef0f3"/>`).join("")}<polyline fill="none" stroke="#2563eb" stroke-width="2" points="${days.map((n, i) => `${40 + i * 7.8},${185 - n * 1.8}`).join(" ")}"/>${[0, 21, 42, 63].map((d) => `<text x="${40 + d * 7.8}" y="205" font-size="11" fill="#6b7480">Day ${d + 1}</text>`).join("")}</svg>`; }
+  const label = v === "bars" ? "New: bars by week" : "New: line by day";
+  return { w: 1280, html: `<div style="height:800px;display:grid;grid-template-rows:auto 1fr"><div class="m-sample" data-sample>Sample: no figure here is real. Wide screen, 1280 wide.</div>
+<div class="m-dash"><div class="m-side"><b>Shop admin</b><span class="on">Overview</span><span>Orders</span><span>Stock</span><span>Customers</span><span>Settings</span></div>
+<div class="m-body"><div style="font:700 24px system-ui">Overview</div>
+<div class="m-kpis"><div class="m-kpi"><small>Orders this week</small><b>1,284</b></div><div class="m-kpi"><small>Returns</small><b>3.1%</b></div><div class="m-kpi"><small>Late parcels</small><b>17</b></div><div class="m-kpi"><small>Stock alerts</small><b>4</b></div></div>
+<div style="display:grid;grid-template-columns:740px 1fr;gap:14px"><div ${markAttr(marked, "new", label)}><div class="m-chart"><h4>Orders</h4>${chart}</div></div>
+<div class="m-chart"><h4>By channel</h4><div style="display:grid;gap:10px;font-size:13px">${[["Web", 62], ["App", 28], ["Phone", 10]].map(([k, n]) => `<div>${k}<div class="m-bar" style="height:10px;margin-top:4px"><i style="width:${n}%;background:#0f766e"></i></div></div>`).join("")}</div></div></div>
+<div class="m-tbl"><div><span>Order</span><span>Status</span><span>Items</span><span>Total</span></div>${["Desk lamp, brass", "Linen throw", "Plant stand", "Coffee grinder"].map((t, i) => `<div><span>${t}</span><span>${["Packed", "Late", "Sent", "Packed"][i]}</span><span>${i + 1}</span><span>${(24 + i * 17).toFixed(2)}</span></div>`).join("")}</div></div></div></div>` };
+}
+
+/* ---------- The sample questions ---------- */
+const QS = {
+  inbox: { n: 1204, device: "Phone", title: "Should an inbox row show its due date at the right edge, or under its title?", waited: "waited 3 hours", rec: "A", recWhy: "It keeps every title on one line.",
+    opts: [
+      { key: "A", label: "Due date at the right edge", how: "Each row ends with its date in a small tinted box.", gain: "Dates line up, so the next due row is quick to find.", lose: "A long title is cut sooner.", mk: (m) => phoneInbox("right", m) },
+      { key: "B", label: "Due date under the title", how: "The date joins the list name on the second line.", gain: "Titles keep their full width.", lose: "Dates do not line up down the list.", mk: (m) => phoneInbox("under", m) },
+      { key: "C", label: "Keep today's row", how: "No date on the row; it shows when the task is open.", gain: "Nothing changes.", lose: "A due task looks like any other.", mk: (m) => phoneInbox("today", m) },
+      { key: "D", label: "Date as a coloured chip", how: "A chip whose colour says how soon.", gain: "Soon reads at a glance.", lose: "Colour alone carries meaning.", mk: null }] },
+  sheet: { n: 1211, device: "Phone", title: "Storage: one bar with four counts, or keep today's two bars?", waited: "waited 1 day", rec: "A", recWhy: "One bar answers what fills the phone.",
+    opts: [
+      { key: "A", label: "One bar with four counts", how: "The phone's space in one bar, with four tiles under it.", gain: "What fills the phone reads in one look.", lose: "The server's share moves to its own section.", mk: (m) => sheet("one", m) },
+      { key: "B", label: "Keep today's two bars", how: "One bar for the phone, one for the server.", gain: "Nothing changes.", lose: "Two bars of different scales side by side.", mk: (m) => sheet("two", m) }] },
+  book: { n: 1217, device: "Duo, open", title: "On the open Duo, where does the hold menu for a link go?", waited: "waited 2 days", rec: "A", recWhy: "The menu stays beside the finger.",
+    opts: [
+      { key: "A", label: "Menu on the page you hold", how: "The menu opens on the right page, under the held link.", gain: "The thread on the left stays in view.", lose: "The menu covers the links below the held one.", mk: (m) => book("page", m) },
+      { key: "B", label: "Menu across the hinge", how: "The system places the menu, which can cross the hinge.", gain: "The same as every other app.", lose: "The hinge cuts the menu in two.", mk: (m) => book("hinge", m) }] },
+  dash: { n: 1222, device: "Wide screen", title: "Orders chart: bars by week, or a line by day?", waited: "waited 5 hours", rec: "A", recWhy: "A week is the unit the team plans in.",
+    opts: [
+      { key: "A", label: "Bars by week", how: "Twelve bars, one per week.", gain: "Weeks compare at a glance.", lose: "A bad day hides inside its week.", mk: (m) => dash("bars", m) },
+      { key: "B", label: "Line by day", how: "One line over 84 days.", gain: "Every day shows.", lose: "Noisy; the trend takes a second look.", mk: (m) => dash("line", m) }] },
+};
+
+/* ---------- The crop: one part per question. The page measures each option's mark in mockup pixels, takes the box that holds every mark,
+   and shows that box at one zoom on every card. With no mark it shows the whole mockup less its Sample banner and its designer notes. ---------- */
+function mockEl(spec) { const e = h("div", { class: "mk", html: spec.html }); e.style.width = spec.w + "px"; return e; }
+function boxIn(root, el) { let x = 0, y = 0, n = el; while (n && n !== root) { x += n.offsetLeft; y += n.offsetTop; n = n.offsetParent; } return { x, y, w: el.offsetWidth, h: el.offsetHeight }; }
+const REG = {};
+function regionOf(id, q, marked) {
+  if (REG[id]) return REG[id];
+  const host = document.getElementById("measure"), broken = new Set(); let u = null, W = 0, H = 0, top = 0, bottom = Infinity;
+  for (const o of q.opts) {
+    if (!o.mk) continue;
+    const spec = o.mk(marked), m = mockEl(spec); m.style.position = "relative"; host.append(m);
+    W = spec.w; H = m.offsetHeight;
+    const s = m.querySelector("[data-sample]"); if (s) { const b = boxIn(m, s); if (b.y < 4) top = Math.max(top, b.y + b.h); }
+    const nt = m.querySelector("[data-notes]"); if (nt) bottom = Math.min(bottom, boxIn(m, nt).y);
+    const mk = o.focus ? m.querySelector(o.focus) : marked && m.querySelector("[data-mark]");
+    if (o.focus && !mk) { broken.add(o.key); m.remove(); continue; }
+    if (mk) { const b = boxIn(m, mk); u = u ? { x: Math.min(u.x, b.x), y: Math.min(u.y, b.y), r: Math.max(u.r, b.x + b.w), b: Math.max(u.b, b.y + b.h) } : { x: b.x, y: b.y, r: b.x + b.w, b: b.y + b.h }; }
+    m.remove();
+  }
+  let r;
+  if (u) { const pad = 10, lab = 20; r = { x: Math.max(0, u.x - pad), y: Math.max(top, u.y - lab), w: 0, h: 0 }; r.w = Math.min(W, u.r + pad) - r.x; r.h = Math.min(H, u.b + pad) - r.y; }
+  else { const b = Math.min(H, bottom === Infinity ? H : bottom - 8); r = { x: 0, y: top, w: W, h: b - top }; }
+  return (REG[id] = { ...r, W, H, marked: !!u, broken });
+}
+
+/* ---------- Harness state from the URL hash ---------- */
+const P = new URLSearchParams(location.hash.slice(1));
+const ST = {
+  card: ["Phone screen: a question of four options", { q: "inbox", v: "card" }],
+  sheet: ["Tall design sheet: the part sits mid-sheet", { q: "sheet", v: "card" }],
+  book: ["Two-screen shot: the Duo open", { q: "book", v: "card" }],
+  dash: ["Wide dashboard", { q: "dash", v: "card" }],
+  nomark: ["No mark: the whole mockup, fitted", { q: "dash", v: "card", marked: false }],
+  badfocus: ["A mark that names nothing: only that card says so", { q: "dash", v: "card", bad: true }],
+  "nomark-tall": ["No mark on a tall sheet (open question)", { q: "sheet", v: "card", marked: false }],
+  loading: ["Pictures loading", { q: "inbox", v: "card", loading: true }],
+  view: ["Full-screen view, on the part", { q: "inbox", v: "view", at: 0 }],
+  "view-next": ["After Next: same zoom, same place", { q: "inbox", v: "view", at: 1 }],
+  whole: ["Full-screen view, whole screen", { q: "inbox", v: "view", at: 0, whole: true }],
+  "view-nopic": ["Full-screen view on an option with no picture", { q: "inbox", v: "view", at: 3 }],
+  "view-book": ["Full-screen view of a Duo picture", { q: "book", v: "view", at: 0 }],
+  "view-dash": ["Full-screen view of a wide picture", { q: "dash", v: "view", at: 0 }],
+  compare: ["Compare side by side (wide)", { q: "inbox", v: "compare" }],
+  flip: ["Flip in place (wide)", { q: "inbox", v: "flip" }],
+  "compare-dash": ["Compare side by side, wide pictures", { q: "dash", v: "compare" }],
+};
+const cfg = {
+  s: ST[P.get("s")] ? P.get("s") : "card",
+  w: ["390", "1100", "all"].includes(P.get("w")) ? P.get("w") : "all",
+  t: ["light", "dark", "both"].includes(P.get("t")) ? P.get("t") : "both",
+  lab: P.get("lab") !== "off",
+  sample: P.get("sample") === "chip" ? "chip" : "line",
+  cmp: ["question", "viewer", "both"].includes(P.get("cmp")) ? P.get("cmp") : "both",
+};
+function setHash() { const p = new URLSearchParams(); p.set("s", cfg.s); if (cfg.w !== "all") p.set("w", cfg.w); if (cfg.t !== "both") p.set("t", cfg.t); if (!cfg.lab) p.set("lab", "off"); if (cfg.sample !== "line") p.set("sample", cfg.sample); if (cfg.cmp !== "both") p.set("cmp", cfg.cmp); history.replaceState(null, "", "#" + p); }
+if (P.get("t") === "dark" || P.get("t") === "light") document.documentElement.dataset.theme = P.get("t");
+
+/* ---------- One frame: the page at one width and theme ---------- */
+function frame(width, theme, st) {
+  const q0 = QS[st.q], q = st.bad ? { ...q0, opts: q0.opts.map((o) => o.key === "B" ? { ...o, focus: "#weekly-chart" } : o) } : q0;
+  const marked = st.marked !== false, reg = regionOf(st.q + "|" + marked + "|" + !!st.bad, q, marked);
+  // An option shows a picture only when it has a design and its part is found. Each case says which, on that option's own card.
+  const has = (o) => !!o.mk && !reg.broken.has(o.key);
+  const noPic = (o) => o.mk ? ["This option's part was not found", "Its mark names nothing in its mockup. Ask the session to fix the mark."] : ["No picture for this option", "Ask the session for one."];
+  const overlay = st.v !== "card";
+  const F = h("div", { class: "frame fr-" + theme + (cfg.lab ? " lab-on" : ""), style: `width:${width}px;${overlay ? `height:${width < 700 ? 780 : 720}px` : ""}`, tabindex: "-1" });
+  let chosen = null;
+  const picked = (o) => { chosen = o.key; F.querySelectorAll(".opt").forEach((c) => c.classList.toggle("sel", c.dataset.key === o.key)); };
+
+  // The picture on a card: a button the shape of the part.
+  function picBox(o, i) {
+    const lbl = o.label;
+    if (st.loading) return h("div", { class: "pic loading", style: `aspect-ratio:${reg.w} / ${reg.h}`, role: "img", "aria-label": "Loading the picture of " + lbl }, h("p", {}, "Loading the picture"));
+    if (!has(o)) return h("div", { class: "pic none", style: `aspect-ratio:${reg.w} / ${reg.h}` }, h("p", {}, h("b", {}, noPic(o)[0]), noPic(o)[1]));
+    const m = mockEl(o.mk(marked));
+    const b = h("div", { class: "pic", role: "button", tabindex: "0", style: `aspect-ratio:${reg.w} / ${reg.h}`, "aria-label": `Open ${lbl} full screen`,
+      onclick: (e) => { e.preventDefault(); e.stopPropagation(); openView(i, false); },
+      onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); openView(i, false); } } },
+      m, h("span", { class: "xp", "aria-hidden": "true" }, svg(EXPAND)),
+      i === 0 && cfg.sample === "chip" ? h("span", { class: "schip", id: "alt-sample-chip" }, "Sample") : null);
+    const fit = () => { const s = b.clientWidth / reg.w; m.style.transform = `scale(${s}) translate(${-reg.x}px, ${-reg.y}px)`; };
+    new ResizeObserver(fit).observe(b); requestAnimationFrame(fit);
+    return b;
+  }
+  function optCard(o, i) {
+    return h("label", { class: "opt" + (chosen === o.key ? " sel" : ""), "data-key": o.key },
+      h("div", { class: "picwrap", "data-lab": !has(o) ? "New: plain no-picture state" : i === 0 ? "New: the part, same zoom for each option" : null }, picBox(o, i)),
+      h("span", { class: "head", "data-lab": i === 0 ? "Today: key and label" : null }, h("span", { class: "key" }, o.key), h("span", { class: "lab" }, o.label)),
+      h("p", { class: "how" }, o.how),
+      h("div", { class: "tr", "data-lab": i === 0 ? "Today: gain and lose" : null }, h("div", { class: "gain" }, h("span", { class: "s" }, "+"), h("span", {}, o.gain)), h("div", { class: "lose" }, h("span", { class: "s" }, "−"), h("span", {}, o.lose))),
+      o.key === q.rec ? h("span", { class: "pick" }, "✦") : h("span", { class: "nopick" }));
+  }
+  const cmpQ = cfg.cmp !== "viewer";
+  const card = h("article", { class: "card" },
+    h("div", { class: "top" }, h("span", { class: "num" }, "No. " + q.n), h("h3", { class: "title" }, q.title)),
+    h("div", { class: "hline", "data-lab": "Today: header" }, h("span", { class: "turn" }, "✎ Your turn"), h("span", {}, q.waited)),
+    h("button", { class: "morebtn", type: "button" }, "Details"),
+    h("div", { class: "recline" }, h("span", { class: "spark" }, "✦"), h("p", {}, h("b", {}, "Recommended: "), h("span", { class: "key", style: "display:inline-block;height:22px;line-height:19px;min-width:22px;border-color:var(--gold-ink);color:var(--gold-ink)" }, q.rec), " ", q.opts.find((o) => o.key === q.rec).label, h("br"), q.recWhy)),
+    (cfg.sample === "line" || cmpQ) ? h("div", { class: "picbar" + (cfg.sample === "line" ? "" : " cmponly"), "data-lab": "New: Sample once, and Compare" },
+      cfg.sample === "line" ? h("p", { class: "sampline", id: "alt-sample-line" }, h("span", { class: "tag" }, "Sample"), "The pictures are drawn with made-up data.") : h("span"),
+      cmpQ && q.opts.filter(has).length > 1 ? h("button", { class: "btn alt cmpbtn", type: "button", id: "alt-cmp-question", onclick: () => openCompare("side") }, "Compare side by side") : null) : null,
+    h("div", { class: "opts pics" }, q.opts.map(optCard)),
+    h("div", { class: "foot", "data-lab": "Today: card foot" }, h("button", { class: "btn ghost", type: "button" }, "None of these"), h("button", { class: "btn ghost", type: "button" }, "Park"), h("button", { class: "btn send", type: "button" }, "Send")));
+  F.append(h("div", { class: "hdr" }, h("div", { class: "in" }, h("span", { class: "mark" }, "S"), h("span", { class: "repo" }, "sample-repo"))),
+    h("div", { class: "main" }, width >= 961 ? h("div", { class: "stub", "data-lab": "Today: overview rail" }, "Overview rail, as today") : null, card));
+
+  /* ----- Placement shared by the full-screen view, compare and flip: one scale and one offset, kept across options ----- */
+  function partPlace(sw, sh, floor) { let s = Math.min(sw / reg.w, sh / reg.h, 2); if (floor) s = Math.max(s, 1); return { s, tx: (sw - reg.w * s) / 2 - reg.x * s, ty: (sh - reg.h * s) / 2 - reg.y * s, mode: "part" }; }
+  function wholePlace(sw, sh) { const s = Math.min(sw / reg.W, sh / reg.H); return { s, tx: (sw - reg.W * s) / 2, ty: (sh - reg.H * s) / 2, mode: "whole" }; }
+  // Drag pans, two fingers pinch, Ctrl plus scroll (a trackpad pinch) zooms at the pointer, plain scroll pans, double click steps between part and whole.
+  function gestures(stage, get, set, toggle) {
+    const pts = new Map(); let last = null;
+    stage.addEventListener("pointerdown", (e) => { stage.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); last = null; });
+    stage.addEventListener("pointermove", (e) => {
+      if (!pts.has(e.pointerId)) return; const prev = pts.get(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const p = get();
+      if (pts.size === 1) set({ ...p, tx: p.tx + e.clientX - prev.x, ty: p.ty + e.clientY - prev.y, mode: "free" });
+      else if (pts.size === 2) {
+        const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y), r = stage.getBoundingClientRect(), mx = (a.x + b.x) / 2 - r.left, my = (a.y + b.y) / 2 - r.top;
+        if (last) { const k = d / last; set({ s: p.s * k, tx: mx - (mx - p.tx) * k, ty: my - (my - p.ty) * k, mode: "free" }); } last = d;
+      }
+    });
+    const up = (e) => { pts.delete(e.pointerId); last = null; };
+    stage.addEventListener("pointerup", up); stage.addEventListener("pointercancel", up);
+    stage.addEventListener("wheel", (e) => {
+      e.preventDefault(); const p = get(), r = stage.getBoundingClientRect();
+      if (e.ctrlKey) { const k = Math.exp(-e.deltaY / 200), mx = e.clientX - r.left, my = e.clientY - r.top; set({ s: p.s * k, tx: mx - (mx - p.tx) * k, ty: my - (my - p.ty) * k, mode: "free" }); }
+      else set({ ...p, tx: p.tx - e.deltaX, ty: p.ty - e.deltaY, mode: "free" });
+    }, { passive: false });
+    stage.addEventListener("dblclick", toggle);
+  }
+  const apply = (m, p, ease) => { m.classList.toggle("ease", !!ease); m.style.transform = `translate(${p.tx}px, ${p.ty}px) scale(${p.s})`; };
+
+  /* ----- The full-screen view ----- */
+  let ovl = null;
+  function close() { if (ovl) { ovl.remove(); ovl = null; } const c = F.querySelector(".pic[role=button]"); if (c) c.focus({ preventScroll: true }); }
+  function openView(at, whole) {
+    close();
+    const list = q.opts; let i = at, place = null;
+    const title = h("h2", {}), pos = h("span", { class: "pos" }), stage = h("div", { class: "stage", "aria-label": "Picture. Drag to move, pinch to zoom." });
+    const wholeBtn = h("button", { class: "btn alt", type: "button", "data-lab": "New: one step to the whole screen" });
+    const pickBtn = h("button", { class: "btn", type: "button", "data-lab": "New: Pick in the view" });
+    const hint = h("p", { class: "hint" }, width < 700 ? "Pinch or drag to move. Double tap steps to the whole screen and back." : "Drag to move; pinch, or Ctrl and scroll, to zoom. Double click steps to the whole screen. Arrow keys: Prev and Next. Esc closes.");
+    const where = h("b", {}), how = width < 700 ? "Pinch or drag to move. Double tap steps to the whole screen and back." : "Drag to move; pinch, or Ctrl and scroll, to zoom. Double click steps to the whole screen. Arrow keys: Prev and Next. Esc closes.";
+    hint.replaceChildren(where, " ", how);
+    let mk = null;
+    const sz = () => ({ w: stage.clientWidth, h: stage.clientHeight });
+    const set = (p, ease) => { place = p; if (mk) apply(mk, p, ease); wholeBtn.textContent = p.mode === "whole" ? "Back to the part" : "Whole screen"; where.textContent = p.mode === "whole" ? "Whole screen." : p.mode === "part" ? "The part this question is about." : "Zoom " + Math.round(p.s * 100) + "%."; };
+    const toggle = () => { const { w, h: hh } = sz(); set(place && place.mode === "whole" ? partPlace(w, hh, true) : wholePlace(w, hh), true); };
+    wholeBtn.onclick = toggle;
+    function show(k) {
+      i = (k + list.length) % list.length; const o = list[i];
+      title.textContent = o.label + " (" + q.device + ")";
+      pos.textContent = (i + 1) + (width < 700 ? "/" : " of ") + list.length;
+      pickBtn.replaceChildren("Pick ", h("span", { class: "key" }, o.key)); pickBtn.setAttribute("aria-label", "Pick " + o.label);
+      pickBtn.onclick = () => { picked(o); close(); };
+      stage.replaceChildren(); mk = null;
+      if (has(o)) { mk = mockEl(o.mk(marked)); stage.append(mk); wholeBtn.hidden = false; ovl.querySelector(".vfull").hidden = false; if (place) apply(mk, place); }
+      else { stage.append(h("div", { class: "none" }, h("p", {}, h("b", {}, noPic(o)[0]), noPic(o)[1], " You can still pick it."))); wholeBtn.hidden = true; ovl.querySelector(".vfull").hidden = true; } hint.hidden = !has(o);
+    }
+    const head = h("div", { class: "vw-head", "data-lab": "New: title names the device" }, title, h("span", { class: "tag" }, "Sample"), pos,
+      h("button", { class: "vbtn", type: "button", "aria-label": "Previous option", onclick: () => show(i - 1) }, h("span", { class: "lg" }, "Prev"), h("span", { class: "sm", "aria-hidden": "true" }, "‹")),
+      h("button", { class: "vbtn", type: "button", "aria-label": "Next option", onclick: () => show(i + 1) }, h("span", { class: "lg" }, "Next"), h("span", { class: "sm", "aria-hidden": "true" }, "›")),
+      h("button", { class: "vbtn vfull", type: "button", "aria-label": "Open full size in a new tab", "data-lab": "Today: Open full size", onclick: () => { const o = list[i]; if (!has(o)) return; try { window.open(URL.createObjectURL(new Blob(["<!doctype html><meta charset=utf-8><style>" + document.querySelector("style").textContent + "</style><div class='mk' style='width:" + o.mk(marked).w + "px'>" + o.mk(marked).html + "</div>"], { type: "text/html" })), "_blank", "noopener"); } catch (e) {} } }, h("span", { class: "lg" }, "Open full size"), h("span", { class: "sm", "aria-hidden": "true" }, "↗")),
+      cfg.cmp !== "question" ? h("button", { class: "vbtn cmpv", type: "button", id: "alt-cmp-viewer", onclick: () => openCompare("side") }, "Side by side") : null,
+      h("button", { class: "vbtn", type: "button", "aria-label": "Close", onclick: close }, h("span", { class: "lg" }, "Close"), h("span", { class: "sm", "aria-hidden": "true" }, "✕")));
+    ovl = h("div", { class: "vw", role: "dialog", "aria-modal": "true", "aria-label": "Picture of an option" }, head, stage, h("div", { class: "vw-foot" }, hint, wholeBtn, pickBtn));
+    ovl.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); else if (e.key === "ArrowLeft") show(i - 1); else if (e.key === "ArrowRight") show(i + 1); });
+    F.append(ovl);
+    gestures(stage, () => place, (p) => set(p), toggle);
+    show(at);
+    requestAnimationFrame(() => { const { w, h: hh } = sz(); set(whole ? wholePlace(w, hh) : partPlace(w, hh, true)); });
+    head.querySelector(".vbtn:last-child").focus({ preventScroll: true });
+  }
+
+  /* ----- Compare side by side, and flip in place (wide screens) ----- */
+  function openCompare(mode) {
+    close();
+    const withPic = q.opts.filter(has); let on = withPic.map((o) => o.key), at = 0, place = null;
+    const root = h("div", { class: "vw cmp" }), bar = h("div", { class: "cmp-bar" }), grid = h("div", { class: "cmp-grid" });
+    let mks = [], stages = [];
+    const set = (p, ease) => { place = p; mks.forEach((m) => apply(m, p, ease)); wholeBtn.textContent = p.mode === "whole" ? "Back to the part" : "Whole screen"; };
+    const sz = () => ({ w: stages[0].clientWidth, h: stages[0].clientHeight });
+    const toggle = () => { const { w, h: hh } = sz(); set(place && place.mode === "whole" ? partPlace(w, hh) : wholePlace(w, hh), true); };
+    const wholeBtn = h("button", { class: "vbtn", type: "button", onclick: toggle });
+    function build() {
+      const shown = mode === "flip" ? [q.opts.find((o) => o.key === on[at % on.length])] : q.opts.filter((o) => on.includes(o.key));
+      root.classList.toggle("flip", mode === "flip");
+      grid.style.setProperty("--n", shown.length); grid.replaceChildren(); mks = []; stages = [];
+      for (const o of shown) {
+        const st2 = h("div", { class: "stage" }), m = has(o) ? mockEl(o.mk(marked)) : null;
+        if (m) { st2.append(m); mks.push(m); } else st2.append(h("div", { class: "none" }, h("p", {}, h("b", {}, "No picture for this option"))));
+        stages.push(st2); gestures(st2, () => place, (p) => set(p), toggle);
+        grid.append(h("div", { class: "cmp-col" }, st2, h("div", { class: "cmp-cap" }, h("span", { class: "key" }, o.key), h("span", { class: "lab" }, o.label), h("button", { class: "btn", type: "button", "aria-label": "Pick " + o.label, onclick: () => { picked(o); close(); } }, "Pick"))));
+      }
+      bar.replaceChildren(
+        h("div", { class: "seg", role: "group", "aria-label": "How to compare" }, ...[["side", "Side by side"], ["flip", "Flip"]].map(([k, t]) => h("button", { type: "button", "aria-pressed": String(mode === k), onclick: () => { mode = k; build(); } }, t))),
+        h("div", { class: "grp" }, h("span", {}, mode === "flip" ? "Showing:" : "Options:"), ...q.opts.map((o) => {
+          const isOn = mode === "flip" ? on[at % on.length] === o.key : on.includes(o.key), last = mode !== "flip" && isOn && on.length <= 2;
+          return h("button", { class: "ochip", type: "button", "aria-pressed": String(isOn), "aria-disabled": last || (!has(o) && mode === "flip") ? "true" : null, title: last ? "Compare needs two options" : null,
+            onclick: () => { if (mode === "flip") { if (has(o)) { at = on.indexOf(o.key); if (at < 0) { on.push(o.key); at = on.length - 1; } build(); } return; } if (last) return; on = isOn ? on.filter((k) => k !== o.key) : q.opts.filter((x) => x.key === o.key || on.includes(x.key)).map((x) => x.key); build(); } },
+            h("span", { class: "key" }, o.key), o.label);
+        })),
+        );
+      requestAnimationFrame(() => { const { w, h: hh } = sz(); set(place && place.mode === "free" ? place : (place && place.mode === "whole" ? wholePlace(w, hh) : partPlace(w, hh))); });
+    }
+    root.append(h("div", { class: "vw-head", "data-lab": mode === "flip" ? "New: flip in place" : "New: compare side by side" }, h("h2", {}, q.title + " (" + q.device + ")"), h("span", { class: "tag" }, "Sample"), wholeBtn,
+      h("button", { class: "vbtn", type: "button", "aria-label": "Close", onclick: close }, h("span", { class: "lg" }, "Close"), h("span", { class: "sm", "aria-hidden": "true" }, "✕"))), bar, grid);
+    root.setAttribute("role", "dialog"); root.setAttribute("aria-modal", "true"); root.setAttribute("aria-label", "Compare options");
+    root.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") close();
+      else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && mode === "flip") { at = (at + (e.key === "ArrowRight" ? 1 : -1) + on.length) % on.length; build(); }
+      // Side by side: the arrows move between the columns' Pick buttons; the column in focus gets the accent ring.
+      else if (e.key === "ArrowLeft" || e.key === "ArrowRight") { const b = [...grid.querySelectorAll(".cmp-cap .btn")], k = b.indexOf(document.activeElement), n = k < 0 ? (e.key === "ArrowRight" ? 0 : b.length - 1) : (k + (e.key === "ArrowRight" ? 1 : -1) + b.length) % b.length; e.preventDefault(); b[n].focus(); }
+    });
+    ovl = root; F.append(root); build();
+    root.querySelector(".vw-head .vbtn:last-child").focus({ preventScroll: true });
+  }
+
+  if (st.v === "view") requestAnimationFrame(() => openView(st.at, !!st.whole));
+  if (st.v === "compare" || st.v === "flip") requestAnimationFrame(() => width >= 961 ? openCompare(st.v === "flip" ? "flip" : "side") : openView(0, false));
+  return F;
+}
+
+/* ---------- Harness controls and rows ---------- */
+function controls() {
+  const c = document.getElementById("ctl"); c.replaceChildren();
+  const grp = (label, key, vals) => h("span", { class: "grp" }, h("span", {}, label), vals.map(([v, t]) => h("button", { type: "button", "aria-pressed": String(cfg[key] === v), onclick: () => { cfg[key] = v; setHash(); draw(); } }, t)));
+  c.append(
+    grp("State", "s", Object.keys(ST).map((k) => [k, k])),
+    grp("Width", "w", [["390", "390"], ["1100", "1100"], ["all", "Both"]]),
+    grp("Theme", "t", [["light", "Light"], ["dark", "Dark"], ["both", "Both"]]),
+    grp("Sample shows as", "sample", [["line", "Line above the options"], ["chip", "Chip on the first picture"]]),
+    grp("Compare starts", "cmp", [["both", "Both places"], ["question", "On the question only"], ["viewer", "In the view only"]]),
+    h("span", { class: "grp" }, h("span", {}, "Tags"), h("button", { type: "button", "aria-pressed": String(cfg.lab), onclick: () => { cfg.lab = !cfg.lab; setHash(); draw(); } }, cfg.lab ? "On" : "Off")));
+}
+function draw() {
+  controls();
+  const rows = document.getElementById("rows"); rows.replaceChildren();
+  const [name, st] = ST[cfg.s];
+  const widths = cfg.w === "all" ? [390, 1100] : [Number(cfg.w)], themes = cfg.t === "both" ? ["light", "dark"] : [cfg.t];
+  for (const w of widths) {
+    const note = (st.v === "compare" || st.v === "flip") && w < 961 ? " On a phone there is no compare view: the full-screen view's Prev and Next flip in place." : "";
+    rows.append(h("section", { class: "wrow" }, h("h2", {}, name + " ", h("small", {}, `at ${w} wide.${note}`)),
+      h("div", { class: "pair" }, themes.map((t) => h("div", { class: "fwrap" }, h("span", { class: "fcap" }, t === "light" ? "Light" : "Dark"), frame(w, t, st))))));
+  }
+}
+draw();
+addEventListener("hashchange", () => { const p = new URLSearchParams(location.hash.slice(1)); if (ST[p.get("s")] && p.get("s") !== cfg.s) { cfg.s = p.get("s"); draw(); } });
+</script>
+</body>
+</html>
