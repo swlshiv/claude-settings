@@ -203,10 +203,10 @@ NOTE_WORDS = 250
 STALE_DAYS = 5
 # The untouched row lists each step up to STALE_LIST_MAX steps. Over that it prints a line per phase (the STALE_PHASES
 # phases with most steps; the rest fold into one line), each naming its STALE_OLDEST oldest steps. At most 1 + 12 + 1 = 14
-# lines. Measured 2026-12-06: 768 untouched steps in 4 live phases, which printed as one line of 768 ids.
-STALE_LIST_MAX = 12
-STALE_PHASES = 12
-STALE_OLDEST = 3
+# lines. Without the grouping, hundreds of untouched steps print as one unreadable line of ids.
+STALE_LIST_MAX = 12  # time-pinned-ok: sets only how many lines a person reads
+STALE_PHASES = 12  # time-pinned-ok: sets only how many lines a person reads
+STALE_OLDEST = 3  # time-pinned-ok: sets only how many lines a person reads
 # A live file older than this counts a dead lane as live, so the stale-step row reads unknown.
 STALE_LIVE_MINUTES = 60
 STALE_DRAFT_HOURS = 12
