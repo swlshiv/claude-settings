@@ -853,9 +853,13 @@ class SetWaitingPage(Tree):
         self.assertFalse(os.path.exists(os.path.join(self.sub, ".claude")), "the subfolder got a .claude folder")
 
     def test_the_old_form_with_no_root_is_refused_and_writes_nowhere(self):
+        """The old form, `set-waiting-page <url> <label>`, is refused by its page check: the label is read as the page link.
+        This session's account is resolved, so no missing account is the cause, and nothing is written in the working folder."""
+        self.set_session(labels={SESSION_UUID: "work"})
         code, out = run([os.path.join(LINT, "layout.py"), "set-waiting-page", self.URL, "current"], self.sub)
-        self.assertNotEqual(code, 0, out)
-        self.assertFalse(os.path.exists(os.path.join(self.sub, ".claude")), "the old form wrote into the working folder")
+        self.assertEqual(code, 2, out)
+        self.assertIn("artifact link", out, "the old form was not refused by its page check: %s" % out)
+        self.assertEqual(os.listdir(self.sub), [], "the old form wrote into the working folder")
         self.assertFalse(os.path.exists(self.extras))
 
     def test_cli_second_run_exits_1_prints_the_existing_url_and_writes_nothing(self):
