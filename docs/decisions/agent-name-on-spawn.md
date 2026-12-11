@@ -19,6 +19,11 @@ The send half, under the existing rule `sendmessage-session-id` (no second rule;
 - Passes: a name, `main`, a spawn with no name or a blank one, an id no spawn holds, the older of two spawns that took one name (the newer spawn holds the name, so the raw id is the only route to the older; a send to the newer id still denies), a send from an agent, a transcript that cannot be read, and a session that is not a lane.
 - The spawn's id is the launch result's `toolUseResult.agentId`; its name is the Agent or Task call's input `name`. `spawn_kinds` reads both. The other readers of `toolUseResult.agentId` (`_scan_ready_records` in `hooks/guard_merge.py`, `_scan_audit` in `hooks/reread_check.py`) answer other questions and keep no name, so this is a separate reader on purpose.
 
+## What the deny costs
+
+- A named spawn's launch result says "Use SendMessage with to: '<id>'", so a lane that reads it sends the raw id once, is denied, and retries by name: one retry.
+- Measured volume is low: in local transcripts, 0 raw-id sends to a current name holder against 61 sends by name (reviewer's count).
+
 ## What is dropped, and why
 
 - Denying an Agent or Task spawn that has no `name`. Not built. The PreToolUse payload may strip `name`, so the rule could refuse every lane spawn, and the measure is missing (unmeasured). A guard that denies every spawn is spent the first day.
