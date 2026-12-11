@@ -2476,6 +2476,54 @@ test("last activity is frozen at first sight: a reply written after load moves n
   assert.deepEqual(reloaded, [older.id, newer.id], "after a reload the item with the later reply did not lead");
 });
 
+// A comment time that is missing or unparseable counts as nothing (never NaN): the item keeps its added time as its activity.
+test("garbage comment times count as nothing: an item whose comment times are all unparseable sorts by its added", async (t) => {
+  const items = [
+    mk("junk-new", 1, { added: at(5) }),
+    mk("junk-old", 2, { added: at(1), reply: "Red, not grey.", replied: "soon", lastAnswer: { choice: "a", at: "soon", messages: [{ text: "Blue would also do.", at: "soon" }] } }),
+  ];
+  const errors = [];
+  const page = await open(t, { items, errors }); if (!page) return;
+  assert.deepEqual(errors, [], "the page threw an error on a garbage comment time");
+  const calm = orderIds(await order(page), "tier-calm");
+  assert.deepEqual([...calm].sort(), ["junk-new", "junk-old"], "the Whenever tier does not hold both items");
+  assert.deepEqual(calm, ["junk-new", "junk-old"], "a garbage comment time moved its item above a newer one: it did not fall back to its added time");
+});
+
+test("a garbage comment time counts as nothing while a valid comment time on the same item still counts", async (t) => {
+  const items = [
+    mk("mixed-new", 1, { added: at(5) }),
+    mk("mixed-old", 2, { added: at(1), lastAnswer: { choice: "a", at: EARLY, messages: [{ text: "Which shade?", at: "soon" }, { text: "Blue would also do.", at: at(12) }] } }),
+  ];
+  const errors = [];
+  const page = await open(t, { items, errors }); if (!page) return;
+  assert.deepEqual(errors, [], "the page threw an error on a garbage message time beside a valid one");
+  const calm = orderIds(await order(page), "tier-calm");
+  assert.deepEqual([...calm].sort(), ["mixed-new", "mixed-old"], "the Whenever tier does not hold both items");
+  assert.deepEqual(calm, ["mixed-old", "mixed-new"], "a garbage message time hid the valid later message: the item did not lead on it");
+});
+
+// A live rank still leads a newer item when the ranked item has a later reply, and its Why here words are unchanged.
+test("a live rank still leads a newer item when the ranked item has a later reply, and its Why here words are unchanged", async (t) => {
+  const ranked = mk("rank-older", 1, { added: at(1), rank: 0, rankWhy: "Blocks the release.", reply: "Red, not grey.", replied: at(2) });
+  const plain = mk("rank-newer", 2, { added: at(9) });
+  const page = await open(t, { items: [plain, ranked], ...rankClock(WOKE_LIVE) }); if (!page) return;
+  const calm = orderIds(await order(page), "tier-calm");
+  assert.deepEqual([...calm].sort(), [plain.id, ranked.id].sort(), "the Whenever tier does not hold both items");
+  assert.deepEqual(calm, [ranked.id, plain.id], "a live rank did not lead its item above a newer unranked one");
+  assert.match(await card(page, ranked).locator(".whyhere").textContent(), /Blocks the release\./, `No. ${ranked.n}'s Why here does not carry its reason`);
+});
+
+// The latest of an item's times, not one of them alone: an early reply does not replace a later added time.
+test("last activity is the latest of an item's times: a late added with an early reply leads an older item", async (t) => {
+  const late = mk("latest-added", 1, { added: at(9), reply: "Red, not grey.", replied: at(2) });
+  const older = mk("latest-older", 2, { added: at(5) });
+  const page = await open(t, { items: [older, late] }); if (!page) return;
+  const calm = orderIds(await order(page), "tier-calm");
+  assert.deepEqual([...calm].sort(), [late.id, older.id].sort(), "the Whenever tier does not hold both items");
+  assert.deepEqual(calm, [late.id, older.id], "an early reply replaced the later added time, so the older item led");
+});
+
 test("a live rank lifts an item above the floor: in Blocking, a ranked item that stops less work sorts above one that stops more", async (t) => {
   const items = [
     mk("hold-stops3", 1, { holds: "A lane waits.", added: at(9), stops: ["a", "b", "c"] }),
