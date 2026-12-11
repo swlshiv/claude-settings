@@ -482,7 +482,10 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
 .bar textarea { flex: 1 1 100%; font: 13px var(--mono); background: var(--ground); border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
 .btn.send { min-height: 48px; padding-inline: 18px; white-space: nowrap; }
 .sent { background: var(--surface); border-bottom: 1px solid var(--line); }
-.sent .in { padding-block: 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; font-size: 15px; }
+.sent .in { padding-block: 16px; display: grid; gap: 16px; font-size: 15px; }
+/* One receipt per Send, oldest first, each with its own stamp, words and Undo. */
+.sent-one { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
+.sent-one + .sent-one { padding-top: 16px; border-top: 1px solid var(--line); }
 .sent-head { flex: 1 1 320px; min-width: 0; display: flex; gap: 16px; align-items: center; }
 .sent-what { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .sent-line { margin: 0; }
@@ -497,7 +500,7 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
 .dstate { padding: 0 8px; line-height: 20px; border-radius: 999px; background: var(--surface); color: var(--faint); font-size: 12.5px; }
 .dstate.on { background: var(--good-soft); color: var(--good); font-weight: 600; }
 .sent .row { display: flex; flex: none; flex-wrap: wrap; justify-content: flex-end; gap: 8px; min-width: 16rem; margin-inline-start: auto; } /* a fixed width, so the bar wraps the same with or without Undo */
-#undoBtn { font-variant-numeric: tabular-nums; }
+.sent .undo { font-variant-numeric: tabular-nums; }
 @media (max-width: 520px) { .bar .st { flex-basis: 0; font-size: 13.5px; } .btn.send { padding-inline: 12px; } }
 /* With Copy answers shown on a phone, two buttons leave the status too narrow to read, so it takes its own row. */
 @media (max-width: 520px) { .bar .brow:has(> #copy:not([hidden])) > .st { flex-basis: 100%; } }
@@ -3093,7 +3096,7 @@ async function sendAll(list, solo) {
   if (!st.length && !adds.length && !off.length) return;
   state.sending = true; edited(); renderBar();
   const gone = off.length ? await withdrawAll(off) : [];
-  if (!st.length && !adds.length) { if (gone.length) openSent(gone, new Date().toISOString()); render(); state.sending = false; renderBar(); return; }
+  if (!st.length && !adds.length) { if (gone.length) openSent(gone, new Date().toISOString(), null, !solo); render(); state.sending = false; renderBar(); return; }
   const wrote = [...gone], entries = [], typed = new Map(adds.map((it) => [it.id, typedAdd(it)]));
   adds.forEach((it) => { state.adding[it.id] = true; delete state.notice[it.id]; });
   const idle = () => adds.forEach((it) => { delete state.adding[it.id]; });
@@ -3106,7 +3109,7 @@ async function sendAll(list, solo) {
       try { await state.db.collection("answers").doc(it.id).set(body); }
       catch (e) { state.barNote = "Not saved (" + (e && e.code || "error") + ")" + (wrote.length ? " from " + nList([it.n]) : "") + ". Copy the answers and paste them in chat."; state.copyOffer = true; refused = true; break; }
       const folds = !!solo && it.id === solo.id && !it.park && !("waits" in it) && !asksBack(it, body);
-      wrote.push({ it, prior, draft: state.draft[it.id] || null, changing: !!state.changing[it.id], act: body.act, comment: body.commentOnly === true, folds, sank: !folds && sinkSent(it) });
+      wrote.push({ it, prior, draft: state.draft[it.id] || null, changing: !!state.changing[it.id], act: body.act, wait: !it.park && asksBack(it, body) ? (body.commentOnly === true ? "comment" : "note") : "", folds, sank: !folds && sinkSent(it) });
       state.answers[it.id] = body; delete state.draft[it.id]; delete state.changing[it.id]; delete state.notice[it.id];
       entries.push(it.park ? { n: it.n, choice: body.act, owner: it.owner } : { n: it.n, act: body.act, choice: body.choice, commentOnly: body.commentOnly, done: body.done, note: body.note, owner: it.owner });
     }
@@ -3116,13 +3119,13 @@ async function sendAll(list, solo) {
       try { done = await writeAdd(it, text); }
       catch (e) { state.notice[it.id] = notAdded(e); state.barNote = "Not added (" + (e && e.code || "error") + ") to " + nList([it.n]) + ". Your text is still in the box."; break; }
       if (!done) { state.barNote = "Not added to " + nList([it.n]) + ". That question changed: reload."; continue; }
-      wrote.push({ it, prior: done.prior, added: text });
+      wrote.push({ it, prior: done.prior, added: text, wait: "added" });
       entries.push(addedEntry(it, text));
     }
     idle();
     saveDraft();
     const folded = wrote.find((w) => w.folds);
-    const panel = wrote.length ? openSent(wrote, at, folded && folded.it) : null;
+    const panel = wrote.length ? openSent(wrote, at, folded && folded.it, !solo) : null;
     // A line that took added text stays where it is, and so does a folded card, so no hold follows either.
     const moved = wrote.filter((w) => !w.added && !w.folds);
     sentNow = moved.filter((w) => !w.withdrawn).map((w) => w.it.id);
@@ -3153,21 +3156,18 @@ function settleSolo(p) {
   render(); hold();
 }
 function dropPanel(p) { settleSolo(p); clearInterval(p.undoTimer); clearTimeout(p.closeTimer); state.sentPanels = state.sentPanels.filter((x) => x !== p); }
-function openSent(wrote, at, solo) {
-  if (!solo) state.sentPanels.filter((x) => !x.solo).forEach(dropPanel);
-  const p = { wrote, at, solo: solo || null, status: wrote.some((w) => !w.withdrawn) ? "Telling Claude…" : "" };
+// `page` marks a Send from the bar: a newer one replaces the earlier bar panel only, never the receipt of a card's own Send.
+function openSent(wrote, at, solo, page) {
+  if (page) state.sentPanels.filter((x) => x.page).forEach(dropPanel);
+  const p = { wrote, at, solo: solo || null, page: !!page, status: wrote.some((w) => !w.withdrawn) ? "Telling Claude…" : "" };
   state.sentPanels.push(p);
   renderSent();
   p.undoTimer = setInterval(() => {
     if (!state.sentPanels.includes(p)) return clearInterval(p.undoTimer);
     if (undoLeft(p) <= 0) {
       clearInterval(p.undoTimer);
-      // A folded card whose session was told needs no panel after it. One that was not told keeps the panel, which says so, in the place of the page's own panel.
-      if (p.solo && !p.busy) {
-        const told = p.status === TOLD; settleSolo(p);
-        if (told) return closeSent(p);
-        state.sentPanels.filter((x) => x !== p && !x.solo).forEach(dropPanel);
-      }
+      // A folded card whose session was told needs no panel after it. One that was not told keeps the panel, which says so.
+      if (p.solo && !p.busy) { const told = p.status === TOLD; settleSolo(p); if (told) return closeSent(p); }
     }
     renderSent();
   }, 1000);
@@ -3183,22 +3183,32 @@ function renderSent() {
     if (left) left.textContent = movesText(q);
     if (told) told.textContent = q.status;
   });
-  const p = state.sentPanels.find((q) => !q.solo), box = $("sent");
-  box.hidden = !p;
-  if (!p) { $("sentIn").replaceChildren(); return; }
-  // A comment sent with no pick is no answer: it waits on triage, so the receipt says that instead of counting it.
-  const n = p.wrote.filter((w) => !w.withdrawn).length, wd = p.wrote.length - n, blk = p.wrote.filter((w) => w.it.holds && !w.withdrawn && !w.added).length;
-  const cm = p.wrote.filter((w) => w.comment && !w.withdrawn).length, an = n - cm;
-  const said = [an ? an + (an === 1 ? " answer sent." : " answers sent.") : "", cm ? (cm === 1 ? "Comment sent." : cm + " comments sent.") + " Waiting on triage." : "", wd ? wd + (wd === 1 ? " answer withdrawn." : " answers withdrawn.") : ""].filter(Boolean).join(" ") + " ";
+  // Every Send that did not fold into its card has a receipt here, oldest first. The first keeps the plain element ids; each later one adds its place.
+  const shown = state.sentPanels.filter((q) => !q.solo), box = $("sent"), blocks = shown.map(sentBlock);
+  box.hidden = !shown.length;
+  const cur = [...$("sentIn").children];
+  if (cur.length !== blocks.length || blocks.some((e, i) => e !== cur[i])) $("sentIn").replaceChildren(...blocks);
+}
+// What a Send did, in the receipt's words. A Send that lands in Waiting on triage says so and is no answer; a pick, a done task and a park read as answers.
+const WAIT_SENT = { comment: ["Comment sent.", " comments sent."], note: ["Note sent.", " notes sent."], added: ["Message added.", " messages added."] };
+function sentBlock(p, i) {
+  const live = p.wrote.filter((w) => !w.withdrawn), n = live.length, wd = p.wrote.length - n;
+  const waiting = Object.keys(WAIT_SENT).map((k) => [k, live.filter((w) => w.wait === k).length]).filter((x) => x[1]), an = live.filter((w) => !w.wait).length;
+  // Only an answer can move a blocking item; one that waits on triage cannot.
+  const blk = live.filter((w) => w.it.holds && !w.wait).length;
+  const said = [an ? an + (an === 1 ? " answer sent." : " answers sent.") : "", ...waiting.map(([k, c]) => (c === 1 ? WAIT_SENT[k][0] : c + WAIT_SENT[k][1])), waiting.length ? "Waiting on triage." : "", wd ? wd + (wd === 1 ? " answer withdrawn." : " answers withdrawn.") : ""].filter(Boolean).join(" ") + " ";
+  const sfx = i ? "-" + (i + 1) : "";
   const what = h("div", { class: "sent-what" },
-    h("p", { class: "sent-line" }, h("b", {}, said), h("span", { id: "sentStatus" }, p.status),
+    h("p", { class: "sent-line" }, h("b", {}, said), h("span", { id: "sentStatus" + sfx }, p.status),
       blk ? h("span", {}, " " + blk + " blocking " + (blk === 1 ? "item" : "items") + " can move again once read.") : null),
     h("ul", { class: "sent-list" }, p.wrote.map((w) => { const rc = rcOf(w.it); if (w.it.park) return h("li", { title: "Goes to " + w.it.owner }, h("span", { class: "no" }, ACT_NAME[w.act] || "Parked"), h("span", { class: "pkref" }, w.it.park.ref)); return h("li", { title: "Goes to " + w.it.owner }, h("span", { class: "no" }, "No. " + w.it.n), rc.read || rc.filed ? h("span", { class: "dstate on" }, rc.filed ? "Filed" : "Read") : null); })));
-  const row = h("div", { class: "row" }, undoLeft(p) > 0 ? h("button", { class: "btn alt", type: "button", id: "undoBtn", onclick: () => undoSend(p) }, (n ? "Undo send (" : "Undo withdraw (") + undoLeft(p) + ")") : null, h("button", { class: "btn quiet", type: "button", id: "sentClose", onclick: () => closeSent(p) }, "Close"));
-  const old = $("sentIn").querySelector(".sent-head"), key = p.at + "|" + n;
-  if (old && old.dataset.k === key) { old.lastElementChild.replaceWith(what); $("sentIn").lastElementChild.replaceWith(row); return; } // the stamp is not rebuilt, so it does not settle again each second
+  const row = h("div", { class: "row" }, undoLeft(p) > 0 ? h("button", { class: "btn alt undo", type: "button", id: "undoBtn" + sfx, onclick: () => undoSend(p) }, (n ? "Undo send (" : "Undo withdraw (") + undoLeft(p) + ")") : null, h("button", { class: "btn quiet", type: "button", id: "sentClose" + sfx, onclick: () => closeSent(p) }, "Close"));
+  const key = p.at + "|" + n;
+  // The stamp is not rebuilt while the key holds, so it does not settle again each second.
+  if (p.el && p.el.firstElementChild.dataset.k === key) { p.el.firstElementChild.lastElementChild.replaceWith(what); p.el.lastElementChild.replaceWith(row); return p.el; }
   const head = h("div", { class: "sent-head", "data-k": key }, h("span", { class: "stamp" }, n ? "Sent" : "Withdrawn", h("small", {}, fmt(p.at, false))), what);
-  $("sentIn").replaceChildren(head, row);
+  p.el = h("div", { class: "sent-one" }, head, row);
+  return p.el;
 }
 // Undo puts back what each write replaced: the earlier answer, or nothing. The owner's picks come back as drafts.
 async function undoSend(p) {
