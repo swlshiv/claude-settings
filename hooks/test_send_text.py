@@ -234,6 +234,10 @@ class BashBodyCases(unittest.TestCase):
                          "control: a file of exactly 64 KiB is read whole")
         self.assertEqual(bodies(bash(MAIL + " --body-file big.md")), ["x" * BODY_LIMIT],
                          "a file over 64 KiB is read to 64 KiB and no further")
+        self.assertIs(body_unreadable(bash(MAIL + " --body-file exact.md")), False,
+                      "control: a file of exactly 64 KiB is readable")
+        self.assertIs(body_unreadable(bash(MAIL + " --body-file big.md")), True,
+                      "a file over 64 KiB is unreadable: the reader sends only its first 64 KiB")
 
     def test_multiple_sends_each_take_their_own_heredoc(self):
         cmd = ("cat <<EOF\nnot a send\nEOF\n" + MAIL + " --body-file - <<EOF\nfirst\nEOF\n"
