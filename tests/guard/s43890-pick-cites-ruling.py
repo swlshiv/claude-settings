@@ -148,6 +148,18 @@ pick_send("pick-cites-ruling: It does not match pick 9 passes as a noun phrase",
 pick_send("pick-cites-ruling: an unlabeled imperative Pick the next item passes", "allow",
           "Pick the next item from the queue.")
 
+# ---- Pinned: the forms the word list judges today. The scope keeps each one: a clock-time hold is no pick, a labeled
+# Hold: is a pick, and a first-person my pick, re-pick or picked is a pick.
+pick_send("pick-cites-ruling: pinned-pick: hold the call at a clock time is no pick", "allow", "Hold the call at 3pm.")
+pick_send("pick-cites-ruling: pinned-pick: a first-person my pick is refused with no cite", "deny",
+          "My pick is route B for the lane.")
+pick_send("pick-cites-ruling: pinned-pick: a first-person re-pick is refused with no cite", "deny",
+          "I re-pick route B for the lane.")
+pick_send("pick-cites-ruling: pinned-pick: a first-person picked is refused with no cite", "deny",
+          "I picked route B for the lane.")
+pick_send("pick-cites-ruling: pinned-pick: a labeled Hold: line is refused with no cite", "deny",
+          "Hold: the lane waits for CI.")
+
 # ---- Passed: the sender is not a coordinator, or its roster is not readable.
 pick_send("pick-cites-ruling: a triage session's pick is not judged", "allow", PICK_MESSAGE, env=PICK_TRIAGE_ENV)
 pick_send("pick-cites-ruling: a sender on no roster row is not judged", "allow", PICK_MESSAGE, env=PICK_LANE_ENV)
