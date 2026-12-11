@@ -6,25 +6,25 @@
       "drawn": 390,
       "file": "docs/design/page-item-1121/page-mockup-crop-informed-1.html",
       "label": "Informed design",
-      "slug": "informed",
-      "state": "card"
+      "slug": "informed"
     },
     {
       "drawn": 390,
       "file": "docs/design/page-item-1121/page-mockup-crop-blind-1.html",
       "focus": "#concept-strip",
       "label": "Focus strip",
-      "slug": "focus-strip",
-      "state": "first"
+      "slug": "focus-strip"
     },
     {
       "drawn": 390,
       "file": "docs/design/page-item-1121/page-mockup-crop-blind-1.html",
       "focus": "#concept-blink",
       "label": "Blink stage",
-      "slug": "blink-stage",
-      "state": "first"
+      "slug": "blink-stage"
     }
+  ],
+  "earlier": [
+    "The three candidates are attached as designs (informed design, Focus strip, Blink stage) and the item is marked as a look question; option d, a mix, has no picture by design. Until the page is republished (that also changes the page title and list order, which is a separate question to you), the pictures may still show as not yet played; the same three mockups are playable together at the link on options a to c. I will say plainly when the page carries them."
   ],
   "holds": "The builder for lane page-mockup-crop waits on this pick (lane page-mockup-crop).",
   "home": "step page-card-redesign",
@@ -92,8 +92,8 @@
   "rankWhy": "It stops one lane's builder.",
   "recommended": "a",
   "ref": "step page-card-redesign (lane waiting-page, lane page-mockup-crop)",
-  "replied": "2026-12-11T15:46:42-06:00",
-  "reply": "The three candidates are attached as designs (informed design, Focus strip, Blink stage) and the item is marked as a look question; option d, a mix, has no picture by design. Until the page is republished (that also changes the page title and list order, which is a separate question to you), the pictures may still show as not yet played; the same three mockups are playable together at the link on options a to c. I will say plainly when the page carries them.",
+  "replied": "2026-12-11T15:51:14-06:00",
+  "reply": "The page is republished with the three mockups inside it (this changes the page title to CNS: claude-settings and the list order to the page code on main). Each option a to c now shows its own picture; the informed design opens at its default view, which is the card, and the two blind concepts open at their first view with the part being decided in frame. Option d, a mix, has no picture by design.",
   "repo": "swlshiv/claude-settings",
   "short": "Mockup base for pictures",
   "shown": [
