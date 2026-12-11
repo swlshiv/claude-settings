@@ -1,0 +1,1 @@
+- pr4526-claims-route-flag-cite: docs/decisions/claims-carry-backing.md:129 was flagged unbacked by the prose judge. It cites route_flag (hooks/refusal_note.py) against lint/report_guard.py text that never shows refusal_route_flags or success_route_flags. Seen: 2026-12-10 x1
