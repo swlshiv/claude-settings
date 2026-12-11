@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "later",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-11T12:19:20-06:00",
+  "id": "fix-check-page-only-diff",
+  "title": "The merge tool's --fix-check reads a page-only difference as no edit, so a lane with the tool's page-only commit can merge main when concept pages conflict",
+  "why": "Windows consultant's mail b8dc6d5f645a (12:20 CST Dec 11, from lane hidden-start-scan on draft #4593, the lane's account, not read in the code): the guard records-page allows a merge commit only with the base's own docs/records.md, but `--review-record --fix-check` compares with git's merge, whose records.md carries the lane's rows, and refuses the head. A conflicted merge may edit its conflicted paths only.",
+  "source": "Windows consultant mail b8dc6d5f645a, 12:20 CST Dec 11 (taken, read).",
+  "note": "Todo, unverified. Windows mail b8dc6d5f645a, 12:20 CST Dec 11: lane hidden-start-scan on draft #4593 holds the merge tool's page-only commit 0ffa937458 and conflicts with main on concept pages building.md and ci.md; the guard and the fix check then contradict. Lane options: A) new branch from main, source commits replayed, new draft, round 1 again, close #4593 (the consultant's pick, taken by the lane, undoable); B) owner accepts the head by a ruling line; C) the merge tool reads a page-only difference as no edit (this step; no lane started, Windows builds nothing without his word). Near steps (read titles only): lint-carries-page-commit-no-stamp (ready, same page-only idea for the lane lint), fix-branch-conflict-merge-deny, fix-check-after-main-merge (done), records-page-before-ready. A guard or check change: review rounds apply. First act: read merge/merge.py's fix-check against the records-page guard, and check whether lint-carries-page-commit-no-stamp already covers it."
+}
