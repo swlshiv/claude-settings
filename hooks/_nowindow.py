@@ -14,7 +14,7 @@ platform is read at call time, and the wrapper looks up `subprocess.<name>` at c
 on `subprocess.<name>` sees the call.
 
 A PowerShell start (powershell or pwsh, with or without .exe or a folder; a list or a string command) also gets
-`-NonInteractive` and `-WindowStyle Hidden` written right after the program, each only when the caller has not passed it.
+`-NonInteractive` (every platform) and `-WindowStyle Hidden` (Windows only: PowerShell 7 on Linux and macOS rejects it) written right after the program, each only when the caller has not passed it.
 They land before -File, -Command and -EncodedCommand, so they reach PowerShell and never the script. The caller's list is
 never changed. Any other start passes through as it came. lint/no_window_scan.py reads PowerShell text for a start that
 shows a window; this is the helper's side of the same rule.
@@ -100,7 +100,8 @@ def _ps_missing(non_interactive, window_style):
     extra = []
     if not non_interactive:
         extra.append("-NonInteractive")
-    if not window_style:
+    # PowerShell 7 on Linux and macOS rejects -WindowStyle ("not implemented on this platform"), so only Windows gets it.
+    if not window_style and (sys.platform == "win32" or os.name == "nt"):
         extra += ["-WindowStyle", "Hidden"]
     return extra
 

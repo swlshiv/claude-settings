@@ -964,6 +964,8 @@ def pytext_scan(text):
     """Return [(line, reason)] for each start in a string handed to powershell by this file. Raises tokenize.TokenError,
     SyntaxError or IndentationError on a text Python cannot tokenize."""
     text = normalize(text)
+    # No start word, no start: this return comes before tokenizing, so a .py that Python cannot tokenize and that holds no start
+    # word reads clean (it cannot hide a start). One that holds a start word and cannot be tokenized raises, and reads UNKNOWN.
     if not HOT_WORDS.search(text):
         return []
     units, calls, comment_lines = python_strings(text)
@@ -1095,6 +1097,9 @@ def report(found):
 
 
 def main(argv):
+    """Scan the tracked files under --root (default: this repo) and return the exit code (0 clean, 1 hits, 2 bad call). Not a git
+    checkout means no enclosing checkout: a plain folder inside a checkout passes, because `git ls-files` walks up to the checkout
+    and lists that folder's tracked files."""
     root, scope = ROOT, "child"
     args = list(argv)
     while args:
