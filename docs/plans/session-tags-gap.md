@@ -152,6 +152,19 @@ Owner questions (none blocking the record):
 5. Where does a captured real result live: a route row's `evidence` or a folder such as `tests/captured/`?
 6. Does `cs-topic:` count as a tag the check covers?
 
+## 7. Prior ruling found on the record branch (added 17:55 CST Dec 11)
+
+Source: `origin/roadmap` at 7401fa7796 (ruled store and roadmap steps). Not found in sections 1 to 6, which read `origin/main`, transcripts and the page database only.
+
+- **Ruling `own-tags-retired-leases-only`** (filed 2026-12-07 17:38 CST, status open): "Owner, typed in the Windows Sim Manager's chat at 14:39 CST Dec 7 (relayed, mail ff2a940139e9): session tags are retired, a cloud concept; only leases remain." The relayer gave it as a paraphrase, not a verbatim quote. Home: step `consultant-tag-retired-readers`.
+- **Step `consultant-tag-retired-readers`** (status todo, not started, 2026-12-07 17:47 CST): covers only the consultant tag. Build: make the report guard read the consultant lease, then drop `CONSULTANT_TAG`. It adds the owner's chat words of 17:47 CST Dec 7 (hedged, not a pick): tagging is deprecated, and he is "pretty sure" the role is sometimes a lease and sometimes a name only.
+- **Other tag steps still open on the roadmap**: `lane-start-tags-cs-step` (todo; the coordinator sets `cs-step` with `set_session_tags` at lane start; written 11-13, last touched 12-06), `name-lane-by-tag` (blocked, later). Both assume a tag tool. A step `session-tiers-lines-26-178-stale` (todo, 16:31 CST Dec 11, from owner remarks in lane lease-verify's chat) already holds the question whether two `session-tiers` lines are stale against the hats and one-lease rulings.
+- **What it changes here.**
+  - Option B (roster and row fields, roles by lease) agrees with this ruling. Option A (restore a tag read) goes against it.
+  - The ruling is the owner's word, relayed as a paraphrase, and no step or decision retires the rest of the tag readers. So decision text and guards in section 3 still say "find by tag". The gap: the retirement was ruled for the consultant tag, was built nowhere, and never reached `session-tiers`, `brief-ids-in-roster`, the briefs or the guards.
+  - The ruling says "only leases remain". Leases prove a role. They do not find a lane by repo or step, so the row fields (`originCwd`, `name`, `branch`, `startedBy`) or the roster still do that work. This is a reading of mine, unchecked with the owner.
+  - The prior-work check in section 1 searched PRs, branches, main and transcripts, and missed this because the ruled store and the roadmap steps sit on the record branch. A prior-work check for this topic must read `origin/roadmap` too.
+
 ## Unknown, stated as unknown
 
 - Whether cloud tags work today. The two cloud sessions that claimed it are unreadable ("Session not found"); the only cloud-side text is repo prose and one quoted error.
