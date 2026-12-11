@@ -4331,6 +4331,9 @@ GUARD_MODULE_FAMILIES = {
     # hooks/guard_search_claim.py holds the send-time Sheet check rule, the gripe check rule and the case-new-searched rule.
     # Its mutants meet the search-claim-matches-search, check-before-add and case-new-searched sections.
     "hooks/guard_search_claim.py": ["search-claim-matches-search", "check-before-add", "case-new-searched"],
+    # hooks/guard_message_refs.py holds the message-ref family: a send that names a missing sha, PR or comment. Its mutants
+    # meet the message-ref-missing section, which runs the whole guard, so no mutant of another family reaches it.
+    "hooks/guard_message_refs.py": ["message-ref-missing"],
     # hooks/guard_run_cancel.py holds the run-cancel rule: a cancel of a CI run is refused while its jobs show it moving,
     # finished, or on the default branch. Its mutants meet that family's section.
     "hooks/guard_run_cancel.py": ["run-cancel"],
