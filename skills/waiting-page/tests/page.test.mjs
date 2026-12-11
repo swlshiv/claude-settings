@@ -2300,13 +2300,20 @@ test("a note typed on a stands item sends the note with no pick", async (t) => {
 
 const order = (page) => page.evaluate(() => [...document.querySelectorAll("section.tier")].map((sec) => [sec.id, [...sec.querySelectorAll("article.card")].map((c) => c.id.slice(5))]));
 const at = (day) => `2026-10-${String(day).padStart(2, "0")}T00:00:00Z`;
+// A rank lifts an item only while meta/page.woke (the writer's last wake) is within 12 hours of the page's clock. The clock is LOAD_AT (a fixed
+// time, set in open's clock option), so no case reads the real one. WOKE_LIVE is 9 hours before it, WOKE_STALE 13 hours before it; neither sits on the 12-hour line.
+const WOKE_LIVE = "2026-11-06T09:00:00Z", WOKE_STALE = "2026-11-06T05:00:00Z";
+// open's options for a rank case: the fixed clock and a meta/page holding woke (and the meta the case already passes, if any). Pass woke undefined for no woke.
+const rankClock = (woke, meta = {}) => ({ clock: LOAD_AT, meta: { ...meta, woke } });
+// The ids of one tier's cards, in order. A missing tier reads as none, so a membership assert, not a crash, names it.
+const tierIds = (sections, id) => (sections.find((x) => x[0] === id) || [id, []])[1];
 
 test("inside a tier, rank overrides age, and an item with no rank sorts after the ranked ones by age", async (t) => {
   const items = [
     mk("old-rank2", 1, { added: at(1), rank: 2 }), mk("new-rank1", 2, { added: at(5), rank: 1 }),
     mk("old-none", 3, { added: at(2) }), mk("new-none", 4, { added: at(6) }),
   ];
-  const page = await open(t, { items }); if (!page) return;
+  const page = await open(t, { items, ...rankClock(WOKE_LIVE) }); if (!page) return;
   assert.deepEqual((await order(page)).find((x) => x[0] === "tier-calm")[1], ["new-rank1", "old-rank2", "new-none", "old-none"]);
 });
 
@@ -2317,7 +2324,7 @@ test("inside a tier, the newest item comes first, and rank still leads", async (
     mk("hold-old", 4, { added: at(1), holds: "A lane waits." }), mk("hold-new", 5, { added: at(9), holds: "A lane waits." }),
     mk("rank-old", 6, { added: at(2), rank: 0 }), mk("rank-new", 7, { added: at(8), rank: 1 }),
   ];
-  const page = await open(t, { items }); if (!page) return;
+  const page = await open(t, { items, ...rankClock(WOKE_LIVE) }); if (!page) return;
   const by = Object.fromEntries(await order(page));
   assert.deepEqual(by["tier-calm"], ["rank-old", "rank-new", "calm-new", "calm-mid", "calm-old"], "rank must still lead age");
   assert.deepEqual(by["tier-holds"], ["hold-new", "hold-old"]);
@@ -2338,7 +2345,7 @@ test("a group stays together at its best member's rank", async (t) => {
     mk("solo-0", 1, { added: at(3), rank: 0 }), mk("grp-a", 2, { added: at(1), rank: 5, group: "g" }),
     mk("grp-b", 3, { added: at(2), rank: 1, group: "g" }), mk("solo-3", 4, { added: at(1), rank: 3 }),
   ];
-  const page = await open(t, { items }); if (!page) return;
+  const page = await open(t, { items, ...rankClock(WOKE_LIVE) }); if (!page) return;
   const calm = (await order(page)).find((x) => x[0] === "tier-calm")[1];
   assert.equal(calm[0], "solo-0");
   assert.deepEqual(calm.slice(1, 3).sort(), ["grp-a", "grp-b"], "the group is split: " + calm);
@@ -2347,10 +2354,105 @@ test("a group stays together at its best member's rank", async (t) => {
 
 test("rank never moves an item across tiers", async (t) => {
   const items = [mk("calm-rank0", 1, { rank: 0 }), mk("hold-rank9", 2, { holds: "A lane waits.", rank: 9 }), mk("due-rank0", 3, { by: "2030-01-01T00:00:00Z", rank: 0 })];
-  const page = await open(t, { items }); if (!page) return;
+  const page = await open(t, { items, ...rankClock(WOKE_LIVE) }); if (!page) return;
   const sections = await order(page);
   assert.deepEqual(sections.map((x) => x[0]), ["tier-holds", "tier-due", "tier-calm"]);
   assert.deepEqual(sections.map((x) => x[1]), [["hold-rank9"], ["due-rank0"], ["calm-rank0"]]);
+});
+
+// ---------------------------------------------------------------- list order: the floor, and the live rank that lifts above it
+// With no live rank, a tier is ordered by the floor: the item that stops more work first, then the nearer deadline (a dated item before an undated one),
+// then the newer item. Whenever also keeps its decisions first, after the deadline. A live rank sorts above the floor in its own tier, in rank order.
+// Each claim has its own case, so a red names one cause. Membership is asserted before the order (P7).
+
+test("floor order: in Upcoming, an item that stops work sorts before a nearer deadline that stops none", async (t) => {
+  const items = [
+    mk("due-near", 1, { by: "2030-01-01T00:00:00Z", added: at(1) }),
+    mk("due-stops", 2, { by: "2030-06-01T00:00:00Z", added: at(2), stops: ["a merge"] }),
+  ];
+  const page = await open(t, { items }); if (!page) return;
+  const due = tierIds(await order(page), "tier-due");
+  assert.deepEqual([...due].sort(), ["due-near", "due-stops"], "the Upcoming tier does not hold both items");
+  assert.deepEqual(due, ["due-stops", "due-near"], "in Upcoming, the item that stops work did not sort before the nearer deadline");
+});
+
+test("floor order: in Blocking with equal stops, a dated item sorts before an undated one, though the undated one is newer", async (t) => {
+  const items = [
+    mk("hold-undated", 1, { holds: "A lane waits.", added: at(9) }),
+    mk("hold-dated", 2, { holds: "A lane waits.", added: at(1), by: "2030-01-01T00:00:00Z" }),
+  ];
+  const page = await open(t, { items }); if (!page) return;
+  const blocking = tierIds(await order(page), "tier-holds");
+  assert.deepEqual([...blocking].sort(), ["hold-dated", "hold-undated"], "the Blocking tier does not hold both items");
+  assert.deepEqual(blocking, ["hold-dated", "hold-undated"], "in Blocking, with equal stops, the undated item sorted before the dated one");
+});
+
+test("floor order: in Whenever with no stops and no deadline, the newest item comes first", async (t) => {
+  const items = [mk("calm-old", 1, { added: at(1) }), mk("calm-new", 2, { added: at(9) }), mk("calm-mid", 3, { added: at(5) })];
+  const page = await open(t, { items }); if (!page) return;
+  const calm = tierIds(await order(page), "tier-calm");
+  assert.deepEqual([...calm].sort(), ["calm-mid", "calm-new", "calm-old"], "the Whenever tier does not hold the three items");
+  assert.deepEqual(calm, ["calm-new", "calm-mid", "calm-old"], "in Whenever, the floor did not put the newest item first");
+});
+
+test("a live rank lifts an item above the floor: in Blocking, a ranked item that stops less work sorts above one that stops more", async (t) => {
+  const items = [
+    mk("hold-stops3", 1, { holds: "A lane waits.", added: at(9), stops: ["a", "b", "c"] }),
+    mk("hold-ranked", 2, { holds: "A lane waits.", added: at(1), stops: ["a"], rank: 0 }),
+  ];
+  const page = await open(t, { items, ...rankClock(WOKE_LIVE) }); if (!page) return;
+  const blocking = tierIds(await order(page), "tier-holds");
+  assert.deepEqual([...blocking].sort(), ["hold-ranked", "hold-stops3"], "the Blocking tier does not hold both items");
+  assert.deepEqual(blocking, ["hold-ranked", "hold-stops3"], "a live rank did not lift its item above the item that stops more work");
+});
+
+// A rank whose woke is stale, or missing, lifts nothing: the floor orders the tier, so the item that stops work leads.
+test("a stale woke lifts no rank: in Upcoming, a rank from more than 12 hours before the page's clock does not lift its item above one that stops work", async (t) => {
+  const items = [
+    mk("due-ranked", 1, { by: "2030-06-01T00:00:00Z", added: at(1), rank: 0 }),
+    mk("due-stops", 2, { by: "2030-01-01T00:00:00Z", added: at(9), stops: ["a merge"] }),
+  ];
+  const page = await open(t, { items, ...rankClock(WOKE_STALE) }); if (!page) return;
+  const due = tierIds(await order(page), "tier-due");
+  assert.deepEqual([...due].sort(), ["due-ranked", "due-stops"], "the Upcoming tier does not hold both items");
+  assert.deepEqual(due, ["due-stops", "due-ranked"], "a rank from a stale woke still lifted its item above the floor");
+});
+
+test("a missing woke lifts no rank: in Upcoming, a rank with no woke does not lift its item above one that stops work", async (t) => {
+  const items = [
+    mk("due-ranked", 1, { by: "2030-06-01T00:00:00Z", added: at(1), rank: 0 }),
+    mk("due-stops", 2, { by: "2030-01-01T00:00:00Z", added: at(9), stops: ["a merge"] }),
+  ];
+  const page = await open(t, { items, ...rankClock(undefined) }); if (!page) return;
+  const due = tierIds(await order(page), "tier-due");
+  assert.deepEqual([...due].sort(), ["due-ranked", "due-stops"], "the Upcoming tier does not hold both items");
+  assert.deepEqual(due, ["due-stops", "due-ranked"], "a rank with no woke still lifted its item above the floor");
+});
+
+// Equal live ranks fall to the floor. The brief leaves the tie open; this case takes the floor as the tie-break (see the commit's report).
+test("equal live ranks fall to the floor: in Upcoming, two items at one rank sort by stops before the deadline", async (t) => {
+  const items = [
+    mk("due-plain", 1, { by: "2030-01-01T00:00:00Z", added: at(9), rank: 2 }),
+    mk("due-stops", 2, { by: "2030-06-01T00:00:00Z", added: at(1), rank: 2, stops: ["a merge"] }),
+  ];
+  const page = await open(t, { items, ...rankClock(WOKE_LIVE) }); if (!page) return;
+  const due = tierIds(await order(page), "tier-due");
+  assert.deepEqual([...due].sort(), ["due-plain", "due-stops"], "the Upcoming tier does not hold both items");
+  assert.deepEqual(due, ["due-stops", "due-plain"], "two items at one live rank did not fall to the floor: the one that stops work sorted after the nearer deadline");
+});
+
+// A group sits at its best member's place: a live rank on one member lifts the whole group above a newer unranked solo. The order inside the group is not asserted here.
+test("a group with a live-ranked member sits above a newer solo, and stays whole", async (t) => {
+  const items = [
+    mk("solo-new", 1, { added: at(20) }),
+    mk("grp-plain", 2, { added: at(5), group: "g" }),
+    mk("grp-ranked", 3, { added: at(1), group: "g", rank: 1 }),
+  ];
+  const page = await open(t, { items, ...rankClock(WOKE_LIVE) }); if (!page) return;
+  const calm = tierIds(await order(page), "tier-calm");
+  assert.deepEqual([...calm].sort(), ["grp-plain", "grp-ranked", "solo-new"], "the Whenever tier does not hold the three items");
+  assert.deepEqual(calm.slice(2), ["solo-new"], "the group did not sit at its live-ranked member's place: the newer solo is not last");
+  assert.deepEqual(calm.slice(0, 2).sort(), ["grp-plain", "grp-ranked"], "the group is split: its members are not together above the solo");
 });
 
 // The skill's text: SKILL.md plus every reference/*.md, since its steps moved into reference/. A check on what the skill says reads all of it.
@@ -2602,7 +2704,7 @@ test("repo sub-groups: inside a tier, this repo comes first and each other repo 
     inRepo("alpha-1", 3, "acme/alpha", { rank: 1 }), inRepo("alpha-2", 4, "acme/alpha", { rank: 2 }),
     inRepo("own-2", 5, "acme/sample-repo", { rank: 10 }),
   ];
-  const page = await open(t, { items, meta: SAMPLE }); if (!page) return;
+  const page = await open(t, { items, ...rankClock(WOKE_LIVE, SAMPLE) }); if (!page) return;
   const groups = await repoGroups(page, "calm");
   assert.ok(groups, "tier-calm is not on the page");
   assert.equal(groups.length, 3, `tier-calm draws ${groups.length} repo sub-groups, not one per repo (3)`);
@@ -2615,7 +2717,7 @@ test("repo sub-groups: a tier of six repos and twelve items keeps each repo whol
   const items = []; let n = 1;
   others.forEach((name, i) => { for (const r of [i, i + 10]) items.push(inRepo(`${name}-${r}`, n++, `acme/${name}`, { rank: r })); });
   for (const r of [20, 21]) items.push(inRepo(`own-${r}`, n++, "acme/sample-repo", { rank: r }));
-  const page = await open(t, { items, meta: SAMPLE }); if (!page) return;
+  const page = await open(t, { items, ...rankClock(WOKE_LIVE, SAMPLE) }); if (!page) return;
   const groups = await repoGroups(page, "calm");
   assert.ok(groups, "tier-calm is not on the page");
   assert.equal(groups.length, 6, `tier-calm draws ${groups.length} repo sub-groups, not one per repo (6)`);
@@ -2636,7 +2738,7 @@ test("repo sub-groups: other repos whose first items tie on every key sit A to Z
 // Case 1, own repo: meta/page `repo` decides it. Another repo with the same name part is not this repo.
 test("repo sub-groups: the page's own repo is the meta/page repo when set, so another repo with the same name part is not this repo", async (t) => {
   const items = [inRepo("own-cock", 1, "acme/cockpit", { rank: 9 }), inRepo("other-cock", 2, "other/cockpit", { rank: 0 }), inRepo("alpha-1", 3, "acme/alpha", { rank: 1 })];
-  const page = await open(t, { items, meta: { identity: { name: "cockpit" }, repo: "acme/cockpit" } }); if (!page) return;
+  const page = await open(t, { items, ...rankClock(WOKE_LIVE, { identity: { name: "cockpit" }, repo: "acme/cockpit" }) }); if (!page) return;
   const groups = await repoGroups(page, "calm");
   assert.ok(groups, "tier-calm is not on the page");
   assert.equal(groups.length, 3, `tier-calm draws ${groups.length} repo sub-groups, not 3: other/cockpit is folded into this repo or dropped`);
@@ -2646,7 +2748,7 @@ test("repo sub-groups: the page's own repo is the meta/page repo when set, so an
 // Case 1, own repo: no meta/page repo, so the item whose name part matches identity.name, ignoring case, is this repo. A bare name counts too.
 test("repo sub-groups: with no meta/page repo, this repo is the item whose name part matches identity.name, ignoring case, and a bare name counts", async (t) => {
   const items = [inRepo("own-case", 1, "acme/Sample-Repo", { rank: 5 }), inRepo("beta-1", 2, "acme/beta", { rank: 0 }), inRepo("own-bare", 3, "sample-repo", { rank: 7 })];
-  const page = await open(t, { items, meta: SAMPLE }); if (!page) return;
+  const page = await open(t, { items, ...rankClock(WOKE_LIVE, SAMPLE) }); if (!page) return;
   const groups = await repoGroups(page, "calm");
   assert.ok(groups, "tier-calm is not on the page");
   assert.equal(groups.length, 2, `tier-calm draws ${groups.length} repo sub-groups, not 2`);
@@ -2656,7 +2758,7 @@ test("repo sub-groups: with no meta/page repo, this repo is the item whose name 
 // Case 2: a tier with this repo and another draws a head for each. The tile is the first letter, the count is the sub-group's cards.
 test("repo sub-groups: a tier holding this repo and another draws one sub-head per repo: a letter tile, the repo name and the count", async (t) => {
   const items = [inRepo("own-1", 1, "acme/sample-repo", { rank: 0 }), inRepo("own-2", 2, "acme/sample-repo", { rank: 1 }), inRepo("beta-1", 3, "acme/beta", { rank: 2 })];
-  const page = await open(t, { items, meta: SAMPLE }); if (!page) return;
+  const page = await open(t, { items, ...rankClock(WOKE_LIVE, SAMPLE) }); if (!page) return;
   const groups = await repoGroups(page, "calm");
   assert.ok(groups, "tier-calm is not on the page");
   assert.equal(groups.length, 2, `tier-calm draws ${groups.length} repo sub-groups, not 2`);
@@ -2666,7 +2768,7 @@ test("repo sub-groups: a tier holding this repo and another draws one sub-head p
 // Case 2, control: the single-repo tier is the page as it is today. Its cards come first, so a head drawn here would be the only change.
 test("repo sub-groups control: a tier holding only this repo draws no sub-head and keeps today's card order", async (t) => {
   const items = [inRepo("own-2", 2, "acme/sample-repo", { rank: 1 }), inRepo("own-1", 1, "acme/sample-repo", { rank: 0 })];
-  const page = await open(t, { items, meta: SAMPLE }); if (!page) return;
+  const page = await open(t, { items, ...rankClock(WOKE_LIVE, SAMPLE) }); if (!page) return;
   assert.deepEqual(await cardsIn(page, "#tier-calm"), ["own-1", "own-2"], "the tier's cards are not in today's order");
   const groups = await repoGroups(page, "calm");
   assert.equal(groups.length, 0, `tier-calm draws ${groups.length} sub-head(s) for this repo alone, not 0`);
@@ -2685,7 +2787,7 @@ test("repo sub-groups: a tier holding only another repo keeps its head, so the o
 // Case 3: an item with no repo field sits under this repo's name, so its sub-group has this repo's head.
 test("repo sub-groups: an item with no repo field sits under this repo's name", async (t) => {
   const items = [mk("no-repo-item", 1, { rank: 0 }), inRepo("beta-1", 2, "acme/beta", { rank: 1 })];
-  const page = await open(t, { items, meta: SAMPLE }); if (!page) return;
+  const page = await open(t, { items, ...rankClock(WOKE_LIVE, SAMPLE) }); if (!page) return;
   const groups = await repoGroups(page, "calm");
   assert.ok(groups, "tier-calm is not on the page");
   assert.equal(groups.length, 2, `tier-calm draws ${groups.length} repo sub-groups, not 2`);
@@ -2699,7 +2801,7 @@ test("repo sub-groups: a group whose members sit in two repos stays in one sub-g
     inRepo("g-own", 1, "acme/sample-repo", { group: "pair", rank: 5 }), inRepo("g-beta", 2, "acme/beta", { group: "pair", rank: 6 }),
     inRepo("beta-solo", 3, "acme/beta", { rank: 0 }), inRepo("own-solo", 4, "acme/sample-repo", { rank: 7 }),
   ];
-  const page = await open(t, { items, meta: SAMPLE }); if (!page) return;
+  const page = await open(t, { items, ...rankClock(WOKE_LIVE, SAMPLE) }); if (!page) return;
   const groups = await repoGroups(page, "calm");
   assert.ok(groups, "tier-calm is not on the page");
   assert.equal(groups.length, 2, `tier-calm draws ${groups.length} repo sub-groups, not 2`);
@@ -2728,7 +2830,7 @@ test("repo sub-groups: the seen divider repeats inside each repo sub-group, and 
 test("repo sub-groups: sending the last card of one repo removes only that repo's head, and the head left stays until reload", async (t) => {
   const alpha = inRepo("alpha-1", 1, "acme/alpha", { rank: 0 });
   const items = [alpha, inRepo("own-1", 2, "acme/sample-repo", { rank: 1 }), inRepo("own-2", 3, "acme/sample-repo", { rank: 2 })];
-  const page = await open(t, { items, meta: SAMPLE }); if (!page) return;
+  const page = await open(t, { items, ...rankClock(WOKE_LIVE, SAMPLE) }); if (!page) return;
   const before = await repoGroups(page, "calm");
   assert.ok(before, "tier-calm is not on the page");
   assert.equal(before.length, 2, `tier-calm draws ${before.length} repo sub-groups before the send, not 2`);
@@ -2745,7 +2847,7 @@ test("repo sub-groups: sending the last card of one repo removes only that repo'
 // Case 7: each repo's chip run in a tier row starts with its tile and name. The run keeps the order of the tier's cards.
 test("repo sub-groups: the rail row of a tier with two repos starts each repo's chip run with its tile and name", async (t) => {
   const items = [inRepo("own-1", 1, "acme/sample-repo", { rank: 1 }), inRepo("alpha-1", 2, "acme/alpha", { rank: 0 }), inRepo("own-2", 3, "acme/sample-repo", { rank: 2 })];
-  const page = await open(t, { items, meta: SAMPLE }); if (!page) return;
+  const page = await open(t, { items, ...rankClock(WOKE_LIVE, SAMPLE) }); if (!page) return;
   const runs = await railRuns(page, "calm");
   assert.ok(runs, "the rail has no Whenever row");
   assert.equal(runs.length, 2, `the Whenever row holds ${runs.length} repo chip runs, not 2`);
@@ -2821,7 +2923,7 @@ test("repo sub-groups: inside a repo's sub-group the order stays: an arrival fir
     inRepo("a-r1", 3, "acme/alpha", { added: at(25), rank: 1 }), inRepo("a-old", 4, "acme/alpha", { added: at(15) }),
     inRepo("a-young", 5, "acme/alpha", { added: at(22) }), sentItem(),
   ];
-  const page = await open(t, { items, meta: SAMPLE }); if (!page) return;
+  const page = await open(t, { items, ...rankClock(WOKE_LIVE, SAMPLE) }); if (!page) return;
   const arrival = inRepo("a-arrival", 6, "acme/alpha", { added: at(28), rank: 9 });
   await page.evaluate((it) => window.__putItem(it), arrival);
   await card(page, arrival).waitFor();
@@ -3131,7 +3233,7 @@ test("answered-sink: a Change on a card sent this visit reopens it in place in t
 test("answered-sink: a reload with the same data puts the former arrival in its normal rank and age place, and the sunk cards in the Answered section", async (t) => {
   const sent = [1, 2].map((n) => mk("rl-sent-" + n, n, { added: at(n) }));
   const open1 = mk("rl-open", 3, { added: at(3), rank: 1 });
-  const page = await open(t, { items: [...sent, open1] }); if (!page) return;
+  const page = await open(t, { items: [...sent, open1], ...rankClock(WOKE_LIVE) }); if (!page) return;
   for (const it of sent) await choose(page, it, "a");
   await send(page);
   await waitAnswered(page, sent.map((it) => it.id));
@@ -3139,7 +3241,7 @@ test("answered-sink: a reload with the same data puts the former arrival in its 
   await page.evaluate((it) => window.__putItem(it), arrival);
   await card(page, arrival).waitFor();
   assert.equal((await cardsIn(page, "#tier-calm"))[0], arrival.id, `No. ${arrival.n} is not first in its tier before the reload`);
-  const again = await open(t, { items: [...sent, open1, arrival], answers: await answers(page) }); if (!again) return;
+  const again = await open(t, { items: [...sent, open1, arrival], answers: await answers(page), ...rankClock(WOKE_LIVE) }); if (!again) return;
   for (const it of sent) assert.equal(await sectionOf(again, it), "tier-answered", `No. ${it.n}, saved before the load, is not in the Answered section`);
   assert.deepEqual(await cardsIn(again, "#tier-calm"), [open1.id, arrival.id], "after the reload the former arrival is not in its normal rank and age place");
 });
@@ -11507,13 +11609,21 @@ test("page-tier-key: a tier holding a ranked item names triage's order, and a ti
   const RANKED = mk("key-ranked", 92, { rank: 1, rankWhy: "Blocks the release." });
   const DUE = mk("key-due", 93, { by: "2030-01-01T00:00:00Z" });
   const BLOCKING = mk("key-blocking", 94, { holds: "The release waits on it." });
-  const page = await open(t, { items: [RANKED, DUE, BLOCKING] }); if (!page) return;
+  const page = await open(t, { items: [RANKED, DUE, BLOCKING], ...rankClock(WOKE_LIVE) }); if (!page) return;
   await need(page.locator("#tier-calm"), "the tier holding the ranked item is not drawn");
-  assert.match(await page.locator("#tier-calm .tsub").textContent(), /triage['’]s order/i, "the tier holding a ranked item does not name triage's order");
+  assert.match(await page.locator("#tier-calm .tsub").textContent(), /triage['’]s order/i, "the tier holding a live ranked item does not name triage's order");
   for (const k of ["due", "holds"]) {
     await need(page.locator(`#tier-${k}`), `the ${k} tier, holding no ranked item, is not drawn`);
     assert.doesNotMatch(await page.locator(`#tier-${k} .tsub`).textContent(), /triage['’]s order/i, `the ${k} tier holds no ranked item but names triage's order`);
   }
+});
+
+// A rank that does not lift (its woke is stale) puts no triage's order in the tier key: the key names only the order the page shows.
+test("page-tier-key: a tier whose only rank is not live does not name triage's order", async (t) => {
+  const RANKED = mk("key-stale", 95, { rank: 1, rankWhy: "Blocks the release." });
+  const page = await open(t, { items: [RANKED], ...rankClock(WOKE_STALE) }); if (!page) return;
+  await need(page.locator("#tier-calm"), "the tier holding the item is not drawn");
+  assert.doesNotMatch(await page.locator("#tier-calm .tsub").textContent(), /triage['’]s order/i, "a tier whose rank is not live names triage's order");
 });
 
 // The lucidity cases build seven-item pages: their claim items, then FILLER (added before any placing time, so never an arrival) to seven.
