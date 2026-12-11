@@ -278,6 +278,7 @@ class CheckCase(Fixture):
         self.commit("re-point widget fixtures", {self.new_test_path(): TEST_TEXT},
                     red="Red-run: none: re-points fixtures", case="Case: extended %s::test_widget" % rel)
         self.assertClean()
+        self.assertTrue(True)
 
     def test_none_without_a_reason_is_flagged(self):
         for red in ("Red-run: none", "Red-run: none:", "Red-run: none:   "):
