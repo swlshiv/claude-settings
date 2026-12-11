@@ -1,0 +1,591 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wipe line compare</title>
+<style>
+/* Tokens: page.html's own defaults (skills/waiting-page/page.html :root), as the informed mockup page-item-1121/page-mockup-crop-informed-1.html copies them. */
+:root, .fr-light {
+  --surface: #ffffff; --ink: #161b22; --muted: #565f6b; --faint: #5b6470; --line: #d9dee5; --chip: #eef1f4;
+  --holds: #b3261e; --good: #1d7445; --gold-soft: #fbf3d6; --gold-ink: #6b5000;
+  --ground: #f3f4f6; --hdr: #4b5a6b; --on-hdr: #ffffff;
+  --acc: #4b5a6b; --on-acc: #ffffff; --acc-soft: #eceff3;
+  --body: "Atkinson Hyperlegible Next", "Atkinson Hyperlegible", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --r: 10px;
+  --lab: #6b4fd8; --lab-ink: #ffffff; --today: #56606e;
+  /* The line and its grip sit on the pictures, which are always drawn light, so they take the picture-cue pair, never the page accent. */
+  --pic-cue: #161b22; --on-pic-cue: #ffffff;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --surface: #191e26; --ink: #e8ecf1; --muted: #a3adba; --faint: #8b95a2; --line: #2c3440; --chip: #222a35;
+  --holds: #ff8b7f; --good: #6fcf98; --gold-soft: #2f2a14; --gold-ink: #ecd37a;
+  --ground: #11151b; --hdr: #2b3440; --on-hdr: #ffffff;
+  --acc: #9fb0c2; --on-acc: #11151b; --acc-soft: #222a35; --lab: #a996ff; --lab-ink: #11151b; --today: #a3adba; color-scheme: dark } }
+:root[data-theme="dark"], .fr-dark {
+  --surface: #191e26; --ink: #e8ecf1; --muted: #a3adba; --faint: #8b95a2; --line: #2c3440; --chip: #222a35;
+  --holds: #ff8b7f; --good: #6fcf98; --gold-soft: #2f2a14; --gold-ink: #ecd37a;
+  --ground: #11151b; --hdr: #2b3440; --on-hdr: #ffffff;
+  --acc: #9fb0c2; --on-acc: #11151b; --acc-soft: #222a35; --lab: #a996ff; --lab-ink: #11151b; --today: #a3adba; color-scheme: dark }
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 16px/1.55 var(--body); }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+
+/* ---------- Harness (not for the builder) ---------- */
+.sample { background: #6b4fd8; color: #fff; padding: 8px 16px; font: 700 14px/1.4 var(--body); }
+.harness { display: grid; gap: 12px; padding: 16px; max-width: 1100px; }
+.harness h1 { margin: 0; font: 700 20px/1.3 var(--body); }
+.harness p { margin: 0; font-size: 14px; color: var(--muted); max-width: 76ch; }
+.ctl { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; font-size: 14px; }
+.ctl .grp { display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.ctl .grp > span { color: var(--muted); margin-right: 4px; }
+.ctl button { min-height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); cursor: pointer; font-size: 13.5px; }
+.ctl button[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+#status { min-height: 20px; font-size: 13.5px; color: var(--muted); }
+.rows { display: grid; gap: 24px; padding: 0 16px 48px; }
+.wrow { display: grid; gap: 8px; }
+.wrow > h2 { margin: 0; font: 700 15px/1.3 var(--body); }
+.wrow > h2 small { font-weight: 400; color: var(--muted); font-size: 13.5px; }
+.pair { display: flex; flex-wrap: wrap; gap: 16px; align-items: start; }
+.fwrap { max-width: 100%; overflow-x: auto; display: grid; gap: 4px; }
+.fcap { font-size: 12.5px; color: var(--muted); }
+.frame { container: pg / inline-size; position: relative; overflow: hidden; flex: none; background: var(--ground); color: var(--ink); border: 1px solid color-mix(in srgb, var(--ink) 18%, transparent); border-radius: 6px; }
+/* :where keeps the tag below every component rule, so a tag never moves a part or hides its focus ring. */
+.lab-on :where([data-lab]) { position: relative; outline: 1.5px dashed var(--lab); outline-offset: 3px; }
+.lab-on [data-lab]::after { content: attr(data-lab); position: absolute; right: -2px; top: -12px; z-index: 30; padding: 0 5px; border-radius: 4px; background: var(--lab); color: var(--lab-ink); font: 600 10.5px/16px var(--body); white-space: nowrap; pointer-events: none; }
+.lab-on :where([data-lab^="Today"]) { outline-color: var(--today); }
+.lab-on [data-lab^="Today"]::after { background: var(--today); color: var(--surface); }
+.stub { border: 1.5px dashed var(--faint); border-radius: 12px; color: var(--muted); font-size: 13.5px; padding: 12px 16px; }
+#measure { position: absolute; left: -20000px; top: 0; visibility: hidden; }
+
+/* ---------- The page: today's card, as page.html draws it ---------- */
+.hdr { background: var(--hdr); color: var(--on-hdr); }
+.hdr .in { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 6px 16px; }
+.mark { flex: none; width: 28px; height: 28px; border-radius: 7px; background: var(--on-hdr); color: var(--hdr); display: grid; place-items: center; font: 800 15px/1 system-ui; }
+.repo { font: 700 18px/1.2 system-ui; }
+.main { padding: 18px 16px 32px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: start; }
+@container pg (min-width: 961px) { .main { grid-template-columns: 240px minmax(0, 1fr); gap: 28px; } }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: clamp(16px, 2.4cqi, 24px); display: grid; gap: 14px; align-content: start; min-width: 0; }
+.top { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.num { font: 600 15px var(--mono); color: var(--acc); }
+.title { margin: 0; font: 700 clamp(19px, 2cqi, 22px)/1.3 var(--body); max-width: 40ch; text-wrap: balance; }
+.hline { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; font-size: 14px; color: var(--muted); margin-top: -8px; }
+.turn { display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; border-radius: 999px; border: 1.5px solid var(--acc); color: var(--ink); font-weight: 600; font-size: 13px; line-height: 20px; }
+.sbadge { padding: 0 8px; border-radius: 999px; background: var(--chip); color: var(--ink); font: 600 12px/22px var(--body); }
+.recline { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 8px; padding: 8px 12px; border-radius: 8px; background: var(--gold-soft); max-width: 70ch; font-size: 15px; }
+.recline .spark { color: var(--gold-ink); }
+.recline p { margin: 0; }
+.opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 10px; }
+.opt { position: relative; display: grid; grid-template-rows: auto auto auto 1fr; gap: 8px; padding: 14px; border: 1.5px solid var(--line); border-radius: var(--r); background: var(--surface); cursor: pointer; min-width: 0; }
+.opt.sel { border-color: var(--acc); background: var(--acc-soft); box-shadow: inset 0 0 0 1px var(--acc); }
+.opt .head { display: flex; gap: 10px; align-items: flex-start; min-width: 0; }
+.key { flex: none; min-width: 26px; height: 26px; padding-inline: 6px; border-radius: 7px; border: 1.5px solid var(--line); text-align: center; font: 600 13px/23px var(--mono); color: var(--muted); }
+.opt.sel .key { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
+.opt .lab { font-weight: 700; line-height: 1.3; padding-top: 2px; min-width: 0; overflow-wrap: anywhere; }
+.opt .how { margin: 0; font-size: 14.5px; color: var(--muted); }
+.opt .tr { display: grid; gap: 4px; font-size: 14.5px; }
+.opt .tr div { display: grid; grid-template-columns: 18px minmax(0, 1fr); }
+.opt .tr .s { font: 600 15px/1.4 var(--mono); }
+.opt .tr .gain .s { color: var(--good); }
+.opt .tr .lose .s { color: var(--holds); }
+.foot { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.btn { min-height: 44px; padding: 8px 16px; border-radius: var(--r); border: 1.5px solid var(--acc); background: var(--acc); color: var(--on-acc); font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; }
+.btn.alt { background: transparent; color: var(--acc); }
+.btn.ghost { border-style: dashed; border-color: var(--line); background: transparent; color: var(--muted); font-weight: 500; }
+.btn.send { margin-left: auto; background: var(--chip); color: var(--muted); border-color: var(--line); }
+.btn .key { border-color: currentColor; color: inherit; height: 22px; min-width: 22px; line-height: 19px; font-size: 12px; padding-inline: 4px; }
+.btn svg { width: 18px; height: 18px; flex: none; }
+.pic { position: relative; display: block; width: 100%; overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: #fff; cursor: zoom-in; padding: 0; }
+.pic .mk { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; }
+.pic.none { cursor: default; background: var(--chip); border-style: dashed; display: grid; place-items: center; text-align: center; padding: 12px; }
+.pic.none p { margin: 0; font-size: 14px; color: var(--muted); max-width: 26ch; }
+.pic.none b { display: block; color: var(--ink); font-size: 14.5px; }
+
+/* ---------- New: Compare on the card ---------- */
+.cmprow { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+
+/* ---------- New: the compare view, one picture with a wipe line ---------- */
+.vw { position: absolute; inset: 0; z-index: 40; isolation: isolate; background: var(--ground); display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; }
+.vw.names-line { grid-template-rows: auto minmax(0, 1fr) auto; }
+.vw-head { background: var(--hdr); color: var(--on-hdr); display: flex; align-items: center; gap: 8px; padding: 8px 12px; min-width: 0; }
+.vw-head h2 { margin: 0; flex: 1 1 0; min-width: 0; font: 700 17px/1.25 var(--body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vw-head .tag { padding: 0 8px; border-radius: 999px; background: color-mix(in srgb, var(--on-hdr) 18%, transparent); font: 600 12px/22px var(--body); }
+@container pg (max-width: 699px) {
+  .vw-head { flex-wrap: wrap; row-gap: 4px; }
+  .vw-head h2 { order: 2; flex: 1 0 100%; white-space: normal; font-size: 16px; }
+  .vw-head .tag { margin-right: auto; }
+}
+.vbtn { flex: none; min-height: 40px; min-width: 40px; padding: 0 10px; border-radius: var(--r); border: 1.5px solid color-mix(in srgb, var(--on-hdr) 50%, transparent); background: transparent; color: var(--on-hdr); font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.vbtn:focus-visible { outline-color: var(--on-hdr); }
+.vbtn .lg { display: none; }
+@container pg (min-width: 700px) { .vbtn .lg { display: inline; } .vbtn .sm { display: none; } }
+
+/* Which side is which: a bar whose two ends line up with the picture's two edges. */
+.wsides { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 8px; align-items: center; padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--line); position: relative; z-index: 8; }
+.wsides .slot { position: relative; min-width: 0; display: flex; }
+.wsides .slot.r { justify-content: flex-end; }
+.side { min-height: 44px; max-width: 100%; display: inline-flex; align-items: center; gap: 8px; padding: 0 10px; border-radius: 8px; border: 1.5px solid var(--line); background: var(--surface); color: var(--ink); font-size: 14.5px; font-weight: 600; text-align: left; }
+button.side { cursor: pointer; }
+button.side:hover { border-color: var(--faint); }
+.side .key { height: 24px; min-width: 24px; line-height: 21px; font-size: 12.5px; padding-inline: 4px; background: var(--pic-cue); border-color: var(--pic-cue); color: var(--on-pic-cue); }
+.side .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side svg { width: 16px; height: 16px; flex: none; color: var(--muted); }
+/* On a phone a name takes up to two lines before it is cut, so two long names still read. */
+.touch .wsides .side { font-size: 13.5px; line-height: 1.25; padding-block: 4px; gap: 6px; padding-inline: 8px; }
+.touch .wsides .side .nm { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.swap { min-height: 44px; min-width: 44px; padding: 0 12px; border-radius: 8px; border: 1.5px solid var(--line); background: var(--surface); color: var(--acc); font-weight: 600; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer; }
+.swap svg { width: 18px; height: 18px; }
+.swap .lg { display: none; }
+@container pg (min-width: 700px) { .swap .lg { display: inline; } }
+/* Which two: a list under a side's name, when the question has more than two pictures. */
+.menu { position: absolute; top: calc(100% + 6px); z-index: 20; min-width: 260px; max-width: min(340px, 86cqi); margin: 0; padding: 6px; list-style: none; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 28px rgb(0 0 0 / .18); display: grid; gap: 2px; }
+.slot.l .menu { left: 0; }
+.slot.r .menu { right: 0; }
+.menu li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; align-items: center; padding: 8px 10px; min-height: 44px; border-radius: 8px; cursor: pointer; font-size: 14.5px; }
+.menu li:hover, .menu li:focus-visible { background: var(--acc-soft); }
+.menu li[aria-selected="true"] { background: var(--acc-soft); box-shadow: inset 0 0 0 1.5px var(--acc); }
+.menu li[aria-disabled="true"] { cursor: default; color: var(--muted); background: none; }
+.menu li .sub { grid-column: 2; font-size: 13px; color: var(--muted); }
+.menu li .key { height: 24px; min-width: 24px; line-height: 21px; font-size: 12.5px; padding-inline: 4px; }
+
+.wstage { position: relative; overflow: hidden; touch-action: none; cursor: grab; background: color-mix(in srgb, var(--ink) 6%, var(--ground)); user-select: none; -webkit-user-select: none; }
+.wstage.panning { cursor: grabbing; }
+.wlayer { position: absolute; inset: 0; pointer-events: none; }
+.wlayer .mk { position: absolute; left: 0; top: 0; transform-origin: 0 0; box-shadow: 0 0 0 1px var(--line), 0 6px 24px rgb(0 0 0 / .12); }
+@media (prefers-reduced-motion: no-preference) { .wlayer .mk.ease { transition: transform 160ms ease-out; } }
+/* The line: a dark rule with a white edge, so it reads on any light picture. Drawn with borders so forced colours keep it. */
+.wline { position: absolute; top: 0; bottom: 0; width: 0; z-index: 4; }
+.wline::before { content: ""; position: absolute; top: 0; bottom: 0; left: -2px; width: 4px; border-left: 1px solid var(--on-pic-cue); border-right: 1px solid var(--on-pic-cue); background: var(--pic-cue); }
+/* The strip around the line that takes a drag; a phone gets a wider one. */
+.whit { position: absolute; top: 0; bottom: 0; left: -12px; width: 24px; cursor: ew-resize; touch-action: none; }
+.wgrip { position: absolute; top: 50%; left: 0; height: 44px; margin-top: -22px; padding: 0 10px; display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; background: var(--pic-cue); color: var(--on-pic-cue); border: 2px solid var(--on-pic-cue); box-shadow: 0 2px 10px rgb(0 0 0 / .25); font: 700 14px/1 var(--mono); cursor: ew-resize; white-space: nowrap; touch-action: none; }
+.wgrip svg { width: 12px; height: 12px; }
+.wgrip .bar { width: 2px; align-self: stretch; margin-block: 8px; background: var(--on-pic-cue); opacity: .6; }
+.wgrip:focus { outline: none; }
+.wgrip:focus-visible, .show-focus .wgrip { outline: 3px solid var(--pic-cue); outline-offset: 3px; }
+.wline:has(.wgrip:focus-visible)::before, .show-focus .wline::before { left: -3px; width: 6px; }
+.wgrip.dragging { outline: 3px solid var(--pic-cue); outline-offset: 3px; }
+.touch .whit { left: -24px; width: 48px; }
+.touch .wgrip { height: 48px; margin-top: -24px; padding: 0 14px; font-size: 15px; }
+@media (pointer: coarse) { .whit { left: -24px; width: 48px; } .wgrip { height: 48px; margin-top: -24px; padding: 0 14px; } }
+@media (forced-colors: active) { .wline::before { background: CanvasText; border-color: Canvas; } .wgrip { border-color: ButtonText; } }
+/* Names on the line, the other way to say which side is which. */
+.wtag { position: absolute; top: 8px; z-index: 5; max-width: calc(50% - 16px); }
+.wtag .side { min-height: 36px; font-size: 13.5px; background: color-mix(in srgb, var(--surface) 94%, transparent); }
+.wtag .menu { top: calc(100% + 6px); }
+.wtag.l .menu { right: 0; left: auto; }
+.wtag.r .menu { left: 0; }
+/* A picture wider than the stage: a soft edge on each side that still has more, so a slide sideways is the expected move. */
+.wfade { position: absolute; top: 0; bottom: 0; width: 28px; z-index: 3; pointer-events: none; display: grid; place-items: center; color: var(--on-pic-cue); }
+.wfade.l { left: 0; background: linear-gradient(90deg, rgb(22 27 34 / .38), transparent); }
+.wfade.r { right: 0; background: linear-gradient(270deg, rgb(22 27 34 / .38), transparent); }
+.wfade svg { width: 16px; height: 16px; }
+.wfoot { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px 12px 12px; background: var(--surface); border-top: 1px solid var(--line); }
+.wfoot .hint { grid-column: 1 / -1; grid-row: 1; margin: 0; font-size: 13px; color: var(--muted); }
+.wfoot .hint b { color: var(--ink); }
+.wfoot .pl { justify-self: stretch; }
+.wfoot .pr { justify-self: stretch; }
+@container pg (min-width: 700px) {
+  .wfoot { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; padding: 10px 16px; }
+  .wfoot .hint { grid-column: 2; grid-row: 1; text-align: center; }
+  .wfoot .pl { grid-column: 1; grid-row: 1; }
+  .wfoot .pr { grid-column: 3; grid-row: 1; }
+}
+
+/* ---------- The sample mockups: pictures of other screens, in their own fixed light colours ---------- */
+.mk { background: #fff; color: #1c2430; font: 14px/1.4 -apple-system, system-ui, sans-serif; text-align: left; }
+.mk * { box-sizing: border-box; }
+.m-sample { background: #fde68a; color: #3b2f00; font: 600 12px/1.3 system-ui; padding: 6px 12px; }
+.m-mark { position: relative; outline: 1.5px dashed #2563eb; outline-offset: 3px; }
+.m-mark::after { content: attr(data-mark); position: absolute; right: 0; top: -15px; background: #2563eb; color: #fff; font: 600 10px/14px system-ui; padding: 0 5px; border-radius: 3px; white-space: nowrap; }
+.m-mark.today { outline-color: #b45309; }
+.m-mark.today::after { background: #b45309; }
+.m-status { display: flex; justify-content: space-between; padding: 10px 22px 4px; font: 600 14px system-ui; }
+.m-h1 { font: 700 30px/1.15 system-ui; margin: 6px 18px 10px; letter-spacing: -0.01em; }
+.m-search { margin: 0 18px 12px; height: 36px; border-radius: 10px; background: #eef0f3; color: #7a8390; display: flex; align-items: center; padding: 0 12px; }
+.m-list { display: grid; }
+.m-row { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 12px; align-items: center; height: 64px; padding: 0 18px; border-bottom: 1px solid #e6e9ee; }
+.m-av { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; color: #fff; }
+.m-t b { display: block; font-weight: 600; font-size: 15.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.m-t small { display: block; color: #6b7480; font-size: 13px; }
+.m-due { font: 600 13.5px system-ui; color: #1d4ed8; background: #e8efff; border-radius: 6px; padding: 2px 8px; }
+.m-due.soon { color: #a3370a; background: #fdeadf; }
+.m-chev { color: #9aa3ae; font-size: 20px; }
+.m-tabs { position: absolute; left: 0; right: 0; bottom: 0; height: 82px; border-top: 1px solid #e6e9ee; background: #fafbfc; display: grid; grid-template-columns: repeat(4, 1fr); padding-top: 8px; text-align: center; font-size: 11px; color: #7a8390; }
+.m-tabs i { display: block; width: 24px; height: 24px; margin: 0 auto 4px; border-radius: 6px; background: #d5dae1; }
+.m-tabs .on { color: #1d4ed8; }
+.m-tabs .on i { background: #1d4ed8; }
+.m-bar { display: flex; height: 18px; border-radius: 6px; overflow: hidden; background: #e5e7eb; }
+.m-bar i { display: block; height: 100%; }
+.m-dash { display: grid; grid-template-columns: 220px 1fr; height: 100%; }
+.m-side { background: #f4f6f8; border-right: 1px solid #e3e6eb; padding: 18px 14px; display: grid; align-content: start; gap: 4px; font-size: 14px; color: #4b5563; }
+.m-side b { font-size: 16px; color: #1c2430; margin-bottom: 12px; }
+.m-side span { padding: 8px 10px; border-radius: 8px; }
+.m-side .on { background: #e3e9f6; color: #1d4ed8; font-weight: 600; }
+.m-body { padding: 22px 26px; display: grid; gap: 18px; align-content: start; }
+.m-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+.m-kpi { border: 1px solid #e3e6eb; border-radius: 12px; padding: 14px; }
+.m-kpi small { color: #6b7480; font-size: 12.5px; }
+.m-kpi b { display: block; font-size: 26px; }
+.m-chart { border: 1px solid #e3e6eb; border-radius: 12px; padding: 14px 16px; }
+.m-chart h4 { margin: 0 0 8px; font: 600 15px system-ui; }
+.m-tbl { border: 1px solid #e3e6eb; border-radius: 12px; overflow: hidden; font-size: 13px; }
+.m-tbl div { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; padding: 9px 14px; border-bottom: 1px solid #eef0f3; }
+.m-tbl div:first-child { background: #f6f7f9; color: #6b7480; font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="sample" id="sampleBanner">Sample: no figure on this page is real. The question, the options and every picture inside them are made up.</div>
+<div class="harness">
+  <h1>Compare two option pictures with a wipe line</h1>
+  <p>Designer kind: informed. Designer page-mockup-crop-wipe-1. One picture fills the view; a line across it shows one option on its left and
+    another on its right. Drag the line's handle, or focus it and use the arrow keys. Drag elsewhere on the picture to move the picture.
+    The frames work: press Compare on a card, drag, swap, pick. Dashed purple tags mark what is new; grey tags mark what stays as today.</p>
+  <div class="ctl" id="ctl"></div>
+  <div id="status" role="status"></div>
+</div>
+<div class="rows" id="rows">
+  <section class="st" data-state="card" hidden></section>
+  <section class="st" data-state="mid" hidden></section>
+  <section class="st" data-state="end" hidden></section>
+  <section class="st" data-state="phone" hidden></section>
+  <section class="st" data-state="keys" hidden></section>
+  <section class="st" data-state="labels" hidden></section>
+  <section class="st" data-state="wide" hidden></section>
+  <section class="st" data-state="one-pic" hidden></section>
+</div>
+<div id="measure"></div>
+<script>
+"use strict";
+const h = (tag, a, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(a || {})) {
+    if (v == null || v === false) continue;
+    if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (k === "html") e.innerHTML = v;
+    else e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const k of kids.flat(9)) if (k != null && k !== false) e.append(k.nodeType ? k : document.createTextNode(String(k)));
+  return e;
+};
+const svg = (d) => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("fill", "none"); s.setAttribute("stroke", "currentColor"); s.setAttribute("stroke-width", "2.4"); s.setAttribute("stroke-linecap", "round"); s.setAttribute("stroke-linejoin", "round"); s.setAttribute("aria-hidden", "true"); s.innerHTML = d; return s; };
+const I = {
+  wipe: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 2v20"/><path d="M8 10l-2 2 2 2M16 10l2 2-2 2"/>',
+  swap: '<path d="M7 7h12l-3-3M17 17H5l3 3"/>',
+  left: '<path d="M15 5l-7 7 7 7"/>', right: '<path d="M9 5l7 7-7 7"/>', down: '<path d="M6 9l6 6 6-6"/>',
+};
+
+/* ---------- Sample mockups (pictures of other screens), as in the informed mockup: phoneInbox and dash ---------- */
+const markAttr = (kind, text) => `class="m-mark${kind === "today" ? " today" : ""}" data-mark="${text}"`;
+const AV = ["#2563eb", "#0f766e", "#9333ea", "#b45309", "#be123c", "#4d7c0f", "#0369a1"];
+function phoneInbox(v) {
+  const rows = [["Renew the parking permit", "Home admin", "Fri 12", 1], ["Water the back garden", "Garden", "Sat 13", 1], ["Return the library books", "Errands", "Mon 15"], ["Book the boiler service", "Home admin", "Tue 16"], ["Order printer paper", "Office", "Thu 18"], ["Pay the window cleaner", "Home admin", "Fri 19"], ["Plan Saturday lunch", "Family", "Sat 20"]];
+  const row = ([t, l, d, soon], i) => `<div class="m-row"><span class="m-av" style="background:${AV[i]}">${t[0]}</span><div class="m-t"><b>${t}</b><small>${l}${v === "under" ? ` &middot; <span style="color:${soon ? "#a3370a" : "#1d4ed8"};font-weight:600">Due ${d}</span>` : ""}</small></div>${v === "right" ? `<span class="m-due${soon ? " soon" : ""}">${d}</span>` : v === "today" ? `<span class="m-chev">&#8250;</span>` : "<span></span>"}</div>`;
+  const label = { right: "New: due date at the right edge", under: "New: due date under the title", today: "Today: no date on the row" }[v];
+  return { w: 390, html: `<div style="position:relative;height:844px"><div class="m-sample" data-sample>Sample: no figure here is real. Phone, 390 wide.</div>
+<div class="m-status"><span>9:41</span><span>&#9679;&#9679;&#9679;</span></div><div class="m-h1">Inbox</div><div class="m-search">Search tasks</div>
+<div class="m-list"><div ${markAttr(v === "today" ? "today" : "new", label)}>${rows.slice(0, 4).map(row).join("")}</div>${rows.slice(4).map((r, i) => row(r, i + 4)).join("")}</div>
+<div class="m-tabs"><span class="on"><i></i>Inbox</span><span><i></i>Lists</span><span><i></i>Calendar</span><span><i></i>Settings</span></div></div>` };
+}
+function dash(v) {
+  const weeks = [42, 55, 48, 61, 70, 66, 78, 74, 83, 80, 91, 88];
+  let chart;
+  if (v === "bars") chart = `<svg viewBox="0 0 700 220" width="700" height="220">${[0, 1, 2, 3].map((i) => `<line x1="30" x2="700" y1="${20 + i * 55}" y2="${20 + i * 55}" stroke="#eef0f3"/>`).join("")}${weeks.map((n, i) => `<rect x="${42 + i * 55}" y="${185 - n * 1.8}" width="34" height="${n * 1.8}" rx="4" fill="#2563eb"/>`).join("")}${weeks.map((n, i) => i % 2 ? "" : `<text x="${59 + i * 55}" y="205" font-size="11" text-anchor="middle" fill="#6b7480">Wk ${i + 1}</text>`).join("")}</svg>`;
+  else { const days = Array.from({ length: 84 }, (_, i) => 40 + 45 * (i / 84) + 10 * Math.sin(i / 3.2) + 6 * Math.sin(i * 1.7)); chart = `<svg viewBox="0 0 700 220" width="700" height="220">${[0, 1, 2, 3].map((i) => `<line x1="30" x2="700" y1="${20 + i * 55}" y2="${20 + i * 55}" stroke="#eef0f3"/>`).join("")}<polyline fill="none" stroke="#2563eb" stroke-width="2" points="${days.map((n, i) => `${40 + i * 7.8},${185 - n * 1.8}`).join(" ")}"/>${[0, 21, 42, 63].map((d) => `<text x="${40 + d * 7.8}" y="205" font-size="11" fill="#6b7480">Day ${d + 1}</text>`).join("")}</svg>`; }
+  const label = v === "bars" ? "New: bars by week" : "New: line by day";
+  return { w: 1280, html: `<div style="height:800px;display:grid;grid-template-rows:auto 1fr"><div class="m-sample" data-sample>Sample: no figure here is real. Wide screen, 1280 wide.</div>
+<div class="m-dash"><div class="m-side"><b>Shop admin</b><span class="on">Overview</span><span>Orders</span><span>Stock</span><span>Customers</span><span>Settings</span></div>
+<div class="m-body"><div style="font:700 24px system-ui">Overview</div>
+<div class="m-kpis"><div class="m-kpi"><small>Orders this week</small><b>1,284</b></div><div class="m-kpi"><small>Returns</small><b>3.1%</b></div><div class="m-kpi"><small>Late parcels</small><b>17</b></div><div class="m-kpi"><small>Stock alerts</small><b>4</b></div></div>
+<div style="display:grid;grid-template-columns:740px 1fr;gap:14px"><div ${markAttr("new", label)}><div class="m-chart"><h4>Orders</h4>${chart}</div></div>
+<div class="m-chart"><h4>By channel</h4><div style="display:grid;gap:10px;font-size:13px">${[["Web", 62], ["App", 28], ["Phone", 10]].map(([k, n]) => `<div>${k}<div class="m-bar" style="height:10px;margin-top:4px"><i style="width:${n}%;background:#0f766e"></i></div></div>`).join("")}</div></div></div>
+<div class="m-tbl"><div><span>Order</span><span>Status</span><span>Items</span><span>Total</span></div>${["Desk lamp, brass", "Linen throw", "Plant stand", "Coffee grinder"].map((t, i) => `<div><span>${t}</span><span>${["Packed", "Late", "Sent", "Packed"][i]}</span><span>${i + 1}</span><span>${(24 + i * 17).toFixed(2)}</span></div>`).join("")}</div></div></div></div>` };
+}
+
+/* ---------- The sample questions ---------- */
+const QS = {
+  inbox: { n: 1204, device: "Phone", title: "Should an inbox row show its due date at the right edge, or under its title?", waited: "waited 3 hours", rec: "A", recWhy: "It keeps every title on one line.",
+    opts: [
+      { key: "A", label: "Due date at the right edge", how: "Each row ends with its date in a small tinted box.", gain: "Dates line up, so the next due row is quick to find.", lose: "A long title is cut sooner.", mk: () => phoneInbox("right") },
+      { key: "B", label: "Due date under the title", how: "The date joins the list name on the second line.", gain: "Titles keep their full width.", lose: "Dates do not line up down the list.", mk: () => phoneInbox("under") },
+      { key: "C", label: "Keep today's row", how: "No date on the row; it shows when the task is open.", gain: "Nothing changes.", lose: "A due task looks like any other.", mk: () => phoneInbox("today") },
+      { key: "D", label: "Date as a coloured chip", how: "A chip whose colour says how soon.", gain: "Soon reads at a glance.", lose: "Colour alone carries meaning.", mk: null }] },
+  dash: { n: 1222, device: "Wide screen", title: "Orders chart: bars by week, or a line by day?", waited: "waited 5 hours", rec: "A", recWhy: "A week is the unit the team plans in.",
+    opts: [
+      { key: "A", label: "Bars by week", how: "Twelve bars, one per week.", gain: "Weeks compare at a glance.", lose: "A bad day hides inside its week.", mk: () => dash("bars") },
+      { key: "B", label: "Line by day", how: "One line over 84 days.", gain: "Every day shows.", lose: "Noisy; the trend takes a second look.", mk: () => dash("line") }] },
+  solo: { n: 1230, device: "Phone", title: "Inbox row: add the due date at the right edge, or keep today's row?", waited: "waited 40 minutes", rec: "A", recWhy: "Due rows stand out.",
+    opts: [
+      { key: "A", label: "Due date at the right edge", how: "Each row ends with its date in a small tinted box.", gain: "Dates line up.", lose: "A long title is cut sooner.", mk: () => phoneInbox("right") },
+      { key: "B", label: "Keep today's row", how: "No date on the row.", gain: "Nothing changes.", lose: "A due task looks like any other.", mk: null }] },
+};
+
+/* ---------- The part: the box that holds every option's mark, as in the informed mockup's regionOf ---------- */
+function mockEl(spec) { const e = h("div", { class: "mk", html: spec.html }); e.style.width = spec.w + "px"; return e; }
+function boxIn(root, el) { let x = 0, y = 0, n = el; while (n && n !== root) { x += n.offsetLeft; y += n.offsetTop; n = n.offsetParent; } return { x, y, w: el.offsetWidth, h: el.offsetHeight }; }
+const REG = {};
+function regionOf(id, q) {
+  if (REG[id]) return REG[id];
+  const host = document.getElementById("measure"); let u = null, W = 0, H = 0, top = 0;
+  for (const o of q.opts) {
+    if (!o.mk) continue;
+    const spec = o.mk(), m = mockEl(spec); m.style.position = "relative"; host.append(m);
+    W = spec.w; H = m.offsetHeight;
+    const s = m.querySelector("[data-sample]"); if (s) { const b = boxIn(m, s); if (b.y < 4) top = Math.max(top, b.y + b.h); }
+    const mk = m.querySelector("[data-mark]");
+    if (mk) { const b = boxIn(m, mk); u = u ? { x: Math.min(u.x, b.x), y: Math.min(u.y, b.y), r: Math.max(u.r, b.x + b.w), b: Math.max(u.b, b.y + b.h) } : { x: b.x, y: b.y, r: b.x + b.w, b: b.y + b.h }; }
+    m.remove();
+  }
+  const pad = 10, lab = 20, r = { x: Math.max(0, u.x - pad), y: Math.max(top, u.y - lab) };
+  r.w = Math.min(W, u.r + pad) - r.x; r.h = Math.min(H, u.b + pad) - r.y;
+  return (REG[id] = { ...r, W, H });
+}
+
+/* ---------- Harness state from the URL hash ---------- */
+const P = new URLSearchParams(location.hash.slice(1));
+const ST = {
+  card: ["The card: Sample badge and Compare", { q: "inbox", v: "card", w: [1100, 390] }],
+  mid: ["Wipe at the middle, wide screen, mouse", { q: "inbox", v: "wipe", pos: 0.5, w: [1100] }],
+  end: ["Wipe dragged near an end", { q: "inbox", v: "wipe", pos: 0.9, w: [1100] }],
+  phone: ["Wipe on a phone, touch", { q: "inbox", v: "wipe", pos: 0.5, w: [390] }],
+  keys: ["Keyboard: the handle has focus", { q: "inbox", v: "wipe", pos: 0.62, focus: true, w: [1100, 390] }],
+  labels: ["Which side is which, and which two", { q: "inbox", v: "wipe", pos: 0.5, menu: "r", w: [1100, 390] }],
+  wide: ["A picture wider than the screen", { q: "dash", v: "wipe", pos: 0.5, w: [390, 1100] }],
+  "one-pic": ["Only one option has a picture: no Compare", { q: "solo", v: "card", w: [1100, 390] }],
+};
+const cfg = {
+  s: ST[P.get("s")] ? P.get("s") : "mid",
+  w: ["390", "1100", "all"].includes(P.get("w")) ? P.get("w") : "state",
+  t: ["light", "dark", "both"].includes(P.get("t")) ? P.get("t") : "both",
+  lab: P.get("lab") !== "off",
+  names: P.get("names") === "line" ? "line" : "bar",
+  swap: P.get("swap") !== "off",
+  anchor: P.get("anchor") === "picture" ? "picture" : "screen",
+};
+function setHash() { const p = new URLSearchParams(); p.set("s", cfg.s); if (cfg.w !== "state") p.set("w", cfg.w); if (cfg.t !== "both") p.set("t", cfg.t); if (!cfg.lab) p.set("lab", "off"); if (cfg.names !== "bar") p.set("names", cfg.names); if (!cfg.swap) p.set("swap", "off"); if (cfg.anchor !== "screen") p.set("anchor", cfg.anchor); history.replaceState(null, "", "#" + p); }
+if (P.get("t") === "dark" || P.get("t") === "light") document.documentElement.dataset.theme = P.get("t");
+const say = (t) => { document.getElementById("status").textContent = t; };
+
+/* ---------- One frame: the page at one width and theme ---------- */
+function frame(width, theme, st, first) {
+  const q = QS[st.q], reg = regionOf(st.q, q), touch = width < 700;
+  const has = (o) => !!o.mk;
+  const idOf = (id) => first ? id : null;
+  const F = h("div", { class: "frame fr-" + theme + (cfg.lab ? " lab-on" : "") + (touch ? " touch" : ""), style: `width:${width}px;${st.v === "wipe" ? `height:${touch ? 780 : 700}px` : ""}`, tabindex: "-1" });
+  let chosen = null;
+  const picked = (o) => { chosen = o.key; F.querySelectorAll(".opt").forEach((c) => c.classList.toggle("sel", c.dataset.key === o.key)); say("Picked " + o.key + ", " + o.label + ". The card shows it chosen."); };
+
+  function picBox(o) {
+    if (!has(o)) return h("div", { class: "pic none", style: `aspect-ratio:${reg.w} / ${reg.h}` }, h("p", {}, h("b", {}, "No picture for this option"), "Ask the session for one."));
+    const m = mockEl(o.mk());
+    const b = h("div", { class: "pic", role: "button", tabindex: "0", style: `aspect-ratio:${reg.w} / ${reg.h}`, "aria-label": `Open ${o.label} full screen`,
+      onclick: (e) => { e.preventDefault(); e.stopPropagation(); say("A tap on a picture opens the full-screen view (drawn in the informed mockup, not here)."); } }, m);
+    const fit = () => { const s = b.clientWidth / reg.w; m.style.transform = `scale(${s}) translate(${-reg.x}px, ${-reg.y}px)`; };
+    new ResizeObserver(fit).observe(b); requestAnimationFrame(fit);
+    return b;
+  }
+  const optCard = (o, i) => h("label", { class: "opt", "data-key": o.key, onclick: () => picked(o) },
+    h("div", { "data-lab": i === 0 ? "Today: the part on the card (owner's picks)" : null }, picBox(o)),
+    h("span", { class: "head" }, h("span", { class: "key" }, o.key), h("span", { class: "lab" }, o.label)),
+    h("p", { class: "how" }, o.how),
+    h("div", { class: "tr" }, h("div", { class: "gain" }, h("span", { class: "s" }, "+"), h("span", {}, o.gain)), h("div", { class: "lose" }, h("span", { class: "s" }, "−"), h("span", {}, o.lose))));
+  const withPic = q.opts.filter(has);
+  const card = h("article", { class: "card" },
+    h("div", { class: "top" }, h("span", { class: "num" }, "No. " + q.n), h("h3", { class: "title" }, q.title)),
+    h("div", { class: "hline" }, h("span", { class: "turn" }, "✎ Your turn"), h("span", {}, q.waited),
+      h("span", { class: "sbadge", "data-lab": "Today: Sample badge (owner's pick)" }, "Sample")),
+    h("div", { class: "recline" }, h("span", { class: "spark" }, "✦"), h("p", {}, h("b", {}, "Recommended: "), q.rec + ", " + q.opts.find((o) => o.key === q.rec).label + ". " + q.recWhy)),
+    withPic.length >= 2 ? h("div", { class: "cmprow" },
+      h("button", { class: "btn alt", type: "button", id: idOf("wipe-open"), "data-lab": "New: Compare opens the wipe", onclick: () => openWipe({}) }, svg(I.wipe), "Compare pictures")) : null,
+    h("div", { class: "opts" }, q.opts.map(optCard)),
+    h("div", { class: "foot", "data-lab": "Today: card foot" }, h("button", { class: "btn ghost", type: "button" }, "None of these"), h("button", { class: "btn ghost", type: "button" }, "Park"), h("button", { class: "btn send", type: "button" }, "Send")));
+  F.append(h("div", { class: "hdr" }, h("div", { class: "in" }, h("span", { class: "mark" }, "S"), h("span", { class: "repo" }, "sample-repo"))),
+    h("div", { class: "main" }, width >= 961 ? h("div", { class: "stub", "data-lab": "Today: overview rail" }, "Overview rail, as today") : null, card));
+
+  /* ----- Placement, as the informed mockup's partPlace: the part, centred, at most twice its size. On a phone the
+     floor is the size the mockup was drawn at, so text keeps reading size; a part wider than the screen then starts at its left edge. ----- */
+  function partPlace(sw, sh) {
+    let s = Math.min(sw / reg.w, sh / reg.h, 2); if (touch && reg.W > width) s = Math.max(s, 1);
+    const wide = reg.w * s > sw;
+    return { s, tx: wide ? -reg.x * s : (sw - reg.w * s) / 2 - reg.x * s, ty: (sh - reg.h * s) / 2 - reg.y * s, mode: "part" };
+  }
+  function wholePlace(sw, sh) { const s = Math.min(sw / reg.W, sh / reg.H); return { s, tx: (sw - reg.W * s) / 2, ty: (sh - reg.H * s) / 2, mode: "whole" }; }
+
+  /* ----- The compare view: one picture, a wipe line ----- */
+  let ovl = null;
+  function close() { if (ovl) { ovl.remove(); ovl = null; } const c = F.querySelector(".cmprow .btn"); if (c) c.focus({ preventScroll: true }); }
+  function openWipe(o0) {
+    close();
+    const recO = q.opts.find((o) => o.key === q.rec);
+    let L = has(recO) ? recO : withPic[0];
+    let R = withPic[(withPic.indexOf(L) + 1) % withPic.length];
+    let pos = o0.pos ?? 0.5, picX = null, place = null, menuSide = o0.menu || null;
+    const root = h("div", { class: "vw wipe" + (cfg.names === "line" ? " names-line" : ""), role: "dialog", "aria-modal": "true", "aria-label": "Compare pictures" });
+    const stage = h("div", { class: "wstage", "data-lab": touch ? null : "New: one picture, two options" });
+    const layL = h("div", { class: "wlayer" }), layR = h("div", { class: "wlayer" });
+    const fadeL = h("div", { class: "wfade l", "aria-hidden": "true" }, svg(I.left)), fadeR = h("div", { class: "wfade r", "aria-hidden": "true" }, svg(I.right));
+    const kL = h("span", {}), kR = h("span", {});
+    const grip = h("div", { class: "wgrip", role: "slider", tabindex: "0", id: idOf("wipe-grip"), "aria-orientation": "horizontal", "aria-valuemin": "0", "aria-valuemax": "100",
+      "data-lab": "New: the handle names each side" }, svg(I.left), kL, h("span", { class: "bar" }), kR, svg(I.right));
+    const hit = h("div", { class: "whit" }, grip);
+    const line = h("div", { class: "wline" }, hit);
+    const tagL = h("div", { class: "wtag l" }), tagR = h("div", { class: "wtag r" });
+    stage.append(layL, layR, fadeL, fadeR, line);
+    if (cfg.names === "line") stage.append(tagL, tagR);
+    const slotL = h("div", { class: "slot l" }), slotR = h("div", { class: "slot r" });
+    const swapBtn = cfg.swap ? h("button", { class: "swap", type: "button", id: idOf("wipe-swap"), "aria-label": "Swap sides", "data-lab": "New: Swap sides", onclick: () => { [L, R] = [R, L]; menuSide = null; build(); } }, svg(I.swap), h("span", { class: "lg" }, "Swap sides")) : h("span");
+    const sides = h("div", { class: "wsides", id: idOf("wipe-sides"), "data-lab": "New: which side is which" }, slotL, swapBtn, slotR);
+    const pickL = h("button", { class: "btn pl", type: "button" }), pickR = h("button", { class: "btn pr", type: "button" });
+    const hint = h("p", { class: "hint" });
+    const wholeBtn = h("button", { class: "vbtn", type: "button", "data-lab": touch ? null : "Today: whole screen (owner's pick)" });
+    let mkL = null, mkR = null;
+    const sz = () => ({ w: stage.clientWidth, h: stage.clientHeight });
+
+    function render(ease) {
+      if (!place) return;
+      const { w: sw } = sz();
+      for (const m of [mkL, mkR]) { m.classList.toggle("ease", !!ease); m.style.transform = `translate(${place.tx}px, ${place.ty}px) scale(${place.s})`; }
+      let X = cfg.anchor === "picture" && picX != null ? place.tx + picX * place.s : pos * sw;
+      X = Math.max(0, Math.min(sw, X)); pos = sw ? X / sw : pos;
+      layR.style.clipPath = `inset(0 0 0 ${X}px)`;
+      line.style.left = X + "px";
+      // The grip stays whole inside the picture, so near an edge it slides off-centre from the line.
+      const gw = grip.offsetWidth, room = 6, gx = Math.max(room - X, Math.min(sw - room - X, -gw / 2));
+      grip.style.left = gx + "px";
+      const pct = Math.round(pos * 100);
+      grip.setAttribute("aria-valuenow", String(pct));
+      grip.setAttribute("aria-valuetext", `${L.key}, ${L.label}, on the left, ${pct} percent; ${R.key}, ${R.label}, on the right`);
+      const pw = reg.W * place.s;
+      fadeL.hidden = !(place.tx < -1); fadeR.hidden = !(place.tx + pw > sw + 1);
+      tagL.style.right = `calc(100% - ${X}px + 10px)`; tagR.style.left = (X + 10) + "px";
+      tagL.style.maxWidth = Math.max(0, X - 16) + "px"; tagR.style.maxWidth = Math.max(0, sw - X - 16) + "px";
+      tagL.hidden = X < 64; tagR.hidden = sw - X < 64;
+      const slides = !fadeL.hidden || !fadeR.hidden;
+      hint.replaceChildren(...(st.focus ? [h("b", {}, "Left and Right arrows"), " move the line; with Shift, further. Home and End go to an edge. Esc closes."]
+        : touch ? [h("b", {}, "Drag the handle"), " to move the line.", slides ? " Slide the picture sideways to see the rest." : " Drag the picture to move it."]
+        : [h("b", {}, "Drag the handle"), " or use the arrow keys to move the line. Drag the picture to move it; Ctrl and scroll to zoom."]));
+      wholeBtn.replaceChildren(h("span", { class: "lg" }, place.mode === "whole" ? "Back to the part" : "Whole screen"), h("span", { class: "sm" }, place.mode === "whole" ? "Part" : "Whole"));
+    }
+    const set = (p, ease) => { place = p; render(ease); };
+    const toggle = () => { const { w, h: hh } = sz(); set(place && place.mode === "whole" ? partPlace(w, hh) : wholePlace(w, hh), true); };
+    wholeBtn.onclick = toggle;
+
+    function sideChip(o, side) {
+      const many = withPic.length > 2;
+      const inner = [h("span", { class: "key" }, o.key), h("span", { class: "nm" }, o.label)];
+      const ptr = svg(side === "l" ? I.left : I.right);
+      const body = side === "l" ? [ptr, ...inner] : [...inner, ptr];
+      if (!many) return h("span", { class: "side", "aria-label": `${o.key}, ${o.label}, ${side === "l" ? "left" : "right"} of the line` }, body);
+      return h("button", { class: "side", type: "button", "aria-haspopup": "listbox", "aria-expanded": String(menuSide === side), "aria-label": `${side === "l" ? "Left" : "Right"} of the line: ${o.key}, ${o.label}. Change`,
+        onclick: (e) => { e.stopPropagation(); menuSide = menuSide === side ? null : side; build(); } }, body, svg(I.down));
+    }
+    function menu(side) {
+      const cur = side === "l" ? L : R, other = side === "l" ? R : L;
+      return h("ul", { class: "menu", role: "listbox", id: idOf("wipe-which"), "aria-label": (side === "l" ? "Left" : "Right") + " of the line", "data-lab": "New: which two, when there are more" },
+        q.opts.map((o) => {
+          const ok = has(o), isCur = o === cur, isOther = o === other;
+          const sub = !ok ? "No picture, so it cannot be compared" : isOther ? "On the other side; picking it swaps the sides" : isCur ? "Shown here now" : null;
+          return h("li", { role: "option", tabindex: ok ? "0" : "-1", "aria-selected": String(isCur), "aria-disabled": ok ? null : "true",
+            onclick: (e) => { e.stopPropagation(); if (!ok) return; if (isOther) [L, R] = [R, L]; else if (side === "l") L = o; else R = o; menuSide = null; build(); },
+            onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } } },
+            h("span", { class: "key" }, o.key), h("span", {}, o.label), sub ? h("span", { class: "sub" }, sub) : null);
+        }));
+    }
+    function build() {
+      kL.textContent = L.key; kR.textContent = R.key;
+      layL.replaceChildren(mkL = mockEl(L.mk())); layR.replaceChildren(mkR = mockEl(R.mk()));
+      const hostL = cfg.names === "line" ? tagL : slotL, hostR = cfg.names === "line" ? tagR : slotR;
+      hostL.replaceChildren(...[sideChip(L, "l"), menuSide === "l" && menu("l")].filter(Boolean));
+      hostR.replaceChildren(...[sideChip(R, "r"), menuSide === "r" && menu("r")].filter(Boolean));
+      pickL.replaceChildren("Pick ", h("span", { class: "key" }, L.key)); pickL.setAttribute("aria-label", "Pick " + L.label); pickL.onclick = () => { picked(L); close(); };
+      pickR.replaceChildren("Pick ", h("span", { class: "key" }, R.key)); pickR.setAttribute("aria-label", "Pick " + R.label); pickR.onclick = () => { picked(R); close(); };
+      render();
+    }
+
+    // The line: a drag that starts on its strip moves the line and never the picture.
+    const moveTo = (clientX) => { const r = stage.getBoundingClientRect(), { w: sw } = sz(); const X = Math.max(0, Math.min(sw, clientX - r.left)); pos = X / sw; if (place) picX = (X - place.tx) / place.s; render(); };
+    hit.addEventListener("pointerdown", (e) => { e.stopPropagation(); e.preventDefault(); hit.setPointerCapture(e.pointerId); grip.classList.add("dragging"); moveTo(e.clientX); });
+    hit.addEventListener("pointermove", (e) => { if (hit.hasPointerCapture(e.pointerId)) moveTo(e.clientX); });
+    const endLine = (e) => { if (hit.hasPointerCapture(e.pointerId)) hit.releasePointerCapture(e.pointerId); grip.classList.remove("dragging"); grip.focus({ preventScroll: true }); };
+    hit.addEventListener("pointerup", endLine); hit.addEventListener("pointercancel", endLine);
+    grip.addEventListener("keydown", (e) => {
+      const { w: sw } = sz(), small = 0.02, big = 0.1;
+      const d = { ArrowLeft: -1, ArrowRight: 1, ArrowDown: -1, ArrowUp: 1 }[e.key];
+      let np = null;
+      if (d) np = pos + d * (e.shiftKey ? big : small);
+      else if (e.key === "PageDown") np = pos - big; else if (e.key === "PageUp") np = pos + big;
+      else if (e.key === "Home") np = 0; else if (e.key === "End") np = 1;
+      if (np == null) return;
+      e.preventDefault(); e.stopPropagation(); pos = Math.max(0, Math.min(1, np)); if (place) picX = (pos * sw - place.tx) / place.s; render();
+    });
+    // The picture: one finger or the mouse moves it, two fingers pinch, Ctrl and scroll zooms, double click steps to the whole screen.
+    const pts = new Map(); let last = null;
+    stage.addEventListener("pointerdown", (e) => { if (e.target.closest(".whit, .wtag, .menu")) return; stage.setPointerCapture(e.pointerId); stage.classList.add("panning"); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); last = null; if (menuSide) { menuSide = null; build(); } });
+    stage.addEventListener("pointermove", (e) => {
+      if (!pts.has(e.pointerId) || !place) return; const prev = pts.get(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const p = place;
+      if (pts.size === 1) set({ ...p, tx: p.tx + e.clientX - prev.x, ty: p.ty + e.clientY - prev.y, mode: "free" });
+      else if (pts.size === 2) { const [a, b] = [...pts.values()], dd = Math.hypot(a.x - b.x, a.y - b.y), r = stage.getBoundingClientRect(), mx = (a.x + b.x) / 2 - r.left, my = (a.y + b.y) / 2 - r.top; if (last) { const k = dd / last; set({ s: p.s * k, tx: mx - (mx - p.tx) * k, ty: my - (my - p.ty) * k, mode: "free" }); } last = dd; }
+    });
+    const up = (e) => { pts.delete(e.pointerId); last = null; if (!pts.size) stage.classList.remove("panning"); };
+    stage.addEventListener("pointerup", up); stage.addEventListener("pointercancel", up);
+    stage.addEventListener("wheel", (e) => { if (!place) return; e.preventDefault(); const p = place, r = stage.getBoundingClientRect();
+      if (e.ctrlKey) { const k = Math.exp(-e.deltaY / 200), mx = e.clientX - r.left, my = e.clientY - r.top; set({ s: p.s * k, tx: mx - (mx - p.tx) * k, ty: my - (my - p.ty) * k, mode: "free" }); }
+      else set({ ...p, tx: p.tx - e.deltaX, ty: p.ty - e.deltaY, mode: "free" }); }, { passive: false });
+    stage.addEventListener("dblclick", (e) => { if (!e.target.closest(".whit")) toggle(); });
+
+    const head = h("div", { class: "vw-head" }, h("h2", {}, q.title + " (" + q.device + ")"), h("span", { class: "tag" }, "Sample"), wholeBtn,
+      h("button", { class: "vbtn", type: "button", "aria-label": "Close", onclick: close }, h("span", { class: "lg" }, "Close"), h("span", { class: "sm", "aria-hidden": "true" }, "✕")));
+    root.append(head);
+    if (cfg.names === "bar") root.append(sides);
+    root.append(stage, h("div", { class: "wfoot", "data-lab": "New: Pick each side" }, pickL, hint, pickR));
+    root.addEventListener("keydown", (e) => { if (e.key === "Escape") { if (menuSide) { menuSide = null; build(); } else close(); } });
+    ovl = root; F.append(root);
+    if (st.focus) F.classList.add("show-focus");
+    F.addEventListener("pointerdown", () => F.classList.remove("show-focus"));
+    build();
+    requestAnimationFrame(() => { const { w, h: hh } = sz(); set(partPlace(w, hh)); picX = (pos * w - place.tx) / place.s; render();
+      if (st.focus && first) grip.focus({ preventScroll: true }); });
+    new ResizeObserver(() => { if (place && place.mode !== "free") { const { w, h: hh } = sz(); place = place.mode === "whole" ? wholePlace(w, hh) : partPlace(w, hh); } render(); }).observe(stage);
+  }
+
+  if (st.v === "wipe") requestAnimationFrame(() => openWipe({ pos: st.pos, menu: st.menu }));
+  return F;
+}
+
+/* ---------- Harness controls and rows ---------- */
+function controls() {
+  const c = document.getElementById("ctl"); c.replaceChildren();
+  const grp = (label, key, vals) => h("span", { class: "grp" }, h("span", {}, label), vals.map(([v, t]) => h("button", { type: "button", "aria-pressed": String(cfg[key] === v), onclick: () => { cfg[key] = v; setHash(); draw(); } }, t)));
+  c.append(
+    grp("State", "s", Object.keys(ST).map((k) => [k, k])),
+    grp("Width", "w", [["state", "As the state"], ["390", "390"], ["1100", "1100"], ["all", "Both"]]),
+    grp("Theme", "t", [["light", "Light"], ["dark", "Dark"], ["both", "Both"]]),
+    grp("Names show", "names", [["bar", "In a bar above the picture"], ["line", "On the picture, beside the line"]]),
+    grp("Swap sides", "swap", [[true, "Shown"], [false, "Hidden"]]),
+    grp("The line", "anchor", [["screen", "Stays on screen"], ["picture", "Rides the picture"]]),
+    h("span", { class: "grp" }, h("span", {}, "Tags"), h("button", { type: "button", "aria-pressed": String(cfg.lab), onclick: () => { cfg.lab = !cfg.lab; setHash(); draw(); } }, cfg.lab ? "On" : "Off")));
+}
+function draw() {
+  controls(); say("");
+  const [name, st] = ST[cfg.s];
+  document.querySelectorAll("#rows > .st").forEach((s) => { s.hidden = s.dataset.state !== cfg.s; s.replaceChildren(); });
+  const sec = document.querySelector(`#rows > .st[data-state="${cfg.s}"]`);
+  const widths = cfg.w === "state" ? st.w : cfg.w === "all" ? [1100, 390] : [Number(cfg.w)], themes = cfg.t === "both" ? ["light", "dark"] : [cfg.t];
+  let first = true;
+  for (const w of widths) {
+    const row = h("div", { class: "wrow" }, h("h2", {}, name + " ", h("small", {}, `at ${w} wide, ${w < 700 ? "touch" : "mouse and keyboard"}.`)),
+      h("div", { class: "pair" }, themes.map((t) => { const f = frame(w, t, st, first); first = false; return h("div", { class: "fwrap" }, h("span", { class: "fcap" }, t === "light" ? "Light page" : "Dark page"), f); })));
+    sec.append(row);
+  }
+}
+draw();
+addEventListener("hashchange", () => { const p = new URLSearchParams(location.hash.slice(1)); if (ST[p.get("s")] && p.get("s") !== cfg.s) { cfg.s = p.get("s"); draw(); } });
+</script>
+</body>
+</html>
