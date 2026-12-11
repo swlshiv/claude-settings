@@ -137,11 +137,20 @@ class Stale(unittest.TestCase):
         self.fetched = os.path.join(self.tmp.name, "fetched")
         os.mkdir(self.fetched)
 
-    def repo(self, name, page_id):
+    def repo(self, name, page_id=None, links=None):
+        """A repo with one waiting page. With `page_id`, its old "waiting-page" key holds that page's URL. With `links`, a
+        list of (account, page_id), its waiting-page registry entry holds one link per account, in that order."""
+        assert (page_id is None) != (links is None), "give page_id or links, not both"
         root = os.path.join(self.tmp.name, name)
         os.makedirs(os.path.join(root, ".claude"))
+        if links is None:
+            extras = {"kinds": {}, "waiting-page": URL % page_id}
+        else:
+            extras = {"kinds": {}, "artifacts": [{
+                "id": links[0][1], "role": "waiting-page", "export": "docs/waiting-page",
+                "links": [{"account": account, "url": URL % page} for account, page in links]}]}
         with open(os.path.join(root, ".claude", "layout-extras.json"), "w") as f:
-            json.dump({"kinds": {}, "waiting-page": URL % page_id}, f)
+            json.dump(extras, f)
         return root
 
     def fetch(self, page_id, text=None, unreadable=False, notfound=False):
@@ -197,16 +206,40 @@ class Stale(unittest.TestCase):
         return os.path.join(skill, "stale_pages.py")
 
     def test_old_and_unreadable_are_named_and_current_passes(self):
-        roots = [self.repo("fresh", "AAA"), self.repo("old", "BBB"), self.repo("other-account", "CCC")]
+        # "shared" has two links. Its unread link comes first, so a first-link-only reader sees unknown. Its read link
+        # judges the repo: the unread link is other-account, with no hub re-file line and no exit 1 of its own.
+        roots = [self.repo("fresh", "AAA"), self.repo("old", "BBB"), self.repo("other-account", "CCC"),
+                 self.repo("shared", links=[("home", "EEE"), ("work", "GGG")])]
         self.fetch("AAA", PAGE)
         self.fetch("BBB", PAGE[: len(PAGE) // 2] + "<p>old template</p>")
         self.fetch("CCC", unreadable=True)
+        self.fetch("EEE", unreadable=True)
+        self.fetch("GGG", PAGE)
         code, out = self.run_cmd(*roots)
         self.assertEqual(code, 1, out)
         self.assertIn("current: fresh", out)
         self.assertIn("behind: old", out)
         self.assertIn("unknown: other-account", out)
-        self.assertIn("1 current, 1 behind, 1 unknown, 0 not-found", out)
+        self.assertIn("current: shared", out, "the repo is not judged by its read link")
+        self.assertIn(URL % "EEE", self.line_starting(out, "other-account: shared"),
+                      "the unread link of the repo is not listed as other-account")
+        self.assertNotIn("re-file", out, "a repo with a read link gets a hub re-file line")
+        self.assertIn("2 current, 1 behind, 1 unknown, 0 not-found", out)
+
+    def test_a_not_found_link_beside_a_read_link_is_other_account_with_no_re_file_line(self):
+        # The read link judges the repo. The not-found link comes first and is another account's: listed as
+        # other-account, with no hub re-file line, and the repo exits 0. The hub is fixed so no real extras file leaks in.
+        script = self.hub_checkout(URL % "HUBLIVE0123")
+        root = self.repo("multi", links=[("home", "NNN"), ("work", "PPP")])
+        self.fetch("NNN", notfound=True)
+        self.fetch("PPP", PAGE)
+        code, out = self.run_cmd(root, script=script)
+        current = self.line_starting(out, "current: multi")
+        self.assertIn(URL % "PPP", current, "the repo is not judged by its read link")
+        other = self.line_starting(out, "other-account: multi")
+        self.assertIn(URL % "NNN", other, "the not-found link is not listed as other-account")
+        self.assertNotIn("re-file", out, "a repo with a read link gets a hub re-file line")
+        self.assertEqual(code, 0, out)
 
     def test_page_with_own_mockups_is_current(self):
         mock = NULLED_PAGE.replace('id="designData">', 'id="designData">{"a": "\\u003cp>mockup\\u003c/p>"}', 1)
