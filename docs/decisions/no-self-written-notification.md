@@ -12,7 +12,7 @@ The notification-markup check, in the Stop hook `lint/report_guard.py` (rule `no
 
 Incident: step 797, lane `cite-range-symbol-match` sighting, 2026-11-08. A session wrote a fake task-notification tag in its own assistant text. The session and its reader took its own words for a finished agent, a result or an owner event that never happened. Risk kind: named incident.
 
-Cost: the check reads the last reply once at Stop. No process, no log. A refusal writes one empty marker file beside the missing-report marker, deleted at the next Stop, rewrite or not. How often a refusal happens is unmeasured. Reader: the next Stop reads and deletes the file. `NotificationMarkupTests` in `lint/test_report_guard_notification.py` proves it by watching every file the check opens and every process it tries to start (unmeasured as a rate).
+Cost: the check reads the last reply once at Stop (unmeasured). No process, no log. A refusal writes one empty marker file beside the missing-report marker, deleted at the next Stop, rewrite or not (unmeasured). Reader: the next Stop reads and deletes the file. `NotificationMarkupTests` in `lint/test_report_guard_notification.py` proves it by watching every file the check opens and every process it tries to start.
 
 Known limit: a tag in an inline code span passes even when the writer wanted a real event. A tag split across lines is not seen, because each line is read alone. Markup in a tag name outside the list is not seen. A session can still describe an event in plain words. A rewrite after a refusal for another reason, such as an unsourced "answered" line, is not re-checked.
 
