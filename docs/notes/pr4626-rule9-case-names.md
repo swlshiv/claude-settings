@@ -1,0 +1,1 @@
+- pr4626-rule9-case-names: 14:15 CST Dec 11, round 1 of PR 4626 (reviewer haiku, findings F7, F8). `tests/guard/s28508-rule9.py` lines 287-298 and 327 still name the removed `1 guard` row and the guard marker; the outcomes still hold (plain round 1 on haiku allowed, round 2 deny kept), so rename or remold. `REVIEW_KINDS` in `merge/merge.py` has no reader and can go.
