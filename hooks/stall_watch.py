@@ -1945,35 +1945,17 @@ AGENT_CHECKIN_REMEDY_DESKTOP = ("A background agent that runs this long needs on
 
 
 def checkin_minutes_ahead(when, text):
-    """How many minutes ahead a check-in set at epoch seconds when asks to wake: the larger of its delay_minutes (a
-    number or a string of digits), its delaySeconds / 60 and its `at` time (ISO-8601, an offset-less one read in the local_time clock's
-    offset) minus when. text is the check-in's input as JSON. None when it holds neither, or neither reads: a
+    """How many minutes ahead a check-in set at epoch seconds when asks to wake, read by
+    lint/_transcript.py checkin_wait_minutes, the one home of the reader (delay_minutes, delaySeconds and `at`; an offset-less
+    `at` reads in the local_time clock's offset). text is the check-in's input as JSON. None when it holds none that reads: a
     check-in of another tool, or an unreadable value, is not judged here."""
     try:
-        inp = json.loads(text)
-        waits = []
-        delay = inp.get("delay_minutes")
-        if isinstance(delay, str) and re.fullmatch(r"\d+(?:\.\d+)?", delay.strip()):
-            waits.append(float(delay))
-        elif isinstance(delay, (int, float)) and not isinstance(delay, bool):
-            waits.append(delay)
-        seconds = inp.get("delaySeconds")  # a ScheduleWakeup check-in
-        if isinstance(seconds, (int, float)) and not isinstance(seconds, bool):
-            waits.append(seconds / 60)
-        at = inp.get("at")
-        if isinstance(at, str) and when is not None:
-            import datetime
-            import local_time  # the one home of the clock, as in the guard's ci_wait_minutes
-            raw = at.strip()
-            try:
-                target = datetime.datetime.fromisoformat(raw[:-1] + "+00:00" if raw[-1:] in ("Z", "z") else raw)
-            except ValueError:  # an `at` that does not read leaves the waits already read standing
-                target = None
-            if target is not None:
-                if target.tzinfo is None:
-                    target = target.replace(tzinfo=local_time.clock().tzinfo)
-                waits.append((target.timestamp() - when) / 60)
-        return max(waits) if waits else None
+        lint = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lint")
+        if lint not in sys.path:
+            sys.path.append(lint)  # appended: a lint module never shadows a hooks module
+        import _transcript
+        import local_time  # the one home of the clock, as in the guard's ci_wait_minutes
+        return _transcript.checkin_wait_minutes(json.loads(text), when, local_time.clock().tzinfo)
     except Exception:  # an input that does not read is not judged
         return None
 

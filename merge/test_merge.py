@@ -20320,7 +20320,7 @@ class ConfirmBatchHint(CloudSession):
             self.assertIn(want, joined, "the queued read has no %r: %s" % (want, joined))
 
 class MergeRoleCheck(CloudSession):
-    """A cloud session's `merge <pr> --confirm` runs only when the session's recorded role is batch-runner (decision session-tiers: the coordinator never merges).
+    """A cloud session's `merge <pr> --confirm` runs only when the session's merge role is one the merge tool accepts: a lane's role record, or a batch runner's or a coordinator's hat lease (merge/merge.py MERGE_ROLES; decision session-tiers).
     The role file is <config dir>/state/merge-role.json, {"session": <session id>, "role": <tier>}, written by `merge --role <tier>`.
     The role check refuses before any host read and before the lock. Preview, --unlock and a run outside the cloud are not checked."""
 
@@ -20460,7 +20460,7 @@ class MergeRoleCheck(CloudSession):
         self.assertIn("merge --lane-lint", err, "the --confirm refusal does not name merge --lane-lint")
 
     # ---- the role check lets through
-    # decision session-tiers: the coordinator never merges, so a recorded coordinator role is refused (was: merges)
+    # decision session-tiers: a role record that names coordinator proves nothing, since a coordinator's merge right is its hat lease (ruling own-tiny-fixes-b)
     def test_a_coordinator_session_is_refused_at_confirm(self):
         self.put_role("coordinator")
         self.assert_refused()
@@ -21944,8 +21944,8 @@ class StandingGrantSwitch(CloudSession):
         rc, out, err = self.run_main("7", "--confirm", CLAUDE_CODE_REMOTE=None)
         self.assert_merged(rc, out, err)
 
-    # ---- false: a cloud batch runner may not confirm, and a coordinator never may
-    # decision session-tiers: the role check refuses the coordinator before the PR read and before the grant is read,
+    # ---- false: a cloud batch runner may not confirm, and a role record that names coordinator may not
+    # decision session-tiers: the role check refuses a recorded coordinator role before the PR read and before the grant is read,
     # so the owner-ask line of the grant is not what refuses it
     def test_false_refuses_confirm_for_a_coordinator_in_the_cloud(self):
         self.grant_config(standingGrant=False)
@@ -22394,7 +22394,7 @@ class CloudAllow(unittest.TestCase):
                 self.assertTrue(any(bash_rule_matches(rule, command) for rule in self.allow() if "--confirm" in rule),
                                 f"no confirm rule allows {command!r}")
 
-    # decision session-tiers: the coordinator never merges, so its role rule goes; the batch-runner rule stays. Ruling
+    # decision session-tiers: a coordinator merges on its standing hat lease, so the rules file names no coordinator role. Ruling
     # own-lanes-merge-claude-settings-prs adds the lane's one step rule, so the file holds four rules.
     # ruling 992a: the batch-runner and standing role rules go, and the eight lease rules come in: the rules file holds 11 rules
     def test_the_rules_file_holds_the_eleven_rules_and_no_batch_runner_or_standing_role_rule(self):
@@ -31956,12 +31956,12 @@ class DraftReady(CloudSession):
 
     def shared_lane(self, n=101, page=False, debt=False):
         """Lane #n, which edits the top line of shared.txt. main holds the file before the lane branches off it. -> the lane's head."""
-        self.main_moves({self.SHARED: "top\nmiddle\nbottom\n"})
+        self.main_moves({self.SHARED: b"top\nmiddle\nbottom\n"})  # bytes: put writes them as given, so main holds LF on Windows as the lane's put_lf does
         return self.lane(n, files={self.SHARED: self.SHARED_LANE}, page=page, debt=debt)
 
     def main_shares_a_file(self):
         """main gains a commit that edits the bottom line of shared.txt, the file the lane edits: a clean merge with the lane."""
-        self.main_moves({self.SHARED: self.SHARED_MAIN})
+        self.main_moves({self.SHARED: self.SHARED_MAIN.encode()})  # bytes, as in shared_lane
 
     def touched(self, base, head):
         """The files `head` changes since `base`, as a set."""
