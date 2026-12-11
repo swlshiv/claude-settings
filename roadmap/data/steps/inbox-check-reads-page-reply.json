@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-11T16:19:50-06:00",
+  "id": "inbox-check-reads-page-reply",
+  "title": "The feedback-inbox Stop check does not count a page reply from the page writer as the later message that clears an item",
+  "why": "Coordinator (local_072434c6), 16:22 CST Dec 11, relayed; unmeasured by me: its Stop check has blocked every Stop of its session since about 14:20 CST on six page items (1040, 1112, 1077, 1078, 1086, 1030). It sent each to triage once; triage answered each on the page (a reply or a closed item). The check clears an item only on a later message from triage or an escalation, and it does not read page replies, so it fires again each turn and the owner sees the coordinator's one-line answers to it. The owner asked about it in chat at 16:19 CST.",
+  "note": "Fix to decide (hook side, hooks/feedback_guard.py, the owner-feedback-inbox check): count a page reply or a closed page item from the page writer as the later message, read from the live page or its exported copy under waiting/. Known route until built: an inbox line marked `[closed]` after its home is never checked (step feedback-inbox-closed-page-item-loops, CLOSED_TOKEN in feedback_guard.py), so the coordinator can mark those six lines `[closed]` now. Guard or check: yes (a shared hook). Related, done: step feedback-inbox-closed-page-item-loops (the message did not name the `[closed]` route). Not started, no builder. First read the hook to confirm the check does not read page replies; the claim comes from the coordinator.",
+  "source": "Coordinator message to triage, 16:22 CST Dec 11 (claims unchecked); owner chat question at 16:19 CST per the coordinator"
+}
