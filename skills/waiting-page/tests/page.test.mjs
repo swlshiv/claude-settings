@@ -4052,7 +4052,7 @@ test("triage group: the turn word shows once per kind, then only its shape; a li
 });
 
 // The overview's turn marks. A chip for Your turn draws no pen and no disc, and its aria-label keeps its words; the card keeps its own pill. A chip for
-// Triage's turn draws the disc, also when it sits outside Waiting on triage. The legend names one shape, the disc, and shows only while a disc is on
+// Triage's turn draws the disc and paints quiet, also when it sits outside Waiting on triage. The legend names one shape, the disc, and shows only while a disc is on
 // the overview.
 test("strip polish: turn mark: a chip for an item that is Your turn draws no pen and no disc, and keeps its Your turn words", async (t) => {
   const page = await open(t); if (!page) return;
@@ -4070,17 +4070,48 @@ test("strip polish: turn mark: the overview draws no turn legend while no disc i
   assert.equal(await page.locator("#rail .tlegend").count(), 0, "the overview draws a turn legend with no disc on screen");
 });
 
-test("strip polish: turn mark: with a disc on screen the legend holds one entry, and the chip outside Waiting on triage keeps its disc", async (t) => {
-  const mate = mk("tl-mate", 1, { added: NEW_ADDED, group: "pair" }), waiting = mk("tl-wait", 2, { added: at(5), group: "pair" });
-  const page = await open(t, { items: [mate, waiting], answers: answerOf(waiting, "none", { note: "Which shade?" }), clock: LOAD_AT, groups: { pair: { title: "Answer these together", why: "Linked." } } }); if (!page) return;
-  const chip = page.locator(`#rail #c-${waiting.id}`);
-  await need(chip, `No. ${waiting.n} has no chip on the overview`);
-  assert.notEqual(await sectionOf(page, waiting), "tier-wait", `No. ${waiting.n} is in Waiting on triage, so its chip does not sit outside that group`);
-  assert.equal(await chip.locator(".g.wait").count(), 1, `No. ${waiting.n}'s chip has no Triage's turn disc`);
-  assert.equal(await chip.locator("svg").count(), 0, `No. ${waiting.n}'s chip draws a pen beside its disc`);
-  assert.match(await chip.getAttribute("aria-label"), /Triage's turn/, `No. ${waiting.n}'s chip no longer names Triage's turn`);
-  const entries = await page.locator("#rail .tlegend > span").allTextContents();
-  assert.deepEqual(entries.map((s) => s.trim()), ["Triage's turn"], `the overview legend holds ${JSON.stringify(entries)}, not one entry, Triage's turn`);
+// The painted colours of rail chips, read in the page's own theme: each chip's background, edge and ink as the browser computes them, beside the
+// tokens --chip, --surface, --acc, --line, --muted and a transparent edge, resolved the same way on a probe. A chip id not in the rail reads null.
+const paintedChips = (page, ids) => page.evaluate((list) => {
+  const probe = document.createElement("i");
+  document.body.appendChild(probe);
+  const resolve = (prop, value) => { probe.style.setProperty(prop, value); return getComputedStyle(probe).getPropertyValue(prop); };
+  const tokens = { chip: resolve("background-color", "var(--chip)"), surface: resolve("background-color", "var(--surface)"), acc: resolve("background-color", "var(--acc)"), line: resolve("border-top-color", "var(--line)"), muted: resolve("color", "var(--muted)"), clear: resolve("border-top-color", "transparent") };
+  const chips = Object.fromEntries(list.map((id) => { const el = document.querySelector("#rail #c-" + id); if (!el) return [id, null]; const cs = getComputedStyle(el); return [id, { bg: cs.backgroundColor, edge: cs.borderTopColor, ink: cs.color }]; }));
+  probe.remove();
+  return { tokens, chips };
+}, ids);
+// A chip for Triage's turn outside Waiting on triage keeps its disc and paints quiet: the --chip fill, a transparent edge, --muted ink. A ready chip keeps
+// its accent fill, and an own-turn chip keeps its surface fill and line edge, so no chip passes by being painted quiet. Each theme is read on its own page.
+test("strip polish: turn mark: with a disc on screen the legend holds one entry, and the chip outside Waiting on triage keeps its disc and paints quiet in light and dark", async (t) => {
+  const mate = mk("tl-mate", 1, { added: NEW_ADDED, group: "pair" }), waiting = mk("tl-wait", 2, { added: at(5), group: "pair" }), ready = mk("tl-ready", 3, { added: NEW_ADDED });
+  for (const scheme of ["light", "dark"]) {
+    const page = await open(t, { items: [mate, waiting, ready], answers: answerOf(waiting, "none", { note: "Which shade?" }), clock: LOAD_AT, scheme, groups: { pair: { title: "Answer these together", why: "Linked." } } }); if (!page) return;
+    const chip = page.locator(`#rail #c-${waiting.id}`);
+    await need(chip, `No. ${waiting.n} has no chip on the overview`);
+    await need(page.locator(`#rail #c-${mate.id}`), `No. ${mate.n} has no chip on the overview`);
+    await need(page.locator(`#rail #c-${ready.id}`), `No. ${ready.n} has no chip on the overview`);
+    assert.notEqual(await sectionOf(page, waiting), "tier-wait", `No. ${waiting.n} is in Waiting on triage, so its chip does not sit outside that group`);
+    assert.equal(await chip.locator(".g.wait").count(), 1, `No. ${waiting.n}'s chip has no Triage's turn disc in ${scheme}`);
+    assert.equal(await chip.locator("svg").count(), 0, `No. ${waiting.n}'s chip draws a pen beside its disc in ${scheme}`);
+    assert.match(await chip.getAttribute("aria-label"), /Triage's turn/, `No. ${waiting.n}'s chip no longer names Triage's turn in ${scheme}`);
+    // The owner picks an option on the ready item, so its chip reads ready to send before the paint is read.
+    await choose(page, ready, "a");
+    await page.waitForFunction((id) => /ready to send/.test(document.getElementById("c-" + id)?.getAttribute("aria-label") || ""), ready.id).catch(() => {});
+    assert.match(await page.getAttribute(`#c-${ready.id}`, "aria-label"), /ready to send/, `No. ${ready.n} is not ready to send after its option was picked in ${scheme}`);
+    await page.mouse.move(0, 0); // no chip under the pointer, so a hover edge does not reach the read
+    const { tokens: tok, chips } = await paintedChips(page, [waiting.id, ready.id, mate.id]);
+    const w = chips[waiting.id], r = chips[ready.id], o = chips[mate.id];
+    assert.notEqual(tok.chip, tok.surface, `--chip and --surface paint one colour in ${scheme}, so the fill cannot tell a quiet chip from an open one`);
+    assert.equal(w.bg, tok.chip, `No. ${waiting.n}'s chip is painted ${w.bg}, not the quiet fill --chip (${tok.chip}) in ${scheme}`);
+    assert.equal(w.edge, tok.clear, `No. ${waiting.n}'s chip keeps an edge (${w.edge}) in ${scheme}; a quiet chip has none`);
+    assert.equal(w.ink, tok.muted, `No. ${waiting.n}'s chip ink is ${w.ink}, not --muted (${tok.muted}) in ${scheme}`);
+    assert.equal(r.bg, tok.acc, `No. ${ready.n}, ready to send, is painted ${r.bg}, not its accent fill (${tok.acc}) in ${scheme}`);
+    assert.equal(o.bg, tok.surface, `No. ${mate.n}, Your turn, is painted ${o.bg}, not its surface fill (${tok.surface}) in ${scheme}`);
+    assert.equal(o.edge, tok.line, `No. ${mate.n}, Your turn, has the edge ${o.edge}, not its line edge (${tok.line}) in ${scheme}`);
+    const entries = await page.locator("#rail .tlegend > span").allTextContents();
+    assert.deepEqual(entries.map((s) => s.trim()), ["Triage's turn"], `the overview legend holds ${JSON.stringify(entries)} in ${scheme}, not one entry, Triage's turn`);
+  }
 });
 
 // Ruling 10 (Dec 9, 2026 CST; answer 10 at 23:22 CST): opening a waiting question shows its thread and its reply box only, never the options.
