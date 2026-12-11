@@ -1686,7 +1686,7 @@ def pw_session(*searches):
     return head + [line for search in searches for line in search]
 
 
-def pw_stamp(lines, when, session="session_A"):
+def pw_timed(lines, when, session="session_A"):
     """The records of `lines` with a timestamp and a session id, as a transcript record carries them. The session starts at
     its first record's timestamp, so a run stamped before that time is older than the session."""
     out = []
@@ -1789,10 +1789,10 @@ PW_LINES = {
     "run-stop-word": pw_session(pw_bash("pw71", "bin/item-search --prior-work and", PW_OUT_STOP)),
     "run-crlf": pw_session(pw_bash("pw72", "bin/item-search --prior-work prune stale", PW_OUT_CRLF)),
     "run-unknown-notes": pw_session(pw_bash("pw73", "bin/item-search --prior-work prune stale", PW_OUT_UNKNOWN_NOTES)),
-    "run-stale-start": pw_stamp(pw_session(), PW_SESSION_START)
-    + pw_stamp(pw_bash("pw74", "bin/item-search --prior-work prune stale", PW_OUT_STALE), "2026-12-05T09:00:00Z"),
-    "run-other-session": pw_stamp(pw_session(), PW_SESSION_START)
-    + pw_stamp(pw_bash("pw75", "bin/item-search --prior-work prune stale", PW_OUT_STALE), "2026-12-06T10:05:00Z",
+    "run-stale-start": pw_timed(pw_session(), PW_SESSION_START)
+    + pw_timed(pw_bash("pw74", "bin/item-search --prior-work prune stale", PW_OUT_STALE), "2026-12-05T09:00:00Z"),
+    "run-other-session": pw_timed(pw_session(), PW_SESSION_START)
+    + pw_timed(pw_bash("pw75", "bin/item-search --prior-work prune stale", PW_OUT_STALE), "2026-12-06T10:05:00Z",
                session="session_B"),
     "prune-mq-all-branch-both-run": pw_session(pw_bash("pw76", PW_PRUNE_ALL, "[]"), pw_bash("pw77", PW_OTHER_ALL, "[]"),
                                                pw_bash("pw78", PW_BRANCH_LIST, "  main"),
