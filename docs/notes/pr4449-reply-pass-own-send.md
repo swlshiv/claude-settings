@@ -1,0 +1,1 @@
+- pr4449-reply-pass-own-send: PR 4449 (mid-task loosening): unmeasured whether the current send is already in the payload transcript at PreToolUse. If it is, the reply scan reads that send as an answer and returns False, so the reply pass may never fire. Skip the record whose id equals the tool_use_id (hooks/sendmessage_state.py:140-141). Seen: 2026-12-10 x1
