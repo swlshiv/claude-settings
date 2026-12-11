@@ -1997,6 +1997,17 @@ def case_override_line_in_a_seed_brief_grants_nothing():
         ov_type(brake_cfg, brief + "\n" + BRAKE_LINE, transcript=brake_path, remote=OV_SEED_REMOTE)
         check("brake: seed brief, %s, with `%s` after it: writes no mode file" % (name, BRAKE_LINE),
               brake_state(brake_cfg) is None, "state %r" % (brake_state(brake_cfg),))
+    # The seed gate is local as well as cloud (grant_mode's _seed_turn): a whole `brake turbo` line in a LOCAL seed turn (the
+    # host's synthetic turnOrigin, no remote session) writes nothing. The control is the owner's own local turn, which writes.
+    seed_prompt = "Task: fix the parser\n" + BRAKE_LINE
+    local_cfg = ov_cfg()
+    ov_type(local_cfg, seed_prompt, transcript=transcript_file([raw_turn(seed_prompt, turnOrigin="host_synthetic")]))
+    check("brake: local seed turn (turnOrigin host_synthetic, no cloud session) with `%s` as a whole line: writes no mode file"
+          % BRAKE_LINE, brake_state(local_cfg) is None, "state %r" % (brake_state(local_cfg),))
+    owner_cfg = ov_cfg()
+    ov_type(owner_cfg, seed_prompt, transcript=transcript_file([owner_turn(seed_prompt)]))
+    check("brake: control, the owner's own local turn with `%s` as a whole line: writes the mode file" % BRAKE_LINE,
+          brake_state(owner_cfg) is not None, "state %r" % (brake_state(owner_cfg),))
 
 
 # THE BRAKE MODE SWITCH (decision machine-load-brake, the modes). The owner's typed line `brake light|normal|turbo [8h|30m]` writes
