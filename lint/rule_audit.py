@@ -104,7 +104,7 @@ CI_STEP_RE = re.compile(r'^\s*-\s*name:\s*(.+?)\s*$', re.MULTILINE)
 # JUDGMENT_EXPECTED moves the same way for a rule only judgment can apply.
 RULE_FLOOR = 98
 UNMECHANIZED_EXPECTED = 60
-JUDGMENT_EXPECTED = 30
+JUDGMENT_EXPECTED = 29
 REASON_MIN_WORDS = 8
 
 KINDS = {"guard", "check", "ci", "unmechanized", "judgment"}
@@ -270,6 +270,71 @@ def _with_sections(tree, full):
     return ast.Module(body=body, type_ignores=[])
 
 
+# lb_add (tests/guard/s39497-load-brake.py) prepends this to the label it registers; no other helper does.
+LB_ADD_PREFIX = "load-brake: "
+LB_ADD = "lb_add"
+# One grammar for a %-spec: the template reader and the check on a cite both use it, so a form one reads
+# as a spec the other reads too. The conversion set is Python's own, so `% b` in `91.7% busy` is no spec.
+_FORMAT_SPEC = re.compile(r"%(?:\([^)]*\))?[-#0+ ]*(?:\*|\d+)?(?:\.(?:\*|\d+))?[hlL]?([diouxXeEfFgGcrsa%])")
+
+
+def _label_template(arg):
+    """(leading literal, anchored regex) for the text a registrar's label argument renders to, or None.
+
+    A `%` BinOp whose left operand is a literal string, or an f-string: literal text is escaped,
+    `%%` is `%`, each %-spec or f-string hole is `.*`. Any other argument is no template.
+    """
+    if isinstance(arg, ast.BinOp) and isinstance(arg.op, ast.Mod) and isinstance(arg.left, ast.Constant) \
+            and isinstance(arg.left.value, str):
+        out, pos, text = [], 0, arg.left.value
+        for m in _FORMAT_SPEC.finditer(text):
+            out.append(re.escape(text[pos:m.start()]))
+            out.append("%" if m.group(1) == "%" else "(.*)")
+            pos = m.end()
+        out.append(re.escape(text[pos:]))
+        return text, re.compile("".join(out), re.S)
+    if isinstance(arg, ast.JoinedStr):
+        head = arg.values[0].value if arg.values and isinstance(arg.values[0], ast.Constant) else ""
+        parts = [re.escape(v.value) if isinstance(v, ast.Constant) else "(.*)" for v in arg.values]
+        return head, re.compile("".join(parts), re.S)
+    return None
+
+
+def _registers_label(node, cites) -> bool:
+    """True when `node` is a registrar call whose label is one of `cites`, literally or as a rendered template.
+
+    A cite whose slot opens with a %-spec shows the template unrendered, not a rendered label, and
+    matches no template. Rendered text that holds a percent sign, as `94% ignored` does, still matches.
+    `lb_add` renders `load-brake: ` before its label, so a cite may omit that prefix, except for a label
+    that already starts with it: that label renders the prefix twice and only the doubled cite names it.
+    """
+    if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.args):
+        return False
+    fn = node.func.id
+    if fn not in CASE_REGISTRARS and fn != LB_ADD:
+        return False
+    cites = {c for c in cites if isinstance(c, str)}
+    arg = node.args[0]
+    if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+        head, rx, is_template = arg.value, re.compile(re.escape(arg.value), re.S), False
+    else:
+        template = _label_template(arg)
+        if template is None:
+            return False
+        (head, rx), is_template = template, True
+    pats = [rx]
+    if fn == LB_ADD:
+        pats = [re.compile(re.escape(LB_ADD_PREFIX) + rx.pattern, re.S)]
+        if not head.startswith(LB_ADD_PREFIX):
+            pats.append(rx)
+    for p in pats:
+        for c in cites:
+            m = p.fullmatch(c)
+            if m and not (is_template and any(_FORMAT_SPEC.match(g) for g in m.groups())):
+                return True
+    return False
+
+
 def citation_problem(test_id: str, root: str = ROOT, exists_only: bool = False):
     """Return why `test_id` names no test that provably runs, or None when it does.
 
@@ -281,9 +346,12 @@ def citation_problem(test_id: str, root: str = ROOT, exists_only: bool = False):
     `exists_only` asks a weaker question: does the name exist in the file. Any def or literal
     `add`/`sh`/`check` registration of it passes, and so does a module-level tuple, list or dict
     literal that a top-level loop registers cases from (the table a test-author extends). No "runs"
-    proof is made. It also takes the
-    pytest forms `path::Class::test_m` and `path::test_f[param]`. An id whose file is not .py
-    passes when the file exists and holds the literal case name, and starts no node.
+    proof is made. It also takes the pytest forms `path::Class::test_m` and `path::test_f[param]`.
+    An id whose file is not .py passes when the file exists and holds the literal case name, and
+    starts no node.
+
+    A case registered by a formatted label (`%` or f-string) resolves by its rendered text. A slot of
+    a formatted label matches any text, so a typo inside a slot is not caught.
     """
     path, sep, name = test_id.partition("::")
     if not sep or not name:
@@ -333,9 +401,7 @@ def citation_problem(test_id: str, root: str = ROOT, exists_only: bool = False):
     matches = [(c, n) for c, n in _defs(tree)
                if n.name == func and (not cls_name or (c is not None and c.name == cls_name))]
     if exists_only:
-        registered = any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in CASE_REGISTRARS
-                         and n.args and isinstance(n.args[0], ast.Constant) and n.args[0].value in (name, raw)
-                         for n in ast.walk(tree))
+        registered = any(_registers_label(n, (name, raw)) for n in ast.walk(tree))
         if matches or registered or (not cls_name and func in _loop_tables(tree)):
             return None
         return f"`{path}` has no test, case function, or registered case named {name!r}."

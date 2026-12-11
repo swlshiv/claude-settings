@@ -798,6 +798,51 @@ class LeaseCommandTest(LeaseCase):
         self.assertIn(ALPHA, text, "the held refusal did not name the holder")
         self.assertIn("ask the owner to lift", text, "the held refusal did not say to ask the owner to lift")
 
+    def role_lines(self, run):
+        """The role-text and brief lines a take printed to stdout."""
+        return [line for line in run.stdout.splitlines() if line.startswith(("role text: ", "brief: "))]
+
+    def assert_role_lines(self, run, hat, cause):
+        """A take of `hat` printed two lines: the operating model (the role text) and the hat's brief template."""
+        templates = os.path.join(os.path.dirname(HERE), "skills", "project-ops", "templates")
+        lines = self.role_lines(run)
+        self.assertEqual(len(lines), 2, "%s: want two role lines on stdout, got %r" % (cause, lines))
+        text = os.path.join(templates, "operating-model.md")
+        self.assertTrue(lines[0].startswith("role text: " + text), "%s: the role text line does not name %s: %r" % (cause, text, lines[0]))
+        brief = os.path.join(templates, "brief-%s.md" % hat)
+        self.assertEqual(lines[1], "brief: " + brief, "%s: the brief line does not name %s: %r" % (cause, brief, lines[1]))
+
+    def test_a_take_of_a_hat_that_is_taken_prints_the_role_text_and_brief_paths(self):
+        self.need()
+        run = self.command("take", NAME, "--holder", ALPHA)
+        self.assertEqual(run.returncode, 0, "a take of a free hat did not exit 0: " + run.stdout + run.stderr)
+        self.assertIn("lease %s: taken by %s" % (NAME, ALPHA), run.stdout, "control: the take did not read taken")
+        self.assert_role_lines(run, NAME, "a taken take of the hat %s" % NAME)
+
+    def test_the_holders_own_take_of_a_hat_prints_the_role_text_and_brief_paths(self):
+        self.need()
+        self.assertEqual(self.command("take", NAME, "--holder", ALPHA).returncode, 0, "control: the first take did not exit 0")
+        run = self.command("take", NAME, "--holder", ALPHA)
+        self.assertEqual(run.returncode, 0, "the holder's own take did not exit 0: " + run.stdout + run.stderr)
+        self.assertIn("lease %s: own by %s" % (NAME, ALPHA), run.stdout, "control: the holder's take did not read own")
+        self.assert_role_lines(run, NAME, "the holder's own take of the hat %s" % NAME)
+
+    def test_a_take_of_a_hat_held_by_another_prints_no_role_lines(self):
+        self.need()
+        first = self.command("take", NAME, "--holder", ALPHA)
+        self.assertEqual(first.returncode, 0, "control: the first take did not exit 0")
+        self.assert_role_lines(first, NAME, "control: the holder's take of the hat %s prints the role lines" % NAME)
+        run = self.command("take", NAME, "--holder", BETA)
+        self.assertEqual(run.returncode, 1, "a take of a held hat by another did not exit 1: " + run.stdout + run.stderr)
+        self.assertEqual(self.role_lines(run), [], "a refused take of a held hat printed role lines: %r" % run.stdout)
+
+    def test_a_take_of_a_name_that_is_no_hat_prints_no_role_lines(self):
+        self.need()
+        run = self.command("take", "merge", "--holder", ALPHA)
+        self.assertEqual(run.returncode, 0, "a take of a free name did not exit 0: " + run.stdout + run.stderr)
+        self.assertIn("lease merge: taken by %s" % ALPHA, run.stdout, "control: the take did not read taken")
+        self.assertEqual(self.role_lines(run), [], "a take of a name that is no hat printed role lines: %r" % run.stdout)
+
     def test_give_back_exits_0_for_the_holder_and_1_for_another(self):
         self.need()
         self.assertEqual(self.command("take", NAME, "--holder", ALPHA).returncode, 0, "control: the take did not exit 0")

@@ -52,6 +52,7 @@ Cost of the guard, per guarded act. It starts no new process and writes no file,
 - A sheet edit whose new text holds no line that starts `- ` stops before any read, by the code (`_gripe_texts`). Not pinned.
 - A sheet edit that may add a gripe reads the sheet at most once, by the code, not pinned. It opens the session transcript at most once, when it adds a gripe (pinned by `hooks/test_guard.py`). The agent transcripts are listed and read only when the session's own searches leave the sheet uncovered, not pinned.
 - The item-search tool costs at most one process per search, as in decision `search-claim-matches-search`.
+- `bin/item-search --prior-work` costs 5 processes per run (itself, one `gh pr list`, and one each of `git for-each-ref`, `git log` and `git grep` of the roadmap ref), with no network git verb, and only when a session runs it. The saved index that would cut the repeat run is not built here (S2b, the next change). The spawn check that reads its output starts none (decision `spawn-searches-existing-builds`).
 
 False alarms the check can raise, and how each is handled:
 

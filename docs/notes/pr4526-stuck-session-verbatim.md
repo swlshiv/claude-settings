@@ -1,0 +1,1 @@
+- pr4526-stuck-session-verbatim: PR 4526 (queued-send count): the note at hooks/feedback_guard.py:1008-1012 says "naming the stuck session", but the escalation counts only when its message holds the target's session id verbatim (lint/_transcript.py:513). Seen: 2026-12-10 x1

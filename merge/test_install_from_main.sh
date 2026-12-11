@@ -1079,6 +1079,28 @@ run_hook() {
   return 0
 }
 
+# The pull lock the SessionStart refresh holds: a directory in the config dir, made with mkdir and removed when the
+# child exits. pull_lock prints its path for the fixture DIR $1.
+pull_lock() { printf '%s' "$1/home/.claude-cfg/.claude-settings-pull.lock"; }
+
+# Polls, up to 10 s, until the pull lock at $1 is gone. The child removes it at exit, which can come after settle returns.
+wait_pull_lock_gone() {
+  i=0
+  while [ -e "$1" ] && [ "$i" -lt 50 ]; do sleep 0.2; i=$((i + 1)); done
+}
+
+# Puts a git shim first on the PATH run_hook gives the hook ($1/shim). It logs every git call to $HOME/git-all.txt,
+# then runs the real git, so the counts include the hook's own worktree list, its helper's calls and origin's fetches.
+log_all_git() {
+  real=$(command -v git)
+  cat > "$1/shim/git" <<EOF
+#!/bin/sh
+echo "\$*" >> "\$HOME/git-all.txt"
+exec "$real" "\$@"
+EOF
+  chmod +x "$1/shim/git"
+}
+
 # ---- Case 22: origin ahead -> local main and the pin move to origin/main, then the install runs from the pin ----
 case22() {
   name="case22: SessionStart hook with origin ahead moves local main to origin/main and the pinned checkout to origin/stable, then the installer runs from the pin"
@@ -1352,15 +1374,61 @@ case33() {
   if [ -z "$why" ]; then ok "$name"; else bad "$name" "${why#; }"; fi
 }
 
-# ---- Case 34: nothing moves -> the install log is unchanged, no installer starts, at most one fetch ----
+# Network calls of the hook, read from a git shim's log. origin_calls NAME LOG counts the logged calls of git NAME
+# whose remote is origin; origin_call_line NAME LOG prints the first of them. A call logs at the start of its line
+# when the hook runs it without a `-c` option, so the name may start the line or follow a space. A `fetch -q .` of the
+# clone's own refs (the local main move) names no origin, so it is not counted.
+origin_calls() { grep -cE "(^| )$1( -[^ ]+)* origin( |\$)" "$2" 2>/dev/null; }
+origin_call_line() { grep -E "(^| )$1( -[^ ]+)* origin( |\$)" "$2" 2>/dev/null | head -n 1; }
+
+# wanted_refs GIT_DIR: the refs the narrowed SessionStart fetch names for the origin in GIT_DIR. main is always named;
+# stable and roadmap are named only when origin holds them, since git fails a whole fetch on a refspec the remote lacks.
+wanted_refs() {
+  wr_out="refs/heads/main"
+  for wr_r in stable roadmap; do
+    git -C "$1" show-ref --verify -q "refs/heads/$wr_r" && wr_out="$wr_out refs/heads/$wr_r"
+  done
+  printf '%s\n' "$wr_out"
+}
+
+# narrow_fetch_problem LINE WANT: prints why the logged fetch LINE does not name exactly the full ref names WANT (as
+# wanted_refs prints them), and nothing when it does. Each refspec must also write its branch to origin's remote-tracking
+# ref, refs/remotes/origin/<branch>, so a destination under refs/heads/ is a problem too. A fetch that names no refspec
+# fetches every branch of origin. Flags are not pinned.
+narrow_fetch_problem() {
+  python3 -c '
+import sys
+tokens = sys.argv[1].split()
+rest = tokens[tokens.index("fetch") + 1:] if "fetch" in tokens else []
+refspecs = [token for token in rest if not token.startswith("-")][1:]
+want = sorted(sys.argv[2].split())
+if not refspecs:
+    sys.stdout.write("the fetch names no refspec, so it fetches every branch of origin: [%s]" % sys.argv[1])
+    sys.exit(0)
+pairs = sorted(tuple(token.lstrip("+").partition(":")[::2]) for token in refspecs)
+got = [src for src, _ in pairs]
+if got != want:
+    sys.stdout.write("the fetch names [%s], want [%s]: [%s]" % (" ".join(got), " ".join(want), sys.argv[1]))
+    sys.exit(0)
+for src, dst in pairs:
+    expect = "refs/remotes/origin/" + src[len("refs/heads/"):]
+    if dst != expect:
+        sys.stdout.write("the fetch writes %s to %s, want %s: [%s]" % (src, dst or "nothing", expect, sys.argv[1]))
+        break
+' "$1" "$2"
+}
+
+# ---- Case 34: nothing moves -> the install log is unchanged, no installer starts, one ls-remote and one narrowed fetch ----
 case34() {
-  name="case34: when nothing moves the hook writes nothing to the install log, starts no installer, and runs at most one fetch"
+  name="case34: when nothing moves the hook writes nothing to the install log, starts no installer, makes one ls-remote and one fetch of origin that names each of main, stable and roadmap that origin holds, and removes the pull lock at exit"
   d="$work/case34"; hook_fixture "$d" main same
-  # A git that counts its fetches and then runs the real git.
+  # origin also holds roadmap, which the roster reads, so the one fetch must keep naming it.
+  git -C "$d/origin.git" update-ref refs/heads/roadmap "$c0"
+  # A git that logs its fetch and ls-remote calls and then runs the real git.
   real=$(command -v git)
   cat > "$d/shim/git" <<EOF
 #!/bin/sh
-case " \$* " in *" fetch "*) echo fetch >> "\$HOME/git-fetches.txt" ;; esac
+case " \$* " in *" fetch "*|*" ls-remote "*) echo "\$*" >> "\$HOME/git-net.txt" ;; esac
 exec "$real" "\$@"
 EOF
   chmod +x "$d/shim/git"
@@ -1370,9 +1438,18 @@ EOF
   log="$d/home/.claude-cfg/claude-settings-install.log"
   [ ! -s "$log" ] || why="$why; the install log was written: [$(cat "$log")]"
   [ ! -e "$d/home/ran-install.txt" ] || why="$why; the installer ran"
-  # Exactly one fetch: the count also shows the counting shim reached the hook at all.
-  fetches=$(grep -c . "$d/home/git-fetches.txt" 2>/dev/null)
-  [ "${fetches:-0}" -eq 1 ] || why="$why; the hook ran ${fetches:-0} fetches, want exactly 1"
+  # One fetch and one ls-remote of origin: the counts also show the counting shim reached the hook at all.
+  net="$d/home/git-net.txt"
+  fetches=$(origin_calls fetch "$net")
+  lsr=$(origin_calls ls-remote "$net")
+  if [ "${fetches:-0}" -ne 1 ]; then why="$why; the hook ran ${fetches:-0} fetches of origin, want exactly 1"
+  elif [ "${lsr:-0}" -ne 1 ]; then why="$why; the hook ran ${lsr:-0} ls-remote calls of origin, want exactly 1"
+  else
+    prob=$(narrow_fetch_problem "$(origin_call_line fetch "$net")" "$(wanted_refs "$d/origin.git")")
+    [ -z "$prob" ] || why="$why; $prob"
+  fi
+  wait_pull_lock_gone "$(pull_lock "$d")"
+  [ ! -e "$(pull_lock "$d")" ] || why="$why; the pull lock is still there after the run: the refresh did not remove it at exit"
   if [ -z "$why" ]; then ok "$name"; else bad "$name" "${why#; }"; fi
 }
 
@@ -1648,11 +1725,13 @@ case46() {
   else ok "$name"; fi
 }
 
-# ---- Case 47: the pin at origin's stable tip, main one commit past it -> one fetch of origin, no helper, no move ----
+# ---- Case 47: the pin at origin's stable tip, main one commit past it -> one narrowed fetch of origin, no helper, no move ----
 # The hook's compare is with stable, not main: main is ahead here, so a compare with main would start the helper.
 case47() {
-  name="case47: SessionStart hook with the pin at origin's stable tip and main one commit ahead runs one fetch of origin, no helper, no move"
+  name="case47: SessionStart hook with the pin at origin's stable tip and main one commit ahead runs one fetch of origin that names each of main, stable and roadmap that origin holds, no helper, no move"
   d="$work/case47"; hook_fixture "$d" trunk same
+  # origin also holds roadmap, which the roster reads, so the one fetch must keep naming it.
+  git -C "$d/origin.git" update-ref refs/heads/roadmap "$c0"
   git clone -q "$d/origin.git" "$d/pusher47"
   git -C "$d/pusher47" config user.email t@example.com
   git -C "$d/pusher47" config user.name t
@@ -1678,14 +1757,15 @@ EOF
   chmod +x "$d/shim/git"
   run_hook "$d" || { bad "$name" "no SessionStart command reads CLAUDE.md in $HOOK_SETTINGS"; return; }
   # The local main move is a fetch from the clone itself ("fetch -q . ..."), not from origin, so only origin's fetches count.
-  fetches=$(grep -c ' fetch -q origin' "$d/home/git-fetches.txt" 2>/dev/null)
-  last=$(grep ' fetch -q origin' "$d/home/git-fetches.txt" 2>/dev/null | tail -n 1)
+  fetches=$(origin_calls fetch "$d/home/git-fetches.txt")
+  last=$(origin_call_line fetch "$d/home/git-fetches.txt")
+  prob=$(narrow_fetch_problem "$last" "$(wanted_refs "$d/origin.git")")
   if [ "$hrc" -ne 0 ]; then bad "$name" "hook exited $hrc: $hout"
   elif [ -e "$d/home/ran-install.txt" ]; then bad "$name" "the helper ran an install from $(tail -n 1 "$d/home/ran-install.txt"), want no helper with the pin at stable $c0"
   elif [ "$(git -C "$d/clone-live" rev-parse HEAD)" != "$c0" ]; then bad "$name" "the pinned checkout moved to $(git -C "$d/clone-live" rev-parse HEAD), want stable $c0"
   elif [ -s "$d/home/.claude-cfg/claude-settings-install.log" ]; then bad "$name" "the install log was written: [$(cat "$d/home/.claude-cfg/claude-settings-install.log")]"
   elif [ "${fetches:-0}" -ne 1 ]; then bad "$name" "the hook ran ${fetches:-0} fetches of origin, want exactly 1"
-  elif ! printf '%s\n' "$last" | grep -q ' fetch -q origin$'; then bad "$name" "the fetch of origin is [$last], want fetch -q origin with no refspec"
+  elif [ -n "$prob" ]; then bad "$name" "$prob"
   else ok "$name"; fi
 }
 
@@ -2355,7 +2435,243 @@ case73() {
   fi
 }
 
-ALL="case1 case2 case3 case4 case5 case6 case7 case8 case9 case10 case11 case12 case13 case14 case15 case16 case17 case18 case19 case20 case21 case22 case23 case24 case25 case26 case27 case28 case29 case30 case31 case32 case33 case34 case35 case36 case37 case38 case39 case40 case41 case42 case43 case44 case45 case46 case47 case48 case49 case50 case51 case52 case53 case54 case55 case56 case57 case58 case59 case60 case61 case62 case63 case64 case65 case66 case67 case68 case69 case70 case71 case72 case73"
+# ---- Case 74: origin's roadmap force-moved to a commit with no history in common with the clone's copy -> the one fetch moves it ----
+# The roster reads origin/roadmap, so the refresh must keep naming it. The clone's copy starts at c0, and origin's roadmap is
+# rewritten to a commit that does not descend from c0. Only a forced refspec moves the copy; a fetch without the plus refuses
+# the update, and the refresh logs that failure.
+case74() {
+  name="case74: SessionStart hook with origin's roadmap force-moved past the clone's origin/roadmap moves origin/roadmap to origin's tip and logs no failed fetch"
+  d="$work/case74"; hook_fixture "$d" main same
+  git clone -q "$d/origin.git" "$d/pusher74"
+  git -C "$d/pusher74" config user.email t@example.com
+  git -C "$d/pusher74" config user.name t
+  r1=$(git -C "$d/pusher74" commit-tree "$(git -C "$d/pusher74" rev-parse "$c0^{tree}")" -m "roadmap rewritten")
+  git -C "$d/pusher74" push -q -f origin "$r1:refs/heads/roadmap"
+  git -C "$d/clone" update-ref refs/remotes/origin/roadmap "$c0"
+  if [ "$(git -C "$d/origin.git" rev-parse refs/heads/roadmap)" != "$r1" ] \
+     || git -C "$d/pusher74" merge-base --is-ancestor "$c0" "$r1"; then
+    bad "$name" "FIXTURE origin's roadmap is not $r1, or $r1 descends from $c0"
+    return
+  fi
+  run_hook "$d" || { bad "$name" "no SessionStart command reads CLAUDE.md in $HOOK_SETTINGS"; return; }
+  got=$(git -C "$d/clone" rev-parse -q --verify refs/remotes/origin/roadmap)
+  log=$(hook_log_lines "$d/home/.claude-cfg/claude-settings-install.log")
+  if [ "$hrc" -ne 0 ]; then bad "$name" "hook exited $hrc: $hout"
+  elif [ "$got" != "$r1" ]; then bad "$name" "origin/roadmap is ${got:-absent} after the refresh, want origin's forced roadmap $r1"
+  elif printf '%s\n' "$log" | grep -q -F "fetch of origin/main failed"; then bad "$name" "the refresh's fetch failed on the forced roadmap: [$log]"
+  else ok "$name"; fi
+}
+
+# ---- Case 75: origin holds no main, but its stable and roadmap are one commit past the clone's copies -> the refresh moves both ----
+# A fetch that names a branch origin lacks fails as a whole, so the refresh names main only when origin holds it. The clone's
+# origin/stable and origin/roadmap start at c0, so the refresh must move both. The clone's origin/main is one commit ahead of
+# local main, as a copy left from an earlier fetch of a main that origin has since deleted. With origin holding no main, the
+# refresh must not fast-forward local main to that copy.
+case75() {
+  name="case75: SessionStart hook with origin holding no main moves origin/stable and origin/roadmap one commit ahead, logs no failed fetch of origin/main, and leaves local main"
+  d="$work/case75"; hook_fixture "$d" trunk ahead
+  git -C "$d/clone" fetch -q origin main
+  git -C "$d/origin.git" update-ref -d refs/heads/main
+  git -C "$d/pusher" push -q origin "$c1:refs/heads/roadmap"
+  git -C "$d/clone" update-ref refs/remotes/origin/stable "$c0"
+  git -C "$d/clone" update-ref refs/remotes/origin/roadmap "$c0"
+  if git -C "$d/origin.git" rev-parse -q --verify refs/heads/main >/dev/null \
+     || [ "$(git -C "$d/origin.git" rev-parse -q --verify refs/heads/stable)" != "$c1" ] \
+     || [ "$(git -C "$d/origin.git" rev-parse -q --verify refs/heads/roadmap)" != "$c1" ] \
+     || [ "$(git -C "$d/clone" rev-parse -q --verify refs/remotes/origin/main)" != "$m1" ] \
+     || [ "$(git -C "$d/clone" rev-parse -q --verify refs/heads/main)" != "$c0" ] \
+     || [ "$c1" = "$c0" ]; then
+    bad "$name" "FIXTURE origin still holds main, or its stable or roadmap is not one commit past $c0, or the clone's origin/main is not $m1 over local main $c0"
+    return
+  fi
+  run_hook "$d" || { bad "$name" "no SessionStart command reads CLAUDE.md in $HOOK_SETTINGS"; return; }
+  log=$(cat "$d/home/.claude-cfg/claude-settings-install.log" 2>/dev/null)
+  stable=$(git -C "$d/clone" rev-parse -q --verify refs/remotes/origin/stable)
+  roadmap=$(git -C "$d/clone" rev-parse -q --verify refs/remotes/origin/roadmap)
+  local_main=$(git -C "$d/clone" rev-parse -q --verify refs/heads/main)
+  if [ "$hrc" -ne 0 ]; then bad "$name" "hook exited $hrc: $hout"
+  elif printf '%s\n' "$log" | grep -q -F "fetch of origin/main failed"; then bad "$name" "the refresh named origin/main, which origin does not hold, so its fetch failed: $log"
+  elif [ "$stable" != "$c1" ]; then bad "$name" "origin/stable is ${stable:-absent} after the refresh, want origin's stable $c1"
+  elif [ "$roadmap" != "$c1" ]; then bad "$name" "origin/roadmap is ${roadmap:-absent} after the refresh, want origin's roadmap $c1"
+  elif [ "$local_main" != "$c0" ]; then bad "$name" "local main is ${local_main:-absent} after the refresh, want it left at $c0: origin holds no main to fast-forward it to"
+  else ok "$name"; fi
+}
+
+# ---- Case 76: CLAUDE_SETTINGS_REF=main -> one plain fetch of origin and no ls-remote ----
+# Under main the refresh names no branch to narrow to, so it keeps the plain fetch and makes no ls-remote call. Origin is
+# not ahead here, so the pin needs no installer: an installer runs its own origin fetch, which the count would include.
+case76() {
+  name="case76: SessionStart hook with CLAUDE_SETTINGS_REF=main makes one plain fetch of origin and no ls-remote"
+  d="$work/case76"; hook_fixture "$d" trunk same
+  # A git that logs its fetch and ls-remote calls and then runs the real git.
+  real=$(command -v git)
+  cat > "$d/shim/git" <<EOF
+#!/bin/sh
+case " \$* " in *" fetch "*|*" ls-remote "*) echo "\$*" >> "\$HOME/git-net.txt" ;; esac
+exec "$real" "\$@"
+EOF
+  chmod +x "$d/shim/git"
+  CLAUDE_SETTINGS_REF=main
+  export CLAUDE_SETTINGS_REF
+  run_hook "$d"
+  unset CLAUDE_SETTINGS_REF
+  net="$d/home/git-net.txt"
+  fetches=$(origin_calls fetch "$net")
+  last=$(origin_call_line fetch "$net")
+  lsr=$(grep -cE '(^| )ls-remote' "$net" 2>/dev/null)
+  if [ "$hrc" -ne 0 ]; then bad "$name" "hook exited $hrc: $hout"
+  elif [ "${fetches:-0}" -ne 1 ]; then bad "$name" "the hook ran ${fetches:-0} fetches of origin, want exactly 1"
+  elif ! printf '%s\n' "$last" | grep -q ' fetch -q origin$'; then bad "$name" "the fetch of origin is [$last], want fetch -q origin with no refspec"
+  elif [ "${lsr:-0}" -ne 0 ]; then bad "$name" "the hook ran ${lsr:-0} ls-remote calls, want none under CLAUDE_SETTINGS_REF=main"
+  else ok "$name"; fi
+}
+
+# ---- Case 77: origin unreachable, CLAUDE_SETTINGS_REF unset -> one git network call, as main's one fetch makes ----
+# A failed ls-remote must not be followed by a second network call, so the refresh makes no more calls than main.
+case77() {
+  name="case77: SessionStart hook with origin unreachable and CLAUDE_SETTINGS_REF unset makes one git network call, as main's one fetch does"
+  d="$work/case77"; hook_fixture "$d" trunk
+  git -C "$d/clone" remote set-url origin "$d/no-such.git"
+  real=$(command -v git)
+  cat > "$d/shim/git" <<EOF
+#!/bin/sh
+case " \$* " in *" fetch "*|*" ls-remote "*) echo "\$*" >> "\$HOME/git-net.txt" ;; esac
+exec "$real" "\$@"
+EOF
+  chmod +x "$d/shim/git"
+  run_hook "$d" || { bad "$name" "no SessionStart command reads CLAUDE.md in $HOOK_SETTINGS"; return; }
+  net="$d/home/git-net.txt"
+  lsr=$(origin_calls ls-remote "$net")
+  fetches=$(origin_calls fetch "$net")
+  calls=$(( ${lsr:-0} + ${fetches:-0} ))
+  if [ "$hrc" -ne 0 ]; then bad "$name" "hook exited $hrc: $hout"
+  elif [ "$calls" -ne 1 ]; then bad "$name" "the hook made $calls git network calls to origin (${lsr:-0} ls-remote, ${fetches:-0} fetch), want 1 as main's one fetch does: [$(cat "$net" 2>/dev/null)]"
+  else ok "$name"; fi
+}
+
+# ---- Case 78: ls-remote fails, origin reachable -> no fetch, one install-log line naming the ls-remote error, no WARN ----
+# The shim fails the refresh's ls-remote with a named error and lets every other git call run.
+case78() {
+  name="case78: SessionStart hook whose ls-remote fails with origin reachable makes no fetch, logs one fetch-failed line naming the ls-remote error, and writes no WARN"
+  d="$work/case78"; hook_fixture "$d" trunk ahead
+  real=$(command -v git)
+  cat > "$d/shim/git" <<EOF
+#!/bin/sh
+case " \$* " in *" fetch "*|*" ls-remote "*) echo "\$*" >> "\$HOME/git-net.txt" ;; esac
+case " \$* " in *" ls-remote "*) echo "fatal: simulated ls-remote failure" >&2; exit 128 ;; esac
+exec "$real" "\$@"
+EOF
+  chmod +x "$d/shim/git"
+  run_hook "$d" || { bad "$name" "no SessionStart command reads CLAUDE.md in $HOOK_SETTINGS"; return; }
+  net="$d/home/git-net.txt"
+  fetches=$(origin_calls fetch "$net")
+  wait_pull_lock_gone "$(pull_lock "$d")"
+  log=$(hook_log_lines "$d/home/.claude-cfg/claude-settings-install.log")
+  lines=$(printf '%s\n' "$log" | grep -c .)
+  if [ "$hrc" -ne 0 ]; then bad "$name" "hook exited $hrc: $hout"
+  elif [ "${fetches:-0}" -ne 0 ]; then bad "$name" "the hook ran ${fetches:-0} fetches of origin after its ls-remote failed, want none"
+  elif ! printf '%s\n' "$log" | grep -q "fetch of origin/main failed: .*simulated ls-remote failure"; then bad "$name" "the install log has no line naming the failed ls-remote: [$log]"
+  elif [ "$lines" -ne 1 ]; then bad "$name" "the install log has $lines lines, want the one fetch-failed line: [$log]"
+  elif printf '%s\n' "$log" | grep -q "origin has no"; then bad "$name" "the install log has a WARN about a missing branch when ls-remote failed: [$log]"
+  elif [ -e "$(pull_lock "$d")" ]; then bad "$name" "the pull lock is still there after the failed fetch: the refresh did not remove it at exit"
+  else ok "$name"; fi
+}
+
+# ---- Case 79: the one refresh fetch writes main, stable and roadmap to origin's remote-tracking refs, and no local branch ----
+# Origin holds main, stable and roadmap one commit past the clone's copies. Local stable and roadmap start at c0 and must stay there.
+case79() {
+  name="case79: SessionStart hook with origin's main, stable and roadmap one commit ahead moves origin/main, origin/stable and origin/roadmap, and no local branch but main"
+  d="$work/case79"; hook_fixture "$d" trunk ahead
+  git -C "$d/origin.git" update-ref refs/heads/roadmap "$c1"
+  git -C "$d/clone" update-ref refs/remotes/origin/main "$c0"
+  git -C "$d/clone" update-ref refs/remotes/origin/stable "$c0"
+  git -C "$d/clone" update-ref refs/remotes/origin/roadmap "$c0"
+  git -C "$d/clone" update-ref refs/heads/stable "$c0"
+  git -C "$d/clone" update-ref refs/heads/roadmap "$c0"
+  real=$(command -v git)
+  cat > "$d/shim/git" <<EOF
+#!/bin/sh
+case " \$* " in *" fetch "*|*" ls-remote "*) echo "\$*" >> "\$HOME/git-net.txt" ;; esac
+exec "$real" "\$@"
+EOF
+  chmod +x "$d/shim/git"
+  run_hook "$d" || { bad "$name" "no SessionStart command reads CLAUDE.md in $HOOK_SETTINGS"; return; }
+  ref() { git -C "$d/clone" rev-parse -q --verify "$1" 2>/dev/null || echo absent; }
+  net="$d/home/git-net.txt"
+  last=$(origin_call_line fetch "$net")
+  prob=$(narrow_fetch_problem "$last" "$(wanted_refs "$d/origin.git")")
+  if [ "$hrc" -ne 0 ]; then bad "$name" "hook exited $hrc: $hout"
+  elif [ "$(ref refs/remotes/origin/main)" != "$m1" ]; then bad "$name" "origin/main is $(ref refs/remotes/origin/main) after the refresh, want origin's main $m1"
+  elif [ "$(ref refs/remotes/origin/stable)" != "$c1" ]; then bad "$name" "origin/stable is $(ref refs/remotes/origin/stable) after the refresh, want origin's stable $c1"
+  elif [ "$(ref refs/remotes/origin/roadmap)" != "$c1" ]; then bad "$name" "origin/roadmap is $(ref refs/remotes/origin/roadmap) after the refresh, want origin's roadmap $c1"
+  elif [ "$(ref refs/heads/stable)" != "$c0" ]; then bad "$name" "local stable moved to $(ref refs/heads/stable), want it unchanged at $c0"
+  elif [ "$(ref refs/heads/roadmap)" != "$c0" ]; then bad "$name" "local roadmap moved to $(ref refs/heads/roadmap), want it unchanged at $c0"
+  elif [ "$(ref refs/heads/main)" != "$m1" ]; then bad "$name" "local main is $(ref refs/heads/main) after the refresh, want the fast-forward to $m1"
+  elif [ -n "$prob" ]; then bad "$name" "$prob"
+  else ok "$name"; fi
+}
+
+# ---- Case 80: a fresh pull lock held by another refresh -> no fetch, one stamped skip line naming the lock, the lock kept ----
+# The refresh takes the pull lock with mkdir. A start that finds it held exits quietly. Its one skip line goes to the
+# install log through the hook's w function. The start did not take the lock, so it must not remove it. The shim logs
+# every git call, so the zero fetch and ls-remote counts are real: the hook's own worktree list reaches the shim.
+case80() {
+  name="case80: SessionStart hook with a fresh pull lock held by another refresh makes no fetch or ls-remote, exits 0, writes one stamped install-log line naming the lock, and keeps the lock"
+  d="$work/case80"; hook_fixture "$d" trunk ahead
+  lock=$(pull_lock "$d")
+  mkdir "$lock" || { bad "$name" "FIXTURE the held lock could not be made"; return; }
+  if [ -n "$(ls -A "$lock")" ] || [ -n "$(find "$lock" -maxdepth 0 -mmin +10)" ]; then
+    bad "$name" "FIXTURE the held lock is not an empty, fresh directory"; return
+  fi
+  log_all_git "$d"
+  run_hook "$d" || { bad "$name" "no SessionStart command reads CLAUDE.md in $HOOK_SETTINGS"; return; }
+  all="$d/home/git-all.txt"
+  fetches=$(origin_calls fetch "$all")
+  lsr=$(origin_calls ls-remote "$all")
+  log="$d/home/.claude-cfg/claude-settings-install.log"
+  line=$(cat "$log" 2>/dev/null)
+  n=$(cat "$log" 2>/dev/null | grep -c .)
+  why=""
+  [ "$hrc" -eq 0 ] || why="$why; hook exited $hrc: $hout"
+  [ -s "$all" ] || why="$why; the git shim was never reached, so the zero counts prove nothing"
+  [ "${fetches:-0}" -eq 0 ] || why="$why; the held start ran ${fetches} fetches of origin, want none"
+  [ "${lsr:-0}" -eq 0 ] || why="$why; the held start ran ${lsr} ls-remote calls of origin, want none"
+  [ ! -e "$d/home/ran-install.txt" ] || why="$why; the installer ran under a held lock"
+  if [ "${n:-0}" -ne 1 ]; then
+    why="$why; want one install-log line, got ${n:-0}: [$line]"
+  elif ! printf '%s\n' "$line" | grep -qE "$STAMP_RE"; then
+    why="$why; the skip line has no ISO 8601 stamp with its offset: [$line]"
+  else
+    case "$line" in *"session-start hook: refresh skipped: "*) ;; *) why="$why; the line is not 'session-start hook: refresh skipped: ...': [$line]" ;; esac
+    case "$line" in *claude-settings-pull.lock*) ;; *) why="$why; the line does not name the pull lock: [$line]" ;; esac
+  fi
+  [ -d "$lock" ] || why="$why; the skipped start removed the lock another refresh holds"
+  if [ -z "$why" ]; then ok "$name"; else bad "$name" "${why#; }"; fi
+}
+
+# ---- Case 81: a pull lock older than 10 minutes -> cleared, the refresh runs, no skip line, the lock removed at exit ----
+# settings.json clears a stale lock with the find -mmin +10 test, and this case pins that clear.
+# touch -t gives the lock a fixed old stamp, so the verdict reads no clock.
+case81() {
+  name="case81: SessionStart hook with a pull lock older than 10 minutes clears it, runs the refresh, writes no skip line, and removes the lock at exit"
+  d="$work/case81"; hook_fixture "$d" trunk ahead
+  lock=$(pull_lock "$d")
+  mkdir "$lock" && touch -t 200101010000 "$lock" || { bad "$name" "FIXTURE the stale lock could not be made"; return; }
+  log_all_git "$d"
+  run_hook "$d" || { bad "$name" "no SessionStart command reads CLAUDE.md in $HOOK_SETTINGS"; return; }
+  wait_pull_lock_gone "$lock"
+  all="$d/home/git-all.txt"
+  fetches=$(origin_calls fetch "$all")
+  log="$d/home/.claude-cfg/claude-settings-install.log"
+  why=""
+  [ "$hrc" -eq 0 ] || why="$why; hook exited $hrc: $hout"
+  [ "${fetches:-0}" -ge 1 ] || why="$why; the stale lock was not cleared: the refresh made ${fetches:-0} fetches of origin, want at least 1"
+  if grep -q 'refresh skipped' "$log" 2>/dev/null; then why="$why; a skip line was written for a stale lock: [$(cat "$log")]"; fi
+  [ ! -e "$lock" ] || why="$why; the pull lock is still there after the run"
+  if [ -z "$why" ]; then ok "$name"; else bad "$name" "${why#; }"; fi
+}
+
+ALL="case1 case2 case3 case4 case5 case6 case7 case8 case9 case10 case11 case12 case13 case14 case15 case16 case17 case18 case19 case20 case21 case22 case23 case24 case25 case26 case27 case28 case29 case30 case31 case32 case33 case34 case35 case36 case37 case38 case39 case40 case41 case42 case43 case44 case45 case46 case47 case48 case49 case50 case51 case52 case53 case54 case55 case56 case57 case58 case59 case60 case61 case62 case63 case64 case65 case66 case67 case68 case69 case70 case71 case72 case73 case74 case75 case76 case77 case78 case79 case80 case81"
 # A name that is no case never runs, and a case that is not in ALL never runs: each fails the suite, so a typo in this
 # list cannot pass as a smaller suite.
 is_case() { case "$(type "$1" 2>&1)" in *function*) return 0 ;; *) return 1 ;; esac; }
