@@ -6532,15 +6532,17 @@ class LintCheckJoin(tm.CloudSession):
         tm.gh_case_setup(self)  # GhHalf's setUp: the shim on PATH, the wait's clock, and one green check
         self.take_lease("batch-runner")  # ruling 992a: the batch runner is the hat lease this session holds, not the role file. Taken here, so assert_refused's refs snapshot holds it on both sides
 
-    def join(self, comments, ran_on=None, once=False, **state):
+    def join(self, comments, ran_on=None, once=False, remote=True, required=("checks",), **state):
         """-> (rc, stdout and stderr) of `merge 7 --confirm --head <ran_on>` run by the batch runner, with `comments` as the repo's issue comments.
         `ran_on` defaults to the live head of feat, read when the call is made (main's runner_confirm does the same). once: one run of
-        merge, so a join that pushes its claim stops there (two-step confirm), where the default runs both steps."""
+        merge, so a join that pushes its claim stops there (two-step confirm), where the default runs both steps. remote=False runs the join
+        as a local session (CLAUDE_CODE_REMOTE unset). Under "none" that run merges in the one run that pushes its claim, so its cases pass once=True:
+        the second run would find the merged pull request and stop. required: the Host's merge.requiredChecks, the value the base's stamp gives it."""
         tm.GhHalf.set(self, issue_comments=comments, **state)
         ran_on = ran_on or self.head("feat")
         run = self.run_merge_once if once else self.run_merge
-        with self.cloud():
-            return run("7", "--confirm", "--head", ran_on, host=tm.GhHalf.gh_host(self))
+        with self.cloud(**({} if remote else {"CLAUDE_CODE_REMOTE": None})):
+            return run("7", "--confirm", "--head", ran_on, host=tm.GhHalf.gh_host(self, required=required))
 
     def claim_steps(self, linted, claimed, kind="a claim-only commit", page=None):
         """Two joins of a claim-only head, with a record still pending, so the first join pushes its own claim (two-step confirm). The lane-lint
@@ -6568,8 +6570,8 @@ class LintCheckJoin(tm.CloudSession):
         before = self.refs()
         rc, out = self.join(comments, **state)
         self.assertEqual(rc, 1, f"{cause}: the join went ahead:\n{out}")
+        self.assertNotIn("PUT pulls/7/merge", tm.GhHalf.calls(self), f"{cause}: the join merged #7:\n{out}")  # before the text: a merge that ends in a stop also reads rc 1
         self.assertIn("merge --lane-lint 7", out, f"{cause}: the refusal does not name `merge --lane-lint 7`:\n{out}")
-        self.assertNotIn("PUT pulls/7/merge", tm.GhHalf.calls(self), f"{cause}: the join merged #7")
         self.assertEqual(self.refs(), before, f"{cause}: the join pushed to origin before it refused")
         return out
 
@@ -6600,6 +6602,32 @@ class LintCheckJoin(tm.CloudSession):
         out = self.assert_refused([], "a failed comment read", comments_fail=tm.rest_err(500, "Server Error"))
         self.assertIn("lane lint unknown", out, "a failed comment read was refused with no line that reads `lane lint unknown`:\n" + out)
 
+    def set_main_required_checks(self, value):
+        """origin/main's stamp with merge.requiredChecks set to `value`; the lane's head takes main in (put_base_config). Scope first: the stamp reads back as `value`."""
+        tm.put_base_config(self, config_on_main(self, requiredChecks=value))
+        self.assertEqual(json.loads(main_config_text(self))["merge"]["requiredChecks"], value, "scope: origin/main's stamp does not set requiredChecks to %r" % (value,))
+
+    def test_a_local_join_under_none_with_no_lint_pass_is_refused_before_any_push(self):
+        """Why: under merge.requiredChecks "none" no CI gates a merge, so the lane lint is the proof of the head (decision private-repos-no-ci). A local
+        session runs the same lint check a cloud join runs, so a pull request with no PASS at the live head is refused before any claim, push or merge."""
+        self.set_main_required_checks("none")
+        self.assert_refused([], "a local join under none with no lane-lint PASS", remote=False, required="none", once=True)
+
+    def test_a_local_join_under_none_on_a_lint_pass_at_the_live_head_merges(self):  # control: green on the old code
+        self.set_main_required_checks("none")
+        rc, out = self.join([lint_comment(2, self.head("feat"))], remote=False, required="none", once=True)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("PUT pulls/7/merge", tm.GhHalf.calls(self), out)
+
+    def test_a_local_join_under_a_list_with_no_lint_pass_is_not_refused_for_lane_lint(self):  # control: green on the old code
+        self.set_main_required_checks(["checks"])
+        # under a list a base merge's checks are proven on its first parent, which the fake gh answers once shown (as GhHalf.proven_parent teaches it)
+        head = self.head("feat")
+        tm.GhHalf.set(self, shown=[head, tm.sh(self.co, "git", "rev-parse", f"{head}^1")])
+        rc, out = self.join([], remote=False)
+        self.assertNotIn("merge --lane-lint 7", out, "a local join under a list was refused for lane lint:\n" + out)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("PUT pulls/7/merge", tm.GhHalf.calls(self), out)
 
     def test_the_join_reads_the_comment_list_once_a_page(self):
         # one read per page of the comment list, and no second read: 101 comments are two pages at per_page 100
