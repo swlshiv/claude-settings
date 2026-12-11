@@ -288,7 +288,7 @@ writer writes the item, and "Add an item" step 3 tells the owner where it is.
   reply then takes the chat form below. A reply with options holds the form and nothing longer; a Departs from line
   may sit with it. A reply with no options is the one line `Page item: <id>`, with the id the session sent
   (owner ruling own-713-a keeps it one line; the wording is a lane pick, decision questions-go-to-owner). Only the
-  writer knows the item's number, so a session that is not the writer never writes `on the page, item N`.
+  writer knows the item's number, so a session that is not the writer never writes an item number.
   The box counts only in a repo with no page. A repo with no page is not blocked, and a systemMessage says so. Gap: no Stop, no check.
 - A question sent to both the chat and the page carries the same option text in the same order: the page's
   letters are positions, so letter a on the page must mean letter a in the chat. The chat form writes a line
