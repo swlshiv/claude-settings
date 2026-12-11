@@ -410,9 +410,9 @@ Other tools, in `judge` order:
                        lane brief (a `send_message` whose first line after any Grant line starts `Lane brief:`) whose text
                        has no `Prior work:` line that names something, outside a fence. An empty or placeholder line
                        (nothing, `n/a`, a dash, `tbd`) is refused. A `none found` passes only as `none found for <words>`, and
-                       only when the session transcript shows a pull-request listing in every state and a branch or main
-                       search for those words; a test-author none needs a 0-hit item-search of the test suite instead. A
-                       named line passes with no read. A reviewer (a fix check too), an Explore, a refuter, a design-reviewer, a claude-code-guide and a web-fetch pass. An override lifts it.
+                       only when the session transcript shows a `bin/item-search --prior-work` run of those words that
+                       read every source; a named line needs such a run too, sharing two roots with the brief. A
+                       test-author none needs a 0-hit item-search of the test suite instead. A reviewer (a fix check too), an Explore, a refuter, a design-reviewer, a claude-code-guide and a web-fetch pass. An override lifts it.
                        (spawn-searches-existing-builds)
   agent-role-model     deny. A spawn whose model ranks above its role's row in the decision record
                        (haiku < sonnet < opus), or that names no model where the role has no `model:`
@@ -1258,8 +1258,8 @@ while True:
         import guard_load_brake  # noqa: F401  its names come in by the from-import below
         from guard_load_brake import (
             START_TOOLS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
-            LOAD_BUSY_MEMORY,  # noqa: F401  re-export: guard.<name> and its cites keep binding
-            LOAD_FULL_MEMORY,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            MEMORY_BUSY_ROW,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            MEMORY_FULL_ROW,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             LOAD_BUSY_DISK_SHARE,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             LOAD_BUSY_DISK_GB,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             LOAD_FULL_DISK_SHARE,  # noqa: F401  re-export: guard.<name> and its cites keep binding
@@ -2376,7 +2376,7 @@ def judge(payload) -> None:
 
     # 9e1. A spawn names the prior work it searched (rule spawn-searches-existing-builds): any Agent, Task or Workflow agent() spawn but a
     # reader's (PRIOR_WORK_EXEMPT_ROLES), a lane start, a lane brief. An override lifts it: the owner may mean the spawn as it stands.
-    unsearched = spawn_search_check(tool, tool_input, trust_transcript)
+    unsearched = spawn_search_check(tool, tool_input, trust_transcript, str(payload.get("session_id") or ""))
     if unsearched:
         refuse(tool, "deny", "spawn-searches-existing-builds", unsearched[0], unsearched[1])
 

@@ -14,6 +14,8 @@ settings.json
 install.sh
 package.json
 landed-dirs.txt
+GLOSSARY.md
+docs/children.txt
 docs/decisions/agent-model-cap.md
 docs/decisions/brief-ids-in-roster.md
 docs/decisions/machine-load-brake.md

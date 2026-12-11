@@ -141,6 +141,15 @@ over 30 days old (decision notes-sightings-expiry) plus those with no valid Seen
 expired slug. It lists no note per line and never changes the exit code. No named checkout, or an unreadable layout, reads
 unknown. Cost: one folder listing and one file read per note, inside the build; no process start, no file written.
 
+The "untouched" row lists each step while there are STALE_LIST_MAX or fewer. Over that it prints a line per phase (the
+STALE_PHASES with most steps, the rest folded into one line), each with its count and its STALE_OLDEST oldest steps and their
+age in days (stale_by_phase). The age is updatedAt, which a bulk triage edit resets; the steps hold no creation date. Cost:
+no read beyond the steps the row already reads; no process start, no file written.
+
+The upkeep row "open debts" (debts_summary) counts the debt files of the checkout and prints `next: <slug>`, the slug that
+`lint/check_record_slugs.py --next-debt` names (open_debts and next_debt). It never changes the exit code. Cost: one folder
+listing and one file read per debt, inside the build; no process start, no file written.
+
 The last upkeep row, "done without check", names each done step that closed without showing its Done check green on
 main (step done-needs-check). Only a done step whose updatedAt is on or after DONE_CHECK_SINCE (an ISO UTC time) is read.
 Its note, why and ask are searched for the whole phrase `Done check` (any case; `Done checks` does not count). With no
@@ -192,6 +201,12 @@ import urllib.request
 
 NOTE_WORDS = 250
 STALE_DAYS = 5
+# The untouched row lists each step up to STALE_LIST_MAX steps. Over that it prints a line per phase (the STALE_PHASES
+# phases with most steps; the rest fold into one line), each naming its STALE_OLDEST oldest steps. At most 1 + 12 + 1 = 14
+# lines. Without the grouping, hundreds of untouched steps print as one unreadable line of ids.
+STALE_LIST_MAX = 12  # time-pinned-ok: sets only how many lines a person reads
+STALE_PHASES = 12  # time-pinned-ok: sets only how many lines a person reads
+STALE_OLDEST = 3  # time-pinned-ok: sets only how many lines a person reads
 # A live file older than this counts a dead lane as live, so the stale-step row reads unknown.
 STALE_LIVE_MINUTES = 60
 STALE_DRAFT_HOURS = 12
@@ -2049,6 +2064,43 @@ def notes_summary(repo):
     return len(expired) + len(undated), "%d expired%s, %d undated" % (len(expired), oldest, len(undated))
 
 
+def stale_by_phase(stale, ages, steps):
+    """The printed lines of the untouched row when it is over STALE_LIST_MAX: a head line, then one per phase (most
+    untouched steps first, then name) with its count and its STALE_OLDEST oldest steps, `id (Nd)`, a step whose age cannot
+    be read ranking oldest and showing `?`. Phases past STALE_PHASES fold into one `other phases` line. The age is
+    updatedAt, which a bulk triage edit resets, so such a step looks young: the steps hold no creation date to use instead."""
+    by = {}
+    for k in stale:
+        by.setdefault(steps[k].get("phase"), []).append(k)
+    order = sorted(by, key=lambda ph: (-len(by[ph]), str(ph)))
+    label = "untouched %d days in a live phase" % STALE_DAYS
+    out = ["  %s: %d in %d phase%s, largest first" % (label, len(stale), len(by), "" if len(by) == 1 else "s")]
+    for ph in order[:STALE_PHASES]:
+        oldest = sorted(by[ph], key=lambda k: (ages[k] is not None, -(ages[k] or 0), k))[:STALE_OLDEST]
+        out.append("    %s: %d (%s)" % (ph, len(by[ph]), ", ".join(
+            "%s (%s)" % (k, "?" if ages[k] is None else "%dd" % ages[k]) for k in oldest)))
+    rest = order[STALE_PHASES:]
+    if rest:
+        out.append("    other phases: %d phases, %d steps" % (len(rest), sum(len(by[ph]) for ph in rest)))
+    return out
+
+
+DEBTS_ROW = "open debts"
+
+
+def debts_summary(repo):
+    """(count, detail) of the upkeep row DEBTS_ROW: the debt files of the checkout, and `next: <slug>`, the debt that
+    `check_record_slugs.py --next-debt` names (open_debts and next_debt, the one home). One listing and one read per
+    debt, inside the build; it writes nothing."""
+    if repo is None:
+        return 1, "unknown (the checkout was not named)"
+    try:
+        found = check_record_slugs.open_debts(repo)
+        return len(found), ("next: " + check_record_slugs.next_debt(repo, found)) if found else ""
+    except (check_record_slugs.layout.LayoutError, OSError, ValueError):
+        return 1, "unknown (the debt folder could not be read)"
+
+
 def shown_green(text):
     """True when the text holds `Done check green on main:` (GREEN_PHRASE) and then, with no word between, a ref
     that DONE_REF_RE accepts. A URL holds its ref inside the word, and `PR 12` holds a space, so a ref counts when only
@@ -2541,6 +2593,7 @@ def upkeep(steps, added, marks, strays, work=None, slug=None, repo=None, main_br
     open_ = open_steps(steps)
     live = {d.get("phase") for _, d in open_ if d.get("status") in LIVE_STATUS and d.get("phase")}
     long_, stale, empty = [], [], []
+    stale_age = {}  # step id -> whole days since updatedAt, or None when it cannot be read
     for k, d in open_:
         note = d.get("note") or ""
         words = len(note.split())
@@ -2553,6 +2606,7 @@ def upkeep(steps, added, marks, strays, work=None, slug=None, repo=None, main_br
         at = zoned_time(d.get("updatedAt"))
         if at is None or (now - at).days >= STALE_DAYS:
             stale.append(k)
+            stale_age[k] = None if at is None else (now - at).days
     jumped = [k for k, d in open_[:TOP]
               if k in added and (now - added[k]).total_seconds() < 86400
               and "Placed ahead of" not in (d.get("note") or "")]
@@ -2589,14 +2643,18 @@ def upkeep(steps, added, marks, strays, work=None, slug=None, repo=None, main_br
             (NUDGE_LINE, lanes_to_nudge(work or {"read": "unknown (no --live file)"}, steps)),
             (DRIFT_LINE, [drift_why] if drift_why else ["%s (hand %s, derived %s)" % t for t in drift]),
             ("rulings with no step", rulings_with_no_step(repo)),
-            (NOTES_ROW, summary_row(*notes_summary(repo))),  # a summary row: it names no note per line
+            (NOTES_ROW, summary_row(*notes_summary(repo))),  # summary rows name no item per line
+            (DEBTS_ROW, summary_row(*debts_summary(repo))),
             ("done without check", done_without_check(steps))]
+    stale_lines = stale_by_phase(stale, stale_age, steps) if len(stale) > STALE_LIST_MAX else None
     # A hold line is shown, never counted as a lane to archive.
     print("upkeep: " + "; ".join(
         f"{label}: {v.count if isinstance(v, Summary) else len([x for x in v if not (label == IDLE_LANES_LINE and x.startswith('hold ('))])}"
         for label, v in rows))
     for label, v in rows:
-        if v:
+        if v and v is stale and stale_lines:
+            print("\n".join(stale_lines))
+        elif v:
             print(f"  {label}: {', '.join(v)}")
     for t in drift:
         print("%s: %s (hand %s, derived %s)" % ((DRIFT_LINE,) + t))

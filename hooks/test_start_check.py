@@ -528,11 +528,18 @@ class StartupLoadBrake(unittest.TestCase):
         assert_silent(self, subject, "startup on a 40 GB disk with 2.5 GB free, above the 2 GB line")
 
     def test_memory_exactly_at_the_full_line_is_not_full(self):
+        # The full point is memory over 90% (owner 16:41 CST Dec 10 2026, hooks/limits.json row memory-full).
         case = new_case()
-        scope = run_hook(case, payload_text(case), {"reading": dict(NORMAL, memory_pct=95.1)})
-        flag_of(self, scope, "scope: startup at 95.1% memory")
-        subject = run_hook(case, payload_text(case), {"reading": dict(NORMAL, memory_pct=95.0)})
-        assert_silent(self, subject, "startup at 95.0% memory, the full line itself")
+        scope = run_hook(case, payload_text(case), {"reading": dict(NORMAL, memory_pct=90.1)})
+        flag_of(self, scope, "scope: startup at 90.1% memory")
+        subject = run_hook(case, payload_text(case), {"reading": dict(NORMAL, memory_pct=90.0)})
+        assert_silent(self, subject, "startup at 90.0% memory, the full line itself")
+
+    def test_memory_just_under_the_full_line_is_silent(self):
+        """A startup at 89.9% memory is silent: the full point is over 90%, so 89.9% is busy at most, never full."""
+        case = new_case()
+        subject = run_hook(case, payload_text(case), {"reading": dict(NORMAL, memory_pct=89.9)})
+        assert_silent(self, subject, "startup at 89.9% memory, under the full point 90%")
 
     def test_busy_machine_is_not_braked_at_startup(self):
         case = new_case()

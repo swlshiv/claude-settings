@@ -69,6 +69,34 @@ def _is_peer(origin):
     return isinstance(origin, dict) and origin.get("kind") == "peer"
 
 
+def _block_text(content):
+    """`content` as text: a string as it is, a list of content blocks as its text blocks joined by newlines (an image or
+    other block adds nothing), anything else None."""
+    if isinstance(content, list):
+        return "\n".join(b["text"] for b in content if isinstance(b, dict) and b.get("type") == "text"
+                         and isinstance(b.get("text"), str))
+    return content if isinstance(content, str) else None
+
+
+def queued_prompt(rec):
+    """The text of a main-session queued_command attachment's prompt (a message that reached the session while it ran: an
+    owner prompt typed then, a task notice, a peer note), else None. The prompt is a string or a list of content blocks
+    (_block_text: an app block and the words, or the words and an image). The one reader of this shape: owner_text,
+    _record_text and last_incoming_index read it here."""
+    if rec.get("type") != "attachment" or rec.get("isSidechain"):
+        return None
+    att = rec.get("attachment")
+    if not isinstance(att, dict) or att.get("type") != "queued_command":
+        return None
+    return _block_text(att.get("prompt"))
+
+
+def is_peer(rec):
+    """True when record `rec` came from a peer session: its origin, or a queued_command attachment's own origin, says so."""
+    att = rec.get("attachment")
+    return _is_peer(rec.get("origin")) or (isinstance(att, dict) and _is_peer(att.get("origin")))
+
+
 def is_last_human(rec):
     # A cross-session reply is type user too, but it is a peer's words, never the owner's.
     return is_incoming(rec) and not _is_peer(rec.get("origin"))
@@ -98,8 +126,11 @@ def is_incoming(rec):
 # separates from the next block that opens right after it. The desktop app puts its linked-sessions block ahead of the
 # owner's typed words this way, and may chain a second block after one newline. An unclosed block, or one that nothing
 # separates from other text, is not one.
-APP_NOTE = re.compile(r"\s*<system-reminder>(?:(?!<system-reminder>).)*?</system-reminder>[ \t]*"
-                      r"(?:(?:\r?\n[ \t]*){2,}|\r?\n[ \t]*(?=<system-reminder>))", re.S)
+_APP_BLOCK = r"\s*<system-reminder>(?:(?!<system-reminder>).)*?</system-reminder>[ \t]*"
+APP_NOTE = re.compile(_APP_BLOCK + r"(?:(?:\r?\n[ \t]*){2,}|\r?\n[ \t]*(?=<system-reminder>))", re.S)
+# An app block that one newline separates from a notice frame (a `<side-sessions-event>` element): APP_NOTE does not
+# strip it, since only a blank line or another block ends one, and a frame ends it with a single newline.
+_APP_NOTE_BEFORE_FRAME = re.compile(_APP_BLOCK + r"\r?\n[ \t]*", re.S)
 
 
 def strip_app_notes(text, keep=None):
@@ -111,6 +142,18 @@ def strip_app_notes(text, keep=None):
         if note is None or (keep is not None and keep.match(text.lstrip())):
             return text
         text = text[note.end():]
+
+
+def opens_with_frame(rec, frames):
+    """True when the text of message record `rec`, past the app blocks at its start (strip_app_notes), begins with one
+    of `frames`. An app block that a single newline separates from a frame counts as an app block here, so a frame the
+    app sends after its own block is read as the frame it is. Used for the frames that start a relay turn, never for
+    the owner's words."""
+    text = strip_app_notes(_record_text(rec))
+    note = _APP_NOTE_BEFORE_FRAME.match(text)
+    if note is not None:
+        text = text[note.end():]
+    return text.lstrip().startswith(tuple(frames))
 
 
 def owner_text(rec, notice_tags=(), app_notes=None):
@@ -125,17 +168,11 @@ def owner_text(rec, notice_tags=(), app_notes=None):
     """
     if rec.get("type") == "user":
         text = (rec.get("message") or {}).get("content") if is_last_human(rec) else None
-    elif rec.get("type") == "attachment" and not rec.get("isSidechain"):
-        att = rec.get("attachment")
-        if (not isinstance(att, dict) or att.get("type") != "queued_command"
-                or _is_peer(rec.get("origin")) or _is_peer(att.get("origin"))):
-            return None
-        text = att.get("prompt")
+    elif rec.get("type") == "attachment":
+        text = None if is_peer(rec) else queued_prompt(rec)
     else:
         return None
-    if isinstance(text, list):
-        text = "\n".join(b["text"] for b in text if isinstance(b, dict) and b.get("type") == "text"
-                         and isinstance(b.get("text"), str))
+    text = _block_text(text)
     if isinstance(text, str) and app_notes is not None:
         typed = strip_app_notes(text, app_notes)
         if typed is not text and not typed.strip():
@@ -258,17 +295,22 @@ def _lines_backwards(path, chunk=1 << 18, limit=None):
     """Yield the transcript's lines (bytes), last first, reading only as far as asked.
     `limit` caps the bytes read from the end; the line cut by the cap is dropped."""
     with open(path, "rb") as f:
-        pos = f.seek(0, 2)
-        stop = 0 if limit is None else max(0, pos - limit)
-        carry = b""
-        while pos > stop:
-            n = min(chunk, pos - stop)
-            pos -= n
-            f.seek(pos)
-            lines = (f.read(n) + carry).split(b"\n")
-            carry = lines[0] if pos > 0 else b""
-            for line in reversed(lines[1:] if pos > 0 else lines):
-                yield line
+        yield from lines_backwards_of(f, chunk, limit)
+
+
+def lines_backwards_of(f, chunk=1 << 18, limit=None):
+    """`_lines_backwards` over a binary file already open: a caller that reads the head and the tail of one file opens it once."""
+    pos = f.seek(0, 2)
+    stop = 0 if limit is None else max(0, pos - limit)
+    carry = b""
+    while pos > stop:
+        n = min(chunk, pos - stop)
+        pos -= n
+        f.seek(pos)
+        lines = (f.read(n) + carry).split(b"\n")
+        carry = lines[0] if pos > 0 else b""
+        for line in reversed(lines[1:] if pos > 0 else lines):
+            yield line
 
 
 def tail_records(path, limit):
@@ -364,6 +406,9 @@ CROSS_SESSION_FROM = re.compile(r"<cross-session-message\s[^>]*?\bfrom=\"([^\"]+
 
 
 def _record_text(rec):
+    queued = queued_prompt(rec)
+    if queued is not None:
+        return queued
     content = (rec.get("message") or {}).get("content")
     if isinstance(content, list):
         content = "".join(b.get("text", "") for b in content if isinstance(b, dict))
@@ -372,19 +417,165 @@ def _record_text(rec):
 
 def peer_sender(rec):
     """The id of the session that sent a peer message record, else None. A cloud record names it in
-    origin.fromSession; a desktop record names it in the `from` attribute of its cross-session-message tag."""
-    origin = rec.get("origin")
+    origin.fromSession; a desktop record names it in the `from` attribute of its cross-session-message tag. A
+    queued_command attachment carries the same origin under attachment.origin (fromSession or from) and its words in
+    attachment.prompt."""
+    origin, text = rec.get("origin"), None
     if not _is_peer(origin):
-        return None
-    found = origin.get("fromSession")
+        att = rec.get("attachment")
+        if not (isinstance(att, dict) and att.get("type") == "queued_command" and _is_peer(att.get("origin"))):
+            return None
+        origin, text = att["origin"], att.get("prompt")
+    found = origin.get("fromSession") or origin.get("from")
     if not (isinstance(found, str) and found):
-        match = CROSS_SESSION_FROM.search(_record_text(rec))
+        match = CROSS_SESSION_FROM.search(text if isinstance(text, str) else _record_text(rec))
         found = match.group(1) if match else None
     return found if isinstance(found, str) and found else None
 
 
-def last_incoming_index(records, acks=None):
-    """Index of the last incoming message (is_incoming), or None when the transcript has none.
+def replied_after(records, use_id, sender):
+    """True when a record after the tool call `use_id` is a peer message from `sender`, a session id or a set of them."""
+    senders = {sender} if isinstance(sender, str) else set(sender)
+    seen = False
+    for rec in records:
+        if seen and peer_sender(rec) in senders:
+            return True
+        seen = seen or any(u.get("id") == use_id for u in tool_uses(rec))
+    return False
+
+
+def one_time_checkin(use, failed, checkin_tools):
+    """True for a check-in call (a tool named in `checkin_tools`, shared_names.CI_CHECKIN_TOOLS) that did not fail and
+    fires once. CronCreate repeats unless its `recurring` input is false (the tool's default is true); another
+    check-in tool is one-shot unless `recurring` is true."""
+    name = str(use.get("name", "")).rsplit("__", 1)[-1]
+    inp = use.get("input")
+    if name not in checkin_tools or use.get("id") in failed or not isinstance(inp, dict):
+        return False
+    return inp.get("recurring") is False or (name != "CronCreate" and inp.get("recurring") is not True)
+
+
+def _local_tzinfo():
+    """The tzinfo of hooks/local_time.py's clock (the one home of the clock, which LOCAL_TIME_NOW replaces in tests), loaded
+    by path as _db_prefix loads shared_names; None when it cannot be read."""
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks", "local_time.py")
+    try:
+        spec = importlib.util.spec_from_file_location("_transcript_local_time", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.clock().tzinfo
+    except Exception:  # no readable clock: an `at` with no offset has no readable time
+        return None
+
+
+def checkin_wait_minutes(inp, when, default_tz=None):
+    """How many minutes ahead a check-in set at epoch seconds `when` asks to wake: the larger of its delay_minutes (a number
+    or a string of digits), its delaySeconds / 60 and its `at` time (ISO-8601) minus `when`. `inp` is the check-in's input
+    dict. An `at` with no offset reads in `default_tz`, and is skipped when that is None. None when no field reads. The home of
+    this reader for transcript scans: hooks/stall_watch.py checkin_minutes_ahead calls it. hooks/guard_ci_wait.py
+    ci_wait_minutes keeps its own reader, because its clock reads "now"."""
+    if not isinstance(inp, dict):
+        return None
+    waits = []
+    delay = inp.get("delay_minutes")
+    if isinstance(delay, str) and re.fullmatch(r"\d+(?:\.\d+)?", delay.strip()):
+        waits.append(float(delay))
+    elif isinstance(delay, (int, float)) and not isinstance(delay, bool):
+        waits.append(delay)
+    seconds = inp.get("delaySeconds")  # a ScheduleWakeup check-in
+    if isinstance(seconds, (int, float)) and not isinstance(seconds, bool):
+        waits.append(seconds / 60)
+    at = inp.get("at")
+    if isinstance(at, str) and when is not None:
+        from datetime import datetime
+        raw = at.strip()
+        try:
+            target = datetime.fromisoformat(raw[:-1] + "+00:00" if raw[-1:] in ("Z", "z") else raw)
+        except ValueError:  # an `at` that does not read leaves the waits already read standing
+            target = None
+        if target is not None and target.tzinfo is None and default_tz is not None:
+            target = target.replace(tzinfo=default_tz)
+        if target is not None and target.tzinfo is not None:
+            waits.append((target.timestamp() - when) / 60)
+    return max(waits) if waits else None
+
+
+def checkin_delay(use, when):
+    """The seconds a check-in call set at epoch seconds `when` waits before it fires, from its own input (checkin_wait_minutes:
+    delaySeconds, delay_minutes as a number or a string of digits, an `at` time), never below 0; else None. A check-in whose
+    input gives none of these (a cron expression, say) has no readable fire time here; queued_send_cleared reads a one-time
+    CronCreate's fire time from its result (cron_fire_time)."""
+    inp = use.get("input")
+    if not isinstance(inp, dict):
+        return None
+    minutes = checkin_wait_minutes(inp, when, _local_tzinfo() if isinstance(inp.get("at"), str) else None)
+    return None if minutes is None else max(minutes, 0) * 60
+
+
+def cron_fire_time(rec, pending):
+    """The fire time, in epoch seconds, a tool-result record `rec` gives for a CronCreate call whose id is in `pending`: the
+    record's toolUseResult.nextFireAt (epoch milliseconds), the only place a CronCreate's fire time appears. None when the
+    record answers none of them, is an error result, or gives no number there."""
+    res = rec.get("toolUseResult")
+    content = (rec.get("message") or {}).get("content")
+    if not isinstance(res, dict) or not isinstance(content, list):
+        return None
+    ms = res.get("nextFireAt")
+    if isinstance(ms, bool) or not isinstance(ms, (int, float)):
+        return None
+    if any(isinstance(b, dict) and b.get("type") == "tool_result" and b.get("tool_use_id") in pending
+           and b.get("is_error") is not True for b in content):
+        return ms / 1000
+    return None
+
+
+def queued_send_cleared(records, use_id, failed, checkin_tools):
+    """True when the queued desktop send `use_id` is shown to have reached a live session: a later record is a peer
+    message from the send's target; or a one-time check-in set after the send has fired (a later record whose time is the
+    check-in's time plus its own delay) and, in a record after that, a send that did not fail goes to a session other than
+    the target and its message names the target (the escalation). A target is a session id the send's `to` or `session_id`
+    names. A one-time CronCreate fires at the nextFireAt its result gives; a recurring one, or one whose result gives none,
+    never fires. One forward pass over the records; the caller asks only for a queued send."""
+    targets, fire_times, fired, crons = None, [], False, set()
+    for rec in records:
+        if targets is None:
+            send = next((u for u in tool_uses(rec) if u.get("id") == use_id), None)
+            if send is not None:
+                targets = send_targets(send)
+                if not targets:
+                    return False
+            continue
+        if peer_sender(rec) in targets:
+            return True
+        if rec.get("isSidechain"):
+            continue
+        uses = list(tool_uses(rec))
+        at = parse_utc_timestamp(rec.get("timestamp"))
+        # The record's own time can fire a check-in set earlier, so a send in this record can be the escalation; a check-in
+        # set in this record is added below, after the test, and never fires for itself.
+        fired = fired or (at is not None and any(at >= t for t in fire_times))
+        if fired and any(send_targets(u) and not send_targets(u) & targets and u.get("id") not in failed
+                         and any(t in str((u.get("input") or {}).get("message") or "") for t in targets)
+                         for u in uses):
+            return True
+        for use in uses:
+            if str(use.get("name", "")).rsplit("__", 1)[-1] == "CronCreate" and one_time_checkin(use, failed, checkin_tools):
+                crons.add(use.get("id"))
+        cron_at = cron_fire_time(rec, crons)
+        if cron_at is not None:
+            fire_times.append(cron_at)
+        if at is None:
+            continue
+        for use in uses:
+            delay = checkin_delay(use, at)
+            if delay is not None and one_time_checkin(use, failed, checkin_tools):
+                fire_times.append(at + delay)
+    return False
+
+
+def last_incoming_index(records, acks=None, queued=False):
+    """Index of the last incoming message (is_incoming), or None when the transcript has none. With `queued` true, a
+    queued_command attachment (queued_prompt) counts as incoming too: the message that reached the session while it ran.
 
     `acks` maps a sender id to the send targets that reach it. A peer message from that sender, after a
     send of the same turn to one of those targets, is the ack of that send: it starts no turn, and the
@@ -392,7 +583,7 @@ def last_incoming_index(records, acks=None):
     ack; a later message from it starts a turn."""
     found, sent = None, set()
     for i, rec in enumerate(records):
-        if is_incoming(rec):
+        if is_incoming(rec) or (queued and queued_prompt(rec) is not None):
             reach = acks.get(peer_sender(rec), set()) if acks else set()
             if reach & sent:
                 sent -= reach
@@ -556,10 +747,11 @@ def undelivered_tool_use_ids(records):
     return undelivered
 
 
-def queued_tool_use_ids(records):
+def queued_tool_use_ids(records, failed=None):
     """The tool_use ids of desktop sends whose result carries the queued state and is no failure (by
-    `failed_tool_use_ids`). Only the result counts, never the send's input."""
-    failed = failed_tool_use_ids(records)
+    `failed_tool_use_ids`, which a caller that has it passes as `failed`). Only the result counts, never the send's
+    input."""
+    failed = failed_tool_use_ids(records) if failed is None else failed
     queued = set()
     for r in records:
         if r.get("type") != "user":
