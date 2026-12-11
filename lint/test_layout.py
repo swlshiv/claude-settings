@@ -1363,7 +1363,9 @@ class AccountLabel(Tree):
         return os.path.join(self.config_dir, "account-labels.json")
 
     def snapshot(self):
-        """The map's bytes, or None when there is no map file."""
+        """The map's bytes, "a folder" when the map's path is a folder, or None when there is no map."""
+        if os.path.isdir(self.map_path()):
+            return "a folder"
         if not os.path.exists(self.map_path()):
             return None
         with open(self.map_path(), "rb") as handle:
@@ -1430,6 +1432,26 @@ class AccountLabel(Tree):
                     self.assertEqual(code, 2, "label %r, %s: exit %d, not 2: %s" % (label, name, code, out))
                     self.assertNotIn("Traceback", out, "label %r, %s: the refusal printed a traceback: %s" % (label, name, out))
                     self.assertEqual(self.snapshot(), before, "label %r, %s: the map changed" % (label, name))
+
+    def test_account_label_refuses_an_unusable_map_and_leaves_the_config_folder_as_it_was(self):
+        """A map that is no JSON object (bad JSON, a list, or a folder where the map should be) is refused: exit 2, no
+        traceback, and the config folder is left as it was, so no other account's entry and no temporary file is lost."""
+        states = (
+            ("a malformed map", dict(raw="{not json"), False),
+            ("a map that is a list", dict(raw="[]"), False),
+            ("a folder where the map should be", dict(), True),
+        )
+        for name, session, folder in states:
+            with self.subTest(state=name):
+                self.set_session(**session)
+                if folder:
+                    os.makedirs(self.map_path())
+                before = (self.snapshot(), sorted(os.listdir(self.config_dir)))
+                code, out = self.verb("work")
+                self.assertEqual(code, 2, "%s: exit %d, not 2: %s" % (name, code, out))
+                self.assertNotIn("Traceback", out, "%s: the refusal printed a traceback: %s" % (name, out))
+                self.assertEqual((self.snapshot(), sorted(os.listdir(self.config_dir))), before,
+                                 "%s: the config folder changed" % name)
 
 
 class WaitingPageBranding(Tree):
