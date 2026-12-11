@@ -3972,10 +3972,15 @@ for (const [h, scheme] of [[700, "light"], [700, "dark"], [844, "light"], [844, 
     assert.ok(m.top >= 0, `the receipt box's top is ${Math.round(m.top)} px, above the top of the screen`);
   });
 }
-test("strip polish: receipt box at 390 by 700 px with three receipts: a further card's own Send is not under the bar", async (t) => {
+test("strip polish: receipt box at 390 by 700 px with three receipts: the page ends above the bar, and a further card's own Send is not under the bar", async (t) => {
   const three = [1, 2, 3].map((n) => itemFor("a comment", n)), four = mk("cov-4", 4, { added: at(9) });
   const page = await open(t, { items: [...three, four], viewport: { width: 390, height: 700 }, hasTouch: true }); if (!page) return;
   await stackComments(page, three);
+  // Scrolled to the very end, the last section ends at or above the bar's top, so the bar's height is in the page's bottom padding.
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const end = await page.evaluate(() => { const a = document.getElementById("asks").getBoundingClientRect(), b = document.getElementById("bar").getBoundingClientRect(); return { h: a.height, asksBottom: a.bottom, barTop: b.top }; });
+  assert.ok(end.h > 0, "the Ask section, the last one above the bar, is not on the page, so the page's end cannot be measured");
+  assert.ok(end.asksBottom <= end.barTop + 1, `at the page's end the last section runs ${Math.round(end.asksBottom - end.barTop)} px under the bar's top: the bar covers the end of the page`);
   await page.locator(`label[for="o-${four.id}-a"] .lab`).evaluate((e) => e.click());
   const btn = page.locator(`#b-send-${four.id}`);
   await need(btn, `No. ${four.n} has no Send of its own once it is picked`);
