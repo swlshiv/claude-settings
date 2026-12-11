@@ -425,7 +425,7 @@ function frame(width, theme, st) {
   const has = (o) => !!o.mk && !reg.broken.has(o.key);
   const noPic = (o) => o.mk ? ["This option's part was not found", "Its mark names nothing in its mockup. Ask the session to fix the mark."] : ["No picture for this option", "Ask the session for one."];
   const overlay = st.v !== "card";
-  const F = h("div", { class: "frame fr-" + theme + (cfg.lab ? " lab-on" : ""), style: `width:${width}px;${overlay ? `height:${width < 700 ? 780 : 720}px` : ""}`, tabindex: "-1" });
+  const F = h("div", { class: "frame fr-" + theme + (cfg.lab ? " lab-on" : ""), "data-state": cfg.s, style: `width:${width}px;${overlay ? `height:${width < 700 ? 780 : 720}px` : ""}`, tabindex: "-1" });
   let chosen = null;
   const picked = (o) => { chosen = o.key; F.querySelectorAll(".opt").forEach((c) => c.classList.toggle("sel", c.dataset.key === o.key)); };
 
