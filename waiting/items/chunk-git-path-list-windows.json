@@ -1,0 +1,68 @@
+{
+  "added": "2026-12-11T13:44:43-06:00",
+  "context": "Goal: a lane's ready step passes on the Windows PC, so lanes merge themselves under the lane draft pull request grant.\nProblem (goal): the merge tool's ready step now fails on the PC for every lane that lists many record files, because it hands git 924 paths in one call, 35,720 characters, over Windows' 32,767-character limit, so the tool reads unknown and refuses; a new lane starts on your word.\nBased on (measured): the hidden-start-scan lane's own call of the path function from its branch at 13:4x CST Dec 11 returned None for 924 paths; the Excel lane's 846-path count is unverified; I did not rerun either.\nBased on (notes): the Windows consultant's mail ce22dbcc760b at 13:45 CST Dec 11, which says the fix is small and a second route does not exist on the PC.\nDeparts from: main \u2014 every path goes to git in one call and fails on Windows over the limit; the change sends the paths in batches, with a test that 924 or more paths read.\nWaiting on: three pull requests cannot merge on the PC (4623, 4589 and 4588); the Windows consultant starts the chunking lane on your pick.",
+  "holds": "Draft pull requests #4623, #4589 and #4588 cannot merge on the Windows PC until the path fix lands.",
+  "home": "step ruled-store-git-status-long-line",
+  "kind": "decision",
+  "n": 1107,
+  "options": [
+    {
+      "gain": "The three waiting pull requests can merge on the PC, and later lanes with large record pages do not hit it.",
+      "how": "The consultant starts the chunking lane now on your word: a test first, then the builder, then full review rounds because it changes a check.",
+      "id": "start-chunking-lane",
+      "key": "a",
+      "label": "Start the chunking lane now",
+      "lose": "One more lane to review, with full review rounds."
+    },
+    {
+      "gain": "No new lane.",
+      "how": "Nothing is built. The three pull requests are merged from a Linux or cloud session instead.",
+      "id": "merge-from-linux",
+      "key": "b",
+      "label": "Do nothing and merge those pull requests from a Linux or cloud session",
+      "links": [
+        {
+          "label": "Pull request 4623",
+          "url": "https://github.com/swlshiv/claude-settings/pull/4623"
+        },
+        {
+          "label": "Pull request 4589",
+          "url": "https://github.com/swlshiv/claude-settings/pull/4589"
+        },
+        {
+          "label": "Pull request 4588",
+          "url": "https://github.com/swlshiv/claude-settings/pull/4588"
+        }
+      ],
+      "lose": "No such session is set up for this, so the three pull requests wait, and every new lane with a large record page hits the same limit."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "port": false,
+  "rank": 43,
+  "rankWhy": "It stops three pull requests on the PC, but every other lane goes on.",
+  "recommended": "a",
+  "ref": "step ruled-store-git-status-long-line (Windows consultant's mail ce22dbcc760b, 13:45 CST Dec 11)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Chunk long git path list",
+  "shown": [
+    {
+      "id": "start-chunking-lane",
+      "key": "a",
+      "label": "Start the chunking lane now"
+    },
+    {
+      "id": "merge-from-linux",
+      "key": "b",
+      "label": "Do nothing and merge those pull requests from a Linux or cloud session"
+    }
+  ],
+  "status": "open",
+  "stops": [
+    "PR #4623",
+    "PR #4589",
+    "PR #4588"
+  ],
+  "title": "May the lane that fixes the long git path list on Windows start now?",
+  "why": "The consultant's pick: the fault is measured, the fix is small, and the other route does not exist on the PC."
+}
