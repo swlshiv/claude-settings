@@ -4742,6 +4742,8 @@ for (const [w, h] of ABOVE_SIZES) {
           else await stackComments(page, items.slice(1));
           if (cause === "expiry") await page.clock.runFor(14000);
           await ensureScroller(page);
+          // The list is at its bottom stop when the older receipt closes. From the top edge the Send left it at, the landing below cannot tell a landing from no landing.
+          if (oneLeft) { await scrollReceipts(page, "bottom"); await waitFrames(page); }
           const b0 = await receiptBoxes(page);
           assert.equal(b0.rows.length, count, `the box holds ${b0.rows.length} receipts, not ${count}, at ${w} by ${h}, ${scheme}`);
           assert.ok(b0.rows[0][1] <= b0.view[0] + 0.5, `receipt 1 is not wholly above the list's top at ${w} by ${h}, ${scheme}, so the case shows nothing`);
