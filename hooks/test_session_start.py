@@ -97,6 +97,15 @@ def sh_path(native_folders):
     return ":".join(parts)
 
 
+def native_path(sh_folder):
+    """One folder as native git reads it: the inverse of sh_path for one folder. On Windows a leading /c/ becomes C:/, since
+    git.exe cannot read the /c form that `pwd -P` prints under Git Bash. Every POSIX folder is returned unchanged."""
+    match = re.match(r"/([A-Za-z])(/|$)", sh_folder) if os.name == "nt" else None
+    if match is None:
+        return sh_folder
+    return match.group(1).upper() + ":/" + sh_folder[match.end():]
+
+
 def sh_argv(path_dirs, *sh_args):
     """The argv that runs sh with `sh_args`. With `path_dirs` (native folders joined by os.pathsep), those folders lead PATH
     inside that sh. Off Windows, or with no folders, the argv is the plain one."""
@@ -2287,9 +2296,10 @@ class SessionStartFetchTests(GitFixtureMixin, SessionStartAgentWorktreeNoticeTes
         return pin, self.link_to(pin, self.primary + "-live")
 
     def store_of(self, folder):
-        """The realpath of the store (the git common dir) of the checkout at `folder`, read from git outside the hook run."""
+        """The realpath of the store (the git common dir) of the checkout at `folder`, read from git outside the hook run.
+        The folder resolves first: Windows collapses `..` lexically, so a join through a link would land in the wrong place."""
         common = vcs(folder, "rev-parse", "--git-common-dir").stdout.strip()
-        return os.path.realpath(os.path.join(folder, common))
+        return os.path.realpath(os.path.normpath(os.path.join(os.path.realpath(folder), common)))
 
     def make_store_stub(self, name, broken=False):
         """A PATH stub, named `name` under the run root, that logs each fetch and ls-remote as "<command> <folder>" to WHERE_LOG,
@@ -2307,12 +2317,12 @@ class SessionStartFetchTests(GitFixtureMixin, SessionStartAgentWorktreeNoticeTes
         return log_lines(os.path.join(folder, self.WHERE_LOG))
 
     def store_counts(self, folder, command):
-        """How many git `command` calls the stub in `folder` logged, per store."""
+        """How many git `command` calls the stub in `folder` logged, per store. The stub logs each folder as sh prints it."""
         counts = {}
         for entry in self.where_lines(folder):
             name, _, path = entry.partition(" ")
             if name == command:
-                store = self.store_of(path)
+                store = self.store_of(native_path(path))
                 counts[store] = counts.get(store, 0) + 1
         return counts
 
