@@ -241,6 +241,13 @@ class BashBodyCases(unittest.TestCase):
         self.assertEqual(bodies(heredoc_send(body, "<<'EOF'", "EOF")), [body],
                          "a line that is not the bare terminator stays in the body")
 
+    def test_a_quoted_string_over_two_lines_is_one_word(self):
+        self.assertEqual(bodies(bash('echo "one two" | ' + MAIL + " --body-file -")), ["one two"],
+                         "control: a one-line quoted echo is the body")
+        cmd = 'echo "first line\nsecond line" | ' + MAIL + " --body-file -"
+        self.assertEqual(bodies(bash(cmd)), ["first line\nsecond line"],
+                         "a quoted string that runs over two lines is one word, and its echo is the body")
+
     def test_a_heredoc_body_line_ending_in_a_backslash_keeps_the_terminator(self):
         self.assertEqual(bodies(heredoc_send("hi")), ["hi"], "control: a heredoc body under --body-file - is sent")
         cmd = MAIL + " --body-file - <<'EOF'\ndir is C:\\\nEOF\n" + MAIL + " --body-file README.md"
