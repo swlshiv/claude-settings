@@ -5,7 +5,8 @@
     {
       "replied": "2026-12-07T20:26:40-06:00",
       "reply": "Answer from the Windows consultant, 20:21 CST Dec 7: read on one machine only. On that PC the Claude app is installed as a packaged app (an MSIX), and its private AppData copy exists; the rule's incident from Sep 30 is the evidence, and no write test was rerun today. A check that works on any Windows device: the command Get-AppxPackage -Name '*Claude*'; a result means packaged and the rule applies, no result means a classic install and it does not. It cannot read other devices, so whether any other one is packaged is unknown. Suggested shape if you want it wide: keep the rule, add 'applies when that command returns a package', and add one hook check running that command. Nothing moved. Still open for your yes or a change."
-    }
+    },
+    "I asked the Windows consultant for a plan: what the move would be, file by file, what it changes on each kind of machine, and what checks it. I put the plan here when it arrives. The item stays open."
   ],
   "home": "rule this-machine-msix-appdata",
   "kind": "decision",
@@ -39,8 +40,8 @@
   "rankWhy": "Nothing is stopped; one file moves after your yes.",
   "recommended": "a",
   "ref": "Rule file this-machine-msix-appdata.md (one Windows machine)",
-  "replied": "2026-12-11T20:18:49Z",
-  "reply": "I asked the Windows consultant for a plan: what the move would be, file by file, what it changes on each kind of machine, and what checks it. I put the plan here when it arrives. The item stays open.",
+  "replied": "2026-12-11T14:22:05-06:00",
+  "reply": "The Windows consultant's plan for option a, read from the stable branch by the consultant, nothing built. 1) A new file in the repo holds the general facts only: a packaged Claude app's shell writes to a private copy of the app data folder and registry; start programs another way; install nothing into the app data folder. No user name, no machine path. 2) The Windows installer gets one new category, rules, linked file by file like agents and lint, about 30 lines. The Mac installer is unchanged: a Mac has no packaged-app problem. 3) This machine's own facts, two environment values and a patched terminal script pinned to one app version, stay in a small local file, not in the repo. 4) After the link works, the local copy is removed by hand, with a copy kept first; the installer never touches a person's own file. By machine: this packaged Windows PC gets the same text, now updated by pull; a classic-install Windows loads the rule but it never applies; a Mac gets nothing. Cost: one record-writer lane and one builder lane, and full review rounds because the installer is code; about 2.6 KB of context per Windows session. The check: install into a scratch folder with a clean home and see the rule linked; run again with no change; put a person's own file of the same name there and see it left alone; and a test that the repo file holds no user name or drive path. Unchecked: whether the installer has a test harness to reuse, and whether loading differs by app version. The item stays open for your pick.",
   "repo": "swlshiv/claude-settings",
   "short": "Packaged-app rule, wide",
   "shown": [
