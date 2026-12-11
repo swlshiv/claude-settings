@@ -72,9 +72,9 @@ Owner-questions covers questions to the owner, their form, and the waiting page.
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit c88b1ec44eabc1de51767acb51b72da801ee0703
+Built from store commit beb15f6f2dd5dabcb936172d645914be0d22383a
 
-Built from records commit 1da6f739f82f3e1dc9b651e8f84dd971d5479aac
+Built from records commit 60b3336638790abad6e01bd4c23d824b0588e2a2
 
 - owner, 2026-11-15T11:30:50-06:00: `"a"` — store own-3476-successor-a, step question-checks-rulings-first
 - owner, 2026-11-15T02:48:00-06:00: `"(b). No reader, no record: delete the six writer-written receipts, close #3486 with a one-line pointer, lastAnswer is the record for chat answers. My (b)/(a) at 02:44-02:45 are withdrawn. Keep step writer-never-writes-receipts."` — store own-no-receipt-for-chat-answer, step writer-never-writes-receipts
@@ -148,7 +148,7 @@ Built from records commit 1da6f739f82f3e1dc9b651e8f84dd971d5479aac
 - record, 2026-11-01: A design picture is checked when the item is written, ruling text: `An item write whose picture the page would refuse, or would draw as a thin strip, is refused at write, with the page's own sentence.` — page-item-design, no step
 - record, 2026-11-08: A waiting item's picture is checked at export and before a republish, ruling text: `` Owner ruling, item 298 (14:17 CST Nov 6 2026): build both the check at export and the `--check` mode. `` — page-check-at-export, no step
 - record, 2026-11-13: The waiting page never preselects an answer, ruling text: `Owner, 2026-11-13 13:04 CST, typed to triage: the waiting page never preselects an answer, and nothing is sent unless the owner presses.` — page-never-preselects, no step
-- record, 2026-11-02: A waiting page behind main is not published, ruling text: `` Every republish of a waiting page is main's `skills/waiting-page/page.html` with the live `designData` and roadmap blocks kept, never the live page's own code (… `` — page-stale-publish, no step
+- record, 2026-11-15: A waiting page behind main is not published, ruling text: `` Every republish of a waiting page is main's `skills/waiting-page/page.html` with the live `designData` and roadmap blocks kept, never the live page's own code (… `` — page-stale-publish, no step
 - record, 2026-11-01: A waiting-page item that is being reworked leaves the page, ruling text: `An open item on the waiting page is one the owner can answer now.` — rework-leaves-page, no step
 - record, 2026-10-29: A waiting-page task names the check that shows only the owner can do it, ruling text: `A session never hands the owner an act that a session can do.` — task-names-its-check, no step
 - record, 2026-10-28: The owner acts where he reads; he never hunts for what he must act on, ruling text: `Owner, 2026-10-28 13:01 CDT (waiting-page gripe on item 47): when an item asks the owner to act, everything he needs sits on the item.` — act-in-place, no step
