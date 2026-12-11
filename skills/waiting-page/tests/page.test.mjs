@@ -3956,7 +3956,7 @@ const stackComments = async (page, items) => {
   }
 };
 for (const [h, scheme] of [[700, "light"], [700, "dark"], [844, "light"], [844, "dark"]]) {
-  test(`strip polish: receipt box at 390 by ${h} px, ${scheme}, five stacked receipts: at most 40% of the screen, scrolls inside, newest receipt in view, top on screen`, async (t) => {
+  test(`strip polish: receipt box at 390 by ${h} px, ${scheme}, five stacked receipts: at most 40% of the screen, exactly 40% at the top, middle and bottom stops, scrolls inside, newest receipt in view, top on screen`, async (t) => {
     const page = await open(t, { items: STACK, viewport: { width: 390, height: h }, hasTouch: true, scheme }); if (!page) return;
     await stackComments(page, STACK);
     await ensureScroller(page);
@@ -3971,6 +3971,13 @@ for (const [h, scheme] of [[700, "light"], [700, "dark"], [844, "light"], [844, 
     assert.ok(m.sh > m.ch, `the receipt box's scrolling part does not scroll inside: scrollHeight ${m.sh} is not above clientHeight ${m.ch}`);
     assert.ok(m.lastTop >= m.top && m.lastBottom <= m.bottom && m.lastBottom <= m.vh, "the newest receipt is not in the box's visible area");
     assert.ok(m.top >= 0, `the receipt box's top is ${Math.round(m.top)} px, above the top of the screen`);
+    // The floor: with five receipts the box is 40% of the screen at every scroll stop. A receipt that lies above the list's top must not take 24 px from it.
+    for (const stop of ["top", "middle", "bottom"]) {
+      await scrollReceipts(page, stop);
+      await waitFrames(page);
+      const hh = await page.evaluate(() => document.getElementById("sent").getBoundingClientRect().height);
+      assert.ok(Math.abs(hh - 0.4 * h) <= 0.5, `at the ${stop} stop the receipt box is ${hh.toFixed(1)} px, not the 40% floor of ${(0.4 * h).toFixed(1)} px: it lost ${(0.4 * h - hh).toFixed(1)} px`);
+    }
   });
 }
 test("strip polish: receipt box at 390 by 700 px with three receipts: the page ends above the bar, and a further card's own Send is not under the bar", async (t) => {
@@ -4002,6 +4009,108 @@ for (const w of [700, 1020, 1100]) {
     assert.ok(m.top >= 0 && m.bottom <= m.vh, `the one receipt is not on screen at ${w} px: top ${Math.round(m.top)}, bottom ${Math.round(m.bottom)}`);
   });
 }
+// Contract (5). With three receipts the page's height and the send bar's height are the strip tree's plus at most the row's 24 px. The row is
+// measured in place, then hidden for the strip-tree value on the same page, so the case needs no pixel constants or font metrics.
+for (const w of [700, 1020, 1100]) {
+  test(`strip polish: earlier line: three comment receipts at ${w} px: the row's box adds at most 24 px to the page's height and to the send bar's, against the same page with the row hidden`, async (t) => {
+    const page = await open(t, { items: EAR_THREE, viewport: { width: w, height: 900 } }); if (!page) return;
+    await stackComments(page, EAR_THREE);
+    await waitFrames(page);
+    await checkEarlier(page, `three receipts at ${w} px`);
+    const measure = () => page.evaluate(() => ({ page: document.documentElement.scrollHeight, bar: document.getElementById("bar").offsetHeight }));
+    const shown = await measure();
+    await page.evaluate(() => { document.querySelector("#sent [data-earlier]").style.display = "none"; });
+    await waitFrames(page);
+    const strip = await measure();
+    const dPage = shown.page - strip.page, dBar = shown.bar - strip.bar;
+    assert.ok(dPage >= -0.5 && dPage <= 24.5, `at ${w} px the row changes the page's height by ${dPage} px against the strip tree, not 0 to 24 px`);
+    assert.ok(dBar >= -0.5 && dBar <= 24.5, `at ${w} px the row changes the send bar's height by ${dBar} px against the strip tree, not 0 to 24 px`);
+  });
+}
+// Contract (3). A slow drag is not trapped: each 1 to 4 px step moves the list by exactly that step, down to the bottom stop and back to the top, and
+// the list never takes the held class. The fixtures are the ones the held class trapped: the 14-pick receipt at 390 by 844, and three comment receipts
+// with the oldest closed from the bottom stop at 640 by 300 and 667 by 280 (two receipts leave no room to drag there).
+const DRAG_CASES = [
+  { w: 390, h: 844, picks: true, what: "two comments, then a bar Send of 14 picks, the oldest comment closed from the bottom stop" },
+  { w: 640, h: 300, picks: false, what: "three comment receipts, the oldest closed from the bottom stop" },
+  { w: 667, h: 280, picks: false, what: "three comment receipts, the oldest closed from the bottom stop" },
+];
+for (const c of DRAG_CASES) {
+  test(`strip polish: earlier line: ${c.w} by ${c.h}, ${c.what}: a slow drag of 1 to 4 px steps moves the list by exactly each step, down and back, and the list never takes the held class`, async (t) => {
+    // Two comments and the picks leave room to drag after the close: one picks receipt alone fills its list, so a drag has no steps to show.
+    const a = itemFor("a comment", 20), b = itemFor("a comment", 21), picks = DENSE_PICKS();
+    const page = await open(t, { items: c.picks ? [a, b, ...picks] : EAR_THREE, viewport: { width: c.w, height: c.h }, hasTouch: true }); if (!page) return;
+    if (c.picks) { await stackComments(page, [a, b]); await pickAndSend(page, picks, 3); }
+    else await stackComments(page, EAR_THREE);
+    await scrollReceipts(page, "bottom");
+    await leaveFirst(page, "close", 3);
+    await waitFrames(page);
+    await ensureScroller(page);
+    // A MutationObserver on the list's class records each time the held class turns on or off, so a flicker between two steps still shows.
+    await page.evaluate(() => {
+      window.__heldSeen = false;
+      const sc = window.__scroller();
+      new MutationObserver((recs) => { for (const r of recs) if (sc.classList.contains("held") || String(r.oldValue).includes("held")) window.__heldSeen = true; })
+        .observe(sc, { attributes: true, attributeFilter: ["class"], attributeOldValue: true });
+    });
+    const drag = await page.evaluate(async () => {
+      const sc = window.__scroller(), out = [], seq = [1, 2, 3, 4];
+      const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+      const tops = () => [...document.querySelectorAll("#sentIn > .sent-one")].map((r) => r.getBoundingClientRect().top);
+      let k = 0;
+      for (const dir of [1, -1]) {
+        for (let guard = 0; guard < 400; guard++) {
+          const max = sc.scrollHeight - sc.clientHeight;
+          if (dir > 0 && sc.scrollTop >= max - 0.01) break;
+          if (dir < 0 && sc.scrollTop <= 0.01) break;
+          const want = seq[k++ % 4];
+          const d = dir > 0 ? Math.min(want, max - sc.scrollTop) : -Math.min(want, sc.scrollTop);
+          const before = tops(), y0 = sc.scrollTop;
+          sc.scrollTop = y0 + d;
+          await frames();
+          out.push({ y: y0, want: d, actual: sc.scrollTop - y0, moves: tops().map((a, i) => a - before[i]), held: sc.classList.contains("held") });
+        }
+      }
+      return { held0: sc.classList.contains("held"), out };
+    });
+    const heldSeen = drag.held0 || (await page.evaluate(() => window.__heldSeen)) || drag.out.some((s) => s.held);
+    assert.ok(drag.out.length >= 40, `the drag made ${drag.out.length} steps at ${c.w} by ${c.h}, too few to show a trap`);
+    assert.equal(heldSeen, false, `at ${c.w} by ${c.h} the list took the held class during a slow drag: the drag is trapped`);
+    for (const s of drag.out) {
+      assert.ok(Math.abs(s.actual - s.want) <= 0.5, `at ${c.w} by ${c.h} a ${Math.abs(s.want)} px step at ${s.y.toFixed(1)} px moved the list's scroll ${s.actual.toFixed(1)} px: a layout change moved the list, not the step`);
+      const bad = s.moves.findIndex((mv) => Math.abs(mv + s.actual) > 1);
+      if (bad >= 0) assert.fail(`at ${c.w} by ${c.h} a ${Math.abs(s.actual).toFixed(1)} px step at ${s.y.toFixed(1)} px moved receipt ${bad + 1} by ${s.moves[bad].toFixed(1)} px, not ${(-s.actual).toFixed(1)} px`);
+    }
+  });
+}
+// Contract (4). A close that leaves one receipt, and a Send that makes two, each leave the newest receipt with its headline in the list's view and the box
+// within 40% of the screen. A receipt that fits the list lies wholly inside it; a taller one lands with its top edge 0 to 2 px below the list's top (the landing rule).
+const fitState = (page) => page.evaluate(() => {
+  const sc = window.__scroller(), box = sc.getBoundingClientRect(), rows = [...document.querySelectorAll("#sentIn > .sent-one")], n = rows[rows.length - 1];
+  const r = n.getBoundingClientRect(), head = n.querySelector(".sent-line b").getBoundingClientRect();
+  return { rows: rows.length, recH: r.height, listH: sc.clientHeight, top: r.top - box.top, whole: r.top >= box.top - 0.5 && r.bottom <= box.bottom + 0.5, head: head.top >= box.top - 0.5 && head.bottom <= box.bottom + 0.5, boxH: document.getElementById("sent").getBoundingClientRect().height, vh: innerHeight };
+});
+const landedInList = (s) => (s.recH <= s.listH + 0.5 ? s.whole : s.top >= -0.5 && s.top <= 2.5);
+for (const [w, h] of [[390, 844], [640, 300], [667, 280]]) {
+  test(`strip polish: earlier line: ${w} by ${h}, 2 to 1 by a close and 1 to 2 by a comment Send: the newest receipt lies in the list, wholly or landed at its top edge, with its headline in view, and the box is within 40% of the screen`, async (t) => {
+    const a = itemFor("a comment", 1), b = itemFor("a comment", 2), c = itemFor("a comment", 3);
+    const page = await open(t, { items: [a, b, c], viewport: { width: w, height: h }, hasTouch: true }); if (!page) return;
+    await stackComments(page, [a, b]);
+    await scrollReceipts(page, "bottom");
+    await leaveFirst(page, "close", 2);
+    await waitFrames(page);
+    const one = await fitState(page);
+    assert.equal(one.rows, 1, `after the close the box holds ${one.rows} receipt(s), not 1, at ${w} by ${h}`);
+    assert.ok(landedInList(one) && one.head, `after the close the newest receipt (${one.recH.toFixed(1)} px, list ${one.listH} px) is not in the list at ${w} by ${h}: top ${one.top.toFixed(1)} px, headline in view ${one.head}`);
+    assert.ok(one.boxH <= 0.4 * one.vh + 0.5, `after the close the box is ${one.boxH.toFixed(1)} px, over 40% of the ${one.vh} px screen at ${w} by ${h}`);
+    await stackComments(page, [c]);
+    await waitFrames(page);
+    const two = await fitState(page);
+    assert.equal(two.rows, 2, `after the Send the box holds ${two.rows} receipts, not 2, at ${w} by ${h}`);
+    assert.ok(landedInList(two) && two.head, `after the Send the newest receipt (${two.recH.toFixed(1)} px, list ${two.listH} px) is not in the list at ${w} by ${h}: top ${two.top.toFixed(1)} px, headline in view ${two.head}`);
+    assert.ok(two.boxH <= 0.4 * two.vh + 0.5, `after the Send the box is ${two.boxH.toFixed(1)} px, over 40% of the ${two.vh} px screen at ${w} by ${h}`);
+  });
+}
 
 // The stamp settles once per receipt. A newer receipt must not run an older receipt's stamp again: the settle is a CSS animation, so a rebuilt stamp shows a running one.
 test("strip polish: stamp settles once: a newer receipt does not run the older receipt's stamp again", async (t) => {
@@ -4021,7 +4130,12 @@ test("strip polish: stamp settles once: a newer receipt does not run the older r
 const EAR_THREE = [1, 2, 3].map((n) => itemFor("a comment", n));
 const EAR_ONE = [itemFor("a comment", 1)];
 const earlierLine = (page) => page.locator("#sent [data-earlier]");
-const earlierShown = async (page) => (await earlierLine(page).count()) === 1 && (await earlierLine(page).isVisible());
+// The row's height and text. The row is in the flow with two or more receipts: 24 px high at every count, reading "N earlier" or nothing.
+// With one receipt it has no height. Read from the box and the text, not from the hidden attribute.
+const rowState = (page) => page.evaluate(() => {
+  const l = document.querySelector("#sent [data-earlier]"), r = l.getBoundingClientRect();
+  return { h: r.height, top: r.top, bottom: r.bottom, text: l.textContent.replace(/\s+/g, " ").trim(), rows: document.querySelectorAll("#sentIn > .sent-one").length };
+});
 // The scrolling part is the one of #sent and #sentIn that scrolls, so a case never names the layout's element. Installed once per page;
 // every read goes through window.__scroller(), which fails when the box has no such part or two.
 const SCROLLER_JS = `(window.__scroller = window.__scroller || (() => {
@@ -4052,23 +4166,25 @@ const lineAndScroller = async (page) => {
   await ensureScroller(page);
   return page.evaluate(() => {
     const s = window.__scroller(), l = document.querySelector("#sent [data-earlier]"), sr = s.getBoundingClientRect(), lr = l.getBoundingClientRect();
-    return { shown: !l.hidden && lr.height > 0, inside: s.contains(l), line: [lr.top, lr.bottom], scroller: [sr.top, sr.bottom] };
+    return { shown: lr.height > 0, inside: s.contains(l), line: [lr.top, lr.bottom], scroller: [sr.top, sr.bottom] };
   });
 };
 // Words lie under the line when its box overlaps the scrolling part's box by more than half a pixel.
 const overlaps = (p) => p.shown && p.line[0] < p.scroller[1] - 0.5 && p.line[1] > p.scroller[0] + 0.5;
 const waitFrames = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null)))));
-// With receipts above the scrolling part's top, the line shows their count; with none there, the line is absent.
+// The one home of the row's rule. Two or more receipts: the row is 24 px high and reads "N earlier" for the receipts above the scrolling part's top,
+// or nothing when there are none. One receipt: the row has no height.
 async function checkEarlier(page, label) {
   await waitFrames(page);
   const g = await earlierByGeometry(page);
-  if (g.n === 0) {
-    assert.equal(await earlierShown(page), false, `${label}: no receipt is above the scrolling part's top, but the earlier line shows`);
+  const r = await rowState(page);
+  if (r.rows < 2) {
+    assert.ok(r.h <= 0.5, `${label}: ${r.rows} receipt(s) give the earlier row ${r.h.toFixed(1)} px of height, not none`);
     return g;
   }
-  assert.equal(await earlierShown(page), true, `${label}: ${g.n} receipt(s) are above the scrolling part's top, and no earlier line shows them`);
-  const text = (await earlierLine(page).textContent()).replace(/\s+/g, " ").trim();
-  assert.equal(text, `${g.n} earlier`, `${label}: the earlier line reads "${text}", not "${g.n} earlier"`);
+  assert.ok(Math.abs(r.h - 24) <= 0.5, `${label}: the earlier row is ${r.h.toFixed(1)} px high, not 24 px`);
+  const want = g.n === 0 ? "" : `${g.n} earlier`;
+  assert.equal(r.text, want, `${label}: the earlier row reads "${r.text}", not "${want}"`);
   return g;
 }
 test("strip polish: earlier line: 390 by 844, three comment receipts scrolled to the bottom: the line sits in its own row above the receipts, reads N earlier, and is no receipt", async (t) => {
@@ -4084,7 +4200,7 @@ test("strip polish: earlier line: 390 by 844, three comment receipts scrolled to
   assert.equal(await page.locator("#sentIn > .sent-one").count(), 3, "the list does not hold three receipts, so the line is counted as one");
   assert.equal(await page.getByRole("button", { name: /^Undo send/ }).count(), 3, "the page does not show one Undo per receipt once the earlier line is on it");
 });
-test("strip polish: earlier line: three comment receipts scrolled to the top: no earlier line shows", async (t) => {
+test("strip polish: earlier line: three comment receipts scrolled to the top: the row stays 24 px high and reads nothing", async (t) => {
   const page = await open(t, { items: EAR_THREE, viewport: { width: 390, height: 844 }, hasTouch: true }); if (!page) return;
   await stackComments(page, EAR_THREE);
   await scrollReceipts(page, "top");
@@ -4097,7 +4213,7 @@ test("strip polish: earlier line: one comment receipt at 390 by 844: no earlier 
   const g = await checkEarlier(page, "one receipt");
   assert.equal(g.n, 0, "one receipt has a receipt above its own, by the geometry");
 });
-test("strip polish: earlier line: five comment receipts: at the bottom the line matches the receipts above by geometry, it goes at the top, and it returns on the next scroll", async (t) => {
+test("strip polish: earlier line: five comment receipts: at the bottom the row matches the receipts above by geometry, it reads nothing at the top, and it reads the count again on the next scroll", async (t) => {
   const page = await open(t, { items: STACK, viewport: { width: 390, height: 844 }, hasTouch: true }); if (!page) return;
   await stackComments(page, STACK);
   await scrollReceipts(page, "bottom");
@@ -4208,80 +4324,87 @@ for (const [w, h] of [[640, 300], [667, 280], [740, 300]]) {
     });
   }
 }
-test("strip polish: earlier line: five comment receipts at 390 by 844: at every 2 px of scroll the line reads the receipts above the scrolling part's top", async (t) => {
+test("strip polish: earlier line: five comment receipts at 390 by 844: at every 2 px of scroll the row is 24 px high and reads the receipts above the scrolling part's top, nothing at none", async (t) => {
   const page = await open(t, { items: STACK, viewport: { width: 390, height: 844 }, hasTouch: true }); if (!page) return;
   await stackComments(page, STACK);
   await ensureScroller(page);
   const max = await page.evaluate(() => { const s = window.__scroller(); return s.scrollHeight - s.clientHeight; });
   assert.ok(max >= 100, `the receipt box's scrolling part scrolls ${max} px, too little to sweep the count`);
-  const shown = (s) => (s === null ? "no line" : `"${s}"`);
   const bad = [];
   for (let y = 0; y <= max; y += 2) {
     await page.evaluate((v) => { window.__scroller().scrollTop = v; }, y);
     await waitFrames(page);
     const g = await earlierByGeometry(page);
-    const text = (await earlierShown(page)) ? (await earlierLine(page).textContent()).replace(/\s+/g, " ").trim() : null;
-    const want = g.n ? `${g.n} earlier` : null;
-    if (text !== want) bad.push(`${y} px: the line reads ${shown(text)}, the geometry ${shown(want)}`);
+    const r = await rowState(page);
+    const want = g.n ? `${g.n} earlier` : "";
+    if (Math.abs(r.h - 24) > 0.5) bad.push(`${y} px: the row is ${r.h.toFixed(1)} px high, not 24 px`);
+    else if (r.text !== want) bad.push(`${y} px: the row reads "${r.text}", the geometry "${want}"`);
   }
-  assert.equal(bad.length, 0, `${bad.length} scroll offset(s) disagree with the geometry; first: ${bad[0]}`);
+  assert.equal(bad.length, 0, `${bad.length} scroll offset(s) disagree with the row's contract; first: ${bad[0]}`);
 });
-// The line takes a row when N goes from 0 to 1 and leaves it when N goes back to 0. The list sits under the row, so without a matching change of the
-// list's scroll every receipt jumps by the row's height at that step. Each 2 px scroll step across the toggle must move every receipt by that step, the
-// other way, going down and back. The sweep runs 30 px past the toggle and back to the top, so the list's close timers (20 s) cannot end a receipt in it.
+// Contracts (1) and (2). With two or more receipts the row keeps one box and the list keeps one height at every scroll offset, and every 2 px
+// scroll step moves each receipt by that step, the other way, going down and back. The sweep runs from the top stop to the bottom stop and back,
+// so it crosses the offset where the first receipt leaves the top and the row's text changes.
 const TOGGLE_SIZES = [[390, 844], [390, 700], [390, 600], [640, 300], [667, 280], [740, 340]];
 for (const [w, h] of TOGGLE_SIZES) {
-  for (const [count, items] of [[3, EAR_THREE], [5, STACK]]) {
-    test(`strip polish: earlier line: ${count} comment receipts at ${w} by ${h}: each 2 px scroll step across the line's toggle moves every receipt by that step, the other way, going down and back`, async (t) => {
-      const page = await open(t, { items, viewport: { width: w, height: h }, hasTouch: true }); if (!page) return;
-      await stackComments(page, items);
-      await scrollReceipts(page, "top");
-      await waitFrames(page);
-      await ensureScroller(page);
-      const scope = await page.evaluate(() => ({ rows: document.querySelectorAll("#sentIn > .sent-one").length, shown: !document.querySelector("#sent [data-earlier]").hidden, room: window.__scroller().scrollHeight - window.__scroller().clientHeight }));
-      assert.equal(scope.rows, count, `the box holds ${scope.rows} receipts after ${count} comment Sends, not ${count}`);
-      assert.equal(scope.shown, false, "the line shows with the list at its top, so the sweep would not start before the toggle");
-      assert.ok(scope.room >= 60, `the list scrolls ${scope.room} px at ${w} by ${h}, too little to cross the toggle and go 30 px past it`);
-      const sweep = await page.evaluate(async () => {
-        const sc = window.__scroller(), line = document.querySelector("#sent [data-earlier]");
-        const tops = () => [...document.querySelectorAll("#sentIn > .sent-one")].map((r) => r.getBoundingClientRect().top);
-        const shown = () => !line.hidden && line.getBoundingClientRect().height > 0;
-        const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
-        const steps = [];
-        const step = async (d) => {
-          const before = tops(), y0 = sc.scrollTop, wasShown = shown();
-          sc.scrollTop = y0 + d;
-          await frames();
-          const after = tops();
-          steps.push({ d, y0, wasShown, isShown: shown(), moves: after.map((a, i) => a - before[i]) });
-        };
-        let past = 0, guard = 0;
-        while (past < 30 && sc.scrollTop + 2 <= sc.scrollHeight - sc.clientHeight && guard++ < 400) {
-          await step(2);
-          if (shown()) past += 2;
+  for (const kind of ["3", "5", "picks"]) {
+    for (const scheme of ["light", "dark"]) {
+      const count = kind === "3" ? 3 : kind === "5" ? 5 : 2;
+      const what = kind === "picks" ? "a comment, then a bar Send of 14 picks" : `${count} comment receipts`;
+      test(`strip polish: earlier line: ${scheme}: ${w} by ${h}, ${what}: from the top stop to the bottom and back, every 2 px step keeps the row's 24 px box and the list's height, and moves each receipt by the step`, async (t) => {
+        const comment = itemFor("a comment", 20), picks = DENSE_PICKS();
+        const items = kind === "picks" ? [comment, ...picks] : kind === "3" ? EAR_THREE : STACK;
+        const page = await open(t, { items, viewport: { width: w, height: h }, hasTouch: true, scheme }); if (!page) return;
+        if (kind === "picks") { await stackComments(page, [comment]); await pickAndSend(page, picks, 2); }
+        else await stackComments(page, items);
+        await scrollReceipts(page, "top");
+        await waitFrames(page);
+        await ensureScroller(page);
+        const scope = await page.evaluate(() => ({ rows: document.querySelectorAll("#sentIn > .sent-one").length, room: window.__scroller().scrollHeight - window.__scroller().clientHeight }));
+        assert.equal(scope.rows, count, `the box holds ${scope.rows} receipts, not ${count}, at ${w} by ${h}`);
+        assert.ok(scope.room >= 20, `the list scrolls ${scope.room} px at ${w} by ${h}, too little to sweep from the top stop to the bottom stop`);
+        const states = await page.evaluate(async () => {
+          const sc = window.__scroller(), row = document.querySelector("#sent [data-earlier]");
+          const tops = () => [...document.querySelectorAll("#sentIn > .sent-one")].map((r) => r.getBoundingClientRect().top);
+          const snap = (d, moves) => { const r = row.getBoundingClientRect(); return { y: sc.scrollTop, d, moves, rowTop: r.top, rowH: r.height, text: row.textContent.replace(/\s+/g, " ").trim(), client: sc.clientHeight }; };
+          const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+          const out = [snap(0, null)];
+          const step = async (d) => {
+            const before = tops(), y0 = sc.scrollTop;
+            sc.scrollTop = y0 + d;
+            await frames();
+            const after = tops();
+            out.push(snap(sc.scrollTop - y0, after.map((a, i) => a - before[i])));
+          };
+          const max = sc.scrollHeight - sc.clientHeight;
+          let guard = 0;
+          while (sc.scrollTop + 2 <= max && guard++ < 400) await step(2);
+          if (sc.scrollTop < max - 0.01) await step(max - sc.scrollTop);
+          guard = 0;
+          while (sc.scrollTop > 0 && guard++ < 400) await step(-Math.min(2, sc.scrollTop));
+          return out;
+        });
+        const top = states[0];
+        assert.ok(Math.abs(top.rowH - 24) <= 0.5 && top.text === "", `at the top stop the row is ${top.rowH.toFixed(1)} px high and reads "${top.text}", not 24 px and nothing`);
+        for (const s of states) {
+          assert.ok(Math.abs(s.rowH - 24) <= 0.5, `at ${s.y.toFixed(1)} px the row is ${s.rowH.toFixed(1)} px high, not 24 px`);
+          assert.ok(Math.abs(s.rowTop - top.rowTop) <= 0.5, `at ${s.y.toFixed(1)} px the row sits at ${s.rowTop.toFixed(1)}, not ${top.rowTop.toFixed(1)}: the row's box moved`);
+          assert.ok(Math.abs(s.client - top.client) <= 0.5, `at ${s.y.toFixed(1)} px the list is ${s.client} px high, not ${top.client} px: the list's height changed`);
+          assert.ok(s.text === "" || /^[1-9]\d* earlier$/.test(s.text), `at ${s.y.toFixed(1)} px the row reads "${s.text}", not a count of receipts or nothing`);
         }
-        guard = 0;
-        while (sc.scrollTop > 0 && guard++ < 400) await step(-Math.min(2, sc.scrollTop));
-        return { steps, rowsAfter: document.querySelectorAll("#sentIn > .sent-one").length, shownAtEnd: shown() };
+        assert.ok(states.some((s) => s.text !== ""), `the row never reads a count across the sweep, so the sweep did not cross the first receipt's leaving the top`);
+        for (const s of states.slice(1)) {
+          const bad = s.moves.findIndex((mv) => Math.abs(mv + s.d) > 1);
+          if (bad < 0) continue;
+          assert.fail(`at ${w} by ${h}, ${scheme}, ${what}: a ${Math.abs(s.d).toFixed(1)} px scroll ${s.d > 0 ? "down" : "up"} to ${s.y.toFixed(1)} px moved receipt ${bad + 1} by ${s.moves[bad].toFixed(1)} px, not ${(-s.d).toFixed(1)} px`);
+        }
       });
-      assert.ok(sweep.steps.some((s) => !s.wasShown && s.isShown), `the sweep down did not cross the line's toggle: the line never showed`);
-      assert.ok(sweep.steps.some((s) => s.wasShown && !s.isShown), `the sweep back did not cross the line's toggle: the line never hid`);
-      assert.equal(sweep.rowsAfter, count, `the box holds ${sweep.rowsAfter} receipts after the sweep, not ${count}: a receipt closed during the sweep`);
-      assert.equal(sweep.shownAtEnd, false, "the line still shows with the list back at its top");
-      for (const s of sweep.steps) {
-        const bad = s.moves.findIndex((mv) => Math.abs(mv + s.d) > 1);
-        if (bad < 0) continue;
-        const dir = s.d > 0 ? "down" : "up";
-        const what = !s.wasShown && s.isShown ? "the line took its row" : s.wasShown && !s.isShown ? "the line left its row" : "the step";
-        assert.fail(`at ${w} by ${h}, ${count} receipts: a ${Math.abs(s.d)} px scroll ${dir} from ${s.y0} px, where ${what}, moved receipt ${bad + 1} by ${s.moves[bad].toFixed(1)} px, not ${-s.d} px`);
-      }
-    });
+    }
   }
 }
 // Receipt motion. A cause that removes receipt k (a close, an Undo, the 20 s timer) moves each receipt below it up by the gap from its top to the next
 // receipt's top, and no receipt above it moves. The line's 24 px row, shown or hidden by that cause, must add nothing to that motion.
 const receiptTops = (page) => page.evaluate(() => [...document.querySelectorAll("#sentIn > .sent-one")].map((r) => r.getBoundingClientRect().top));
-const rowShown = (page) => page.evaluate(() => { const l = document.querySelector("#sent [data-earlier]"); return !l.hidden && l.getBoundingClientRect().height > 0; });
 // before and after are receipt tops in viewport pixels, oldest first; k is the index of the receipt that left. Returns the receipts that moved by the wrong amount.
 const motionWrong = (before, after, k) => {
   const foot = before[k + 1] - before[k], bad = [];
@@ -4351,12 +4474,12 @@ test("strip polish: earlier line: a receipt closed while the box keeps its scrol
   const after = await lineAndScroller(page);
   assert.ok(!overlaps(after), `after receipt 1 closes, the earlier line lies over the scrolling part at 300 px (line ${after.line}, scrolling part ${after.scroller})`);
 });
-// The line goes from 1 to 0 when receipt 1 leaves, at the middle stop of the scroll range. Receipt 2 is a screen tall, so it still lies under the list's top
-// after the cause. For expiry, receipt 1 is sent 5 s before receipts 2 and 3, so only receipt 1 reaches its 20 s timer.
+// The row's count goes to nothing when receipt 1 leaves, at the middle stop of the scroll range. Receipt 2 is a screen tall, so it still lies under the
+// list's top after the cause. For expiry, receipt 1 is sent 5 s before receipts 2 and 3, so only receipt 1 reaches its 20 s timer. The row keeps its box.
 for (const [w, h] of [[390, 844], [390, 700], [390, 600]]) {
   for (const scheme of ["light", "dark"]) {
     for (const cause of ["close", "undo", "expiry"]) {
-      test(`strip polish: earlier line: ${scheme}: ${w} by ${h}, three comment receipts, the second a screen tall, at the middle stop: ${cause} takes receipt 1 away, the line goes from 1 to 0, and the receipts in view keep their place within 1 px`, async (t) => {
+      test(`strip polish: earlier line: ${scheme}: ${w} by ${h}, three comment receipts, the second a screen tall, at the middle stop: ${cause} takes receipt 1 away, the row goes from its count to nothing with its box kept, and the receipts in view keep their place within 1 px`, async (t) => {
         const page = await open(t, { items: EAR_THREE, viewport: { width: w, height: h }, hasTouch: true, scheme, timers: cause === "expiry" }); if (!page) return;
         if (cause === "expiry") { await stackComments(page, EAR_THREE.slice(0, 1)); await page.clock.runFor(5000); await stackComments(page, EAR_THREE.slice(1)); }
         else await stackComments(page, EAR_THREE);
@@ -4365,14 +4488,16 @@ for (const [w, h] of [[390, 844], [390, 700], [390, 600]]) {
         if (cause === "expiry") await page.clock.runFor(14000);
         await ensureScroller(page);
         await scrollTo(page, await page.evaluate(() => { const s = window.__scroller(); return (s.scrollHeight - s.clientHeight) / 2; }));
-        assert.equal(await rowShown(page), true, `at the middle stop at ${w} by ${h} the line is hidden, so the case cannot show it go from 1 to 0`);
+        const pre = await checkEarlier(page, `at the middle stop at ${w} by ${h}, before ${cause}`);
+        assert.ok(pre.n >= 1, `at the middle stop at ${w} by ${h} no receipt is above the list's top, so the case cannot show the count go to nothing`);
         const before = await receiptBoxes(page);
         assert.ok(before.rows[0][1] <= before.view[0] + 0.5, `at the middle stop at ${w} by ${h} receipt 1 is not wholly above the list's top, so the close is not above the view`);
         await leaveFirst(page, cause, 3);
         if (cause !== "expiry") await waitFrames(page);
         const after = await receiptBoxes(page);
         assert.equal(after.rows.length, 2, `${cause} left ${after.rows.length} receipts, not 2`);
-        assert.equal(await rowShown(page), false, `after ${cause} at ${w} by ${h}, ${scheme}, the line still shows with no receipt above the list's top`);
+        const post = await checkEarlier(page, `after ${cause} at ${w} by ${h}, ${scheme}`);
+        assert.equal(post.n, 0, `after ${cause} at ${w} by ${h}, ${scheme}, ${post.n} receipt(s) still lie above the list's top, so the row cannot read nothing`);
         // Receipt 1 lay wholly above the list's top, so the receipts in view keep their place (the list's scroll takes its footprint).
         const moved = viewWrong(before, after, 0);
         assert.equal(moved.length, 0, `after ${cause} at ${w} by ${h}, ${scheme}, receipt 1 wholly above: ${moved[0]}`);
@@ -4380,12 +4505,13 @@ for (const [w, h] of [[390, 844], [390, 700], [390, 600]]) {
     }
   }
 }
-// The line goes from 0 to 1 when receipt 1 leaves. Receipt 1 is a screen tall and the others are short, so the stop sits where the list still scrolls after
-// the cause and receipt 2 lies above the list's top. A close shrinks the scroll range, so the middle of the range before the cause cannot flip the line here.
+// The row's count goes from nothing to one when receipt 1 leaves. Receipt 1 is a screen tall and the others are short, so the stop sits where the list
+// still scrolls after the cause and receipt 2 lies above the list's top. A close shrinks the scroll range, so the middle of the range before the cause
+// cannot flip the row here. The row keeps its box.
 for (const [w, h] of [[390, 844], [390, 700], [390, 600]]) {
   for (const scheme of ["light", "dark"]) {
     for (const cause of ["close", "undo", "expiry"]) {
-      test(`strip polish: earlier line: ${scheme}: ${w} by ${h}, five comment receipts, the first a screen tall: ${cause} takes receipt 1 away, the line goes from 0 to 1, and the receipts that stay move by receipt 1's footprint only`, async (t) => {
+      test(`strip polish: earlier line: ${scheme}: ${w} by ${h}, five comment receipts, the first a screen tall: ${cause} takes receipt 1 away, the row goes from nothing to a count with its box kept, and the receipts that stay move by receipt 1's footprint only`, async (t) => {
         const page = await open(t, { items: STACK, viewport: { width: w, height: h }, hasTouch: true, scheme, timers: cause === "expiry" }); if (!page) return;
         if (cause === "expiry") { await stackComments(page, STACK.slice(0, 1)); await page.clock.runFor(5000); await stackComments(page, STACK.slice(1)); }
         else await stackComments(page, STACK);
@@ -4402,7 +4528,8 @@ for (const [w, h] of [[390, 844], [390, 700], [390, 600]]) {
         const lo = Math.ceil(geo.h2) + 1, hi = Math.min(Math.floor(geo.range - geo.foot), Math.ceil(geo.h1) - 2);
         assert.ok(lo <= hi, `no scroll stop at ${w} by ${h} flips the line when receipt 1 leaves: the stop would need ${lo} to ${hi} px`);
         await scrollTo(page, Math.floor((lo + hi) / 2));
-        assert.equal(await rowShown(page), false, `at the chosen stop at ${w} by ${h} the line shows before ${cause}, so the case cannot show it go from 0 to 1`);
+        const pre = await checkEarlier(page, `at the chosen stop at ${w} by ${h}, before ${cause}`);
+        assert.equal(pre.n, 0, `at the chosen stop at ${w} by ${h} ${pre.n} receipt(s) lie above the list's top before ${cause}, so the case cannot show nothing go to a count`);
         // Receipt 1 still reaches below the list's top, so its close is the in-view case: the receipts below move up by its footprint, and none above moves.
         const edge = await receiptBoxes(page);
         assert.ok(edge.rows[0][1] > edge.view[0] + 0.5, `at the chosen stop at ${w} by ${h} receipt 1 is wholly above the list's top, so its ${cause} is not the in-view case`);
@@ -4411,7 +4538,8 @@ for (const [w, h] of [[390, 844], [390, 700], [390, 600]]) {
         if (cause !== "expiry") await waitFrames(page);
         const after = await receiptTops(page);
         assert.equal(after.length, 4, `${cause} left ${after.length} receipts, not 4`);
-        assert.equal(await rowShown(page), true, `after ${cause} at ${w} by ${h}, ${scheme}, receipt 2 lies above the list's top but the line does not show`);
+        const post = await checkEarlier(page, `after ${cause} at ${w} by ${h}, ${scheme}`);
+        assert.equal(post.n, 1, `after ${cause} at ${w} by ${h}, ${scheme}, ${post.n} receipt(s) lie above the list's top, not the 1 receipt 2 should be`);
         const moved = motionWrong(before, after, 0);
         assert.equal(moved.length, 0, `after ${cause} at ${w} by ${h}, ${scheme}: ${moved[0]}`);
       });
@@ -4427,7 +4555,7 @@ test("strip polish: earlier line: six comment receipts at rest: over 3.5 s of th
   const page = await open(t, { items: [...STACK6, seventh], viewport: { width: 390, height: 844 }, hasTouch: true, timers: true }); if (!page) return;
   await stackComments(page, STACK6);
   await scrollReceipts(page, "bottom");
-  await page.waitForFunction(() => { const l = document.querySelector("#sent [data-earlier]"); return !!l && !l.hidden; });
+  await page.waitForFunction(() => { const l = document.querySelector("#sent [data-earlier]"); return !!l && l.getBoundingClientRect().height > 0; });
   await page.evaluate(() => {
     window.__lineWrites = 0;
     new MutationObserver((recs) => { window.__lineWrites += recs.length; }).observe(document.querySelector("#sent [data-earlier]"), { childList: true, characterData: true, subtree: true });
@@ -4445,9 +4573,9 @@ test("strip polish: earlier line: six comment receipts at rest: over 3.5 s of th
   const change = await page.evaluate(() => window.__reads);
   assert.ok(change <= CHANGE_READS, `one more receipt made ${change} layout reads, over the ${CHANGE_READS} allowed: the Send's own 10 and at most 14 for the line`);
 });
-// Controls at the widths the strip tree laid out without a line: three receipts fit, so the line is absent and the list does not scroll.
+// Controls at the widths where three receipts fit: the list does not scroll, so the row keeps its 24 px box and reads nothing.
 for (const w of [700, 1020, 1100]) {
-  test(`strip polish: earlier line: three comment receipts at ${w} px: no earlier line shows, and the receipts do not scroll (control)`, async (t) => {
+  test(`strip polish: earlier line: three comment receipts at ${w} px: the row stays 24 px high and reads nothing, and the receipts do not scroll (control)`, async (t) => {
     const page = await open(t, { items: EAR_THREE, viewport: { width: w, height: 900 } }); if (!page) return;
     await stackComments(page, EAR_THREE);
     await scrollReceipts(page, "bottom");
@@ -4548,7 +4676,7 @@ for (const [w, h] of LAND_SIZES) {
 const ruleState = (page) => page.evaluate(() => {
   const sc = window.__scroller(), top = sc.getBoundingClientRect().top;
   const line = document.querySelector("#sent [data-earlier]"), lr = line.getBoundingClientRect(), ls = getComputedStyle(line);
-  const rowRule = !line.hidden && lr.height > 0 && ls.borderBottomStyle !== "none" && parseFloat(ls.borderBottomWidth) > 0 ? lr.bottom : null;
+  const rowRule = lr.height > 0 && ls.borderBottomStyle !== "none" && parseFloat(ls.borderBottomWidth) > 0 ? lr.bottom : null;
   const rows = [...document.querySelectorAll("#sentIn > .sent-one")];
   const rules = rows.map((r, i) => { const cs = getComputedStyle(r); return { n: i + 1, on: cs.borderTopStyle !== "none" && parseFloat(cs.borderTopWidth) > 0, y: r.getBoundingClientRect().top }; }).filter((x) => x.on);
   return { rowRule, rules, newestGap: rows[rows.length - 1].getBoundingClientRect().top - top };
@@ -4700,7 +4828,7 @@ for (const [what, [w, h], kind, change, control] of LANDED_CASES) {
     assert.ok(after.gap <= 2 || after.drawn, `after ${what} at ${w} by ${h} the landed receipt lies ${after.gap.toFixed(1)} px below the list's top and draws no top rule of its own`);
   });
 }
-// Controls where the list fits: one and three comment receipts show whole, with no line, and the newest headline and stamp lie inside its receipt.
+// Controls where the list fits: one and three comment receipts show whole, the row follows checkEarlier (none for one, 24 px and empty for three), and the newest headline and stamp lie inside its receipt.
 for (const w of [700, 1020, 1100]) {
   for (const count of [1, 3]) {
     test(`strip polish: earlier line: ${count} comment receipt${count === 1 ? "" : "s"} at ${w} px: the list fits whole, and the newest headline and stamp lie inside the list's visible area (control)`, async (t) => {
@@ -4713,10 +4841,10 @@ for (const w of [700, 1020, 1100]) {
         const sc = window.__scroller(), box = sc.getBoundingClientRect(), newest = [...document.querySelectorAll("#sentIn > .sent-one")].pop();
         // The stamp is turned -4 degrees, so its drawn box reaches a few px past its layout box: the test reads the drawn box, against the list.
         const inside = (e) => { const r = e.getBoundingClientRect(); return r.top >= box.top - 0.5 && r.bottom <= box.bottom + 0.5; };
-        return { fits: sc.scrollHeight <= sc.clientHeight + 1, line: !document.querySelector("#sent [data-earlier]").hidden, head: inside(newest.querySelector(".sent-line b")), stamp: inside(newest.querySelector(".stamp")) };
+        return { fits: sc.scrollHeight <= sc.clientHeight + 1, head: inside(newest.querySelector(".sent-line b")), stamp: inside(newest.querySelector(".stamp")) };
       });
       assert.equal(c.fits, true, `${count} receipt(s) at ${w} px scroll inside the box`);
-      assert.equal(c.line, false, `${count} receipt(s) at ${w} px show the earlier line`);
+      await checkEarlier(page, `${count} receipt(s) at ${w} px`);
       assert.equal(c.head, true, `the newest headline lies outside the list at ${w} px`);
       assert.equal(c.stamp, true, `the newest stamp lies outside the list at ${w} px`);
     });
