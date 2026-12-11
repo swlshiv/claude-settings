@@ -67,7 +67,7 @@ A change is done at the first round, or the first fix verifier, that passes. Sou
 - its last round is PASS, or a fix verifier PASSes after that round (a FAIL round too), and the last `design-reviewer` line (across all rounds) is PASS or absent;
 - it holds a Fix check line that PASSes and no Round line, and its review row owes a round;
 - round 3 is done after a round 2 FAIL, and Net value is zero or positive;
-A docs-only change keeps its route today: the merge tool still reads `Kind: docs-only` and owes it no round. Owner page item 1065 (opened 2026-12-07 19:15 CST) asks whether that exemption stays. Until he picks, the tool reads it as before.
+A docs-only change keeps its route: the merge tool reads `Kind: docs-only` and owes it no round. The owner kept that exemption as its own ruling outside the review table (2026-12-11 13:27 CST, page item 1065, ruling `own-1065-a-docs-only-own-ruling`; decision `docs-only-prs-skip-review`).
 
 - Net value `negative` holds the change, whatever the rounds say.
 - A last `design-reviewer` line of FAIL or PARTIAL keeps a record open on the PASS rule. The failed-round 3 done rule stays done, and its reason names the design failure. A record with no Round line carries the last such line of the newest earlier record that holds one. `--review-record` refuses a PASS fix verifier with no Round line over such a design line.
