@@ -69,6 +69,7 @@ def write(name, text):
 
 BODY_FILE = write("body.md", "from a file\n")
 README_FILE = write("README.md", "from the readme\n")
+NOTES_FILE = write("notes.md", "notes that name mail send\n")
 EMPTY_FILE = write("empty.md", "")
 EXACT_FILE = write("exact.md", "y" * BODY_LIMIT)
 BIG_FILE = write("big.md", "x" * (BODY_LIMIT + 4096))
@@ -381,9 +382,13 @@ class NonSendCases(unittest.TestCase):
         self.assertEqual(bodies(heredoc_send("hi")), ["hi"], "control: a mail send with a heredoc is sent")
         for cmd in ('echo "mail send"', "grep 'mail send' notes.md", "git commit -m 'mail send'",
                     'echo "bin/mail send --to cloud/session_b --kind inform --body-file - <<EOF"', 'echo "x <<EOF"',
-                    "echo mail send --body-file body.md", 'echo "mail send --body-file body.md"'):
+                    "echo mail send --body-file body.md", 'echo "mail send --body-file body.md"',
+                    'cat notes.md | grep -c "mail send"', "git log --oneline | grep -c 'mail send'",
+                    "grep -c 'mail send' < notes.md"):
             with self.subTest(cmd=cmd):
                 self.assertEqual(bodies(bash(cmd)), [], "a command that only quotes mail send is no send")
+                self.assertIs(body_unreadable(bash(cmd)), False,
+                              "a command that only quotes mail send has no body it cannot read")
 
     def test_mail_subcommands_other_than_send_send_nothing(self):
         self.assertEqual(bodies(heredoc_send("hi")), ["hi"], "control: a mail send with a heredoc is sent")
