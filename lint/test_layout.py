@@ -86,6 +86,7 @@ def assert_refused(test, rc, out):
 ACCOUNT_ENV = "CLAUDE_CODE_ACCOUNT_UUID"  # the session's account UUID, read from the environment by the waiting page
 SESSION_UUID = "00000000-0000-4000-8000-000000000001"  # fake account UUIDs: this session's, and another account's
 OTHER_UUID = "00000000-0000-4000-8000-000000000002"
+HEX_UUID = "0000abcd-0000-4000-8000-00000000000c"  # a fake UUID with letters, so its case can be tried both ways
 
 
 class Tree(unittest.TestCase):
@@ -1380,6 +1381,19 @@ class AccountLabel(Tree):
 
     def test_account_label_refuses_an_email_or_an_invalid_label_and_writes_nothing(self):
         for label in ("someone@example.com", "", " work", "work "):
+            for name, labels in (("no map", None), ("a map that holds another account", {OTHER_UUID: "outlook"})):
+                with self.subTest(label=label, state=name):
+                    self.set_session(labels=labels)
+                    before = self.snapshot()
+                    code, out = self.verb(label)
+                    self.assertEqual(code, 2, "label %r, %s: exit %d, not 2: %s" % (label, name, code, out))
+                    self.assertNotIn("Traceback", out, "label %r, %s: the refusal printed a traceback: %s" % (label, name, out))
+                    self.assertEqual(self.snapshot(), before, "label %r, %s: the map changed" % (label, name))
+
+    def test_account_label_refuses_a_uuid_shaped_label_and_writes_nothing(self):
+        """A label that is an account UUID is refused, in either case: the map names an account by its label, and a UUID
+        there would reach the tracked extras file through set-waiting-page with no label."""
+        for label in (HEX_UUID, HEX_UUID.upper()):
             for name, labels in (("no map", None), ("a map that holds another account", {OTHER_UUID: "outlook"})):
                 with self.subTest(label=label, state=name):
                     self.set_session(labels=labels)
