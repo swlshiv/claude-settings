@@ -43,7 +43,7 @@ Wake routes under study. All unmeasured.
 
 Home of the measurement: roadmap step `mailbox-wake-routes` (the wake-route measurement, filed by triage).
 
-State: `mail send` takes a cloud address, so a session with `MAILBOX_REPO` in its env sends cloud to cloud through the mailbox. Skill `waiting-page` routes it there (step mailbox-all-messages). The page-writer, answer-unread and lane-to-parent tells in that skill name `mail send`, and the feedback guard reads a Bash `mail send` body (never its `--to` address) as proof of a send, only when the send's result holds bin/mail's success line `sent <12 hex> to <addr>`. The Stop report guard reads a Bash `mail send --to cloud/<parent id>` with that success line as a lane's send to its parent; `parent`, `@parent` and any other id do not count.
+State: `mail send` takes a cloud address, so a session with `MAILBOX_REPO` in its env sends cloud to cloud through the mailbox. Skill `waiting-page` routes it there (step mailbox-all-messages). The page-writer, answer-unread and lane-to-parent tells in that skill name `mail send`, and the feedback guard reads a Bash `mail send` body (never its `--to` address) as proof of a send, only when the send's result holds bin/mail's success line `sent <12 hex> to <addr>`. The Stop report guard reads a Bash `mail send --to cloud/<parent id>` with that success line as a lane's send to its parent; `parent` and `@parent` do not count. In a lane branch with a parent id, a `mail send --to cloud/<page writer id>` with that line counts too, and the id's form is unchecked.
 Timed check-ins: Q4, see its bullet.
 
 ## The doorbell: mail wait

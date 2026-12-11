@@ -511,7 +511,7 @@ def send_targets(use, mailed=frozenset()):
 MAIL_COMMANDS = ("mail", "mail.cmd")
 MAIL_CLOUD = "cloud/"  # the address prefix of a cloud session: `--to cloud/<session id>`
 # bin/mail send's success line (`sent <token_hex(6)> to <addr>`), printed once the message landed; no failure prints it.
-MAIL_SENT_RE = re.compile(r"^sent [0-9a-f]{12} to \S+[ \t]*$", re.M)
+MAIL_SENT_RE = re.compile(r"^sent [0-9a-f]{12} to \S+[ \t\r]*$", re.M)
 HASH_MASK = "\ue000"  # a private-use character standing in for a mid-word `#` while shlex reads the line
 WORD_START_BEFORE = frozenset(" \t\r\n;&|()<>")  # a `#` after one of these starts a bash comment; after any other it is a word character
 INTERPRETER = re.compile(r"python[\d.]*")  # `python3 bin/mail send` runs the mail script
