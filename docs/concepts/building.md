@@ -5,6 +5,8 @@ Building covers four principles: one home per capability, a port keeps behaviour
 ## Members
 
 - record: shared-savings-mandate
+- record: shared-savings-every-surface
+- record: check-before-add
 - record: test-practices
 - record: port-keeps-behaviour
 - record: recovery-independent-of-state
@@ -30,13 +32,14 @@ Building covers four principles: one home per capability, a port keeps behaviour
 - ruling: r44
 - ruling: ow-01-r42-part-2-the-mer
 - ruling: own-degen-home-switch-now
+- record: outsider-fixed-numbers
 
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 7238898306cec8ff273162807d326b759d0cb617
+Built from store commit 02dca6473ba944e3c5d2349808b76c75e851c42d
 
-Built from records commit 6883cac70770a236f5aaf2b2f94d3e50322cdbc0
+Built from records commit 2ac513965dddd3234096fcbc8b0647f462416a56
 
 - owner, 2026-11-15T18:18:00-06:00: `"im 10000% sure a pr already exists that rors that. u need to (abd all standing sessions frankly)) eed to first see if what they dpawn hasnt already been built somewhere before just starting it again | this guidance itself needs to be mechanized via a hook thats prob alrdy been built and if not u build it w subagents and see it thru main"` — store own-search-before-spawn, step spawn-searches-existing-builds — newer ruling: own-spawn-check-exempt-list
 - owner, 2026-11-14T20:17:00-06:00: `"I want max efficiency with no waste and remaining accurate at the fastest outcome possible that’s it."` — store own-goal-max-efficiency-accurate-fast
@@ -49,6 +52,8 @@ Built from records commit 6883cac70770a236f5aaf2b2f94d3e50322cdbc0
 - owner, 2026-11-06T12:41:00-06:00: `"the word "never" does too much firm heavy lifting, it should be moreso guindeliney-- a repo should change to fit the shared tool than the other way around etc"` — store widening-guideline-278, step widening-rule-guideline
 - plans/owner-rulings-2026-11-12.md@roadmap, bullet 1, 2026-11-12T09:42:00-06:00, store text: Q1, 09:42 CST: option a. All repos, the child repos too, switch to per-lane merge together; each child repo — store ow-01-r42-part-2-the-mer
 - record, no date: Shared savings: the owner's mandate in his words, ruling text: `The owner approved recording this mandate.` — shared-savings-mandate, no step
+- record, no date: Every check surface uses the same three savings reads, ruling text: `Every check surface calls the same three reads at its own moment: prior work by depth, a ruling with a home record, and the concept index.` — shared-savings-every-surface, no step
+- record, no date: Prior work: find what exists and remold it, ruling text: `The owner's words, 18:16 and 18:17 CST, Dec 5, 2026, on notes and feedback:…` — check-before-add, no step
 - record, 2026-11-07: Tests earn their keep by catching a real defect first, ruling text: `A test must catch a real defect before the person meets it; a test that misses it, or fails with no defect, costs time and trust and catches nothing.` — test-practices, no step
 - record, 2026-10-27: A port keeps the existing app's behaviour, ruling text: `Owner, 2026-10-27 15:32 CDT: when a session ports or redesigns an existing app, the working app already answers most questions.` — port-keeps-behaviour, no step
 - record, no date: "Rule 1b, pointer-head." — recovery-independent-of-state, no step
@@ -63,6 +68,7 @@ Built from records commit 6883cac70770a236f5aaf2b2f94d3e50322cdbc0
 - record, 2026-10-22: One layout for every repo, ruling text: `Every repo keeps each kind of file in the same place.` — one-layout-every-repo, no step
 - record, 2026-11-12: Degen and home switch to per-lane merge now; other child repos switch together, ruling text: `` Owner ruling Q1 a (the cutover), 2026-11-12 09:42 CST, relayed by the coordinator at 09:50 CST: the per-lane merge target of R42 part 2 (`docs/plans/restart-pla… `` — all-repos-switch-together, no step
 - record, 2026-11-02: A child repo names a claude-settings record and never copies it, ruling text: `Owner, 2026-11-02 10:41 CST, ruling fb-1041-2 ("Stop rule churn and drift in the other repos"):` — child-cites-not-copies, no step
-- record, 2026-11-15: A spawn names the prior work it searched, unless exempt or blind, ruling text: `` Rule `spawn-searches-existing-builds` (the search-before-spawn rule) in `hooks/guard.py` refuses a spawn whose brief has no `Prior work:` line that names someth… `` — spawn-searches-existing-builds, no step
+- record, 2026-11-15: A spawn names the prior work it searched, unless exempt or blind, ruling text: `` Rule `spawn-searches-existing-builds` (the search-before-spawn rule), checked by `hooks/guard_brief.py` `spawn_search_check`, refuses a spawn whose brief has no… `` — spawn-searches-existing-builds, no step
 - record, no date: The merge asks where else a landed ruling applies, ruling text: `When a pull request lands a ruling, rule or guard, the merge tool asks the model once where else in the repo the same mistake class or principle applies.` — where-else-judge-prints-places, no step
+- record, 2026-12-02: Only an outsider's or the owner's number may stop or alter a run, ruling text: `A fixed number may stop, refuse, fail, cut, alter or affect a run only when an outsider imposes it or the owner picked it.` — outsider-fixed-numbers, no step
 <!-- concept-rulings:end -->

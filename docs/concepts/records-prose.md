@@ -78,13 +78,18 @@ Records and prose covers how written records and prose are shaped, placed, cited
 - ruling: own-855-a-keep-debt-close-route-a
 - ruling: keep-merge-commit-skips-debt
 - ruling: retire-run-lane-tip-deferred
+- record: open-work-to-roadmap
+- record: public-paths-no-scrub
+- record: speak-rule-reads-one-way
+- record: stalled-steps
+- record: notes-sightings-expiry
 
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit a99f6ab77ea655fdcb2961beb522b1cf1de08380
+Built from store commit 805523276f318f2c89458519ee518e191044de57
 
-Built from records commit b74bd5fb941cd820e94843df3f2b3c223dce4590
+Built from records commit 98d270ae0eeadfe85e290857cf9bc8369ec85a06
 
 - owner, 2026-11-16T14:34:28-06:00: `"whatever is faster -- ask consultant to decide off that outcome"` — store own-926-a-merge-writes-records-page, step records-page-before-ready
 - owner, 2026-11-15T19:13:00-06:00: `"Freeze the old file; new notes only get their own files"` — store own-notes-new-only, step notes-new-only-layout
@@ -150,9 +155,9 @@ Built from records commit b74bd5fb941cd820e94843df3f2b3c223dce4590
 - record, 2026-11-02: A child repo names a claude-settings record and never copies it, ruling text: `Owner, 2026-11-02 10:41 CST, ruling fb-1041-2 ("Stop rule churn and drift in the other repos"):` — child-cites-not-copies, no step
 - record, 2026-10-17: cite-by-id refuses a message file the guard cannot read, ruling text: `` Owner, 2026-10-17 11:40 CDT (guard audit, finding 7): the guard refuses `git commit -F <file>` when it cannot read the file at hook time. `` — cite-by-id-refuses-unread-file, no step
 - record, 2026-11-06: Records in the plans home need a refuter line, ruling text: `Ruling: coordinator, 2026-11-06 12:37 CST, pick a.` — plan-needs-refuter, no step
-- record, 2026-11-14: One records index page, rebuilt by the merge tool before ready, ruling text: `` Each repo that keeps records has one generated index page, `docs/records.md`. `` — records-index-at-merge, no step
+- record, 2026-11-15: One records index page, rebuilt by the merge tool before ready, ruling text: `` Each repo that keeps records has one generated index page, `docs/records.md`. `` — records-index-at-merge, no step
 - record, no date: The merge asks where else a landed ruling applies, ruling text: `When a pull request lands a ruling, rule or guard, the merge tool asks the model once where else in the repo the same mistake class or principle applies.` — where-else-judge-prints-places, no step
-- record, 2026-11-07: A brief's claim about main carries the probe that showed it, ruling text: `` Rule `brief-claim-has-probe` in `hooks/guard.py` refuses an Agent or Task brief to a builder or a test-author that claims what main passes or refuses for an inp… `` — brief-claim-has-probe, no step
+- record, 2026-11-07: A brief's claim about main carries the probe that showed it, ruling text: `` Rule `brief-claim-has-probe` in `hooks/guard_brief.py` refuses an Agent or Task brief to a builder or a test-author that claims what main passes or refuses for … `` — brief-claim-has-probe, no step
 - record, 2026-10-16: Audit findings are reworked in a fixed order, ruling text: `Owner, 2026-10-16 10:50 CDT.` — audit-rework-order, no step
 - record, 2026-10-17: How a cull runs, ruling text: `Owner ruling, 2026-10-17 11:56 CDT.` — cull-rules, no step
 - record, 2026-10-22: One layout for every repo, ruling text: `Every repo keeps each kind of file in the same place.` — one-layout-every-repo, no step
@@ -162,5 +167,10 @@ Built from records commit b74bd5fb941cd820e94843df3f2b3c223dce4590
 - record, 2026-11-25: "Family moves should be mechanizable, not one-time." — guard-split-by-family, no step
 - record, 2026-11-25: "Owner refused a size budget and a growth check." — guard-split-by-family, no step
 - record, 2026-11-25: "Owner approved merging four overlapping rule pairs." — guard-split-by-family, no step
+- record, no date: Open and done work move to roadmap steps, ruling text: `Owner, 18:04 CST Dec 5, 2026, relayed by the Sim Manager session.` — open-work-to-roadmap, no step
+- record, 2026-12-03: A local path or user name in a public repo is not a leak, ruling text: `Owner, 2026-12-03, 17:04 CST, on a proposed scrub: "like this is a cry wolf scenario + unnecessary work".` — public-paths-no-scrub, no step
+- record, no date: A rule sentence reads one way on the first read, ruling text: `Write each rule sentence to read one way, so a first read needs no other context.` — speak-rule-reads-one-way, no step
+- record, 2026-11-11: Stalled steps, ruling text: `` Nobody types a step's `doing` status. `` — stalled-steps, no step
+- record, 2026-12-06: A note counts its sightings and expires, ruling text: `A note is a finding Claude is not likely to hit in normal work.` — notes-sightings-expiry, no step
 - unknown: record fewest-words-mandate has no ruling section
 <!-- concept-rulings:end -->

@@ -873,6 +873,15 @@ class T(unittest.TestCase):
         self.assertIn("caf", out)
         self.assertNotIn("Traceback", err)
 
+    @unittest.skipUnless(os.name == "nt", "System32's WSL launcher exists on Windows only")
+    def test_a_bare_bash_argv_runs_git_bash_not_the_wsl_launcher(self):
+        # verdict's own which() scan finds System32\bash.exe (WSL) ahead of Git's bin; a bash that ran under WSL would not say Msys
+        # (decision bare-bash-on-windows-can-resolve-to-the-wsl-stub)
+        if find_git_bash() is None: self.skipTest(NO_BASH_SKIP)
+        r = run(argv=["bash", "-c", 'test "$(uname -o)" = Msys'], timeout=60)
+        self.assertEqual(r.returncode, 0, (r.stdout[:300], r.stderr[-300:]))
+        self.assertTrue(r.stdout.startswith("PASS "), r.stdout)
+
     # These run bin/verdict.cmd. Only the checks-windows-rest CI job proves them.
     @unittest.skipUnless(os.name == "nt", "bin/verdict.cmd is the Windows launcher: it runs on Windows only (checks-windows-rest)")
     def test_cmd_launcher_pass(self):

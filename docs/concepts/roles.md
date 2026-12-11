@@ -72,9 +72,9 @@ Roles covers the session roles: coordinator, triage, batch runner, consultant, l
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 44585b7bd241d9ade818a6c2b08532ab305f7ea8
+Built from store commit f41a37a997f63d793c13c8cbe8a418dbbd91adca
 
-Built from records commit 8d5b59c90887135aab3463c3dd1d3312a17a2413
+Built from records commit 9eb5ab6c2733399757228f0bcd6e1c24f477aec5
 
 - owner, 2026-11-16T14:57:50-06:00: `"yes this overrides that order. you'd be merging them yourself since it was your work that coordinator spawned for you, now ofc if coordinator merges it or someone else does that's fine, but you are also being held responsible to seeing it through to main (And should attempt the merge yourslef)"` — store own-triage-merges-page-prs, step page-recommend-and-waiting-on
 - owner, 2026-11-16T12:58:00-06:00: `"No now everyone merges message consultant, ensure it gives you the shpeal, and then spread the message to your lanes"` — store own-everyone-merges, step rewrite-merge-decisions-for-lane-merge
@@ -187,6 +187,7 @@ Built from records commit 8d5b59c90887135aab3463c3dd1d3312a17a2413
 - record, no date: "Triage is a lease" — lease, no step
 - record, no date: "The page writer holds the triage lease" — lease, no step
 - record, no date: "The triage lease has no expiry" — lease, no step
+- record, no date: "A take of a hat prints its role text and brief paths; the owner's role word prompts the take" — lease, no step
 - record, no date: "Act leases release" — lease, no step
 - record, no date: "The roster lists local sessions too" — lease, no step
 - record, no date: "The owner lifts any lease" — lease, no step
@@ -195,6 +196,6 @@ Built from records commit 8d5b59c90887135aab3463c3dd1d3312a17a2413
 - record, no date: "The lost-work list skips lease branches" — lease, no step
 - record, no date: "Cost." — lease, no step
 - record, 2026-11-13: A brief names a slug or a role, never a session id; every session knows the right ids from the harness, ruling text: `` Two rules in `hooks/guard.py` keep a hand-typed session id out of a message. `` — brief-ids-in-roster, no step
-- record, 2026-11-15: A spawn names the prior work it searched, unless exempt or blind, ruling text: `` Rule `spawn-searches-existing-builds` (the search-before-spawn rule) in `hooks/guard.py` refuses a spawn whose brief has no `Prior work:` line that names someth… `` — spawn-searches-existing-builds, no step
+- record, 2026-11-15: A spawn names the prior work it searched, unless exempt or blind, ruling text: `` Rule `spawn-searches-existing-builds` (the search-before-spawn rule), checked by `hooks/guard_brief.py` `spawn_search_check`, refuses a spawn whose brief has no… `` — spawn-searches-existing-builds, no step
 - unknown: record gripe-loop has no ruling section
 <!-- concept-rulings:end -->

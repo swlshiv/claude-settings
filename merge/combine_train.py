@@ -155,7 +155,7 @@ def batch_verdict(members, measures):
     """-> BatchVerdict(fold, reason): fold when k lane lints, one at a time, cost more seconds than one lint of the batch head plus the clash rate times one
     rebuild (k * lint > lint + clash_rate * rebuild; lint is a floor, so each time in the reason reads "at least"), with k the members that hold no proof (a head with a proof merges alone: stamp first-proof). `members` are
     {"number": N, "proof": bool}; `measures` is read_measures' dict. Any input that is None, and a load at or over the CPU limit (guard_load_brake.cpu_limit), go alone, and the reason says which.
-    A pure function of its inputs: it reads only the CPU limit's row. The reason carries no PR number, so a hint line that holds it names only the members."""
+    A function of its inputs and of the CPU limit in force: it reads the CPU limit's row and the brake mode file (state/brake-mode.json), nothing else. The reason carries no PR number, so a hint line that holds it names only the members."""
     unknown = [label for key, label in MEASURES if measures.get(key) is None and not (key == "rebuild_seconds" and measures.get("clash_rate") == 0)]  # clash 0 times any rebuild is 0: a clean history needs no rebuild time
     if unknown:
         return BatchVerdict(False, f"unmeasured {', '.join(unknown)}, so no minutes verdict is made")  # not the word `unknown`: a hint line with it and `clash` reads as an unknown clash read

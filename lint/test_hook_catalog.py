@@ -314,16 +314,22 @@ def fixture_git(root, *args):
 
 
 # Text markers the SessionStart refresh must keep: the remote exit, the fast-forward-only move of
-# main, and the pin helper it runs. It must not contain stash, reset, switch, checkout, --force or a
-# force refspec. Behaviour is pinned by the cases in merge/test_install_from_main.sh; no case runs
-# those words, so this text lint is the only guard on them.
+# main, and the pin helper it runs. It must not contain stash, reset, switch, checkout or --force.
+# It must not force a refspec into a local branch: a forced update of remote-tracking refs loses no
+# local work, a forced update into refs/heads/ can. Behaviour is pinned by the cases in
+# merge/test_install_from_main.sh; no case runs those words, so this text lint is the only guard on them.
 SESSION_REFRESH_MUST = (
     '[ -n "$CLAUDE_CODE_REMOTE" ] && exit 0',
     'refs/remotes/origin/main:refs/heads/main',
     'merge -q --ff-only origin/main',
     'merge/install_from_main.sh',
 )
-SESSION_REFRESH_MUST_NOT = ("stash", "reset", "switch", "checkout", "--force", "+refs/")
+SESSION_REFRESH_MUST_NOT = ("stash", "reset", "switch", "checkout", "--force")
+# A `+` refspec whose destination is a local branch: `:refs/heads/<name>`, or a short name outside refs/, which git
+# fetch reads as refs/heads/<name> (`+main:main`). A destination under refs/remotes/, or remotes/, which git reads the
+# same, is not matched. A glob or a template (`*`, `${b}`) is part of a name. The character classes stop at a space,
+# quote, `;` or `:`, so the one refspec is matched on its own.
+FORCED_LOCAL_REFSPEC = re.compile(r"\+[A-Za-z][\w./$*{}-]*:(?:refs/heads/|(?!refs/|remotes/))[A-Za-z$*{}][\w./$*{}-]*")
 
 
 # ---- real repo -------------------------------------------------------------------------------
@@ -484,6 +490,7 @@ class RealRepo(unittest.TestCase):
         self.assertEqual(len(refresh), 1, "want one SessionStart startup|resume refresh that reads CLAUDE.md, found %d" % len(refresh))
         missing = [m for m in SESSION_REFRESH_MUST if m not in refresh[0]]
         found = [m for m in SESSION_REFRESH_MUST_NOT if m in refresh[0]]
+        found += FORCED_LOCAL_REFSPEC.findall(refresh[0])
         self.assertFalse(missing, "the SessionStart refresh lost: %s" % ", ".join(missing))
         self.assertFalse(found, "the SessionStart refresh now has: %s" % ", ".join(found))
 
@@ -676,6 +683,35 @@ def lean(extra=None):
 def old_decision(body, title="# Old thing"):
     """A decision whose body sits on line 7, after a blank line."""
     return "%s\n\n## The question\n\nWhat is it?\n\n%s\n" % (title, body)
+
+
+class ForcedLocalRefspec(unittest.TestCase):
+    # FORCED_LOCAL_REFSPEC must find a forced refspec whose destination is a local branch, in the long or the short
+    # form (`+main:main` names refs/heads/main to git fetch). It must not find a forced refspec into refs/remotes/,
+    # nor a refspec without the plus, which fast-forwards and forces nothing.
+    LOCAL = (
+        "+refs/heads/main:refs/heads/main",
+        "+refs/remotes/origin/main:refs/heads/main",
+        "+main:main",
+        "+main:refs/heads/main",
+        "+refs/heads/main:main",
+        "+refs/heads/*:refs/heads/*",
+        "+refs/heads/${b}:refs/heads/${b}",
+    )
+    REMOTE = (
+        "+refs/heads/main:refs/remotes/origin/main",
+        "+main:refs/remotes/origin/main",
+        "+refs/heads/main:remotes/origin/main",
+        "refs/remotes/origin/main:refs/heads/main",
+    )
+
+    def test_every_forced_local_branch_form_is_found(self):
+        missed = [s for s in self.LOCAL if not FORCED_LOCAL_REFSPEC.search(s)]
+        self.assertFalse(missed, "FORCED_LOCAL_REFSPEC misses a forced refspec into a local branch: " + ", ".join(missed))
+
+    def test_a_forced_refspec_into_remote_tracking_refs_is_not_found(self):
+        found = [s for s in self.REMOTE if FORCED_LOCAL_REFSPEC.search(s)]
+        self.assertFalse(found, "FORCED_LOCAL_REFSPEC flags a refspec that is not forced into a local branch: " + ", ".join(found))
 
 
 class Tree(unittest.TestCase):
@@ -2072,6 +2108,11 @@ OLDER_AT = "2026-11-10T09:00:00-06:00"
 UNREAD = "unread: triage has not read what this entry supersedes"
 
 
+# The layout's extras file of a rolled-out repo, as this repo has one: its decisions folder is docs/decisions, the folder the
+# decision check reads. A fixture with no extras file reads the legacy `decisions/` folder instead.
+ROLLED_OUT_EXTRAS = '{"kinds": {}, "rolled-out": true}\n'
+
+
 def concept_entry(entry_id, at, ruling, source="owner", quote=None, step=None, lands_in=None, status=None, supersedes=None,
                   supersedes_none=None):
     entry = {"id": entry_id, "at": at, "ruling": ruling, "source": source}
@@ -2697,6 +2738,17 @@ class ConceptPage(unittest.TestCase):
         """The one generated line that records the store commit a page was built from."""
         return "Built from store commit %s" % sha
 
+    def decisions_store(self, pages, decisions):
+        """A rolled-out fixture repo: `pages` (path -> text) and `decisions` (slug -> text, under docs/decisions), with one
+        ruling in the store. --concepts writes the pages first, so each one is fresh when a case runs the check."""
+        files = {".claude/layout-extras.json": ROLLED_OUT_EXTRAS}
+        files.update(pages)
+        files.update(("docs/decisions/%s.md" % slug, text) for slug, text in decisions.items())
+        root = self.store_repo(files, [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+        code, out = self.cli(root)
+        self.assertEqual(code, 0, "scope: --concepts should write the pages of the fixture, got %d (stdout %r)" % (code, out))
+        return root
+
     def add_store_commit(self, root, rulings, files=None, move_store=True):
         """One more commit on the fixture's HEAD, holding `rulings` and `files` (path -> text). origin/roadmap moves to it
         unless move_store is False. Returns the new HEAD's sha."""
@@ -2722,13 +2774,31 @@ class ConceptPage(unittest.TestCase):
         self.assertEqual(read(path), before, "--concepts --check should leave the page's bytes alone")
 
     def test_concept_check_exits_0_on_a_fresh_page(self):
-        root = self.store_repo({self.FIXTURE_PAGE: concept_page(["ruling: r-one"])},
-                               [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
-        path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
-        self.assertEqual(self.cli(root)[0], 0, "--concepts should write the page")
-        self.assertIn("\n" + self.built_from(self.head(root)) + "\n", read(path), "the written page does not record its store commit")
-        code, out = self.cli(root, "--check")
-        self.assertEqual(code, 0, "--concepts --check on a fresh page should exit 0, got %d (stdout %r)" % (code, out))
+        # Three rows: the page alone; a rolled-out repo whose one decision sits on the page, beside a README; and one
+        # decision on two pages. Every decision is on a page, so the check passes (decision shared-savings-every-surface, Read C).
+        rows = {
+            "page alone": {self.FIXTURE_PAGE: concept_page(["ruling: r-one"])},
+            "decision on the page": {
+                self.FIXTURE_PAGE: concept_page(["ruling: r-one", "record: placed-decision"]),
+                ".claude/layout-extras.json": ROLLED_OUT_EXTRAS,
+                "docs/decisions/placed-decision.md": concept_decision([MERGE_BULLET]),
+                "docs/decisions/README.md": "# Decisions\n\nOne file per decision.\n",
+            },
+            "decision on two pages": {
+                self.FIXTURE_PAGE: concept_page(["record: shared-decision"]),
+                "docs/concepts/second-page.md": concept_page(["record: shared-decision"]),
+                ".claude/layout-extras.json": ROLLED_OUT_EXTRAS,
+                "docs/decisions/shared-decision.md": concept_decision([MERGE_BULLET]),
+            },
+        }
+        for name, files in rows.items():
+            with self.subTest(name):
+                root = self.store_repo(files, [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+                path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
+                self.assertEqual(self.cli(root)[0], 0, "--concepts should write the page")
+                self.assertIn("\n" + self.built_from(self.head(root)) + "\n", read(path), "the written page does not record its store commit")
+                code, out = self.cli(root, "--check")
+                self.assertEqual(code, 0, "--concepts --check on a fresh page with every decision on it should exit 0, got %d (stdout %r)" % (code, out))
 
     # The plain check, with no --concepts, is the one CI runs, so it must catch a stale concept page too.
     def test_plain_check_exits_1_and_names_a_stale_concept_page(self):
@@ -2754,6 +2824,75 @@ class ConceptPage(unittest.TestCase):
         self.assertEqual(self.cli(root)[0], 0, "--concepts should write the page")
         code, out, err = generator(root, "--check")
         self.assertEqual(code, 0, "plain --check on a fresh concept page should exit 0, got %d (output %r)" % (code, out + err))
+
+    # Read C (decision shared-savings-every-surface): a decision under docs/decisions that no concept page lists fails the check.
+    # A decision that two pages list is on a page, so the check does not name it beside the orphan. Each row lists the orphan
+    # in one form that is no `- record:` member of a concept page, so the orphan is still named: a slug in prose, a
+    # case-different slug, a fenced member, a README, a `- ruling:` member (listed_record_slugs, decisions_on_no_page).
+    def test_concept_check_exits_1_and_names_a_decision_on_no_page(self):
+        shared = concept_page(["record: shared-decision"])
+        base = {self.FIXTURE_PAGE: shared, "docs/concepts/second-page.md": shared}
+        rows = {
+            "the base: a decision on two pages, and an orphan on none": ({}, "- record: shared-decision"),
+            "a slug in prose, outside a list line": (
+                {self.FIXTURE_PAGE: shared.replace("## Members\n\n", "## Members\n\nAlso see orphan-decision.\n\n")},
+                "Also see orphan-decision."),
+            "a case-different slug": (
+                {self.FIXTURE_PAGE: concept_page(["record: shared-decision", "record: Orphan-Decision"])},
+                "- record: Orphan-Decision"),
+            "a member in a fenced code block": (
+                {self.FIXTURE_PAGE: shared.replace("## Members\n\n", "## Members\n\n```\n- record: orphan-decision\n```\n\n")},
+                "```\n- record: orphan-decision\n```"),
+            "a member of a README under docs/concepts": (
+                {"docs/concepts/README.md": concept_page(["record: orphan-decision"])},
+                "- record: orphan-decision"),
+            "a ruling member with the orphan's slug": (
+                {self.FIXTURE_PAGE: concept_page(["record: shared-decision", "ruling: orphan-decision"])},
+                "- ruling: orphan-decision"),
+        }
+        decisions = {"shared-decision": concept_decision([MERGE_BULLET]), "orphan-decision": concept_decision([GREEN_BULLET])}
+        for name, (changed, form) in rows.items():
+            with self.subTest(name):
+                pages = dict(base)
+                pages.update(changed)
+                root = self.decisions_store(pages, decisions)
+                on_disk = "".join(read(os.path.join(root, *rel.split("/"))) for rel in pages)
+                self.assertIn(form, on_disk, "scope: the row's form %r should be on disk in the fixture's pages, or the row names nothing (files %r)" % (form, sorted(pages)))
+                code, out = self.cli(root, "--check")
+                self.assertNotIn("is stale", out, "scope: the pages are fresh, so the check fails on the decision alone (stdout %r)" % out)
+                self.assertEqual(code, 1, "--concepts --check with a decision on no page should exit 1, got %d (stdout %r)" % (code, out))
+                self.assertIn("decision orphan-decision is a member of no concept page", out, "--concepts --check should name the decision on no page, got %r" % out)
+                self.assertNotIn("shared-decision", out, "a decision on two pages is on a page, so the check should not name it (stdout %r)" % out)
+
+    # CI runs the plain check (checks.yml), which reaches the same decision check as --concepts --check does.
+    def test_plain_check_exits_1_and_names_a_decision_on_no_page(self):
+        root = self.decisions_store({self.FIXTURE_PAGE: concept_page(["ruling: r-one"])},
+                                    {"orphan-decision": concept_decision([MERGE_BULLET])})
+        self.assertEqual(generator(root)[0], 0, "scope: the plain write should write the records page")
+        code, out, err = generator(root, "--check")
+        self.assertNotIn("is stale", out + err, "scope: the pages and the records page are fresh, so the check fails on the decision alone (output %r)" % (out + err))
+        self.assertEqual(code, 1, "plain --check with a decision on no page should exit 1, got %d (output %r)" % (code, out + err))
+        self.assertIn("orphan-decision", out + err, "plain --check should name the decision on no page, got %r" % (out + err))
+
+    # Read C is opt-in: a repo that keeps no concept page is not checked for the index, under either check.
+    def test_a_repo_with_decisions_and_no_concept_page_passes_both_checks(self):
+        rows = {
+            "no docs/concepts folder": {".claude/layout-extras.json": ROLLED_OUT_EXTRAS,
+                                        "docs/decisions/lonely-decision.md": concept_decision([MERGE_BULLET])},
+            "docs/concepts holds only its README": {".claude/layout-extras.json": ROLLED_OUT_EXTRAS,
+                                                    "docs/decisions/lonely-decision.md": concept_decision([MERGE_BULLET]),
+                                                    "docs/concepts/README.md": "# Concepts\n\nHand-written.\n"},
+            "unrolled decisions folder": {"decisions/lonely-decision.md": concept_decision([MERGE_BULLET])},
+        }
+        for name, files in rows.items():
+            with self.subTest(name):
+                root = self.store_repo(files, [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+                self.assertEqual(self.cli(root)[0], 0, "scope: --concepts should write nothing and exit 0 with no concept page")
+                code, out = self.cli(root, "--check")
+                self.assertEqual(code, 0, "--concepts --check with decisions and no concept page should exit 0, got %d (stdout %r)" % (code, out))
+                self.assertEqual(generator(root)[0], 0, "scope: the plain write should write the records page")
+                code, out, err = generator(root, "--check")
+                self.assertEqual(code, 0, "plain --check with decisions and no concept page should exit 0, got %d (output %r)" % (code, out + err))
 
     def test_concepts_rewrites_only_the_block(self):
         tail = "Tail text the rewrite must keep.\n"

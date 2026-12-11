@@ -38,13 +38,14 @@ Git shared trees covers branches, worktrees, pushes, deletes and archive branche
 - ruling: handed-in-push-fourth-way
 - ruling: push-batch-held-is-a-refusal
 - ruling: own-agent-owned-processes
+- record: readonly-agent-moves-no-checkout
 
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
+Built from store commit a293a9bf3404c4fbd3a9539f48db53c8844ab3c5
 
-Built from records commit 6cb5f3912026daa7bd5be559055309896353d2dd
+Built from records commit 036f809ab975660cd6a9dbb6a1ca16c17b6167ee
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
@@ -74,7 +75,7 @@ Built from records commit 6cb5f3912026daa7bd5be559055309896353d2dd
 - record, 2026-10-27: When a worktree may be removed, ruling text: `` Four idle limits. 30 min: agent-end reap. 1 h: unattended `--confirm`, a merged tree. 4 h: session-end agent rule. 24 h: unattended `--confirm`, a pushed tree t… `` — when-a-worktree-may-be-removed, no step
 - record, 2026-11-24: A session record whose folder is gone stands in no tree, ruling text: `A session record whose folder is gone stands in no tree, for a removal that the dirty, locked and unmerged keeps also guard (owner, 20:53 CST Nov 24 2026).` — session-record-gone-folder, no step
 - record, 2026-09-06: An agent outside its home tree must stop, ruling text: `Each session writes only inside its own checkout.` — an-agent-outside-its-home-tree-must-stop, no step
-- record, 2026-11-08: A spawn brief never orders a working-tree discard, ruling text: `` Rule `brief-destructive-git` in `hooks/guard.py` refuses an Agent, Task or Workflow spawn to a writing role whose brief orders a working-tree discard (rule `sha… `` — brief-destructive-git, no step
+- record, 2026-11-08: A spawn brief never orders a working-tree discard, ruling text: `` Rule `brief-destructive-git` in `hooks/guard_brief.py` refuses an Agent, Task or Workflow spawn to a writing role whose brief orders a working-tree discard (rul… `` — brief-destructive-git, no step
 - record, 2026-10-25: A merge deletes its own branch only, ruling text: `Owner pick A for R42 part 2 (per-lane merge).` — merge-deletes-batch-lanes, no step
 - record, 2026-11-16: Refuse a git write after a cd into a missing folder, ruling text: `` The guard refuses a git write after a `cd` only when the `cd` names a folder that is missing at check time. `` — refuse-git-after-missing-cd, no step
 - record, 2026-10-27: A recursive delete after a cd names an absolute path, ruling text: `` Rule `rm-after-cd` in `hooks/guard.py` refuses a recursive `rm` (`-r`, `-R`, `--recursive`) with a relative target, when a `cd` joined by `;`, `&&` or a newline… `` — rm-after-cd-names-absolute-path, no step
@@ -110,4 +111,5 @@ Built from records commit 6cb5f3912026daa7bd5be559055309896353d2dd
 - record, no date: "Liveness." — the-janitor-is-one-machine-wide-sweep, no step
 - record, no date: "Proof." — the-janitor-is-one-machine-wide-sweep, no step
 - record, no date: "Other tiers have their own records." — the-janitor-is-one-machine-wide-sweep, no step
+- record, no date: A read-only agent moves no checkout it does not own, ruling text: `` Rule `readonly-shell-write` in `hooks/guard_readonly.py` also refuses a git verb that changes files or a branch, run by a read-only agent in a folder it did not… `` — readonly-agent-moves-no-checkout, no step
 <!-- concept-rulings:end -->

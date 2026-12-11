@@ -27,6 +27,9 @@ Owner-questions covers questions to the owner, their form, and the waiting page.
 - record: port-keeps-behaviour
 - record: uniform-over-variants
 - record: mockup-home
+- record: answered-returns-waiting
+- record: page-moves-off-claude-artifacts
+- record: parked-line-id
 - ruling: r13
 - ruling: r18
 - ruling: r21
@@ -72,9 +75,9 @@ Owner-questions covers questions to the owner, their form, and the waiting page.
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit c88b1ec44eabc1de51767acb51b72da801ee0703
+Built from store commit f41a37a997f63d793c13c8cbe8a418dbbd91adca
 
-Built from records commit 1da6f739f82f3e1dc9b651e8f84dd971d5479aac
+Built from records commit d2135b2c9a2be5429d31010b185e850844f3a22a
 
 - owner, 2026-11-15T11:30:50-06:00: `"a"` — store own-3476-successor-a, step question-checks-rulings-first
 - owner, 2026-11-15T02:48:00-06:00: `"(b). No reader, no record: delete the six writer-written receipts, close #3486 with a one-line pointer, lastAnswer is the record for chat answers. My (b)/(a) at 02:44-02:45 are withdrawn. Keep step writer-never-writes-receipts."` — store own-no-receipt-for-chat-answer, step writer-never-writes-receipts
@@ -148,7 +151,7 @@ Built from records commit 1da6f739f82f3e1dc9b651e8f84dd971d5479aac
 - record, 2026-11-01: A design picture is checked when the item is written, ruling text: `An item write whose picture the page would refuse, or would draw as a thin strip, is refused at write, with the page's own sentence.` — page-item-design, no step
 - record, 2026-11-08: A waiting item's picture is checked at export and before a republish, ruling text: `` Owner ruling, item 298 (14:17 CST Nov 6 2026): build both the check at export and the `--check` mode. `` — page-check-at-export, no step
 - record, 2026-11-13: The waiting page never preselects an answer, ruling text: `Owner, 2026-11-13 13:04 CST, typed to triage: the waiting page never preselects an answer, and nothing is sent unless the owner presses.` — page-never-preselects, no step
-- record, 2026-11-02: A waiting page behind main is not published, ruling text: `` Every republish of a waiting page is main's `skills/waiting-page/page.html` with the live `designData` and roadmap blocks kept, never the live page's own code (… `` — page-stale-publish, no step
+- record, 2026-11-15: A waiting page behind main is not published, ruling text: `` Every republish of a waiting page is main's `skills/waiting-page/page.html` with the live `designData` and roadmap blocks kept, never the live page's own code (… `` — page-stale-publish, no step
 - record, 2026-11-01: A waiting-page item that is being reworked leaves the page, ruling text: `An open item on the waiting page is one the owner can answer now.` — rework-leaves-page, no step
 - record, 2026-10-29: A waiting-page task names the check that shows only the owner can do it, ruling text: `A session never hands the owner an act that a session can do.` — task-names-its-check, no step
 - record, 2026-10-28: The owner acts where he reads; he never hunts for what he must act on, ruling text: `Owner, 2026-10-28 13:01 CDT (waiting-page gripe on item 47): when an item asks the owner to act, everything he needs sits on the item.` — act-in-place, no step
@@ -160,4 +163,7 @@ Built from records commit 1da6f739f82f3e1dc9b651e8f84dd971d5479aac
 - record, 2026-10-27: A port keeps the existing app's behaviour, ruling text: `Owner, 2026-10-27 15:32 CDT: when a session ports or redesigns an existing app, the working app already answers most questions.` — port-keeps-behaviour, no step
 - record, 2026-10-27: A repo matches a shared format; the shared tool never grows a second form, ruling text: `Owner, 2026-10-27 12:51 CDT, topic t18 (one home, then variants): when a repo differs from a shared format, the repo changes to match it.` — uniform-over-variants, no step
 - record, 2026-11-02: A mockup that a waiting item or a roadmap step names lives in the design folder, ruling text: `Git is each artifact's home (owner ruling fb-1458-1, 2026-11-02 14:58 CST, option A).` — mockup-home, no step
+- record, 2026-11-13: An item the owner still owes comes back from Answered, ruling text: `A question that still waits on the owner does not stay in the Answered section.` — answered-returns-waiting, no step
+- record, 2026-12-06: The page moves off Claude artifacts, ruling text: `Status: accepted for host, as of 16:46 CST Dec 10, 2026.` — page-moves-off-claude-artifacts, no step
+- record, 2026-11-03: A parked line carries its own id, ruling text: `` A parked line is a `meta/page.parked` entry the owner can Unpark or Drop. `` — parked-line-id, no step
 <!-- concept-rulings:end -->

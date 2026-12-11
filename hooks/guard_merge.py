@@ -1329,6 +1329,34 @@ OCTOPUS_PUSH_REASON = (
 )
 OCTOPUS_PUSH_STALE = (" The remote's tracking refs could not be refreshed, so a merge the remote already holds may show as new."
                       " Run `git fetch <remote>` and push again. If that merge is still listed, redo it as two-parent merges.")
+# {hint} is check_silent_undo's own hint line (`hint_line`), so the wording lives in that one home. The remedy is a new commit
+# or a reworded message that is not pushed yet: no session rewrites a commit it has pushed. A key line with no ` -- <reason>`
+# names no path, so no trailer excuses it and an empty commit cannot clear it: only rewording its own message can.
+DROPS_LINES_PUSH_REASON = (
+    "Rule (Git, drops-lines-trailer; decision silent-undo-check-design): this push would send a commit with a Drops-lines line git does not read. "
+    "{hint} The silent-undo check reads only a trailer, so that line excuses nothing, and the silent-undo check may fail in CI. Remedy: {remedy} Retry the push."
+)
+DROPS_LINES_EMPTY_COMMIT_FIX = (
+    "add one empty commit (`git commit --allow-empty`) whose message is a subject, then one last paragraph holding the Drops-lines line "
+    "and the Co-Authored-By line together, with no blank line between them. A path that a trailer names is then not refused."
+)
+DROPS_LINES_REWORD_FIX = (
+    "reword the commit's message, which is not pushed yet, so that no line starts with `Drops-lines:`. A line with no ` -- <reason>` "
+    "names no path, so no trailer excuses it."
+)
+DROPS_LINES_BOTH_FIXES = ("for a line that names a path, " + DROPS_LINES_EMPTY_COMMIT_FIX + " For a line with no ` -- <reason>`, "
+                          + DROPS_LINES_REWORD_FIX)
+DROPS_LINES_PUSH_STALE = (" The remote's tracking refs could not be refreshed, so a commit the remote already holds may show as new."
+                          " Run `git fetch <remote>` and push again. If that commit is still listed, apply the remedy above.")
+
+
+def drops_lines_reason(found, stale):
+    """The refusal text of rule `drops-lines-trailer` for `found` as `_push_range_hit` gives it: the hint line and the fix
+    that clears the refused lines (an empty commit for a line that names a path, a reworded message for one with no path)."""
+    # A function the guard calls never raises: a value that is not the (short, hint, fix) tuple, or a fix kind not named here, gets the empty-commit text.
+    hint, kind = (found[1], found[2]) if isinstance(found, tuple) and len(found) >= 3 else ("", "")
+    remedy = {"reword": DROPS_LINES_REWORD_FIX, "both": DROPS_LINES_BOTH_FIXES}.get(kind, DROPS_LINES_EMPTY_COMMIT_FIX) if isinstance(kind, str) else DROPS_LINES_EMPTY_COMMIT_FIX
+    return DROPS_LINES_PUSH_REASON.format(hint=hint, remedy=remedy) + (DROPS_LINES_PUSH_STALE if stale else "")
 _READ_VERBS = ("status", "diff", "log", "show")
 _CONTINUE_VERBS = ("merge", "rebase", "cherry-pick")
 _CONFLICT_VERBS = ("merge", "pull", "rebase", "cherry-pick", "am")
@@ -1670,42 +1698,155 @@ def _remote_refs(where, remote):
     return "--remotes=" + remote
 
 
-def _octopus_in_range(where, source, refs, live=()):
-    """The short sha of the first merge of more than two parents in `source` less `refs` and less each sha in `live`
-    (live remote heads the clone holds), else ''. A failed read is ''."""
-    done = _git(where, "rev-list", "--merges", "--parents", source, "--not", refs, *(["--stdin"] if live else []), "--",
-                stdin="".join("^" + sha + "\n" for sha in live) if live else None)
+def _silent_undo_module():
+    """lint/check_silent_undo.py, imported as `_red_run_module` imports its home: from the lint folder beside the hooks,
+    on the first push that holds a `Drops-lines` word, and an ImportError in a copy with no lint folder. The caller
+    reads that as no hit."""
+    lint = lint_dir()
+    if lint not in sys.path:
+        sys.path.append(lint)
+    import check_silent_undo
+    return check_silent_undo
+
+
+# sha, parents, parsed Drops-lines trailers (unfolded), body. NUL splits the fields, as in check_silent_undo.misplaced.
+# The key is a literal here, not check_silent_undo.TRAILER: this read runs on every push, and the constant would import that
+# module on a push that holds no Drops-lines word.
+_RANGE_FORMAT = "%H%x00%P%x00%(trailers:key=Drops-lines,unfold)%x00%B"
+
+
+def _range_records(where, source, refs, live=()):
+    """[(sha, parents, parsed trailers, body)] of the commits in `source` less `refs` and less each sha in `live` (live remote
+    heads the clone holds), merges included, newest first, from one `git log -z`. None for a failed read."""
+    done = _git(where, "log", "-z", "--no-show-signature", "--format=" + _RANGE_FORMAT, source, "--not", refs,
+                *(["--stdin"] if live else []), "--", stdin="".join("^" + sha + "\n" for sha in live) if live else None)
     if done is None or done.returncode != 0:
-        return ""
-    for line in done.stdout.splitlines():
-        fields = line.split()
-        if len(fields) > 3:
-            return fields[0][:12]
-    return ""
+        return None
+    f = done.stdout.split("\0")
+    return list(zip(f[0::4], f[1::4], f[2::4], f[3::4]))  # the closing NUL leaves a short last record, which drops out
 
 
-def _octopus_hit(segment, stripped, cwd, args):
-    """Return `(sha, stale)`: the short sha of the first merge of more than two parents that a `git push` would send,
-    else `("", False)`. The range is what the push adds to the remote: the source ref, less every ref of the pushed
-    remote, so an octopus that a remote ref already holds (a merge of origin/main brings one in) is not
-    sent. A clone's tracking refs can lag the remote, and a lagging ref hides an octopus the remote holds. So on a
-    hit, and only then, the tracking refs of a configured remote are refreshed once (`git_reads.fetch_remote`, once per
+def _unjudged_slot(virtual, args):
+    """Marks the message that a `git commit` the guard cannot read leaves behind as unjudged (False): an amend's own
+    commit, else a new commit that no pending entry has. The commit is never refused or used to excuse."""
+    if "--amend" not in args:
+        virtual["pending"].append((False, []))
+    elif virtual["pending"]:
+        virtual["pending"][-1] = (False, [])
+    else:
+        virtual["tip"] = (False, [])
+
+
+def _is_here_string(text):
+    """True for a PowerShell here-string message: `guard_core.segment_tokens` reads `@'`...`'@` as one token that starts and
+    ends with `@` and holds a newline, so the delimiters are still in the text and the last paragraph is not the message's."""
+    return text[:1] == text[-1:] == "@" and "\n" in text
+
+
+def _note_drops_commit(virtual, args, bodies):
+    """Records a `git commit` of this call in `virtual` through `_note_commit`, the red-run tracker. A message the guard
+    cannot read (`_commit_message`, an `-m` with a `$` or a backtick but no heredoc body, which is a substitution, or a
+    PowerShell here-string) leaves that commit unjudged, and no other commit of the call. Only this path reads a here-string
+    as unreadable: red-run's `_commit_red_run` keeps its own read of the message."""
+    readable, message = _commit_message(args, bodies)
+    if readable and message is not None and not bodies and set(message) & set("$`"):
+        readable = False
+    if readable and any(_is_here_string(paragraph) for paragraph in _commit_paragraphs(args, bodies) or ()):
+        readable = False
+    if readable:
+        _note_commit(virtual, args, [], bodies)
+    else:
+        _unjudged_slot(virtual, args)
+    virtual["unreadable"] = False  # red-run's whole-push flag: here only the one commit is unjudged
+
+
+def _push_range_hit(where, source, refs, virtual, reads, live=()):
+    """`(rule, found, in_range)` for the first thing wrong in what a push sends, else None. The range is `source` less
+    `refs`, plus the commits of the same call that have not landed (`virtual`). Rule `octopus-push` (found: the short
+    sha) wins over rule `drops-lines-trailer` (found: `(short sha or '', hint line, fix)`: the first refused commit, and the
+    fix that clears every refused line, "empty-commit", "reword" or "both"). `in_range` is False when the
+    only hit is a message of the same call: a refresh of the remote's refs cannot change that. A failed read of the range
+    is None. `reads` keeps each message's read for the call, so a second read of the range starts no second process."""
+    records = _range_records(where, source, refs, live)
+    if records is None:
+        return None
+    for sha, parents, _parsed, _body in records:
+        if len(parents.split()) > 2:
+            return "octopus-push", sha[:12], True
+    messages = [m for m, _paths in virtual["pending"] if m]
+    tip = virtual["tip"][0] if virtual["tip"] else None   # the new message of the range's own tip (an amend); None: kept, False: unjudged
+    if tip:
+        messages.append(tip)
+    # The key as a literal, for the reason `_RANGE_FORMAT` gives: a push with no such word imports nothing, and
+    # check_silent_undo judges the rest.
+    if not any("drops-lines" in text.lower() for text in [body for _s, _p, _t, body in records] + messages):
+        return None
+    try:
+        undo = _silent_undo_module()
+    except ImportError:
+        return None
+    tip_sha = _ref_sha(where, source) if tip is not None else ""
+    if tip is not None and not tip_sha:
+        return None   # the amended commit cannot be told apart from the range's, and a failed read of the guard's own never refuses
+    named, hits = set(), []   # paths a parsed trailer names anywhere in what is sent; (short sha or '', unread paths) per commit
+    for sha, _parents, parsed, body in records:
+        if tip_sha and sha == tip_sha:
+            continue   # an amend of this call rewrites it: its message is judged below
+        named.update(path for path in map(undo.path_of, undo.KEY_LINE.findall(parsed)) if path)
+        unread = undo.unread_paths(body, parsed)
+        if unread:
+            hits.append((sha[:9], unread))
+    for message in messages:
+        if (where, message) not in reads:
+            try:
+                reads[(where, message)] = undo.read_message(where, message)
+            except undo.Unknown:
+                reads[(where, message)] = ([], [])
+        unread, named_here = reads[(where, message)]
+        named.update(named_here)
+        if unread:
+            hits.append(("", unread))
+    first, pathless, pathed = None, False, False
+    for short, unread in hits:
+        refused = [path for path in unread if path is None or path not in named]
+        if refused:
+            first = first or (short, undo.hint_line(short or undo.MESSAGE_SUBJECT))
+            pathless = pathless or None in refused
+            pathed = pathed or any(path is not None for path in refused)
+    if first is None:
+        return None
+    return "drops-lines-trailer", first + ("both" if pathless and pathed else "reword" if pathless else "empty-commit",), bool(first[0])
+
+
+def _octopus_hit(segment, stripped, cwd, args, virtual=None):
+    """Return `(rule, found, stale)` for the first thing a `git push` would send that rule `octopus-push` or rule
+    `drops-lines-trailer` refuses, else `("", "", False)`. `found` is the short sha of the first merge of more than two
+    parents, else `(short sha or '', hint line, fix)` of a commit whose `Drops-lines` line git does not read as a trailer
+    (`_push_range_hit`). The range is what the push adds to the remote: the source ref, less every ref of the pushed
+    remote, so a commit that a remote ref already holds (a merge of origin/main brings some in) is not
+    sent. A clone's tracking refs can lag the remote, and a lagging ref hides a commit the remote holds. So on a
+    hit from the range, and only then, the tracking refs of a configured remote are refreshed once (`git_reads.fetch_remote`, once per
     directory and remote in the call) and the range is read again; the refusal stands only when the hit survives. A
     refresh that fails or times out reads the remote's live branch heads instead (`git_reads.ls_remote_heads`): the
-    range is read once more less each live head the clone holds, so an octopus that is an ancestor of one is not sent.
+    range is read once more less each live head the clone holds, so a commit that is an ancestor of one is not sent.
     That read decides whether the push is refused; when it fails too, the refusal stands. Either way a failed fetch
-    leaves `stale` True, so a refusal then carries the fetch step; a successful fetch leaves it False. A destination named like the default branch is skipped before any read: force-push refuses that push, and a deny from here would
-    win over the ask. One `git rev-list` for each ref, one `git config` more for a remote named by a URL or a path
-    (`_remote_refs`), and on a hit one `git fetch` of a plain remote name (a URL or a path has no tracking refs). A fetch that failed adds one `git ls-remote` and one `git cat-file`."""
-    refreshed = {}
+    leaves `stale` True, so a refusal then carries the fetch step; a successful fetch leaves it False. A destination named
+    like the default branch is skipped before any read: force-push refuses that push, and a deny from here would
+    win over the ask. One `git log` for each ref, one `git config` more for a remote named by a URL or a path
+    (`_remote_refs`), and on a hit one `git fetch` of a plain remote name (a URL or a path has no tracking refs). A fetch
+    that failed adds one `git ls-remote` and one `git cat-file`. A message of the same call is read by one
+    `git interpret-trailers` when it holds a key line. `virtual` holds the commits of the same call that have not landed
+    (`_note_drops_commit`)."""
+    virtual = virtual or {"tip": None, "pending": [], "unreadable": False}
+    refreshed, reads = {}, {}
     for where, source, _dest, _tracking, remote, _memo in _push_refs(
             segment, stripped, cwd, args, DEFAULT_BRANCH_FALLBACK):
         refs = _remote_refs(where, remote)
-        sha = _octopus_in_range(where, source, refs)
-        if not sha:
+        hit = _push_range_hit(where, source, refs, virtual, reads)
+        if not hit:
             continue
-        if refs == "--remotes":
-            return sha, False
+        if refs == "--remotes" or not hit[2]:
+            return hit[0], hit[1], False
         key = (where, remote)
         if key not in refreshed:
             import git_reads  # the one home of a git call and its timeout
@@ -1714,25 +1855,39 @@ def _octopus_hit(segment, stripped, cwd, args):
             # (live heads the clone holds, whether the fetch failed: the reason then carries the fetch step)
             refreshed[key] = ([] if heads is None else git_reads.held_commits(where, heads), not fetched)
         live, dead = refreshed[key]
-        sha = _octopus_in_range(where, source, refs, live)
-        if not sha:
+        hit = _push_range_hit(where, source, refs, virtual, reads, live)
+        if not hit:
             continue
-        return sha, dead
-    return "", False
+        return hit[0], hit[1], dead
+    return "", "", False
 
 
-def octopus_push_hit(stripped: str, cwd: str, read_verb):
-    """Return `(sha, stale)` as `_octopus_hit` does for the first merge of more than two parents that a `git push` in
-    the command would send, else `("", False)`. Each segment is judged from its own command word. A push whose
+def octopus_push_hit(stripped: str, cwd: str, read_verb, raw=None):
+    """Return `(rule, found, stale)` as `_octopus_hit` does for the first push in the command that rule `octopus-push` or
+    rule `drops-lines-trailer` refuses, else `("", "", False)`. Each segment is judged from its own command word. A push whose
     destination is unnamed reads its source's range all the same. `read_verb("push", args)` is true for a dry run,
-    which sends nothing."""
+    which sends nothing. A `git commit` earlier in the call is read from its message (`_note_drops_commit`); a step
+    between that is no read, no add and no commit (`_chain_safe`) may change which commits the push sends, so the
+    messages before it are not judged. `raw` is the command before the heredoc strip, where a commit's heredoc message is read."""
+    virtual = {"tip": None, "pending": [], "unreadable": False}   # commits of this call that have not landed
+    heads_before = 0                    # heredoc headers in the segments ahead, which picks a segment's own bodies in `raw`
     for segment in split_segments(stripped):
-        call = git_call_of(segment) if segment.strip() else None
-        if call is not None and call[0] == "push" and not read_verb("push", call[1]):
-            sha, stale = _octopus_hit(segment, stripped, cwd, call[1])
-            if sha:
-                return sha, stale
-    return "", False
+        if not segment.strip():
+            continue
+        before, heads_before = heads_before, heads_before + len(heredoc_heads(segment)[0])
+        call = git_call_of(segment)
+        if call is not None and call[0] == "commit":
+            bodies = own_heredoc_bodies(segment, raw, before) if raw and "<<" in segment else ()
+            _note_drops_commit(virtual, call[1], bodies)
+        elif call is not None and call[0] == "push":
+            if not read_verb("push", call[1]):   # a dry run sends nothing, so it leaves the call's commits for the next push
+                rule, found, stale = _octopus_hit(segment, stripped, cwd, call[1], virtual)
+                if rule:
+                    return rule, found, stale
+                virtual = {"tip": None, "pending": [], "unreadable": False}   # this push sent them
+        elif not _chain_safe(segment):
+            virtual = {"tip": None, "pending": [], "unreadable": False}   # a step that may move HEAD: nothing before it is judged
+    return "", "", False
 
 
 def _untracked_names(where, specs):
@@ -1907,6 +2062,32 @@ def _replaying(top):
     return any(os.path.exists(os.path.join(git_dir, mark)) for mark in ("MERGE_HEAD", *REPLAY_MARKS))
 
 
+def _readable_commit_message(args, bodies):
+    """The message of a `git commit` call that the guard can read, else None: an unreadable one (`_commit_message`), an
+    `--amend` with no `-m`, and an `-m` with a `$` or a backtick but no heredoc body (a substitution it cannot read)."""
+    readable, message = _commit_message(args, bodies)
+    if not readable or message is None or (not bodies and set(message) & set("$`")):
+        return None
+    return message
+
+
+def commit_messages(stripped, raw):
+    """The readable message of each `git commit` segment of a call (`_readable_commit_message`). `stripped` is the command
+    less its heredoc bodies and `raw` the command as typed, from which a segment's own bodies are read. It reads no git."""
+    found, heads_before = [], 0
+    for segment in split_segments(stripped):
+        if not segment.strip():
+            continue
+        before, heads_before = heads_before, heads_before + len(heredoc_heads(segment)[0])
+        call = git_call_of(segment)
+        if call is None or call[0] != "commit":
+            continue
+        message = _readable_commit_message(call[1], own_heredoc_bodies(segment, raw, before) if raw and "<<" in segment else ())
+        if message is not None:
+            found.append(message)
+    return found
+
+
 def _commit_red_run(args, bodies, check_red_run, top, read_adds):
     """`([row], "new", False)` for a lone `git commit` (no push after it in the call) that adds lines to a test path
     and whose own `-m` message holds no valid Red-run trailer, else None. `read_adds()` gives the test paths the
@@ -1914,8 +2095,8 @@ def _commit_red_run(args, bodies, check_red_run, top, read_adds):
     message the guard cannot read (`_commit_message`; an `-m` with a `$` or a backtick but no heredoc body is a
     substitution it cannot read), an `--amend` with no `-m`, a merge or another replay in progress, a revert's own
     message, and a commit with no test line added."""
-    readable, message = _commit_message(args, bodies)
-    if not readable or message is None or (not bodies and set(message) & set("$`")):
+    message = _readable_commit_message(args, bodies)
+    if message is None:
         return None
     if check_red_run.has_trailer(message) or _replaying(top):
         return None
@@ -3890,30 +4071,41 @@ def step_pr_hit(tool: str, tool_input, transcript: str):
 
 # ---- a spawn not on the exempt list names the prior work it searched (rule spawn-searches-existing-builds)
 # The line is `Prior work: #N (state) | <branch>` or `Prior work: none found for <words>`, on a line of its own, with some
-# text after the colon. A line that names something passes with no read: it is not checked against GitHub. A line that is
-# only `n/a`, a dash, `tbd` or a placeholder names nothing and is refused. A none passes only as `none found for <words>`
-# and only when the session's transcript (or its agents') shows the searches that back it (lint/search_claims.py): a
-# builder or a lane needs an every-state pull-request listing and one branch or main search of the words, a test-author an
-# item-search of a test suite with 0 hits. An unreadable or missing transcript lets the spawn through, as a hook timeout
-# does (decision guard-hooks-fail-closed). A line inside a ``` fence is a quoted example and does not count. The marker
+# text after the colon. A line that is only `n/a`, a dash, `tbd` or a placeholder names nothing and is refused. A line that
+# names something, and a none (`none found for <words>`), pass only when the session's transcript (or its agents') shows a
+# `bin/item-search --prior-work` run (lint/search_claims.py, prior_run_backs) whose words share two roots with the brief (a
+# none: with its own words, and a root with each term) and whose `sources searched: N/N` read in full. A run with a source
+# unknown backs a named line that names that source. A run counts only when its record is of the call's session (the
+# payload's session_id, else the id the transcript's head holds) and no older than the transcript's first timestamp. A
+# test-author's none is the exception: it needs an item-search of a test suite with 0 hits. An unreadable or missing
+# transcript lets the spawn through, as a hook timeout does (decision guard-hooks-fail-closed). A line inside a ``` fence is a
+# quoted example and does not count. The marker
 # matches without case, after optional markdown lead characters. A blind brief skips the check: its first non-blank line is
 # `Designer kind: blind` (a designer only) or `Blind: <reason>` (any agent, with a reason this module's prior_work_lines reads as
 # named, and no quote or heading mark in front); blind_brief.is_blind reads it. A blind_brief that cannot load or run refuses the
 # spawn (PRIOR_WORK_BLIND_REASON), as the guard fails closed on a missing part.
 PRIOR_WORK_LINE = "Prior work:"
 PRIOR_WORK_REASON = (
-    "this is a spawn not on the exempt list, and it has no `Prior work:` line that names anything. Search the open and closed pull requests, the "
-    "branches and main for an existing build first, then add one line to the brief: `Prior work: #N (state) | <branch>`, "
-    "or `Prior work: none found for <words>`. A bare `Prior work:` line, a placeholder, `n/a`, a dash and `tbd` name "
-    "nothing. "
+    "this is a spawn not on the exempt list, and it has no `Prior work:` line that names anything. Run "
+    "`bin/item-search --prior-work <words of the brief>` first: it searches the pull requests in every state, the branches, "
+    "the commit messages, the decisions, debts, notes, concept pages, the glossary and the roadmap in one run. Then add one "
+    "line to the brief: `Prior work: #N (state) | <branch>`, or `Prior work: none found for <words>`. A bare `Prior work:` "
+    "line, a placeholder, `n/a`, a dash and `tbd` name nothing. "
     "(decision spawn-searches-existing-builds, a build spawn names the prior work it searched)"
 )
+PRIOR_WORK_RUN_REASON = (
+    "this spawn's brief has a `Prior work:` line, but this session shows no `bin/item-search --prior-work <words>` run that backs "
+    "it. Run it with words that share a root with the brief and read its `sources searched: N/N` line: N/N is a full read. A "
+    "source it prints as `unknown` stands only when the line names that source. A one-keyword grep, a run of other words and a "
+    "bare name do not count. (decision spawn-searches-existing-builds, a build spawn names the prior work it searched)"
+)
 PRIOR_WORK_NONE_REASON = (
-    "this spawn's brief says `none found` for its prior work, but this session shows no search that backs it. Run an "
-    "every-state pull-request listing of the words (`gh pr list --state all --search \"<words>\"`) and one search of the "
-    "branches or main (`git branch -a`, `git log --all --grep \"<words>\"` or `git grep <words> origin/main`) in this "
-    "session, then write the line as `Prior work: none found for <words>`. A bare `none found` does not count. "
-    "(decision spawn-searches-existing-builds, a build spawn names the prior work it searched)"
+    "this spawn's brief says `none found` for its prior work, but this session shows no run that backs it. Run "
+    "`bin/item-search --prior-work <words>` in this session with the words of the line and of the brief: the run must share two roots with each term of the none (every root of a term that holds fewer) and with the brief. It reads the every-state pull-request "
+    "listing (`gh pr list --state all --search \"<words>\"`), the branches (`git branch -a`, as `git for-each-ref`), the "
+    "commit messages (`git log --all --grep \"<words>\"`) and the stores in one run. Read its `sources searched: N/N` "
+    "line (N/N is a full read), then write the line as `Prior work: none found for <words>`. A bare `none found` does not "
+    "count. (decision spawn-searches-existing-builds, a build spawn names the prior work it searched)"
 )
 PRIOR_WORK_NONE_TEST_REASON = (
     "this test-author spawn says `none found` for its prior work, and this session shows no item-search of the test suite "
@@ -3970,48 +4162,109 @@ def prior_work_lines(text) -> list:
     return lines
 
 
-def _none_unbacked(held, transcript, test_author) -> bool:
-    """True when a none's line text `held` is unbacked: it names no words, or the session transcript (read once; the
-    agents' transcripts only when the session's own searches leave it unbacked) shows no search that backs it (see the
-    header above). An unreadable or missing transcript, or a failed read, is False: unknown is not a refusal."""
+def _guarded(read):
+    """`read(search_claims)` for the guard: what it returns (a gap sentence, or None when the line stands). A failed read, and a
+    transcript that exists but cannot be opened, is unknown, not a refusal: the guard prints a note and the line stands."""
+    try:
+        lint = lint_dir()
+        if lint not in sys.path:
+            sys.path.insert(0, lint)
+        import search_claims
+        return read(search_claims)
+    except Exception as error:
+        print("prior-work check failed open (unknown, not refused): %s: %s" % (type(error).__name__, " ".join(str(error).split())[:100]),
+              file=sys.stderr)  # unknown is not clear
+        return None
+
+
+def _suite_gap(transcript, claim):
+    """None when the session transcript backs a test-author's none (an item-search of a test suite with 0 hits, read whole,
+    the agents' transcripts only when the session's own leave it unbacked), or when it cannot be read; else a sentence."""
+    if not isinstance(transcript, str) or not os.path.isfile(transcript):
+        return None
+
+    def read(sc):
+        from _transcript import read_transcript
+        found = sc.searches(read_transcript(transcript))
+        if sc.suite_none_backed(claim, found) or sc.suite_none_backed(claim, found + sc.agent_searches(transcript)):
+            return None
+        return "no item-search of a test suite with 0 hits backs it"
+    return _guarded(read)
+
+
+def _run_gap(transcript, make_gap, session=""):
+    """None when a --prior-work run in the session transcript backs, or when the transcript cannot be read; else the sentence
+    that names what is missing. `make_gap(search_claims, runs)` is None when the runs back, else that sentence. The runs are
+    read newest first and the read ends at the first run that backs; the agents' transcripts are read only when the session's
+    own leave it unbacked (search_claims.prior_run_in_session). A transcript that exists but cannot be opened raises OSError
+    here, which _guarded reads as unknown."""
+    if not isinstance(transcript, str) or not os.path.isfile(transcript):
+        return None
+
+    def read(sc):
+        runs = []
+        if sc.prior_run_in_session(transcript, lambda found: make_gap(sc, found) is None, session, runs):
+            return None
+        return make_gap(sc, runs)
+    return _guarded(read)
+
+
+def _none_gap(held, transcript, test_author, session="", brief=""):
+    """None when a none's line text `held` stands, else a sentence for the refusal: it names no words, or the session
+    transcript shows no search that backs it (see the header above): for a test-author an item-search of a test suite with 0
+    hits, for any other role a --prior-work run that shares roots with each term of the none and with the brief
+    (search_claims.prior_none_gap). An unreadable or missing transcript stands."""
     try:
         lint = lint_dir()
         if lint not in sys.path:
             sys.path.insert(0, lint)
         import search_claims
         claim = search_claims.none_claim(held)
-        if claim is None:
-            return True
-        if not isinstance(transcript, str) or not os.path.isfile(transcript):
-            return False
-        from _transcript import read_transcript
-        backed = search_claims.suite_none_backed if test_author else search_claims.none_backed
-        found = search_claims.searches(read_transcript(transcript))
-        if backed(claim, found):
-            return False
-        return not backed(claim, found + search_claims.agent_searches(transcript))
     except Exception as error:
-        print("prior-work none check failed open: %s: %s" % (type(error).__name__, " ".join(str(error).split())[:100]),
+        print("prior-work none check failed open (unknown, not refused): %s: %s" % (type(error).__name__, " ".join(str(error).split())[:100]),
               file=sys.stderr)  # unknown is not clear
-        return False
+        return None
+    if claim is None:
+        return "the none names no words (`none found for <words>`)"
+    if test_author:
+        return _suite_gap(transcript, claim)
+    return _run_gap(transcript, lambda sc, runs: sc.prior_none_gap(claim, runs, brief), session)
 
 
-def _prior_work_verdict(text, what, transcript, test_author):
+def _brief_text(brief) -> str:
+    """The brief less its Prior work lines: the text a run's words must share roots with."""
+    return "\n".join(line for line in (brief or "").split("\n") if not _PRIOR_WORK_LINE.match(line.rstrip()))
+
+
+def _named_gap(held, brief, transcript, session=""):
+    """None when the session transcript shows a --prior-work run that backs a line that names something, or cannot be read;
+    else a sentence for the refusal. `held` is the line's text, `brief` the spawn's brief."""
+    words = _brief_text(brief)
+    return _run_gap(transcript, lambda sc, runs: sc.prior_run_gap(runs, [words], held), session)
+
+
+def _prior_work_verdict(text, what, transcript, test_author, session=""):
     """(matched, reason) when the Prior work line(s) of `text` do not stand, else None. `what` names the call in the
-    matched text. A line that names something passes with no read of the transcript."""
+    matched text. A line that names something, and a none, stand on a --prior-work run in the transcript (_named_gap,
+    _none_gap); the refusal names what the run lacks."""
     lines = prior_work_lines(text)
-    if any(kind == "named" for kind, _ in lines):
+    named = [held for kind, held in lines if kind == "named"]
+    named_gaps = [_named_gap(held, text, transcript, session) for held in named]
+    if any(gap is None for gap in named_gaps):
         return None
     nones = [held for kind, held in lines if kind == "none"]
+    if named and not nones:
+        return what + " whose Prior work line rests on no --prior-work run", PRIOR_WORK_RUN_REASON + " Missing: " + named_gaps[0] + "."
     if not nones:
         return what + " with no Prior work line that names anything", PRIOR_WORK_REASON
-    if any(not _none_unbacked(held, transcript, test_author) for held in nones):
+    none_gaps = [_none_gap(held, transcript, test_author, session, _brief_text(text)) for held in nones]
+    if any(gap is None for gap in none_gaps):
         return None
     return (what + " whose none found rests on no search",
-            PRIOR_WORK_NONE_TEST_REASON if test_author else PRIOR_WORK_NONE_REASON)
+            (PRIOR_WORK_NONE_TEST_REASON if test_author else PRIOR_WORK_NONE_REASON) + " Missing: " + none_gaps[0] + ".")
 
 
-def prior_work_agent_hit(tool: str, tool_input, exempt_roles, transcript=""):
+def prior_work_agent_hit(tool: str, tool_input, exempt_roles, transcript="", session=""):
     """Return (matched, reason) when an Agent or Task spawn (or one Workflow agent() call, shaped as one) to any role but an exempt one names no prior work or rests a
     none on no search (rule spawn-searches-existing-builds), else None. `exempt_roles` is guard_core.PRIOR_WORK_EXEMPT_ROLES,
     the one home of the readers, passed in by guard.py. An empty role is the default role and is judged. The lane forms
@@ -4030,10 +4283,10 @@ def prior_work_agent_hit(tool: str, tool_input, exempt_roles, transcript=""):
     if blind:
         return None
     return _prior_work_verdict(tool_input.get("prompt"), "spawn not on the exempt list", transcript,
-                               role == TEST_AUTHOR_ROLE)
+                               role == TEST_AUTHOR_ROLE, session)
 
 
-def prior_work_lane_hit(tool: str, tool_input, transcript=""):
+def prior_work_lane_hit(tool: str, tool_input, transcript="", session=""):
     """Return (matched, reason) when a lane start or a lane brief names no prior work or rests a none on no search, else
     None. A lane start is a create_session that tags a lane (its prompt). A lane brief is a send_message whose first
     non-blank line after any Grant line starts the Lane brief marker (its message), read as _step_call reads it. The
@@ -4052,7 +4305,7 @@ def prior_work_lane_hit(tool: str, tool_input, transcript=""):
         text, what = tool_input.get("prompt"), "lane start"
     else:
         return None
-    return _prior_work_verdict(text, what, transcript, False)
+    return _prior_work_verdict(text, what, transcript, False, session)
 
 
 # ---- A lane brief names a slug or a role, never a session id (rule brief-ids-in-roster)

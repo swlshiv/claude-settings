@@ -202,9 +202,9 @@ call or not, with its transcript found or not. The launch time is set from the l
 An agent with no readable launch time does not block, and its row says so (`launch time unread`). The block names each such agent,
 `Agent "<description>" (<id>) has run <N> min and has not finished.`, and adds `; it is waiting on its own background work`
 when its summary ends with the waiting text. It then gives `AGENT_CHECKIN_REMEDY`: set one one-time check-in, at most 30 minutes
-ahead, whose text names the id, then stop. A check-in clears the agent when it fires at or after the crossing (its age's start, the launch or the latest resume, plus
+ahead, whose text names the id, then stop. In a desktop session (its records say `"entrypoint": "claude-desktop"`) it gives `AGENT_CHECKIN_REMEDY_DESKTOP` instead, which names no `send_later`: the timer is CronCreate with `recurring` false, or ScheduleWakeup where CronCreate is not there (`DESKTOP_CHECKIN_TOOLS` in `hooks/shared_names.py`, built into `DESKTOP_TIMER`). A check-in clears the agent when it fires at or after the crossing (its age's start, the launch or the latest resume, plus
 `AGENT_LONG`), its text names the id as a whole token (`checked_in`), its result was not an error, and it is set at most `AGENT_CHECKIN_AHEAD` (30 minutes, the remedy's limit) ahead of its call (A13c to A13f). Its fire time is its call time plus that lead, so a check-in set before the crossing counts when it fires after it, and one that fires before it does not. This fire-time rule is a consultant's pick (05:50 CST Nov 25, 2026), undoable by the owner's one-letter reverse. `delay_minutes`, `delaySeconds` (divided by 60) and `at` each set how far ahead, read on any check-in tool (`checkin_minutes_ahead`); the largest reading counts. A value that does not read is no reading: an unreadable `at` keeps the other readings, so a `delay_minutes` of 180 with an unreadable `at` does not count (A18h). `delaySeconds` 3600 does not count, and 1500 counts (A18i, A18j). A check-in with none of these counts, and a CronCreate check-in with no delay field counts whatever its cron schedule (A18g, A18k). Any check-in tool in
-`CI_CHECKIN_TOOLS` counts; the remedy names `send_later`. An error result voids the check-in it answers. The block is set at
+`CI_CHECKIN_TOOLS` counts, bare or on the claude-code-remote server (`checkin_tool`; another server's same-named tool does not). The remedy names `send_later`, or the desktop timer above. An error result voids the check-in it answers. The block is set at
 each Stop until a check-in clears the agent. But `stop()` returns at once when `stop_hook_active` is true, and the run after
 a block carries that flag. So one block is not repeated within the same run of Stops. The next Stop that is not such a run checks again.
 
@@ -275,7 +275,7 @@ Status: the fix is built on branch `stall-watch-summary-only` and is not merged 
 The one-week count is not built, so the guard's false alarms after the fix are unmeasured.
 Its form when built: an on-demand reader over transcripts already written, with no new log, timer or process (rule `outcomes-mechanize-rules`).
 Its named reader is the consultant, who runs it once, on Dec 2, 2026.
-Its todo line is `stall-watch-week-count` in docs/todo.md.
+Its roadmap step is `stall-week-count-run`.
 
 ## Worktree agents get the marker only: skip approved, marker form unruled, Nov 29, 2026
 

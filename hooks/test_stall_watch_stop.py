@@ -78,9 +78,11 @@ transcript and prints one JSON line `{"decision": "block", "reason": "..."}`, or
   A merge with only flags and their values (`gh pr merge --squash --body "x"`) is bare, so it closes the wait
   too. A merge with `--auto` closes nothing: nothing has merged yet. A `$VAR` PR word is bare, and a wait on
   `$VAR` closes on any merge or close, as a bare wait does.
-- A check-in is a later call of send_later, create_trigger, CronCreate or ScheduleWakeup. A check-in whose
-  tool_result is an error does not count; one with no result yet, or a good result, does. An open wait with no
-  check-in after its anchor (the newest ready call or red verdict) blocks, and the reason names the PR.
+- A check-in is a later call of send_later, create_trigger, CronCreate or ScheduleWakeup, bare or on the
+  claude-code-remote server. Another MCP server's tool of the same short name (Neon's create_trigger) is no check-in.
+  A check-in whose tool_result is an error does not count; one with no result yet, or a good result, does.
+  An open wait with no check-in after its anchor (the newest ready call or red verdict) blocks, and the reason
+  names the PR.
   A bad or unreadable transcript prints nothing.
 - A running-status read of a PR this session opened also opens a wait. A PR is opened by a Bash `gh pr create`
   whose stdout names its /pull/N URL, or by the GitHub MCP create_pull_request whose result holds the URL and the
@@ -1912,8 +1914,10 @@ def block_text(out):
     return ""
 
 
-def agent_block(out, aid):
-    """The problems with the Stop output as the one block line that names agent aid and asks for a send_later check-in."""
+def agent_block(out, aid, desktop=False):
+    """The problems with the Stop output as the one block line that names agent aid and asks for a check-in. An
+    ordinary session's block asks for send_later. A desktop session's (desktop=True) asks for a CronCreate, with
+    recurring false, or a ScheduleWakeup, and names no send_later: the desktop app has no send_later."""
     if out.strip() == "":
         return ["no block printed, want one naming agent %s" % aid]
     problems = []
@@ -1921,6 +1925,13 @@ def agent_block(out, aid):
     if reason is None:
         return problems
     problems += expect(aid in reason, f"block reason does not name agent {aid}: {reason!r}")
+    if desktop:
+        problems += expect("CronCreate" in reason or "ScheduleWakeup" in reason,
+                           f"desktop block reason does not ask for a CronCreate or ScheduleWakeup check-in: {reason!r}")
+        problems += expect(re.search(r"recurring\W+(?:is\W+)?false", reason) is not None,
+                           f"desktop block reason does not say the CronCreate check-in has recurring false: {reason!r}")
+        problems += expect("send_later" not in reason, f"desktop block reason names send_later: {reason!r}")
+        return problems
     problems += expect("send_later" in reason, f"block reason does not ask for a send_later check-in: {reason!r}")
     return problems
 
@@ -2042,7 +2053,9 @@ def A12_waiting_notice_keeps_the_agent_open_and_blocks_at_31_min():
 def A13_checkin_after_the_crossing_that_names_the_agent_clears_the_block():
     """A13. a background agent launched 31 min before the Stop and still writing: with no check-in, the Stop
     blocks and names it. Control: the same session with a send_later check-in that names it, made 30 s before
-    the Stop (after the crossing at 30 min), prints no block"""
+    the Stop (after the crossing at 30 min), prints no block. Desktop part: the same agent in a desktop session
+    (every record carries entrypoint claude-desktop) blocks with a CronCreate or ScheduleWakeup check-in and no
+    send_later. Its control: Neon's create_trigger that names the agent is no check-in, so that block still prints"""
     aid = agent_id(50)
     folder = new_dir()
     launch, spec = background_agent(folder, aid, agent_step("c1"), 10)
@@ -2055,18 +2068,32 @@ def A13_checkin_after_the_crossing_that_names_the_agent_clears_the_block():
     rc, out, err = run_stop(transcript(recs, agents=[spec], folder=folder))
     problems += expect(rc == 0, f"control: exit {rc}, want 0: {err.strip()[:200]}")
     problems += expect('"decision"' not in out, f"control: a check-in after the crossing left a block: {out[:200]!r}")
+    lead = stamped([prompt("review the diff")], 1900)  # a desktop session opens its turn before the launch
+    folder = new_dir()
+    launch, spec = background_agent(folder, aid, agent_step("c1"), 10)
+    rc, out, err = run_stop(transcript(desktop(lead + stamped(launch, 1860)), agents=[spec], folder=folder))
+    problems += expect(rc == 0, f"desktop: exit {rc}, want 0: {err.strip()[:200]}")
+    problems += ["desktop: " + p for p in agent_block(out, aid, desktop=True)]
+    folder = new_dir()
+    launch, spec = background_agent(folder, aid, agent_step("c1"), 10)
+    recs = lead + stamped(launch, 1860) + agent_checkin(30, aid, tool=NEON_CREATE_TRIGGER)
+    rc, out, err = run_stop(transcript(desktop(recs), agents=[spec], folder=folder))
+    problems += expect(rc == 0, f"desktop, Neon control: exit {rc}, want 0: {err.strip()[:200]}")
+    problems += ["desktop, Neon create_trigger that names the agent: " + p
+                 for p in agent_block(out, aid, desktop=True)]
     return problems
 
 
 @case
 def A13b_checkin_before_the_crossing_another_id_or_an_error_does_not_clear_the_block():
     """A13b. the same 31-min agent with a check-in that does not clear it: one made before the crossing (17 min
-    old then), one that names another agent, and one whose result is an error. Each run still blocks and names
-    the agent"""
+    old then), one that names another agent, one whose result is an error, and Neon's create_trigger that names
+    the agent (another MCP server's tool of the same short name). Each run still blocks and names the agent"""
     aid, other = agent_id(51), agent_id(52)
     variants = (("a check-in made before the crossing", agent_checkin(1000, aid)),
                 ("a check-in that names another agent", agent_checkin(30, other)),
-                ("a check-in whose result is an error", agent_checkin(30, aid, is_error=True)))
+                ("a check-in whose result is an error", agent_checkin(30, aid, is_error=True)),
+                ("another MCP server's create_trigger that names the agent", agent_checkin(30, aid, tool=NEON_CREATE_TRIGGER)))
     problems = []
     for label, extra in variants:
         folder = new_dir()
@@ -3134,6 +3161,7 @@ MCP_READY = "mcp__github__update_pull_request"
 MCP_MERGE = "mcp__github__merge_pull_request"
 SEND_LATER = "mcp__claude-code-remote__send_later"
 CREATE_TRIGGER = "mcp__claude-code-remote__create_trigger"
+NEON_CREATE_TRIGGER = "mcp__Neon__create_trigger"  # another MCP server's tool with the same short name: no check-in
 CHECKIN_TOOLS = (SEND_LATER, CREATE_TRIGGER, "CronCreate", "ScheduleWakeup")
 GREEN = "CI green on %s: no failing jobs" % CI_SHA
 RED = "CI red on %s: lint, unit" % CI_SHA
@@ -3378,16 +3406,20 @@ def expect_block(source, pr=CI_PR, not_named=(), base=None, stop_hook_active=Fal
     return problems + block_problems(out, pr, not_named)
 
 
-def block_problems(out, pr=CI_PR, not_named=()):
+def block_problems(out, pr=CI_PR, not_named=(), must_name="send_later"):
     """The problems with out as the CI check's one block line (see expect_block). It also serves the in-process
-    cases, which read out without a subprocess."""
+    cases, which read out without a subprocess. must_name is the check-in tool the reason must name, or a tuple of
+    alternatives: send_later for an ordinary block, CronCreate or ScheduleWakeup for a desktop block
+    (desktop_remedy_problems)."""
     if out.strip() == "":
         return ["no CI block printed, want one%s" % ("" if pr is None else f" naming PR {pr}")]
     problems = []
     reason = block_reason(out, problems)
     if reason is None:
         return problems
-    problems += expect("send_later" in reason, f"block reason does not say to set a send_later check-in: {reason!r}")
+    names = (must_name,) if isinstance(must_name, str) else tuple(must_name)
+    problems += expect(any(name in reason for name in names),
+                       f"block reason does not say to set a {' or '.join(names)} check-in: {reason!r}")
     if pr is not None:
         problems += expect(re.search(r"\b%s\b" % pr, reason) is not None,
                            f"block reason does not name PR {pr}: {reason!r}")
@@ -3432,8 +3464,12 @@ def CI03_ready_then_send_later_passes():
 
 @case
 def CI04_ready_then_create_trigger_passes():
-    """CI04. ready, then a create_trigger check-in: passes. Control: ready with no check-in blocks"""
-    return silent_with_control([ready(), checkin(CREATE_TRIGGER)], [ready()])
+    """CI04. ready, then a create_trigger check-in on the claude-code-remote server: passes. Control: ready with no
+    check-in blocks. Second part: ready, then Neon's create_trigger (another server's tool of the same short name) is
+    no check-in, so the Stop still blocks"""
+    problems = silent_with_control([ready(), checkin(CREATE_TRIGGER)], [ready()])
+    return problems + ["Neon create_trigger counted as a check-in: " + p
+                       for p in expect_block([ready(), checkin(NEON_CREATE_TRIGGER)])]
 
 
 @case
@@ -5059,28 +5095,120 @@ def desktop_wait(*app, ready_rec=None):
     return desktop([prompt("merge when green"), ready() if ready_rec is None else ready_rec] + list(app))
 
 
+# The desktop app has no create_trigger on macOS (measured: none in 1348 sessions) and no send_later. Its green check-in is a timer:
+# CronCreate with recurring false first, ScheduleWakeup where CronCreate is not there. A live timer makes the app refuse
+# start_session, so the block says to delete a CronCreate with CronDelete first (decision ci-wait-reads-run-status).
+# A block may say "no send_later", the one absent mention, and names no other check-in route.
+DESKTOP_CHECKIN_TOOLS = ("CronCreate", "ScheduleWakeup")
+DESKTOP_ABSENT_CHECKIN = "send_later"
+DESKTOP_NOT_A_ROUTE = "create_trigger"
+
+
+def desktop_remedy_problems(out, pr=CI_PR, not_named=()):
+    """The problems with the one block a desktop session prints, read for the remedy: block_problems (one block that
+    names pr and a desktop timer), then the reason names Auto-fix, and Auto-fix comes before any check-in tool. The
+    first check-in tool the reason names is CronCreate, ScheduleWakeup is named too, and the reason says recurring is
+    false and names CronDelete once, between CronCreate and ScheduleWakeup. create_trigger is named nowhere. The one
+    absent mention, "no send_later", is not a check-in. Any other mention of send_later fails."""
+    problems = block_problems(out, pr, not_named, must_name=DESKTOP_CHECKIN_TOOLS)
+    if out.strip() == "":
+        return problems  # no block printed: that one cause is the whole report
+    reason = block_reason(out, problems)
+    if reason is None:
+        return problems
+    tools = load_module("stall_watch_names").CI_CHECKIN_TOOLS
+    asked = reason.replace("no " + DESKTOP_ABSENT_CHECKIN, "absent")
+    problems += expect(DESKTOP_ABSENT_CHECKIN not in asked,
+                       f"desktop block reason names send_later other than as absent: {reason!r}")
+    problems += expect(DESKTOP_NOT_A_ROUTE not in reason,
+                       f"desktop block reason names create_trigger, which the desktop app does not have: {reason!r}")
+    auto = asked.find("Auto-fix")
+    problems += expect(auto >= 0, f"desktop block reason does not name Auto-fix: {reason!r}")
+    named = sorted((asked.find(tool), tool) for tool in tools if tool in asked)
+    problems += expect(bool(named) and named[0][1] == DESKTOP_CHECKIN_TOOLS[0],
+                       f"desktop block reason does not name CronCreate as its first check-in tool: {reason!r}")
+    problems += expect(DESKTOP_CHECKIN_TOOLS[1] in reason,
+                       f"desktop block reason does not name ScheduleWakeup as the timer where CronCreate is absent: {reason!r}")
+    problems += expect(re.search(r"recurring\W+(?:is\W+)?false", reason) is not None,
+                       f"desktop block reason does not say the CronCreate timer has recurring false: {reason!r}")
+    delete_at = reason.find("CronDelete")
+    problems += expect(reason.find(DESKTOP_CHECKIN_TOOLS[0]) < delete_at < reason.find(DESKTOP_CHECKIN_TOOLS[1]),
+                       f"desktop block reason does not name CronDelete in the CronCreate clause, before ScheduleWakeup: {reason!r}")
+    problems += expect(reason.count("CronDelete") == 1,
+                       f"desktop block reason does not name CronDelete exactly once: {reason!r}")
+    if auto >= 0 and named:
+        problems += expect(auto < named[0][0], f"desktop block reason names a check-in tool before Auto-fix: {reason!r}")
+    return problems
+
+
+def covers_red(reason):
+    """True when one sentence of the reason names Auto-fix and red together. Sentences end at a ., ! or ? followed by a
+    space, so a colon or a semicolon does not split one."""
+    return any("Auto-fix" in sentence and re.search(r"\bred\b", sentence)
+               for sentence in re.split(r"(?<=[.!?])\s+", reason))
+
+
+def covers_red_problems(out):
+    """The problems with the block's reason saying Auto-fix covers red. The detector's scope is checked first, on two
+    literals: a good sentence passes, and today's unwatched remedy text does not. Then the reason itself."""
+    good = "Auto-fix is on for this PR: it covers red CI, merge conflicts and review comments, with no timer."
+    unwatched = ("First turn on Auto-fix for this PR: call mcp__ccd_pr__set_monitor with auto_fix true. It arms no timer, "
+                 "so the app still takes start_session, and it wakes this session on a red check, a merge conflict or a "
+                 "review comment. A push that Auto-fix makes is a new head.")
+    problems = expect(covers_red(good) and not covers_red(unwatched),
+                      "scope: covers_red does not tell a sentence that names Auto-fix covers red from the unwatched text")
+    reason = block_reason(out, [])
+    if reason is None:
+        return problems
+    return problems + expect(covers_red(reason), f"block reason does not say Auto-fix covers red: {reason!r}")
+
+
+def uncovered_red_problems(out):
+    """The problems with an unwatched desktop block's reason saying Auto-fix covers red. Auto-fix is off for this PR (no
+    watcher, Auto-fix off, or another repo's PR with the same number), so no wake on red: the reason must not say it."""
+    reason = block_reason(out, [])
+    if reason is None:
+        return []
+    return expect(not covers_red(reason), f"unwatched block reason says Auto-fix covers red: {reason!r}")
+
+
+def desktop_block(source, pr=CI_PR, not_named=(), watched=False):
+    """The one block of a desktop session: ci_run, then the remedy checks of desktop_remedy_problems. Every desktop
+    wait in this file reads its block through here, so none requires send_later. watched: the app watches this PR
+    (Auto-fix on), so the reason must also say Auto-fix covers red (covers_red_problems). Unwatched, the reason must
+    not say it (uncovered_red_problems)."""
+    run_problems, out = ci_run(source)
+    problems = run_problems + desktop_remedy_problems(out, pr, not_named)
+    return problems + (covers_red_problems(out) if watched else uncovered_red_problems(out))
+
+
 @case
 def CI128_bind_of_this_pr_alone_still_blocks():
     """CI128. a desktop session whose app binds this PR (mcp__ccd_pr__bind_pr, no error) and turns nothing on has no
-    watcher: the bind's own result says Auto-fix needs set_monitor. So the Stop still blocks for this PR"""
-    return expect_block(desktop_wait(*app_call("bind_pr", {"url": PR_URL}, bind_text(PR_REF))), pr=CI_PR)
+    watcher: the bind's own result says Auto-fix needs set_monitor. So the Stop still blocks for this PR, and its reason
+    names Auto-fix before any check-in tool (desktop_remedy_problems)"""
+    return desktop_block(desktop_wait(*app_call("bind_pr", {"url": PR_URL}, bind_text(PR_REF))), pr=CI_PR)
 
 
 @case
-def CI129_set_monitor_of_this_pr_in_a_desktop_session_asks_no_timer():
-    """CI129. a desktop session whose app turns on Auto-fix for this PR (mcp__ccd_pr__set_monitor, no error) has the
-    app watch it, so the Stop asks for no timer and prints nothing. Control: the same desktop session with no watcher
-    call blocks"""
+def CI129_set_monitor_of_this_pr_in_a_desktop_session_still_blocks_for_green():
+    """CI129. a desktop session whose app turns on Auto-fix for this PR (mcp__ccd_pr__set_monitor, no error) still
+    blocks: Auto-fix covers red, but green needs one CronCreate check-in. The block's reason names CronCreate for
+    green and says Auto-fix covers red (covers_red_problems). Once a CronCreate check-in exists, the Stop passes.
+    Control: with no watcher call, the same session gives the plain desktop block (desktop_block)"""
     inp = {"url": PR_URL, "auto_fix": True, "address_comments": True}
-    problems = expect_silent(desktop_wait(*app_call("set_monitor", inp, monitor_text(PR_REF))))
-    return problems + ["control, no watcher call: " + p for p in expect_block(desktop_wait())]
+    problems = desktop_block(desktop_wait(*app_call("set_monitor", inp, monitor_text(PR_REF))), pr=CI_PR, watched=True)
+    checked = desktop_wait(*app_call("set_monitor", inp, monitor_text(PR_REF)), checkin("CronCreate"))
+    problems += ["after CronCreate: " + p for p in expect_silent(checked)]
+    return problems + ["control, no watcher call: " + p for p in desktop_block(desktop_wait())]
 
 
 @case
 def CI130_pr_merged_by_hand_closes_the_wait_before_the_ask():
     """CI130. the owner merged the PR by hand, so no merge is in the transcript. A wait with an unfired check-in reads
     the PR's state once (pr_state, injected here): merged closes the wait, so no block prints and the check-in gets the
-    cancel line. Control: a wait with no check-in starts no read, and its block prints"""
+    cancel line. Control: a desktop wait with no check-in starts no read, and its one block names Auto-fix before any
+    check-in tool (desktop_remedy_problems)"""
     recs, call_id = cron_set(RET_A)
     reads = []
 
@@ -5098,34 +5226,37 @@ def CI130_pr_merged_by_hand_closes_the_wait_before_the_ask():
         bare_reads.append(str(number))
         return "open"
 
-    _, bare_out, _, _ = stop_in_process(transcript([ready()]), patch={"pr_state": still_open})
-    problems += ["control, no check-in: " + p for p in block_problems(bare_out, pr=CI_PR)]
+    _, bare_out, _, _ = stop_in_process(transcript(desktop([ready()])), patch={"pr_state": still_open})
+    problems += ["control, desktop with no check-in: " + p for p in desktop_remedy_problems(bare_out, pr=CI_PR)]
     problems += expect(bare_reads == [], f"a wait with no check-in read the PR state: {bare_reads!r}")
     return problems
 
 
 @case
-def CI131_get_status_bound_and_monitored_asks_no_timer():
+def CI131_get_status_bound_and_monitored_still_blocks_for_green():
     """CI131. a desktop session whose get_status (mcp__ccd_pr__get_status, no error) reports this PR bound with
-    monitor.auto_fix on has the app watch it, so the Stop prints nothing. Control: the same desktop session with no
-    watcher call blocks"""
-    problems = expect_silent(desktop_wait(*app_call("get_status", {}, status_text(True))))
-    return problems + ["control, no watcher call: " + p for p in expect_block(desktop_wait())]
+    monitor.auto_fix on still blocks: Auto-fix covers red, but green needs one CronCreate check-in. The block's reason
+    names CronCreate for green and says Auto-fix covers red (covers_red_problems). Once a CronCreate check-in exists,
+    the Stop passes. Control: with no watcher call, the same session gives the plain desktop block"""
+    problems = desktop_block(desktop_wait(*app_call("get_status", {}, status_text(True))), pr=CI_PR, watched=True)
+    checked = desktop_wait(*app_call("get_status", {}, status_text(True)), checkin("CronCreate"))
+    problems += ["after CronCreate: " + p for p in expect_silent(checked)]
+    return problems + ["control, no watcher call: " + p for p in desktop_block(desktop_wait())]
 
 
 @case
 def CI132_bind_of_another_pr_still_blocks_this_one():
     """CI132. a desktop session that binds a different PR does not watch this one, so the Stop still blocks for this PR
     and does not name the other"""
-    return expect_block(desktop_wait(*app_call("bind_pr", {"url": OTHER_URL}, bind_text(OTHER_REF))),
-                        pr=CI_PR, not_named=[CI_OTHER_PR])
+    return desktop_block(desktop_wait(*app_call("bind_pr", {"url": OTHER_URL}, bind_text(OTHER_REF))),
+                         pr=CI_PR, not_named=[CI_OTHER_PR])
 
 
 @case
 def CI133_errored_bind_of_this_pr_still_blocks():
     """CI133. a desktop session whose bind_pr of this PR returned an error did not bind it, so the Stop still blocks"""
     rec = app_call("bind_pr", {"url": PR_URL}, "bind_pr failed: no access to %s" % PR_REF, is_error=True)
-    return expect_block(desktop_wait(*rec))
+    return desktop_block(desktop_wait(*rec))
 
 
 @case
@@ -5133,14 +5264,14 @@ def CI134_get_status_with_nothing_bound_still_blocks():
     """CI134. a desktop session whose get_status reports no PR bound (bound false) has no watcher, so the Stop blocks"""
     text = json.dumps({"bound": False, "message": "No pull request is bound to this session.",
                        "monitor": {"auto_archive_on_close": False}}, indent=2)
-    return expect_block(desktop_wait(*app_call("get_status", {}, text)))
+    return desktop_block(desktop_wait(*app_call("get_status", {}, text)))
 
 
 @case
 def CI135_bound_pr_without_auto_fix_still_blocks():
     """CI135. a desktop session whose get_status reports this PR bound with monitor.auto_fix off is bound but not
     watched, so the Stop still blocks"""
-    return expect_block(desktop_wait(*app_call("get_status", {}, status_text(False))))
+    return desktop_block(desktop_wait(*app_call("get_status", {}, status_text(False))))
 
 
 @case
@@ -5155,7 +5286,7 @@ def CI136_bind_outside_a_desktop_session_still_blocks():
 def CI137_open_wait_in_a_desktop_session_with_no_watcher_call_blocks():
     """CI137. an open CI wait, no check-in and no app watcher call, in a desktop session: the block still fires. This
     is the control for CI128 to CI131, and it passes on the code as it is"""
-    return expect_block(desktop_wait())
+    return desktop_block(desktop_wait())
 
 
 def monitor_off_text(ref):
@@ -5177,7 +5308,7 @@ def CI138_set_monitor_turning_auto_fix_off_still_blocks():
     """CI138. a desktop session whose set_monitor turns Auto-fix off for this PR leaves no watcher, so the Stop still
     blocks for this PR. The off result's wording is a fixture (see monitor_off_text). The Auto-fix-on case is CI129"""
     off = {"url": PR_URL, "auto_fix": False, "address_comments": False}
-    return expect_block(desktop_wait(*app_call("set_monitor", off, monitor_off_text(PR_REF))), pr=CI_PR)
+    return desktop_block(desktop_wait(*app_call("set_monitor", off, monitor_off_text(PR_REF))), pr=CI_PR)
 
 
 @case
@@ -5186,7 +5317,7 @@ def CI139_errored_set_monitor_of_this_pr_still_blocks():
     still blocks for this PR"""
     inp = {"url": PR_URL, "auto_fix": True, "address_comments": True}
     rec = app_call("set_monitor", inp, "set_monitor failed: no access to %s" % PR_REF, is_error=True)
-    return expect_block(desktop_wait(*rec), pr=CI_PR)
+    return desktop_block(desktop_wait(*rec), pr=CI_PR)
 
 
 @case
@@ -5247,7 +5378,8 @@ def CI143_app_watch_of_another_repos_pr_with_the_same_number_does_not_silence_a_
     """CI143. a desktop session whose ready call names its repo (gh pr ready N -R owner/repo, or an MCP
     update_pull_request with owner and repo) and whose app watches another repo's PR with the same number (set_monitor
     or get_status of other-org/other-repo#N, auto_fix on) does not watch this repo's PR, so the Stop still blocks for
-    this PR. Control: the same set_monitor for this repo's PR is silent"""
+    this PR. Control: this repo's own set_monitor (auto_fix on) makes the reason say Auto-fix covers red, and a
+    CronCreate check-in after it passes"""
     other_url = "https://github.com/other-org/other-repo/pull/%s" % CI_PR
     other_ref = "other-org/other-repo#%s" % CI_PR
     inp = {"url": other_url, "auto_fix": True, "address_comments": True}
@@ -5260,14 +5392,17 @@ def CI143_app_watch_of_another_repos_pr_with_the_same_number_does_not_silence_a_
     problems = []
     for label, rec in named:
         problems += ["%s, set_monitor: %s" % (label, p)
-                     for p in expect_block(desktop_wait(*app_call("set_monitor", inp, monitor_text(other_ref)),
-                                                        ready_rec=rec), pr=CI_PR)]
+                     for p in desktop_block(desktop_wait(*app_call("set_monitor", inp, monitor_text(other_ref)),
+                                                         ready_rec=rec), pr=CI_PR)]
         problems += ["%s, get_status: %s" % (label, p)
-                     for p in expect_block(desktop_wait(*app_call("get_status", {}, status), ready_rec=rec), pr=CI_PR)]
+                     for p in desktop_block(desktop_wait(*app_call("get_status", {}, status), ready_rec=rec), pr=CI_PR)]
     own = {"url": PR_URL, "auto_fix": True, "address_comments": True}
-    return problems + ["control, this repo's PR: " + p
-                       for p in expect_silent(desktop_wait(*app_call("set_monitor", own, monitor_text(PR_REF)),
-                                                           ready_rec=named[0][1]))]
+    problems += ["control, this repo's PR: " + p
+                 for p in desktop_block(desktop_wait(*app_call("set_monitor", own, monitor_text(PR_REF)),
+                                                     ready_rec=named[0][1]), pr=CI_PR, watched=True)]
+    checked = desktop_wait(*app_call("set_monitor", own, monitor_text(PR_REF)), checkin("CronCreate"),
+                           ready_rec=named[0][1])
+    return problems + ["control, this repo's PR with CronCreate: " + p for p in expect_silent(checked)]
 
 
 @case
@@ -5286,14 +5421,14 @@ def CI144_cron_delete_after_the_merge_ends_the_cancel_line():
 @case
 def CI145_bare_ready_call_matches_the_number_in_any_repo():
     """CI145. a bare gh pr ready N names no repo, so the app's set_monitor of another repo's PR with the same number
-    (auto_fix on) matches it and the Stop prints nothing for this PR. This is the known gap of decision
-    ci-wait-reads-run-status, pinned so that a change to it is a deliberate one. Control: the same bare ready call
-    with no watcher call blocks"""
+    (auto_fix on) matches it, and the block's reason says Auto-fix covers red for this PR. The Stop still blocks for
+    green. This is the known gap of decision ci-wait-reads-run-status, pinned so that a change to it is a deliberate
+    one. Control: the same bare ready call with no watcher call gives the plain desktop block"""
     other_url = "https://github.com/other-org/other-repo/pull/%s" % CI_PR
     other_ref = "other-org/other-repo#%s" % CI_PR
     inp = {"url": other_url, "auto_fix": True, "address_comments": True}
-    problems = expect_silent(desktop_wait(*app_call("set_monitor", inp, monitor_text(other_ref))))
-    return problems + ["control, no watcher call: " + p for p in expect_block(desktop_wait())]
+    problems = desktop_block(desktop_wait(*app_call("set_monitor", inp, monitor_text(other_ref))), pr=CI_PR, watched=True)
+    return problems + ["control, no watcher call: " + p for p in desktop_block(desktop_wait())]
 
 
 @case

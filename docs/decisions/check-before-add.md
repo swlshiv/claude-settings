@@ -2,7 +2,7 @@
 
 Prior work is what already exists for a job: a test, record, debt, note, step, skill, guard or capability. This record is the concept's one home. The glossary row `prior work` holds the practice: find it with one search, then remold it (reshape, merge or replace it in place). Make a new one only when nothing fits. Say "remold", not "extend", for this idea (owner, 17:57 CST, Dec 5, 2026, below).
 
-The guard covers new gripes only. Notes, debts, decisions and steps are not gated (owner, 15:03 CST, Dec 2, 2026, and 18:16 and 18:17 CST, Dec 5, 2026, below). Notes get a duplicate list at each merge, once built; the rest stay ungated until each has an incident.
+The guard covers new gripes only. The same one-search practice is also checked at commit time for a Case trailer `Case: new` by guard `case-new-searched` (decision `case-new-searched`), in addition to the sheet-gripe check. Notes, debts, decisions and steps are not gated (owner, 15:03 CST, Dec 2, 2026, and 18:16 and 18:17 CST, Dec 5, 2026, below). Notes get a duplicate list at each merge, once built; the rest stay ungated until each has an incident.
 
 ## Ruling
 
@@ -52,6 +52,7 @@ Cost of the guard, per guarded act. It starts no new process and writes no file,
 - A sheet edit whose new text holds no line that starts `- ` stops before any read, by the code (`_gripe_texts`). Not pinned.
 - A sheet edit that may add a gripe reads the sheet at most once, by the code, not pinned. It opens the session transcript at most once, when it adds a gripe (pinned by `hooks/test_guard.py`). The agent transcripts are listed and read only when the session's own searches leave the sheet uncovered, not pinned.
 - The item-search tool costs at most one process per search, as in decision `search-claim-matches-search`.
+- `bin/item-search --prior-work` costs 5 processes per run (itself, one `gh pr list`, and one each of `git for-each-ref`, `git log` and `git grep` of the roadmap ref), with no network git verb, and only when a session runs it. The saved index that would cut the repeat run is not built here (S2b, the next change). The spawn check that reads its output starts none (decision `spawn-searches-existing-builds`).
 
 False alarms the check can raise, and how each is handled:
 

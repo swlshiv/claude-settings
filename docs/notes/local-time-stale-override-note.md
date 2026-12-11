@@ -1,0 +1,1 @@
+- local-time-stale-override-note: The comment at `hooks/test_local_time.py` line 3070 (case `opus_model_ask_source_check_covers_typed_forms`) calls `override 15m` "untouched by the source"; stale, since the first-word override route reads source (`FIRST_WORD_SOURCES`). Comment only; a test-author edits it. Seen from the lift review. Seen: 2026-12-07 x1
