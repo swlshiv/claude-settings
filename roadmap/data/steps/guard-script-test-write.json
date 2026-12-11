@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "later",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-10T22:06:00-06:00",
+  "id": "guard-script-test-write",
+  "title": "Tests that write to the brake and local-time hooks run under a mutation target (no target runs hooks/test_local_time.py)",
+  "why": "Lane lint-load's open note after PR 4604: four negative-pin mutants (non-owner sources, notice, fence, seed) are not added because no mutation target runs hooks/test_local_time.py.",
+  "source": "Lane lint-load report, 21:58 CST Dec 10 (relayed; triage has not read it).",
+  "note": "Todo, unverified. Lane lint-load, 21:58 CST Dec 10: no mutation target runs hooks/test_local_time.py, so four negative-pin mutants were not added. Also a cost-line nit in machine-load-brake.md:34 (lowercase start; 'measured' unbacked). First act: read the mutation targets and confirm the gap."
+}
