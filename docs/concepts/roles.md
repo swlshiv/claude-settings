@@ -72,9 +72,9 @@ Roles covers the session roles: coordinator, triage, batch runner, consultant, l
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit a293a9bf3404c4fbd3a9539f48db53c8844ab3c5
+Built from store commit 3f1a0d1304b362d304f7c0189e9250cf4483b057
 
-Built from records commit 036f809ab975660cd6a9dbb6a1ca16c17b6167ee
+Built from records commit 8bcb0e987e092ccf7d7c74cbac56b52540d927d5
 
 - owner, 2026-11-16T14:57:50-06:00: `"yes this overrides that order. you'd be merging them yourself since it was your work that coordinator spawned for you, now ofc if coordinator merges it or someone else does that's fine, but you are also being held responsible to seeing it through to main (And should attempt the merge yourslef)"` — store own-triage-merges-page-prs, step page-recommend-and-waiting-on
 - owner, 2026-11-16T12:58:00-06:00: `"No now everyone merges message consultant, ensure it gives you the shpeal, and then spread the message to your lanes"` — store own-everyone-merges, step rewrite-merge-decisions-for-lane-merge
@@ -187,6 +187,7 @@ Built from records commit 036f809ab975660cd6a9dbb6a1ca16c17b6167ee
 - record, no date: "Triage is a lease" — lease, no step
 - record, no date: "The page writer holds the triage lease" — lease, no step
 - record, no date: "The triage lease has no expiry" — lease, no step
+- record, no date: "A take of a hat prints its role text and brief paths; the owner's role word prompts the take" — lease, no step
 - record, no date: "Act leases release" — lease, no step
 - record, no date: "The roster lists local sessions too" — lease, no step
 - record, no date: "The owner lifts any lease" — lease, no step

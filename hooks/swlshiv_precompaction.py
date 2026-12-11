@@ -542,6 +542,9 @@ def _write_state(session_id, digest_path_, repo_top, ok, failure, tokens=None, f
 
 
 def run_precompact(payload):
+    if payload.get("agent_id"):
+        # An agent's payload carries its parent's session_id; a write here would overwrite the parent's digest.
+        return 0
     session_id = payload.get("session_id", "")
     transcript_path = payload.get("transcript_path", "")
     cwd = payload.get("cwd") or os.getcwd()

@@ -78,7 +78,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `tokens-read-report-not-transcript` | Read an agent's report, never its transcript. | [`CLAUDE.md`](../CLAUDE.md) |
 | `tokens-compacting-keep-essentials` | When compacting, keep the files, the commands, each ruling's home, and the pid and port of each server still running. | [`CLAUDE.md`](../CLAUDE.md) |
 | `tokens-folder-rules-load-by-path` | Move a CLAUDE.md section that matters only under one folder to a path-scoped rule. | [`CLAUDE.md`](../CLAUDE.md) |
-| `tokens-read-map-first` | Before you answer how code in a repo works, read its `docs/map/`. | [`CLAUDE.md`](../CLAUDE.md) |
+| `tokens-read-map-first` | Before you answer how code in a repo works, read its `docs/map/` and its code from `origin/main` (`origin/stable` for what a session runs), name the SHA you read, and never rely on a checkout that may be behind; your own change is read from your head. | [`CLAUDE.md`](../CLAUDE.md) |
 | `building-never-guess-answer` | Never guess an answer the code should give you. | [`CLAUDE.md`](../CLAUDE.md) |
 | `building-port-keeps-behaviour` | A port or redesign keeps the existing app's behaviour as the default. | [`CLAUDE.md`](../CLAUDE.md) |
 | `building-surface-ambiguity` | Surface ambiguity instead of resolving it silently. | [`CLAUDE.md`](../CLAUDE.md) |
@@ -256,6 +256,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `no-merge-during-batch-ci` | State: live until the cutover (decision `all-repos-switch-together`). | [`docs/decisions/no-merge-during-batch-ci.md`](../docs/decisions/no-merge-during-batch-ci.md) |
 | `no-merge-onto-red-main` | Owner ruling Q5 v (chat, 10:42 CST Nov 20, 2026): "PRs may merge onto a red main. | [`docs/decisions/no-merge-onto-red-main.md`](../docs/decisions/no-merge-onto-red-main.md) |
 | `notes-merge-union` | Owner pick, waiting-page item 904, pick a (2026-11-15 19:13 CST): the old notes file, `docs/debts/notes.md`, takes deletes only. | [`docs/decisions/notes-merge-union.md`](../docs/decisions/notes-merge-union.md) |
+| `notes-sightings-expiry` | A note is a finding Claude is not likely to hit in normal work. | [`docs/decisions/notes-sightings-expiry.md`](../docs/decisions/notes-sightings-expiry.md) |
 | `octopus-push-refused` | Rule `octopus-push` in `hooks/guard.py` refuses a `git push` whose new commits hold a merge with more than two parents. | [`docs/decisions/octopus-push-refused.md`](../docs/decisions/octopus-push-refused.md) |
 | `one-layout-every-repo` | Every repo keeps each kind of file in the same place. | [`docs/decisions/one-layout-every-repo.md`](../docs/decisions/one-layout-every-repo.md) |
 | `one-shared-record-stamp` | One shared parser in claude-settings numbers every repo's records, in two shapes: the number in frontmatter, or in frontmatter and the filename. | [`docs/decisions/one-shared-record-stamp.md`](../docs/decisions/one-shared-record-stamp.md) |
@@ -401,7 +402,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `one-browser-setup-no-apt` | Roadmap step c78 (one shared browser-test setup), 2026-10-26: one composite action installs the browser-test setup for every repo, so a CI fix lands once. | [`docs/decisions/one-browser-setup-no-apt.md`](../docs/decisions/one-browser-setup-no-apt.md) |
 | `outbox-ruling-home-check` | When triage reports status, a check lists each owner ruling in the outbox. | [`docs/decisions/outbox-ruling-home-check.md`](../docs/decisions/outbox-ruling-home-check.md) |
 | `owner-override` | The owner starts a prompt with the word `override`, or puts it alone on a line of a prose prompt. | [`docs/decisions/owner-override.md`](../docs/decisions/owner-override.md) |
-| `page-moves-off-claude-artifacts` | Status: proposed. | [`docs/decisions/page-moves-off-claude-artifacts.md`](../docs/decisions/page-moves-off-claude-artifacts.md) |
+| `page-moves-off-claude-artifacts` | Status: accepted for host, as of 16:46 CST Dec 10, 2026. | [`docs/decisions/page-moves-off-claude-artifacts.md`](../docs/decisions/page-moves-off-claude-artifacts.md) |
 | `plain-diff-mod-limits` | The plain-diff mod (`mods/plain-diff`, command `/plain-diff`) sends a diff to `$.model.complete` only for a file that passes the secret filter. | [`docs/decisions/plain-diff-mod-limits.md`](../docs/decisions/plain-diff-mod-limits.md) |
 | `plan-needs-refuter` | Ruling: coordinator, 2026-11-06 12:37 CST, pick a. | [`docs/decisions/plan-needs-refuter.md`](../docs/decisions/plan-needs-refuter.md) |
 | `pointer-edit` | The guard refuses a Write, Edit, MultiEdit or NotebookEdit whose target is one of the pointer checkout's own files. | [`docs/decisions/pointer-edit.md`](../docs/decisions/pointer-edit.md) |
@@ -611,6 +612,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `opus-ask-scheduled-text` | A plain model ask is refused when the UserPromptSubmit payload's `source` names a non-owner origin, such as `loop_wakeup`. | [`docs/debts/opus-ask-scheduled-text.md`](../docs/debts/opus-ask-scheduled-text.md) |
 | `other-checkout-cwd-outside` | `other_checkout_hit` returns `""` when the call's `cwd` is in no checkout of the clone. | [`docs/debts/other-checkout-cwd-outside.md`](../docs/debts/other-checkout-cwd-outside.md) |
 | `other-clone-unread-writers` | Into a separate clone, as into another checkout, these forms pass the write scan: `touch`, `mkdir`, `rsync -a src/ <dir>/`, `curl -o`, `tar -C`, `make -C`, `env -C`, `bash -c 'cd X && touch f'`, and `cd $HOME/...`. | [`docs/debts/other-clone-unread-writers.md`](../docs/debts/other-clone-unread-writers.md) |
+| `p5-real-clock-verdicts` | Six guard verdicts read the real clock, date or time-zone offset, so a run can pass or fail on timing or on the day it runs. | [`docs/debts/p5-real-clock-verdicts.md`](../docs/debts/p5-real-clock-verdicts.md) |
 | `page-answer-second-click` | One waiting-page answer needed a second approval. | [`docs/debts/page-answer-second-click.md`](../docs/debts/page-answer-second-click.md) |
 | `page-only-copy-of-mockup` | A mockup lives only inside the `designData` block of the waiting page. | [`docs/debts/page-only-copy-of-mockup.md`](../docs/debts/page-only-copy-of-mockup.md) |
 | `past-ruling-runs-on-question` | The past-ruling check runs only for a question. | [`docs/debts/past-ruling-runs-on-question.md`](../docs/debts/past-ruling-runs-on-question.md) |
@@ -645,6 +647,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `red-run-chain-ignores-trailer` | The red-run push guard lane (slug red-run-push-guard, PR #3400) covers it. | [`docs/debts/red-run-chain-ignores-trailer.md`](../docs/debts/red-run-chain-ignores-trailer.md) |
 | `red-run-chain-merge-main-tests` | After a conflicted merge of main, the index holds main's incoming test lines. | [`docs/debts/red-run-chain-merge-main-tests.md`](../docs/debts/red-run-chain-merge-main-tests.md) |
 | `red-run-new-amend-hint` | A test commit made in the same call as the refused push is flagged `new`. | [`docs/debts/red-run-new-amend-hint.md`](../docs/debts/red-run-new-amend-hint.md) |
+| `red-run-none-for-new-pins` | About 10 of 203 `Red-run: none` reasons in `tests/guard` commits pin present behaviour with no red run. | [`docs/debts/red-run-none-for-new-pins.md`](../docs/debts/red-run-none-for-new-pins.md) |
 | `red-run-trailer-flag-skipped` | `git commit -m m --trailer "Red-run: none: x" && git push` is refused, though the commit's message gets a valid Red-run trailer from `--trailer`. | [`docs/debts/red-run-trailer-flag-skipped.md`](../docs/debts/red-run-trailer-flag-skipped.md) |
 | `refresh-lock-untested` | The SessionStart refresh holds a lock directory in the config dir. | [`docs/debts/refresh-lock-untested.md`](../docs/debts/refresh-lock-untested.md) |
 | `refresh-no-main-fallback` | When origin has no `stable` branch, an existing cloud clone or mirror keeps its old files with a WARN, and the own-checkout fetch leaves the checkout as it is. | [`docs/debts/refresh-no-main-fallback.md`](../docs/debts/refresh-no-main-fallback.md) |
@@ -662,6 +665,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `roster-row-archived-check` | Three gaps, one queued step. | [`docs/debts/roster-row-archived-check.md`](../docs/debts/roster-row-archived-check.md) |
 | `route-flag-stop-untested` | No test feeds a refusal row that carries `route_flag` through the Stop read, so that path has no test. | [`docs/debts/route-flag-stop-untested.md`](../docs/debts/route-flag-stop-untested.md) |
 | `routed-no-done-report-silent` | A page answer routed to another session closes its item at once and keeps `lane` and `lastAnswer`. | [`docs/debts/routed-no-done-report-silent.md`](../docs/debts/routed-no-done-report-silent.md) |
+| `rule-list-drops-six-ids` | `rule_audit.emitted_rule_ids` is the one list of rule ids the guard can write to `guard.log`. | [`docs/debts/rule-list-drops-six-ids.md`](../docs/debts/rule-list-drops-six-ids.md) |
 | `ruling-pr-kind-unchecked` | The merge tool takes the lane's Kind claim. | [`docs/debts/ruling-pr-kind-unchecked.md`](../docs/debts/ruling-pr-kind-unchecked.md) |
 | `scan-key-and-root-ip` | In the 2026-11-08 export of the personal accounts' pages, the scan refused two pages for shapes that held no secret. | [`docs/debts/scan-key-and-root-ip.md`](../docs/debts/scan-key-and-root-ip.md) |
 | `scan-quote-led-password-host` | Two accepted limits of PR 2372 (branch `export-scan-key-false-alarms`, head `f71e12a0463e89bdcad6124e531fcb2cb870b0c4`). | [`docs/debts/scan-quote-led-password-host.md`](../docs/debts/scan-quote-led-password-host.md) |
@@ -670,7 +674,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `selector-misses-script-tests` | `candidates()` maps no test to some scripts that a test runs, where neither the test's name nor the selector's read of Python tests finds the link, such as some extensionless files and shell scripts. | [`docs/debts/selector-misses-script-tests.md`](../docs/debts/selector-misses-script-tests.md) |
 | `send-tool-lists-drift` | `lint/_transcript.py` SEND_TOOLS names the desktop session send tool, `mcp__ccd_session_mgmt__send_message`. | [`docs/debts/send-tool-lists-drift.md`](../docs/debts/send-tool-lists-drift.md) |
 | `session-home-lane-visit` | A top-level session whose `cwd` enters a non-agent lane tree gets a session-home record naming it, and a return to the primary does not clear it. | [`docs/debts/session-home-lane-visit.md`](../docs/debts/session-home-lane-visit.md) |
-| `session-start-bare-fetch` | The `SessionStart` hook in `settings.json` runs a bare `git fetch -q origin`, which fetches every branch (2,715 remote-tracking refs counted on 2026-11-12). | [`docs/debts/session-start-bare-fetch.md`](../docs/debts/session-start-bare-fetch.md) |
 | `sharables-adopts-the-stamp` | claude-sharables claims record ids with its own `scripts/check_records.py --claim-ids --apply`. | [`docs/debts/sharables-adopts-the-stamp.md`](../docs/debts/sharables-adopts-the-stamp.md) |
 | `shard-stops-unpinned` | Three `raise Stop` in the mutation test run have no test that reaches them. | [`docs/debts/shard-stops-unpinned.md`](../docs/debts/shard-stops-unpinned.md) |
 | `short-copy-passes` | A child line that copies a claude-settings grant in under 12 words passes the restates group. | [`docs/debts/short-copy-passes.md`](../docs/debts/short-copy-passes.md) |
@@ -705,6 +708,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `time-pinned-new-test-old-sleep` | `--check --base` fails only on a finding whose own line the branch adds. | [`docs/debts/time-pinned-new-test-old-sleep.md`](../docs/debts/time-pinned-new-test-old-sleep.md) |
 | `time-pinned-offset-clock-input` | `self.assertIsNone(f(1, time.monotonic() - 1))` reads a clock difference inside an assert call's arguments, so the finder lists it as an elapsed-assert. | [`docs/debts/time-pinned-offset-clock-input.md`](../docs/debts/time-pinned-offset-clock-input.md) |
 | `time-pinned-test-git-env` | `GIT_ENV` in `lint/test_find_time_pinned.py` sets `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_SYSTEM` to the null device and keeps every other variable from the caller. | [`docs/debts/time-pinned-test-git-env.md`](../docs/debts/time-pinned-test-git-env.md) |
+| `time-scanner-blind-to-checks` | `lint/find_time_pinned.py` reads only `assert` statements. | [`docs/debts/time-scanner-blind-to-checks.md`](../docs/debts/time-scanner-blind-to-checks.md) |
 | `touched-unit-arm-untested` | The `*.py::*` arm of the Linux run step, which PR 4324 adds and main does not yet hold, passes `"$cls"` to narrow each unit to its test class. | [`docs/debts/touched-unit-arm-untested.md`](../docs/debts/touched-unit-arm-untested.md) |
 | `trash-nested-clone-never-reaped` | A leftover trash folder that holds a clean nested clone (a Swift package or Xcode checkout) is never reaped. | [`docs/debts/trash-nested-clone-never-reaped.md`](../docs/debts/trash-nested-clone-never-reaped.md) |
 | `tree-switch-gh-pr-checkout` | `gh pr checkout N` switches the tree to another pull request's head, the same act as the Dec 1, 2026 09:43 CST incident. | [`docs/debts/tree-switch-gh-pr-checkout.md`](../docs/debts/tree-switch-gh-pr-checkout.md) |
@@ -744,6 +748,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `builtin-hook-survey` | Plan: which model-call hooks can move to the built-in prompt hook | [`docs/plans/builtin-hook-survey.md`](../docs/plans/builtin-hook-survey.md) |
 | `child-guard-promotion` | Plan: child guards go up or out | [`docs/plans/child-guard-promotion.md`](../docs/plans/child-guard-promotion.md) |
 | `claude-md-scope-audit` | Plan: Global CLAUDE.md scope audit | [`docs/plans/claude-md-scope-audit.md`](../docs/plans/claude-md-scope-audit.md) |
+| `coordinator-role` | Coordinator role: plan (approved 19:36 CST Dec 7, ruling own-1066-a-approve-coordinator-plan) | [`docs/plans/coordinator-role.md`](../docs/plans/coordinator-role.md) |
 | `debate-model-tiers` | Plan: which refuters run Opus | [`docs/plans/debate-model-tiers.md`](../docs/plans/debate-model-tiers.md) |
 | `grant-reaches-lanes` | Plan: an owner grant typed in one session reaches the session it names | [`docs/plans/grant-reaches-lanes.md`](../docs/plans/grant-reaches-lanes.md) |
 | `hook-cap-test-1202` | Hook text over 10,000 characters: one local run on CLI 2.1.334, this sign-in only | [`docs/plans/hook-cap-test-1202.md`](../docs/plans/hook-cap-test-1202.md) |
