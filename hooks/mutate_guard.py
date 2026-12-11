@@ -1325,7 +1325,7 @@ MUTATIONS = [
     ("role-model: the lift in role_model_one reads no round rows, so a record whose round 3 row names haiku still lets a round 3 reviewer on sonnet run",
      '    rounds = role_round_table(pointer)\n', '    rounds = None\n', "guard",
      'role-model: round row: a record whose reviewer round 3 row names haiku denies a round 3 reviewer on sonnet'),
-    ("role-model: the free rounds ignore the round 1 other row, so round 1 drops out of the lifted rounds and the test-author note",
+    ("role-model: the free rounds ignore the one round 1 row, so round 1 drops out of the lifted rounds and the test-author note",
      '(word := role_round_model(rounds, role, n))',
      '(word := role_round_model(None if n == "1" else rounds, role, n))', "guard",
      'role-model: round 1 free: reviewer on sonnet names round 1 among the free rounds'),

@@ -23232,14 +23232,14 @@ class ReviewLogDraws(Env):
 
 class ReviewRecordRules(unittest.TestCase):
     """review_state over records the form gives, on the one review path (decision hold-unsafe-after-round-3). A round that passes ends the review.
-    A failed round 3 owes its net value: not owed is open, zero or positive is done, negative is held. A round 3 PASS is done whatever its net value
+    A failed final round owes its net value: not owed is open, zero or positive is done, negative is held. A final-round PASS is done whatever its net value
     but negative. A last design-reviewer line of FAIL or PARTIAL keeps a record open on the PASS rule. The verdicts are PASS, FAIL and PARTIAL."""
 
     def test_a_pass_in_the_last_round_is_done(self):
         self.assertEqual(record_state(self, record_text(rounds=REVIEW_PASS)), "done")
 
     def test_a_failed_round_three_is_open_while_its_net_value_is_not_owed(self):
-        # "not owed" does not close the net-value test that every failed round 3 owes. A FAIL or PARTIAL third round has no done rule without it.
+        # "not owed" does not close the net-value test that every failed final round owes. A FAIL or PARTIAL final round has no done rule without it.
         for verdict in ("FAIL", "PARTIAL"):
             with self.subTest(verdict=verdict):
                 rounds = REVIEW_FAILED_THREE[:2] + (f"Round 3: reviewer, opus, {verdict}",)
@@ -23247,7 +23247,7 @@ class ReviewRecordRules(unittest.TestCase):
                 self.assertEqual(state, "open", f"a failed round 3 with net value not owed must stay open: {why!r}")
 
     def test_a_failed_round_three_is_done_when_net_value_is_zero_or_positive(self):
-        # The third round is FAIL here, so the net value alone decides. Every change owes its net value after a failed round 3.
+        # The final round is FAIL here, so the net value alone decides. Every change owes its net value after a failed final round.
         for net in ("zero", "positive"):
             with self.subTest(net=net):
                 self.assertEqual(record_state(self, record_text(rounds=REVIEW_FAILED_THREE, net=net)), "done")
@@ -23262,7 +23262,7 @@ class ReviewRecordRules(unittest.TestCase):
         self.assertEqual(record_state(self, record_text(rounds=("Round 1: reviewer, sonnet, PASS", "Round 1: design-reviewer, opus, FAIL"))), "open")
 
     def test_a_design_reviewer_fail_in_round_three_is_done_at_zero_net_value_and_names_it(self):
-        # The round 3 design FAIL holds the PASS rule open, so the failed third round owes its net value. Zero closes it, and the why names the FAIL.
+        # A design FAIL in the final round holds the PASS rule open, so the failed final round owes its net value. Zero closes it, and the why names the FAIL.
         rounds = REVIEW_FAILED_THREE[:2] + ("Round 3: reviewer, opus, PASS", "Round 3: design-reviewer, opus, FAIL")
         state, why = record_verdict(self, record_text(rounds=rounds, net="zero"))
         self.assertEqual(state, "done", f"a round 3 design FAIL with net value zero must read done: {why!r}")
@@ -23309,8 +23309,8 @@ class ReviewRecordRules(unittest.TestCase):
 
     def test_a_round_three_with_a_design_fail_in_round_one_is_done_and_names_round_one(self):
         rounds = ("Round 1: reviewer, sonnet, FAIL", "Round 1: design-reviewer, opus, FAIL", "Round 2: reviewer, sonnet, FAIL", "Round 3: reviewer, opus, PASS")
-        state, why = record_verdict(self, record_text(rounds=rounds))
-        self.assertEqual(state, "done", "round 3 is done whatever its verdict, so the state must stay done")
+        state, why = record_verdict(self, record_text(rounds=rounds, net="positive"))
+        self.assertEqual(state, "done", "round 3 with a net value of positive is done, so the state must stay done")
         self.assertIn("in round 1 is FAIL", why, f"why does not name the design reviewer's round 1 FAIL: {why!r}")
 
     def test_a_round_three_net_positive_with_a_design_partial_in_round_one_is_done_and_names_round_one(self):
@@ -23836,7 +23836,7 @@ ACCEPT_LINE = f"Owner accepted: {ACCEPT_ID}, {ACCEPT_AT}"
 UNLINKED_HEAD = "e5" * 20  # a head no record names: a push that is not a clean merge of main
 
 def pr3381_text(accepted=(), net="negative", rounds=REVIEW_FAILED_THREE, fix=(), n=ACCEPT_PR):
-    """A record at REVIEW_HEAD on pull request `n` that a failed round 3 leaves held at a negative net value: `rounds`, then `fix` and `accepted`
+    """A record at REVIEW_HEAD on pull request `n` that a failed final round leaves held at a negative net value: `rounds`, then `fix` and `accepted`
     lines. record_text puts both after the rounds and before Net value, which is where the owner's line goes."""
     return record_text(rounds=rounds, net=net, n=n, fix=(*fix, *accepted))
 
@@ -25881,7 +25881,7 @@ class ReviewRoundModel(ReviewEnv):
         return config
 
     def round_one_flags(self, model, verdict="FAIL"):
-        """The review flags for a record whose only round is the first round on `model`, at the live head. One round 1 row, so no flag names a kind."""
+        """The review flags for a record whose only round is the first round on `model`, at the live head. One first-round row, so no flag names a kind."""
         return ("--head", self.head(), "--round", f"1:reviewer:{model}:{verdict}")
 
     def round_one_flag_lines(self, err):
