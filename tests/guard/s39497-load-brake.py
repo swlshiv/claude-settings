@@ -2402,15 +2402,15 @@ lb_add("memory-full row at 85: an agent's Write at memory 85.0% is not over the 
 
 
 # A BROKEN LIMITS FILE NEVER TURNS MEMORY OFF. When hooks/limits.json cannot be read, memory is still refused at its points (busy
-# over 80%, full over 90%: the last-known values), so a machine at 96% memory is refused at Full and one at 91% at Busy. A row that
-# cannot be read is never read as "no point", which would let memory through (main refused at 95 through a constant).
+# over 80%, full over 90%: the last-known values), so a machine at 96% memory is refused at Full and one at 85.5% at Busy (busy and
+# not full: 91% would be full). A row that cannot be read is never read as "no point", which would let memory through (main refused
+# at 95 through a constant).
 LB_BROKEN_LIMITS = "{not json"
 lb_add("a broken limits file: an agent's Write at memory 96% is still refused as full, names the memory (a broken row never turns memory off)",
        lb_decision_check("Write", lb_reading(memory_pct=96.0), "deny", names=lb_names("memory", "96.0", "96"),
                          tool_input=LB_WRITE, agent=LB_AGENT, limits_rows=LB_BROKEN_LIMITS))
-lb_add("a broken limits file: a Workflow at memory 91% is still refused as busy, names the memory (a broken row never turns memory off)",
-       lb_decision_check("Workflow", lb_reading(memory_pct=91.0), "deny", names=lb_names("memory", "91.0", "91"),
-                         limits_rows=LB_BROKEN_LIMITS))
+lb_add("a broken limits file: a Workflow at memory 85.5% is still refused as busy, not full, names the memory (a broken row never turns memory off)",
+       lb_decision_check("Workflow", lb_reading(memory_pct=85.5), "deny", names=LB_MEM_BUSY, limits_rows=LB_BROKEN_LIMITS))
 
 
 # =========================================================================== BRAKE MODES (decision machine-load-brake, the modes)
