@@ -5,9 +5,10 @@
    Slice 1 holds two routes: POST /send writes one mail file through the GitHub Contents API, and GET / serves a bare
    send form. env: DEVICE_KEY_HASHES (comma-joined `label:sha256hex`), ALLOWED_ADDRS (comma-joined page addresses),
    MAILBOX_REPO, APP_ID, INSTALLATION_ID, APP_PRIVATE_KEY (PKCS#8 PEM). */
-import { buildMessage, safe } from "./message.mjs";
+import { buildMessage, safe, safeId } from "./message.mjs";
 
 const GITHUB = "https://api.github.com";
+const MAX_BODY_BYTES = 64 * 1024;
 const MAIL_BRANCH = "mail";
 const TOKEN_MARGIN_MS = 60e3;
 const JWT_BACKDATE_S = 60; // GitHub advises an iat in the past, for clock drift
@@ -49,6 +50,8 @@ async function deviceOf(key, env) {
 }
 
 class ConfigError extends Error {}
+/* A PUT whose reply never came: the file may be on the branch. */
+class WriteUncertain extends Error {}
 
 async function importAppKey(pem) {
   if (typeof pem !== "string" || !pem.includes("-----BEGIN")) throw new ConfigError("APP_PRIVATE_KEY is not a PEM key");
@@ -100,15 +103,21 @@ function reply(body, status) {
 }
 
 /* One PUT of the message file onto the mail branch. A 409 means the branch moved under the write: re-read the branch
-   tip, then PUT once more. A second 409 is the caller's 503. */
+   tip, then PUT once more. A second 409 is the caller's 503. A PUT that throws may have committed before its reply was
+   lost, so it surfaces as WriteUncertain; a failed token or re-read call wrote nothing and does not. */
 async function putMessage(env, deps, token, path, text, id) {
   const url = `${GITHUB}/repos/${env.MAILBOX_REPO}/contents/${path}`;
-  const put = () =>
-    deps.fetch(url, {
-      method: "PUT",
-      headers: { ...ghHeaders(token), "content-type": "application/json" },
-      body: JSON.stringify({ message: `page send ${id}`, content: base64(enc.encode(text)), branch: MAIL_BRANCH }),
-    });
+  const put = async () => {
+    try {
+      return await deps.fetch(url, {
+        method: "PUT",
+        headers: { ...ghHeaders(token), "content-type": "application/json" },
+        body: JSON.stringify({ message: `page send ${id}`, content: base64(enc.encode(text)), branch: MAIL_BRANCH }),
+      });
+    } catch {
+      throw new WriteUncertain();
+    }
+  };
   let res = await put();
   if (res.status === 409) {
     await deps.fetch(`${GITHUB}/repos/${env.MAILBOX_REPO}/git/ref/heads/${MAIL_BRANCH}`, { headers: ghHeaders(token) });
@@ -133,7 +142,9 @@ async function send(request, env, deps) {
   // The address list is config, so safe() is checked as well: a listed address with `..` must not reach a path.
   const listed = (env.ALLOWED_ADDRS || "").split(",").map((a) => a.trim());
   if (!safe(addr) || !listed.includes(addr)) return reply({ error: "address not allowed" }, 400);
-  if (!safe(id)) return reply({ error: "bad id" }, 400);
+  if (!safeId(id)) return reply({ error: "bad id" }, 400);
+  // Bytes, not characters: the file holds UTF-8.
+  if (enc.encode(body).length > MAX_BODY_BYTES) return reply({ error: "body over 64 KB" }, 413);
 
   let text;
   try {
@@ -147,11 +158,15 @@ async function send(request, env, deps) {
     const token = await installationToken(env, deps);
     const res = await putMessage(env, deps, token, `mail/${addr}/${id}.md`, text, id);
     if (res.status === 200 || res.status === 201) return reply({ id }, 200);
+    // The PUT carries no sha, so GitHub answers 422 when the file exists: this id was already sent, by an earlier send
+    // or by a PUT whose reply was lost. The id is the idempotency key, so a repeat of it is a success.
+    if (res.status === 422) return reply({ id, already: true }, 200);
     if (res.status === 409) return reply({ error: "mailbox busy, try again" }, 503);
     if (res.status === 401) tokenCache.delete(`${env.APP_ID}:${env.INSTALLATION_ID}`);
     return reply({ error: `mailbox write refused (${res.status})` }, 502);
   } catch (err) {
     if (err instanceof ConfigError) return reply({ error: err.message }, 500);
+    if (err instanceof WriteUncertain) return reply({ error: `send ${id} may have gone through; send the same id again to find out` }, 502);
     return reply({ error: "mailbox unreachable" }, 502);
   }
 }

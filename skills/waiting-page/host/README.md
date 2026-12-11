@@ -12,6 +12,13 @@ Not deployed; the deploy needs the owner's grant. Nothing here has run under wra
   bare send form. Web globals only, so plain node runs it in `core.test.mjs`. Its default export is the Worker entry.
 - `wrangler.toml`: name, entry, compatibility date and the non-secret vars.
 
+## Send rules
+
+- The id is one file name: `[A-Za-z0-9._-]` only, no `/`, and not `.` or `..`. Anything else gets 400.
+- The `body` field is at most 64 KB (65536 bytes of UTF-8). A larger one gets 413 before any call to GitHub.
+- The id is the retry key. A send whose id is already on the `mail` branch gets 200 `{id, already: true}`. A send whose
+  GitHub write was lost in flight gets 502 naming the id: send the same id again to find out.
+
 ## Environment names
 
 | Name | Kind | Holds |
