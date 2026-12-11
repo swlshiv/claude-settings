@@ -17,6 +17,8 @@ Pins the contract that lint/test_no_window_spawn.py relies on:
 - Popen's share_console=True, on Windows with a console, adds no CREATE_NO_WINDOW: the child stays on the caller's console.
   With no console, or with the default share_console=False, the flag stays.
 - Elsewhere the wrapper adds no creationflags key. The kwargs reach subprocess unchanged.
+- A PowerShell start gets -NonInteractive on every platform, and -WindowStyle Hidden on Windows only: PowerShell 7 on
+  Linux and macOS rejects -WindowStyle. Each flag is added only when the caller has not passed it.
 - ShellJob (Windows only, SKIP elsewhere): the shell-job keeper on Git Bash, end to end. The hook rewrites a
   background Bash call, the rewrite runs in Git Bash, and the test ends the Git launcher alone, then the real
   shell alone. Each child and grandchild must end with it. A stub python first on PATH must not stop the keeper. Controls: a release then a quick exit keeps a daemon; a keeper killed mid-run
@@ -696,84 +698,120 @@ class ShellJob(unittest.TestCase):
         self.assertEqual(os.listdir(self.tmp), [], "the keeper wrote a file under TEMP")
 
 
-# The twelve PowerShell argument shapes, ported from the excel-ui-kit's tests/test_launch.py (POWERSHELL_SHAPES). Each row:
-# (label, the argument the caller passes, the argument the helper must hand subprocess). A string command gets its flags
-# inside the text, so its expected text is split into words. The kit's holds_flags reading has no row here: the helper has
-# no such function, and each expected argument shows the same reading of the caller's flags.
+# The PowerShell argument shapes, ported from the excel-ui-kit's tests/test_launch.py (POWERSHELL_SHAPES). Each row:
+# (label, the argument the caller passes, {"win32": ..., "posix": ...}): the argument the helper must hand subprocess on
+# Windows, and on every other platform. -WindowStyle Hidden goes on Windows only: PowerShell 7 on Linux and macOS rejects
+# it ("Parameter -WindowStyle is not implemented on this platform"). A string command gets its flags inside the text, so
+# its expected text is split into words. The kit's holds_flags reading has no row here: the helper has no such function,
+# and each expected argument shows the same reading of the caller's flags.
 PS_FULL_PATH = r"C:\Windows\System32\WindowsPowerShell\v1.0\POWERSHELL.EXE"
+PS_PLATFORMS = (("win32", True), ("posix", False))  # (the expected key, on_platform's windows flag)
 PS_SHAPES = (
     ("bare program", ["powershell"],
-     ["powershell", "-NonInteractive", "-WindowStyle", "Hidden"]),
+     {"win32": ["powershell", "-NonInteractive", "-WindowStyle", "Hidden"],
+      "posix": ["powershell", "-NonInteractive"]}),
     ("long flags before -File", ["powershell.exe", "-NonInteractive", "-WindowStyle", "Hidden", "-File", "x.ps1"],
-     ["powershell.exe", "-NonInteractive", "-WindowStyle", "Hidden", "-File", "x.ps1"]),
+     {"win32": ["powershell.exe", "-NonInteractive", "-WindowStyle", "Hidden", "-File", "x.ps1"],
+      "posix": ["powershell.exe", "-NonInteractive", "-WindowStyle", "Hidden", "-File", "x.ps1"]}),
     ("short prefixes before -c", ["pwsh", "-noni", "-win", "hidden", "-c", "Get-Date"],
-     ["pwsh", "-noni", "-win", "hidden", "-c", "Get-Date"]),
+     {"win32": ["pwsh", "-noni", "-win", "hidden", "-c", "Get-Date"],
+      "posix": ["pwsh", "-noni", "-win", "hidden", "-c", "Get-Date"]}),
+    ("pwsh by Linux path, no flags", ["/usr/bin/pwsh", "-c", "x"],
+     {"win32": ["/usr/bin/pwsh", "-NonInteractive", "-WindowStyle", "Hidden", "-c", "x"],
+      "posix": ["/usr/bin/pwsh", "-NonInteractive", "-c", "x"]}),
     ("flags after -Command are script text", ["powershell", "-NonInteractive", "-Command", "-WindowStyle", "Hidden"],
-     ["powershell", "-WindowStyle", "Hidden", "-NonInteractive", "-Command", "-WindowStyle", "Hidden"]),
+     {"win32": ["powershell", "-WindowStyle", "Hidden", "-NonInteractive", "-Command", "-WindowStyle", "Hidden"],
+      "posix": ["powershell", "-NonInteractive", "-Command", "-WindowStyle", "Hidden"]}),
     ("flags after -File are script arguments", ["powershell", "-File", "x.ps1", "-NonInteractive"],
-     ["powershell", "-NonInteractive", "-WindowStyle", "Hidden", "-File", "x.ps1", "-NonInteractive"]),
+     {"win32": ["powershell", "-NonInteractive", "-WindowStyle", "Hidden", "-File", "x.ps1", "-NonInteractive"],
+      "posix": ["powershell", "-NonInteractive", "-File", "x.ps1", "-NonInteractive"]}),
     ("-EncodedCommand ends the options", ["powershell", "-EncodedCommand", "SQBFAFgA"],
-     ["powershell", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", "SQBFAFgA"]),
+     {"win32": ["powershell", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", "SQBFAFgA"],
+      "posix": ["powershell", "-NonInteractive", "-EncodedCommand", "SQBFAFgA"]}),
     ("-w with a window style", ["powershell", "-w", "hidden", "-c", "x"],
-     ["powershell", "-NonInteractive", "-w", "hidden", "-c", "x"]),
+     {"win32": ["powershell", "-NonInteractive", "-w", "hidden", "-c", "x"],
+      "posix": ["powershell", "-NonInteractive", "-w", "hidden", "-c", "x"]}),
     ("-WindowStyle with a colon value", ["powershell", "-WindowStyle:Normal", "-File", "x"],
-     ["powershell", "-NonInteractive", "-WindowStyle:Normal", "-File", "x"]),
+     {"win32": ["powershell", "-NonInteractive", "-WindowStyle:Normal", "-File", "x"],
+      "posix": ["powershell", "-NonInteractive", "-WindowStyle:Normal", "-File", "x"]}),
+    ("caller's -WindowStyle Normal stays", ["powershell", "-WindowStyle", "Normal", "-File", "x.ps1"],
+     {"win32": ["powershell", "-NonInteractive", "-WindowStyle", "Normal", "-File", "x.ps1"],
+      "posix": ["powershell", "-NonInteractive", "-WindowStyle", "Normal", "-File", "x.ps1"]}),
     ("slash options", ["powershell", "/NonInteractive", "/File", "x.ps1"],
-     ["powershell", "-WindowStyle", "Hidden", "/NonInteractive", "/File", "x.ps1"]),
+     {"win32": ["powershell", "-WindowStyle", "Hidden", "/NonInteractive", "/File", "x.ps1"],
+      "posix": ["powershell", "/NonInteractive", "/File", "x.ps1"]}),
     ("an option with a value before -File", ["powershell", "-ExecutionPolicy", "Bypass", "-File", "x.ps1"],
-     ["powershell", "-NonInteractive", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File", "x.ps1"]),
+     {"win32": ["powershell", "-NonInteractive", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File", "x.ps1"],
+      "posix": ["powershell", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "x.ps1"]}),
     ("full path, upper-case .EXE", [PS_FULL_PATH, "-c", "x"],
-     [PS_FULL_PATH, "-NonInteractive", "-WindowStyle", "Hidden", "-c", "x"]),
+     {"win32": [PS_FULL_PATH, "-NonInteractive", "-WindowStyle", "Hidden", "-c", "x"],
+      "posix": [PS_FULL_PATH, "-NonInteractive", "-c", "x"]}),
     ("string command", 'powershell -Command "Get-Date"',
-     ["powershell", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", '"Get-Date"']),
+     {"win32": ["powershell", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", '"Get-Date"'],
+      "posix": ["powershell", "-NonInteractive", "-Command", '"Get-Date"']}),
 )
 
 
 class PowerShellStarts(unittest.TestCase):
-    """A PowerShell start through the helper gets -NonInteractive and -WindowStyle Hidden, each only when the caller has not
-    passed it. The argument the helper hands subprocess is read from a patched subprocess function, one per wrapper."""
+    """A PowerShell start through the helper gets -NonInteractive on every platform and -WindowStyle Hidden on Windows only,
+    each only when the caller has not passed it. Each row runs on both platforms: on_platform patches the platform for each
+    call, so the win32 and posix expectations are both checked on any host. The argument the helper hands subprocess is read
+    from a patched subprocess function, one per wrapper."""
 
     def setUp(self):
         self.h = load_helper()
 
-    def started(self, wrapper, args, **kw):
-        with mock.patch.object(subprocess, wrapper) as fake:
+    def started(self, wrapper, args, windows, **kw):
+        with on_platform(windows), mock.patch.object(subprocess, wrapper) as fake:
             getattr(self.h, wrapper)(args, **kw)
         return fake.call_args.args[0]
 
     def test_each_shape_gets_its_hidden_flags_through_every_wrapper(self):
         for label, args, expected in PS_SHAPES:
-            for wrapper in WRAPPERS:
-                with self.subTest(shape=label, wrapper=wrapper):
-                    got = self.started(wrapper, args)
-                    if isinstance(got, str):
-                        got = got.split()
-                    self.assertEqual(got, expected, "the helper's %s gave the %s shape the wrong argument" % (wrapper, label))
+            for key, windows in PS_PLATFORMS:
+                for wrapper in WRAPPERS:
+                    with self.subTest(shape=label, platform=key, wrapper=wrapper):
+                        got = self.started(wrapper, args, windows)
+                        if isinstance(got, str):
+                            got = got.split()
+                        self.assertEqual(got, expected[key],
+                                         "the helper's %s gave the %s shape the wrong argument on %s" % (wrapper, label, key))
 
     def test_a_string_command_with_shell_true_keeps_the_flags_before_command(self):
-        got = self.started("run", 'powershell -Command "Get-Date"', shell=True)
-        self.assertIsInstance(got, str, "the helper changed a string command to %s" % type(got).__name__)
-        words = got.split()
-        self.assertIn("-NonInteractive", words, "the helper added no -NonInteractive to a string PowerShell command")
-        self.assertIn("-WindowStyle", words, "the helper added no -WindowStyle to a string PowerShell command")
-        self.assertLess(words.index("-WindowStyle"), words.index("-Command"),
-                        "the helper put the hidden flags after -Command, where they reach the script")
+        for key, windows in PS_PLATFORMS:
+            with self.subTest(platform=key):
+                got = self.started("run", 'powershell -Command "Get-Date"', windows, shell=True)
+                self.assertIsInstance(got, str, "the helper changed a string command to %s on %s" % (type(got).__name__, key))
+                words = got.split()
+                self.assertIn("-NonInteractive", words, "the helper added no -NonInteractive to a string PowerShell command on %s" % key)
+                self.assertLess(words.index("-NonInteractive"), words.index("-Command"),
+                                "the helper put -NonInteractive after -Command on %s" % key)
+                if windows:
+                    self.assertIn("-WindowStyle", words, "the helper added no -WindowStyle to a string PowerShell command on win32")
+                    self.assertLess(words.index("-WindowStyle"), words.index("-Command"),
+                                    "the helper put the hidden flags after -Command, where they reach the script")
+                else:
+                    self.assertNotIn("-WindowStyle", words,
+                                     "the helper added -WindowStyle to a string PowerShell command on %s, which rejects it" % key)
 
     def test_a_non_powershell_start_comes_back_as_it_came(self):  # control
-        for args in (["git", "status"], "git status"):
-            for wrapper in WRAPPERS:
-                with self.subTest(args=args, wrapper=wrapper):
-                    self.assertEqual(self.started(wrapper, args), args, "the helper changed a non-PowerShell start")
+        for key, windows in PS_PLATFORMS:
+            for args in (["git", "status"], "git status"):
+                for wrapper in WRAPPERS:
+                    with self.subTest(platform=key, args=args, wrapper=wrapper):
+                        self.assertEqual(self.started(wrapper, args, windows), args,
+                                         "the helper changed a non-PowerShell start on %s" % key)
 
     def test_the_callers_list_is_never_changed(self):  # control
         for label, args, _ in PS_SHAPES:
             if isinstance(args, str):
                 continue
-            for wrapper in WRAPPERS:
-                with self.subTest(shape=label, wrapper=wrapper):
-                    before = list(args)
-                    self.started(wrapper, args)
-                    self.assertEqual(args, before, "the helper changed the caller's list in the %s shape" % label)
+            for key, windows in PS_PLATFORMS:
+                for wrapper in WRAPPERS:
+                    with self.subTest(shape=label, platform=key, wrapper=wrapper):
+                        before = list(args)
+                        self.started(wrapper, args, windows)
+                        self.assertEqual(args, before, "the helper changed the caller's list in the %s shape on %s" % (label, key))
 
 
 if __name__ == "__main__":
