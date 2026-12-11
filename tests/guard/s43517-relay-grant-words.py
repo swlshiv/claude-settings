@@ -11,10 +11,10 @@ FAMILY = "relay-grant-words"
 # waiting-page note. Any other relay shape is refused, and the refusal names the form. A `Grant:` mid-line is no
 # relay: a Grant line with no quote and no owner form is a status line, and a message with no relay reads no log: the
 # cost cases below pass it with a log that cannot be read.
-# The sender's logs are built in section 15172, which loads first, so the names those logs use are not repeated here.
+# The sender's logs are built in section 15172, and SEND_MESSAGE is bound in section 15173. Both load first, so
+# the names they bind are not repeated here.
 
 RELAY_RULE = "relay-grant-words"
-SEND_MESSAGE = "mcp__claude-code-remote__send_message"
 RELAY_TARGET = "session_RELAYRECV01"          # the session the relay goes to: send_message's session_id
 RELAY_FORM = 'Grant: "<exact words>" (owner, <time>) covers <act>'  # the remedy names this form
 SEND_TO = "reviewer-one"                      # the agent a SendMessage goes to: its `to`, an agent name
@@ -218,7 +218,7 @@ relay_refuse("a grant with an empty time is refused: the form needs the owner's 
              'Grant: "go ahead and merge PR 12" (owner, ) covers merging PR 12.')
 # Passes: the time carries the log heading's parenthesised zone.
 relay_allow("a grant whose time carries a parenthesised zone, as the log heading does, is allowed",
-            'Grant: "go ahead and merge PR 12" (owner, %s) covers merging PR 12.' % RELAY_STAMP)
+            'Grant: "go ahead and merge PR 12" (owner, %s) covers merging PR 12.' % RELAY_VERIFIED_LINE)
 
 # The built-in SendMessage carries the same text in `message`, so the same rule judges it.
 # Refused: unlogged words, as on a send_message.

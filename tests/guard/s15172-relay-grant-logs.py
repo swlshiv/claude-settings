@@ -14,8 +14,8 @@ RELAY_BROKEN = "relaybroken01"                # a sending session whose log cann
 RELAY_LONG = "relaylong01"                    # a sending session whose log is full size: 300 owner messages
 RELAY_WORDS = "relaywords01"                  # a sending session whose log holds the whole-match messages below
 RELAY_CFG = os.path.join(ROOT, "relay-cfg")   # the config dir; its handoffs folder holds the logs
-RELAY_STAMP = "2026-11-10 13:19 CST (UTC-06:00)"        # the heading stamp of the first owner message
-RELAY_STAMP_LATER = "2026-11-10 14:02 CST (UTC-06:00)"  # the heading stamp of the second owner message
+RELAY_VERIFIED_LINE = "2026-11-10 13:19 CST (UTC-06:00)"        # the heading stamp of the first owner message
+RELAY_VERIFIED_LINE_LATER = "2026-11-10 14:02 CST (UTC-06:00)"  # the heading stamp of the second owner message
 OWNER_GO = "go ahead and merge PR 12"
 OWNER_HOLD = "hold the lane until I say so"
 OTHER_GO = "go ahead and merge PR 13"
@@ -41,16 +41,16 @@ def build_relay_logs():
         sender, other, broken, long_log, words = [local_time.inbox_paths(sid)[0]
                                                   for sid in (RELAY_SENDER, RELAY_OTHER, RELAY_BROKEN, RELAY_LONG,
                                                               RELAY_WORDS)]
-    save_log_message(sender, RELAY_STAMP, OWNER_GO)
-    save_log_message(sender, RELAY_STAMP_LATER, OWNER_HOLD)
-    save_log_message(other, RELAY_STAMP, OTHER_GO)
+    save_log_message(sender, RELAY_VERIFIED_LINE, OWNER_GO)
+    save_log_message(sender, RELAY_VERIFIED_LINE_LATER, OWNER_HOLD)
+    save_log_message(other, RELAY_VERIFIED_LINE, OTHER_GO)
     for i in range(LONG_LOG_FILLER):
-        save_log_message(long_log, RELAY_STAMP, "note %03d on the lane queue" % i)
-    save_log_message(long_log, RELAY_STAMP_LATER, OWNER_LAST)
-    save_log_message(words, RELAY_STAMP, WORDS_FRAGMENT)
-    save_log_message(words, RELAY_STAMP, WORDS_SPLIT)
-    save_log_message(words, RELAY_STAMP_LATER, WORDS_LINE)
-    save_log_message(words, RELAY_STAMP_LATER, WORDS_LOWER)
+        save_log_message(long_log, RELAY_VERIFIED_LINE, "note %03d on the lane queue" % i)
+    save_log_message(long_log, RELAY_VERIFIED_LINE_LATER, OWNER_LAST)
+    save_log_message(words, RELAY_VERIFIED_LINE, WORDS_FRAGMENT)
+    save_log_message(words, RELAY_VERIFIED_LINE, WORDS_SPLIT)
+    save_log_message(words, RELAY_VERIFIED_LINE_LATER, WORDS_LINE)
+    save_log_message(words, RELAY_VERIFIED_LINE_LATER, WORDS_LOWER)
     os.makedirs(broken, exist_ok=True)
 
 
