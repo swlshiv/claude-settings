@@ -10576,7 +10576,7 @@ const NO_THREAD = /thread/i;
 const WRITER = "home-triage-4";
 const NOT_TOLD_TEXT = "No session was told. It waits for " + WRITER + "'s next wake or turn start.";
 // An answer is read by each item's owner, not by the writer, so its unsent line names no writer.
-const ANSWER_NOT_TOLD = "No session was told. Each owner reads its answer at its next wake or turn start.";
+const ANSWER_NOT_TOLD = "No session was told. " + WRITER + " reads its answer at its next wake or turn start.";
 // The ask hint says "Telling Claude…" while the wake result is pending. A test waits for that result, not for a clock.
 // The told words sit on the line under the buttons, so a test waits for that line's result, not for a clock.
 const sentLineSettled = (page) => page.waitForFunction(() => { const l = document.querySelector("#asks .sline"); const s = l ? l.textContent : ""; return s.includes("Sent") && !s.includes("Telling"); }, null, { timeout: 3000 }).catch(() => {});
@@ -10613,14 +10613,16 @@ test("an ask sent with no session to tell says what happens next, and names no t
   assert.doesNotMatch(line, NO_THREAD, "the line under the buttons names a thread: " + JSON.stringify(line));
 });
 
-test("an answer sent with no session to tell says each owner reads it at its next wake, and names no thread or writer", async (t) => {
+test("an answer sent with no session to tell says the page writer reads it at its next wake, and names no thread", async (t) => {
+  // The reader of an answer is whoever holds the triage lease at the wake: the page writer.
+  // The answer's receiver is the item's roadmap step, so no session is told and no owner reads it.
   const page = await open(t, { meta: { writer: WRITER }, comments: { can: "no_session" } }); if (!page) return;
   await takePick(page, DECISION); await send(page);
   await told(page, "No session was told");
   const status = (await page.textContent("#sentStatus")).trim();
-  assert.ok(status.includes(ANSWER_NOT_TOLD), "the sent panel does not say each owner reads its answer at its next wake: " + JSON.stringify(status));
+  assert.ok(status.includes(ANSWER_NOT_TOLD), "the sent panel does not say the page writer reads its answer at its next wake: " + JSON.stringify(status));
   assert.doesNotMatch(status, NO_THREAD, "the sent panel names a thread: " + JSON.stringify(status));
-  assert.ok(!status.includes(WRITER), "the sent panel names the writer, but each owner reads its own answer: " + JSON.stringify(status));
+  assert.doesNotMatch(status, /each owner/i, "the sent panel says each owner reads the answer, but the page writer reads it: " + JSON.stringify(status));
 });
 
 test("a failed Send tells the owner to paste the copied answers in chat, and names no thread", async (t) => {
