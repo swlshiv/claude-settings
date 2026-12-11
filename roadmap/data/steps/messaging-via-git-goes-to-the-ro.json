@@ -5,8 +5,8 @@
   "phase": "next",
   "blockedBy": [],
   "repo": "swlshiv/claude-settings",
-  "updatedAt": "2026-12-10T16:50:11-06:00",
+  "updatedAt": "2026-12-11T13:30:54-06:00",
   "why": "Messaging via git goes to the role lane; overlaps N23, N24, N25, Platform table and the 20-message mail trial [gate: after current items clear]",
-  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none. Owner pick, saved on the page 20:14 CST Dec 7 (ruling own-1070-a-drop-all-ten-tag-closes): A: Drop all ten, and close the two open messaging steps. Dec 10 16:44 CST (relayed, his words): item 1073 option a; five lanes route the 22; they merge only into branch claude/messaging-final-plan-76209d, never main or stable without his approval (own-1073-a-route-22-five-lanes).",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none. Owner pick, saved on the page 20:14 CST Dec 7 (ruling own-1070-a-drop-all-ten-tag-closes): A: Drop all ten, and close the two open messaging steps. Dec 10 16:44 CST (relayed, his words): item 1073 option a; five lanes route the 22; they merge only into branch claude/messaging-final-plan-76209d, never main or stable without his approval (own-1073-a-route-22-five-lanes). 13:27 CST Dec 11: owner picked a on page item 1104 (own-1104-a-refs-guard-round-four): round 4 for the refs refusal draft 4614.",
   "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 245, row id step:messaging-via-git-goes-to-the-ro"
 }

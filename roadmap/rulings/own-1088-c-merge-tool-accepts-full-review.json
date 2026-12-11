@@ -1,0 +1,11 @@
+{
+  "id": "own-1088-c-merge-tool-accepts-full-review",
+  "at": "2026-12-11T13:27:42-06:00",
+  "title": "The merge tool is fixed to accept the full review in place after round 3",
+  "ruling": "Owner, 13:27 CST Dec 11, page item 1088, picked option c: fix the tool to accept the full review in place; the merge tool takes the record form the review decision already describes.",
+  "quote": "Pick: \"Fix the tool to accept the full review in place\"",
+  "source": "Owner, saved on the waiting page 13:27 CST Dec 11 (answers/<item> on the gmail page, read by triage), not relayed.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "review-after-round-3-form"
+}

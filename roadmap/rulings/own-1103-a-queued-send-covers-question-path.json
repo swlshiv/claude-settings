@@ -1,0 +1,11 @@
+{
+  "id": "own-1103-a-queued-send-covers-question-path",
+  "at": "2026-12-11T13:27:42-06:00",
+  "title": "A queued send does not count as done on the question path either",
+  "ruling": "Owner, 13:27 CST Dec 11, page item 1103, picked option a: his Dec 7 ruling (own-1024-a-approve-lane1-plan) covers the question path too; the question path stops counting a queued send on a same-turn check-in alone.",
+  "quote": "Pick: \"Yes, the ruling covers the question path too\"",
+  "source": "Owner, saved on the waiting page 13:27 CST Dec 11 (answers/<item> on the gmail page, read by triage), not relayed.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "repo-item-counts-queued-send"
+}

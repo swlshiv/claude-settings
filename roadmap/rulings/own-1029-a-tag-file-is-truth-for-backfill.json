@@ -1,0 +1,11 @@
+{
+  "id": "own-1029-a-tag-file-is-truth-for-backfill",
+  "at": "2026-12-11T13:27:42-06:00",
+  "title": "The tag file on the record branch is the truth for the tagging backfill; labels stay unwritten until he opens the gate",
+  "ruling": "Owner, 13:27 CST Dec 11, page item 1029, picked option a: tags are rows in files of 100 on the record branch; GitHub labels are written only after he opens the write gate (decision pr-ledger, question 37).",
+  "quote": "Pick: \"The tag file on the record branch is the truth for the backfill; labels stay unwritten until you open the gate\"",
+  "source": "Owner, saved on the waiting page 13:27 CST Dec 11 (answers/<item> on the gmail page, read by triage), not relayed.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "ledger-tag-prs-haiku-sets-of-100"
+}

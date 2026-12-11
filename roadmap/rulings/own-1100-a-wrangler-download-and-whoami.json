@@ -1,0 +1,11 @@
+{
+  "id": "own-1100-a-wrangler-download-and-whoami",
+  "at": "2026-12-11T13:27:42-06:00",
+  "title": "The lane may download wrangler 4.149.0 and run one whoami check",
+  "ruling": "Owner, 13:27 CST Dec 11, page item 1100, picked option a, with a note that he may already have it downloaded: the lane downloads wrangler 4.149.0 and runs one whoami check; it logs in to nothing.",
+  "quote": "Pick: \"Allow the download of wrangler 4.149.0 and one whoami check\"; note: \"i should already have it downloaded\"",
+  "source": "Owner, saved on the waiting page 13:27 CST Dec 11 (answers/<item> on the gmail page, read by triage), not relayed.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "page-moves-off-artifacts"
+}

@@ -8,7 +8,7 @@
   "lane": "local_a16e2771-34be-4604-ac31-3537f137df02",
   "blockedBy": [],
   "why": "Lane session-start (17:58 CST Dec 9), debt fresh-review-round2-pass-stuck on main: decision pr-review-record and merge/merge.py clash once round 2 passed.",
-  "note": "Waits on the owner on the waiting page: new pull request, fix verifier, or the tool accepting the fresh review the decision describes.",
+  "note": "Waits on the owner on the waiting page: new pull request, fix verifier, or the tool accepting the fresh review the decision describes. 13:27 CST Dec 11: owner picked c on page item 1088 (own-1088-c-merge-tool-accepts-full-review): fix the tool to accept the full review in place.",
   "source": "triage, 17:58 CST Dec 9",
-  "updatedAt": "2026-12-09T17:58:26-06:00"
+  "updatedAt": "2026-12-11T13:30:54-06:00"
 }

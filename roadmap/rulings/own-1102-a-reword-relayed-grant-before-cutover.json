@@ -1,0 +1,11 @@
+{
+  "id": "own-1102-a-reword-relayed-grant-before-cutover",
+  "at": "2026-12-11T13:27:42-06:00",
+  "title": "Reword the Relayed Grant entry in settings.json after slice 2 and before cutover",
+  "ruling": "Owner, 13:27 CST Dec 11, page item 1102, picked option a: reword the Relayed Grant entry in settings.json after slice 2 builds the reader and before cutover; a mail answer from the page host counts when the same check prints counted for it; the artifact route stays until cutover.",
+  "quote": "Pick: \"Reword the Relayed Grant entry in settings.json now, after slice 2 and before cutover\"",
+  "source": "Owner, saved on the waiting page 13:27 CST Dec 11 (answers/<item> on the gmail page, read by triage), not relayed.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "page-moves-off-artifacts"
+}
