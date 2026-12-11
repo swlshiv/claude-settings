@@ -70,6 +70,9 @@ def write(name, text):
 BODY_FILE = write("body.md", "from a file\n")
 README_FILE = write("README.md", "from the readme\n")
 NOTES_FILE = write("notes.md", "notes that name mail send\n")
+# Files an earlier segment of a call rewrites: the disk copy holds other text, so a read of it shows as stale.
+for name in ("old.md", "cat-out.md", "tee-out.md"):
+    write(name, "stale on disk\n")
 EMPTY_FILE = write("empty.md", "")
 EXACT_FILE = write("exact.md", "y" * BODY_LIMIT)
 BIG_FILE = write("big.md", "x" * (BODY_LIMIT + 4096))
@@ -416,18 +419,30 @@ class BodyUnreadableCases(unittest.TestCase):
         # the file is written by this call's first command, after the hook has read the call
         later = "printf hi > not-yet.md && " + MAIL + " --body-file not-yet.md"
         ps_send = "bin\\mail.cmd send --to cloud/session_b --kind inform --body-file nope.md"
+        # each of these writes its file on this call's first command; the stale files on disk hold other text, so a
+        # reader that opens the disk file sends the stale text instead of nothing
         cases = (
             ("missing relative path", bash(MAIL + " --body-file nope.md")),
             ("not yet written by an earlier command", bash(later)),
+            ("written earlier by printf over a stale file",
+             bash("printf new > old.md && " + MAIL + " --body-file old.md")),
+            ("written earlier by a cat heredoc over a stale file",
+             bash("cat > cat-out.md <<EOF\nnew text\nEOF\n" + MAIL + " --body-file cat-out.md")),
+            ("written earlier by tee over a stale file",
+             bash("printf new | tee tee-out.md\n" + MAIL + " --body-file tee-out.md")),
             ("a directory", bash(MAIL + " --body-file subdir")),
             ("missing absolute path", bash('%s --body-file "%s"' % (MAIL, absent))),
             ("--body-file=<path>", bash(MAIL + " --body-file=nope.md")),
             ("python3 bin/mail send", bash("python3 bin/mail send --to x --kind y --body-file nope.md")),
             ("PowerShell mail.cmd send", bash(ps_send, tool="PowerShell")),
         )
+        with self.subTest(form="control: a body file that no earlier segment writes is read"):
+            cmd = "printf new > other.md && " + MAIL + " --body-file body.md"
+            self.assertEqual(bodies(bash(cmd)), ["from a file"],
+                             "control: a body file that no earlier segment writes is read")
         for form, payload in cases:
             with self.subTest(form=form):
-                self.assertEqual(send_texts(payload), [], "control: a body file that cannot be read sends nothing")
+                self.assertEqual(send_texts(payload), [], "a body file that cannot be read sends no text")
                 self.assertIs(body_unreadable(payload), True,
                               "a mail send naming a body file that cannot be read is unreadable")
 
