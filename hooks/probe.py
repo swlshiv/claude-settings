@@ -64,8 +64,9 @@ TIMEOUT_SECONDS = 120
 # The payload fields that tie a call to a session or an agent. The verdict is for a main-session call.
 SESSION_FIELDS = ("agent_id", "agent_type", "session_id")
 # The outer session's ids. guard_shared_tree.session_id_of reads the first when the payload has no
-# session_id. override.py reads the second for the Opus spawn step.
-SESSION_ENV = ("CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_REMOTE_SESSION_ID")
+# session_id. override.py reads the second for the Opus spawn step. The pick-cite guard reads the third, a local
+# session's roster id (own_session.local_session_id).
+SESSION_ENV = ("CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_HOST_SESSION_ID")
 
 
 class BadInput(Exception):
