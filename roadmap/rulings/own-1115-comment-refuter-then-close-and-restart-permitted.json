@@ -1,0 +1,11 @@
+{
+  "id": "own-1115-comment-refuter-then-close-and-restart-permitted",
+  "at": "2026-12-11T15:03:04-06:00",
+  "title": "Get a refuter on the refs-check methodology, then the draft may be closed and a new pull request restarted",
+  "ruling": "Owner, 15:03 CST Dec 11, page item 1115, comment (no option picked): get a refuter on the methodology of the refs-check replay, maybe some rework is needed, then probably close the draft pull request and restart a new one, which he permits. The permission covers closing the draft (#4614) and opening one new pull request for the refs check, after the refuter reports; it names no round 5.",
+  "quote": "get a refutrer on the methodology, maybe some rewowrk is needed, then probably close this pr and restart a new one (permitted by me)",
+  "source": "Owner, saved on the waiting page 15:03 CST Dec 11 (answers/<item> on the gmail page, read by triage), not relayed.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "messaging-via-git-goes-to-the-ro"
+}

@@ -1,0 +1,11 @@
+{
+  "id": "own-1107-a-start-chunking-lane",
+  "at": "2026-12-11T15:03:04-06:00",
+  "title": "Start the chunking lane for the long git path list on Windows now",
+  "ruling": "Owner, 15:03 CST Dec 11, page item 1107, picked option a: the Windows consultant starts the chunking lane now (a test first, then the builder, then full review rounds because it changes a check), so the draft pull requests it blocks can merge on the Windows PC.",
+  "quote": "Pick: \"A: Start the chunking lane now\"",
+  "source": "Owner, saved on the waiting page 15:03 CST Dec 11 (answers/<item> on the gmail page, read by triage), not relayed.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "ruled-store-git-status-long-line"
+}

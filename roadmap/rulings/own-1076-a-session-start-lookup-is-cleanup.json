@@ -1,0 +1,11 @@
+{
+  "id": "own-1076-a-session-start-lookup-is-cleanup",
+  "at": "2026-12-11T15:03:04-06:00",
+  "title": "The one extra lookup at session start counts as cleanup and stays, re-keyed to cost no extra read",
+  "ruling": "Owner, 15:03 CST Dec 11, page item 1076, picked option a with the note \"agreed\": count the one extra lookup at session start as cleanup and keep it. He read the page reply that carries the refuter's revision: the store key comes from the two git reads the start script already makes, and the old pull request is rebuilt from main with only that change and its test.",
+  "quote": "Pick: \"A: Count it as cleanup and keep it\"; note: \"agreed\"",
+  "source": "Owner, saved on the waiting page 15:03 CST Dec 11 (answers/<item> on the gmail page, read by triage), not relayed.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "session-start-fetch-once"
+}

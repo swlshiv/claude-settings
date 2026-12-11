@@ -1,0 +1,11 @@
+{
+  "id": "own-1057-c-block-young-agents-cancel-on-finish",
+  "at": "2026-12-11T15:03:04-06:00",
+  "title": "A young agent is blocked once at the first Stop, with a check-in about 30 minutes ahead, and the check-in is cancelled when the agent finishes",
+  "ruling": "Owner, 15:03 CST Dec 11, page item 1057, picked option c: block at the first Stop while an agent is open and under 30 minutes, ask for one check-in about 30 minutes ahead naming the agent, and cancel the check-in when the agent finishes so a finished agent leaves no wake behind.",
+  "quote": "Pick: \"C: Block young agents once, and cancel the check-in when the agent finishes\"",
+  "source": "Owner, saved on the waiting page 15:03 CST Dec 11 (answers/<item> on the gmail page, read by triage), not relayed.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "agent-overrun-wake"
+}
