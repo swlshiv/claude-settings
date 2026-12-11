@@ -16,7 +16,7 @@ Homes are remolded, not added: Read A in `lint/search_claims.py` behind `bin/ite
 
 ## Ruling
 
-The owner's rulings, relayed by the lane from his question-box answers, Dec 6 2026, between 13:59 and 14:06 CST:
+The owner ruled seven points, relayed by the lane from his question-box answers on Dec 6 2026 between 13:59 and 14:06 CST:
 
 1. Depth and indexing go together, atop the step `cite-resolver-one-home`, which is reworked rather than dropped. His words: "i mean probably the resolver step just needs reworking doesn't it? it should be depth and indexing atop".
 2. Rewrite decision `premise-format` so a `[ruling]` premise needs a resolving home. Option "Yes, rewrite it".
