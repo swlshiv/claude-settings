@@ -3786,8 +3786,8 @@ test("comment receipt: a Send with a pick still counts toward the rail's sent fi
 });
 
 // Item 11 of the strip polish design: a decision sent as None of these with a note waits on triage, so it does not count toward the rail's sent
-// figure. Its receipt words do not change. A pick, a done task and a park still count.
-test("comment receipt: a decision sent as None of these with a note waits on triage, so the rail's sent count does not move, and its receipt reads as today", async (t) => {
+// figure. Its receipt reads "Note sent. Waiting on triage." A pick, a done task and a park still count.
+test("comment receipt: a decision sent as None of these with a note waits on triage, so the rail's sent count does not move, and its receipt reads Note sent. Waiting on triage.", async (t) => {
   const d = mk("nn-none", 1, { added: at(5) }), other = mk("nn-other", 2, { added: NEW_ADDED });
   const page = await open(t, { items: [d, other], clock: LOAD_AT }); if (!page) return;
   await need(card(page, d).getByRole("button", { name: `None of these on No. ${d.n}`, exact: true }), `No. ${d.n} has no None of these button`);
@@ -3797,7 +3797,7 @@ test("comment receipt: a decision sent as None of these with a note waits on tri
   await page.waitForFunction((id) => !!window.__answers()[id], d.id);
   assert.equal(await sectionOf(page, d), "tier-wait", `No. ${d.n} did not wait on triage after its None of these with a note`);
   assert.equal(await railSent(page), "0of2sent", `the rail counts No. ${d.n}, a None of these with a note that waits on triage`);
-  assert.match(await page.locator("#sent").textContent(), /1 answer sent\./, "the receipt words of a None of these with a note changed");
+  assert.match(await page.locator("#sent").textContent(), /Note sent\. Waiting on triage\./, "the receipt of a None of these with a note does not read Note sent. Waiting on triage.");
 });
 
 test("comment receipt: a pick, a task marked done and a park each still count toward the rail's sent figure", async (t) => {
@@ -3812,6 +3812,104 @@ test("comment receipt: a pick, a task marked done and a park each still count to
   await send(page);
   await page.waitForFunction(() => Object.keys(window.__answers()).length === 3);
   assert.equal(await railSent(page), "3of4sent", "a pick, a done task and a park do not all count toward the rail's sent figure");
+});
+
+// A Send that does not fold into its card keeps its own receipt. Two Sends of one kind 2 s apart each keep their Undo, and one Undo
+// restores only its own Send's answer. The other receipt keeps its own 8 s window. Mixed pairs keep both receipts too.
+const ownSend = async (page, it) => { const b = page.locator(`#b-send-${it.id}`); await need(b, `No. ${it.n} has no Send of its own`); await b.click(); };
+const KINDS = {
+  "a comment": async (page, it) => { await page.fill(`#n-${it.id}`, "Can we keep the old rail?"); await ownSend(page, it); },
+  "a None of these with a note": async (page, it) => { await card(page, it).getByRole("button", { name: `None of these on No. ${it.n}`, exact: true }).click(); await page.fill(`#n-${it.id}`, "Green, please"); await ownSend(page, it); },
+  "a note-only task": async (page, it) => { await page.fill(`#n-${it.id}`, "Which cable?"); await ownSend(page, it); },
+  "a pick": async (page, it) => { await choose(page, it, "a"); await ownSend(page, it); },
+};
+const itemFor = (kind, n) => (kind === "a note-only task" ? { ...TASK, id: "nt" + n, n, added: at(5 + n) } : mk("k" + n, n, { added: at(5 + n) }));
+// The first Send, then a second 2 s later, each from its own card. Returns the page and the two items with the page's time at each Send.
+async function sendTwoApart(t, kindA, kindB) {
+  const a = itemFor(kindA, 1), b = itemFor(kindB, 2);
+  const page = await open(t, { items: [a, b], timers: true }); if (!page) return null;
+  await KINDS[kindA](page, a);
+  await page.waitForFunction((id) => !!window.__answers()[id], a.id);
+  const t1 = await page.evaluate(() => Date.now());
+  await page.clock.runFor(2000);
+  await KINDS[kindB](page, b);
+  await page.waitForFunction((id) => !!window.__answers()[id], b.id);
+  const t2 = await page.evaluate(() => Date.now());
+  return { page, a, b, t1, t2 };
+}
+// Both receipts keep an Undo; one Undo restores exactly one Send's answer; the other receipt's window runs its own 8 s.
+async function checkTwoReceipts(s) {
+  const { page, a, b, t1, t2 } = s;
+  const undos = page.getByRole("button", { name: /^Undo/ });
+  await runTo(page, t1 + 5000);
+  const before = await undos.count();
+  assert.equal(before, 2, `after the second Send, ${before} receipt(s) hold an Undo, not 2: the first Send's receipt was dropped`);
+  await undos.first().click();
+  await page.waitForFunction((ids) => ids.filter((id) => id in window.__answers()).length === 1, [a.id, b.id]);
+  await runTo(page, t1 + 6500);
+  const left = await undos.count();
+  assert.equal(left, 1, `after one Undo, ${left} receipt(s) hold an Undo, not 1: the other receipt lost its Undo before its 8 s window ended`);
+  await runTo(page, t2 + 9500);
+  assert.equal(await undos.count(), 0, "a receipt still holds an Undo 9.5 s after its own Send");
+}
+for (const kind of ["a comment", "a None of these with a note", "a note-only task"]) {
+  test(`strip polish: two Sends: ${kind}, then ${kind} 2 s later, each keeps its own receipt and Undo, and one Undo restores only its own answer`, async (t) => {
+    const s = await sendTwoApart(t, kind, kind); if (!s) return;
+    await checkTwoReceipts(s);
+  });
+}
+for (const [x, y] of [["a pick", "a comment"], ["a comment", "a pick"]]) {
+  test(`strip polish: two Sends control: ${x}, then ${y} 2 s later, each keeps its own receipt and Undo, and one Undo restores only its own answer`, async (t) => {
+    const s = await sendTwoApart(t, x, y); if (!s) return;
+    await checkTwoReceipts(s);
+  });
+}
+
+// The receipt words of a Send that lands in Waiting on triage, by kind. A pick reads as it always has.
+test("strip polish: receipt words: a note-only task sent by the page's Send reads Note sent. Waiting on triage.", async (t) => {
+  const page = await open(t); if (!page) return;
+  await need(page.locator(`#n-${TASK.id}`), `No. ${TASK.n} has no note box`);
+  await page.fill(`#n-${TASK.id}`, "Which cable?");
+  await send(page);
+  await page.waitForFunction((id) => !!window.__answers()[id], TASK.id);
+  await page.waitForFunction(() => { const b = document.getElementById("sent"); return !!b && !b.hidden; });
+  assert.match((await page.locator("#sent").textContent()).replace(/\s+/g, " "), /Note sent\. Waiting on triage\./, "the receipt of a note-only task does not read Note sent. Waiting on triage.");
+});
+test("strip polish: receipt words: an add to a waiting question sent by the page's Send reads Message added. Waiting on triage.", async (t) => {
+  const page = await open(t, { answers: NOTE_ONLY }); if (!page) return;
+  await page.locator(`#wl-${TASK.id}`).click();
+  await need(page.locator(`#add-${TASK.id}`), `No. ${TASK.n}'s open line has no add box`);
+  await page.fill(`#add-${TASK.id}`, "Blue would also do.");
+  await send(page);
+  await page.waitForFunction(() => { const b = document.getElementById("sent"); return !!b && !b.hidden; });
+  assert.match((await page.locator("#sent").textContent()).replace(/\s+/g, " "), /Message added\. Waiting on triage\./, "the receipt of an add to a waiting question does not read Message added. Waiting on triage.");
+});
+test("strip polish: receipt words: a pick sent by the page's Send still reads 1 answer sent, as today (control)", async (t) => {
+  const page = await open(t); if (!page) return;
+  await choose(page, DECISION, "a");
+  await send(page);
+  await page.waitForFunction((id) => !!window.__answers()[id], DECISION.id);
+  assert.match(await page.locator("#sent").textContent(), /1 answer sent\./, "the receipt of a pick no longer reads 1 answer sent.");
+});
+
+// A Blocking item's receipt counts only what can move again. A comment-only Send puts the item in Waiting on triage, so the line is out.
+test("strip polish: blocking line: a comment-only Send on a Blocking item leaves the blocking line out of its receipt", async (t) => {
+  const blocking = mk("bk-cmt", 1, { holds: "A lane waits.", added: at(5) });
+  const page = await open(t, { items: [blocking, mk("bk-other", 2, { added: NEW_ADDED })] }); if (!page) return;
+  await need(page.locator(`#n-${blocking.id}`), `No. ${blocking.n} has no note box`);
+  await page.fill(`#n-${blocking.id}`, "Can we keep the old rail?");
+  await send(page);
+  await page.waitForFunction((id) => !!window.__answers()[id], blocking.id);
+  const r = (await page.locator("#sent").textContent()).replace(/\s+/g, " ");
+  assert.doesNotMatch(r, /can move again once read/, `the receipt counts the comment on a Blocking item: "${r}"`);
+});
+test("strip polish: blocking line: a pick on a Blocking item still reads 1 blocking item can move again once read (control)", async (t) => {
+  const blocking = mk("bk-pick", 1, { holds: "A lane waits.", added: at(5) });
+  const page = await open(t, { items: [blocking, mk("bk-other-p", 2, { added: NEW_ADDED })] }); if (!page) return;
+  await choose(page, blocking, "a");
+  await send(page);
+  await page.waitForFunction((id) => !!window.__answers()[id], blocking.id);
+  assert.match((await page.locator("#sent").textContent()).replace(/\s+/g, " "), /1 blocking item can move again once read\./, "the receipt of a pick on a Blocking item lost its blocking line");
 });
 
 // A linked group stays whole in its tier while one member is still open, and its waiting member reads Triage's turn there. The group goes to
