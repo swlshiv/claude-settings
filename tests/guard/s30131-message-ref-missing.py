@@ -310,9 +310,9 @@ MRF_ALLOWED = (
     ("quoted-line", "> lane says PR #8 merged"),
     ("comment-existing", "See https://github.com/o/r/pull/7#issuecomment-111 for the reply."),
 )
-for key, text, carried in MRF_REFUSED:
+for key, text, ref_named in MRF_REFUSED:
     for label, tool, tool_input in mrf_forms(key, text):
-        mrf_add("%s, %s, is refused and named" % (label, key), "deny", tool, tool_input, rule=MRF_RULE, carries=(carried,))
+        mrf_add("%s, %s, is refused and named" % (label, key), "deny", tool, tool_input, rule=MRF_RULE, carries=(ref_named,))
 for key, text in MRF_ALLOWED:
     for label, tool, tool_input in mrf_forms(key, text):
         mrf_add("%s, %s, is allowed" % (label, key), "allow", tool, tool_input, silent=True)
@@ -343,9 +343,9 @@ MRF_PR_FORMS = (
     ("six-digit PR is", "PR is #99999", "#99999"),
     ("six-digit PR opened", "PR opened: #99999", "#99999"),
 )
-for label, text, carried in MRF_PR_FORMS:
+for label, text, ref_named in MRF_PR_FORMS:
     mrf_add("SendMessage, %s, is refused and named" % label, "deny", "SendMessage", {"to": "peer-lane", "message": text},
-            rule=MRF_RULE, carries=(carried,))
+            rule=MRF_RULE, carries=(ref_named,))
 # The pull URLs and the commit links of this repo: a made-up ref in a link is judged too.
 MRF_LINK_FORMS = (
     ("pull URL without a scheme", "See github.com/o/r/pull/8 for it.", "#8"),
@@ -354,9 +354,9 @@ MRF_LINK_FORMS = (
     ("commit URL", "See https://github.com/o/r/commit/8c1f0e2a7 for it.", "8c1f0e2a7"),
     ("commit URL, 40 characters", "See https://github.com/o/r/commit/%s for it." % MRF_MADE_UP_40, MRF_MADE_UP_40[:12]),
 )
-for label, text, carried in MRF_LINK_FORMS:
+for label, text, ref_named in MRF_LINK_FORMS:
     mrf_add("SendMessage, %s, is refused and named" % label, "deny", "SendMessage", {"to": "peer-lane", "message": text},
-            rule=MRF_RULE, carries=(carried,))
+            rule=MRF_RULE, carries=(ref_named,))
 # The sha forms in running text, each judged by the ref it names.
 MRF_SHA_FORMS = (
     ("Head after a word", "Head 8c1f0e2a7 on lane/env-file-scope", "8c1f0e2a7"),
@@ -367,9 +367,9 @@ MRF_SHA_FORMS = (
     ("after a > mark", "x > landed as 0123abc", "0123abc"),
     ("after a closed quote and a > mark", '"x" > landed as 0123abc', "0123abc"),
 )
-for label, text, carried in MRF_SHA_FORMS:
+for label, text, ref_named in MRF_SHA_FORMS:
     mrf_add("SendMessage, %s, is refused and named" % label, "deny", "SendMessage", {"to": "peer-lane", "message": text},
-            rule=MRF_RULE, carries=(carried,))
+            rule=MRF_RULE, carries=(ref_named,))
 # This repo's own branch prefixes, and the labels that are not repo marks, do not make the ref another repo's.
 MRF_OWN_FORMS = (
     ("lane branch", "lane/send-message-refs-resolve PR #8 is open.", "#8"),
@@ -384,9 +384,9 @@ MRF_OWN_FORMS = (
     # A pin of a known gap (decision send-message-refs-resolve, Known gaps): a capital repo with a colon mark is judged here.
     ("capital repo with a colon, judged here", "Acme/Widgets: PR #8 has the fix.", "#8"),
 )
-for label, text, carried in MRF_OWN_FORMS:
+for label, text, ref_named in MRF_OWN_FORMS:
     mrf_add("SendMessage, %s, is refused and named" % label, "deny", "SendMessage", {"to": "peer-lane", "message": text},
-            rule=MRF_RULE, carries=(carried,))
+            rule=MRF_RULE, carries=(ref_named,))
 # The PR words that are not a PR: no `#`, a closing verb, an issue word, a colour, a gap of seven words, another repo.
 MRF_PR_ALLOWED = (
     ("a PR with no number sign", "PR: 2500 lines changed."),
