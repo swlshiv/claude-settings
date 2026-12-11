@@ -11,7 +11,7 @@ Output: lines written to $GITHUB_OUTPUT (stdout when unset):
   files_macos, any_macos        the tests the macOS job runs, less the shared hooks suites (MACOS_SHARED, read for MACOS_WORDS), which are skipped with a reason
   matrix                        {"include": [{"os", "files"}]}, one entry per Windows or macOS leg that has tests, and one per non-empty Linux shard
                                 (LINUX_SHARDS); files is a JSON list as text. A Linux entry also has "name" (`ubuntu-latest, shard 1 of 3`, which the
-                                run job shows as its name) and "commands" ({path: cmd} over its own files, as JSON text). A draft that touches
+                                run job shows as its name) and "commands" ({path: cmd} over its own files, as JSON text). A draft that changes or deletes
                                 GUARD_TRIGGERS adds GUARD_SHARD_COUNT more Linux entries for the whole guard suite, each also with "env"
                                 ({"GUARD_SHARD": "k/n"} as JSON text) that the Linux run step exports
   commands_windows, commands_macos, commands_linux   {path: cmd} over that OS's files. cmd is the interpreter its checks.yml run line starts
@@ -92,7 +92,7 @@ RUNNER_SCRIPTS = {
     ".github/scripts/mod-tests.sh": {"mods": MODS_TESTS, "skill": SKILL_TESTS, "": MODS_TESTS + SKILL_TESTS},
 }
 
-# A draft that touches one of GUARD_TRIGGERS (ruling 106a of decision draft-until-reviewed) also runs the whole guard suite on
+# A draft that changes or deletes one of GUARD_TRIGGERS (ruling 106a of decision draft-until-reviewed) also runs the whole guard suite on
 # the Linux leg, as GUARD_SHARD_COUNT entries, one per GUARD_SHARD value, the way checks.yml's checks-guard jobs shard it. Windows and macOS
 # keep the HEAVY skip. Any other hooks/ change keeps today's behaviour.
 GUARD_SUITE = "hooks/test_guard.py"
@@ -106,6 +106,7 @@ GUARD_TRIGGERS = (
     "hooks/guard_review_policy.py",
     "hooks/guard_lane_start.py",
     "hooks/guard_pages.py",
+    "hooks/question_form.py",
 )
 GUARD_SHARD_COUNT = 4
 
@@ -942,6 +943,7 @@ def main():
     status = {fields[i + 1]: fields[i] for i in range(0, len(fields) - 1, 2) if fields[i + 1]}
     tracked = set(git("ls-tree", "-r", "--name-only", "-z", "HEAD").split("\0")) - {""}
     touched = sorted(p for p in status if p in tracked)
+    deleted = sorted(p for p in status if status[p] == "D")  # gone at HEAD, so it selects by its old name only
     selected = set()
     cache = {}  # one profile of each tracked file, for every path and for the added-file read
     if green_head_skip(tracked, cache):
@@ -950,6 +952,11 @@ def main():
     for path in touched:
         found = sorted(candidates(path, tracked, cache=cache))
         print(f"touched {path} -> {', '.join(found) if found else 'no test file maps to it'}")
+        selected |= set(found)
+    for path in deleted:
+        # candidates returns a test or HEAVY name as itself, and the tracked filter drops it: a deleted file is never selected.
+        found = sorted(c for c in candidates(path, tracked, cache=cache) if c in tracked)
+        print(f"deleted {path} -> {', '.join(found) if found else 'no test file maps to it'}")
         selected |= set(found)
     added = [path for path in touched if status[path] == "A"]
     if added:
@@ -1009,7 +1016,7 @@ def main():
         if listed:
             print(f"run {test} on {' and '.join(listed)}")
     guard = []
-    changed = [path for path in GUARD_TRIGGERS if path in touched]
+    changed = [path for path in GUARD_TRIGGERS if path in touched or path in deleted]
     if changed:
         cmd, env = command_for(GUARD_SUITE, texts["linux"], env_ok=True)
         if cmd is None or env:

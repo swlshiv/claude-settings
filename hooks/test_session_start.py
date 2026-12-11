@@ -470,8 +470,8 @@ def tearDownModule():
     shutil.rmtree(RUN_FOLDER, ignore_errors=True)  # test-temp-standard: teardown removes the run folder
 
 class SessionStartMergeRoleTests(unittest.TestCase):
-    """The tier line tells a cloud session how to record its merge role: `merge --role <tier>`, for the one tier that may run
-    `merge <pr> --confirm` (merge/merge.py MERGE_ROLES; decision session-tiers: the coordinator never merges).
+    """The tier line tells a cloud session how to prove its merge role: a lane records it with `merge --role lane`, and a batch
+    runner or a coordinator proves it with its hat lease (merge/merge.py MERGE_ROLES; decision session-tiers).
     It reads the hook's own text, so no repo fixture is built. The existing SessionStartTierLineTests prove the line prints
     once and only in the cloud."""
 
@@ -571,15 +571,27 @@ class SessionStartMergeRoleTests(unittest.TestCase):
         self.assertEqual(len(take), 1, "expected one sentence that takes the hat lease, found %d: %r" % (len(take), take))
         self.assertNotIn("cs-build:batch-runner", take[0], "the hat-lease sentence names a tag as the proof: %r" % take[0])
 
-    # decision session-tiers: no sentence of the tier line says a coordinator merges; "never merges" is not a merge
-    def test_no_sentence_of_the_tier_line_says_a_coordinator_merges(self):
-        told = [s for s in sentences(hook_role_line()) if self.says_coordinator_merges(s)]
-        self.assertEqual(told, [], "the tier line says a coordinator merges: %r" % told)
-
-    # decision session-tiers: the coordinator never merges, so one sentence of the tier line says so
-    def test_some_sentence_of_the_tier_line_says_the_coordinator_never_merges(self):
+    # decision session-tiers: no sentence of the tier line says the coordinator never merges
+    def test_no_sentence_of_the_role_line_says_the_coordinator_never_merges(self):
         told = [s for s in sentences(hook_role_line()) if self.says_coordinator_never_merges(s)]
-        self.assertTrue(told, "no sentence of the tier line says the coordinator never merges")
+        self.assertEqual(told, [], "the tier line says the coordinator never merges: %r" % told)
+
+    # ruling own-tiny-fixes-b (decision standing-merge-grant): the coordinator merges its own PR.
+    # Scope first: one sentence of the tier line says a coordinator merges, and each content assert reads that sentence.
+    def coordinator_merge_sentence(self):
+        """The one sentence of the tier line that says a coordinator merges. Asserts that scope before any content."""
+        found = [s for s in sentences(hook_role_line()) if self.says_coordinator_merges(s)]
+        self.assertEqual(len(found), 1, "expected one sentence that says the coordinator merges, found %d: %r" % (len(found), found))
+        return found[0]
+
+    def test_the_coordinator_merge_sentence_says_it_merges_its_own_pr(self):
+        self.assertIn("merges its own PR", self.coordinator_merge_sentence(), "the coordinator merge sentence does not say it merges its own PR")
+
+    def test_the_coordinator_merge_sentence_names_the_standing_merge_grant(self):
+        self.assertIn("standing merge grant", self.coordinator_merge_sentence(), "the coordinator merge sentence does not name the standing merge grant")
+
+    def test_the_coordinator_merge_sentence_names_ruling_own_tiny_fixes_b(self):
+        self.assertIn("own-tiny-fixes-b", self.coordinator_merge_sentence(), "the coordinator merge sentence does not name ruling own-tiny-fixes-b")
 
     # decision session-tiers: a session the owner started (no parent) merges its own PR under the merge grant, affirmatively
     def test_a_session_with_no_parent_merges_its_own_pr_under_the_merge_grant(self):
@@ -760,9 +772,9 @@ class SessionStartMergeRoleTests(unittest.TestCase):
         told = [s for s in self.idle_lanes_sentences(hook_role_line()) if re.search(r"after (?:each|every) merge", s, re.IGNORECASE)]
         self.assertTrue(told, "no sentence says to run merge --idle-lanes after each merge")
 
-    def test_the_idle_lanes_sentence_says_to_run_get_session_on_each_listed_lane_alone(self):
-        told = [s for s in self.idle_lanes_sentences(hook_role_line()) if self.binds(s, r"get_session", r"\balone\b")]
-        self.assertTrue(told, "no sentence says to run get_session on each listed lane alone")
+    def test_the_idle_lanes_sentence_says_to_run_get_session_on_each_listed_lane_in_one_message(self):
+        told = [s for s in self.idle_lanes_sentences(hook_role_line()) if self.binds(s, r"get_session", r"\bone message\b")]
+        self.assertTrue(told, "no sentence says to run get_session on each listed lane in one message")
 
     def test_the_idle_lanes_sentence_says_to_archive_each_lane_after_its_get_session(self):
         told = [s for s in self.idle_lanes_sentences(hook_role_line()) if self.archive_follows_get_session(s)]
@@ -2177,6 +2189,15 @@ UNREFRESHED = re.compile(r"^checkout .+: CLAUDE\.md differs from origin/main at 
                          r"grants with git show origin/main:CLAUDE\.md; origin/main is unrefreshed$")
 LOCAL_MAIN = re.compile(r"^checkout .+: local main is (\d+) commits? behind origin/main(?: and (\d+) commits? ahead)?$")
 DEFAULT_BEHIND = re.compile(r"^checkout .+: main is (\d+) commits behind origin/main; pull before you read it$")
+# A checkout on another branch (a lane, or an agent worktree, which is detached): its base is behind origin/main. The line is
+# neutral, since a lane is behind by design, and it tells the reader to read code outside its own diff from origin/main.
+LANE_BEHIND = re.compile(r"^checkout .+: .+ is (\d+) commits? behind origin/main")
+
+
+def neutral_base_lines(lines):
+    """The lines that count a checkout's base behind origin/main on a branch other than the default one: the local main line
+    and the default branch's pull line are left out."""
+    return [line for line in lines if LANE_BEHIND.match(line) and not LOCAL_MAIN.match(line) and not DEFAULT_BEHIND.match(line)]
 
 
 class SessionStartFetchTests(GitFixtureMixin, SessionStartAgentWorktreeNoticeTests):
@@ -2251,6 +2272,16 @@ class SessionStartFetchTests(GitFixtureMixin, SessionStartAgentWorktreeNoticeTes
         match = LOCAL_MAIN.match(found[0])
         self.assertEqual(match.group(1), behind, "the behind count is wrong: %r" % found[0])
         self.assertEqual(match.group(2), ahead, "the ahead count is wrong: %r" % found[0])
+
+    def assert_one_neutral_base_line(self, lines, behind):
+        """Exactly one neutral line for a checkout on another branch: it counts the base `behind` commits behind origin/main,
+        it says no pull, and it tells the reader to read code outside its own diff from origin/main."""
+        found = neutral_base_lines(lines)
+        self.assertEqual(len(found), 1, "want one neutral base line for a checkout on another branch, got %r" % lines)
+        self.assertEqual(LANE_BEHIND.match(found[0]).group(1), behind, "the base line counts the wrong commits: %r" % found[0])
+        self.assertNotIn("pull before", found[0], "a checkout on another branch is told to pull: %r" % found[0])
+        self.assertRegex(found[0], r"outside.*diff.*origin/main",
+                         "the base line does not tell the reader to read code outside its own diff from origin/main: %r" % found[0])
 
     # The refresh, on any branch and in any checkout.
 
@@ -2643,9 +2674,13 @@ class SessionStartFetchTests(GitFixtureMixin, SessionStartAgentWorktreeNoticeTes
         self.checkout_lane()
         self.assertEqual(self.resolve("refs/heads/main"), self.resolve("origin/main"),
                          "scope: local main differs from origin/main")
+        # The lane sits at origin/main's tip, zero commits behind: the base line prints nothing, not "0 commits behind".
+        self.assertEqual(self.head_sha(), self.resolve("origin/main"), "scope: the lane is not at origin/main's tip")
         lines = self.run_checked()
         self.assertEqual([line for line in lines if LOCAL_MAIN.match(line)], [],
                          "a local main line printed for equal refs: %r" % lines)
+        self.assertEqual(neutral_base_lines(lines), [],
+                         "a base line printed for a lane at origin/main's tip: %r" % lines)
 
     def test_no_local_main_prints_no_local_main_line(self):
         self.advance_origin_main()
@@ -2669,7 +2704,36 @@ class SessionStartFetchTests(GitFixtureMixin, SessionStartAgentWorktreeNoticeTes
         self.assertEqual(behind, ["2"], "want one pull line saying main is 2 commits behind origin/main, got %r" % lines)
         self.assertEqual([line for line in lines if LOCAL_MAIN.match(line)], [],
                          "a local main line printed beside the pull line for the same branch: %r" % lines)
+        # The default branch gets its pull line and no neutral base line: the neutral line is for another branch only.
+        behind_lines = [line for line in lines if "behind origin/main" in line]
+        self.assertEqual(len(behind_lines), 1, "the default branch prints more than its pull line: %r" % behind_lines)
         self.assertEqual(self.resolve("refs/heads/main"), main_before, "the session start moved local main")
+
+    def test_a_lane_checkout_behind_origin_main_prints_one_neutral_base_line(self):
+        self.advance_origin_main(commits=2)
+        self.checkout_lane()
+        self.assertEqual(self.resolve("origin/main"), self.head_sha(), "scope: the lane is not at origin/main's stale tip")
+        lines = self.run_checked()
+        self.assert_one_neutral_base_line(lines, "2")
+
+    def test_a_detached_checkout_behind_origin_main_prints_one_neutral_base_line(self):
+        # An agent worktree is detached, so its checkout is not on the default branch: it gets the same neutral line.
+        self.advance_origin_main(commits=2)
+        vcs(self.primary, "checkout", "-q", "--detach")
+        self.assertEqual(self.resolve("origin/main"), self.head_sha(), "scope: the detached checkout is not at origin/main's stale tip")
+        lines = self.run_checked()
+        self.assert_one_neutral_base_line(lines, "2")
+
+    def test_a_lane_checkout_whose_fetch_fails_prints_no_neutral_base_line(self):
+        # Control: an earlier fetch put origin/main ahead of the lane, then this refresh fails. A count against that ref
+        # would read as fresh, so no base line may print. The refresh's own did-not-run line may print.
+        self.advance_origin_main(commits=2)
+        self.checkout_lane()
+        vcs(self.primary, "fetch", "-q", "origin")
+        self.assertNotEqual(self.resolve("origin/main"), self.head_sha(), "scope: origin/main is not ahead of the lane")
+        vcs(self.primary, "remote", "set-url", "origin", os.path.join(self.root, "missing.git"))
+        lines = self.run_checked()
+        self.assertEqual(neutral_base_lines(lines), [], "a base line printed although the refresh failed: %r" % lines)
 
     # The watchdog: when the fetch returns first, the hook's TERM must end the watchdog's sleep.
 
@@ -3115,10 +3179,16 @@ class SessionStartStableFreshnessTests(GitFixtureMixin, SessionStartAgentWorktre
         self.assertEqual(self.head_sha(), self.resolve("origin/stable"), "scope: the pin is not at origin/stable")
         self.assertEqual(self.resolve("origin/main"), self.resolve("main"), "scope: the hook's fetch already moved origin/main")
         lines = self.run_hook()
+        self.assert_hook_ran(lines)
+        self.assertEqual(vcs(self.primary, "rev-list", "--count", "HEAD..origin/main").stdout.strip(), "1",
+                         "scope: origin/main is not one commit past the pin after the hook's fetch")
         self.assertEqual([line for line in lines if "not main" in line], [],
                          "the pin at origin/stable's tip printed a pointer-not-main line: %r" % lines)
         self.assertEqual(self.stale_lines(lines), [],
                          "the pin at origin/stable's tip printed a stale line: %r" % lines)
+        # The pin follows origin/stable and counts as main, so origin/main being ahead of it is no reason for a base line.
+        self.assertEqual(neutral_base_lines(lines), [],
+                         "the pin at origin/stable's tip printed a base line against origin/main: %r" % lines)
 
     def test_no_origin_stable_counts_the_pin_behind_origin_main(self):
         # Characterization of the fallback (the builder's; a reviewer rules on it): with no origin/stable the stale

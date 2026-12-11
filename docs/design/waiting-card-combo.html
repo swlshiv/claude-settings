@@ -1,0 +1,913 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Question cards</title>
+<style>
+/* Tokens: skills/waiting-page/page.html :root, its dark block and its [data-theme] block.
+   The font link is left out, so the file opens with no network; the stacks fall back to the system face. */
+:root {
+  --surface: #ffffff; --ink: #161b22; --muted: #565f6b; --faint: #5b6470; --line: #d9dee5; --chip: #eef1f4;
+  --holds: #b3261e; --on-holds: #ffffff; --due: #8a5300; --due-soft: #fbefd9; --calm: #56606e;
+  --good: #1d7445; --good-soft: #e0f2e7; --gold-soft: #fbf3d6; --gold-ink: #6b5000;
+  --ground: #f3f4f6; --hdr: #4b5a6b; --on-hdr: #ffffff;
+  --acc: #4b5a6b; --on-acc: #ffffff; --acc-soft: #eceff3;
+  --body: "Atkinson Hyperlegible Next", "Atkinson Hyperlegible", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --r: 10px;
+  --banner-bg: #fff1b8; --banner-ink: #3d3000;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --surface: #191e26; --ink: #e8ecf1; --muted: #a3adba; --faint: #8b95a2; --line: #2c3440; --chip: #222a35;
+  --holds: #ff8b7f; --on-holds: #11151b; --due: #f2b55c; --due-soft: #35270f; --calm: #a3adba;
+  --good: #6fcf98; --good-soft: #15301f; --gold-soft: #2f2a14; --gold-ink: #ecd37a;
+  --ground: #11151b; --hdr: #2b3440; --on-hdr: #ffffff;
+  --acc: #9fb0c2; --on-acc: #11151b; --acc-soft: #222a35; color-scheme: dark;
+  --banner-bg: #3a3110; --banner-ink: #f5e7a8; } }
+:root[data-theme="dark"] {
+  --surface: #191e26; --ink: #e8ecf1; --muted: #a3adba; --faint: #8b95a2; --line: #2c3440; --chip: #222a35;
+  --holds: #ff8b7f; --on-holds: #11151b; --due: #f2b55c; --due-soft: #35270f; --calm: #a3adba;
+  --good: #6fcf98; --good-soft: #15301f; --gold-soft: #2f2a14; --gold-ink: #ecd37a;
+  --ground: #11151b; --hdr: #2b3440; --on-hdr: #ffffff;
+  --acc: #9fb0c2; --on-acc: #11151b; --acc-soft: #222a35; color-scheme: dark;
+  --banner-bg: #3a3110; --banner-ink: #f5e7a8; }
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 15px/1.5 var(--body); }
+button, input, textarea { font: inherit; color: inherit; }
+a { color: var(--acc); }
+:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+h1, h2, h3, h4 { margin: 0; text-wrap: balance; }
+p, ol { margin: 0; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+
+/* Mockup frame only: the Sample banner and the one-line designer caption. */
+.banner { background: var(--banner-bg); color: var(--banner-ink); padding: 6px 16px; font-weight: 700; text-align: center; font-size: 14px; }
+.kind { max-width: 1160px; margin: 0 auto; padding: 6px 16px; font-size: 13px; color: var(--muted); }
+.ctl { max-width: 1160px; margin: 0 auto; padding: 0 16px 8px; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--muted); }
+.ctl > span { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.ctl a { padding: 2px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); text-decoration: none; }
+.ctl a:hover { border-color: var(--acc); }
+.ctl a[aria-current="true"] { border-color: var(--acc); background: var(--acc-soft); font-weight: 700; }
+/* Mockup labels: dashed, so they read as notes on the drawing, never as part of the screen. */
+.lbl { display: inline-block; font: 600 11.5px/1.4 var(--body); color: var(--muted); border: 1px dashed var(--faint); border-radius: 4px; padding: 0 6px; max-width: 100%; justify-self: start; }
+.lbl.new { color: var(--acc); border-color: var(--acc); }
+.lblrow { display: flex; flex-wrap: wrap; gap: 4px 8px; }
+
+/* ---------- The screen ---------- */
+.app { container: app / inline-size; background: var(--ground); border-top: 1px solid var(--line); }
+.hdr { background: var(--hdr); color: var(--on-hdr); }
+.hdr .in { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 6px 16px; max-width: 1160px; margin: 0 auto; }
+.mark { flex: none; width: 28px; height: 28px; border-radius: 7px; background: var(--on-hdr); color: var(--hdr); display: grid; place-items: center; font: 800 15px/1 system-ui, sans-serif; }
+.repo { font: 700 18px/1.2 system-ui, sans-serif; }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); padding: 8px 16px 0; max-width: 1160px; margin: 0 auto; }
+.tabs button { padding: 0 14px; border-radius: 8px 8px 0 0; color: var(--muted); font-weight: 600; border: 1px solid transparent; border-bottom: none; margin-bottom: -1px; min-height: 44px; display: inline-flex; align-items: center; gap: 6px; background: none; cursor: pointer; }
+.tabs button:hover { color: var(--ink); }
+.tabs button[aria-selected="true"] { color: var(--ink); background: var(--surface); border-color: var(--line); }
+.tabs .cnt { font: 600 12px/1 var(--mono); color: var(--muted); }
+
+/* Sidebar primitive: the list of questions on a wide window, a top strip on a narrow one. */
+.main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 12px 16px 24px; max-width: 1160px; margin: 0 auto; align-items: start; }
+@container app (min-width: 961px) { .main { grid-template-columns: 280px minmax(0, 1fr); gap: 24px; padding-top: 16px; } .main.norail { grid-template-columns: minmax(0, 1fr); } }
+
+/* Tier shapes: a tier shows by shape, and its word shows once, on its band. */
+.g { display: inline-block; flex: none; width: 12px; height: 12px; }
+.g.holds { background: var(--holds); border-radius: 2px; }
+.g.due { width: 0; height: 0; border-left: 7px solid transparent; border-right: 7px solid transparent; border-bottom: 12px solid var(--due); }
+.g.calm { border: 2px solid var(--calm); border-radius: 50%; }
+.g.done { background: var(--good); border-radius: 50%; }
+/* Waiting on triage: page.html's Pending shape, a half-filled disc. It means "triage owes a reply" wherever it shows. */
+.g.wait { border: 2px solid var(--acc); border-radius: 50%; background: linear-gradient(90deg, var(--acc) 50%, transparent 50%); }
+
+/* Turn mark. Your turn: a pen, the owner writes next. Triage's turn: the Pending disc. The word follows the shape. */
+.turn { display: inline-flex; align-items: center; gap: 5px; flex: none; border-radius: 999px; padding: 0 8px 0 6px; font-weight: 700; font-size: 12.5px; line-height: 20px; white-space: nowrap; }
+.turn.you { background: var(--acc-soft); color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--acc); }
+.turn.you svg { color: var(--acc); }
+.turn.tri { background: var(--chip); color: var(--muted); }
+.turn .g.wait { width: 10px; height: 10px; border-width: 1.5px; }
+.turn.bare { padding: 0; background: none; box-shadow: none; }
+.tlegend { display: none; flex-wrap: wrap; gap: 2px 12px; font-size: 12.5px; color: var(--muted); }
+.tlegend > span { display: inline-flex; align-items: center; gap: 5px; }
+.tlegend svg { color: var(--acc); }
+.tlegend .g.wait { width: 10px; height: 10px; border-width: 1.5px; }
+
+.rail { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; align-content: start; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+@container app (min-width: 961px) { .rail { position: sticky; top: 12px; padding: 12px; gap: 12px; max-height: calc(100svh - 120px); overflow: auto; } }
+.prog { display: grid; gap: 6px; font-weight: 700; font-size: 14px; }
+.track { height: 6px; border-radius: 99px; background: var(--chip); overflow: hidden; display: flex; }
+.track i { display: block; height: 100%; background: var(--good); }
+.track i.r { background: color-mix(in srgb, var(--acc) 55%, transparent); }
+.rtiers { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.rt { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.rt .rh { display: flex; align-items: center; gap: 6px; padding-inline-end: 2px; }
+.rt .ct { font: 600 13px var(--mono); color: var(--muted); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.nchip { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; min-width: 48px; padding: 0 8px; border-radius: 8px; border: 1.5px solid var(--line); background: var(--surface); font: 600 13.5px var(--mono); color: var(--ink); cursor: pointer; text-align: start; }
+.nchip:hover { border-color: var(--acc); background: var(--acc-soft); }
+.nchip.ready { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
+.nchip.ready:hover { background: color-mix(in srgb, var(--acc) 85%, var(--ink)); }
+.nchip .nt { display: none; font: 500 13.5px var(--body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.nchip .tn { display: inline-flex; align-items: center; gap: 4px; color: var(--acc); font: 600 12px var(--body); white-space: nowrap; }
+.nchip .tn .tw { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.nchip .tn .g.wait { width: 10px; height: 10px; border-width: 1.5px; }
+.nchip.ready .tn { color: var(--on-acc); }
+.nchip.ready .tn .g.wait { border-color: var(--on-acc); background: linear-gradient(90deg, var(--on-acc) 50%, transparent 50%); }
+.rail .tlegend { display: flex; }
+@media (pointer: coarse) { .nchip { min-height: 44px; } }
+@container app (min-width: 961px) {
+  .rtiers { display: grid; gap: 12px; }
+  .rt { display: grid; gap: 4px; padding-top: 8px; border-top: 1px solid var(--line); }
+  .rt .rh { display: flex; align-items: center; gap: 8px; }
+  .chips { flex-direction: column; gap: 4px; } .nchip { width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; } .nchip .nt { display: block; }
+  /* Wide: the turn word on every row, as picked; the legend then says nothing new, so it hides. */
+  .words .nchip .tn { color: var(--muted); }
+  .words .nchip.ready .tn { color: var(--on-acc); }
+  .words .nchip .tn .tw { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
+  .words.rail .tlegend { display: none; }
+}
+
+/* The sheet: one ruled surface. Tier bands, then one row-block per question. */
+.sheet { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; container: sheet / inline-size; min-width: 0; }
+.shead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+.shead h2 { font: 700 18px/1.25 var(--body); }
+.sortline { flex: 1 1 22rem; color: var(--muted); font-size: 13.5px; min-width: 0; }
+
+.band { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; padding: 8px 16px; background: var(--chip); border-bottom: 1px solid var(--line); }
+.band h3 { display: flex; align-items: center; gap: 10px; font: 700 15px/1.3 var(--body); white-space: nowrap; }
+.band .sub { flex: 1 1 20rem; min-width: 0; }
+.band .ct { font: 600 12.5px var(--mono); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; color: var(--ink); }
+.band .sub { color: var(--muted); font-size: 13.5px; }
+.gband { display: grid; gap: 0; padding: 6px 16px 6px 20px; border-bottom: 1px dashed color-mix(in srgb, var(--acc) 55%, var(--line)); background: var(--acc-soft); font-size: 13.5px; }
+.gband b { font-size: 14.5px; }
+
+/* Cards. An unlinked question is its own card: own edge, own tier bar, an 8 px gap of ground between cards.
+   Linked questions (a group) share one card, one bar, and join on a hairline. */
+.stack { display: grid; gap: 8px; padding: 8px; background: var(--ground); border-bottom: 1px solid var(--line); }
+.stack:last-child { border-bottom: 0; border-radius: 0 0 11px 11px; }
+.rb { display: grid; grid-template-columns: minmax(0, 1fr); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); scroll-margin-top: 12px; min-width: 0; }
+.rb.holds { box-shadow: inset 4px 0 0 var(--holds); }
+.rb.due { box-shadow: inset 4px 0 0 var(--due); }
+.grp { position: relative; display: grid; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; min-width: 0; }
+/* The group's one bar sits above its members' backgrounds. */
+.grp.holds::before, .grp.due::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 4px; z-index: 1; background: var(--holds); pointer-events: none; }
+.grp.due::before { background: var(--due); }
+.grp > .gband { border-radius: 0; }
+.rb.ingroup { border: 0; border-radius: 0; box-shadow: none; }
+.rb.ingroup + .rb.ingroup { border-top: 1px solid var(--line); }
+/* Every card's text starts at one x: 20 px in, the 4 px tier bar plus 16 px, with or without a bar, in a group or alone. */
+.body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 10px 16px 12px 20px; min-width: 0; }
+
+/* Card header: line 1 number and title, line 2 every small fact. Nothing else sits above the background. */
+.hd { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.hd .num { flex: none; font: 600 14.5px/1.3 var(--mono); color: var(--acc); }
+.title { font: 700 17px/1.3 var(--body); min-width: 0; }
+.meta { display: flex; flex-wrap: wrap; gap: 2px 12px; align-items: center; font-size: 13.5px; color: var(--muted); margin-top: -4px; }
+.newrep { background: var(--acc); color: var(--on-acc); border-radius: 999px; padding: 0 8px; font-weight: 700; font-size: 12.5px; }
+.stake { display: inline-flex; gap: 6px; align-items: baseline; font-weight: 600; min-width: 0; }
+.stake .g { align-self: center; }
+.stake.holds { color: var(--holds); }
+.stake.due { color: var(--due); }
+
+.bg { display: grid; gap: 6px; max-width: 72ch; justify-items: start; }
+.bg p { overflow-wrap: anywhere; }
+.linkbtn { display: inline-flex; align-items: center; background: none; border: 0; padding: 0; min-height: 28px; color: var(--acc); font-weight: 600; font-size: 14px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.linkbtn:hover { color: var(--ink); text-decoration-thickness: 2px; }
+@media (pointer: coarse) { .linkbtn { min-height: 44px; } }
+.facts { display: block; line-height: 1.6; padding-top: 6px; border-top: 1px dashed var(--line); font-size: 13.5px; color: var(--muted); }
+.facts > span { display: inline; overflow-wrap: anywhere; }
+.facts > span:not(:last-child)::after { content: "  \00b7  "; white-space: pre; color: var(--faint); }
+.facts b { color: var(--ink); font-weight: 600; }
+.facts .fi { flex: none; vertical-align: -2px; margin-right: 6px; color: var(--acc); }
+
+/* Comment thread: one flat ruled list, messages then the reply row, as wide as the options.
+   Wide: who and when in a left lane, the text beside it. Narrow: who and when over the text. */
+.thread { container: thread / inline-size; display: grid; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); font-size: 14px; min-width: 0; overflow: hidden; }
+.thread > .tr + .tr { border-top: 1px solid var(--line); }
+.tr { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 16px; padding: 6px 12px; min-width: 0; }
+.tr .who { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; font-size: 13px; color: var(--muted); }
+.tr .who b { color: var(--ink); font-size: 13.5px; }
+.tr.triage .who b { color: var(--acc); }
+.tr .tx { overflow-wrap: anywhere; max-width: 72ch; }
+.tr.more { padding-block: 2px; }
+.tr.await { display: flex; gap: 8px; align-items: center; padding-block: 6px; color: var(--due); font-weight: 600; font-size: 13.5px; }
+.tr.await svg { flex: none; }
+.tr.reply { padding-block: 4px; align-items: center; }
+.tr.reply .who { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.tr.reply textarea { width: 100%; min-height: 32px; height: 32px; resize: vertical; padding: 5px 0; border: 0; background: transparent; font-size: 14px; display: block; }
+/* The box grows with what is written, so a sent comment is read whole before Send. */
+@supports (field-sizing: content) { .tr.reply textarea { field-sizing: content; height: auto; max-height: 12lh; } }
+.tr.reply textarea:focus-visible { outline: 0; }
+.tr.reply:focus-within { box-shadow: inset 0 0 0 2px var(--acc); border-radius: inherit; }
+.tr.reply.need { box-shadow: inset 4px 0 0 var(--holds); background: color-mix(in srgb, var(--holds) 8%, var(--surface)); }
+.tr.reply.need:focus-within { box-shadow: inset 4px 0 0 var(--holds), inset 0 0 0 2px var(--acc); }
+.tr.reply.need textarea { height: 52px; }
+.tr.reply .needmsg { font-size: 13.5px; color: var(--holds); font-weight: 600; }
+@container thread (min-width: 34rem) {
+  .tr { grid-template-columns: 11.5rem minmax(0, 1fr); }
+  .tr .who { flex-wrap: nowrap; white-space: nowrap; padding-top: 1px; }
+  .tr.reply.has .who { position: static; width: auto; height: auto; overflow: visible; clip-path: none; padding-top: 0; }
+  .tr.reply:not(.has) { grid-template-columns: minmax(0, 1fr); }
+  .tr.more > *, .tr.reply .needmsg { grid-column: 2; }
+  .tr.await { padding-left: calc(12px + 11.5rem + 16px); }
+}
+
+/* ---------- The option block reads its own width (container "opts") and its option count ----------
+   Narrow: aligned rows, key in a fixed lane, label, gain and loss under it at one x.
+   Medium, or too many options for columns: a ruled table, label | gain | loss, the same columns on every row.
+   Wide enough for every option at 14rem: ruled columns, label with label, gain with gain, loss with loss (subgrid rows).
+   Picture options: picture cards side by side at every width. A task: steps beside a copyable command. */
+.ans { container: opts / inline-size; display: grid; gap: 6px; min-width: 0; }
+.hint { font-size: 13.5px; color: var(--muted); }
+.og { --cols: 26px minmax(0, 1fr);
+  --a-key: 1 / 1; --a-lab: 1 / 2; --a-how: 2 / 2; --a-gain: 3 / 2; --a-lose: 4 / 2; --a-rank: 5 / 2; --a-why: 6 / 2;
+  display: grid; grid-template-columns: minmax(0, 1fr); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; background: var(--surface); }
+.oc { position: relative; display: grid; grid-template-columns: var(--cols); column-gap: 10px; padding: 8px 12px 10px; cursor: pointer; min-width: 0; }
+.oc + .oc { border-top: 1px solid var(--line); }
+.oc input { position: absolute; opacity: 0; pointer-events: none; }
+.oc:has(input:focus-visible) { outline: 2px solid var(--acc); outline-offset: -3px; }
+.oc:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surface)); }
+.lc { display: contents; cursor: pointer; }
+.c-key { grid-area: var(--a-key); }
+.c-lab { grid-area: var(--a-lab); display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; font-weight: 700; line-height: 1.3; padding-top: 2px; min-width: 0; overflow-wrap: anywhere; }
+.c-how { grid-area: var(--a-how); font-size: 13.5px; color: var(--muted); padding-top: 2px; }
+.c-gain { grid-area: var(--a-gain); }
+.c-lose { grid-area: var(--a-lose); }
+.c-gain, .c-lose { display: grid; grid-template-columns: 16px minmax(0, 1fr); font-size: 14px; padding-top: 4px; align-self: start; }
+.c-gain > span:last-child, .c-lose > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.c-rank { grid-area: var(--a-rank); }
+.c-why { grid-area: var(--a-why); }
+.c-rank:empty, .c-why:empty { display: none; }
+.s { font: 600 15px/1.35 var(--mono); }
+.c-gain .s { color: var(--good); }
+.c-lose .s { color: var(--holds); }
+.key { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; border: 1.5px solid var(--line); background: var(--surface); font: 600 13px/1 var(--mono); color: var(--muted); align-self: start; }
+.og.multi .key { border-radius: 4px; }
+.rec { display: inline-flex; align-items: center; gap: 4px; padding: 0 8px 0 6px; border-radius: 999px; background: var(--gold-soft); color: var(--gold-ink); font-size: 12.5px; font-weight: 700; }
+.c-why .w { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px; margin-top: 6px; padding: 4px 8px; border-radius: 8px; background: var(--gold-soft); font-size: 13.5px; }
+.c-why .w svg { color: var(--gold-ink); margin-top: 2px; }
+.c-rank { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 6px; font-size: 13.5px; color: var(--muted); }
+.c-rank .ord { font: 700 13.5px var(--mono); color: var(--acc); }
+.c-rank button { min-height: 28px; padding: 0 10px; border-radius: 8px; border: 1.5px solid var(--line); background: var(--surface); font-size: 13px; font-weight: 600; cursor: pointer; }
+.c-rank button:hover, .view:hover { border-color: var(--acc); background: var(--acc-soft); }
+.oc.sel { background: var(--acc-soft); }
+.oc.sel::after { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 0 2px var(--acc); pointer-events: none; }
+.oc.sel .key { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
+@media (forced-colors: active) { .oc.sel { outline: 3px solid Highlight; outline-offset: -3px; } }
+
+/* Medium: the ruled table. */
+@container opts (min-width: 34rem) {
+  .og.text { --cols: 26px minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr);
+    --a-gain: 1 / 3 / 3 / 4; --a-lose: 1 / 4 / 3 / 5; --a-rank: 3 / 2 / 4 / 5; --a-why: 4 / 2 / 5 / 5; }
+  .og.text .oc { column-gap: 16px; }
+}
+/* Wide enough: ruled columns. A column needs 14rem, so the switch point rises with the count. */
+@container opts (min-width: 28rem) { .og.text[data-n="2"] { --cols: 26px minmax(0, 1fr); --a-gain: 3 / 2; --a-lose: 4 / 2; --a-rank: 5 / 2; --a-why: 6 / 1 / 7 / 3; grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container opts (min-width: 42rem) { .og.text[data-n="3"] { --cols: 26px minmax(0, 1fr); --a-gain: 3 / 2; --a-lose: 4 / 2; --a-rank: 5 / 2; --a-why: 6 / 1 / 7 / 3; grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@container opts (min-width: 56rem) { .og.text[data-n="4"] { --cols: 26px minmax(0, 1fr); --a-gain: 3 / 2; --a-lose: 4 / 2; --a-rank: 5 / 2; --a-why: 6 / 1 / 7 / 3; grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@container opts (min-width: 28rem) { .og.text[data-n="2"] > .oc { grid-row: 1 / span 6; grid-template-rows: subgrid; } .og.text[data-n="2"] > .oc + .oc { border-top: 0; border-left: 1px solid var(--line); } }
+@container opts (min-width: 42rem) { .og.text[data-n="3"] > .oc { grid-row: 1 / span 6; grid-template-rows: subgrid; } .og.text[data-n="3"] > .oc + .oc { border-top: 0; border-left: 1px solid var(--line); } }
+@container opts (min-width: 56rem) { .og.text[data-n="4"] > .oc { grid-row: 1 / span 6; grid-template-rows: subgrid; } .og.text[data-n="4"] > .oc + .oc { border-top: 0; border-left: 1px solid var(--line); } }
+
+/* Picture options: cards side by side at every width; picture, label, gain and loss line up across the cards. */
+.og.pics { --a-pic: 1 / 1 / 2 / 3; --a-key: 2 / 1; --a-lab: 2 / 2; --a-how: 3 / 1 / 4 / 3; --a-gain: 4 / 1 / 5 / 3; --a-lose: 5 / 1 / 6 / 3; --a-why: 6 / 1 / 7 / 3;
+  grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 8px; border: 0; border-radius: 0; overflow: visible; background: none; }
+.og.pics > .oc { grid-row: 1 / span 6; grid-template-rows: subgrid; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); padding: 8px; column-gap: 8px; }
+.og.pics > .oc + .oc { border-top: 1px solid var(--line); }
+.og.pics .oc.sel::after { border-radius: var(--r); }
+/* The picture scales as a whole with its card (em units on a cqi font size), so a thumbnail is the full picture made small. */
+.c-pic { grid-area: var(--a-pic); display: grid; gap: 6px; justify-items: end; padding-bottom: 6px; container-type: inline-size; }
+.pic { justify-self: stretch; aspect-ratio: 16 / 10; border: 1px solid var(--line); border-radius: 8px; background: var(--ground); overflow: hidden; padding: .6em; display: grid; align-content: start; gap: .35em; font-size: max(8px, 4.2cqi); }
+.pic .r { display: flex; gap: .5em; align-items: center; padding: .25em .5em; border-radius: .45em; background: var(--surface); border: 1px solid var(--line); min-width: 0; }
+.pic .r b { font: 600 .95em var(--mono); color: var(--acc); }
+.pic .r span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.pic .r.two { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 .5em; }
+.pic .r.two i { grid-column: 2; font-style: normal; color: var(--holds); font-size: .9em; }
+.view { min-height: 28px; padding: 0 10px; border-radius: 6px; border: 1.5px solid var(--line); background: var(--surface); color: var(--acc); font-size: 13px; font-weight: 600; cursor: pointer; }
+@media (pointer: coarse) { .view { min-height: 44px; } }
+dialog { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); padding: 16px; width: min(720px, calc(100vw - 32px)); }
+dialog::backdrop { background: color-mix(in srgb, #000 55%, transparent); }
+dialog .dh { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+dialog .dh h2 { flex: 1; font-size: 16px; }
+#picDlgB { container-type: inline-size; }
+#picDlgB .pic { font-size: 2.8cqi; }
+
+/* Task: steps beside a copyable command; stacked when narrow. */
+.tg { display: grid; grid-template-columns: minmax(0, 1fr); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+.tg > div { padding: 10px 12px; min-width: 0; display: grid; gap: 8px; align-content: start; }
+.tg > div + div { border-top: 1px solid var(--line); }
+@container opts (min-width: 40rem) { .tg { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); } .tg > div + div { border-top: 0; border-left: 1px solid var(--line); } }
+.tg ol { padding-left: 20px; display: grid; gap: 2px; font-size: 14px; }
+.cmd { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.cmd .ch { display: flex; align-items: center; gap: 8px; padding: 2px 4px 2px 10px; background: var(--chip); font-size: 13.5px; font-weight: 600; }
+.cmd .ch .copy { margin-left: auto; }
+/* A command line never wraps: a wrapped flag reads as a second command. A long line scrolls inside its own block. */
+.cmd pre { margin: 0; padding: 8px 10px; font: 13px/1.5 var(--mono); white-space: pre; overflow-x: auto; background: var(--surface); }
+.links { display: flex; flex-wrap: wrap; gap: 8px; font-size: 14px; }
+
+/* The row under the answers: None of these, Park. Cluster primitive. The comment thread and the ready line follow it. */
+.foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 0 12px; border-radius: 8px; border: 1.5px solid var(--line); background: var(--surface); font-weight: 600; font-size: 14px; cursor: pointer; }
+.btn:hover { border-color: var(--acc); background: var(--acc-soft); }
+.btn.dash { border-style: dashed; border-color: var(--faint); }
+.btn.dash:hover { border-color: var(--acc); }
+.btn[aria-pressed="true"] { border-style: solid; border-color: var(--acc); background: var(--acc-soft); box-shadow: inset 0 0 0 1px var(--acc); }
+.btn.primary { background: var(--acc); color: var(--on-acc); border-color: var(--acc); min-height: 44px; padding: 0 20px; font-weight: 700; }
+.btn.primary:hover { background: color-mix(in srgb, var(--acc) 82%, var(--ink)); border-color: color-mix(in srgb, var(--acc) 82%, var(--ink)); }
+.btn[aria-disabled="true"], .btn.primary[aria-disabled="true"] { background: var(--chip); color: var(--muted); border-color: var(--line); border-style: solid; box-shadow: none; cursor: not-allowed; }
+.copy { min-height: 28px; padding: 0 10px; font-size: 13px; }
+@media (pointer: coarse) { .btn, .c-rank button, .copy { min-height: 44px; } }
+
+/* The card's own Send: always shown, at the right end of the None of these and Park row.
+   Ready: the line beside it says what goes. Not ready: the reason shows on hover, focus or a tap. */
+.foot { position: relative; }
+.csend { flex: none; order: 3; margin-left: auto; min-width: 88px; background: var(--acc); border-color: var(--acc); color: var(--on-acc); font-weight: 700; }
+.csend:hover:not([aria-disabled]) { background: color-mix(in srgb, var(--acc) 82%, var(--ink)); border-color: color-mix(in srgb, var(--acc) 82%, var(--ink)); }
+.ready { margin: 0; font-size: 13.5px; }
+.ready.on { order: 2; flex: 1 1 0; min-width: 0; text-align: right; color: var(--ink); font-weight: 600; }
+.ready:not(.on) { position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 3; width: max-content; max-width: min(320px, 100%); padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); box-shadow: 0 4px 12px color-mix(in srgb, #000 35%, transparent); color: var(--ink); visibility: hidden; }
+.csend:hover ~ .ready:not(.on), .csend:focus-visible ~ .ready:not(.on), .foot.tip .ready:not(.on) { visibility: visible; }
+@container sheet (max-width: 599px) { .ready.on { order: 4; flex-basis: 100%; } }
+
+/* Sent alone: the card folds in place, with Undo where the press was, then sinks to Answered. */
+.rb.just { background: color-mix(in srgb, var(--good-soft) 45%, var(--surface)); }
+.rb.just .body { padding-block: 8px; gap: 2px; }
+.rb.just .title { font-size: 15px; font-weight: 600; }
+
+/* Waiting on triage: one line per question. The line is one button; it opens the thread and the reply box. */
+.wl { scroll-margin-top: 12px; }
+.wlh { display: grid; grid-template-columns: 14px auto minmax(0, max-content) minmax(0, 1fr) auto auto 16px; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 16px 6px 20px; background: none; border: 0; border-radius: inherit; text-align: start; cursor: pointer; }
+.wlh:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surface)); }
+.wlh .num { font: 600 14.5px/1.3 var(--mono); color: var(--acc); }
+.wlh .wt { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.wlh .wlast { font-size: 13.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.wlh .wlast b { color: var(--ink); font-weight: 600; }
+.wlh .wage { font-size: 13px; color: var(--muted); white-space: nowrap; }
+.wlh .chev { transition: transform .12s ease; color: var(--muted); }
+.wlh[aria-expanded="true"] .chev { transform: rotate(180deg); }
+.wl[data-open] .wlh { border-bottom: 1px solid var(--line); border-radius: var(--r) var(--r) 0 0; }
+.wlb { display: grid; gap: 8px; padding: 10px 16px 12px 20px; }
+@container sheet (max-width: 599px) {
+  /* Phone: the title gets the width; the turn and the age sit under it, inside the same one-row item. */
+  .wlh { grid-template-columns: 14px auto minmax(0, 1fr) 16px; grid-template-areas: "g n t c" ". . m m"; row-gap: 2px; padding: 8px 12px 8px 16px; }
+  .wlh > .g { grid-area: g; } .wlh .num { grid-area: n; } .wlh .wt { grid-area: t; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .wlh .chev { grid-area: c; }
+  .wlh .wlast { display: none; }
+  .wlh .wmeta { grid-area: m; display: flex; align-items: center; gap: 10px; }
+  .wlh .wmeta .turn { order: -1; }
+  .wlb { padding: 10px 12px 12px 16px; }
+}
+@container sheet (min-width: 600px) { .wlh .wmeta { display: contents; } }
+
+/* Answered: a sent row folds to one line. */
+.rb.sunk .body { padding-block: 8px; gap: 2px; }
+.rb.sunk .title { font-size: 15px; font-weight: 600; }
+.rb.sunk { background: color-mix(in srgb, var(--good-soft) 45%, var(--surface)); }
+.receipt { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; font-size: 13.5px; color: var(--muted); }
+.receipt b { color: var(--ink); }
+
+.state { padding: 28px 16px; display: grid; gap: 12px; justify-items: start; }
+.state p { max-width: 60ch; }
+
+/* Send bar: sticky to the window bottom while the page scrolls; many answers in one Send, with Undo. */
+.sendbar { position: sticky; bottom: 0; z-index: 2; background: var(--surface); border-top: 1px solid var(--line); box-shadow: 0 -4px 12px color-mix(in srgb, var(--ink) 10%, transparent); }
+.sendbar .in { display: flex; align-items: center; gap: 6px 16px; flex-wrap: wrap; max-width: 1160px; margin: 0 auto; padding: 10px 16px; }
+.sendbar .sum { flex: 1 1 14rem; min-width: 0; font-size: 14.5px; display: grid; gap: 4px; }
+.sendbar .chipline { display: flex; flex-wrap: wrap; gap: 6px; }
+.sendbar .ans-chip { font: 600 12.5px var(--mono); padding: 1px 8px; border-radius: 6px; background: var(--acc-soft); border: 1px solid var(--line); }
+.sendbar .why { font-size: 13.5px; color: var(--muted); }
+.sendbar .ans-chip.com { background: var(--chip); }
+
+/* Phone: the card keeps its width; less side padding inside it. */
+@container sheet (max-width: 599px) { .body { padding: 10px 12px 12px 16px; } .gband { padding: 6px 12px 6px 16px; } .stack { padding: 8px 6px; } }
+@media (prefers-reduced-motion: no-preference) { .oc, .btn { transition: background-color .12s ease; } }
+@media (prefers-reduced-motion: reduce) { .wlh .chev { transition: none; } }
+</style>
+</head>
+<body>
+<div class="banner" role="note">Sample: no item, number, name, time or figure on this page is real.</div>
+<p class="kind">Designer kind: informed. One combined question sheet, built from the owner's eight picks of Dec 9 on his round-4 mockup.</p>
+<nav class="ctl" id="ctl" aria-label="Mockup controls"></nav>
+<div id="frame"></div>
+<dialog id="picDlg" aria-labelledby="picDlgT"><div class="dh"><h2 id="picDlgT"></h2><button class="btn" type="button" data-act="closepic">Close</button></div><div id="picDlgB"></div></dialog>
+
+<script>
+/* Sample data. Field names follow skills/waiting-page/SKILL.md "The database".
+   Source: the owner's round-4 mockup, with 921 moved to Waiting on triage (pick 6). */
+const ITEMS = [
+  { n: 912, kind: "decision", short: "Merge queue shape", title: "Merge lane PRs through a queue, or one at a time?",
+    holds: "Lanes ci-fix and page-rank, and PR #4440, wait on this.", stops: ["lane ci-fix", "lane page-rank", "PR #4440"],
+    waited: "1 day", newReply: true,
+    thread: [{ who: "you", when: "Dec 6, 9:12 AM", text: "None of these. Can we avoid the cost of a queue run on every merge?" }, { who: "triage", when: "Dec 7, 2:40 AM", text: "Yes. Merge alone, with a lock needs no queue run. It adds one lock file on origin, which expires after 10 minutes." }, { who: "you", when: "Dec 8, 8:05 AM", text: "Does the lock also cover PR #4440, or only lane PRs?" }, { who: "triage", when: "Dec 9, 1:15 AM", text: "It covers every PR the merge tool touches, including #4440. Pick an option when you are ready." }],
+    bg: [
+      "The merge tool merges each PR on its own green run. Two lanes raced on Dec 5: both were green on their own heads, both merged within a minute, and together they turned main red for 40 minutes.",
+      "A queue proves a batch together. GitHub's merge queue runs one CI run for each batch, so a race cannot happen. The cost is the wait: a PR waits for its batch to fill, or for a 20-minute timer.",
+      "A lock is the cheaper fix. The merge tool writes one lock file on origin before it merges and deletes it after. A second merge waits for the lock, then runs its check again on the new main. A crashed session leaves the lock in place until it expires after 10 minutes.",
+      "Over the last 30 days, 6 of 212 merges landed within two minutes of another. One of those six turned main red." ],
+    departs: "merge/merge.py merge_one: merges go through a queue or a lock", next: "the batch runner merges next", waiting: "lanes ci-fix and page-rank; the batch runner merges next",
+    ref: "step merge-queue (one merge queue for all lanes)", rankWhy: "Stops three pieces of work, more than any other item.",
+    options: [
+      { key: "a", label: "Queue every lane PR into one run", how: "The merge tool adds each PR to a queue; one run proves the batch.", gain: "Main never goes red from a race.", lose: "Each merge waits up to 20 minutes for its batch." },
+      { key: "b", label: "Keep merging each PR alone", how: "No change.", gain: "The fastest single merge.", lose: "Two lanes can still race and turn main red." },
+      { key: "c", label: "Merge alone, with a lock", how: "One merge at a time holds a lock file on origin.", gain: "No race and no batch wait.", lose: "A crashed session holds the lock until it expires." } ],
+    recommended: "c", why: "It ends the race without the batch wait." },
+  { n: 921, kind: "decision", short: "Lease self-renew", title: "Let triage renew its own lease?",
+    thread: [{ who: "you", when: "Dec 9, 10:20 AM", text: "Why 12 hours? Was that number ever tested against a real overnight run?" }], sentAgo: "1 h ago",
+    holds: "Lane lease-fix waits on this.", stops: ["lane lease-fix"], rank: 1, waited: "1 hour",
+    bg: [ "The triage lease ends after 12 hours. Last night it ended at 2 AM, and no session wrote the page until 9 AM.",
+      "Renewing on each wake keeps the lease while triage runs. A triage that stops waking still loses it at the 24-hour cap, as today." ],
+    departs: "hooks/lease.py take: triage renews without a take", next: "triage acts next", waiting: "lane lease-fix; triage acts next",
+    ref: "debt lease-expiry (triage lease lapses overnight)", rankWhy: "Triage is stopped until you answer.",
+    options: [
+      { key: "a", label: "Renew on each wake", how: "Triage renews the lease when it wakes, if it still holds it.", gain: "Triage never drops out overnight.", lose: "A stuck triage keeps the lease longer." },
+      { key: "b", label: "Ask you each time", how: "No change: the lease ends, and a session asks you.", gain: "You see each renewal.", lose: "One more item on this page each day." } ],
+    recommended: "a", why: "A stuck triage still loses it at the 24-hour cap." },
+  { n: 915, kind: "task", short: "Sign gh in again", title: "Sign gh in again on the Mac",
+    by: "2026-12-08T07:08:00-06:00", byText: "Answer by Dec 8, 7:08 AM, 20 hours from now.", waited: "5 hours", minutes: "about 2 min",
+    bg: [ "Why yours: the sign-in needs your browser (measured 2026-12-07, gh auth status: token expired)." ],
+    steps: ["Paste the command in Terminal.", "Approve the sign-in in your browser.", "Press Mark done."],
+    command: { mac: "gh auth login --hostname github.com --web\ngh auth status", powershell: "gh auth login --hostname github.com --web\ngh auth status" },
+    ref: "debt gh-token-expiry (gh token expires)", rankWhy: "Due first: the token is already expired." },
+  { n: 924, kind: "decision", short: "CI minutes cap", title: "Cap CI minutes per lane?",
+    by: "2026-12-10T09:00:00-06:00", byText: "Answer by Dec 10, 9:00 AM, 3 days from now.", waited: "2 hours", rank: 1,
+    bg: [ "This month's CI minutes reached 70% on Dec 6. Billing resets on Dec 10." ],
+    departs: "ci-hygiene: no cap today; a run past 60 minutes would be cancelled", waiting: "nothing stopped; the batch runner acts next",
+    ref: "step ci-minutes-cap (cap CI minutes per lane)", rankWhy: "Billing resets on Dec 10.",
+    options: [
+      { key: "a", label: "Cap each lane at 60 minutes", how: "A run past 60 minutes for one lane is cancelled.", gain: "No lane can spend the month's minutes.", lose: "A slow full run on Windows may be cut off." },
+      { key: "b", label: "No cap; report weekly", how: "The batch runner posts the week's minutes per lane.", gain: "Nothing is cancelled.", lose: "You find a runaway lane a week late." } ],
+    recommended: "a", why: "The slowest full run this month took 41 minutes." },
+  { n: 408, kind: "decision", multi: true, ranked: true, short: "Checks per push", title: "Which checks should run on every push?",
+    by: "2026-12-10T17:00:00-06:00", byText: "Answer by Dec 10, 5:00 PM, 3 days from now.", waited: "1 day", about: "home", rank: 5,
+    bg: [ "Every push runs lint only today. The other checks run on the PR." ],
+    departs: "home ci.yml push job: runs the ticked checks, in your order", waiting: "nothing stopped; the CI lane acts next",
+    ref: "step ci-speed (faster checks on push)", rankWhy: "Due after the CI cap.",
+    options: [
+      { key: "a", label: "Lint", how: "Style and record checks.", gain: "Under a minute.", lose: "Finds only form." },
+      { key: "b", label: "Unit tests", how: "The fast test suites.", gain: "Finds most breaks.", lose: "About 4 minutes." },
+      { key: "c", label: "Page render", how: "Draws the page at 390 px.", gain: "Finds screen breaks.", lose: "Needs a browser on the runner." },
+      { key: "d", label: "Link check", how: "Reads every cited link.", gain: "No dead cites.", lose: "Slow on a big diff." } ],
+    recommended: ["a", "b"], why: "Lint and unit tests find most breaks in under 5 minutes." },
+  { n: 377, kind: "decision", look: true, group: "rail", short: "Queue row look", title: "Which rail row reads best?", rank: 1, waited: "3 hours",
+    bg: [ "A rail row shows the number and a cut title today." ],
+    departs: "page.html .nchip: the row gains a second line", waiting: "nothing stopped; the designer acts next",
+    ref: "step page-order (the order of the list)", rankWhy: "The writer ranks the rail group first: one build lands both.",
+    options: [
+      { key: "a", label: "Number and name", how: "One line per item.", gain: "Seven items fit without a scroll.", lose: "No stake on the row.", pic: "one" },
+      { key: "b", label: "Name and what it stops", how: "Two lines per item.", gain: "You see why it is high.", lose: "Fewer rows on screen.", pic: "two" } ],
+    recommended: "b", why: "The second line carries the reason for the order." },
+  { n: 919, kind: "decision", group: "rail", short: "Number font", title: "Which face should item numbers use?", rank: 1, waited: "2 days",
+    bg: [ "Item numbers use IBM Plex Mono." ],
+    departs: "page.html --mono: numbers use the body face", waiting: "nothing stopped; the builder acts next",
+    ref: "step page-font (page body font)", rankWhy: "The writer ranks the rail group first: one build lands both.",
+    options: [
+      { key: "a", label: "IBM Plex Mono", how: "No change.", gain: "Numbers line up in the rail.", lose: "A second face to load." },
+      { key: "b", label: "Body font, even-width figures", how: "Use the body face with tabular figures.", gain: "One face on the page.", lose: "Numbers read less like ids." } ],
+    recommended: "b", why: "One face, and the rail still lines up." },
+  { n: 923, kind: "task", short: "Old notes file", title: "Delete the old notes file", rank: 2, waited: "3 hours", minutes: "about 1 min",
+    bg: [ "Why yours: a delete of a whole record file needs your merge (route merge-owner-only)." ],
+    steps: ["Open the PR from the link.", "Press Merge."], links: ["PR #4442 (delete the old notes file)"],
+    ref: "debt old-notes-file (old notes file takes deletes only)", rankWhy: "Small, and no lane waits." },
+];
+const GROUPS = { rail: { title: "Rail rows", why: "Both set how a row in the rail reads, so answer them together." } };
+/* Tier names: skills/waiting-page/page.html const TIERS (pick 1). */
+const TIERS = { holds: "Blocking", due: "Upcoming", calm: "Whenever" };
+const tierOf = (it) => (it.holds ? "holds" : it.by ? "due" : "calm");
+const byN = (n) => ITEMS.find((x) => x.n === +n);
+
+/* The page rule: blocking first, most stopped first, nearest deadline, then the writer's rank. A group sits at its best member. */
+function ordered(list) {
+  const rk = (it) => (Number.isFinite(it.rank) ? it.rank : Infinity);
+  const key = { holds: 0, due: 1, calm: 2 };
+  return [...list].sort((a, b) => key[tierOf(a)] - key[tierOf(b)]
+    || (b.stops || []).length - (a.stops || []).length
+    || (Date.parse(a.by || "") || Infinity) - (Date.parse(b.by || "") || Infinity)
+    || rk(a) - rk(b) || a.n - b.n);
+}
+
+/* States, by deep link: #s=open|picked|sent-one|comment|waiting|replied|details, and t=light|dark.
+   Extras kept from the round-4 mockup: none, sent, thread, empty, failed. Frame switches: labels=off, turn=once. */
+const MSG924 = { who: "you", when: "Dec 9, 11:02 AM", text: "Why 60 minutes and not 45? A full Windows run took 41." };
+const REPLY921 = { who: "triage", when: "Dec 9, 11:40 AM", text: "Not tested. The 12 hours came from the first lease draft. Last week's overnight runs took 9 to 14 hours, so 12 cuts some short. Renew on each wake needs no number." };
+const PRESET = {
+  open: { awaiting: [921] },
+  picked: { awaiting: [921], picks: { 912: "c", 924: "a", 408: ["b", "a"] } },
+  "sent-one": { awaiting: [921], picks: { 912: "c", 924: "a", 408: ["b", "a"] }, just: 924, justLeft: 6 },
+  comment: { awaiting: [921], notes: { 924: MSG924.text } },
+  waiting: { awaiting: [921, 924], posted: { 924: [MSG924] }, ago: { 924: "just now" }, wlOpen: [924] },
+  replied: { awaiting: [924], posted: { 924: [MSG924], 921: [REPLY921] }, ago: { 924: "38 min ago" }, newRep: [921] },
+  details: { awaiting: [921], open: [912] },
+  none: { awaiting: [921], picks: { 924: "none" } },
+  sent: { awaiting: [921], picks: { 912: "c", 924: "a" }, sunk: [924, 912], undo: 8, lastSend: { ans: 2, com: 0 } },
+  thread: { awaiting: [921], threadOpen: [912] },
+  empty: { empty: true },
+  failed: { failed: true },
+};
+const ALIAS = { sheet: "open", bgopen: "details" };
+const S = {};
+function hashParams() { return new URLSearchParams(location.hash.slice(1)); }
+function load() {
+  const q = hashParams();
+  const sk = ALIAS[q.get("s")] || q.get("s");
+  S.key = Object.keys(PRESET).find((k) => k === sk) || "open";
+  const p = PRESET[S.key];
+  S.picks = JSON.parse(JSON.stringify(p.picks || {})); S.notes = { ...(p.notes || {}) };
+  S.open = new Set(p.open || []); S.threadOpen = new Set(p.threadOpen || []); S.wlOpen = new Set(p.wlOpen || []);
+  S.awaiting = new Set(p.awaiting || []); S.posted = JSON.parse(JSON.stringify(p.posted || {})); S.ago = { ...(p.ago || {}) };
+  S.newRep = new Set([...ITEMS.filter((x) => x.newReply).map((x) => x.n), ...(p.newRep || [])]);
+  S.sunk = [...(p.sunk || [])]; S.undo = p.undo || 0; S.lastSend = p.lastSend || null; S.snap = null;
+  S.just = p.just || 0; S.justLeft = p.justLeft || 0;
+  S.empty = !!p.empty; S.failed = !!p.failed;
+  S.labels = q.get("labels") !== "off"; S.turnOnce = q.get("turn") !== "every";
+  const t = q.get("t"); S.theme = t === "light" ? "light" : t === "dark" ? "dark" : "";
+  if (S.theme) document.documentElement.setAttribute("data-theme", S.theme); else document.documentElement.removeAttribute("data-theme");
+}
+// Links are built from page state, never from the address bar's text, which would then reach innerHTML.
+function hashWith(k, v) {
+  const q = { s: S.key, t: S.theme, labels: S.labels ? "" : "off", turn: S.turnOnce ? "" : "every", [k]: v };
+  return "#" + Object.entries(q).filter(([, x]) => x).map(([n, x]) => n + "=" + x).join("&");
+}
+
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const STAR = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M10 4c.7 4.6 2.9 6.8 7.5 7.5-4.6.7-6.8 2.9-7.5 7.5-.7-4.6-2.9-6.8-7.5-7.5C7.1 10.8 9.3 8.6 10 4z"/><path d="M19 2.5c.3 1.8 1 2.5 2.8 2.8-1.8.3-2.5 1-2.8 2.8-.3-1.8-1-2.5-2.8-2.8 1.8-.3 2.5-1 2.8-2.8z"/></svg>';
+const PEN = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 20l4-1L19 8l-3-3L5 16l-1 4z"/><path d="M14 7l3 3"/></svg>';
+const HALF = '<span class="g wait" aria-hidden="true"></span>';
+const CHEV = '<svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6"/></svg>';
+const ordinal = (i) => ["1st", "2nd", "3rd", "4th"][i] || i + 1 + "th";
+const L = (k) => k.toUpperCase();
+const fi = (d) => `<svg class="fi" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${d}</svg>`;
+const FICON = {
+  wait: fi('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
+  dep: fi('<circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="9" r="2"/><path d="M6 7v10M18 11c0 4-6 3-12 6"/>'),
+  goes: fi('<path d="M4 12h12M12 6l6 6-6 6M20 4v16"/>'),
+  why: fi('<path d="M4 6h16M4 12h11M4 18h6"/>'),
+};
+let recWordShown, factShown, yoursShown, turnShown, lblShown;
+const lab = (key, text, isNew) => { if (!S.labels || lblShown.has(key)) return ""; lblShown.add(key); return `<span class="lbl${isNew ? " new" : ""}">${esc(text)}</span>`; };
+
+/* Turn mark. Words on every card by default (pick 1); with turn=once, the word shows on the first card of each turn and the shape carries it after. */
+function turnMark(who) {
+  const word = who === "you" ? "Your turn" : "Triage's turn";
+  const first = !turnShown.has(who); turnShown.add(who);
+  const show = !S.turnOnce || first;
+  return show ? `<span class="turn ${who === "you" ? "you" : "tri"}">${who === "you" ? PEN : HALF}<span>${word}</span></span>`
+    : `<span class="turn ${who === "you" ? "you" : "tri"} bare" role="img" aria-label="${word}">${who === "you" ? PEN : HALF}</span>`;
+}
+
+function picFor(o) {
+  if (o.pic === "one") return `<div class="pic" aria-hidden="true"><div class="r"><b>912</b><span>Merge queue shape</span></div><div class="r"><b>921</b><span>Lease self-renew</span></div><div class="r"><b>915</b><span>Sign gh in again</span></div><div class="r"><b>924</b><span>CI minutes cap</span></div></div>`;
+  return `<div class="pic" aria-hidden="true"><div class="r two"><b>912</b><span>Merge queue shape</span><i>stops 3</i></div><div class="r two"><b>921</b><span>Lease self-renew</span><i>stops 1</i></div></div>`;
+}
+
+function options(it) {
+  const pick = S.picks[it.n], multi = !!it.multi, ranked = !!it.ranked;
+  const recs = Array.isArray(it.recommended) ? it.recommended : [it.recommended];
+  const pics = it.options.some((o) => o.pic);
+  const cells = it.options.map((o) => {
+    const on = multi ? Array.isArray(pick) && pick.includes(o.key) : pick === o.key;
+    const ri = recs.indexOf(o.key), isRec = ri > -1;
+    let chip = "";
+    if (isRec) {
+      const word = !recWordShown; recWordShown = true;
+      chip = `<span class="rec">${STAR}${word ? "Recommended" : '<span class="sr">Recommended</span>'}${ranked ? (word ? ", " : "") + ordinal(ri) : ""}</span>`;
+    }
+    const why = isRec && ri === 0 ? `<p class="w">${STAR}<span><span class="sr">Why it is recommended: </span>${ranked ? "In this order: " + recs.map(L).join(", then ") + ". " : ""}${esc(it.why)}</span></p>` : "";
+    const pos = on && ranked ? pick.indexOf(o.key) : -1;
+    const yoursWord = ranked && on && !yoursShown; if (yoursWord) yoursShown = true;
+    const rank = ranked && on ? `${yoursWord ? "<span>Yours:</span>" : ""}<span class="ord">${ordinal(pos)}</span>${pos > 0 ? `<button type="button" data-act="earlier" data-n="${it.n}" data-k="${o.key}" aria-label="Move ${esc(o.label)} earlier">Earlier</button>` : ""}${pos < pick.length - 1 ? `<button type="button" data-act="later" data-n="${it.n}" data-k="${o.key}" aria-label="Move ${esc(o.label)} later">Later</button>` : ""}` : "";
+    const id = `o${it.n}${o.key}`;
+    /* The whole cell picks: a press on the picture, the rank line or the reason selects the option too (click handler below). */
+    return `<div class="oc${on ? " sel" : ""}" data-for="${id}">
+      ${pics ? `<div class="c-pic">${picFor(o)}<button class="view" type="button" data-act="viewpic" data-n="${it.n}" data-k="${o.key}" aria-label="View ${esc(o.label)} full size">View full size</button></div>` : ""}
+      <label class="lc" for="${id}">
+        <input id="${id}" type="${multi ? "checkbox" : "radio"}" name="o${it.n}" value="${o.key}" ${on ? "checked" : ""}>
+        <span class="c-key key" aria-hidden="true">${L(o.key)}</span>
+        <span class="c-lab"><span>${esc(o.label)}</span>${chip}</span>
+        <span class="c-how">${esc(o.how)}</span>
+        <span class="c-gain"><span class="s" aria-hidden="true">+</span><span><span class="sr">Gain: </span>${esc(o.gain)}</span></span>
+        <span class="c-lose"><span class="s" aria-hidden="true">&minus;</span><span><span class="sr">Loss: </span>${esc(o.lose)}</span></span>
+      </label>
+      <div class="c-rank">${rank}</div>
+      <div class="c-why">${why}</div>
+    </div>`;
+  }).join("");
+  const hint = multi ? `<p class="hint" id="h${it.n}">${ranked ? "Tick any that apply. Your ticks keep their order; move one with Earlier or Later." : "Tick any that apply."}</p>` : "";
+  return `${hint}<div class="og ${pics ? "pics" : "text"}${multi ? " multi" : ""}" data-n="${it.options.length}" style="--n:${it.options.length}" role="${multi ? "group" : "radiogroup"}" aria-labelledby="t${it.n}"${multi ? ` aria-describedby="h${it.n}"` : ""}>${cells}</div>`;
+}
+
+function task(it) {
+  const right = it.command
+    ? ["mac", "powershell"].map((sh) => `<div class="cmd"><div class="ch"><span>${sh === "mac" ? "Mac" : "PowerShell"}</span><button class="btn copy" type="button" data-act="copy" data-n="${it.n}" data-sh="${sh}" aria-label="Copy the ${sh === "mac" ? "Mac" : "PowerShell"} command">Copy</button></div><pre tabindex="0" aria-label="${sh === "mac" ? "Mac" : "PowerShell"} command">${esc(it.command[sh])}</pre></div>`).join("")
+    : `<div class="links">${it.links.map((l) => `<a href="https://github.com/" target="_blank" rel="noopener">${esc(l)}<span aria-hidden="true"> &#8599;</span><span class="sr">, opens in a new tab</span></a>`).join("")}</div>`;
+  return `<div class="tg"><div><ol>${it.steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol></div><div>${right}</div></div>`;
+}
+
+const threadOf = (it) => [...(it.thread || []), ...(S.posted[it.n] || [])];
+const isOpenItem = (it) => !S.sunk.includes(it.n) && !S.awaiting.has(it.n) && S.just !== it.n;
+
+/* What the card's Send would send, or why it cannot. The page's Send sends every card whose line is "on". */
+function readyOf(it) {
+  const p = S.picks[it.n], note = (S.notes[it.n] || "").trim();
+  if (S.awaiting.has(it.n)) return note ? { on: true, com: true, t: "Ready: your added comment. The question stays with triage." } : { on: false, t: "Nothing to send: write more to add to your question." };
+  if (p === "park") return { on: true, t: "Ready: Park. It leaves this list until you unpark it." };
+  if (it.kind === "task") {
+    if (p === "done") return { on: true, t: "Ready: Mark done" + (note ? ", with your note." : ".") };
+    if (note) return { on: true, com: true, t: "Ready: your comment. Nothing is done, so Send moves this to Waiting on triage until triage replies." };
+    return { on: false, t: "Nothing to send yet: press Mark done or write a comment." };
+  }
+  if (!p && note) return { on: true, com: true, t: "Ready: your comment. Nothing is picked, so Send moves this to Waiting on triage until triage replies." };
+  if (p === "none") return note ? { on: true, com: true, t: "Ready: None of these, with your note. Send moves this to Waiting on triage until triage replies." } : { on: false, need: true, t: "Nothing to send yet: None of these needs a note." };
+  if (Array.isArray(p) && p.length) return { on: true, t: "Ready, in your order: " + p.map((k) => L(k) + ", " + it.options.find((o) => o.key === k).label).join("; then ") + (note ? ", with your comment." : ".") };
+  if (p && !Array.isArray(p)) { const o = it.options.find((x) => x.key === p); return { on: true, t: "Ready: " + L(p) + ", " + o.label + (note ? ", with your comment." : ".") }; }
+  return { on: false, t: "Nothing to send yet: pick an answer or write a comment." };
+}
+
+function fact(k, word, text) {
+  const first = !factShown.has(k); factShown.add(k);
+  return `<span>${first ? FICON[k] + `<b>${word}:</b> ` : FICON[k].replace('aria-hidden="true"', `role="img" aria-label="${word}"`)}${esc(text)}</span>`;
+}
+
+/* One comment thread per card: messages, the waiting line, then the reply row.
+   A thread of more than 3 messages shows the last 2 and one row that opens the rest in place. */
+const CLOCK = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
+function threadHtml(it, rd) {
+  const all = threadOf(it), open = S.threadOpen.has(it.n), waiting = S.awaiting.has(it.n);
+  const folded = all.length > 3 && !open ? all.length - 2 : 0;
+  const shown = all.slice(folded);
+  const fold = all.length > 3 ? `<div class="tr more"><button class="linkbtn" type="button" data-act="thread" data-n="${it.n}" aria-expanded="${open}">${open ? "Show only the last 2" : `Show ${folded} earlier message${folded > 1 ? "s" : ""}`}</button></div>` : "";
+  const msgs = shown.map((m) => `<div class="tr ${m.who}"><p class="who"><b>${m.who === "you" ? "You" : "Triage"}</b><span>${esc(m.when)}</span></p><p class="tx">${esc(m.text)}</p></div>`).join("");
+  const wait = waiting ? `<p class="tr await">${CLOCK}<span>Waiting for triage to reply. It reads this at its next wake.</span></p>` : "";
+  const ph = rd.need ? "Say what you want instead." : waiting ? "Add to your question" : all.length ? "Reply to triage" : "Comment or ask triage";
+  const reply = `<div class="tr reply${all.length ? " has" : ""}${rd.need ? " need" : ""}"><label class="who" for="n${it.n}"><b>You</b><span class="sr">, ${all.length ? "reply to triage" : "comment"} on No. ${it.n}</span></label><textarea id="n${it.n}" data-n="${it.n}" rows="1" placeholder="${ph}"${rd.need ? ` aria-describedby="nm${it.n}"` : ""}>${esc(S.notes[it.n] || "")}</textarea>${rd.need ? `<span class="needmsg" id="nm${it.n}">Needed: None of these sends only with a note.</span>` : ""}</div>`;
+  return `<div class="thread" role="group" aria-label="${all.length ? "Comments with triage on" : "Comment on"} No. ${it.n}">${fold}${msgs}${wait}${reply}</div>`;
+}
+
+/* The card's own Send (picks 4 and 5): always shown. "lead" holds None of these and Park, which share its row. */
+function sendRow(it, rd, lead) {
+  const off = !rd.on;
+  return `<div class="foot">${lead || ""}<button class="btn csend" type="button" data-act="csend" data-n="${it.n}" aria-label="Send No. ${it.n} only" aria-describedby="rd${it.n}"${off ? ' aria-disabled="true"' : ""}>Send</button><p class="ready${rd.on ? " on" : ""}" id="rd${it.n}" aria-live="polite">${esc(rd.t)}</p></div>`;
+}
+
+function rowBlock(it, inGroup) {
+  const tier = tierOf(it), p = S.picks[it.n], open = S.open.has(it.n);
+  const bg = `<div class="bg" id="bg${it.n}"><p>${esc(it.bg[0])}</p>${it.bg.slice(1).map((x) => `<p${open ? "" : " hidden"}>${esc(x)}</p>`).join("")}${it.bg.length ? `<button class="linkbtn" type="button" data-act="readall" data-n="${it.n}" aria-expanded="${open}" aria-controls="bg${it.n}">${open ? "Hide details" : "Details"}</button>` : ""}</div>`;
+  /* A Blocking card already names what waits, in red on header line 2; its Waiting on fact keeps only who acts next, so the list never shows twice. */
+  const waitText = it.holds && it.next ? "the work named above; " + it.next : it.waiting;
+  const facts = it.kind === "decision"
+    ? fact("wait", "Waiting on", waitText) + fact("dep", "Departs from", it.departs) + fact("goes", "Goes to", it.ref) + fact("why", "Why here", it.rankWhy)
+    : fact("goes", "Goes to", it.ref) + fact("why", "Why here", it.rankWhy);
+  const rd = readyOf(it);
+  const thread = threadHtml(it, rd);
+  /* Header line 2: the turn, a new reply, the stake (shape, then text in the tier's colour), then the small facts. */
+  const stake = it.holds ? `<span class="stake holds"><span class="g holds" aria-hidden="true"></span><span>${esc(it.holds)}</span></span>`
+    : it.by ? `<span class="stake due"><span class="g due" aria-hidden="true"></span><span>${esc(it.byText)}</span></span>` : "";
+  const meta = [turnMark("you"), S.newRep.has(it.n) ? `<span class="newrep">New reply</span>` : "", stake, `<span>asked ${esc(it.waited)} ago</span>`,
+    it.minutes ? `<span>${esc(it.minutes)}</span>` : "", it.about ? `<span>about ${esc(it.about)}</span>` : "", lab("turn", "New: turn mark", true)].join("");
+  const answer = it.kind === "decision" ? options(it) : task(it);
+  const first = it.kind === "decision"
+    ? `<button class="btn dash" type="button" data-act="none" data-n="${it.n}" aria-pressed="${p === "none"}">None of these</button>`
+    : `<button class="btn dash" type="button" data-act="done" data-n="${it.n}" aria-pressed="${p === "done"}">Mark done</button>`;
+  const tlab = threadOf(it).length ? lab("thread", "Today: thread. New: under the choices", true) : "";
+  const slab = lab("csend", "New: card Send, always shown", true);
+  return `<article class="rb ${inGroup ? "ingroup" : tier}" id="rb${it.n}" aria-labelledby="t${it.n}">
+    <div class="body">
+      <div class="hd"><span class="num"><span class="sr">No. </span>${it.n}</span><h4 class="title" id="t${it.n}">${esc(it.title)}</h4></div>
+      <p class="meta">${meta}</p>
+      ${bg}<div class="facts"${open ? "" : " hidden"}>${facts}</div>
+      <div class="ans">${answer}</div>
+      ${tlab}${thread}
+      ${slab}${sendRow(it, rd, `${first}<button class="btn dash" type="button" data-act="park" data-n="${it.n}" aria-pressed="${p === "park"}">Park</button>`)}
+    </div>
+  </article>`;
+}
+
+function answerWords(it) {
+  const p = S.picks[it.n];
+  if (p === "park") return "You parked it.";
+  if (p === "done") return "You marked it done.";
+  if (p === "none") return "You picked None of these.";
+  if (Array.isArray(p)) return "You picked " + p.map(L).join(", then ") + ".";
+  if (p) return `You picked ${L(p)}, ${esc(it.options.find((x) => x.key === p).label)}.`;
+  return "You sent a comment.";
+}
+function sunkRow(it) {
+  return `<article class="rb sunk" id="rb${it.n}" aria-labelledby="t${it.n}">
+    <div class="body"><div class="hd"><span class="num"><span class="sr">No. </span>${it.n}</span><h4 class="title" id="t${it.n}">${esc(it.title)}</h4></div>
+      <p class="receipt"><b>${answerWords(it)}</b><span>Filing pending, sent 11:02 AM</span><button class="linkbtn" type="button" data-act="change" data-n="${it.n}" aria-label="Change your answer on No. ${it.n}">Change</button></p></div>
+  </article>`;
+}
+/* Sent alone: folded in its own slot, Undo at the press, then it sinks to Answered. */
+function justRow(it) {
+  return `<article class="rb just ${tierOf(it)}" id="rb${it.n}" aria-labelledby="t${it.n}">
+    <div class="body"><div class="hd"><span class="num"><span class="sr">No. </span>${it.n}</span><h4 class="title" id="t${it.n}">${esc(it.title)}</h4></div>
+      <p class="receipt" role="status"><b>Sent alone. ${answerWords(it)}</b><span class="left">It moves to Answered in ${S.justLeft} s.</span><button class="btn" type="button" id="undo1" data-act="undoone" data-n="${it.n}">Undo</button></p></div>
+  </article>`;
+}
+
+/* Waiting on triage (picks 6 and 7): one line per question; the line opens the thread and the reply box, with the card's Send. */
+function waitLine(it) {
+  const open = S.wlOpen.has(it.n), all = threadOf(it), last = [...all].reverse().find((m) => m.who === "you") || all[all.length - 1];
+  const rd = readyOf(it), tier = tierOf(it);
+  const body = open ? `<div class="wlb" id="wlb${it.n}">${threadHtml(it, rd)}${sendRow(it, rd)}</div>` : "";
+  return `<article class="rb wl" id="rb${it.n}" aria-labelledby="t${it.n}"${open ? " data-open" : ""}>
+    <button class="wlh" type="button" data-act="wl" data-n="${it.n}" aria-expanded="${open}"${open ? ` aria-controls="wlb${it.n}"` : ""}>
+      <span class="g ${tier}" role="img" aria-label="${TIERS[tier]}"></span>
+      <span class="num"><span class="sr">No. </span>${it.n}</span>
+      <span class="wt" id="t${it.n}">${esc(it.title)}</span>
+      <span class="wlast"><b>${last.who === "you" ? "You" : "Triage"}:</b> ${esc(last.text)}</span>
+      <span class="wmeta"><span class="wage">sent ${esc(S.ago[it.n] || it.sentAgo || "")}</span>${turnMark("tri")}</span>
+      ${CHEV}
+    </button>${body}
+  </article>`;
+}
+
+function band(tier, count, sub) {
+  const name = tier === "sent" ? "Answered" : tier === "wait" ? "Waiting on triage" : TIERS[tier];
+  const shape = tier === "sent" ? "done" : tier;
+  return `<div class="band" id="band-${tier}"><h3><span class="g ${shape}" aria-hidden="true"></span>${name}<span class="ct" aria-label="${count} items">${count}</span></h3>${sub ? `<span class="sub">${sub}</span>` : ""}${tier === "wait" ? lab("wait", "New: Waiting on triage", true) : ""}</div>`;
+}
+
+function sheet() {
+  const head = (t) => `<div class="shead"><h2 id="sheetTitle">${t}</h2></div>`;
+  if (S.failed) return `<section class="sheet" aria-labelledby="sheetTitle">${head("Questions")}<div class="state" role="alert"><p>The page could not read the items, so it does not know what waits on you. Nothing you picked is lost.</p><button class="btn primary" type="button" data-act="retry">Try again</button></div></section>`;
+  if (S.empty) return `<section class="sheet" aria-labelledby="sheetTitle">${head("Questions")}<div class="state"><p>Nothing waits on you. A new question shows here when a session asks one.</p><button class="btn" type="button" data-act="retry">Check again</button></div></section>`;
+  const items = ordered(ITEMS), open = items.filter((x) => isOpenItem(x) || S.just === x.n);
+  const by = { holds: [], due: [], calm: [] };
+  open.forEach((x) => by[tierOf(x)].push(x));
+  let html = "";
+  for (const t of ["holds", "due", "calm"]) {
+    if (!by[t].length) continue;
+    html += band(t, by[t].filter((x) => x.n !== S.just).length) + `<div class="stack">`;
+    const done = new Set();
+    for (const it of by[t]) {
+      if (done.has(it.n)) continue;
+      if (it.n === S.just) { done.add(it.n); html += justRow(it); continue; }
+      if (it.group) {
+        const g = by[t].filter((x) => x.group === it.group);
+        g.forEach((x) => done.add(x.n));
+        html += `<div class="grp ${t}" role="group" aria-label="${esc(GROUPS[it.group].title)}, linked questions"><div class="gband"><b>${esc(GROUPS[it.group].title)}</b><span>${esc(GROUPS[it.group].why)}</span></div>` + g.map((x) => rowBlock(x, true)).join("") + `</div>`;
+      } else { done.add(it.n); html += rowBlock(it, false); }
+    }
+    html += `</div>`;
+  }
+  const waits = items.filter((x) => S.awaiting.has(x.n) && !S.sunk.includes(x.n));
+  if (waits.length) html += band("wait", waits.length, "Your comments wait here for triage. A reply brings each back to its tier, marked New reply.") + `<div class="stack">` + waits.map(waitLine).join("") + `</div>`;
+  if (S.sunk.length) html += band("sent", S.sunk.length, "Your sent answers, newest first.") + `<div class="stack">` + S.sunk.map((n) => sunkRow(byN(n))).join("") + `</div>`;
+  const nOpen = open.filter((x) => x.n !== S.just).length;
+  return `<section class="sheet" aria-labelledby="sheetTitle">
+    <div class="shead"><h2 id="sheetTitle">${nOpen} open${waits.length ? `, ${waits.length} with triage` : ""}</h2><p class="sortline">Sorted by the page: what blocks work first, most stopped first, then the nearest deadline, then the writer's rank.</p></div>
+    ${html}</section>`;
+}
+
+function readyList() {
+  const pos = (n) => ordered(ITEMS).findIndex((x) => x.n === n);
+  return ITEMS.filter((it) => !S.sunk.includes(it.n) && S.just !== it.n && readyOf(it).on).sort((a, b) => pos(a.n) - pos(b.n));
+}
+
+function railChip(x, ready, who) {
+  const word = who === "you" ? "Your turn" : "Triage's turn";
+  return `<li><button type="button" class="nchip${ready.has(x.n) ? " ready" : ""}" data-act="jump" data-n="${x.n}" aria-label="Go to No. ${x.n}, ${esc(x.short)}, ${word}${ready.has(x.n) ? ", answer ready" : ""}"><span class="no">${x.n}</span><span class="nt">${esc(x.short)}</span><span class="tn" aria-hidden="true">${who === "you" ? PEN : HALF}<span class="tw">${word}</span></span></button></li>`;
+}
+function rail() {
+  if (S.empty || S.failed) return "";
+  const items = ordered(ITEMS).filter(isOpenItem);
+  const waits = ordered(ITEMS).filter((x) => S.awaiting.has(x.n) && !S.sunk.includes(x.n));
+  const ready = new Set(readyList().map((x) => x.n));
+  const total = ITEMS.length, sent = S.sunk.length + (S.just ? 1 : 0);
+  const tiers = ["holds", "due", "calm"].map((t) => {
+    const xs = items.filter((x) => tierOf(x) === t);
+    if (!xs.length) return "";
+    return `<div class="rt"><p class="rh"><span class="g ${t}" aria-hidden="true"></span><span class="sr">${TIERS[t]}, </span><span class="ct">${xs.length}</span></p>
+      <ul class="chips">${xs.map((x) => railChip(x, ready, "you")).join("")}</ul></div>`;
+  }).join("");
+  const wt = waits.length ? `<div class="rt"><p class="rh"><span class="g wait" aria-hidden="true"></span><span class="sr">Waiting on triage, </span><span class="ct">${waits.length}</span></p>
+      <ul class="chips">${waits.map((x) => railChip(x, ready, "tri")).join("")}</ul></div>` : "";
+  const legend = `<p class="tlegend" aria-hidden="true"><span>${PEN}Your turn</span><span>${HALF}Triage's turn</span></p>`;
+  return `<nav class="rail${S.turnOnce ? "" : " words"}" aria-label="Questions">
+    <div class="prog"><span>${sent} of ${total} sent${ready.size ? `, ${ready.size} ready` : ""}</span><span class="track" aria-hidden="true"><i style="width:${(sent / total) * 100}%"></i><i class="r" style="width:${(ready.size / total) * 100}%"></i></span></div>
+    ${legend}${S.labels ? `<p class="lblrow">${lab("rail", "New: turn on each row; Waiting on triage last", true)}</p>` : ""}
+    <div class="rtiers">${tiers}${wt}</div></nav>`;
+}
+
+/* The page's Send (pick 3): one button in the bar at the window's foot sends every ready card, comments included. */
+function sendBar() {
+  if (S.failed || S.empty) return "";
+  if (S.undo > 0) {
+    const a = S.lastSend || { ans: 0, com: 0 };
+    const parts = [a.ans ? `${a.ans} answer${a.ans > 1 ? "s" : ""} to Answered` : "", a.com ? `${a.com} comment${a.com > 1 ? "s" : ""} to Waiting on triage` : ""].filter(Boolean).join(", ");
+    return `<div class="sendbar" role="status"><div class="in"><p class="sum"><span><b>Sent ${a.ans + a.com}: ${parts}.</b> Each session reads its answer at its next wake.</span></p><button class="btn primary" type="button" data-act="undo">Undo, ${S.undo} s left</button></div></div>`;
+  }
+  const ready = readyList();
+  const needs = ITEMS.filter((it) => isOpenItem(it) && readyOf(it).need);
+  const chip = (it) => { const p = S.picks[it.n], com = readyOf(it).com; const v = p === "none" ? "none, note" : com ? "comment" : p === "park" ? "Park" : p === "done" ? "done" : Array.isArray(p) ? p.map(L).join(" then ") : L(p); return `<span class="ans-chip${com ? " com" : ""}">No. ${it.n}: ${v}</span>`; };
+  const why = needs.length ? `No. ${needs[0].n} needs a note before it can go.` : ready.length ? "" : "Pick an answer or write a comment on any question first.";
+  const blocked = !ready.length;
+  const label = ready.length > 1 ? `Send all ${ready.length}` : ready.length ? "Send 1" : "Send";
+  return `<div class="sendbar"><div class="in">
+    <div class="sum">${ready.length ? `<b>${ready.length} ready</b><span class="chipline">${ready.map(chip).join("")}</span>` : `<b>Nothing ready yet.</b>`}${why ? `<span class="why" id="sendWhy">${esc(why)}</span>` : ""}${S.labels ? `<span class="lblrow">${lab("bar", "Today: Send bar. New: comments go too", true)}</span>` : ""}</div>
+    <button class="btn primary" type="button" data-act="send"${blocked ? ` aria-disabled="true" aria-describedby="sendWhy" title="${esc(why)}"` : ""}>${label}</button></div></div>`;
+}
+
+function controls() {
+  const st = ["open", "picked", "sent-one", "comment", "waiting", "replied", "details"];
+  const a = (href, text, cur) => `<a href="${href}"${cur ? ' aria-current="true"' : ""}>${text}</a>`;
+  return `<span>State: ${st.map((s) => a(hashWith("s", s), s, S.key === s)).join("")}</span>
+    <span>Theme: ${a(hashWith("t", null), "auto", !S.theme)}${a(hashWith("t", "light"), "light", S.theme === "light")}${a(hashWith("t", "dark"), "dark", S.theme === "dark")}</span>
+    <span>Labels: ${a(hashWith("labels", null), "shown", S.labels)}${a(hashWith("labels", "off"), "hidden", !S.labels)}</span>
+    <span>Turn words: ${a(hashWith("turn", "every"), "every question", !S.turnOnce)}${a(hashWith("turn", null), "once", S.turnOnce)}</span>`;
+}
+
+let undoTimer = null, justTimer = null;
+function render(focusId) {
+  recWordShown = false; yoursShown = false; factShown = new Set(); turnShown = new Set(); lblShown = new Set();
+  const openN = S.empty ? 0 : ITEMS.filter((x) => isOpenItem(x) || S.awaiting.has(x.n)).length;
+  document.getElementById("ctl").innerHTML = controls();
+  document.getElementById("frame").innerHTML = `<div class="app">
+    <header class="hdr"><div class="in"><span class="mark" aria-hidden="true">c</span><h1 class="repo">claude-settings</h1></div></header>
+    <div class="tabs" role="tablist" aria-label="Page"><button type="button" role="tab" aria-selected="true">Waiting <span class="cnt">${S.failed ? "?" : openN}</span></button><button type="button" role="tab" aria-selected="false">Status</button></div>
+    <main class="main${S.empty || S.failed ? " norail" : ""}">${rail()}${sheet()}</main>
+    ${sendBar()}
+  </div>`;
+  if (focusId) { const el = document.getElementById(focusId); if (el) el.focus({ preventScroll: true }); }
+}
+
+function refreshChrome(n) {
+  const it = byN(n), rd = readyOf(it), el = document.getElementById("rd" + n);
+  if (el) { el.textContent = rd.t; el.className = "ready" + (rd.on ? " on" : ""); }
+  const b = document.querySelector(`[data-act="csend"][data-n="${n}"]`);
+  if (b) { if (rd.on) b.removeAttribute("aria-disabled"); else b.setAttribute("aria-disabled", "true"); }
+  const app = document.querySelector(".app");
+  const old = app.querySelector(".sendbar"); if (old) old.outerHTML = sendBar();
+  const r = app.querySelector(".rail"); if (r) r.outerHTML = rail();
+}
+
+/* Sending: a pick goes to Answered; a comment with no pick, no None of these and no Park goes to Waiting on triage (pick 6). */
+function sendOne(it) {
+  const note = (S.notes[it.n] || "").trim(), rd = readyOf(it);
+  if (rd.com) { const text = (S.picks[it.n] === "none" ? "None of these. " : "") + note; delete S.picks[it.n]; S.posted[it.n] = [...(S.posted[it.n] || []), { who: "you", when: "Dec 9, 11:02 AM", text }]; S.ago[it.n] = "just now"; delete S.notes[it.n]; S.awaiting.add(it.n); return "com"; }
+  return "ans";
+}
+
+document.addEventListener("change", (e) => {
+  const t = e.target; if (!t.name || !t.name.startsWith("o")) return;
+  const n = +t.name.slice(1), it = byN(n);
+  if (it.multi) {
+    const cur = Array.isArray(S.picks[n]) ? S.picks[n] : [];
+    S.picks[n] = t.checked ? [...cur, t.value] : cur.filter((k) => k !== t.value);
+    if (!S.picks[n].length) delete S.picks[n];
+  } else S.picks[n] = t.value;
+  render(t.id);
+});
+document.addEventListener("input", (e) => {
+  const t = e.target; if (t.tagName !== "TEXTAREA" || !t.dataset.n) return;
+  const n = +t.dataset.n, before = readyOf(byN(n)).need; S.notes[n] = t.value;
+  if (before !== readyOf(byN(n)).need) render(t.id); else refreshChrome(n);
+});
+document.addEventListener("click", (e) => {
+  /* A press anywhere on an option cell picks it, the picture, rank line and reason included; the cell's own buttons keep their acts. */
+  const cell = e.target.closest(".oc");
+  if (cell && !e.target.closest("button, a, input, label")) { const inp = document.getElementById(cell.dataset.for); if (inp) { inp.click(); return; } }
+  const b = e.target.closest("[data-act]"); if (!b) return;
+  const act = b.dataset.act, n = +b.dataset.n, k = b.dataset.k;
+  if (act === "thread") { S.threadOpen.has(n) ? S.threadOpen.delete(n) : S.threadOpen.add(n); render(); document.querySelector(`[data-act="thread"][data-n="${n}"]`).focus(); return; }
+  if (act === "readall") { S.open.has(n) ? S.open.delete(n) : S.open.add(n); render(); document.querySelector(`[data-act="readall"][data-n="${n}"]`).focus(); return; }
+  if (act === "wl") { S.wlOpen.has(n) ? S.wlOpen.delete(n) : S.wlOpen.add(n); render(); document.querySelector(`[data-act="wl"][data-n="${n}"]`).focus(); return; }
+  if (act === "none" || act === "done" || act === "park") { S.picks[n] = S.picks[n] === act ? undefined : act; if (!S.picks[n]) delete S.picks[n]; render(); const nb = document.querySelector(`[data-act="${act}"][data-n="${n}"]`); if (nb) nb.focus(); return; }
+  if (act === "earlier" || act === "later") { const a = S.picks[n], i = a.indexOf(k), j = act === "earlier" ? i - 1 : i + 1; [a[i], a[j]] = [a[j], a[i]]; render("o" + n + k); return; }
+  if (act === "jump") { const r = document.getElementById("rb" + n); if (r) { r.scrollIntoView({ block: "start" }); const h = r.querySelector("h4, .wlh"); if (h) { if (h.tagName === "H4") h.setAttribute("tabindex", "-1"); h.focus({ preventScroll: true }); } } return; }
+  if (act === "copy") { const it = byN(n); try { navigator.clipboard.writeText(it.command[b.dataset.sh]); } catch (_) {} b.textContent = "Copied"; setTimeout(() => { b.textContent = "Copy"; }, 2000); return; }
+  if (act === "viewpic") { const it = byN(n), o = it.options.find((x) => x.key === k); document.getElementById("picDlgT").textContent = L(o.key) + ", " + o.label; document.getElementById("picDlgB").innerHTML = picFor(o); document.getElementById("picDlg").showModal(); return; }
+  if (act === "closepic") { document.getElementById("picDlg").close(); return; }
+  if (act === "csend") {
+    if (b.getAttribute("aria-disabled") === "true") { const f = b.closest(".foot"); f.classList.add("tip"); setTimeout(() => f.classList.remove("tip"), 3000); return; }
+    const it = byN(n);
+    if (sendOne(it) === "com") { render(); const w = document.querySelector(`[data-act="wl"][data-n="${n}"]`); if (w) w.focus(); return; }
+    if (S.just) S.sunk = [S.just, ...S.sunk];
+    S.just = n; S.justLeft = 8; render("undo1"); clearInterval(justTimer);
+    justTimer = setInterval(() => { S.justLeft -= 1; if (S.justLeft <= 0) { clearInterval(justTimer); S.sunk = [S.just, ...S.sunk]; S.just = 0; render(); return; } const r = document.querySelector("#rb" + S.just + " .receipt .left"); if (r) r.textContent = `It moves to Answered in ${S.justLeft} s.`; }, 1000);
+    return;
+  }
+  if (act === "undoone") { clearInterval(justTimer); S.just = 0; render(); const cb = document.querySelector(`[data-act="csend"][data-n="${n}"]`); if (cb) cb.focus(); return; }
+  if (act === "send") {
+    if (b.getAttribute("aria-disabled") === "true") return;
+    S.snap = JSON.stringify({ picks: S.picks, sunk: S.sunk, awaiting: [...S.awaiting], posted: S.posted, notes: S.notes, ago: S.ago });
+    let ans = 0, com = 0; const goes = [];
+    for (const it of readyList()) { if (sendOne(it) === "com") com++; else { ans++; goes.push(it.n); } }
+    S.sunk = [...goes.reverse(), ...S.sunk]; S.lastSend = { ans, com }; startUndo(); return;
+  }
+  if (act === "undo") { if (S.snap) { const o = JSON.parse(S.snap); S.picks = o.picks; S.sunk = o.sunk; S.awaiting = new Set(o.awaiting); S.posted = o.posted; S.notes = o.notes; S.ago = o.ago; } S.undo = 0; clearInterval(undoTimer); render(); return; }
+  if (act === "change") { S.sunk = S.sunk.filter((x) => x !== n); render(); return; }
+  if (act === "retry") { S.failed = false; S.empty = false; render(); return; }
+});
+function startUndo() {
+  S.undo = 8; render(); clearInterval(undoTimer);
+  undoTimer = setInterval(() => { S.undo -= 1; if (S.undo <= 0) { clearInterval(undoTimer); S.undo = 0; } const bar = document.querySelector(".sendbar"); if (bar) bar.outerHTML = sendBar(); }, 1000);
+}
+/* Frame only: &at=<element id> scrolls that part into view, so a reviewer's link (or a shot) lands on it. */
+function goTo() { const at = hashParams().get("at"); const el = at && document.getElementById(at); if (el) el.scrollIntoView({ block: "start" }); }
+load(); render(); goTo();
+window.addEventListener("hashchange", () => { clearInterval(justTimer); clearInterval(undoTimer); load(); render(); goTo(); });
+</script>
+</body>
+</html>
