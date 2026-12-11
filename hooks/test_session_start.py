@@ -32,6 +32,7 @@ import tracked_tree  # noqa: E402  copies the repo's lint folder into the pointe
 import capped_tree  # noqa: E402  one home of a fixture tree whose stdout cap is the fixture's (testing/capped_tree.py)
 import test_ruled_store as fixture  # noqa: E402  the one home of a ruled-store fixture (lint/test_ruled_store.py)
 import own_session  # noqa: E402  the one reader of the roster rows and the created session ids (hooks/own_session.py)
+import lease  # noqa: E402  the hat lease records and the hats they name (hooks/lease.py)
 import limits  # noqa: E402  the one reader of the fixed limits, the live hooks/limits.json (hooks/limits.py)
 SESSION = "session-start-cases"  # the session id every run_hook payload names
 VCS = "g" + "it"  # assembled so this file cannot itself look like the command it tests
@@ -207,6 +208,7 @@ class SessionStartAgentWorktreeNoticeTests(unittest.TestCase):
         env.pop("CLAUDE_CODE_REMOTE", None)
         env.pop("CLAUDE_CODE_REMOTE_SESSION_ID", None)
         env.pop("CLAUDE_CODE_SESSION_ID", None)
+        env.pop("CLAUDE_CODE_HOST_SESSION_ID", None)  # a desktop session's id: the lease reader reads it, so no run keeps one
         env.pop("CLAUDE_SETTINGS_REF", None)
         if ref is not None:
             env["CLAUDE_SETTINGS_REF"] = ref
@@ -842,22 +844,23 @@ class SessionStartMergeRoleTests(unittest.TestCase):
                          "a solo session subject is accepted")
 
 
-# The SessionStart roster block (decision brief-ids-in-roster). Its rows are the Standing sessions rows of CLAUDE.md on the
-# roadmap ref. The row shape is the one section 43300 of tests/guard writes. That section lives in the guard runner's
-# globals, which this module cannot import, so the rows are built here too (a copy with that stated reason).
+# The SessionStart roster block (decision lease). Its rows are the live hat leases on origin, refs/heads/lease/<hat>. The start
+# hook fetches each listed lease into refs/remotes/origin/lease/<hat> (hooks/session_start.sh), and the block reads those refs.
+# The roadmap record's Standing sessions section is no roster. The lease records are hand-written here, as lease.take writes
+# them, so each fixture holds what a lease holds and no lease module writes it.
 ROSTER_REPO_NAME = "example-org/roster-fixture"  # the origin's owner and name: the repo tag the block prints
 ROSTER_COORD_ID = "session_01RosterCoordAa0001"
 ROSTER_TRIAGE_ID = "session_01RosterTriageBb0002"
 ROSTER_RUNNER_ID = "session_013RosterRunnerCc0003"
 ROSTER_LANE_ID = "session_01RosterLaneOutside9"  # a lane's id on a notes line, which is no row
-ROSTER_CONSULTANT_ID = "session_01RosterConsultantFf0006"  # the consultant: a standing row, no tier tag (session-tiers)
-ROSTER_ARBITER_ID = "session_01RosterArbiterEe0005"  # the arbiter: a row, but no standing merge role (session-tiers)
+ROSTER_CONSULTANT_ID = "session_01RosterConsultantFf0006"  # the consultant: a hat with a live lease
+LOCAL_HOLDER = "6b1d0c2e-93a4-4f7e-8d25-0a4c7e9f1b36"  # a local session's holder: the bare uuid, as a lease records it
+# The hats in the order the block prints them. lease.HATS lists batch-runner first, so a case compares that as a set.
+LEASE_HAT_ORDER = ("coordinator", "triage", "consultant", "batch-runner")
 # (role word the block must print, the row's id) for each of the three rows the default fixture holds.
 ROSTER_ROWS_ASSERTED = (("coordinator", ROSTER_COORD_ID), ("triage", ROSTER_TRIAGE_ID),
                         ("batch runner 10", ROSTER_RUNNER_ID))
 ROSTER_RECORD_HEAD = ("## Standing sessions\n\nThis roster is the one record of who holds each standing session.\n\n")
-ROSTER_PLACEHOLDER = ('- Coordinator (starts every other session, holds lane state, talks with the owner): '
-                      '"<session title>", <session id>, since <date and time>.')
 
 
 def roster_row(role, title, sid):
@@ -873,19 +876,33 @@ def roster_record(rows):
 DEFAULT_ROSTER_ROWS = [roster_row("Coordinator", "coordinator", ROSTER_COORD_ID),
                        roster_row("Triage", "triage", ROSTER_TRIAGE_ID),
                        roster_row("Batch runner", "batch runner 10", ROSTER_RUNNER_ID)]
-# Full size: every tier the record names. Only the coordinator, triage and consultant rows hold the standing merge role.
-STANDING_ROSTER_ROWS = [roster_row("Coordinator", "claude settings coordinator", ROSTER_COORD_ID),
-                        roster_row("Triage", "cs triage: claude-settings", ROSTER_TRIAGE_ID),
-                        roster_row("Consultant", "owner's voice", ROSTER_CONSULTANT_ID),
-                        roster_row("Batch runner", "batch runner 10", ROSTER_RUNNER_ID),
-                        roster_row("Arbiter", "arbiter", ROSTER_ARBITER_ID)]
-# The roster render's cut (hooks/own_session.py roster_session_lines, through hooks/hook_text.py fit): a fixture stdout cap,
-# so forty rows overrun it and three fit. The rows' ids are numbered, so a case can name the first ones.
+def lease_text(hat, holder, title=None, local=None):
+    """A hat's live lease record, as lease.take writes it: the lines the roster reads. Each case's fixture holds these lines."""
+    lines = ["lease " + hat, "holder: " + holder, "repo: " + ROSTER_REPO_NAME, "taken: 2026-11-10T14:29:00Z"]
+    if title is not None:
+        lines.append("roster: " + title)
+    if local is not None:
+        lines.append("local: " + local)
+    return "\n".join(lines)
+
+
+def released_text(hat):
+    """A released hat's record, as lease.give writes it."""
+    return "lease %s\nexpires: 0\nreleased: 1768000000\nby: give" % hat
+
+
+DEFAULT_LEASES = {"coordinator": lease_text("coordinator", ROSTER_COORD_ID, "coordinator"),
+                  "triage": lease_text("triage", ROSTER_TRIAGE_ID, "triage"),
+                  "batch-runner": lease_text("batch-runner", ROSTER_RUNNER_ID, "batch runner 10")}
+# Full size: every hat holds a live lease.
+FULL_LEASES = dict(DEFAULT_LEASES, consultant=lease_text("consultant", ROSTER_CONSULTANT_ID, "owner's voice"))
+# The roster render's cut (hooks/own_session.py roster_session_lines, through hooks/hook_text.py fit): a fixture stdout cap.
+# A hat holds one lease, so there are at most four rows, and long titles make the cut bite. The rows' ids are numbered.
 ROSTER_CAP = 1500
 ROSTER_CAP_ID = "session_01RosterCap%04dXy"
-# The worst case: every part that can grow, at its largest. The roster alone is about 11,000 characters, and the caution
-# level adds about 6,000 more, so the parts each fit to the cap alone and the sum still overruns it.
-WORST_ROWS = 120
+# The worst case: every part that can grow, at its largest. Each hat's row carries a long title, and the caution level adds
+# about 6,000 more characters, so the parts each fit to the cap alone and the sum still overruns it.
+WORST_TITLE = "a long lease title " + "t" * 400  # over the row cut, so each row shows cut
 WORST_FACTS = 40
 WORST_ROW_ID = "session_01Worst%06d"
 WORST_RULINGS = 7  # open ruled-store entries: more than the five the block shows
@@ -908,31 +925,56 @@ def worst_layout_json():
     return json.dumps(layout)
 
 
-class SessionStartRosterTests(SessionStartAgentWorktreeNoticeTests):
-    """The roster block prints each standing session of the repo's roadmap record with its role, the repo tag, its id, and
-    the source. Status is from the record, not live, and the block names list_sessions for the live status. No roster
-    record prints one line that says so. The read uses no network and starts no process but the git read.
-    The start hook also records the standing merge role of the session's own row, in a cloud session only. Those cases read
-    the role file the hook writes, state/merge-role.json, and nothing else: the merge tool no longer reads standing from it
-    (ruling 992a)."""
+class LeaseOriginMixin:
+    """The fixture origin that holds the hat leases: a bare repo named as the roster repo. Each lease is a commit whose message
+    is the record, on refs/heads/lease/<hat>, written inside the bare. The checkout's tracking refs move only on a fetch."""
 
-    def setUp(self):
-        super().setUp()
-        origin = os.path.join(self.root, "example-org", "roster-fixture.git")
-        os.makedirs(os.path.dirname(origin))
-        answer = subprocess.run([VCS, "init", "-q", "--bare", origin], capture_output=True, text=True, timeout=60)
+    def make_origin(self):
+        self.origin = os.path.join(self.root, "example-org", "roster-fixture.git")
+        os.makedirs(os.path.dirname(self.origin))
+        answer = subprocess.run([VCS, "init", "-q", "--bare", self.origin], capture_output=True, text=True, timeout=60)
         if answer.returncode != 0:
             sys.exit("fixture setup failed: git init --bare: %s" % answer.stderr.strip())
-        vcs(self.primary, "remote", "add", "origin", origin)
+        vcs(self.primary, "remote", "add", "origin", self.origin)
 
-    def git_in(self, args, text=None):
+    def git_at(self, where, args, text=None):
         # Bytes, not text mode: Windows text mode writes each LF as CRLF, and mktree would read a CR in the name.
-        answer = subprocess.run([VCS, "-C", self.primary, *IDENT, *args],
+        answer = subprocess.run([VCS, "-C", where, *IDENT, *args],
                                 input=None if text is None else text.encode("utf-8"), capture_output=True, timeout=60)
         if answer.returncode != 0:
             sys.exit("fixture setup failed: %s %s: %s"
                      % (VCS, " ".join(args), answer.stderr.decode("utf-8", "replace").strip()))
         return answer.stdout.decode("utf-8").strip()
+
+    def put_lease(self, hat, text):
+        """Write a lease record on origin as refs/heads/lease/<hat>: a commit with the empty tree and the record as its message."""
+        tree = self.git_at(self.origin, ["mktree"], "")
+        sha = self.git_at(self.origin, ["commit-tree", tree, "-m", text])
+        self.git_at(self.origin, ["update-ref", "refs/heads/lease/" + hat, sha])
+
+    def put_leases(self, leases):
+        """Each hat's record in `leases` ({hat: record text}), on origin, in hat order."""
+        for hat in LEASE_HAT_ORDER:
+            if hat in leases:
+                self.put_lease(hat, leases[hat])
+
+    def drop_lease(self, hat):
+        """Delete the lease ref on origin, as a hand delete does. The checkout's tracking ref stays until a fetch."""
+        vcs(self.origin, "update-ref", "-d", "refs/heads/lease/" + hat)
+
+
+class SessionStartRosterTests(LeaseOriginMixin, SessionStartAgentWorktreeNoticeTests):
+    """The roster block prints each hat that holds a live lease on origin, with its role, the repo tag, its id, and the source.
+    Status is from the lease records, not live, and the block names list_sessions for the live status. A hat with no live
+    lease prints no row. No live lease prints one line that says so. The roadmap record's Standing sessions rows are no roster.
+    The read uses no network and starts no process but the git read."""
+
+    def setUp(self):
+        super().setUp()
+        self.make_origin()
+
+    def git_in(self, args, text=None):
+        return self.git_at(self.primary, args, text)
 
     def record_commit(self, text):
         """The commit of a record whose only file is CLAUDE.md `text`. No ref moves."""
@@ -951,12 +993,12 @@ class SessionStartRosterTests(SessionStartAgentWorktreeNoticeTests):
 
     def assert_one_roster_line_saying_none(self, lines):
         named = [line for line in lines if re.search(r"roster", line, re.IGNORECASE)]
-        self.assertEqual(len(named), 1, "expected one roster line when there is no roster record, got %r" % named)
+        self.assertEqual(len(named), 1, "expected one roster line when no hat holds a live lease, got %r" % named)
         self.assertRegex(named[0], r"\b(no|not|none|missing)\b",
-                         "the roster line does not say there is no roster record: %r" % named[0])
+                         "the roster line does not say no hat holds a live lease: %r" % named[0])
 
     def test_the_block_prints_one_line_per_row_with_its_role_repo_tag_and_id(self):
-        self.put_record(roster_record(DEFAULT_ROSTER_ROWS))
+        self.put_leases(DEFAULT_LEASES)
         lines = self.run_hook()
         self.assertEqual(self.last_stderr, "", "the hook printed on stderr: %r" % self.last_stderr)
         for role, sid in ROSTER_ROWS_ASSERTED:
@@ -967,21 +1009,26 @@ class SessionStartRosterTests(SessionStartAgentWorktreeNoticeTests):
                 self.assertIn(role, named[0].lower(), "the row's line lacks its role %r: %r" % (role, named[0]))
 
     def test_a_lane_id_on_a_lane_notes_line_is_not_printed_as_a_row(self):
-        self.put_record(roster_record(DEFAULT_ROSTER_ROWS))
+        self.put_record(roster_record([]))  # the roadmap record names the lane on a notes line, and holds no roster rows
+        self.put_leases(DEFAULT_LEASES)
         lines = self.run_hook()
         self.assertTrue(self.block_lines(lines), "the roster block is not printed, so no row can be judged")
         self.assertEqual([line for line in lines if ROSTER_LANE_ID in line], [],
                          "a lane's notes-line id is printed as a roster row")
 
-    def test_the_block_names_the_roadmap_standing_sessions_section_as_its_source(self):
-        self.put_record(roster_record(DEFAULT_ROSTER_ROWS))
+    def test_the_block_names_the_lease_refs_as_its_source(self):
+        self.put_leases(DEFAULT_LEASES)
         lines = self.run_hook()
         self.assertTrue(self.block_lines(lines), "the roster block is not printed, so no source line can be judged")
-        self.assertTrue(any("roadmap" in line.lower() and "Standing sessions" in line for line in lines),
-                        "no line names the roadmap record's Standing sessions section as the source: %r" % lines)
+        header = [line for line in lines if "standing sessions" in line.lower()]
+        self.assertTrue(header, "scope: the roster block has no header line: %r" % lines)
+        self.assertTrue(any("lease" in line.lower() for line in header),
+                        "the roster header does not name the lease refs as its source: %r" % header)
+        self.assertFalse(any("CLAUDE.md" in line for line in header),
+                         "the roster header names the roadmap CLAUDE.md as its source: %r" % header)
 
     def test_the_block_says_status_is_from_the_record_and_not_live(self):
-        self.put_record(roster_record(DEFAULT_ROSTER_ROWS))
+        self.put_leases(DEFAULT_LEASES)
         lines = self.run_hook()
         self.assertTrue(self.block_lines(lines), "the roster block is not printed, so no status line can be judged")
         self.assertTrue(any(re.search(r"status", line, re.IGNORECASE) and re.search(r"record", line, re.IGNORECASE)
@@ -989,40 +1036,91 @@ class SessionStartRosterTests(SessionStartAgentWorktreeNoticeTests):
                         "no line says the status is from the record and not live: %r" % lines)
 
     def test_the_block_tells_the_session_to_run_list_sessions_for_live_status(self):
-        self.put_record(roster_record(DEFAULT_ROSTER_ROWS))
+        self.put_leases(DEFAULT_LEASES)
         lines = self.run_hook()
         self.assertTrue(self.block_lines(lines), "the roster block is not printed, so no list_sessions line can be judged")
         self.assertTrue(any("list_sessions" in line and "live" in line.lower() for line in lines),
                         "no line tells the session to run list_sessions for live status: %r" % lines)
 
-    def test_no_roster_record_prints_one_line_that_says_so_and_exits_zero(self):
+    def test_no_live_lease_prints_one_line_that_says_so_and_exits_zero(self):
         lines = self.run_hook()
         self.assertEqual(self.last_stderr, "", "the hook printed on stderr: %r" % self.last_stderr)
         self.assert_one_roster_line_saying_none(lines)
 
-    def test_a_record_with_no_standing_sessions_section_prints_the_same_one_line(self):
+    def test_a_roadmap_record_with_standing_rows_and_no_live_lease_prints_the_one_line(self):
+        # The roadmap record's Standing sessions rows are no roster: the block reads the leases on origin, so no row prints.
+        self.put_record(roster_record(DEFAULT_ROSTER_ROWS))
+        lines = self.run_hook()
+        self.assertEqual(self.last_stderr, "", "the hook printed on stderr: %r" % self.last_stderr)
+        self.assertEqual([line for line in lines if ROSTER_COORD_ID in line], [],
+                         "a roadmap record's Standing sessions row is printed as a roster row with no lease behind it")
+        self.assert_one_roster_line_saying_none(lines)
+
+    def test_a_record_with_no_standing_sessions_section_still_prints_the_leases_rows(self):
         self.put_record("# Notes\n\nNo roster is kept in this repo yet.\n")
+        self.put_leases(DEFAULT_LEASES)
         lines = self.run_hook()
         self.assertEqual(self.last_stderr, "", "the hook printed on stderr: %r" % self.last_stderr)
-        self.assert_one_roster_line_saying_none(lines)
+        self.assertTrue(self.block_lines(lines), "the leases' rows are not printed when the roadmap record has no roster section")
 
-    def test_an_empty_roster_of_placeholders_prints_no_row_and_the_one_line(self):
-        self.put_record(roster_record([ROSTER_PLACEHOLDER]))
-        lines = self.run_hook()
-        self.assertEqual([line for line in lines if "<session" in line], [],
-                         "a template placeholder is printed as a roster row")
-        self.assert_one_roster_line_saying_none(lines)
-
-    def test_a_full_roster_prints_a_line_for_each_of_its_five_rows(self):
-        full = DEFAULT_ROSTER_ROWS + [roster_row("Batch runner", "batch runner, claude-settings", "session_01RosterBatchDd0004"),
-                                      roster_row("Arbiter", "arbiter", ROSTER_ARBITER_ID)]
-        self.put_record(roster_record(full))
+    def test_a_full_roster_prints_one_line_per_hat_in_hat_order(self):
+        self.put_leases(FULL_LEASES)
         lines = self.run_hook()
         self.assertEqual(self.last_stderr, "", "the hook printed on stderr: %r" % self.last_stderr)
-        for sid in ("session_01RosterBatchDd0004", ROSTER_ARBITER_ID, ROSTER_COORD_ID, ROSTER_RUNNER_ID):
+        at = []
+        for sid in (ROSTER_COORD_ID, ROSTER_TRIAGE_ID, ROSTER_CONSULTANT_ID, ROSTER_RUNNER_ID):
             with self.subTest(row=sid):
-                named = [line for line in lines if sid in line]
-                self.assertEqual(len(named), 1, "expected one line that names %s, got %r" % (sid, named))
+                named = [index for index, line in enumerate(lines) if sid in line]
+                self.assertEqual(len(named), 1, "expected one line that names %s, got %r" % (sid, [lines[i] for i in named]))
+                at.append(named[0])
+        self.assertEqual(at, sorted(at), "the rows do not print in hat order coordinator, triage, consultant, batch-runner")
+
+    def test_a_released_lease_prints_no_row(self):
+        self.put_lease("coordinator", released_text("coordinator"))
+        self.put_lease("triage", DEFAULT_LEASES["triage"])
+        lines = self.run_hook()
+        self.assertTrue([line for line in lines if ROSTER_TRIAGE_ID in line], "control: the live triage lease prints no row")
+        self.assertEqual([line for line in lines if re.search(r"^\s*Coordinator\b", line)], [],
+                         "a released coordinator lease prints a row")
+
+    def test_a_lease_with_no_usable_id_prints_its_hat_and_says_the_id_is_not_recorded(self):
+        self.put_leases({"coordinator": DEFAULT_LEASES["coordinator"],
+                         "triage": lease_text("triage", LOCAL_HOLDER, "triage")})
+        lines = self.run_hook()
+        self.assertTrue(self.block_lines(lines), "control: the coordinator row is not printed")
+        held = [line for line in lines if re.search(r"^\s*Triage\b", line)]
+        self.assertEqual(len(held), 1, "the triage hat with no usable id prints no line of its own: %r" % lines)
+        self.assertIn("not recorded", held[0], "the line does not say the hat's id is not recorded: %r" % held[0])
+        self.assertNotIn(LOCAL_HOLDER, "\n".join(lines), "the bare holder uuid is printed as the hat's id")
+
+    def test_a_hand_deleted_lease_ref_drops_its_row(self):
+        self.put_leases(DEFAULT_LEASES)
+        lines = self.run_hook()
+        self.assertTrue([line for line in lines if ROSTER_TRIAGE_ID in line],
+                        "control: the triage lease row is not printed before the delete")
+        self.drop_lease("triage")
+        lines = self.run_hook()
+        self.assertEqual([line for line in lines if ROSTER_TRIAGE_ID in line], [], "the triage row survives a deleted lease ref")
+        self.assertTrue(self.block_lines(lines), "control: the coordinator row is not printed after the delete")
+
+    def test_the_block_names_the_lease_take_command_for_a_standing_session(self):
+        self.put_leases(DEFAULT_LEASES)
+        lines = self.run_hook()
+        self.assertTrue(self.block_lines(lines), "the roster block is not printed, so no lease take line can be judged")
+        self.assertTrue(any("lease take" in line for line in lines),
+                        "no roster line tells a standing session to take its hat lease to appear: %r" % lines)
+
+    def test_the_start_prints_the_local_id_of_a_lease_and_not_the_stale_row_id(self):
+        # The proof of done: a stale Triage row on the roadmap record, and a triage lease on origin whose local line names the
+        # session that holds the hat now. The start prints the lease's local id and never the stale row's id.
+        self.put_record(roster_record([roster_row("Triage", "triage", ROSTER_TRIAGE_ID)]))
+        self.put_lease("triage", lease_text("triage", LOCAL_HOLDER, "triage", local=LOCAL_ROSTER_ID))
+        lines = self.run_hook()
+        self.assertTrue(any(ROSTER_REPO_NAME in line for line in lines), "scope: the roster block is not printed: %r" % lines)
+        self.assertTrue(any(LOCAL_ROSTER_ID in line for line in lines),
+                        "the start hook does not print the lease's local id: %r" % lines)
+        self.assertEqual([line for line in lines if ROSTER_TRIAGE_ID in line], [],
+                         "the start hook prints the stale roadmap row's id: %r" % lines)
 
     def net_shims(self):
         """A folder of gh and curl stubs, each of which appends its name to a marker file and fails, and the marker's path.
@@ -1038,190 +1136,23 @@ class SessionStartRosterTests(SessionStartAgentWorktreeNoticeTests):
         return shims, marker
 
     def test_the_roster_read_calls_no_gh_or_curl(self):
-        self.put_record(roster_record(DEFAULT_ROSTER_ROWS))
+        self.put_leases(DEFAULT_LEASES)
         shims, marker = self.net_shims()
         lines = self.run_hook(path_dir=shims)
         self.assertTrue(self.block_lines(lines), "the roster block is not printed, so the network check proves nothing")
         self.assertFalse(os.path.exists(marker), "the roster read started gh or curl")
 
-    # The standing merge role the start hook records. merge/merge.py compares the role file's session with the env value as
-    # it is (CLAUDE_CODE_REMOTE_SESSION_ID, cse_<x>), while the roster names the record id session_<x> (hooks/override.py).
-    # The cases read the role back through merge/merge.py, so they hold whatever file form the hook writes.
-
-    @staticmethod
-    def cloud_env(sid):
-        """The CLAUDE_CODE_REMOTE_SESSION_ID value of record id `sid`: its session_ form with the cse_ prefix."""
-        return "cse_" + sid[len("session_"):]
-
-    def role_file(self):
-        return os.path.join(self.config, "state", "merge-role.json")
-
-    def forget_role_file(self):
-        try:
-            os.remove(self.role_file())
-        except FileNotFoundError:
-            pass
-
-    def write_role_file(self, sid, role):
-        """A role file as merge/merge.py writes it, for record id `sid`: the raw env value and the role."""
-        os.makedirs(os.path.dirname(self.role_file()), exist_ok=True)
-        with open(self.role_file(), "w", encoding="utf-8") as handle:
-            json.dump({"session": self.cloud_env(sid), "role": role}, handle)
-
-    def recorded_role_of(self, sid):
-        """The role the start hook wrote to the role file, read from the file itself: None when there is no file, or it names
-        another session than record id `sid`. A start with no id (sid None) reads the file whatever session it names, so a
-        standing role on disk fails it. The merge tool does not read standing from this file (ruling 992a): it proves a standing
-        session by its lease, so the file is only the hook's output."""
-        try:
-            with open(self.role_file(), encoding="utf-8") as handle:
-                data = json.load(handle)
-        except (OSError, ValueError):
-            return None
-        if not isinstance(data, dict):
-            return None
-        if sid is not None and data.get("session") != self.cloud_env(sid):
-            return None
-        return data.get("role")
-
-    def start_as(self, sid, source="startup", remote="true", **kwargs):
-        """The start hook run as record id `sid`, sent through the env's cse_ value. None sends no record id."""
-        env_value = None if sid is None else self.cloud_env(sid)
-        return self.run_hook(remote=remote, remote_session_id=env_value, source=source, **kwargs)
-
-    def assert_records_standing(self, sid, msg):
-        role = self.recorded_role_of(sid)
-        self.assertEqual(role, "standing", "%s: the role file reads %r" % (msg, role))
-
-    def test_a_cloud_start_records_the_standing_role_of_a_coordinator_row(self):
-        # The payload's session_id is a local UUID, not a record id, so the role must come from the env's record id.
-        self.put_record(roster_record(STANDING_ROSTER_ROWS))
-        lines = self.start_as(ROSTER_COORD_ID)
-        self.assertEqual(self.last_stderr, "", "the hook printed on stderr: %r" % self.last_stderr)
-        self.assertTrue(self.block_lines(lines), "scope: the roster block is not printed, so the role's source is unproven")
-        self.assert_records_standing(ROSTER_COORD_ID, "a cloud start as the coordinator row did not record the standing role")
-
-    def test_a_triage_or_consultant_row_records_the_standing_role(self):
-        self.put_record(roster_record(STANDING_ROSTER_ROWS))
-        for sid in (ROSTER_TRIAGE_ID, ROSTER_CONSULTANT_ID):
-            with self.subTest(row=sid):
-                self.start_as(sid)
-                self.assert_records_standing(sid, "a cloud start as a standing row did not record the standing role")
-
-    def test_a_resume_records_the_standing_role_as_a_startup_does(self):
-        self.put_record(roster_record(STANDING_ROSTER_ROWS))
-        self.assertNotEqual(self.recorded_role_of(ROSTER_TRIAGE_ID), "standing", "scope: the role is recorded before the resume")
-        self.start_as(ROSTER_TRIAGE_ID, source="resume")
-        self.assert_records_standing(ROSTER_TRIAGE_ID, "a resume did not record the standing role a startup records")
-
-    def test_a_resume_after_the_row_lands_records_the_standing_role(self):
-        """Once the roster row is on the record, the session's next resume records the standing role. The first start before
-        the row lands is the open debt new-standing-first-start-no-role, and this case does not check it."""
-        without_row = roster_record([row for row in STANDING_ROSTER_ROWS if ROSTER_TRIAGE_ID not in row])
-        self.put_record(without_row)
-        self.start_as(ROSTER_TRIAGE_ID)  # the first start: the row is not on the record yet
-        self.put_record(roster_record(STANDING_ROSTER_ROWS))  # the row lands on the record
-        self.start_as(ROSTER_TRIAGE_ID, source="resume")
-        self.assert_records_standing(ROSTER_TRIAGE_ID, "a resume after the row landed did not record the standing role")
-
-    def test_a_batch_runner_or_arbiter_row_records_no_standing_role(self):
-        self.put_record(roster_record(STANDING_ROSTER_ROWS))
-        self.start_as(ROSTER_COORD_ID)  # control: the same roster records the coordinator's standing role
-        self.assert_records_standing(ROSTER_COORD_ID, "control: the coordinator row did not record the standing role")
-        for sid in (ROSTER_RUNNER_ID, ROSTER_ARBITER_ID):
-            with self.subTest(row=sid):
-                self.forget_role_file()
-                self.start_as(sid)
-                self.assertNotEqual(self.recorded_role_of(sid), "standing",
-                                    "a start as a row that holds no standing role recorded the standing role")
-
-    def test_a_lane_id_or_a_start_with_no_record_id_records_no_standing_role(self):
-        self.put_record(roster_record(STANDING_ROSTER_ROWS))
-        self.start_as(ROSTER_COORD_ID)  # control
-        self.assert_records_standing(ROSTER_COORD_ID, "control: the coordinator row did not record the standing role")
-        self.forget_role_file()
-        self.assertIn(ROSTER_LANE_ID, self.git_in(["show", "refs/remotes/origin/roadmap:CLAUDE.md"]),
-                      "scope: the lane's id is not on the record")
-        self.start_as(ROSTER_LANE_ID)  # the lane's id sits on a notes line, which is no row
-        self.assertNotEqual(self.recorded_role_of(ROSTER_LANE_ID), "standing", "a lane id that is no roster row recorded the standing role")
-        self.start_as(None)
-        self.assertNotEqual(self.recorded_role_of(None), "standing", "a start with no record id recorded the standing role")
-
-    def test_a_local_session_with_a_coordinator_row_records_no_standing_role(self):
-        self.put_record(roster_record(STANDING_ROSTER_ROWS))
-        self.start_as(ROSTER_COORD_ID)  # control: a cloud start records it
-        self.assert_records_standing(ROSTER_COORD_ID, "control: the coordinator row did not record the standing role")
-        self.forget_role_file()
-        self.start_as(ROSTER_COORD_ID, remote=None)  # a local session: the merge role is a cloud role (merge/merge.py)
-        self.assertNotEqual(self.recorded_role_of(ROSTER_COORD_ID), "standing", "a local start recorded the standing role")
-
-    def test_no_roadmap_ref_records_no_standing_role(self):
-        self.put_record(roster_record(STANDING_ROSTER_ROWS))
-        self.start_as(ROSTER_COORD_ID)  # control
-        self.assert_records_standing(ROSTER_COORD_ID, "control: the coordinator row did not record the standing role")
-        self.forget_role_file()
-        vcs(self.primary, "update-ref", "-d", "refs/remotes/origin/roadmap")  # the empty state: no record to read
-        lines = self.start_as(ROSTER_COORD_ID)
-        self.assert_one_roster_line_saying_none(lines)  # scope: the hook read no roster
-        self.assertNotEqual(self.recorded_role_of(ROSTER_COORD_ID), "standing",
-                            "a start with no roadmap record recorded the standing role")
-
-    def test_a_demoted_session_loses_the_standing_role_on_its_next_start(self):
-        self.write_role_file(ROSTER_COORD_ID, "standing")  # a file an earlier start wrote, before the roster dropped the row
-        self.put_record(roster_record([row for row in STANDING_ROSTER_ROWS if ROSTER_COORD_ID not in row]))
-        self.assertEqual(self.recorded_role_of(ROSTER_COORD_ID), "standing", "scope: the earlier role file does not hold the role")
-        lines = self.start_as(ROSTER_COORD_ID)
-        self.assertTrue([line for line in lines if ROSTER_TRIAGE_ID in line], "scope: the roster block is not printed")
-        self.assertNotEqual(self.recorded_role_of(ROSTER_COORD_ID), "standing",
-                            "a session the roster no longer names kept the standing role on its start")
-
-    def test_the_start_hook_leaves_a_batch_runner_role_file_alone(self):
-        self.put_record(roster_record(STANDING_ROSTER_ROWS))
-        self.start_as(ROSTER_COORD_ID)  # control
-        self.assert_records_standing(ROSTER_COORD_ID, "control: the coordinator row did not record the standing role")
-        self.write_role_file(ROSTER_RUNNER_ID, "batch-runner")  # the file `merge --role batch-runner` writes in a batch runner
-        self.assertEqual(self.recorded_role_of(ROSTER_RUNNER_ID), "batch-runner", "scope: the batch runner's file is not read before the start")
-        self.start_as(ROSTER_RUNNER_ID)
-        self.assertEqual(self.recorded_role_of(ROSTER_RUNNER_ID), "batch-runner",
-                         "a start that is not standing changed a batch runner's role file")
-
-    def test_the_standing_role_write_calls_no_gh_or_curl(self):
-        self.put_record(roster_record(STANDING_ROSTER_ROWS))
-        shims, marker = self.net_shims()
-        lines = self.start_as(ROSTER_COORD_ID, path_dir=shims)
-        self.assertTrue(self.block_lines(lines), "scope: the roster block is not printed")
-        self.assert_records_standing(ROSTER_COORD_ID, "a start with gh and curl on PATH did not record the standing role")
-        self.assertFalse(os.path.exists(marker), "the standing role write started gh or curl")
-
-    def test_a_stale_roadmap_ref_records_no_role_until_the_ref_is_fetched(self):
-        # The hook reads the roadmap ref the checkout last fetched and never fetches it (hooks/own_session.py), so a start on a
-        # stale ref fails closed. The install refresh fetches the ref; a start after that records the role.
-        stale = roster_record([row for row in STANDING_ROSTER_ROWS if ROSTER_COORD_ID not in row])
-        self.put_record(stale)
-        fresh = self.record_commit(roster_record(STANDING_ROSTER_ROWS))
-        vcs(self.primary, "push", "-q", "origin", fresh + ":refs/heads/roadmap")
-        self.put_record(stale)  # the push moved the tracking ref, so the checkout holds the stale record again
-        self.assertNotIn(ROSTER_COORD_ID, self.git_in(["show", "refs/remotes/origin/roadmap:CLAUDE.md"]),
-                         "scope: the checkout's own record already names the coordinator")
-        self.start_as(ROSTER_COORD_ID)
-        self.assertNotEqual(self.recorded_role_of(ROSTER_COORD_ID), "standing",
-                            "a start on a stale roadmap ref recorded the role before the ref was fetched")
-        self.put_record(roster_record(STANDING_ROSTER_ROWS))  # the refresh fetched the record: the ref holds the remote's rows
-        self.start_as(ROSTER_COORD_ID)
-        self.assert_records_standing(ROSTER_COORD_ID,
-                                     "a start on a fetched roadmap ref did not record the standing role")
-
     def test_worst_case_render_stays_under_the_stdout_cap(self):
-        # The largest session start these fixtures build: the cloud tier line, a roster of WORST_ROWS rows, a caution level
+        # The largest session start these fixtures build: the cloud tier line, four hat leases with long titles, a caution level
         # with WORST_FACTS more facts, the ruled-store block of WORST_RULINGS entries with WORST_REFS refs each, and each
         # warning this fixture can fire. Fitting each part to the cap cannot bound their sum, so this case measures the whole
         # stdout against field_cap("stdout") on the live limits file.
         cap = limits.field_cap("stdout")
         self.assertIsNotNone(cap, "scope: no enforced, verified row in hooks/limits.json caps the stdout field")
-        # The roster record and the rulings share the roadmap ref the hook reads, so they are one commit: put_record would
-        # replace the rulings.
-        files = {"CLAUDE.md": roster_record([roster_row("Batch runner", "batch runner %d" % number, WORST_ROW_ID % number)
-                                             for number in range(WORST_ROWS)])}
+        for number, hat in enumerate(LEASE_HAT_ORDER):
+            self.put_lease(hat, lease_text(hat, WORST_ROW_ID % number, WORST_TITLE))
+        # The rulings share the roadmap ref the hook reads, so they go in one commit with the record.
+        files = {"CLAUDE.md": roster_record([])}
         files.update(fixture.ruling_files({
             "worst-%d" % day: fixture.entry("worst-%d" % day, at=WORST_AT % day, ruling=WORST_RULING,
                                             supersedes=[{"kind": "test", "ref": WORST_REF} for _ in range(WORST_REFS)])
@@ -1278,7 +1209,7 @@ class SessionStartRosterTests(SessionStartAgentWorktreeNoticeTests):
         """ss_seen, the shadow printf's record of the hook's stdout (hooks/session_start.sh), is the text the roster call gets
         on stdin. It is never shorter than the stdout printed before that call, so the roster's cut is taken from the true
         room. The tier line is the print checked: a print that skips the shadow shortens ss_seen by its whole length."""
-        self.put_record(roster_record(DEFAULT_ROSTER_ROWS))
+        self.put_leases(DEFAULT_LEASES)
         stdin_file = os.path.join(self.root, "roster-stdin.txt")
         stdout_file = os.path.join(self.root, "roster-stdout.txt")
         shims = self.roster_stdin_shim(stdin_file, stdout_file)
@@ -1306,12 +1237,13 @@ class SessionStartRosterTests(SessionStartAgentWorktreeNoticeTests):
 
     def test_the_roster_and_the_caution_print_before_the_first_slow_step_output(self):
         """The roster block and the caution line print before the output of the first slow step, the waiting-page line
-        (wp) or the rulings lines (rs), whichever prints first. The fixture makes each part: a roster record and open
+        (wp) or the rulings lines (rs), whichever prints first. The fixture makes each part: hat leases on origin and open
         rulings on the roadmap ref, a waiting-page key in the extras with no page stamp, and a private visibility
         for the caution. The hook runs to its end; no kill harness, so it runs on every platform."""
         self.point_at()
         self.write_extras({"visibility": "private", "waiting-page": WAITING_URL})
-        files = {"CLAUDE.md": roster_record(DEFAULT_ROSTER_ROWS)}
+        self.put_leases(DEFAULT_LEASES)
+        files = {"CLAUDE.md": roster_record([])}
         files.update(fixture.ruling_files({"ruled-apps-keep": fixture.entry("ruled-apps-keep"),
                                            "ruled-pending": fixture.entry("ruled-pending")}))
         fixture.point_ref(self.primary, fixture.STORE_REF, files, self.root)
@@ -1334,53 +1266,13 @@ class SessionStartRosterTests(SessionStartAgentWorktreeNoticeTests):
 
 # ---- Local ids. A Mac desktop session's id is `local_<uuid>`, and the roster reads it as a cloud `session_<id>` is read,
 # so no reader depends on one form of session id. The uuids here are made up.
-LOCAL_ROSTER_ID = "local_6b1d0c2e-93a4-4f7e-8d25-0a4c7e9f1b36"  # a local standing session's roster row
+LOCAL_ROSTER_ID = "local_6b1d0c2e-93a4-4f7e-8d25-0a4c7e9f1b36"  # a local hat holder's id, on the lease's `local:` line
 LOCAL_LANE_ID = "local_c04e7a19-2f6d-4b8e-9a31-5d7b2e8c4f60"  # a lane's local id, on a lane notes line only
 
 
-def roster_bullet(role, title, *ids):
-    """A Standing sessions bullet in the row's shape, with `ids` in the order they are written."""
-    return '- %s (a standing session): "%s", %s, since 2026-11-10 14:29 CST.' % (role, title, ", ".join(ids))
-
-
 class RosterLocalIdTests(unittest.TestCase):
-    """roster_rows and _created_session_id read a local id as they read a cloud one (hooks/own_session.py, the one
-    reader). Each case names one behaviour; the controls pin the forms that are no id."""
-
-    def test_a_local_id_row_is_read_like_a_cloud_row(self):
-        text = roster_record([roster_row("Triage", "triage", LOCAL_ROSTER_ID)])
-        self.assertEqual(own_session.roster_rows(text), [("Triage", "triage", LOCAL_ROSTER_ID)],
-                         "roster_rows drops a Standing sessions row whose id is local_<uuid>")
-
-    def test_a_bullet_with_a_local_id_first_gives_that_id(self):
-        text = roster_record([roster_bullet("Triage", "triage", LOCAL_ROSTER_ID, ROSTER_TRIAGE_ID)])
-        self.assertEqual(own_session.roster_rows(text), [("Triage", "triage", LOCAL_ROSTER_ID)],
-                         "roster_rows does not give the first id of a bullet that holds local_<uuid> first")
-
-    def test_a_bullet_with_a_cloud_id_first_gives_that_id(self):
-        text = roster_record([roster_bullet("Triage", "triage", ROSTER_TRIAGE_ID, LOCAL_ROSTER_ID)])
-        self.assertEqual(own_session.roster_rows(text), [("Triage", "triage", ROSTER_TRIAGE_ID)],
-                         "roster_rows does not give the first id of a bullet that holds session_ first")
-
-    def test_a_path_with_local_in_it_does_not_hide_the_local_id_after_it(self):
-        text = roster_record([roster_bullet("Triage", "triage", "hooks/local_time.py", LOCAL_ROSTER_ID)])
-        self.assertEqual(own_session.roster_rows(text), [("Triage", "triage", LOCAL_ROSTER_ID)],
-                         "roster_rows reads hooks/local_time.py as the id, or drops the local_<uuid> after it")
-
-    def test_text_that_is_no_local_id_gives_no_row(self):
-        for name, bullet in (
-                ("a path with local_ in its name", roster_bullet("Triage", "triage", "hooks/local_time.py")),
-                ("a local_ word with no uuid", roster_bullet("Batch runner", "batch runner 10", "local_foo")),
-                ("the template placeholder", roster_bullet("Coordinator", "coordinator", "<session id>"))):
-            with self.subTest(text=name):
-                self.assertEqual(own_session.roster_rows(roster_record([bullet])), [],
-                                 "roster_rows reads %s as a standing session row" % name)
-
-    def test_a_local_id_on_a_lane_notes_line_is_no_row(self):
-        text = (ROSTER_RECORD_HEAD + roster_row("Triage", "triage", ROSTER_TRIAGE_ID)
-                + "\n\n## Lane notes\n\nThe lane for step roster-local-ids is " + LOCAL_LANE_ID + ". It is not on the roster.\n")
-        self.assertEqual(own_session.roster_rows(text), [("Triage", "triage", ROSTER_TRIAGE_ID)],
-                         "roster_rows reads a local_<uuid> on a lane notes line as a row")
+    """_created_session_id reads a local id as it reads a cloud one (hooks/own_session.py, the one reader). The roster's
+    local ids come from the lease records (LeaseRowsTests), not from a roadmap row."""
 
     def test_a_created_line_names_a_local_id(self):
         self.assertEqual(own_session._created_session_id("Created session " + LOCAL_LANE_ID), LOCAL_LANE_ID,
@@ -1398,46 +1290,204 @@ class RosterLocalIdTests(unittest.TestCase):
 class RosterRenderCapTests(unittest.TestCase):
     """roster_session_lines fits its rows to the stdout cap at its source (hooks/own_session.py, through hooks/hook_text.py).
     The fixture tree (testing/capped_tree.py) caps stdout at ROSTER_CAP characters, so the live limits file is never read.
-    The render keeps the first rows and ends with the more-not-shown line; three rows print whole under the same cap."""
+    The rows come from lease_roster_rows, one per hat. The render keeps the first rows and ends with the more-not-shown line;
+    two short rows print whole under the same cap."""
 
     def setUp(self):
         self.tree = capped_tree.make_tree(RUN_FOLDER, [capped_tree.stdout_row(ROSTER_CAP)], self.addCleanup)
         capped_tree.install(self.tree, self.addCleanup)
         self.own = capped_tree.load(self.tree, "hooks/own_session.py", "own_session_capped")
 
-    def render(self, count):
-        """The roster lines for `count` fixture rows. roster_record is the one seam the read goes through, so it is replaced."""
-        rows = [roster_row("Batch runner", "batch runner %d" % number, ROSTER_CAP_ID % number) for number in range(count)]
-        with mock.patch.object(self.own, "roster_record", return_value=roster_record(rows)):
+    def render(self, rows):
+        """The roster lines for `rows`, (role, title) pairs in hat order. lease_roster_rows is the one seam the read goes
+        through, so it is replaced; each row takes a numbered id."""
+        self.assertTrue(hasattr(self.own, "lease_roster_rows"),
+                        "scope: own_session has no lease_roster_rows, so the render is unmeasured")
+        found = [(role, title, ROSTER_CAP_ID % number) for number, (role, title) in enumerate(rows)]
+        with mock.patch.object(self.own, "lease_roster_rows", return_value=found):
             return self.own.roster_session_lines(self.tree)
 
-    def test_forty_rows_are_cut_to_the_cap_and_the_render_ends_with_the_more_line(self):
-        count = 40
-        ids = [ROSTER_CAP_ID % number for number in range(count)]
-        bullets = "\n".join(roster_row("Batch runner", "batch runner %d" % number, sid) for number, sid in enumerate(ids))
-        self.assertGreater(len(bullets), ROSTER_CAP, "scope: the fixture rows alone are under the cap, so no cut is due")
-        lines = self.render(count)
+    def test_long_rows_are_cut_to_the_cap_and_the_render_ends_with_the_more_line(self):
+        rows = [("Coordinator", "c" * 400), ("Triage", "t" * 400), ("Consultant", "k" * 400), ("Batch runner", "b" * 400)]
+        self.assertGreater(sum(len(title) for _role, title in rows), ROSTER_CAP,
+                           "scope: the fixture rows alone are under the cap, so no cut is due")
+        lines = self.render(rows)
         text = "\n".join(lines)
         self.assertLessEqual(len(text), ROSTER_CAP,
                              "the roster render is %d characters, over the stdout cap of %d" % (len(text), ROSTER_CAP))
+        ids = [ROSTER_CAP_ID % number for number in range(len(rows))]
         kept = [sid for sid in ids if any(sid in line for line in lines)]
         self.assertTrue(kept, "the roster render names no row")
         self.assertEqual(kept, ids[:len(kept)], "the roster render keeps rows that are not the first rows, in order")
-        self.assertLess(len(kept), count, "the cap left out no roster row")
+        self.assertLess(len(kept), len(rows), "the cap left out no roster row")
         found = re.search(r"\[(\d+) more not shown", lines[-1])
         self.assertIsNotNone(found, "the roster render does not end with the more-not-shown line: %r" % lines[-1])
-        self.assertEqual(len(kept) + int(found.group(1)), count,
+        self.assertEqual(len(kept) + int(found.group(1)), len(rows),
                          "the more-not-shown line does not count the rows left out")
 
-    def test_three_rows_print_whole_under_the_same_cap(self):
-        ids = [ROSTER_CAP_ID % number for number in range(3)]
-        bullets = "\n".join(roster_row("Batch runner", "batch runner %d" % number, sid) for number, sid in enumerate(ids))
-        self.assertLess(len(bullets), ROSTER_CAP, "scope: three fixture rows are not under the cap")
-        text = "\n".join(self.render(3))
-        self.assertLessEqual(len(text), ROSTER_CAP, "control: a three-row roster render is over the cap")
+    def test_two_short_rows_print_whole_under_the_same_cap(self):
+        rows = [("Coordinator", "coordinator"), ("Triage", "triage")]
+        ids = [ROSTER_CAP_ID % number for number in range(len(rows))]
+        text = "\n".join(self.render(rows))
+        self.assertLessEqual(len(text), ROSTER_CAP, "control: a two-row roster render is over the cap")
         for sid in ids:
-            self.assertIn(sid, text, "control: a three-row roster does not print row %s whole" % sid)
-        self.assertNotIn("more not shown", text, "control: a three-row roster prints a more-not-shown line")
+            self.assertIn(sid, text, "control: a two-row roster does not print row %s whole" % sid)
+        self.assertNotIn("more not shown", text, "control: a two-row roster prints a more-not-shown line")
+
+
+# ---- Lease rows (decision lease). The roster and the send check read the hat leases through one reader, hooks/own_session.py.
+class LeaseRowsTests(unittest.TestCase):
+    """own_session.lease_roster_rows and lease_send_id read each hat's lease ref in a checkout (refs/remotes/origin/lease/<hat>)
+    and judge the record as lease.live does. No network: the refs are made here with update-ref. Each case names one behaviour.
+    A scope line first proves the function exists, so a missing name fails as an assert, not as a crash."""
+
+    def setUp(self):
+        self.repo = tempfile.mkdtemp(prefix="lease-rows-", dir=RUN_FOLDER)
+        self.addCleanup(shutil.rmtree, self.repo, True)
+        vcs(self.repo, "init", "-q", "-b", "main", ".")
+        self.empty_tree = subprocess.run([VCS, "-C", self.repo, "mktree"], input="", capture_output=True, text=True,
+                                         timeout=60).stdout.strip()
+
+    def put(self, hat, text):
+        sha = vcs(self.repo, "commit-tree", self.empty_tree, "-m", text).stdout.strip()
+        vcs(self.repo, "update-ref", "refs/remotes/origin/lease/" + hat, sha)
+
+    def scope(self, name):
+        self.assertTrue(hasattr(own_session, name), "scope: own_session has no %s, so the case tests nothing" % name)
+
+    def test_a_local_line_gives_the_hat_row_its_local_id(self):
+        self.scope("lease_roster_rows")
+        self.put("triage", lease_text("triage", LOCAL_HOLDER, "triage", local=LOCAL_ROSTER_ID))
+        self.assertEqual(own_session.lease_roster_rows(self.repo), [("Triage", "triage", LOCAL_ROSTER_ID)],
+                         "lease_roster_rows does not give the lease's local line as the hat's id")
+
+    def test_a_session_holder_with_no_local_line_gives_the_holder_as_its_id(self):
+        self.scope("lease_roster_rows")
+        self.put("triage", lease_text("triage", ROSTER_TRIAGE_ID, "triage"))
+        self.assertEqual(own_session.lease_roster_rows(self.repo), [("Triage", "triage", ROSTER_TRIAGE_ID)],
+                         "lease_roster_rows does not give a session_ holder as the hat's id")
+
+    def test_a_local_line_beats_a_session_holder(self):
+        self.scope("lease_roster_rows")
+        self.put("triage", lease_text("triage", ROSTER_TRIAGE_ID, "triage", local=LOCAL_ROSTER_ID))
+        self.assertEqual(own_session.lease_roster_rows(self.repo), [("Triage", "triage", LOCAL_ROSTER_ID)],
+                         "lease_roster_rows gives the session_ holder where the lease has a usable local line")
+
+    def test_a_malformed_local_line_falls_back_to_a_session_holder(self):
+        self.scope("lease_roster_rows")
+        self.put("triage", lease_text("triage", ROSTER_TRIAGE_ID, "triage", local="local_foo"))
+        self.assertEqual(own_session.lease_roster_rows(self.repo), [("Triage", "triage", ROSTER_TRIAGE_ID)],
+                         "lease_roster_rows does not fall back to the session_ holder past a malformed local line")
+
+    def test_a_bare_holder_with_no_usable_local_line_gives_the_hat_no_id(self):
+        self.scope("lease_roster_rows")
+        self.put("triage", lease_text("triage", LOCAL_HOLDER, "triage", local="local_foo"))
+        rows = own_session.lease_roster_rows(self.repo)
+        self.assertEqual(len(rows), 1, "the hat with no usable id is dropped from the rows: %r" % rows)
+        self.assertFalse(rows[0][2], "the bare holder uuid is given as the hat's id: %r" % rows)
+
+    def test_a_released_lease_gives_no_row(self):
+        self.scope("lease_roster_rows")
+        self.put("triage", released_text("triage"))
+        self.put("coordinator", lease_text("coordinator", ROSTER_COORD_ID, "coordinator"))
+        self.assertEqual(own_session.lease_roster_rows(self.repo), [("Coordinator", "coordinator", ROSTER_COORD_ID)],
+                         "a released triage lease is a row, or the live coordinator lease is not the only row")
+
+    def test_a_pid_on_another_host_is_unreadable_and_gives_no_row(self):
+        self.scope("lease_roster_rows")
+        self.put("triage", "lease triage\nholder: " + ROSTER_TRIAGE_ID + "\npid: 4242\nhost: other-host.invalid")
+        self.put("coordinator", lease_text("coordinator", ROSTER_COORD_ID, "coordinator"))
+        self.assertEqual(own_session.lease_roster_rows(self.repo), [("Coordinator", "coordinator", ROSTER_COORD_ID)],
+                         "a lease whose pid lives on another host is read as a row, not as unreadable")
+
+    def test_a_hat_with_no_ref_gives_no_row(self):
+        self.scope("lease_roster_rows")
+        self.put("triage", lease_text("triage", ROSTER_TRIAGE_ID, "triage"))
+        self.assertEqual([row[0] for row in own_session.lease_roster_rows(self.repo)], ["Triage"],
+                         "a hat with no lease ref prints a row")
+
+    def test_rows_come_in_hat_order_whatever_the_ref_order(self):
+        self.scope("lease_roster_rows")
+        for hat, sid in (("batch-runner", ROSTER_RUNNER_ID), ("consultant", ROSTER_CONSULTANT_ID),
+                         ("triage", ROSTER_TRIAGE_ID), ("coordinator", ROSTER_COORD_ID)):
+            self.put(hat, lease_text(hat, sid, hat))
+        self.assertEqual([row[0] for row in own_session.lease_roster_rows(self.repo)],
+                         ["Coordinator", "Triage", "Consultant", "Batch runner"],
+                         "the rows do not come in hat order coordinator, triage, consultant, batch-runner")
+
+    def test_the_send_id_of_a_live_lease_is_its_local_line(self):
+        self.scope("lease_send_id")
+        self.put("triage", lease_text("triage", LOCAL_HOLDER, "triage", local=LOCAL_ROSTER_ID))
+        self.assertEqual(own_session.lease_send_id(self.repo, "triage"), LOCAL_ROSTER_ID,
+                         "lease_send_id does not give the live lease's local id")
+
+    def test_the_send_id_falls_back_to_a_session_holder(self):
+        self.scope("lease_send_id")
+        self.put("triage", lease_text("triage", ROSTER_TRIAGE_ID, "triage"))
+        self.assertEqual(own_session.lease_send_id(self.repo, "triage"), ROSTER_TRIAGE_ID,
+                         "lease_send_id does not give a live lease's session_ holder when it has no local line")
+
+    def test_the_send_id_is_none_with_no_ref_a_released_lease_or_no_usable_id(self):
+        self.scope("lease_send_id")
+        self.assertIsNone(own_session.lease_send_id(self.repo, "triage"), "lease_send_id names an id with no lease ref")
+        self.put("triage", released_text("triage"))
+        self.assertIsNone(own_session.lease_send_id(self.repo, "triage"), "lease_send_id names an id for a released lease")
+        self.put("triage", lease_text("triage", LOCAL_HOLDER, "triage", local="local_foo"))
+        self.assertIsNone(own_session.lease_send_id(self.repo, "triage"), "lease_send_id names the bare holder uuid as an id")
+
+
+class LeaseFetchTests(LeaseOriginMixin, SessionStartAgentWorktreeNoticeTests):
+    """The start hook fetches the hat lease refs from origin (hooks/session_start.sh, bounded_fetch): one ls-remote lists the
+    lease refs, and the fetch names the lease refs that listing holds into refs/remotes/origin/lease/<hat>. A hat the listing
+    does not hold loses its tracking ref. A failed ls-remote keeps the lease refs the checkout has."""
+
+    def setUp(self):
+        super().setUp()
+        self.make_origin()
+
+    def tracking_ref(self, hat):
+        """The sha of the checkout's tracking ref for `hat`'s lease, or None when it has none."""
+        answer = subprocess.run([VCS, "-C", self.primary, "rev-parse", "-q", "--verify", "refs/remotes/origin/lease/" + hat],
+                                capture_output=True, text=True, timeout=60)
+        return answer.stdout.strip() or None
+
+    def test_the_start_fetches_the_lease_ref_of_each_hat_the_listing_holds(self):
+        self.put_leases({"coordinator": DEFAULT_LEASES["coordinator"], "triage": DEFAULT_LEASES["triage"]})
+        self.run_hook()
+        self.assertEqual(self.last_stderr, "", "the hook printed on stderr: %r" % self.last_stderr)
+        for hat in ("coordinator", "triage"):
+            with self.subTest(hat=hat):
+                self.assertIsNotNone(self.tracking_ref(hat), "the start hook did not fetch refs/remotes/origin/lease/%s" % hat)
+        self.assertIsNone(self.tracking_ref("consultant"), "control: a hat with no lease ref on origin has a tracking ref")
+
+    def test_a_hat_the_listing_does_not_hold_loses_its_tracking_ref(self):
+        self.put_leases({"triage": DEFAULT_LEASES["triage"]})
+        stale = vcs(self.primary, "rev-parse", "HEAD").stdout.strip()
+        vcs(self.primary, "update-ref", "refs/remotes/origin/lease/consultant", stale)  # a tracking ref the listing no longer holds
+        self.run_hook()
+        self.assertIsNotNone(self.tracking_ref("triage"), "scope: the triage lease ref is not fetched, so the deletion is unproven")
+        self.assertIsNone(self.tracking_ref("consultant"), "the consultant tracking ref survives a listing that does not hold it")
+
+    def test_a_failed_ls_remote_keeps_the_lease_refs_the_checkout_has(self):
+        self.put_lease("triage", DEFAULT_LEASES["triage"])
+        vcs(self.primary, "fetch", "-q", "origin", "refs/heads/lease/triage:refs/remotes/origin/lease/triage")  # an earlier fetch
+        vcs(self.primary, "remote", "set-url", "origin", os.path.join(self.root, "no-such-origin.git"))  # ls-remote now fails
+        lines = self.run_hook()
+        self.assertIsNotNone(self.tracking_ref("triage"), "scope: the earlier fetch did not place the triage lease ref")
+        self.assertTrue([line for line in lines if ROSTER_TRIAGE_ID in line],
+                        "a failed ls-remote drops the triage row that the checkout's kept lease ref holds: %r" % lines)
+
+    def test_the_hook_lists_the_lease_ref_of_every_hat_in_lease_HATS(self):
+        with open(HOOK, encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
+        # The code line only: the comment above it names the same refs, so a comment is no listing.
+        listing = [line for line in lines if "bounded_git" in line and "ls-remote" in line and "refs/heads/main" in line]
+        self.assertEqual(len(listing), 1, "scope: want one bounded ls-remote line that lists main, got %r" % listing)
+        listed = []
+        for match in re.finditer(r"refs/heads/lease/(\{[a-z,-]+\}|[a-z-]+)", listing[0]):
+            listed += match.group(1).strip("{}").split(",")
+        self.assertEqual(sorted(set(listed)), sorted(lease.HATS),
+                         "the start hook's ls-remote lists the lease refs %r, not the hats %r" % (sorted(set(listed)), sorted(lease.HATS)))
 
 
 class SessionStartLivePinNoticeTests(SessionStartAgentWorktreeNoticeTests):
