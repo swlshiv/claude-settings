@@ -6,6 +6,7 @@ guard as a subprocess, the way Claude Code's Stop hook does. Run with:
 
     python lint/test_report_guard.py -v
 """
+import ast
 import contextlib
 import errno
 import importlib.util
@@ -3449,8 +3450,10 @@ class CompactionCarryCostTests(unittest.TestCase):
 # "Chat first" in the waiting-page skill). A reply with options holds the cite and its `a) <label>` lines and
 # nothing longer. A reply with no options holds the cite alone. Only the writer knows the item number, so the block never
 # names `on the page, item N`.
-OPTIONS_FORM = "Page item:"
-ONE_LINE_FORM = "Page item:"
+# The two forms, as the refusal words them. The options form pairs the cite with its option lines; the one-line form is the
+# cite alone. A bare "Page item:" would match either form, so each form names its own shape.
+OPTIONS_FORM = "with options, `Page item: <id>` and one `a) <label>` line per option"
+ONE_LINE_FORM = "with no options, `Page item: <id>` alone"
 NOT_NUMBERED = "on the page, item"  # the item number only the writer knows; a non-writer's block never names it
 NOT_SENT = "was not sent to the page writer"  # the no-send reason; a counted send keeps it out of the block
 OLD_CLAIM = "already on the waiting page"  # the block says what was checked, never that the page holds the question
@@ -4121,6 +4124,66 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
         out = self.stop([human("decide"), *self.writer_read(self.WRITER), *status,
                          assistant_text(self.reply(["Page item: q1"]))])
         self.assertIsNone(out, "the cite line was refused: %r" % out)
+
+    def test_qm_green_cite_below_the_options_after_the_send_passes(self):
+        # Catches: a cite below its options refused. The cites rule in skills/waiting-page/SKILL.md allows a cite above
+        # its options or below them, so the chat form with its cite last passes after a counted send. The second part is
+        # the control: an option line after the last cite still blocks, so the pass comes from the cite's order alone.
+        options = chat_form_lines(["fold the guard", "add a second hook"])
+        with self.subTest(part="cite_below_passes"):
+            body = options + ["Page item: q1", self.DEPARTS]
+            out = self.stop([human("decide"), *self.writer_read(self.WRITER), *self.send(session_id=self.WRITER),
+                             assistant_text(self.reply(body))])
+            self.assertIsNone(out, "the cite below its options was refused after a counted send: %r" % out)
+        with self.subTest(part="option_after_the_cite_blocks"):
+            body = options + ["Page item: q1", "c) drop it"]
+            out = self.stop([human("decide"), *self.writer_read(self.WRITER), *self.send(session_id=self.WRITER),
+                             assistant_text(self.reply(body))])
+            assert_on_the_page(self, out, OPTIONS_FORM)
+
+    def test_qm_green_shapes_the_question_form_readers_accept_pass_after_the_send(self):
+        # Catches: the form check refusing a shape that hooks/question_form.py reads as a cite, an option or a
+        # Departs-from line. Each reply is one shape the readers accept, after a counted send. The plain shape is the
+        # control.
+        options = ["a) fold the guard", "b) add a second hook"]
+        shapes = {
+            "plain": ["Page item: q1"] + options + [self.DEPARTS],
+            "bold_cite": ["**Page item:** q1"] + options + [self.DEPARTS],
+            "cite_no_colon": ["Page item q1"] + options + [self.DEPARTS],
+            "option_no_space": ["Page item: q1", "a)fold the guard", "b)add a second hook", self.DEPARTS],
+            "option_bullet": ["Page item: q1", "- a) fold the guard", "- b) add a second hook", self.DEPARTS],
+            "option_word": ["Page item: q1", "Option A: fold the guard", "Option B: add a second hook", self.DEPARTS],
+            "departs_bullet": ["Page item: q1"] + options + ["- " + self.DEPARTS],
+        }
+        for name, body in shapes.items():
+            with self.subTest(shape=name):
+                out = self.stop([human("decide"), *self.writer_read(self.WRITER), *self.send(session_id=self.WRITER),
+                                 assistant_text(self.reply(body))])
+                self.assertIsNone(out, "the form check refused the %s shape after a counted send: %r" % (name, out))
+
+    def test_qm_red_form_check_reads_the_question_form_readers_by_name(self):
+        # Catches: on_page_form_problem reading patterns of its own instead of the readers in hooks/question_form.py.
+        # The form check must name PAGE_ITEM_CITE, CHAT_OPTION_LINE and DEPARTS_LINE, the one home of each shape.
+        fn = next(node for node in ast.parse(open(RG.__file__, encoding="utf-8").read()).body
+                  if isinstance(node, ast.FunctionDef) and node.name == "on_page_form_problem")
+        used = {node.id for node in ast.walk(fn) if isinstance(node, ast.Name)}
+        used |= {node.attr for node in ast.walk(fn) if isinstance(node, ast.Attribute)}
+        readers = {"PAGE_ITEM_CITE", "CHAT_OPTION_LINE", "DEPARTS_LINE"}
+        self.assertTrue(readers <= used, "on_page_form_problem does not read %s from question_form: it reads its own "
+                        "patterns" % sorted(readers - used))
+
+    def test_qm_red_report_guard_keeps_no_copy_of_the_reader_patterns(self):
+        # Catches: a module-level pattern in report_guard that spells the cite or the Departs-from line again. Such a copy
+        # drifts from hooks/question_form.py, so the form check must keep none.
+        copies = []
+        for node in ast.parse(open(RG.__file__, encoding="utf-8").read()).body:
+            if not isinstance(node, ast.Assign) or not isinstance(node.value, ast.Call) or not node.value.args:
+                continue
+            text = node.value.args[0]
+            if isinstance(text, ast.Constant) and isinstance(text.value, str) and \
+                    any(word in text.value for word in ("Page item", "Departs from:")):
+                copies += [target.id for target in node.targets if isinstance(target, ast.Name)]
+        self.assertEqual(copies, [], "report_guard spells a reader pattern itself, in %s" % copies)
 
     def test_qm_red_status_send_counts_and_the_block_says_what_was_sent(self):
         # Catches: the block saying the question is already on the waiting page when the only send to the writer was a
