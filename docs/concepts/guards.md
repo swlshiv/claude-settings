@@ -134,9 +134,9 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit e494773e6488101a34fd1e2aa796016cec2ac655
+Built from store commit f41a37a997f63d793c13c8cbe8a418dbbd91adca
 
-Built from records commit ffe8cb5b7998acc2f00d357f05f7ce9e3c9c0f9b
+Built from records commit 9eb5ab6c2733399757228f0bcd6e1c24f477aec5
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
@@ -284,7 +284,7 @@ Built from records commit ffe8cb5b7998acc2f00d357f05f7ce9e3c9c0f9b
 - record, no date: WSL runs only a fixed list of test commands, ruling text: `The guard allows a WSL command only when every condition holds:` — wsl-allow-list, no step
 - record, 2026-10-03: A discard or remove in a worktree, ruling text: `` Owner rulings: 2026-10-03 (the agent-owned worktree), 2026-10-11 ("Allow per-file", the untracked link), 2026-10-17 11:40 CDT (the per-file allow outside `.clau… `` — agent-worktree-discard-is-noted, no step
 - record, 2026-11-08: A spawn brief never orders a working-tree discard, ruling text: `` Rule `brief-destructive-git` in `hooks/guard_brief.py` refuses an Agent, Task or Workflow spawn to a writing role whose brief orders a working-tree discard (rul… `` — brief-destructive-git, no step
-- record, 2026-11-15: A spawn names the prior work it searched, unless exempt or blind, ruling text: `` Rule `spawn-searches-existing-builds` (the search-before-spawn rule) in `hooks/guard_brief.py` refuses a spawn whose brief has no `Prior work:` line that names … `` — spawn-searches-existing-builds, no step
+- record, 2026-11-15: A spawn names the prior work it searched, unless exempt or blind, ruling text: `` Rule `spawn-searches-existing-builds` (the search-before-spawn rule), checked by `hooks/guard_brief.py` `spawn_search_check`, refuses a spawn whose brief has no… `` — spawn-searches-existing-builds, no step
 - record, 2026-11-23: An agent runs only its own read copy of a scratchpad file, and never overwrites another agent's, ruling text: `` The rule `scratchpad-owner` in `hooks/guard.py` refuses when an agent runs a scratchpad file that another agent of its session wrote, writes over it, removes it… `` — scratchpad-owner, no step
 - record, no date: An agent commits the message it wrote itself, never a file from the shared scratchpad, ruling text: `` The guard refuses a `git commit` from an agent's call when a `-F` or `--file` message file (not `-`) resolves, by real path, into any session's scratchpad. `` — scratchpad-commit-msg-owner, no step
 - record, 2026-11-07: Two worktrees never hold one branch, ruling text: `Coordinator, 2026-11-07 14:29 CST, under lane override-plain-ask: the incident below gets its guard now.` — two-worktrees-one-branch, no step
