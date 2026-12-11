@@ -1,5 +1,6 @@
 {
   "added": "2026-12-06T16:02:57-06:00",
+  "closed": "2026-12-11T20:19:53Z",
   "context": "Goal: tagging closed pull requests lands once, for every repo, so a reader can find lost work.\nProblem (rule): you asked at 15:52 CST Dec 6 to be asked the remaining tagging questions one at a time; this is question 3 of the seven still open (question 6 was answered by your 1019 A). Mailaudit's `live` word tags an open PR; the built rule says open and merged PRs carry none.\nBased on (ruling): your 14:28 CST Dec 6 pick own-1019-a-pointer-on-superseded answered question 6 only; decision pr-ledger (questions 36 to 38: no label from idle time; PRs closed before Nov 14 stay unknown; a draft with no hold label shows no label); your 13:28 CST rulings own-1018-a-one-home-pr-tagging and own-1019-research-tagging-first.\nBased on (read): my lean, from the 13:36 CST Sonnet audit of origin/main, origin/roadmap and PRs by number; not re-read since. Child-repo prose for degen, joyous, banchi, q_max, home and ios-adblock was not read.\nDeparts from: main's rule (pr-ledger.md:129-134) gives open and merged PRs no status and mailaudit's `live` conflicts with it \u2014 option a keeps the rule; option b changes it.\nWaiting on: item 1005 (the Windows haiku tagging run) and the one decision wait for these seven answers; Mailaudit Triage keeps to tag files only; nothing else is stopped; a record-writer files the decision after the seven picks.\nGrouped with items 1005 and 1018: one rule for tagging pull requests in every repo.\nYour note, 17:27 CST Dec 6: ''live' I believe is supposed to mean open PRs that are actively being worked on? merged PRs I guess could get their category tag right of plumbing / design / etc?'. Both exist or are planned: mailaudit's `live` word means an open PR being worked on, and the merge tool already sets type labels (plumbing, design and so on) on PRs from the files they change (decision pr-ledger, Type labels; backfilled on open PRs Dec 2).",
   "earlier": [
     {
@@ -24,16 +25,26 @@
       },
       "replied": "2026-12-11T19:29:16Z",
       "reply": "Yes, separate. This question is about the status word on a pull request: the closing reasons, and whether open and merged ones get one such as live. The type labels (plumbing, design and so on) are a different tag: the merge tool already writes them from the files a pull request changes, and Windows' mail says they landed Nov 29 (its account, not checked). Option c keeps both: live for open, the type label for merged, the reason word for closed. The item stays open."
+    },
+    {
+      "answer": {
+        "at": "2026-12-11T20:14:24.797Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "can you check if that type tagging has already landed, and has it been applied retroactively or just for future tags? and then on this question im starting to lean A now rather than C -- can you help me think about this ? (also eliminate B )"
+      },
+      "replied": "2026-12-11T20:17:19Z",
+      "reply": "Checked with GitHub search (candidates, not a full audit): the type labels already landed. About 418 pull requests carry type:plumbing, 437 type:docs and 11 type:screens, out of 2889 merged. The oldest labelled one is number 2851 from Nov 12, so it was applied from then on, with no sign it was applied to older ones; whether the older ones were tagged retroactively is not confirmed. Thinking it through: option a keeps tags only on closed pull requests, where lost work can hide, and the type labels already say what a merged one was about, so a plus the existing type labels gives most of what c would; c adds the word live on open pull requests and changes the built rule. B is eliminated as you said. The item stays open for your pick."
     }
   ],
   "group": "pr-tagging-one-rule",
   "home": "step ledger-tag-prs-haiku-sets-of-100",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-11T20:14:24.797Z",
-    "choice": "none",
+    "at": "2026-12-11T20:18:46.017Z",
+    "choice": "a",
     "commentOnly": true,
-    "note": "can you check if that type tagging has already landed, and has it been applied retroactively or just for future tags? and then on this question im starting to lean A now rather than C -- can you help me think about this ? (also eliminate B )"
+    "note": ""
   },
   "n": 1030,
   "options": [
@@ -67,8 +78,8 @@
   "rankWhy": "Third tagging question, same group.",
   "recommended": "c",
   "ref": "step ledger-tag-prs-haiku-sets-of-100; decision pr-ledger; items 1005, 1018, 1019, 1026",
-  "replied": "2026-12-11T20:17:19Z",
-  "reply": "Checked with GitHub search (candidates, not a full audit): the type labels already landed. About 418 pull requests carry type:plumbing, 437 type:docs and 11 type:screens, out of 2889 merged. The oldest labelled one is number 2851 from Nov 12, so it was applied from then on, with no sign it was applied to older ones; whether the older ones were tagged retroactively is not confirmed. Thinking it through: option a keeps tags only on closed pull requests, where lost work can hide, and the type labels already say what a merged one was about, so a plus the existing type labels gives most of what c would; c adds the word live on open pull requests and changes the built rule. B is eliminated as you said. The item stays open for your pick.",
+  "replied": "2026-12-11T20:19:53Z",
+  "reply": "Filed as your ruling: a. Open and merged pull requests carry no status tag, only closed ones do, and mailaudit drops live from its words. The type labels already on merged pull requests stay as they are. Windows is told.",
   "repo": "swlshiv/claude-settings",
   "short": "Tagging 3: open, merged",
   "shown": [
@@ -88,7 +99,7 @@
       "label": "Open PRs that are being worked on carry `live`; merged PRs carry their category (the type labels such as plumbing or design that the merge tool already sets); closed PRs carry the reason word"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Do open and merged pull requests get a status tag?",
   "why": "It follows your note: live means an open PR actively worked on, and a merged PR gets a category tag; the type labels you ruled on Nov 25 are that category tag and already exist."
 }

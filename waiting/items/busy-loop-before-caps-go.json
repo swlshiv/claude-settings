@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-11T14:20:28-06:00",
+  "context": "Goal: a CI job cap can go once every step in it is under the hang stop, without a runaway run ending up unstopped.\nProblem (goal): the hang stop sees only a step that is silent with an idle processor; a run that keeps printing or keeps the processor busy, with no progress, is not seen by it, and today only the typed job cap ends such a run; you chose to drop the job cap and asked for this case to be handled first.\nBased on (ruling): ruled:r3 (2026-11-10) and own-1105-b-drop-job-cap-after-busy-loop (2026-12-11), may be stale: your Dec 11 ruling bans typed number limits unless a named exception cites why, and option a below needs a typed window.\nBased on (notes): the Windows consultant's mail 26bcafdf80e4 at 14:19 CST Dec 11, which read the decisions on time limits and the hang stop; I did not read them.\nDeparts from: main \u2014 such a run is ended only by the typed time limit of its job; this adds a way to recognize and stop it before job caps go.\nWaiting on: nothing stopped; the Windows consultant writes the decision after your pick.",
+  "home": "step time-limits-end-hangs-only",
+  "kind": "decision",
+  "n": 1113,
+  "options": [
+    {
+      "gain": "It catches a loop that prints, and is simple to read.",
+      "how": "Stop a run whose output repeats the same lines with no new distinct line for a set window, or one that holds the processor busy with the same output.",
+      "id": "repeat-detector",
+      "key": "a",
+      "label": "A repeat detector: stop a run that only repeats the same output for a set window",
+      "lose": "A normal wait loop that prints waiting looks like a loop, so a marker is needed to allow it, and the window is a typed number with no outsider basis."
+    },
+    {
+      "gain": "It covers printing, silent-busy and slow loops alike, needs no marker for legitimate waits, and follows your words that a limit be computed from measured green runs.",
+      "how": "Each step gets a time bound worked out from that step's own measured green runs: its slowest green time times a factor. A loop ends when it runs past what the step has ever needed.",
+      "id": "per-step-computed-bound",
+      "key": "b",
+      "label": "A per-step time bound computed from that step's own green runs",
+      "lose": "The script that computes it does not exist, so it is a build first, and a new step with no history has no bound."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "port": false,
+  "rank": 49,
+  "rankWhy": "Nothing is stopped; it is the prerequisite you asked for before job caps can go.",
+  "recommended": "b",
+  "ref": "step time-limits-end-hangs-only (the busy-loop prerequisite, Windows consultant's mail 26bcafdf80e4, 14:19 CST Dec 11)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Busy loop before caps go",
+  "shown": [
+    {
+      "id": "repeat-detector",
+      "key": "a",
+      "label": "A repeat detector: stop a run that only repeats the same output for a set window"
+    },
+    {
+      "id": "per-step-computed-bound",
+      "key": "b",
+      "label": "A per-step time bound computed from that step's own green runs"
+    }
+  ],
+  "status": "open",
+  "title": "How should a run that keeps printing or stays busy with no progress be stopped once job caps are dropped?",
+  "why": "The consultant's pick: it needs no marker for legitimate waits, covers both kinds of loop, and follows your own words."
+}
