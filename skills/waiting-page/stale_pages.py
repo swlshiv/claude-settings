@@ -4,7 +4,7 @@
     python3 ~/.claude/skills/waiting-page/stale_pages.py <fetched-dir> [<repo root> ...]
 
 A script cannot call the Artifact tool, so the session fetches first. For each page in the list
-(lint/layout.py `live_pages`: the first link of the waiting-page entry in each repo's extras file, else its old
+(lint/layout.py `live_pages`: every link of the waiting-page entry in each repo's extras file, else its old
 `waiting-page` key; with no root given, the claude-settings checkout and every sibling folder of it that has one), the session reads
 the page with Artifact `read` and saves the text to <fetched-dir>/<artifact id>.html. A page it
 could not read gets an empty file <artifact id>.unreadable instead. A page that Artifact read
@@ -15,18 +15,21 @@ Verdict, one line per page, then a total line:
   current  the fetched page holds page.html (white space, the designData mockups, the roadmap block and the document <title> text ignored)
   behind   the fetched page differs: republish it (skill waiting-page, "Update a repo's pages")
   unknown  the page was not read: another account, a missing file, an empty file, an .unreadable marker
+  other-account  a link of a repo that was not read, while another link of the same repo was: the repo is judged
+           by its read link, so this link is listed with its URL, gets no re-file line and does not count against the exit code
   not-found  the page has a .notfound marker: not found from this account (deleted, or another account's).
            The line says to re-file the repo's items on the claude-settings waiting page: the URL recorded in the
            extras file of the claude-settings checkout that holds this script, not fetched. That target reads
            "the claude-settings waiting page is unknown" when the checkout has no page, its extras file cannot be
            read, or its page has a .notfound or .unreadable marker in <fetched-dir> (so a not-found page that is
-           the claude-settings page names no target). The check never repoints a page.
-The total line reads `waiting pages: N current, N behind, N unknown, N not-found`.
+           the claude-settings page names no target). The check never repoints a page. The line and the target
+           appear only for a repo none of whose links was read.
+The total line reads `waiting pages: N current, N behind, N unknown, N not-found`, with `, N other-account` added when N is above 0.
 A read page whose roadmap block holds only white space (no build baked it) gets one more line,
 `roadmap block: empty on <owner> page (bake it: skill waiting-page, "Update the roadmap block")`, in both modes
 (page mode says `this page`), and the run exits 1; the verdict word and the total line stay. A block baked with null data is not empty.
 Exit 0 only when every page is current and holds no empty roadmap block. A behind, unknown or not-found page exits 1: an unread page is never
-counted current. A host wrapper is tolerated, in both modes: the template must appear inside the
+counted current. An other-account link is not one of them. A host wrapper is tolerated, in both modes: the template must appear inside the
 page. The text before it may hold only a document skeleton (doctype, html, head, meta, title and
 body tags, white space) and style elements inside the leading head, before body opens. The text
 after it may hold only closing body and html tags and white space. Any other text or code around
@@ -223,6 +226,7 @@ run to its end or its 30 s cap before the next (a lane line starts none); no fil
 """
 import argparse
 import datetime
+import itertools
 import json
 import os
 import re
@@ -1570,20 +1574,26 @@ def main(argv):
         pages = layout.live_pages(roots)
     except layout.LayoutError as err:
         sys.exit("stale_pages: %s" % err)
-    counts = {"current": 0, "behind": 0, "unknown": 0, "not-found": 0}
+    counts = {"current": 0, "behind": 0, "unknown": 0, "not-found": 0, "other-account": 0}
     unbaked = 0
-    for owner, url in pages:
-        word, why = verdict(url, fetched, template)
-        counts[word] += 1
-        print("%s: %s%s (%s)" % (word, owner, " - " + why if why else "", url))
-        if word in ("current", "behind"):  # the page was read, so the fetched file exists
-            line = unbaked_line(fetched_text(url, fetched), owner)
-            if line:
-                unbaked += 1
-                print(line)
-    print("waiting pages: %d current, %d behind, %d unknown, %d not-found"
-          % (counts["current"], counts["behind"], counts["unknown"], counts["not-found"]))
-    return 0 if counts["current"] == len(pages) and not unbaked else 1
+    for owner, group in itertools.groupby(pages, key=lambda page: page[0]):
+        judged = [(url,) + verdict(url, fetched, template) for _, url in group]
+        # A link read while another link of the repo was not: the unread one is another account's.
+        read = any(word in ("current", "behind") for _, word, _ in judged)
+        for url, word, why in judged:
+            if read and word not in ("current", "behind"):
+                word, why = "other-account", "not read from this account; another link of the repo was"
+            counts[word] += 1
+            print("%s: %s%s (%s)" % (word, owner, " - " + why if why else "", url))
+            if word in ("current", "behind"):  # the page was read, so the fetched file exists
+                line = unbaked_line(fetched_text(url, fetched), owner)
+                if line:
+                    unbaked += 1
+                    print(line)
+    print("waiting pages: %d current, %d behind, %d unknown, %d not-found%s"
+          % (counts["current"], counts["behind"], counts["unknown"], counts["not-found"],
+             ", %d other-account" % counts["other-account"] if counts["other-account"] else ""))
+    return 0 if counts["current"] == len(pages) - counts["other-account"] and not unbaked else 1
 
 
 if __name__ == "__main__":
