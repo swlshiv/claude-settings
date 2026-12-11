@@ -334,7 +334,7 @@ class WaitingPage(Tree):
 
     def test_the_real_repo_prints_its_current_page(self):
         code, out = run([os.path.join(LINT, "layout.py"), "waiting-page", REPO], REPO)
-        self.assertEqual((code, out.strip()), (0, "https://claude.ai/artifact/RddcgXbB6SvTrFZHPmsvFx"))
+        self.assertEqual((code, out.strip()), (0, "https://claude.ai/artifact/D3iWB5L77HWMPCnZh6vFVo"))
 
     def set_page(self, value):
         self.put(EXTRAS, json.dumps({"kinds": {}, "waiting-page": value}))
@@ -1200,10 +1200,21 @@ class Registry(Tree):
         self.assertTrue(self.call(self.layout.set_waiting_page, self.tree, self.OTHER, account="outlook"),
                         "a new account link on the waiting page was not written")
         stored = self.stored("page01")
-        self.assertEqual(stored["links"], [{"account": "work", "url": self.PAGE}, {"account": "outlook", "url": self.OTHER}],
-                         "the account link was not added beside the others")
+        self.assertEqual(stored["links"], [{"account": "outlook", "url": self.OTHER}, {"account": "work", "url": self.PAGE}],
+                         "the new account's link was not put first, ahead of the others")
         self.assertNotIn("url", stored, "set_waiting_page wrote an entry-level url")
         self.assertNotIn("account", stored, "set_waiting_page wrote an entry-level account")
+
+    def test_the_link_set_last_is_the_page_read_with_no_account(self):
+        self.registry([self.page_entry()])
+        self.assertTakes(self.layout.set_waiting_page, "account")
+        self.assertTrue(self.call(self.layout.set_waiting_page, self.tree, self.OTHER, account="outlook"),
+                        "a new account link on the waiting page was not written")
+        self.assertEqual(sorted(self.stored("page01")["links"], key=lambda link: link["account"]),
+                         [{"account": "outlook", "url": self.OTHER}, {"account": "work", "url": self.PAGE}],
+                         "the second account's link was not stored beside the first")
+        self.assertEqual(self.waiting(), self.OTHER,
+                         "with no account the page did not read the account's link that was set last")
 
     def test_set_page_with_the_current_label_writes_the_current_account(self):
         self.registry([self.page_entry(links=[])])

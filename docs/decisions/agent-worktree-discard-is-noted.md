@@ -18,7 +18,7 @@ except a named file. The shared checkout refuses named files.
 ### Agent-owned worktree
 
 Take a linked worktree whose real path sits under `<main repo root>/.claude/worktrees/`, never a
-"worktrees" segment in its spelling (`agent_owned_worktree(root)` in `hooks/guard.py`). Call that an
+"worktrees" segment in its spelling (`agent_owned_worktree(root)` in `hooks/guard_throwaway.py`). Call that an
 agent-owned worktree. Inside it, a discard is ALLOWED. It is logged as a note, with no prompt. A linked
 worktree anywhere else is refused, except a named-file discard (see Named files). The main checkout
 keeps "deny". Three things stay unchanged: branch-delete refusal, worktree-remove refusal, and every stash

@@ -1,6 +1,6 @@
 ---
 name: project-ops
-description: Use when the owner asks to give a repo session roles (coordinator, triage, batch runner), compaction of standing sessions, a roadmap record and briefs, or says "project-ops" or "adopt the way of working". Makes the record branch and gives the role, roster, brief and handoff templates. Not for ordinary code edits.
+description: Use when the owner types a role to a session ("you are coordinator", triage, batch runner, consultant), or asks to give a repo session roles (coordinator, triage, batch runner), compaction of standing sessions, a roadmap record and briefs, or says "project-ops" or "adopt the way of working". Makes the record branch and gives the role, roster, brief and handoff templates. Not for ordinary code edits.
 ---
 
 This skill packages the way the claude-settings project on claude.ai works, so another repo can
@@ -17,7 +17,7 @@ Without a project, each session holds one or more roles, and the owner acts as t
   `templates/brief*.md`: `brief.md` for a lane, `brief-<role>.md` for each other role. Triage, the batch runner and the arbiter
   compact in routine use and are not replaced. The coordinator rotates a standing session only when it
   goes stale or breaks. The coordinator compacts in place and has no successor (owner, 2026-11-10 14:29 CST, G7, standing sessions compact).
-- **App sessions.** A desktop-app or terminal session has no role file and no launcher. It takes its role's lease with `lease take <hat>` (decision `lease`), which proves a local triage push and a local batch runner's merge.
+- **App and cloud sessions.** A desktop-app, terminal or cloud session has no role file for a standing role and no launcher. It takes its role's lease with `lease take <hat>` (decision `lease`), which proves the triage push and the batch runner's or a standing session's merge, local or cloud (ruling 992a).
 - **The roster.** One list of who holds each standing session now. `templates/roster.md`.
 - **Autopilot.** An act that needs the owner's answer gets a "Deferred" line and waits. All other
   work runs. `templates/operating-model.md`.
