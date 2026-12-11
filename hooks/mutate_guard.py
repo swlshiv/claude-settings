@@ -4333,6 +4333,8 @@ GUARD_MODULE_FAMILIES = {
     # hooks/guard_search_claim.py holds the send-time Sheet check rule, the gripe check rule and the case-new-searched rule.
     # Its mutants meet the search-claim-matches-search, check-before-add and case-new-searched sections.
     "hooks/guard_search_claim.py": ["search-claim-matches-search", "check-before-add", "case-new-searched"],
+    # hooks/guard_pick_cite.py holds the pick-cites-ruling rule: a coordinator's pick cites a ruling or says `no ruling found:`.
+    "hooks/guard_pick_cite.py": ["pick-cites-ruling"],
     # hooks/guard_send_verdict.py holds the verdict-claim rule: a send that forecasts a check's verdict needs its run this turn
     # or a cite. Its mutants meet that family's section (tests/guard/s43890-verdict-claim-send.py).
     "hooks/guard_send_verdict.py": ["verdict-claim-needs-run"],
