@@ -9445,7 +9445,7 @@ def idle_lanes_read(live, repo_dir=None):
         held = len(holds) + len(handoff_held)
         count = f"{len(lanes) - len(handoff_held)} lanes to archive" + (f", {held} held" if held else "")
         if holds or handoff_held:
-            tail = "Run get_session on each lane line alone, then archive it; never archive a hold line."
+            tail = "Run get_session on each lane line in one message, then archive them in the next message; never archive a hold line."
         else:
             tail = "Run get_session on each lane in one message, then archive them in the next message."
         entries = [*entries, f"merge: {count}. {tail}"]

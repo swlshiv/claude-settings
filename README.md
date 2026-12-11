@@ -390,7 +390,7 @@ the roster, a brief and a role handoff note. A repo adopts it only on the owner'
   a session. The session that starts it can load before the child ends; a session that starts
   after the child ends sees the move. The child finds the clone from the `@` pointer in `~/.claude/CLAUDE.md` (the pointer names
   the live pin, a worktree of the clone). One child runs at a time: it holds a lock directory in
-  `~/.claude`, and a start that finds the lock exits quietly. A lock a killed child left is cleared
+  `~/.claude`, and a start that finds a fresh lock makes no fetch, writes one line to the install log that names the lock, and exits. A lock a killed child left is cleared
   once it is stale. The child fetches `origin` and moves local `main` to `origin/main`,
   fast-forward only. A tree that holds `main` is merged in place; when a tracked change blocks that
   merge, the tree is left alone and the log says so. The hook never stashes, resets or forces in your trees. When the
@@ -399,13 +399,17 @@ the roster, a brief and a role handoff note. A repo adopts it only on the owner'
   runs `merge/install_from_main.sh`, which switches only the pin
   and never one with tracked changes. A failed fetch,
   move, skip or pin install writes one line to the install log, with its own reason.
-  Cost, per session start or resume: one detached child, at most one network fetch and one
-  `git ls-remote` that asks whether `origin` still has `stable`. A local
+  Cost, per session start or resume: one detached child, at most one `git ls-remote` and one network fetch. On success
+  that is one `ls-remote`, which asks which of `main`, `stable` and `roadmap` `origin` has, then one fetch of only those, so
+  it downloads no other branch. With `CLAUDE_SETTINGS_REF=main` the hook runs one plain `git fetch -q origin` of every
+  branch and no `ls-remote`. When the `ls-remote` fails the hook makes no fetch and logs one fetch-failed line that names
+  its error. When the `ls-remote` succeeds and the fetch then fails, the hook has made one `ls-remote` and one
+  failed fetch. A local
   `git fetch .` runs only when `main` moves by ref because no tree holds it. The helper and the
   installer start only when the pin is not at `origin/stable` (local `main` with no `stable`). Files written: the lock directory, made and removed each time.
-  The install-log lines are written only on a failure or a missing `stable`, plus the start and end lines of the
+  The install-log lines are written only on a failure, a missing `stable` or a start skipped because another refresh holds the pull lock (one append through `w`, which runs `date`, `printf` and `tr` with their command substitutions, on the held-lock path only, which overlapping starts reach; this is the cost of the line the owner approved through the existing `w`), plus the start and end lines of the
   helper and of the installer when they run. The install log's reader is the owner; no hook reads it. Case 34 of
-  `merge/test_install_from_main.sh` proves the no-move cost: no log line, no installer, one fetch.
+  `merge/test_install_from_main.sh` proves the no-move cost: no log line, no installer, one `ls-remote`, one fetch that names each of `main`, `stable` and `roadmap` that `origin` has. Case 76 proves the `main` pin runs one plain fetch and no `ls-remote`.
 * **Why agents cannot nest.** `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1` removes the `Agent`
   tool from every agent, so only the main conversation fans out. A nested child's completion
   notice can misroute. This stalls the agent that launched it

@@ -20,13 +20,14 @@ Load and leases covers the caps on how much machine, usage or API budget a sessi
 - ruling: sim-lease-pid-expiry
 - ruling: own-3381-a
 - ruling: merge-lock-gitlock-on-mac
+- record: resource-manager
 
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 033cbd800e6401ae591f394b82fe03d46da61f7f
+Built from store commit e494773e6488101a34fd1e2aa796016cec2ac655
 
-Built from records commit 02d5ed4925f982f4fe2872703f457231ca058f75
+Built from records commit ffe8cb5b7998acc2f00d357f05f7ce9e3c9c0f9b
 
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
 - owner, 2026-11-12T21:59:00-06:00: `"q1 d22 - there shud be as many sims there needs to be it shudnt be hard coded to a certain sim just load related brake"` — store sims-load-brake-only, step sim-lease-load-brake
@@ -38,6 +39,7 @@ Built from records commit 02d5ed4925f982f4fe2872703f457231ca058f75
 - owner, 2026-11-06T15:24:00-06:00: `"a"` — store load-def-shared-304a, step one-load-definition
 - record, no date: "Readings." — machine-load-brake, no step
 - record, 2026-12-09: "The CPU limit (one home)." — machine-load-brake, no step
+- record, no date: "Modes" — machine-load-brake, no step
 - record, 2026-12-04: "Who reads the CPU today." — machine-load-brake, no step
 - record, 2026-10-22: "Busy." — machine-load-brake, no step
 - record, 2026-11-19: "Full." — machine-load-brake, no step
@@ -62,13 +64,13 @@ Built from records commit 02d5ed4925f982f4fe2872703f457231ca058f75
 - record, no date: "Triage is a lease" — lease, no step
 - record, no date: "The page writer holds the triage lease" — lease, no step
 - record, no date: "The triage lease has no expiry" — lease, no step
+- record, no date: "A take of a hat prints its role text and brief paths; the owner's role word prompts the take" — lease, no step
 - record, no date: "Act leases release" — lease, no step
 - record, no date: "The roster lists local sessions too" — lease, no step
 - record, no date: "The owner lifts any lease" — lease, no step
 - record, 2026-11-15: "The lease replaces the tier file" — lease, no step
 - record, no date: "Unknown reads refuse, except for the compile kind" — lease, no step
 - record, no date: "The lost-work list skips lease branches" — lease, no step
-- record, no date: "A lane proves itself by its branch" — lease, no step
 - record, no date: "Cost." — lease, no step
 - record, no date: "Measured limit." — gh-api-budget, no step
 - record, no date: "Budget from each reply." — gh-api-budget, no step
@@ -85,5 +87,6 @@ Built from records commit 02d5ed4925f982f4fe2872703f457231ca058f75
 - record, no date: "Backends." — merge-lock, no step
 - record, no date: "Release." — merge-lock, no step
 - record, no date: "Unlock." — merge-lock, no step
+- record, 2026-11-24: Resource manager is planned, not built, ruling text: `The resource manager is PLANNED, NOT BUILT: one per machine, owning every shared resource there (sims, database branches).` — resource-manager, no step
 - unknown: record sim-lease-tool has no ruling section
 <!-- concept-rulings:end -->

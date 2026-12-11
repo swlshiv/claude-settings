@@ -8,13 +8,15 @@ Modes:
   reason, logged to guard.log. `override <n>[m|h]` and `override off` mean that only as the whole prompt.
   The owner's `in service <name>`, `in service here <name>` and `in service off [<name>]` words print one line too
   (override.grant_service; decision in-service).
+  The owner's `brake light|normal|turbo [8h|30m]` words write the load brake's mode file and print one line too
+  (override.grant_mode; decision machine-load-brake).
   A plain typed ask that holds the word `override` may grant one too, after a model call
   (decision owner-override; hooks/override.py). It prints one more line.
   When the session's folder is gone, it also prints a line that says so.
 - --agent: Gives an agent the time in US Central as context. settings.json no longer runs it at SubagentStart,
   because hooks/agent_brief.py prints the same text (`agent_context`) in the brief. The flag stays for a session that
   read its hook list before that change.
-- --page-note: After an ArtifactData read of one waiting-page answer, saves the owner's note on it to the session's inbox, like a chat message (decision owner-feedback-inbox). It prints no time line.
+- --page-note: After an ArtifactData read of one waiting-page answer, saves the owner's note and each message added to it to the session's inbox, like a chat message (decision owner-feedback-inbox). It prints no time line.
 
 Sessions speak times in US Central, 24-hour clock (decision local-time-central). Prints one line, for example "Local time: YYYY-MM-DD 21:40 CDT (UTC-05:00) Later times: run ~/.claude/bin/now-central or write `@@NOW@@` through `now-central --fill`, never from memory."
 The pointer follows the time line on the same line. The inbox stamp and `line()` carry no pointer. The helper bin/now-central prints later times from this module's clock.
@@ -47,11 +49,11 @@ saves nothing. It collects every string in `tool_response` (a str, content block
 line that loads as a JSON object with a dict `data` is a document. Only one-line JSON documents in
 text are read: a dict-shaped or pretty-printed document saves nothing. A document with `data.parked` true (a
 parked-line act, `answers/park.<id>`) saves nothing: its note is the entry's own text, not the owner's words. Each other
-document whose `data.note` is
-a string, non-empty after strip and not `accepted pick`, becomes one inbox block, stamped with the
-answer's `data.at` in Central (the clock when `at` does not parse), with the text
-`Waiting page note, item <n> (<item>): <note>`. The label joins the note's first line, so it adds no
-line. A read with `out_dir` returns file paths only, so it saves nothing. Each saved note leaves a key
+document holds the owner's messages: `data.messages`, a list of {text, at} whose first entry is the note
+at `data.at`, else `data.note` at `data.at`. Each message whose text is a string, non-empty after strip
+and not `accepted pick`, becomes one inbox block, stamped with its own `at` in Central (the clock when
+`at` does not parse), with the text `Waiting page note, item <n> (<item>): <text>`. The label joins the
+text's first line, so it adds no line. A read with `out_dir` returns file paths only, so it saves nothing. Each saved message leaves a key
 `<url>|<doc_id>|<at>` in `<session_id>.inbox.pagenotes`, and a key already there saves nothing. A failed
 save prints a PostToolUse `additionalContext` saying the note was not saved. Cost: one process start
 per ArtifactData call. Files are written only when a read of `answers` returns a new note: the inbox
@@ -160,9 +162,21 @@ def service_line(result):
     return "In service: %s grants nothing: %s." % (name, result[3])
 
 
+def brake_line(result):
+    """The context line for an override.grant_mode result: the mode the load brake now judges by and when it ends, Central time,
+    so the owner sees every switch."""
+    kind, until, mode = result
+    if kind == "brake-off":
+        return "Brake mode: normal (the mode ended)."
+    ends = "until %s" % central_full(until) if until else "until you type `brake normal`"
+    return "Brake mode: %s %s. It changes the CPU limits of the load brake only; memory and disk stay as they are." % (mode, ends)
+
+
 def override_line(result):
     """The context line for a grant() result: names the override and when it ends, Central time."""
     kind, until = result[:2]
+    if kind in ("brake", "brake-off"):
+        return brake_line(result)
     if kind == "off":
         return "Override: ended."
     if kind in ("service", "service-off", "service-refused"):
@@ -391,8 +405,16 @@ def page_note_text(data):
     return "Waiting page note%s: %s" % ((", " + " ".join(parts)) if parts else "", data["note"])
 
 
+def _owner_messages(data):
+    """(text, at) of each message the owner sent with one answer: its `messages` list of {text, at}, whose first entry
+    is the note at the answer's `at`. An answer with no such list has one message, its note."""
+    listed = data.get("messages")
+    found = [(m.get("text"), m.get("at")) for m in listed if isinstance(m, dict)] if isinstance(listed, list) else []
+    return found or [(data.get("note"), data.get("at"))]
+
+
 def page_note(raw):
-    """PostToolUse on ArtifactData: saves the note of each new answer a `get` of `answers` returned.
+    """PostToolUse on ArtifactData: saves each new owner message of each answer a `get` of `answers` returned.
     Saves nothing for any other call. Prints a PostToolUse additionalContext JSON when a save fails."""
     hook = json.loads(raw.decode("utf-8"))
     inp = hook.get("tool_input")
@@ -402,11 +424,11 @@ def page_note(raw):
     paths = inbox_paths(hook.get("session_id"))
     notes = []
     for doc_id, data in _documents(hook.get("tool_response")):
-        note = data.get("note")
         if data.get("parked") is True:
             continue  # a parked act's note is the entry's own text, not the owner's words
-        if isinstance(note, str) and note.strip() and note.strip() != "accepted pick":
-            notes.append((doc_id, data))
+        for note, at in _owner_messages(data):
+            if isinstance(note, str) and note.strip() and note.strip() != "accepted pick":
+                notes.append((doc_id, dict(data, note=note, at=at)))
     if paths is None or not notes:
         return
     keys_path = page_notes_path(hook.get("session_id"))
@@ -461,6 +483,9 @@ def grant_override(raw, at):
         if result is None:  # the owner's `in service ...` words: no override form reads them, and no judge is called
             result = override.grant_service(hook.get("session_id"), hook.get("prompt"), at,
                                             transcript=hook.get("transcript_path"), source=hook.get("source"))
+        if result is None:  # the owner's `brake light|normal|turbo [8h|30m]` words: no override form reads them, and no judge is called
+            result = override.grant_mode(hook.get("session_id"), hook.get("prompt"), at,
+                                         transcript=hook.get("transcript_path"), source=hook.get("source"))
         if result is None:
             result = override.grant_model_ask(hook.get("session_id"), hook.get("prompt"), at,
                                               transcript=hook.get("transcript_path"),

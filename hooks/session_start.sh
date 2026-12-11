@@ -45,7 +45,7 @@ source=$(printf '%s' "$input" | sed -n 's/.*"source"[[:space:]]*:[[:space:]]*"\(
 # with a token. Cost: at most two env reads, no network, no new process, no timer, no file written.
 tier_line() {
   if [ "${CLAUDE_CODE_REMOTE:-}" = "true" ] || [ -n "${CLAUDE_CODE_REMOTE_SESSION_ID:-}" ]; then
-    printf '%s\n' 'session tier: read your own record with get_session (no session_id). A parent_session_id means you are a child of that session, and your cs-build:<tier> tag is your tier. No parent: pick coordinator for a standing build, else lane. Before you act as coordinator, read every page of list_sessions for a session tagged both cs-build:coordinator and cs-repo:<owner>/<name> for this repo whose session_status is not archived; if one is found, coordinate with it, else proceed. Hat lease: a standing session (batch runner, triage, coordinator or consultant) takes the lease of its hat with `~/.claude/bin/lease take <hat>` at session start and again after each resume, because a lease proves its holder and a tag only names a session for finding it. A landed merge onto the default branch prints its own lane list: the idle-lane report, or one line that says the pass is owed and a `check this lane` line for each lane behind the merged steps, which is never a lane to archive. A session tagged cs-build:batch-runner, and no other, reads that output after each merge and runs `~/.claude/bin/merge --idle-lanes --live FILE` only when the output says the pass is owed, with the live file built by the steps in roadmap/livework/README.md on the record branch, then runs get_session on each listed lane alone and archives that lane, but skips any lane that shows a HOLD marker or needs judgment (unpushed work, records on another head, a lane waiting on the owner) and names each skipped lane in its report. A coordinator the owner started tags itself cs-build:coordinator with set_session_tags on its own id at start. The coordinator never merges. A session the owner started, with no parent_session_id, is a coordinator for a standing build, else a lane. A lane the owner started merges its own PR, in the claude-settings repo only, under the repo merge grant, by the lane role in the next sentence and no other way. A lane session (tag cs-build:lane) first runs get_session with no argument, in a turn of its own, then runs `~/.claude/bin/merge --role lane --step <its cs-step slug>`, at session start and after each resume, and may merge only its own ready PR in the claude-settings repo, with `merge <pr> --confirm --head <sha>`; it marks its own draft PR ready once, after its review passes, with `merge --role lane --step <slug> <pr> --ready`. A lane session (tag cs-build:lane, with a parent_session_id) hands its reviewed branch, head and PR to the batch runner (list_sessions, tag cs-build:batch-runner, same repo).'
+    printf '%s\n' 'session tier: read your own record with get_session (no session_id). A parent_session_id means you are a child of that session, and your cs-build:<tier> tag is your tier. No parent: pick coordinator for a standing build, else lane. Before you act as coordinator, read every page of list_sessions for a session tagged both cs-build:coordinator and cs-repo:<owner>/<name> for this repo whose session_status is not archived; if one is found, coordinate with it, else proceed. Hat lease: a standing session (batch runner, triage, coordinator or consultant) takes the lease of its hat with `~/.claude/bin/lease take <hat>` at session start and again after each resume, because a lease proves its holder and a tag only names a session for finding it. A landed merge onto the default branch prints its own lane list: the idle-lane report, or one line that says the pass is owed and a `check this lane` line for each lane behind the merged steps, which is never a lane to archive. A session tagged cs-build:batch-runner, and no other, reads that output after each merge and runs `~/.claude/bin/merge --idle-lanes --live FILE` only when the output says the pass is owed, with the live file built by the steps in roadmap/livework/README.md on the record branch, then runs get_session on each listed lane in one message and archives those lanes in the next message, but skips any lane that shows a HOLD marker or needs judgment (unpushed work, records on another head, a lane waiting on the owner) and names each skipped lane in its report. A coordinator the owner started tags itself cs-build:coordinator with set_session_tags on its own id at start. The coordinator merges its own PR under the standing merge grant (decision standing-merge-grant, ruling own-tiny-fixes-b). A session the owner started, with no parent_session_id, is a coordinator for a standing build, else a lane. A lane the owner started merges its own PR, in the claude-settings repo only, under the repo merge grant, by the lane role in the next sentence and no other way. A lane session (tag cs-build:lane) first runs get_session with no argument, in a turn of its own, then runs `~/.claude/bin/merge --role lane --step <its cs-step slug>`, at session start and after each resume, and may merge only its own ready PR in the claude-settings repo, with `merge <pr> --confirm --head <sha>`; it marks its own draft PR ready once, after its review passes, with `merge --role lane --step <slug> <pr> --ready`. A lane session (tag cs-build:lane, with a parent_session_id) hands its reviewed branch, head and PR to the batch runner (list_sessions, tag cs-build:batch-runner, same repo).'
   fi
 }
 
@@ -610,9 +610,14 @@ ss_parts=$((ss_parts - 1))
 # the fetch never moves a local branch (it may write FETCH_HEAD and remote-tracking refs). An unknown default branch means no line.
 # When the refresh read the remote and its HEAD names another branch, the local default is stale and was not fetched,
 # so a count against it could read 0 behind on a stale ref: no line then.
+# The pin clone (`$d`) has its own pointer line above, so this block and the base-behind block below skip it.
+not_pin_clone=0
+if [ -z "$d" ] || [ "$(cd "$toplevel" 2>/dev/null && pwd -P)" != "$(cd "$d" 2>/dev/null && pwd -P)" ]; then
+  not_pin_clone=1
+fi
 if [ -n "$default_branch" ] && [ "$branch" = "$default_branch" ] \
    && { [ -z "$gm_remote_read" ] || [ "$gm_default" = "$default_branch" ]; } \
-   && { [ -z "$d" ] || [ "$(cd "$toplevel" 2>/dev/null && pwd -P)" != "$(cd "$d" 2>/dev/null && pwd -P)" ]; }; then
+   && [ "$not_pin_clone" = 1 ]; then
   if bounded_fetch "$toplevel"; then
     behind=$(cd "$toplevel" 2>/dev/null && git rev-list --count "$default_branch..origin/$default_branch" 2>/dev/null)
     if [ -n "$behind" ] && [ "$behind" -gt 0 ] 2>/dev/null; then
@@ -626,6 +631,21 @@ if [ -n "$default_branch" ] && [ "$branch" = "$default_branch" ] \
         "$toplevel" "$default_branch"
       fetch_mark_reported "$toplevel"
     fi
+  fi
+fi
+
+# A checkout on any other branch, or a detached one (a lane worktree, an agent worktree): say how far its base is behind
+# origin's default branch (gm_default, the remote HEAD's target the refresh read), so a read of code outside its own diff
+# goes to that ref and not to this older tree. One rev-list against the refs the refresh above left; no fetch of its own. A refresh that failed or never ran prints no count, since
+# a stale ref would read as fresh. The line is neutral: a lane is behind by design, and it never says pull. Advice only.
+if [ -n "$gm_default" ] && [ -n "$branch" ] && [ "$branch" != "$gm_default" ] && [ "${gm_fetch_rc:-1}" -eq 0 ] 2>/dev/null \
+   && [ -z "$gm_unref" ] && [ "$not_pin_clone" = 1 ]; then
+  base_behind=$(cd "$toplevel" 2>/dev/null && git rev-list --count "HEAD..origin/$gm_default" 2>/dev/null)
+  if [ -n "$base_behind" ] && [ "$base_behind" -gt 0 ] 2>/dev/null; then
+    base_noun=commits
+    [ "$base_behind" = 1 ] && base_noun=commit
+    printf 'checkout %s: %s is %s %s behind origin/%s; read code outside your own diff from origin/%s (git show origin/%s:<path>)\n' \
+      "$toplevel" "$branch" "$base_behind" "$base_noun" "$gm_default" "$gm_default" "$gm_default"
   fi
 fi
 

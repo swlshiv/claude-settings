@@ -21,14 +21,14 @@ loses its `xhigh` effort. Each caller's model and effort is its row in decision 
 | `hooks/feedback_guard.py`, repeat check (Stop) | Reads this inbox, other sessions' inboxes, roadmap steps (`git grep`) and backlog files; writes the inbox | No | A prompt hook sees only the event's JSON. An agent hook can read files but is experimental and has no documented way to write the inbox | One start per Stop with a new inbox item and at least one candidate, after one `git grep` for candidates; no model start otherwise; latency unmeasured |
 | `lint/report_guard.py`, past-ruling check (Stop) | Ruling candidates read from the repo; fails closed; code checks the cited id | No | The candidates come from repo files in code. An error refuses (`cannot_run`); a prompt hook's error is undocumented and the docs' general rule is fail open. The cite check runs in code after the model | One start per Stop whose reply asks the owner something; latency unmeasured |
 | `hooks/sendmessage_state.py`, wording judge (PreToolUse: SendMessage) | Override lift; Sonnet at default effort | No, nearest | It judges the call's JSON only, which a prompt hook can do. It left the prompt hook for one reason: a prompt hook cannot read the override file | One start per send; latency unmeasured |
-| `hooks/sendmessage_state.py`, busy judge (same hook) | Reads the receiver's state from the session board; Haiku at `xhigh` | No | The board read runs `node` and `claude agents --json`; a prompt hook runs no code. No effort field | One start per send to a busy receiver; latency unmeasured |
+| `hooks/sendmessage_state.py`, busy judge (same hook) (retired: the busy judge and its board read no longer run) | Read the receiver's state from the session board; Haiku at `xhigh` | No | The board read runs `node` and `claude agents --json`; a prompt hook runs no code. No effort field | One start per send to a busy receiver; latency unmeasured |
 | `mods/decision-watch` (turn end) | Runs on the session's own sign-in | No: a mod, not a `settings.json` hook | It is a `turn.complete` handler that calls `$.model.complete`, the app's own login, not `claude -p`, so it needs no move. The python path (`hooks/decision_watch.py`) has no hook entry in `settings.json` | No `claude -p` start |
 | `mods/plain-diff` (the `/plain-diff` pane) | Runs on the session's own sign-in | No: a mod command, not a `settings.json` hook | It calls `$.model.complete` (Haiku) when the owner opens the pane, so it needs no move | No `claude -p` start; one Haiku call per changed file with no note |
 
 "Cost now" counts model starts. Each start is one `claude -p` child with `CLAUDE_CODE_OAUTH_TOKEN`
 through `decision_watch.invoke_model`. Other starts stay after a move. The feedback guard runs `git grep`.
 The question reviewer and the past-ruling check run `git cat-file --batch` in `hooks/question_form.py`.
-Each SendMessage runs `node` and `claude agents --json` for the busy judge. Latency
+Each SendMessage once ran `node` and `claude agents --json` for the busy judge (retired). Latency
 is unmeasured unless a row cites a measure: this cloud session's `guard.log` holds no timing line, and
 the docs give no timing figure for a prompt hook.
 

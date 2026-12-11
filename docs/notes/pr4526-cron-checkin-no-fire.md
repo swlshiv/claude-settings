@@ -1,0 +1,1 @@
+- pr4526-cron-checkin-no-fire: PR 4526 (queued-send count): the note at hooks/feedback_guard.py:1008-1012 tells the session to set a one-time check-in from any CI_CHECKIN_TOOLS tool. A create_trigger with a cron input has no readable fire time (lint/_transcript.py:458-462), so it never clears. Seen: 2026-12-10 x1
