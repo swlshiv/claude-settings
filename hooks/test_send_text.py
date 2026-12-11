@@ -434,16 +434,23 @@ class FifoBodyCases(unittest.TestCase):
 
 
 class FailOpenControl(unittest.TestCase):
-    """The green control: a malformed payload sends nothing, with no raise. The stub passes it by design."""
+    """A malformed payload sends nothing and does not raise. A stub passes it by design. A raise is a failure that
+    names the exception, so the reader's raise is an assert, never a crash of the suite."""
 
     def test_malformed_payload_sends_nothing(self):
         payloads = [None, "text", [], {}, {"tool_name": "Bash"}, {"tool_name": "Bash", "tool_input": None},
                     {"tool_name": "Bash", "tool_input": {"command": 5}},
                     {"tool_name": SEND_TOOLS[0], "tool_input": "hi"},
-                    {"tool_name": "Bash", "tool_input": {"command": MAIL + " --body-file body.md"}}]
+                    {"tool_name": "Bash", "tool_input": {"command": MAIL + " --body-file body.md"}},
+                    {"tool_name": ["Bash"], "tool_input": {"command": MAIL + " --body-file body.md"}},
+                    {"tool_name": {"name": "Bash"}, "tool_input": {"command": MAIL + " --body-file body.md"}}]
         for payload in payloads:
             with self.subTest(payload=repr(payload)[:60]):
-                self.assertEqual(send_texts(payload), [], "a malformed payload fails open: no text, no raise")
+                try:
+                    texts = send_texts(payload)
+                except Exception as exc:
+                    self.fail("a malformed payload raised %s, not []" % type(exc).__name__)
+                self.assertEqual(texts, [], "a malformed payload fails open: no text, no raise")
 
 
 if __name__ == "__main__":
