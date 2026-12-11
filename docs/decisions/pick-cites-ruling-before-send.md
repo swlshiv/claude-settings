@@ -25,7 +25,7 @@ The harm: a lane builds to the wrong pick, the work is redone, and the owner is 
 
 ## Cost
 
-A send with no pick statement stops at one regex and reads nothing. A send that states a pick with no cite reads the roster once: one local git process, no fetch. No model call, no file, no timer. The guard log line of a refusal is the only write.
+A send with no pick statement stops at a regex and reads nothing. A send that states a pick with no cite reads the roster at most once: one local git process, no fetch. No model call, no file, no timer. The guard log line of a refusal is the only write.
 
 ## Known limits
 
