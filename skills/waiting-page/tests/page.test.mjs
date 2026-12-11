@@ -2323,8 +2323,8 @@ test("inside a tier, rank overrides age, and an item with no rank sorts after th
   assert.deepEqual(calm.slice(2), ["new-none", "old-none"], "in Whenever, an item with no rank did not sort after the ranked ones by age");
 });
 
-// Inside a tier the newest ask comes first, so the freshest asks are the ones answered first.
-test("inside a tier, the newest item comes first, and rank still leads", async (t) => {
+// Inside a tier the latest activity comes first, so the item with the newest activity is the one answered first.
+test("inside a tier, the latest activity comes first, and rank still leads", async (t) => {
   const items = [
     mk("calm-old", 1, { added: at(1) }), mk("calm-new", 2, { added: at(9) }), mk("calm-mid", 3, { added: at(5) }),
     mk("hold-old", 4, { added: at(1), holds: "A lane waits." }), mk("hold-new", 5, { added: at(9), holds: "A lane waits." }),
@@ -3224,7 +3224,7 @@ test("repo sub-groups: inside a repo's sub-group the order stays: an arrival fir
   assert.equal(groups.length, 2, `tier-calm draws ${groups.length} repo sub-groups, not 2`);
   const alpha = groups.find((g) => g.cards.includes("a-r1"));
   assert.ok(alpha, "no sub-group holds alpha's cards");
-  assert.deepEqual(alpha.cards, ["a-arrival", "a-r1", "a-r2", "a-young", "a-old", "a-seen"], "alpha's sub-group does not keep arrival, new before seen, rank, then newest first");
+  assert.deepEqual(alpha.cards, ["a-arrival", "a-r1", "a-r2", "a-young", "a-old", "a-seen"], "alpha's sub-group does not keep arrival, new before seen, rank, then latest activity first");
 });
 
 // ---------------------------------------------------------------- a reply or a step since the last visit
