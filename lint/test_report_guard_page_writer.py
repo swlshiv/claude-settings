@@ -446,15 +446,20 @@ class DesktopSendTests(PickFixture, unittest.TestCase):
         refusal = self.page_read_refusal(root, send)
         self.assertNotEqual(refusal, "", "a delivery marker in the send's input passed as delivery on the page-read path")
 
-    def checkin(self, recurring=False, name="CronCreate", set_at=None, fires_at=None, failed=False):
+    def checkin(self, recurring=False, name="CronCreate", set_at=None, fires_at=None, failed=False, delay_minutes=None):
         """The scheduling call that sets a check-in: CronCreate by default, whose `recurring` input says whether it
         repeats. A one-time check-in has recurring false. name picks another tool, such as another server's create_trigger.
         set_at stamps the call and its result, seconds after EPOCH. fires_at is when the check-in fires, seconds after EPOCH;
-        a CronCreate result gives it in milliseconds (toolUseResult.nextFireAt). failed makes the result an error."""
+        a CronCreate result gives it in milliseconds (toolUseResult.nextFireAt). failed makes the result an error.
+        delay_minutes, when given, is the input's delay in place of CronCreate's cron expression: the shape create_trigger
+        takes. Its fire time is set_at plus that delay, which the transcript reader works out, so fires_at stays None."""
         fire = None if fires_at is None else {"nextFireAt": (EPOCH + fires_at) * 1000}
-        recs = self.call(name, {"cron": "17 9 25 11 *", "prompt": "Read the target session and verify the send.",
-                                "recurring": recurring},
-                         result="Error: the schedule did not take." if failed else "Scheduled.", is_error=failed,
+        inp = {"prompt": "Read the target session and verify the send.", "recurring": recurring}
+        if delay_minutes is None:
+            inp["cron"] = "17 9 25 11 *"
+        else:
+            inp["delay_minutes"] = delay_minutes
+        recs = self.call(name, inp, result="Error: the schedule did not take." if failed else "Scheduled.", is_error=failed,
                          tool_use_result=fire)
         return recs if set_at is None else stamped(recs, set_at)
 
@@ -478,9 +483,10 @@ class DesktopSendTests(PickFixture, unittest.TestCase):
         """queued_send, stamped `at` seconds after EPOCH."""
         return stamped(self.queued_send(marker), at)
 
-    def parent_send(self, result):
-        """A desktop send_message from a lane to its parent, with `result` as its tool result."""
-        return self.call("mcp__ccd_session_mgmt__send_message", {"session_id": PARENT_ID, "message": "pick"}, result=result)
+    def parent_send(self, result, target=PARENT_ID):
+        """A desktop send_message from a lane to its parent, with `result` as its tool result. target is the session_id it
+        names: the parent's id, or the alias @parent that the guard's own remedy gives."""
+        return self.call("mcp__ccd_session_mgmt__send_message", {"session_id": target, "message": "pick"}, result=result)
 
     def test_desktop_queued_send_with_only_a_same_turn_checkin_is_refused(self):
         # Catches: a queued desktop send counted on a one-time check-in set in the same turn, with nothing after the check-in
@@ -553,21 +559,33 @@ class DesktopSendTests(PickFixture, unittest.TestCase):
                                     "the target, cleared a queued desktop send")
 
     def test_desktop_queued_send_to_the_parent_in_a_lane_counts_only_once_it_is_cleared(self):
-        # The parent's reply after the send is the control: it shows the send reached the parent. Catches: a lane's queued send
-        # to its parent counted with only a same-turn one-time check-in. The lane path passes any send to the parent, whatever
-        # its result, so the queued one passed. The send counts only when queued_send_cleared shows it reached the parent.
+        # The parent's reply after the send is the control, for each target form. Catches: a lane's queued send to its parent
+        # counted with no reply, or with only a same-turn one-time check-in. The target is the parent's session id, or the
+        # @parent alias that the guard's own remedy names (session_id @parent). The alias is not the parent id the queued-send
+        # check matches, so a queued send to it passed with no reply and no check-in.
         root = self.desktop_root()
         os.environ[REMOTE_ENV] = trs.TRIAGE_ENV  # the lane's own record is read from the transcript
         lane = trs.own_record(trs.TRIAGE_ID, ["cs-build:lane"], parent=PARENT_ID)
         queued = desktop_result("queued", target=PARENT_ID)
-        with self.subTest(shape="the parent's reply after the send"):
-            acts = [*lane, *self.parent_send(queued), desktop_peer_record(PARENT_ID)]
-            self.assertEqual(self.question_refusal(root, acts), "", "a lane's queued send, then the parent's reply, was refused")
-        with self.subTest(shape="a same-turn one-time check-in only"):
-            acts = [*lane, *self.parent_send(queued), *self.checkin()]
-            self.assertEqual(len(transcript.queued_tool_use_ids(acts)), 1, "scope: the lane's send is not read as queued")
-            refusal = self.question_refusal(root, acts)
-            self.assertNotEqual(refusal, "", "a lane's queued send to its parent, with only a same-turn one-time check-in, passed")
+        for target in (PARENT_ID, "@parent"):
+            with self.subTest(target=target, shape="the parent's reply after the send"):
+                acts = [*lane, *self.parent_send(queued, target=target), desktop_peer_record(PARENT_ID)]
+                self.assertEqual(self.question_refusal(root, acts), "",
+                                 "a lane's queued send to %s, then the parent's reply, was refused" % target)
+            with self.subTest(target=target, shape="the queued send alone"):
+                sent = self.parent_send(queued, target=target)
+                self.assertEqual(transcript.send_targets(sent[0]["message"]["content"][0]), {target},
+                                 "scope: the lane's send does not name %s" % target)
+                acts = [*lane, *sent]
+                self.assertEqual(len(transcript.queued_tool_use_ids(acts)), 1, "scope: the lane's send is not read as queued")
+                refusal = self.question_refusal(root, acts)
+                self.assertNotEqual(refusal, "", "a lane's queued send to %s, with no check-in and no reply, passed" % target)
+            with self.subTest(target=target, shape="a same-turn one-time check-in only"):
+                acts = [*lane, *self.parent_send(queued, target=target), *self.checkin()]
+                self.assertEqual(len(transcript.queued_tool_use_ids(acts)), 1, "scope: the lane's send is not read as queued")
+                refusal = self.question_refusal(root, acts)
+                self.assertNotEqual(refusal, "", "a lane's queued send to %s, with only a same-turn one-time check-in, passed"
+                                    % target)
 
     def test_desktop_queued_send_refusal_tells_the_session_to_checkin_and_verify(self):
         # Catches:the refusal for a queued send with no same-turn check-in saying only that the send
@@ -590,18 +608,33 @@ class DesktopSendTests(PickFixture, unittest.TestCase):
                 refusal = self.question_refusal(root, self.queued_send(marker))
                 self.assertNotEqual(refusal, "", "a queued desktop send with no check-in passed the pick check")
 
-    def test_desktop_queued_send_with_a_recurring_checkin_is_refused(self):
+    def test_desktop_queued_send_with_a_checkin_that_does_not_count_is_refused(self):
         # Catches: a schedule call that is not this session's one-time check-in counted as one, so a send is taken as
-        # checked. Two shapes are refused: a recurring CronCreate (green on the old code), and another MCP server's
-        # create_trigger (Neon's database trigger), which the old check read by its last name part (red on the old code).
+        # checked. A recurring CronCreate is refused with no fire time (green on the old code). Another MCP server's
+        # create_trigger (Neon's database trigger) fires, then an escalation names the target, and is still refused: the
+        # check read it by its last name part, so it cleared the send. The desktop's own one-time CronCreate and
+        # ScheduleWakeup on the same timeline clear it (the control). The clock is the fixture's seconds after EPOCH: the send
+        # at 10, the check-in set at 20, fired at 80 (a one-minute delay, or a nextFireAt of 80), the escalation at 100.
         root = self.desktop_root()
         for label, marker in QUEUED_WORDINGS:
             with self.subTest(wording=label, checkin="a recurring CronCreate"):
                 refusal = self.question_refusal(root, [*self.queued_send(marker), *self.checkin(recurring=True)])
                 self.assertNotEqual(refusal, "", "a queued desktop send with a recurring schedule call passed the pick check")
-            with self.subTest(wording=label, checkin="another MCP server's create_trigger"):
-                refusal = self.question_refusal(root, [*self.queued_send(marker), *self.checkin(name=NEON_TRIGGER)])
-                self.assertNotEqual(refusal, "", "a queued desktop send with another MCP server's create_trigger passed the pick check")
+            with self.subTest(wording=label, checkin="another MCP server's create_trigger, fired, then an escalation"):
+                acts = [*self.queued_at(marker, 10), *self.checkin(name=NEON_TRIGGER, delay_minutes=1, set_at=20),
+                        *self.escalation(at=100)]
+                self.assertEqual(len(transcript.queued_tool_use_ids(acts)), 1, "scope: the send is not read as queued")
+                refusal = self.question_refusal(root, acts)
+                self.assertNotEqual(refusal, "", "another MCP server's create_trigger, fired at 80 and then an escalation that "
+                                    "names the target, cleared a queued desktop send")
+            for name, checkin in (("CronCreate", lambda: self.checkin(set_at=20, fires_at=80)),
+                                  ("ScheduleWakeup", lambda: self.wakeup(set_at=20, delay=60))):
+                with self.subTest(wording=label, checkin="the desktop's one-time %s, fired, then the same escalation" % name):
+                    acts = [*self.queued_at(marker, 10), *checkin(), *self.escalation(at=100)]
+                    self.assertEqual(len(transcript.queued_tool_use_ids(acts)), 1, "scope: the send is not read as queued")
+                    refusal = self.question_refusal(root, acts)
+                    self.assertEqual(refusal, "", "a desktop %s fired at 80, then an escalation that names the target, did not "
+                                     "clear a queued send: %s" % (name, refusal))
 
     def test_desktop_queued_send_with_a_checkin_from_an_earlier_turn_is_refused(self):
         # Control, green on the old code. Catches: a check-in set in an earlier turn counted for this turn's queued send.
