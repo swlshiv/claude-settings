@@ -1,5 +1,6 @@
 {
   "added": "2026-12-11T15:24:41-06:00",
+  "closed": "2026-12-11T16:16:39-06:00",
   "context": "Goal: a question with pictures shows the decided part of a mockup clearly.\nProblem (goal): the lane needs one base design for the picture view; the three candidates differ in how you compare and open pictures.\nBased on (notes): lane waiting-page's account; the informed file is on origin branch design/page-mockup-crop-informed-1, and you said OK to its four grants at 15:06 CST. I did not open the mockups.\nDeparts from: main \u2014 pictures in questions are not cropped today; the change adds one base design for crop, full-screen view and side-by-side compare.\nWaiting on: the builder of lane page-mockup-crop; the lane acts on your pick. Both candidates are playable once the lane publishes them (owed).",
   "designs": [
     {
@@ -24,9 +25,9 @@
     }
   ],
   "earlier": [
-    "The three candidates are attached as designs (informed design, Focus strip, Blink stage) and the item is marked as a look question; option d, a mix, has no picture by design. Until the page is republished (that also changes the page title and list order, which is a separate question to you), the pictures may still show as not yet played; the same three mockups are playable together at the link on options a to c. I will say plainly when the page carries them."
+    "The three candidates are attached as designs (informed design, Focus strip, Blink stage) and the item is marked as a look question; option d, a mix, has no picture by design. Until the page is republished (that also changes the page title and list order, which is a separate question to you), the pictures may still show as not yet played; the same three mockups are playable together at the link on options a to c. I will say plainly when the page carries them.",
+    "The page is republished with the three mockups inside it (this changes the page title to CNS: claude-settings and the list order to the page code on main). Each option a to c now shows its own picture; the informed design opens at its default view, which is the card, and the two blind concepts open at their first view with the part being decided in frame. Option d, a mix, has no picture by design."
   ],
-  "holds": "The builder for lane page-mockup-crop waits on this pick (lane page-mockup-crop).",
   "home": "step page-card-redesign",
   "kind": "decision",
   "look": true,
@@ -92,8 +93,8 @@
   "rankWhy": "It stops one lane's builder.",
   "recommended": "a",
   "ref": "step page-card-redesign (lane waiting-page, lane page-mockup-crop)",
-  "replied": "2026-12-11T15:51:14-06:00",
-  "reply": "The page is republished with the three mockups inside it (this changes the page title to CNS: claude-settings and the list order to the page code on main). Each option a to c now shows its own picture; the informed design opens at its default view, which is the card, and the two blind concepts open at their first view with the part being decided in frame. Option d, a mix, has no picture by design.",
+  "replied": "2026-12-11T16:16:39-06:00",
+  "reply": "Closed on your six part picks, typed 16:12 and 16:14 CST Dec 11 in the waiting-page lane's chat (relayed to me by that lane, filed as your word, ruling own-1121-mockup-crop-part-picks). You picked parts, not one of the options above: 1 a tap on a picture opens a full-screen view on that part, with a button to see the whole screen; 2 on a wide screen, one picture with a draggable wipe line to compare; 3 the Sample label is a badge saying sample or mockup on the question card; 4 a wide picture on a phone keeps text at reading size and slides sideways; 5 picture colours always show as drawn; 6 many pictures keep the list. The lane's builder for the picture crop is no longer held.",
   "repo": "swlshiv/claude-settings",
   "short": "Mockup base for pictures",
   "shown": [
@@ -118,10 +119,7 @@
       "label": "A mix of these"
     }
   ],
-  "status": "open",
-  "stops": [
-    "lane page-mockup-crop"
-  ],
+  "status": "closed",
   "title": "Which mockup should be the base for pictures inside questions on the page?",
   "why": "The lane's pick: it is the informed design and its grants are agreed."
 }
