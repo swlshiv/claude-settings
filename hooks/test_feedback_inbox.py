@@ -3402,7 +3402,7 @@ def case_page_answer_without_a_send_stays_refused():
                       queued=False)
 
 
-F1_CLOSED_AT = "2026-10-13 15:10:00 +0000"  # a commit after the owner's message (15:04Z) that closes item 98
+CLOSED_AFTER_OWNER_AT = "2026-10-13 15:10:00 +0000"  # a commit after the owner's message (15:04Z) that closes item 98
 OTHER_URL = "https://claude.ai/artifact/0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"  # an artifact that is not the waiting page
 PAGE_ANSWER_SENTENCE = "the page writer answers the item on the page"  # the queued refusal's clause, for a page item
 
@@ -3423,7 +3423,7 @@ def case_queued_send_clears_on_an_answer_deleted_after_the_owner():
     export deletes a closed item, so the answer is only in the deleted file's parent commit. Red today: the tip holds
     no item 98, so the copy shows no answer."""
     repo = record_repo("queued-closed-deleted", {},
-                       history=closed_then_deleted_history(F1_CLOSED_AT, reply="Keep it.",
+                       history=closed_then_deleted_history(CLOSED_AFTER_OWNER_AT, reply="Keep it.",
                                                            closed="2026-10-13T15:12:00Z"))
     fixture_scope("queued answer, deleted: item 98 closed after the message, then deleted", repo, "disk-cleanup",
                   held=False, touched_after=True)
@@ -3513,6 +3513,138 @@ def case_queued_send_ignores_an_errored_read_back():
                                  tool_id="rb1"),
                         result_rec("rb1", response_of([("disk-cleanup", answered)]), is_error=True)], cwd=repo)
         expect_held("queued answer, errored read-back: the %s send stays held" % name, p)
+
+
+WAITS_ROW = {"repo": "swlshiv/claude-settings", "pr": 4640}  # the waits key an item carries while a PR watches it
+BLOCK_A = "rename item 555 now"  # an unfiled page item: its history read is the one the cache keeps
+BLOCK_A_AT = "2026-10-13T15:00:00Z"  # block A's owner message: 10:00 CDT
+BLOCK_B_AT = "2026-10-13T16:00:00Z"  # block B's owner message: 11:00 CDT
+BLOCK_A_EPOCH = datetime.datetime(2026, 10, 13, 15, 0, tzinfo=datetime.timezone.utc).timestamp()
+BLOCK_B_EPOCH = datetime.datetime(2026, 10, 13, 16, 0, tzinfo=datetime.timezone.utc).timestamp()
+
+
+def case_queued_send_stays_refused_when_a_waits_row_moves_replied():
+    """A queued send stays held when an item with a waits key shows a replied time after the owner's message but holds
+    no new answer: the waits write moves `replied` on its own (waiting-page SKILL; stale_pages.py refuses to trust
+    `replied` on an item with waits). Red today: _answer_after reads that time as an answer on an open item. Checked on
+    the copy and on a read-back of the item."""
+    repo = answer_copy("waits-open-copy", [("disk-cleanup", 98, dict(
+        status="open", reply="Keep it.", replied="2026-10-13T15:10:00Z", waits=WAITS_ROW))])
+    for name, send_input in desktop_sends(SENT):
+        p = page_run(new_cfg(), "waits-open-copy-%s" % name, [(NEUTRAL, (PAGE_ITEM,))],
+                     [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(name, send_input), cwd=repo)
+        expect_held("waits row, copy: an open item whose replied time moved after the message stays held; the %s send"
+                    % name, p)
+    row = answer_doc("disk-cleanup", 98, status="open", reply="Keep it.", replied="2026-10-13T15:10:00Z",
+                     waits=WAITS_ROW)
+    repo = record_repo("unfiled", copy_files(UNFILED))
+    for name, send_input in desktop_sends(SENT):
+        p = page_run(new_cfg(), "waits-open-read-%s" % name, [(NEUTRAL, (PAGE_ITEM,))],
+                     [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(name, send_input)
+                     + [used_rec("ArtifactData", tool_input("get", collection="items", doc_id="disk-cleanup"),
+                                 tool_id="rb1"),
+                        result_rec("rb1", response_of([("disk-cleanup", row)], form="string"))], cwd=repo)
+        expect_held("waits row, read-back: an open item whose replied time moved after the message stays held; the %s "
+                    "send" % name, p)
+
+
+def case_queued_send_clears_on_a_waits_row_closed_after_the_owner():
+    """A queued send clears when an item with a waits key is closed after the owner's message: a waits key does not hide
+    a real answer. Green today; the companion of the case above."""
+    repo = answer_copy("waits-closed-copy", [("disk-cleanup", 98, dict(
+        status="closed", reply="", closed="2026-10-13T15:12:00Z", waits=WAITS_ROW))])
+    for name, send_input in desktop_sends(SENT):
+        p = page_run(new_cfg(), "waits-closed-copy-%s" % name, [(NEUTRAL, (PAGE_ITEM,))],
+                     [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(name, send_input), cwd=repo)
+        expect_silent("waits row, copy: an item with waits closed after the message clears the queued send; the %s send"
+                      % name, p)
+
+
+def case_queued_send_stays_refused_when_another_number_closed_after_the_owner():
+    """A queued send to item 98 stays held when a commit after the owner's message closed item 99, and the tip holds no
+    item 98. The history read keeps only the items numbered 98, so another number's answer is no answer to 98. Green
+    today. Red under the mutant that drops the number filter in Homes.answered_after."""
+    repo = record_repo("waits-other-number", {}, history=[
+        (ADDED_AT, {item_path(FILLER[0]): full_item(*FILLER)}),
+        (CLOSED_AFTER_OWNER_AT, {item_path(FILLER[0]): full_item(*FILLER, status="closed",
+                                                              closed="2026-10-13T15:12:00Z")}),
+    ])
+    fixture_scope("other number: item 99 closed after the message, in the tip", repo, FILLER[0], held=True,
+                  touched_after=True)
+    for name, send_input in desktop_sends(SENT):
+        p = page_run(new_cfg(), "other-number-%s" % name, [(NEUTRAL, (PAGE_ITEM,))],
+                     [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(name, send_input), cwd=repo)
+        expect_held("other number: item 99 closed after the message, item 98 held; the %s send" % name, p)
+
+
+def case_page_filing_history_is_read_for_each_owner_time():
+    """Two owner blocks in one Stop: block A (10:00 CDT) reads the history of the waiting copy from its own time, and
+    block B (11:00 CDT) from its own time. Item 98 was deleted at 15:20Z, after A and before B, so the deletion files 98
+    for A and is no filing for B: B's refusal still names page:98. Green today. Red under the mutant that returns the
+    cached history of any time."""
+    repo = record_repo("filing-per-time", {}, history=[
+        (ADDED_AT, {item_path(FILLER[0]): full_item(*FILLER), item_path("disk-cleanup"): full_item("disk-cleanup", 98)}),
+        (DELETED_AT, {item_path("disk-cleanup"): None}),
+    ])
+    deleted = int(git(repo, "log", "-1", "--format=%ct", "refs/remotes/origin/" + RECORD_BRANCH, "--",
+                      item_path("disk-cleanup")).strip())
+    check("filing per time: scope, the deletion of 98 is after block A and before block B",
+          BLOCK_A_EPOCH < deleted < BLOCK_B_EPOCH, str(deleted))
+    p = page_run(new_cfg(), "filing-per-time", [(BLOCK_A, ("- fb-0958-6 [page] -> page:555",)),
+                                                (NEUTRAL, (PAGE_ITEM,))],
+                 [owner_rec(BLOCK_A, at=BLOCK_A_AT), send_rec("Ruling on item 555 now"),
+                  owner_rec(NEUTRAL, at=BLOCK_B_AT), send_rec(SENT)], cwd=repo)
+    expect_unfiled("filing per time: block B, with item 98 deleted before its message, is unfiled", p, "fb-0958-7", 98)
+
+
+def starts_of(sid, blocks, records, cwd):
+    """One page Stop run with a git-start log: its result and the logged starts."""
+    cfg = new_cfg()
+    env = git_counter(cfg)
+    return page_run(cfg, sid, blocks, records, cwd=cwd, extra_env=env), git_lines(env)
+
+
+def starts_with(lines, word):
+    """The logged starts whose argument list holds `word` as a whole token."""
+    return sum(1 for ln in lines if word in ln.split())
+
+
+def copy_starts(lines):
+    """The logged starts that read the waiting copy's items: a git grep, a git log on them, or a git cat-file."""
+    return [ln for ln in lines if "waiting/items/" in ln.split() or "cat-file" in ln.split()]
+
+
+def case_held_refusal_git_starts_match_the_docs():
+    """The git starts that read the waiting copy on a held send, as the guard's docs state them. A tip that holds item 98
+    unanswered starts one git grep of the items. A deleted answer that the history read reaches starts that grep, one git
+    log and one git cat-file: three in all. A read-back that answers first starts none. The repo-root and roadmap starts
+    of a Stop are not counted here. Red under the mutant that starts a second git cat-file in the history read."""
+    send_name, send_input = desktop_sends(SENT)[0]
+    p, lines = starts_of("cost-held-tip", [(NEUTRAL, (PAGE_ITEM,))],
+                         [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(send_name, send_input),
+                         answer_copy("cost-held-tip", [("disk-cleanup", 98, dict(status="open"))]))
+    expect_held("cost, tip holds item 98: the send stays held", p)
+    tip = copy_starts(lines)
+    check("cost, tip holds item 98: one git grep of the items, no history read", len(tip) == 1
+          and starts_with(tip, "grep") == 1, repr(lines))
+    p, lines = starts_of("cost-held-deleted", [(NEUTRAL, (PAGE_ITEM,))],
+                         [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(send_name, send_input),
+                         record_repo("cost-held-deleted", {}, history=closed_then_deleted_history(
+                             BEFORE_OWNER_AT, reply="Keep it.", closed="2026-10-13T14:45:00Z")))
+    expect_held("cost, deleted answer read from history: the send stays held", p)
+    deleted = copy_starts(lines)
+    check("cost, deleted answer: one git grep, one git log and one git cat-file, three in all", len(deleted) == 3
+          and starts_with(deleted, "grep") == 1 and starts_with(deleted, "log") == 1
+          and starts_with(deleted, "cat-file") == 1, repr(lines))
+    answered = answer_doc("disk-cleanup", 98, status="closed", reply="Keep it.", closed="2026-10-13T15:12:00Z")
+    p, lines = starts_of("cost-read-back", [(NEUTRAL, (PAGE_ITEM,))],
+                         [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(send_name, send_input)
+                         + [used_rec("ArtifactData", tool_input("get", collection="items", doc_id="disk-cleanup"),
+                                     tool_id="rb1"),
+                            result_rec("rb1", response_of([("disk-cleanup", answered)], form="string"))],
+                         record_repo("unfiled", copy_files(UNFILED)))
+    expect_silent("cost, read-back answers first: the send clears", p)
+    check("cost, read-back answers first: no git start reads the items", copy_starts(lines) == [], repr(lines))
 
 
 def case_chat_multi_pick_partial_send_blocks():
@@ -7074,6 +7206,11 @@ CASES = (
     case_queued_page_refusal_keeps_the_page_answer_sentence,
     case_queued_send_ignores_another_artifacts_items,
     case_queued_send_ignores_an_errored_read_back,
+    case_queued_send_stays_refused_when_a_waits_row_moves_replied,
+    case_queued_send_clears_on_a_waits_row_closed_after_the_owner,
+    case_queued_send_stays_refused_when_another_number_closed_after_the_owner,
+    case_page_filing_history_is_read_for_each_owner_time,
+    case_held_refusal_git_starts_match_the_docs,
     case_chat_prose_and_no_waiting_page_pass,
     case_grant_without_a_home_blocks,
     case_grant_with_a_home_passes,
