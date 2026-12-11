@@ -1,0 +1,129 @@
+# Session tags: what was ever readable, and what depends on them
+
+Lane `session-tags-unread` (topic session-tags), 2026-12-11. Report only. No guard, hook or rule is touched. Goal: the owner picks a fix (section 4). It is a record for the debt `session-tags-not-readable` (draft PR 4634, "a session cannot read a peer's tags").
+
+Reads: `origin/main` at a1174a78167e for code (agent audits), and 4b0e2941bf for the decision lines re-checked by hand. Repo history counted by REST at a1174a78167e: 4635 PRs (93 open, 2891 merged, 1651 closed unmerged). Dates UTC unless a CST stamp is given. Three read-only agents ran the scans (Explore, sonnet): PR and branch check, transcript and log hunt, guard audit. A claim marked UNKNOWN could not be read.
+
+## Verdict, in short
+
+- **Desktop never had a tag read or write.** No transcript on this Mac shows a tag tool call or a `tags` key in a `list_sessions` or `get_session` result, from 2026-11-01 to 12-11 (section 2).
+- **Tags exist on a second tool set**, the cloud server `claude-code-remote`: `set_session_tags`, a `tags` filter on `list_sessions`, a `tags` field on `create_session`. It appears in the tool list of 3 local sessions only (11-10 twice, 12-10 18:12 CST once). Nobody called it there (section 2).
+- **Every first-hand report in the repo of a tag read came from cloud sessions**, and none pastes a result. The two dated claims (11-12 "add and remove both work", 11-15 `tags` in rows) have no source on this Mac. They read as cloud measurements (section 2).
+- **Owner's hypothesis** (tags were only a relabeling of names): not supported as stated. The cloud schema has a real `tags` parameter. But in Desktop, tags never existed, so the rules were written for a tool set a Desktop session does not have. Whether cloud tags work is UNKNOWN: no cloud transcript was scanned.
+- **Today's effect**: most tag-reading guards never run in Desktop, so they cannot refuse. A few fail open (section 3). The text rules (find the writer by tag) cannot be followed.
+
+## 1. Prior-work check (every PR state, branches, main)
+
+Net: PR title, branch and body scanned for all 4635 PRs; `git log -S` over all branches (3734 remote, about 796 `archive/*`) for `set_session_tags`, `cs-step`, `cs-repo`, `cs-build`, `cs-topic`. Diffs and PR comments were mostly unread.
+
+**Result: no PR or commit in history pastes a `tags` result from `list_sessions` or `get_session`.** Every read is a described report, or a hand-built test fixture.
+
+| Kind | Item | Date | Source |
+|---|---|---|---|
+| Earliest first-hand claim (described) | c6456babe7, lane c201-L3 outbox file, on `roadmap` and `archive/*` only: "`list_sessions mine:true` rows carry `tags`. The `tags` filter errors for in-session callers" | 2026-10-28 | agent 1 report |
+| First tool-name use | 0b855041e1 in PR 729 names `mcp__claude-code-remote__set_session_tags` | 2026-10-28 | same |
+| Tag tiers first written, no evidence cited | 017fae358b in PR 800 (merged) added "Tier tags" to `session-tiers` | 2026-10-29 | same |
+| Fixture built to look like the real record | 58e93080f5; later PRs 878, 897, 1095 (1095 built `roadmap-one-writer`) | 2026-10-30 to 11-02 | same |
+| Tested claim, the only verbatim text | e9a60f133d (PR 2848): "tested 2026-11-12: add and remove both work"; quotes the error "tags filter is not currently available" | 2026-11-12 | same |
+| Shape claim | 400fa66a92 (PR 3560): `{"ccr":{"data":[{"id","title","session_status","tags"...` "(measured 2026-11-15)", source of `brief-ids-in-roster` line 26 | 2026-11-15 | same |
+| Built on tags, fixtures only | PR 890 (merged 11-01), `lane-step-dup` PR 3285 (merged 11-15; cites a $37.51 duplicate lane on 11-08), PR 3310 (consultant tag), PR 3474 (merged 11-16; arbiter tag left open, debt `arbiter-merge-tag-unknown`) | Nov | same |
+| Built on tags, closed | PR 3124 (closed unmerged 11-19): "result shape `{"sessions":[{"id","tags"}]}` is assumed, not measured". Seed commit c3066c7a56 (11-13) holds its tests. | 11-13 to 11-19 | same |
+| Failed or empty reads | 85e563e00e and c6456babe7 (filter errors in-session); c601095393 and PR 1976 (closed): "`list_sessions` has no tag filter in cloud sessions", three sightings 11-08; PR 2572 (closed), f12c10942f, PR 3168: "`start_session` has no tags field" | 10-28 to 11-13 | same |
+| Moves away from tags | PR 4335 (merged 12-05) and PR 4585 (open): role proof by lease or branch, not tag | Dec | same |
+| This gap | PR 4634 (open): debt `session-tags-not-readable` | 12-11 | same |
+
+Where each decision claim came from (`git log --follow`, agent 1):
+- `session-tiers` line 56 (triage tag read): 7c383d55e2, 11-02, no result cited.
+- `session-tiers` lines 104 and 106 (self-tag "tested 2026-11-12"; filter "errors"): e9a60f133d.
+- `session-tiers` line 216 (tags each coordinator sets): 06d0efa2ca, 10-30, attribution only.
+- `session-tiers` lines 280-281 (live-coordinator check): 017fae358b and 2c79cc30ff, 10-29, no evidence.
+- `brief-ids-in-roster` line 26: created e5e9abd85c 11-14; the "measured 11-15" line came with 400fa66a92.
+- Lines re-read by hand at 4b0e2941bf: the 11-12 "tested" text is at `session-tiers` line 104 and the filter error at line 106; `brief-ids-in-roster` line 26 holds the 11-15 shape claim. `session-tiers` lines 268-273 already say a local session has no tag and is proved by the lease or the roster.
+
+## 2. When and where tags were readable or settable
+
+Scan: every `*.jsonl` under `~/.claude/projects` (855 dirs, subagents included) with mtime from 2026-11-01, parsed per line; Desktop metadata `claude-code-sessions/*/*/local_*.json` (1,223 files); `~/Library/Logs/Claude`. Not scanned: cloud-session transcripts (not on this Mac), Desktop logs before 12-02 (none exist), IndexedDB and Local Storage.
+
+- **0 tag-tool calls.** Zero `tool_use` of any tag tool in the transcripts, across 1,739 `start_session`, 881 `list_sessions` and 358 `get_session` calls checked.
+- **0 `tags` keys.** About 3,000 parsed `list_sessions` and `get_session` results, 11-01 to 12-11, never carry `tags`. Row keys: `sessionId, title, cwd, branch, isArchived, isRunning, lastActivityAt, group, link, remoteControlActive, name, startedBy`, later `parentSessionId` and others.
+- **No `ccr` envelope.** No MCP result contains `{"ccr":{"data":` or an `<other-session ... untrusted>` block. Every such string sits in a `Read` or `Bash` result of a decision doc or hook.
+- **Desktop tool schema never changed on tags.** `ccd_session_mgmt__list_sessions` had only `group, include_archived, limit, linked` in 1,769 request shapes (CLI 2.1.308 on 10-23 to 2.1.341 on 12-11). `ccd_session__start_session` had no `tags` field in 1,202 shapes.
+- **The error text.** "tags filter is not currently available" appears only in `Read` or `Bash` results (51 files, earliest 12-09), never in an MCP result.
+
+Timeline (UTC; "none" = ToolSearch found no tag tool):
+
+| Date | Evidence | Type | CLI |
+|---|---|---|---|
+| 11-06 01:53 | ToolSearch `set_session_tags`: no match | none | 2.1.317 |
+| 11-09 00:21 | query "session tags set_session_tags": no tag tool | none | 2.1.317 |
+| 11-10 01:39 and 01:40 | 34 `mcp__claude-code-remote__*` tools listed, incl. `set_session_tags` (add, remove, session_ids), `list_sessions` and `create_session` with `tags`. Prompt was "test"; no call. | present, tool list only | 2.1.317 |
+| 11-12 01:31 | ToolSearch `set_session_tags`: no match (two sessions) | none | 2.1.321 |
+| 11-14 02:00 | a model wrote: "No tool here can set session tags... only cloud sessions have" | prose | 2.1.325 |
+| 11-16 01:20 | a model wrote: "desktop sessions have no tag tool" | prose | about 2.1.325 |
+| 11-19, 11-21, 11-23 | ToolSearch: no match | none | 2.1.326 to .330 |
+| 12-11 00:12 (12-10 18:12 CST) | 31 remote tools listed incl. `set_session_tags`, a `list_sessions` tags filter, `create_session` `tags` ("Editable later via set_session_tags"). No call. | present, tool list only | 2.1.341 |
+| 12-11 21:14 and 22:13 | ToolSearch: no match, incl. this lane (measured by hand, plus `get_session self` and `list_sessions`: no `tags` key) | none | 2.1.341 |
+
+- Oldest and newest tag-tool evidence: the 11-10 and 12-11 tool lists. Real calls or tag-bearing results: none on this Mac.
+- The remote server's full tool set showed in only those 3 sessions, all in the `-Users-shivinate-Developer` project dir. From 10-26 to 11-09 the remote server showed only `send_message` (57 calls, results `{"status":"delivered"}`). Why only those 3: UNKNOWN.
+- The two dated claims (11-12 tested, 11-15 shape) were committed 11-12 16:27 and 11-15 20:12 (e9a60f133d, 400fa66a92). No local transcript holds their source. The `ccr` shape matches the remote server, whose `list_sessions` says "List Claude Code Remote sessions". Likely cloud sessions: UNKNOWN, since no cloud transcript was read.
+- App version: today 19.9903.0 (`/Applications/Claude.app/Contents/Info.plist`). Desktop logs show 18.19841.1 (12-02), 18.35363.x (12-04 to 12-10), 18.57950.x, then 19.9903.0 from 12-10 15:29 CST. November app version: UNKNOWN. The app UI bundle has a label "Updating session tags" for `set_session_tags`, next to the remote-server names `create_session`, `send_message`, `interrupt_session`: the label belongs to the remote tool set.
+- **What Desktop rows already carry** (measured in this lane, `list_sessions` and `get_session self`): `name` (short handle), `startedBy` and `parentSessionId` (the starter), `cwd` and `originCwd`, `branch`, `worktreeName`, `prNumber` and `prState`, `nestedUnder`, `state`. The tags tried to say repo, role, step and topic. Repo is `originCwd` or `cwd`; step is `name` or `branch`; the starter is `startedBy`.
+
+## 3. What depends on a tag read, and what it does with no read
+
+Gates, from agent 3: a guard on `mcp__claude-code-remote__*` tool names never matches Desktop's `mcp__ccd_session_mgmt__send_message` or `mcp__ccd_session__start_session` (G1; `start_session` has no PreToolUse hook, `settings.json` 458 is PostToolUse, `hooks/guard_rule9.py` 24-28); `is_cloud()` is false in Desktop (G2, `hooks/guard_core.py` 38); `remote_session_id()` (`hooks/override.py` 1480) is empty (G3, measured in one Bash process: `CLAUDE_CODE_REMOTE`, `CLAUDE_CODE_REMOTE_SESSION_ID`, `CLAUDE_CODE_SESSION_ID` unset; `machine-load-brake.md` 19 calls Desktop's value unmeasured). Desktop's real result shape (missing `tags` key or `[]`) is UNKNOWN, so cells give both where they differ. Lines are as read at a1174a78167e. Fallback: what the code does instead.
+
+| Item | Where | Reads / writes | On no read | Fallback |
+|---|---|---|---|---|
+| Lane-start field rules (effort pin, repo tag, settings, title slug, one-topic start arm, step-dup create arms, model floor lane arm) | `hooks/guard_rule9.py` 312-359; `hooks/guard_merge.py` 3921-4060; `hooks/guard_lane_start.py` 63, 71 | Tags in a `create_session` input | **Never fires** (G1). `start_session` is unhooked and has no `tags` field (`start_session_audit.py` 65) | Audit reads the prompt's `Lane brief:` line; checks only unread handoff, no model, Opus. See note `desktop-lane-effort-unpinned` |
+| lane-one-topic, lane-step-dup brief arms | `guard_merge.py` 3803, 3876-3914, 3972-4021 | Target's tags; `list_sessions` rows | Desktop: **never fires**. Cloud, no record: **fails closed** (3913, 3980). Cloud, empty tags: one-topic **fails open** (3914); step-dup refuses an empty-tag own record (4008); a tagless list finds no carrier: **fails open** (4021) | none. Note `step-dup-live-untagged-allows` puts a duplicate at about $37 |
+| Merge role and confirm proofs | `guard_merge.py` 2545-2575, 2637-2715; `merge/merge.py` 9296 | Own record's cs-build, cs-step, cs-repo | `role_proof_hit`: **fails closed** (2575). `repo_proof_hit`: **never fires** in Desktop (G2, 2650). Cloud empty: **fails closed** unless a lease proves (2706-2709) | hat lease; `read_merge_record` |
+| Lane ready mark | `guard_merge.py` 2718-2787 | Own record's lane tag | Desktop: **never fires** (G2). Cloud, none or `[]`: **fails open** (`_own_record_is_lane` returns False, docstring 2770-2772) | none |
+| Roadmap record push (`roadmap-one-writer`), `_own_role_proved` | `guard_merge.py` 3166 (`_own_proved_tags`), 3218 (lease only, **no tag read**), 3298, 3353-3396 | Own tags for a cloud lane only | **Fails closed.** Desktop is `local` (3390): only the session's own handoff path passes, by branch name (3298). Triage proved by `lease/triage` | lease, branch slug |
+| trust-card-in-build | `guard_merge.py` 3407-3422 | Own record, any cs-build tag | Desktop or no id: **fails closed** (3422), even for an untagged owner session. Cloud none: refuses. Cloud `[]`: allows | override only. Whether Desktop has these two tools: UNKNOWN |
+| lane-closes-after-records | `guard_merge.py` 3725-3756 | Target's tags | Desktop: **never fires** (G1; Desktop archive tool name UNKNOWN). Cloud none: refuses (3755). Cloud `[]`: **fails open** (3756), so a lane with open records can be archived | none |
+| target-id-in-roster | `guard_merge.py` 4391, 4406 | Own cs-repo tags | **Never fires** in Desktop (G1). With no tags every sighting counts (looser); any error passes (4415) | roster rows (4426) |
+| Load brake, lane session | `hooks/guard_load_brake.py` 550-575; `hooks/guard.py` 2348 | Own lane tag | **Never fires** (G3, 559 behind `is_cloud()` at 554) | the brake still checks at lane start |
+| `start_check` lane flag | `hooks/start_check.py` 57-61, 95 | Text to the model: "read get_session; if tags include cs-build:lane, do no work" | **Text only.** A Desktop model sees no tag, reads itself as an owner session, goes on: **fails open**, but only when the machine is full at startup. See `start-checks-after-call` line 79 (unmeasured) | none |
+| Report guard | `lint/report_guard.py` 1901-1921, callers 1995, 3455, 3618 | Own lane, consultant, triage tags | **Never fires** (G3: `if own_id`). A Desktop lane is judged owner-facing (risk of a false alarm); the review-record PASS check (3618) is skipped: **fails open** | `triage_hold` (4103, 4113) reads the lease; its docstring (107-108) still says tag |
+| owner_waits_gap | `hooks/swlshiv_precompaction.py` 1534-1586, 1636 | Own tags and `set_session_tags` calls in the transcript | **Never fires.** `COORDINATOR_TAG in tags` is false, so it returns "" (1636). Whether Desktop's record id equals the Stop payload's id: UNKNOWN (1632) | none |
+| Roadmap build, `merge --idle-lanes` | `skills/roadmap/build.py` 325, 940-947, 2259-2262; `merge/merge.py` 9401-9440 | Tags in the live file's session rows | Every `doing` step with no open PR reads as stalled (false alarm); "lanes to archive" is empty, so no lane is archived: **never fires** | PR-head match (`lane_head_refs`). The `stalled step:` lines feed `triage_hold` |
+| Auto-mode allow lines | `settings.json` 111, 114-121; `.claude/CLAUDE.md` "Relayed yes"; `auto-mode-owner-acts` 26-30 | Classifier text keyed on "a session tagged cs-build:*" | **Text only.** An untagged session matches no entry, so the merge asks: **fails closed**. Whether the classifier can see tags: UNKNOWN. Note `rekey-grant-lines-to-leases` | owner prompt |
+| tier_line and templates | `hooks/session_start.sh` 46-49; `skills/project-ops/templates/operating-model.md` 18-21, 106, 118, 132-134; `brief*.md`; `own_session.py` 404, 411; `guard_merge.py` 4373 | Text tells the model to write tags (self-tag with `set_session_tags`, `cs-archive-ready:`) and read them | `tier_line` **never fires** in Desktop (47). A model cannot write tags (tool absent). The duplicate-coordinator check (132-134) finds none active and proceeds: **fails open**. The filter text errors (`session-tiers` 106) | `lease take`, roster |
+| waiting-page, relayed-grant | `skills/waiting-page/SKILL.md` 481-483; `relayed-grant-read-from-page` 62 | Finds a receiver by tag | **Text only.** No match gives status `unknown`, never `ended`; a line says "act unconfirmed". Safe | |
+| Coordinator brief and decisions: find the writer, triage, coordinator by tag | `session-tiers` 56, 66, 104, 106, 216, 280-281; `session-messages` 113 (doorbell picks target by tags), 177 (a hook cannot read session tags) | Text to models | **Text only; cannot be followed in Desktop.** The only working lookup is the standing-sessions roster printed at session start | roster |
+
+Tag writes: no code calls `set_session_tags`. The scanners only read it back from the transcript (`own_session.py` 176, `swlshiv_precompaction.py` 1567). Writes happen through model text and `create_session` tags. Mentions only: `hooks/shared_names.py` 31, `hooks/mutate_guard.py` 3408-3444, `mods/session-board/hooks/lib.mjs` 388, `lint/ste_lint.py`, `lint/_transcript.py` 159, `bin/lane-start` 62-71, and the notes and debts that name tags.
+
+Fixtures: all hand-built. `role_record` (`tests/guard/s13406-merge.py` 760) and `stepdup_row` (838) always write a `tags` list, copied from the 11-15 cloud shape. No own-record fixture has a missing or `[]` tags value and none models a Desktop result. Only `skills/roadmap/test_build.py` 1158 and 1756 cover empty or missing tags, and only for list rows.
+
+Worst three, for the owner:
+1. The whole lane-start family never runs on `start_session`. Nothing checks a Desktop lane's effort, repo tag or step-dup, so duplicate lanes (about $37 each, measured 11-08) are possible.
+2. Checks keyed on `remote_session_id` silently skip a Desktop lane: the review-record PASS check, the lane arm of the question guard, the load brake at a full disk.
+3. `owner_waits_gap` never recognises a Desktop coordinator, so its handoff can lose what waits on the owner; the duplicate-coordinator check proceeds on empty tags.
+
+## 4. Proposed fix (owner picks; nothing built)
+
+**A. Restore a tag read.** Not buildable by us. Desktop's `ccd_session_mgmt` and `ccd_session` tools have no `tags` field or filter in any version seen (CLI 2.1.308 to 2.1.341, app 18.x to 19.9903.0). The cloud tool set has tags, but it shows in a Desktop session only by chance (3 of the sessions scanned; cause UNKNOWN). It would need the app to add them. A feature request, not a repo change.
+
+**B. Change the rules to the roster and the fields Desktop rows already carry. Recommended.** It matches what is true today and removes the split between local and cloud (decision `session-tiers` already moved merge proof to leases, PR 4335).
+1. Find a peer by: the standing-sessions roster printed at session start (role, title, id); then `list_sessions` rows by `originCwd`/`cwd` (repo), `name` or `branch` (lane step), `startedBy` / `parentSessionId` (the starter), `prNumber`. Roles by lease.
+2. Rewrite each text claim in section 3's last row and the "text only" rows to name that lookup, and strike every `set_session_tags` and `tags` promise for Desktop. Cloud-only claims get the marker "cloud only".
+3. Lane-start rules on Desktop: add a hook on `mcp__ccd_session__start_session` (it has none) that reads the prompt's `Lane brief:` line for the topic and the step slug, in place of tags. Same checks (one topic, step-dup, effort, repo), different carrier.
+4. Show the owner the fails-open rows (lane ready mark, lane-closes-after-records, report-guard review-record check, duplicate-coordinator check) in their own list, because they are today silent.
+
+**The guard that would have caught the drift** (queue as `step:` or debt; not built here): a lint that, for each tool name or field a rule or decision relies on (`set_session_tags`, `tags` filter, `tags` row field), requires the cite to carry a measured stamp of the form `(measured <date>, <cloud|desktop>)`, and fails when the stamp names `cloud` but the rule is read by a Desktop session, or when a rule has no stamp. A second part: a fixture-origin check, so a test that builds `tags` rows must name the captured real result it was copied from, or be marked invented. This stops the pattern in section 1, where one cloud measurement became a rule for every session. Cost: one lint pass over the rule texts per CI run, no process, no log.
+
+## Unknown, stated as unknown
+
+- Whether cloud tags work today. No cloud transcript was read; the only cloud-side text is repo prose and one quoted error.
+- Why the cloud tool set showed in 3 Desktop sessions only.
+- Desktop's own `get_session` and `list_sessions` result shape for a missing tags key (key absent or `[]`); the guard table gives both outcomes.
+- The Desktop tool names for archive, trust and send beyond `send_message`.
+- App version in November.
+- PR comments and diffs were mostly unread in the PR scan.
+
+## Retire this gap
+
+Pair with debt `session-tags-not-readable` (its retire test): a lint that proves every "find by tag" text names the roster or field lookup, or a measured Desktop tag read.
