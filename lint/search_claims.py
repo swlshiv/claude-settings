@@ -1009,7 +1009,7 @@ REPO_STORES_FILE = ".claude/item-stores.txt"  # one repo-relative path per line;
 USER_STORES_FILE = "item-stores.txt"  # in the config folder: one absolute path per line, added after the repo's stores
 PRUNED_DIRS = (".git", "node_modules")  # folders a folder search does not enter
 BINARY_PROBE = 8192  # bytes read from a file head to look for a NUL; a file with one is binary and is not searched
-PRIOR_HITS_MAX = 100  # most hit lines a --prior-work run prints; its sources line comes first, so the cut never takes it
+PRIOR_HITS_MAX = 100  # most hit lines a --prior-work run prints; its sources line comes first, so the cut never takes it  # time-pinned-ok: display only, cuts the printed hit lines; the `... N more` line still counts every hit
 SHOWN_MAX = 40  # most hit lines printed; the last line still counts every hit  # time-pinned-ok: display only, the count line still counts every hit
 HIT_TEXT_MAX = 200  # time-pinned-ok: display only, cuts the printed text of a hit, the count line is unchanged
 Store = namedtuple("Store", "label path")  # label: what the stores line names; path: the file or folder to read
@@ -1017,8 +1017,8 @@ Store = namedtuple("Store", "label path")  # label: what the stores line names; 
 PRIOR_STORES = ("docs/concepts", "GLOSSARY.md", "docs/children.txt")
 ROADMAP_REFS = ("refs/remotes/origin/roadmap", "refs/heads/roadmap")  # the record branch as the checkout holds it, never fetched
 ROADMAP_STEPS = "roadmap/data/steps"
-PRIOR_TIMEOUT = 60  # seconds for one gh or git read of a --prior-work run; a read that runs longer prints `unknown`
-PR_LIMIT = 5000  # most pull requests one run reads; a search that returns this many is capped, so the source is unknown
+PRIOR_TIMEOUT = 60  # seconds for one gh or git read of a --prior-work run; a read that runs longer prints `unknown`  # time-pinned-ok: a hang guard on one read; no outside system sets it, and a miss prints `unknown`, never a pass
+PR_LIMIT = 5000  # most pull requests one run reads; a search that returns this many is capped, so the source is unknown  # time-pinned-ok: our own cap on one gh read, not an outsider's limit; a run that hits it prints `unknown`, never a pass
 PriorSource = namedtuple("PriorSource", "label hits total why")  # hits: the lines to print; why: None, or what stopped the read
 
 

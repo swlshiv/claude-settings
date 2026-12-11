@@ -25,7 +25,7 @@ _TREE = {} if _nowindow is subprocess else {"tree": True}
 from shared_names import config_dir  # noqa: E402  the one home, shared with the config watch
 
 
-def _git(where: str, *args, stdin=None, timeout=10, env=None):
+def _git(where: str, *args, stdin=None, timeout=10, env=None):  # time-pinned-ok: a hang guard on one git read; the default is the 10 s the body hard-coded on main, only now a parameter
     """One git read on `where`. `stdin` is text fed to git (a `--stdin` read); None leaves stdin alone. `timeout` is the
     seconds the read may run; a read that runs longer is None. `env` is the child's environment; None inherits ours."""
     extra = dict(_TREE) if stdin is None else {"input": stdin, **_TREE}
