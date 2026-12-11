@@ -42,7 +42,7 @@ Round 1 follows the store's round-1 review ruling. Round 3 is not automatic; tha
 [ci_only] A check marked `proved at batch CI` is proved only there; the lane does not fail on it.
 
 First re-check on main each dated Finding or Checked step-note claim; stop at a failure. Report each: "Checked <Mon D> on main <commit>: <result>".
-Before hand-in, report `~/.claude/bin/merge --lane-lint <pr>` (repos with `bin/ci-job`); red never hands in. Run `merge --lane-lint` from the main checkout, never from a session or agent isolated in a worktree: Claude Code's worktree check can refuse it there.
+Before hand-in, report `~/.claude/bin/merge --lane-lint <pr>` (repos with `bin/ci-job`); red never hands in. Run `merge --lane-lint` from the main checkout, never from a worktree: Claude Code's worktree check can refuse it there.
 Coordinator-started lanes hand in a draft PR to the batch runner; only claude-settings lanes merge their own (`session-tiers`, merge path).
 
 ## Report cap
