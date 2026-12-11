@@ -58,7 +58,7 @@ gh processes (the open PR of the branch, then the head's runs), plus 1 more when
 workflow list), plus 1 local process to name a short head on main. The path-filter read, paid only when the run list
 is empty, adds 2 git processes plus 1 per workflow file read, and stops at the first workflow that runs. A PR read that
 lags the push adds 1 git process, to read the pushed head direct.
-Budget: HEAD_READ seconds for each read, HEAD_TOTAL for all of a Stop's push reads. The review-record check of the
+Budget: HEAD_READ seconds for each read, HEAD_TOTAL for all of a Stop's push reads. The review log check of the
 same Stop spends its own budget (REVIEW_CHECK_BUDGET in lint/report_guard.py), and the report_guard Stop entry in
 settings.json times out at 600 s. The seam is `Budget(total, per_read, clock)`: a test passes a clock it controls, so the budget is
 proved without real time.

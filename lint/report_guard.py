@@ -18,8 +18,8 @@ exception: a refusal for the missing report or a wrong model name leaves a marke
 marker: the wrong name alone), the `Unstarted:` line, an unsourced "answered" line, an unsourced recovered
 item and the plain-form faults (a bare id, a UTC time, a contradiction with no question). A failure is refused with a correction.
 Cost: one small file per missing-report or wrong-name refusal, written at that refusal, deleted at the next Stop with
-stop_hook_active; no process, timer or log. A refusal for the CI line alone leaves one too, flagged ci-only, and its
-rewrite is checked for that line only. A correction's refusal leaves no marker, so no loop follows.
+stop_hook_active; no process, timer or log. A refusal that carries the CI line's reason leaves one too, flagged ci-only (or "names", when a wrong
+name was refused too), and its rewrite is checked for that line. A correction's refusal leaves no marker, so no loop follows.
 
 On a turn that pushed a branch head (git push, not a dry run, a delete or a tag push; or the GitHub MCP push_files,
 create_or_update_file or delete_file), it reads that head's CI state once through hooks/ci_wake.py head_state and
@@ -32,7 +32,7 @@ Stop, at most 2 gh processes per head (the branch's open PR, then the head's run
 no workflow path filter matches reads none), plus up to 3 git processes per name for a head the push
 output does not give, 1 more to read the branch of a bare or HEAD push, and 1 for a short head on main (the decision
 push-report-names-ci holds the exact count). Every
-read is inside one 20 s budget, 8 s at most each; the review-record check keeps its own budget, and the Stop entry
+read is inside one 20 s budget, 8 s at most each; the review log check keeps its own budget, and the Stop entry
 in settings.json times out at 600 s (the seam is
 ci_wake.Budget, passed to push_ci_states); a budget spent before a head is named reads unknown, and the line names
 the branch. No timer, no new long-lived process. The
@@ -569,7 +569,7 @@ def turn_landed(records):
 
 # The CI check after a push (decision push-report-names-ci, a report after a push names its CI). A turn that
 # pushed a head holds its report until that head's CI state is known. Merges are out: merge-checks covers them.
-# A check that did not run on a push turn is a note, never a block (rule verification-report-unknown-reads).
+# A check that did not run on a push turn is a note, never a refusal (rule verification-report-unknown-reads).
 PUSH_UNKNOWN_NOTE = "Push-CI guard: UNKNOWN, the check did not run (%s)."
 PUSH_MARKER_NOTE = "Push-CI guard: UNKNOWN, the marker was not written (%s), so the rewrite's CI line goes unchecked."
 PUSH_TOOLS = LANDING_TOOLS - {"mcp__github__merge_pull_request", "mcp__github__create_pull_request",
@@ -777,8 +777,8 @@ def pushed_heads(after, cwd, budget, ci_wake):
 
 def may_push(records):
     """True when a tool call in `records` may be a push, read without the shell parser: a push tool, or a Bash command
-    whose words hold git and push. It gates only the UNKNOWN note of a check that did not run (PUSH_UNKNOWN_NOTE),
-    when guard.py cannot parse or the check raised, so a loose read costs a note, never a block."""
+    whose words hold git and push. It decides only whether the UNKNOWN note of a check that did not run (PUSH_UNKNOWN_NOTE)
+    is written, when guard.py cannot parse or the check raised, so a loose read costs a note, never a refusal."""
     for rec in records:
         for use in tool_uses(rec):
             name = use.get("name")
@@ -819,7 +819,7 @@ def _plain_ci(text):
 
 
 def push_ci_problem(text, states):
-    """The block reason for a pushed head whose state the report does not name, or "". Pending needs `CI running on
+    """The refusal reason for a pushed head whose state the report does not name, or "". Pending needs `CI running on
     <sha7>` under Next; red needs `CI red on <sha7>` anywhere in the reply; neither lets a BUILT or RECORDED Done
     item name the head. An unknown read needs `CI unknown on <sha7>` anywhere in the reply. Green and no CI need nothing."""
     reasons = []
@@ -3902,7 +3902,7 @@ def rewrite_problems(hook):
         idx, _, kind = lines[0].strip().partition(" ")
         idx = int(idx)
         os.remove(marker)
-        if kind == MARKER_CI_ONLY:   # the refusal asked for the CI line alone: so does the rewrite check
+        if kind == MARKER_CI_ONLY:   # the refusal held the CI line and maybe other reasons: the rewrite is checked for the CI line only
             return [r for r in [push_ci_problem(last_reply(hook), marker_states(lines[1:]))] if r]
         path = hook.get("transcript_path")
         if not path or not os.path.exists(path):
@@ -3922,8 +3922,9 @@ def rewrite_problems(hook):
         spawned = spawn_models(records[idx + 1:])
         reasons = []
         models = done_models_problem(text, spawned, spawn_models(records), spawn_models(records_since_report(records, text)))
-        if kind == NAMES_MARKER:  # the correction of a wrong-name refusal: only the wrong name is judged again
-            return [MODELS_REASON % models] if WRONG_NAME_MARK in models else []
+        if kind == NAMES_MARKER:  # the correction of a wrong-name refusal: the wrong name, and the CI line when the refusal also held it
+            return ([MODELS_REASON % models] if WRONG_NAME_MARK in models else []) + \
+                [r for r in [push_ci_problem(text, marker_states(lines[1:]))] if r]
         if models:
             reasons.append(MODELS_REASON % models)
         if unstarted_problem(text, spawned):
@@ -3962,9 +3963,9 @@ def marker_states(lines):
 
 def write_marker(hook, idx, kind="", states=()):
     """The marker holds the turn's human index and the kind word, then each pushed head's CI state, so the rewrite
-    makes no second gh read. MARKER_CI_ONLY marks a refusal that asked for the CI line alone: the rewrite is then a
-    short correction, checked for that line only. Returns a note when the write failed and the marker held a CI state
-    (the rewrite's CI line then goes unchecked), else "". A note, never a block."""
+    makes no second gh read. MARKER_CI_ONLY marks a refusal that held the CI line's reason, alone or with others: the
+    rewrite is then checked for that line only. Returns a note when the write failed and the marker held a CI state
+    (the rewrite's CI line then goes unchecked), else "". A note, never a refusal."""
     try:
         marker = _marker_path(hook)
         if marker is not None:
@@ -4723,7 +4724,7 @@ def _stop_hook():
         ci = push_ci_problem(text, states)
         if ci:
             reasons.append(ci)
-    except Exception as exc:  # a read that could not run is UNKNOWN, never clear, and no block
+    except Exception as exc:  # a read that could not run is UNKNOWN, never clear, and no refusal
         print("push CI check failed open: %s: %s" % (type(exc).__name__, exc), file=sys.stderr)
         if may_push(after):
             note = " ".join(filter(None, [note, PUSH_UNKNOWN_NOTE % type(exc).__name__]))
@@ -4773,13 +4774,14 @@ def _stop_hook():
         # A wrong-name refusal leaves a marker, as a missing report does: the harness's feedback record then counts as
         # the last human message, so only the marker lets the correction's rewrite read this turn's spawns. The
         # marker's second word, NAMES_MARKER, limits that rewrite to the wrong name. A "no model named" refusal
-        # leaves no marker.
+        # leaves no marker. A refusal that carries the CI line's reason leaves the head states in its marker, whatever
+        # else it refused, so the rewrite is checked for that line too (decision push-report-names-ci).
         marker_note = ""
         if not shape_ok:
             marker_note = write_marker(hook, last_human_idx, states=states)
         elif WRONG_NAME_MARK in models:
-            write_marker(hook, last_human_idx, NAMES_MARKER)
-        elif ci and reasons == [ci]:
+            marker_note = write_marker(hook, last_human_idx, NAMES_MARKER, states if ci else ())
+        elif ci:
             marker_note = write_marker(hook, last_human_idx, MARKER_CI_ONLY, states)
         payload = {"decision": "block", "reason": reason}
         if marker_note:
