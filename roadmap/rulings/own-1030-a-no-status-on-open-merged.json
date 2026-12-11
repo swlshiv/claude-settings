@@ -1,0 +1,11 @@
+{
+  "id": "own-1030-a-no-status-on-open-merged",
+  "at": "2026-12-11T14:18:46-06:00",
+  "title": "Open and merged pull requests get no status tag; mailaudit's live is not a status",
+  "ruling": "Owner, 14:18 CST Dec 11, page item 1030, picked option a: open and merged pull requests carry no status tag; only closed ones do. Mailaudit drops live from its words. He had earlier eliminated option b.",
+  "quote": "Pick: \"A: Open and merged PRs get no status; mailaudit's `live` is not a status\"",
+  "source": "Owner, saved on the waiting page 14:18 CST Dec 11 (answers/tagging-q3-open-merged-status), read by triage, not relayed.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "ledger-tag-prs-haiku-sets-of-100"
+}
