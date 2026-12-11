@@ -41,7 +41,9 @@ mockup. One press removes one option.
   - Loss: he sees one question at a time. Gains and losses show for one option at a time. A
     text-only question has no stage to flip.
 - Pick: **Focus strip** as the page, with **Blink stage** as its Full view. The list keeps the busy
-  day scannable. The stage is the better place to judge one question once he opens it.
+  day scannable. The stage is the better place to judge one question once he opens it. The
+  mockup does not draw this mix: the strip's Full view (`#c=strip&s=viewer`) is a simpler viewer.
+  To see the mix, open the Blink stage states.
 - Owner grant: yes. Either concept changes how the page lays out a question.
 
 ## 2. Show the part the question decides, framed in place
@@ -179,8 +181,10 @@ mockup. One press removes one option.
 
 ## Checks run
 
-- `shoot` renders: every state, at 390 and 1200 frames, light and dark. The page itself has no
-  sideways scroll at 375 wide, because the device frames scale to fit.
+- `shoot` renders, read after the last layout change: every state in light, on both frames. In dark:
+  First screen, Full view, Whole picture, Many options, Picture failed and Nothing waiting. Compare,
+  Wide picture and Questions were seen in light only. The page itself has no sideways scroll at
+  375 wide, because the device frames scale to fit.
 - `label_once.py`: the only hits are text inside the sample pictures (data) and the screen-reader
   words Gain and Loss. Each device frame repeats the labels of the other frame, as expected.
 - Impeccable detector: clean after the fix (it flagged the striped failed-picture fill, now a plain
