@@ -4052,7 +4052,7 @@ def _turn_spawned(records, hook):
     other turn readers read it: a peer's reply to a send of this turn is an ack and starts no turn. An agent's own call
     (isSidechain) is no spawn of the session. A guard that does not load cannot say, so it counts no spawn (it asks for no
     line)."""
-    start = last_incoming_index(records, _turn_acks(records, hook))
+    start = last_incoming_index(records, _turn_acks(records, hook), mail_sent_tool_use_ids(records))
     turn = records if start is None else records[start + 1:]
     if guard is None:
         _load_guard()
@@ -4331,7 +4331,7 @@ def _stop_hook():
             # A try backs a claim only in this turn: after the last message, a peer's included. A peer's reply to a send of
             # this turn is an ack and starts no turn, as in the question check.
             acks = _turn_acks(records, hook)
-            idx = last_incoming_index(records, acks)
+            idx = last_incoming_index(records, acks, mail_sent_tool_use_ids(records))
             ack_turn = records if idx is None else records[idx + 1:]
             cannot = cannot_problem(ack_turn, text, cannot_refused)
         except Exception as exc:
