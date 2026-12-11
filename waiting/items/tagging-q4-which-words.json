@@ -5,15 +5,25 @@
     {
       "replied": "2026-12-07T20:22:40-06:00",
       "reply": "Your point: an untagged pull request is the same as lost or unknown, and should be resolved. For closed ones, yes: unknown already means nobody wrote why, and your earlier ruling leaves pull requests closed before Nov 14 as unknown. An open pull request with no tag is just open work. Tagging an old open one unknown and closing it is the old-drafts close pass, not this item. Say if you want unknown pull requests kept as a list that must be resolved. Still open."
+    },
+    {
+      "answer": {
+        "at": "2026-12-10T22:50:07.889Z",
+        "choice": "a",
+        "note": "lost/unknown only one should be the accepted/standard format no?"
+      },
+      "replied": "2026-12-10T22:52:26Z",
+      "reply": "You picked a and asked whether lost and unknown should be one word. They answer different questions, which is why a keeps both: unknown means nobody wrote why the pull request closed; lost means it closed unmerged and its work is in no other pull request. A pull request can be unknown and still not lost (its work may sit in another one), and for the old ones closed before Nov 14 nobody has checked which. If you want one word only, that is option b: four words, with unknown as the catch-all and a yes or no field in the row that says whether the work is lost. Your pick a is saved. Say 'b' to switch, or 'a stands' and I file it."
     }
   ],
   "group": "pr-tagging-one-rule",
   "home": "step ledger-tag-prs-haiku-sets-of-100",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-10T22:50:07.889Z",
-    "choice": "a",
-    "note": "lost/unknown only one should be the accepted/standard format no?"
+    "at": "2026-12-11T19:27:42.810Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "maybe we add lost and then remove unknown then? since isn't unknown = untagged then basically?"
   },
   "n": 1031,
   "options": [
@@ -22,9 +32,9 @@
       "how": "The decision defines the five words in one line each and every repo maps its own words to them.",
       "id": "four-words-plus-lost",
       "key": "a",
-      "label": "Add one word, `lost`, to the four built words; stop using replaced, duplicate and wontfix as statuses (whether `live` stays is item 1030)",
+      "label": "Add one word, `lost`, to the four built words; stop using replaced, duplicate and wontfix as statuses (whether `live` stays is a separate open question)",
       "lose": "One new word to build into the ledger tool.",
-      "note": "Now means: your note asked for this in plainer words; `live` is no longer dropped here because item 1030 decides it."
+      "note": "Now means: `lost` is added to the built words, and whether `live` stays is a separate open question, not decided here."
     },
     {
       "gain": "Nothing new in the ledger tool.",
@@ -33,6 +43,14 @@
       "key": "b",
       "label": "Keep the four built words only; a PR whose work is lost is marked by a field in its row, not by a word",
       "lose": "A reader cannot find lost work by word alone (this option is mine, drawn for the choice)."
+    },
+    {
+      "gain": "One fewer word, and no tag always means unread.",
+      "how": "The words are wrapped, superseded, dead-end and lost. A closed pull request with no tag counts as unread. Whether a read pull request with no written reason may carry no tag is part of this option.",
+      "id": "lost-added-unknown-dropped",
+      "key": "c",
+      "label": "Add `lost` and drop `unknown`; a closed pull request with no tag means nobody has read it",
+      "lose": "A pull request that was read but whose closing reason nobody wrote has no word of its own, and the pull request ledger's rule that old closed ones stay unknown would need rewording."
     }
   ],
   "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
@@ -40,8 +58,8 @@
   "rankWhy": "Last tagging question: the words come after the purpose.",
   "recommended": "a",
   "ref": "step ledger-tag-prs-haiku-sets-of-100; decision pr-ledger; items 1005, 1018, 1019, 1026",
-  "replied": "2026-12-10T22:52:26Z",
-  "reply": "You picked a and asked whether lost and unknown should be one word. They answer different questions, which is why a keeps both: unknown means nobody wrote why the pull request closed; lost means it closed unmerged and its work is in no other pull request. A pull request can be unknown and still not lost (its work may sit in another one), and for the old ones closed before Nov 14 nobody has checked which. If you want one word only, that is option b: four words, with unknown as the catch-all and a yes or no field in the row that says whether the work is lost. Your pick a is saved. Say 'b' to switch, or 'a stands' and I file it.",
+  "replied": "2026-12-11T19:29:17Z",
+  "reply": "Unknown does the work of untagged only in part: it also marks a pull request that was read but whose closing reason nobody wrote, and the pr-ledger decision says one that closed before Nov 14 stays unknown. If you want unknown gone, the cost is that difference: a pull request with no tag then means nobody has read it, and a read-but-unexplained one has no word. I added that as option c (add lost, drop unknown, no tag means unread). Options a and b are unchanged. The item stays open.",
   "repo": "swlshiv/claude-settings",
   "short": "Tagging 4: the words",
   "shown": [
@@ -54,6 +72,11 @@
       "id": "keep-four-built-words",
       "key": "b",
       "label": "Keep the four built words only; a PR whose work is lost is marked by a field in its row, not by a word"
+    },
+    {
+      "id": "lost-added-unknown-dropped",
+      "key": "c",
+      "label": "Add `lost` and drop `unknown`; a closed pull request with no tag means nobody has read it"
     }
   ],
   "status": "open",

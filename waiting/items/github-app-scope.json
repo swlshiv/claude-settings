@@ -3,6 +3,12 @@
   "context": "Goal: the page host can read and write the mailbox, and the public repo's answers stay readable, with the least access a leaked key could give.\nProblem (risk): the host needs a GitHub App key, and an App's permission applies to every repo it is installed on, so one App that writes the mailbox repo and also reads the public claude-settings repo could write to both if its key leaked.\nBased on (notes): the off-artifacts lane's reading at 21:50 CST Dec 10, from a refuter's security review in its record: GitHub App permissions apply per installation; I have not read the review.\nDeparts from: main \u2014 a session writes the mailbox with your own git login and the artifact Send holds no key; option a adds one App on the mailbox repo only, option b adds that App plus a second read-only App on claude-settings.\nWaiting on: nothing stopped; the build waits on slice 2 and the deploy, and the lane builds nothing on this meanwhile.",
   "home": "step page-moves-off-artifacts",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-11T19:27:42.810Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "the larger question is just planning how session mailbox may need to move to cloudflare too etc? "
+  },
   "n": 1101,
   "options": [
     {
@@ -28,6 +34,8 @@
   "rankWhy": "Nothing is stopped; it waits on slice 2 and the deploy.",
   "recommended": "a",
   "ref": "step page-moves-off-artifacts (GitHub App scope, from the lane's 21:50 CST message)",
+  "replied": "2026-12-11T19:29:16Z",
+  "reply": "The item itself is narrower: how much access the page host's GitHub key gets (one App on the mailbox repo only, or a second read-only one). I know of no plan in the record to move the session mailbox itself to Cloudflare; slice 1 only has the Worker write mail into the existing mailbox repo. If you expect the mailbox to move there later, that changes this question, so I asked the off-artifacts lane whether it plans that. The item stays open.",
   "repo": "swlshiv/claude-settings",
   "short": "One App or two",
   "shown": [

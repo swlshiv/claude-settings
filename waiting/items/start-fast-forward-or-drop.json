@@ -1,13 +1,25 @@
 {
   "added": "2026-12-09T15:58:16-06:00",
   "context": "Goal: your Nov 12 request and your cleanup rule for session start stop pulling against each other.\nProblem (rule): you asked that a session bring its own clean checkout up to date at start, which was never merged, and the session start lane may now only trim what start does.\nBased on (ruling): your 21:59 CST Nov 12 request that a session fast-forward its own clean checkout at start.\nBased on (read): the start command at settings.json:242 already brings the claude-settings copy's own main up to date, and only reports other checkouts as behind.\nDeparts from: main \u2014 a session's own stale checkout is only reported \u2014 option a withdraws the Nov 12 request and archives the unmerged branch, option b builds it so start pulls clean checkouts.\nWaiting on: nothing stopped; the session start lane acts next.",
+  "earlier": [
+    {
+      "answer": {
+        "at": "2026-12-10T22:57:39.473Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "How would the tree be shared by another session if its a new session? Help me understand "
+      },
+      "replied": "2026-12-10T23:03:16Z",
+      "reply": "A new session does not share your tree unless it is started in the same folder. Sessions opened in the claude-settings folder itself, not in their own worktree, all stand in the same files. If start pulled that folder up to date while another session in it was mid-edit, files would change under it. A session in its own worktree has its own copy, so a pull there touches nobody. That is my reading of how sessions are started, not checked in code. If you only ever start sessions in their own worktrees, option b is safe and option a loses little."
+    }
+  ],
   "home": "step fast-forward-clean-start",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-10T22:57:39.473Z",
+    "at": "2026-12-11T19:27:42.810Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "How would the tree be shared by another session if its a new session? Help me understand "
+    "note": "investigate first then "
   },
   "n": 1077,
   "options": [
@@ -33,8 +45,8 @@
   "rankWhy": "Nothing waits on it; it settles an old request that was never built.",
   "recommended": "a",
   "ref": "step fast-forward-clean-start (a session brings its own clean checkout up to date at start)",
-  "replied": "2026-12-10T23:03:16Z",
-  "reply": "A new session does not share your tree unless it is started in the same folder. Sessions opened in the claude-settings folder itself, not in their own worktree, all stand in the same files. If start pulled that folder up to date while another session in it was mid-edit, files would change under it. A session in its own worktree has its own copy, so a pull there touches nobody. That is my reading of how sessions are started, not checked in code. If you only ever start sessions in their own worktrees, option b is safe and option a loses little.",
+  "replied": "2026-12-11T19:29:16Z",
+  "reply": "Understood: investigate first. I asked the session start lane to check how sessions are started (whether a new session shares a tree with another, and which sessions start in the claude-settings folder itself) and report, so your pick rests on that. The item stays open; nothing changes meanwhile.",
   "repo": "swlshiv/claude-settings",
   "short": "Pull checkouts at start",
   "shown": [

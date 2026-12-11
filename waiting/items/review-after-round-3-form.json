@@ -1,5 +1,6 @@
 {
   "added": "2026-12-09T17:58:26-06:00",
+  "closed": "2026-12-11T19:29:16Z",
   "context": "Goal: a pull request that changes after the third review round can still get a valid review record.\nProblem (rule): the review decision asks for a fresh full review then, but once the second round passed the merge tool refuses every form of that record.\nBased on (notes): the debt written for this on main, fresh-review-round2-pass-stuck.\nBased on (notes): the session start lane says a new pull request is what got its own stuck one through.\nDeparts from: main \u2014 such a record is refused and the lane has to work around it \u2014 option a makes a new pull request the way through, option b accepts a check of only the change, option c edits the tool to take the full review.\nWaiting on: nothing stopped; the session start lane acts next.",
   "earlier": [
     {
@@ -11,15 +12,25 @@
       },
       "replied": "2026-12-10T22:13:36Z",
       "reply": "Yes, option b is what your review rules call a fix check (fix verifier): a small review of only the change since the last round, on the same pull request. I renamed b to say so. The open point is whether a fix check is enough after round 3, since the review decision asks for a fresh full review then. That is your call. The lane leans to a; my pick stays c."
+    },
+    {
+      "answer": {
+        "at": "2026-12-10T22:57:39.473Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "I thought that's alreadyw hat happened though? I'm confused "
+      },
+      "replied": "2026-12-10T23:03:16Z",
+      "reply": "What happened so far: the session start lane got one stuck pull request through by opening a new one. That was a workaround, not a rule. This item asks what the rule should be from now on, because the merge tool today refuses the record form the review decision asks for after round 3. Option a would make what the lane did the official route; b and c are the other ways. Nothing changes until you pick."
     }
   ],
   "home": "step review-after-round-3-form",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-10T22:57:39.473Z",
-    "choice": "none",
+    "at": "2026-12-11T19:27:42.810Z",
+    "choice": "c",
     "commentOnly": true,
-    "note": "I thought that's alreadyw hat happened though? I'm confused "
+    "note": ""
   },
   "n": 1088,
   "options": [
@@ -53,8 +64,8 @@
   "rankWhy": "No lane waits; it makes a stuck pull request a new one each time.",
   "recommended": "c",
   "ref": "step review-after-round-3-form (no accepted review record after round 3)",
-  "replied": "2026-12-10T23:03:16Z",
-  "reply": "What happened so far: the session start lane got one stuck pull request through by opening a new one. That was a workaround, not a rule. This item asks what the rule should be from now on, because the merge tool today refuses the record form the review decision asks for after round 3. Option a would make what the lane did the official route; b and c are the other ways. Nothing changes until you pick.",
+  "replied": "2026-12-11T19:29:16Z",
+  "reply": "Filed: the merge tool is fixed to accept the full review in place. The session start lane is told.",
   "repo": "swlshiv/claude-settings",
   "short": "Review after round 3",
   "shown": [
@@ -74,7 +85,7 @@
       "label": "Fix the tool to accept the full review in place"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "A pull request changed after review round 3: how is it reviewed?",
   "why": "It does what your review rules already say; the lane itself still leans to a new pull request, which needs no tool change."
 }

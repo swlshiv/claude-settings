@@ -4,6 +4,12 @@
   "holds": "PR 4456 (session start fetches only what it needs) waits to merge until you answer.",
   "home": "step session-start-fetch-once",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-11T19:27:42.810Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "I think I answered the session already that it can start on this "
+  },
   "n": 1076,
   "options": [
     {
@@ -28,6 +34,8 @@
   "rankWhy": "One finished pull request waits on it.",
   "recommended": "a",
   "ref": "step session-start-fetch-once (the start fetches a shared store once)",
+  "replied": "2026-12-11T19:29:16Z",
+  "reply": "I find no saved answer from you on this item and no record of one: the finished pull request still waits on it, and the lane's step says it merges after your answer on this page. If you told the session start lane directly, it has not passed that to me, so I asked it. The item stays open until the lane confirms or you pick a (count it as cleanup and keep it) or b (drop it).",
   "repo": "swlshiv/claude-settings",
   "short": "Start's extra lookup",
   "shown": [

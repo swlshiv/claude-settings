@@ -1,5 +1,6 @@
 {
   "added": "2026-12-07T19:20:07-06:00",
+  "closed": "2026-12-11T19:29:16Z",
   "context": "Goal: one review path for every change, with one net-benefit measure.\nProblem (rule): the docs-only row of the review table exempts a whole class of change from the first review round, and the lane found no reason for it beyond cost, so the exemption needs your word.\nBased on (ruling): your 2026-12-06 21:08 CST words, typed in the Coordinator's chat: no Kind or Guard-or-check split, one net-benefit measure.\nBased on (ruling): decision docs-only-prs-skip-review (2026-09-26), may be stale: its only reason is cost, and the new rule is round 1 for every change.\nDeparts from: main \u2014 the table row docs-only owes 0 rounds \u2014 option a moves the exemption into its own ruling outside the table, option b gives docs-only round 1.\nWaiting on: nothing stopped; the lane keeps docs-only behaviour unchanged and builds the rest.",
   "earlier": [
     {
@@ -15,15 +16,25 @@
       },
       "replied": "2026-12-10T22:19:23Z",
       "reply": "The exemption is by what a change can do, not by folder. Your 2026-09-26 words and the decision say it covers a pull request that changes only prose or docs and touches no rule, guard, check or product code. Records and rules sit in the docs folder too (decision records, the CLAUDE.md rules), and a change to one can move a verdict, so those get a full review, as does any docs change that rides beside code. The merge tool also counts the model record as a guard path even for a docs-only edit. Whether any exemption should stay is what this item asks: option a keeps it, option b ends it."
+    },
+    {
+      "answer": {
+        "at": "2026-12-10T22:57:39.473Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "I thought a lot of this gets regenerated though?"
+      },
+      "replied": "2026-12-10T23:03:15Z",
+      "reply": "Yes, much of the docs folder is generated, and those files are not what this item is about. The concept pages and the records index are produced by tools, the merge tool regenerates its own index pages (decision records-index-at-merge), and a check compares each with its source, so no reviewer reads them. What is left is hand-written prose: decision records, rules and plans. The exemption covers only that part. I have not counted generated against hand-written files in the docs folder (unmeasured). The item stays open for your pick of a or b."
     }
   ],
   "home": "step docs-only-round-one",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-10T22:57:39.473Z",
-    "choice": "none",
+    "at": "2026-12-11T19:27:42.810Z",
+    "choice": "a",
     "commentOnly": true,
-    "note": "I thought a lot of this gets regenerated though?"
+    "note": ""
   },
   "n": 1065,
   "options": [
@@ -49,8 +60,8 @@
   "rankWhy": "The lane builds the rest meanwhile; this is a one-row pick.",
   "recommended": "a",
   "ref": "Lane uniform-review, relayed",
-  "replied": "2026-12-10T23:03:15Z",
-  "reply": "Yes, much of the docs folder is generated, and those files are not what this item is about. The concept pages and the records index are produced by tools, the merge tool regenerates its own index pages (decision records-index-at-merge), and a check compares each with its source, so no reviewer reads them. What is left is hand-written prose: decision records, rules and plans. The exemption covers only that part. I have not counted generated against hand-written files in the docs folder (unmeasured). The item stays open for your pick of a or b.",
+  "replied": "2026-12-11T19:29:16Z",
+  "reply": "Filed: the docs-only exemption stays, as its own ruling outside the review table. The uniform-review lane is told.",
   "repo": "swlshiv/claude-settings",
   "short": "Docs-only review round",
   "shown": [
@@ -65,7 +76,7 @@
       "label": "Give docs-only changes round 1 like every other change"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should docs-only changes keep their exemption from the first review round, or get round 1 like every change?",
   "why": "It is the lane's pick: the exemption saves a review run, and the other rows already use the same cost lens."
 }

@@ -9,15 +9,25 @@
     {
       "replied": "2026-12-07T20:28:10-06:00",
       "reply": "Fair point; I think it is partly misguided too. Your Dec 6 ruling set the goal: wake a spawner when any background agent hangs. This item only asks how to build that: block young agents at the first Stop, once per agent, or cancel on finish. It also showed that the rule behind your Dec 6 pick was wrong, and it trades 90.9 percent of agents finishing inside 30 minutes against wakes that find nothing. That is a build trade-off, not your call. If you say withdraw, the Windows roles lane picks the build by its measured wasted wakes and tells you the cost afterwards; your goal ruling stands either way. Still open until you say."
+    },
+    {
+      "answer": {
+        "at": "2026-12-10T22:57:39.473Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "Can we get a plan/refute round on this then if it traded 90.9% as you mentioned"
+      },
+      "replied": "2026-12-10T17:20:27-06:00",
+      "reply": "The plan and refuter round you asked for is done (Windows consultant, 17:25 CST; both agents read the code and the record, line cites not re-checked). The plan picks option c (block a young agent once, cancel the check-in when it finishes), with one check-in naming every open agent, and says to run the overdue one-week hang count first. The refuter's verdict is REVISE, and it recommends option a, not c: the cancel cannot be built as planned, because the line it copies prints its text at the Stop and does not block it, so an idle spawner reads it too late; making it block costs about what the wasted wake costs, so c's saving over a is unproven. The plan's 394 wasted wakes a week is framed wrong: main already demands a check-in from each agent past 30 minutes, so an early check-in replaces that one. What a and c add is blocked Stops, and that count is not measured (it can be counted from transcripts). Batching needs no new check; only the remedy text changes. One gap hits a and c alike: the remedy names only a tool that desktop sessions lack, and the desktop substitute is unprobed. The 90.9 percent is real but one count (Nov 18 to 24, 394 of 4337 agents ran over 30 minutes). Still missing: blocked Stops per week, the desktop probe, the one-week hang count. My recommendation stays a. Your pick is still open."
     }
   ],
   "home": "step agent-overrun-wake",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-10T22:57:39.473Z",
+    "at": "2026-12-11T19:27:42.810Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "Can we get a plan/refute round on this then if it traded 90.9% as you mentioned"
+    "note": "can you explain what this is trying to solve btw? "
   },
   "n": 1057,
   "options": [
@@ -51,8 +61,8 @@
   "rankWhy": "The Windows lane builds nothing on hung agents until you pick.",
   "recommended": "a",
   "ref": "Windows roles lane (planner), relayed by the Windows Sim Manager 09:39 CST Dec 7",
-  "replied": "2026-12-10T17:20:27-06:00",
-  "reply": "The plan and refuter round you asked for is done (Windows consultant, 17:25 CST; both agents read the code and the record, line cites not re-checked). The plan picks option c (block a young agent once, cancel the check-in when it finishes), with one check-in naming every open agent, and says to run the overdue one-week hang count first. The refuter's verdict is REVISE, and it recommends option a, not c: the cancel cannot be built as planned, because the line it copies prints its text at the Stop and does not block it, so an idle spawner reads it too late; making it block costs about what the wasted wake costs, so c's saving over a is unproven. The plan's 394 wasted wakes a week is framed wrong: main already demands a check-in from each agent past 30 minutes, so an early check-in replaces that one. What a and c add is blocked Stops, and that count is not measured (it can be counted from transcripts). Batching needs no new check; only the remedy text changes. One gap hits a and c alike: the remedy names only a tool that desktop sessions lack, and the desktop substitute is unprobed. The 90.9 percent is real but one count (Nov 18 to 24, 394 of 4337 agents ran over 30 minutes). Still missing: blocked Stops per week, the desktop probe, the one-week hang count. My recommendation stays a. Your pick is still open.",
+  "replied": "2026-12-11T19:29:16Z",
+  "reply": "It is trying to solve this: you start a background agent, it hangs, and the session that started it sits idle waiting for a wake that never comes. Today a check at each Stop blocks the session only after the agent has been open 30 minutes. About 9 in 10 agents finish inside 30 minutes (measured: 4346 launches in one week, 90.9 percent), so blocking young agents early would mostly find nothing. The options differ only in when the starting session gets nudged: a at the first Stop plus one check-in, b once at 30 minutes, c like a with a cancel so a finished agent leaves no wake behind. The plan and refuter round came back split: the plan picks c, the refuter recommends a. The item stays open for your pick.",
   "repo": "swlshiv/claude-settings",
   "short": "Early wake for hung agents",
   "shown": [

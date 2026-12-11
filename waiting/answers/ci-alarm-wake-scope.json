@@ -1,0 +1,9 @@
+{
+  "at": "2026-12-11T19:31:23.079Z",
+  "choice": "c",
+  "item": "ci-alarm-wake-scope",
+  "label": "C: Wake the session whose merge made the run, and the coordinator when no merge did",
+  "n": 1096,
+  "note": "how come options a and b werent deleted then? like why show them to me ? for this option C i've selected, i first need a plan to sign off on before building occurs ",
+  "optionId": "wake-merger-and-coordinator"
+}

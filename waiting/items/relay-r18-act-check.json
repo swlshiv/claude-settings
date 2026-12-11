@@ -1,8 +1,14 @@
 {
   "added": "2026-12-10T18:04:55-06:00",
+  "closed": "2026-12-11T19:29:16Z",
   "context": "Goal: a relayed owner word is checked before it counts.\nProblem (rule): your ruling that a relay guard checks the words, their time and the one act they cover says to refuse other shapes, but the guard the messaging lane built checks the words only, so a true old line of yours quoted for a different act passes.\nBased on (ruling): your ruling R18 point 5, that the relay guard checks the words, the time and the one act, and refuses other shapes.\nBased on (notes): the lane's round 1 review of its relay guard (reviewer haiku), reported by the messaging lane at 18:03 CST Dec 10; I have not read the guard.\nDeparts from: main \u2014 a relayed owner word has no check on main; option a ships a words-only check and narrows point 5 to words only, option b adds a time check now and records the act check as a note.\nWaiting on: nothing stopped; the messaging lane builds its other fixes meanwhile, and nothing merges to main without your approval.",
   "home": "step page-wakes-and-relays",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-11T19:27:42.810Z",
+    "choice": "a",
+    "note": ""
+  },
   "n": 1095,
   "options": [
     {
@@ -28,6 +34,8 @@
   "rankWhy": "Nothing is stopped; the lane builds its other fixes meanwhile.",
   "recommended": "a",
   "ref": "step page-wakes-and-relays (the relay guard, from the messaging lane's 18:03 CST report)",
+  "replied": "2026-12-11T19:29:16Z",
+  "reply": "Filed: point 5 of your ruling is narrowed to a words check, and the guard stays as built. The messaging lane is told.",
   "repo": "swlshiv/claude-settings",
   "short": "Relay act check",
   "shown": [
@@ -42,7 +50,7 @@
       "label": "Build a time check now, and record the act check as a note"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "How much of the relay check ships: words only, or words and time?",
   "why": "It is the lane's pick: it ships now and avoids false refusals from a fuzzy act match."
 }

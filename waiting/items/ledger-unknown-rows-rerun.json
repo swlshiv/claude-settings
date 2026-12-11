@@ -1,13 +1,25 @@
 {
   "added": "2026-12-05T23:23:05-06:00",
   "context": "Goal: you can see which pull requests hold lost work, with the gaps named.\nProblem (rule): the ledger tool writes nothing when any read is unknown (merge/merge.py:8579 and :8681). The old item said 89 of 478 rows were unreadable; that population is gone: 88 pull requests are open now (85 draft), and 783 closed since Nov 18 (710 merged).\nBased on (notes): an audit agent's counts from gh pr list at 23:21 CST, not rechecked (the closed count may be capped at 1000). Whether a fresh run still yields unknown rows is unknown; nobody ran it.\nBased on (rule): a read that could not run is reported as unknown, never as clear or broken (CLAUDE.md rule verification-report-unknown-reads).\nDeparts from: main's ledger tool writes nothing when any read is unknown \u2014 option a writes the rows it has and marks the rest unknown.\nWaiting on: nothing is stopped; a builder reruns the ledger and, on a, changes the tool once you pick.\nYour saved answer, Dec 05 23:56 CST: none of these. Your note: \"is this generic or to claude-settings? i'd say using a haiku agent we can start slowly working backwards in sets of 100 prs for claude-settings to start tagging them (windows session would do it not us btw)\" (kept here when triage reopened this item at your word on item 1013; the saved record is in the waiting copy in git).\nGrouped with items 1018 and 1019: one rule for tagging pull requests in every repo.\nYour saved answer, Dec 06 14:28 CST: none of these. Your note: \"is 1019 back?\" Answer: no. Item 1019 is closed: you picked its option A (a pointer line on closed superseded PRs; ruling own-1019-a-pointer-on-superseded). Its other seven questions are now item 1026, and this item still waits for that one. The options here are unchanged.",
+  "earlier": [
+    {
+      "answer": {
+        "at": "2026-12-06T20:28:48.415Z",
+        "choice": "none",
+        "note": "is 1019 back?"
+      },
+      "replied": "2026-12-07T20:26:40-06:00",
+      "reply": "Answer from the Windows consultant, 20:26 CST Dec 7: no one on Windows has run the tagging run. Its plan files are the only trace (the Dec 6 plan and the month plan), with no tag rows on any branch; a search of its own transcript and the one other Windows transcript that mentions tagging shows no run, but it cannot see the Mac side or another Windows session whose transcript lacks those words. Type labels landed on Nov 29; status labels were never run. The only Haiku sweep it knows of was the notes sweep, which is closed. So nothing was run, as far as it and I can read. I run nothing until you say. If you want a run, I bring you a token-efficient plan first. Still open."
+    }
+  ],
   "group": "pr-tagging-one-rule",
   "home": "step ledger-tag-prs-haiku-sets-of-100",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-06T20:28:48.415Z",
+    "at": "2026-12-11T19:27:42.810Z",
     "choice": "none",
-    "note": "is 1019 back?"
+    "commentOnly": true,
+    "note": "should we go newest to oldest or oldest tonewest? "
   },
   "n": 1005,
   "options": [
@@ -49,8 +61,8 @@
   "rankWhy": "Waits on the tagging questions, so it comes last.",
   "recommended": "c",
   "ref": "Replaces stale item 962 (ledger-unknown-rows); audit read of origin/main c2448fea at 23:21 CST Dec 5; coordinator relay 05:43 CST Nov 18",
-  "replied": "2026-12-07T20:26:40-06:00",
-  "reply": "Answer from the Windows consultant, 20:26 CST Dec 7: no one on Windows has run the tagging run. Its plan files are the only trace (the Dec 6 plan and the month plan), with no tag rows on any branch; a search of its own transcript and the one other Windows transcript that mentions tagging shows no run, but it cannot see the Mac side or another Windows session whose transcript lacks those words. Type labels landed on Nov 29; status labels were never run. The only Haiku sweep it knows of was the notes sweep, which is closed. So nothing was run, as far as it and I can read. I run nothing until you say. If you want a run, I bring you a token-efficient plan first. Still open.",
+  "replied": "2026-12-11T19:29:16Z",
+  "reply": "Your Dec 5 note said to work backwards in sets of 100 pull requests, and option c says newest back, so as written it is newest to oldest. I did not read the plan file for a reason for that order, so I cannot defend it. Say which you want and I will record it with option c. The item stays open.",
   "repo": "swlshiv/claude-settings",
   "short": "Ledger with unknown rows",
   "shown": [

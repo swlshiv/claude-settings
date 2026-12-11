@@ -19,15 +19,25 @@
       },
       "replied": "2026-12-10T22:19:23Z",
       "reply": "Would stable go red: stable moves only on green (rule git-red-main-reverts). Under option a a hang is never red, so a hang alone would not hold stable back; under b a second hang turns the check red and holds it. I have not read the stable mover, so I do not know whether it counts a job cut at its cap as green. The command: it is advice to a session, not run by itself. A red main's first act is that rerun, by your ruling own-1015-a-rerun-first (13:30 CST Dec 6), then the session waits for the run and reads it again. So it is followed when a session reads the line. I found no record that says why it is not automatic. Your pick between a, b and c is still open."
+    },
+    {
+      "answer": {
+        "at": "2026-12-10T22:57:39.473Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "this needs more thought into it, and also ask windows if it already worked on this or no"
+      },
+      "replied": "2026-12-10T17:16:03-06:00",
+      "reply": "Answer from the Windows consultant (17:20 CST), read by an agent from main and the record, not re-checked line by line: Windows has built part of this. Built: resuming a timed-out run (lane lint skips jobs that already passed at the same head; a rerun reuses saved step passes; mutation checks save each judged verdict, locally and in CI); a hang stop that ends a step only when it is silent and the CPU is idle, with a Windows version; and the merge tool's lane-lint time bound is removed. Not built: the decision on time limits still has questions A to G open (computed job caps, the 40-minute stop, the audit hold cap); a first hang still reads unknown or failed, not hung; caps are fixed numbers, none computed from green runs; three steps have no builder (a capped job hides red, hang stop first, lint step hang). No record holds your full loop (bounce back, find the hang, fix it, resume in place). The open fact that decides a or b: whether a main run cut at its cap counts as success for the stable mover; unknown. Your pick stays open."
     }
   ],
   "home": "step time-limits-end-hangs-only",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-10T22:57:39.473Z",
+    "at": "2026-12-11T19:28:18.064Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "this needs more thought into it, and also ask windows if it already worked on this or no"
+    "note": "bring those questions to the page then???"
   },
   "n": 1049,
   "options": [
@@ -62,8 +72,8 @@
   "rankWhy": "A rule record is written after your answer.",
   "recommended": "a",
   "ref": "Records R3, ruling 557a, hang-stop.md line 22; Windows mail bbbb06458c03",
-  "replied": "2026-12-10T17:16:03-06:00",
-  "reply": "Answer from the Windows consultant (17:20 CST), read by an agent from main and the record, not re-checked line by line: Windows has built part of this. Built: resuming a timed-out run (lane lint skips jobs that already passed at the same head; a rerun reuses saved step passes; mutation checks save each judged verdict, locally and in CI); a hang stop that ends a step only when it is silent and the CPU is idle, with a Windows version; and the merge tool's lane-lint time bound is removed. Not built: the decision on time limits still has questions A to G open (computed job caps, the 40-minute stop, the audit hold cap); a first hang still reads unknown or failed, not hung; caps are fixed numbers, none computed from green runs; three steps have no builder (a capped job hides red, hang stop first, lint step hang). No record holds your full loop (bounce back, find the hang, fix it, resume in place). The open fact that decides a or b: whether a main run cut at its cap counts as success for the stable mover; unknown. Your pick stays open.",
+  "replied": "2026-12-11T19:31:19Z",
+  "reply": "Yes, I will bring them. The open questions are the ones I listed as not built: the decision on time limits still has questions A to G open (computed job caps, the 40-minute stop, the audit hold cap), and one fact that decides a or b, whether a main run cut at its cap counts as success for the stable mover. I asked Windows to send each in question form, so I can put them on the page one at a time. The item stays open.",
   "repo": "swlshiv/claude-settings",
   "short": "Hang: hung or red?",
   "shown": [

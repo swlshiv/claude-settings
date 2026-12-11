@@ -1,20 +1,31 @@
 {
   "added": "2026-12-06T16:02:57-06:00",
+  "closed": "2026-12-11T19:29:16Z",
   "context": "Goal: tagging closed pull requests is decided once, the same way for every repo, so a reader can find lost work.\nProblem (rule): you asked at 15:52 CST Dec 6 to be asked the remaining tagging questions one at a time; this is one of them. A GitHub label is a public write on each pull request; a file in the record is not, and the write for labels is switched off today.\nBased on (ruling): your 14:28 CST Dec 6 pick that a superseded pull request gets a pointer line; your 13:28 CST Dec 6 rulings that tagging has one home and that research comes first; your earlier answers that no label comes from idle time, that pull requests closed before Nov 14 stay unknown, and that a draft with no hold label shows no label.\nBased on (notes): my lean, from a 13:36 CST Sonnet audit of main, the record branch and pull requests; not re-read since. Child-repo prose for degen, joyous, banchi, q_max, home and ios-adblock was not read.\nDeparts from: main's write gate is shut and no PR carries a label \u2014 option a files tags in a file with the gate left shut; option b opens the gate so GitHub labels hold the tags.\nWaiting on: the Windows tagging run and the final decision record wait for your picks on the remaining tagging questions; nothing else is stopped; a record-writer files the decision after the picks.\nAnswer to your 'has this been planned already?' (20:50 CST, from a fresh read by an agent, not re-read by me): mostly yes. The plan is the roadmap step that has the Windows session tag pull requests in files of 100 (step id ledger-tag-prs-haiku-sets-of-100): a plan first, then newest first down to Nov 6, goal all. No separate plan file exists. Five of your rulings sit under it (one home for the rule, research first, a pointer line on a superseded PR, and your 17:27 CST picks). The label machinery is already built (the pull-request ledger decision, its Status labels part): four labels (wrapped, superseded, dead-end, unknown), written by the merge tool's audit sweep, but the write gate is shut on your 08:52 CST Dec 2 answer, so no PR carries a label yet. What is NOT decided is only this question: while the gate is shut, is the tag file the truth (a) or do you open the gate and make GitHub labels the truth (b). One catch, my reading of the agent's report: a pointer comment on a PR already carries the state on GitHub and the merge tool reads it, so under a the comment and the file both hold the state and no ruling says which wins.",
   "earlier": [
     {
       "replied": "2026-12-07T20:22:40-06:00",
       "reply": "Your question: are tags on option b irreversible? No, by GitHub's own rules, from general behaviour and not checked here: a label can be removed or changed on each pull request, one at a time or in a batch. What stays is history: each add and each removal shows in the pull request's timeline. The write is public on each pull request, which is why the write gate is shut today. Still open for your pick."
+    },
+    {
+      "answer": {
+        "at": "2026-12-10T22:57:39.473Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "Who cares about the fact that it's public, isn't that a non factor? I feel ambivalent to these two options, but feel like it just depends on speed/relevance unless if im missing something"
+      },
+      "replied": "2026-12-10T23:03:16Z",
+      "reply": "The repo's visibility is unread by this session, so I cannot say whether public matters here. If only you read it, public is a non-factor, as you say, and the choice is speed and where a reader looks. Speed: option a (a file in batches of 100) can start now, and a wrong row is fixed by a commit; option b needs the write gate opened and touches 4438 pull requests (cost unmeasured). Relevance: b puts the tag on the pull request itself, where a reader sees it; a does not until the gate opens. My lean stays a. Say a or b."
     }
   ],
   "group": "pr-tagging-one-rule",
   "home": "step ledger-tag-prs-haiku-sets-of-100",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-10T22:57:39.473Z",
-    "choice": "none",
+    "at": "2026-12-11T19:27:42.810Z",
+    "choice": "a",
     "commentOnly": true,
-    "note": "Who cares about the fact that it's public, isn't that a non factor? I feel ambivalent to these two options, but feel like it just depends on speed/relevance unless if im missing something"
+    "note": ""
   },
   "n": 1029,
   "options": [
@@ -40,8 +51,8 @@
   "rankWhy": "Second tagging question: it follows what a tag is for.",
   "recommended": "a",
   "ref": "step ledger-tag-prs-haiku-sets-of-100; decision pr-ledger; items 1005, 1018, 1019, 1026",
-  "replied": "2026-12-10T23:03:16Z",
-  "reply": "The repo's visibility is unread by this session, so I cannot say whether public matters here. If only you read it, public is a non-factor, as you say, and the choice is speed and where a reader looks. Speed: option a (a file in batches of 100) can start now, and a wrong row is fixed by a commit; option b needs the write gate opened and touches 4438 pull requests (cost unmeasured). Relevance: b puts the tag on the pull request itself, where a reader sees it; a does not until the gate opens. My lean stays a. Say a or b.",
+  "replied": "2026-12-11T19:29:16Z",
+  "reply": "Filed: the tag file on the record branch is the truth for the backfill; labels stay unwritten until you open the gate. Windows is told.",
   "repo": "swlshiv/claude-settings",
   "short": "Tagging 2: truth",
   "shown": [
@@ -56,7 +67,7 @@
       "label": "GitHub labels are the truth; open the write gate now and write labels in batches"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Where does a tag's truth live: a file on the record branch, or labels on GitHub?",
   "why": "This is the lean of the 13:36 CST audit, and a decision filed on it can be revised; say 'b' to change it."
 }
