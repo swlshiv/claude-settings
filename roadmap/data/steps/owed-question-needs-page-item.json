@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "later",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-11T13:13:47-06:00",
+  "id": "owed-question-needs-page-item",
+  "title": "A lane's Stop is refused while it owes the owner a question that has no page item",
+  "why": "Messaging lane: the CI-alarm pick sat in chat only after a refused send to triage, and draft PR 4611 was built on it (Dec 10; now a page item).",
+  "source": "Messaging lane report, 13:12 CST Dec 11 (relayed; triage has not read the incidents).",
+  "note": "Todo, unverified. Messaging lane, 13:12 CST Dec 11: refuse a lane's Stop while it owes the owner a question with no page item. Incident Dec 10: the CI-alarm pick sat in chat only after a refused send to triage, and draft PR 4611 was built on it (now a page item). Near steps, read by title only: question-reaches-writer (todo), owner-question-reaches-page (todo; Input Needed item needs a mail to the page writer), relayed-question-reaches-page. First act: check whether one of them covers a lane's Stop, and fold this in if so. A guard change: review rounds apply."
+}

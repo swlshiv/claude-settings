@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "later",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-11T13:13:47-06:00",
+  "id": "amend-after-refused-commit",
+  "title": "`git commit --amend` is refused when this session's last commit attempt was refused",
+  "why": "Messaging lane: on Dec 11 lane msg-single-fixes amended the wrong commit on PR 4600 after a refused commit; it was caught before a push.",
+  "source": "Messaging lane report, 13:12 CST Dec 11 (relayed; triage has not read the incidents).",
+  "note": "Todo, unverified. Messaging lane, 13:12 CST Dec 11: refuse `git commit --amend` when this session's last commit attempt was refused (the amend then lands on the previous commit). Incident Dec 11: lane msg-single-fixes amended the wrong commit on PR 4600, caught before a push. First act: confirm the incident in that lane's transcript and read the commit guard for a place to hold the last-attempt state. A guard change: review rounds apply."
+}

@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "later",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-11T13:13:47-06:00",
+  "id": "agent-model-drift-guard",
+  "title": "A spawn that asks for Sonnet and runs Haiku is refused or caught, and the cause is found",
+  "why": "Messaging lane: agents asked for Sonnet ran Haiku three times on Dec 10 and 11 (the round 2 reviewer of PR 4600, the round after finding F1 on PR 4600, and the round 2 test-author of PR 4607); the merge tool refused to count one round.",
+  "source": "Messaging lane report, 13:12 CST Dec 11 (relayed; triage has not read the incidents).",
+  "note": "Todo, unverified. Messaging lane, 13:12 CST Dec 11: three spawns asked for Sonnet ran Haiku (round 2 reviewer and the round after F1 on PR 4600; round 2 test-author on PR 4607); the merge tool refused to count one round. Wanted: refuse a reviewer spawn for round 2 or later that resolves to a model below Sonnet, and find why the requested model was not used. Near steps, read by title only: spawn-model-below-role (done; its guard should already refuse this), spawn-no-model-runs-haiku (todo; the unnamed-model case). First act: check whether those two cover it and why the guard did not fire; fold this step into one if so. A guard change: review rounds apply."
+}

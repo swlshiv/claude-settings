@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "later",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-11T13:13:47-06:00",
+  "id": "explore-brief-no-write",
+  "title": "An Explore spawn whose brief asks it to save a file is refused",
+  "why": "Messaging lane: on Dec 6 a read-only shell write was refused mid-run in an Explore agent whose brief asked it to save a file.",
+  "source": "Messaging lane report, 13:12 CST Dec 11 (relayed; triage has not read the incidents).",
+  "note": "Todo, unverified. Messaging lane, 13:12 CST Dec 11: refuse an Explore spawn whose brief asks the agent to save a file (Explore is read only). Incident Dec 6: a readonly-shell-write refusal mid-run. First act: grep the spawn guard for a brief scan, check spawn-judge steps for overlap (spawn-judge-lets-an-explore-brie), and confirm the incident. A guard change: review rounds apply."
+}
