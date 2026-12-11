@@ -151,7 +151,8 @@ The owner sent a comment with no pick. The rail counted it in "2 of 29 sent", an
 - Open case: "None of these" with a note also waits on triage (decision `answered-returns-waiting`), so under this rule it is not counted either.
   The brief names only a pick, done or park. I count it with the comment, because triage still owes a reply.
 - Receipt (`soloCard`, line 2306):
-  - Same style and the same Undo. The bold line reads "Comment sent. Waiting on triage."
+  - Same style and the same Undo. The bold line reads "Comment sent. Waiting on triage." A "None of these" with a note and a note-only task read "Note sent. Waiting on triage."; an add to a waiting question reads "Message added. Waiting on triage."
+  - Built, not drawn: every Send keeps its own receipt in the panel above the Send bar, oldest first, each with its own Undo and its own 8 s. A receipt is never replaced by a later card Send (round 2 of review; the mockup drew it inside the card).
   - Drawn but not built: the second line "It moves there in 8 s." The builder found it would be false, since a comment-only Send asks back and never folds in its slot. What the built receipt says there is a review point.
   - The wake line stays as today ("A wake was sent.").
   - By my read of `pickedWords` (line 2298), today's bold line for a comment is "Sent alone. You picked , .", because a comment saves `choice: "none"` with no letter. Unmeasured on a live page.
