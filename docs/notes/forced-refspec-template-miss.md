@@ -1,0 +1,1 @@
+- forced-refspec-template-miss: lint/test_hook_catalog.py `FORCED_LOCAL_REFSPEC` (:332) needs a letter first, so `+$b:$b`, `+${b}:${b}` and `+*:*` are not found. Its comment (:330) says a glob or a template is part of a name. No LOCAL case starts a source with `$` or `*`. Seen: 2026-12-10 x1
