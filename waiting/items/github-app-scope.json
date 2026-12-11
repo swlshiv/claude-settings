@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-10T21:50:03-06:00",
+  "context": "Goal: the page host can read and write the mailbox, and the public repo's answers stay readable, with the least access a leaked key could give.\nProblem (risk): the host needs a GitHub App key, and an App's permission applies to every repo it is installed on, so one App that writes the mailbox repo and also reads the public claude-settings repo could write to both if its key leaked.\nBased on (notes): the off-artifacts lane's reading at 21:50 CST Dec 10, from a refuter's security review in its record: GitHub App permissions apply per installation; I have not read the review.\nDeparts from: main \u2014 a session writes the mailbox with your own git login and the artifact Send holds no key; option a adds one App on the mailbox repo only, option b adds that App plus a second read-only App on claude-settings.\nWaiting on: nothing stopped; the build waits on slice 2 and the deploy, and the lane builds nothing on this meanwhile.",
+  "home": "step page-moves-off-artifacts",
+  "kind": "decision",
+  "n": 1101,
+  "options": [
+    {
+      "gain": "One key to make, and a leaked key reaches only the mailbox repo.",
+      "how": "One App with Contents read and write, installed on the mailbox repo only. The page reads the public repo through its raw web address with no key.",
+      "id": "one-app-mailbox-only",
+      "key": "a",
+      "label": "One App on the mailbox repo only; the page reads the public repo without a key",
+      "lose": "Public files reach the page a few minutes late, and a private repo could not be read later without a change."
+    },
+    {
+      "gain": "Public files are read fresh, and the same pattern covers private repos later.",
+      "how": "A second read-only App on claude-settings (and later repos), beside the write App on the mailbox repo.",
+      "id": "second-read-only-app",
+      "key": "b",
+      "label": "A second read-only App for the repos the page reads, beside the write App",
+      "lose": "Two Apps and two keys for you to make and rotate, and a second secret in the Worker."
+    }
+  ],
+  "owner": "local_93884138-3a60-4845-a0a0-ef2e64f6ef8b",
+  "port": false,
+  "rank": 31,
+  "rankWhy": "Nothing is stopped; it waits on slice 2 and the deploy.",
+  "recommended": "a",
+  "ref": "step page-moves-off-artifacts (GitHub App scope, from the lane's 21:50 CST message)",
+  "repo": "swlshiv/claude-settings",
+  "short": "One App or two",
+  "shown": [
+    {
+      "id": "one-app-mailbox-only",
+      "key": "a",
+      "label": "One App on the mailbox repo only; the page reads the public repo without a key"
+    },
+    {
+      "id": "second-read-only-app",
+      "key": "b",
+      "label": "A second read-only App for the repos the page reads, beside the write App"
+    }
+  ],
+  "status": "open",
+  "title": "One GitHub App on the mailbox only, or a second read-only App as well?",
+  "why": "It is the lane's pick: a few minutes' delay on public files costs nothing that matters, and it keeps you to one key."
+}

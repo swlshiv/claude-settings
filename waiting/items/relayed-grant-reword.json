@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-10T21:50:03-06:00",
+  "context": "Goal: an answer you tap on the new page counts as your grant for the named act, as a tap on the artifact page does today.\nProblem (rule): the Relayed Grant entry counts an answer only if the session fetched it from the artifact page and a check printed counted; a mail answer from the new page is a plain mail file, so it would count as no grant and every grant item would stay stuck after cutover, and the entry says a change to it is a settings act only you can grant.\nBased on (ruling): own-1079-a-cloudflare-worker (2026-12-10 16:16 CST), may be stale: it picked a Cloudflare Worker as the page host but did not say how a tap there counts as a grant.\nBased on (notes): the off-artifacts lane's reading of the Relayed Grant entry in settings.json at 21:50 CST Dec 10; I have not read the entry.\nDeparts from: main \u2014 the Relayed Grant entry names the artifact page's answers as the only source; option a adds a mail answer from the page host as a second source before cutover, option b adds it only at cutover.\nWaiting on: nothing stopped; the build waits on slice 2 and the deploy, and the lane builds nothing on this meanwhile.",
+  "home": "step page-moves-off-artifacts",
+  "kind": "decision",
+  "n": 1102,
+  "options": [
+    {
+      "gain": "Slice 2 and the deploy can be proven end to end with a throwaway grant, so your first real grant is not the test.",
+      "how": "The Relayed Grant entry in settings.json is reworded after slice 2 builds the reader: a mail answer from the page host counts when the same check prints counted for it. The artifact route stays until cutover.",
+      "id": "reword-before-cutover",
+      "key": "a",
+      "label": "Reword the Relayed Grant entry in settings.json now, after slice 2 and before cutover",
+      "lose": "Two live sources of grants to guard for a while; the page-host mark stops honest mistakes only, not a thief holding your device key."
+    },
+    {
+      "gain": "Never two live sources of grants at once.",
+      "how": "The Relayed Grant entry in settings.json is reworded only at cutover, in the same change that retires the artifact route.",
+      "id": "reword-at-cutover",
+      "key": "b",
+      "label": "Reword the Relayed Grant entry in settings.json only at cutover",
+      "lose": "Slice 2 and the deploy cannot be tried with a real grant first, so your first real grant is the first test."
+    }
+  ],
+  "owner": "local_93884138-3a60-4845-a0a0-ef2e64f6ef8b",
+  "port": false,
+  "rank": 32,
+  "rankWhy": "Nothing is stopped; it waits on slice 2 and the deploy.",
+  "recommended": "a",
+  "ref": "step page-moves-off-artifacts (Relayed Grant entry, from the lane's 21:50 CST message)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Relayed grant reword",
+  "shown": [
+    {
+      "id": "reword-before-cutover",
+      "key": "a",
+      "label": "Reword the Relayed Grant entry in settings.json now, after slice 2 and before cutover"
+    },
+    {
+      "id": "reword-at-cutover",
+      "key": "b",
+      "label": "Reword the Relayed Grant entry in settings.json only at cutover"
+    }
+  ],
+  "status": "open",
+  "title": "When should the Relayed Grant entry be reworded so a tap on the new page counts as your grant?",
+  "why": "It is the lane's pick: it lets slice 2 be proven with a throwaway grant before cutover."
+}
