@@ -1983,7 +1983,7 @@ L191,oldline,keep,settings.json:634 claude-settings entry has autoUpdate true; n
 L192,oldline,keep,"session-board.test.mjs:801,808,1065 still use within(200,...) and hooks/lib.mjs:12 GRACE_MS=100; real-timer margins unchanged."
 L193,oldline,keep,actions/stamp/stamp.mjs:867-869 ponytail comment: log reads today's record paths only (recordPaths(config)); numbers under a left 
 L194,oldline,keep,hooks/mutate_guard.py main() seen_paths loop checks only stem_safed.py and cfg_safed names; tree_ folders made at ~5675 (tree_ saf
-L195,oldline,keep,README.md l.409-413 tells a repo to raise MAX_SUBAGENT_SPAWN_DEPTH and record the risk itself; only hooks/test_wrappers.py l.1269 
+L195,oldline,keep,README.md l.409-413 tells a repo to raise the spawn-depth constant and record the risk itself; only hooks/test_wrappers.py l.1269 
 L196,oldline,keep,"merge/merge.py NET_ERROR keeps the alternative (?:^|: )HTTP 5xx ... (https?://...) at line end, so refusal text ending ': HTTP 5xx"
 L197,oldline,keep,still true or unmeasured on origin/main; no fix found
 L198,oldline,keep,still true or unmeasured on origin/main; no fix found
@@ -2430,7 +2430,7 @@ L641,oldline,keep,"tests/page.test.mjs has only `.opt.sel` count==0 asserts (lin
 L642,oldline,keep,"page.html optCard sfx=it.id+""-""+o.key, tr id ""t-""+sfx; title id ""t-""+it.id (lines 1820, 2062). Namespace overlap remains."
 L643,oldline,keep,"page.html:464 `.dsh-head .btn { border-color: color-mix(in srgb, var(--on-hdr) 50%, transparent) }`; unchanged, brand-colour contr"
 L644,oldline,keep,origin/main lint/compliance_probes.py FINDING_LINE=^ s+(?:- )?(.+?): (.*)$ and scorecard item_row makes a 'finding' row for it. Tr
-L645,oldline,keep,lint/test_retired_names.py:68 RETIRED maps roles-third-try-steps-up to roles-third-round-steps-up; two-id history in guard.log is 
+L645,oldline,keep,lint/test_retired_names.py:68 RETIRED maps the third-try rule name to roles-third-round-steps-up; two-id history in guard.log is 
 L646,oldline,keep,still true or unmeasured on origin/main
 L647,oldline,keep,"page.html 1761 designsOf: an item with `designs` is read as written, options' design slugs ignored; comment at 1760 confirms the w"
 L648,oldline,keep,"page.html designsOf maps option designs to {slug,label:o.label}; designTitle = d.label (+state); head shows no option letter for n"
