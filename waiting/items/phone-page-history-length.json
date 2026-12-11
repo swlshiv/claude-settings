@@ -1,6 +1,6 @@
 {
   "added": "2026-12-11T15:31:19-06:00",
-  "context": "Goal: the phone page shows your items without loading the whole store.\nProblem (goal): the store holds 1052 item files (3.1 MB), 23 open; the generated view file needs a history length.\nBased on (measured): the off-artifacts lane counted the item files in the roadmap record, 1052 files and 3.1 MB with 23 open; I did not recount.\nDeparts from: main \u2014 adds a view file for the phone page; the artifact page reads every item today.\nWaiting on: nothing; the lane builds slice 2 on your pick.",
+  "context": "Goal: the phone page shows your items without loading the whole store.\nProblem (goal): the store holds 1096 item files with 55 open (192 KB); all 344 closed lines are under 30 days old, and the generated view file needs a history length.\nBased on (measured): the off-artifacts lane's count of the roadmap record at 17:45 CST Dec 11: option a is about 1.48 MB today, over the 1 MiB bound, so the writer would trim the oldest closed lines; option c is about 0.85 MB; I did not recount.\nDeparts from: main \u2014 adds a view file for the phone page; the artifact page reads every item today.\nWaiting on: nothing; the lane builds slice 2 on your pick.",
   "home": "step page-moves-off-artifacts",
   "kind": "decision",
   "n": 1142,
@@ -11,7 +11,7 @@
       "id": "open-items-plus",
       "key": "a",
       "label": "Open items plus items closed in the last 30 days",
-      "lose": "Older closed items are not on the phone."
+      "lose": "Older closed items are not on the phone. About 1.48 MB today, so the oldest closed lines are trimmed past a 1 MiB bound."
     },
     {
       "gain": "Smallest.",
@@ -20,13 +20,21 @@
       "key": "b",
       "label": "Open items only",
       "lose": "You cannot see yesterday's answers."
+    },
+    {
+      "gain": "Nothing the page shows today disappears.",
+      "how": "The view holds what the page shows now (open items, rulings, closed lines you have not read), about 0.85 MB.",
+      "id": "keep-todays-set",
+      "key": "c",
+      "label": "Keep today's set: open items, rulings and unread closed lines",
+      "lose": "It grows by every unread closed line until you read it."
     }
   ],
   "owner": "local_93884138-3a60-4845-a0a0-ef2e64f6ef8b",
   "port": false,
   "rank": 85,
   "rankWhy": "Nothing is stopped; the lane builds slice 2 on your pick.",
-  "recommended": "a",
+  "recommended": "c",
   "ref": "step page-moves-off-artifacts (lane off-artifacts, slice 2)",
   "repo": "swlshiv/claude-settings",
   "short": "Phone page history",
@@ -40,9 +48,14 @@
       "id": "open-items-only",
       "key": "b",
       "label": "Open items only"
+    },
+    {
+      "id": "keep-todays-set",
+      "key": "c",
+      "label": "Keep today's set: open items, rulings and unread closed lines"
     }
   ],
   "status": "open",
   "title": "How much history should the phone page show?",
-  "why": "The lane's pick: it still answers did that go through."
+  "why": "The lane's pick moved to c: it departs from nothing the page shows today."
 }
