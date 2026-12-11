@@ -124,13 +124,18 @@ Each part below is kept as it is today, with no change. The mockup does not draw
 ## Build constraints
 
 1. Live data stays live. The waiting part reads and writes the artifact database
-   (`window.claude.use("db")`). The status part reads only a baked global of its own. It never
-   reads `window.ROADMAP_DB || window.claude`: with no record branch, the build writes
-   `ROADMAP_DB = null`, and that fallback then reads the live database. No baked data means status
-   is unknown (`#s=no-status`).
-2. Both parts use a collection named `meta`: the roadmap reads `meta/phases`, `meta/cull` and
-   `meta/advisor`, and the waiting part reads `meta/page`. The roadmap data stays in its baked
-   global. It is never written to the live database.
+   (`window.claude.use("db")`). The status part reads two baked globals of its own, `ROADMAP_DATA`
+   (`{open, read}`) and `ROADMAP_BUILD`, and one collection, `steps` (one document per open step), read
+   only, through the database handle the waiting part holds. It never reads
+   `window.ROADMAP_DB || window.claude`: with no record branch, the build writes `ROADMAP_DATA = null`,
+   and the status part reads nothing and says the open items are unknown (`#s=no-status`). Departs from:
+   the first form of this rule, which let the status part read no database content (owner, page item 988,
+   18:25 CST Dec 5: open steps with long notes stay whole, and the block cannot hold them).
+2. Both parts use a collection named `meta`: the waiting part reads `meta/page`. The status part reads no
+   `meta` or `topics` document. The `steps` rows are written only by the page writer, from the build's
+   delta (`build.py --db-delta`), under a rule that lets only Editors and above write `steps`. The roadmap's
+   other data (stamps, work in progress, landed log) stays in its baked global and is never written to the
+   live database.
 3. The page publishes to the waiting page's URL, whose database holds the answers.
 4. Saved answers survive each republish. The builder writes this test first in
    `skills/waiting-page/tests/page.test.mjs`, and shows it red on the old code. It runs in CI

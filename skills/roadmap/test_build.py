@@ -1857,11 +1857,15 @@ class StalledStep(UpkeepFixture):
                          "the stray space still names c2's lane, so c2 is not stalled")
 
     def test_valid_paused_field_exits_0_and_lists_the_step_as_paused(self):
-        self.commit_step("c2", status="doing", order=2, paused=self.PAUSE)
+        self.commit_step("c2", status="doing", order=2, title="Paused title c2", paused=self.PAUSE)
         self.publish(sessions=[], items=[])
         page, out = self.build_from_main("--live", str(self.live))
         stalled = self.stalled_block(page)
-        self.assertIn("c2", stalled["paused"], "a valid paused step is listed in paused")
+        paused = stalled["paused"]
+        self.assertTrue(paused and isinstance(paused[0], dict), "paused rows are not objects: %r" % (paused,))
+        self.assertEqual(paused, [{"id": "c2", "title": "Paused title c2", "why": self.PAUSE["why"],
+                                   "decides": self.PAUSE["decides"], "at": self.PAUSE["at"]}],
+                         "a paused row lacks its id, title or pause details")
         self.assertEqual(stalled["steps"], [], "a paused step is not stalled, and a known read lists [] for none")
         self.assertEqual(self.stalled_lines(out), [])
 
@@ -5097,11 +5101,28 @@ class BlockOnly(Fixture):
     """--block writes only the roadmap data block, for the page writer to splice in
     (one-page notes, "Build constraints": the build never publishes and never writes ROADMAP_DB)."""
 
-    def block_from_main(self):
+    BLOCK_PANELS = ("Steps", "Merges", "Live work")  # the three lists' stamps the block keeps (block_info cuts the rest)
+
+    def block_from_main(self, *extra, expect=(0, None)):
         self.on_main()
-        code, out = run_build("--repo", str(self.repo), "--block", "--out", str(self.out))
-        self.assertIn(code, (0, None), out)
+        code, out = run_build("--repo", str(self.repo), "--block", "--out", str(self.out), *extra)
+        self.code = code
+        self.assertIn(code, expect, out)
         return self.out.read_text(encoding="utf-8")
+
+    def on_roadmap(self):
+        git(self.repo, "checkout", "-q", "roadmap")
+
+    def live_file(self, **keys):
+        """Write the --live file with a fixed read time, no threads and no pulls, then `keys` added or replaced; return the flag."""
+        value = {"readAt": "2026-10-26T21:00:00Z", "threads": [], "pulls": [], **keys}
+        self.write_live(value)
+        return "--live", str(self.live)
+
+    def landed_rows(self, count):
+        """`count` merged landedPulls rows, oldest first, merged one a minute apart from 2026-10-01T00:00Z."""
+        return [{"number": 100 + i, "branch": "lane-%d" % i, "merged": True, "title": "Landed title %d" % i,
+                 "mergedAt": "2026-10-%02dT%02d:%02d:00Z" % (1 + i // 1440, (i // 60) % 24, i % 60)} for i in range(count)]
 
     def test_file_is_one_marked_block_holding_the_two_globals(self):
         block = self.block_from_main()
@@ -5113,27 +5134,37 @@ class BlockOnly(Fixture):
         for word in ("<html", "<head", "<body", "<style"):
             self.assertNotIn(word, block, "the file is more than the data block")
 
-    def test_block_bakes_the_ready_view_unknown_without_a_live_file(self):
-        build_block = baked(self.block_from_main(), "window.ROADMAP_BUILD = ")
-        self.assertIn("ready", build_block, "the block has no ready view")
-        ready = build_block["ready"]
-        self.assertTrue(str(ready.get("why")).startswith("unknown (no --live file"), ready)
-        self.assertIsNone(ready.get("steps"), "an unknown read lists no steps, never []")
+    def test_printout_names_the_ready_view_unknown_without_a_live_file(self):
+        self.on_main()
+        code, out = run_build("--repo", str(self.repo), "--block", "--out", str(self.out))
+        self.assertIn(code, (0, None), out)
+        self.assertIn("ready not started: unknown (no --live file", out,
+                      "the printout does not name the unknown ready read")
 
     def test_never_writes_roadmap_db(self):
         block = self.block_from_main()
         self.assertNotIn("ROADMAP_DB", block)
         self.assertNotIn("window.claude", block)
 
-    def test_data_is_what_the_full_build_bakes(self):
+    def test_data_is_the_open_count_and_the_build_info_the_full_build_bakes(self):
         page, _ = self.build_from_main()
         block = self.block_from_main()
         data = baked(block, "window.ROADMAP_DATA = ")
-        self.assertEqual(data, baked(page, "const DATA = "))
-        self.assertEqual(data["steps"]["c1"], STEP, "two empty values would pass the line above")
-        got, want = baked(block, "window.ROADMAP_BUILD = "), build_info(page)
-        got.pop("builtAt"), want.pop("builtAt")  # the build time differs between the two builds
-        self.assertEqual(got, want)
+        self.assertEqual(data.get("open"), 1, "the block must bake the open count: STEP is the one open step here")
+        got, full = baked(block, "window.ROADMAP_BUILD = "), build_info(page)
+        got.pop("builtAt"), full.pop("builtAt")  # the build time differs between the two builds
+        # The block drops health, records and ready (BLOCK_DROPS), keeps the three lists' panels, and drops the raw landedPulls.
+        for key in ("health", "records", "ready"):
+            full.pop(key)
+        got_panels, want_panels = got.pop("panels"), full.pop("panels")
+        self.assertEqual([p["name"] for p in got_panels], list(self.BLOCK_PANELS), "the block's panels are not the three lists")
+        self.assertEqual(got_panels, [p for p in want_panels if p["name"] in self.BLOCK_PANELS],
+                         "a block panel differs from the full build's panel of the same name")
+        got_live, want_live = got.pop("live", None), full.pop("live", None)
+        if isinstance(want_live, dict):
+            want_live = {k: v for k, v in want_live.items() if k != "landedPulls"}
+        self.assertEqual(got_live, want_live, "the block's live part is not the full build's less landedPulls")
+        self.assertEqual(got, full, "the rest of the block's build info differs from the full build's")
 
     def test_no_record_branch_bakes_null_data_and_says_why(self):
         self.on_main()
@@ -5154,15 +5185,206 @@ class BlockOnly(Fixture):
         self.assertTrue(self.out.exists())
         self.assertFalse((self.repo / "roadmap" / "roadmap.html").exists(), "the page was written too")
 
-    def test_markup_in_the_data_cannot_end_the_block_early(self):
-        # A closing script tag, comment openers, a lone quote and a second line, all in one note.
-        note = "</script><!-- x --> it's \"q\"\nline two // # /* `tick`"
-        self.write_step("c1", dict(STEP, note=note))
+    def test_markup_in_a_landed_title_cannot_end_the_block_early(self):
+        # Markup in the data: a closing script tag, comment openers, the block's end marker, a lone quote and a second line,
+        # in one landed title and in one paused step's why. Each reaches the block's build part as written, and the block closes once.
+        title = "</script><!-- x --> %s it's \"q\"\nline two // # /* `tick`" % CLOSE
+        why = "</script><!-- y --> %s waits on the owner" % CLOSE
+        self.commit_step("p1", status="doing", order=3, title="Paused title p1",
+                         paused={"why": why, "decides": "owner", "at": "2026-10-26T18:00:00Z", "by": "triage"})
+        self.use_origin("owner/fixture")  # the GitHub name the cs-repo tags carry; without it the sessions read unknown
+        flag = self.live_file(sessions=[], landedPulls=[{"number": 9, "branch": "lane-x", "merged": True, "title": title,
+                                                         "mergedAt": "2026-10-26T20:00:00Z"}])
+        # The build's clock is fixed one minute after the live file's readAt (test-practices P5): no case reads the real date.
+        with mock.patch.object(build, "datetime", fixed_clock("2026-10-26T21:01:00Z")):
+            block = self.block_from_main(*flag, expect=(0, 1))
+        info = baked(block, "window.ROADMAP_BUILD = ")
+        self.assertIn("landedLog", info, "the block has no landed log, so the title never reached the block")
+        self.assertEqual(info["landedLog"][0]["title"], title, "a landed title with markup did not reach the block as written")
+        paused = (info.get("stalled") or {}).get("paused") or []
+        self.assertTrue(paused and isinstance(paused[0], dict), "the paused step never reached the block: %r" % (paused,))
+        self.assertEqual(paused[0].get("why"), why, "a paused why with markup did not reach the block as written")
+        self.assertEqual(block.count("</script>"), 1, "markup in the data ended the block early")
+        self.assertEqual(block.count(CLOSE), 1, "the block's end marker in the data closed the block early")
+        self.assertEqual(block.count("<!--"), 2, "a comment opener from the data reached the block")
+
+
+    def test_block_bakes_no_step_text_and_no_steps_topics_or_meta_key(self):
+        # An open to-do step's title and note stay out of the block: Open items reads the database rows, not the block.
+        self.write_step("c1", dict(STEP, title="Open todo title q", note="A note that must not be baked"))
         git(self.repo, "commit", "-qam", "note")
         block = self.block_from_main()
-        self.assertEqual(block.count("</script>"), 1)
-        self.assertEqual(block.count("<!--"), 2, "a comment opener from the data reached the block")
-        self.assertEqual(baked(block, "window.ROADMAP_DATA = ")["steps"]["c1"]["note"], note)
+        self.assertNotIn("A note that must not be baked", block, "an open step's note reached the block")
+        self.assertNotIn("Open todo title q", block, "an open step's title reached the block")
+        data = baked(block, "window.ROADMAP_DATA = ")
+        for key in ("steps", "topics", "meta"):
+            self.assertNotIn(key, data, "ROADMAP_DATA still holds %s" % key)
+        self.assertEqual(data.get("open"), 1, "ROADMAP_DATA does not bake the open count")
+
+    def test_health_records_and_ready_leave_the_build_block(self):
+        build = baked(self.block_from_main(), "window.ROADMAP_BUILD = ")
+        for key in ("health", "records", "ready"):
+            self.assertNotIn(key, build, "the block still holds %s" % key)
+
+    def test_stalled_row_bakes_its_title_and_paused_row_its_pause_details(self):
+        self.commit_step("s1", status="doing", order=2, title="Stalled title s1")
+        self.commit_step("p1", status="doing", order=3, title="Paused title p1",
+                         paused={"why": "Waits on the owner.", "decides": "owner", "at": "2026-10-26T18:00:00Z", "by": "triage"})
+        self.use_origin("owner/fixture")  # the GitHub name the cs-repo tags carry; without it the sessions read unknown
+        flag = self.live_file(sessions=[])  # a fresh read with a sessions list: the stalled part is read, not unknown
+        # The build's clock is fixed one minute after the live file's readAt (test-practices P5): no case reads the real date.
+        with mock.patch.object(build, "datetime", fixed_clock("2026-10-26T21:01:00Z")):
+            info = baked(self.block_from_main(*flag, expect=(0, 1)), "window.ROADMAP_BUILD = ")
+        self.assertEqual(self.code, 1, "s1 is stalled, so the build must exit 1")
+        stalled = info["stalled"]
+        rows = {r.get("id"): r for r in stalled.get("steps") or [] if isinstance(r, dict)}
+        self.assertEqual(rows.get("s1", {}).get("title"), "Stalled title s1", "a stalled row does not bake its title")
+        paused = stalled.get("paused") or []
+        self.assertTrue(paused and isinstance(paused[0], dict), "paused rows are not objects: %r" % (paused,))
+        self.assertEqual((paused[0].get("id"), paused[0].get("title"), paused[0].get("why"), paused[0].get("decides"),
+                          paused[0].get("at")),
+                         ("p1", "Paused title p1", "Waits on the owner.", "owner", "2026-10-26T18:00:00Z"),
+                         "a paused row does not bake its pause details")
+
+    def test_work_in_progress_title_is_baked_in_the_build_part_not_the_data(self):
+        # A doing step that a live thread names is in progress: its title is baked with the work-in-progress rows.
+        self.commit_step("w1", status="doing", order=2, title="Working title w1")
+        flag = self.live_file(threads=[{"title": "Lane: work w1", "state": "working", "step": "w1"}])
+        block = self.block_from_main(*flag)
+        build = baked(block, "window.ROADMAP_BUILD = ")
+        self.assertIn("Working title w1", json.dumps(build),
+                      "the in-progress step's title is not in the block's build part")
+        self.assertNotIn("Working title w1", json.dumps(baked(block, "window.ROADMAP_DATA = ")),
+                         "the in-progress step's title is in ROADMAP_DATA")
+
+    def test_landed_log_keeps_the_last_fifty_by_merge_time_newest_first(self):
+        rows = self.landed_rows(60)
+        flag = self.live_file(landedPulls=list(reversed(rows)))  # written newest first: the build sorts by mergedAt
+        build = baked(self.block_from_main(*flag), "window.ROADMAP_BUILD = ")
+        self.assertIn("landedLog", build, "the block has no landed log")
+        log = build["landedLog"]
+        self.assertEqual([r.get("number") for r in log], [159 - i for i in range(50)],
+                         "the landed log is not the last fifty merges, newest first")
+        self.assertEqual(log[0].get("title"), "Landed title 59")
+
+    def test_landed_log_reads_unknown_without_a_live_file_and_is_never_empty(self):
+        build = baked(self.block_from_main(), "window.ROADMAP_BUILD = ")
+        self.assertIn("landedLog", build, "the block has no landed log")
+        self.assertNotEqual(build["landedLog"], [], "an unknown landed read reads as an empty log")
+        self.assertIn("unknown", json.dumps(build["landedLog"]), "the landed log does not say it is unknown")
+
+    def test_landed_row_with_no_title_stays_in_the_log_with_no_made_up_title(self):
+        # Row 9 has no mergedAt and row 7 has no title. Row 9 comes first in the input, so a log that keeps input order fails too.
+        flag = self.live_file(landedPulls=[{"number": 9, "branch": "lane-9", "merged": True, "title": "Landed title 9"},
+                                           {"number": 7, "branch": "lane-7", "merged": True,
+                                            "mergedAt": "2026-10-02T09:00:00Z"}])
+        build = baked(self.block_from_main(*flag), "window.ROADMAP_BUILD = ")
+        self.assertIn("landedLog", build, "the block has no landed log")
+        row = next((r for r in build["landedLog"] if r.get("number") == 7), None)
+        self.assertIsNotNone(row, "a landed row with no title was dropped from the log")
+        self.assertFalse(row.get("title"), "a landed row with no title got a made-up one")
+        numbers = [r.get("number") for r in build["landedLog"]]
+        self.assertIn(9, numbers, "a landed row with no mergedAt was dropped from the log")
+        self.assertLess(numbers.index(7), numbers.index(9), "a landed row with no mergedAt sorts before a row that has one")
+        self.assertIsNone(build["landedLog"][numbers.index(9)].get("mergedAt"), "a landed row with no mergedAt got a made-up one")
+
+    def test_block_stays_under_its_size_bound_at_full_size(self):
+        # 1,455 open steps, the real count the page's Open items lists. The block holds none of their text: 70 KB is the
+        # bound for the work in progress, the landed log and the stamps.
+        self.on_roadmap()
+        for i in range(1455):
+            self.write_step("open%04d" % i, dict(STEP, title="Open step %d" % i, note="x" * 1500, order=10 + i))
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "full size")
+        block = self.block_from_main()
+        size = len(block.encode("utf-8"))
+        self.assertLessEqual(size, 70 * 1024, "the block is %d bytes, over the 70 KB bound" % size)
+        self.assertEqual(baked(block, "window.ROADMAP_DATA = ").get("open"), 1456, "the open count is not the 1,456 open steps")
+
+    def test_db_delta_writes_changed_open_steps_and_deletes_closed_ones(self):
+        # --db-delta OUT --db-listing DIR: DIR holds the database's step files, one <id>.json each. OUT gets <id>.json for
+        # each open step whose record bytes differ from its listing file (or that the listing lacks), and deletes.json, the
+        # ids the listing holds that are now done. An empty listing gives the full seed.
+        big = "x" * (24 * 1024)  # a 24 KB note
+        record = {"chg": dict(STEP, title="Changed", note=big, order=2), "same": dict(STEP, title="Same", order=3),
+                  "gone": dict(STEP, title="Gone", status="done", order=4)}
+        self.on_roadmap()
+        for sid, step in record.items():
+            self.write_step(sid, step)
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "steps for the delta")
+        listing = pathlib.Path(self.tmp.name) / "listing"
+        listing.mkdir()
+        (listing / "chg.json").write_text(json.dumps(dict(STEP, title="Changed", note="old", order=2)), encoding="utf-8")
+        (listing / "same.json").write_text(json.dumps(record["same"]), encoding="utf-8")
+        (listing / "gone.json").write_text(json.dumps(dict(STEP, title="Gone", order=4)), encoding="utf-8")
+        out_dir = pathlib.Path(self.tmp.name) / "delta"
+
+        self.on_main()
+        code, out = run_build("--repo", str(self.repo), "--out", str(self.out),
+                              "--db-listing", str(listing), "--db-delta", str(out_dir))
+        self.assertTrue((out_dir / "chg.json").exists(), "the changed open step was not written to the delta: " + out)
+        self.assertEqual((out_dir / "chg.json").read_bytes(), json.dumps(record["chg"]).encode("utf-8"),
+                         "the changed step is not written byte-equal to its record file")
+        self.assertFalse((out_dir / "same.json").exists(), "an unchanged open step was written")
+        self.assertFalse((out_dir / "gone.json").exists(), "a closed step was written instead of deleted")
+        self.assertEqual(json.loads((out_dir / "deletes.json").read_text(encoding="utf-8")), ["gone"],
+                         "the closed step is not in the delete list")
+
+        seed = pathlib.Path(self.tmp.name) / "seed"
+        seed.mkdir()
+        empty_out = pathlib.Path(self.tmp.name) / "full"
+        code, out = run_build("--repo", str(self.repo), "--out", str(self.out),
+                              "--db-listing", str(seed), "--db-delta", str(empty_out))
+        for sid in ("c1", "chg", "same"):
+            self.assertTrue((empty_out / (sid + ".json")).exists(), "an empty listing did not seed the open step " + sid)
+        self.assertFalse((empty_out / "gone.json").exists(), "an empty listing seeded a closed step")
+
+        # An open step the build cannot read is not a closed one, so it stays off the delete list. The record branch checked
+        # out (the Tree reader) and main with the record branch read by git (the Ref reader) each get one run. Each run's
+        # read raises an OSError at the reader's own call, and the scope line proves it fired before any subject is asserted.
+        def delete_list(folder):
+            return json.loads((folder / "deletes.json").read_text(encoding="utf-8")) if (folder / "deletes.json").exists() else []
+
+        (listing / "a2.json").write_text(json.dumps(dict(STEP, title="Unreadable", order=5)), encoding="utf-8")
+        self.on_roadmap()
+        self.write_step("a2", dict(STEP, title="Unreadable", order=5))
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "a step the build cannot read")
+        real_read_text, tree_hits = pathlib.Path.read_text, []
+
+        def unreadable_a2(path, *args, **kwargs):
+            if path.name == "a2.json" and path.parent.name == "steps":
+                tree_hits.append(path.name)
+                raise PermissionError(13, "Permission denied", str(path))
+            return real_read_text(path, *args, **kwargs)
+
+        tree_out = pathlib.Path(self.tmp.name) / "tree-delta"
+        with self.subTest(reader="the record branch checked out"):
+            with mock.patch.object(pathlib.Path, "read_text", unreadable_a2):
+                code, out = run_build("--repo", str(self.repo), "--out", str(self.out),
+                                      "--db-listing", str(listing), "--db-delta", str(tree_out))
+            self.assertIn("a2.json", tree_hits, "scope: the read of a2 never failed, so the case proves nothing: " + out)
+            self.assertEqual(delete_list(tree_out), ["gone"],
+                             "an open step whose file the build cannot read is in the delete list (a2 is not closed)")
+
+        ref_hits, real_run = [], build._nowindow.run
+
+        def cat_file_fails(argv, *args, **kwargs):
+            if "cat-file" in argv:
+                ref_hits.append("cat-file")
+                raise OSError("cat-file cannot run")
+            return real_run(argv, *args, **kwargs)
+
+        self.on_main()
+        ref_out = pathlib.Path(self.tmp.name) / "ref-delta"
+        with self.subTest(reader="the record branch read by git"):
+            with mock.patch.object(build._nowindow, "run", cat_file_fails):
+                code, out = run_build("--repo", str(self.repo), "--out", str(self.out),
+                                      "--db-listing", str(listing), "--db-delta", str(ref_out))
+            self.assertIn("cat-file", ref_hits, "scope: the record branch was read without git cat-file, so the case proves nothing: " + out)
+            self.assertEqual(delete_list(ref_out), [],
+                             "steps the build could not read by git are in the delete list, so a failed read would empty the database")
 
 
 class ForkRecord(Fixture):
@@ -5276,11 +5498,23 @@ class SingleBranchOrigin(Fixture):
         self.assertFalse(self.has_ref(clone, "refs/remotes/origin/roadmap"), "the clone already holds origin/roadmap")
         self.assertFalse(self.has_ref(clone, "refs/heads/roadmap"), "the clone holds a local roadmap branch")
 
-    def block(self, clone):
+    def block(self, clone, *extra):
         """(block text, output) of a --block build of `clone`, which must write the file."""
-        code, out = run_build("--repo", str(clone), "--block", "--out", str(self.out))
+        code, out = run_build("--repo", str(clone), "--block", "--out", str(self.out), *extra)
         self.assertIn(code, (0, None), out)
         return self.out.read_text(encoding="utf-8"), out
+
+    def delta(self, name):
+        """(flags, folder): the --db-delta flags of a build, cut from an empty listing, and the folder the delta lands in.
+        The block holds no open-step record, so the record branch's steps are read from this folder."""
+        listing = pathlib.Path(self.tmp.name) / (name + "-listing")
+        listing.mkdir()
+        folder = pathlib.Path(self.tmp.name) / (name + "-delta")
+        return ["--db-delta", str(folder), "--db-listing", str(listing)], folder
+
+    def delta_steps(self, folder):
+        """{id: step} of the step files a database delta holds (deletes.json left out)."""
+        return {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in folder.glob("*.json") if p.name != "deletes.json"}
 
     def steps_read(self, block):
         return next(p for p in baked(block, "window.ROADMAP_BUILD = ")["panels"] if p["name"] == "Steps")["read"]
@@ -5289,11 +5523,12 @@ class SingleBranchOrigin(Fixture):
         origin, clone = self.clone_origin("with-roadmap", "main", "roadmap")
         self.assert_single_branch(clone)
         self.assertTrue(self.has_ref(origin, "refs/heads/roadmap"), "origin lacks the record branch the case needs")
-        block, out = self.block(clone)
-        data = baked(block, "window.ROADMAP_DATA = ")
-        self.assertIsNotNone(data, "the block baked null: origin's roadmap branch was never fetched\n" + out)
-        self.assertIn("s1", data["steps"], "the block lacks origin's step s1")
-        self.assertEqual(data["steps"]["s1"]["title"], "Only on origin")
+        flags, folder = self.delta("with-roadmap")
+        block, out = self.block(clone, *flags)
+        self.assertIsNotNone(baked(block, "window.ROADMAP_DATA = "), "the block baked null: origin's roadmap branch was never fetched\n" + out)
+        steps = self.delta_steps(folder)
+        self.assertIn("s1", steps, "the database delta lacks origin's step s1\n" + out)
+        self.assertEqual(steps["s1"]["title"], "Only on origin")
 
     def test_a_second_build_reads_a_step_origin_gained_after_the_first(self):
         # The first build leaves origin/roadmap behind. The second build must ask origin again, or it reads that stale ref.
@@ -5309,11 +5544,12 @@ class SingleBranchOrigin(Fixture):
                       "origin lacks step s2 on its record branch")
         self.assertNotIn("roadmap/data/steps/s2.json", git(clone, "ls-tree", "-r", "--name-only", "refs/remotes/origin/roadmap"),
                          "the clone's origin/roadmap already holds s2, so a stale read would pass")
-        second, out = self.block(clone)
-        data = baked(second, "window.ROADMAP_DATA = ")
-        self.assertIsNotNone(data, "the second build baked null:\n" + out)
-        self.assertIn("s2", data["steps"], "the second build did not read origin's step s2, added after the first build\n" + out)
-        self.assertEqual(data["steps"]["s2"]["title"], "Added after the first build")
+        flags, folder = self.delta("second-build")
+        second, out = self.block(clone, *flags)
+        self.assertIsNotNone(baked(second, "window.ROADMAP_DATA = "), "the second build baked null:\n" + out)
+        steps = self.delta_steps(folder)
+        self.assertIn("s2", steps, "the second build did not read origin's step s2, added after the first build\n" + out)
+        self.assertEqual(steps["s2"]["title"], "Added after the first build")
 
     def test_block_leaves_origin_roadmap_as_a_remote_tracking_ref(self):
         origin, clone = self.clone_origin("tracking", "main", "roadmap")
