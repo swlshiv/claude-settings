@@ -1,33 +1,80 @@
 {
   "added": "2026-12-11T15:24:41-06:00",
   "context": "Goal: a question with pictures shows the decided part of a mockup clearly.\nProblem (goal): the lane needs one base design for the picture view; the three candidates differ in how you compare and open pictures.\nBased on (notes): lane waiting-page's account; the informed file is on origin branch design/page-mockup-crop-informed-1, and you said OK to its four grants at 15:06 CST. I did not open the mockups.\nDeparts from: main \u2014 pictures in questions are not cropped today; the change adds one base design for crop, full-screen view and side-by-side compare.\nWaiting on: the builder of lane page-mockup-crop; the lane acts on your pick. Both candidates are playable once the lane publishes them (owed).",
+  "designs": [
+    {
+      "drawn": 390,
+      "file": "docs/design/page-item-1121/page-mockup-crop-informed-1.html",
+      "label": "Informed design",
+      "slug": "informed",
+      "state": "card"
+    },
+    {
+      "drawn": 390,
+      "file": "docs/design/page-item-1121/page-mockup-crop-blind-1.html",
+      "focus": "#concept-strip",
+      "label": "Focus strip",
+      "slug": "focus-strip",
+      "state": "first"
+    },
+    {
+      "drawn": 390,
+      "file": "docs/design/page-item-1121/page-mockup-crop-blind-1.html",
+      "focus": "#concept-blink",
+      "label": "Blink stage",
+      "slug": "blink-stage",
+      "state": "first"
+    }
+  ],
   "holds": "The builder for lane page-mockup-crop waits on this pick (lane page-mockup-crop).",
   "home": "step page-card-redesign",
   "kind": "decision",
+  "look": true,
   "n": 1121,
   "options": [
     {
+      "design": "informed",
       "gain": "Shows the decided part and compares options side by side.",
       "how": "Crop to the decided part; a tap opens a full-screen view; side-by-side compare on wide screens.",
       "id": "the-informed-design",
       "key": "a",
-      "label": "The informed design page-mockup-crop-informed-1",
+      "label": "The informed design: crop to the decided part, tap for a full-screen view, side-by-side compare on wide screens",
+      "links": [
+        {
+          "label": "Try the mockups (playable)",
+          "url": "https://claude.ai/artifact/BhL8brGcMoA3mVSfPES39x"
+        }
+      ],
       "lose": "One design only; no blind concept is used."
     },
     {
+      "design": "focus-strip",
       "gain": "A different look.",
       "how": "A strip view of each option's picture.",
       "id": "the-blind-concept",
       "key": "b",
       "label": "The blind concept Focus strip",
+      "links": [
+        {
+          "label": "Try the mockups (playable)",
+          "url": "https://claude.ai/artifact/BhL8brGcMoA3mVSfPES39x"
+        }
+      ],
       "lose": "Not yet played."
     },
     {
+      "design": "blink-stage",
       "gain": "A different look.",
       "how": "Slide along the option names to flip between pictures.",
       "id": "the-blind-concept-2",
       "key": "c",
       "label": "The blind concept Blink stage",
+      "links": [
+        {
+          "label": "Try the mockups (playable)",
+          "url": "https://claude.ai/artifact/BhL8brGcMoA3mVSfPES39x"
+        }
+      ],
       "lose": "Not yet played."
     },
     {
@@ -45,13 +92,15 @@
   "rankWhy": "It stops one lane's builder.",
   "recommended": "a",
   "ref": "step page-card-redesign (lane waiting-page, lane page-mockup-crop)",
+  "replied": "2026-12-11T15:46:42-06:00",
+  "reply": "The three candidates are attached as designs (informed design, Focus strip, Blink stage) and the item is marked as a look question; option d, a mix, has no picture by design. Until the page is republished (that also changes the page title and list order, which is a separate question to you), the pictures may still show as not yet played; the same three mockups are playable together at the link on options a to c. I will say plainly when the page carries them.",
   "repo": "swlshiv/claude-settings",
   "short": "Mockup base for pictures",
   "shown": [
     {
       "id": "the-informed-design",
       "key": "a",
-      "label": "The informed design page-mockup-crop-informed-1"
+      "label": "The informed design: crop to the decided part, tap for a full-screen view, side-by-side compare on wide screens"
     },
     {
       "id": "the-blind-concept",
