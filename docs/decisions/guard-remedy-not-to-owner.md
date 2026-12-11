@@ -153,9 +153,10 @@ Text: `OWNER_REFUSAL`. Owner ruling, 2026-11-01 23:31 CST.
 
 ### Lane pick guard (lane sessions)
 
-Text: `LANE_REFUSAL`.
+Text: `LANE_REFUSAL`, or `LANE_QUEUED_REFUSAL` when the lane's send to its parent is queued and not cleared.
 
 - A lane's own chat does not reach the owner. Send the question to your parent now: `send_message` with session_id `@parent`. A lane's page writer also counts.
+- A queued send to the parent (result text `(delivery: queued;`) counts by the same test as the page writer's (`queued_send_cleared`), for the parent's id and for `@parent`. While it is not cleared, the lane text says the send was made and only queued, from the first clause of `QUEUED_FACT`, and that it clears once the parent replies or a fired one-time check-in is followed by a send to a different session that names the parent. It never says "not sent to its parent", since a lane that read that would resend and double-message the parent. A lane that sent nothing to its parent keeps the "not sent to its parent" text.
 
 ### Rewrite-stamp guard (landed turns)
 

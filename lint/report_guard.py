@@ -1951,6 +1951,12 @@ QUEUED_FACT = ("its send was only queued, so it proves nothing by itself: the se
                "A queued send counts once the target replies, or once a one-time check-in (a CronCreate check-in needs "
                "recurring false) has fired and a send to a different session that names the target followed. At the check-in, "
                "verify by reading the target session")
+# The lane's text for a queued send to its parent that is not cleared: the send was made, so it never says "not sent".
+LANE_QUEUED_REFUSAL = owner_line(
+    "Lane pick guard",
+    "a question was asked in a lane session, whose own chat does not reach the owner, and the lane did send it to its "
+    "parent, but " + QUEUED_FACT.split(",")[0] + ", and a queued send clears once the parent replies, or once a "
+    "one-time check-in has fired and a send to a different session that names the parent followed")
 
 
 def question_problem(records, turn, text, hook):
@@ -2007,7 +2013,9 @@ def question_problem(records, turn, text, hook):
         if any(t & wanted and u.get("id") not in held for u, t in zip(uses, sends)):
             return "", ""
         if not _is_page_writer(hook.get("transcript_path")):
-            return LANE_REFUSAL, ""
+            # A held send to the parent was made, only queued: the lane text must not say it was not sent.
+            sent_held = any(t & ({parent} | PARENT_TARGETS) and u.get("id") in held for u, t in zip(uses, sends))
+            return (LANE_QUEUED_REFUSAL if sent_held else LANE_REFUSAL), ""
         # The triage session names a parent id in its record but is the page writer: its items write counts too.
     root = repo_root(hook.get("cwd"))
     if not writer and root and layout.page_writer_is_none(root):
