@@ -389,10 +389,10 @@ def open_debts(root):
     return found
 
 
-def next_debt(root):
+def next_debt(root, found=None):
     """The slug of the open debt to fix next, or None when there is none: the highest Seen count, then the oldest Seen
-    date (a debt with no date after the dated ones), then the slug."""
-    ranked = sorted(open_debts(root), key=lambda d: (-d[1], d[2] is None, d[2] or datetime.date.max, d[0]))
+    date (a debt with no date after the dated ones), then the slug. `found` is a read of open_debts the caller holds."""
+    ranked = sorted(open_debts(root) if found is None else found, key=lambda d: (-d[1], d[2] is None, d[2] or datetime.date.max, d[0]))
     return ranked[0][0] if ranked else None
 
 
