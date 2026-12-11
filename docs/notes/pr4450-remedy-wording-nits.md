@@ -1,0 +1,1 @@
+- pr4450-remedy-wording-nits: PR 4450 (shared send remedy line): wording nits near hooks/feedback_guard.py:986-987, :1043 and :1077, as numbered at the merge 7ef1cfd60e. The brief gives no nit text, and PR 4526 has since moved these lines. Seen: 2026-12-10 x1

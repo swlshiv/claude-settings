@@ -1,0 +1,1 @@
+- pr4526-replied-after-set-form: PR 4526 (queued-send count): the set form of replied_after (lint/_transcript.py:393) has no caller. Its one caller, lint/report_guard.py:1933, passes one session id. queued_send_cleared (lint/_transcript.py:503) repeats the reply loop. Seen: 2026-12-10 x1

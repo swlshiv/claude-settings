@@ -1,0 +1,1 @@
+- proc-stall-copy-layout-red: Process cause: a ready-run red job, checks-mutate-guard-b (a CI job), came from hooks/mutate_guard.py not copying lint/_transcript.py into the stall mutation copy after hooks/stall_watch.py began importing it. Fixed in commit 7ec1cfb678 (hooks/mutate_guard.py:5766-5768). No new guard. Seen: 2026-12-10 x1

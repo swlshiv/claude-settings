@@ -31,8 +31,8 @@
    "behind stable by N commits" for a pin detached behind `origin/stable`, and names a `settings.json` change that is more than
    a key reorder (incident 2026-11-22: the app added `switchModelsOnFlag`).
 
-Open: the SessionStart refresh lock has no test. A refresh child that outlives 10 minutes can remove a
-newer start's lock (debt `refresh-lock-untested`).
+Open: the SessionStart refresh lock carries no owner id, so a refresh child that outlives 10 minutes can
+remove a newer start's lock (debt `refresh-lock-untested`).
 
 Reason: a merge that adds a file must reach `~/.claude` with no hand install. Links to the clone itself would follow its
 checked-out lane branch, so unreviewed hooks would go live.

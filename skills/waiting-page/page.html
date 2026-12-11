@@ -1,5 +1,5 @@
 <meta charset="utf-8">
-<title>Cockpit</title>
+<title>CNS</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1353,11 +1353,11 @@ function applyIdentity() {
   }
   setTitle();
 }
-// The title is "<repo> Cockpit" on both tabs; with no repo name it is "Cockpit". `part` names the tab in the header only.
+// The title is "CNS: <repo>" on both tabs; with no repo name it is "CNS". `part` names the tab in the header only.
 function setTitle() {
   const name = state.meta && state.meta.identity && typeof state.meta.identity.name === "string" ? state.meta.identity.name.trim().slice(0, 40) : "";
   const part = state.tab === "s" ? "Status" : "Questions";
-  document.title = (name ? name + " " : "") + "Cockpit";
+  document.title = "CNS" + (name ? ": " + name : "");
   // With no name the tab row already shows the part's name, so the header shows the mark only; the h1 stays for a screen reader.
   $("repoName").textContent = name || part;
   $("repoName").classList.toggle("sr", !name);
@@ -1475,14 +1475,26 @@ const unsinkSent = (w) => { if (w.sank && state.sunk) state.sunk.delete(w.it.id)
 // What an answer stops: the entries of `stops`, each counted once. A group counts the union of its members' lists, so its head shows the number it sorts by.
 const stopsOf = (it) => (Array.isArray(it.stops) ? [...new Set(it.stops.filter((s) => typeof s === "string" && s.trim()).map((s) => s.trim()))] : []);
 const stopsUnion = (it, read) => [...new Set(mates(it).flatMap((x) => stopsOf(read(x))))];
+// A rank lifts its item only while the writer's last wake (meta/page `woke`) is under this many hours before the page's clock: a rank the writer has not
+// refreshed since is a guess about a list that may have changed. Read through splitMeta, so a meta that failed or came late lifts nothing.
+const RANK_LIVE_HOURS = 12;
+// A woke counts only as an ISO string with an explicit offset: an offset-less one would read as the viewer's local time. A woke ahead of the clock is live (clock skew).
+const WOKE_FORM = /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)$/;
+const ranksLive = () => {
+  const m = splitMeta(), w = m && typeof m.woke === "string" && WOKE_FORM.test(m.woke) ? Date.parse(m.woke) : NaN;
+  return Number.isFinite(w) && Date.now() - w < RANK_LIVE_HOURS * 3600000;
+};
 // The sort inputs of an item, kept from the first render after load (an arrival: from its first render), so a writer's update on the open page moves no card
 // (ux-order-holds-still). A reload works them out again. The tier stays live, as an item that gains `holds` must still change tier.
+// `rank` is kept only when live at that moment, so a clock tick that ages a rank out moves no card, and the tier key reads the same value.
+const keysOf = (it, live) => ({ rank: live && Number.isFinite(it.rank) ? it.rank : undefined, stops: stopsOf(it), added: it.added, by: it.by, repo: it.repo });
 const sortKeys = {};
 function freezeKeys() {
   if (!state.known) return;
-  state.items.forEach((it) => { if (!(it.id in sortKeys)) sortKeys[it.id] = { rank: it.rank, stops: stopsOf(it), added: it.added, by: it.by, repo: it.repo }; });
+  const live = ranksLive();
+  state.items.forEach((it) => { if (!(it.id in sortKeys)) sortKeys[it.id] = keysOf(it, live); });
 }
-const K = (it) => sortKeys[it.id] || { rank: it.rank, stops: stopsOf(it), added: it.added, by: it.by, repo: it.repo };
+const K = (it) => sortKeys[it.id] || keysOf(it, ranksLive());
 // This repo: meta/page `repo` (owner/name) when set, else the repo whose name part is the page's identity name. An item with no `repo` is this repo's.
 const repoSlug = (s) => (typeof s === "string" && /^[\w.-]+\/[\w.-]+$/.test(s.trim()) ? s.trim() : "");
 const nameOfRepo = (r) => String(r).split("/").pop();
@@ -1555,11 +1567,11 @@ const born = (x) => { const t = ts(K(x).added); return t === Infinity ? -Infinit
 const byMember = (a, b) => born(b) - born(a) || b.n - a.n;
 const byKind = (a, b) => (a.kind === b.kind ? 0 : a.kind === "decision" ? -1 : 1);
 // The line under a tier head that names its key. It says "This repo first" only when the tier holds this repo and another.
-const TIER_KEY = { holds: "Most stopped work first, then triage's order, then newest.", due: "Triage's order first, then nearest deadline, then newest.", calm: "Triage's order first, then decisions, then newest." };
 // "This repo first. " heads a line only when the list holds this repo and another.
 const repoFirst = (plan) => (plan.length > 1 && plan.some((g) => g.key === "") ? "This repo first. " : "");
-// A tier with no ranked item has no triage order to name, so its key says the order it does have (ux-statements-are-true).
-const TIER_KEY_PLAIN = { holds: "Most stopped work first, then newest.", due: "Nearest deadline first, then newest.", calm: "Decisions first, then newest." };
+// Each tier's floor, worded for the key. A tier with no live ranked item has no triage order to name, so its key says only the floor (ux-statements-are-true).
+const TIER_KEY = { holds: "Triage's order first, then most stopped work, then nearest deadline, then newest.", due: "Triage's order first, then nearest deadline, then newest.", calm: "Triage's order first, then decisions, then newest." };
+const TIER_KEY_PLAIN = { holds: "Most stopped work first, then nearest deadline, then newest.", due: "Nearest deadline first, then newest.", calm: "Decisions first, then newest." };
 const tierKey = (k, plan, ranked) => repoFirst(plan) + (ranked ? TIER_KEY : TIER_KEY_PLAIN)[k];
 // One sub-group per repo: this repo first, then each other repo at its first item's place by cmp, A to Z on a tie. A group never splits. A tier and the Answered section both split this way.
 function repoPlan(list, cmp) {
@@ -1585,16 +1597,20 @@ function sorted() {
   const dl = (it) => Math.min(...mates(it).map((x) => ts(K(x).by)));
   // Newest first inside a tier (owner ruling page-newest-first, 2026-11-12 21:37 CST); rank and tiers still lead.
   const byAge = (a, b) => age(b) - age(a) || byMember(a, b);
-  // The writer's `rank` (lower first) orders items inside a tier; an unranked item follows the ranked ones. A group takes its best member's rank.
+  // A live `rank` (lower first) lifts an item above the floor of its tier; an item with none follows the ranked ones. A group takes its best member's rank.
+  // Equal ranks, and items with none, fall to the floor.
   const rk = (it) => Math.min(...mates(it).map((x) => (Number.isFinite(K(x).rank) ? K(x).rank : Infinity)));
   const byRank = (a, b) => { const x = rk(a), y = rk(b); return x === y ? 0 : x < y ? -1 : 1; };
   // Blocking puts what stops the most work first; the number is the group's union, the same one its head shows.
   const byStops = (a, b) => stopsUnion(b, K).length - stopsUnion(a, K).length;
+  // The floor, with no live rank. Blocking: most stopped work (a `stops` entry needs `holds`, so only Blocking counts it), the nearer deadline (a dated item before
+  // an undated one), then newest. Upcoming: the nearer deadline, then newest. Whenever: decisions first, then newest.
+  const byDeadline = (a, b) => { const x = dl(a), y = dl(b); return x === y ? 0 : x < y ? -1 : 1; };
   // Inside a tier, an arrival after load comes first, then new items before seen ones; each part keeps the order above.
   const part = (f) => (a, b) => (isArrival(a) ? 0 : 1) - (isArrival(b) ? 0 : 1) || (isSeen(a) ? 1 : 0) - (isSeen(b) ? 1 : 0) || f(a, b);
   const keys = {
-    holds: part((a, b) => byStops(a, b) || byRank(a, b) || byAge(a, b)),
-    due: part((a, b) => byRank(a, b) || dl(a) - dl(b) || byAge(a, b)),
+    holds: part((a, b) => byRank(a, b) || byStops(a, b) || byDeadline(a, b) || byAge(a, b)),
+    due: part((a, b) => byRank(a, b) || byDeadline(a, b) || byAge(a, b)),
     calm: part((a, b) => byRank(a, b) || byKind(a, b) || byAge(a, b)),
   };
   // Waiting on triage keeps the order its questions had in the tiers.
@@ -2195,7 +2211,8 @@ function replyMark(it) {
     : h("span", { class: "newmark dot", title: full }, h("span", { class: "sr" }, full));
 }
 // The words "Why here:" and "Stands alone" show on the first such card of the page; each later one is a glyph with the words for a screen reader (ux-label-once).
-const showsWhy = (it) => !isAnswered(it) && !placementProblem(it).length;
+// Why here names triage's place for the item, so it shows only while the item's rank is live (K holds the live rank, frozen like the sort).
+const showsWhy = (it) => !isAnswered(it) && !placementProblem(it).length && Number.isFinite(K(it).rank);
 const showsAlone = (it) => !isAnswered(it) && it.alone === true;
 function placeFirst(it, shows) {
   if (!shows(it)) return false;
@@ -2356,7 +2373,8 @@ function buildCard(it) {
   let why = null;
   if (!saved) {
     const miss = placementProblem(it);
-    if (!miss.length) why = h("p", { class: "whyhere" }, svgEl(ORDER_SVG), h("span", {}, placeFirst(it, showsWhy) ? [h("span", { class: "w" }, "Why here:"), " "] : h("span", { class: "sr" }, "Why here: "), it.rankWhy.trim()));
+    // A placed item with a dead rank draws no Why here and no warning: the floor places it.
+    if (!miss.length) { if (Number.isFinite(K(it).rank)) why = h("p", { class: "whyhere" }, svgEl(ORDER_SVG), h("span", {}, placeFirst(it, showsWhy) ? [h("span", { class: "w" }, "Why here:"), " "] : h("span", { class: "sr" }, "Why here: "), it.rankWhy.trim())); }
     else card.append(h("div", { class: "status unplaced" }, h("span", {}, "Not placed. Its place in this list is a guess until the page writer adds:"), h("ul", {}, miss.map((m) => h("li", {}, m)))));
   }
   if (saved && sunk) {
