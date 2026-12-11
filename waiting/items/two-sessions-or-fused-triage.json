@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-11T16:23:58-06:00",
+  "context": "Goal: a lane's question reaches the page.\nProblem (rule): the lane check passes a lane that only sends its question to its parent; fusing the Coordinator and the Triage into one session is one way to fix that, and a refuter says it breaks three tag readers and needs two October rulings rewritten.\nBased on (ruling): decisions/session-tiers (2026-10-28 start a trio, 2026-10-29 Triage feeds the lanes), may be stale: your 10 Nov roles are hats and your 5 Dec anyone grabs leases loosened the split.\nBased on (notes): the side session's refuter note counts about 22 non-doc files and 382 records that mention triage; I did not read it.\nDeparts from: main \u2014 a lane's send to its parent passes the lane check; option a changes that check only, option b also fuses the two sessions.\nWaiting on: nothing; the side session builds nothing until your pick shows.",
+  "home": "step question-reaches-writer",
+  "kind": "decision",
+  "n": 1151,
+  "options": [
+    {
+      "gain": "Your October rulings stand and no tag reader breaks.",
+      "how": "The lane check stops passing a send to the parent alone; the Coordinator and the Triage stay two.",
+      "id": "keep-two-sessions",
+      "key": "a",
+      "label": "Keep two sessions and fix the lane route instead",
+      "lose": "The lane route needs its own fix and a build."
+    },
+    {
+      "gain": "A lane's question has one place to go.",
+      "how": "One session holds both hats; about 22 non-doc files and 382 records that mention triage change.",
+      "id": "fuse-the-coordinator",
+      "key": "b",
+      "label": "Fuse the Coordinator and the Triage into one session",
+      "lose": "A large change with three tag readers broken and two October rulings rewritten."
+    }
+  ],
+  "owner": "local_dcada5f6-9723-437b-b135-b50cc2415761",
+  "port": false,
+  "rank": 93,
+  "rankWhy": "Nothing is stopped; the side session builds nothing meanwhile.",
+  "recommended": "a",
+  "ref": "step question-reaches-writer (side session lease-verify, 16:23 CST Dec 11)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Coordinator and Triage a",
+  "shown": [
+    {
+      "id": "keep-two-sessions",
+      "key": "a",
+      "label": "Keep two sessions and fix the lane route instead"
+    },
+    {
+      "id": "fuse-the-coordinator",
+      "key": "b",
+      "label": "Fuse the Coordinator and the Triage into one session"
+    }
+  ],
+  "status": "open",
+  "title": "Do your 28 and 29 Oct rulings still keep the Coordinator and the Triage as two sessions?",
+  "why": "The side session's pick: one idea to fix the route breaks three readers."
+}
