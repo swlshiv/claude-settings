@@ -109,11 +109,13 @@ bounded_git() {
 # returns that status again, so a session start refreshes each checkout once, however many checks ask. The caller must
 # not run it in $( ), or the memo and fetch_target are lost with the subshell.
 # The refs come from the remote, not from local refs: one `git ls-remote --symref origin HEAD refs/heads/main refs/heads/stable`
-# names the remote HEAD's target and says whether main and stable exist. Git fails a whole fetch on a refspec the remote lacks, and a
+# and the four hat lease refs (refs/heads/lease/<hat>, the hats of hooks/lease.py HATS) names the remote HEAD's target and says
+# whether main, stable and each hat lease exist. Git fails a whole fetch on a refspec the remote lacks, and a
 # local origin/HEAD goes stale when the remote's default is renamed, so a refspec read locally can fail every start.
 # The one fetch then names main when the remote lists it, the target when that is another branch, and stable when the
-# remote lists it. A remote that
-# lists neither is not fetched, since a fetch with no refspec reads the configured wildcard. Only after a good
+# remote lists it, and each hat lease the remote lists into refs/remotes/origin/lease/<hat>; an ls-remote that succeeded and
+# does not list a hat deletes that hat's tracking ref (a lease ref deleted by hand drops its roster row). A remote that
+# lists none of these is not fetched, since a fetch with no refspec reads the configured wildcard. Only after a good
 # ls-remote and a good (or skipped) fetch, a remote with no main has its stale origin/main deleted, a remote-tracking
 # ref only. An ls-remote or fetch that fails or is killed counts as not run, deletes nothing and is never retried.
 # Bound: each git call has its own CLAUDE_SETTINGS_FETCH_TIMEOUT watchdog, and a failed ls-remote returns before any
@@ -139,13 +141,14 @@ EOF
   fetch_remote_read=""
   bf_rc=1
   bf_ls="${ss_tmp:+$ss_tmp/ls}"
-  if [ -n "$bf_ls" ] && bounded_git "$bf_dir" "$bf_ls" ls-remote --symref origin HEAD refs/heads/main refs/heads/stable; then
+  if [ -n "$bf_ls" ] && bounded_git "$bf_dir" "$bf_ls" ls-remote --symref origin HEAD refs/heads/main refs/heads/stable refs/heads/lease/coordinator refs/heads/lease/triage refs/heads/lease/consultant refs/heads/lease/batch-runner; then
     fetch_remote_read=1
     # Lines read: "ref: refs/heads/<t> HEAD" for the target, "<sha> refs/heads/main" when main exists and
     # "<sha> refs/heads/stable" when stable exists. The pattern HEAD also matches refs that end in /HEAD, so only the
     # exact HEAD field counts.
     bf_has_main=""
     bf_has_stable=""
+    bf_leases=""
     while read -r bf_f1 bf_f2 bf_f3; do
       if [ "$bf_f1" = "ref:" ] && [ "$bf_f3" = HEAD ]; then
         case "$bf_f2" in
@@ -155,6 +158,11 @@ EOF
         bf_has_main=1
       elif [ "$bf_f1" != "ref:" ] && [ "$bf_f2" = refs/heads/stable ] && [ -z "$bf_f3" ]; then
         bf_has_stable=1
+      elif [ "$bf_f1" != "ref:" ] && [ -z "$bf_f3" ]; then
+        case "$bf_f2" in
+          refs/heads/lease/?*/*) ;;
+          refs/heads/lease/?*) bf_leases="$bf_leases ${bf_f2#refs/heads/lease/}" ;;
+        esac
       fi
     done <"$bf_ls"
     set --
@@ -167,6 +175,11 @@ EOF
     if [ -n "$bf_has_stable" ] && [ "$fetch_target" != stable ]; then
       set -- "$@" "+refs/heads/stable:refs/remotes/origin/stable"
     fi
+    # The hat leases (decision lease) ride in the same fetch, only the ones ls-remote listed, so a hat with no lease never
+    # fails it. Each lands in refs/remotes/origin/lease/<hat>, where hooks/own_session.py reads the roster.
+    for bf_hat in $bf_leases; do
+      set -- "$@" "+refs/heads/lease/$bf_hat:refs/remotes/origin/lease/$bf_hat"
+    done
     bf_rc=0
     if [ "$#" -gt 0 ]; then
       bounded_git "$bf_dir" /dev/null fetch --quiet --no-tags origin "$@"
@@ -175,6 +188,15 @@ EOF
     if [ "$bf_rc" -eq 0 ] && [ -z "$bf_has_main" ]; then
       (cd "$bf_dir" 2>/dev/null && git update-ref -d refs/remotes/origin/main >/dev/null 2>&1)
     fi
+    # A hat lease ref the listing no longer holds was deleted on the remote (by hand): its tracking ref goes, so its row
+    # drops. The listing succeeded, so a hat missing from it is gone; a failed ls-remote never reaches here and keeps the refs.
+    bf_tracked=$(cd "$bf_dir" 2>/dev/null && git for-each-ref --format='%(refname)' refs/remotes/origin/lease/ 2>/dev/null)
+    for bf_ref in $bf_tracked; do
+      case " $bf_leases " in
+        *" ${bf_ref#refs/remotes/origin/lease/} "*) ;;
+        *) (cd "$bf_dir" 2>/dev/null && git update-ref -d "$bf_ref" >/dev/null 2>&1) ;;
+      esac
+    done
   fi
   fetch_memo="$fetch_memo
 $bf_rc $bf_key"
@@ -270,23 +292,24 @@ if [ -f "$main_ref_installer" ] && grep -qF 'main-ref-check: 1' "$main_ref_insta
 fi
 
 # roster_lines: the standing sessions of this repo with their ids, so a session never types an id by hand (decision
-# brief-ids-in-roster). The rows are the Standing sessions section of CLAUDE.md on the local origin/roadmap ref, read
-# by hooks/own_session.py; no row prints one line that says so. Status is the record's, not live: a hook cannot call
-# list_sessions (see tier_line). The roster rows are cut to a share of the stdout cap (hooks/own_session.py roster-lines).
-# Cost: once per SessionStart event, one python start and two read-only reads of the
-# checkout (the record, the origin url); no network, no file written, no process kept.
+# brief-ids-in-roster). The rows are the live hat leases on origin (decision lease), read by hooks/own_session.py from the
+# refs/remotes/origin/lease/<hat> refs that bounded_fetch fetched; no row prints one line that says so. Status is the
+# record's, not live: a hook cannot call list_sessions (see tier_line). The roster rows are cut to a share of the stdout
+# cap (hooks/own_session.py roster-lines).
+# Cost: once per SessionStart event, one python start and one local git read (for-each-ref of the hat refs) plus the origin url
+# read; no network of its own beyond the fetch that ran before it (the hat refs ride the existing ls-remote and fetch), no file written, no process kept.
+# The hat lease refs the roster reads arrive with bounded_fetch's one ls-remote and fetch, so that refresh runs here, before the
+# roster. Its memo makes the later calls (the grants step and the freshness checks) cost nothing more. Not in $( ): the memo
+# and fetch_target would be lost with the subshell.
+if (cd "$toplevel" 2>/dev/null && git remote 2>/dev/null | grep -qx origin); then
+  bounded_fetch "$toplevel"
+fi
 if command -v python3 >/dev/null 2>&1; then
   ro_script="$(cd "$(dirname "$0")" 2>/dev/null && pwd)/own_session.py"
   if [ -f "$ro_script" ]; then
     ro_lines=$(printf '%s' "$ss_seen" | python3 "$ro_script" roster-lines "$toplevel" $((ss_parts + 1)) 2>/dev/null)
     [ -n "$ro_lines" ] && printf '%s\n' "$ro_lines"
     ss_parts=$((ss_parts - 1))
-    # The standing merge role (decision session-tiers): a cloud session whose id is a coordinator, triage or consultant row of
-    # that roster gets state/merge-role.json, so `merge <pr> --confirm` needs no hand step; the file is removed when the roster
-    # no longer names it. A local read of the same ref, never a fetch; one more python start, in a cloud session only.
-    if [ "${CLAUDE_CODE_REMOTE:-}" = "true" ]; then
-      python3 "$ro_script" merge-role "$toplevel" >/dev/null 2>&1
-    fi
   fi
 fi
 
@@ -319,7 +342,7 @@ default_branch="${default_branch#origin/}"
 # reads, all local. The ls-remote and the fetch are each bounded by a watchdog (bounded_git): a short-lived subshell and
 # a sleep of at most CLAUDE_SETTINGS_FETCH_TIMEOUT seconds; the sleep is killed when git returns first. When the bound
 # hits, the kill reaches only the subshell that runs git, so on bash the git child may finish after the hook
-# exits. It is bounded by git's own run (an ls-remote, or a fetch of up to three refs) and is never a daemon. No other
+# exits. It is bounded by git's own run (an ls-remote, or a fetch of up to seven refs) and is never a daemon. No other
 # timer. The hook itself keeps no file; that late git writes only its own refs, objects and FETCH_HEAD.
 gm_unref=""
 gm_remote_read=""
