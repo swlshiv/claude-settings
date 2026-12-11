@@ -1,0 +1,9 @@
+{
+  "at": "2026-12-11T23:05:39.343Z",
+  "choice": "b",
+  "item": "relayed-yes-excluded-acts",
+  "label": "B: Also let a relayed override and a relayed Opus grant count",
+  "n": 1149,
+  "note": "relaying should allow quite literally everything ",
+  "optionId": "also-let-a"
+}

@@ -1,9 +1,9 @@
 {
-  "at": "2026-12-11T20:17:03.058Z",
+  "at": "2026-12-11T23:22:27.518Z",
   "choice": "none",
   "commentOnly": true,
   "item": "start-fast-forward-or-drop",
   "label": "comment",
   "n": 1077,
-  "note": "Does this occur upon compacitons and stuff too (is that a good idea?) "
+  "note": "\"a fast-forward, then the install runs if the pin differs\" we still use pins?"
 }

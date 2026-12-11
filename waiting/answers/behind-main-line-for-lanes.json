@@ -1,0 +1,9 @@
+{
+  "at": "2026-12-11T23:22:27.518Z",
+  "choice": "none",
+  "commentOnly": true,
+  "item": "behind-main-line-for-lanes",
+  "label": "comment",
+  "n": 1108,
+  "note": "I need someone on top of fixing the red shards. Ask windows consultant what work it's still got going on ideally it winds down for the weekend so i gotta know what's been in iits radar. and then tell the coordinator we need to address the full run being red right now and why is that and how to fix it. \n\n2. Calling checkout's head is local main or that worktree's main?\nMaybe, call me crazy, but maybe, claude-settings uniquely always points to main and stable is just the release for all other repos ? maybe you just cant have the governance and the engineer be split"
+}

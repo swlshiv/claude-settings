@@ -1,8 +1,15 @@
 {
   "added": "2026-12-11T15:08:47-06:00",
+  "closed": "2026-12-11T17:31:49-06:00",
   "context": "Goal: a run stops on time only on a hang, a named event or a fixed limit, and no hand-picked number decides it (your Nov 23 and Dec 2 words, per the record).\nProblem (rule): the decision on fixed numbers admits numbers from outsiders and numbers you picked yourself, while your Dec 2 words say outsiders only, so the decision and your words disagree.\nBased on (notes): the Windows consultant's list of seven open questions on time limits, mail read at 13:32 CST Dec 11, from the decision's open-questions section; I did not read the decision.\nBased on (ruling): own-static-numbers-banned-unless-exception (2026-12-11) and decisions/outsider-fixed-numbers (2026-12-02 10:27), may be stale: the decision lets a fixed number stand when an outsider imposes it or you picked it, while your later ban on fixed numbers unless you name an exception may already settle which picks survive.\nDeparts from: main \u2014 the decision on fixed numbers admits outsiders and owner picks; option a narrows it to outsiders only.\nWaiting on: nothing stopped; the Windows consultant acts on your pick.",
+  "earlier": [],
   "home": "step time-limits-end-hangs-only",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-11T23:22:27.518Z",
+    "choice": "b",
+    "note": "correct the decision, also note it shd be identifiable if its owner or outsider "
+  },
   "n": 1116,
   "options": [
     {
@@ -28,6 +35,8 @@
   "rankWhy": "Nothing is stopped; it is question B of seven you asked to see, one at a time.",
   "recommended": "a",
   "ref": "step time-limits-end-hangs-only (question B of seven, Windows consultant's list, 13:32 CST Dec 11)",
+  "replied": "2026-12-11T17:31:49-06:00",
+  "reply": "Closed on your pick b: the rule on fixed numbers admits numbers from outsiders and numbers you picked, as the decision says today. Your note: \"correct the decision, also note it shd be identifiable if its owner or outsider\". I read it as: the Windows roles lane rewrites the decision so it says b plainly (your Dec 2 words said outsiders only, which differed), and every fixed number is marked as an owner pick or an outsider's number. If you meant something else, say so here. Ruling own-1116-b-owner-picks-with-label. The next time-limits question (C) goes on the page next; A was item 1105, closed earlier.",
   "repo": "swlshiv/claude-settings",
   "short": "Owner picks allowed?",
   "shown": [
@@ -42,7 +51,7 @@
       "label": "Outsiders and owner picks, as the decision says today"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should the rule on fixed time numbers admit numbers you picked yourself, or outsiders only?",
   "why": "The Windows consultant's pick: your own Dec 2 words say outsiders only; the decision is the consultant's reading."
 }

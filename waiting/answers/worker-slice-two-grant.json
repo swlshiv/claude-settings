@@ -1,0 +1,9 @@
+{
+  "at": "2026-12-11T23:22:27.518Z",
+  "choice": "a",
+  "item": "worker-slice-two-grant",
+  "label": "A: Grant the build of slice 2, no deploy",
+  "n": 1097,
+  "note": "",
+  "optionId": "build-slice-two"
+}

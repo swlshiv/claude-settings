@@ -1,8 +1,9 @@
 {
-  "at": "2026-12-07T02:40:31.867Z",
+  "at": "2026-12-11T23:22:27.518Z",
   "choice": "none",
+  "commentOnly": true,
   "item": "keep-going-refuse-unstarted",
-  "label": "none of these",
+  "label": "comment",
   "n": 1045,
-  "note": "ask planner to get me two more options here "
+  "note": "So the log.. doesn't exist? how?"
 }

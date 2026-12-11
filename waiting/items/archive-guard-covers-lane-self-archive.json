@@ -1,0 +1,61 @@
+{
+  "added": "2026-12-11T17:33:47-06:00",
+  "context": "Goal: a finished lane is archived only after its work and its report are safe.\nProblem (rule): the archive guard names only the archive tool the coordinator uses, so a lane that archives itself with the desktop app's own tool meets none of its checks, and nobody has measured whether the parent still gets the lane's final report after that.\nBased on (notes): the coordinator role lane's audit, read from main and past transcripts: of 8 past self-archive calls, 4 ended the conversation, 3 were refused, and in 1 the turn was cut with no text; I did not re-run it.\nBased on (ruling): decisions/session-tiers, Archive section, your Nov 12 ruling that whoever starts a session answers for archiving it, may be stale: it assumed the guard covered the tool a lane calls, and the audit found it does not.\nDeparts from: main \u2014 the guard covers only the coordinator's archive tool; option a adds the desktop app's tool to the guard, option c adds one throwaway test lane before choosing.\nWaiting on: nothing stopped; the coordinator role lane builds nothing and runs no throwaway lane until you pick.",
+  "home": "step lane-no-pr-archiver",
+  "kind": "decision",
+  "n": 1154,
+  "options": [
+    {
+      "gain": "No archive goes unchecked, whichever tool runs it.",
+      "how": "A lane's self-archive must pass the same checks: a read of the target, the two tags, no open record pull request, no branch ahead with no pull request.",
+      "id": "extend-the-guard",
+      "key": "a",
+      "label": "Extend the guard to the desktop archive tool",
+      "lose": "A guard change that needs the usual review rounds, and it may refuse a self-archive that would have been harmless."
+    },
+    {
+      "gain": "No build.",
+      "how": "Nothing changes; the coordinator scans and archives lanes at each wake.",
+      "id": "leave-the-guard",
+      "key": "b",
+      "label": "Leave the guard as it is and rely on the coordinator's own checks",
+      "lose": "A lane can still archive itself unchecked, and nobody knows whether its final report then reaches the parent."
+    },
+    {
+      "gain": "You choose between a and b with a measured fact, for the cost of one cheap test lane.",
+      "how": "The lane starts one throwaway Haiku lane that messages its parent, writes a report and archives itself in the same turn; the parent's transcript shows what arrived.",
+      "id": "measure-first-run",
+      "key": "c",
+      "label": "Measure first: run one throwaway Haiku lane, then pick a or b",
+      "lose": "It needs your yes for the throwaway lane, and the choice waits for its result."
+    }
+  ],
+  "owner": "local_12ce42be-f511-4857-942f-6cc01fa2bbd9",
+  "port": false,
+  "rank": 40,
+  "rankWhy": "Nothing waits on it; finished lanes only pile up.",
+  "recommended": "c",
+  "ref": "step lane-no-pr-archiver (replaces the earlier 'who archives a lane with no pull request' card, closed as moot at your word)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Guard lane self-archive",
+  "shown": [
+    {
+      "id": "extend-the-guard",
+      "key": "a",
+      "label": "Extend the guard to the desktop archive tool"
+    },
+    {
+      "id": "leave-the-guard",
+      "key": "b",
+      "label": "Leave the guard as it is and rely on the coordinator's own checks"
+    },
+    {
+      "id": "measure-first-run",
+      "key": "c",
+      "label": "Measure first: run one throwaway Haiku lane, then pick a or b"
+    }
+  ],
+  "status": "open",
+  "title": "Should the archive guard also check a lane that archives itself with the desktop app's own tool?",
+  "why": "Cheapest way to a fact: whether the final report survives a self-archive decides how much a guard is worth."
+}

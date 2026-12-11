@@ -11,15 +11,25 @@
       },
       "replied": "2026-12-11T19:29:16Z",
       "reply": "The item itself is narrower: how much access the page host's GitHub key gets (one App on the mailbox repo only, or a second read-only one). I know of no plan in the record to move the session mailbox itself to Cloudflare; slice 1 only has the Worker write mail into the existing mailbox repo. If you expect the mailbox to move there later, that changes this question, so I asked the off-artifacts lane whether it plans that. The item stays open."
+    },
+    {
+      "answer": {
+        "at": "2026-12-11T23:22:27.518Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "status?"
+      },
+      "replied": "2026-12-11T19:35:29Z",
+      "reply": "Understood: you want it looked into. I asked the off-artifacts lane to look into moving the session mailbox itself to Cloudflare and to report. Its first read, not yet your ask: the mailbox is kept as git files on purpose so every tool's wait reads it with no Cloudflare account, and no measure asks for a move; it leans to keep it. It goes deeper on your word. The item stays open on how much access the Worker's GitHub key gets."
     }
   ],
   "home": "step page-moves-off-artifacts",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-11T19:31:23.079Z",
+    "at": "2026-12-11T23:22:27.518Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "yeah im suggesting it, like look into it."
+    "note": "status?"
   },
   "n": 1101,
   "options": [
@@ -46,8 +56,8 @@
   "rankWhy": "Nothing is stopped; it waits on slice 2 and the deploy.",
   "recommended": "a",
   "ref": "step page-moves-off-artifacts (GitHub App scope, from the lane's 21:50 CST message)",
-  "replied": "2026-12-11T19:35:29Z",
-  "reply": "Understood: you want it looked into. I asked the off-artifacts lane to look into moving the session mailbox itself to Cloudflare and to report. Its first read, not yet your ask: the mailbox is kept as git files on purpose so every tool's wait reads it with no Cloudflare account, and no measure asks for a move; it leans to keep it. It goes deeper on your word. The item stays open on how much access the Worker's GitHub key gets.",
+  "replied": "2026-12-11T17:31:49-06:00",
+  "reply": "Status: nothing built and nothing stopped. The lane waits on slice 2, which you just granted (item 1097, no deploy), then on the deploy, which needs its own grant. This item decides how much access the Worker's GitHub key gets; it must be answered before the deploy, not before slice 2. The lane's pick is a (one App on the mailbox repo only). Your pick is still open.",
   "repo": "swlshiv/claude-settings",
   "short": "One App or two",
   "shown": [

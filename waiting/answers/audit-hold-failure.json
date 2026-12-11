@@ -1,0 +1,9 @@
+{
+  "at": "2026-12-11T23:05:39.343Z",
+  "choice": "a",
+  "item": "audit-hold-failure",
+  "label": "A: The session stops (fail closed)",
+  "n": 1147,
+  "note": "",
+  "optionId": "the-session-stops"
+}

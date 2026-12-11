@@ -33,15 +33,25 @@
       "replied": "2026-12-11T20:18:49Z",
       "reply": "From the session start lane's read of main, not by me: the fast-forward runs only when a session starts or resumes, not at compaction, clear or fork; at those, the session only gets a printed line saying how many commits it is behind main. Is that a good idea? My view, unmeasured: yes. A fast-forward at compaction would move files under a session in the middle of work, and the printed line costs nothing and moves nothing. Your pick stays: drop the request and archive the branch, or keep it."
     },
-    "Routed. I asked the session start lane to measure how often, per session, the start hook and any compaction or resume start actually move a checkout, to write a short plan, and to run a refuter on that plan. I put the numbers, the plan and the verdict here. The item stays open."
+    "Routed. I asked the session start lane to measure how often, per session, the start hook and any compaction or resume start actually move a checkout, to write a short plan, and to run a refuter on that plan. I put the numbers, the plan and the verdict here. The item stays open.",
+    {
+      "answer": {
+        "at": "2026-12-11T23:22:27.518Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "\"a fast-forward, then the install runs if the pin differs\" we still use pins?"
+      },
+      "replied": "2026-12-11T15:23:29-06:00",
+      "reply": "Measure and plan from the session start lane (read at main 516c04b1bc, window Dec 1 to 11). Answer to your question: compaction, clear and fork move no checkout; only startup and resume move the checkout that holds main in the claude-settings clone (a fast-forward, then the install runs if the pin differs). Numbers: 290 main fast-forwards in 10 days, about 19 (6 percent) trace to a start or resume, almost all resume; about 94 percent trace to merges, installs and manual runs. 244 sessions: median 1 startup, 0 resume, 0 compact per session. Unmeasured: successful refresh runs (only failures are logged). First plan: no fast-forward on compact, clear or fork; leave startup and resume; drop the old branch (clean gate, ignored-file gate, one printed line). The refuter said revise: the existing refresh moves only the checkout holding main in this clone, while your Nov 12 ruling (fast-forward-clean-start) asks a session to fast-forward its own clean checkout in any repo, which nothing on main does; the 6 percent figure is claude-settings only. Dropping the step would drop your ruling, so I need your word. The lane's lean after the refuter: park it for now; the floor idea on item 1108 (age of the base behind main, read at a prompt) covers the same harm with one read and no move. Your picks: build the old branch under your Nov 12 ruling (needs your word that it is allowed despite your Dec 6 bar on new session-start parts), retire the Nov 12 ruling, or keep the step parked. The options on this item are unchanged; the item stays open."
+    }
   ],
   "home": "step fast-forward-clean-start",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-11T21:03:04.431Z",
+    "at": "2026-12-11T23:22:27.518Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "measure it please. i need a plan+ refute on that aspect of it "
+    "note": "\"a fast-forward, then the install runs if the pin differs\" we still use pins?"
   },
   "n": 1077,
   "options": [
@@ -67,8 +77,8 @@
   "rankWhy": "Nothing waits on it; it settles an old request that was never built.",
   "recommended": "a",
   "ref": "step fast-forward-clean-start (a session brings its own clean checkout up to date at start)",
-  "replied": "2026-12-11T15:23:29-06:00",
-  "reply": "Measure and plan from the session start lane (read at main 516c04b1bc, window Dec 1 to 11). Answer to your question: compaction, clear and fork move no checkout; only startup and resume move the checkout that holds main in the claude-settings clone (a fast-forward, then the install runs if the pin differs). Numbers: 290 main fast-forwards in 10 days, about 19 (6 percent) trace to a start or resume, almost all resume; about 94 percent trace to merges, installs and manual runs. 244 sessions: median 1 startup, 0 resume, 0 compact per session. Unmeasured: successful refresh runs (only failures are logged). First plan: no fast-forward on compact, clear or fork; leave startup and resume; drop the old branch (clean gate, ignored-file gate, one printed line). The refuter said revise: the existing refresh moves only the checkout holding main in this clone, while your Nov 12 ruling (fast-forward-clean-start) asks a session to fast-forward its own clean checkout in any repo, which nothing on main does; the 6 percent figure is claude-settings only. Dropping the step would drop your ruling, so I need your word. The lane's lean after the refuter: park it for now; the floor idea on item 1108 (age of the base behind main, read at a prompt) covers the same harm with one read and no move. Your picks: build the old branch under your Nov 12 ruling (needs your word that it is allowed despite your Dec 6 bar on new session-start parts), retire the Nov 12 ruling, or keep the step parked. The options on this item are unchanged; the item stays open.",
+  "replied": "2026-12-11T17:31:49-06:00",
+  "reply": "Yes, pins are still used. A pin is the commit of the live copy of these settings that your sessions run their hooks from; this session's pin is 4b0e2941bfa7 (its hooks run from a folder named for it). At start the command fast-forwards the claude-settings copy's main, and runs the install again if the pin differs from what is installed. Option b would extend a pull like that to any clean checkout a session starts in; option a drops the old branch. The lane's lean after the refuter is to park it, since the 'how far behind main' line on item 1108 covers the same harm. Your picks: a, b, or park.",
   "repo": "swlshiv/claude-settings",
   "short": "Pull checkouts at start",
   "shown": [

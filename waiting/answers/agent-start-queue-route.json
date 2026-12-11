@@ -1,0 +1,9 @@
+{
+  "at": "2026-12-11T23:05:39.343Z",
+  "choice": "c",
+  "item": "agent-start-queue-route",
+  "label": "C: Leave agent starts as on main, and first take two process listings 120 seconds apart during the next brake to see what loads the machine",
+  "n": 1140,
+  "note": "",
+  "optionId": "leave-agent-starts"
+}
