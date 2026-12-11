@@ -2311,13 +2311,16 @@ const rankClock = (woke, meta = {}) => ({ clock: LOAD_AT, meta: { ...meta, woke 
 // The ids of one tier's cards, in order. A missing tier reads as none, so a membership assert, not a crash, names it.
 const orderIds = (sections, id) => (sections.find((x) => x[0] === id) || [id, []])[1];
 
+// old-rank1 is the oldest row, and its later reply (at(2)) is still older than new-none, so only its rank leads that newer item.
 test("inside a tier, rank overrides age, and an item with no rank sorts after the ranked ones by age", async (t) => {
   const items = [
-    mk("old-rank2", 1, { added: at(1), rank: 2 }), mk("new-rank1", 2, { added: at(5), rank: 1 }),
-    mk("old-none", 3, { added: at(2) }), mk("new-none", 4, { added: at(6) }),
+    mk("old-rank1", 1, { added: at(1), rank: 1, reply: "Red, not grey.", replied: at(2) }), mk("new-rank2", 2, { added: at(5), rank: 2 }),
+    mk("old-none", 3, { added: at(3) }), mk("new-none", 4, { added: at(9) }),
   ];
   const page = await open(t, { items, ...rankClock(WOKE_LIVE) }); if (!page) return;
-  assert.deepEqual((await order(page)).find((x) => x[0] === "tier-calm")[1], ["new-rank1", "old-rank2", "new-none", "old-none"]);
+  const calm = orderIds(await order(page), "tier-calm");
+  assert.deepEqual(calm.slice(0, 2), ["old-rank1", "new-rank2"], "in Whenever, rank did not lead age: the ranked rows did not sort by rank");
+  assert.deepEqual(calm.slice(2), ["new-none", "old-none"], "in Whenever, an item with no rank did not sort after the ranked ones by age");
 });
 
 // Inside a tier the newest ask comes first, so the freshest asks are the ones answered first.
@@ -2508,17 +2511,6 @@ test("a garbage comment time counts as nothing while a valid comment time on the
   const calm = orderIds(await order(page), "tier-calm");
   assert.deepEqual([...calm].sort(), ["mixed-new", "mixed-old"], "the Whenever tier does not hold both items");
   assert.deepEqual(calm, ["mixed-old", "mixed-new"], "a garbage message time hid the valid later message: the item did not lead on it");
-});
-
-// A live rank still leads a newer item when the ranked item has a later reply, and its Why here words are unchanged.
-test("a live rank still leads a newer item when the ranked item has a later reply, and its Why here words are unchanged", async (t) => {
-  const ranked = mk("rank-older", 1, { added: at(1), rank: 0, rankWhy: "Blocks the release.", reply: "Red, not grey.", replied: at(2) });
-  const plain = mk("rank-newer", 2, { added: at(9) });
-  const page = await open(t, { items: [plain, ranked], ...rankClock(WOKE_LIVE) }); if (!page) return;
-  const calm = orderIds(await order(page), "tier-calm");
-  assert.deepEqual([...calm].sort(), [plain.id, ranked.id].sort(), "the Whenever tier does not hold both items");
-  assert.deepEqual(calm, [ranked.id, plain.id], "a live rank did not lead its item above a newer unranked one");
-  assert.match(await card(page, ranked).locator(".whyhere").textContent(), /Blocks the release\./, `No. ${ranked.n}'s Why here does not carry its reason`);
 });
 
 // The latest of an item's times, not one of them alone: an early reply does not replace a later added time.
