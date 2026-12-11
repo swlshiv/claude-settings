@@ -1258,8 +1258,8 @@ while True:
         import guard_load_brake  # noqa: F401  its names come in by the from-import below
         from guard_load_brake import (
             START_TOOLS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
-            LOAD_BUSY_MEMORY,  # noqa: F401  re-export: guard.<name> and its cites keep binding
-            LOAD_FULL_MEMORY,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            MEMORY_BUSY_ROW,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            MEMORY_FULL_ROW,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             LOAD_BUSY_DISK_SHARE,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             LOAD_BUSY_DISK_GB,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             LOAD_FULL_DISK_SHARE,  # noqa: F401  re-export: guard.<name> and its cites keep binding
