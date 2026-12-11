@@ -1,5 +1,5 @@
 #!/bin/sh
-# Prints "checkout <toplevel> on <branch>, <n> dirty files" on start, resume, compact, clear and fork, after one origin fetch per checkout. It prints the grant lines first, so a killed hook delivers them. On resume it says when the recorded worktree is gone. Names the clone to cd to when the checkout is the live pin. Also warns on: core.worktree set in the shared git config; global rules that differ from this checkout; the claude-settings clone off main or behind origin; the default branch or local main behind or off origin; more than 50 agent worktrees; a check or fetch that could not run; a waiting page or grant file that differs from main's; a disarmed or unknown SessionEnd sweep. Prints the caution level, or says it is unknown.
+# Prints "checkout <toplevel> on <branch>, <n> dirty files" on start, resume, compact, clear and fork, after one origin fetch per git store. It prints the grant lines first, so a killed hook delivers them. On resume it says when the recorded worktree is gone. Names the clone to cd to when the checkout is the live pin. Also warns on: core.worktree set in the shared git config; global rules that differ from this checkout; the claude-settings clone off main or behind origin; the default branch or local main behind or off origin; more than 50 agent worktrees; a check or fetch that could not run; a waiting page or grant file that differs from main's; a disarmed or unknown SessionEnd sweep. Prints the caution level, or says it is unknown.
 # In a git tree it also patches the platform's Stop-hook script once so its unpushed nudge skips a merged branch; it says so when the patch is not applied.
 # Outside a git tree or without git, prints only the tier line. Always exits 0, nothing on stderr.
 
@@ -207,7 +207,7 @@ ${fr_key:-$1}
 
 # One rev-parse reads the toplevel and the git store, the common dir that a clone and its linked worktrees share. The memo of
 # bounded_fetch is keyed by that store. git prints the common dir relative to $cwd or absolute, so a cd (no git process) makes it
-# one absolute, symlink-free path. An empty read leaves top_store empty and bounded_fetch keys by folder.
+# one absolute, symlink-free path: cd -P walks a relative common dir (../../.git) from the physical cwd, so a symlinked cwd cannot land it on another store. An empty read leaves top_store empty and bounded_fetch keys by folder.
 nl='
 '
 ss_rp=$(cd "$cwd" 2>/dev/null && git rev-parse --show-toplevel --git-common-dir 2>/dev/null)
@@ -216,7 +216,7 @@ top_store=""
 case "$ss_rp" in
   *"$nl"?*)
     ss_common=${ss_rp#*"$nl"}
-    top_store=$(cd "$cwd" 2>/dev/null && cd "$ss_common" 2>/dev/null && pwd -P)
+    top_store=$(cd "$cwd" 2>/dev/null && cd -P "$ss_common" 2>/dev/null && pwd -P)
     ;;
 esac
 ptr_store=""
@@ -529,7 +529,7 @@ if [ -n "$d" ] && [ -e "$d/.git" ]; then
   case "$pointer_rp" in
     *"$nl"?*)
       ss_common=${pointer_rp#*"$nl"}
-      ptr_store=$(cd "$d" 2>/dev/null && cd "$ss_common" 2>/dev/null && pwd -P)
+      ptr_store=$(cd "$d" 2>/dev/null && cd -P "$ss_common" 2>/dev/null && pwd -P)
       ;;
   esac
   if [ "$pointer_branch" = "HEAD" ]; then
