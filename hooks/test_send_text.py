@@ -49,12 +49,13 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(ROOT, "lint"))
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (the one home, lint/_test_temp.py)
 from answered_claims import TEXT_FIELDS  # noqa: E402  the send tools and their text fields (the one home)
+from shared_names import CREATE_SESSION_TOOL  # noqa: E402  the one home of the create_session tool name
 
 RUN_FOLDER = _test_temp.run_folder()
 FILES = os.path.join(RUN_FOLDER, "files")
 os.makedirs(FILES)
 MODULE = os.path.join(HERE, "send_text.py")
-SEND_TOOLS = tuple(tool for tool in TEXT_FIELDS if not tool.endswith("__create_session"))
+SEND_TOOLS = tuple(tool for tool in TEXT_FIELDS if tool != CREATE_SESSION_TOOL)
 BODY_LIMIT = 64 * 1024
 MAIL = "bin/mail send --to cloud/session_b --kind inform"
 
