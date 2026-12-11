@@ -138,6 +138,9 @@ def title_span(text):
 
 def renamed_title(text):
     """The live title text; an old-form title becomes PAGE_NAME, a colon and its prefix. Built by slicing, so live text is never a replacement string."""
+    # A title in the new form carries as is: a repo name that ends in an old word ("CNS: Job Queue") is not an old-form title.
+    if text == PAGE_NAME or text.startswith(PAGE_NAME + ": "):
+        return text
     found = OLD_TITLE.fullmatch(text)
     if not found:
         return text
