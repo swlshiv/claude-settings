@@ -484,7 +484,7 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
 /* Receipts stack above the Send row. The box is a column held to 40% of the screen: the "N earlier" row sits in the flow above the receipts, and the list under it scrolls, so the row never lies over a receipt's words.
    A list scrolled to its start cannot take the row's height back by scrolling when the row hides, so it keeps its height under the row's cap (held) and the receipts keep their place on the screen. */
 .sent { --earlier-h: 24px; --side-l: max(16px, env(safe-area-inset-left, 0px), calc((100% - 1160px) / 2 + 16px)); --side-r: max(16px, env(safe-area-inset-right, 0px), calc((100% - 1160px) / 2 + 16px)); display: flex; flex-direction: column; background: var(--surface); border-bottom: 1px solid var(--line); max-height: 40vh; max-height: 40dvh; }
-/* The list is the box's scrolling part, so it spans the screen like the box and takes the page's side padding. The browser's scroll anchoring is off: it holds the receipts still or lets them move by the frame a change lands in, so the page sets the scroll for each cause itself (updateEarlier, landSent). */
+/* The list is the box's scrolling part, so it spans the screen like the box and takes the page's side padding. The browser's scroll anchoring is off: it holds the receipts still or lets them move by the frame a change lands in, so the page sets the scroll for each cause itself (renderSent for a receipt above that leaves, updateEarlier for the row, landSent for a Send, and a re-pin to the bottom stop for growth). */
 .sent .in { position: relative; flex: 1 1 auto; min-height: 0; max-width: none; margin: 0; padding: 16px var(--side-r) 16px var(--side-l); display: grid; gap: 17px; font-size: 15px; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none; }
 .sent .in.held { max-height: calc(40vh - var(--earlier-h) - 1px); max-height: calc(40dvh - var(--earlier-h) - 1px); }
 .sent .sent-earlier { flex: none; height: var(--earlier-h); padding: 4px var(--side-r) 3px var(--side-l); border-bottom: 1px solid var(--line); font: 500 12px/16px var(--mono); color: var(--muted); }
@@ -3198,6 +3198,7 @@ function renderSent() {
   // Every Send that did not fold into its card has a receipt here, oldest first. The first keeps the plain element ids; each later one adds its place.
   const shown = state.sentPanels.filter((q) => !q.solo), box = $("sent"), blocks = shown.map(sentBlock);
   box.hidden = !shown.length;
+  if (box.hidden) $("sentIn").classList.remove("held");
   // Existing receipts stay in the DOM, so an older stamp's settle animation is not restarted by a newer receipt.
   const wrap = $("sentIn"), want = new Set(blocks), grew = blocks.some((e) => e.parentNode !== wrap);
   const gone = [...wrap.children].filter((e) => !want.has(e));
@@ -3241,6 +3242,8 @@ function anchorBelow(sc, gone) {
 function landSent(newest, more) {
   const sc = $("sentIn"), line = $("sent").querySelector("[data-earlier]");
   if (more && line.hidden) line.hidden = false;
+  // The cap a held list keeps is the one it has with the row shown, so the landing is measured against the same height either way.
+  sc.classList.remove("held");
   const tall = newest.offsetHeight + 16 > sc.clientHeight;
   // The floor keeps the list's top at or above the receipt's top, so a fractional top never cuts the receipt's first pixel.
   sc.scrollTop = tall ? Math.floor(newest.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop) : sc.scrollHeight;
