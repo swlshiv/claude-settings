@@ -69,6 +69,34 @@ def _is_peer(origin):
     return isinstance(origin, dict) and origin.get("kind") == "peer"
 
 
+def _block_text(content):
+    """`content` as text: a string as it is, a list of content blocks as its text blocks joined by newlines (an image or
+    other block adds nothing), anything else None."""
+    if isinstance(content, list):
+        return "\n".join(b["text"] for b in content if isinstance(b, dict) and b.get("type") == "text"
+                         and isinstance(b.get("text"), str))
+    return content if isinstance(content, str) else None
+
+
+def queued_prompt(rec):
+    """The text of a main-session queued_command attachment's prompt (a message that reached the session while it ran: an
+    owner prompt typed then, a task notice, a peer note), else None. The prompt is a string or a list of content blocks
+    (_block_text: an app block and the words, or the words and an image). The one reader of this shape: owner_text,
+    _record_text and last_incoming_index read it here."""
+    if rec.get("type") != "attachment" or rec.get("isSidechain"):
+        return None
+    att = rec.get("attachment")
+    if not isinstance(att, dict) or att.get("type") != "queued_command":
+        return None
+    return _block_text(att.get("prompt"))
+
+
+def is_peer(rec):
+    """True when record `rec` came from a peer session: its origin, or a queued_command attachment's own origin, says so."""
+    att = rec.get("attachment")
+    return _is_peer(rec.get("origin")) or (isinstance(att, dict) and _is_peer(att.get("origin")))
+
+
 def is_last_human(rec):
     # A cross-session reply is type user too, but it is a peer's words, never the owner's.
     return is_incoming(rec) and not _is_peer(rec.get("origin"))
@@ -98,8 +126,11 @@ def is_incoming(rec):
 # separates from the next block that opens right after it. The desktop app puts its linked-sessions block ahead of the
 # owner's typed words this way, and may chain a second block after one newline. An unclosed block, or one that nothing
 # separates from other text, is not one.
-APP_NOTE = re.compile(r"\s*<system-reminder>(?:(?!<system-reminder>).)*?</system-reminder>[ \t]*"
-                      r"(?:(?:\r?\n[ \t]*){2,}|\r?\n[ \t]*(?=<system-reminder>))", re.S)
+_APP_BLOCK = r"\s*<system-reminder>(?:(?!<system-reminder>).)*?</system-reminder>[ \t]*"
+APP_NOTE = re.compile(_APP_BLOCK + r"(?:(?:\r?\n[ \t]*){2,}|\r?\n[ \t]*(?=<system-reminder>))", re.S)
+# An app block that one newline separates from a notice frame (a `<side-sessions-event>` element): APP_NOTE does not
+# strip it, since only a blank line or another block ends one, and a frame ends it with a single newline.
+_APP_NOTE_BEFORE_FRAME = re.compile(_APP_BLOCK + r"\r?\n[ \t]*", re.S)
 
 
 def strip_app_notes(text, keep=None):
@@ -111,6 +142,18 @@ def strip_app_notes(text, keep=None):
         if note is None or (keep is not None and keep.match(text.lstrip())):
             return text
         text = text[note.end():]
+
+
+def opens_with_frame(rec, frames):
+    """True when the text of message record `rec`, past the app blocks at its start (strip_app_notes), begins with one
+    of `frames`. An app block that a single newline separates from a frame counts as an app block here, so a frame the
+    app sends after its own block is read as the frame it is. Used for the frames that start a relay turn, never for
+    the owner's words."""
+    text = strip_app_notes(_record_text(rec))
+    note = _APP_NOTE_BEFORE_FRAME.match(text)
+    if note is not None:
+        text = text[note.end():]
+    return text.lstrip().startswith(tuple(frames))
 
 
 def owner_text(rec, notice_tags=(), app_notes=None):
@@ -125,17 +168,11 @@ def owner_text(rec, notice_tags=(), app_notes=None):
     """
     if rec.get("type") == "user":
         text = (rec.get("message") or {}).get("content") if is_last_human(rec) else None
-    elif rec.get("type") == "attachment" and not rec.get("isSidechain"):
-        att = rec.get("attachment")
-        if (not isinstance(att, dict) or att.get("type") != "queued_command"
-                or _is_peer(rec.get("origin")) or _is_peer(att.get("origin"))):
-            return None
-        text = att.get("prompt")
+    elif rec.get("type") == "attachment":
+        text = None if is_peer(rec) else queued_prompt(rec)
     else:
         return None
-    if isinstance(text, list):
-        text = "\n".join(b["text"] for b in text if isinstance(b, dict) and b.get("type") == "text"
-                         and isinstance(b.get("text"), str))
+    text = _block_text(text)
     if isinstance(text, str) and app_notes is not None:
         typed = strip_app_notes(text, app_notes)
         if typed is not text and not typed.strip():
@@ -369,6 +406,9 @@ CROSS_SESSION_FROM = re.compile(r"<cross-session-message\s[^>]*?\bfrom=\"([^\"]+
 
 
 def _record_text(rec):
+    queued = queued_prompt(rec)
+    if queued is not None:
+        return queued
     content = (rec.get("message") or {}).get("content")
     if isinstance(content, list):
         content = "".join(b.get("text", "") for b in content if isinstance(b, dict))
@@ -533,8 +573,9 @@ def queued_send_cleared(records, use_id, failed, checkin_tools):
     return False
 
 
-def last_incoming_index(records, acks=None):
-    """Index of the last incoming message (is_incoming), or None when the transcript has none.
+def last_incoming_index(records, acks=None, queued=False):
+    """Index of the last incoming message (is_incoming), or None when the transcript has none. With `queued` true, a
+    queued_command attachment (queued_prompt) counts as incoming too: the message that reached the session while it ran.
 
     `acks` maps a sender id to the send targets that reach it. A peer message from that sender, after a
     send of the same turn to one of those targets, is the ack of that send: it starts no turn, and the
@@ -542,7 +583,7 @@ def last_incoming_index(records, acks=None):
     ack; a later message from it starts a turn."""
     found, sent = None, set()
     for i, rec in enumerate(records):
-        if is_incoming(rec):
+        if is_incoming(rec) or (queued and queued_prompt(rec) is not None):
             reach = acks.get(peer_sender(rec), set()) if acks else set()
             if reach & sent:
                 sent -= reach

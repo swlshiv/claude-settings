@@ -499,8 +499,10 @@
     },
     "output-tracking-turn-one-line": {
       "mechanism": {
-        "kind": "judgment",
-        "reason": "One line on a turn that lands nothing is a content judgment. No check can tell a tracking turn from a turn with something to report."
+        "kind": "check",
+        "ref": "lint/report_guard.py",
+        "test": "lint/test_report_guard_relay.py::RelayTurnTests.test_rl_red_relay_turn_long_reply_blocks",
+        "reason": "The check covers the relay turn: one that began with a peer note, a task-notification or the app's side-sessions-event frame, landed nothing, and holds no broken-word or question for the owner, gets one line. A tracking turn the owner started, a turn a wake, ci-monitor-event or agent hand-back frame began, and a reply an AskUserQuestion box carries are not judged: no check tells them from a turn with something to report. \"Broken\" is a word list."
       }
     },
     "output-landing-turn-ends-with-report": {

@@ -164,6 +164,19 @@ keeps the cannot-claim verdict, and the one block joins any other reason. Not re
 report label (an agent's report or a pasted refusal), a row that another writer's label opens ("Agent report:") and a Why yours line. One refusal line per sentence: a sentence that holds a table claim is listed under that reason alone. The remedy names no act. Cost: the cannot-claim
 check's regex and the turn's records already in hand; no file, no process, no timer, no log.
 
+One-line relay check (rule output-tracking-turn-one-line; incident: the owner, 16:38 CST Dec 6, "you're typing too much to me man"):
+a turn whose first message is a relay frame (a peer note, a task-notification, or the app's side-sessions-event frame, also behind
+an app block, also queued while the session ran) is refused for a reply of more than one non-blank line, unless the turn landed something (then the report rules
+above apply), the reply holds a word that reports something broken (RELAY_BROKEN_RE), or it asks the owner (an Input Needed
+item or a prose line ending in `?`). A message the owner typed (origin.kind human) is never judged, and neither is any
+message that is no relay frame. The turn is the one the cannot-claim check reads: a peer's ack of this turn's send starts none.
+The check runs on an unlanded stop only, and in a pure lane too (a transcript whose input is peer messages alone). A message queued
+while the session ran (a queued_command attachment) counts as a message: the owner's queued prompt makes the turn the owner's, a queued
+task-notification or peer note starts a relay turn; only this check counts a queued message, the other turn readers do not. A wake, a ci-monitor-event and an agent hand-back frame are no relay frame, so such a turn is not judged;
+"broken" is the word list RELAY_BROKEN_RE, not a reading of the reply. An AskUserQuestion box is no exemption: only the reply's own text counts (an Input Needed item or a line ending in `?`). A relay turn that landed nothing after an earlier landing since the owner's last message
+is judged by the landing rules above, as before. The refusal offers the one-line form and names no act. Cost: a regex read of the
+reply, plus the turn's records already in hand and one `_turn_acks` read; no file, process, timer or log.
+
 Review-record check (incident: on Nov 7, 3 of 67 open PRs had a review record): in a lane (own get_session record tagged cs-build:lane, or with a parent), a reply line outside fences
 that holds `round <N>` or `reviewer` and a capital PASS or PASSED claims a PASS, in either order; an inline code span counts. A PASS a negation governs ("not PASS",
 "did not PASS") claims nothing, nor does a PASS whose clause places it in the past ("was before the fix", "went stale"). Clauses split on `,`, `;` and `--`; a
@@ -192,7 +205,7 @@ import time
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 from _transcript import (  # noqa: E402
-    ARTIFACT_DATA, SEND_TOOLS, delivered_tool_use_ids, failed_tool_use_ids, inactive_tool_use_ids, is_incoming, is_last_human, is_stop_feedback, items_write, last_incoming_index, last_reply, page_read_ran, page_writer_id, peer_sender, queued_tool_use_ids, one_time_checkin, replied_after, tool_verb, undelivered_tool_use_ids,
+    ARTIFACT_DATA, SEND_TOOLS, delivered_tool_use_ids, failed_tool_use_ids, inactive_tool_use_ids, is_incoming, is_last_human, is_peer, is_stop_feedback, items_write, last_incoming_index, last_reply, one_time_checkin, opens_with_frame, page_read_ran, page_writer_id, peer_sender, queued_tool_use_ids, replied_after, tool_verb, undelivered_tool_use_ids,
     read_transcript, records_after_last_human, send_targets, tool_results, tool_uses)
 import layout  # noqa: E402
 import _clause  # noqa: E402
@@ -261,6 +274,7 @@ def _hooks_on_path():
 _hooks_on_path()
 from shared_names import CI_CHECKIN_TOOLS, CONSULTANT_TAG, LANE_TAG, checkin_tool  # noqa: E402  the one home of the lane, consultant and check-in names, shared with hooks/guard_merge.py (lane and consultant), hooks/guard_load_brake.py (lane) and hooks/stall_watch.py (check-in)
 from shared_names import MODEL_FAMILIES  # noqa: E402  the one home of the model list, shared with hooks/guard.py and hooks/override.py
+from shared_names import NOTICE_FRAMES, TASK_NOTIFICATION_TAG  # noqa: E402  the one home of the notice frames: the relay check reads the task notice and the side-sessions-event frame from them
 
 # guard.py owns the one shell parser this repo trusts: quote-aware segment splitting,
 # heredoc-body stripping, and `git_calls`, which resolves each `git` invocation past `sudo`
@@ -3449,6 +3463,45 @@ def _main_tool_calls(records):
     return any(True for rec in records if not rec.get("isSidechain") for _ in tool_uses(rec))
 
 
+# One-line relay check (rule output-tracking-turn-one-line): a turn that began with a relay frame is a tracking turn, and
+# its reply is one line unless the turn landed something, the reply reports something broken, or it asks the owner.
+ONE_LINE_FRAMES = (TASK_NOTIFICATION_TAG,) + tuple(f for f in NOTICE_FRAMES if f.startswith("<side-sessions-event"))
+RELAY_ONE_LINE_REASON = owner_line(
+    "One-line relay guard (rule output-tracking-turn-one-line)",
+    "this turn began with a peer note or an app notice, landed nothing, and the reply runs %d lines with nothing broken "
+    "and no question for the owner in it; such a turn gets one line")
+# Words that report a broken thing. A reply with one is a report of trouble, kept at full length (rule
+# style-keep-critical-full). The list is short on purpose: a miss lets a long reply through, a false hit does the same.
+RELAY_BROKEN_RE = re.compile(
+    r"\b(?:fail(?:s|ed|ing|ure|ures)?|broke|broken|breaks|crash(?:es|ed|ing)?|errors?|errored|red|stuck|blocked|"
+    r"conflicts?|regress(?:ed|es|ion)|timed out|cannot|can't|refused)\b", re.I)
+
+
+def one_line_turn_opened(first):
+    """True when message record `first`, the one that began the turn, is a relay frame: a peer note, a task notice, or the
+    app's side-sessions-event frame (also behind an app block). A record the owner typed (origin.kind human) never is."""
+    origin = first.get("origin")
+    if isinstance(origin, dict) and origin.get("kind") == "human":
+        return False
+    return is_peer(first) or opens_with_frame(first, ONE_LINE_FRAMES)
+
+
+def relay_reply_problem(records, start, text):
+    """The refusal for a reply of more than one non-blank line on a relay turn, else ''. `start` is the index of the
+    message that began the turn (last_incoming_index, which leaves out the ack of a send this turn made). The reply is
+    exempt when the turn landed something (turn_landed: the report rules judge it), reports something broken
+    (RELAY_BROKEN_RE), or asks the owner (an Input Needed item or a prose line ending in `?`). Cost: a regex read of the
+    reply, and the turn's records already in hand; no file, no process, no log."""
+    if start is None or not one_line_turn_opened(records[start]):
+        return ""
+    lines = [line for line in text.splitlines() if line.strip()]
+    if len(lines) <= 1 or turn_landed(records[start + 1:]):
+        return ""
+    if RELAY_BROKEN_RE.search(text) or has_input_needed(text) or prose_questions(text):
+        return ""
+    return RELAY_ONE_LINE_REASON % len(lines)
+
+
 # Review-record check: a lane's round PASS claim needs a review record for the PR's live head. See the module docstring.
 REVIEW_TRIGGER_RE = re.compile(r"(?i:\bround\s+\d+\b|\breviewer\b)")
 REVIEW_PASS_RE = re.compile(r"\bPASS(?:ED)?\b")
@@ -4393,6 +4446,11 @@ def _stop_hook():
         except Exception:
             pass
         pick += relay
+        try:  # the turn the cannot-claim check reads, with a queued message counted: a peer's ack of this turn's send left out. A pure lane (no owner message) is judged too.
+            pick.append(relay_reply_problem(records, last_incoming_index(records, _turn_acks(records, hook), queued=True), text))
+        except Exception as exc:
+            print("one-line relay guard: UNKNOWN, the check did not run (%s), so the reply went unchecked."
+                  % type(exc).__name__, file=sys.stderr)
         pick.append(hand_off)
         pick.append(cannot)
         pick.append(search_claim)

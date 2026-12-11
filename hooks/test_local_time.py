@@ -4602,6 +4602,18 @@ def case_model_word_compaction_summary_is_not_the_owners():
           "read %r" % (got,))
 
 
+def case_sidechain_queued_override_is_not_the_owners_turn():
+    """A queued_command attachment that an agent's sidechain wrote (isSidechain true) is no owner turn, so its `override 15m`
+    is not read as the owner's last words. The control is the same record from the main session, which reads as the owner's."""
+    override, _ = hooks_modules()
+    queued = {"type": "attachment", "attachment": {"type": "queued_command", "prompt": "override 15m"}}
+    got = override.latest_owner_text(transcript_file([json.dumps(dict(queued, isSidechain=False))]))
+    check("override: control: a main-session queued override 15m is the owner's last text", got == "override 15m",
+          "read %r" % (got,))
+    got = override.latest_owner_text(transcript_file([json.dumps(dict(queued, isSidechain=True))]))
+    check("override: a sidechain queued override 15m is no owner turn", got is None, "read %r" % (got,))
+
+
 def case_model_word_seed_brief_writes_no_model_hold():
     """A seed brief (turnOrigin host_synthetic) is the session that started it speaking, not the owner. Its words name fable
     and the judge answers yes, and no model hold is written. The control is the same words typed by the owner, which write
@@ -5286,6 +5298,7 @@ def suite_cases():
         case_model_word_seed_brief_turn_is_not_the_owners,
         case_model_word_human_turn_origin_still_counts,
         case_model_word_compaction_summary_is_not_the_owners,
+        case_sidechain_queued_override_is_not_the_owners_turn,
         case_model_word_seed_brief_writes_no_model_hold,
         case_model_word_negated_held_model_ends_the_hold,
         case_model_word_negated_other_model_keeps_the_held_model,
