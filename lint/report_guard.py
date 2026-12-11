@@ -205,7 +205,7 @@ import time
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 from _transcript import (  # noqa: E402
-    ARTIFACT_DATA, SEND_TOOLS, delivered_tool_use_ids, failed_tool_use_ids, inactive_tool_use_ids, is_incoming, is_last_human, is_peer, is_stop_feedback, items_write, last_incoming_index, last_reply, one_time_checkin, opens_with_frame, page_read_ran, page_writer_id, peer_sender, queued_tool_use_ids, replied_after, tool_verb, undelivered_tool_use_ids,
+    ARTIFACT_DATA, SEND_TOOLS, delivered_tool_use_ids, failed_tool_use_ids, inactive_tool_use_ids, is_incoming, is_last_human, is_peer, is_stop_feedback, items_write, last_incoming_index, last_reply, opens_with_frame, page_read_ran, page_writer_id, peer_sender, queued_send_cleared, queued_tool_use_ids, tool_verb, undelivered_tool_use_ids,
     read_transcript, records_after_last_human, send_targets, tool_results, tool_uses)
 import layout  # noqa: E402
 import _clause  # noqa: E402
@@ -272,7 +272,7 @@ def _hooks_on_path():
 
 
 _hooks_on_path()
-from shared_names import CI_CHECKIN_TOOLS, CONSULTANT_TAG, LANE_TAG, checkin_tool  # noqa: E402  the one home of the lane, consultant and check-in names, shared with hooks/guard_merge.py (lane and consultant), hooks/guard_load_brake.py (lane) and hooks/stall_watch.py (check-in)
+from shared_names import CI_CHECKIN_TOOLS, CONSULTANT_TAG, LANE_TAG  # noqa: E402  the one home of the lane, consultant and check-in names, shared with hooks/guard_merge.py (lane and consultant), hooks/guard_load_brake.py (lane) and hooks/stall_watch.py (check-in)
 from shared_names import MODEL_FAMILIES  # noqa: E402  the one home of the model list, shared with hooks/guard.py and hooks/override.py
 from shared_names import NOTICE_FRAMES, TASK_NOTIFICATION_TAG  # noqa: E402  the one home of the notice frames: the relay check reads the task notice and the side-sessions-event frame from them
 
@@ -1934,22 +1934,22 @@ def _turn_acts(records, turn, acks):
 
 def _queued_to(records, uses, sends, writer):
     """(queued, confirmed): the ids of this turn's non-failed queued desktop sends to `writer`, and those among them that
-    count. A queued send says only that the target holds the message and has not run it, so it counts only when the same
-    turn also made a one-time check-in that did not fail after that send (`uses` is the turn's, in order, so an earlier
-    turn's check-in and one set before the send are no cover), or a later record is a message from the writer.
-    Cost: one pass over the records, only for a queued send."""
+    count. A queued send says only that the target holds the message and has not run it, so it counts only when
+    `queued_send_cleared` shows it reached a live session: the target replied, or a one-time check-in fired and a send to
+    another session that names the target followed. A check-in set in the same turn is no cover by itself.
+    Cost: one pass over the records per queued send."""
     queued = queued_tool_use_ids(records)
-    at = {u.get("id"): n for n, (u, t) in enumerate(zip(uses, sends)) if writer in t and u.get("id") in queued}
+    at = {u.get("id") for u, t in zip(uses, sends) if writer in t and u.get("id") in queued}
     if not at:
         return set(), set()
     failed = failed_tool_use_ids(records)
-    last_checkin = max((n for n, u in enumerate(uses) if checkin_tool(str(u.get("name", ""))) is not None and one_time_checkin(u, failed, CI_CHECKIN_TOOLS)), default=-1)  # checkin_tool drops another MCP server's same-named tool (Neon's create_trigger)
-    return set(at), {i for i, n in at.items() if n < last_checkin or replied_after(records, i, writer)}
+    return at, {i for i in at if queued_send_cleared(records, i, failed, CI_CHECKIN_TOOLS)}
 
 
-QUEUED_FACT = ("its send was only queued, and a queued send counts once the same turn also sets a one-time check-in "
-               "after it (a CronCreate check-in needs recurring false) to verify, by reading the target session, "
-               "that the message reached it")
+QUEUED_FACT = ("its send was only queued, so it proves nothing by itself: the session holds the message and has not run it. "
+               "A queued send counts once the target replies, or once a one-time check-in (a CronCreate check-in needs "
+               "recurring false) has fired and a send to a different session that names the target followed. At the check-in, "
+               "verify by reading the target session")
 
 
 def question_problem(records, turn, text, hook):
@@ -1998,7 +1998,10 @@ def question_problem(records, turn, text, hook):
             acks[parent] = {parent} | PARENT_TARGETS
             uses, sends = _turn_acts(records, turn, acks)
         wanted = ({parent} if parent else set()) | ({writer} if writer else set()) | PARENT_TARGETS
-        if any(t & wanted for t in sends):
+        # A queued send to the parent counts only once `_queued_to` confirms it, as the writer's does above.
+        parent_queued, parent_confirmed = _queued_to(records, uses, sends, parent) if parent else (set(), set())
+        held = (queued - confirmed) | (parent_queued - parent_confirmed)
+        if any(t & wanted and u.get("id") not in held for u, t in zip(uses, sends)):
             return "", ""
         if not _is_page_writer(hook.get("transcript_path")):
             return LANE_REFUSAL, ""
