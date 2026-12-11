@@ -35,6 +35,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "lint"))
@@ -728,6 +729,45 @@ class MemoryFallbackPointsTest(unittest.TestCase):
                 self.assertEqual(float(by_id[row_id].get("value")), point,
                                  "fallback point %r for %s differs from the row's value %r in hooks/limits.json"
                                  % (point, row_id, by_id[row_id].get("value")))
+
+
+class BrakeModeCloudTest(unittest.TestCase):
+    """guard_load_brake.brake_mode in a cloud session (CLAUDE_CODE_REMOTE "true"): a light or turbo file reads normal and the file is
+    never opened. Each case has a control: the same file outside a cloud session reads its mode and is opened."""
+
+    def check_mode(self, mode):
+        import guard_load_brake  # beside this file: the hooks folder is on sys.path when the file runs
+        config = tempfile.mkdtemp(prefix="brake_mode_", dir=RUN_DIR)
+        os.makedirs(os.path.join(config, "state"))
+        path = os.path.abspath(os.path.join(config, "state", "brake-mode.json"))
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump({"mode": mode, "until": None}, handle)
+        real_open = open
+        opened = []
+
+        def counting_open(file, *args, **kwargs):
+            opened.append(os.path.abspath(str(file)))
+            return real_open(file, *args, **kwargs)
+
+        with unittest.mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": config}), \
+                unittest.mock.patch.object(guard_load_brake, "open", counting_open, create=True):
+            os.environ.pop("CLAUDE_CODE_REMOTE", None)
+            local = guard_load_brake.brake_mode()
+            local_opened = list(opened)
+            del opened[:]
+            os.environ["CLAUDE_CODE_REMOTE"] = "true"
+            cloud = guard_load_brake.brake_mode()
+            cloud_opened = list(opened)
+        self.assertEqual(local, mode, "control: outside a cloud session the %s file reads %r, so the case reads the file" % (mode, local))
+        self.assertIn(path, local_opened, "control: outside a cloud session the brake did not open the mode file, so the open count proves nothing")
+        self.assertEqual(cloud, guard_load_brake.MODE_NORMAL, "a cloud session read a %s file as %r, not normal" % (mode, cloud))
+        self.assertNotIn(path, cloud_opened, "a cloud session opened the %s mode file" % mode)
+
+    def test_a_cloud_session_reads_a_light_file_as_normal_and_never_opens_it(self):
+        self.check_mode("light")
+
+    def test_a_cloud_session_reads_a_turbo_file_as_normal_and_never_opens_it(self):
+        self.check_mode("turbo")
 
 
 if __name__ == "__main__":
