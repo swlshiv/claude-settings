@@ -71,8 +71,7 @@ record-writing, and the owner will measure cost and quality. Writing prose and r
 | report guard past-ruling check (`lint/report_guard.py`, Stop) | claude-sonnet-5-5, through `decision_watch.invoke_model` | model default: the call passes no effort |
 | feedback guard (`hooks/feedback_guard.py`, Stop; one call per Stop that has a new inbox item and an older item to compare with) | claude-haiku-5-5, through `decision_watch.invoke_model` | model default: the call passes no effort |
 | question reviewer (the same script, on AskUserQuestion and on an ArtifactData write of a waiting-page item) | claude-opus-5-5, through `decision_watch.invoke_model`, by the owner's standing grant of 2026-10-21, given at class level for this hook (decision `question-reviewer-agent-hook`) | model default: the call passes no effort |
-| SendMessage busy judge (`hooks/sendmessage_state.py`, PreToolUse; a model call only when the receiver is busy on the session board) | haiku, through `decision_watch.invoke_model` | xhigh |
-| SendMessage wording judge (the same script, one call on every send, so an override can lift it) | claude-sonnet-5-5, through `decision_watch.invoke_model` | model default: the call passes no effort |
+| SendMessage wording judge (`hooks/sendmessage_state.py`, PreToolUse; one call on every send except a reply to a peer or a send to a standing session, so an override can lift it) | claude-sonnet-5-5, through `decision_watch.invoke_model` | model default: the call passes no effort |
 | plain-diff mod note (`mods/plain-diff/hooks/register.mjs`, `$.model.complete`, one call per file with no note) | haiku, set in the call | none set: the call passes no effort field |
 | decision watch (`hooks/decision_watch.py`) | haiku | xhigh |
 | decision watch mod (`mods/decision-watch`, the Stop-time judge) | haiku, through `$.model.complete`, the app login; the python path above stays xhigh | session default: the call passes no effort field |
@@ -325,6 +324,8 @@ override lifted. It reads the local ref `origin/roadmap` in the call's cwd and n
 `git grep` for the lane id, and one `git show` for each hit. Freshness: the lane sees a grant only after
 it fetches `origin/roadmap`; until then the refusal stays. Kind of risk: likely. Landed 2026-10-29. Incident:
 the Opus reviewer spawn of step c202, ask-in-chat-first, waited about 2 hours on the ask.
+
+**The agent compact window.** The agent files `designer` (400000), `test-author` (300000) and `design-reviewer` (300000) carry the frontmatter key `autoCompactWindow`. The 2026-12-06 probe showed the key is honoured: an agent compacted at 82.8k and 85.4k under a 100000 key, about 15-17k below the key. That offset is unmeasured at 300000 and 400000. Model and effort are unchanged (owner rulings). Each value is set above the role's median peak (designer 343k, test-author 213k, design-reviewer 225k) and chosen by judgement, not derived; unmeasured on live agent files. The runs: designer peak median 343k, 272 of 300 runs over 200k; test-author 170 of 300 over 200k; design-reviewer 177 of 300 over 200k. The agent skip in `hooks/swlshiv_precompaction.py` (merged in PR 4461) stops an agent's compaction overwriting its spawner's digest and state.
 
 **Measured.** (measured 2026-10-30, 5 lanes) Tokens per agent run, in thousands (k), from the lane reports. The models are the models the lane reports name. They are not checked against the table above. The lane reports name sonnet for each agent unless the line names a model.
 

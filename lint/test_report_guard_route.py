@@ -97,7 +97,7 @@ class RouteTests(RouteFixture, unittest.TestCase):
         out = self.lane(peer_msg("pick?"), *self.send(session_id="@parent"),
                         peer_msg("got it", from_session=self.PARENT),
                         peer_msg("status?", from_session=self.PARENT),
-                        assistant_text(self.reply(["None."])))
+                        assistant_text("None."))
         self.assertIsNone(out, "a reply that asks nothing was blocked")
 
     def test_rt_green_question_sent_after_the_second_message_passes(self):

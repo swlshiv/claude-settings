@@ -325,7 +325,7 @@ class ReviewRecordTests(unittest.TestCase):
         self.assertEqual(merge_mod.review_state(merge_mod.parse_review(body), LIVE)[0], "open",
                          "fixture: merge/merge.py does not call this record open")
         self.serve(comments=[body])
-        out = self.stop(self.lane_turn(report(CLAIM)))
+        out = self.stop(self.lane_turn(CLAIM))
         self.assert_reads_of(PR)
         self.assertIsNotNone(out, "merge calls this record open, but the check let the PASS claim through")
         self.assert_blocked(out)
@@ -336,7 +336,7 @@ class ReviewRecordTests(unittest.TestCase):
         self.assertEqual(merge_mod.review_state(merge_mod.parse_review(body), LIVE)[0], "done",
                          "fixture: merge/merge.py does not call this record done")
         self.serve(comments=[body])
-        out = self.stop(self.lane_turn(report(CLAIM)))
+        out = self.stop(self.lane_turn(CLAIM))
         self.assert_two_rest_reads()
         self.assertIsNone(out, out)
 
@@ -408,27 +408,27 @@ class ReviewRecordTests(unittest.TestCase):
 
     def test_lane_round_pass_without_a_record_blocks(self):
         # Catches: a lane's round PASS sent by message, with no review record on its PR.
-        self.assert_blocked(self.stop(self.lane_turn(report(CLAIM))))
+        self.assert_blocked(self.stop(self.lane_turn(CLAIM)))
 
     def test_lane_reviewer_pass_without_a_record_blocks(self):
         # Catches: the second claim shape, "reviewer ... PASS" on a Done line, not read as a review claim.
-        self.assert_blocked(self.stop(self.lane_turn(report("OTHER: reviewer PASS on PR #12."))))
+        self.assert_blocked(self.stop(self.lane_turn("OTHER: reviewer PASS on PR #12.")))
 
     def test_lane_round_pass_with_a_stale_record_blocks(self):
         # Catches: a record for an earlier head read as this head's record.
         self.serve(comments=[record(head=OLD)])
-        self.assert_blocked(self.stop(self.lane_turn(report(CLAIM))))
+        self.assert_blocked(self.stop(self.lane_turn(CLAIM)))
 
     def test_lane_round_pass_with_a_record_naming_another_pr_blocks(self):
         # Catches: a record whose PR line names another pull request read as this pull request's record.
         self.serve(comments=[record(n=PR + 1)])
-        self.assert_blocked(self.stop(self.lane_turn(report(CLAIM))))
+        self.assert_blocked(self.stop(self.lane_turn(CLAIM)))
 
     def test_newest_record_decides_so_a_stale_record_after_the_live_one_blocks(self):
         # Catches: an older record for the live head passing while the newest record, the one merge --reviewed
         # reads, is for an earlier head.
         self.serve(comments=[record(), record(head=OLD)])
-        self.assert_blocked(self.stop(self.lane_turn(report(CLAIM))))
+        self.assert_blocked(self.stop(self.lane_turn(CLAIM)))
 
     def test_record_whose_rounds_hold_no_pass_does_not_satisfy_a_pass_claim(self):
         # Catches: a record for the live head read as satisfying a PASS claim when none of its rounds passed.
@@ -436,7 +436,7 @@ class ReviewRecordTests(unittest.TestCase):
             with self.subTest(verdict):
                 body = record_body(PR, LIVE, [(1, "reviewer", "sonnet", verdict)], "not owed")
                 self.serve(comments=[body])
-                out = self.stop(self.lane_turn(report(CLAIM)))
+                out = self.stop(self.lane_turn(CLAIM))
                 self.assert_reads_of(PR)
                 self.assert_blocked(out)
                 self.assertIn("PR #12", out["reason"], out)
@@ -463,7 +463,7 @@ class ReviewRecordTests(unittest.TestCase):
         state, why = merge_mod.review_state(merge_mod.parse_review(body), LIVE)
         self.assertEqual(state, "open", f"merge/merge.py reads this record {state}, not open: {why!r}")
         self.serve(comments=[body])
-        out = self.stop(self.lane_turn(report(CLAIM)))
+        out = self.stop(self.lane_turn(CLAIM))
         self.assert_reads_of(PR)
         self.assert_blocked(out)
         self.assertIn(why, out["reason"], f"the refusal does not carry review_state's why {why!r}: {out['reason']}")
@@ -507,7 +507,7 @@ class ReviewRecordTests(unittest.TestCase):
     def test_no_record_keeps_the_no_record_remedy(self):
         # control: with no record for the live head, the refusal keeps the remedy that posts one
         self.serve()
-        out = self.stop(self.lane_turn(report(CLAIM)))
+        out = self.stop(self.lane_turn(CLAIM))
         self.assert_reads_of(PR)
         self.assert_blocked(out)
         self.assertIn("has no review record", out["reason"], out)
@@ -517,22 +517,21 @@ class ReviewRecordTests(unittest.TestCase):
         # Catches: a claim with no pull request on its line passing, or refused without asking for one. The live
         # record is on the comments, so only the missing PR can block here.
         self.serve(comments=[record()])
-        out = self.stop(self.lane_turn(report("OTHER: round 2 PASS on commit 1234abc.")))
+        out = self.stop(self.lane_turn("OTHER: round 2 PASS on commit 1234abc."))
         self.assert_blocked(out)
         self.assertRegex(out["reason"], r"(?i)\bPR\b|pull request", out)
         self.assertNotRegex(out["reason"], r"merge \d+ --review-record", out)  # no number nobody gave
 
     def test_lane_pass_with_a_lone_apostrophe_still_blocks(self):
         # Catches: a quote scanner that reads the text between two apostrophes as quoted, and so hides the claim.
-        self.assert_blocked(self.stop(self.lane_turn(
-            report("OTHER: don't merge yet; round 2 PASS on PR #12. Won't re-run it."))))
+        self.assert_blocked(self.stop(self.lane_turn("OTHER: don't merge yet; round 2 PASS on PR #12. Won't re-run it.")))
 
     def test_lane_pass_blocks_under_either_lane_mark(self):
         # Catches: a lane recognised by its tag only, or by its parent only.
         for label, marks in (("tag only", {"tags": ("cs-build:lane",), "parent": None}),
                              ("parent only", {"tags": (), "parent": PARENT})):
             with self.subTest(label):
-                self.assert_blocked(self.stop(self.lane_turn(report(CLAIM), **marks)))
+                self.assert_blocked(self.stop(self.lane_turn(CLAIM, **marks)))
 
     def test_landed_lane_pass_without_a_record_blocks(self):
         # Catches: the check run on unlanded turns only, so a commit in the turn lets the claim through.
@@ -540,7 +539,7 @@ class ReviewRecordTests(unittest.TestCase):
 
     def test_remedy_names_the_record_act_and_never_the_live_head(self):
         # Catches: a remedy that names no act, or that prints the live head sha for a record the reviewer never made.
-        out = self.stop(self.lane_turn(report(CLAIM)))
+        out = self.stop(self.lane_turn(CLAIM))
         self.assert_blocked(out)
         self.assertIn("merge 12 --review-record", out["reason"], out)
         self.assertNotIn(LIVE, out["reason"], out)
@@ -549,7 +548,7 @@ class ReviewRecordTests(unittest.TestCase):
     def test_full_size_comment_list_without_a_record_blocks(self):
         # Full size: 101 comments, none a record. The check reads them all, then blocks.
         self.serve(comments=[CHATTER] * 101)
-        self.assert_blocked(self.stop(self.lane_turn(report(CLAIM))))
+        self.assert_blocked(self.stop(self.lane_turn(CLAIM)))
 
     def test_claim_forms_that_count_block_without_a_record(self):
         # Catches: a claim form read as no claim, or its PR missed: PR before PASS, PR without #, PASSED, and a PR
@@ -557,21 +556,21 @@ class ReviewRecordTests(unittest.TestCase):
         for form in CLAIM_FORMS:
             with self.subTest(form):
                 self.serve()
-                out = self.stop(self.lane_turn(report("OTHER: " + form + ".")))
+                out = self.stop(self.lane_turn("OTHER: " + form + "."))
                 self.assert_reads_of(PR)
                 self.assert_blocked(out)
 
     def test_pass_in_a_code_span_is_a_claim(self):
         # Catches: a PASS inside an inline code span read as no claim, which hides the claim from the check.
         self.serve()
-        out = self.stop(self.lane_turn(report("OTHER: round 2 `PASS` on #12.")))
+        out = self.stop(self.lane_turn("OTHER: round 2 `PASS` on #12."))
         self.assert_reads_of(PR)
         self.assert_blocked(out)
 
     def test_pr_number_in_a_code_span_counts(self):
         # Catches: a #N inside an inline code span not taken as the claim's PR, so the claim names no pull request.
         self.serve()
-        out = self.stop(self.lane_turn(report("OTHER: round 2 PASS on `#12`.")))
+        out = self.stop(self.lane_turn("OTHER: round 2 PASS on `#12`."))
         self.assert_reads_of(PR)
         self.assert_blocked(out)
 
@@ -579,14 +578,14 @@ class ReviewRecordTests(unittest.TestCase):
         # Catches: only the first PR of a claim line checked, so a second PR's record is never read.
         with self.subTest("two claims on one line"):
             self.serve(prs={12: {"head": LIVE, "comments": [record(n=12)]}, 13: {"head": LIVE, "comments": []}})
-            out = self.stop(self.lane_turn(report("OTHER: round 1 PASS on #12, round 1 PASS on #13.")))
+            out = self.stop(self.lane_turn("OTHER: round 1 PASS on #12, round 1 PASS on #13."))
             self.assert_reads_of(12, 13)
             self.assert_blocked(out)
             self.assertIn("PR #13", out["reason"], out)
             self.assertNotIn("PR #12", out["reason"], out)
         with self.subTest("a number before the claim's PR"):
             self.serve(prs={12: {"head": LIVE, "comments": []}})
-            out = self.stop(self.lane_turn(report("OTHER: #7 is the issue; round 2 PASS on #12.")))
+            out = self.stop(self.lane_turn("OTHER: #7 is the issue; round 2 PASS on #12."))
             self.assert_reads_include(12)
             self.assert_blocked(out)
             self.assertIn("PR #12", out["reason"], out)
@@ -595,7 +594,7 @@ class ReviewRecordTests(unittest.TestCase):
         # Catches: the review check finding merge/ only beside the script's own folder. Installed, lint/ is symlinked
         # into the config folder with no merge/ beside it, so the import fails and the claim reads UNKNOWN.
         script = self.install_layout()
-        out = self.stop(self.lane_turn(report(CLAIM)), script=script)
+        out = self.stop(self.lane_turn(CLAIM), script=script)
         self.assert_blocked(out)
         self.assert_reads_of(PR)
         self.assertIn("PR #12", out["reason"], out)
@@ -611,7 +610,7 @@ class ReviewRecordTests(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(os.path.dirname(os.path.realpath(HERE)), "merge", "merge.py")),
                         "fixture: the rules file names a checkout with no merge/merge.py")
         self.serve()
-        out = self.stop(self.lane_turn(report(CLAIM)), script=script)
+        out = self.stop(self.lane_turn(CLAIM), script=script)
         self.assertNotIn("UNKNOWN", (out or {}).get("systemMessage", ""),
                          "copied layout: the check read UNKNOWN, because merge/merge.py was not found beside lint/")
         self.assert_reads_of(PR)
@@ -624,7 +623,7 @@ class ReviewRecordTests(unittest.TestCase):
         script = self.install_layout(copy=True)
         self.assertFalse(os.path.exists(os.path.join(self.cfg, "CLAUDE.md")), "fixture: a rules pointer is present")
         self.serve()
-        out = self.stop(self.lane_turn(report(CLAIM)), script=script)
+        out = self.stop(self.lane_turn(CLAIM), script=script)
         self.assertNotEqual((out or {}).get("decision"), "block", out)
         self.assertIn("UNKNOWN", (out or {}).get("systemMessage", ""), out)
 
@@ -634,7 +633,7 @@ class ReviewRecordTests(unittest.TestCase):
         for label, module in (("override import", "override"), ("own-lane read", "own_session")):
             with self.subTest(label):
                 self.serve()
-                out = self.stop(self.lane_turn(report(CLAIM)), block=(module,))
+                out = self.stop(self.lane_turn(CLAIM), block=(module,))
                 self.assertNotEqual((out or {}).get("decision"), "block", out)
                 self.assertIn("Review-record guard: UNKNOWN", (out or {}).get("systemMessage", ""), out)
 
@@ -644,7 +643,7 @@ class ReviewRecordTests(unittest.TestCase):
         with_note = incident(note=True)
         self.assertIsNone(merge_mod.parse_review(with_note), "fixture: the note text parses, so it is not the incident's record")
         self.serve(prs={INCIDENT_PR: {"head": INCIDENT_HEAD, "comments": [with_note]}})
-        out = self.stop(self.lane_turn(report("OTHER: round 3 PASS on PR #2189.")))
+        out = self.stop(self.lane_turn("OTHER: round 3 PASS on PR #2189."))
         self.assert_reads_of(INCIDENT_PR)
         self.assert_blocked(out)
         reason = out["reason"]
@@ -661,7 +660,7 @@ class ReviewRecordTests(unittest.TestCase):
         bad_kind = record_body(PR, LIVE, ROUNDS, "not owed").replace(f"Head: {LIVE}\n", f"Head: {LIVE}\nKind: weird\n")
         self.assertIsNone(merge_mod.parse_review(bad_kind), "fixture: the bad-Kind record parses, so it is not unparsed")
         self.serve(comments=[bad_kind])
-        out = self.stop(self.lane_turn(report(CLAIM)))
+        out = self.stop(self.lane_turn(CLAIM))
         self.assert_reads_of(PR)
         self.assert_blocked(out)
         reason = out["reason"]
@@ -675,7 +674,7 @@ class ReviewRecordTests(unittest.TestCase):
     def test_no_marked_comment_keeps_the_no_record_wording(self):
         # Catches: the parse wording replacing the no-record wording when no comment carries the marker at all.
         self.serve(comments=[CHATTER])
-        out = self.stop(self.lane_turn(report(CLAIM)))
+        out = self.stop(self.lane_turn(CLAIM))
         self.assert_reads_of(PR)
         self.assert_blocked(out)
         self.assertIn("has no review record for its live head", out["reason"], out)
@@ -687,14 +686,14 @@ class ReviewRecordTests(unittest.TestCase):
         # Catches: the live head's record not found, or the check reading through GraphQL or more than two calls.
         # The reads come first, so a miss shows as a read count and not as a bare block.
         self.serve(comments=[CHATTER, record()])
-        out = self.stop(self.lane_turn(report(CLAIM)))
+        out = self.stop(self.lane_turn(CLAIM))
         self.assert_two_rest_reads()
         self.assertIsNone(out, out)
 
     def test_record_past_the_first_page_of_comments_passes(self):
         # Full size: the record is the 101st comment. A read of one page of 30 or of 100 misses it.
         self.serve(comments=[CHATTER] * 100 + [record()])
-        out = self.stop(self.lane_turn(report(CLAIM)))
+        out = self.stop(self.lane_turn(CLAIM))
         self.assert_two_rest_reads()
         self.assertIsNone(out, out)
 
@@ -711,14 +710,14 @@ class ReviewRecordTests(unittest.TestCase):
         self.assertEqual(merge_mod.review_state(merge_mod.parse_review(no_note), INCIDENT_HEAD)[0], "done",
                          "fixture: merge/merge.py does not call the no-note record done")
         self.serve(prs={INCIDENT_PR: {"head": INCIDENT_HEAD, "comments": [no_note]}})
-        out = self.stop(self.lane_turn(report("OTHER: round 3 PASS on PR #2189.")))
+        out = self.stop(self.lane_turn("OTHER: round 3 PASS on PR #2189."))
         self.assert_reads_of(INCIDENT_PR)
         self.assertIsNone(out, out)
 
     def test_ordinary_comment_newer_than_a_good_record_is_ignored(self):
         # Catches: the newest comment read as the record, so an ordinary comment posted after a good record refuses the claim.
         self.serve(comments=[record(), CHATTER])
-        out = self.stop(self.lane_turn(report(CLAIM)))
+        out = self.stop(self.lane_turn(CLAIM))
         self.assert_two_rest_reads()
         self.assertIsNone(out, out)
 
@@ -773,13 +772,13 @@ class ReviewRecordTests(unittest.TestCase):
     def test_clean_main_merge_after_the_reviewed_head_does_not_block(self):
         # Catches: a clean merge of main after the reviewed head read stale, so a PASS claim on its PR is refused.
         self.serve_merge(self.clean_merge_repo())
-        out = self.stop(self.lane_turn(report(CLAIM)))
+        out = self.stop(self.lane_turn(CLAIM))
         self.assertIsNone(out, "a clean merge of main after the reviewed head blocked the PASS claim: %r" % (out,))
 
     def test_edited_merge_of_main_after_the_reviewed_head_still_blocks(self):
         # Control: the same merge with one file more than git's clean merge reads stale, so the claim is still refused.
         self.serve_merge(self.clean_merge_repo(edited=True))
-        out = self.stop(self.lane_turn(report(CLAIM)))
+        out = self.stop(self.lane_turn(CLAIM))
         self.assert_blocked(out)
         self.assertIn("PR #12", out["reason"], out)
 
@@ -787,7 +786,7 @@ class ReviewRecordTests(unittest.TestCase):
         # Catches: the check reading a clean merge with more routes than its PR reads, its commit read and its compare, or with fewer.
         merged = self.clean_merge_repo()
         self.serve_merge(merged)
-        self.stop(self.lane_turn(report(CLAIM)))
+        self.stop(self.lane_turn(CLAIM))
         routes = sorted(a.split("?", 1)[0].split("/", 3)[3] for argv in self.gh_calls() for a in argv if a.startswith("repos/"))
         expected = sorted([f"pulls/{PR}", f"issues/{PR}/comments", f"commits/{merged['live']}", f"compare/{merged['main']}...main"])
         self.assertEqual(routes, expected, "the check read %r, not the two PR reads, one commit read and one compare" % (routes,))
@@ -812,7 +811,7 @@ class ReviewRecordTests(unittest.TestCase):
         for line in ("OTHER: round 2 FAIL on PR #12, fix pending.",
                      "OTHER: verdict PASS for python3 lint/test_x.py on PR #12."):
             with self.subTest(line=line):
-                out = self.stop(self.lane_turn(report(line)))
+                out = self.stop(self.lane_turn(line))
                 self.assertIsNone(out, out)
                 self.assertEqual(self.gh_calls(), [])
 
@@ -821,7 +820,7 @@ class ReviewRecordTests(unittest.TestCase):
         for line in ("OTHER: The reviewer returned FAIL, not PASS.", "OTHER: round 2 did not PASS on #12."):
             with self.subTest(line=line):
                 self.serve()
-                out = self.stop(self.lane_turn(report(line)))
+                out = self.stop(self.lane_turn(line))
                 self.assertIsNone(out, out)
                 self.assertEqual(self.gh_calls(), [])
 
@@ -832,7 +831,7 @@ class ReviewRecordTests(unittest.TestCase):
                      "OTHER: round 1 PASS on #12 went stale after the push."):
             with self.subTest(line=line):
                 self.serve()
-                out = self.stop(self.lane_turn(report(line)))
+                out = self.stop(self.lane_turn(line))
                 self.assertNotEqual((out or {}).get("decision"), "block", "history line blocked: %s" % line)
 
     def test_history_word_in_another_clause_does_not_hide_a_pass_claim(self):
@@ -843,15 +842,16 @@ class ReviewRecordTests(unittest.TestCase):
                      "OTHER: reviewer PASS on #12; no longer blocked by CI."):
             with self.subTest(line=line):
                 self.serve()
-                out = self.stop(self.lane_turn(report(line)))
+                out = self.stop(self.lane_turn(line))
                 self.assertNotEqual(self.gh_calls(), [], "the PASS claim was read as history: no PR was read")
                 self.assert_reads_of(PR)
                 self.assert_blocked(out)
 
     def test_fence_claim_is_not_a_claim(self):
         # Catches: a claim quoted in a fenced block, which is example text, read as a claim made now.
+        # A fence runs past one line, so this turn opens with the owner's words: a peer-started turn's reply must be one line.
         fenced = "```\nOTHER: round 2 PASS on PR #12.\n```\n" + report("OTHER: round 2 FAIL on PR #12, fix pending.")
-        out = self.stop(self.lane_turn(fenced))
+        out = self.stop([*self.lane_record(), trg.human("do the task"), trg.assistant_text(fenced)])
         self.assertIsNone(out, out)
         self.assertEqual(self.gh_calls(), [])
 
@@ -867,7 +867,7 @@ class ReviewRecordTests(unittest.TestCase):
         for label, failure in FAILED_READS:
             with self.subTest(label):
                 self.serve(**failure)
-                out = self.stop(self.lane_turn(report(CLAIM)))
+                out = self.stop(self.lane_turn(CLAIM))
                 self.assertLessEqual(len(self.gh_calls()), 2)
                 if out is not None:
                     self.assertNotEqual(out.get("decision"), "block", out)
@@ -877,7 +877,7 @@ class ReviewRecordTests(unittest.TestCase):
         for label, failure in FAILED_READS:
             with self.subTest(label):
                 self.serve(**failure)
-                out = self.stop(self.lane_turn(report(CLAIM)))
+                out = self.stop(self.lane_turn(CLAIM))
                 message = (out or {}).get("systemMessage", "")
                 self.assertIn("UNKNOWN", message, out)
                 self.assertNotRegex(message, r"(?i)\bclear\b", out)
@@ -917,7 +917,7 @@ class ReviewRecordTests(unittest.TestCase):
 
         claim = "OTHER: round 2 PASS on " + " and ".join("PR #%d" % n for n in numbers) + "."
         clock = FakeClock(seconds, answer)
-        path = trg.write_transcript(self.lane_turn(report(claim)), self.run_dir)
+        path = trg.write_transcript(self.lane_turn(claim), self.run_dir)
         hook = {"hook_event_name": "Stop", "transcript_path": path, "cwd": self.repo}
         merge_tool = guard_merge.merge_module()
         self.assertIsNotNone(merge_tool, "fixture: merge/merge.py does not load")
@@ -926,7 +926,7 @@ class ReviewRecordTests(unittest.TestCase):
                 mock.patch.object(_nowindow, "run", clock.run), \
                 mock.patch("time.monotonic", clock.monotonic), \
                 mock.patch.object(merge_tool, "time", clock.time_module()):
-            refusal, note = rg.review_record_problem(hook, report(claim))
+            refusal, note = rg.review_record_problem(hook, claim)
         return refusal, note, clock.now, clock.gh_calls
 
     def test_slow_gh_reads_keep_the_review_check_inside_the_hook_budget(self):
@@ -992,7 +992,7 @@ class ReviewRecordTests(unittest.TestCase):
                 merge_state, why = merge_mod.live_review_state(merge_mod.Host(cwd=self.repo), rec, LIVE, "main")
                 self.assertEqual(merge_state, want, "fixture: merge reads the record as %s: %r" % (merge_state, why))
                 self.serve(comments=[body])
-                out = self.stop(self.lane_turn(report(CLAIM)))
+                out = self.stop(self.lane_turn(CLAIM))
                 if want == "done":
                     self.assertIsNone(out, "the guard refuses a PASS claim that merge reads done: %r" % (out,))
                 else:
@@ -1011,7 +1011,7 @@ class ReviewRecordTests(unittest.TestCase):
                 merge_state, why = merge_mod.live_review_state(merge_mod.Host(cwd=self.repo), rec, LIVE, "main")
                 self.assertEqual(merge_state, "held", "merge reads the record as %s, not held: %r" % (merge_state, why))
                 self.serve(prs={n: {"head": LIVE, "comments": [body]}})
-                out = self.stop(self.lane_turn(report("OTHER: round 2 PASS on PR #%d." % n)))
+                out = self.stop(self.lane_turn("OTHER: round 2 PASS on PR #%d." % n))
                 self.assert_blocked(out)
                 self.assertIn("PR #%d" % n, out["reason"], out)
 

@@ -292,14 +292,19 @@ def shell_call(tool_id, command, text):
 UNSEARCHED = ([json.dumps({"type": "user", "message": {"role": "user", "content": "Start the build."}})]
               + shell_call("s0", "git status --short", "")
               + [call_record("s9", "Read", {"file_path": "README.md"}), result_record("s9", "# claude-settings")])
-# The same session, with both searches that back the none: an every-state listing and one branch or main search.
-SEARCHED = UNSEARCHED + shell_call("s1", PR_LISTING, "[]") + shell_call("s2", BRANCH_SEARCH, "")
+# The same session's two searches: an every-state listing and one branch or main search. They back no none on their own.
+SEARCHED_NO_RUN = UNSEARCHED + shell_call("s1", PR_LISTING, "[]") + shell_call("s2", BRANCH_SEARCH, "")
+# The same session, with a --prior-work run of the none's words that printed every source (decision
+# shared-savings-every-surface, Read A): the run is what backs the none.
+PRIOR_RUN = "bin/item-search --prior-work %s" % PRIOR_WORDS
+SEARCHED = SEARCHED_NO_RUN + shell_call("s3", PRIOR_RUN, "sources searched: 9/9\n0 hits in docs/decisions for %s" % PRIOR_WORDS)
 
 
 def backing(lines):
-    """True when the session's searches back PRIOR_NONE, as lint/search_claims.py reads them. The control for a case."""
+    """True when the session holds a --prior-work run that backs PRIOR_NONE, as lint/search_claims.py reads it. The control
+    for a case."""
     records = [json.loads(line) for line in lines]
-    return search_claims.none_backed(search_claims.none_claim(PRIOR_NONE), search_claims.searches(records))
+    return search_claims.prior_none_backed(search_claims.none_claim(PRIOR_NONE), search_claims.searches(records))
 
 
 class BriefCase(unittest.TestCase):
@@ -572,13 +577,19 @@ class Cli(BriefCase):
                          "a builder brief with no --prior-work did not exit 3 (exit %d)" % done.returncode)
         self.assertIn(PRIOR_RULE, done.stderr, "the refusal does not name the rule %s" % PRIOR_RULE)
         # A none the session's transcript does not back is refused, as the live guard refuses it: exit 3 and the rule.
-        self.assertTrue(backing(SEARCHED) and not backing(UNSEARCHED),
-                        "control: the transcripts do not read as backed and as unbacked")
+        self.assertTrue(backing(SEARCHED) and not backing(UNSEARCHED) and not backing(SEARCHED_NO_RUN),
+                        "control: the transcripts do not read as backed, unbacked, and searched with no run")
         unbacked = self.transcript("unsearched", UNSEARCHED)
         done = cli(*role_args(repo, "builder", "--prior-work", PRIOR_NONE, "--transcript", unbacked))
         self.assertEqual(done.returncode, 3, "a builder none that its transcript does not back did not exit 3 (exit %d): %s"
                          % (done.returncode, done.stderr.strip()))
         self.assertIn(PRIOR_RULE, done.stderr, "the refusal of an unbacked none does not name the rule %s" % PRIOR_RULE)
+        # Both searches with no --prior-work run back no none: the run is what the rule reads.
+        no_run = self.transcript("searched-no-run", SEARCHED_NO_RUN)
+        done = cli(*role_args(repo, "builder", "--prior-work", PRIOR_NONE, "--transcript", no_run))
+        self.assertEqual(done.returncode, 3, "a builder none with both searches and no --prior-work run did not exit 3 (exit %d)"
+                         % done.returncode)
+        self.assertIn(PRIOR_RULE, done.stderr, "the refusal of a none with no --prior-work run does not name the rule %s" % PRIOR_RULE)
 
     def test_build_role_with_prior_work_fills_the_prior_work_line(self):
         repo = self.make_repo(step=step_doc())

@@ -4,6 +4,7 @@ description: Writes or changes tests and test config for one briefed task, in it
 model: haiku
 isolation: worktree
 effort: xhigh
+autoCompactWindow: 300000
 disallowedTools: mcp__*
 ---
 
