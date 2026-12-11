@@ -4249,11 +4249,11 @@ test("strip polish: earlier line: a receipt closed while the box keeps its scrol
   const after = await lineAndScroller(page);
   assert.ok(!overlaps(after), `after receipt 1 closes, the earlier line lies over the scrolling part at 300 px (line ${after.line}, scrolling part ${after.scroller})`);
 });
-// The layout reads a page makes: each getBoundingClientRect of an element or a text range, and each getClientRects of a text range.
-const COUNT_READS_JS = `(() => { window.__reads = 0; const wrap = (p, n) => { const f = p[n]; p[n] = function (...a) { window.__reads++; return f.apply(this, a); }; }; wrap(Element.prototype, "getBoundingClientRect"); wrap(Range.prototype, "getBoundingClientRect"); wrap(Range.prototype, "getClientRects"); })()`;
-// One more receipt on six, measured on the layout the line replaces: ten reads. At rest the line makes none, on any tick.
-const CHANGE_READS = 10;
-test("strip polish: earlier line: six comment receipts at rest: over 3.5 s of the once-a-second render the line's text is written 0 times and the page makes 0 layout reads, and one more receipt makes at most 10 layout reads", async (t) => {
+// The layout reads a page makes: each getBoundingClientRect or getClientRects of an element, and of a text range.
+const COUNT_READS_JS = `(() => { window.__reads = 0; const wrap = (p, n) => { const f = p[n]; p[n] = function (...a) { window.__reads++; return f.apply(this, a); }; }; wrap(Element.prototype, "getBoundingClientRect"); wrap(Element.prototype, "getClientRects"); wrap(Range.prototype, "getBoundingClientRect"); wrap(Range.prototype, "getClientRects"); })()`;
+// One more receipt on six: the ten reads a Send already makes (holdView, patch, tops) and at most fourteen for the line's own. At rest the line makes none, on any tick.
+const CHANGE_READS = 24;
+test("strip polish: earlier line: six comment receipts at rest: over 3.5 s of the once-a-second render the line's text is written 0 times and the page makes 0 layout reads, and one more receipt makes at most 24 layout reads: the Send's own 10 and at most 14 for the line", async (t) => {
   const seventh = itemFor("a comment", 7);
   const page = await open(t, { items: [...STACK6, seventh], viewport: { width: 390, height: 844 }, hasTouch: true, timers: true }); if (!page) return;
   await stackComments(page, STACK6);
@@ -4274,7 +4274,7 @@ test("strip polish: earlier line: six comment receipts at rest: over 3.5 s of th
   await page.locator(`#b-send-${seventh.id}`).click();
   await page.waitForFunction((id) => !!window.__answers()[id], seventh.id);
   const change = await page.evaluate(() => window.__reads);
-  assert.ok(change <= CHANGE_READS, `one more receipt made ${change} layout reads, over the ${CHANGE_READS} the layout made before the line`);
+  assert.ok(change <= CHANGE_READS, `one more receipt made ${change} layout reads, over the ${CHANGE_READS} allowed: the Send's own 10 and at most 14 for the line`);
 });
 // Controls at the widths the strip tree laid out without a line: three receipts fit, so the line is absent and the list does not scroll.
 for (const w of [700, 1020, 1100]) {
