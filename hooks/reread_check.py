@@ -18,7 +18,7 @@ Modes:
   the ids it held at PreCompact, the audit's MISSING items and each running job or agent.
 
 Spec: docs/decisions/precompact-handoff.md, items 9 and 16. Four flag files per session,
-<config dir>/state/handoff/<session_id>.reread, .audit, .rewrite and .checkpoint (the Stop checkpoint's, take_checkpoint). Three modes, JSON on stdin:
+<config dir>/state/handoff/<session_id>.reread, .audit, .rewrite and .gone. Three modes, JSON on stdin:
 
   --post-compact (PostCompact)  sets both flags.
   --pre-read (PreToolUse, Read)  records the lines read when file_path is the session's own
@@ -34,13 +34,12 @@ Spec: docs/decisions/precompact-handoff.md, items 9 and 16. Four flag files per 
   audit_spawn(payload, spawn_tools) (import)  true for a spawn from the main session whose brief's
       first non-blank line carries the audit marker (shared_names.EXPLORE_AUDIT_MARKER, `Audit:`) and that names
       the session's transcript path (the payload's transcript_path, compared as a string; the brief that
-      `precompact_handoff.py --audit-brief` prints does). A payload with no transcript_path is judged by the marker
+      `swlshiv_precompaction.py --audit-brief` prints does). A payload with no transcript_path is judged by the marker
       alone. audit_mark_sent(payload) writes `sent` into the audit flag (no transcript_path: it clears at once, as
       audit_clear does); the guard's main() calls it when judge() returns, or when a later rule crashes after the spawn
       was marked. audit_held(payload) is the hold: while the flag reads `sent` it reads the transcript once and either
       opens (audit_clear drops the flag and sets the rewrite flag, <sid>.rewrite), re-owes a denied spawn, or holds the
       call until the agent's report, its own end notice or AUDIT_HOLD_CAP_SECONDS. A Stop while it holds prints nothing.
-      rewrite_read_owed(payload) sets the read flag once on the session's first own write to its handoff after the open.
   --stop (Stop), with the audit flag cleared and the rewrite flag set: judges the rewritten handoff (rewrite_check).
       Required: each `#N`, `fb-`, `step:` and `lane:` id the handoff held at PreCompact (the baseline in the state file),
       each token the audit's MISSING list names, and each job or agent that still runs (stall_watch.scan_jobs). A token
@@ -52,7 +51,7 @@ Spec: docs/decisions/precompact-handoff.md, items 9 and 16. Four flag files per 
       stop_hook_active, so it cannot loop. The flag stays set until the handoff is read,
       so it refuses once per turn. SessionEnd (clear) deletes both flags.
 
-Never exits 2: bad stdin, a failed import of the sibling precompact_handoff, and every
+Never exits 2: bad stdin, a failed import of the sibling swlshiv_precompaction, and every
 other failure exit 0. Importing this module never exits: without the sibling,
 `unread_handoff` and `audit_pending` return "".
 """
@@ -68,10 +67,10 @@ from datetime import datetime, timedelta, timezone
 
 try:
     sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-    import precompact_handoff as ph  # one home for the handoff and flag paths
+    import swlshiv_precompaction as ph  # one home for the handoff and flag paths
 except Exception as e:
     ph = None
-    sys.stderr.write("reread_check: cannot import precompact_handoff: %s\n" % e)
+    sys.stderr.write("reread_check: cannot import swlshiv_precompaction: %s\n" % e)
 
 try:
     import importlib.util
@@ -88,11 +87,11 @@ except Exception as e:
     BLOB_TYPE = None   # no skip without it; the rest of the audit read still runs
     sys.stderr.write("reread_check: cannot import _transcript: %s\n" % e)
 
-# The names this file takes from precompact_handoff. A copy that imports but lacks one is as good as no copy
+# The names this file takes from swlshiv_precompaction. A copy that imports but lacks one is as good as no copy
 # (decision install-hooks-whole): ph is None, and the guard's load check refuses it as guard-crash.
-PH_NAMES = ("same_dir", "handoff_path", "reread_flag_path", "checkpoint_flag_path")
+PH_NAMES = ("same_dir", "handoff_path", "reread_flag_path", "SCRIPT_NAME")
 if ph is not None and any(not hasattr(ph, name) for name in PH_NAMES):
-    sys.stderr.write("reread_check: precompact_handoff lacks %s\n" % ", ".join(
+    sys.stderr.write("reread_check: swlshiv_precompaction lacks %s\n" % ", ".join(
         name for name in PH_NAMES if not hasattr(ph, name)))
     ph = None
 
@@ -241,41 +240,19 @@ def unread_note(payload):
         return False, ""
 
 
-def checkpoint_age(sid):
-    """Seconds from the checkpoint flag's mtime to the hook's clock (local_time.clock, which LOCAL_TIME_NOW replaces in
-    tests). Called only with the flag present, inside take_checkpoint's callers' try, which fail open."""
-    import local_time
-    mtime = datetime.fromtimestamp(os.path.getmtime(ph.checkpoint_flag_path(sid)), timezone.utc)
-    return (local_time.clock() - mtime).total_seconds()
-
-
-def take_checkpoint(sid):
-    """True once, and the checkpoint flag is gone, when the Stop checkpoint block left the flag for the handoff write it
-    asked for; False when there is none, or when it is older than AUDIT_HOLD_CAP_SECONDS: that write owes the read
-    (decision precompact-handoff, rule 3). The first handoff write after the block takes it, whoever writes. One isfile
-    when absent. Called inside its callers' try, which fail open."""
-    if not os.path.isfile(ph.checkpoint_flag_path(sid)):
-        return False
-    if checkpoint_age(sid) > AUDIT_HOLD_CAP_SECONDS:
-        try:
-            os.remove(ph.checkpoint_flag_path(sid))
-        except OSError:
-            pass   # a racing writer took it
-        return False
-    try:
-        os.remove(ph.checkpoint_flag_path(sid))
-    except OSError:
-        pass   # a racing writer took it: the write is still the checkpoint's
-    return True
+def in_window(sid):
+    """True while the post-compaction window is open: the audit flag or the rewrite flag exists. A handoff write outside
+    it is the pre-compaction rewrite, which owes no read (decision precompact-handoff, rule 3). Two isfile calls."""
+    return os.path.isfile(ph.audit_flag_path(sid)) or os.path.isfile(ph.rewrite_flag_path(sid))
 
 
 def agent_rewrite(payload):
     """Set the session's re-read flag, marked as an agent's rewrite, when an agent's Write, Edit or MultiEdit names the
-    session's handoff, unless the write is the one the Stop checkpoint asked for: then take_checkpoint consumes the
-    checkpoint flag and nothing is owed. The flag stores no ranges, so the next read of the new text starts them. The
-    audit flag stays as it is. The main session's own write is rewrite_read_owed's. The guard calls this once judge() has
-    let the call through. Only a tool-name test runs on any other call, and one flag stat on an agent's Write, Edit or
-    MultiEdit that names the handoff. Never raises."""
+    session's handoff inside the post-compaction window (in_window). A write outside it, the pre-compaction rewrite,
+    owes nothing. The flag stores no ranges, so the next read of the new text starts them. The audit flag stays as it
+    is. The main session's own write owes nothing. The guard calls this once judge() has let the call through. Only a
+    tool-name test runs on any other call, and two flag stats on an agent's Write, Edit or MultiEdit that names the
+    handoff. Never raises."""
     try:
         if ph is None or payload.get("tool_name") not in ("Write", "Edit", "MultiEdit") or not from_agent(payload):
             return
@@ -283,9 +260,8 @@ def agent_rewrite(payload):
         tool_input = payload.get("tool_input") or {}
         fp = tool_input.get("file_path")
         if sid and isinstance(sid, str) and isinstance(fp, str) and fp and names_handoff(fp, sid):
-            if take_checkpoint(sid):
-                return
-            write_flag(sid, "", (), True)
+            if in_window(sid):
+                write_flag(sid, "", (), True)
     except Exception:
         pass
 
@@ -352,7 +328,7 @@ def audit_spawn(payload, spawn_tools):
     main session whose brief's first non-blank line carries the audit marker, as the one home reads it
     (shared_names.BRIEF_MARKERS, the first-line audit row: case-sensitive, text or markup may stand ahead of it),
     and whose brief names the payload's transcript_path as a string. That path rule enforces the brief that
-    `precompact_handoff.py --audit-brief` prints; a payload with no transcript_path skips it, since no remedy could
+    `swlshiv_precompaction.py --audit-brief` prints; a payload with no transcript_path skips it, since no remedy could
     satisfy it. A line quoted further down does not count. Never raises."""
     try:
         if not isinstance(payload, dict) or payload.get("agent_id") or payload.get("tool_name") not in spawn_tools:
@@ -445,7 +421,7 @@ def _esc(text):
 AUDIT_OWED = "context was compacted and the handoff audit is still owed. "
 # The audit helper's command, in the form the remedy prints. The guard's compaction-audit rule lets that exact text
 # through, and the spellings audit_helper_allows reads as the same call.
-AUDIT_HELPER_SCRIPT = os.path.join(os.path.dirname(os.path.realpath(__file__)), "precompact_handoff.py")
+AUDIT_HELPER_SCRIPT = os.path.join(os.path.dirname(os.path.realpath(__file__)), getattr(ph, "SCRIPT_NAME", ""))
 AUDIT_HELPER_HEAD = 'python3 "' + AUDIT_HELPER_SCRIPT + '" --audit-brief --handoff "'
 # Any character a shell would act on outside plain words: chaining, pipes, redirects, substitution, subshells, a new line.
 _AUDIT_SHELL_ACTIVE = re.compile(r"[;&|<>$`()\r\n]")
@@ -459,7 +435,7 @@ def audit_helper_command(handoff):
 def audit_helper_allows(command, handoff):
     """True when `command` is the remedy's helper call: the printed text, or the same four words spelled with other
     quotes or through a symlink to the helper. Argv is exactly `python3 <script> --audit-brief --handoff <handoff>`, the
-    script's real path is this folder's precompact_handoff.py, and the handoff is this session's. No shell operator or
+    script's real path is this folder's SCRIPT_NAME, and the handoff is this session's. No shell operator or
     substitution may appear anywhere in the text, so nothing else runs."""
     if not isinstance(command, str) or not isinstance(handoff, str) or not handoff:
         return False
@@ -658,45 +634,12 @@ def _held(text, token):
     return re.search(lead + re.escape(token) + end, text) is not None
 
 
-# The rewrite flag holds the time of the text the last Stop block judged ("1" before any), and, on a second line, this
-# mark once the session's own rewrite has set the read flag (decision precompact-handoff, item 16, the one whole read
-# after the audit's rewrite). A block rewrites the time and keeps the mark, so a second rewrite sets no second read.
-REWRITE_READ_MARK = "read"
-
-
+# The rewrite flag holds `blocked:` and a digest of the text the last Stop block judged ("1" before any).
+# Only its first line is read; an older flag's second line is ignored.
 def rewrite_state(flag):
-    """(judged_at, marked) from the rewrite flag file: the first line, and whether the second line is the read mark.
-    Raises OSError when the file cannot be read."""
+    """The judged text's stamp from the rewrite flag file: its first line. Raises OSError when it cannot be read."""
     with open(flag, "r", encoding="utf-8") as f:
-        judged_at, _, rest = f.read().partition("\n")
-    return judged_at, rest.strip() == REWRITE_READ_MARK
-
-
-def rewrite_read_owed(payload):
-    """The session's first own Write, Edit or MultiEdit to its handoff while the rewrite flag is set and unmarked sets the
-    read flag once and marks the rewrite flag: the session reads the rewritten handoff whole before its next call. A
-    later write sets nothing, and nor does a write before the audit opened (no rewrite flag yet). The write the Stop
-    checkpoint asked for owes nothing: take_checkpoint consumes its flag first. An agent's write sets nothing here
-    (agent_rewrite). The guard calls this once judge() has let
-    the call through, and when it fails open. Never raises."""
-    try:
-        if ph is None or payload.get("tool_name") not in ("Write", "Edit", "MultiEdit") or from_agent(payload):
-            return
-        sid = payload.get("session_id")
-        fp = (payload.get("tool_input") or {}).get("file_path")
-        if not (sid and isinstance(sid, str) and isinstance(fp, str) and fp and names_handoff(fp, sid)):
-            return
-        if take_checkpoint(sid):
-            return
-        flag = ph.rewrite_flag_path(sid)
-        judged_at, marked = rewrite_state(flag)
-        if marked:
-            return
-        write_flag(sid)
-        with open(flag, "w", encoding="utf-8") as f:
-            f.write(judged_at + "\n" + REWRITE_READ_MARK)
-    except Exception:
-        pass
+        return f.read().partition("\n")[0]
 
 
 REWRITE_WHY = {"base": "in the handoff at compaction", "missing": "the audit lists it MISSING",
@@ -705,7 +648,8 @@ REWRITE_SHOWN = 12
 
 # The drop proofs the guard gathers at a rewrite write (gather_proofs). One REST read per distinct dropped `#N`, run
 # PROOF_WORKERS at a time, at most PROOF_MAX_IDS ids per write (an id past the cap is UNKNOWN and stays), all within
-# PROOF_BUDGET seconds. The PreToolUse guard's own timeout is 60 seconds (settings.json), so the budget leaves it room.
+# PROOF_BUDGET seconds. The PreToolUse guard's own timeout is the command-hook-timeout row (hooks/limits.json), so the
+# budget leaves it room.
 PROOF_WORKERS = 8
 PROOF_MAX_IDS = 24
 PROOF_BUDGET = 30
@@ -771,7 +715,7 @@ def write_proofs(sid, tokens):
 
 def read_pr_states(numbers, cwd, max_ids=PROOF_MAX_IDS, budget=PROOF_BUDGET, repo=None):
     """{number: OPEN, CLOSED, MERGED, NOTPR or None (unknown)} from one REST read of each number, run PROOF_WORKERS at a
-    time and within `budget` seconds, by precompact_handoff's one PR read with a cache of its own (no state file). A
+    time and within `budget` seconds, by swlshiv_precompaction's one PR read with a cache of its own (no state file). A
     number past `max_ids` is None. `repo` ("OWNER/NAME") names the repo to read; with none, gh fills it from GH_REPO or the
     checkout. Never raises."""
     numbers = list(dict.fromkeys(numbers))
@@ -837,7 +781,7 @@ def repo_names(own, cwd):
 
 
 def names_a_repo(words, names):
-    """True when `words` (precompact_handoff.line_words of a line, or the words PreCompact stored) hold the bare name of a repo
+    """True when `words` (swlshiv_precompaction.line_words of a line, or the words PreCompact stored) hold the bare name of a repo
     in `names` (repo_names). A repo named like a common word keeps a `#N` on a line that holds it: the doubt keeps."""
     return not names.isdisjoint(words)
 
@@ -926,7 +870,7 @@ def rewrite_check(payload):
         seen = "blocked:" + hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()
         if payload.get("stop_hook_active"):
             try:
-                if rewrite_state(flag)[0] == seen:
+                if rewrite_state(flag) == seen:
                     return ""   # one block per chain: this handoff is the one the last block judged
             except OSError:
                 pass
@@ -959,9 +903,8 @@ def rewrite_check(payload):
             os.remove(flag)
             _remove(ph.gone_path(sid))
             return ""
-        marked = rewrite_state(flag)[1]
         with open(flag, "w", encoding="utf-8") as f:
-            f.write(seen + ("\n" + REWRITE_READ_MARK if marked else ""))
+            f.write(seen)
         shown = "; ".join("`%s` (%s)" % pair for pair in lacking[:REWRITE_SHOWN])
         more = " and %d more" % (len(lacking) - REWRITE_SHOWN) if len(lacking) > REWRITE_SHOWN else ""
         why_none = "" if parsed else " (the audit's reply could not be read, so none may go on its account)"
@@ -1142,9 +1085,9 @@ def main():
                 f.write("1")
             with open(ph.plans_flag_path(sid), "w", encoding="utf-8") as f:
                 f.write("1")
-            for stale in (ph.rewrite_flag_path(sid), ph.gone_path(sid), ph.checkpoint_flag_path(sid)):
-                try:   # the last compaction's rewrite flag would judge against a baseline this compaction replaces; a
-                    os.remove(stale)   # checkpoint left before the compaction must not exempt a write after it
+            for stale in (ph.rewrite_flag_path(sid), ph.gone_path(sid)):
+                try:   # the last compaction's rewrite flag would judge against a baseline this compaction replaces
+                    os.remove(stale)
                 except OSError:
                     pass
         elif "--pre-read" in args:

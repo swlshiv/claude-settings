@@ -70,6 +70,8 @@ if [ -n "$files" ]; then
       # shellcheck disable=SC2254  # the list's names are the case patterns
       case "$f" in hooks/$g) gk=hooks/guard.py; break ;; esac
     done <<< "$gset"
+    # The old-path shim stays in the list for the installers. No sim-test module reads it, so its own arm below sets no $S.
+    [ "$f" != hooks/precompact_handoff.py ] || gk=$f
     case "$gk" in
       # Fail safe: this script, green-head.sh (its line is GREEN_HEAD), the workflow, and git settings that change every checkout.
       .github/scripts/ci-scope.sh|.github/scripts/green-head.sh|.github/workflows/checks.yml|.gitattributes) on="$on $ALL " ;;
@@ -80,8 +82,8 @@ if [ -n "$files" ]; then
       # The sim-test suite imports the guard family through bin/sim-lease (hooks/guard_load_brake.py and what it imports), so each
       # guard_*.py edit also sets $S: shell_macos names every edit that can change that suite's result.
       hooks/guard.py|hooks/guard_*.py|hooks/guard-set.txt) on="$on $W $R $Z $X $S code guard sweep " ;;
-      # janitor/mutate_sweep.py imports it, so sweep stays on. No sim-test module reads it, so $S stays off.
-      hooks/mutate_shared.py) on="$on $W $R $Z $X code guard sweep " ;;
+      # No sim-test module reads either file, so $S stays off. janitor/mutate_sweep.py imports mutate_shared.py, so sweep stays on.
+      hooks/mutate_shared.py|hooks/precompact_handoff.py) on="$on $W $R $Z $X code guard sweep " ;;
       # settings.json: the same jobs, plus merge/test_merge.py (CloudAllow reads it).
       settings.json) on="$on $M $W $R $Z $X code guard sweep " ;;
       landed-dirs.txt) on="$on $W $R $Z $X $S code guard " ;;
@@ -162,7 +164,7 @@ if [ -n "$files" ]; then
     # checks-rest on pull requests (step "sim-test fixture suite") and in shell-macos and shell-macos-2. Each hooks/ file it reads sets $S,
     # in the list below, not by a hooks/* arm: that would start the suite for modules it never reads. cc_compaction_baseline.json is read at run
     # time by a module the suite reads. The guard family (hooks/guard.py, guard_*.py, guard-set.txt) and every file hooks/guard-set.txt
-    # names take $S in the guard arm above, so the list holds only the files outside that manifest. The walk fails on a file missing
+    # names, except the old-path shim, take $S in the guard arm above, so the list holds only the files outside that manifest. The walk fails on a file missing
     # here or in the manifest, and on a module outside both that sets $S.
     case "$f" in
       hooks/compile_queue.py|hooks/config_watch.py|hooks/launch_guard.py|hooks/sim_boot_record.py|hooks/cc_compaction_baseline.json) on="$on $S " ;;
@@ -171,10 +173,10 @@ if [ -n "$files" ]; then
     # lint/ and janitor/ too), so each also sets $S. A second case, so the flags each path sets above stay as they are. An explicit
     # list, not lint/* or janitor/*: those folders hold files the suite never reads. The walk fails on a file missing here.
     case "$f" in
-      janitor/sweep.py|janitor/temp_sweep.py|lint/_clause.py|lint/_guard_sections.py|lint/_transcript.py|lint/check_record_slugs.py|lint/check_red_run.py|lint/check_skill_model_rows.py|lint/guard_log_report.py|lint/hook_catalog.py|lint/layout.py|lint/report_guard.py|lint/rule_audit.py|lint/ruled_store.py|lint/search_claims.py) on="$on $S " ;;
+      janitor/sweep.py|janitor/temp_sweep.py|lint/_clause.py|lint/_guard_sections.py|lint/_transcript.py|lint/check_debt_retire.py|lint/check_record_slugs.py|lint/check_red_run.py|lint/check_silent_undo.py|lint/check_skill_model_rows.py|lint/guard_log_report.py|lint/hook_catalog.py|lint/layout.py|lint/report_guard.py|lint/rule_audit.py|lint/ruled_store.py|lint/search_claims.py) on="$on $S " ;;
     esac
     # shoot also covers the files the waiting page export suite (skills/waiting-page/test_export_page.py) imports, lazy
-    # imports included: page_check.py reaches the guard family (guard_merge.py imports ci_wake.py and lint/check_red_run.py; guard_stream.py imports merge_options.py; guard_merge.py lazy-imports lint/hook_catalog.py, which imports lint/check_skill_model_rows.py), question_form.py, _nowindow.py, report_guard.py and its lint/_clause.py and lint/search_claims.py;
+    # imports included: page_check.py reaches the guard family (guard_merge.py imports ci_wake.py, lint/check_red_run.py and, lazily, lint/check_silent_undo.py, which lazy-imports lint/check_debt_retire.py; guard_stream.py imports merge_options.py; guard_merge.py lazy-imports lint/hook_catalog.py, which imports lint/check_skill_model_rows.py), question_form.py, _nowindow.py, report_guard.py and its lint/_clause.py and lint/search_claims.py;
     # the suite's run folder is lint/_test_temp.py; layout.artifacts reads lint/layout.json at run time; SKILL.md and every file in reference/ hold the steps it and the page suite read. This is a second case, so the
     # flags each path sets above stay as they are, and guard_test_* (not imported) stays out. Chosen over one arm
     # (hooks/*.py, lint/*.py): that would start the browser job on every hook and lint edit, 88 + 94 files, most of
@@ -184,7 +186,7 @@ if [ -n "$files" ]; then
     # runs beside the others on its own runner, so it adds billed minutes and no wall time.
     case "$f" in
       hooks/guard_test_*) ;;
-      hooks/guard.py|hooks/guard_*.py|hooks/git_reads.py|hooks/own_session.py|hooks/precompact_handoff.py|hooks/shared_names.py|hooks/question_form.py|hooks/_nowindow.py|lint/report_guard.py|lint/_clause.py|lint/search_claims.py|lint/check_red_run.py|lint/layout.py|lint/layout.json|lint/_test_temp.py|skills/waiting-page/SKILL.md|skills/waiting-page/reference/*|skills/waiting-page/export_page.py|hooks/answered_claims.py|hooks/call_judge.py|hooks/ci_wake.py|hooks/required_check.py|hooks/decision_watch.py|hooks/feedback_guard.py|hooks/local_time.py|hooks/cap_deadline.py|hooks/override.py|hooks/proc_env.py|hooks/reply_judge.py|hooks/reread_check.py|hooks/route_match.py|hooks/ruling_home.py|janitor/sweep.py|janitor/temp_sweep.py|lint/_transcript.py|lint/guard_log_report.py|lint/rule_audit.py|lint/ruled_store.py|hooks/mail.py|hooks/merge_options.py|hooks/agent_brief.py|lint/check_record_slugs.py|lint/_guard_sections.py|lint/hook_catalog.py|lint/check_skill_model_rows.py|hooks/stall_watch.py|hooks/git_bash.py|hooks/stale_install.py|hooks/ci_wait_cap.py|hooks/ci_wait_cap.json|hooks/wait_common.py|hooks/hook_text.py|hooks/limits.py|hooks/limits.json|hooks/lease.py|hooks/blind_brief.py) on="$on shoot " ;;
+      hooks/guard.py|hooks/guard_*.py|hooks/git_reads.py|hooks/own_session.py|hooks/swlshiv_precompaction.py|hooks/shared_names.py|hooks/question_form.py|hooks/_nowindow.py|lint/report_guard.py|lint/_clause.py|lint/search_claims.py|lint/check_red_run.py|lint/check_silent_undo.py|lint/check_debt_retire.py|lint/layout.py|lint/layout.json|lint/_test_temp.py|skills/waiting-page/SKILL.md|skills/waiting-page/reference/*|skills/waiting-page/export_page.py|hooks/answered_claims.py|hooks/call_judge.py|hooks/ci_wake.py|hooks/required_check.py|hooks/decision_watch.py|hooks/feedback_guard.py|hooks/local_time.py|hooks/cap_deadline.py|hooks/override.py|hooks/proc_env.py|hooks/reply_judge.py|hooks/reread_check.py|hooks/route_match.py|hooks/ruling_home.py|janitor/sweep.py|janitor/temp_sweep.py|lint/_transcript.py|lint/guard_log_report.py|lint/rule_audit.py|lint/ruled_store.py|hooks/mail.py|hooks/merge_options.py|hooks/agent_brief.py|lint/check_record_slugs.py|lint/_guard_sections.py|lint/hook_catalog.py|lint/check_skill_model_rows.py|hooks/stall_watch.py|hooks/git_bash.py|hooks/stale_install.py|hooks/ci_wait_cap.py|hooks/ci_wait_cap.json|hooks/wait_common.py|hooks/hook_text.py|hooks/limits.py|hooks/limits.json|hooks/lease.py|hooks/blind_brief.py) on="$on shoot " ;;
     esac
     # The four pull-request lint steps of the `checks` job. This is a third case, so the flags each path sets above stay as
     # they are. A path the table above does not name has set every flag already (the `*)` arm).
@@ -240,7 +242,7 @@ if [ -n "$files" ]; then
       # The guard suite reads the real agents folder (hooks/guard.py role_agent_keys): a top-level agents file turns the guard on, so a new one needs no edit here. The empty nested arm comes first because bash's `*` matches `/`.
       agents/*/*.md) ;;
       agents/*.md) on="$on guard checks_guard " ;;
-      bin/sim-test|docs/decisions/agent-model-cap.md|merge/install_from_main.sh|janitor/sweep.py|janitor/temp_sweep.py|lint/_guard_sections.py|lint/check_record_slugs.py|lint/check_red_run.py|lint/check_skill_model_rows.py|lint/hook_catalog.py|lint/rule_audit.py|lint/ruled_store.py|lint/stale_cites.py|skills/impeccable/SKILL.md|testing/shallow_clone.py) on="$on guard checks_guard " ;;
+      bin/sim-test|docs/decisions/agent-model-cap.md|merge/install_from_main.sh|janitor/sweep.py|janitor/temp_sweep.py|lint/_guard_sections.py|lint/check_debt_retire.py|lint/check_record_slugs.py|lint/check_red_run.py|lint/check_silent_undo.py|lint/check_skill_model_rows.py|lint/hook_catalog.py|lint/rule_audit.py|lint/ruled_store.py|lint/stale_cites.py|skills/impeccable/SKILL.md|testing/shallow_clone.py) on="$on guard checks_guard " ;;
     esac
   done <<< "$files"
   # SCOPE_FILES (the header) skips the guard-inputs pass below, which reads every changed path of the range, and keeps the landed-dir read.

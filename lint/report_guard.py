@@ -208,7 +208,7 @@ _hooks_dirs_answer = None  # hooks_dirs() sets it on its first call
 def hooks_dirs():
     """The hooks folders to import helpers from, first to last. The installer stamps hooks/guard.py with
     `INSTALL_ID = "<id>"` and lands guard.py, the guard_*.py files, shared_names, git_reads, question_form, own_session
-    and precompact_handoff in hooks/guard.d/<id>/ (install.sh land_guard_set). A stamp with that folder present puts it
+    and swlshiv_precompaction in hooks/guard.d/<id>/ (install.sh land_guard_set). A stamp with that folder present puts it
     before the flat one. A module the folder lacks falls through to the flat one. No stamp (the repo copy), an
     unreadable file or no folder gives the flat folder alone.
 
@@ -1501,6 +1501,67 @@ def unstarted_problem(text, spawned):
         if not _UNSTARTED_NONE_RE.match(unit) and targets and not _checkable_wait(unit, targets):
             return UNSTARTED_FILE_REASON
     return ""
+
+# parallelism-keep-going, logging only: a Next line that promises work in the future ("will start ... next turn") says the
+# session could have started it now. KEEP_GOING_PHRASES is the one list of those phrases. A line that names a wait the
+# Unstarted guard allows (the owner's answer, or a PR or merge) is a wait, not a broken promise: it is still logged, but
+# tagged apart, and the wait words and readers above decide that, with no second list.
+KEEP_GOING_RULE = "keep-going-next-lines"
+KEEP_GOING_PHRASES = ("will start", "will begin", "will build", "will run", "will open", "will merge", "next turn",
+                      "then I start", "I begin", "I'll start", "I'll begin", "I'm starting")
+# An apostrophe in a phrase also matches the curly one a reply may carry.
+_KEEP_GOING_RE = re.compile(r"(?<![\w-])(?:%s)(?![\w-])"
+                            % "|".join(re.escape(p).replace("'", "['’]") for p in KEEP_GOING_PHRASES), re.I)
+_NEXT_BULLET_RE = re.compile(r"^[\s>]*(?:[-*+]\s+)?")
+KEEP_GOING_PROMISE, KEEP_GOING_WAIT = "promise", "wait"
+
+
+def _names_an_allowed_wait(line):
+    """True when the line has a waiting word followed by the owner's answer or by a PR or merge it waits on."""
+    wait = _UNSTARTED_WAIT_WORD_RE.search(line)
+    if not wait:
+        return False
+    return bool(_PERSON_WAIT_RE.search(line[wait.end():]) or _wait_targets(line))
+
+
+def next_future_lines(text):
+    """The lines of the reply's Next item, trimmed of their bullet, that use a future-verb phrase, as (kind, line) pairs:
+    kind is "promise", or "wait" when the line names an allowed wait. [] when the reply has no Next item or no such
+    line."""
+    hits = []
+    for line in report_section(text, "Next").splitlines():
+        line = _NEXT_BULLET_RE.sub("", line, count=1).strip()
+        if line and _KEEP_GOING_RE.search(line):
+            hits.append((KEEP_GOING_WAIT if _names_an_allowed_wait(line) else KEEP_GOING_PROMISE, line))
+    return hits
+
+
+def log_keep_going(text, session):
+    """Append at most one guard.log line, rule keep-going-next-lines, when the reply's Next item holds a future-verb
+    line. Its matched field is "promise: <first line that names no wait>" when one exists, else "wait: <first line that
+    names a wait>"; the two tags let the owner count promises apart from waits. Logging only: it never changes a
+    verdict. Cost: one appended guard.log line per Stop with a hit, 0 process starts, 0 new files, 0 writes on no hit.
+    Reader: lint/guard_log_report.py --between START END --rule keep-going-next-lines, which prints the tagged rows and
+    their session. By design, a Stop re-entered after a block (stop_hook_active) is not logged, so a promise written
+    only in the rewrite after a block is not counted. A log that cannot be written leaves one stderr line, and the
+    verdict stands; a stderr that cannot take that line (None, closed, broken pipe) gets none."""
+    try:
+        hits = next_future_lines(text)
+        if not hits:
+            return
+        kind, line = next((hit for hit in hits if hit[0] == KEEP_GOING_PROMISE), hits[0])
+        _hooks_on_path()
+        import guard_core
+        row = guard_core.log_line("Stop", "noted", KEEP_GOING_RULE, "%s: %s" % (kind, line),
+                                  guard_core.session_log_field(session))
+        guard_core.append_log_line(os.path.join(guard_core.config_dir(), "guard.log"), row)
+    except Exception as exc:
+        try:
+            if sys.stderr is not None:  # print(file=None) would write to stdout, the hook's verdict channel
+                print("keep-going log line not written: %s: %s" % (type(exc).__name__, exc), file=sys.stderr)
+        except (OSError, ValueError):
+            pass
+
 
 # decisions-reach-a-clickable-pick: "a pick with options" in the Input Needed item is either two or
 # more distinct option markers, or the phrase "A or B". A marker is a lettered or numbered item at
@@ -4248,6 +4309,7 @@ def _stop_hook():
 
     # The hand-off cite reads the refusals file before pending_refusals settles it away.
     reply = last_reply(hook)  # one read of the reply for the hand-off cite, the refusals and the report checks
+    log_keep_going(reply, hook.get("session_id"))
     model_line = ""
     try:  # a live model hold asks a reply that spawned an agent for one line, until the report or his next typed prompt ends the hold
         model_line = model_line_problem(hook, records, reply)

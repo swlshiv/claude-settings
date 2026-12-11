@@ -1,0 +1,1 @@
+- added-counted-as-sent: The sent panel counts an added message as "answer sent" (`n` in `renderSent`, page.html, keeps `added` entries, which `blk` leaves out). Seen: 2026-12-10 x1

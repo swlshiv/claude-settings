@@ -47,20 +47,20 @@ ZERO_LINE = re.compile(r"^merge: 0 lanes to archive\.", re.M)
 HOLD = "HOLD: handoff %s is not on the record branch"
 HANDOFF = "roadmap/outbox/%s-handoff.md"
 # N counts the clear lanes only; a held lane is printed with its HOLD marker and counted in M.
-HANDOFF_HELD_ONE = "merge: 1 lanes to archive, 1 held. Run get_session on each lane line alone, then archive it; never archive a hold line."
-HANDOFF_HELD_ALL = "merge: 0 lanes to archive, 2 held. Run get_session on each lane line alone, then archive it; never archive a hold line."
-HANDOFF_MIXED = "merge: 3 lanes to archive, 1 held. Run get_session on each lane line alone, then archive it; never archive a hold line."
+HANDOFF_HELD_ONE = "merge: 1 lanes to archive, 1 held. Run get_session on each lane line in one message, then archive them in the next message; never archive a hold line."
+HANDOFF_HELD_ALL = "merge: 0 lanes to archive, 2 held. Run get_session on each lane line in one message, then archive them in the next message; never archive a hold line."
+HANDOFF_MIXED = "merge: 3 lanes to archive, 1 held. Run get_session on each lane line in one message, then archive them in the next message; never archive a hold line."
 # Each bad slug with the path a naive join would read on the record branch, so a builder that skips the check reads
 # the lane clean. The `..` path is written at the file it resolves to, since git refuses a `..` in a path.
 BAD_SLUGS = (("", "roadmap/outbox/-handoff.md"), ("a/b", "roadmap/outbox/a/b-handoff.md"),
              ("../up", "roadmap/up-handoff.md"), ("a..b", "roadmap/outbox/a..b-handoff.md"))
-HELD_ONE = "merge: 0 lanes to archive, 1 held. Run get_session on each lane line alone, then archive it; never archive a hold line."
-MIXED = "merge: 1 lanes to archive, 1 held. Run get_session on each lane line alone, then archive it; never archive a hold line."
+HELD_ONE = "merge: 0 lanes to archive, 1 held. Run get_session on each lane line in one message, then archive them in the next message; never archive a hold line."
+MIXED = "merge: 1 lanes to archive, 1 held. Run get_session on each lane line in one message, then archive them in the next message; never archive a hold line."
 # The hold line the CLI prints for a doing step under a lane. It pins the CLI's output on its own, as the summary lines do.
 DOING_HOLD = "hold (step %s still doing under this lane; set the step's status to todo or done; lane %s)"
 # The joint line for one lane: its stale draft PRs to close, their branches to archive, then the lane's session id.
 JOINT = "joint (close #%d; archive archive/%s; archive lane %s)"
-MIXED_TWO = "merge: 2 lanes to archive, 1 held. Run get_session on each lane line alone, then archive it; never archive a hold line."
+MIXED_TWO = "merge: 2 lanes to archive, 1 held. Run get_session on each lane line in one message, then archive them in the next message; never archive a hold line."
 # A line names its fix when it names the command to run again once the file is fixed, or the step to take first.
 # `merge --idle-lanes` never ends in a bare "unknown" with no command that fixes it.
 FIX_NAMED = re.compile(r"merge --idle-lanes|read (?:it|the live file|the file) again")
