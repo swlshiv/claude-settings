@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "now",
+  "blockedBy": [],
+  "status": "doing",
+  "updatedAt": "2026-12-11T15:20:19-06:00",
+  "id": "too-complex-refusal-study",
+  "title": "Study why simple commands are refused as too complex to verify inside the worktree",
+  "why": "The Claude Code program, not our hooks, refuses simple commands in a worktree session as too complex to verify; the lane too-complex-refusal measured it and holds four questions for the owner.",
+  "source": "Message from lane:too-complex-refusal (local_af5e65f5), 15:1x CST Dec 11; its notes at /Users/shivinate/Library/Application Support/Claude-Three/side-session-notes/local_072434c6-b316-4775-a642-90bebfd0e80a/too-complex-refusal.md. Triage has not read the notes.",
+  "note": "Doing, read-only study, nothing built. Measured by the lane over the 60 newest transcripts: worktree foreground calls refused 1.2 percent, background calls 10 percent; background refusals cluster by session (8 of 13 sessions refused every background call, 38 sessions refused none of 510), not by command text; foreground refusals follow shape (loops, heredocs, $(...) with git in the text). Its revised plan: 1 compare the 8 always-refused sessions with the 38 never-refused; 2 one shape-line constant in hooks/agent_brief.py replacing 8 agent-file copies; 3 print it from hooks/session_start.sh in worktree sessions; 4 remeasure on 2.1.337. Four questions for the owner are on the waiting page."
+}
