@@ -14,6 +14,7 @@ The unknown-writer refusal names the repo's page-writer key and its extras file 
 
     python3 lint/test_report_guard_page_writer.py -v
 """
+import calendar
 import json
 import os
 import re
@@ -21,6 +22,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -45,18 +47,28 @@ MSG_ID = "5c1e9d20-3b7a-4f8e-a6d4-0b2c9e7f1a35"  # the message id a desktop send
 QUEUED_HOLDING = "that session is holding it (a turn is in progress there, or its host or process is away) and runs it when that clears."
 QUEUED_BEHIND = "that session accepted it behind other work and runs it when that finishes."
 QUEUED_WORDINGS = (("holding", QUEUED_HOLDING), ("behind other work", QUEUED_BEHIND))
+EPOCH = calendar.timegm((2026, 12, 11, 10, 0, 0))  # the fixture's base time, UTC: every stamp and fire time is seconds after it
 
 
-def desktop_result(delivery, ok=True, wording=QUEUED_HOLDING):
+def stamped(records, seconds):
+    """`records`, each stamped `seconds` after EPOCH in UTC. The clock is the fixture's; no record reads the real one."""
+    stamp = datetime.fromtimestamp(EPOCH + seconds, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    for rec in records:
+        rec["timestamp"] = stamp
+    return records
+
+
+def desktop_result(delivery, ok=True, wording=QUEUED_HOLDING, target=DESKTOP_WRITER):
     """A desktop send's tool result text, in the measured form: JSON whose message ends with the delivery state
-    (delivered, queued or undelivered) and the message id. A queued result carries `wording`, one of QUEUED_WORDINGS."""
+    (delivered, queued or undelivered) and the message id. A queued result carries `wording`, one of QUEUED_WORDINGS.
+    `target` is the session the message went to."""
     if delivery == "delivered":
-        middle = "Message delivered to session %s (\"triage\"); its turn has started on it." % DESKTOP_WRITER
+        middle = "Message delivered to session %s (\"triage\"); its turn has started on it." % target
     elif delivery == "queued":
         middle = ("Message queued for session %s (\"triage\"): %s Don't wait on it; check back with list_events if the "
-                  "outcome matters." % (DESKTOP_WRITER, wording))
+                  "outcome matters." % (target, wording))
     else:
-        middle = "Message to session %s (\"triage\")." % DESKTOP_WRITER
+        middle = "Message to session %s (\"triage\")." % target
     text = "Forwarded to Claude Desktop's session messaging: %s (delivery: %s; message_id: %s)" % (middle, delivery, MSG_ID)
     return json.dumps({"success": ok, "message": text}, separators=(",", ":"))
 
@@ -434,26 +446,128 @@ class DesktopSendTests(PickFixture, unittest.TestCase):
         refusal = self.page_read_refusal(root, send)
         self.assertNotEqual(refusal, "", "a delivery marker in the send's input passed as delivery on the page-read path")
 
-    def checkin(self, recurring=False, name="CronCreate"):
+    def checkin(self, recurring=False, name="CronCreate", set_at=None, fires_at=None, failed=False):
         """The scheduling call that sets a check-in: CronCreate by default, whose `recurring` input says whether it
-        repeats. A one-time check-in has recurring false. name picks another tool, such as another server's create_trigger."""
-        return self.call(name, {"cron": "17 9 25 11 *", "prompt": "Read the target session and verify the send.",
-                                "recurring": recurring}, result="Scheduled.")
+        repeats. A one-time check-in has recurring false. name picks another tool, such as another server's create_trigger.
+        set_at stamps the call and its result, seconds after EPOCH. fires_at is when the check-in fires, seconds after EPOCH;
+        a CronCreate result gives it in milliseconds (toolUseResult.nextFireAt). failed makes the result an error."""
+        fire = None if fires_at is None else {"nextFireAt": (EPOCH + fires_at) * 1000}
+        recs = self.call(name, {"cron": "17 9 25 11 *", "prompt": "Read the target session and verify the send.",
+                                "recurring": recurring},
+                         result="Error: the schedule did not take." if failed else "Scheduled.", is_error=failed,
+                         tool_use_result=fire)
+        return recs if set_at is None else stamped(recs, set_at)
+
+    def wakeup(self, set_at, delay):
+        """A desktop ScheduleWakeup check-in, one-time: it fires `delay` seconds after the call, its delaySeconds input."""
+        return stamped(self.call("ScheduleWakeup", {"delaySeconds": delay, "prompt": "Verify the queued send."},
+                                 result="Scheduled."), set_at)
+
+    def escalation(self, at, message=None, to=OTHER_ID, is_error=False):
+        """A send to another session, the escalation a check-in makes once it fires, `at` seconds after EPOCH. Its message
+        names the queued send's target unless `message` says otherwise. Its result is delivered, or an error when is_error."""
+        text = message if message is not None else "The pick sent to %s did not run; read that session." % DESKTOP_WRITER
+        result = "Error: the message could not be sent; no session was reached." if is_error else self.DELIVERED
+        return stamped(self.call("SendMessage", {"to": to, "message": text}, result=result, is_error=is_error), at)
 
     def queued_send(self, marker, is_error=False):
         """A SendMessage to the desktop writer whose result is the queued form, with `marker`, one of QUEUED_WORDINGS."""
         return self.send(to=DESKTOP_WRITER, result=desktop_result("queued", wording=marker), is_error=is_error)
 
-    def test_desktop_queued_send_with_a_same_turn_checkin_counts(self):
-        # Control, green on the old code. Catches:a queued desktop send refused although the same turn set a one-time
-        # check-in for it (CronCreate with recurring false, or create_trigger on the claude-code-remote server), so a
-        # send the rule counts still reads as not sent.
+    def queued_at(self, marker, at):
+        """queued_send, stamped `at` seconds after EPOCH."""
+        return stamped(self.queued_send(marker), at)
+
+    def parent_send(self, result):
+        """A desktop send_message from a lane to its parent, with `result` as its tool result."""
+        return self.call("mcp__ccd_session_mgmt__send_message", {"session_id": PARENT_ID, "message": "pick"}, result=result)
+
+    def test_desktop_queued_send_with_only_a_same_turn_checkin_is_refused(self):
+        # Catches: a queued desktop send counted on a one-time check-in set in the same turn, with nothing after the check-in
+        # to show the send reached its session. The check-in sets a timer. The send counts once the timer has fired and a
+        # send to another session names the target, or once the target writes back (queued_send_cleared). Both check-in
+        # forms, CronCreate with recurring false and create_trigger on the claude-code-remote server, are refused alike.
         root = self.desktop_root()
         for label, marker in QUEUED_WORDINGS:
             for name in ("CronCreate", REMOTE_TRIGGER):
                 with self.subTest(wording=label, checkin=name):
                     refusal = self.question_refusal(root, [*self.queued_send(marker), *self.checkin(name=name)])
-                    self.assertEqual(refusal, "", "a queued desktop send with a same-turn one-time %s was refused: %s" % (name, refusal))
+                    self.assertNotEqual(refusal, "", "a queued desktop send counted on a same-turn one-time %s alone" % name)
+
+    def test_desktop_queued_send_then_a_fired_checkin_and_an_escalation_naming_it_counts(self):
+        # Control for the refusals around it. Catches: a queued desktop send refused although its one-time check-in fired and
+        # a send to another session then named the target, which shows the send reached it. A CronCreate fires at the time
+        # its result gives; a ScheduleWakeup fires its delaySeconds after the call.
+        root = self.desktop_root()
+        checkins = (("CronCreate", lambda: self.checkin(set_at=20, fires_at=60)),
+                    ("ScheduleWakeup", lambda: self.wakeup(set_at=20, delay=40)))
+        for label, marker in QUEUED_WORDINGS:
+            for name, checkin in checkins:
+                with self.subTest(wording=label, checkin=name):
+                    acts = [*self.queued_at(marker, 10), *checkin(), *self.escalation(at=70)]
+                    self.assertEqual(len(transcript.queued_tool_use_ids(acts)), 1, "scope: the send is not read as queued")
+                    refusal = self.question_refusal(root, acts)
+                    self.assertEqual(refusal, "", "a queued desktop send, a fired one-time %s, then an escalation that names "
+                                     "the target, was refused: %s" % (name, refusal))
+
+    def test_desktop_queued_send_with_no_fired_checkin_and_an_escalation_naming_it_is_refused(self):
+        # Catches: a queued desktop send counted on a one-time check-in that did not clear it: no escalation after the fire
+        # time, an escalation that names no target, an escalation before the fire time, or an escalation that failed. The
+        # check-in set in the same turn is the only cover each of these has, and it covers none of them.
+        root = self.desktop_root()
+        for label, marker in QUEUED_WORDINGS:
+            armed = [*self.queued_at(marker, 10), *self.checkin(set_at=20, fires_at=60)]
+            shapes = (("no escalation", armed),
+                      ("an escalation that names no target", [*armed, *self.escalation(at=70, message="Please check the queue.")]),
+                      ("an escalation before the fire time", [*armed, *self.escalation(at=50)]),
+                      ("an escalation that failed", [*armed, *self.escalation(at=70, is_error=True)]))
+            for shape, acts in shapes:
+                with self.subTest(wording=label, shape=shape):
+                    refusal = self.question_refusal(root, acts)
+                    self.assertNotEqual(refusal, "", "a queued desktop send counted on a same-turn one-time check-in with %s" % shape)
+
+    def test_desktop_queued_send_with_a_recurring_checkin_past_its_fire_time_is_refused(self):
+        # Catches: a recurring CronCreate counted as fired once its result's fire time passed, then an escalation named the
+        # target. A recurring check-in repeats, is never one-time, and never clears a queued send.
+        root = self.desktop_root()
+        for label, marker in QUEUED_WORDINGS:
+            with self.subTest(wording=label):
+                acts = [*self.queued_at(marker, 10), *self.checkin(recurring=True, set_at=20, fires_at=60),
+                        *self.escalation(at=70)]
+                self.assertEqual(len(transcript.queued_tool_use_ids(acts)), 1, "scope: the send is not read as queued")
+                refusal = self.question_refusal(root, acts)
+                self.assertNotEqual(refusal, "", "a recurring CronCreate past its fire time, then an escalation that names the "
+                                    "target, cleared a queued desktop send")
+
+    def test_desktop_queued_send_with_a_failed_checkin_past_its_fire_time_is_refused(self):
+        # Catches: a failed one-time CronCreate counted as fired once its fire time passed, then an escalation named the
+        # target. A check-in whose result is an error set no timer, so it never fires.
+        root = self.desktop_root()
+        for label, marker in QUEUED_WORDINGS:
+            with self.subTest(wording=label):
+                acts = [*self.queued_at(marker, 10), *self.checkin(set_at=20, fires_at=60, failed=True),
+                        *self.escalation(at=70)]
+                self.assertEqual(len(transcript.queued_tool_use_ids(acts)), 1, "scope: the send is not read as queued")
+                refusal = self.question_refusal(root, acts)
+                self.assertNotEqual(refusal, "", "a failed one-time CronCreate past its fire time, then an escalation that names "
+                                    "the target, cleared a queued desktop send")
+
+    def test_desktop_queued_send_to_the_parent_in_a_lane_counts_only_once_it_is_cleared(self):
+        # The parent's reply after the send is the control: it shows the send reached the parent. Catches: a lane's queued send
+        # to its parent counted with only a same-turn one-time check-in. The lane path passes any send to the parent, whatever
+        # its result, so the queued one passed. The send counts only when queued_send_cleared shows it reached the parent.
+        root = self.desktop_root()
+        os.environ[REMOTE_ENV] = trs.TRIAGE_ENV  # the lane's own record is read from the transcript
+        lane = trs.own_record(trs.TRIAGE_ID, ["cs-build:lane"], parent=PARENT_ID)
+        queued = desktop_result("queued", target=PARENT_ID)
+        with self.subTest(shape="the parent's reply after the send"):
+            acts = [*lane, *self.parent_send(queued), desktop_peer_record(PARENT_ID)]
+            self.assertEqual(self.question_refusal(root, acts), "", "a lane's queued send, then the parent's reply, was refused")
+        with self.subTest(shape="a same-turn one-time check-in only"):
+            acts = [*lane, *self.parent_send(queued), *self.checkin()]
+            self.assertEqual(len(transcript.queued_tool_use_ids(acts)), 1, "scope: the lane's send is not read as queued")
+            refusal = self.question_refusal(root, acts)
+            self.assertNotEqual(refusal, "", "a lane's queued send to its parent, with only a same-turn one-time check-in, passed")
 
     def test_desktop_queued_send_refusal_tells_the_session_to_checkin_and_verify(self):
         # Catches:the refusal for a queued send with no same-turn check-in saying only that the send
@@ -523,16 +637,16 @@ class DesktopSendTests(PickFixture, unittest.TestCase):
                 refusal = self.question_refusal(root, [*self.queued_send(marker), reply])
                 self.assertNotEqual(refusal, "", "a reply from another session counted as the target's reply for a queued send")
 
-    def test_desktop_queued_send_with_a_same_turn_checkin_counts_on_the_page_read_path(self):
-        # Catches:the page-read writer path refusing a queued send that the same turn's one-time
-        # check-in covers, as it refuses the send alone.
+    def test_desktop_queued_send_with_only_a_same_turn_checkin_is_refused_on_the_page_read_path(self):
+        # Catches: the page-read writer path counting a queued send on a same-turn one-time check-in alone, as the key path
+        # did. The same rule holds on both paths, since both read queued_send_cleared.
         root = self.page_read_repo()
         for label, marker in QUEUED_WORDINGS:
             for shape, send in self.page_read_sends(desktop_result("queued", wording=marker)):
                 with self.subTest(wording=label, shape=shape):
                     refusal = self.page_read_refusal(root, [*send, *self.checkin()])
-                    self.assertEqual(refusal, "", "a queued desktop %s with a same-turn one-time check-in to the writer the page "
-                                     "read names was refused: %s" % (shape, refusal))
+                    self.assertNotEqual(refusal, "", "a queued desktop %s counted on a same-turn one-time check-in alone, on the "
+                                        "page-read path" % shape)
 
     def test_desktop_queued_send_then_a_reply_from_the_target_counts_on_the_page_read_path(self):
         # Catches:the page-read writer path refusing a queued send whose target later sent a message back.
@@ -611,27 +725,33 @@ class DesktopSendTests(PickFixture, unittest.TestCase):
                                     "page read names (%s)" % label)
 
     def checkin_order_cases(self):
-        """The two orders of a queued send and a one-time check-in in one turn, per wording: (label, after, before), where
-        `after` puts the check-in after the send (the control) and `before` puts it ahead of the send (the red)."""
+        """The two orders of a queued send and a fired one-time check-in in one turn, per wording: (label, after, before).
+        `after` sets the check-in after the send, and its escalation follows the fire time: the control, the send counts.
+        `before` sets the same check-in ahead of the send, with the same escalation: the red, a check-in before the send
+        covers nothing."""
         for label, marker in QUEUED_WORDINGS:
-            yield label, [*self.queued_send(marker), *self.checkin()], [*self.checkin(), *self.queued_send(marker)]
+            after = [*self.queued_at(marker, 10), *self.checkin(set_at=20, fires_at=60), *self.escalation(at=70)]
+            before = [*self.checkin(set_at=5, fires_at=60), *self.queued_at(marker, 10), *self.escalation(at=70)]
+            yield label, after, before
 
     def test_desktop_checkin_before_a_queued_send_does_not_count(self):
         # Catches: a one-time check-in set before the queued send in the same turn counted for that send. A check-in covers
         # a queued send only when it is set after the send, so it can verify that the send reached its session. The
-        # check-in after the send is the control. Both paths: the key writer, and the writer the page read names.
+        # check-in after the send, fired and followed by its escalation, is the control. Both paths: the key writer, and the
+        # writer the page read names.
         root = self.desktop_root()
         read_root = self.page_read_repo()
         for label, after, before in self.checkin_order_cases():
             with self.subTest(wording=label, path="key writer"):
                 control = self.stop_reason(root, after)
-                self.assertEqual(control, "", "scope: a queued send with a same-turn check-in after it was refused: %s" % control)
+                self.assertEqual(control, "", "scope: a queued send with a fired check-in and its escalation after it was refused: %s"
+                                 % control)
                 refusal = self.stop_reason(root, before)
                 self.assertNotEqual(refusal, "", "a one-time check-in set before a queued send counted for it (key writer)")
             with self.subTest(wording=label, path="page read"):
                 control = self.page_read_stop(read_root, after)
-                self.assertEqual(control, "", "scope: a queued send with a same-turn check-in after it was refused on the "
-                                 "page-read path: %s" % control)
+                self.assertEqual(control, "", "scope: a queued send with a fired check-in and its escalation after it was refused on "
+                                 "the page-read path: %s" % control)
                 refusal = self.page_read_stop(read_root, before)
                 self.assertNotEqual(refusal, "", "a one-time check-in set before a queued send counted for it (page-read path)")
 
