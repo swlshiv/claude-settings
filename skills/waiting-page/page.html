@@ -484,6 +484,8 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
 /* Receipts stack above the Send row; the box stays within 40% of the screen and scrolls inside, so a phone keeps its cards and their Send in reach. */
 .sent { background: var(--surface); border-bottom: 1px solid var(--line); max-height: 40vh; max-height: 40dvh; overflow-y: auto; overscroll-behavior: contain; }
 .sent .in { padding-block: 16px; display: grid; gap: 16px; font-size: 15px; }
+/* Sticks to the top of the scrolling box and says how many receipts are scrolled above it. It takes no height (negative margin), so showing it moves no receipt and cannot change its own count. */
+.sent .sent-earlier { position: sticky; top: 0; z-index: 1; display: block; height: 24px; margin-bottom: -24px; padding-block: 4px; background: var(--surface); border-bottom: 1px solid var(--line); font: 500 12px/16px var(--mono); color: var(--muted); }
 /* One receipt per Send, oldest first, each with its own stamp, words and Undo. */
 .sent-one { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
 .sent-one + .sent-one { padding-top: 16px; border-top: 1px solid var(--line); }
@@ -1182,7 +1184,7 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 </section>
 
 <div class="bar" id="bar">
-  <div class="sent" id="sent" hidden><div class="in" id="sentIn"></div></div>
+  <div class="sent" id="sent" hidden><div class="in sent-earlier" data-earlier hidden></div><div class="in" id="sentIn"></div></div>
   <div class="in">
     <div class="brow"><span class="st" id="barStatus"></span>
       <button class="btn quiet" type="button" id="copy" hidden>Copy answers</button>
@@ -3193,7 +3195,17 @@ function renderSent() {
   blocks.forEach((e, i) => { if (wrap.children[i] !== e) wrap.insertBefore(e, wrap.children[i] || null); });
   // A new receipt scrolls into view inside the box; the once-a-second refresh leaves the owner's scroll alone.
   if (grew) box.scrollTop = box.scrollHeight;
+  updateEarlier();
 }
+// The receipts whose bottom is at or above the box's visible top edge. Read from the geometry, since the box scrolls and Close, Undo and expiry change what is above.
+function updateEarlier() {
+  const box = $("sent"), line = box.querySelector("[data-earlier]");
+  const top = box.getBoundingClientRect().top;
+  const n = box.hidden ? 0 : [...$("sentIn").children].filter((e) => e.getBoundingClientRect().bottom <= top + 0.5).length;
+  line.hidden = !n;
+  if (n) line.textContent = n + " earlier";
+}
+$("sent").addEventListener("scroll", updateEarlier, { passive: true });
 if (window.ResizeObserver) new ResizeObserver(() => document.documentElement.style.setProperty("--bar-h", $("bar").offsetHeight + "px")).observe($("bar"));
 // What a Send did, in the receipt's words. A Send that lands in Waiting on triage says so and is no answer; a pick, a done task and a park read as answers.
 const WAIT_SENT = { comment: ["Comment sent.", " comments sent."], note: ["Note sent.", " notes sent."], added: ["Message added.", " messages added."] };
