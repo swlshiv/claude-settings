@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "now",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-11T15:19:32-06:00",
+  "id": "glossary-relay-two-meanings",
+  "title": "Give relay and relay turn two separate glossary terms",
+  "why": "Owner, 15:16 CST Dec 11, typed in the relayed-owner-words lane's chat, about its report that relay on main means relaying a report: \"This is a glossary gap to be addressed\" (relayed; quotes his words).",
+  "source": "Message from lane local_9b636969 (relayed owner words), 15:16 and 15:17 CST Dec 11. It read GLOSSARY.md on origin/main 516c04b1bc: no entry for relay or relayed. Triage has not read that file.",
+  "note": "Todo. GLOSSARY.md has no entry for relay or relayed, and the word carries two meanings: (1) a session passes his words or answers to another session (relayed yes, relayed grant; .claude/CLAUDE.md Standing grants; decisions session-tiers, auto-mode-owner-acts, relayed-grant-read-from-page); (2) a relay turn, a turn that began with a peer note, whose reply must be one line (rule output-tracking-turn-one-line; lint/report_guard.py relay_reply_problem). A search for relay returns both. Ask: one glossary term for passing his words on, one for the one-line-reply turn, written by whoever lands the glossary and hats work (step:page-writer-vs-triage-glossary is the nearest glossary step). Docs only; a record-writer builds it."
+}

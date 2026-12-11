@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "now",
+  "blockedBy": [],
+  "status": "doing",
+  "updatedAt": "2026-12-11T15:19:32-06:00",
+  "id": "usage-brake-slash-command",
+  "title": "Build the brake read-out, then a person-only /brake command",
+  "why": "Three answers the owner typed in the usage-brake lane's question box on Dec 10, about 15:5x CST, never filed (relayed paraphrase, not his quoted words).",
+  "source": "Message from lane:usage-brake (local_4164876e), 15:1x CST Dec 11. Paraphrase of his answers, not quotes; so a step note, not a ruling. Triage has not read PR 4596.",
+  "note": "Doing. Build PR 4596 (draft, green by REST read), lane local_3f044114-c735-439a-b531-d4c54ca934a6. His answers as the lane relayed them (paraphrase): 1) build the brake read-out first, then a person-only `/brake 88 90 92 95` command, not a file; chosen after a plan and refuter round. 2) A `/brake` edit reaches all sessions on the machine: the brake re-reads saved levels at each session.measure. 3) Accept the self-edit gap: no guard on the store file; the decision record must say a session at 88 to 92 percent can still edit it. Ruling own-usage-brake-ladder-88-90-92-95 stays unchanged. One build-side offer is open: merge 4596 when he names the act."
+}

@@ -1,0 +1,10 @@
+{
+  "id": "own-4481-start-lane-open-to-any-session",
+  "at": "2026-12-11T15:19:18-06:00",
+  "title": "The start_lane mod tool is open to every session, not only the Coordinator",
+  "ruling": "Owner, 16:41 CST Dec 10, typed in the remote-control-start lane's chat, answering whether the start_lane mod tool (PR 4481, record docs/decisions/start-lane-mod.md) is open to every session or Coordinator-only: it is intentional that any session may use it, with no coordinator restriction; this goes with his Hats rules. Process ruling.",
+  "quote": "it's intentional to be allowed for any session, not a coordinator, anything, goes hand in hand with my \"Hats\" rules",
+  "source": "Relayed: lane remote-control-start (local_3b3ac818) quoted his typed words in a message to triage on Dec 11; filed as his, marked relayed.",
+  "status": "open",
+  "supersedes_none": true
+}
