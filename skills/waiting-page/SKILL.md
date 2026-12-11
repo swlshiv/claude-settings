@@ -284,7 +284,11 @@ the reply. A repo with no waiting page asks in the reply or, with nothing runnin
 writer writes the item, and "Add an item" step 3 tells the owner where it is.
 
 - The Stop report guard (`lint/report_guard.py`) blocks a reply whose Input Needed offers a pick or
-  asks a yes/no. It passes only when the same turn sent the question to the writer or wrote a page item.
+  asks a yes/no. It passes only when the same turn sent the question to the writer or wrote a page item, and the
+  reply then takes the chat form below. A reply with options holds the form and nothing longer; a Departs from line
+  may sit with it. A reply with no options is the one line `Page item: <id>`, with the id the session sent
+  (owner ruling own-713-a). Only the writer knows the item's number, so a session that is not the writer never
+  writes it.
   The box counts only in a repo with no page. A repo with no page is not blocked, and a systemMessage says so. Gap: no Stop, no check.
 - A question sent to both the chat and the page carries the same option text in the same order: the page's
   letters are positions, so letter a on the page must mean letter a in the chat. The chat form writes a line
@@ -324,7 +328,7 @@ writer writes the item, and "Add an item" step 3 tells the owner where it is.
 1. Only the writer does this step. Read the open items with `ArtifactData list items`. Take the next free `n`. Never reuse an `n`
    while its item is open.
 2. Write it with `ArtifactData set items/<id>`. Make the key a slug of the question, 32 characters
-   or fewer. Never reuse a key. If a slug is taken, add a suffix. After the `set`, read the item back (`ArtifactData get
+   or fewer. Never reuse a key. If a slug is taken, add a suffix, and send the final id back to the sender, which cites it in its chat reply. After the `set`, read the item back (`ArtifactData get
    items/<id>`). Check `n`, `kind` and, on a decision, `options`: at least one, each keyed
    `a`, `b`, `c` in order, and no key `none`. Give each option a unique `id` that is never a lone letter. Write `shown`, the options as first shown, each as `{key, id, label}`. When the item is new, `shown` equals `options` in length and in content.
    - When you append an option to a shown item, extend `shown` on the same write. A write whose `shown` is shorter than its `options` is refused.

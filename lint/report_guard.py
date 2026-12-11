@@ -1505,10 +1505,11 @@ def unstarted_problem(text, spawned):
 # decisions-reach-a-clickable-pick: "a pick with options" in the Input Needed item is either two or
 # more distinct option markers, or the phrase "A or B". A marker is a lettered or numbered item at
 # a line start (`A:`, `A)`, `A.`, `A (my pick):`, `1.`, `2)`), or an inline letter A to F followed by
-# `:`, `)` or a "(my pick)" / "(recommended)" tag. Once a letter carries such a tag, another bare
+# `:`, `)` or a "(my pick)" / "(recommended)" tag. A lowercase `a)` line is a marker too: it is the chat form's
+# option line (option-keys-are-letters). Once a letter carries such a tag, another bare
 # capital letter A to F counts too, so "A (my pick) ... B ..." reads as two options. One marker alone
 # ("You picked A on Oct 26") is a quoted answer, never a pick.
-OPTION_LINE_RE = re.compile(r"^\s*(?:[-*+]\s+)?(?:\*\*)?([A-F])(?=[:).]|\s*\()", re.M)
+OPTION_LINE_RE = re.compile(r"^\s*(?:[-*+]\s+)?(?:\*\*)?([A-F](?=[:).]|\s*\()|[a-f](?=\)))", re.M)
 OPTION_INLINE_RE = re.compile(r"(?<![\w'(])([A-F])(?::|\))")
 OPTION_TAG_RE = re.compile(r"(?<![\w'])([A-F])\s*\((?i:my pick|recommended|pick)\)")
 OPTION_BARE_RE = re.compile(r"(?<![\w'(])([A-F])(?![\w'.])")
@@ -1529,6 +1530,13 @@ LANE_REFUSAL = owner_line(
     "its parent")
 NO_PAGE_NOTE = "pick not sent: this repo has no waiting page"
 NO_WRITER_NOTE = "question not sent: this repo has no page writer"
+# Once the question is on the page, the reply cites the item by the id the session sent and names no item number,
+# which only the page writer knows (owner ruling own-713-a, "Chat first" in the waiting-page skill).
+ON_PAGE_FORM_REASON = owner_line(
+    "Pick guard",
+    "a send to the page writer or an items write went out this turn, so the question is on the page, and the reply "
+    "takes the chat form: with options, `Page item: <id>` and one `a) <label>` line per option, and nothing longer; "
+    "with no options, `Page item: <id>` alone (owner ruling own-713-a)")
 PARENT_TARGETS = set(layout.PARENT_TARGETS)
 # A "?" ends a question unless a word character follows it, so a URL query (a?b=1) never counts. Quoted
 # text, backticked text and a blockquoted line are past words, never a question asked now. A straight
@@ -1569,7 +1577,7 @@ def offers_a_pick(text):
     section = input_needed_section(text)
     if not section.strip():
         return False
-    letters = set(OPTION_LINE_RE.findall(section)) | set(OPTION_INLINE_RE.findall(section))
+    letters = {x.upper() for x in OPTION_LINE_RE.findall(section)} | set(OPTION_INLINE_RE.findall(section))
     tagged = set(OPTION_TAG_RE.findall(section))
     letters |= tagged
     if tagged:
@@ -1897,6 +1905,24 @@ QUEUED_FACT = ("its send was only queued, and a queued send counts once the same
                "that the message reached it")
 
 
+CITE_LINE_RE = re.compile(r"Page item:\s*\S+")
+CHAT_OPTION_RE = re.compile(r"[a-f]\)\s+\S")
+DEPARTS_LINE_RE = re.compile(r"(?:\*\*)?Departs from:", re.I)
+
+
+def on_page_form_problem(text):
+    """ON_PAGE_FORM_REASON unless the reply's Input Needed item is the chat form of a question already on the page.
+    With options: the cite line first, then only option lines and a Departs from line. With none: the cite line alone."""
+    lines = [x.strip() for x in input_needed_section(text).splitlines() if x.strip()]
+    if not lines or not CITE_LINE_RE.fullmatch(lines[0]):
+        return ON_PAGE_FORM_REASON
+    rest = lines[1:]
+    options = [x for x in rest if CHAT_OPTION_RE.match(x)]
+    if options and all(x in options or DEPARTS_LINE_RE.match(x) for x in rest):
+        return ""
+    return "" if not rest else ON_PAGE_FORM_REASON
+
+
 def question_problem(records, turn, text, hook):
     """(refusal, note) for a reply whose Input Needed item asks the owner a question (a pick or a "?"
     sentence), judged on `turn`, the records after the last incoming message (questions-reach-page). The
@@ -1916,7 +1942,9 @@ def question_problem(records, turn, text, hook):
     Lane: a send to the parent or the page writer; a send to @parent counts only in a lane. A session whose own
     newest get_session record carries cs-build:triage is the page writer, not a lane, though its record names a
     parent: it is owner-facing, so its items write to this repo's page passes.
-    Cost: nothing past the text check when the turn has no question or sends to the writer. Else the own-record
+    Once the question is on the page (a counted send or an items write), an owner-facing reply must hold the chat form
+    (`on_page_form_problem`); a lane keeps its own route and is read only when its send fails the form.
+    Cost: nothing past the text check when the turn has no question or sends to the writer in the chat form. Else the own-record
     import and a transcript read, only in a session with a remote id. A lane reads no layout; an owner-facing
     turn with no counted send reads the extras file for the writer key (`layout.page_writer_key`) first, when the transcript
     has no meta/page read, then for the page (`layout.waiting_page`); a send to the key writer returns after the first read."""
@@ -1931,8 +1959,10 @@ def question_problem(records, turn, text, hook):
     # (inactive_tool_use_ids), as on the key path. A failed result that still reports delivery keeps main's verdict.
     failed = (failed_tool_use_ids(records) - inactive_tool_use_ids(records)
               - delivered_tool_use_ids(records, include_failed=True))
-    if writer and any(writer in t and (u.get("id") in confirmed or u.get("id") not in undelivered | failed)
-                      for u, t in zip(uses, sends)):
+    sent_to_writer = bool(writer) and any(writer in t and (u.get("id") in confirmed or u.get("id") not in undelivered | failed)
+                                          for u, t in zip(uses, sends))
+    form = on_page_form_problem(text) if sent_to_writer else ""
+    if sent_to_writer and not form:
         return "", ""
     _hooks_on_path()
     from override import remote_session_id
@@ -1948,6 +1978,8 @@ def question_problem(records, turn, text, hook):
         if not _is_page_writer(hook.get("transcript_path")):
             return LANE_REFUSAL, ""
         # The triage session names a parent id in its record but is the page writer: its items write counts too.
+    if sent_to_writer:
+        return form, ""
     root = repo_root(hook.get("cwd"))
     if not writer and root and layout.page_writer_is_none(root):
         # The repo has no page writer, so the question owes no send and no page item; the note shows it was not sent.
@@ -1965,14 +1997,14 @@ def question_problem(records, turn, text, hook):
             queued, confirmed = _queued_to(records, uses, sends, writer)
             delivered = delivered_tool_use_ids(records) | inactive_tool_use_ids(records) | confirmed
             if any(writer in t and u.get("id") in delivered for u, t in zip(uses, sends)):
-                return "", ""
+                return on_page_form_problem(text), ""
     page = layout.waiting_page(root) if root else "unknown"
     here = None if page == "unknown" else page
     for u in uses:
         inp = u.get("input")
         if (str(u.get("name", "")).startswith(ARTIFACT_DATA) and isinstance(inp, dict) and items_write(inp, tool_verb(u.get("name")))
                 and (here is None or layout.is_waiting_page_url(root, str(inp.get("url", ""))))):
-            return "", ""
+            return ("" if here is None else on_page_form_problem(text)), ""
     if here is None:
         # No page: the question is asked in the reply or the box, so the box counts.
         return "", ("" if any(u.get("name") == ASK_TOOL for u in uses) else NO_PAGE_NOTE)

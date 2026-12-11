@@ -12,7 +12,7 @@ The refusal names the route. Owner-facing: "Pick guard: every question goes to t
 
 Incident, named: on 2026-10-27 a degen session put "Two ways: A (my pick) ... B ..." under Input Needed as report text only. No control offered a click, and the owner found it late. This guard is the answer to that named incident. It also guards a likely risk: any session ends a report this way.
 
-**What counts as a pick with options.** `OPTION_LINE_RE`, `OPTION_INLINE_RE`, `OPTION_TAG_RE`, `OPTION_BARE_RE` and `OPTION_OR_RE` in `lint/report_guard.py` hold it. It reads the Input Needed item only.
+**What counts as a pick with options.** `OPTION_LINE_RE`, `OPTION_INLINE_RE`, `OPTION_TAG_RE`, `OPTION_BARE_RE` and `OPTION_OR_RE` in `lint/report_guard.py` hold it. It reads the Input Needed item only. A lowercase `a)` line counts as an option line, since it is the chat form's option line.
 
 - Two or more distinct lettered markers. A marker is a lettered item at a line start (`A:`, `A)`, `A.`, `A (my pick):`), or an inline letter A to F followed by `:`, `)` or a "(my pick)" or "(recommended)" tag. After a tagged letter, another bare capital letter A to F counts too.
 - Pick context is a tag, a lettered marker, or one of the words pick, option, way, choose or recommended in the same item. Two numbered items (`1.`, `2)`) count only with pick context, so "1. Approve the cap raise. 2. Confirm the date." (separate asks) passes. The phrase "A or B" (letters A to F) counts only with pick context or a numbered item, so "Does Q or A mode apply?" passes.
@@ -27,7 +27,7 @@ One marker alone is not a pick. "You picked A on Oct 26; I went with it" quotes 
 
 Known limit: a drive name such as "the A: drive and the B: drive" reads as two lettered markers.
 
-Cost: no new process, file or timer. No file written. The extra reads come only on a turn that asks with no send to the page writer. In a session with a remote id, that turn adds the own-record import and one more transcript read (unmeasured). A lane reads no layout; an owner-facing turn with no counted send reads it once (unmeasured). A repo with no waiting page is not blocked: the guard prints a systemMessage, and a lane is never failed open.
+Cost: no new process, file or timer. No file written. The extra reads come only on a turn that asks with no send to the page writer, or with a send whose reply is not in the chat form. In a session with a remote id, that turn adds the own-record import and one more transcript read (unmeasured). A lane reads no layout; an owner-facing turn with no counted send reads it once (unmeasured). A repo with no waiting page is not blocked: the guard prints a systemMessage, and a lane is never failed open.
 
 Kind: process
 Home: lint/report_guard.py
