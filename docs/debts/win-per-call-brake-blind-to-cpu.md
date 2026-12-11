@@ -6,4 +6,4 @@
 
 **Decision.** `machine-load-brake` (the machine-load brake), "How it reads".
 
-**Retire.** A per-call Windows reading with a measured cost, or the owner's word that the wait alone is enough. Closed when either is recorded in `machine-load-brake` and, for the reading, a case in `hooks/test_guard.py` (family `load-brake`) shows it.
+**Retire.** A per-call Windows reading with a measured cost, or the owner's grant that the wait alone is enough. Closed when either is recorded in `machine-load-brake` and, for the reading, a case in `hooks/test_guard.py` (family `load-brake`) shows it.
