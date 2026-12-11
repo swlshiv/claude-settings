@@ -365,7 +365,7 @@ def check_text(text, where):
 
 def judge_send(call):
     """Refuse a main-session send that names a missing ref. See the rule index."""
-    if call.payload.get("agent_id") or not call.cwd:
+    if not isinstance(call.payload, dict) or call.payload.get("agent_id") or not call.cwd:
         return
     if _JUDGED and _JUDGED[0] is call.payload:
         return
@@ -376,7 +376,7 @@ def judge_send(call):
         missing += [ref for ref in gone if ref not in missing]
         unchecked += [ref for ref in unknown if ref not in unchecked]
     if missing:
-        refuse(call.tool, "deny", RULE, REASON % ", ".join(missing), ", ".join(missing))
+        refuse(call.tool, "deny", "message-ref-missing", REASON % ", ".join(missing), ", ".join(missing))
     PENDING_NOTE.extend(unchecked)
 
 

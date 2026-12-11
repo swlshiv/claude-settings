@@ -2705,9 +2705,9 @@ def main() -> None:
         pass  # a guard_core without the setter has no override: every refusal stands
     try:
         judge(payload)
-        guard_message_refs.print_note()  # the unchecked refs of an allowed send; a refusal exits before this line
         audit_flag_clear_after_allow(payload)
         reread_check.agent_rewrite(payload)
+        guard_message_refs.print_note()  # the unchecked refs of an allowed send; a refusal exits before this line
     except SystemExit:
         raise
     except Exception as exc:
