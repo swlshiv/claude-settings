@@ -132,7 +132,7 @@ button { font: inherit; color: inherit; }
 .side { min-height: 44px; max-width: 100%; display: inline-flex; align-items: center; gap: 8px; padding: 0 10px; border-radius: 8px; border: 1.5px solid var(--line); background: var(--surface); color: var(--ink); font-size: 14.5px; font-weight: 600; text-align: left; }
 button.side { cursor: pointer; }
 button.side:hover { border-color: var(--faint); }
-.side .key { height: 24px; min-width: 24px; line-height: 21px; font-size: 12.5px; padding-inline: 4px; background: var(--pic-cue); border-color: var(--pic-cue); color: var(--on-pic-cue); }
+.side .key { height: 24px; min-width: 24px; line-height: 21px; font-size: 12.5px; padding-inline: 4px; background: var(--pic-cue); border-color: color-mix(in srgb, var(--on-pic-cue) 45%, var(--pic-cue)); color: var(--on-pic-cue); }
 .side .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .side svg { width: 16px; height: 16px; flex: none; color: var(--muted); }
 /* On a phone a name takes up to two lines before it is cut, so two long names still read. */
@@ -465,9 +465,12 @@ function frame(width, theme, st, first) {
       tagL.style.right = `calc(100% - ${X}px + 10px)`; tagR.style.left = (X + 10) + "px";
       tagL.style.maxWidth = Math.max(0, X - 16) + "px"; tagR.style.maxWidth = Math.max(0, sw - X - 16) + "px";
       tagL.hidden = X < 64; tagR.hidden = sw - X < 64;
+      // The two names line up with the picture's own left and right edges, not the screen's, so each name sits over its side.
+      const edgeL = Math.max(0, place.tx), edgeR = Math.max(0, sw - (place.tx + pw));
+      sides.style.paddingLeft = Math.max(12, edgeL) + "px"; sides.style.paddingRight = Math.max(12, edgeR) + "px";
       const slides = !fadeL.hidden || !fadeR.hidden;
       hint.replaceChildren(...(st.focus ? [h("b", {}, "Left and Right arrows"), " move the line; with Shift, further. Home and End go to an edge. Esc closes."]
-        : touch ? [h("b", {}, "Drag the handle"), " to move the line.", slides ? " Slide the picture sideways to see the rest." : " Drag the picture to move it."]
+        : touch ? [h("b", {}, "Drag the handle"), " to move the line.", slides ? " Slide the picture sideways to see the rest." : ""]
         : [h("b", {}, "Drag the handle"), " or use the arrow keys to move the line. Drag the picture to move it; Ctrl and scroll to zoom."]));
       wholeBtn.replaceChildren(h("span", { class: "lg" }, place.mode === "whole" ? "Back to the part" : "Whole screen"), h("span", { class: "sm" }, place.mode === "whole" ? "Part" : "Whole"));
     }

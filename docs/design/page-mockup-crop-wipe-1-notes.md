@@ -44,7 +44,7 @@ Sizes: 1100 (mouse and keyboard) and 390 (touch), from the brief. `layout.py dev
 
 ## 5. Which side is which, state `labels`, focus `#wipe-sides`
 
-- A bar above the picture holds the two option names. The left name sits at the left edge, and the right name at the right edge, each with a chevron that points to its side. The key letter in each name matches the letter on the handle.
+- A bar above the picture holds the two option names. The left name sits over the picture's left edge, and the right name over its right edge, each with a chevron that points to its side. The bar follows the picture's edges, not the screen's, so on a wide screen with a narrow picture the names stay over the picture. The key letter in each name matches the letter on the handle.
 - The footer has "Pick" for each side, at the same side.
 - On a phone each name takes up to two lines before it is cut.
 - Other choice (hide: `&names=line`): the names sit on the picture, at the top, one each side of the line, and ride with it. Gain: the name is next to what it names. Loss: it covers the top of the picture, and near an edge one name has no room (see `#s=end&names=line`).
@@ -90,5 +90,11 @@ Sizes: 1100 (mouse and keyboard) and 390 (touch), from the brief. `layout.py dev
 
 - Each side has its own "Pick" button, at that side, in the footer. Pick closes the view and marks the option chosen on the card, as the full-screen view's Pick does.
 - On a phone the two buttons share the footer row, in thumb reach.
+
+## 12. A picture that fails to load in the compare view (not drawn)
+
+- Proposal: that side of the line shows the card's own failed state, in words, over a plain ground. The other side still shows its picture, and the line still moves.
+- Its Pick button stays, because the option can still be picked from its words.
+- Not drawn in this mockup: the informed mockup has no failed state yet to copy.
 
 Departs from: `docs/design/page-item-1121/page-mockup-crop-informed-1.html` `openCompare`. The side-by-side compare and the flip are not drawn. The owner's 16:14 pick replaces them with the wipe.
