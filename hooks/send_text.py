@@ -7,39 +7,51 @@ the text each send in the call carries, else []. Standard library only; a payloa
 Sends it reads:
 - SendMessage and the two send_message tools: the text field named in answered_claims.TEXT_FIELDS, the one home. The
   create_session prompt is in that table too, and is no message to a running session, so it is left out.
-- A Bash or PowerShell command that runs `mail send` (bin/mail, mail, mail.cmd, past env assignments, `timeout` or
-  python): its body, which is a heredoc, a here-string, a file on stdin (`< file`, `cat file |`), a piped echo or printf,
-  a PowerShell here-string, or the file of `--body-file <path>`. argparse takes any prefix of `--body-file` from `--b`
+- A Bash or PowerShell command that runs `mail send`: a `mail`, `bin/mail` or `mail.cmd` word followed by `send` anywhere
+  among a simple command's words, or in a `-c` string or `eval` text, so no wrapper (env, timeout, nice, python, `bash -c`,
+  a loop, a brace group) hides it. Its body is a heredoc, a here-string, a file on stdin (`< file`, `cat file |`), the
+  output of a piped producer that is a readable literal or file (echo, printf, a PowerShell string, Write-Output,
+  Get-Content, through `tee`), a PowerShell here-string, or the file of `--body-file <path>`. A pipe from any other
+  producer has no readable body: it is unreadable, as a body file that cannot be read is. argparse takes any prefix of `--body-file` from `--b`
   up, so `--body <path>` and `--body=<path>` name it too. The `--to` address and the other options are never part of
   the body. A command that only quotes the words runs no send.
 
-body_unreadable(payload) -> bool is True when a mail send names a body file that cannot be read. send_texts still gives
+body_unreadable(payload) -> bool is True when a mail send names a body file that cannot be read, or pipes in a body
+that cannot be read statically. send_texts still gives
 no text for it; a guard chooses whether to fail closed.
 
 The command is split with shlex, so a quoted `mail send` or `<<EOF` is one word and no command. A `--body-file` path is
-read against the payload's cwd and at most BODY_LIMIT bytes, so a hook never reads a large file or the wrong tree.
+read against the payload's cwd, only when it is a regular file, and at most BODY_LIMIT bytes, so a hook never reads a
+large file, a FIFO or the wrong tree.
 """
 import os
 import re
 import shlex
+import stat
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 from answered_claims import TEXT_FIELDS  # noqa: E402  the send tools and their text fields (the one home)
-from shared_names import REMOTE_SERVER  # noqa: E402  the one home of the remote tool prefix
+from shared_names import CREATE_SESSION_TOOL  # noqa: E402  the one home of the create_session tool name
 
-SEND_FIELDS = {tool: field for tool, field in TEXT_FIELDS.items() if tool != REMOTE_SERVER + "__create_session"}
+SEND_FIELDS = {tool: field for tool, field in TEXT_FIELDS.items() if tool != CREATE_SESSION_TOOL}
 SHELL_TOOLS = ("Bash", "PowerShell")
 BODY_LIMIT = 64 * 1024
 MAIL_COMMANDS = ("mail", "mail.cmd")
-INTERPRETER = re.compile(r"python[\d.]*")  # `python3 bin/mail send` runs the mail script
+# Commands that print or search their words and run none of them: `echo mail send` is no send.
+TEXT_ONLY = ("echo", "printf", "grep", "egrep", "fgrep", "rg", "git")
+C_FLAG = re.compile(r"-(?:[a-z]*c|command)", re.I)  # `bash -c`, `sh -lc`, `pwsh -Command`: the next word is a command
+MAX_NESTING = 3
+FILE_READERS = ("cat", "get-content", "gc", "type")
+VALUE_FLAGS = ("-encoding", "-totalcount", "-head", "-tail", "-first", "-last", "-readcount", "-delimiter")
+PATH_FLAGS = ("-path", "-literalpath", "-pspath")
+PRINTERS = ("echo", "printf", "write-output", "write-host")
 SEGMENT_CHARS = frozenset(";&|()\n")  # shlex joins a run of these into one token, such as "|\n" or "&&"
 STDOUT_REDIRECTS = (">", ">>", ">&", "&>", "&>>")
 STDIN_PATHS = ("-", "/dev/stdin", "/dev/fd/0")  # a --body-file value that means the heredoc or pipe, not a file
 BODY_FLAG = "--body-file"
-DURATION = re.compile(r"\d+(\.\d+)?[smhd]?")
 PRINTF_SPEC = re.compile(r"%(?:%|[-+ #0]*\d*(?:\.\d+)?[a-zA-Z])")
 ESCAPE = re.compile(r"\\(x[0-9a-fA-F]{1,2}|[0-7]{1,3}|.)", re.S)
 ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "a": "\a", "b": "\b", "f": "\f", "v": "\v", "e": "\x1b", "\\": "\\",
@@ -47,6 +59,8 @@ ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "a": "\a", "b": "\b", "f": "\f", "v"
 # A PowerShell here-string is literal text over several lines; it is made a quoted printf so the shell lexer reads it whole.
 HERE_STRING = re.compile(r"@'[ \t]*\r?\n(.*?)\r?\n'@|@\"[ \t]*\r?\n(.*?)\r?\n\"@", re.S)
 WORD_START = frozenset(" \t\r\n;&|()")
+# A PowerShell string that starts a statement and is piped on is output text: `"text" | mail.cmd send`.
+PS_STRING_PIPE = re.compile(r"""(^|[;&|(\n]\s*)("(?:[^"`]|`.)*"|'(?:[^']|'')*')(?=\s*\|)""", re.S)
 # A numbered fd redirect (2>&1, 3>file) is no word of the command. A quoted string is kept whole so one inside is not cut.
 FD_REDIRECT = re.compile(r"""("(?:\\.|[^"\\])*"|'[^']*')|(?<![\w])[2-9]>(?:&\d+|>?\s*[^\s|;&<>()]+)""")
 
@@ -56,7 +70,7 @@ def send_texts(payload):
     if not isinstance(payload, dict):
         return []
     tool, tool_input = payload.get("tool_name"), payload.get("tool_input")
-    if not isinstance(tool_input, dict):
+    if not isinstance(tool, str) or not isinstance(tool_input, dict):
         return []
     if tool in SEND_FIELDS:
         text = tool_input.get(SEND_FIELDS[tool])
@@ -65,10 +79,11 @@ def send_texts(payload):
     return mail_send_bodies(*call) if call else []
 
 
-def _strip_comments(text):
-    """The text without shell comments: a `#` that starts a word outside quotes runs to the end of its line. shlex's own
-    commenters read a `#` inside a word (`--re abc#1`) as a comment too, which hid the heredoc after it."""
-    out, quote, i = [], "", 0
+def _scan(text, quote=""):
+    """(text without shell comments, the quote still open at its end). A `#` that starts a word outside quotes runs to
+    the end of its line; shlex's own commenters read a `#` inside a word (`--re abc#1`) as a comment too, which hid the
+    heredoc after it. `quote` carries an open quote in from the lines before, so one pass over the lines is enough."""
+    out, i = [], 0
     while i < len(text):
         ch = text[i]
         if ch == "\\" and quote != "'" and i + 1 < len(text):
@@ -85,12 +100,12 @@ def _strip_comments(text):
             continue
         out.append(ch)
         i += 1
-    return "".join(out)
+    return "".join(out), quote
 
 
 def _tokens(chunk):
     """The shell words and separators of one chunk of command text; ValueError when a quote is left open."""
-    chunk = FD_REDIRECT.sub(lambda m: m.group(1) or "", _strip_comments(chunk))
+    chunk = FD_REDIRECT.sub(lambda m: m.group(1) or "", _scan(chunk)[0])
     lex = shlex.shlex(chunk, posix=True, punctuation_chars=";&|<>()\n")
     lex.whitespace = " \t\r"
     lex.whitespace_split = True
@@ -98,23 +113,40 @@ def _tokens(chunk):
     return list(lex)
 
 
+def _continues(line):
+    """True when the line ends in an odd run of backslashes, which joins it to the next line."""
+    line = line.rstrip("\r")
+    return (len(line) - len(line.rstrip("\\"))) % 2 == 1
+
+
 def _segments(command):
     """The command's simple commands as dicts: words, piped (stdin comes from the command before), here (the heredoc
     and here-string bodies fed to it), stdin_file (the path of `< file`) and to_file (stdout goes to a file). A line
-    whose quote is open joins the next line. Empty when the quoting never closes."""
-    lines, segments, i = re.sub(r"\\\r?\n", " ", command).split("\n"), [], 0
+    whose quote is open joins the next line. A backslash-newline joins lines outside a heredoc body only: inside a
+    heredoc a trailing backslash is text, and the terminator line still ends it. Empty when the quoting never closes."""
+    lines, segments, i = command.split("\n"), [], 0
     new = lambda piped: {"words": [], "piped": piped, "here": [], "stdin_file": "", "to_file": False}  # noqa: E731
+
+    def take():
+        nonlocal i
+        line, i = lines[i], i + 1
+        while _continues(line) and i < len(lines):
+            line, i = line.rstrip("\r")[:-1] + " " + lines[i], i + 1
+        return line
+
     cur = new(False)
     while i < len(lines):
-        chunk, i = lines[i], i + 1
-        while True:
-            try:
-                tokens = _tokens(chunk)
-                break
-            except ValueError:
-                if i >= len(lines):
-                    return []
-                chunk, i = chunk + "\n" + lines[i], i + 1
+        parts = [take()]
+        quote = _scan(parts[0])[1]
+        while quote:  # one scan per line; tokenizing waits until the quote closes, so a long string costs one pass
+            if i >= len(lines):
+                return []
+            parts.append(take())
+            quote = _scan(parts[-1], quote)[1]
+        try:
+            tokens = _tokens("\n".join(parts))
+        except ValueError:
+            return []
         j = 0
         while j < len(tokens):
             tok = tokens[j]
@@ -149,31 +181,25 @@ def _segments(command):
     return segments
 
 
-def _skip_timeout(words):
-    """`timeout [flags] <duration>` runs the words after it, so they are the command."""
-    if words and os.path.basename(words[0]) == "timeout":
-        words = words[1:]
-        while words and words[0].startswith("-"):
-            flag, words = words[0], words[1:]
-            if flag in ("-s", "-k", "--signal", "--kill-after") and words:
-                words = words[1:]
-        if words and DURATION.fullmatch(words[0]):
-            words = words[1:]
-    return words
-
-
 def _send_args(words):
-    """The words after `send` when `words` run the mail script's send, past env assignments, `timeout` or a python interpreter; else None."""
-    while words and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", words[0]):
-        words = words[1:]
-    words = _skip_timeout(words)
-    if words and INTERPRETER.fullmatch(os.path.basename(words[0])):
-        words = words[1:]
-        while words and words[0].startswith("-"):  # interpreter flags only; the script's own options stay, `--body-file` among them
-            words = words[1:]
-    if len(words) >= 2 and os.path.basename(words[0].replace("\\", "/")) in MAIL_COMMANDS and words[1] == "send":
-        return words[2:]
+    """The words after `send` when `words` run the mail script's send, else None. The script is found by its word, not
+    by what wraps it: a `mail`, `bin/mail` or `mail.cmd` word followed by `send`, after any wrapper or interpreter."""
+    first = [w for w in words if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", w)][:1]
+    if first and os.path.basename(first[0]) in TEXT_ONLY:
+        return None
+    for n in range(len(words) - 1):
+        if words[n + 1] == "send" and os.path.basename(words[n].replace("\\", "/")) in MAIL_COMMANDS:
+            return words[n + 2:]
     return None
+
+
+def _inner_commands(words):
+    """The command text a word list runs from a string: the word after a `-c` flag, or the words of an `eval`."""
+    for n in range(len(words) - 1):
+        if C_FLAG.fullmatch(words[n]) and "send" in words[n + 1]:
+            yield words[n + 1]
+    if words and words[0] == "eval":
+        yield " ".join(words[1:])
 
 
 def _is_body_flag(word):
@@ -193,17 +219,27 @@ def _body_file_arg(args):
 
 
 def _read_body_file(path, cwd):
-    """The file's text up to BODY_LIMIT bytes; None when it cannot be read, or a relative path has no cwd to read against."""
+    """The file's text up to BODY_LIMIT bytes; None when it cannot be read, is no regular file, or a relative path has no
+    cwd to read against. The type is read from the open descriptor, and the open does not block, so a FIFO with no
+    writer or a device is refused before any read."""
     path = os.path.expanduser(path)
     if not os.path.isabs(path):
         if not cwd:
             return None
         path = os.path.join(cwd, path)
     try:
-        with open(path, "rb") as f:
-            return f.read(BODY_LIMIT).decode("utf-8", errors="replace")
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0))
     except (OSError, ValueError):
         return None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None
+        with open(fd, "rb", closefd=False) as f:
+            return f.read(BODY_LIMIT).decode("utf-8", errors="replace")
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
 
 
 def _escape(m):
@@ -241,53 +277,99 @@ def _printf_text(args):
             return "".join(out)
 
 
-def _piped_texts(before, cwd):
-    """The text the command before a pipe writes: a cat of files, an echo, a printf, or a heredoc fed to it. None marks a file that cannot be read."""
-    words = before["words"]
-    name = os.path.basename(words[0]) if words else ""
-    if name == "cat":
-        files = [w for w in words[1:] if not w.startswith("-")]
-        if files:
-            return [_read_body_file(path, cwd) for path in files]
-        if before["stdin_file"]:
-            return [_read_body_file(before["stdin_file"], cwd)]
-    elif name == "echo" and not before["here"]:
-        return [" ".join(w for w in words[1:] if not re.fullmatch(r"-[neE]+", w))]
-    elif name == "printf" and not before["here"]:
-        return [_printf_text(words[1:])]
-    return list(before["here"])
+def _reader_files(words):
+    """The files `cat`, `Get-Content` and their kin name: a -Path value, else each word that is no flag or flag value."""
+    files, args, n = [], words[1:], 0
+    while n < len(args):
+        flag = args[n].lower()
+        if flag in PATH_FLAGS and n + 1 < len(args):
+            files.append(args[n + 1])
+            n += 2
+        elif flag in VALUE_FLAGS:
+            n += 2
+        else:
+            if not args[n].startswith("-"):
+                files.append(args[n])
+            n += 1
+    return files
+
+
+def _stdin_texts(segments, n, cwd):
+    """The text fed to segment n: its heredoc, its `< file`, or what the command piped into it prints, when that is a
+    readable literal or file (a cat of files, an echo or printf, a PowerShell Write-Output or Get-Content, a pass
+    through `tee`). Any other producer gives [None]: its output is not known. A loop, so a long pipe chain cannot recurse."""
+    while True:
+        seg = segments[n]
+        if seg["here"]:
+            return list(seg["here"])
+        if seg["stdin_file"]:
+            return [_read_body_file(seg["stdin_file"], cwd)]
+        if not (seg["piped"] and n):
+            return []
+        n -= 1
+        seg, words = segments[n], segments[n]["words"]
+        if seg["to_file"]:
+            return []
+        name = os.path.basename(words[0]).lower() if words else ""
+        if name in FILE_READERS and _reader_files(words):
+            return [_read_body_file(path, cwd) for path in _reader_files(words)]
+        if name == "printf":
+            return [_printf_text(words[1:])]
+        if name in PRINTERS:
+            return [" ".join(w for w in words[1:] if not re.fullmatch(r"-(?:[neE]+|nonewline|inputobject)", w, re.I))]
+        if words and name not in FILE_READERS and name != "tee":
+            return [None]
+
+
+def _ps_string(token):
+    """The text of a PowerShell quoted string: `` `n `` and `` `" `` in double quotes, a doubled quote in single quotes."""
+    inner = token[1:-1]
+    if token[0] == "'":
+        return inner.replace("''", "'")
+    return re.sub(r"`(.)", lambda m: {"n": "\n", "t": "\t"}.get(m.group(1), m.group(1)), inner, flags=re.S)
+
+
+def _powershell_plain(text):
+    """Text outside a here-string with a backslash as a slash, because shlex reads a backslash as an escape, which would
+    eat `bin\\mail.cmd`; a piped statement-leading string becomes a quoted `printf %s`, the shell form of its output."""
+    out, last = [], 0
+    for m in PS_STRING_PIPE.finditer(text):
+        out.append(text[last:m.start()].replace("\\", "/") + m.group(1) + "printf %s "
+                   + shlex.quote(_ps_string(m.group(2))))
+        last = m.end()
+    out.append(text[last:].replace("\\", "/"))
+    return "".join(out)
 
 
 def _powershell_command(command):
-    """A PowerShell command in the shell's terms: each here-string is a quoted `printf %s`, and a backslash outside one
-    is a slash, because shlex reads a backslash as an escape, which would eat `bin\\mail.cmd`."""
+    """A PowerShell command in the shell's terms: each here-string is a quoted `printf %s` so the shell lexer reads it whole."""
     out, last = [], 0
     for m in HERE_STRING.finditer(command):
         text = m.group(1) if m.group(1) is not None else m.group(2)
-        out.append(command[last:m.start()].replace("\\", "/") + "printf %s " + shlex.quote(text))
+        out.append(_powershell_plain(command[last:m.start()]) + "printf %s " + shlex.quote(text))
         last = m.end()
-    return "".join(out) + command[last:].replace("\\", "/")
+    return "".join(out) + _powershell_plain(command[last:])
 
 
-def _send_bodies(command, cwd, powershell):
-    """For each `mail send` in the command, its body texts; a None among them is a body file that cannot be read. A
+def _send_bodies(command, cwd, powershell, outer=None, depth=0):
+    """For each `mail send` in the command, its body texts; a None among them is a body that cannot be read. A
     `--body-file` path wins over a heredoc, here-string or pipe, because the mail script reads that file; `--body-file -`
-    (or /dev/stdin) takes the heredoc, the redirected file or the pipe."""
+    (or /dev/stdin) takes the heredoc, the redirected file or the pipe. A send inside a `-c` string or `eval` takes the
+    input of the command that runs the string when the string feeds it none (`outer` reads that input)."""
     segments, sends = _segments(_powershell_command(command) if powershell else command), []
     for n, seg in enumerate(segments):
         args = _send_args(seg["words"])
         if args is None:
+            if depth < MAX_NESTING:
+                feed = lambda n=n: _stdin_texts(segments, n, cwd)  # noqa: E731
+                for inner in _inner_commands(seg["words"]):
+                    sends.extend(_send_bodies(inner, cwd, False, feed, depth + 1))
             continue
         path = _body_file_arg(args)
         if path and path not in STDIN_PATHS:
             sends.append([_read_body_file(path, cwd)])
-        elif seg["here"]:
-            sends.append(list(seg["here"]))
-        elif seg["stdin_file"]:
-            sends.append([_read_body_file(seg["stdin_file"], cwd)])
         else:
-            before = segments[n - 1] if n and seg["piped"] else None
-            sends.append(_piped_texts(before, cwd) if before and not before["to_file"] else [])
+            sends.append(_stdin_texts(segments, n, cwd) or (outer() if outer else []))
     return sends
 
 
