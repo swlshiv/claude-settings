@@ -10,7 +10,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { buildMessage } from "./message.mjs";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -104,12 +104,22 @@ test("buildMessage accepts a safe id and safe addresses (control)", () => {
 });
 
 /* A run of newlines before text is the shape that made the old /\n+$/ trim quadratic: about 12 s on the old code at 160000
-   newlines, where a trailing run alone takes 0 ms. The bound is wall time, because buildMessage takes no clock. 200 ms is
-   far above a linear trim. */
-test("buildMessage trims after a run of 160000 newlines in under 200 ms", () => {
-  const started = performance.now();
-  const text = buildMessage(...args({ ...base, body: "\n".repeat(160000) + "end" }));
-  const elapsed = performance.now() - started;
-  assert.ok(text.endsWith("end\n"), "the text does not end in the body's last line and one newline");
-  assert.ok(elapsed < 200, `buildMessage took ${Math.round(elapsed)} ms for a run of 160000 newlines`);
+   newlines, where a trailing run alone takes 0 ms. The builder runs in a child process under a hang guard: a quadratic
+   trim outlasts the cap and the child is killed, while a linear trim ends far inside it. The cap is a wall-clock limit,
+   so the assert reads the child's exit and its output, never a time. */
+const MESSAGE_URL = pathToFileURL(resolve(dirname(fileURLToPath(import.meta.url)), "message.mjs")).href;
+const NEWLINE_RUN_CHILD = `
+  const { buildMessage } = await import(${JSON.stringify(MESSAGE_URL)});
+  const head = ${JSON.stringify(args(base).slice(0, 6))};
+  const text = buildMessage(...head, "\\n".repeat(160000) + "end");
+  process.stdout.write(JSON.stringify({ length: text.length, tail: text.slice(-4) }));
+`;
+
+test("buildMessage finishes a run of 160000 newlines before text, under a hang guard", () => {
+  const run = spawnSync(process.execPath, ["--input-type=module", "-e", NEWLINE_RUN_CHILD], { encoding: "utf8", timeout: 3000 });
+  assert.notEqual(run.error?.code, "ETIMEDOUT", "the child built no message within 3 s: the trim is slow");
+  assert.equal(run.status, 0, `the child exited ${run.status}: ${run.stderr}`);
+  const got = JSON.parse(run.stdout);
+  assert.equal(got.tail, "end\n", "the text does not end in the body's last line and one newline");
+  assert.equal(got.length, buildMessage(...args({ ...base, body: "end" })).length + 160000, "the newline run was not kept whole");
 });
