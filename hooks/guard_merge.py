@@ -2119,7 +2119,7 @@ def _chain_safe(segment):
     if index is not None and basename(tokens[index]) == "mkdir":
         return not set(segment) & set("`(")   # a substitution in its operands could run anything
     if index is not None and basename(tokens[index]) in ("echo", "printf"):
-        return not set(segment) & set("`(<>")   # a redirect writes a file and a substitution runs a command: either can change the tree
+        return not set(segment) & set("`(<>&")   # a redirect writes a file, a substitution or a `&` runs a command: each can change the tree
     return index is not None and basename(tokens[index]) in ("true", "false", "cd")
 
 

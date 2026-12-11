@@ -532,11 +532,9 @@ KILL_REASON = (
 # `"nohup foo &"` passed to `echo` or `grep` is one token to shlex, never equal to the bare
 # tokens `nohup`, `&`, or `disown` this file checks for, so it never fires here either.
 #
-# `nohup`/`setsid` MUST be read BEFORE `resolve_command` unwraps them: `nohup pkill foo` names a
-# real kill in command position, and rule 2 above already refuses that on its own, unwrapped
-# reading. This rule reads the wrapper word ITSELF, with `_skip_assignments_and_keywords`, the
-# same prefix skip `resolve_command` uses before it unwraps, so a plain detached launch such as
-# `nohup python3 server.py &` is caught here without duplicating rule 2's kill list.
+# `setsid` is no COMMAND_WRAPPERS entry, so `resolve_command` reads past every wrapper (`nohup`, `sudo`, `env`,
+# `time`, ...) and stops on it: `detach_wrapper_hit` reads that word. `nohup pkill foo` still names a real kill in
+# command position, and rule 2 above refuses that on its own, without this rule duplicating its kill list.
 
 
 def _ends_in_background_paren(tokens) -> bool:
@@ -550,7 +548,7 @@ def _ends_in_background_paren(tokens) -> bool:
     return last.endswith(")") and last[:-1].endswith("&")
 
 
-def detach_wrapper_hit(tokens) -> str:
+def detach_wrapper_hit(tokens, job: bool = False) -> str:
     """Return the matched word when a segment runs `setsid`, bare or under any wrapper (`nohup`, `sudo`,
     `env`, `time`, ...), else ''.
 
@@ -560,7 +558,7 @@ def detach_wrapper_hit(tokens) -> str:
     nothing. The `&` forms (`nohup cmd &`) are refused by `bare_background_hit`. `resolve_command` reads
     past every wrapper, so a `setsid` that `nohup` or `sudo` wraps detaches the same way.
     Two forms pass: `command -v setsid` (a lookup runs nothing) and the bounded job the remedy names,
-    `timeout N setsid <cmd> &` (`_under_limit_and_session`).
+    `timeout N setsid <cmd> &` (`_under_limit_and_session`; `job` is True when the segment holds a backgrounding `&`).
     """
     index = resolve_command(tokens)
     if index is None or basename(tokens[index]) != "setsid":
@@ -568,7 +566,7 @@ def detach_wrapper_hit(tokens) -> str:
     if any(word == "command" and {"-v", "-V"} & {flag for flag, _ in flags}
            for word, flags in _walk_wrappers(tuple(tokens))[1]):
         return ""
-    if "&" in tokens and _under_limit_and_session(tokens):
+    if job and _under_limit_and_session(tokens):
         return ""
     word = tokens[index]
     for arg in tokens[index + 1:]:
@@ -883,7 +881,8 @@ def detached_launch_hit(cmd: str) -> str:
             continue
         if tokens[0].startswith("(") and _ends_in_background_paren(tokens):
             return tokens[0] + " ... " + tokens[-1]
-        matched = (detach_wrapper_hit(tokens) or disown_after_background_hit(tokens)
+        job = bool(backgrounding_amps(segment, tokens, _skip_assignments_and_keywords(tokens)))
+        matched = (detach_wrapper_hit(tokens, job) or disown_after_background_hit(tokens)
                    or windows_detach_hit(tokens) or cmd_start_hit(tokens))
         if matched:
             return matched
