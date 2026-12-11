@@ -23328,7 +23328,7 @@ class ReviewRecordRules(unittest.TestCase):
             with self.subTest(net=net):
                 self.assertEqual(record_state(self, record_text(rounds=rounds, net=net)), want)
 
-    def test_a_pass_in_the_second_round_is_done_with_no_fix_check(self):
+    def test_a_pass_in_the_second_round_is_done_with_no_fix_verifier(self):
         # owner, page item 471 a: a change whose second round passes, with no fix check, reads done before the final round
         rounds = ("Round 1: reviewer, sonnet, FAIL", "Round 2: reviewer, sonnet, PASS")
         state, why = record_verdict(self, record_text(rounds=rounds, net="not owed"))
@@ -26874,7 +26874,7 @@ class UnparsedRecordStanding(CloudSession, ReviewEnv):
         with self.cloud():
             return self.run_args("7", "--confirm", "--head", REVIEW_HEAD, host=host)
 
-    def gate_reason(self, *comments):
+    def refusal_reason(self, *comments):
         """-> the reason standing_refusal gives for pull request 7 at REVIEW_HEAD, with `comments` as its records: "" when the gate lets it through.
         The gate reads the pull request as main does (Host.pr), then stops: no claim, no lock and no merge follow."""
         host = self.standing_host(*comments)
@@ -26913,7 +26913,7 @@ class UnparsedRecordStanding(CloudSession, ReviewEnv):
     def test_unparsed_record_stray_line_mid_record_is_named_by_confirm(self):
         self.assert_refusal_names(record_text(rounds=(*REVIEW_PASS, "Thanks for the review.")), ("Thanks for the review.",))
 
-    def test_unparsed_record_control_well_formed_failing_keeps_the_gate_words(self):
+    def test_unparsed_record_control_well_formed_failing_keeps_the_refusal_words(self):
         # Control: a record that parses and fails gets the gate's own words. The same fixture then shows the naming above comes from the unparsed text.
         body = record_text(head=REVIEW_HEAD, rounds=("Round 1: reviewer, sonnet, FAIL",))
         parse_text(self, body)
@@ -26936,7 +26936,7 @@ class UnparsedRecordStanding(CloudSession, ReviewEnv):
         self.assertIsNone(review_fn(self, "parse_review")(newest), "fixture: the newest body parses, so the case tests nothing")
         parse_text(self, older)
         self.assertEqual(record_state(self, older, REVIEW_HEAD), "done", "fixture: the older record is not a passing record on the head")
-        why = self.gate_reason(review_comment(PASS_CID, 7, older, created="2026-10-02T00:00:00Z"), review_comment(UNPARSED_CID, 7, newest, created="2026-10-03T00:00:00Z"))
+        why = self.refusal_reason(review_comment(PASS_CID, 7, older, created="2026-10-02T00:00:00Z"), review_comment(UNPARSED_CID, 7, newest, created="2026-10-03T00:00:00Z"))
         self.assertTrue(why, "the gate let the pull request through on an older pass, over a newer record that does not parse")
         self.assertIn(str(UNPARSED_CID), why, "the gate's refusal does not name the newest unparsed comment by its id:\n" + why)
         self.assertTrue(any(cause in why for cause in ("Thanks for the review.", "CI line")), "the gate's refusal does not name the cause:\n" + why)
@@ -26948,7 +26948,7 @@ class UnparsedRecordStanding(CloudSession, ReviewEnv):
         self.assertIsNone(review_fn(self, "parse_review")(older), "fixture: the older body parses, so the case tests nothing")
         parse_text(self, newest)
         self.assertEqual(record_state(self, newest, REVIEW_HEAD), "done", "fixture: the newest record is not a passing record on the head")
-        why = self.gate_reason(review_comment(UNPARSED_CID, 7, older, created="2026-10-02T00:00:00Z"), review_comment(PASS_CID, 7, newest, created="2026-10-03T00:00:00Z"))
+        why = self.refusal_reason(review_comment(UNPARSED_CID, 7, older, created="2026-10-02T00:00:00Z"), review_comment(PASS_CID, 7, newest, created="2026-10-03T00:00:00Z"))
         self.assertEqual(why, "", "the gate refused a pull request whose newest record passes:\n" + why)
 
 class ReleaseHost(PullsHost):
@@ -29599,7 +29599,7 @@ class ReviewFixSonnet(ReviewEnv):
         # The refused model's own name holds "sonnet", so it is taken out before the check: only the remedy can satisfy it.
         return merge.REVIEW_FIX_GUARD_MODEL in text.replace(model, "")
 
-    def test_a_fix_check_on_another_model_is_refused_and_names_sonnet(self):
+    def test_a_fix_verifier_on_another_model_is_refused_and_names_sonnet(self):
         for model in self.REFUSED_MODELS:
             with self.subTest(model=model):
                 rc, out, err = self.run_args("7", "--review-record", *self.review_flags(model), host=self.earlier_host())
@@ -29608,7 +29608,7 @@ class ReviewFixSonnet(ReviewEnv):
                 self.assertNotIn(REVIEW_MARKER, out, f"a refused {model} fix check still printed a record")
                 self.assertTrue(self.remedy_names_sonnet(model, out + err), "the refusal does not name sonnet as the model to use:\n" + out + err)
 
-    def test_a_sonnet_fix_check_prints_the_record(self):
+    def test_a_sonnet_fix_verifier_prints_the_record(self):
         # control: the same flags on Sonnet are written, with the fix line the record reads back
         rc, out, err = self.run_args("7", "--review-record", *self.review_flags(merge.REVIEW_FIX_GUARD_MODEL), host=self.earlier_host())
         self.assertEqual(rc, 0, "a Sonnet fix check was refused:\n" + out + err)
@@ -29625,7 +29625,7 @@ class ReviewFixSonnet(ReviewEnv):
         mixed = self.fix_verdict(rounds, self.MIXED_CASE_MODEL)
         self.assertEqual(mixed, lower, f"a {self.MIXED_CASE_MODEL} fix check PASS reads differently from lowercase")
 
-    def test_a_mixed_case_sonnet_fix_check_is_accepted_and_printed(self):
+    def test_a_mixed_case_sonnet_fix_verifier_is_accepted_and_printed(self):
         # control: the letter-case match reads done as the lowercase model does, and the record is printed
         state, why = self.fix_verdict(("Round 1: reviewer, sonnet, FAIL",), self.MIXED_CASE_MODEL)
         self.assertEqual(state, "done", f"a {self.MIXED_CASE_MODEL} fix check PASS must read done: {why!r}")

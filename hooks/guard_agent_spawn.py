@@ -103,7 +103,7 @@ def step_up_reason(prompt: str, role, model, rounds=None) -> str:
         want = role_round_model(rounds, role, ROLE_ROUND_FIX)
         if want and (not model or (named is not None and named < ROLE_MODEL_RANK.index(want))):
             return "Reviewer fix verifier runs on %s. Spawn it with model %s." % (want.capitalize(), want)
-    if role == "reviewer" and not fix_check_or_later_round(prompt):
+    if role == "reviewer" and not fix_verifier_or_later_round(prompt):
         want = role_round_model(rounds, role, "1")
         # A blank model runs the reviewer's role row (its agent file pins haiku), so it is below only a row above haiku.
         if want and ((not model and ROLE_MODEL_RANK.index(want) > 0)
@@ -112,7 +112,7 @@ def step_up_reason(prompt: str, role, model, rounds=None) -> str:
     return ""
 
 
-def fix_check_or_later_round(prompt) -> bool:
+def fix_verifier_or_later_round(prompt) -> bool:
     """True when the brief is a fix verifier's or names a round after the first, so it is not a first-round brief: any other reviewer brief is the first round's."""
     return ("fixcheck", None) in marker_hits(prompt) or any(
         kind.lower() == "round" and n != "1" for kind, n in brief_markers(prompt))
@@ -427,7 +427,7 @@ def reviewer_lift_models(rounds, prompt):
     never a first-round brief (hold_exempt reads reviewer_round_models)."""
     words = reviewer_round_models(rounds, prompt)
     first = role_round_model(rounds, "reviewer", "1")
-    return words + [first] if first and not fix_check_or_later_round(prompt) else words
+    return words + [first] if first and not fix_verifier_or_later_round(prompt) else words
 
 
 def reviewer_free_rounds(rounds, row):
