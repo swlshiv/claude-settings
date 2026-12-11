@@ -6777,7 +6777,7 @@ class PastRulingRelay(SameTurnWriter, unittest.TestCase):
     NAMED_BESIDE_UNNAMED = ("Should the GitHub apps keep their access to claude-settings?\n"
                             "Based on (ruling): github-apps-keep-access says revisit only if the apps get bloated.\n"
                             "Should the Renovate app keep its access to claude-settings?")
-    BOTH_NAMED = ("Should the GitHub apps keep their access to claude-settings?\n"
+    BOTH_NAMED = ("> **Input Needed** Should the GitHub apps keep their access to claude-settings?\n"
                   "Based on (ruling): github-apps-keep-access says revisit only if the apps get bloated.\n"
                   "Should the Renovate app keep its access to claude-settings?\n"
                   "Based on (ruling): github-apps-keep-access says revisit only if the apps get bloated.")
