@@ -82,7 +82,7 @@ pick_send("pick-cites-ruling: a SendMessage Our pick: line with no cite is refus
           "Our pick: route B for the lane.", tool=PICK_AGENT)
 pick_send("pick-cites-ruling: a SendMessage Recommended pick: line with no cite is refused", "deny",
           "Recommended pick: route B for the lane.", tool=PICK_AGENT)
-pick_mail("pick-cites-ruling: a heredoc mail send that holds a hold with no cite is refused", "deny",
+pick_mail("pick-cites-ruling: a heredoc mail send with a bare hold and no cite is not a pick", "allow",
           HEREDOC % "Hold the lane until the CI passes.")
 pick_mail("pick-cites-ruling: a piped mail send with a pick and no cite is refused", "deny", PIPED % PICK_MESSAGE)
 pick_mail("pick-cites-ruling: a here-string mail send with a pick and no cite is refused", "deny", HERE_STRING % PICK_MESSAGE)
@@ -92,6 +92,10 @@ pick_send("pick-cites-ruling: a no ruling found: line with no words after its co
 pick_send("pick-cites-ruling: a bare item number is no cite", "deny", "Pick: route B, per item 644.")
 pick_send("pick-cites-ruling: a bare R-number after route is no cite", "deny", "Pick: route R2 for the lane.")
 pick_send("pick-cites-ruling: a cite on a second pick does not clear the first pick", "deny", "Pick: A. Pick: B, per R51.")
+pick_send("pick-cites-ruling: an uncited second pick after a cite on the first is refused", "deny",
+          "Pick: A. Per R51. Pick: B.")
+pick_send("pick-cites-ruling: a Decision: marker with a slug and no cite is refused on a SendMessage", "deny",
+          "Decision: route-b", tool=PICK_AGENT)
 
 # ---- Passed: a pick that cites a ruling, or says `no ruling found:` with its search.
 pick_send("pick-cites-ruling: a pick that cites a plan R-number passes", "allow", "Pick: route B, per R51.")
@@ -109,6 +113,16 @@ pick_send("pick-cites-ruling: a SendMessage pick that cites a plan R-number pass
           "Pick: route B, per R51.", tool=PICK_AGENT)
 pick_mail("pick-cites-ruling: a heredoc mail send that cites a plan R-number passes", "allow",
           HEREDOC % "Pick: route B, per R51.")
+pick_send("pick-cites-ruling: a pick that cites a ruling by its own-slug passes", "allow",
+          "Pick: B, per ruling own-everyone-merges.")
+pick_send("pick-cites-ruling: a pick that cites a record path passes", "allow",
+          "Pick: B, per docs/decisions/lease.md.")
+pick_send("pick-cites-ruling: each of two picks with its own cite passes", "allow",
+          "Pick: A, per R51. Pick: B, per R52.")
+pick_send("pick-cites-ruling: a cite after reason lines in the same paragraph clears the pick", "allow",
+          "Pick: B\nBecause the lane is red.\nPer R51.")
+pick_send("pick-cites-ruling: a Decision: marker with its own cite passes on a SendMessage", "allow",
+          "Decision: route-b, per R51.", tool=PICK_AGENT)
 
 # ---- Passed: a message that states no pick. The word list has chatter exceptions (decision pick-cites-ruling-before-send).
 pick_send("pick-cites-ruling: holding up and on hold are chatter, not a pick", "allow",
@@ -124,6 +138,15 @@ pick_send("pick-cites-ruling: a SendMessage hold with no marker is no pick", "al
           "Hold the lane until the CI passes.", tool=PICK_AGENT)
 pick_send("pick-cites-ruling: an agent's pick passes: its call carries agent_id", "allow", PICK_MESSAGE,
           tool=PICK_AGENT, agent_id=PICK_AGENT_ID)
+
+# ---- Passed: a bare noun or a question with the word pick states no pick. The scope judges a labeled pick (`Pick:`) or a
+# first-person one, not a noun, a question or an imperative with no label.
+pick_send("pick-cites-ruling: No pick is needed passes as a bare noun", "allow", "No pick is needed.")
+pick_send("pick-cites-ruling: a question with the word pick passes", "allow", "What is your pick?")
+pick_send("pick-cites-ruling: The pick list is empty passes as a noun", "allow", "The pick list is empty.")
+pick_send("pick-cites-ruling: It does not match pick 9 passes as a noun phrase", "allow", "It does not match pick 9.")
+pick_send("pick-cites-ruling: an unlabeled imperative Pick the next item passes", "allow",
+          "Pick the next item from the queue.")
 
 # ---- Passed: the sender is not a coordinator, or its roster is not readable.
 pick_send("pick-cites-ruling: a triage session's pick is not judged", "allow", PICK_MESSAGE, env=PICK_TRIAGE_ENV)
