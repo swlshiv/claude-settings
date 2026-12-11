@@ -408,7 +408,7 @@ the roster, a brief and a role handoff note. A repo adopts it only on the owner'
   failed fetch. A local
   `git fetch .` runs only when `main` moves by ref because no tree holds it. The helper and the
   installer start only when the pin is not at `origin/stable` (local `main` with no `stable`). Files written: the lock directory, made and removed each time.
-  The install-log lines are written only on a failure, a missing `stable` or a start skipped because another refresh holds the pull lock (one append, no other cost), plus the start and end lines of the
+  The install-log lines are written only on a failure, a missing `stable` or a start skipped because another refresh holds the pull lock (one append through `w`, which runs `date`, `printf` and `tr` with their command substitutions, on the held-lock path only, which overlapping starts reach; this is the cost of the line the owner approved through the existing `w`), plus the start and end lines of the
   helper and of the installer when they run. The install log's reader is the owner; no hook reads it. Case 34 of
   `merge/test_install_from_main.sh` proves the no-move cost: no log line, no installer, one `ls-remote`, one fetch that names each of `main`, `stable` and `roadmap` that `origin` has. Case 76 proves the `main` pin runs one plain fetch and no `ls-remote`.
 * **Why agents cannot nest.** `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1` removes the `Agent`
