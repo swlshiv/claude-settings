@@ -482,10 +482,10 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
 .bar textarea { flex: 1 1 100%; font: 13px var(--mono); background: var(--ground); border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
 .btn.send { min-height: 48px; padding-inline: 18px; white-space: nowrap; }
 /* Receipts stack above the Send row; the box stays within 40% of the screen and scrolls inside, so a phone keeps its cards and their Send in reach. */
-.sent { background: var(--surface); border-bottom: 1px solid var(--line); max-height: 40vh; max-height: 40dvh; overflow-y: auto; overscroll-behavior: contain; }
+.sent { --earlier-h: 24px; background: var(--surface); border-bottom: 1px solid var(--line); max-height: 40vh; max-height: 40dvh; overflow-y: auto; overscroll-behavior: contain; }
 .sent .in { padding-block: 16px; display: grid; gap: 16px; font-size: 15px; }
-/* Sticks to the top of the scrolling box and says how many receipts are scrolled above it. It takes no height (negative margin), so showing it moves no receipt and cannot change its own count. */
-.sent .sent-earlier { position: sticky; top: 0; z-index: 1; height: 24px; margin-bottom: -24px; padding: 4px max(16px, env(safe-area-inset-right, 0px)) 4px max(16px, env(safe-area-inset-left, 0px)); background: var(--surface); border-bottom: 1px solid var(--line); font: 500 12px/16px var(--mono); color: var(--muted); }
+/* Sticks to the top of the scrolling box and says how many receipts are at or above its bottom edge. It takes no height (negative margin), so showing it moves no receipt and cannot change its own count. A tap goes through it to the receipt below. */
+.sent .sent-earlier { position: sticky; top: 0; z-index: 1; pointer-events: none; height: var(--earlier-h); margin-bottom: calc(-1 * var(--earlier-h)); padding: 4px max(16px, env(safe-area-inset-right, 0px)) 4px max(16px, env(safe-area-inset-left, 0px)); background: var(--surface); border-bottom: 1px solid var(--line); font: 500 12px/16px var(--mono); color: var(--muted); }
 /* One receipt per Send, oldest first, each with its own stamp, words and Undo. */
 .sent-one { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
 .sent-one + .sent-one { padding-top: 16px; border-top: 1px solid var(--line); }
@@ -3194,18 +3194,37 @@ function renderSent() {
   [...wrap.children].forEach((e) => { if (!want.has(e)) e.remove(); });
   blocks.forEach((e, i) => { if (wrap.children[i] !== e) wrap.insertBefore(e, wrap.children[i] || null); });
   // A new receipt scrolls into view inside the box; the once-a-second refresh leaves the owner's scroll alone.
+  fitSent();
   if (grew) box.scrollTop = box.scrollHeight;
   updateEarlier();
 }
-// The receipts whose bottom is at or above the box's visible top edge. Read from the geometry, since the box scrolls and Close, Undo and expiry change what is above.
+const earlierH = () => parseFloat(getComputedStyle($("sent")).getPropertyValue("--earlier-h"));
+// The earlier line covers the top of the box, so the box is cut to a height at which its bottom scroll stop leaves the line over the gap between two receipts, never over words.
+// A receipt's top sits mid-way in a 33 px gap (16 grid gap, 1 px rule, 16 padding), so a stop 12 px above a top leaves the line inside it. The cut is the largest height
+// within the box's cap that ends on such a stop. It reads the content's height and the receipts' tops, never the box's own height, so it cannot feed back into itself.
+function fitSent() {
+  const box = $("sent"), rows = [...$("sentIn").children], cap = 0.4 * innerHeight;
+  let h = "";
+  if (!box.hidden && box.scrollHeight > cap) {
+    const base = box.getBoundingClientRect().top - box.scrollTop, total = box.scrollHeight;
+    for (let i = 1; i < rows.length && !h; i++) {
+      const cut = total - (rows[i].getBoundingClientRect().top - base - 12);
+      if (cut <= cap) h = Math.floor(cut) + "px";
+    }
+  }
+  if (box.style.maxHeight !== h) box.style.maxHeight = h;
+}
+// The receipts whose bottom edge is at or above the line's bottom edge. Read from the geometry, since the box scrolls and Close, Undo and expiry change what is above.
 function updateEarlier() {
   const box = $("sent"), line = box.querySelector("[data-earlier]");
-  const top = box.getBoundingClientRect().top;
-  const n = box.hidden ? 0 : [...$("sentIn").children].filter((e) => e.getBoundingClientRect().bottom <= top + 0.5).length;
-  line.hidden = !n;
-  if (n) line.textContent = n + " earlier";
+  const edge = box.getBoundingClientRect().top + earlierH();
+  const n = box.hidden ? 0 : [...$("sentIn").children].filter((e) => e.getBoundingClientRect().bottom <= edge + 0.5).length;
+  if (line.hidden === !!n) line.hidden = !n;
+  const text = n + " earlier";
+  if (n && line.textContent !== text) line.textContent = text;
 }
 $("sent").addEventListener("scroll", updateEarlier, { passive: true });
+addEventListener("resize", () => { fitSent(); updateEarlier(); });
 if (window.ResizeObserver) new ResizeObserver(() => document.documentElement.style.setProperty("--bar-h", $("bar").offsetHeight + "px")).observe($("bar"));
 // What a Send did, in the receipt's words. A Send that lands in Waiting on triage says so and is no answer; a pick, a done task and a park read as answers.
 const WAIT_SENT = { comment: ["Comment sent.", " comments sent."], note: ["Note sent.", " notes sent."], added: ["Message added.", " messages added."] };
