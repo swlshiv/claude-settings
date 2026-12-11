@@ -1,0 +1,11 @@
+{
+  "id": "own-1097-a-worker-slice-two-build",
+  "at": "2026-12-11T17:22:27-06:00",
+  "title": "Grant the build of slice 2 of the Worker page, no deploy",
+  "ruling": "Owner, 17:22 CST Dec 11, page item 1097: picked option a, the off-artifacts lane builds slice 2 of the Worker page (store writer, generated view file, page data layer) and its tests, and deploys nothing. The deploy and each later slice need their own grant (ruling own-1094-a-worker-build-slice-one).",
+  "quote": "A: Grant the build of slice 2, no deploy",
+  "source": "Owner's own saved answer on the waiting page (answers/worker-slice-two-grant, 2026-12-11T23:22:27Z), read by triage at 2026-12-11T17:32:21-06:00. Not relayed.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "page-moves-off-artifacts"
+}

@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-11T17:32:21-06:00",
+  "id": "stable-for-child-repos-main-for-this",
+  "title": "Idea: claude-settings follows main; stable is the release for the other repos",
+  "why": "Owner, 17:22 CST Dec 11, a maybe typed on page item 1108: \"maybe, call me crazy, but maybe, claude-settings uniquely always points to main and stable is just the release for all other repos ? maybe you just cant have the governance and the engineer be split\".",
+  "note": "Not a ruling: he put it as a maybe. Filed so it is not lost. Today the merge tool, the pin and the stable mover read stable; start grants, the behind-main line, the local-main guard and the record lints read main (read in the item 1108 reply, not re-read). Next act, only if he says 'plan it': a plan and refute round on making claude-settings itself follow main while child repos keep stable as their release. No builder.",
+  "source": "Page save on item 1108, answers/behind-main-line-for-lanes, 2026-12-11T23:22:27Z (his words)"
+}

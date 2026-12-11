@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-11T17:32:21-06:00",
+  "id": "item-command-runs-in-zsh",
+  "title": "A command in a page item should be run in the owner's shell before it is written",
+  "why": "Mistake at 15:40 CST Dec 11: the lane's Mac command for item 1150 used read -p, which zsh lacks; his paste failed ('no coprocess') and the key was not saved.",
+  "note": "Guard that would have stopped it: a check at item write that runs the item's Mac command in zsh with a throwaway HOME and a fake value, and refuses when it errors. Unbuilt; no builder. Related: step headless-api-key. The item's command was fixed at 17:3x CST and its read-and-save part was tested in zsh with a fake value.",
+  "source": "Triage's own check of the failed paste on item 1150 (his terminal output, page save 17:22 CST Dec 11)"
+}
