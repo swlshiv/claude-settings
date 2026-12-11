@@ -1146,7 +1146,7 @@ def case_guard_router_home_names_the_tracked_ruling_homes():
 
 # --------------------------------------------------------------------------- repeated heading cases
 
-DUP_STAMP = "2026-11-10 16:16 CST (UTC-06:00)"
+DUP_TIME = "2026-11-10 16:16 CST (UTC-06:00)"
 DUP_LATER = "2026-11-10 16:18 CST (UTC-06:00)"  # a second message, under another stamp
 DUP_TEXT = ("Two notes for the handoff:\n"
             "the heading came out twice,\n"
@@ -1165,8 +1165,8 @@ DUP_REPO_SEND = "Filed the rename in `acme/widgets`"
 
 def dup_copies(first_items=(), second_items=(), text=DUP_TEXT):
     """One message written twice under the same heading and quote. Each copy holds the items under it."""
-    return (render_block(text, header=DUP_STAMP, items=first_items)
-            + render_block(text, header=DUP_STAMP, items=second_items))
+    return (render_block(text, header=DUP_TIME, items=first_items)
+            + render_block(text, header=DUP_TIME, items=second_items))
 
 
 def case_guard_repeated_heading_item_under_second_copy_passes():
@@ -1200,10 +1200,10 @@ def case_guard_repeated_heading_second_copy_clears_the_next_stop():
     """The first Stop blocks on the copy with no items. The item then goes under a second copy of the
     same heading and quote, and the next Stop passes without a second block."""
     cfg, sid = new_cfg(), "dup-stop"
-    write_file(inbox_of(cfg, sid), render_block(DUP_TEXT, header=DUP_STAMP))
+    write_file(inbox_of(cfg, sid), render_block(DUP_TEXT, header=DUP_TIME))
     write_file(handoff_of(cfg, sid), "# Handoff\n")
     expect_block("dup stop: the copy with no items blocks at the first Stop", guard(cfg, sid))
-    append_file(inbox_of(cfg, sid), render_block(DUP_TEXT, header=DUP_STAMP, items=(DUP_ITEM,)))
+    append_file(inbox_of(cfg, sid), render_block(DUP_TEXT, header=DUP_TIME, items=(DUP_ITEM,)))
     expect_silent("dup stop: the next Stop passes once the second copy holds the item", guard(cfg, sid))
 
 
@@ -1211,8 +1211,8 @@ def case_guard_same_heading_different_quote_is_two_messages():
     """Control: the same stamp over other text is another message. Its item does not cover the first."""
     cfg, sid = new_cfg(), "dup-quote"
     write_file(inbox_of(cfg, sid),
-               render_block(DUP_TEXT, header=DUP_STAMP)
-               + render_block(DUP_OTHER, header=DUP_STAMP, items=(DUP_ITEM,)))
+               render_block(DUP_TEXT, header=DUP_TIME)
+               + render_block(DUP_OTHER, header=DUP_TIME, items=(DUP_ITEM,)))
     write_file(handoff_of(cfg, sid), "# Handoff\n")
     p = guard(cfg, sid)
     expect_block("dup quote: the same stamp over other text blocks", p)
@@ -1221,17 +1221,17 @@ def case_guard_same_heading_different_quote_is_two_messages():
           "Two notes for the handoff" in reason, reason)
 
 
-def case_guard_same_quote_different_stamp_is_two_messages():
+def case_guard_same_quote_different_time_is_two_messages():
     """Control: the same text at another stamp is another message. Its item does not cover the first."""
     cfg, sid = new_cfg(), "dup-stamp"
     write_file(inbox_of(cfg, sid),
-               render_block(DUP_TEXT, header=DUP_STAMP)
+               render_block(DUP_TEXT, header=DUP_TIME)
                + render_block(DUP_TEXT, header=DUP_LATER, items=(DUP_ITEM,)))
     write_file(handoff_of(cfg, sid), "# Handoff\n")
     p = guard(cfg, sid)
     expect_block("dup stamp: the same text at another stamp blocks", p)
     reason = block_reason(p) or ""
-    check("dup stamp: the reason names the first stamp, which has no items", DUP_STAMP in reason, reason)
+    check("dup stamp: the reason names the first stamp, which has no items", DUP_TIME in reason, reason)
 
 
 def case_guard_repeated_grant_item_under_second_copy_passes():
@@ -1256,8 +1256,8 @@ def dup_page_comment_run(cfg, sid, first_items=(), second_items=()):
     writer, and the guard run at a Stop in the claude-settings repo. Returns (root, Proc)."""
     root = claude_settings_repo()
     comment = PAGE_COMMENT.format(url=PAGE_CODE_URL, wake=ASKED_WAKE)
-    write_file(inbox_of(cfg, sid), render_block(comment, header=DUP_STAMP, items=first_items)
-               + render_block(comment, header=DUP_STAMP, items=second_items))
+    write_file(inbox_of(cfg, sid), render_block(comment, header=DUP_TIME, items=first_items)
+               + render_block(comment, header=DUP_TIME, items=second_items))
     write_file(handoff_of(cfg, sid), "# Handoff\n")
     write_transcript(cfg, sid, writer_records(sid))
     return root, guard(cfg, sid, cwd=root, transcript=transcript_of(cfg, sid))
@@ -6451,7 +6451,7 @@ CASES = (
     case_guard_repeated_heading_with_no_items_is_one_message,
     case_guard_repeated_heading_second_copy_clears_the_next_stop,
     case_guard_same_heading_different_quote_is_two_messages,
-    case_guard_same_quote_different_stamp_is_two_messages,
+    case_guard_same_quote_different_time_is_two_messages,
     case_guard_repeated_grant_item_under_second_copy_passes,
     case_guard_repeated_grant_item_under_first_copy_passes,
     case_page_form_repeated_comment_not_page_form_under_second_copy_passes,
