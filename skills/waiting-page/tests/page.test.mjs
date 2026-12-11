@@ -4631,6 +4631,42 @@ for (const h of [844, 700, 600]) {
   });
 }
 
+// A bar Send of 14 picks puts 14 sent chips in the rail. Each sent chip keeps its row layout: the display its container gives an inline-flex
+// chip, and flex-direction row. Where a chip's title shows, the number and the title sit on one line and the title lies inside the chip.
+// The receipt box's own rule (`#sent` in page.html) must not reach a chip. The reference is an open chip's title display, read before the Send,
+// so the case takes no width from the page's rail rule.
+for (const scheme of ["light", "dark"]) for (const width of [390, 700, 1020, 1100]) {
+  test(`a sent rail chip keeps its row layout: after a bar Send of 14 picks, each sent chip has the display its container gives an inline-flex chip in a row, and where its title shows, the number and title sit on one line, ${scheme}, ${width} wide`, async (t) => {
+    const picks = DENSE_PICKS(), open1 = mk("rail-open", 99, { added: NEW_ADDED, pick: null });
+    const page = await open(t, { items: [...picks, open1], viewport: { width, height: 900 }, scheme }); if (!page) return;
+    assert.equal(await page.locator("#c-rail-open").count(), 1, "the open chip is not in the rail");
+    const shownDisplay = await page.locator("#c-rail-open .nt").evaluate((e) => getComputedStyle(e).display);
+    for (const it of picks) await choose(page, it, "a");
+    await send(page);
+    await page.locator("#sent .stamp").first().waitFor();
+    await page.waitForFunction((ids) => ids.every((id) => document.getElementById("c-" + id)?.classList.contains("sent")), picks.map((p) => p.id));
+    await waitFrames(page);
+    assert.ok((await page.locator("#rail .nchip.sent").count()) > 0, "no sent chip is in the rail after the Send");
+    const chips = await page.evaluate((ids) => ids.map((id) => {
+      const chip = document.getElementById("c-" + id), no = chip.querySelector(".no"), nt = chip.querySelector(".nt");
+      // The chip's parent is a flex box, so a probe there takes the display an inline-flex chip gets in it (Chromium blockifies it).
+      const probe = document.createElement("span"); probe.style.display = "inline-flex"; chip.parentElement.appendChild(probe);
+      const wantDisplay = getComputedStyle(probe).display; probe.remove();
+      const cs = getComputedStyle(chip), c = chip.getBoundingClientRect(), n = no.getBoundingClientRect(), tt = nt.getBoundingClientRect();
+      return { n: no.textContent, wantDisplay, display: cs.display, flexDirection: cs.flexDirection, ntDisplay: getComputedStyle(nt).display, chipTop: c.top, chipBottom: c.bottom, noBottom: n.bottom, ntTop: tt.top, ntBottom: tt.bottom, ntWidth: tt.width };
+    }), picks.map((p) => p.id));
+    for (const c of chips) {
+      const where = `sent rail chip No. ${c.n} at ${width} wide, ${scheme}`;
+      assert.equal(c.display, c.wantDisplay, `${where}: its display is ${c.display}, not the ${c.wantDisplay} its container gives an inline-flex chip`);
+      assert.equal(c.flexDirection, "row", `${where}: its flex-direction is ${c.flexDirection}, not row`);
+      assert.equal(c.ntDisplay, shownDisplay, `${where}: its title's display is ${c.ntDisplay}, not the ${shownDisplay} an open chip has at this width`);
+      if (shownDisplay === "none") continue;
+      assert.ok(c.ntWidth > 0 && c.ntTop >= c.chipTop && c.ntBottom <= c.chipBottom, `${where}: its title lies outside the chip (title ${Math.round(c.ntTop)} to ${Math.round(c.ntBottom)} px, chip ${Math.round(c.chipTop)} to ${Math.round(c.chipBottom)} px), so the title is not visible`);
+      assert.ok(c.ntTop <= c.noBottom, `${where}: its title's top is ${Math.round(c.ntTop)} px, below the number's bottom at ${Math.round(c.noBottom)} px, so they are not on one line`);
+    }
+  });
+}
+
 // A comment Send in the short box, side by side: the list lands on the newest receipt, so its headline and stamp lie in the list's visible area.
 // A receipt taller than the list lands 0 to 2 px below the list's top. A 16 px landing cuts the stamp, which hangs below the headline.
 for (const [w, h] of [[640, 300], [667, 280], [740, 340]]) {
