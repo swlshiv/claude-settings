@@ -2826,17 +2826,43 @@ class ConceptPage(unittest.TestCase):
         self.assertEqual(code, 0, "plain --check on a fresh concept page should exit 0, got %d (output %r)" % (code, out + err))
 
     # Read C (decision shared-savings-every-surface): a decision under docs/decisions that no concept page lists fails the check.
-    # A decision that two pages list is on a page, so the check does not name it beside the orphan.
+    # A decision that two pages list is on a page, so the check does not name it beside the orphan. Each row lists the orphan
+    # in one form that is no `- record:` member of a concept page, so the orphan is still named: a slug in prose, a
+    # case-different slug, a fenced member, a README, a `- ruling:` member (listed_record_slugs, decisions_on_no_page).
     def test_concept_check_exits_1_and_names_a_decision_on_no_page(self):
-        pages = {self.FIXTURE_PAGE: concept_page(["record: shared-decision"]),
-                 "docs/concepts/second-page.md": concept_page(["record: shared-decision"])}
-        root = self.decisions_store(pages, {"shared-decision": concept_decision([MERGE_BULLET]),
-                                            "orphan-decision": concept_decision([GREEN_BULLET])})
-        code, out = self.cli(root, "--check")
-        self.assertNotIn("is stale", out, "scope: the pages are fresh, so the check fails on the decision alone (stdout %r)" % out)
-        self.assertEqual(code, 1, "--concepts --check with a decision on no page should exit 1, got %d (stdout %r)" % (code, out))
-        self.assertIn("orphan-decision", out, "--concepts --check should name the decision on no page, got %r" % out)
-        self.assertNotIn("shared-decision", out, "a decision on two pages is on a page, so the check should not name it (stdout %r)" % out)
+        shared = concept_page(["record: shared-decision"])
+        base = {self.FIXTURE_PAGE: shared, "docs/concepts/second-page.md": shared}
+        rows = {
+            "the base: a decision on two pages, and an orphan on none": ({}, "- record: shared-decision"),
+            "a slug in prose, outside a list line": (
+                {self.FIXTURE_PAGE: shared.replace("## Members\n\n", "## Members\n\nAlso see orphan-decision.\n\n")},
+                "Also see orphan-decision."),
+            "a case-different slug": (
+                {self.FIXTURE_PAGE: concept_page(["record: shared-decision", "record: Orphan-Decision"])},
+                "- record: Orphan-Decision"),
+            "a member in a fenced code block": (
+                {self.FIXTURE_PAGE: shared.replace("## Members\n\n", "## Members\n\n```\n- record: orphan-decision\n```\n\n")},
+                "```\n- record: orphan-decision\n```"),
+            "a member of a README under docs/concepts": (
+                {"docs/concepts/README.md": concept_page(["record: orphan-decision"])},
+                "- record: orphan-decision"),
+            "a ruling member with the orphan's slug": (
+                {self.FIXTURE_PAGE: concept_page(["record: shared-decision", "ruling: orphan-decision"])},
+                "- ruling: orphan-decision"),
+        }
+        decisions = {"shared-decision": concept_decision([MERGE_BULLET]), "orphan-decision": concept_decision([GREEN_BULLET])}
+        for name, (changed, form) in rows.items():
+            with self.subTest(name):
+                pages = dict(base)
+                pages.update(changed)
+                root = self.decisions_store(pages, decisions)
+                on_disk = "".join(read(os.path.join(root, *rel.split("/"))) for rel in pages)
+                self.assertIn(form, on_disk, "scope: the row's form %r should be on disk in the fixture's pages, or the row names nothing (files %r)" % (form, sorted(pages)))
+                code, out = self.cli(root, "--check")
+                self.assertNotIn("is stale", out, "scope: the pages are fresh, so the check fails on the decision alone (stdout %r)" % out)
+                self.assertEqual(code, 1, "--concepts --check with a decision on no page should exit 1, got %d (stdout %r)" % (code, out))
+                self.assertIn("decision orphan-decision is a member of no concept page", out, "--concepts --check should name the decision on no page, got %r" % out)
+                self.assertNotIn("shared-decision", out, "a decision on two pages is on a page, so the check should not name it (stdout %r)" % out)
 
     # CI runs the plain check (checks.yml), which reaches the same decision check as --concepts --check does.
     def test_plain_check_exits_1_and_names_a_decision_on_no_page(self):
