@@ -1347,6 +1347,14 @@ class BlockNamesEachDrop(unittest.TestCase):
 class BatchVerdictByMinutes(unittest.TestCase):
     """The minutes rule of combine_train.batch_verdict: each case pins one input of the rule, or the proof and unknown rules that hold beside it."""
 
+    def setUp(self):
+        # The CPU limit moves with the brake mode file under CLAUDE_CONFIG_DIR. Each case reads its own empty config dir, so the
+        # real state/brake-mode.json never reaches a case: no file is the normal limit.
+        self.config_dir = scratch("config-")
+        patch = unittest.mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": self.config_dir})
+        patch.start()
+        self.addCleanup(patch.stop)
+
     def test_slow_lints_fold_into_one_batch(self):
         # k=4: 4 * 550 = 2200 s, against 550 + 0.1 * 600 = 610 s
         v = verdict_of(self, [member(n) for n in range(1, 5)], measures(lint=550.0, clash=0.1, rebuild=600.0, load=1.0))
