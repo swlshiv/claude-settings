@@ -109,8 +109,9 @@ the env ROADMAP_STEPS_FOLDER. When it is unset, or the folder holds no step file
 Cost: one python process, reads 3 files (plus the step files with ROADMAP_STEPS_FOLDER), writes none, starts no git, no timer.
 
 Unread mode, run by the writer at a comment wake, never at turn start (SKILL.md, "Read the answers").
-At the end of that wake the writer writes `woke`: `ArtifactData update meta/page` with only `woke`, ISO UTC with a
-trailing Z, and never on exit 2.
+The writer writes `woke` at the end of each turn start and each comment wake, as one `ArtifactData update meta/page`
+per wake that carries `woke` (ISO UTC with a trailing Z) with any other meta change. It writes none while the
+stale-pages check prints `unknown:`.
 
     python3 ~/.claude/skills/waiting-page/stale_pages.py --unread <dir>
 
