@@ -1,0 +1,61 @@
+{
+  "added": "2026-12-11T14:26:48-06:00",
+  "context": "Goal: one store for the mailbox and the page that Claude Code, Codex, Antigravity and OpenCode can all use, reached by moving off Claude messaging and artifacts in small steps.\nProblem (goal): the pick fixes which vendor holds both, and the page host (a Worker) is already chosen, so the store should fit behind it; you asked for this wider comparison in place of the earlier git-or-Cloudflare question.\nBased on (notes): the off-artifacts lane read the vendors' docs on Dec 11: a Durable Object's database is strongly consistent with one owner and allows 100,000 writes a day free, against 59 sends a day measured.\nBased on (notes): the same docs: Render's free Postgres expires 30 days after creation and is deleted after a 14-day grace; Neon's free plan suspends after 5 minutes idle.\nDeparts from: main \u2014 the mailbox is git files in the session-mailbox repo and page data sits in the artifact; option a adds a Durable Object behind the Worker, options b and c add a database service.\nWaiting on: nothing stopped; the off-artifacts lane acts on your pick.",
+  "home": "step page-moves-off-artifacts",
+  "kind": "decision",
+  "n": 1114,
+  "options": [
+    {
+      "gain": "No new vendor; take-once and waiting by a live connection come built in; every tool needs only HTTPS and a key; each step stops cleanly and can be undone.",
+      "how": "Step 1: page data only (items and answers) behind the Worker, the mailbox stays git files. Step 2: the Worker gains read, send and take routes that tools may use. Step 3: move the mailbox in only if wanted.",
+      "id": "durable-object-in-steps",
+      "key": "a",
+      "label": "A Cloudflare Durable Object, in small steps",
+      "lose": "A tool cannot use it without the Worker; one object holds all the data (fit unmeasured, one owner); free-plan limits for storage per object are unknown (the docs say 10 GB and 1 GB)."
+    },
+    {
+      "gain": "Ordinary SQL that any tool can query.",
+      "how": "Page data and mail live in an ordinary SQL database on Render, with a small service in front.",
+      "id": "render-postgres",
+      "key": "b",
+      "label": "A Render database (free Postgres)",
+      "lose": "The free database is deleted 30 days after it is made, so a paid plan is needed from day one (price unread); a free web service in front sleeps and takes about a minute to wake; it has no web address of its own for tools, so a service must sit in front."
+    },
+    {
+      "gain": "SQL, and it wakes in a few hundred milliseconds after idle.",
+      "how": "Page data and mail live in a Neon Postgres database, reached from the Worker by its web driver.",
+      "id": "neon-postgres",
+      "key": "c",
+      "label": "A Neon database (Postgres)",
+      "lose": "Readers can only poll, since it suspends after 5 minutes idle; a tool uses the database protocol or a Worker in front; a second vendor and a second key."
+    }
+  ],
+  "owner": "local_93884138-3a60-4845-a0a0-ef2e64f6ef8b",
+  "port": false,
+  "rank": 43,
+  "rankWhy": "Nothing is stopped; it replaces the earlier question you reframed.",
+  "recommended": "a",
+  "ref": "step page-moves-off-artifacts (platform comparison from the off-artifacts lane, 14:2x CST Dec 11)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Store for mail and page",
+  "shown": [
+    {
+      "id": "durable-object-in-steps",
+      "key": "a",
+      "label": "A Cloudflare Durable Object, in small steps"
+    },
+    {
+      "id": "render-postgres",
+      "key": "b",
+      "label": "A Render database (free Postgres)"
+    },
+    {
+      "id": "neon-postgres",
+      "key": "c",
+      "label": "A Neon database (Postgres)"
+    }
+  ],
+  "status": "open",
+  "title": "Which store should hold the mailbox and the page: a Cloudflare Durable Object, a Render database, or a Neon database?",
+  "why": "The lane's pick: it adds no vendor, and the Worker already planned for the phone is the web door for every tool, so each small step stays reversible."
+}
