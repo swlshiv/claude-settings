@@ -178,6 +178,7 @@ button { font: inherit; color: inherit; }
 .cmp-cap { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .cmp-cap .lab { flex: 1; min-width: 0; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cmp-cap .btn { min-height: 40px; padding: 4px 12px; }
+.cmp-col:has(.cmp-cap .btn:focus-visible) .stage { outline: 2px solid var(--acc); outline-offset: 2px; }
 .cmp.flip .cmp-cap .lab { font-size: 18px; }
 @media (prefers-reduced-motion: no-preference) { .stage .mk.ease { transition: transform 160ms ease-out; } }
 
@@ -364,23 +365,24 @@ const QS = {
 function mockEl(spec) { const e = h("div", { class: "mk", html: spec.html }); e.style.width = spec.w + "px"; return e; }
 function boxIn(root, el) { let x = 0, y = 0, n = el; while (n && n !== root) { x += n.offsetLeft; y += n.offsetTop; n = n.offsetParent; } return { x, y, w: el.offsetWidth, h: el.offsetHeight }; }
 const REG = {};
-function regionOf(qk, marked) {
-  const id = qk + "|" + marked; if (REG[id]) return REG[id];
-  const q = QS[qk], host = document.getElementById("measure"); let u = null, W = 0, H = 0, top = 0, bottom = Infinity;
+function regionOf(id, q, marked) {
+  if (REG[id]) return REG[id];
+  const host = document.getElementById("measure"), broken = new Set(); let u = null, W = 0, H = 0, top = 0, bottom = Infinity;
   for (const o of q.opts) {
     if (!o.mk) continue;
     const spec = o.mk(marked), m = mockEl(spec); m.style.position = "relative"; host.append(m);
     W = spec.w; H = m.offsetHeight;
     const s = m.querySelector("[data-sample]"); if (s) { const b = boxIn(m, s); if (b.y < 4) top = Math.max(top, b.y + b.h); }
     const nt = m.querySelector("[data-notes]"); if (nt) bottom = Math.min(bottom, boxIn(m, nt).y);
-    const mk = marked && m.querySelector("[data-mark]");
+    const mk = o.focus ? m.querySelector(o.focus) : marked && m.querySelector("[data-mark]");
+    if (o.focus && !mk) { broken.add(o.key); m.remove(); continue; }
     if (mk) { const b = boxIn(m, mk); u = u ? { x: Math.min(u.x, b.x), y: Math.min(u.y, b.y), r: Math.max(u.r, b.x + b.w), b: Math.max(u.b, b.y + b.h) } : { x: b.x, y: b.y, r: b.x + b.w, b: b.y + b.h }; }
     m.remove();
   }
   let r;
   if (u) { const pad = 10, lab = 20; r = { x: Math.max(0, u.x - pad), y: Math.max(top, u.y - lab), w: 0, h: 0 }; r.w = Math.min(W, u.r + pad) - r.x; r.h = Math.min(H, u.b + pad) - r.y; }
   else { const b = Math.min(H, bottom === Infinity ? H : bottom - 8); r = { x: 0, y: top, w: W, h: b - top }; }
-  return (REG[id] = { ...r, W, H, marked: !!u });
+  return (REG[id] = { ...r, W, H, marked: !!u, broken });
 }
 
 /* ---------- Harness state from the URL hash ---------- */
@@ -391,6 +393,7 @@ const ST = {
   book: ["Two-screen shot: the Duo open", { q: "book", v: "card" }],
   dash: ["Wide dashboard", { q: "dash", v: "card" }],
   nomark: ["No mark: the whole mockup, fitted", { q: "dash", v: "card", marked: false }],
+  badfocus: ["A mark that names nothing: only that card says so", { q: "dash", v: "card", bad: true }],
   "nomark-tall": ["No mark on a tall sheet (open question)", { q: "sheet", v: "card", marked: false }],
   loading: ["Pictures loading", { q: "inbox", v: "card", loading: true }],
   view: ["Full-screen view, on the part", { q: "inbox", v: "view", at: 0 }],
@@ -416,7 +419,11 @@ if (P.get("t") === "dark" || P.get("t") === "light") document.documentElement.da
 
 /* ---------- One frame: the page at one width and theme ---------- */
 function frame(width, theme, st) {
-  const q = QS[st.q], marked = st.marked !== false, reg = regionOf(st.q, marked);
+  const q0 = QS[st.q], q = st.bad ? { ...q0, opts: q0.opts.map((o) => o.key === "B" ? { ...o, focus: "#weekly-chart" } : o) } : q0;
+  const marked = st.marked !== false, reg = regionOf(st.q + "|" + marked + "|" + !!st.bad, q, marked);
+  // An option shows a picture only when it has a design and its part is found. Each case says which, on that option's own card.
+  const has = (o) => !!o.mk && !reg.broken.has(o.key);
+  const noPic = (o) => o.mk ? ["This option's part was not found", "Its mark names nothing in its mockup. Ask the session to fix the mark."] : ["No picture for this option", "Ask the session for one."];
   const overlay = st.v !== "card";
   const F = h("div", { class: "frame fr-" + theme + (cfg.lab ? " lab-on" : ""), style: `width:${width}px;${overlay ? `height:${width < 700 ? 780 : 720}px` : ""}`, tabindex: "-1" });
   let chosen = null;
@@ -426,7 +433,7 @@ function frame(width, theme, st) {
   function picBox(o, i) {
     const lbl = o.label;
     if (st.loading) return h("div", { class: "pic loading", style: `aspect-ratio:${reg.w} / ${reg.h}`, role: "img", "aria-label": "Loading the picture of " + lbl }, h("p", {}, "Loading the picture"));
-    if (!o.mk) return h("div", { class: "pic none", style: `aspect-ratio:${reg.w} / ${reg.h}` }, h("p", {}, h("b", {}, "No picture for this option"), "Ask the session for one."));
+    if (!has(o)) return h("div", { class: "pic none", style: `aspect-ratio:${reg.w} / ${reg.h}` }, h("p", {}, h("b", {}, noPic(o)[0]), noPic(o)[1]));
     const m = mockEl(o.mk(marked));
     const b = h("div", { class: "pic", role: "button", tabindex: "0", style: `aspect-ratio:${reg.w} / ${reg.h}`, "aria-label": `Open ${lbl} full screen`,
       onclick: (e) => { e.preventDefault(); e.stopPropagation(); openView(i, false); },
@@ -439,7 +446,7 @@ function frame(width, theme, st) {
   }
   function optCard(o, i) {
     return h("label", { class: "opt" + (chosen === o.key ? " sel" : ""), "data-key": o.key },
-      h("div", { class: "picwrap", "data-lab": !o.mk ? "New: plain no-picture state" : i === 0 ? "New: the part, same zoom for each option" : null }, picBox(o, i)),
+      h("div", { class: "picwrap", "data-lab": !has(o) ? "New: plain no-picture state" : i === 0 ? "New: the part, same zoom for each option" : null }, picBox(o, i)),
       h("span", { class: "head", "data-lab": i === 0 ? "Today: key and label" : null }, h("span", { class: "key" }, o.key), h("span", { class: "lab" }, o.label)),
       h("p", { class: "how" }, o.how),
       h("div", { class: "tr", "data-lab": i === 0 ? "Today: gain and lose" : null }, h("div", { class: "gain" }, h("span", { class: "s" }, "+"), h("span", {}, o.gain)), h("div", { class: "lose" }, h("span", { class: "s" }, "−"), h("span", {}, o.lose))),
@@ -453,7 +460,7 @@ function frame(width, theme, st) {
     h("div", { class: "recline" }, h("span", { class: "spark" }, "✦"), h("p", {}, h("b", {}, "Recommended: "), h("span", { class: "key", style: "display:inline-block;height:22px;line-height:19px;min-width:22px;border-color:var(--gold-ink);color:var(--gold-ink)" }, q.rec), " ", q.opts.find((o) => o.key === q.rec).label, h("br"), q.recWhy)),
     (cfg.sample === "line" || cmpQ) ? h("div", { class: "picbar" + (cfg.sample === "line" ? "" : " cmponly"), "data-lab": "New: Sample once, and Compare" },
       cfg.sample === "line" ? h("p", { class: "sampline", id: "alt-sample-line" }, h("span", { class: "tag" }, "Sample"), "The pictures are drawn with made-up data.") : h("span"),
-      cmpQ && q.opts.filter((o) => o.mk).length > 1 ? h("button", { class: "btn alt cmpbtn", type: "button", id: "alt-cmp-question", onclick: () => openCompare("side") }, "Compare side by side") : null) : null,
+      cmpQ && q.opts.filter(has).length > 1 ? h("button", { class: "btn alt cmpbtn", type: "button", id: "alt-cmp-question", onclick: () => openCompare("side") }, "Compare side by side") : null) : null,
     h("div", { class: "opts pics" }, q.opts.map(optCard)),
     h("div", { class: "foot", "data-lab": "Today: card foot" }, h("button", { class: "btn ghost", type: "button" }, "None of these"), h("button", { class: "btn ghost", type: "button" }, "Park"), h("button", { class: "btn send", type: "button" }, "Send")));
   F.append(h("div", { class: "hdr" }, h("div", { class: "in" }, h("span", { class: "mark" }, "S"), h("span", { class: "repo" }, "sample-repo"))),
@@ -510,13 +517,13 @@ function frame(width, theme, st) {
       pickBtn.replaceChildren("Pick ", h("span", { class: "key" }, o.key)); pickBtn.setAttribute("aria-label", "Pick " + o.label);
       pickBtn.onclick = () => { picked(o); close(); };
       stage.replaceChildren(); mk = null;
-      if (o.mk) { mk = mockEl(o.mk(marked)); stage.append(mk); wholeBtn.hidden = false; ovl.querySelector(".vfull").hidden = false; if (place) apply(mk, place); }
-      else { stage.append(h("div", { class: "none" }, h("p", {}, h("b", {}, "No picture for this option"), "Ask the session for one design per option. You can still pick it."))); wholeBtn.hidden = true; ovl.querySelector(".vfull").hidden = true; } hint.hidden = !o.mk;
+      if (has(o)) { mk = mockEl(o.mk(marked)); stage.append(mk); wholeBtn.hidden = false; ovl.querySelector(".vfull").hidden = false; if (place) apply(mk, place); }
+      else { stage.append(h("div", { class: "none" }, h("p", {}, h("b", {}, noPic(o)[0]), noPic(o)[1], " You can still pick it."))); wholeBtn.hidden = true; ovl.querySelector(".vfull").hidden = true; } hint.hidden = !has(o);
     }
     const head = h("div", { class: "vw-head", "data-lab": "New: title names the device" }, title, h("span", { class: "tag" }, "Sample"), pos,
       h("button", { class: "vbtn", type: "button", "aria-label": "Previous option", onclick: () => show(i - 1) }, h("span", { class: "lg" }, "Prev"), h("span", { class: "sm", "aria-hidden": "true" }, "‹")),
       h("button", { class: "vbtn", type: "button", "aria-label": "Next option", onclick: () => show(i + 1) }, h("span", { class: "lg" }, "Next"), h("span", { class: "sm", "aria-hidden": "true" }, "›")),
-      h("button", { class: "vbtn vfull", type: "button", "aria-label": "Open full size in a new tab", "data-lab": "Today: Open full size", onclick: () => { const o = list[i]; if (!o.mk) return; try { window.open(URL.createObjectURL(new Blob(["<!doctype html><meta charset=utf-8><style>" + document.querySelector("style").textContent + "</style><div class='mk' style='width:" + o.mk(marked).w + "px'>" + o.mk(marked).html + "</div>"], { type: "text/html" })), "_blank", "noopener"); } catch (e) {} } }, h("span", { class: "lg" }, "Open full size"), h("span", { class: "sm", "aria-hidden": "true" }, "↗")),
+      h("button", { class: "vbtn vfull", type: "button", "aria-label": "Open full size in a new tab", "data-lab": "Today: Open full size", onclick: () => { const o = list[i]; if (!has(o)) return; try { window.open(URL.createObjectURL(new Blob(["<!doctype html><meta charset=utf-8><style>" + document.querySelector("style").textContent + "</style><div class='mk' style='width:" + o.mk(marked).w + "px'>" + o.mk(marked).html + "</div>"], { type: "text/html" })), "_blank", "noopener"); } catch (e) {} } }, h("span", { class: "lg" }, "Open full size"), h("span", { class: "sm", "aria-hidden": "true" }, "↗")),
       cfg.cmp !== "question" ? h("button", { class: "vbtn cmpv", type: "button", id: "alt-cmp-viewer", onclick: () => openCompare("side") }, "Side by side") : null,
       h("button", { class: "vbtn", type: "button", "aria-label": "Close", onclick: close }, h("span", { class: "lg" }, "Close"), h("span", { class: "sm", "aria-hidden": "true" }, "✕")));
     ovl = h("div", { class: "vw", role: "dialog", "aria-modal": "true", "aria-label": "Picture of an option" }, head, stage, h("div", { class: "vw-foot" }, hint, wholeBtn, pickBtn));
@@ -531,7 +538,7 @@ function frame(width, theme, st) {
   /* ----- Compare side by side, and flip in place (wide screens) ----- */
   function openCompare(mode) {
     close();
-    const withPic = q.opts.filter((o) => o.mk); let on = withPic.map((o) => o.key), at = 0, place = null;
+    const withPic = q.opts.filter(has); let on = withPic.map((o) => o.key), at = 0, place = null;
     const root = h("div", { class: "vw cmp" }), bar = h("div", { class: "cmp-bar" }), grid = h("div", { class: "cmp-grid" });
     let mks = [], stages = [];
     const set = (p, ease) => { place = p; mks.forEach((m) => apply(m, p, ease)); wholeBtn.textContent = p.mode === "whole" ? "Back to the part" : "Whole screen"; };
@@ -543,7 +550,7 @@ function frame(width, theme, st) {
       root.classList.toggle("flip", mode === "flip");
       grid.style.setProperty("--n", shown.length); grid.replaceChildren(); mks = []; stages = [];
       for (const o of shown) {
-        const st2 = h("div", { class: "stage" }), m = o.mk ? mockEl(o.mk(marked)) : null;
+        const st2 = h("div", { class: "stage" }), m = has(o) ? mockEl(o.mk(marked)) : null;
         if (m) { st2.append(m); mks.push(m); } else st2.append(h("div", { class: "none" }, h("p", {}, h("b", {}, "No picture for this option"))));
         stages.push(st2); gestures(st2, () => place, (p) => set(p), toggle);
         grid.append(h("div", { class: "cmp-col" }, st2, h("div", { class: "cmp-cap" }, h("span", { class: "key" }, o.key), h("span", { class: "lab" }, o.label), h("button", { class: "btn", type: "button", "aria-label": "Pick " + o.label, onclick: () => { picked(o); close(); } }, "Pick"))));
@@ -552,8 +559,8 @@ function frame(width, theme, st) {
         h("div", { class: "seg", role: "group", "aria-label": "How to compare" }, ...[["side", "Side by side"], ["flip", "Flip"]].map(([k, t]) => h("button", { type: "button", "aria-pressed": String(mode === k), onclick: () => { mode = k; build(); } }, t))),
         h("div", { class: "grp" }, h("span", {}, mode === "flip" ? "Showing:" : "Options:"), ...q.opts.map((o) => {
           const isOn = mode === "flip" ? on[at % on.length] === o.key : on.includes(o.key), last = mode !== "flip" && isOn && on.length <= 2;
-          return h("button", { class: "ochip", type: "button", "aria-pressed": String(isOn), "aria-disabled": last || (!o.mk && mode === "flip") ? "true" : null, title: last ? "Compare needs two options" : null,
-            onclick: () => { if (mode === "flip") { if (o.mk) { at = on.indexOf(o.key); if (at < 0) { on.push(o.key); at = on.length - 1; } build(); } return; } if (last) return; on = isOn ? on.filter((k) => k !== o.key) : q.opts.filter((x) => x.key === o.key || on.includes(x.key)).map((x) => x.key); build(); } },
+          return h("button", { class: "ochip", type: "button", "aria-pressed": String(isOn), "aria-disabled": last || (!has(o) && mode === "flip") ? "true" : null, title: last ? "Compare needs two options" : null,
+            onclick: () => { if (mode === "flip") { if (has(o)) { at = on.indexOf(o.key); if (at < 0) { on.push(o.key); at = on.length - 1; } build(); } return; } if (last) return; on = isOn ? on.filter((k) => k !== o.key) : q.opts.filter((x) => x.key === o.key || on.includes(x.key)).map((x) => x.key); build(); } },
             h("span", { class: "key" }, o.key), o.label);
         })),
         );
@@ -565,6 +572,8 @@ function frame(width, theme, st) {
     root.addEventListener("keydown", (e) => {
       if (e.key === "Escape") close();
       else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && mode === "flip") { at = (at + (e.key === "ArrowRight" ? 1 : -1) + on.length) % on.length; build(); }
+      // Side by side: the arrows move between the columns' Pick buttons; the column in focus gets the accent ring.
+      else if (e.key === "ArrowLeft" || e.key === "ArrowRight") { const b = [...grid.querySelectorAll(".cmp-cap .btn")], k = b.indexOf(document.activeElement), n = k < 0 ? (e.key === "ArrowRight" ? 0 : b.length - 1) : (k + (e.key === "ArrowRight" ? 1 : -1) + b.length) % b.length; e.preventDefault(); b[n].focus(); }
     });
     ovl = root; F.append(root); build();
     root.querySelector(".vw-head .vbtn:last-child").focus({ preventScroll: true });

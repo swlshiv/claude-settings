@@ -7,7 +7,7 @@ Screen: `skills/waiting-page/page.html` at origin/main 22c920f2c5: `optPic` (lin
 Rules: `skills/waiting-page/reference/designs.md`.
 Owner's pick: option C, "approved", 14:44 CST Dec 11, 2026, relayed by the mockups session. No counted limits as rules (owner, 13:54 CST Dec 11).
 
-Deep links: `#s=card|sheet|book|dash|nomark|nomark-tall|loading|view|view-next|whole|view-nopic|view-book|view-dash|compare|flip|compare-dash`,
+Deep links: `#s=card|sheet|book|dash|nomark|badfocus|nomark-tall|loading|view|view-next|whole|view-nopic|view-book|view-dash|compare|flip|compare-dash`,
 `&w=390|1100` (both when absent), `&t=light|dark` (both when absent), `&sample=line|chip`, `&cmp=question|viewer|both`, `&lab=off`.
 Sizes: 390 (phone) and 1100 (wide), light and dark. `layout.py devices` prints `unknown` for this repo, so these are the brief's sizes.
 Tokens: page.html's own defaults, no repo brand. Fonts fall back offline, so text is set in the fallback face.
@@ -73,7 +73,10 @@ Ctrl and scroll stands in for a trackpad pinch; touch pinch is wired but not sho
 
 - What: an option with no design shows a plain box in the picture's place: "No picture for this option. Ask the session for one." A "keep today" option shows today's screen, drawn by the writer with a dashed Today: box.
   While a mockup loads, the box shows "Loading the picture", at the shape the page measured last time or the design's `size`.
-- Gain: rows keep one height, and missing, loading and drawn read as three states.
+  A picture never depends on the page's width: each mockup is laid out at its own drawn width and then scaled, so a design that draws at 390 draws the same at 1280.
+  A `focus` that names nothing in its mockup (`#s=badfocus`) gives that option's own card a plain state: "This option's part was not found." The other cards keep their part, and no warning names another option.
+  An unmarked design with no `focus` is not broken: it takes item 2.
+- Gain: rows keep one height, and missing, broken, loading and drawn read as four states.
 - Loss: the no-picture box takes the same room as a picture.
 - Pick: this one.
 - Departs from: `optPic`'s warning line (`dwarn`) that replaces the picture.
@@ -122,7 +125,10 @@ Ctrl and scroll stands in for a trackpad pinch; touch pinch is wired but not sho
 ## 12. Keys
 
 - What: in the view, the left and right arrow keys are Prev and Next, and Escape closes. In Flip, the arrows change the option. Escape closes compare.
-- Open: in side by side, the arrows do nothing yet. Suggest Tab between columns; ask before building.
+  In side by side, the arrows move between the columns' Pick buttons; the column in focus gets the accent ring, and Enter picks. Behaviour 4 of the pick asks for arrows between options.
+- Gain: a keyboard reaches every option and every act without the pointer.
+- Loss: in side by side the arrows do not pan; drag, or Whole screen, does.
+- Pick: this one.
 
 ## What stays as today
 
