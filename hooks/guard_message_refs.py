@@ -94,8 +94,9 @@ GH_URL = re.compile(
 # The link text of a markdown link whose target is a github.com repo: group 1 is the text, 2 and 3 the owner and repo.
 LINK_TEXT = re.compile(
     r"\[([^\]\n]*)\]\(\s*(?:https?://)?github\.com/([\w.-]+)/([\w.-]+?)(?:\.git)?/", re.IGNORECASE)
-# An owner/repo and the mark right after it: `#` or `@`, `:`, or the word PR.
-REPO_MARKED = re.compile(r"(?<![\w./@:-])([\w.-]+)/([\w.-]+)(?=([#@:]|\s+(?i:PRs?)\b))")
+# An owner/repo and the mark right after it: `#` or `@`, `:`, or the word PR. The mark is empty for an owner/repo with
+# none; a path of three or more parts is not one (`(?![\w/-])`).
+REPO_MARKED = re.compile(r"(?<![\w./@:-])([\w.-]+)/([\w.-]+)(?![\w/-])(?=([#@:]|\s+(?i:PRs?)\b)?)")
 LOWER_NAME = re.compile(r"[a-z0-9_.-]+")
 FILE_END = re.compile(r"\.[A-Za-z0-9]{1,5}$")
 # A remote name or one of this repo's branch prefixes, as the owner part of an owner/repo, is never another repo.
@@ -162,11 +163,12 @@ def origin_of(where):
 
 
 def names_other_repo(line, this):
-    """True when `line` holds an owner/repo that is not `this`, followed by `#`, `@`, `:` or the word PR. An owner/repo
-    with no such mark is a branch or a path. The `:` and PR marks count only for a lowercase owner and name that are not
-    all digits, so `CI/CD:`, `Done/Next:` and `2/3:` are labels."""
+    """True when `line` holds an owner/repo that is not `this`, marked or not: a ref on that line is that repo's. The `#`
+    and `@` marks count for any owner and name. With any other mark, or none, only a lowercase owner and name that are
+    not all digits count, so `CI/CD:`, `Done/Next:` and `2/3:` are labels."""
     bare = URL_WORD.sub(" ", GH_URL.sub(" ", line))
     for owner, repo, mark in REPO_MARKED.findall(bare):
+        repo = repo.rstrip(".")  # a sentence's closing full stop
         if owner.lower() in NOT_A_REPO or FILE_END.search(repo):
             continue
         if mark not in ("#", "@") and not (LOWER_NAME.fullmatch(owner) and LOWER_NAME.fullmatch(repo)

@@ -28,7 +28,7 @@ Rule `message-ref-missing`, in `hooks/guard_message_refs.py` (`hit` for the thre
 
 - A URL to another repo, and a PR number or sha in that URL's link text.
 - A sha, PR number or comment link on a `> ` quoted line or inside a double-quoted span that closes on its line: quoted text may come from another repo.
-- A sha or PR number on a line that names another repo. A line names another repo when it holds an `owner/repo` that is not this repo, with a mark: `#` or `@` right after it, or `:` or the word `PR` right after it (a lowercase owner and name, neither all digits, so `CI/CD:`, `Done/Next:` and `2/3:` are labels). `origin/`, `upstream/` and this repo's branch prefixes (`BRANCH_PREFIXES` in `hooks/shared_names.py`) never count, nor does a name that ends in a file extension.
+- A sha or PR number on a line that names another repo. A line names another repo when it holds an `owner/repo` that is not this repo, marked or not: a ref on that line is that repo's. A `#` or `@` right after it counts for any owner and name. With any other mark (`:`, the word `PR`) or none, it counts only for a lowercase owner and name, neither all digits, so `CI/CD:`, `Done/Next:` and `2/3:` are labels. `origin/`, `upstream/` and this repo's branch prefixes (`BRANCH_PREFIXES` in `hooks/shared_names.py`) never count, nor does a name that ends in a file extension. A line that names this repo, or no repo, still judges its refs.
 
 With no origin, only shas are judged, and each PR or comment link is named as unchecked. In a folder that is in no git repo, a PR or comment link is not judged and not named.
 
@@ -50,6 +50,8 @@ A send with no sha, no PR number, no `owner/repo#N` and no `github.com` link sta
 The parser limits of the PR and sha forms are in note `message-ref-limits`. Other gaps:
 
 - An issue number, a branch name and a record path are not judged.
+- A line that names another repo skips every ref on it, so a made-up ref of this repo on that line passes. A lowercase path with no mark (`hooks/guard_merge`) reads as another repo.
+- Numbered items within six words of a PR word are judged even when they name a step or an issue (note `message-ref-list-items`).
 - A fork's `origin` lacks the upstream's `refs/pull`, so a PR of the upstream reads as missing. The owner's repos are not worked from forks.
 - A ref that exists but is the wrong one passes.
 - A sha resolves only in the local clone. A commit pushed from another clone and not yet fetched reads as missing, and the send is refused. The refusal says to `git fetch origin`.
