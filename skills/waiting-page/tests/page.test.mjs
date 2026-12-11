@@ -2368,9 +2368,10 @@ test("rank never moves an item across tiers", async (t) => {
 // Each claim has its own case, so a red names one cause. Membership is asserted before the order (P7).
 
 test("floor order: in Upcoming, the nearer deadline sorts before an item that stops work", async (t) => {
+  // The stopped item is listed first, so the list order is not the expected order and a tier with no sort fails here.
   const items = [
-    mk("due-near", 1, { by: "2030-01-01T00:00:00Z", added: at(1) }),
     mk("due-stops", 2, { by: "2030-06-01T00:00:00Z", added: at(2), stops: ["a merge"] }),
+    mk("due-near", 1, { by: "2030-01-01T00:00:00Z", added: at(1) }),
   ];
   const page = await open(t, { items }); if (!page) return;
   const due = orderIds(await order(page),"tier-due");
@@ -2431,16 +2432,18 @@ test("a missing woke lifts no rank: in Upcoming, a rank with no woke does not li
   assert.deepEqual(due, ["due-stops", "due-ranked"], "a rank with no woke still lifted its item above the floor");
 });
 
-// Equal live ranks fall to the floor, which in Upcoming is the nearer deadline.
-test("equal live ranks fall to the floor: in Upcoming, two items at one rank sort by the nearer deadline", async (t) => {
+// Equal live ranks fall to the floor, which in Upcoming is the nearer deadline. The nearest item is listed second, is the oldest, and has the
+// highest n. The other two are ordered so that neither list order, newest or oldest first, nor n ascending or descending gives the deadline order.
+test("equal live ranks fall to the floor: in Upcoming, three items at one rank sort by the nearer deadline", async (t) => {
   const items = [
-    mk("due-plain", 1, { by: "2030-01-01T00:00:00Z", added: at(9), rank: 2 }),
-    mk("due-stops", 2, { by: "2030-06-01T00:00:00Z", added: at(1), rank: 2, stops: ["a merge"] }),
+    mk("due-second", 1, { by: "2030-03-01T00:00:00Z", added: at(9), rank: 2 }),
+    mk("due-nearest", 3, { by: "2030-01-01T00:00:00Z", added: at(1), rank: 2 }),
+    mk("due-far", 2, { by: "2030-06-01T00:00:00Z", added: at(5), rank: 2 }),
   ];
   const page = await open(t, { items, ...rankClock(WOKE_LIVE) }); if (!page) return;
   const due = orderIds(await order(page),"tier-due");
-  assert.deepEqual([...due].sort(), ["due-plain", "due-stops"], "the Upcoming tier does not hold both items");
-  assert.deepEqual(due, ["due-plain", "due-stops"], "two items at one live rank did not fall to the floor: the item that stops work sorted above the nearer deadline");
+  assert.deepEqual([...due].sort(), ["due-far", "due-nearest", "due-second"], "the Upcoming tier does not hold all three items");
+  assert.deepEqual(due, ["due-nearest", "due-second", "due-far"], "three items at one live rank did not fall to the floor: the Upcoming tier did not sort by the nearer deadline");
 });
 
 // A group sits at its best member's place: a live rank on one member lifts the whole group above a newer unranked solo. The order inside the group is not asserted here.
