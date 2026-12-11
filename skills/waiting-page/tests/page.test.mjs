@@ -2602,6 +2602,22 @@ test("arrival: an arrival first seen while its woke is dead gets no lift when th
   assert.deepEqual(orderIds(await order(page), "tier-holds"), NOT_LIFTED, "the arrival's rank lifted when the writer's woke turned live: an arrival keeps the liveness of its first sight");
 });
 
+// A loaded card with a live rank keeps its visible Why here when a dead-rank arrival sorts first in its tier. The arrival draws no Why here, so the
+// words belong to the loaded card: only showsWhy's rank clause keeps the arrival from taking them.
+test("why here: a loaded card with a live rank keeps its visible words when a dead-rank arrival sorts first in its tier", async (t) => {
+  const LOADED = mk("mix-loaded", 1, { added: at(1), rank: 1, rankWhy: "Blocks the release." });
+  const ARRIVAL = mk("mix-arrival", 2, { added: at(28), rank: 0, rankWhy: "Holds the lane." });
+  const page = await open(t, { items: [LOADED], ...rankClock(WOKE_LIVE) }); if (!page) return;
+  assert.equal(await card(page, LOADED).locator(".whyhere .w").count(), 1, `No. ${LOADED.n} shows no visible Why here at load with a live woke`);
+  await jump(page, 4 * 3600e3); // the clock is now 13 h past the woke
+  await page.evaluate((it) => window.__putItem(it), ARRIVAL);
+  await card(page, ARRIVAL).waitFor();
+  assert.equal((await cardsIn(page, "#tier-calm"))[0], ARRIVAL.id, `No. ${ARRIVAL.n} is not first in its tier, so the mixed page is not set up`);
+  assert.equal(await card(page, LOADED).locator(".whyhere .w").count(), 1, `No. ${LOADED.n} lost its visible Why here when a dead-rank arrival sorted first`);
+  assert.match(await card(page, LOADED).locator(".whyhere").textContent(), /Blocks the release\./, `No. ${LOADED.n}'s Why here does not carry its reason`);
+  assert.equal(await card(page, ARRIVAL).locator(".whyhere").count(), 0, `No. ${ARRIVAL.n} draws Why here with a dead rank`);
+});
+
 // The skill's text: SKILL.md plus every reference/*.md, since its steps moved into reference/. A check on what the skill says reads all of it.
 function skillText() {
   const dir = path.join(HERE, "..", "reference");
