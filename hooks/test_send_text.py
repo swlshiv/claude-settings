@@ -67,6 +67,7 @@ def write(name, text):
 
 
 BODY_FILE = write("body.md", "from a file\n")
+README_FILE = write("README.md", "from the readme\n")
 EMPTY_FILE = write("empty.md", "")
 EXACT_FILE = write("exact.md", "y" * BODY_LIMIT)
 BIG_FILE = write("big.md", "x" * (BODY_LIMIT + 4096))
@@ -239,6 +240,13 @@ class BashBodyCases(unittest.TestCase):
         body = "say EOF here\n'EOF'\n\"EOF\"\nEOF.\nEOF2"
         self.assertEqual(bodies(heredoc_send(body, "<<'EOF'", "EOF")), [body],
                          "a line that is not the bare terminator stays in the body")
+
+    def test_a_heredoc_body_line_ending_in_a_backslash_keeps_the_terminator(self):
+        self.assertEqual(bodies(heredoc_send("hi")), ["hi"], "control: a heredoc body under --body-file - is sent")
+        cmd = MAIL + " --body-file - <<'EOF'\ndir is C:\\\nEOF\n" + MAIL + " --body-file README.md"
+        self.assertEqual(bodies(bash(cmd)), ["dir is C:\\", "from the readme"],
+                         "a quoted heredoc line ending in a backslash is literal: the terminator still ends the body, "
+                         "and the later --body-file send is read")
 
     def test_eof_inside_quotes_in_a_here_string_is_the_body(self):
         self.assertEqual(bodies(bash(MAIL + ' --body-file - <<< "EOF"')), ["EOF"],
