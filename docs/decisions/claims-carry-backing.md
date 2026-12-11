@@ -121,6 +121,17 @@ No daemon and no timer.
 
 `.claude/CLAUDE.md:16-19`, the grant "Acts the cloud refuses", restates a route fact. Only the owner edits that file. It stays as it is until the owner edits it.
 
+## Verdict claim on a send
+
+Built: guard rule `verdict-claim-needs-run` (`hooks/guard_send_verdict.py`). It refuses a send whose text forecasts a check's verdict ("CI will pass.", "The guard will refuse it.") unless the claim is backed. The sends are SendMessage, the two send_message tools and a Bash or PowerShell `mail send`. The text comes only from `send_texts` in `hooks/send_text.py`, the one reader of what a call sends. No model call.
+
+- Backing: a cite, or a run. `(test path::name)` backs it when the file at head defines `name`. `(read path)` backs it when the claim names that file. A run backs it when a Bash or PowerShell call of this turn runs a file the claim names: a runner word (python, pytest, node, a shell) over it, or the file itself, with `verdict` or `compile-queue run` in front. A read of the file, a `cat` and `py_compile` are no run. A claim that names no file, such as one about a pull request number, only a cite backs.
+- Read as a sentence: a forecast word (will, would, should, won't, 'll), then a verdict verb that acts on it, this, them, the send, the change or a PR, or a passive verb, with a check as the actor. A question, an ask word (whether, if, verify, confirm, prove), a quote, a code span, a fence and past tense are no claim.
+- A transcript that cannot be read allows with one stderr line. An override lifts the refusal. A send with no forecast word reads no transcript.
+- Source: the parser is the one of the closed PR 1673 (`hooks/call_judge.py` on branch `verdict-claim-needs-run`), cut to the forms `tests/guard/s43890-verdict-claim-send.py` pins.
+
+Not ported from that PR: a `read` cite that backs by defining a rule the claim names; a peer message that starts a turn (the turn is the one `read_turn` in `lint/_transcript.py` reads, so a run before the newest peer message still counts for a lane); the joint refusal with the past-ruling check. The old PR's named limits are in note `verdict-claim-limits`.
+
 ## Status
 
 Built:
@@ -129,6 +140,7 @@ Built:
 - The falsifier flags: `route_flag` in `hooks/refusal_note.py` (read `route_flag` in hooks/refusal_note.py) and the Stop read, `refusal_route_flags` in `lint/report_guard.py` (read `refusal_route_flags` in lint/report_guard.py), and `success_route_flags`, which flags a refused route row that a call of the turn succeeded in (read `success_route_flags` in lint/report_guard.py).
 - Part (vi), `cannot_problem`, run at Stop (read `cannot_problem` in lint/report_guard.py; its call is `cannot_problem(ack_turn, text, cannot_refused)` in lint/report_guard.py).
 - Part (v) layer (a), `hand_off_problem`, run at Stop (read `hand_off_problem` in lint/report_guard.py; its call is `hand_off_problem(hook, reply)` in lint/report_guard.py).
+- The verdict-claim guard on a send, `hooks/guard_send_verdict.py` (see Verdict claim on a send).
 - Part (v) on the waiting page: guard rule `task-why-cited` refuses a task's Why yours line that gives a capability reason with no route-row or dated measured cite (`why_cited_hit` in hooks/question_form.py; the verdict is `why_yours_verdict` in lint/report_guard.py).
 - The reply judge's route block (read hooks/reply_judge.py:146-152).
 - STALE005, report-only (read lint/stale_cites.py:1180-1187).
