@@ -4354,12 +4354,14 @@ for (const [w, h] of TOGGLE_SIZES) {
       test(`strip polish: earlier line: ${scheme}: ${w} by ${h}, ${what}: from the top stop to the bottom and back, every 2 px step keeps the row's 24 px box and the list's height, and moves each receipt by the step`, async (t) => {
         const comment = itemFor("a comment", 20), picks = DENSE_PICKS();
         const items = kind === "picks" ? [comment, ...picks] : kind === "3" ? EAR_THREE : STACK;
-        const page = await open(t, { items, viewport: { width: w, height: h }, hasTouch: true, scheme }); if (!page) return;
+        const page = await open(t, { items, viewport: { width: w, height: h }, hasTouch: true, scheme, timers: true }); if (!page) return;
         if (kind === "picks") { await stackComments(page, [comment]); await pickAndSend(page, picks, 2); }
         else await stackComments(page, items);
-        await scrollReceipts(page, "top");
-        await waitFrames(page);
+        // The sweep runs past the 20 s receipt timer on a short screen. The clock moves on once, 1 s, and then stands still, so no receipt closes
+        // mid-sweep. A stopped clock stops frames too, so the sweep steps by scroll events.
+        await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1000);
         await ensureScroller(page);
+        await scrollTo(page, 0);
         const scope = await page.evaluate(() => ({ rows: document.querySelectorAll("#sentIn > .sent-one").length, room: window.__scroller().scrollHeight - window.__scroller().clientHeight }));
         assert.equal(scope.rows, count, `the box holds ${scope.rows} receipts, not ${count}, at ${w} by ${h}`);
         assert.ok(scope.room >= 20, `the list scrolls ${scope.room} px at ${w} by ${h}, too little to sweep from the top stop to the bottom stop`);
@@ -4367,12 +4369,11 @@ for (const [w, h] of TOGGLE_SIZES) {
           const sc = window.__scroller(), row = document.querySelector("#sent [data-earlier]");
           const tops = () => [...document.querySelectorAll("#sentIn > .sent-one")].map((r) => r.getBoundingClientRect().top);
           const snap = (d, moves) => { const r = row.getBoundingClientRect(); return { y: sc.scrollTop, d, moves, rowTop: r.top, rowH: r.height, text: row.textContent.replace(/\s+/g, " ").trim(), client: sc.clientHeight }; };
-          const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
           const out = [snap(0, null)];
+          // A step waits for the scroll event, which the browser sends with no clock: a frame would wait on the page's clock, which stands still here.
           const step = async (d) => {
             const before = tops(), y0 = sc.scrollTop;
-            sc.scrollTop = y0 + d;
-            await frames();
+            await new Promise((r) => { sc.scrollTop = y0 + d; if (sc.scrollTop === y0) return r(); sc.addEventListener("scroll", () => r(), { once: true }); });
             const after = tops();
             out.push(snap(sc.scrollTop - y0, after.map((a, i) => a - before[i])));
           };
@@ -4573,11 +4574,26 @@ test("strip polish: earlier line: six comment receipts at rest: over 3.5 s of th
   const change = await page.evaluate(() => window.__reads);
   assert.ok(change <= CHANGE_READS, `one more receipt made ${change} layout reads, over the ${CHANGE_READS} allowed: the Send's own 10 and at most 14 for the line`);
 });
-// Controls at the widths where three receipts fit: the list does not scroll, so the row keeps its 24 px box and reads nothing.
+// The receipt box takes at most its max-height, a share of the screen that the page sets (40vh). Receipts fit whole when that share holds the box at its
+// content: the row, the box's border and the receipts. The case reads the share from the page's computed max-height and sets the screen so it holds them.
+const fitScreen = async (page) => {
+  const { need, share } = await page.evaluate(() => {
+    const list = document.getElementById("sentIn"), box = document.getElementById("sent");
+    return {
+      need: box.getBoundingClientRect().height - list.clientHeight + list.scrollHeight,
+      share: parseFloat(getComputedStyle(box).maxHeight) / innerHeight,
+    };
+  });
+  assert.ok(share > 0, `the receipt box has no max-height in px (${share}), so no screen height fits it`);
+  await page.setViewportSize({ width: await page.evaluate(() => innerWidth), height: Math.ceil(need / share) });
+  await waitFrames(page);
+};
+// Controls at the widths where three receipts fit: the screen holds the row and the receipts, so the list does not scroll and the row keeps its 24 px box and reads nothing.
 for (const w of [700, 1020, 1100]) {
   test(`strip polish: earlier line: three comment receipts at ${w} px: the row stays 24 px high and reads nothing, and the receipts do not scroll (control)`, async (t) => {
     const page = await open(t, { items: EAR_THREE, viewport: { width: w, height: 900 } }); if (!page) return;
     await stackComments(page, EAR_THREE);
+    await fitScreen(page);
     await scrollReceipts(page, "bottom");
     await checkEarlier(page, `three receipts at ${w} px`);
     await ensureScroller(page);
@@ -4712,7 +4728,9 @@ for (const [w, h] of ABOVE_SIZES) {
       for (const cause of ["close", "undo", "expiry"]) {
         // At 390 wide the comment receipts land on the bottom stop, where the browser's clamp already holds the receipts: those are controls.
         const control = w === 390 && kind !== "picks" ? " (control)" : "";
-        test(`strip polish: earlier line: ${scheme}: ${w} by ${h}, ${RULE_WHAT[kind]}: ${cause} takes the receipt wholly above the list away, and the receipts in view keep their place within 1 px${control}`, async (t) => {
+        // The bar Send of 14 picks is the one step here that leaves one receipt: the row leaves with it, and the Send rule lands the receipt that stays.
+        const oneLeft = kind === "picks";
+        test(`strip polish: earlier line: ${scheme}: ${w} by ${h}, ${RULE_WHAT[kind]}: ${cause} takes the receipt wholly above the list away, ${oneLeft ? "and the one receipt left lands by the Send rule, with no row" : "and the receipts in view keep their place within 1 px"}${control}`, async (t) => {
           const comment = itemFor("a comment", 20), picks = DENSE_PICKS();
           const items = kind === "three" ? EAR_THREE : kind === "five" ? STACK : [comment, ...picks];
           const count = kind === "picks" ? 2 : items.length;
@@ -4731,8 +4749,26 @@ for (const [w, h] of ABOVE_SIZES) {
           if (cause !== "expiry") await waitFrames(page);
           const b1 = await receiptBoxes(page);
           assert.equal(b1.rows.length, count - 1, `${cause} left ${b1.rows.length} receipts, not ${count - 1}`);
-          const moved = viewWrong(b0, b1, 0);
-          assert.equal(moved.length, 0, `${cause} took receipt 1 away, wholly above the list, at ${w} by ${h}, ${scheme}: ${moved[0]}`);
+          if (!oneLeft) {
+            const moved = viewWrong(b0, b1, 0);
+            assert.equal(moved.length, 0, `${cause} took receipt 1 away, wholly above the list, at ${w} by ${h}, ${scheme}: ${moved[0]}`);
+            return;
+          }
+          // One receipt is left: the row leaves with receipt 1, so the receipts in view do not keep their place here. The receipt that stays lands by the
+          // Send rule, which this step checks.
+          await checkEarlier(page, `${cause} left one receipt at ${w} by ${h}, ${scheme}`);
+          const land = await page.evaluate(() => {
+            const sc = window.__scroller(), box = sc.getBoundingClientRect(), newest = document.querySelector("#sentIn > .sent-one");
+            const rel = (e) => { const r = e.getBoundingClientRect(); return { top: r.top - box.top, bottom: r.bottom - box.top }; };
+            return { list: sc.clientHeight, tall: newest.getBoundingClientRect().height > sc.clientHeight, top: rel(newest).top, head: rel(newest.querySelector(".sent-line b")), stamp: rel(newest.querySelector(".stamp")), short: sc.scrollHeight - sc.clientHeight - sc.scrollTop };
+          });
+          const inList = (r) => r.top >= -0.5 && r.bottom <= land.list + 0.5;
+          // The Send rule lands a receipt taller than the list at its top edge, and a shorter one at the list's bottom stop. The branch follows the receipt's
+          // height, so a stop at the bottom does not pass for the top landing.
+          const landed = land.tall ? land.top >= -0.5 && land.top <= 2.5 : land.short <= 1;
+          assert.ok(landed, `after ${cause} at ${w} by ${h}, ${scheme}, the receipt left is ${land.tall ? "taller" : "shorter"} than the list, ${land.top.toFixed(1)} px below the list's top and ${land.short.toFixed(1)} px short of its bottom stop: not the Send-rule landing`);
+          assert.equal(inList(land.head), true, `after ${cause} at ${w} by ${h}, ${scheme}, the landed headline is outside the list's visible area`);
+          assert.equal(inList(land.stamp), true, `after ${cause} at ${w} by ${h}, ${scheme}, the landed stamp is outside the list's visible area`);
         });
       }
     }
@@ -4835,6 +4871,8 @@ for (const w of [700, 1020, 1100]) {
       const items = count === 1 ? EAR_ONE : EAR_THREE;
       const page = await open(t, { items, viewport: { width: w, height: 900 } }); if (!page) return;
       await stackComments(page, items);
+      // Two or more receipts take the row's 24 px, so the screen is set to hold it with them; one receipt has no row.
+      if (count > 1) await fitScreen(page);
       await waitFrames(page);
       await ensureScroller(page);
       const c = await page.evaluate(() => {
