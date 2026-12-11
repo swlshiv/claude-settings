@@ -3040,6 +3040,75 @@ class PageRulings(UpkeepFixture):
         self.assertEqual(self.rulings(out), (1, "c153 (page item 9)"))
 
 
+class NotesExpiryRow(UpkeepFixture):
+    """The upkeep row `notes expired or undated` (decision notes-sightings-expiry): a note whose last Seen date is more
+    than 30 days before today is expired; a note with no valid Seen date is undated and is never expired. The row counts
+    both, names the split, reads the working tree of the checkout, and never changes the exit code."""
+
+    ROW = "notes expired or undated"
+
+    def write_notes(self, **notes):
+        folder = self.repo / "docs" / "notes"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "README.md").write_text("# Notes\nSeen: 2000-01-01 x1\n", encoding="utf-8")  # not a note
+        for slug, tail in notes.items():
+            (folder / (slug.replace("_", "-") + ".md")).write_text("- %s: text. %s\n" % (slug.replace("_", "-"), tail), encoding="utf-8")
+
+    def build_on(self, day):
+        with mock.patch.dict(os.environ, {"FIXED_TODAY": day}):
+            return self.build_from_main()[1]
+
+    def test_a_note_expires_on_the_thirty_first_day_after_its_seen_date(self):
+        self.write_notes(old="Seen: 2026-11-17 x1", edge="Seen: 2026-11-18 x1", plain="")
+        with self.subTest("day 30 of the oldest note"):
+            self.assertEqual(self.row(self.build_on("2026-12-17"), self.ROW), (1, "0 expired, 1 undated"))
+        with self.subTest("day 31"):
+            self.assertEqual(self.row(self.build_on("2026-12-18"), self.ROW), (2, "1 expired (old), 1 undated"))
+        self.assertEqual(self.code, 0, "the row never changes the exit code")
+
+    def test_a_note_with_a_malformed_seen_field_is_undated_not_expired(self):
+        self.write_notes(bad="Seen: 2026-13-45 x1", zero="Seen: 2026-01-01 x0")
+        self.assertEqual(self.row(self.build_on("2026-12-18"), self.ROW), (2, "0 expired, 2 undated"))
+
+    def test_a_checkout_with_no_note_folder_reads_empty(self):
+        self.assertEqual(self.row(self.build_on("2026-12-18"), self.ROW), (0, ""))
+
+
+class DebtsRow(UpkeepFixture):
+    """The upkeep row `open debts`: the count of debt files in the checkout, and in its detail the slug that
+    `check_record_slugs.py --next-debt` names (highest Seen count, then oldest date, then slug). Never changes the exit code."""
+
+    ROW = "open debts"
+
+    def write_debts(self, **debts):
+        folder = self.repo / "docs" / "debts"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "README.md").write_text("# Debts\n", encoding="utf-8")  # not a debt
+        for slug, seen in debts.items():
+            slug = slug.replace("_", "-")
+            (folder / (slug + ".md")).write_text("# %s\n\n%s\n" % (slug, seen), encoding="utf-8")
+
+    def test_the_row_counts_the_debts_and_names_the_one_next_debt_names(self):
+        self.write_debts(alpha="Seen: 2026-11-20 x1", beta="Seen: 2026-11-19 x2", gamma="")
+        self.assertEqual(self.row(self.build_from_main()[1], self.ROW), (3, "next: beta"))
+        self.assertEqual(self.code, 0, "the row never changes the exit code")
+
+    def test_the_named_slug_is_the_next_debt_flag_s(self):
+        self.write_debts(alpha="Seen: 2026-11-20 x1", beta="Seen: 2026-11-19 x2")
+        flag = subprocess.run([sys.executable, str(HERE.parent.parent / "lint" / "check_record_slugs.py"), "--next-debt"],
+                              cwd=self.repo, capture_output=True, text=True).stdout.strip()
+        self.assertEqual(self.row(self.build_from_main()[1], self.ROW)[1], "next: " + flag)
+
+    def test_the_row_reads_the_debt_folder_once(self):
+        self.write_debts(alpha="Seen: 2026-11-20 x1", beta="Seen: 2026-11-19 x2")
+        with mock.patch.object(build.check_record_slugs, "open_debts", wraps=build.check_record_slugs.open_debts) as reads:
+            self.assertEqual(build.debts_summary(str(self.repo)), (2, "next: beta"))
+        self.assertEqual(reads.call_count, 1, "one listing and one read per debt, as the row's cost says")
+
+    def test_a_checkout_with_no_debts_reads_empty(self):
+        self.assertEqual(self.row(self.build_from_main()[1], self.ROW), (0, ""))
+
+
 class RulingsWithNoStep(UpkeepFixture):
     """The upkeep row `rulings with no step`: each open ruling in the store on origin/roadmap that names no step. A
     ruling that names a step, or is closed, is not listed. The row reads each ruling id, or 0 with no detail."""
