@@ -385,7 +385,7 @@ def verdict_hit(call):
     for text in send_texts(call.payload):
         claim = problem(call, text)
         if claim:
-            refuse(call.tool, "deny", RULE, REMEDY + " " + CITE, " ".join(claim.split())[:MATCH_MAX])
+            refuse(call.tool, "deny", "verdict-claim-needs-run", REMEDY + " " + CITE, " ".join(claim.split())[:MATCH_MAX])
 
 
 def hit(call):
