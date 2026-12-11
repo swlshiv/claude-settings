@@ -1,0 +1,11 @@
+{
+  "id": "own-1096-c-wake-merger-plan-first",
+  "at": "2026-12-11T13:31:23-06:00",
+  "title": "The CI alarm on main wakes the merging session and the coordinator; a plan comes to him to sign off before any build",
+  "ruling": "Owner, 13:31 CST Dec 11, page item 1096, picked option c: the CI alarm on main wakes the session whose merge made the run, and the coordinator when no merge did. His note: a plan comes to him to sign off before any building happens, and options a and b should not have been shown to him. Draft 4611 stays unready until he signs the plan.",
+  "quote": "Pick: \"C: Wake the session whose merge made the run, and the coordinator when no merge did\"; note: \"how come options a and b werent deleted then? like why show them to me ? for this option C i've selected, i first need a plan to sign off on before building occurs\"",
+  "source": "Owner, saved on the waiting page 13:31 CST Dec 11 (answers/ci-alarm-wake-scope), read by triage, not relayed.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "messaging-via-git-goes-to-the-ro"
+}
