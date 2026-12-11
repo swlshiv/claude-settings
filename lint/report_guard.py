@@ -1535,7 +1535,8 @@ NO_WRITER_NOTE = "question not sent: this repo has no page writer"
 ON_PAGE_FORM_REASON = owner_line(
     "Pick guard",
     "a send to the page writer or an items write went out this turn, so the question is on the page, and the reply "
-    "takes the chat form: with options, `Page item: <id>` and one `a) <label>` line per option, and nothing longer; "
+    "takes the chat form: with options, `Page item: <id>` and one `a) <label>` line per option, and nothing longer "
+    "but a `Departs from:` line; "
     "with no options, `Page item: <id>` alone (owner ruling own-713-a, a page item plus option lines)")
 PARENT_TARGETS = set(layout.PARENT_TARGETS)
 # A "?" ends a question unless a word character follows it, so a URL query (a?b=1) never counts. Quoted
@@ -1905,22 +1906,30 @@ QUEUED_FACT = ("its send was only queued, and a queued send counts once the same
                "that the message reached it")
 
 
-CITE_LINE_RE = re.compile(r"Page item:\s*\S+")
-CHAT_OPTION_RE = re.compile(r"[a-z]\)\s+\S")  # question_source.render keys options a to z
-DEPARTS_LINE_RE = re.compile(r"(?:\*\*)?Departs from:", re.I)
-
-
 def on_page_form_problem(text):
     """ON_PAGE_FORM_REASON unless the reply's Input Needed item is the chat form of a question already on the page.
-    With options: the cite line first, then only option lines and a Departs from line. With none: the cite line alone."""
+    With options: cite lines and option lines, plus a Departs from line. The cites sit above the options, or
+    one sits below them (the cites rule in skills/waiting-page/SKILL.md): a reply with a cite after an option line
+    has no option line after its last cite. With none: the cite line alone. A cite line holds the cite and no other words.
+    The three line shapes are hooks/question_form.py's, the one home of each."""
+    _hooks_on_path()
+    import question_form
     lines = [x.strip() for x in input_needed_section(text).splitlines() if x.strip()]
-    if not lines or not CITE_LINE_RE.fullmatch(lines[0]):
+    cites, options = [], []
+    for n, line in enumerate(lines):
+        cite = question_form.PAGE_ITEM_CITE.search(line)
+        if cite and not re.sub(r"[\s*_`.,;:()\-]+", "", line[:cite.start()] + line[cite.end():]):
+            cites.append(n)
+        elif question_form.CHAT_OPTION_LINE.match(line):
+            options.append(n)
+        elif not question_form.DEPARTS_LINE.match(line):
+            return ON_PAGE_FORM_REASON
+    if not cites:
         return ON_PAGE_FORM_REASON
-    rest = lines[1:]
-    options = [x for x in rest if CHAT_OPTION_RE.match(x)]
-    if options and all(x in options or DEPARTS_LINE_RE.match(x) for x in rest):
-        return ""
-    return "" if not rest else ON_PAGE_FORM_REASON
+    if not options:
+        return "" if len(lines) == 1 else ON_PAGE_FORM_REASON
+    # Every cite sits above the options, or the last cite sits below them all.
+    return "" if cites[-1] < options[0] or options[-1] < cites[-1] else ON_PAGE_FORM_REASON
 
 
 def question_problem(records, turn, text, hook):
@@ -1943,7 +1952,7 @@ def question_problem(records, turn, text, hook):
     newest get_session record carries cs-build:triage is the page writer, not a lane, though its record names a
     parent: it is owner-facing, so its items write to this repo's page passes.
     Once the question is on the page (a counted send or an items write), an owner-facing reply must hold the chat form
-    (`on_page_form_problem`); a lane keeps its own route and is read only when its send fails the form.
+    (`on_page_form_problem`); a lane that sent to the writer keeps its own route and is not form-checked.
     Cost: nothing past the text check when the turn has no question or sends to the writer in the chat form. Else the own-record
     import and a transcript read, only in a session with a remote id. A lane reads no layout; an owner-facing
     turn with no counted send reads the extras file for the writer key (`layout.page_writer_key`) first, when the transcript
