@@ -33,6 +33,7 @@ import capped_tree  # noqa: E402  one home of a fixture tree whose stdout cap is
 import test_ruled_store as fixture  # noqa: E402  the one home of a ruled-store fixture (lint/test_ruled_store.py)
 import own_session  # noqa: E402  the one reader of the roster rows and the created session ids (hooks/own_session.py)
 import lease  # noqa: E402  the hat lease records and the hats they name (hooks/lease.py)
+import lease_fixture  # noqa: E402  the lease record fixtures, one home (testing/lease_fixture.py)
 import limits  # noqa: E402  the one reader of the fixed limits, the live hooks/limits.json (hooks/limits.py)
 SESSION = "session-start-cases"  # the session id every run_hook payload names
 VCS = "g" + "it"  # assembled so this file cannot itself look like the command it tests
@@ -848,7 +849,7 @@ class SessionStartMergeRoleTests(unittest.TestCase):
 # hook fetches each listed lease into refs/remotes/origin/lease/<hat> (hooks/session_start.sh), and the block reads those refs.
 # The roadmap record's Standing sessions section is no roster. The lease records are hand-written here, as lease.take writes
 # them, so each fixture holds what a lease holds and no lease module writes it.
-ROSTER_REPO_NAME = "example-org/roster-fixture"  # the origin's owner and name: the repo tag the block prints
+ROSTER_REPO_NAME = lease_fixture.REPO  # the origin's owner and name: the repo tag the block prints
 ROSTER_COORD_ID = "session_01RosterCoordAa0001"
 ROSTER_TRIAGE_ID = "session_01RosterTriageBb0002"
 ROSTER_RUNNER_ID = "session_013RosterRunnerCc0003"
@@ -876,19 +877,9 @@ def roster_record(rows):
 DEFAULT_ROSTER_ROWS = [roster_row("Coordinator", "coordinator", ROSTER_COORD_ID),
                        roster_row("Triage", "triage", ROSTER_TRIAGE_ID),
                        roster_row("Batch runner", "batch runner 10", ROSTER_RUNNER_ID)]
-def lease_text(hat, holder, title=None, local=None):
-    """A hat's live lease record, as lease.take writes it: the lines the roster reads. Each case's fixture holds these lines."""
-    lines = ["lease " + hat, "holder: " + holder, "repo: " + ROSTER_REPO_NAME, "taken: 2026-11-10T14:29:00Z"]
-    if title is not None:
-        lines.append("roster: " + title)
-    if local is not None:
-        lines.append("local: " + local)
-    return "\n".join(lines)
-
-
-def released_text(hat):
-    """A released hat's record, as lease.give writes it."""
-    return "lease %s\nexpires: 0\nreleased: 1768000000\nby: give" % hat
+# The record writers are the shared helper's (testing/lease_fixture.py): one home for the lines the roster reads.
+lease_text = lease_fixture.lease_text
+released_text = lease_fixture.released_text
 
 
 DEFAULT_LEASES = {"coordinator": lease_text("coordinator", ROSTER_COORD_ID, "coordinator"),
@@ -1768,27 +1759,32 @@ def differ_line(rel, ref):
 # The ruled store's reads (lint/ruled_store.py) start `git -C <repo> ls-tree ... roadmap/rulings` and `git -C <repo>
 # cat-file --batch`. The grant check's starts never carry -C, so a -C ls-tree or cat-file is the store's, not the check's.
 STORE_READ = re.compile(r"^-C .* (ls-tree|cat-file)\b")
+# The roster's hat-lease read (own_session.lease_roster_rows) is one for-each-ref of refs/remotes/origin/lease/<hat>. It names
+# origin, but it reads the roster, not the grant, so it is no grant-check start (decision lease).
+LEASE_READ = re.compile(r"\bfor-each-ref\b.* refs/remotes/origin/lease/")
 
 
 def names_the_grant_check(argv):
     """True when a git start is one the grant check makes: it names a grant file, an origin ref, or a stdin read.
     The hook's own default-branch read (symbolic-ref, which names origin/HEAD) runs before the check, so it is not
-    counted. Neither is a ruled-store read (STORE_READ)."""
-    if argv.split()[0] == "symbolic-ref" or STORE_READ.match(argv):
+    counted. Neither is a ruled-store read (STORE_READ) or a hat-lease read (LEASE_READ)."""
+    if argv.split()[0] == "symbolic-ref" or STORE_READ.match(argv) or LEASE_READ.search(argv):
         return False
     return any(part in argv for part in ("CLAUDE.md", "origin", "--batch", "--stdin"))
 
 
 class GrantFilterTests(unittest.TestCase):
     """names_the_grant_check counts the grant check's git starts only. The ruled store's reads (lint/ruled_store.py, run
-    as git -C <repo>) are not the grant check's, so they are not counted."""
+    as git -C <repo>) and the roster's hat-lease reads are not the grant check's, so they are not counted."""
 
-    def test_a_ruled_store_read_is_not_a_grant_check_start(self):
+    def test_a_ruled_store_or_lease_read_is_not_a_grant_check_start(self):
         for start in ("-C /tmp/repo ls-tree -z --name-only origin/roadmap roadmap/rulings/",
-                      "-C /tmp/repo cat-file --batch"):
+                      "-C /tmp/repo cat-file --batch",
+                      "-C /tmp/repo for-each-ref --format=%(refname)%00%(objectname)%00%(contents)%00 "
+                      "refs/remotes/origin/lease/coordinator refs/remotes/origin/lease/triage"):
             with self.subTest(start=start):
                 self.assertFalse(names_the_grant_check(start),
-                                 "a ruled-store read is counted as a grant-check start: %r" % start)
+                                 "a ruled-store or lease read is counted as a grant-check start: %r" % start)
 
     def test_a_grant_read_is_still_a_grant_check_start(self):
         for start in ("show origin/main:CLAUDE.md",

@@ -54,6 +54,7 @@ import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (the
 ROOT = _test_temp.run_folder()  # every temp file of this run, fixture repos included, lives under it
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
+import lease_fixture  # noqa: E402  the lease record fixtures (testing/lease_fixture.py)
 sys.path.insert(0, os.path.join(HERE, "..", "tests"))
 import lift_line  # noqa: E402  the one reader of the lift line (tests/lift_line.py)
 import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
@@ -271,7 +272,7 @@ class Run:
         self.agents_calls = [a for a in self.calls if a[:2] == ["agents", "--json"]]
         self.git_starts = record_lines(os.path.join(base, "calls"), "git")
         self.rulings_reads = [a for a in self.git_starts if "grep" in a and any("roadmap/rulings" in x for x in a)]  # the store read
-        self.roster_reads = [a for a in self.git_starts if "cat-file" in a and ROSTER_SHOWN in a]  # the Standing sessions read
+        self.roster_reads = [a for a in self.git_starts if is_lease_read(a)]  # the hat lease read: one for-each-ref of the lease refs
 
     def deny(self):
         """The hookSpecificOutput of a deny, or None when stdout is empty."""
@@ -658,14 +659,28 @@ CITE_FORMS = ("docs/decisions/%s.md", "`docs/decisions/%s`", "decision %s", "dec
 GIT_IDENT = {"GIT_AUTHOR_NAME": "fixture", "GIT_AUTHOR_EMAIL": "fixture@example.invalid",
              "GIT_COMMITTER_NAME": "fixture", "GIT_COMMITTER_EMAIL": "fixture@example.invalid"}
 STORES = {}  # one fixture repo per kind, built on first use and shared by the cases of this run
-ROLE_IDS = (("Coordinator", "session_0c01"), ("Triage", "session_0t01"), ("Consultant", "session_0k01"),
-            ("Batch runner", "session_0b01"), ("Resource manager", "session_0r01"))  # one Standing sessions row per role
+# The roster store (decision lease). The send check reads each hat's lease ref on origin, and the record's Standing sessions
+# rows are stale hand rows that name no lease: a send to a lease holder passes, and a send to a hand row is judged.
+HAND_ROW_IDS = (("Coordinator", "session_0c01"), ("Triage", "session_0t01"), ("Consultant", "session_0k01"),
+                ("Batch runner", "session_0b01"), ("Resource manager", "session_0r01"))  # the rows the record still holds
+LOCAL_COORD = "local_1c0a2e4f-6b8d-4f10-9a2c-3e5f7a9b1d20"  # the coordinator's desktop id, in no hand row: its lease's local line names it
+ROLE_IDS = (("Coordinator", LOCAL_COORD), ("Triage", "session_0t01"), ("Batch runner", "session_0b02"))  # a hat lease holder's send id
+NO_LEASE_IDS = (("Consultant", "session_0k01"), ("Batch runner", "session_0b01"),
+                ("Resource manager", "session_0r01"))  # a hand row's id: no lease names it, so the send is judged
 ROLE_SID = dict(ROLE_IDS)
-ROSTER_MD = ("# Fixture record\n\n## Standing sessions\n\n"  # the row shape of the record (own_session.roster_rows)
+LEASES = {"coordinator": lease_fixture.lease_text("coordinator", LOCAL_COORD[len("local_"):], "coordinator", local=LOCAL_COORD),
+          "triage": lease_fixture.lease_text("triage", "session_0t01", "triage"),
+          "batch-runner": lease_fixture.lease_text("batch-runner", "session_0b02", "batch runner 10")}
+ROSTER_MD = ("# Fixture record\n\n## Standing sessions\n\n"  # the stale row shape of the record, which no reader reads for a send
              + "".join('- %s (a standing session): "fixture %s", %s, since 2026-11-10 14:29 CST.\n'
-                       % (role, role.lower(), sid) for role, sid in ROLE_IDS)
+                       % (role, role.lower(), sid) for role, sid in HAND_ROW_IDS)
              + "\n## Next\n\n- nothing\n")
-ROSTER_SHOWN = "refs/remotes/origin/roadmap:CLAUDE.md"  # the record own_session.roster_record reads, the one git read of a roster
+
+
+def is_lease_read(argv):
+    """True for the one git start that reads the hat lease refs: a for-each-ref of refs/remotes/origin/lease/ (decision lease)."""
+    return "for-each-ref" in argv and any(str(a).startswith("refs/remotes/origin/lease") for a in argv)
+
 FROM_CLOUD, FROM_DESKTOP, OTHER_PEER = "session_0p01", "session_0p02", "session_0p09"  # peers that sent a reply
 
 
@@ -711,13 +726,14 @@ def ref_resolves(repo, ref):
     return git_out(repo, "rev-parse", "--verify", "--quiet", ref, check=False).returncode == 0
 
 
-def make_repo(name, rulings=None, ref="roadmap", origin_extra=None, record=None):
+def make_repo(name, rulings=None, ref="roadmap", origin_extra=None, record=None, leases=None):
     """A repo under the run folder, with a main commit. `rulings` (file name -> JSON text) makes a store commit
     under roadmap/rulings/. `ref` names the store commit: "roadmap" (the local branch), "origin" (the
     remote-tracking ref refs/remotes/origin/roadmap) or None (no store ref). With no rulings, the store commit
     is the main commit, so the ref holds no rulings. `origin_extra` (file name -> JSON text) is committed on top
     of the store as origin/roadmap, so the local ref can lack a ruling that origin has. `record` (the text of
-    CLAUDE.md) is committed on top of the store as origin/roadmap: the Standing sessions rows the send judge reads."""
+    CLAUDE.md) is committed on top of the store as origin/roadmap: the Standing sessions rows the send judge reads.
+    `leases` (hat -> lease record text) makes each hat's tracking ref refs/remotes/origin/lease/<hat>, the lease the send judge reads."""
     repo = os.path.join(ROOT, name)
     os.makedirs(repo)
     git_out(repo, "init", "-q")
@@ -757,6 +773,9 @@ def make_repo(name, rulings=None, ref="roadmap", origin_extra=None, record=None)
         tree = git_out(repo, "write-tree").stdout.strip()
         origin = git_out(repo, "commit-tree", tree, "-p", store, "-m", "record").stdout.strip()
         git_out(repo, "update-ref", "refs/remotes/origin/roadmap", origin)
+    for hat, text in (leases or {}).items():
+        sha = git_out(repo, "commit-tree", lease_fixture.EMPTY_TREE, "-m", text).stdout.strip()
+        git_out(repo, "update-ref", lease_fixture.lease_ref(hat), sha)
     return repo
 
 
@@ -783,8 +802,8 @@ def store(kind):
             full = store_files()
             STORES[kind] = make_repo("stale-local", {k: v for k, v in full.items() if k != "r44.json"},
                                      ref="roadmap", origin_extra={"r44.json": full["r44.json"]})
-        elif kind == "roster":  # the rulings store, and a CLAUDE.md on origin/roadmap with one Standing sessions row per role
-            STORES[kind] = make_repo("roster", store_files(), ref=None, record=ROSTER_MD)
+        elif kind == "roster":  # the rulings store, the stale hand rows on origin/roadmap, and each hat's lease ref
+            STORES[kind] = make_repo("roster", store_files(), ref=None, record=ROSTER_MD, leases=LEASES)
         elif kind == "broken":
             STORES[kind] = make_repo("broken", store_files())
             drop_blob(STORES[kind], "roadmap", R44_PATH)
@@ -1231,17 +1250,24 @@ ROLE_MESSAGE = "Status: the step is done, no change for you."
 
 
 def case_standing_role_target_passes_with_no_judge_call():
-    # Each standing role's row is busy on the board, and the wording judge would flag the send: a pass means the send
-    # reached neither judge and no board read ran. Control: an id on no row still reaches the wording judge, and is refused.
+    # A send to a hat lease holder's send id passes with no judge call, one git start and no board read: that start is the
+    # for-each-ref of the lease refs (decision lease). A send to a hand row that no lease names is judged, so its FLAG refuses.
+    # Control: an id on no roster source still reaches the wording judge, and is refused.
     roster = store("roster")
     for role, sid in ROLE_IDS:
         r = run_hook(hook_input(to=sid, message=ROLE_MESSAGE, cwd=roster), rows=[row(sid, role, "busy")],
                      answer=FLAG, wording=FLAG)
-        check("standing role %s: allow, no wording call, no busy call, no board read" % role,
+        check("lease holder %s: allow, no wording call, no busy call, no board read" % role,
               r.code == 0 and r.out == "" and r.err == "" and not r.wording_calls and not r.model_calls
               and not r.reader_calls, detail(r))
+        check("lease holder %s: one git start, the for-each-ref of the lease refs" % role,
+              len(r.git_starts) == 1 and len(r.roster_reads) == 1, detail(r) + " git=%r" % r.git_starts)
+    for role, sid in NO_LEASE_IDS:
+        r = run_hook(hook_input(to=sid, message=ROLE_MESSAGE, cwd=roster), rows=[row(sid, role, "busy")], wording=FLAG)
+        check("hand row with no lease (%s): the send reaches the wording judge once, and its FLAG refuses" % role,
+              denied(r) is not None and len(r.wording_calls) == 1 and not r.model_calls, detail(r))
     r = run_hook(hook_input(to=OTHER_PEER, message=ROLE_MESSAGE, cwd=roster), wording=FLAG)
-    check("control: an id on no roster row still reaches the wording judge, and its FLAG refuses",
+    check("control: an id on no roster source still reaches the wording judge, and its FLAG refuses",
           denied(r) is not None and len(r.wording_calls) == 1, detail(r))
 
 
