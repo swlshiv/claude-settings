@@ -1,0 +1,1 @@
+- message-ref-list-items: `Review the PR: #4701 guard, #4702 tests.` denies both numbers: the check judges each numbered item within six words of a PR word even when it names a step or an issue, and refuses only numbers above the highest PR. Known false alarm, unfixed (check `hooks/guard_message_refs.py`, decision `send-message-refs-resolve`).

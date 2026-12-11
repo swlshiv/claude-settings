@@ -218,6 +218,11 @@ def lane_brief_line(slug: str, topic: str) -> str:
     return "%s %s. Topic: %s." % (LANE_BRIEF_MARKER, slug, topic)
 
 
+# This repo's branch prefixes: a lane's branch, an archived copy, a Claude Code session's branch, a lane's handoff. The
+# guard's rule message-ref-missing reads them, so `lane/x PR #5` is judged against this repo, not as repo `lane/x`.
+BRANCH_PREFIXES = ("lane/", "archive/", "claude/", "handoff/")
+
+
 def lane_head_refs(slug: str) -> tuple[str, str]:
     """The head refs a lane's pull request may carry for its step `slug`: the bare slug and `lane/<slug>`. The one
     home, read by the roadmap build (idle lanes, stalled steps) and by the archive guard, so the two forms cannot
