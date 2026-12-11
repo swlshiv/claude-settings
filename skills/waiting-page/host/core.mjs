@@ -78,7 +78,7 @@ const ghHeaders = (auth) => ({
   authorization: `Bearer ${auth}`,
   accept: "application/vnd.github+json",
   "x-github-api-version": "2022-11-28",
-  "user-agent": "waiting-page-worker", // GitHub refuses a request with none
+  "user-agent": "page-host", // GitHub refuses a request with none
 });
 
 async function installationToken(env, deps) {
