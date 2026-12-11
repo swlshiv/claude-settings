@@ -651,9 +651,9 @@ for _name in FIXTURES:
 # A comment says why a case is written. It never narrates the process that produced the case, since
 # git keeps that history. The tokenizer reads the comments, so a `#` inside a string is no comment.
 HISTORY_IN_COMMENT = re.compile(r"\bitem \d+ of\b|\bround \d\b|\bpage-wakes-and-relays\b|\bold diff\b|\boverturned\b")
-WAITING_PAGE_TESTS = os.path.join(HERE, "..", "skills", "waiting-page", "test_skill_park_relay.py")
+PAGE_TESTS = os.path.join(HERE, "..", "skills", "waiting-page", "test_skill_park_relay.py")
 ROUND_FREE_FILES = (os.path.join(HERE, "test_report_guard.py"), os.path.join(HERE, "test_report_guard_remedy.py"),
-                    os.path.join(HERE, "test_report_guard_route.py"), WAITING_PAGE_TESTS)
+                    os.path.join(HERE, "test_report_guard_route.py"), PAGE_TESTS)
 
 
 def comments_of(path):
