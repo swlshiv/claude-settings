@@ -645,7 +645,9 @@ def start_is_hidden(code, plain, a, end):
             return True
         if len(name) >= 2 and "windowstyle".startswith(name):
             tail = plain[a + m.end():end]
-            value = re.match(r"(?:[ \t]*:[ \t]*|(?:[ \t]+|[ \t]*`[ \t]*\n[ \t]*)+)[\"']?(\w+)", tail)
+            # One blank or backtick-newline at least, then more of either. Each blank run has one owner, so a long
+            # run of tabs backtracks in linear time.
+            value = re.match(r"(?:[ \t]*:[ \t]*|(?=[ \t`])[ \t]*(?:`[ \t]*\n[ \t]*)*)[\"']?(\w+)", tail)
             if value and value.group(1).lower() == "hidden":
                 return True
     for m in re.finditer(r"(?<![\w$@])@(\w+)", code[a:end]):
