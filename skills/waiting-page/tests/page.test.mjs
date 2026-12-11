@@ -3997,6 +3997,19 @@ for (const w of [700, 1020, 1100]) {
   });
 }
 
+// The stamp settles once per receipt. A newer receipt must not run an older receipt's stamp again: the settle is a CSS animation, so a rebuilt stamp shows a running one.
+test("strip polish: stamp settles once: a newer receipt does not run the older receipt's stamp again", async (t) => {
+  const a = itemFor("a comment", 1), b = itemFor("a comment", 2);
+  const page = await open(t, { items: [a, b] }); if (!page) return;
+  await stackComments(page, [a]);
+  // The first settle ends before the second Send, so any animation still running after it is a new run.
+  await page.locator("#sent .sent-one .stamp").first().evaluate((e) => Promise.all(e.getAnimations().map((x) => x.finished.catch(() => {}))));
+  await stackComments(page, [b]);
+  assert.equal(await page.locator("#sent .sent-one").count(), 2, "the box does not hold two receipts after the second Send");
+  const runs = await page.locator("#sent .sent-one .stamp").first().evaluate((e) => e.getAnimations().map((x) => ({ state: x.playState, at: Math.round(x.currentTime || 0) })));
+  assert.deepEqual(runs.filter((r) => r.state === "running"), [], `the older receipt's stamp runs its settle again when the newer receipt arrives: ${JSON.stringify(runs)}`);
+});
+
 // A linked group stays whole in its tier while one member is still open, and its waiting member reads Triage's turn there. The group goes to
 // Waiting on triage only when no member is open, the rule Answered keeps (SKILL.md, the Answered paragraph).
 test("triage group: a linked group with one waiting member and one open member stays whole in its tier, and the waiting member reads Triage's turn", async (t) => {
