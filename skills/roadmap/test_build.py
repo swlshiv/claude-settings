@@ -6137,6 +6137,19 @@ class IdleLanes(UpkeepFixture):
         self.assertEqual((count, entries), (1, [build.ITEMS_MISSING_WHY]),
                          "a live file with no items key lists a lane, so an open page item cannot hold it")
 
+    def test_live_items_keep_the_owner_field_of_a_page_item(self):
+        # A waiting-page item names `owner`, the session that reads the answer. The live file's copy must keep it, or
+        # idle_lanes cannot see that the lane asked its own question. The copy is the items row in live_work.
+        self.land({"c1": {"status": "done", "order": 1}})
+        self.publish(sessions=[self.lane("session_a", "c1")],
+                     items=[{"n": 1, "status": "open", "home": "step c1", "owner": "session_a"}])
+        source, why = build.record_source(self.repo, "roadmap")
+        self.assertIsNotNone(source, why)
+        steps = build.load(source)["steps"]
+        rows = build.live_work(str(self.live), steps, self.SLUG)["pageItems"]
+        self.assertEqual([row.get("owner") for row in rows], ["session_a"],
+                         "live_work dropped the owner of an items row, so the lane that asked cannot be seen")
+
     def test_live_items_keep_the_home_step_of_a_page_item(self):
         # A waiting-page item names its receiver in `home`, the roadmap step its answer feeds. The receiver is a step, not
         # a session, so an item carries no `owner`. The live file's copy must keep `home`, or the step that receives the
