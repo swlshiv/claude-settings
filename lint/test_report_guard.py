@@ -3445,8 +3445,8 @@ class CompactionCarryCostTests(unittest.TestCase):
         self.assertEqual(new, [], "the check wrote files: %r" % new)
 
 
-# Once the page holds the question, a session that is not the writer cites the item by the id it sent (owner ruling
-# own-713-a; "Chat first" in the waiting-page skill). A reply with options holds the cite and its `a) <label>` lines and
+# Once the page holds the question, a session that is not the writer cites the item by the id it sent (see
+# "Chat first" in the waiting-page skill). A reply with options holds the cite and its `a) <label>` lines and
 # nothing longer. A reply with no options holds the cite alone. Only the writer knows the item number, so the block never
 # names `on the page, item N`.
 OPTIONS_FORM = "Page item:"
