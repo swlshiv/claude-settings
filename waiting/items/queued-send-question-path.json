@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-10T22:50:30-06:00",
+  "context": "Goal: a report or an answer says a message was sent only when it was delivered, not just queued.\nProblem (rule): your Dec 7 ruling approved the plan that a queued send must not count as done, and the lane fixed one path; the other path, for questions, still counts a queued send on a same-turn check-in alone, and only you can say whether the ruling reaches it.\nBased on (ruling): own-1024-a-approve-lane1-plan (2026-12-07 20:12 CST), may be stale: it approved lane 1's plan with the escalation to the parent first, then you; it does not say whether the question path is part of that plan.\nBased on (notes): the message-guards lane's report at 22:49 CST Dec 10: its three pull requests are merged, and the report guard's question path still counts a queued send on a same-turn check-in; I read main's report guard and the code is there.\nBased on (ruling): decisions/questions-go-to-owner (2026-10-26), may be stale: it says a session with a question brings it to the owner, and does not say whether a queued send counts as bringing it.\nDeparts from: main \u2014 the question path counts a queued send once the same turn sets a one-time check-in; option a makes a queued send not count there either, option b leaves it as it is.\nWaiting on: nothing stopped; if you pick a, the message-guards lane builds the change.",
+  "home": "step repo-item-counts-queued-send",
+  "kind": "decision",
+  "n": 1103,
+  "options": [
+    {
+      "gain": "One rule on both paths: a report never says a message arrived when it only waits in a queue.",
+      "how": "The question path stops counting a queued send on a same-turn check-in alone, as the feedback path already does.",
+      "id": "queued-never-counts-both-paths",
+      "key": "a",
+      "label": "Yes, the ruling covers the question path too",
+      "lose": "A question that was only queued is refused until it is delivered or reported as queued, so some turns end later."
+    },
+    {
+      "gain": "No new refusals on the question path.",
+      "how": "The question path keeps counting a queued send when the same turn sets a one-time check-in; only the feedback path is stricter.",
+      "id": "question-path-stays",
+      "key": "b",
+      "label": "No, leave the question path as it is",
+      "lose": "Two rules for one fact, and you may wait on a question that never arrived."
+    }
+  ],
+  "owner": "local_7b3a7b92-d3fc-4a73-b22d-80486cf0bcd1",
+  "port": false,
+  "rank": 33,
+  "rankWhy": "Nothing is stopped and no deadline; it only decides one more guard change.",
+  "recommended": "a",
+  "ref": "step repo-item-counts-queued-send (question path, from the message-guards lane's 22:49 CST report)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Queued send, question path",
+  "shown": [
+    {
+      "id": "queued-never-counts-both-paths",
+      "key": "a",
+      "label": "Yes, the ruling covers the question path too"
+    },
+    {
+      "id": "question-path-stays",
+      "key": "b",
+      "label": "No, leave the question path as it is"
+    }
+  ],
+  "status": "open",
+  "title": "Does your ruling that a queued send is not done also cover the question path?",
+  "why": "One fact should have one rule: a message that only waits in a queue has not reached anyone."
+}
