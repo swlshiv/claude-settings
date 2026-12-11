@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "now",
+  "blockedBy": [],
+  "status": "doing",
+  "updatedAt": "2026-12-11T15:13:20-06:00",
+  "id": "triage-hat-rework",
+  "title": "Rework the Triage hat text the way pull request 4561 reworked the Coordinator hat",
+  "why": "Owner, 15:08 CST Dec 11, typed in the coordinator-role lane's chat: \"do so\", to starting a lane that does for the triage hat what #4561 did for the coordinator hat (relayed first at 14:45 CST through the lease-verify side session).",
+  "source": "Message from lane:coordinator-role, 15:12 CST Dec 11, quoting his typed words (relayed; filed as his). Lane session: local_403f5180-df59-470d-9739-eaaa97bbb1cf (triage-hat-rework). Triage has not read the two template files.",
+  "note": "Doing. Scope: the `- **Triage.**` bullet in skills/project-ops/templates/operating-model.md and skills/project-ops/templates/brief-triage.md, reworked as the coordinator's were in #4561. Lane: triage-hat-rework (local_403f5180-df59-470d-9739-eaaa97bbb1cf), started by lane:coordinator-role. Docs and templates only; a record-writer builds it, review rules apply. Also noted: lane:coordinator-role's 14:10 CST question (start parallel lanes for the four remaining report-check steps) never reached triage or its parent; he answered yes in chat, so no page item is owed."
+}
