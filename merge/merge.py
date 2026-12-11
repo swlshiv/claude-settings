@@ -7567,8 +7567,9 @@ def round_three_refusal(a, earlier):
     the first round or fix verifier that passes, so the last round follows only a failed second round). `a` is the parsed command line, `earlier` this
     pull request's parsed earlier records, oldest first. An earlier entry that did not parse is None and is skipped. A record that holds the second
     and the last round is refused when its rounds up to the second already read done, unless a trigger holds that the earlier records show: any earlier
-    record already holds a last round, or any earlier record's fix verifier FAILed. The head moved after that review, so the full form (rounds 1-3, no
-    Fix check line) is a fresh review whose second round may pass. A round that read an older head, or a record written by hand, cannot be read from
+    record already holds a last round, or any earlier record's fix verifier FAILed, and its Head is not the new record's: the head moved after that
+    review, so the full form (rounds 1-3, no Fix check line) is a fresh review whose second round may pass. A full repost at the head that holds the
+    trigger is refused. A round that read an older head, or a record written by hand, cannot be read from
     the records, so neither is a trigger. A record that opens at the last round stands on the chain:
     no record from the newest one holding a second round onward may read done (a passed fix verifier after a failed second round reads done), or,
     with no second round written, the first round must have failed and every earlier fix verifier must have failed (a failed fix verifier stands
@@ -7583,7 +7584,7 @@ def round_three_refusal(a, earlier):
         shown = {"head": a.head, "kind": a.kind, "guard": a.guard, "net": a.net_value, "rounds": rounds, "fix": None, "grant": None}
         if not (rounds and done(shown)):
             return ""
-        if any(r[0] >= REVIEW_LAST_ROUND for e in earlier for r in e["rounds"]) or any(e["fix"] and e["fix"][3] == "FAIL" for e in earlier):
+        if any(e["head"] != a.head and (any(r[0] >= REVIEW_LAST_ROUND for r in e["rounds"]) or (e["fix"] and e["fix"][3] == "FAIL")) for e in earlier):  # a trigger at this head reviewed it already, so a full repost of it is no fresh review
             return ""
         return "round 3 follows a passed round 2, and a pass ends the review."
     if any(r[0] >= REVIEW_LAST_ROUND for e in earlier for r in e["rounds"]):
@@ -7802,7 +7803,8 @@ def restart_remedies(h, n, last, head):
     if match:
         steps.append(f"First, carry by tree: this head holds the tree the earlier record reviewed, so open a new PR for it whose body has the line `Replaces #{n}`; the record and the lane lint carry to it.")
     elif match is False and last["rounds"] and min(r[0] for r in last["rounds"]) >= REVIEW_LAST_ROUND:  # a fix form that reposts a record holding only the last round is refused by round_three_refusal
-        steps.append("First, the full form: post rounds 1-3 in one record, with no Fix check line, after a fresh full review of this head.")
+        top = max(r[0] for r in last["rounds"])  # a record below top restarts the review, so the form reaches the earlier record's top round
+        steps.append(f"First, the full form: post rounds 1-{top} in one record, with no Fix check line" + (", and the Grant line," if top > REVIEW_LAST_ROUND else "") + " after a fresh full review of this head.")
     elif match is False and not (last["fix"] and last["fix"][3] != "PASS"):
         steps.append(f"First, a fix verifier on the delta: post the earlier rounds again, with --fix-check {last['head']}:reviewer:{review_round_model(REVIEW_FIX_ROW)}:PASS, after a reviewer has read only the diff since that head.")
     return unknown + " ".join(steps + ["A new branch with a new PR is the last resort."])
