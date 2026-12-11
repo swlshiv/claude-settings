@@ -148,12 +148,14 @@ class PageWriterTests(PickFixture, unittest.TestCase):
         only the tool name's verb tells a read from a write."""
         return self.call(name, {"action": "update", "collection": "items", "url": url, "doc_id": "q1", "data": {}})
 
-    def test_rw_key_is_none_for_this_repo(self):
-        # Catches: this repo's layout-extras.json naming a page-writer session that no longer exists. A question sent
-        # to it comes back undelivered, and the Stop check blocks on that. The owner ruled the page writer N/A, so the
-        # key names no writer.
+    def test_rw_key_names_a_send_id_for_this_repo(self):
+        # Catches: this repo's layout-extras.json going back to `none` or to a value no send can match, while a Triage
+        # session holds lease/triage. The owner ruled the `none` reason gone and named the live Triage's desktop id
+        # as a one-time stopgap (owner, 16:18 CST Dec 11 2026, "still do session id for now as a one time bandaid").
+        # The test pins the id's shape, not the id: a rotation changes the id and must not turn this red.
         writer = layout.page_writer_key(self.real_root())
-        self.assertIsNone(writer, "this repo's layout-extras.json names a page writer, but the page writer is N/A: %r" % writer)
+        self.assertRegex(writer or "", r"^(local_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|session_[A-Za-z0-9]+)$",
+                         "this repo's layout-extras.json page-writer is not a session send id: %r" % writer)
 
     def test_rw_green_send_to_the_key_writer_is_not_refused(self):
         # Catches: a delivered send to the page writer refused as "the page writer is not known to this session" when
