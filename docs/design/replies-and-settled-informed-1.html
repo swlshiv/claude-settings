@@ -272,6 +272,16 @@ section[data-state] { display: grid; gap: 6px; width: 100%; justify-items: start
   .frow .fwhen { grid-column: 1; grid-row: 3; white-space: normal; }
   .frow > .chev { grid-column: 2; grid-row: 1; }
 }
+/* Item 16's other option: the word heads its group, the row keeps the shape. */
+.agroups { display: grid; gap: 8px; min-width: 0; }
+.agh { display: flex; align-items: center; gap: 8px; font: 600 14.5px var(--body); color: var(--muted); padding-top: 8px; }
+.agh:first-child { padding-top: 0; }
+.agh .ast.read { font-size: 0; }
+.grouped .frow { grid-template-columns: 34px minmax(0, 1fr) 14px; }
+.grouped .frow .ast { font-size: 0; gap: 0; justify-self: center; grid-column: 1; grid-row: 1 / span 2; }
+.grouped .frow .ftext { grid-column: 2; grid-row: 1; }
+.grouped .frow .fwhen { grid-column: 2; grid-row: 2; }
+.grouped .frow > .chev { grid-column: 3; grid-row: 1 / span 2; }
 .empty { color: var(--muted); padding: 20px; border: 1px dashed var(--line); border-radius: 12px; background: var(--surface); display: grid; gap: 4px; }
 .empty b { color: var(--ink); }
 
@@ -337,6 +347,8 @@ section[data-state] { display: grid; gap: 6px; width: 100%; justify-items: start
     <button type="button" data-set="s=asks">6 Ask area</button>
     <button type="button" data-set="s=empty">7 Empty</button>
     <button type="button" data-set="s=unknown">Strip read failed</button>
+    <button type="button" data-set="s=answered-clear">Answered, button says Clear filed</button>
+    <button type="button" data-set="s=asks-grouped">Ask, word once per group</button>
   </div>
   <div class="row"><span class="lbl">Theme</span>
     <button type="button" data-set="t=light">Light</button><button type="button" data-set="t=dark">Dark</button>
@@ -860,6 +872,89 @@ section[data-state] { display: grid; gap: 6px; width: 100%; justify-items: start
       <li class="askc isread" data-ask="receipt-list"><button class="frow" type="button" data-act="ask" aria-expanded="false"><span class="ast read">Read</span><span class="ftext">Build the step that lists answers with no receipt&hellip;</span><span class="fwhen">batch runner, today 11:20</span><span class="chev" aria-hidden="true"></span></button>
         <div class="abody" hidden><p class="you"><span class="who">You asked, 09:40</span><span>Build the roadmap step that lists each waiting-page answer with no receipt from its session.</span></p><div class="reply"><span class="who">batch runner, 11:20</span><p class="dec">Built and merged. The writer's check now names each answer with no receipt.</p></div></div></li>
     </ol>
+  </section>
+</div>
+<div class="barwrap">
+  <button class="fab" type="button" data-act="fab-open"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4.5A1.5 1.5 0 0 1 4.5 3h11A1.5 1.5 0 0 1 17 4.5v8a1.5 1.5 0 0 1-1.5 1.5H8l-4 3v-3h0.5A1.5 1.5 0 0 1 3 12.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>Ask<span class="fab-t" hidden></span><span class="fab-w"><span class="g wait"></span>1 waiting</span></button>
+  <div class="bar"><div class="in"><span class="st">Pick an answer, then Send.</span><button class="btn send" type="button" aria-disabled="true" title="Nothing to send yet: pick an answer.">Send</button></div></div>
+</div>
+</div>
+</section>
+
+<!-- ======================= answered-clear (option of item 13) ======================= -->
+<section data-state="answered-clear" data-at="f-answered-clear">
+<p class="cap">The other wording for the clear button: it says what it does, "Clear filed". Everything else as 3b.</p>
+<div class="frame">
+<div class="page">
+  <header class="hdr"><div class="in"><span class="mark">cs</span><h1 class="repo">claude-settings</h1></div></header>
+  <div class="in"><nav class="tabs"><a href="#" aria-selected="true">Waiting</a><a href="#">Status</a></nav></div>
+  <div class="in main">
+    <aside class="rail">
+      <div class="ov-tier"><span class="ov-head"><span class="g due"></span>Upcoming <span class="ct">1</span></span><span class="chips-n"><span class="nchip">1130</span></span></div>
+    </aside>
+    <div class="list">
+      <section class="tier"><header><h2><span class="g due"></span>Upcoming</h2></header>
+        <div class="stub" data-item="1130"><span class="num">No. 1130</span><b>Keep a lane's checkout near main?</b> <span>card as built, shortened here</span></div>
+      </section>
+      <section class="ans" aria-label="Answered">
+        <div class="ans-h">
+          <button class="rhead" type="button" data-act="ans" aria-expanded="true"><span class="chev" aria-hidden="true"></span><span class="g done"></span><h2>Answered</h2></button>
+          <span class="ans-sum"><b>6 filed</b>, 1 new reply</span>
+          <button class="btn quiet markall" id="f-answered-clear" type="button" data-act="markall" data-lab="New: Clear filed">Clear filed</button>
+        </div>
+        <ol class="alist open">
+          <li class="aline unread" data-item="1057"><span class="g done"></span><div class="al-main"><p class="al-t"><span class="num">No. 1057</span>Wake a spawner early for a hung agent?</p><p class="al-pick">You picked: <b>block a young agent once, and keep today's refusal once per agent.</b></p></div><div class="al-side"><span class="newmark">New reply</span></div></li>
+          <li class="aline filed" data-item="1076"><span class="g done"></span><div class="al-main"><p class="al-t"><span class="num">No. 1076</span>Start's extra lookup</p><p class="al-pick">You picked: <b>count it as cleanup and keep it, with the refuter's change from the last reply.</b></p></div><div class="al-side"><button class="linkbtn" type="button" data-act="where" aria-expanded="false">Filed in</button><span class="stepchip" hidden>step session-start-fetch-once</span></div></li>
+          <li class="aline filed" data-item="1107"><span class="g done"></span><div class="al-main"><p class="al-t"><span class="num">No. 1107</span>Chunk long git path list</p><p class="al-pick">You picked: <b>split the list into chunks, so no git line runs too long.</b></p></div><div class="al-side"><button class="linkbtn" type="button" data-act="where" aria-expanded="false">Filed in</button><span class="stepchip" hidden>step ruled-store-git-status-long-line</span></div></li>
+          <li class="aline filed" data-item="1030"><span class="g done"></span><div class="al-main"><p class="al-t"><span class="num">No. 1030</span>Tagging 3: open, merged</p><p class="al-pick">You picked: <b>tag a PR open, then merged, from the record branch.</b></p></div><div class="al-side"><button class="linkbtn" type="button" data-act="where" aria-expanded="false">Filed in</button><span class="stepchip" hidden>step ledger-tag-prs-haiku-sets-open</span></div></li>
+          <li class="aline filed" data-item="1078"><span class="g done"></span><div class="al-main"><p class="al-t"><span class="num">No. 1078</span>Held model at report</p><p class="al-pick">You picked: <b>keep the hold until the lane reports, then drop it.</b></p></div><div class="al-side"><button class="linkbtn" type="button" data-act="where" aria-expanded="false">Filed in</button><span class="stepchip" hidden>step held-model-report-end</span></div></li>
+          <li class="aline filed" data-item="1112"><span class="g done"></span><div class="al-main"><p class="al-t"><span class="num">No. 1112</span>Red check on refs draft</p><p class="al-pick">You withdrew it, <b>so no pick was needed.</b></p></div><div class="al-side"><button class="linkbtn" type="button" data-act="where" aria-expanded="false">Filed in</button><span class="stepchip" hidden>step messaging-via-git-goes-to-triage</span></div></li>
+        </ol>
+        <p class="ans-rcpt" role="status" hidden><span class="w"><b class="n">6</b> cleared. They leave the page; each stays filed in the repo.</span><button class="btn quiet" type="button" data-act="undo-all">Undo</button></p>
+      </section>
+    </div>
+  </div>
+</div>
+<div class="barwrap">
+  <button class="fab" type="button" data-act="fab-open"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4.5A1.5 1.5 0 0 1 4.5 3h11A1.5 1.5 0 0 1 17 4.5v8a1.5 1.5 0 0 1-1.5 1.5H8l-4 3v-3h0.5A1.5 1.5 0 0 1 3 12.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>Ask<span class="fab-t" hidden></span></button>
+  <div class="bar"><div class="in"><span class="st">Pick an answer, then Send.</span><button class="btn send" type="button" aria-disabled="true" title="Nothing to send yet: pick an answer.">Send</button></div></div>
+</div>
+</div>
+</section>
+
+<!-- ======================= asks-grouped (option of item 16) ======================= -->
+<section data-state="asks-grouped" data-at="f-asks-grouped">
+<p class="cap">The other way to show ask status: each status word heads its group once, and each row carries only the shape (house rule ux-label-once).</p>
+<div class="frame">
+<div class="page">
+  <header class="hdr"><div class="in"><span class="mark">cs</span><h1 class="repo">claude-settings</h1></div></header>
+  <div class="in"><nav class="tabs"><a href="#" aria-selected="true">Waiting</a><a href="#">Status</a></nav></div>
+  <div class="in main">
+    <div class="list" style="grid-column: 1 / -1">
+      <div class="stub"><b>Open tiers</b> and <b>Answered</b> sit above, as in states 1 and 3.</div>
+    </div>
+  </div>
+  <section class="in asks" data-anchor="asks" aria-label="Ask">
+    <div class="asks-head"><h2>Ask</h2><p>A question, feedback, anything. A session answers under your ask, so you need not watch the chat.</p><button class="btn alt" type="button" data-act="fab-open">New ask</button></div>
+    <div class="agroups" id="f-asks-grouped" data-lab="New: status word once per group">
+      <h3 class="agh"><span class="newmark dot" aria-hidden="true"></span>New reply</h3>
+      <ol class="asklist grouped">
+        <li class="askc" data-ask="merge-sync"><button class="frow" type="button" data-act="ask" aria-expanded="false"><span class="ast newmark dot" aria-label="New reply"></span><span class="ftext">After a merge to main, does the lane's checkout catch up&hellip;</span><span class="fwhen">cs triage on the Mac, 40 min ago</span><span class="chev" aria-hidden="true"></span></button>
+          <div class="abody" hidden><div class="reply"><span class="who">cs triage on the Mac, 16:19</span><p class="dec">No, not by itself. A lane merges main in only on a conflict, so a long lane can fall days behind.</p></div></div></li>
+        <li class="askc" data-ask="status-holder"><button class="frow" type="button" data-act="ask" aria-expanded="false"><span class="ast newmark dot" aria-label="New reply"></span><span class="ftext">Can the Status tab show who holds triage right now&hellip;</span><span class="fwhen">waiting-page lane, 1 hour ago</span><span class="chev" aria-hidden="true"></span></button>
+          <div class="abody" hidden><div class="reply"><span class="who">waiting-page lane, 16:00</span><p class="dec">Yes, queued as a step. The Status tab will name the holder and the time it took the lease.</p></div></div></li>
+      </ol>
+      <h3 class="agh"><span class="g wait" aria-hidden="true"></span>Waiting</h3>
+      <ol class="asklist grouped">
+        <li class="askc" data-ask="degen-items"><button class="frow" type="button" data-act="ask" aria-expanded="false"><span class="ast wait" aria-label="Waiting"><span class="g wait"></span></span><span class="ftext">Two more items from the Degen coordinator: queue each&hellip;</span><span class="fwhen">for cs triage on the Mac, sent 3 hours ago</span><span class="chev" aria-hidden="true"></span></button>
+          <div class="abody" hidden><p class="ast wait"><span class="g wait"></span>cs triage on the Mac has not read it yet.</p></div></li>
+      </ol>
+      <h3 class="agh"><span class="ast read" aria-hidden="true"></span>Read</h3>
+      <ol class="asklist grouped">
+        <li class="askc isread" data-ask="receipt-list"><button class="frow" type="button" data-act="ask" aria-expanded="false"><span class="ast read" aria-label="Read"></span><span class="ftext">Build the step that lists answers with no receipt&hellip;</span><span class="fwhen">batch runner, today 11:20</span><span class="chev" aria-hidden="true"></span></button>
+          <div class="abody" hidden><div class="reply"><span class="who">batch runner, 11:20</span><p class="dec">Built and merged. The writer's check now names each answer with no receipt.</p></div></div></li>
+      </ol>
+    </div>
   </section>
 </div>
 <div class="barwrap">
