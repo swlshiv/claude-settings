@@ -103,6 +103,7 @@ vc_send("a passive forecast, named by its check after by", "The change will be r
 vc_send("an adverb between the forecast and the verb", "The check will probably refuse it.")
 vc_send("not before a bare verb that ends the sentence", "The check will not pass.")
 vc_send("a bullet line that forecasts", "Status:\n- The check will refuse it.")
+vc_send("an unquoted forecast beside a blockquote is still refused", "> The owner asked.\n\nThe guard will refuse it.")
 vc_send("a lone apostrophe does not hide the forecast", "Owner's note: the check will refuse it without the stop.")
 vc_send("a code span around the subject does not hide the forecast", "`CI` will pass.")
 vc_send("a code span around a guard subject does not hide the forecast", "The `guard` will refuse it.")
@@ -170,6 +171,7 @@ vc_send("a forecast of the actor's own act is no claim", "I will block it until 
 vc_send("a past report is no claim", "The check refused it at 16:20 without the stop.", expected="allow")
 vc_send("a forecast in a fenced block is no claim", "Result:\n```\nThe check will refuse it.\n```", expected="allow")
 vc_send("a forecast in double quotes is no claim", 'He wrote "The check will refuse it." in the note.', expected="allow")
+vc_send("a blockquoted forecast is quoted, not a claim", "> The guard will refuse it.\n\nAgreed.", expected="allow")
 vc_send("a code span that only quotes a forecast is no claim", "The string `CI will pass` appears in the log.",
         expected="allow")
 vc_send("a forecast whose subject is no check is no claim", "The owner will pass it along.", expected="allow")
@@ -181,6 +183,8 @@ vc_shell("an echo that only quotes mail send is no send",
          "echo \"bin/mail send --to peer-lane --kind inform --body 'CI will pass.'\"", expected="allow")
 vc_shell("bin/mail read is no send", "bin/mail read --addr cloud/session_a", expected="allow")
 vc_shell("bin/mail take is no send", "bin/mail take abc", expected="allow")
+vc_shell("a blockquoted forecast in a heredoc mail send is quoted, not a claim",
+         "bin/mail send --to peer-lane --kind inform <<'EOF'\n> The guard will refuse it.\n\nAgreed.\nEOF", expected="allow")
 
 
 # Log checks: a run's stderr. The send is written as the harness writes it, with the guard's own environment.
