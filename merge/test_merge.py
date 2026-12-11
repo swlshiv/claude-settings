@@ -15876,7 +15876,8 @@ class JobCapByCheckName(Env):
         super().setUp()
         # Fixture caps, not lane-touched-tests.yml: its run job has no cap since ruling 102a (owner, 15:30 CST Dec 4, 2026).
         push_base(self, {".github/workflows/matrix.yml": cap_workflow(60, job="run", name="run (${{ matrix.os }})"),
-                         ".github/workflows/touched.yml": cap_workflow(5, job="touched")})
+                         ".github/workflows/touched.yml": cap_workflow(5, job="touched"),
+                         ".github/workflows/checks.yml": cap_workflow(30, job="checks")})
 
     def test_checks_warns_a_matrix_leg_over_70_percent_of_its_cap(self):
         for leg in MATRIX_LEGS:
@@ -15901,6 +15902,13 @@ class JobCapByCheckName(Env):
         got, _, _ = CapsHost(self.co, [], [run("success")]).red_jobs([api_job("touched", "cancelled", 5)])
         (bucket, _), = got["touched"]
         self.assertIn(RE_CAP, bucket)
+
+    def test_a_matrix_suffixed_cancel_of_a_plain_job_takes_no_cap_on_the_merge_verdict(self):
+        """`checks (ubuntu-latest)` is a check run of the plain job `checks`, capped at 30. The merge verdict looks a check run up by its exact
+        name, as on main, so the suffix is no key: the cancel has no cap and is no timeout. A suffix-stripped lookup would make it one."""
+        host = CapsHost(self.co, [check("checks (ubuntu-latest)", "cancel", 30)], [run("cancelled")])
+        (verdict, why), _ = self.read(host, lambda h: h.head_read(7))
+        self.assertEqual(verdict, "unknown", f"a cancel of checks (ubuntu-latest) at 30 minutes reads {verdict!r}: {why}")
 
     def test_an_exact_key_wins_over_a_matrix_pattern_and_a_matrix_leg_finds_its_cap(self):
         caps = merge.job_caps([cap_workflow(30, job="plain", name="run (foo)"),
