@@ -481,17 +481,15 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
 .bar .st b { color: var(--ink); font-variant-numeric: tabular-nums; }
 .bar textarea { flex: 1 1 100%; font: 13px var(--mono); background: var(--ground); border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
 .btn.send { min-height: 48px; padding-inline: 18px; white-space: nowrap; }
-/* Receipts stack above the Send row; the box stays within 40% of the screen and scrolls inside, so a phone keeps its cards and their Send in reach. */
-.sent { --earlier-h: 24px; background: var(--surface); border-bottom: 1px solid var(--line); max-height: 40vh; max-height: 40dvh; overflow-y: auto; overscroll-behavior: contain; }
-.sent .in { padding-block: 16px; display: grid; gap: 16px; font-size: 15px; }
-/* Sticks to the top of the scrolling box and says how many receipts are at or above its bottom edge. It takes no height (negative margin), so showing it moves no receipt and cannot change its own count. A tap goes through it to the receipt below. */
-.sent .sent-earlier { position: sticky; top: 0; z-index: 1; pointer-events: none; height: var(--earlier-h); margin-bottom: calc(-1 * var(--earlier-h)); padding: 4px max(16px, env(safe-area-inset-right, 0px)) 4px max(16px, env(safe-area-inset-left, 0px)); background: var(--surface); border-bottom: 1px solid var(--line); font: 500 12px/16px var(--mono); color: var(--muted); }
+/* Receipts stack above the Send row. The box is a column held to 40% of the screen: the "N earlier" row sits in the flow above the receipts, and the list under it scrolls, so the row never lies over a receipt's words. */
+.sent { --earlier-h: 24px; --side-l: max(16px, env(safe-area-inset-left, 0px), calc((100% - 1160px) / 2 + 16px)); --side-r: max(16px, env(safe-area-inset-right, 0px), calc((100% - 1160px) / 2 + 16px)); display: flex; flex-direction: column; background: var(--surface); border-bottom: 1px solid var(--line); max-height: 40vh; max-height: 40dvh; }
+/* The list is the box's scrolling part, so it spans the screen like the box and takes the page's side padding. */
+.sent .in { position: relative; flex: 1 1 auto; min-height: 0; max-width: none; margin: 0; padding: 16px var(--side-r) 16px var(--side-l); display: grid; gap: 16px; font-size: 15px; overflow-y: auto; overscroll-behavior: contain; }
+.sent .sent-earlier { flex: none; height: var(--earlier-h); padding: 4px var(--side-r) 3px var(--side-l); border-bottom: 1px solid var(--line); font: 500 12px/16px var(--mono); color: var(--muted); }
 /* One receipt per Send, oldest first, each with its own stamp, words and Undo. */
 .sent-one { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
 .sent-one + .sent-one { padding-top: 16px; border-top: 1px solid var(--line); }
 .sent-head { flex: 1 1 320px; min-width: 0; display: flex; gap: 16px; align-items: center; }
-/* While the box opens a blank above the chips (fitSent), the stamp stays at the receipt's top instead of following the middle of the taller block. */
-.sent-head[data-room] { align-items: flex-start; }
 .sent-what { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .sent-line { margin: 0; }
 .stamp { flex: none; transform: rotate(-4deg); border: 2px solid var(--good); color: var(--good); border-radius: 8px; padding: 4px 8px; font: 700 18px/20px var(--body); letter-spacing: .06em; text-transform: uppercase; text-align: center; }
@@ -3181,8 +3179,8 @@ function openSent(wrote, at, solo, page) {
 }
 function setSentStatus(p, s) { if (p && state.sentPanels.includes(p)) { p.status = s; renderSent(); } }
 function closeSent(p) { dropPanel(p); renderSent(); }
+let sentSig = "", earlierSeen = -1;
 function renderSent() {
-  const keep = $("sent").scrollTop; // read before the receipts change, so a layout that shrinks for a moment cannot clamp it
   // A folded card carries its own count, status and Undo, so the panel stays away while it is folded.
   state.sentPanels.filter((q) => q.solo).forEach((q) => {
     const left = $("left-" + q.solo.id), told = $("told-" + q.solo.id);
@@ -3196,65 +3194,48 @@ function renderSent() {
   const wrap = $("sentIn"), want = new Set(blocks), grew = blocks.some((e) => e.parentNode !== wrap);
   [...wrap.children].forEach((e) => { if (!want.has(e)) e.remove(); });
   blocks.forEach((e, i) => { if (wrap.children[i] !== e) wrap.insertBefore(e, wrap.children[i] || null); });
-  // A new receipt scrolls into view inside the box; the once-a-second refresh leaves the owner's scroll alone.
-  fitSent(keep);
-  if (grew) box.scrollTop = box.scrollHeight;
+  // The once-a-second refresh changes only the Undo count, which has a fixed width, so it moves nothing and reads no layout.
+  const sig = blocks.map((e) => e.textContent.replace(/\(\d+\)/g, "()")).join("\n") + "|" + box.hidden;
+  if (!grew && sig === sentSig) return;
+  sentSig = sig;
+  if (grew) landSent(blocks[blocks.length - 1], blocks.length > 1);
   updateEarlier();
-}
-const earlierH = () => parseFloat(getComputedStyle($("sent")).getPropertyValue("--earlier-h"));
-// The earlier line covers the top of the box, so the box is cut to the largest height within its cap at which the line, at the bottom scroll stop, lies over no words, and
-// the newest receipt's Undo and Close lie below it. It reads the content's height and where its words are, never the box's own height, so it cannot feed back into itself.
-const textSpans = (base) => {
-  const spans = [], walk = document.createTreeWalker($("sentIn"), NodeFilter.SHOW_TEXT), range = document.createRange();
-  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
-    if (!n.textContent.trim()) continue;
-    range.selectNodeContents(n);
-    for (const r of range.getClientRects()) if (r.height > 0) spans.push([r.top - base - 2, r.bottom - base + 2]);
-  }
-  return spans;
-};
-// When no height has a clear band, which a dense receipt of many picks does, the box keeps its cap and a blank is opened above the receipt's chips (or its buttons) that is
-// just tall enough for the line to lie in its top part at the bottom stop. The blank is measured and written from the layout without it, so it does not feed back.
-function fitSent(keep = $("sent").scrollTop) {
-  const box = $("sent"), rows = [...$("sentIn").children], cap = Math.floor(0.4 * innerHeight);
-  box.querySelectorAll("[data-room]").forEach((e) => { e.style.marginTop = ""; e.removeAttribute("data-room"); });
-  let h = "";
-  if (!box.hidden && box.scrollHeight > cap) {
-    const base = box.getBoundingClientRect().top - box.scrollTop, total = box.scrollHeight, lineH = earlierH();
-    const border = parseFloat(getComputedStyle(box).borderBottomWidth), spans = textSpans(base), last = rows[rows.length - 1];
-    const buttons = last.querySelector(".row").getBoundingClientRect().top - base;
-    // A box of height v shows the last v - border px of the content, so its line covers [total - v + border, + lineH] at the bottom stop.
-    for (let v = cap; v >= total - buttons + lineH + border && !h; v--) {
-      const from = total - v + border;
-      if (!spans.some(([top, bottom]) => top < from + lineH && bottom > from)) h = v + "px";
-    }
-    if (!h) {
-      const from = total - cap + border;
-      const at = [last.querySelector(".sent-list"), last.querySelector(".row")].filter(Boolean).map((e) => [e, e.getBoundingClientRect().top - base]).find(([, top]) => top >= from + lineH + 2);
-      if (at) {
-        at[0].style.marginTop = at[1] + 2 - from + "px";
-        at[0].dataset.room = "";
-        const head = at[0].closest(".sent-head");
-        if (head) head.dataset.room = "";
-        h = cap + "px";
-      }
-    }
-  }
-  if (box.style.maxHeight !== h) box.style.maxHeight = h;
-  if (box.scrollTop !== keep) box.scrollTop = keep;
   syncBarH();
 }
-// The receipts whose bottom edge is at or above the line's bottom edge. Read from the geometry, since the box scrolls and Close, Undo and expiry change what is above.
+// A new receipt scrolls into view inside the list: the list lands at its bottom stop, or at the top of the newest receipt when that receipt is taller than the list, so
+// its headline and stamp are in view and Undo and Close are reached by scrolling. The line takes a row once receipts lie above, so that row is counted in the room.
+function landSent(newest, more) {
+  const sc = $("sentIn"), line = $("sent").querySelector("[data-earlier]");
+  if (more && line.hidden) line.hidden = false;
+  sc.scrollTop = newest.offsetHeight + 16 > sc.clientHeight ? newest.offsetTop - 16 : sc.scrollHeight;
+}
+// How many receipts lie at or above the list's top edge, read from the geometry, since the list scrolls and Close, Undo and expiry change what is above.
 function updateEarlier() {
-  const box = $("sent"), line = box.querySelector("[data-earlier]");
-  const edge = box.getBoundingClientRect().top + earlierH();
-  const n = box.hidden ? 0 : [...$("sentIn").children].filter((e) => e.getBoundingClientRect().bottom <= edge + 0.5).length;
-  if (line.hidden === !!n) line.hidden = !n;
+  const box = $("sent"), sc = $("sentIn"), line = box.querySelector("[data-earlier]");
+  const rect = (e) => e.getClientRects()[0];
+  // Receipts stack in order, so the count stops at the first one that reaches below the edge.
+  const count = () => {
+    if (box.hidden) return 0;
+    const edge = rect(sc).top + 0.5;
+    let n = 0;
+    for (const e of sc.children) { if (rect(e).bottom > edge) break; n++; }
+    return n;
+  };
+  let n = count();
+  if (line.hidden === !!n) {
+    // The row moves the list's top edge, so a list at its bottom stop is put back on it.
+    const pin = !box.hidden && sc.scrollHeight - sc.clientHeight - sc.scrollTop <= 1;
+    line.hidden = !n;
+    if (pin) { sc.scrollTop = sc.scrollHeight; n = count(); }
+    syncBarH();
+  }
   const text = n + " earlier";
   if (n && line.textContent !== text) line.textContent = text;
+  earlierSeen = sc.scrollTop;
 }
-$("sent").addEventListener("scroll", updateEarlier, { passive: true });
-addEventListener("resize", () => { fitSent(); updateEarlier(); });
+// A scroll the render made was counted by the render.
+$("sentIn").addEventListener("scroll", () => { if ($("sentIn").scrollTop !== earlierSeen) updateEarlier(); }, { passive: true });
+addEventListener("resize", updateEarlier);
 // The bar's height is written at once after the receipts change, so a scroll to the page's end right after a Send already clears the bar; the observer covers every other change.
 const syncBarH = () => document.documentElement.style.setProperty("--bar-h", $("bar").offsetHeight + "px");
 if (window.ResizeObserver) new ResizeObserver(syncBarH).observe($("bar"));
