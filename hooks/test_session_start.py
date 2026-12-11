@@ -33,6 +33,7 @@ import capped_tree  # noqa: E402  one home of a fixture tree whose stdout cap is
 import test_ruled_store as fixture  # noqa: E402  the one home of a ruled-store fixture (lint/test_ruled_store.py)
 import own_session  # noqa: E402  the one reader of the roster rows and the created session ids (hooks/own_session.py)
 import lease  # noqa: E402  the hat lease records and the hats they name (hooks/lease.py)
+import lease_fixture  # noqa: E402  the lease record fixtures, one home (testing/lease_fixture.py)
 import limits  # noqa: E402  the one reader of the fixed limits, the live hooks/limits.json (hooks/limits.py)
 SESSION = "session-start-cases"  # the session id every run_hook payload names
 VCS = "g" + "it"  # assembled so this file cannot itself look like the command it tests
@@ -848,7 +849,7 @@ class SessionStartMergeRoleTests(unittest.TestCase):
 # hook fetches each listed lease into refs/remotes/origin/lease/<hat> (hooks/session_start.sh), and the block reads those refs.
 # The roadmap record's Standing sessions section is no roster. The lease records are hand-written here, as lease.take writes
 # them, so each fixture holds what a lease holds and no lease module writes it.
-ROSTER_REPO_NAME = "example-org/roster-fixture"  # the origin's owner and name: the repo tag the block prints
+ROSTER_REPO_NAME = lease_fixture.REPO  # the origin's owner and name: the repo tag the block prints
 ROSTER_COORD_ID = "session_01RosterCoordAa0001"
 ROSTER_TRIAGE_ID = "session_01RosterTriageBb0002"
 ROSTER_RUNNER_ID = "session_013RosterRunnerCc0003"
@@ -876,19 +877,9 @@ def roster_record(rows):
 DEFAULT_ROSTER_ROWS = [roster_row("Coordinator", "coordinator", ROSTER_COORD_ID),
                        roster_row("Triage", "triage", ROSTER_TRIAGE_ID),
                        roster_row("Batch runner", "batch runner 10", ROSTER_RUNNER_ID)]
-def lease_text(hat, holder, title=None, local=None):
-    """A hat's live lease record, as lease.take writes it: the lines the roster reads. Each case's fixture holds these lines."""
-    lines = ["lease " + hat, "holder: " + holder, "repo: " + ROSTER_REPO_NAME, "taken: 2026-11-10T14:29:00Z"]
-    if title is not None:
-        lines.append("roster: " + title)
-    if local is not None:
-        lines.append("local: " + local)
-    return "\n".join(lines)
-
-
-def released_text(hat):
-    """A released hat's record, as lease.give writes it."""
-    return "lease %s\nexpires: 0\nreleased: 1768000000\nby: give" % hat
+# The record writers are the shared helper's (testing/lease_fixture.py): one home for the lines the roster reads.
+lease_text = lease_fixture.lease_text
+released_text = lease_fixture.released_text
 
 
 DEFAULT_LEASES = {"coordinator": lease_text("coordinator", ROSTER_COORD_ID, "coordinator"),
