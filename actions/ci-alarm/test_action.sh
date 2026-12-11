@@ -704,6 +704,11 @@ runs_are "$(gh_run ci cancelled 2026-01-02 https://runs/cap-mixed push 4715)"
 jobs_of 4715 build:success:10 scope-guard:cancelled:40
 workflow_at 4715 build:20 scope-guard:37
 t alarm one-job-over-its-cap-among-passed-jobs-raises-the-alarm "" "" "$(capmsg 4715 scope-guard 40 37)" "actions/runs/4715/jobs"
+# A matrix job with no name: takes the cap of its job key. The API names it `scope (ubuntu-latest)`; the workflow file's key is `scope`.
+runs_are "$(gh_run ci cancelled 2026-01-02 https://runs/matrix-key-cap-4721 push 4721)"
+jobs_of 4721 "scope (ubuntu-latest):cancelled:40"
+workflow_at 4721 scope:37
+t alarm matrix-job-named-by-its-key-takes-the-key-cap "" "" "$(capmsg 4721 'scope (ubuntu-latest)' 40 37)" "actions/runs/4721/jobs"
 
 runs_are "$(gh_run ci cancelled 2026-01-02 https://runs/cap-under push 4713)"
 jobs_of 4713 scope-guard:cancelled:2 other:success
@@ -719,9 +724,10 @@ jobs_of 4716 scope-guard:cancelled:40
 workflow_at 4716 scope-guard
 t green job-cancelled-with-no-cap-under-the-360-minute-default-is-quiet "" "" "" "actions/runs/4716/jobs"
 runs_are "$(gh_run ci cancelled 2026-01-02 https://runs/cap-absent push 4717)"
-jobs_of 4717 scope-guard:cancelled:40
+jobs_of 4717 scope-guard:cancelled:400
 workflow_at 4717 other-job:37
 t unknown job-cancelled-and-absent-from-the-workflow-is-unknown-not-clear "" "" "" "actions/runs/4717/jobs"
+quiet_wake job-cancelled-and-absent-from-the-workflow-makes-no-wake
 runs_are "$(gh_run ci cancelled 2026-01-02 https://runs/cap-never push 4718)"
 jobs_of 4718 scope-guard:cancelled:never
 workflow_at 4718 scope-guard:37
@@ -921,8 +927,13 @@ t unknown rerun-in-flight-hides-an-older-red-run-as-unknown-not-red "" "" ""
 runs_are "$(gh_run ci cancelled 2026-01-01 https://runs/rerun-cap-4910 push 4910)" "$(gh_run ci null 2026-01-02 https://runs/rerun-queued-4911 push 4911 queued 2)"
 jobs_of 4910 scope-guard:cancelled:40
 workflow_at 4910 scope-guard:37
-t alarm rerun-queued-does-not-hide-an-older-cap-end "" "" "$(capmsg 4910 scope-guard 40 37)"
+WARN_HAS='is being re-run (attempt 2' t alarm rerun-queued-does-not-hide-an-older-cap-end "" "" "$(capmsg 4910 scope-guard 40 37)"
 cost rerun-queued-does-not-hide-an-older-cap-end-reads-its-jobs-and-workflow-once 1 1 1 1 2
+# A cap end still wakes when the judge's jobs read of a newer green run fails. The verdict is alarm, and the warning names the reason the judge could not read.
+runs_are "$(gh_run ci success 2026-01-02 https://runs/read-fails-green-5301 push 5301)" "$(gh_run ci cancelled 2026-01-01 https://runs/read-fails-cap-5300 push 5300)"
+jobs_of 5300 scope-guard:cancelled:360
+workflow_at 5300 scope-guard
+WARN_HAS='a read of the jobs of a run' t alarm cap-end-under-a-newer-green-run-whose-jobs-read-fails-wakes-with-the-reason "api *actions/runs/5301/jobs*" "" "$(capmsg 5300 scope-guard 360 360)" "actions/runs/5300/jobs actions/runs/5301/jobs"
 runs_are "$(gh_run ci success 2026-01-01 https://runs/rerun-green-4920 push 4920)" "$(gh_run ci null 2026-01-02 https://runs/rerun-4921 push 4921 in_progress 2)"
 jobs_of 4920 checks:success
 t unknown rerun-in-flight-is-not-green-from-an-older-green-run "" "" ""
@@ -1233,9 +1244,10 @@ t alarm real-checks-cap-with-a-trailing-comment-is-the-cap "" "" "$(capmsg 4732 
 
 # A cancelled job whose timeout-minutes is an expression has no cap that can be read: unknown with a warning, never green, and no wake.
 runs_are "$(gh_run ci cancelled 2026-01-02 https://runs/expr-cap-4760 push 4760)"
-jobs_of 4760 scope-guard:cancelled:40
+jobs_of 4760 scope-guard:cancelled:400
 workflow_at 4760 'scope-guard:${{ inputs.cap }}'
 WARN_HAS='has a timeout-minutes that is no plain number' t unknown cap-with-an-expression-timeout-is-unknown-not-clear "" "" "" "actions/runs/4760/jobs"
+quiet_wake cap-with-an-expression-timeout-makes-no-wake
 # A cancelled push run that a newer run of its group replaced, with no job started, proves nothing: the newer run's green decides, and the
 # cancelled run leaves no note (the superseded-run exemption).
 runs_are "$(gh_run ci success 2026-01-02 https://runs/superseded-green-7301 push 7301)" "$(gh_run ci cancelled 2026-01-01 https://runs/superseded-7300 push 7300)"
