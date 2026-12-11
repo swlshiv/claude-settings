@@ -15,7 +15,7 @@ Rule index:
       `verdict` or `compile-queue run [--]` wrapper before it. A read, a cat and a py_compile of the file
       are no run. A claim that names no file, such as one about a pull request number, only a cite backs. A sentence is a
       claim when a forecast word is followed by a verdict verb that acts on it, this, them, the send, the change or a PR
-      (or a passive verb) and a check is the actor; a question, an ask word, a quote, a fence, a code span that quotes text and a past
+      (or a passive verb) and a check is the actor; a question, an ask word, a directive ("so that", "make sure"), a spec "should ... when", a quote, a blockquote, a fence, a code span that quotes text and a past
       tense are no claim; a code span that holds only a check word (`CI`) is the subject. A transcript that cannot be read allows with one stderr line. An override lifts it. There is no
       model call. (decision claims-carry-backing)
 
@@ -97,6 +97,13 @@ _BY = re.compile(r"\s+by\s+", re.I)
 _CLAUSE_END = re.compile(r"[,;:](?=\s|$)|\s[-–—]\s")
 _LET_ANY = re.compile(r"\blet\s+(?:\w+\s+){1,2}through\b", re.I)  # "let it through": the verb split by its object
 _BULLET = re.compile(r"\s*(?:[-*+]\s|\d+[.)]\s|#|>)")
+_QUOTE_ROW = re.compile(r"\s*>")  # a blockquote row quotes another's text, as in guard_search_claim.py: a mention, no claim
+# A directive asks for a forecast to hold ("Add a test so that the guard will refuse it.", "Please make sure CI will pass."),
+# so the forecast word in its clause claims nothing.
+_DIRECTIVE = re.compile(r"\b(?:so\s+that|such\s+that|in\s+order\s+that|make\s+sure|makes\s+sure|make\s+certain|"
+                        r"to\s+ensure|ensures?|ensuring)\b", re.I)
+# "should ... when the file is missing": a spec sentence states a rule for a case, not what a check did or will do.
+_CONDITION = re.compile(r"\s+(?:when|whenever|if|unless|once|until)\b", re.I)
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 _SUBJECTS = {w.lower() for w in SUBJECT_WORDS if w != "CI"}  # CI counts only in capitals
 # A word joined by a hyphen is a compound noun ("The unknown-reads check"), so it asks nothing; "re-" still asks.
@@ -147,7 +154,7 @@ def is_ask(prefix, stale_cites, question=False):
     asked = any(_ARTICLE_BEFORE.search(clause[:word.start()]) is None for word in _ASK.finditer(clause))
     bullet = _BULLET.match(clause)
     opener = _OPENER.match(clause[bullet.end() if bullet else 0:].replace("*", "").lstrip())
-    return asked or _UNKNOWN_LABEL.search(head) is not None \
+    return asked or _DIRECTIVE.search(clause) is not None or _UNKNOWN_LABEL.search(head) is not None \
         or (question and (opener is not None
                           or any(has_subject(clause[wh.end():].split(), stale_cites) for wh in _WH.finditer(clause))))
 
@@ -188,6 +195,8 @@ def is_verdict_claim(sentence, stale_cites, following=""):
         if not verb:
             continue
         prefix = sentence[:modal.start()]
+        if modal.group(0).lower() == "should" and _CONDITION.match(sentence, verb.end()):
+            continue
         # A "?" after the forecast word ends the question that holds it, whatever closing mark or quote follows.
         if is_ask(prefix, stale_cites, "?" in sentence[modal.end():] or split_question):
             continue
@@ -197,17 +206,18 @@ def is_verdict_claim(sentence, stale_cites, following=""):
 
 
 def prose_units(message, stale_cites):
-    """The message's prose outside code fences, as paragraphs: the lines of one are joined with a space, so a claim split
+    """The message's prose outside code fences and blockquotes, as paragraphs: the lines of one are joined with a space, so a claim split
     across lines reads whole. A blank line, a fence, a list bullet or a heading starts a new unit."""
     rows = message.split("\n")
     fenced = stale_cites.fenced_lines(rows)
     units, current = [], []
     for number, row in enumerate(rows, 1):
-        if number in fenced or not row.strip() or (current and _BULLET.match(row)):
+        quoted = _QUOTE_ROW.match(row) is not None
+        if number in fenced or quoted or not row.strip() or (current and _BULLET.match(row)):
             if current:
                 units.append(" ".join(current))
             current = []
-        if number not in fenced and row.strip():
+        if number not in fenced and not quoted and row.strip():
             current.append(row.strip())
     if current:
         units.append(" ".join(current))
@@ -349,6 +359,7 @@ def _stale_cites():
 
 def problem(call, text):
     """The first unbacked claim of `text`, or None. A claim a cite backs, or that names a file this turn ran, is backed."""
+    text = _straight(text)  # a curly apostrophe ("won’t", "guard’ll") is read like a straight one before the gate
     if not (_has_word(text, FORECAST_WORDS) and (_has_word(text, VERDICT_WORDS + PASSIVE_WORDS) or _LET_ANY.search(text))):
         return None
     stale_cites = _stale_cites()
