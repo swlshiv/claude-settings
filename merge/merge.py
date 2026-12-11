@@ -7566,7 +7566,10 @@ def round_three_refusal(a, earlier):
     """-> the reason a new record's last round (REVIEW_LAST_ROUND) is refused, or "" (decision pr-review-record, the done rules: every change is done at
     the first round or fix verifier that passes, so the last round follows only a failed second round). `a` is the parsed command line, `earlier` this
     pull request's parsed earlier records, oldest first. An earlier entry that did not parse is None and is skipped. A record that holds the second
-    and the last round is refused when its rounds up to the second already read done. A record that opens at the last round stands on the chain:
+    and the last round is refused when its rounds up to the second already read done, unless a trigger holds that the earlier records show: any earlier
+    record already holds a last round, or any earlier record's fix verifier FAILed. The head moved after that review, so the full form (rounds 1-3, no
+    Fix check line) is a fresh review whose second round may pass. A round that read an older head, or a record written by hand, cannot be read from
+    the records, so neither is a trigger. A record that opens at the last round stands on the chain:
     no record from the newest one holding a second round onward may read done (a passed fix verifier after a failed second round reads done), or,
     with no second round written, the first round must have failed and every earlier fix verifier must have failed (a failed fix verifier stands
     in for a failed second round). A last round after an earlier last round is refused. Reads no host."""
@@ -7578,9 +7581,13 @@ def round_three_refusal(a, earlier):
         return review_state(rec, rec["head"])[0] == "done"
     if min(r[0] for r in a.round) < REVIEW_LAST_ROUND:  # the record repeats the earlier rounds before its last one
         shown = {"head": a.head, "kind": a.kind, "guard": a.guard, "net": a.net_value, "rounds": rounds, "fix": None, "grant": None}
-        return "round 3 follows a passed round 2, and a pass ends the review." if rounds and done(shown) else ""
+        if not (rounds and done(shown)):
+            return ""
+        if any(r[0] >= REVIEW_LAST_ROUND for e in earlier for r in e["rounds"]) or any(e["fix"] and e["fix"][3] == "FAIL" for e in earlier):
+            return ""
+        return "round 3 follows a passed round 2, and a pass ends the review."
     if any(r[0] >= REVIEW_LAST_ROUND for e in earlier for r in e["rounds"]):
-        return "this pull request already holds a round 3."
+        return "this pull request already holds a round 3. A head that moved after it takes the full form: rounds 1-3 in one record, with no Fix check line."
     two = [i for i, e in enumerate(earlier) if any(r[0] == 2 for r in e["rounds"])]
     if two:
         if any(done(e) for e in earlier[two[-1]:]):
@@ -7784,7 +7791,8 @@ def restart_remedies(h, n, last, head):
     """-> the remedies the refusal of a restarting review record prints, in order. `last` is the newest earlier record on pull request `n`, parsed
     (None when it does not parse, as the fix check reads it) and `head` the head the new record reviews. Carry by tree comes first when the tree of that record's Head equals the tree
     of `head`: a new pull request whose body says `Replaces #n` takes the record by tree (carry_source) and the lane lint by equal tree (lint_carried). When the trees differ and
-    that record has no failed fix check, a fix verifier on the delta comes next. A new branch with a new PR is always the last resort. A tree read that
+    that record holds a round 3 alone, the full form comes next (a fix form after it is refused by round_three_refusal); else, when it has no failed fix check, a
+    fix verifier on the delta comes next. A new branch with a new PR is always the last resort. A tree read that
     cannot run offers neither, and says so. Cost: two commit reads (same_tree) when a record exists."""
     steps, unknown = [], ""
     try:
@@ -7793,6 +7801,8 @@ def restart_remedies(h, n, last, head):
         match, unknown = None, f"Whether this head holds the tree the earlier record reviewed is unknown ({' '.join(str(e).split())[:300]}), so no tree-based remedy is offered. "
     if match:
         steps.append(f"First, carry by tree: this head holds the tree the earlier record reviewed, so open a new PR for it whose body has the line `Replaces #{n}`; the record and the lane lint carry to it.")
+    elif match is False and last["rounds"] and min(r[0] for r in last["rounds"]) >= REVIEW_LAST_ROUND:  # a record that holds round 3 alone cannot restart a fix form: round_three_refusal refuses it
+        steps.append("First, the full form: post rounds 1-3 in one record, with no Fix check line, after a fresh full review of this head.")
     elif match is False and not (last["fix"] and last["fix"][3] != "PASS"):
         steps.append(f"First, a fix verifier on the delta: post the earlier rounds again, with --fix-check {last['head']}:reviewer:{review_round_model(REVIEW_FIX_ROW)}:PASS, after a reviewer has read only the diff since that head.")
     return unknown + " ".join(steps + ["A new branch with a new PR is the last resort."])
