@@ -979,7 +979,9 @@ def lb_win_refused_check():
     import limits
     rows = lb_limit_rows() + [lb_cpu_row(LB_WIN_BIG, row_id="load-per-cpu-win32", platform="win32", unit=LB_WIN_UNIT),
                               lb_cpu_row(LB_WIN_BIG_FULL, row_id="load-per-cpu-full-win32", platform="win32", unit=LB_WIN_UNIT)]
-    with mock.patch.object(limits, "rows", lambda path=None: rows):
+    # judge_cpu reads the host's brake-mode file in this process, so the mode is pinned to normal: a light or turbo file must not move it.
+    with mock.patch.object(limits, "rows", lambda path=None: rows), \
+            mock.patch.object(_lb_brake, "brake_mode", return_value=_lb_brake.MODE_NORMAL):
         served = limits.platform_limit(_lb_brake.CPU_LIMIT_BASE, "win32")
         if served != LB_WIN_BIG:
             return False, "scope: the limits file serves %r for the win32 Busy row of %s, want %s" % (served, LB_WIN_BIG, LB_WIN_BIG)
@@ -989,7 +991,7 @@ def lb_win_refused_check():
             return False, ("cpu_limit('win32') gives %r and cpu_full_limit('win32') %r for win32 rows of %s and %s: want None "
                            "for both, the rows are refused (a busy share is 0 to 1)" % (busy, full, LB_WIN_BIG, LB_WIN_BIG_FULL))
         verdict = _lb_brake.judge_cpu(0.99, "lint", "win32")
-    want = {"cpu": "ok", "action": _lb_brake.CPU_NO_ACTION}
+    want = {"cpu": "ok", "action": _lb_brake.CPU_NO_ACTION, "mode": _lb_brake.MODE_NORMAL}
     return verdict == want, ("judge_cpu(0.99, 'lint', 'win32') gives %r with the win32 row refused, want the no-row verdict %r"
                              % (verdict, want))
 
@@ -1001,8 +1003,8 @@ def lb_win_served_check():
     for value in (LB_WIN_FIXTURE, 1.0):
         rows = lb_limit_rows() + [lb_cpu_row(value, row_id="load-per-cpu-win32", platform="win32", unit=LB_WIN_UNIT)]
         with mock.patch.object(limits, "rows", lambda path=None, rows=rows: rows):
-            busy = _lb_brake.cpu_limit("win32")
-            darwin = _lb_brake.cpu_limit("darwin")
+            busy = _lb_brake.cpu_limit("win32", _lb_brake.MODE_NORMAL)
+            darwin = _lb_brake.cpu_limit("darwin", _lb_brake.MODE_NORMAL)
         if busy != value:
             return False, "cpu_limit('win32') gives %r for a busy share row of %s, want %s served as given" % (busy, value, value)
         if darwin != LB_CPU_LIMIT:
