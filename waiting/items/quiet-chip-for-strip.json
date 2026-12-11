@@ -44,7 +44,7 @@
   "recommended": "b",
   "ref": "step page-card-redesign (strip polish, from the waiting-page lane at 13:55 CST Dec 11)",
   "replied": "2026-12-11T20:17:19Z",
-  "reply": "Yes, there is a rule: the waiting-page skill says a question about how something looks carries a flag and a picture on each option, and the page warns when an option has no picture. I missed it on this item. I asked the waiting-page lane for the picture, and I add it here when it arrives. The item stays open.",
+  "reply": "Yes, there is a rule: the waiting-page skill says a question about how something looks carries a flag and a picture on each option, and the page warns when an option has no picture. I missed it on this item. The waiting-page lane drew both pictures and has already sent them to you in chat: option a is the grey chip with no edge beside the half-disc, option b is the white edged chip beside the half-disc. The mockup is on the lane's branch (pull request 4602, draft), with a view for each option. I have not put the pictures on this card yet: that needs the whole page republished, and the page is behind the code on main, which would also change the page title and the list order you have not yet ruled on (the list order item is open). Tell me to republish and I attach them in the same step. The item stays open.",
   "repo": "swlshiv/claude-settings",
   "short": "Quiet chip for the strip",
   "shown": [
