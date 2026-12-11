@@ -1,6 +1,9 @@
 {
   "added": "2026-12-11T14:43:27-06:00",
-  "context": "Goal: a message that names a commit, pull request or record that does not exist gets refused.\nProblem (rule): four review rounds are done and the commit part still refuses real sends; a held change gets no more work without your word.\nBased on (measured): the messaging lane's full replay of 26,001 past sends: refusals fell from 762 to 553; 492 of those 553 (89%) name nothing missing from this repo (268 real commits in other repos, 87 session or agent ids, 71 mail ids, 81 other hex ids); at most 61 sends (0.23%) were true catches and none is shown to be made up, so false alarms outnumber catches about 8 to 1; I did not re-run it.\nBased on (ruling): decisions/hold-unsafe-after-round-3 and own-1104-a-refs-guard-round-four (2026-12-11), may be stale: your Dec 11 grant covered one more round, not a new lane for a change the reviewer held.\nDeparts from: main \u2014 the revived messaging has no check on made-up references; option b adds a narrower one, option c a commit-word check, option a adds none.\nWaiting on: nothing stopped; the messaging lane acts on your pick.",
+  "context": "Goal: a message that names a commit, pull request or record that does not exist gets refused.\nProblem (rule): four review rounds are done and the commit part still refuses real sends; a held change gets no more work without your word.\nBased on (measured): the messaging lane's reworked replay (script saved as refs-replay-b.py in its notes folder; the first replay's figures did not reproduce and are withdrawn): 4,079 sends from Nov 1 to Dec 11, main sessions only, cut by message time; sends whose working folder is gone were flagged, not judged. All 88 refusals by the round-four code were hand-labelled by two Sonnet agents, each id checked against git: 0 made-up ids, so 0 true catches; 43 real commits in other repos, 39 session, agent or mail ids, 6 other ids. Not checked: pull request references to other repos (588 sends) and comment links; one labeller per message. I did not re-run it.\nBased on (ruling): decisions/hold-unsafe-after-round-3 and own-1104-a-refs-guard-round-four (2026-12-11), may be stale: your Dec 11 grant covered one more round, not a new lane for a change the reviewer held.\nDeparts from: main \u2014 the revived messaging has no check on made-up references; option b adds a narrower one, option c a commit-word check, option a adds none.\nWaiting on: nothing stopped; the messaging lane acts on your pick.",
+  "earlier": [
+    "Done as you said: your permission is filed. I asked the messaging lane to get a refuter on the replay method, rework it if the refuter finds a flaw, then close the draft pull request and open one new one for the refs check, with no round 5. I put the refuter's verdict and the new number here. The item stays open until then."
+  ],
   "home": "step messaging-via-git-goes-to-the-ro",
   "kind": "decision",
   "lastAnswer": {
@@ -42,8 +45,8 @@
   "rankWhy": "Nothing is stopped; it replaces the red-check question, which is moot now the change is held.",
   "recommended": "b",
   "ref": "step messaging-via-git-goes-to-the-ro (refs check held after round 4, messaging lane 14:4x CST Dec 11)",
-  "replied": "2026-12-11T21:08:04Z",
-  "reply": "Done as you said: your permission is filed. I asked the messaging lane to get a refuter on the replay method, rework it if the refuter finds a flaw, then close the draft pull request and open one new one for the refs check, with no round 5. I put the refuter's verdict and the new number here. The item stays open until then.",
+  "replied": "2026-12-11T15:40:05-06:00",
+  "reply": "Corrected figures from the messaging lane: the first replay (762 to 553 refusals of 26,001 sends) did not reproduce, because the reviewer's script was never saved; a rebuild got 596 to 345 refusals of at most 19,827 sends with 24 true catches, so those first figures are unverified. The refuter (Opus) then found three flaws: refusals were sorted by the id's shape, not by reading the message, so a made-up id was counted as a false alarm; the replay judged against today's repos, with 6,399 of 11,809 sends pointing at a deleted working folder; and the numbers double-counted. The lane reran it properly (see the measured line above): 0 made-up ids in 88 refusals. The new pull request opens after you pick the scope, so there is no number yet. I filed the lane's ask for a check that refuses a report citing a measured count with no saved script as step measure-script-saved. Your pick is still open; the recommendation is unchanged.",
   "repo": "swlshiv/claude-settings",
   "short": "Refs check held",
   "shown": [
@@ -65,5 +68,5 @@
   ],
   "status": "open",
   "title": "The refs check failed review at round 4: drop it, narrow it, or try one more round?",
-  "why": "The numbers: the commit-id part has no proven catch and causes about 8 false alarms to each possible catch, while the pull request and record checks keep the likely real catches."
+  "why": "The reworked replay found 0 true catches and 88 false alarms from the commit-id part, so it should go; the pull request and record checks are not shown to refuse real sends."
 }

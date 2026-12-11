@@ -1,0 +1,37 @@
+{
+  "added": "2026-12-11T15:40:32-06:00",
+  "command": {
+    "mac": "mkdir -p ~/.claude/state && read -rs -p 'Paste the key, then press Return: ' K && printf '%s\\n' \"$K\" > ~/.claude/state/hook-api-key && chmod 600 ~/.claude/state/hook-api-key && unset K && echo saved",
+    "powershell": "$dir = Join-Path $env:USERPROFILE '.claude\\state'; New-Item -ItemType Directory -Force $dir | Out-Null; $s = Read-Host 'Paste the key, then press Enter' -AsSecureString; $p = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s)); Set-Content -Path (Join-Path $dir 'hook-api-key') -Value $p -Encoding ascii; Write-Host saved"
+  },
+  "context": "Goal: hooks call the model with a dedicated, spend-limited API key instead of the old setup token.\nWhy yours: the key is your account's secret and this repo is public, so the lane must never see or write it; the guard refuses writes to the state folder (measured 2026-12-11, the lane's own check of the guard; no check can make it the lane's act).\nWaiting on: nothing stopped; draft PR 4527 merges without it and hook calls stay on the old token until the key exists; the api-key lane reads the two places and acts next.",
+  "home": "step headless-api-key",
+  "kind": "task",
+  "links": [
+    {
+      "label": "Anthropic Console API keys",
+      "url": "https://console.anthropic.com/settings/keys"
+    },
+    {
+      "label": "Claude Code on the web (cloud environment settings)",
+      "url": "https://claude.ai/code"
+    }
+  ],
+  "minutes": "5 min",
+  "n": 1150,
+  "owner": "local_9e55e337-aabc-466a-a081-4fd97c62210c",
+  "port": false,
+  "rank": 89,
+  "rankWhy": "Nothing is stopped; it is a five minute act that only you can do, after the code merges.",
+  "ref": "step headless-api-key, ruling own-1071-a-key-first (lane api-key-claude-p, 15:3x CST Dec 11)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Create the hook API key",
+  "status": "open",
+  "steps": [
+    "In the Anthropic Console, make a dedicated workspace with a monthly spend limit and create an API key in it.",
+    "On the Mac, paste the Mac command below: it asks for the key and saves it alone on one line in the state folder of your home.",
+    "On Windows, paste the PowerShell command below for the same file under your user folder.",
+    "For cloud sessions, add the key as the environment secret HOOK_API_KEY in your cloud environment settings (not proven yet: nobody has measured that a cloud secret reaches a hook child)."
+  ],
+  "title": "Create the hook API key and store it"
+}
