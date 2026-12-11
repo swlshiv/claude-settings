@@ -2429,6 +2429,32 @@ test("floor order: in Upcoming with equal deadlines, the older item with a newer
   assert.deepEqual(due, ["due-old", "due-new"], "in Upcoming, the owner's message did not lift the older item above the newer one");
 });
 
+// Each source of activity alone: the item that carries it is the older by added, and the newer item has no comment time.
+test("floor order: the owner's answer time counts, so an older item answered later leads in Whenever", async (t) => {
+  // The answer is at(12), after both items' added, so both are seen and sort in one part.
+  const items = [mk("ans-new", 1, { added: at(9) }), mk("ans-old", 2, { added: at(1), lastAnswer: { choice: "a", at: at(12) } })];
+  const page = await open(t, { items }); if (!page) return;
+  const calm = orderIds(await order(page), "tier-calm");
+  assert.deepEqual([...calm].sort(), ["ans-new", "ans-old"], "the Whenever tier does not hold both items");
+  assert.deepEqual(calm, ["ans-old", "ans-new"], "in Whenever, the owner's answer time did not lift the older item above the newer one");
+});
+
+test("floor order: an earlier exchange's reply time counts, so an older item with a later old reply leads in Whenever", async (t) => {
+  const items = [mk("ear-new", 1, { added: at(9) }), mk("ear-old", 2, { added: at(1), earlier: [{ reply: "Red, not grey.", replied: at(12) }] })];
+  const page = await open(t, { items }); if (!page) return;
+  const calm = orderIds(await order(page), "tier-calm");
+  assert.deepEqual([...calm].sort(), ["ear-new", "ear-old"], "the Whenever tier does not hold both items");
+  assert.deepEqual(calm, ["ear-old", "ear-new"], "in Whenever, an earlier exchange's reply time did not lift the older item above the newer one");
+});
+
+test("floor order: an earlier exchange's answer time counts, so an older item with a later old answer leads in Whenever", async (t) => {
+  const items = [mk("eans-new", 1, { added: at(9) }), mk("eans-old", 2, { added: at(1), earlier: [{ answer: { choice: "a", at: at(12) } }] })];
+  const page = await open(t, { items }); if (!page) return;
+  const calm = orderIds(await order(page), "tier-calm");
+  assert.deepEqual([...calm].sort(), ["eans-new", "eans-old"], "the Whenever tier does not hold both items");
+  assert.deepEqual(calm, ["eans-old", "eans-new"], "in Whenever, an earlier exchange's answer time did not lift the older item above the newer one");
+});
+
 test("a live rank lifts an item above the floor: in Blocking, a ranked item that stops less work sorts above one that stops more", async (t) => {
   const items = [
     mk("hold-stops3", 1, { holds: "A lane waits.", added: at(9), stops: ["a", "b", "c"] }),
