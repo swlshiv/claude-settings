@@ -3959,15 +3959,16 @@ for (const [h, scheme] of [[700, "light"], [700, "dark"], [844, "light"], [844, 
   test(`strip polish: receipt box at 390 by ${h} px, ${scheme}, five stacked receipts: at most 40% of the screen, scrolls inside, newest receipt in view, top on screen`, async (t) => {
     const page = await open(t, { items: STACK, viewport: { width: 390, height: h }, hasTouch: true, scheme }); if (!page) return;
     await stackComments(page, STACK);
+    await ensureScroller(page);
     const m = await page.evaluate(() => {
-      const box = document.getElementById("sent"), r = box.getBoundingClientRect(), cs = getComputedStyle(box);
+      const box = document.getElementById("sent"), r = box.getBoundingClientRect(), sc = window.__scroller(), cs = getComputedStyle(sc);
       const rows = [...document.querySelectorAll("#sentIn > .sent-one")], last = rows[rows.length - 1].getBoundingClientRect();
-      return { count: rows.length, h: r.height, vh: innerHeight, top: r.top, bottom: r.bottom, overflow: cs.overflowY, sh: box.scrollHeight, ch: box.clientHeight, lastTop: last.top, lastBottom: last.bottom };
+      return { count: rows.length, h: r.height, vh: innerHeight, top: r.top, bottom: r.bottom, overflow: cs.overflowY, sh: sc.scrollHeight, ch: sc.clientHeight, lastTop: last.top, lastBottom: last.bottom };
     });
     assert.equal(m.count, 5, `the box holds ${m.count} receipts after five comment Sends, not 5`);
     assert.ok(m.h <= 0.4 * m.vh, `the receipt box is ${Math.round(m.h)} px tall on a ${m.vh} px screen: more than 40% of the screen`);
-    assert.match(m.overflow, /^(auto|scroll)$/, `the receipt box's overflow-y is ${m.overflow}, not auto or scroll: it does not scroll inside`);
-    assert.ok(m.sh > m.ch, `the receipt box does not scroll inside: scrollHeight ${m.sh} is not above clientHeight ${m.ch}`);
+    assert.match(m.overflow, /^(auto|scroll)$/, `the receipt box's scrolling part overflow-y is ${m.overflow}, not auto or scroll: it does not scroll inside`);
+    assert.ok(m.sh > m.ch, `the receipt box's scrolling part does not scroll inside: scrollHeight ${m.sh} is not above clientHeight ${m.ch}`);
     assert.ok(m.lastTop >= m.top && m.lastBottom <= m.bottom && m.lastBottom <= m.vh, "the newest receipt is not in the box's visible area");
     assert.ok(m.top >= 0, `the receipt box's top is ${Math.round(m.top)} px, above the top of the screen`);
   });
@@ -4015,45 +4016,72 @@ test("strip polish: stamp settles once: a newer receipt does not run the older r
   assert.deepEqual(runs.filter((r) => r.state === "running"), [], `the older receipt's stamp runs its settle again when the newer receipt arrives: ${JSON.stringify(runs)}`);
 });
 
-// The receipt box scrolls, so a line at its top counts the receipts scrolled above its bottom edge and reads "N earlier". The line is no receipt: no button, and it is not counted with the receipts.
+// The line counts the receipts scrolled above the top of the scrolling part of the receipt box and reads "N earlier". The line is no receipt:
+// no button, and it is not counted with the receipts.
 const EAR_THREE = [1, 2, 3].map((n) => itemFor("a comment", n));
 const EAR_ONE = [itemFor("a comment", 1)];
 const earlierLine = (page) => page.locator("#sent [data-earlier]");
 const earlierShown = async (page) => (await earlierLine(page).count()) === 1 && (await earlierLine(page).isVisible());
-// N is the receipts whose bottom edge is at or above the line's bottom edge, so a receipt hidden under the line counts too. A hidden line has no box,
-// so its edge is the 24 px band at the box's top, the line's own height.
-const earlierByGeometry = (page) => page.evaluate(() => {
-  const box = document.getElementById("sent"), top = box.getBoundingClientRect().top, line = box.querySelector("[data-earlier]");
-  const edge = line.hidden ? top + 24 : line.getBoundingClientRect().bottom;
-  const rows = [...document.querySelectorAll("#sentIn > .sent-one")];
-  return { n: rows.filter((r) => r.getBoundingClientRect().bottom <= edge + 0.5).length, rows: rows.length };
-});
-const scrollReceipts = (page, where) => page.evaluate((w) => { const b = document.getElementById("sent"); b.scrollTop = w === "bottom" ? b.scrollHeight : 0; }, where);
+// The scrolling part is the one of #sent and #sentIn that scrolls, so a case never names the layout's element. Installed once per page;
+// every read goes through window.__scroller(), which fails when the box has no such part or two.
+const SCROLLER_JS = `(window.__scroller = window.__scroller || (() => {
+  const hits = ["sent", "sentIn"].map((id) => document.getElementById(id)).filter((e) => /^(auto|scroll)$/.test(getComputedStyle(e).overflowY));
+  if (hits.length !== 1) throw new Error("the receipt box has " + hits.length + " scrolling parts, not one");
+  return hits[0];
+}))`;
+const ensureScroller = (page) => page.evaluate(SCROLLER_JS);
+// N is the receipts whose bottom edge is at or above the scrolling part's top edge, with 0.5 px of tolerance.
+const earlierByGeometry = async (page) => {
+  await ensureScroller(page);
+  return page.evaluate(() => {
+    const edge = window.__scroller().getBoundingClientRect().top;
+    const rows = [...document.querySelectorAll("#sentIn > .sent-one")];
+    return { n: rows.filter((r) => r.getBoundingClientRect().bottom <= edge + 0.5).length, rows: rows.length };
+  });
+};
+// stop: "top", "middle" or "bottom" of the scrolling part's scroll range.
+const scrollReceipts = async (page, stop) => {
+  await ensureScroller(page);
+  return page.evaluate((w) => {
+    const s = window.__scroller();
+    s.scrollTop = w === "bottom" ? s.scrollHeight : w === "middle" ? (s.scrollHeight - s.clientHeight) / 2 : 0;
+  }, stop);
+};
+// The line's box and the scrolling part's box, read together. The line may sit above the scrolling part, but never over it.
+const lineAndScroller = async (page) => {
+  await ensureScroller(page);
+  return page.evaluate(() => {
+    const s = window.__scroller(), l = document.querySelector("#sent [data-earlier]"), sr = s.getBoundingClientRect(), lr = l.getBoundingClientRect();
+    return { shown: !l.hidden && lr.height > 0, inside: s.contains(l), line: [lr.top, lr.bottom], scroller: [sr.top, sr.bottom] };
+  });
+};
+// Words lie under the line when its box overlaps the scrolling part's box by more than half a pixel.
+const overlaps = (p) => p.shown && p.line[0] < p.scroller[1] - 0.5 && p.line[1] > p.scroller[0] + 0.5;
 const waitFrames = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null)))));
-// With receipts at or above the line's edge, the line shows their count; with none there, the line is absent.
+// With receipts above the scrolling part's top, the line shows their count; with none there, the line is absent.
 async function checkEarlier(page, label) {
   await waitFrames(page);
   const g = await earlierByGeometry(page);
   if (g.n === 0) {
-    assert.equal(await earlierShown(page), false, `${label}: no receipt is at or above the line's edge, but the earlier line shows`);
+    assert.equal(await earlierShown(page), false, `${label}: no receipt is above the scrolling part's top, but the earlier line shows`);
     return g;
   }
-  assert.equal(await earlierShown(page), true, `${label}: ${g.n} receipt(s) are at or above the line's edge, and no earlier line shows them`);
+  assert.equal(await earlierShown(page), true, `${label}: ${g.n} receipt(s) are above the scrolling part's top, and no earlier line shows them`);
   const text = (await earlierLine(page).textContent()).replace(/\s+/g, " ").trim();
   assert.equal(text, `${g.n} earlier`, `${label}: the earlier line reads "${text}", not "${g.n} earlier"`);
   return g;
 }
-test("strip polish: earlier line: 390 by 844, three comment receipts scrolled to the bottom: a sticky line at the top of the box reads N earlier, and is no receipt", async (t) => {
+test("strip polish: earlier line: 390 by 844, three comment receipts scrolled to the bottom: the line sits in its own row above the receipts, reads N earlier, and is no receipt", async (t) => {
   const page = await open(t, { items: EAR_THREE, viewport: { width: 390, height: 844 }, hasTouch: true }); if (!page) return;
   await stackComments(page, EAR_THREE);
   await scrollReceipts(page, "bottom");
   const g = await checkEarlier(page, "three receipts at the bottom");
   assert.ok(g.n >= 1, "no receipt is above the visible top at the bottom, so this case cannot show the earlier line");
-  const pos = await earlierLine(page).evaluate((e) => ({ sticky: getComputedStyle(e).position, gap: e.getBoundingClientRect().top - document.getElementById("sent").getBoundingClientRect().top }));
-  assert.equal(pos.sticky, "sticky", `the earlier line is ${pos.sticky}, not sticky, so it scrolls away with the receipts`);
-  assert.ok(Math.abs(pos.gap) <= 1, `the earlier line sits ${Math.round(pos.gap)} px below the box's top at the bottom of the scroll, not at the top`);
+  const pos = await lineAndScroller(page);
+  assert.equal(pos.inside, false, "the earlier line sits inside the receipt box's scrolling part, so it can cover receipt words");
+  assert.ok(pos.line[1] <= pos.scroller[0] + 0.5, `the earlier line ends at ${Math.round(pos.line[1])} px, below the scrolling part's top at ${Math.round(pos.scroller[0])} px: it is not in its own row above the receipts`);
   assert.equal(await earlierLine(page).locator("button").count(), 0, "the earlier line holds a button, so it is a receipt, not a plain line");
-  assert.equal(await page.locator("#sentIn > .sent-one").count(), 3, "the earlier line is counted with the receipts");
+  assert.equal(await page.locator("#sentIn > .sent-one").count(), 3, "the list does not hold three receipts, so the line is counted as one");
   assert.equal(await page.getByRole("button", { name: /^Undo send/ }).count(), 3, "the page does not show one Undo per receipt once the earlier line is on it");
 });
 test("strip polish: earlier line: three comment receipts scrolled to the top: no earlier line shows", async (t) => {
@@ -4121,67 +4149,75 @@ for (const w of [700, 1020, 1100]) {
 
 // The line covers the top of the box, so no receipt's words may lie under it, and the line's count follows the scroll and any change in the layout.
 const STACK6 = [1, 2, 3, 4, 5, 6].map((n) => itemFor("a comment", n));
-// The text of each receipt that lies under the line: a text box that meets the line's band and is not fully above the box's visible top.
-const textUnderLine = (page) => page.evaluate(() => {
-  const box = document.getElementById("sent"), top = box.getBoundingClientRect().top, line = box.querySelector("[data-earlier]");
-  if (line.hidden) return [];
-  const edge = line.getBoundingClientRect().bottom, hit = [];
-  for (const row of document.querySelectorAll("#sentIn > .sent-one")) {
-    const walk = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
-    for (let node = walk.nextNode(); node; node = walk.nextNode()) {
-      if (!node.textContent.trim()) continue;
-      const range = document.createRange();
-      range.selectNodeContents(node);
-      for (const r of range.getClientRects()) if (r.height > 0 && r.top < edge - 0.5 && r.bottom > top + 0.5) hit.push(node.textContent.trim().slice(0, 40));
-    }
-  }
-  return hit;
-});
-// The newest receipt's Undo and Close, and whether each lies in the box's visible area; the line must not push either out of reach at the bottom stop.
+// The newest receipt's Undo and Close, and whether each lies in the scrolling part's visible area; the line must not push either out of reach at the bottom stop.
 const newestButtons = (page) => page.evaluate(() => {
-  const box = document.getElementById("sent").getBoundingClientRect(), row = document.querySelector("#sentIn > .sent-one:last-child .row");
+  const box = window.__scroller().getBoundingClientRect(), row = document.querySelector("#sentIn > .sent-one:last-child .row");
   const one = (el) => { const r = el ? el.getBoundingClientRect() : null; return r ? { top: r.top, bottom: r.bottom, h: r.height, inBox: r.top >= box.top - 0.5 && r.bottom <= box.bottom + 0.5 } : null; };
   return { undo: one(row && row.querySelector(".btn.undo")), close: one(row && row.querySelector(".btn.quiet")) };
 });
-// A newest receipt taller than the box has no gap under the cut (fitSent), so the box keeps its 40% cap. The tall shape sets the newest receipt's
-// min-height at the cap plus each extra height, then a resize refits the box, as a render does. Several heights, since where a line lands moves with the height.
-const TALL_EXTRA = [0, 40, 80, 120, 160];
+// The line sits in its own row above the scrolling part, so no receipt's words can lie under it at any scroll stop. The newest receipt has three
+// shapes: three or five comment receipts, or three with the newest a screen tall, so the scrolling part scrolls past it.
+const STOPS = ["top", "middle", "bottom"];
 for (const [w, h] of [[390, 844], [390, 700], [390, 600]]) {
   for (const shape of ["three", "five", "tall"]) {
     for (const scheme of ["light", "dark"]) {
-      const label = shape === "tall" ? "three receipts, the newest taller than the box" : `${shape} comment receipts`;
-      test(`strip polish: earlier line: ${scheme}: ${w} by ${h}, ${label} scrolled to the bottom: no receipt's text lies under the line, and the newest receipt's Undo and Close are in the box, 44 px tall`, async (t) => {
+      const label = shape === "tall" ? "three receipts, the newest a screen tall" : `${shape} comment receipts`;
+      test(`strip polish: earlier line: ${scheme}: ${w} by ${h}, ${label}: at the top, middle and bottom stops the line never lies over the scrolling part, and at the bottom the newest receipt's Undo and Close are in the box, 44 px tall`, async (t) => {
         const items = shape === "five" ? STACK : EAR_THREE;
         const page = await open(t, { items, viewport: { width: w, height: h }, hasTouch: true, scheme }); if (!page) return;
         await stackComments(page, items);
-        const cap = Math.ceil(0.4 * h);
-        for (const px of shape === "tall" ? TALL_EXTRA.map((k) => cap + k) : [null]) {
-          await page.evaluate((v) => { const rows = document.querySelectorAll("#sentIn > .sent-one"); rows[rows.length - 1].style.minHeight = v === null ? "" : v + "px"; dispatchEvent(new Event("resize")); }, px);
-          const at = px === null ? "" : ` with the newest receipt at ${px} px`;
-          await scrollReceipts(page, "bottom");
-          const g = await checkEarlier(page, `${scheme}: ${w} by ${h}, ${shape}${at}, at the bottom`);
-          assert.ok(g.n >= 1, `no receipt is at or above the line's edge at the bottom${at}, so this case cannot show a receipt under the line`);
-          const hit = await textUnderLine(page);
-          assert.equal(hit.length, 0, `${hit.length} receipt text(s) lie under the earlier line at the bottom${at}: ${hit.join(" | ")}`);
+        await ensureScroller(page);
+        if (shape === "tall") await page.evaluate((v) => { const rows = document.querySelectorAll("#sentIn > .sent-one"); rows[rows.length - 1].style.minHeight = v + "px"; }, h);
+        for (const stop of STOPS) {
+          await scrollReceipts(page, stop);
+          const g = await checkEarlier(page, `${scheme}: ${w} by ${h}, ${shape}, at the ${stop}`);
+          const p = await lineAndScroller(page);
+          assert.equal(p.inside, false, `the earlier line sits inside the receipt box's scrolling part at the ${stop}`);
+          assert.equal(overlaps(p), false, `the earlier line lies over the scrolling part at the ${stop}: line ${p.line.map(Math.round).join("-")} px, scrolling part ${p.scroller.map(Math.round).join("-")} px`);
+          if (stop !== "bottom") continue;
+          assert.ok(g.n >= 1, "no receipt is above the scrolling part's top at the bottom, so this case cannot show the line over it");
           const b = await newestButtons(page);
-          assert.ok(b.undo && b.close, `the newest receipt has no Undo or no Close button${at}`);
-          assert.ok(b.undo.inBox, `the newest receipt's Undo is at ${Math.round(b.undo.top)} to ${Math.round(b.undo.bottom)} px, outside the box's visible area${at}`);
-          assert.ok(b.close.inBox, `the newest receipt's Close is at ${Math.round(b.close.top)} to ${Math.round(b.close.bottom)} px, outside the box's visible area${at}`);
-          assert.ok(b.undo.h >= 43.5 && b.close.h >= 43.5, `the newest receipt's Undo is ${Math.round(b.undo.h)} px tall and its Close ${Math.round(b.close.h)} px, under 44 px${at}`);
+          assert.ok(b.undo && b.close, "the newest receipt has no Undo or no Close button");
+          assert.ok(b.undo.inBox, `the newest receipt's Undo is at ${Math.round(b.undo.top)} to ${Math.round(b.undo.bottom)} px, outside the scrolling part's visible area`);
+          assert.ok(b.close.inBox, `the newest receipt's Close is at ${Math.round(b.close.top)} to ${Math.round(b.close.bottom)} px, outside the scrolling part's visible area`);
+          assert.ok(b.undo.h >= 43.5 && b.close.h >= 43.5, `the newest receipt's Undo is ${Math.round(b.undo.h)} px tall and its Close ${Math.round(b.close.h)} px, under 44 px`);
         }
       });
     }
   }
 }
-test("strip polish: earlier line: five comment receipts at 390 by 844: at every 2 px of scroll the line reads the receipts at or above its edge", async (t) => {
+// Side by side, the box is short: three comment receipts at 640, 667 and 740 px wide, 280 to 300 px high, at the three stops.
+for (const [w, h] of [[640, 300], [667, 280], [740, 300]]) {
+  for (const scheme of ["light", "dark"]) {
+    test(`strip polish: earlier line: ${scheme}: ${w} by ${h} side by side, three comment receipts: at the top, middle and bottom stops the line never lies over the scrolling part, and at the bottom Undo and Close lie clear of the line`, async (t) => {
+      const page = await open(t, { items: EAR_THREE, viewport: { width: w, height: h }, hasTouch: true, scheme }); if (!page) return;
+      await stackComments(page, EAR_THREE);
+      for (const stop of STOPS) {
+        await scrollReceipts(page, stop);
+        await checkEarlier(page, `${scheme}: ${w} by ${h} side by side, at the ${stop}`);
+        const p = await lineAndScroller(page);
+        assert.equal(overlaps(p), false, `the earlier line lies over the scrolling part at the ${stop} at ${w} by ${h}: line ${p.line.map(Math.round).join("-")} px, scrolling part ${p.scroller.map(Math.round).join("-")} px`);
+        if (stop !== "bottom") continue;
+        const b = await newestButtons(page);
+        assert.ok(b.undo && b.close, "the newest receipt has no Undo or no Close button");
+        for (const [name, r] of [["Undo", b.undo], ["Close", b.close]]) {
+          const onLine = p.shown && r.top < p.line[1] - 0.5 && r.bottom > p.line[0] + 0.5;
+          assert.equal(onLine, false, `the newest receipt's ${name} (${Math.round(r.top)} to ${Math.round(r.bottom)} px) lies in the earlier line's row at ${w} by ${h}`);
+        }
+      }
+    });
+  }
+}
+test("strip polish: earlier line: five comment receipts at 390 by 844: at every 2 px of scroll the line reads the receipts above the scrolling part's top", async (t) => {
   const page = await open(t, { items: STACK, viewport: { width: 390, height: 844 }, hasTouch: true }); if (!page) return;
   await stackComments(page, STACK);
-  const max = await page.evaluate(() => { const b = document.getElementById("sent"); return b.scrollHeight - b.clientHeight; });
-  assert.ok(max >= 100, `the receipt box scrolls ${max} px, too little to sweep the count`);
+  await ensureScroller(page);
+  const max = await page.evaluate(() => { const s = window.__scroller(); return s.scrollHeight - s.clientHeight; });
+  assert.ok(max >= 100, `the receipt box's scrolling part scrolls ${max} px, too little to sweep the count`);
   const shown = (s) => (s === null ? "no line" : `"${s}"`);
   const bad = [];
   for (let y = 0; y <= max; y += 2) {
-    await page.evaluate((v) => { document.getElementById("sent").scrollTop = v; }, y);
+    await page.evaluate((v) => { window.__scroller().scrollTop = v; }, y);
     await waitFrames(page);
     const g = await earlierByGeometry(page);
     const text = (await earlierShown(page)) ? (await earlierLine(page).textContent()).replace(/\s+/g, " ").trim() : null;
@@ -4194,20 +4230,32 @@ test("strip polish: earlier line: a receipt closed while the box keeps its scrol
   const page = await open(t, { items: STACK, viewport: { width: 390, height: 844 }, hasTouch: true }); if (!page) return;
   await stackComments(page, STACK);
   // Receipt 2 is taller and overflow-anchor is off, so closing receipt 1 moves the receipts under the scroll without a scroll event.
-  await page.addStyleTag({ content: "#sent { overflow-anchor: none; }" });
+  await page.addStyleTag({ content: "#sent, #sent * { overflow-anchor: none; }" });
+  await ensureScroller(page);
   // The height is set on the element, so it stays with receipt 2 after receipt 1 closes; a :nth-child rule would move to receipt 3.
-  await page.evaluate(() => { document.querySelectorAll("#sentIn > .sent-one")[1].style.minHeight = "600px"; document.getElementById("sent").scrollTop = 300; });
+  await page.evaluate(() => { document.querySelectorAll("#sentIn > .sent-one")[1].style.minHeight = "600px"; window.__scroller().scrollTop = 300; });
   const before = await checkEarlier(page, "five receipts at 300 px, before receipt 1 closes");
-  assert.ok(before.n >= 1, "no receipt is at or above the line's edge at 300 px, so the close cannot change the count");
+  assert.ok(before.n >= 1, "no receipt is above the scrolling part's top at 300 px, so the close cannot change the count");
+  // The line is shown here, so it must clear the scrolling part's words before the close, as in every scroll state.
+  const pre = await lineAndScroller(page);
+  assert.ok(!overlaps(pre), `five receipts at 300 px: the earlier line lies over the scrolling part (line ${pre.line}, scrolling part ${pre.scroller}), so it covers receipt words`);
   // The click is in the DOM, so the box keeps its scroll: a pointer click would scroll receipt 1 into view.
   await page.evaluate(() => document.getElementById("sentClose").click());
   // A scroll that the close clamped would fire a scroll event and let the listener update the line, so the case must keep the scroll at 300 px.
-  const kept = await page.evaluate(() => document.getElementById("sent").scrollTop);
-  assert.equal(kept, 300, `the close moved the box's scroll to ${kept} px, so a scroll event could update the line instead of the close`);
+  const kept = await page.evaluate(() => window.__scroller().scrollTop);
+  assert.equal(kept, 300, `the close moved the scrolling part's scroll to ${kept} px, so a scroll event could update the line instead of the close`);
   await checkEarlier(page, "five receipts at 300 px, after receipt 1 closes");
+  // After the close the line, if it shows, must also clear the scrolling part's words at this scroll.
+  const after = await lineAndScroller(page);
+  assert.ok(!overlaps(after), `after receipt 1 closes, the earlier line lies over the scrolling part at 300 px (line ${after.line}, scrolling part ${after.scroller})`);
 });
-test("strip polish: earlier line: six comment receipts at rest: over 3.5 s of the once-a-second render, the line's text is written only when it changes", async (t) => {
-  const page = await open(t, { items: STACK6, viewport: { width: 390, height: 844 }, hasTouch: true, timers: true }); if (!page) return;
+// The layout reads a page makes: each getBoundingClientRect of an element or a text range, and each getClientRects of a text range.
+const COUNT_READS_JS = `(() => { window.__reads = 0; const wrap = (p, n) => { const f = p[n]; p[n] = function (...a) { window.__reads++; return f.apply(this, a); }; }; wrap(Element.prototype, "getBoundingClientRect"); wrap(Range.prototype, "getBoundingClientRect"); wrap(Range.prototype, "getClientRects"); })()`;
+// One more receipt on six, measured on the layout the line replaces: ten reads. At rest the line makes none, on any tick.
+const CHANGE_READS = 10;
+test("strip polish: earlier line: six comment receipts at rest: over 3.5 s of the once-a-second render the line's text is written 0 times and the page makes 0 layout reads, and one more receipt makes at most 10 layout reads", async (t) => {
+  const seventh = itemFor("a comment", 7);
+  const page = await open(t, { items: [...STACK6, seventh], viewport: { width: 390, height: 844 }, hasTouch: true, timers: true }); if (!page) return;
   await stackComments(page, STACK6);
   await scrollReceipts(page, "bottom");
   await page.waitForFunction(() => { const l = document.querySelector("#sent [data-earlier]"); return !!l && !l.hidden; });
@@ -4215,18 +4263,84 @@ test("strip polish: earlier line: six comment receipts at rest: over 3.5 s of th
     window.__lineWrites = 0;
     new MutationObserver((recs) => { window.__lineWrites += recs.length; }).observe(document.querySelector("#sent [data-earlier]"), { childList: true, characterData: true, subtree: true });
   });
+  await page.evaluate(COUNT_READS_JS);
   await page.clock.runFor(3500);
   const writes = await page.evaluate(() => window.__lineWrites);
   assert.equal(writes, 0, `the earlier line's text was written ${writes} time(s) in 3.5 s at rest, not 0`);
+  const rest = await page.evaluate(() => window.__reads);
+  assert.equal(rest, 0, `the page made ${rest} layout read(s) in 3.5 s at rest, not 0: a tick reads the layout when nothing changed`);
+  await page.evaluate(() => { window.__reads = 0; });
+  await page.fill(`#n-${seventh.id}`, "Can we keep the old rail?");
+  await page.locator(`#b-send-${seventh.id}`).click();
+  await page.waitForFunction((id) => !!window.__answers()[id], seventh.id);
+  const change = await page.evaluate(() => window.__reads);
+  assert.ok(change <= CHANGE_READS, `one more receipt made ${change} layout reads, over the ${CHANGE_READS} the layout made before the line`);
 });
-test("strip polish: earlier line: the line has pointer-events none, so a tap on the line does not stop it from reaching the receipt under it", async (t) => {
-  const page = await open(t, { items: EAR_THREE, viewport: { width: 390, height: 844 }, hasTouch: true }); if (!page) return;
-  await stackComments(page, EAR_THREE);
-  await scrollReceipts(page, "bottom");
-  await checkEarlier(page, "three receipts at the bottom");
-  const pe = await earlierLine(page).evaluate((e) => getComputedStyle(e).pointerEvents);
-  assert.equal(pe, "none", `the earlier line's pointer-events is ${pe}, not none, so a tap on the line stops at the line`);
-});
+// Controls at the widths the strip tree laid out without a line: three receipts fit, so the line is absent and the list does not scroll.
+for (const w of [700, 1020, 1100]) {
+  test(`strip polish: earlier line: three comment receipts at ${w} px: no earlier line shows, and the receipts do not scroll (control)`, async (t) => {
+    const page = await open(t, { items: EAR_THREE, viewport: { width: w, height: 900 } }); if (!page) return;
+    await stackComments(page, EAR_THREE);
+    await scrollReceipts(page, "bottom");
+    await checkEarlier(page, `three receipts at ${w} px`);
+    await ensureScroller(page);
+    const fit = await page.evaluate(() => { const s = window.__scroller(); return s.scrollHeight <= s.clientHeight + 1 && document.querySelectorAll("#sent [data-room]").length === 0; });
+    assert.equal(fit, true, `three receipts at ${w} px scroll, or open a blank, where the strip tree showed them whole`);
+  });
+}
+
+// A bar Send of 14 picks, two of them blocking. Its receipt is one block. Where it is taller than the scrolling part, the part lands at the
+// receipt's top after the Send, so the headline and the stamp are in view, and scrolling down reaches Undo and Close, 44 px tall.
+const DENSE_PICKS = () => Array.from({ length: 14 }, (_, i) => mk("q" + i, i + 1, { added: NEW_ADDED, ...(i < 2 ? { holds: "A lane waits." } : {}) }));
+for (const h of [844, 700, 600]) {
+  test(`strip polish: earlier line: 390 by ${h}, a bar Send of 14 picks with 2 blocking items: after the Send the headline and stamp are in view, and scrolling down reaches Undo and Close, 44 px tall`, async (t) => {
+    const items = DENSE_PICKS();
+    const page = await open(t, { items, viewport: { width: 390, height: h }, hasTouch: true }); if (!page) return;
+    for (const it of items) await choose(page, it, "a");
+    await send(page);
+    await page.locator("#sent .stamp").first().waitFor();
+    await waitFrames(page);
+    await ensureScroller(page);
+    const after = await page.evaluate(() => {
+      const sc = window.__scroller(), box = sc.getBoundingClientRect(), rec = document.querySelector("#sentIn > .sent-one:last-child").getBoundingClientRect();
+      const inView = (e) => { const r = e.getBoundingClientRect(); return r.top >= box.top - 0.5 && r.bottom <= box.bottom + 0.5; };
+      return { taller: rec.height > sc.clientHeight, recTop: Math.round(rec.top - box.top), headline: inView(document.querySelector("#sent .sent-line b")), stamp: inView(document.querySelector("#sent .stamp")) };
+    });
+    assert.equal(after.headline, true, `after the Send the headline is out of the scrolling part's visible area at 390 by ${h} (receipt top ${after.recTop} px below its top, taller ${after.taller})`);
+    assert.equal(after.stamp, true, `after the Send the stamp is out of the scrolling part's visible area at 390 by ${h}`);
+    if (after.taller) assert.ok(after.recTop <= 17, `the scrolling part lands at the bottom of the receipt, not its top: the receipt starts ${after.recTop} px below the part's top at 390 by ${h}`);
+    await scrollReceipts(page, "bottom");
+    const b = await newestButtons(page);
+    assert.ok(b.undo && b.close, "the newest receipt has no Undo or no Close button");
+    assert.ok(b.undo.inBox && b.close.inBox, `at the bottom Undo (${Math.round(b.undo.top)} to ${Math.round(b.undo.bottom)} px) or Close is outside the scrolling part's visible area at 390 by ${h}`);
+    assert.ok(b.undo.h >= 43.5 && b.close.h >= 43.5, `Undo is ${Math.round(b.undo.h)} px tall and Close ${Math.round(b.close.h)} px, under 44 px at 390 by ${h}`);
+  });
+}
+
+// The newest receipt opens no blank above its chips: no [data-room] mark, no margin on its list, head or row, and the words sit as far above the
+// chips as a plain receipt's words (the row gap of the receipt's text).
+for (const h of [844, 700, 600]) {
+  test(`strip polish: earlier line: 390 by ${h}, a bar Send of 14 picks: the newest receipt opens no blank above its chips, and its words sit one row gap above them`, async (t) => {
+    const items = DENSE_PICKS();
+    const page = await open(t, { items, viewport: { width: 390, height: h }, hasTouch: true }); if (!page) return;
+    for (const it of items) await choose(page, it, "a");
+    await send(page);
+    await page.locator("#sent .stamp").first().waitFor();
+    await waitFrames(page);
+    const m = await page.evaluate(() => {
+      const line = document.querySelector("#sent .sent-line"), list = document.querySelector("#sent .sent-list");
+      return {
+        rooms: document.querySelectorAll("#sent [data-room]").length,
+        margins: [...document.querySelectorAll("#sent .sent-list, #sent .sent-head, #sent .row")].filter((e) => e.style.marginTop).length,
+        gap: list.getBoundingClientRect().top - line.getBoundingClientRect().bottom,
+        rowGap: parseFloat(getComputedStyle(document.querySelector("#sent .sent-what")).rowGap),
+      };
+    });
+    assert.equal(m.rooms, 0, `${m.rooms} receipt element(s) carry the blank mark [data-room] at 390 by ${h}`);
+    assert.equal(m.margins, 0, `${m.margins} receipt element(s) carry a margin-top at 390 by ${h}, which opens a blank above the chips`);
+    assert.ok(Math.abs(m.gap - m.rowGap) <= 1, `the words sit ${Math.round(m.gap)} px above the chips at 390 by ${h}, not the ${m.rowGap} px a plain receipt leaves`);
+  });
+}
 
 // A linked group stays whole in its tier while one member is still open, and its waiting member reads Triage's turn there. The group goes to
 // Waiting on triage only when no member is open, the rule Answered keeps (SKILL.md, the Answered paragraph).
