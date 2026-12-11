@@ -248,6 +248,12 @@ class BashBodyCases(unittest.TestCase):
         self.assertEqual(bodies(bash(cmd)), ["first line\nsecond line"],
                          "a quoted string that runs over two lines is one word, and its echo is the body")
 
+    def test_a_lone_apostrophe_in_a_comment_on_a_send_line_opens_no_quote(self):
+        self.assertEqual(bodies(heredoc_send("hi")), ["hi"], "control: a mail send with a heredoc is sent")
+        cmd = MAIL + " --body-file - <<EOF  # don't stop\nbody line\nEOF"
+        self.assertEqual(bodies(bash(cmd)), ["body line"],
+                         "a lone apostrophe in a comment on the send line opens no quote, so the heredoc is read")
+
     def test_a_heredoc_body_line_ending_in_a_backslash_keeps_the_terminator(self):
         self.assertEqual(bodies(heredoc_send("hi")), ["hi"], "control: a heredoc body under --body-file - is sent")
         cmd = MAIL + " --body-file - <<'EOF'\ndir is C:\\\nEOF\n" + MAIL + " --body-file README.md"
