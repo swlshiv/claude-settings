@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "later",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-11T15:09:13-06:00",
+  "id": "look-question-needs-pictures-at-write",
+  "title": "A question about how something looks cannot be written, or answered by a reply, with a picture still owed",
+  "why": "Owner, 15:03 CST Dec 11, page item 1110: the rule that a look question carries a picture per option is only prose, so triage failed it twice: item 1110 was written without pictures and the reply said a picture comes later; the lane's pictures never reached the page.",
+  "source": "Owner comment on the waiting page, 15:03 CST Dec 11: that rule should be mechanized if possible, not only said in prose, since it clearly causes triage to fail. Triage has not read the guard page-item-design.",
+  "note": "Todo, unverified. Incident: item 1110, Dec 11. Guard that would have stopped it: the existing page-item-design check runs only on a write that carries a design, so a look question written with look true and no designs, or a reply that promises a picture later, passes. Fix: refuse a write that sets look true on an open item whose options lack a design, and refuse a reply on such an item that says a picture will come. First act: read guard rule page-item-design and skills/waiting-page/reference/designs.md; a guard change, so review rounds apply."
+}
