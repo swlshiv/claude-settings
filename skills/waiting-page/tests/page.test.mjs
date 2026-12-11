@@ -4015,28 +4015,30 @@ test("strip polish: stamp settles once: a newer receipt does not run the older r
   assert.deepEqual(runs.filter((r) => r.state === "running"), [], `the older receipt's stamp runs its settle again when the newer receipt arrives: ${JSON.stringify(runs)}`);
 });
 
-// The receipt box scrolls, so a line at its top counts the receipts scrolled above the visible top and reads "N earlier". The line is no receipt: no button, and it is not counted with the receipts.
+// The receipt box scrolls, so a line at its top counts the receipts scrolled above its bottom edge and reads "N earlier". The line is no receipt: no button, and it is not counted with the receipts.
 const EAR_THREE = [1, 2, 3].map((n) => itemFor("a comment", n));
 const EAR_ONE = [itemFor("a comment", 1)];
 const earlierLine = (page) => page.locator("#sent [data-earlier]");
 const earlierShown = async (page) => (await earlierLine(page).count()) === 1 && (await earlierLine(page).isVisible());
-// N is the receipts whose bottom is above the box's visible top (its top edge), read from the geometry.
+// N is the receipts whose bottom edge is at or above the line's bottom edge, so a receipt hidden under the line counts too. A hidden line has no box,
+// so its edge is the 24 px band at the box's top, the line's own height.
 const earlierByGeometry = (page) => page.evaluate(() => {
-  const box = document.getElementById("sent"), top = box.getBoundingClientRect().top;
+  const box = document.getElementById("sent"), top = box.getBoundingClientRect().top, line = box.querySelector("[data-earlier]");
+  const edge = line.hidden ? top + 24 : line.getBoundingClientRect().bottom;
   const rows = [...document.querySelectorAll("#sentIn > .sent-one")];
-  return { n: rows.filter((r) => r.getBoundingClientRect().bottom <= top + 0.5).length, rows: rows.length };
+  return { n: rows.filter((r) => r.getBoundingClientRect().bottom <= edge + 0.5).length, rows: rows.length };
 });
 const scrollReceipts = (page, where) => page.evaluate((w) => { const b = document.getElementById("sent"); b.scrollTop = w === "bottom" ? b.scrollHeight : 0; }, where);
 const waitFrames = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null)))));
-// With receipts above the visible top, the line shows their count; with none above, the line is absent.
+// With receipts at or above the line's edge, the line shows their count; with none there, the line is absent.
 async function checkEarlier(page, label) {
   await waitFrames(page);
   const g = await earlierByGeometry(page);
   if (g.n === 0) {
-    assert.equal(await earlierShown(page), false, `${label}: no receipt is above the visible top, but the earlier line shows`);
+    assert.equal(await earlierShown(page), false, `${label}: no receipt is at or above the line's edge, but the earlier line shows`);
     return g;
   }
-  assert.equal(await earlierShown(page), true, `${label}: ${g.n} receipt(s) are above the visible top, and no earlier line shows them`);
+  assert.equal(await earlierShown(page), true, `${label}: ${g.n} receipt(s) are at or above the line's edge, and no earlier line shows them`);
   const text = (await earlierLine(page).textContent()).replace(/\s+/g, " ").trim();
   assert.equal(text, `${g.n} earlier`, `${label}: the earlier line reads "${text}", not "${g.n} earlier"`);
   return g;
@@ -4116,6 +4118,95 @@ for (const w of [700, 1020, 1100]) {
     await checkEarlier(page, `one receipt at ${w} px`);
   });
 }
+
+// The line covers the top of the box, so no receipt's words may lie under it, and the line's count follows the scroll and any change in the layout.
+const STACK6 = [1, 2, 3, 4, 5, 6].map((n) => itemFor("a comment", n));
+// The text of each receipt that lies under the line: a text box that meets the line's band and is not fully above the box's visible top.
+const textUnderLine = (page) => page.evaluate(() => {
+  const box = document.getElementById("sent"), top = box.getBoundingClientRect().top, line = box.querySelector("[data-earlier]");
+  if (line.hidden) return [];
+  const edge = line.getBoundingClientRect().bottom, hit = [];
+  for (const row of document.querySelectorAll("#sentIn > .sent-one")) {
+    const walk = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+    for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+      if (!node.textContent.trim()) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      for (const r of range.getClientRects()) if (r.height > 0 && r.top < edge - 0.5 && r.bottom > top + 0.5) hit.push(node.textContent.trim().slice(0, 40));
+    }
+  }
+  return hit;
+});
+for (const [w, h] of [[390, 844], [390, 700]]) {
+  for (const n of [3, 5]) {
+    for (const scheme of ["light", "dark"]) {
+      test(`strip polish: earlier line: ${scheme}: ${w} by ${h}, ${n} comment receipts scrolled to the bottom: no receipt's text lies under the line`, async (t) => {
+        const items = n === 3 ? EAR_THREE : STACK;
+        const page = await open(t, { items, viewport: { width: w, height: h }, hasTouch: true, scheme }); if (!page) return;
+        await stackComments(page, items);
+        await scrollReceipts(page, "bottom");
+        const g = await checkEarlier(page, `${scheme}: ${w} by ${h}, ${n} receipts at the bottom`);
+        assert.ok(g.n >= 1, "no receipt is at or above the line's edge at the bottom, so this case cannot show a receipt under the line");
+        const hit = await textUnderLine(page);
+        assert.equal(hit.length, 0, `${hit.length} receipt text(s) lie under the earlier line at the bottom: ${hit.join(" | ")}`);
+      });
+    }
+  }
+}
+test("strip polish: earlier line: five comment receipts at 390 by 844: at every 2 px of scroll the line reads the receipts at or above its edge", async (t) => {
+  const page = await open(t, { items: STACK, viewport: { width: 390, height: 844 }, hasTouch: true }); if (!page) return;
+  await stackComments(page, STACK);
+  const max = await page.evaluate(() => { const b = document.getElementById("sent"); return b.scrollHeight - b.clientHeight; });
+  assert.ok(max >= 100, `the receipt box scrolls ${max} px, too little to sweep the count`);
+  const shown = (s) => (s === null ? "no line" : `"${s}"`);
+  const bad = [];
+  for (let y = 0; y <= max; y += 2) {
+    await page.evaluate((v) => { document.getElementById("sent").scrollTop = v; }, y);
+    await waitFrames(page);
+    const g = await earlierByGeometry(page);
+    const text = (await earlierShown(page)) ? (await earlierLine(page).textContent()).replace(/\s+/g, " ").trim() : null;
+    const want = g.n ? `${g.n} earlier` : null;
+    if (text !== want) bad.push(`${y} px: the line reads ${shown(text)}, the geometry ${shown(want)}`);
+  }
+  assert.equal(bad.length, 0, `${bad.length} scroll offset(s) disagree with the geometry; first: ${bad[0]}`);
+});
+test("strip polish: earlier line: a receipt closed while the box keeps its scroll: the line follows the receipts at its edge, with no scroll event", async (t) => {
+  const page = await open(t, { items: STACK, viewport: { width: 390, height: 844 }, hasTouch: true }); if (!page) return;
+  await stackComments(page, STACK);
+  // Receipt 2 is taller and overflow-anchor is off, so closing receipt 1 moves the receipts under the scroll without a scroll event.
+  await page.addStyleTag({ content: "#sent { overflow-anchor: none; }" });
+  // The height is set on the element, so it stays with receipt 2 after receipt 1 closes; a :nth-child rule would move to receipt 3.
+  await page.evaluate(() => { document.querySelectorAll("#sentIn > .sent-one")[1].style.minHeight = "600px"; document.getElementById("sent").scrollTop = 300; });
+  const before = await checkEarlier(page, "five receipts at 300 px, before receipt 1 closes");
+  assert.ok(before.n >= 1, "no receipt is at or above the line's edge at 300 px, so the close cannot change the count");
+  // The click is in the DOM, so the box keeps its scroll: a pointer click would scroll receipt 1 into view.
+  await page.evaluate(() => document.getElementById("sentClose").click());
+  // A scroll that the close clamped would fire a scroll event and let the listener update the line, so the case must keep the scroll at 300 px.
+  const kept = await page.evaluate(() => document.getElementById("sent").scrollTop);
+  assert.equal(kept, 300, `the close moved the box's scroll to ${kept} px, so a scroll event could update the line instead of the close`);
+  await checkEarlier(page, "five receipts at 300 px, after receipt 1 closes");
+});
+test("strip polish: earlier line: six comment receipts at rest: over 3.5 s of the once-a-second render, the line's text is written only when it changes", async (t) => {
+  const page = await open(t, { items: STACK6, viewport: { width: 390, height: 844 }, hasTouch: true, timers: true }); if (!page) return;
+  await stackComments(page, STACK6);
+  await scrollReceipts(page, "bottom");
+  await page.waitForFunction(() => { const l = document.querySelector("#sent [data-earlier]"); return !!l && !l.hidden; });
+  await page.evaluate(() => {
+    window.__lineWrites = 0;
+    new MutationObserver((recs) => { window.__lineWrites += recs.length; }).observe(document.querySelector("#sent [data-earlier]"), { childList: true, characterData: true, subtree: true });
+  });
+  await page.clock.runFor(3500);
+  const writes = await page.evaluate(() => window.__lineWrites);
+  assert.equal(writes, 0, `the earlier line's text was written ${writes} time(s) in 3.5 s at rest, not 0`);
+});
+test("strip polish: earlier line: the line has pointer-events none, so a tap on the line does not stop it from reaching the receipt under it", async (t) => {
+  const page = await open(t, { items: EAR_THREE, viewport: { width: 390, height: 844 }, hasTouch: true }); if (!page) return;
+  await stackComments(page, EAR_THREE);
+  await scrollReceipts(page, "bottom");
+  await checkEarlier(page, "three receipts at the bottom");
+  const pe = await earlierLine(page).evaluate((e) => getComputedStyle(e).pointerEvents);
+  assert.equal(pe, "none", `the earlier line's pointer-events is ${pe}, not none, so a tap on the line stops at the line`);
+});
 
 // A linked group stays whole in its tier while one member is still open, and its waiting member reads Triage's turn there. The group goes to
 // Waiting on triage only when no member is open, the rule Answered keeps (SKILL.md, the Answered paragraph).
