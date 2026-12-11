@@ -55,6 +55,18 @@ when its parent's check file and <head>'s check file both hold CASE_ROLLOUT (the
 definition), so a commit from before the marker landed is not judged, and a repo copy of the check without the marker
 judges nothing. `gaps` and `judge` never read a Case trailer.
 
+Changed check (the CLI only): each non-merge, non-revert commit that adds, modifies or renames a `lint/check_*.py` file (a
+test path, such as `check_x_test.py`, is not a check) names that check's suite, as a whole word, in a real Red-run line (a red run of 1 or more failures; `Red-run: none` does not count):
+
+    Red-run: python3 lint/test_<name>.py -> 2 failed on <sha>       <name> is the check's file name, with or without `check_`
+
+The suite is `lint/test_<stem>.py` or `lint/test_<stem without check_>.py`, as the commit's own tree holds it (git's tree,
+never the disk); naming either one passes when both are there. A commit with no real Red-run line, or none that names the
+suite, is one FAIL line per check and sets exit 1. A tree with no suite, or a read git cannot finish, is one OBSERVE line
+and sets no exit code. Like the Case read it judges a commit only when its parent's check file and <head>'s check file
+both hold CHANGED_CHECK_ROLLOUT (the marker, held by that constant's own definition). `changed_check_gaps` is the one home
+of the read. `gaps` and `judge` never read it, so the push guard does not.
+
 Exit 0: clean. Exit 1: a commit is named with its short sha, subject and test path. Exit 2: UNKNOWN, because git
 could not read the range or no base was given. Unknown is never 0 here: a green exit on an unread range would hide a gap.
 """
@@ -76,6 +88,8 @@ VERIFIED = re.compile(r"^Verified: \S.*? -> \S.*$")
 VERIFIED_NONE = re.compile(r"^Verified: none: \s*\S.*$")
 VERIFIED_ROLLOUT = "verified-trailer-rollout-1"  # a check file that holds this string reads Verified lines (git grep of a rev's file)
 CASE_ROLLOUT = "case-trailer-rollout-1"  # a check file that holds this string reads Case trailers; its own definition holds the string
+CHANGED_CHECK_ROLLOUT = "changed-check-rollout-1"  # a check file that holds this string reads the changed-check suite naming; its own definition holds the string
+CHANGED_CHECK = re.compile(r"^lint/(check_[^/]+)\.py$")
 CASE_EXTENDED = re.compile(r"^Case: extended (\S+?)::(\S.*?)\s*$")
 CASE_NEW = re.compile(r"^Case: new: none covers (\S.*?)\s*$")  # group 1 is <behaviour>: the commit-time search check reads it
 FIELD = "\x1f"
@@ -94,6 +108,8 @@ REMEDY = (
     "`git cherry-pick <sha>..<old head>`, `git push -u origin <new branch>`, "
     "then open a replacement PR.",
 )
+CHANGED_REMEDY = ("check_red_run: a commit that changes lint/check_<name>.py names that check's suite, lint/test_<name>.py or "
+                  "lint/test_check_<name>.py, in a valid `Red-run:` line: `Red-run: <command that runs the suite> -> <N> failed on <sha>`.")
 CASE_REMEDY = ("check_red_run: a Case trailer names a case that exists in the commit's parent, or a table a loop there registers cases from: "
                "`Case: extended <path>::<case-or-table>`, "
                "or `Case: new: none covers <behaviour>` with a real Red-run line.")
@@ -114,13 +130,20 @@ def git(root, *args):
     return r.stdout
 
 
-def has_trailer(message):
-    """True when a line of the message is a valid Red-run trailer: a red run of 1 or more failures, or none with a reason."""
+def red_run_lines(message, real_only=False):
+    """The valid Red-run trailer lines of the message: a red run of 1 or more failures, or none with a reason
+    (`real_only` leaves the none lines out)."""
+    found = []
     for line in message.splitlines():
         red = RED.match(line)
-        if (red and int(red.group(1)) >= 1) or NONE.match(line.rstrip()):
-            return True
-    return False
+        if (red and int(red.group(1)) >= 1) or (not real_only and NONE.match(line.rstrip())):
+            found.append(line)
+    return found
+
+
+def has_trailer(message):
+    """True when a line of the message is a valid Red-run trailer."""
+    return bool(red_run_lines(message))
 
 
 def has_verified(message):
@@ -179,15 +202,16 @@ _UNREAD = set()  # the (root, rev) keys whose git grep failed: the second read o
 
 
 def rollout_landed(root, rev, marker=VERIFIED_ROLLOUT):
-    """True when the check file at `rev` holds `marker` (VERIFIED_ROLLOUT, or CASE_ROLLOUT for the Case read). Git's tree is
-    read, never the disk. A missing file is False. One git grep per (root, rev) reads both markers and the answer is kept
+    """True when the check file at `rev` holds `marker` (VERIFIED_ROLLOUT, or CASE_ROLLOUT for the Case read, or
+    CHANGED_CHECK_ROLLOUT for the changed-check read). Git's tree is
+    read, never the disk. A missing file is False. One git grep per (root, rev) reads all markers and the answer is kept
     for the rest of the process (the CLI runs once, and a sha or HEAD does not move inside it), because a process start is
     the expensive part on Windows."""
     held = _MARKERS_AT.get((root, rev))
     if held is None and (root, rev) in _UNREAD:
         raise Reported("git grep failed")
     if held is None:
-        r = _nowindow.run(["git", "grep", "-h", "-o", "-F", "-e", VERIFIED_ROLLOUT, "-e", CASE_ROLLOUT, rev, "--", SELF_REL],
+        r = _nowindow.run(["git", "grep", "-h", "-o", "-F", "-e", VERIFIED_ROLLOUT, "-e", CASE_ROLLOUT, "-e", CHANGED_CHECK_ROLLOUT, rev, "--", SELF_REL],
                           cwd=root, capture_output=True, encoding="utf-8", errors="replace")
         if r.returncode > 1:
             _UNREAD.add((root, rev))
@@ -325,6 +349,75 @@ def case_gaps(root, rows, head="HEAD"):
     return fails, observes
 
 
+def _check_rows(root, base, head, is_test_rel):
+    """The non-merge commits of base..head that add, modify or rename a lint/check_*.py file, oldest first, as (sha, parent,
+    subject, message, check stems). A rename reads as a delete and an add, so the new path is the changed one. A deletion
+    is not a change. Raises Unknown when git cannot read the range."""
+    if base.startswith("-") or head.startswith("-"):
+        raise Unknown("a revision starts with a dash: %s..%s" % (base, head))
+    out = git(root, "log", "--no-merges", "--topo-order", "--reverse", "-z", "--name-status", "--no-renames",
+              "--format=" + START + "%H" + FIELD + "%P" + FIELD + "%B", base + ".." + head)
+    found = []
+    for chunk in out.split(START):
+        if not chunk.strip("\0\n"):
+            continue
+        header, *entries = chunk.split("\0")
+        sha, parents, message = header.lstrip("\n").split(FIELD, 2)
+        tokens = [entry.strip("\n") for entry in entries if entry.strip("\n")]
+        stems = []
+        for status, path in zip(tokens[::2], tokens[1::2]):  # -z lists a status and a path as two fields
+            hit = CHANGED_CHECK.match(path)
+            if status != "D" and hit and not is_test_rel(path):
+                stems.append(hit.group(1))
+        if stems:
+            found.append((sha, parents.split()[0] if parents.split() else None, message.strip().split("\n", 1)[0], message, stems))
+    return found
+
+
+def _suite_candidates(stem):
+    """The suites a check may have: the file-named one, then the one without the `check_` prefix."""
+    return ["lint/test_%s.py" % stem] + (["lint/test_%s.py" % stem[len("check_"):]] if stem.startswith("check_") else [])
+
+
+def _names_suite(red_lines, suite):
+    """True when a Red-run line holds the suite's file name (without .py) as a whole word, so `test_gizmo` is not found in `test_gizmo_more`."""
+    name = suite.rsplit("/", 1)[-1][:-len(".py")]
+    pattern = re.compile(r"(?<!\w)" + re.escape(name) + r"(?!\w)")
+    return any(pattern.search(line) for line in red_lines)
+
+
+def changed_check_gaps(root, base, head="HEAD"):
+    """(fails, observes) from the commits of base..head that add, modify or rename a lint/check_*.py file (the CLI only: `gaps`
+    and `judge` never read it). Each such commit names the check's suite in a real Red-run line; the suite is the file the
+    commit's own tree holds, never the disk. A fail is one line per check whose suite no real Red-run line names, or a commit with no
+    real Red-run line. An observe is a check whose commit tree holds no suite, or a read that cannot run. Judges nothing
+    when head's check file lacks CHANGED_CHECK_ROLLOUT, and skips a commit whose parent's check file lacks it, and a revert. A read git cannot finish stops the loop with
+    one OBSERVE line, and the fails found so far stay. It raises nothing."""
+    fails, observes = [], []
+    try:
+        import guard  # is_test_rel is the one home of what a test path is (hooks/guard.py)
+        rows = _check_rows(root, base, head, guard.is_test_rel)
+        if not rows or not rollout_landed(root, head, CHANGED_CHECK_ROLLOUT):  # no changed check: no marker grep, so a range without one costs no extra start
+            return fails, observes
+        for sha, parent, subject, message, stems in rows:
+            if parent is None or REVERT.search(message) or not rollout_landed(root, parent, CHANGED_CHECK_ROLLOUT):
+                continue
+            red_lines = red_run_lines(message, real_only=True)  # `Red-run: none` is no red run of the suite
+            held = set(git(root, "ls-tree", "--name-only", sha, "--", *[s for stem in stems for s in _suite_candidates(stem)]).split("\n"))
+            for stem in stems:
+                present = [suite for suite in _suite_candidates(stem) if suite in held]
+                check = "lint/%s.py" % stem
+                if not present:
+                    observes.append("check_red_run: OBSERVE: %s %s: %s has no suite in the commit's tree (%s), so its Red-run line is not checked"
+                                    % (sha[:7], subject, check, " or ".join(_suite_candidates(stem))))
+                elif not any(_names_suite(red_lines, suite) for suite in present):
+                    fails.append("check_red_run: FAIL: %s %s: changes %s but no real Red-run line names its suite %s"
+                                 % (sha[:7], subject, check, " or ".join(suite[len("lint/"):-len(".py")] for suite in present)))
+    except (Unknown, ImportError, OSError) as err:  # an unread changed-check read fails nothing, as with Verified; Reported is one of these
+        observes.append("check_red_run: OBSERVE: the changed-check read could not run, so it is unknown: " + str(err))
+    return fails, observes
+
+
 def check_landed(root, rev):
     return bool(git(root, "ls-tree", "--name-only", rev, "--", SELF_REL).strip())
 
@@ -413,14 +506,17 @@ def main(args):
         observed = verified_gaps(root, rows)
     except Unknown as err:  # observe mode fails nothing: an unread Verified line never sets the exit code
         observed = ["check_red_run: OBSERVE: the Verified line read could not run, so it is unknown: " + str(err)]
+    changed_bad, changed_observed = changed_check_gaps(root, base)  # never raises: an unread changed-check read is one OBSERVE line
     case_bad, case_observed = case_gaps(root, rows)  # never raises: an unread Case trailer is one OBSERVE line, a cite git cannot read is one FAIL
-    for line in bad + case_bad + observed + case_observed:
+    for line in bad + case_bad + changed_bad + observed + case_observed + changed_observed:
         print(line)
     if bad:
         print("\n".join(REMEDY))
     if case_bad:
         print(CASE_REMEDY)
-    return 1 if bad or case_bad else 0
+    if changed_bad:
+        print(CHANGED_REMEDY)
+    return 1 if bad or case_bad or changed_bad else 0
 
 
 if __name__ == "__main__":
