@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-11T16:39:54-06:00",
+  "context": "Goal: a lane's question reaches the page.\nProblem (rule): the repo's page-writer setting says none on main, so a lane's note to its parent passes the lane check; a stopgap (draft PR 4637) sets it to the live Triage's id, and a planner proposes that lanes mail their question to the page address, which always has a reader, so the setting would no longer matter.\nBased on (ruling): decisions/questions-go-to-owner (line 29, 2026-11-25 20:32 CST, page writer should be N/A for now), may be stale: a Triage has held the triage lease since 9 Dec.\nBased on (notes): the side session's plan is still with a refuter; I did not read it.\nDeparts from: main \u2014 adds a mail route to the page address that replaces the page-writer setting (option a); option b adds a per-repo setting instead.\nWaiting on: nothing; the side session builds nothing until your pick shows, and your pick on the lane taking the lease stands meanwhile.",
+  "home": "step question-reaches-writer",
+  "kind": "decision",
+  "n": 1153,
+  "options": [
+    {
+      "gain": "One route that always has a reader, and no setting to keep right.",
+      "how": "The lane check counts a mail to the page address as the question reaching the page, and the setting goes.",
+      "id": "retire-the-setting",
+      "key": "a",
+      "label": "Retire the setting once the mail route lands",
+      "lose": "The mail route must land first, and a mail goes to a reader you cannot see until the page shows it."
+    },
+    {
+      "gain": "Each repo says plainly who writes its page.",
+      "how": "Each repo names its page writer, and the lane check reads it.",
+      "id": "keep-one-page",
+      "key": "b",
+      "label": "Keep one page-writer setting per repo",
+      "lose": "The setting goes stale each time a Triage changes, and a stale one blocks or misroutes lane questions."
+    }
+  ],
+  "owner": "local_dcada5f6-9723-437b-b135-b50cc2415761",
+  "port": false,
+  "rank": 95,
+  "rankWhy": "Nothing is stopped; the side session builds nothing meanwhile.",
+  "recommended": "a",
+  "ref": "step question-reaches-writer (side session lease-verify, 16:40 CST Dec 11)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Retire the page-writer k",
+  "shown": [
+    {
+      "id": "retire-the-setting",
+      "key": "a",
+      "label": "Retire the setting once the mail route lands"
+    },
+    {
+      "id": "keep-one-page",
+      "key": "b",
+      "label": "Keep one page-writer setting per repo"
+    }
+  ],
+  "status": "open",
+  "title": "Retire the page-writer setting once lanes mail their question to the page address?",
+  "why": "The side session's pick."
+}
