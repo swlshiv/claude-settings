@@ -54,7 +54,7 @@ The owner picks later (his words, Dec 8: he decides later). The log's counts wou
 
 ## 6. Log line and reader
 
-- Rule `keep-going-next-lines`: one guard.log line per Stop with a hit, decision `noted`, matched field = the first hit line. Written with `guard_core.log_line` and appended with `guard_core.append_log_line`. No new file and no process. Cost: one line per Stop with a hit.
+- Rule `keep-going-next-lines`: one guard.log line per Stop with a hit, decision `noted`, matched field = the first hit line. Written with `guard_core.log_line` and appended with `guard_core.append_log_line`. No new file and no process. Cost: at most one line per Stop.
 - The draft's reader line is wrong. It says `lint/guard_log_report.py --rule keep-going-next-lines`. On main, `--rule` narrows only with `--between START END` or `--outcomes`. Alone, it is ignored, and the plain summary prints every rule.
 - What is true on main:
   - `python3 lint/guard_log_report.py --between START END --rule keep-going-next-lines` prints the rule's lines in a window. Times need a UTC offset.
