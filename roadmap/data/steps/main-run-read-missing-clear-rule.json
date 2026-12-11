@@ -1,0 +1,12 @@
+{
+  "id": "main-run-read-missing-clear-rule",
+  "title": "A hook read the main run as unknown because the tool module clear_rule was missing in a checkout",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-10T18:52:07-06:00",
+  "why": "Coordinator relay of lane off-artifacts, 18:5x CST Dec 10: after its PR 4598 merged, a hook flagged 'main run unknown' because the tool module clear_rule was missing when it tried to read the main run. GitHub shows the runs for that commit completed (one success, the rest skipped, none failed), so it is a read failure, not red.",
+  "note": "Unverified: nobody read the code. Guess from the relay: a stale install or pin of the tools in that checkout, or a module the read path imports that is not shipped. No builder. First act: reproduce in that checkout, find what imports clear_rule (actions/ci-alarm/clear_rule.py is named in Windows mail d12378f4d31c), and check the tools pin against stable.",
+  "source": "Coordinator message, relayed from lane off-artifacts, 18:51 CST Dec 10."
+}
