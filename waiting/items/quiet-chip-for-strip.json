@@ -1,6 +1,24 @@
 {
   "added": "2026-12-11T13:55:38-06:00",
   "context": "Goal: the overview strip of the page shows at a glance which items wait on you.\nProblem (goal): a designer drew a small grey chip for items that wait on the triage session's turn instead of yours; you never picked or rejected it, nothing is built, and the strip in draft pull request #4602 ships without it.\nBased on (notes): the waiting-page lane's handoff, read by the lane and not re-measured today.\nDeparts from: main \u2014 the overview strip has no chip for items that wait on the triage session; this adds a small grey chip with a disc for them.\nWaiting on: nothing stopped; the waiting-page lane acts on your pick.",
+  "designs": [
+    {
+      "drawn": 390,
+      "file": "docs/design/page-item-1110/page-strip-polish.html",
+      "focus": "#c-1079",
+      "label": "Quiet chip",
+      "slug": "quiet-chip",
+      "state": "wait"
+    },
+    {
+      "drawn": 390,
+      "file": "docs/design/page-item-1110/page-strip-polish.html",
+      "focus": "#c-1079-disc",
+      "label": "Leave it out (disc only)",
+      "slug": "disc-only",
+      "state": "wait-disc"
+    }
+  ],
   "earlier": [
     {
       "answer": {
@@ -25,6 +43,7 @@
   "n": 1110,
   "options": [
     {
+      "design": "quiet-chip",
       "gain": "You can tell at a glance which items are not yours to answer.",
       "how": "The strip gets the small grey chip with a disc, for items that wait on the triage session.",
       "id": "add-quiet-chip",
@@ -33,6 +52,7 @@
       "lose": "One more symbol to learn, for items you do not owe."
     },
     {
+      "design": "disc-only",
       "gain": "A simpler strip with nothing new to learn.",
       "how": "The strip ships as drawn in the draft, with no chip.",
       "id": "leave-chip-out",
