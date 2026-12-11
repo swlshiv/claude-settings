@@ -646,7 +646,7 @@ for _name in FIXTURES:
     setattr(RemedyReasons, "test_2_%s_still_blocks" % _name, _case_2(_name))
 
 
-# A comment says why a case is written. It never narrates the review round or the roadmap step a case came from, since
+# A comment says why a case is written. It never narrates the process that produced the case, since
 # git keeps that history. The tokenizer reads the comments, so a `#` inside a string is no comment.
 HISTORY_IN_COMMENT = re.compile(r"\bitem \d+ of\b|\bround \d\b|\bpage-wakes-and-relays\b|\bold diff\b|\boverturned\b")
 WAITING_PAGE_TESTS = os.path.join(HERE, "..", "skills", "waiting-page", "test_skill_park_relay.py")
