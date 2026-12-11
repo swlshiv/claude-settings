@@ -70,19 +70,22 @@ a turn end in these cases:
   - page-answer-clears-queued-send. A page item whose only send to the page writer was queued (the target holds the
     message and has not run it; Pages._walk state "held") is cleared when the page shows item n answered after the
     owner's message. Answered: status closed or a non-empty reply, with a replied or closed time at or after the
-    owner record's time (Z or an offset, both read to epoch seconds by _transcript.parse_utc_timestamp). Two sources:
-    the waiting copy at origin/<record branch> (Homes.answered_after reads the item data that Homes.filed_numbers
-    already parsed), and a read-back of the waiting page's items after the message (Pages.read_back_items). Fails
-    closed: a copy that cannot be read, no copy, a time that is no time, an answer with no time and an unknown owner
-    time leave the item refused, where the filing check passes on an unreadable copy. An answer with no send clears
-    nothing. The refusal's queued sentence names this route. Risk kind: named incident. Items 1040, 1112, 1077,
-    1078, 1086 and 1030 blocked the coordinator's Stop from about 14:20 CST Dec 11, 2026 after the page writer had
-    answered them; the owner asked for the fix at 16:20 CST. Cost: reads per Stop: the one cached `git grep` of the
-    copy's items (cached in Homes._filed, so a Stop runs it at most once on any path; it now also runs on this
-    refusal path, which adds no read beyond the filing path's own worst case: that grep, then touched_since's log and
-    cat-file) and the transcript already loaded. The grep waits at most ruling_home.GIT_TIMEOUT (10 s), so the 54 s
-    the repeat check's 90 s margin row (judge-margin-repeat-check) counts, plus this 10 s, stay under 90 s. No new
-    process, file, log or timer;
+    owner record's time (Z or an offset, both read to epoch seconds by _transcript.parse_utc_timestamp). Three sources:
+    a read-back of the waiting page's items after the message (Pages.read_back_items); the waiting copy at
+    origin/<record branch> (Homes.answered_after reads the item data that Homes.filed_numbers already parsed); and,
+    when the tip holds no item n, the commits after the message that touched its file (Homes.history_items), where
+    an export that deleted the closed item left its answer in the parent. A chat answer (answer_problem) takes the
+    same clearing. Fails closed: a copy or history that cannot be read, no copy, a time that is no time, an answer
+    with no time and an unknown owner time leave the item refused, where the filing check passes on an unreadable
+    copy. An answer with no send clears nothing. The page refusal's queued sentence names this route; a repo item's
+    does not. Risk kind: named incident. Items 1040, 1112, 1077, 1078, 1086 and 1030 blocked the coordinator's Stop
+    from about 14:20 CST Dec 11, 2026 after the page writer had answered them; the owner asked for the fix at
+    16:20 CST. Cost: no read beyond what the filing path can already make. A held-send refusal in a repo with a
+    waiting page now starts the one `git grep` of the copy's items (cached in Homes._filed), and, when the tip holds no
+    item n, the history read (cached by time in Homes._history, shared with the filing check): up to 3 git starts in
+    all, grep, log and cat-file, and none when a read-back answers first. The transcript is already loaded. Each
+    start waits at most ruling_home.GIT_TIMEOUT (10 s), so the 54 s that the repeat check's 90 s margin row
+    (judge-margin-repeat-check) counts, plus these, stay under 90 s. No new process, file, log or timer;
   - page-chat-answer-lands. An owner block whose whole text is a chat answer to a page item
     (ANSWER: `<n> <letter>` with letters a to h, as `143 b`, `143b`, `143: b` or `143 b.`, an optional
     parenthetical, answers separated by commas or lines), in a repo whose extras name a waiting page
@@ -469,11 +472,11 @@ def _item_n(found):
     return None
 
 
-def _batch_numbers(out):
-    """The item numbers in the output of `git cat-file --batch`: a header line `<oid> <type> <size>`, then size bytes
-    and a newline, per object. A `missing` line, a header that does not parse and a blob that is no JSON object give
-    no number; the read stops at a header it cannot place, as the sizes after it would be misread."""
-    data, at, numbers = out.encode("utf-8"), 0, set()
+def _batch_items(out):
+    """The item data, one dict per blob, in the output of `git cat-file --batch`: a header line `<oid> <type> <size>`,
+    then size bytes and a newline, per object. A `missing` line, a header that does not parse and a blob that is no JSON
+    object give no item; the read stops at a header it cannot place, as the sizes after it would be misread."""
+    data, at, items = out.encode("utf-8"), 0, []
     while at < len(data):
         end = data.find(b"\n", at)
         if end < 0:
@@ -491,10 +494,9 @@ def _batch_numbers(out):
             found = json.loads(body.decode("utf-8"))
         except ValueError:
             continue
-        v = _item_n(found) if isinstance(found, dict) else None
-        if v is not None:
-            numbers.add(v)
-    return numbers
+        if isinstance(found, dict):
+            items.append(found)
+    return items
 
 
 def waiting_copy(layout, root):
@@ -526,6 +528,7 @@ class Homes:
         self.worked_in = worked_in  # the folder the inbox's sidecar binds: where the session worked
         self._tops = None  # the repo tops of worked_in and cwd, read once per Stop
         self._filed = None  # (numbers or None, branch, folder), read once per Stop
+        self._history = {}  # since -> history_items result, so the filing and the answer reads share one log and one cat-file
         self._answers = None  # {n: [item data]} from the same parse as _filed; None while the copy is unread or unreadable
         self._top = None  # (the cwd's repo top or None,), read once per Stop
         self._templated = {}  # (branch, slug) -> whether the step file holds TEMPLATE_DIR, read once per Stop
@@ -862,30 +865,39 @@ class Homes:
         return self._filed
 
     def answered_after(self, n, since):
-        """True when the waiting copy holds item n answered at or after `since` (_answer_after). False when the copy
-        is missing or unreadable, which differs from the filing check: a send that only queued needs the answer
-        itself, so a copy that cannot be read proves nothing."""
+        """True when the waiting copy shows item n answered at or after `since` (_answer_after): in the tip's item file,
+        or, when the tip holds no item n, in a commit after `since` that touched it, which reads a deleted file at its
+        parent (history_items). False when the copy is missing or unreadable, which differs from the filing check: a
+        send that only queued needs the answer itself, so a copy that cannot be read proves nothing."""
         numbers, _, _ = self.filed_numbers()
         if numbers is None or self._answers is None:
             return False
-        return any(_answer_after(found, since) for found in self._answers.get(str(int(n)), ()))
+        key = str(int(n))
+        rows = self._answers.get(key)
+        if rows is None:
+            rows = [found for found in self.history_items(since) or () if _item_n(found) == key]
+        return any(_answer_after(found, since) for found in rows)
 
-    def touched_since(self, since, n):
-        """True when a commit on the waiting copy's branch after `since` (epoch seconds) touched the file of item n:
-        an export deletes a closed item, so the tip no longer holds it and that delete is its filing. Reads the tip's
-        history only: two git starts however long the copy is, one `git log` for the touched paths and one
-        `git cat-file --batch` for their blobs, a deleted file read at its parent. Needs filed_numbers to have run.
-        True too when git cannot answer, as filed_numbers stands the check down on an unreadable copy."""
+    def history_items(self, since):
+        """The data of each item file that a commit on the waiting copy's branch after `since` (epoch seconds) touched,
+        as that commit left it, or a deleted file as its parent held it: an export deletes a closed item, so the tip no
+        longer holds it. Reads the tip's history only: two git starts however long the copy is, one `git log` for the
+        touched paths and one `git cat-file --batch` for their blobs, once per Stop for each `since`. Needs
+        filed_numbers to have run. None when git cannot answer, and `skip_filing` says why; [] when the copy is
+        unnamed or no commit touched it."""
         _, branch, folder = self._filed or (None, None, None)
         root = self._cwd_root()
         if branch is None or root is None:
-            return False
+            return []
+        if since in self._history:
+            return self._history[since]
+        self._history[since] = None
         try:
             log = ruling_home._run_git(root, ["log", "--since=@%d" % since, "--no-renames", "--name-status",
                                               "--format=%H", "refs/remotes/origin/" + branch, "--", folder + "/items/"])
             if log.returncode != 0:
                 self.skip_filing = "the history of the waiting copy at origin/%s cannot be read" % branch
-                return True
+                return None
             specs, commit = [], None
             for ln in log.stdout.split("\n"):
                 if COMMIT_ID.fullmatch(ln):
@@ -893,15 +905,24 @@ class Homes:
                 elif commit and ln[:2] in ("A\t", "M\t", "D\t"):
                     specs.append("%s%s:%s" % (commit, "^" if ln[0] == "D" else "", ln[2:]))
             if not specs:
-                return False
+                self._history[since] = []
+                return []
             blobs = ruling_home._run_git(root, ["cat-file", "--batch"], input_text="\n".join(specs) + "\n")
         except ruling_home._GitFailure as e:
             self.skip_filing = " ".join(str(e).split()) or type(e).__name__
-            return True
+            return None
         if blobs.returncode != 0:
             self.skip_filing = "the history of the waiting copy at origin/%s cannot be read" % branch
-            return True
-        return str(int(n)) in _batch_numbers(blobs.stdout)
+            return None
+        self._history[since] = _batch_items(blobs.stdout)
+        return self._history[since]
+
+    def touched_since(self, since, n):
+        """True when a commit on the waiting copy's branch after `since` touched the file of item n: an export deletes a
+        closed item, so the tip no longer holds it and that delete is its filing (history_items). True too when git
+        cannot answer, as filed_numbers stands the check down on an unreadable copy."""
+        items = self.history_items(since)
+        return items is None or str(int(n)) in {v for v in map(_item_n, items) if v is not None}
 
     def homes_line(self):
         """`ruling -> <homes>; task -> <homes>; question -> answered; ...` for every kind in KINDS. The file homes
@@ -1042,13 +1063,14 @@ class Pages:
         if not held:
             return ""
         targets = ", ".join(sorted(set().union(*(_transcript.send_targets(u) for u in held))))
+        answer = (" when the page writer answers the item on the page after the owner's message (the waiting copy on its"
+                  " record branch, as of the last fetch, or a read-back of the item from the page, shows it closed or"
+                  " replied)," if label == "page" else "")
         note = ("The send to %s was only queued: its session holds the message and has not run it, so it proves nothing by"
                 " itself. Send once, do not resend. Set one one-time check-in (%s) for its reply. The item clears when the"
-                " target sends a later message, when the page writer answers the item on the page after the owner's message"
-                " (the waiting copy on its record branch, as of the last fetch, or a read-back of the item from the page,"
-                " shows it closed or replied), or when the check-in has fired with no reply and you send once to your"
+                " target sends a later message,%s or when the check-in has fired with no reply and you send once to your"
                 " parent session, then to the owner if the parent does not answer, naming the stuck session (the escalation"
-                " route)." % (targets, ", ".join(shared_names.CI_CHECKIN_TOOLS)))
+                " route)." % (targets, ", ".join(shared_names.CI_CHECKIN_TOOLS), answer))
         if any(state == "resend" for _, state in walked):
             note += " The same text to the same session was queued once already; sending it again does not clear the item."
         return note
@@ -1138,9 +1160,9 @@ def _reads_items(use):
 
 
 def _item_docs(result, n):
-    """The data of each document in a tool_result block, no error, whose n == n. The documents are read as the
-    page-note capture reads them (local_time._documents)."""
-    if not isinstance(result, dict) or result.get("is_error") is True:
+    """The data of each document in a tool_result block whose n == n. An errored read is never here: Pages._walk drops
+    a tool use that failed. The documents are read as the page-note capture reads them (local_time._documents)."""
+    if not isinstance(result, dict):
         return []
     return [data for _, data in local_time._documents(result.get("content")) if _is_n(data.get("n"), n)]
 
@@ -1167,6 +1189,12 @@ def _page_answered(pages, homes, text, k, n, stamp):
            for url, data in pages.read_back_items(text, k, n, stamp)):
         return True
     return homes.answered_after(n, since)
+
+
+def _held_send_answered(pages, homes, text, k, n, stamp):
+    """True when the send of page item n is only queued and the page shows the item answered after the owner's message."""
+    return (homes is not None and pages.has_held_send(text, k, lambda use: _proves(use, n), stamp)
+            and _page_answered(pages, homes, text, k, n, stamp))
 
 
 def page_problem(item_id, rest, text, k, stamp, pages, homes=None):
@@ -1196,8 +1224,7 @@ def page_problem(item_id, rest, text, k, stamp, pages, homes=None):
                 " nothing); or read item %s back from the page (an ArtifactData get, list or query of collection"
                 " `items` with no out_dir); then end the turn again"
                 % (item_id, n, branch, n, folder, branch, n))
-    if (homes is not None and pages.has_held_send(text, k, lambda use: _proves(use, n), stamp)
-            and _page_answered(pages, homes, text, k, n, stamp)):
+    if _held_send_answered(pages, homes, text, k, n, stamp):
         return None
     return ("%s [page] page:%s: the transcript shows no send of the owner's ruling to the page writer after"
             " the owner's message; send the ruling to the page writer, naming %s in the message, or write"
@@ -1293,7 +1320,8 @@ def answer_problem(b, text, k, homes, pages):
         m = PAGE_HOME.fullmatch(home_word(it[1])) if it and it[2] and not it[3] and it[1].startswith("[page]") else None
         if m:
             own.add(m.group(1))
-    unsent = [n for n in dict.fromkeys(numbers) if n not in own and not pages.sent(text, k, lambda use: _proves(use, n), b["stamp"])]
+    unsent = [n for n in dict.fromkeys(numbers) if n not in own and not pages.sent(text, k, lambda use: _proves(use, n), b["stamp"])
+              and not _held_send_answered(pages, homes, text, k, n, b["stamp"])]
     if not unsent:
         return None
     return ("the owner's chat answer at %s names page item %s, and the transcript shows no send of it to the"
