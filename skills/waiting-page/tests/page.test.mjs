@@ -4226,6 +4226,58 @@ test("strip polish: earlier line: five comment receipts at 390 by 844: at every 
   }
   assert.equal(bad.length, 0, `${bad.length} scroll offset(s) disagree with the geometry; first: ${bad[0]}`);
 });
+// The line takes a row when N goes from 0 to 1 and leaves it when N goes back to 0. The list sits under the row, so without a matching change of the
+// list's scroll every receipt jumps by the row's height at that step. Each 2 px scroll step across the toggle must move every receipt by that step, the
+// other way, going down and back. The sweep runs 30 px past the toggle and back to the top, so the list's close timers (20 s) cannot end a receipt in it.
+const TOGGLE_SIZES = [[390, 844], [390, 700], [390, 600], [640, 300], [667, 280], [740, 340]];
+for (const [w, h] of TOGGLE_SIZES) {
+  for (const [count, items] of [[3, EAR_THREE], [5, STACK]]) {
+    test(`strip polish: earlier line: ${count} comment receipts at ${w} by ${h}: each 2 px scroll step across the line's toggle moves every receipt by that step, the other way, going down and back`, async (t) => {
+      const page = await open(t, { items, viewport: { width: w, height: h }, hasTouch: true }); if (!page) return;
+      await stackComments(page, items);
+      await scrollReceipts(page, "top");
+      await waitFrames(page);
+      await ensureScroller(page);
+      const scope = await page.evaluate(() => ({ rows: document.querySelectorAll("#sentIn > .sent-one").length, shown: !document.querySelector("#sent [data-earlier]").hidden, room: window.__scroller().scrollHeight - window.__scroller().clientHeight }));
+      assert.equal(scope.rows, count, `the box holds ${scope.rows} receipts after ${count} comment Sends, not ${count}`);
+      assert.equal(scope.shown, false, "the line shows with the list at its top, so the sweep would not start before the toggle");
+      assert.ok(scope.room >= 60, `the list scrolls ${scope.room} px at ${w} by ${h}, too little to cross the toggle and go 30 px past it`);
+      const sweep = await page.evaluate(async () => {
+        const sc = window.__scroller(), line = document.querySelector("#sent [data-earlier]");
+        const tops = () => [...document.querySelectorAll("#sentIn > .sent-one")].map((r) => r.getBoundingClientRect().top);
+        const shown = () => !line.hidden && line.getBoundingClientRect().height > 0;
+        const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+        const steps = [];
+        const step = async (d) => {
+          const before = tops(), y0 = sc.scrollTop, wasShown = shown();
+          sc.scrollTop = y0 + d;
+          await frames();
+          const after = tops();
+          steps.push({ d, y0, wasShown, isShown: shown(), moves: after.map((a, i) => a - before[i]) });
+        };
+        let past = 0, guard = 0;
+        while (past < 30 && sc.scrollTop + 2 <= sc.scrollHeight - sc.clientHeight && guard++ < 400) {
+          await step(2);
+          if (shown()) past += 2;
+        }
+        guard = 0;
+        while (sc.scrollTop > 0 && guard++ < 400) await step(-Math.min(2, sc.scrollTop));
+        return { steps, rowsAfter: document.querySelectorAll("#sentIn > .sent-one").length, shownAtEnd: shown() };
+      });
+      assert.ok(sweep.steps.some((s) => !s.wasShown && s.isShown), `the sweep down did not cross the line's toggle: the line never showed`);
+      assert.ok(sweep.steps.some((s) => s.wasShown && !s.isShown), `the sweep back did not cross the line's toggle: the line never hid`);
+      assert.equal(sweep.rowsAfter, count, `the box holds ${sweep.rowsAfter} receipts after the sweep, not ${count}: a receipt closed during the sweep`);
+      assert.equal(sweep.shownAtEnd, false, "the line still shows with the list back at its top");
+      for (const s of sweep.steps) {
+        const bad = s.moves.findIndex((mv) => Math.abs(mv + s.d) > 1);
+        if (bad < 0) continue;
+        const dir = s.d > 0 ? "down" : "up";
+        const what = !s.wasShown && s.isShown ? "the line took its row" : s.wasShown && !s.isShown ? "the line left its row" : "the step";
+        assert.fail(`at ${w} by ${h}, ${count} receipts: a ${Math.abs(s.d)} px scroll ${dir} from ${s.y0} px, where ${what}, moved receipt ${bad + 1} by ${s.moves[bad].toFixed(1)} px, not ${-s.d} px`);
+      }
+    });
+  }
+}
 test("strip polish: earlier line: a receipt closed while the box keeps its scroll: the line follows the receipts at its edge, with no scroll event", async (t) => {
   const page = await open(t, { items: STACK, viewport: { width: 390, height: 844 }, hasTouch: true }); if (!page) return;
   await stackComments(page, STACK);
@@ -4304,11 +4356,12 @@ for (const h of [844, 700, 600]) {
     const after = await page.evaluate(() => {
       const sc = window.__scroller(), box = sc.getBoundingClientRect(), rec = document.querySelector("#sentIn > .sent-one:last-child").getBoundingClientRect();
       const inView = (e) => { const r = e.getBoundingClientRect(); return r.top >= box.top - 0.5 && r.bottom <= box.bottom + 0.5; };
-      return { taller: rec.height > sc.clientHeight, recTop: Math.round(rec.top - box.top), headline: inView(document.querySelector("#sent .sent-line b")), stamp: inView(document.querySelector("#sent .stamp")) };
+      return { taller: rec.height > sc.clientHeight, recTop: rec.top - box.top, headline: inView(document.querySelector("#sent .sent-line b")), stamp: inView(document.querySelector("#sent .stamp")) };
     });
-    assert.equal(after.headline, true, `after the Send the headline is out of the scrolling part's visible area at 390 by ${h} (receipt top ${after.recTop} px below its top, taller ${after.taller})`);
+    assert.equal(after.headline, true, `after the Send the headline is out of the scrolling part's visible area at 390 by ${h} (receipt top ${Math.round(after.recTop)} px below its top, taller ${after.taller})`);
     assert.equal(after.stamp, true, `after the Send the stamp is out of the scrolling part's visible area at 390 by ${h}`);
-    if (after.taller) assert.ok(after.recTop <= 17, `the scrolling part lands at the bottom of the receipt, not its top: the receipt starts ${after.recTop} px below the part's top at 390 by ${h}`);
+    // A taller receipt lands 0 to 2 px above its top edge; a half pixel either way is the rounding of the box's fractional top.
+    if (after.taller) assert.ok(after.recTop >= -0.5 && after.recTop <= 2.5, `the receipt's top edge lies ${after.recTop.toFixed(1)} px below the scrolling part's top at 390 by ${h}, not 0 to 2 px: the part does not land at the receipt's top edge`);
     await scrollReceipts(page, "bottom");
     const b = await newestButtons(page);
     assert.ok(b.undo && b.close, "the newest receipt has no Undo or no Close button");
@@ -4316,6 +4369,72 @@ for (const h of [844, 700, 600]) {
     assert.ok(b.undo.h >= 43.5 && b.close.h >= 43.5, `Undo is ${Math.round(b.undo.h)} px tall and Close ${Math.round(b.close.h)} px, under 44 px at 390 by ${h}`);
   });
 }
+
+// A comment Send in the short box, side by side: the list lands on the newest receipt, so its headline and stamp lie in the list's visible area.
+// A receipt taller than the list lands 0 to 2 px below the list's top. A 16 px landing cuts the stamp, which hangs below the headline.
+for (const [w, h] of [[640, 300], [667, 280], [740, 340]]) {
+  for (const scheme of ["light", "dark"]) {
+    test(`strip polish: earlier line: ${scheme}: ${w} by ${h} side by side, a comment Send: the newest receipt's headline and stamp lie in the list's visible area, and a receipt taller than the list lands 0 to 2 px below the list's top`, async (t) => {
+      const page = await open(t, { items: EAR_THREE, viewport: { width: w, height: h }, hasTouch: true, scheme }); if (!page) return;
+      await stackComments(page, EAR_THREE);
+      await waitFrames(page);
+      await ensureScroller(page);
+      const m = await page.evaluate(() => {
+        const sc = window.__scroller(), box = sc.getBoundingClientRect(), rows = [...document.querySelectorAll("#sentIn > .sent-one")], newest = rows[rows.length - 1];
+        const rel = (e) => { const r = e.getBoundingClientRect(); return { top: r.top - box.top, bottom: r.bottom - box.top }; };
+        return { rows: rows.length, list: sc.clientHeight, rec: rel(newest), recH: newest.getBoundingClientRect().height, head: rel(newest.querySelector(".sent-line b")), stamp: rel(newest.querySelector(".stamp")) };
+      });
+      assert.equal(m.rows, 3, `the box holds ${m.rows} receipts after three comment Sends, not 3`);
+      const inList = (r) => r.top >= -0.5 && r.bottom <= m.list + 0.5;
+      assert.equal(inList(m.head), true, `the newest receipt's headline is at ${Math.round(m.head.top)} to ${Math.round(m.head.bottom)} px, outside the list's ${m.list} px visible area at ${w} by ${h}`);
+      assert.equal(inList(m.stamp), true, `the newest receipt's stamp is at ${Math.round(m.stamp.top)} to ${Math.round(m.stamp.bottom)} px, outside the list's ${m.list} px visible area at ${w} by ${h}`);
+      if (m.recH > m.list) assert.ok(m.rec.top >= -0.5 && m.rec.top <= 2.5, `the receipt's top edge lies ${m.rec.top.toFixed(1)} px below the list's top at ${w} by ${h}, not 0 to 2 px`);
+    });
+  }
+}
+// A bar Send of n picks: the receipt's chip list has a 22vh cap, so a long list scrolls inside the receipt box and cuts a chip row at its bottom stop.
+// Inside the box only the list that holds the receipts may scroll, and every chip list shows whole.
+async function barSendChips(t, n, w, h) {
+  const page = await open(t, { items: DENSE_PICKS().slice(0, n), viewport: { width: w, height: h }, hasTouch: true }); if (!page) return;
+  for (const it of DENSE_PICKS().slice(0, n)) await choose(page, it, "a");
+  await send(page);
+  await page.locator("#sent .stamp").first().waitFor();
+  await waitFrames(page);
+  const m = await page.evaluate(() => ({
+    lists: [...document.querySelectorAll("#sent .sent-list")].map((e) => ({ sh: e.scrollHeight, ch: e.clientHeight, chips: e.children.length })),
+    other: [...document.querySelectorAll("#sent *")].filter((e) => e.id !== "sentIn" && /^(auto|scroll)$/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1).map((e) => e.className || e.tagName),
+  }));
+  assert.equal(m.lists.length, 1, `the receipt holds ${m.lists.length} chip lists, not 1, at ${w} by ${h}`);
+  assert.equal(m.lists[0].chips, n, `the chip list holds ${m.lists[0].chips} chips, not ${n}, at ${w} by ${h}`);
+  assert.deepEqual(m.other, [], `inside the receipt box ${m.other.join(", ")} scrolls on its own at ${w} by ${h}, not only the receipts' list`);
+  const l = m.lists[0];
+  assert.ok(Math.abs(l.sh - l.ch) <= 1, `the chip list shows ${Math.round(l.ch)} of ${Math.round(l.sh)} px at ${w} by ${h}: a chip row is cut at its bottom stop`);
+}
+const CHIP_SIZES = [[390, 844], [390, 700], [390, 600], [640, 300], [667, 280], [740, 340]];
+for (const [w, h] of CHIP_SIZES) {
+  test(`strip polish: earlier line: ${w} by ${h}, a bar Send of 14 picks: inside the receipt box only the receipts' list scrolls, and the chip list shows every chip whole`, async (t) => {
+    await barSendChips(t, 14, w, h);
+  });
+  test(`strip polish: earlier line: ${w} by ${h}, a bar Send of 2 picks (control): the chip list fits whole, and inside the box only the receipts' list scrolls`, async (t) => {
+    await barSendChips(t, 2, w, h);
+  });
+}
+// The Undo expiry runs on the once-a-second render. With the bar hidden the receipt still shows, so the expiry must not throw: a throw in the render would
+// stop the list's count from following the scroll and the Undo from ending.
+test("strip polish: earlier line: with the bar hidden, a receipt's Undo expiry at 8 s throws no page error over 9 s of the clock", async (t) => {
+  const errors = [];
+  const page = await open(t, { items: EAR_THREE, timers: true, errors }); if (!page) return;
+  await stackComments(page, EAR_THREE);
+  await page.evaluate(() => { document.getElementById("bar").style.display = "none"; });
+  assert.equal(await page.evaluate(() => !document.getElementById("sent").hidden), true, "the receipt box is hidden before the clock runs, so the expiry has no receipt to count");
+  // The bar is hidden, so role queries skip its buttons: the count reads the receipts' Undo buttons from the DOM.
+  const undos = () => page.evaluate(() => document.querySelectorAll("#sentIn .btn.undo").length);
+  assert.equal(await undos(), 3, "the three receipts do not each show an Undo before the clock runs");
+  const thrown = await page.clock.runFor(9000).then(() => null, (e) => String((e && e.message) || e).split("\n")[0]);
+  const failures = [...errors, ...(thrown ? [thrown] : [])];
+  assert.deepEqual(failures, [], `with the bar hidden the Undo expiry threw a page error: ${failures[0]}`);
+  assert.equal(await undos(), 0, "the Undo did not end at 8 s, so the expiry never ran");
+});
 
 // The newest receipt opens no blank above its chips: no [data-room] mark, no margin on its list, head or row, and the words sit as far above the
 // chips as a plain receipt's words (the row gap of the receipt's text).
