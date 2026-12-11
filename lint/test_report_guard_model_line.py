@@ -95,6 +95,14 @@ def line_refused(out):
     return "model hold is on" in out.get("reason", "")
 
 
+def mail_send_records(peer, result, id_):
+    """A Bash `mail send --to cloud/<peer>` and its tool_result: the send counts only when `result` holds bin/mail's success
+    line. Built with trg's message builders; test_report_guard.py's mail_send is a method of QuestionReachesPageTests and
+    needs that class's own call()."""
+    command = "mail send --to cloud/%s --kind inform --body-file - <<'EOF'\nStart the audit.\nEOF" % peer
+    return [trg.tool_use_msg("Bash", {"command": command}, id_=id_), trg.tool_result_msg(id_, result)]
+
+
 def setUpModule():
     trg.setUpModule()  # the run folder, CLAUDE_CONFIG_DIR and the model stub, set as test_report_guard sets them
 
@@ -234,27 +242,44 @@ class SpawnTurnTests(ModelLineFixture):
                          "the spawn is a sidechain call, an agent's own, so the session's turn spawned no agent: %r" % out)
 
     def test_a_peer_ack_of_this_turns_send_keeps_the_spawn_in_the_turn(self):
-        # Catches: _turn_spawned reading the turn start with no ack map. The peer's ack of this turn's send to it starts
-        # no turn, so the spawn before the ack stays in the turn and the line is asked. With no map the ack starts a turn
-        # that holds no spawn, and the turn end passes.
+        # Catches: _turn_spawned reading the turn start with no ack map, or with no send map for a Bash `mail send`. The
+        # peer's ack of this turn's send to it starts no turn, so the spawn before the ack stays in the turn and the line is
+        # asked. With no map the ack starts a turn that holds no spawn, and the turn end passes. A Bash `mail send` counts as
+        # a send only with bin/mail's success line in its result: with none, the peer's message is no ack, and no line is asked.
         self.hold("s-model-line", "haiku")
         peer = "s-model-line-peer"
-        records = clock([
-            human(OWNER_HAIKU),
-            trg.tool_use_msg("SendMessage", {"to": peer, "message": "Start the audit."}, id_="toolu_send0"),
-            trg.tool_result_msg("toolu_send0"),
-            trg.tool_use_msg("Agent", {"prompt": "Run the audit.", "model": "haiku"}, id_="toolu_spawn0"),
-            trg.tool_result_msg("toolu_spawn0"),
-            trg.peer_msg("Got it, running the audit.", from_session=peer),
-            assistant_text("Running it."),
-        ])
-        out = self.stop(records)
-        self.assertTrue(line_refused(out),
-                        "the spawn sits after the send and before the peer's ack, so the ack starts no turn and the model "
-                        "line is asked: %r" % out)
-        self.assertEqual(out.get("decision"), "block",
-                         "the reply carries no model line, so the turn end is refused: %r" % out)
-        self.assertIn("Model haiku is on for", out.get("reason", ""), "the refusal names the line: %r" % out)
+        sends = (
+            ("a SendMessage to the peer", True,
+             [trg.tool_use_msg("SendMessage", {"to": peer, "message": "Start the audit."}, id_="toolu_send0"),
+              trg.tool_result_msg("toolu_send0")]),
+            ("a mail send whose result holds bin/mail's success line", True,
+             mail_send_records(peer, "sent 0123456789ab to cloud/%s" % peer, "toolu_mail0")),
+            ("a mail send whose result holds no success line", False,
+             mail_send_records(peer, "not sent: the mail ref kept moving, 5 tries", "toolu_mail1")),
+        )
+        for label, acked, send in sends:
+            with self.subTest(send=label):
+                records = clock([
+                    human(OWNER_HAIKU),
+                    *send,
+                    trg.tool_use_msg("Agent", {"prompt": "Run the audit.", "model": "haiku"}, id_="toolu_spawn0"),
+                    trg.tool_result_msg("toolu_spawn0"),
+                    trg.peer_msg("Got it, running the audit.", from_session=peer),
+                    assistant_text("Running it."),
+                ])
+                out = self.stop(records)
+                if acked:
+                    self.assertTrue(line_refused(out),
+                                    "%s, then the spawn, then the peer's ack: the ack starts no turn, so the model line is "
+                                    "asked: %r" % (label, out))
+                    self.assertEqual(out.get("decision"), "block",
+                                     "%s: the reply carries no model line, so the turn end is refused: %r" % (label, out))
+                    self.assertIn("Model haiku is on for", out.get("reason", ""),
+                                  "%s: the refusal names the line: %r" % (label, out))
+                else:
+                    self.assertFalse(line_refused(out),
+                                     "%s: the send is no send, so the peer's message starts a turn that holds no spawn, "
+                                     "and no model line is asked: %r" % (label, out))
 
     def test_every_spawn_name_the_guard_reads_asks_for_the_line_in_its_turn(self):
         for name in spawn_names():

@@ -192,7 +192,7 @@ import time
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 from _transcript import (  # noqa: E402
-    ARTIFACT_DATA, SEND_TOOLS, delivered_tool_use_ids, failed_tool_use_ids, inactive_tool_use_ids, is_incoming, is_last_human, is_stop_feedback, items_write, last_incoming_index, last_reply, page_read_ran, page_writer_id, peer_sender, queued_tool_use_ids, tool_verb, undelivered_tool_use_ids,
+    ARTIFACT_DATA, EXIT_FAIL_RE, SEND_TOOLS, delivered_tool_use_ids, failed_tool_use_ids, inactive_tool_use_ids, is_incoming, is_last_human, is_stop_feedback, items_write, last_incoming_index, last_reply, mail_sent_tool_use_ids, page_read_ran, page_writer_id, peer_sender, queued_tool_use_ids, tool_verb, undelivered_tool_use_ids,
     read_transcript, records_after_last_human, send_targets, tool_results, tool_uses)
 import layout  # noqa: E402
 import _clause  # noqa: E402
@@ -1855,15 +1855,16 @@ def _is_page_writer(path):
     return tags is not None and ROLE_TAG_PREFIX + PAGE_WRITER_ROLE in tags
 
 
-def _turn_acts(records, turn, acks):
+def _turn_acts(records, turn, acks, mailed=frozenset()):
     """(main-session tool uses, the send targets of each) in the turn. `turn` ends at the last incoming
-    message; when that message is the ack of a send from a session in `acks`, the turn reaches back past it."""
+    message; when that message is the ack of a send from a session in `acks`, the turn reaches back past it. `mailed` is
+    the lane branch's `mail_sent_tool_use_ids`: only there does a Bash mail send count as a send."""
     cut = len(records) - len(turn)
     if cut and peer_sender(records[cut - 1]) in acks:
-        idx = last_incoming_index(records, acks)
+        idx = last_incoming_index(records, acks, mailed)
         turn = records if idx is None else records[idx + 1:]
     uses = [u for r in turn if not r.get("isSidechain") for u in tool_uses(r)]
-    return uses, [send_targets(u) for u in uses]
+    return uses, [send_targets(u, mailed) for u in uses]
 
 
 def _one_time_checkin(use, failed):
@@ -1980,7 +1981,7 @@ def question_problem(records, turn, text, hook):
     if lane:
         if parent:
             acks[parent] = {parent} | PARENT_TARGETS
-            uses, sends = _turn_acts(records, turn, acks)
+            uses, sends = _turn_acts(records, turn, acks, mail_sent_tool_use_ids(records))
         wanted = ({parent} if parent else set()) | ({writer} if writer else set()) | PARENT_TARGETS
         if any(t & wanted for t in sends):
             return "", ""
@@ -2749,7 +2750,7 @@ CANNOT_TARGET_FIELDS = ("pullNumber", "pull_number", "branch", "head")
 # A failed try: the result's error flag or an exit code above zero as the shell result reports it. An HTTP 4xx or 5xx
 # in an ok result is output text, not a failure; only a relayed agent result, which has no exit of its own, reads it.
 # A loose word such as refused in a successful call's output is none of these.
-CANNOT_FAIL_RE = re.compile(r"^Exit code [1-9]")
+CANNOT_FAIL_RE = EXIT_FAIL_RE  # the pattern has one home, lint/_transcript.py
 CANNOT_RELAY_FAIL_RE = re.compile(r"\bHTTP(?:/[\d.]+)?\s+[45]\d\d\b")
 CANNOT_PULLS_RE = re.compile(r"(?:^|/)pulls(/\d+)?(/merge)?/?(?:\?\S*)?$")
 CANNOT_TEXT_ROUTE_RE = re.compile(r"\bgh pr (create|merge|close|comment|ready|edit)\b|\bgit (push)\b")
@@ -4092,7 +4093,7 @@ def _turn_spawned(records, hook):
     other turn readers read it: a peer's reply to a send of this turn is an ack and starts no turn. An agent's own call
     (isSidechain) is no spawn of the session. A guard that does not load cannot say, so it counts no spawn (it asks for no
     line)."""
-    start = last_incoming_index(records, _turn_acks(records, hook))
+    start = last_incoming_index(records, _turn_acks(records, hook), mail_sent_tool_use_ids(records))
     turn = records if start is None else records[start + 1:]
     if guard is None:
         _load_guard()
@@ -4375,7 +4376,7 @@ def _stop_hook():
             # A try backs a claim only in this turn: after the last message, a peer's included. A peer's reply to a send of
             # this turn is an ack and starts no turn, as in the question check.
             acks = _turn_acks(records, hook)
-            idx = last_incoming_index(records, acks)
+            idx = last_incoming_index(records, acks, mail_sent_tool_use_ids(records))
             ack_turn = records if idx is None else records[idx + 1:]
             cannot = cannot_problem(ack_turn, text, cannot_refused)
         except Exception as exc:

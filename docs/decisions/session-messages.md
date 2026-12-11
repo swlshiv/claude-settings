@@ -3,7 +3,7 @@
 Kind: build
 Plan: docs/decisions/session-messages.md#build-in-work-order (all)
 
-Status: built in part. On main: `mail send`, `read`, `take`, `wait` (the doorbell) and the mail read at turn start. Open: the 20-message trial (build step 5), read receipts, and the cut-over of cloud-to-cloud messages off `send_message`. The final plan is in work in lane messaging-final-plan; its PR list is docs/plans/messaging-prs.md. Q1 to Q4, page item 153 (the mailbox ruling) and page item 308 (the store) are answered.
+Status: built in part. On main: `mail send`, `read`, `take`, `status` (mail status), `wait` (the doorbell) and the mail read at turn start. Open: the 20-message trial (build step 5) and the cut-over of cloud-to-cloud messages off `send_message`. The final plan is in work in lane messaging-final-plan; its PR list is docs/plans/messaging-prs.md. Q1 to Q4, page item 153 (the mailbox ruling) and page item 308 (the store) are answered.
 The mailbox build is on main: PR #1371 merged 2026-11-08 inside batch-65g (PR #2236). Follow-up PR #2484 merged 2026-11-10 in batch 71.
 A Windows round trip passed (request 8933ab505319 to the cloud, reply
 7292c549f4ee, both taken, 11:52 CST Nov 12; record: branch roadmap, commit b21c5d3dc). Cloud works for the owner's account; ssemwal-cdc is unmeasured.
@@ -43,7 +43,7 @@ Wake routes under study. All unmeasured.
 
 Home of the measurement: roadmap step `mailbox-wake-routes` (the wake-route measurement, filed by triage).
 
-State: the code still sends cloud to cloud by `send_message` until a build lands. No build is started.
+State: `mail send` takes a cloud address, so a session with `MAILBOX_REPO` in its env sends cloud to cloud through the mailbox. Skill `waiting-page` routes it there (step mailbox-all-messages). The page-writer, answer-unread and lane-to-parent tells in that skill name `mail send`, and the feedback guard reads a Bash `mail send` body (never its `--to` address) as proof of a send, only when the send's result holds bin/mail's success line `sent <12 hex> to <addr>`. The Stop report guard reads a Bash `mail send --to cloud/<parent id>` with that success line as a lane's send to its parent; `parent` and `@parent` do not count. In a lane branch with a parent id, a `mail send --to cloud/<page writer id>` with that line counts too, and the id's form is unchecked.
 Timed check-ins: Q4, see its bullet.
 
 ## The doorbell: mail wait
@@ -206,9 +206,17 @@ Design:
   gone and exits 1 with "taken by another". It does not act. A second take is refused the same way. A take whose read-back fails (the open file stays in the new tree, or the done file is missing) prints "mail unknown: message file missing from the commit" and exits 1. A
   request gets a reply file: `mail send --kind reply --re <id>`, sent to its Reply-to. An inform closes by
   the take alone.
+- Status. `mail status <id>` prints where one message stands, under every folder, with no `--addr`. It prints `open` for
+  `mail/<addr>/<id>.md`, and `taken <time> by <taker>` for `done/<addr>/<id>.md`, read from its `Taken-by:` line
+  (`taken (taker unknown)` when the line is missing or garbled). Both exit 0. An id in no folder, or an empty store, prints
+  `unknown` and exits 1, never `open`. An unsafe id prints `bad address or id` and exits 2. A git fault prints
+  `mail unknown: <reason>` on stderr and exits 1. Cost per call: at most four git invocations, ls-remote, fetch, `ls-tree -r`
+  and, for a taken message only, one show (`hooks/test_mail.py` pins the counts). The fetch may spawn upload-pack, rev-list
+  and `maintenance run --auto` children. It writes only inside the cache (objects, the mail ref, FETCH_HEAD). Status moves no ref in the store and writes no message or log. An id
+  that is empty or holds a `/` prints `bad address or id` and exits 2 before git is asked anything.
 - Read. `mail read` lists the open messages under the session's own folders. `mail read [--addr <addr>] <id>`
   prints one message with its body. Without `--addr`, every folder of the session is read. Exit codes
-  for all `mail` commands: 0 ok; 1 not sent, not taken, or "mail unknown"; 2 bad use, `MAILBOX_REPO`
+  for all `mail` commands: 0 ok; 1 not sent, not taken, a `mail status` id that is unknown, or "mail unknown"; 2 bad use, `MAILBOX_REPO`
   not set, or the platform held.
 - Failure classes: push race (retry); offline computer (mail waits; "mail unknown"); stale clone (`ls-remote`
   each turn); auth on a Mac or Windows PC ("mail unknown: auth", no prompt); dead session (exact-address mail stays;

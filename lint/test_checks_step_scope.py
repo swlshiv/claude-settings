@@ -249,6 +249,7 @@ DOC_STEPS = {
     'Landed-directory check fixture suite': ("skills", "decisions"),  # HelperHomeRecordTests reads the helper-home decision record
     'Artifact cite check': ("decisions", "other"),
     'Waiting page park relay prose suite': ("skills", "other"),
+    'Waiting page message route suite': ("skills", "decisions"),  # reads the routing reference (skills) and docs/decisions/session-messages.md
     'Map check': ("decisions", "map", "other"),  # reads the map pages and debt records; map.config.json sets no decisionsDir, so no decision record is read
     # Any .md: the read is wider than the groups above, or not verified.
     # lint/report_guard.py reaches hooks/question_form.py past_rulings, which opens docs/decisions and docs/debts; whether its verdict
@@ -505,6 +506,7 @@ MAIN_STEPS = [
     'Waiting page grant held suite',
     'Waiting page question source suite',
     'Waiting page park relay prose suite',
+    'Waiting page message route suite',
     'Artifact cite fixture suite',
     'Artifact cite check',
     'Roadmap builder fixture suite',
