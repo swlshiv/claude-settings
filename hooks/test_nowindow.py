@@ -14,8 +14,9 @@ Pins the contract that lint/test_no_window_spawn.py relies on:
 - On Windows the wrapper also sets stdin=DEVNULL when the caller gives no stdin (or stdin=None) and no input,
   unless this process's stdin is a pipe or a file, which the child inherits. The check_output wrapper then drops
   input=None. A no-window child cannot use an inherited console stdin. The suite patches fstat(0) for the type.
-- Popen's share_console=True, on Windows with a console, adds no CREATE_NO_WINDOW: the child stays on the caller's console.
-  With no console, or with the default share_console=False, the flag stays.
+- Popen's share_console=True, on Windows with a console, adds no CREATE_NO_WINDOW and no PowerShell flag: the child stays on
+  the caller's console. With no console, or with the default share_console=False, the flag stays, and a PowerShell start gets
+  its flags as any child does. Off Windows, a share_console PowerShell start gets -NonInteractive only.
 - Elsewhere the wrapper adds no creationflags key. The kwargs reach subprocess unchanged.
 - A PowerShell start gets -NonInteractive on every platform, and -WindowStyle Hidden on Windows only: PowerShell 7 on
   Linux and macOS rejects -WindowStyle. Each flag is added only when the caller has not passed it.
@@ -55,6 +56,7 @@ CREATE_NO_WINDOW = 0x08000000
 CREATE_NEW_PROCESS_GROUP = 0x00000200
 DETACHED_PROCESS = 0x00000008
 WRAPPERS = ("run", "Popen", "call", "check_call", "check_output")
+PS_ARGV = ["powershell", "-File", "x.ps1"]  # a PowerShell start the caller gave no flags
 
 
 def load_helper():
@@ -114,30 +116,55 @@ class HelperContract(unittest.TestCase):
             self.h.Popen(["x"], creationflags=CREATE_NEW_PROCESS_GROUP)
         self.assertEqual(rec.call_args.kwargs["creationflags"], CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP)
 
-    def popen_on_windows(self, console, **kwargs):
-        """Popen with a caller flag on Windows, with _has_console reporting `console`. -> the kwargs subprocess.Popen got."""
+    def popen_on_windows(self, console, argv=("x",), **kwargs):
+        """Popen of `argv` with a caller flag on Windows, with _has_console reporting `console`. -> (the argv, the kwargs) subprocess.Popen got."""
         rec = self.recorder("Popen")
         with on_platform(True), mock.patch.object(self.h, "_has_console", return_value=console):
-            self.h.Popen(["x"], creationflags=CREATE_NEW_PROCESS_GROUP, **kwargs)
+            self.h.Popen(list(argv), creationflags=CREATE_NEW_PROCESS_GROUP, **kwargs)
         self.assertEqual(rec.call_count, 1, "scope: subprocess.Popen was not called once")
-        return rec.call_args.kwargs
+        return rec.call_args.args[0], rec.call_args.kwargs
 
     def test_share_console_with_a_console_adds_no_window_flag(self):
         # lease.py starts a CTRL_BREAK child that must stay on the caller's console: it gets the caller's flags and nothing more.
-        kwargs = self.popen_on_windows(console=True, share_console=True)
-        self.assertEqual(kwargs.get("creationflags"), CREATE_NEW_PROCESS_GROUP,
-                         "share_console=True with a console: CREATE_NO_WINDOW was ORed into the child's flags")
-        self.assertEqual(kwargs, {"creationflags": CREATE_NEW_PROCESS_GROUP},
-                         "share_console=True with a console: the wrapper changed the kwargs it passed on")
+        # A PowerShell child on that console gets no PowerShell flag either: a share_console child is passed on unchanged.
+        for argv in (["x"], PS_ARGV):
+            with self.subTest(argv=argv):
+                got_argv, kwargs = self.popen_on_windows(console=True, argv=argv, share_console=True)
+                self.assertEqual(got_argv, argv,
+                                 "share_console=True with a console: the wrapper changed the argv it passed on")
+                self.assertEqual(kwargs.get("creationflags"), CREATE_NEW_PROCESS_GROUP,
+                                 "share_console=True with a console: CREATE_NO_WINDOW was ORed into the child's flags")
+                self.assertEqual(kwargs, {"creationflags": CREATE_NEW_PROCESS_GROUP},
+                                 "share_console=True with a console: the wrapper changed the kwargs it passed on")
 
     def test_share_console_without_a_console_still_hides_the_window(self):
-        kwargs = self.popen_on_windows(console=False, share_console=True)
-        self.assertEqual(kwargs.get("creationflags"), CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP,
-                         "share_console=True with no console: CREATE_NO_WINDOW was dropped, so a window can open")
-        self.assertNotIn("share_console", kwargs, "share_console=True reached subprocess.Popen")
+        # With no console the child starts as any other wrapper child: a PowerShell one gets the PowerShell flags as well.
+        for argv, want in (
+            (["x"], ["x"]),
+            (PS_ARGV, ["powershell", "-NonInteractive", "-WindowStyle", "Hidden", "-File", "x.ps1"]),
+        ):
+            with self.subTest(argv=argv):
+                got_argv, kwargs = self.popen_on_windows(console=False, argv=argv, share_console=True)
+                self.assertEqual(kwargs.get("creationflags"), CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP,
+                                 "share_console=True with no console: CREATE_NO_WINDOW was dropped, so a window can open")
+                self.assertNotIn("share_console", kwargs, "share_console=True reached subprocess.Popen")
+                self.assertEqual(got_argv, want,
+                                 "share_console=True with no console: the PowerShell flags were not added to the argv")
+
+    def test_share_console_powershell_off_windows_gets_non_interactive_only(self):
+        # Off Windows share_console changes nothing, even with a console: a PowerShell start gets -NonInteractive, and no
+        # -WindowStyle (PowerShell 7 rejects it there).
+        rec = self.recorder("Popen")
+        with on_platform(False), mock.patch.object(self.h, "_has_console", return_value=True):
+            self.h.Popen(list(PS_ARGV), share_console=True)
+        self.assertEqual(rec.call_count, 1, "scope: subprocess.Popen was not called once")
+        self.assertEqual(rec.call_args.args[0], ["powershell", "-NonInteractive", "-File", "x.ps1"],
+                         "share_console=True off Windows: the PowerShell start did not get -NonInteractive only")
+        self.assertNotIn("creationflags", rec.call_args.kwargs,
+                         "share_console=True off Windows: a creationflags key was added")
 
     def test_default_share_console_with_a_console_still_hides_the_window(self):
-        kwargs = self.popen_on_windows(console=True)
+        _, kwargs = self.popen_on_windows(console=True)
         self.assertEqual(kwargs.get("creationflags"), CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP,
                          "share_console off (the default) with a console: CREATE_NO_WINDOW was dropped")
 
