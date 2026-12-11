@@ -3244,8 +3244,7 @@ def case_queued_page_send_clears_on_an_answer_in_the_copy():
     """A queued send to the page writer clears when the waiting copy holds item 98 answered after the owner's message.
     Three rows: a Z reply on an open item, the file named by a slug and n a string; a -06:00 reply that reads 09:30 but is
     15:30Z, after the owner's 15:04Z, so a string compare would refuse it; a closed item with an empty reply, a -06:00
-    closed time and n an int. Each row runs under both desktop send tools. A queued send stays held until a peer
-    message from its target, so every row is refused."""
+    closed time and n an int. Each row runs under both desktop send tools, and each clears the queued send."""
     rows = (
         ("a Z reply after the owner's message", "disk-cleanup", "98",
          dict(status="open", reply="Keep it.", replied="2026-10-13T15:10:00Z")),
@@ -3265,7 +3264,7 @@ def case_queued_page_send_clears_on_an_answer_in_the_copy():
 def case_queued_page_send_clears_on_an_answer_read_back():
     """A queued send to the page writer clears when a read-back of the waiting page's items, after the owner's message,
     returns item 98 answered after it: a get, a list with item 99 open beside it, and a query, each in its own result
-    form. The copy lacks item 98, so only the read-back can clear it. A queued send stays held, so every read is refused."""
+    form. The copy lacks item 98, so only the read-back can clear it. Each read clears the queued send."""
     repo = record_repo("unfiled", copy_files(UNFILED))
     answered = ("disk-cleanup", answer_doc("disk-cleanup", 98, status="closed", reply="Keep it.",
                                            closed="2026-10-13T15:12:00Z"))
@@ -3290,8 +3289,8 @@ def case_queued_page_send_clears_on_an_answer_read_back():
 
 def case_queued_page_send_clears_on_an_answer_at_the_owner_time():
     """An answer whose time is exactly the owner's message clears the queued send: the rule is at or after. Two rows: a Z
-    replied time of 15:04Z, and a -06:00 closed time of 09:04-06:00, which is the same instant. A queued send stays held
-    in both rows, so both rows are refused."""
+    replied time of 15:04Z, and a -06:00 closed time of 09:04-06:00, which is the same instant. Both rows clear the
+    queued send."""
     rows = (
         ("a Z reply at the owner's time", "disk-cleanup", "98",
          dict(status="open", reply="Keep it.", replied=OWNER_AT)),
@@ -3401,6 +3400,119 @@ def case_page_answer_without_a_send_stays_refused():
                   result_rec("rb1", response_of([("disk-cleanup", answered)]))], cwd=repo)
     expect_send_block("page answer, no send: a read-back of item 98 answered after the message, still refused", p,
                       queued=False)
+
+
+F1_CLOSED_AT = "2026-10-13 15:10:00 +0000"  # a commit after the owner's message (15:04Z) that closes item 98
+OTHER_URL = "https://claude.ai/artifact/0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"  # an artifact that is not the waiting page
+PAGE_ANSWER_SENTENCE = "the page writer answers the item on the page"  # the queued refusal's clause, for a page item
+
+
+def closed_then_deleted_history(answer_at, **answer):
+    """Item 98 added before the owner's message, closed by a commit at `answer_at` with the `answer` keys, and deleted
+    by a later commit, as an export deletes a closed item (DELETED_AT)."""
+    item = item_path("disk-cleanup")
+    return [
+        (ADDED_AT, {item_path(FILLER[0]): full_item(*FILLER), item: full_item("disk-cleanup", 98)}),
+        (answer_at, {item: full_item("disk-cleanup", 98, status="closed", **answer)}),
+        (DELETED_AT, {item: None}),
+    ]
+
+
+def case_queued_send_clears_on_an_answer_deleted_after_the_owner():
+    """A queued send clears when the copy closed item 98 after the owner's message and a later commit deleted it: an
+    export deletes a closed item, so the answer is only in the deleted file's parent commit. Red today: the tip holds
+    no item 98, so the copy shows no answer."""
+    repo = record_repo("queued-closed-deleted", {},
+                       history=closed_then_deleted_history(F1_CLOSED_AT, reply="Keep it.",
+                                                           closed="2026-10-13T15:12:00Z"))
+    fixture_scope("queued answer, deleted: item 98 closed after the message, then deleted", repo, "disk-cleanup",
+                  held=False, touched_after=True)
+    for name, send_input in desktop_sends(SENT):
+        p = page_run(new_cfg(), "queued-deleted-%s" % name, [(NEUTRAL, (PAGE_ITEM,))],
+                     [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(name, send_input), cwd=repo)
+        expect_silent("queued answer, deleted: item 98 closed after the message, then deleted; the %s send clears"
+                      % name, p)
+
+
+def case_queued_send_stays_refused_when_the_deleted_answer_predates_the_owner():
+    """A queued send stays held when the answer to item 98 predates the owner's message: a commit at 14:45Z closed it,
+    and a later commit deleted it, which is no answer. Green today, as no answer is read from a deleted item. Red under
+    the mutant that answers item 98 from any readable copy."""
+    repo = record_repo("queued-closed-deleted-before", {},
+                       history=closed_then_deleted_history(BEFORE_OWNER_AT, reply="Keep it.",
+                                                           closed="2026-10-13T14:45:00Z"))
+    fixture_scope("queued answer, deleted before: item 98 closed before the message, then deleted", repo,
+                  "disk-cleanup", held=False, touched_after=True)
+    for name, send_input in desktop_sends(SENT):
+        p = page_run(new_cfg(), "queued-deleted-before-%s" % name, [(NEUTRAL, (PAGE_ITEM,))],
+                     [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(name, send_input), cwd=repo)
+        expect_held("queued answer, deleted before: item 98 answered at 14:45Z, deleted later; the %s send stays held"
+                    % name, p)
+
+
+def case_chat_answer_clears_a_queued_send_on_the_page_answer():
+    """A chat answer to page item 98 with no item line clears when its send is queued and the copy holds item 98
+    replied after the owner's message. Red today: the chat route counts only a send that ran."""
+    repo = answer_copy("chat-answer-queued", [("disk-cleanup", "98", dict(
+        status="open", reply="Keep it.", replied="2026-10-13T15:10:00Z"))])
+    for name, send_input in desktop_sends(SENT):
+        p = page_run(new_cfg(), "chat-answer-queued-%s" % name, [("98 b", ())],
+                     [owner_rec("98 b", at=OWNER_AT)] + queued_send(name, send_input), cwd=repo)
+        expect_silent("chat answer, queued send: 98 b names item 98, its send is queued, the copy answers 98; the %s send "
+                      "clears" % name, p)
+
+
+def case_queued_repo_refusal_does_not_promise_a_page_answer():
+    """A queued send for a repo item refuses without the page clause: a repo item has no page, so the page writer's
+    answer clears nothing. Red today: the queued refusal adds the page clause to every queued refusal."""
+    for name, send_input in desktop_sends("acme/widgets rename"):
+        p = page_run(new_cfg(), "repo-queued-text-%s" % name, [("rename", (REPO_ITEM,))],
+                     [owner_rec("rename")] + queued_send(name, send_input))
+        reason = block_reason(p)
+        check("repo queued send: blocks (%s)" % name, p.code == 0 and reason is not None, p.desc())
+        if reason is not None:
+            check("repo queued send: the refusal does not say a page answer clears it (%s)" % name,
+                  PAGE_ANSWER_SENTENCE not in reason, reason)
+
+
+def case_queued_page_refusal_keeps_the_page_answer_sentence():
+    """A queued send for a page item that the page does not answer keeps the clause that says the page writer's answer
+    clears it. Green today; red when the clause is cut from the queued refusal."""
+    for name, send_input in desktop_sends(SENT):
+        p = page_run(new_cfg(), "queued-page-keeps-%s" % name, [(NEUTRAL, (PAGE_ITEM,))],
+                     [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(name, send_input), cwd=waiting_repo())
+        expect_held("queued page refusal, no answer: the %s send stays held" % name, p)
+        reason = block_reason(p) or ""
+        check("queued page refusal, no answer: the refusal keeps the page answer clause (%s)" % name,
+              PAGE_ANSWER_SENTENCE in reason, reason)
+
+
+def case_queued_send_ignores_another_artifacts_items():
+    """A queued send stays held when a read of another artifact's items shows item 98 answered after the owner's message:
+    only the waiting page's own items clear it. Green today; red when the read-back drops the waiting-page check."""
+    repo = record_repo("unfiled", copy_files(UNFILED))
+    answered = answer_doc("disk-cleanup", 98, status="closed", reply="Keep it.", closed="2026-10-13T15:12:00Z")
+    for name, send_input in desktop_sends(SENT):
+        p = page_run(new_cfg(), "queued-other-artifact-%s" % name, [(NEUTRAL, (PAGE_ITEM,))],
+                     [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(name, send_input)
+                     + [used_rec("ArtifactData", tool_input("get", collection="items", doc_id="disk-cleanup",
+                                                            url=OTHER_URL), tool_id="rb1"),
+                        result_rec("rb1", response_of([("disk-cleanup", answered)]))], cwd=repo)
+        expect_held("queued answer, another artifact: its items show 98 answered; the %s send stays held" % name, p)
+
+
+def case_queued_send_ignores_an_errored_read_back():
+    """A queued send stays held when the read-back of the waiting page's items is an error, though its content holds
+    item 98 answered after the owner's message. Green today; red when the error check is cut."""
+    repo = record_repo("unfiled", copy_files(UNFILED))
+    answered = answer_doc("disk-cleanup", 98, status="closed", reply="Keep it.", closed="2026-10-13T15:12:00Z")
+    for name, send_input in desktop_sends(SENT):
+        p = page_run(new_cfg(), "queued-errored-read-%s" % name, [(NEUTRAL, (PAGE_ITEM,))],
+                     [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(name, send_input)
+                     + [used_rec("ArtifactData", tool_input("get", collection="items", doc_id="disk-cleanup"),
+                                 tool_id="rb1"),
+                        result_rec("rb1", response_of([("disk-cleanup", answered)]), is_error=True)], cwd=repo)
+        expect_held("queued answer, errored read-back: the %s send stays held" % name, p)
 
 
 def case_chat_multi_pick_partial_send_blocks():
@@ -6955,6 +7067,13 @@ CASES = (
     case_queued_page_send_open_or_unanswered_stays_refused,
     case_queued_page_send_unreadable_answer_fails_closed,
     case_page_answer_without_a_send_stays_refused,
+    case_queued_send_clears_on_an_answer_deleted_after_the_owner,
+    case_queued_send_stays_refused_when_the_deleted_answer_predates_the_owner,
+    case_chat_answer_clears_a_queued_send_on_the_page_answer,
+    case_queued_repo_refusal_does_not_promise_a_page_answer,
+    case_queued_page_refusal_keeps_the_page_answer_sentence,
+    case_queued_send_ignores_another_artifacts_items,
+    case_queued_send_ignores_an_errored_read_back,
     case_chat_prose_and_no_waiting_page_pass,
     case_grant_without_a_home_blocks,
     case_grant_with_a_home_passes,
