@@ -2,16 +2,26 @@
   "added": "2026-12-11T13:51:49-06:00",
   "context": "Goal: a red or capped CI run on main reaches the session or the coordinator who can act on it, with nothing new to keep running.\nProblem (goal): you chose that a red run on main wakes the merging session and the coordinator, with a plan to sign off before any build; the messaging lane's plan, revised at 14:14 CST Dec 11 to need no job time cap, has two parts, and part B needs your pick between a new mailing workflow that departs from nothing but needs a secret, and no new wake that departs from your coordinator ruling.\nBased on (ruling): own-1096-c-wake-merger-plan-first (2026-12-11), may be stale: it asks for the merging session and the coordinator, and option b below drops the coordinator for runs with no merge behind them.\nBased on (notes): the messaging lane's plan at 13:51 CST Dec 11, written by a Plan agent and revised by a refuter, read on main at 516c04b1bc; I did not read the code.\nBased on (ruling): ruled:r3 (2026-11-10) and decisions/time-limits-end-hangs-only (date unread), may be stale: it says time limits that feel arbitrary make little sense, and your Dec 11 ruling bans static numbers unless a named exception cites why, which this revised plan now follows.\nDeparts from: main \u2014 a job on main that ends cancelled or timed out is not counted red, and no wake follows a main run that no merge caused; this counts such a job as red whenever it stops, with no cap number read, and adds a wake for such a run.\nWaiting on: draft pull request #4611 stays unready until you sign; the messaging lane builds only after your answer.",
   "earlier": [
-    "Yes, that matches your new ruling: static number limits are banned unless a named exception cites why, and a time cap is a static number. The plan does not add a cap. It says how a job that already hits its existing cap (60 to 75 minutes today) is read: as red, so a hang that ran out its cap is not missed. I asked the messaging lane to say plainly whether the plan relies on any cap, and how it fits your ruling, and to revise it if not. The item stays open; nothing builds."
+    "Yes, that matches your new ruling: static number limits are banned unless a named exception cites why, and a time cap is a static number. The plan does not add a cap. It says how a job that already hits its existing cap (60 to 75 minutes today) is read: as red, so a hang that ran out its cap is not missed. I asked the messaging lane to say plainly whether the plan relies on any cap, and how it fits your ruling, and to revise it if not. The item stays open; nothing builds.",
+    {
+      "answer": {
+        "at": "2026-12-11T20:07:10.343Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "dont we prefer to not have time caps in general? this sounds penalizing?"
+      },
+      "replied": "2026-12-11T14:14:52-06:00",
+      "reply": "The messaging lane revised the plan after your comment: it no longer relies on any job time cap. A job that ends cancelled or timed out counts as red whenever it stops, and the check-in time comes from the median length of recent main runs, measured each time. Whether to drop the job caps themselves is a separate question. One unknown: whether GitHub marks a timed-out job cancelled or failed; the builder reads that first."
+    }
   ],
   "holds": "Draft pull request #4611 stays unready and unmerged until you sign this plan.",
   "home": "step messaging-via-git-goes-to-the-ro",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-11T20:07:10.343Z",
+    "at": "2026-12-11T21:03:04.431Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "dont we prefer to not have time caps in general? this sounds penalizing?"
+    "note": "on part A, those jobs on main that may end cancelled or timed out, do those get rerun in this instance and/or resumed, or that concept is not part of this question u were just trying to state. a fact as u may know it? cuz im pretty sure i'd asked for hang runs to have more resumability? "
   },
   "n": 1109,
   "options": [
@@ -52,8 +62,8 @@
   "rankWhy": "It stops draft pull request 4611, nothing else.",
   "recommended": "a",
   "ref": "step messaging-via-git-goes-to-the-ro (the messaging lane's plan for your pick c, 13:51 CST Dec 11)",
-  "replied": "2026-12-11T14:14:52-06:00",
-  "reply": "The messaging lane revised the plan after your comment: it no longer relies on any job time cap. A job that ends cancelled or timed out counts as red whenever it stops, and the check-in time comes from the median length of recent main runs, measured each time. Whether to drop the job caps themselves is a separate question. One unknown: whether GitHub marks a timed-out job cancelled or failed; the builder reads that first.",
+  "replied": "2026-12-11T21:08:04Z",
+  "reply": "I do not know the answer myself, so I stated no fact. I asked the messaging lane to add to part A what happens to a main job that ends cancelled or timed out: rerun, resumed or neither, and what exists on main today for that, since you believe you asked for more resumability for hang runs. I put its amended part A here. The item stays open.",
   "repo": "swlshiv/claude-settings",
   "short": "Sign the alarm plan",
   "shown": [

@@ -2,15 +2,25 @@
   "added": "2026-12-09T16:04:30-06:00",
   "context": "Goal: finished lanes get archived.\nProblem (goal): a lane you started yourself with no pull request has nobody named to archive it.\nBased on (notes): the coordinator role lane says the decision record names the coordinator for it and marks that as a reading, not ruled.\nDeparts from: main \u2014 the coordinator rule is only a reading \u2014 option a makes it your ruling, option b gives the job to you.\nWaiting on: nothing stopped; the coordinator role lane acts next.",
   "earlier": [
-    "I asked the coordinator role lane for a plan for option a: how the coordinator would archive a finished lane that has no pull request, what it checks first, and what it costs. I put the plan here when it arrives. The item stays open."
+    "I asked the coordinator role lane for a plan for option a: how the coordinator would archive a finished lane that has no pull request, what it checks first, and what it costs. I put the plan here when it arrives. The item stays open.",
+    {
+      "answer": {
+        "at": "2026-12-11T20:18:06.966Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "I need a plan on how A would work please."
+      },
+      "replied": "2026-12-11T14:26:27-06:00",
+      "reply": "The plan for option a, from the coordinator role lane. Built text is on main from pull request 4561 (the session roles decision, Archive section); the check in step 5 is not built. 1) The finished lane runs the four-point self-check: work landed or handed off, no unpushed branch, handoff written, no owner question waiting. 2) It sets its own two tags first (the archive guard refuses a lane without them), then commits its handoff note to the record branch in one call, pushes in a later call, then tags itself archive-ready. 3) At each wake the coordinator reads every page of the session list with each row's tags and lists rows tagged archive-ready with no open pull request on the lane's branch. 4) Before archiving: the handoff file is on the record branch (else it holds the lane, as the idle-lanes check does); no open waiting-page item names its step; no step still doing under it; the lane's last report was read; it reads each session in one message and archives in the next, as the archive guard needs. 5) Proof, to build: a fixture test where a tagged row with a handoff and no pull request is listed, one without the handoff is a hold line, and one with an open pull request or an open page item is not listed; red first on current main, since the board lists step-bound lanes only. 6) Cost, unmeasured: one pass over the session list per wake plus one read per candidate; no new process, file or timer. 7) Gap: with no coordinator running in the repo, the lane waits for one; a branch never pushed is invisible to a GitHub read. 8) Not decided: whether the coordinator or the batch runner runs the step-5 list; today the coordinator scans by hand each wake. The item stays open for your pick."
+    }
   ],
   "home": "step lane-no-pr-archiver",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-11T20:18:06.966Z",
+    "at": "2026-12-11T21:03:04.431Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "I need a plan on how A would work please."
+    "note": "why arent finished lanes able to archive themselves though btw? or thats not a thing? and do lanes verify/ensure that if they themselves spawned subsessions that those are also all good to be archived?"
   },
   "n": 1086,
   "options": [
@@ -36,8 +46,8 @@
   "rankWhy": "Nothing waits on it; finished lanes only pile up.",
   "recommended": "a",
   "ref": "step lane-no-pr-archiver (name the archiver)",
-  "replied": "2026-12-11T14:26:27-06:00",
-  "reply": "The plan for option a, from the coordinator role lane. Built text is on main from pull request 4561 (the session roles decision, Archive section); the check in step 5 is not built. 1) The finished lane runs the four-point self-check: work landed or handed off, no unpushed branch, handoff written, no owner question waiting. 2) It sets its own two tags first (the archive guard refuses a lane without them), then commits its handoff note to the record branch in one call, pushes in a later call, then tags itself archive-ready. 3) At each wake the coordinator reads every page of the session list with each row's tags and lists rows tagged archive-ready with no open pull request on the lane's branch. 4) Before archiving: the handoff file is on the record branch (else it holds the lane, as the idle-lanes check does); no open waiting-page item names its step; no step still doing under it; the lane's last report was read; it reads each session in one message and archives in the next, as the archive guard needs. 5) Proof, to build: a fixture test where a tagged row with a handoff and no pull request is listed, one without the handoff is a hold line, and one with an open pull request or an open page item is not listed; red first on current main, since the board lists step-bound lanes only. 6) Cost, unmeasured: one pass over the session list per wake plus one read per candidate; no new process, file or timer. 7) Gap: with no coordinator running in the repo, the lane waits for one; a branch never pushed is invisible to a GitHub read. 8) Not decided: whether the coordinator or the batch runner runs the step-5 list; today the coordinator scans by hand each wake. The item stays open for your pick.",
+  "replied": "2026-12-11T21:08:04Z",
+  "reply": "Two good questions, both sent to the coordinator role lane to fold into its plan: why a finished lane cannot archive itself, or whether it can, with the guard or decision that bars it; and whether a lane checks that the sessions it started are safe to archive before it, or the coordinator, archives it. I put its answers on the plan here. The item stays open.",
   "repo": "swlshiv/claude-settings",
   "short": "Archive a no-PR lane",
   "shown": [

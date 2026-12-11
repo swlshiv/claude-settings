@@ -3,6 +3,12 @@
   "context": "Goal: a message that names a commit, pull request or record that does not exist gets refused.\nProblem (rule): four review rounds are done and the commit part still refuses real sends; a held change gets no more work without your word.\nBased on (measured): the messaging lane's full replay of 26,001 past sends: refusals fell from 762 to 553; 492 of those 553 (89%) name nothing missing from this repo (268 real commits in other repos, 87 session or agent ids, 71 mail ids, 81 other hex ids); at most 61 sends (0.23%) were true catches and none is shown to be made up, so false alarms outnumber catches about 8 to 1; I did not re-run it.\nBased on (ruling): decisions/hold-unsafe-after-round-3 and own-1104-a-refs-guard-round-four (2026-12-11), may be stale: your Dec 11 grant covered one more round, not a new lane for a change the reviewer held.\nDeparts from: main \u2014 the revived messaging has no check on made-up references; option b adds a narrower one, option c a commit-word check, option a adds none.\nWaiting on: nothing stopped; the messaging lane acts on your pick.",
   "home": "step messaging-via-git-goes-to-the-ro",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-11T21:03:04.431Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "get a refutrer on the methodology, maybe some rewowrk is needed, then probably close this pr and restart a new one (permitted by me) "
+  },
   "n": 1115,
   "options": [
     {
@@ -36,6 +42,8 @@
   "rankWhy": "Nothing is stopped; it replaces the red-check question, which is moot now the change is held.",
   "recommended": "b",
   "ref": "step messaging-via-git-goes-to-the-ro (refs check held after round 4, messaging lane 14:4x CST Dec 11)",
+  "replied": "2026-12-11T21:08:04Z",
+  "reply": "Done as you said: your permission is filed. I asked the messaging lane to get a refuter on the replay method, rework it if the refuter finds a flaw, then close the draft pull request and open one new one for the refs check, with no round 5. I put the refuter's verdict and the new number here. The item stays open until then.",
   "repo": "swlshiv/claude-settings",
   "short": "Refs check held",
   "shown": [

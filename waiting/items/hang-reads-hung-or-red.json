@@ -29,15 +29,25 @@
       },
       "replied": "2026-12-10T17:16:03-06:00",
       "reply": "Answer from the Windows consultant (17:20 CST), read by an agent from main and the record, not re-checked line by line: Windows has built part of this. Built: resuming a timed-out run (lane lint skips jobs that already passed at the same head; a rerun reuses saved step passes; mutation checks save each judged verdict, locally and in CI); a hang stop that ends a step only when it is silent and the CPU is idle, with a Windows version; and the merge tool's lane-lint time bound is removed. Not built: the decision on time limits still has questions A to G open (computed job caps, the 40-minute stop, the audit hold cap); a first hang still reads unknown or failed, not hung; caps are fixed numbers, none computed from green runs; three steps have no builder (a capped job hides red, hang stop first, lint step hang). No record holds your full loop (bounce back, find the hang, fix it, resume in place). The open fact that decides a or b: whether a main run cut at its cap counts as success for the stable mover; unknown. Your pick stays open."
+    },
+    {
+      "answer": {
+        "at": "2026-12-11T19:28:18.064Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "bring those questions to the page then???"
+      },
+      "replied": "2026-12-11T19:31:19Z",
+      "reply": "Yes, I will bring them. The open questions are the ones I listed as not built: the decision on time limits still has questions A to G open (computed job caps, the 40-minute stop, the audit hold cap), and one fact that decides a or b, whether a main run cut at its cap counts as success for the stable mover. I asked Windows to send each in question form, so I can put them on the page one at a time. The item stays open."
     }
   ],
   "home": "step time-limits-end-hangs-only",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-11T19:28:18.064Z",
+    "at": "2026-12-11T21:03:04.431Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "bring those questions to the page then???"
+    "note": "whree arethey? "
   },
   "n": 1049,
   "options": [
@@ -72,8 +82,8 @@
   "rankWhy": "A rule record is written after your answer.",
   "recommended": "a",
   "ref": "Records R3, ruling 557a, hang-stop.md line 22; Windows mail bbbb06458c03",
-  "replied": "2026-12-11T19:31:19Z",
-  "reply": "Yes, I will bring them. The open questions are the ones I listed as not built: the decision on time limits still has questions A to G open (computed job caps, the 40-minute stop, the audit hold cap), and one fact that decides a or b, whether a main run cut at its cap counts as success for the stable mover. I asked Windows to send each in question form, so I can put them on the page one at a time. The item stays open.",
+  "replied": "2026-12-11T21:08:04Z",
+  "reply": "Where they are: the seven time-limits questions come from the Windows consultant's list A to G. A, job caps, you answered as b on the closed item for job caps. B to G are not on the page yet, and I should have put them up; they were waiting on my own plan to ask one at a time. I am writing B now as a new item and will put the rest up one after another. The open fact on this item, whether a main run cut at its job cap counts as success for the stable branch mover, is with the Windows consultant to measure from past runs.",
   "repo": "swlshiv/claude-settings",
   "short": "Hang: hung or red?",
   "shown": [

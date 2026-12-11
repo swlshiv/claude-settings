@@ -23,15 +23,25 @@
       },
       "replied": "2026-12-10T16:27:54-06:00",
       "reply": "Answer from the Windows consultant (16:35 CST): it holds no words, pick or ruling from you on this question since its 18:30 CST Dec 6 mail, and it did not see your page comment. Option e (log only) was its own pick, not yours (the roadmap ruling of 09:25 CST Dec 10 says so). What Windows is doing meanwhile: a lane opened a draft pull request, number 4591, that builds log only (option e) and is merging itself under your 14:37 CST word that lanes need no consultant Go. A second draft, number 4573, records the keep-going check as one concept. No roles-lane work is open on this question. So log only may land before you pick; picking b, c or d later would be a change on top of it. Your pick is still open and I still recommend c."
+    },
+    {
+      "answer": {
+        "at": "2026-12-10T22:57:39.473Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "E is fine for now as windows lands it keep me posted, I'm thinking maybe another potential add on could be after we get that log that maybe we decide it off a time delay as in if it says next and then there's no turn/action in that session maybe that's a time to nudge?"
+      },
+      "replied": "2026-12-10T20:07:40-06:00",
+      "reply": "You asked to be told when Windows lands it: the log-only change (option e) is merged on main at 20:04 CST Dec 10 (Windows' report, read through GitHub's API at 20:06; I have not read the diff). Your time-delay nudge idea is not started; it needed the log first, and the log now exists. The record change that writes the keep-going check down as one concept is still a draft. Your pick among a to e is still open; saying e now closes this item, and the nudge becomes a later question."
     }
   ],
   "home": "step keep-going-stop-check",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-10T22:57:39.473Z",
+    "at": "2026-12-11T21:03:04.431Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "E is fine for now as windows lands it keep me posted, I'm thinking maybe another potential add on could be after we get that log that maybe we decide it off a time delay as in if it says next and then there's no turn/action in that session maybe that's a time to nudge?"
+    "note": "has the log been revieweD? "
   },
   "n": 1045,
   "options": [
@@ -81,8 +91,8 @@
   "rankWhy": "Log only is on main; your pick decides whether anything stronger follows.",
   "recommended": "c",
   "ref": "Rule parallelism-keep-going; Windows roles lane question 8 (keep-going Q1)",
-  "replied": "2026-12-10T20:07:40-06:00",
-  "reply": "You asked to be told when Windows lands it: the log-only change (option e) is merged on main at 20:04 CST Dec 10 (Windows' report, read through GitHub's API at 20:06; I have not read the diff). Your time-delay nudge idea is not started; it needed the log first, and the log now exists. The record change that writes the keep-going check down as one concept is still a draft. Your pick among a to e is still open; saying e now closes this item, and the nudge becomes a later question.",
+  "replied": "2026-12-11T21:08:04Z",
+  "reply": "I do not know. Nobody has reported reading the log: the log-only change merged on Dec 10 at 20:04 CST by Windows' report, and I have not read what it writes. I asked the Windows consultant to read the log and say what it shows before the time-delay nudge is built. The item stays open for your pick.",
   "repo": "swlshiv/claude-settings",
   "short": "Keep-going: when to refuse",
   "shown": [

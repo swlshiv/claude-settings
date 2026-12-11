@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-11T15:08:47-06:00",
+  "context": "Goal: a run stops on time only on a hang, a named event or a fixed limit, and no hand-picked number decides it (your Nov 23 and Dec 2 words, per the record).\nProblem (rule): the decision on fixed numbers admits numbers from outsiders and numbers you picked yourself, while your Dec 2 words say outsiders only, so the decision and your words disagree.\nBased on (notes): the Windows consultant's list of seven open questions on time limits, mail read at 13:32 CST Dec 11, from the decision's open-questions section; I did not read the decision.\nBased on (ruling): own-static-numbers-banned-unless-exception (2026-12-11), may be stale: your later ban on fixed numbers unless you name an exception may already settle which picks survive.\nDeparts from: main \u2014 the decision on fixed numbers admits outsiders and owner picks; option a narrows it to outsiders only.\nWaiting on: nothing stopped; the Windows consultant acts on your pick.",
+  "home": "step time-limits-end-hangs-only",
+  "kind": "decision",
+  "n": 1116,
+  "options": [
+    {
+      "gain": "Matches your Dec 2 words; fewer numbers survive.",
+      "how": "The rule on fixed numbers admits only numbers that come from an outside source. Rows you picked yourself need another home, such as a named exception.",
+      "id": "outsiders-only",
+      "key": "a",
+      "label": "Outsiders only: a number must come from an outside source, never from an owner pick",
+      "lose": "Rows you picked yourself, such as the 600 second limit on the local-time hook, need another home."
+    },
+    {
+      "gain": "No row changes.",
+      "how": "The rule keeps admitting numbers from outside sources and numbers you picked.",
+      "id": "outsiders-and-owner-picks",
+      "key": "b",
+      "label": "Outsiders and owner picks, as the decision says today",
+      "lose": "The decision keeps differing from your Dec 2 words."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "port": false,
+  "rank": 46,
+  "rankWhy": "Nothing is stopped; it is question B of seven you asked to see, one at a time.",
+  "recommended": "a",
+  "ref": "step time-limits-end-hangs-only (question B of seven, Windows consultant's list, 13:32 CST Dec 11)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Owner picks allowed?",
+  "shown": [
+    {
+      "id": "outsiders-only",
+      "key": "a",
+      "label": "Outsiders only: a number must come from an outside source, never from an owner pick"
+    },
+    {
+      "id": "outsiders-and-owner-picks",
+      "key": "b",
+      "label": "Outsiders and owner picks, as the decision says today"
+    }
+  ],
+  "status": "open",
+  "title": "Should the rule on fixed time numbers admit numbers you picked yourself, or outsiders only?",
+  "why": "The Windows consultant's pick: your own Dec 2 words say outsiders only; the decision is the consultant's reading."
+}

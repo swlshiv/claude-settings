@@ -3,6 +3,12 @@
   "context": "Goal: a CI job cap can go once every step in it is under the hang stop, without a runaway run ending up unstopped.\nProblem (goal): the hang stop sees only a step that is silent with an idle processor; a run that keeps printing or keeps the processor busy, with no progress, is not seen by it, and today only the typed job cap ends such a run; you chose to drop the job cap and asked for this case to be handled first.\nBased on (ruling): ruled:r3 (2026-11-10) and own-1105-b-drop-job-cap-after-busy-loop (2026-12-11), may be stale: your Dec 11 ruling bans typed number limits unless a named exception cites why, and option a below needs a typed window.\nBased on (notes): the Windows consultant's mail 26bcafdf80e4 at 14:19 CST Dec 11, which read the decisions on time limits and the hang stop; I did not read them.\nDeparts from: main \u2014 such a run is ended only by the typed time limit of its job; this adds a way to recognize and stop it before job caps go.\nWaiting on: nothing stopped; the Windows consultant writes the decision after your pick.",
   "home": "step time-limits-end-hangs-only",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-11T21:03:04.431Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "i need a plan+refute first from the consultant and on top of that i need another agent checking the web for best practices on this "
+  },
   "n": 1113,
   "options": [
     {
@@ -28,6 +34,8 @@
   "rankWhy": "Nothing is stopped; it is the prerequisite you asked for before job caps can go.",
   "recommended": "b",
   "ref": "step time-limits-end-hangs-only (the busy-loop prerequisite, Windows consultant's mail 26bcafdf80e4, 14:19 CST Dec 11)",
+  "replied": "2026-12-11T21:08:04Z",
+  "reply": "Routed. I asked the Windows consultant for a plan and a refuter's read first, and for a separate agent to check the web for best practices on stopping a run that keeps printing or stays busy with no progress. I tried to start that web agent here and the spawn check refused it, so the consultant runs it. I put the plan, the refuter's verdict and the web findings here before you pick. The item stays open.",
   "repo": "swlshiv/claude-settings",
   "short": "Busy loop before caps go",
   "shown": [

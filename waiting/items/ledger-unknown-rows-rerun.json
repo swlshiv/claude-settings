@@ -20,16 +20,26 @@
       },
       "replied": "2026-12-11T19:29:16Z",
       "reply": "Your Dec 5 note said to work backwards in sets of 100 pull requests, and option c says newest back, so as written it is newest to oldest. I did not read the plan file for a reason for that order, so I cannot defend it. Say which you want and I will record it with option c. The item stays open."
+    },
+    {
+      "answer": {
+        "at": "2026-12-11T20:14:47.592Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "oh im actually asking though"
+      },
+      "replied": "2026-12-11T20:18:49Z",
+      "reply": "Then my answer, since you are asking: newest first. The reason is a reading, not a measure: the newest pull requests are the ones whose rules and shapes are live now, so a tag there is checked against code that exists today, and your Dec 5 words, working backwards in sets of 100, fit newest first. Oldest first would tag old work first and leave today's work untagged longest. My pick is c as written. The item stays open for your pick."
     }
   ],
   "group": "pr-tagging-one-rule",
   "home": "step ledger-tag-prs-haiku-sets-of-100",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-11T20:14:47.592Z",
+    "at": "2026-12-11T21:03:04.431Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "oh im actually asking though"
+    "note": "can you ask a refuter? reason is I lean towards oldest first "
   },
   "n": 1005,
   "options": [
@@ -71,8 +81,8 @@
   "rankWhy": "Waits on the tagging questions, so it comes last.",
   "recommended": "c",
   "ref": "Replaces stale item 962 (ledger-unknown-rows); audit read of origin/main c2448fea at 23:21 CST Dec 5; coordinator relay 05:43 CST Nov 18",
-  "replied": "2026-12-11T20:18:49Z",
-  "reply": "Then my answer, since you are asking: newest first. The reason is a reading, not a measure: the newest pull requests are the ones whose rules and shapes are live now, so a tag there is checked against code that exists today, and your Dec 5 words, working backwards in sets of 100, fit newest first. Oldest first would tag old work first and leave today's work untagged longest. My pick is c as written. The item stays open for your pick.",
+  "replied": "2026-12-11T21:08:04Z",
+  "reply": "I asked a refuter (an Opus agent given only the question, the options and my lean). Verdict: not newest first. Your oldest-first lean is closer, with two changes. Reasons: your Dec 5 words fit either order, because \"backwards\" was never the owner's order, it came from the options; the claim that newer pull requests are checked against today's code fails, since lost means not on main now, which is one git check for a pull request of any age; and the old end is where the model-free status can not help, because the pointer comments that carry a status start Nov 14. Better route: run the built status sweep once from Nov 6 without writing (it gives every pull request with a pointer comment a status with no model call), then give the rest to the Haiku agent oldest first from Nov 6 forward, tagging closed unmerged pull requests only, since your 14:18 ruling gives open and merged ones no status. Order would not matter if that list is 100 or fewer; that count is unmeasured. This changes my pick: option c, but oldest first and with the sweep first. The options as written still say newest first. The item stays open for your pick.",
   "repo": "swlshiv/claude-settings",
   "short": "Ledger with unknown rows",
   "shown": [

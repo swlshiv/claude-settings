@@ -1,13 +1,25 @@
 {
   "added": "2026-12-11T13:55:38-06:00",
   "context": "Goal: the overview strip of the page shows at a glance which items wait on you.\nProblem (goal): a designer drew a small grey chip for items that wait on the triage session's turn instead of yours; you never picked or rejected it, nothing is built, and the strip in draft pull request #4602 ships without it.\nBased on (notes): the waiting-page lane's handoff, read by the lane and not re-measured today.\nDeparts from: main \u2014 the overview strip has no chip for items that wait on the triage session; this adds a small grey chip with a disc for them.\nWaiting on: nothing stopped; the waiting-page lane acts on your pick.",
+  "earlier": [
+    {
+      "answer": {
+        "at": "2026-12-11T20:14:24.797Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "i need a visual -- in general all questions that ask a visual queston generally require providing me a visual, i believe that's a rule, isn tit? "
+      },
+      "replied": "2026-12-11T20:17:19Z",
+      "reply": "Yes, there is a rule: the waiting-page skill says a question about how something looks carries a flag and a picture on each option, and the page warns when an option has no picture. I missed it on this item. The waiting-page lane drew both pictures and has already sent them to you in chat: option a is the grey chip with no edge beside the half-disc, option b is the white edged chip beside the half-disc. The mockup is on the lane's branch (pull request 4602, draft), with a view for each option. I have not put the pictures on this card yet: that needs the whole page republished, and the page is behind the code on main, which would also change the page title and the list order you have not yet ruled on (the list order item is open). Tell me to republish and I attach them in the same step. The item stays open."
+    }
+  ],
   "home": "step page-card-redesign",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-11T20:14:24.797Z",
+    "at": "2026-12-11T21:03:04.431Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "i need a visual -- in general all questions that ask a visual queston generally require providing me a visual, i believe that's a rule, isn tit? "
+    "note": "that should be mechanized if posisble not just said in prose since it clearly cuases u to fail, and note u never included photos here it was provided by that session in session and they never reached this page even now it says no picture for this option. ask the session for one design per option. "
   },
   "look": true,
   "n": 1110,
@@ -43,8 +55,8 @@
   "rankWhy": "Nothing is stopped and either choice can be undone.",
   "recommended": "b",
   "ref": "step page-card-redesign (strip polish, from the waiting-page lane at 13:55 CST Dec 11)",
-  "replied": "2026-12-11T20:17:19Z",
-  "reply": "Yes, there is a rule: the waiting-page skill says a question about how something looks carries a flag and a picture on each option, and the page warns when an option has no picture. I missed it on this item. The waiting-page lane drew both pictures and has already sent them to you in chat: option a is the grey chip with no edge beside the half-disc, option b is the white edged chip beside the half-disc. The mockup is on the lane's branch (pull request 4602, draft), with a view for each option. I have not put the pictures on this card yet: that needs the whole page republished, and the page is behind the code on main, which would also change the page title and the list order you have not yet ruled on (the list order item is open). Tell me to republish and I attach them in the same step. The item stays open.",
+  "replied": "2026-12-11T21:08:04Z",
+  "reply": "You are right on both. Why I failed: the page warns on a picture question with no picture, but nothing stops me writing the item or a reply that says a picture comes later, so I did. I am filing a step so that write is refused. The pictures: the lane drew both and sent them in chat, but they never reached the page, because attaching them needs the page republished. I asked the lane for one design per option in the page's own form, and I republish with them in one step. That republish also brings the page to main's code, which changes the page title and the list order; I will say so when it is done. The item stays open.",
   "repo": "swlshiv/claude-settings",
   "short": "Quiet chip for the strip",
   "shown": [
