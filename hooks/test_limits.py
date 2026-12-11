@@ -710,5 +710,25 @@ class LiveFileTest(unittest.TestCase):
                          "field_cap('stdout') on the live limits.json is %r, not 10000: no enforced, verified row names stdout" % (stdout_cap,))
 
 
+class MemoryFallbackPointsTest(unittest.TestCase):
+    """The shipped memory points the brake judges by when hooks/limits.json cannot be read (guard_load_brake.MEMORY_FALLBACK_POINTS)
+    equal the two limits rows, so an edit of one without the other fails here."""
+
+    def test_fallback_points_equal_the_memory_limits_rows(self):
+        import guard_load_brake  # beside this file: the hooks folder is on sys.path when the file runs
+        with open(MAIN_LIMITS_JSON, encoding="utf-8") as handle:
+            by_id = {row.get("id"): row for row in json.load(handle)["rows"]}
+        fallback = guard_load_brake.MEMORY_FALLBACK_POINTS
+        self.assertEqual(set(fallback), {guard_load_brake.MEMORY_BUSY_ROW, guard_load_brake.MEMORY_FULL_ROW},
+                         "MEMORY_FALLBACK_POINTS names rows %s, not the busy and full memory rows" % sorted(fallback))
+        for row_id, point in sorted(fallback.items()):
+            with self.subTest(row=row_id):
+                if row_id not in by_id:
+                    self.fail("scope: hooks/limits.json has no %s row, so the fallback point is not pinned to one" % row_id)
+                self.assertEqual(float(by_id[row_id].get("value")), point,
+                                 "fallback point %r for %s differs from the row's value %r in hooks/limits.json"
+                                 % (point, row_id, by_id[row_id].get("value")))
+
+
 if __name__ == "__main__":
     unittest.main()
