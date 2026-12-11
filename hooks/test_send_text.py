@@ -288,6 +288,8 @@ class BashBodyCases(unittest.TestCase):
             ("brace group", "{ bin/mail send" + send + "\n}", "form body"),
             ("bash -c", "bash -c 'bin/mail send --to cloud/session_b --kind inform --body-file body.md'",
              "from a file"),
+            ("eval", 'eval "bin/mail send --to cloud/session_b --kind inform --body-file -" <<EOF\nform body\nEOF',
+             "form body"),
         )
         for form, cmd, text in forms:
             with self.subTest(form=form):
