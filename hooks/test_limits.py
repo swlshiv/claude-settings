@@ -35,6 +35,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "lint"))
@@ -311,11 +312,15 @@ MAIN_KINDS = {
     "judge-margin-spawn-check": "owner-ruling",
     "load-per-cpu-darwin": "owner-ruling",
     "load-per-cpu-full-darwin": "owner-ruling",
+    "load-per-cpu-light-factor-darwin": "owner-ruling",
+    "load-per-cpu-turbo-factor-darwin": "owner-ruling",
     "local-time-hook-timeout": "owner-ruling",
     "mail-fetch-seconds": "owner-ruling",
     "mail-grep-seconds": "owner-ruling",
     "mail-log-seconds": "owner-ruling",
     "mail-remote-seconds": "owner-ruling",
+    "memory-busy": "owner-ruling",
+    "memory-full": "owner-ruling",
     "prompt-cache-ttl": "outside-doc",
     "prompt-hook-timeout": "outside-doc",
     "read-tool-tokens": "outside-doc",
@@ -606,17 +611,43 @@ class PlatformLimitTest(ReaderCase):
         self.assertIsNone(module.platform_limit("load-per-cpu", "win32"),
                           "platform_limit gives the darwin row's limit on win32: a Windows machine would judge its CPU")
 
+    def test_shipped_mode_factors_read_on_darwin_and_give_no_limit_on_linux(self):
+        """The two mode factors of hooks/limits.json (MODE_FACTORS) are darwin rows: platform_limit gives each factor on darwin,
+        and none on linux, so a machine with no CPU row has no mode limit."""
+        with open(MAIN_LIMITS_JSON, encoding="utf-8") as handle:
+            module = self.reader(json.load(handle)["rows"])
+        for row_id, factor in sorted(MODE_FACTORS.items()):
+            base = row_id[:-len("-darwin")]
+            with self.subTest(row=row_id):
+                self.assertEqual(module.platform_limit(base, "darwin"), factor,
+                                 "platform_limit(%r, 'darwin') is not the row's factor %r" % (base, factor))
+                self.assertIsNone(module.platform_limit(base, "linux"),
+                                  "platform_limit(%r, 'linux') gives a mode factor: a linux machine would judge by a mode" % base)
+
+
+# The brake modes' factors (owner, 16:08 CST Dec 10 2026, own-1089-modes-third-less-quarter-more): light allows a third less load
+# than normal and turbo a quarter more. Each is a factor of the darwin Busy and Full limits (hooks/guard_load_brake.py).
+MODE_FACTORS = {"load-per-cpu-light-factor-darwin": 2 / 3, "load-per-cpu-turbo-factor-darwin": 1.25}
+MODE_FACTOR_CITES = {
+    "load-per-cpu-light-factor-darwin": ("16:08 CST Dec 10", "a third less"),
+    "load-per-cpu-turbo-factor-darwin": ("16:08 CST Dec 10", "a quarter more"),
+}
+
 
 # The owner rows below, with their expected values. The mail bounds (hooks/mail.py) and the local_time hook timeout
 # (settings.json) are read from their rows; the session-start cut is a shell literal pinned to its row (SessionStartCutTest).
 OWNER_ROWS = {"local-time-hook-timeout": 600, "mail-fetch-seconds": 10, "mail-grep-seconds": 5, "mail-log-seconds": 5,
-              "mail-remote-seconds": 10, "session-start-body-cut-chars": 400}
+              "mail-remote-seconds": 10, "session-start-body-cut-chars": 400, "memory-busy": 80.0, "memory-full": 90.0,
+              **MODE_FACTORS}
 # The owner's words each row's source must cite. local_time: the page save that settled Q122 (20:12 CST Dec 7, 2026) and the
 # earlier typed approval (13:56 CST Dec 7). Session-start cut: "add it" (15:22 CST Dec 8) and "approved" (Dec 9). Each quote is kept whole, typos included.
 OWNER_SOURCE_CITES = {
     "local-time-hook-timeout": ("20:12 CST Dec 7", "i think i told windows alrdy to raise it to 600s for now",
                                 "13:56 CST Dec 7", "approved raise it to 60"),
     "session-start-body-cut-chars": ("15:22 CST Dec 8", "add it", "Dec 9 2026", "approved"),
+    "memory-busy": ("16:41 CST Dec 10", "80%"),
+    "memory-full": ("16:41 CST Dec 10", "90%"),
+    **MODE_FACTOR_CITES,
 }
 
 
@@ -678,6 +709,65 @@ class LiveFileTest(unittest.TestCase):
         stdout_cap = module.field_cap("stdout")
         self.assertEqual(stdout_cap, 10000,
                          "field_cap('stdout') on the live limits.json is %r, not 10000: no enforced, verified row names stdout" % (stdout_cap,))
+
+
+class MemoryFallbackPointsTest(unittest.TestCase):
+    """The shipped memory points the brake judges by when hooks/limits.json cannot be read (guard_load_brake.MEMORY_FALLBACK_POINTS)
+    equal the two limits rows, so an edit of one without the other fails here."""
+
+    def test_fallback_points_equal_the_memory_limits_rows(self):
+        import guard_load_brake  # beside this file: the hooks folder is on sys.path when the file runs
+        with open(MAIN_LIMITS_JSON, encoding="utf-8") as handle:
+            by_id = {row.get("id"): row for row in json.load(handle)["rows"]}
+        fallback = guard_load_brake.MEMORY_FALLBACK_POINTS
+        self.assertEqual(set(fallback), {guard_load_brake.MEMORY_BUSY_ROW, guard_load_brake.MEMORY_FULL_ROW},
+                         "MEMORY_FALLBACK_POINTS names rows %s, not the busy and full memory rows" % sorted(fallback))
+        for row_id, point in sorted(fallback.items()):
+            with self.subTest(row=row_id):
+                if row_id not in by_id:
+                    self.fail("scope: hooks/limits.json has no %s row, so the fallback point is not pinned to one" % row_id)
+                self.assertEqual(float(by_id[row_id].get("value")), point,
+                                 "fallback point %r for %s differs from the row's value %r in hooks/limits.json"
+                                 % (point, row_id, by_id[row_id].get("value")))
+
+
+class BrakeModeCloudTest(unittest.TestCase):
+    """guard_load_brake.brake_mode in a cloud session (CLAUDE_CODE_REMOTE "true"): a light or turbo file reads normal and the file is
+    never opened. Each case has a control: the same file outside a cloud session reads its mode and is opened."""
+
+    def check_mode(self, mode):
+        import guard_load_brake  # beside this file: the hooks folder is on sys.path when the file runs
+        config = tempfile.mkdtemp(prefix="brake_mode_", dir=RUN_DIR)
+        os.makedirs(os.path.join(config, "state"))
+        path = os.path.abspath(os.path.join(config, "state", "brake-mode.json"))
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump({"mode": mode, "until": None}, handle)
+        real_open = open
+        opened = []
+
+        def counting_open(file, *args, **kwargs):
+            opened.append(os.path.abspath(str(file)))
+            return real_open(file, *args, **kwargs)
+
+        with unittest.mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": config}), \
+                unittest.mock.patch.object(guard_load_brake, "open", counting_open, create=True):
+            os.environ.pop("CLAUDE_CODE_REMOTE", None)
+            local = guard_load_brake.brake_mode()
+            local_opened = list(opened)
+            del opened[:]
+            os.environ["CLAUDE_CODE_REMOTE"] = "true"
+            cloud = guard_load_brake.brake_mode()
+            cloud_opened = list(opened)
+        self.assertEqual(local, mode, "control: outside a cloud session the %s file reads %r, so the case reads the file" % (mode, local))
+        self.assertIn(path, local_opened, "control: outside a cloud session the brake did not open the mode file, so the open count proves nothing")
+        self.assertEqual(cloud, guard_load_brake.MODE_NORMAL, "a cloud session read a %s file as %r, not normal" % (mode, cloud))
+        self.assertNotIn(path, cloud_opened, "a cloud session opened the %s mode file" % mode)
+
+    def test_a_cloud_session_reads_a_light_file_as_normal_and_never_opens_it(self):
+        self.check_mode("light")
+
+    def test_a_cloud_session_reads_a_turbo_file_as_normal_and_never_opens_it(self):
+        self.check_mode("turbo")
 
 
 if __name__ == "__main__":
