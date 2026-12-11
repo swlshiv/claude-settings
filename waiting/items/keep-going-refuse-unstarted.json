@@ -3,6 +3,10 @@
   "context": "Goal: the rule parallelism-keep-going (a session never ends its turn with queued work it could start) is enforced by a check at Stop, not only by CLAUDE.md.\nProblem (rule): the check can refuse an Unstarted item with no allowed reason (a) only when nothing of the session runs, or (b) also while builds run. The refuter found (a) never fires for a coordinator, which nearly always has an unarchived lane, so it misses the idle-coordinator incident.\nBased on (ruling): your 12:23 CST Dec 3 words, \"the rule exists but its bad that its not mechanized\"; may be stale, the two incidents since are what the plan replays.\nBased on (notes): the refuter of the plan, 10:21 CST Dec 5: option b drops the job and lane reads, costs one pattern pass over the reply the report guard already holds, and catches the idle-coordinator incident at its first Stop. Windows roles lane, forwarded by the Windows Sim Manager (its 18:30 CST Dec 6 mail) and by the Mac diplomat; its own report, not read by me.\nDeparts from: main \u2014 rule parallelism-keep-going is listed unmechanized (lint/rule_mechanisms.json); options a, b and c add a refusal in the report guard's Unstarted check, option d adds a one-line reminder instead.\nWaiting on: nothing stopped; the Windows roles lane builds nothing for this until you answer and meanwhile it works on the step that moves fixed time limits to one place, then builds this Stop check.\nYou asked the planner for two more options (20:40 CST). The Windows roles lane sent them at 20:52 CST and I added them as c and d, in its words. The lane leans c. It also named a more forceful route it did not offer as an option: refuse a first appearance too, but only when a worktree and the load brake are free, at the price of reading load state.",
   "earlier": [
     {
+      "replied": "2026-12-10T23:03:16Z",
+      "reply": "Noted: log only (option e) is fine for now while Windows lands it, and I will tell you when it lands (a Windows lane has a draft pull request building it). Your add-on idea is on record with your words: after the log exists, nudge a session by time delay, when it writes a Next line and then takes no turn or action. I have not checked how the Stop check could tell a session that did nothing from one waiting on a long job. Your pick among a to e is still open; saying e now would close this item and the add-on would be a later question."
+    },
+    {
       "replied": "2026-12-10T22:19:23Z",
       "reply": "Asked the Windows consultant at 16:20 CST for anything newer than its 18:30 CST Dec 6 mail on this question, and whether you gave the roles lane more words. I will rewrite this item from its answer. Your pick stays open."
     },
@@ -74,11 +78,11 @@
   ],
   "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
   "rank": 11,
-  "rankWhy": "A lane is building log only (option e) now; your pick would replace or extend it.",
+  "rankWhy": "Log only is on main; your pick decides whether anything stronger follows.",
   "recommended": "c",
   "ref": "Rule parallelism-keep-going; Windows roles lane question 8 (keep-going Q1)",
-  "replied": "2026-12-10T23:03:16Z",
-  "reply": "Noted: log only (option e) is fine for now while Windows lands it, and I will tell you when it lands (a Windows lane has a draft pull request building it). Your add-on idea is on record with your words: after the log exists, nudge a session by time delay, when it writes a Next line and then takes no turn or action. I have not checked how the Stop check could tell a session that did nothing from one waiting on a long job. Your pick among a to e is still open; saying e now would close this item and the add-on would be a later question.",
+  "replied": "2026-12-10T20:07:40-06:00",
+  "reply": "You asked to be told when Windows lands it: the log-only change (option e) is merged on main at 20:04 CST Dec 10 (Windows' report, read through GitHub's API at 20:06; I have not read the diff). Your time-delay nudge idea is not started; it needed the log first, and the log now exists. The record change that writes the keep-going check down as one concept is still a draft. Your pick among a to e is still open; saying e now closes this item, and the nudge becomes a later question.",
   "repo": "swlshiv/claude-settings",
   "short": "Keep-going: when to refuse",
   "shown": [
