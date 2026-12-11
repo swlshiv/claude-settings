@@ -42,7 +42,7 @@ REASON = ("A coordinator's pick names a past ruling to weigh, or says what it se
           "(a plan R-number such as `per R51`, `ruling own-<slug>`, `decision <slug>`, `step <slug>`, `debt <slug>`, a "
           "decision or debt record path or a page item number), or the line `no ruling found: <what was searched>`, "
           "and send it again.")
-MATCH_MAX = 120  # most characters of the sent text the refusal logs
+MATCH_MAX = 120  # most characters of the sent text the refusal logs # time-pinned-ok: only sets how much of the sent text the refusal log keeps, it changes what a person reads
 
 # A statement of a pick, in one sentence: a label (`Pick:`, `Re-pick:`, `Hold:`, `Decision:`, or `Coordinator`, `Our` or
 # `Recommended` before `pick` or `hold` and a colon), or a first-person form (`I pick`, `we picked`, `my pick is`, `our pick
