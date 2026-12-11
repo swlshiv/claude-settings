@@ -75,7 +75,7 @@ REWRITE_CAP; no file written, no timer, no log.
 
 The notification-markup check (rule `no-self-written-notification`): on every Stop that is not a stop_hook_active
 rewrite, landed or not, with or without a human record, it refuses each line of the last reply that holds notification
-markup as an opening tag (NOTIFICATION_TAGS: `<task-notification`, `<cross-session-message`, `<agent-message`, `<webhook-payload`,
+markup as an opening tag (NOTIFICATION_TAGS: `<task-notification`, `<cross-session-message`, `<agent-message`, `<teammate-message`, `<side-sessions-event`, `<ci-monitor-event`, `<webhook-payload`,
 `<system-reminder`, `<local-command-caveat`, `<child-session-event`, `<wake` with `reason=`, `<event` with `source=`; any
 case, mid-line or in a blockquote), outside fences and inline code spans, read as CommonMark: a fence closes at a bare run
 of its own character at least as long as its opener, and a backslash before a backtick makes it plain text. An unclosed
@@ -278,7 +278,9 @@ def _hooks_on_path():
 _hooks_on_path()
 from shared_names import CI_CHECKIN_TOOLS, CONSULTANT_TAG, LANE_TAG  # noqa: E402  the one home of the lane, consultant and check-in names, shared with hooks/guard_merge.py (lane and consultant), hooks/guard_load_brake.py (lane) and hooks/stall_watch.py (check-in)
 from shared_names import MODEL_FAMILIES  # noqa: E402  the one home of the model list, shared with hooks/guard.py and hooks/override.py
-from shared_names import HAND_BACK_NAME, PEER_FRAME_NAME, SYSTEM_REMINDER_TAG, TASK_NOTIFICATION_TAG  # noqa: E402  the one home of the machine tag names, so NOTIFICATION_TAGS repeats no literal
+from shared_names import (  # noqa: E402  the one home of the machine tag names, so NOTIFICATION_TAGS repeats none of them
+    CI_MONITOR_EVENT_NAME, HAND_BACK_NAME, PEER_FRAME_NAME, SIDE_SESSIONS_EVENT_NAME, SYSTEM_REMINDER_TAG,
+    TASK_NOTIFICATION_TAG, TEAMMATE_MESSAGE_NAME, WAKE_NAME, WEBHOOK_PAYLOAD_NAME)
 
 # guard.py owns the one shell parser this repo trusts: quote-aware segment splitting,
 # heredoc-body stripping, and `git_calls`, which resolves each `git` invocation past `sudo`
@@ -1003,18 +1005,21 @@ def answered_problem(text):
 # no-self-written-notification: a reply that holds notification markup as an opening tag reads, to the session and
 # its reader, as an agent, a result or an owner event that never happened. One constant names the tags: the value
 # is the attribute the same tag must carry (None: the tag name alone is enough), so a plain `<wake up>` or `<event>`
-# is no markup. The three names that shared_names holds are read from it. A quote prefix is stripped before the fence
+# is no markup. The names that shared_names holds are read from it. A quote prefix is stripped before the fence
 # walk, as in _prose_rows; an unclosed fence runs to the end. The fence and code-span reads below follow CommonMark
 # and are this check's own.
 NOTIFICATION_TAGS = {
     TASK_NOTIFICATION_TAG.strip("<>"): None,
     PEER_FRAME_NAME: None,
     HAND_BACK_NAME: None,
-    "webhook-payload": None,
+    WEBHOOK_PAYLOAD_NAME: None,
     SYSTEM_REMINDER_TAG.strip("<>"): None,
+    TEAMMATE_MESSAGE_NAME: None,
+    SIDE_SESSIONS_EVENT_NAME: None,
+    CI_MONITOR_EVENT_NAME: None,
     "local-command-caveat": None,
     "child-session-event": None,
-    "wake": "reason",
+    WAKE_NAME: "reason",
     "event": "source",
 }
 NOTIFICATION_RE = re.compile(
