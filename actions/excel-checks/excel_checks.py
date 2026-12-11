@@ -522,7 +522,7 @@ def iferror_in_sumproduct(formula):
     return None
 
 
-def _snippet(text, limit=80):
+def _snippet(text, limit=80):  # time-pinned-ok: only cuts the printed excerpt, no verdict reads it
     text = " ".join(text.split())
     return text if len(text) <= limit else text[:limit - 3] + "..."
 
