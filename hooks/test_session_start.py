@@ -2453,6 +2453,53 @@ class SessionStartFetchTests(GitFixtureMixin, SessionStartAgentWorktreeNoticeTes
         self.assert_once_per_store(folder, [lane, self.primary], "fetch")
         self.assert_once_per_store(folder, [lane, self.primary], "ls-remote")
 
+    def make_deep_link(self, checkout, link):
+        """A symlink at `link` to sub/deep under `checkout`. From that folder git prints a relative common dir, so the hook's
+        lexical `..` walk from the link lands where the link sits, not where its target does."""
+        deep = os.path.join(checkout, "sub", "deep")
+        os.makedirs(deep, exist_ok=True)
+        os.makedirs(os.path.dirname(link), exist_ok=True)
+        return self.link_to(deep, link)
+
+    def test_a_session_linked_into_a_clone_fetches_both_stores_and_prints_the_pointer_behind_line(self):
+        # The session is a symlink to sub/deep of a clone of its own, and the pointer holds that link two folders deep. The
+        # walk from the link, through git's relative common dir (../../.git), lands on the pointer's store. A key read that way
+        # matches the pointer's, so the pointer's fetch is dropped and its behind line with it.
+        self.advance_origin_main()
+        clone = self.make_lane_clone()
+        link = self.make_deep_link(clone, os.path.join(self.primary, ".claude", "deep-link"))
+        self.point_pin_at(self.primary)
+        raw = vcs(os.path.join(clone, "sub", "deep"), "rev-parse", "--git-common-dir").stdout.strip()
+        self.assertFalse(os.path.isabs(raw), "scope: git prints an absolute common dir from the deep folder, so the walk "
+                         "cannot reach the bug: %r" % raw)
+        self.assertEqual(os.path.realpath(os.path.normpath(os.path.join(link, raw))), self.store_of(self.primary),
+                         "scope: the lexical walk from the link does not land on the pointer's store")
+        self.assertEqual(self.store_of(link), self.store_of(clone), "scope: the link does not reach the clone's store")
+        self.assertNotEqual(self.store_of(clone), self.store_of(self.primary), "scope: the clone shares the pointer's store")
+        folder = self.make_store_stub("store-keep-deep")
+        lines = self.run_checked(session_cwd=link, path_dir=folder)
+        self.assert_stub_reached(folder, "fetch")
+        self.assert_once_per_store(folder, [clone, self.primary], "fetch")
+        self.assert_once_per_store(folder, [clone, self.primary], "ls-remote")
+        behind = [line for line in lines if line.startswith("claude-settings: ") and "commits behind origin/main" in line]
+        self.assertEqual(len(behind), 1, "the pointer's behind line does not print: %r" % lines)
+
+    def test_a_session_linked_into_the_pointers_store_fetches_that_store_once(self):
+        # The session is a symlink to sub/deep of the pointer's own clone, from a folder outside every store. The walk from the
+        # link finds no store, so the session's key is empty and it is kept by folder, while the pointer is kept by store: the
+        # one store is fetched twice. A key that resolves the link once fetches it once.
+        link = self.make_deep_link(self.primary, os.path.join(self.root, "away", "link"))
+        self.point_pin_at(self.primary)
+        raw = vcs(os.path.join(self.primary, "sub", "deep"), "rev-parse", "--git-common-dir").stdout.strip()
+        self.assertEqual(self.store_of(link), self.store_of(self.primary), "scope: the link does not reach the pointer's store")
+        self.assertNotEqual(os.path.realpath(os.path.normpath(os.path.join(link, raw))), self.store_of(self.primary),
+                            "scope: the lexical walk from the link lands on the store, so the key is not empty")
+        folder = self.make_store_stub("store-keep-outside")
+        self.run_checked(session_cwd=link, path_dir=folder)
+        self.assert_stub_reached(folder, "fetch")
+        self.assert_once_per_store(folder, [self.primary], "fetch")
+        self.assert_once_per_store(folder, [self.primary], "ls-remote")
+
     def test_a_start_makes_no_more_rev_parse_calls_than_origin_main(self):
         # The session and its pin share a store, and the pin is behind origin/main, so origin/main runs the local-main
         # check's two common-dir reads. The store key reads the common dir in the calls the start already makes.
