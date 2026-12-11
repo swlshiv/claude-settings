@@ -15,12 +15,13 @@ Settled by the pick and by rulings:
 - Item 15 (no counted limits): follows ruling `static-numbers-banned`, no static number limits
   anywhere (owner, 14:00 CST, 2026-12-11).
 
-Open, waiting on the owner:
+- Item 13 (no clear button): filed items he has read clear on their own. Owner, 17:51 CST,
+  2026-12-11, typed in the waiting-page lane's chat: "i dont want to hit a button to clear filed
+  they shd just be cleared".
+- Item 16 (ask status): each status word shows once, as a group heading, option (b). Owner, 17:51
+  CST, 2026-12-11, typed in the waiting-page lane's chat: "b".
 
-- Item 13 (the button wording: "Mark all read" or "Clear filed").
-- Item 16 (a status word on every ask, or each word once as a group heading). Its body says
-  "as the owner said" for option (a). No source above supports that, so this block counts item 16
-  as open.
+No item is open.
 
 Items not named above are not settled by this block.
 
@@ -36,9 +37,8 @@ chat) as the brief quotes them; today's page read from `page.html` and the live 
   sizes: phone 390 and laptop 1100, light and dark. The frame scrolls inside itself, so the Send
   bar and the Ask button sit at its foot as on the live page.
 - Deep links: `#s=<state>&t=light|dark&w=390|1100`. States: `strip`, `strip-open`, `answered`,
-  `answered-open`, `fab`, `fab-open`, `fab-sent`, `side-reply`, `asks`, `empty`, `unknown`, and
-  two option states, `answered-clear` (item 13) and `asks-grouped` (item 16). Each is a literal
-  `<section data-state>` with one literal focus id `f-<state>`.
+  `answered-open`, `fab`, `fab-open`, `fab-sent`, `side-reply`, `asks`, `empty` and `unknown`.
+  Each is a literal `<section data-state>` with one literal focus id `f-<state>`.
 - Switches: `labels=off` hides the dashed Today and New labels; `chrome=off` hides the controls;
   `at=<id>` scrolls the frame to a part (`at=asks` for the Ask area); `hide=hint,cardline,nudge`
   hides options 4, 9 and 10 below (the Hide row has one checkbox each).
@@ -109,12 +109,12 @@ chat) as the brief quotes them; today's page read from `page.html` and the live 
     Undo. A read line never returns on reload (the `dismissed` rule today, applied to all at once).
     The record of each stays in the repo, so the page keeps none. With nothing filed and unread
     the section is not drawn. Pick: keep.
-13. A word clash. The summary says "all read" and the button says "Mark all read", but they mean
-    two things: replies seen, and lines cleared. Options: (a) keep both, as drawn; (b) rename the
-    button "Clear filed"; (c) summary "6 filed, no new replies". Recommend (b): the button then
-    says what it does. (a) is `#s=answered-open`, focus `f-answered-open`; (b) is
-    `#s=answered-clear`, focus `f-answered-clear` (the button). Owner grant: yes. Pick: (a) until
-    he rules.
+13. No clear button. The item asked what the button that clears `Answered` says. There is no
+    button: a filed item he has read clears on its own at the next load. The expanded Answered
+    (`#s=answered-open`, focus `f-answered-open`) lists only filed items he has not read yet, and
+    one plain line under the summary says read items clear on their own. Owner grant: yes. Pick:
+    no button (owner, 17:51 CST Dec 11, 2026, typed in the waiting-page lane's chat: "i dont want
+    to hit a button to clear filed they shd just be cleared").
 14. Settle by itself (not drawn). A filed item with no unread reply could leave at the next load
     with no press at all. Gain: the pile never forms, even if he never presses Mark all read.
     Loss: a filing he did not see on the page is never shown; the record holds it. Owner grant:
@@ -124,14 +124,13 @@ chat) as the brief quotes them; today's page read from `page.html` and the live 
     "newest 3 answers already seen" rule. A read ask leaves at the next load, like an Answered
     line. Departs from: `page.html` `#askOlder`, `#askDismissed`; SKILL.md, the asks bullet on
     what the page shows. Owner grant: yes. Pick: keep.
-16. Ask area rows. One status word per ask: New reply, Waiting (Pending disc), or Read (hollow
-    disc). New replies first, then Waiting, then Read; within each, newest first. The title is
-    the ask's first words, one line on a laptop and two on a phone; the second line names the
-    session and the age. A row opens to the full ask and the reply. This repeats a status word on
-    each row, which house rule `ux-label-once` (a status word shows once) bars; the owner asked for
-    a word per ask. Options: (a) a word per ask, `#s=asks`, focus `f-asks`; (b) the word once per
-    status group and the shape alone on each row, `#s=asks-grouped`, focus `f-asks-grouped`. Owner
-    grant: yes. Pick: (a), as the owner said.
+16. Ask area rows. Each status word shows once, as a group heading: New reply, Waiting (Pending
+    disc), or Read (hollow disc). New replies first, then Waiting, then Read; within each, newest
+    first. A row carries only the shape of its group's word (`#s=asks`, focus `f-asks`). The title
+    is the ask's first words, one line on a laptop and two on a phone; the second line names the
+    session and the age. A row opens to the full ask and the reply. This keeps house rule
+    `ux-label-once` (a status word shows once). Owner grant: yes. Pick: (b), the word once per
+    group (owner, 17:51 CST Dec 11, 2026, typed in the waiting-page lane's chat: "b").
     The "You picked:" lead on each Answered line also repeats; `label_once.py` names it. It is the
     start of a sentence the owner asked for on each line, so it passes as a word in a sentence.
 17. A reply leads with its decision. In the strip and the Ask area the reply's first line is the
