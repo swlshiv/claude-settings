@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-11T13:50:41-06:00",
+  "context": "Goal: a lane that has lived for days is told plainly that its checkout is far behind main, without moving its work.\nProblem (goal): after a merge, main's checkout and the pinned live copy move, but a lane's own branch never does, and a lane days behind is told only at start, resume, compact, clear and fork; you asked on the page whether there is a balance, and a plan needs your sign-off before any build.\nBased on (notes): the session start lane's plan at 13:50 CST Dec 11, read-only on main at 516c04b1bc, nothing run; its cost figures are unmeasured, and I did not read the code.\nBased on (ruling): own-session-start-clean-only (date unread), may be stale: it bars new output at session start, and this plan prints at a prompt, not at start.\nDeparts from: main \u2014 a lane days behind main gets its behind-main line only at start, resume, compact, clear and fork; this adds the same line, once per new main head, at a prompt when the checkout is at least 30 commits behind.\nWaiting on: nothing stopped; the session start lane builds only after your yes and measures how far behind today's worktrees are first.",
+  "home": "step lane-brings-main-in-when-behind",
+  "kind": "decision",
+  "n": 1108,
+  "options": [
+    {
+      "gain": "A lane that has lived for days learns it is far behind, at no network cost and without its work being rewritten.",
+      "how": "After a merge nothing changes for a lane's branch. At a prompt, when the checkout is at least 30 commits behind main, it prints the existing line once per new main head: read code outside your diff from main, never pull. The lane first measures today's worktrees to confirm the 30. It costs one local count per new main head, with a test that a worktree 60 behind gets the line once and one 3 behind gets none.",
+      "id": "print-behind-line-at-prompt",
+      "key": "a",
+      "label": "Approve the plan: print the behind-main line once per new main head when a checkout is 30 or more commits behind",
+      "lose": "A new line appears at a prompt, and 30 is a first guess until measured."
+    },
+    {
+      "gain": "No new output anywhere.",
+      "how": "Nothing is built. A lane days behind is still told only at start, resume, compact, clear and fork.",
+      "id": "leave-as-is",
+      "key": "b",
+      "label": "Build nothing; keep telling a long-lived lane only at start and resume",
+      "lose": "A lane that stays alive for days keeps reading an old checkout and is never reminded."
+    }
+  ],
+  "owner": "local_a16e2771-34be-4604-ac31-3537f137df02",
+  "port": false,
+  "rank": 44,
+  "rankWhy": "Nothing is stopped; it is your own question, and the lane builds only after your yes.",
+  "recommended": "a",
+  "ref": "step lane-brings-main-in-when-behind (the session start lane's plan, 13:50 CST Dec 11, for your 13:48 CST question)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Behind-main line for lanes",
+  "shown": [
+    {
+      "id": "print-behind-line-at-prompt",
+      "key": "a",
+      "label": "Approve the plan: print the behind-main line once per new main head when a checkout is 30 or more commits behind"
+    },
+    {
+      "id": "leave-as-is",
+      "key": "b",
+      "label": "Build nothing; keep telling a long-lived lane only at start and resume"
+    }
+  ],
+  "status": "open",
+  "title": "Should a lane days behind main be told so at a prompt, without moving its work?",
+  "why": "The lane's plan: the line already exists at start, so a once-per-head repeat is cheap and moves nothing."
+}
