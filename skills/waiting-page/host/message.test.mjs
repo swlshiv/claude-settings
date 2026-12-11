@@ -55,6 +55,7 @@ const ROWS = {
   "no re id (the header writes -)": { ...base, re: null, body: "no thread" },
   "empty body": { ...base, body: "" },
   "full-size body (about 64 KB)": { ...base, body: "a line of answer text\n".repeat(2800) },
+  "2000-newline runs, inner run kept and trailing run stripped": { ...base, body: "a" + "\n".repeat(2000) + "b" + "\n".repeat(2000) },
 };
 
 const args = (r) => [r.mid, r.sender, r.to, r.kind, r.re, r.attempt, r.body];
@@ -80,7 +81,7 @@ test("hooks/mail.HEADER parses the first line of every row, with the same fields
 });
 
 /* The builder refuses an id that fails mail.safe(): the SAFE pattern, and no . or .. part. */
-for (const id of ["../x", "a/../b", "a b", ""]) {
+for (const id of ["../x", "a/../b", "a b", "", "a/b"]) {
   test(`buildMessage refuses an unsafe id: ${JSON.stringify(id)}`, () => {
     assert.throws(() => buildMessage(id, SENDER, TO, "answer", null, 1, "x"));
   });
@@ -95,7 +96,20 @@ for (const [field, addr] of [["to", "repo/../x"], ["to", "/abs"], ["to", "repo/a
   });
 }
 
-/* Control: a builder that throws on every input would pass the refusal rows above, so this row must stay green. */
+/* Control: a builder that throws on every input would pass the refusal rows above, so this row must stay green. The ids
+   use every character the SAFE set allows, so a builder that narrows the set is caught too. */
 test("buildMessage accepts a safe id and safe addresses (control)", () => {
   assert.doesNotThrow(() => buildMessage("ans-1", SENDER, TO, "answer", "q-7", 1, "ok"));
+  assert.doesNotThrow(() => buildMessage("A.b_9-z", SENDER, TO, "answer", "q-7", 1, "ok"));
+});
+
+/* A run of newlines before text is the shape that made the old /\n+$/ trim quadratic: about 12 s on the old code at 160000
+   newlines, where a trailing run alone takes 0 ms. The bound is wall time, because buildMessage takes no clock. 200 ms is
+   far above a linear trim. */
+test("buildMessage trims after a run of 160000 newlines in under 200 ms", () => {
+  const started = performance.now();
+  const text = buildMessage(...args({ ...base, body: "\n".repeat(160000) + "end" }));
+  const elapsed = performance.now() - started;
+  assert.ok(text.endsWith("end\n"), "the text does not end in the body's last line and one newline");
+  assert.ok(elapsed < 200, `buildMessage took ${Math.round(elapsed)} ms for a run of 160000 newlines`);
 });
