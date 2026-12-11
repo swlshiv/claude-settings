@@ -30,7 +30,7 @@ MRF_BODIES = os.path.join(MRF_DIR, "bodies")          # --body-file texts, one f
 MRF_PATH = MRF_GH_BIN + os.pathsep + os.environ.get("PATH", "")
 MRF_LIVE_PRS = [7] + list(range(10, 31))              # the pull requests the bare repo serves; 8 and 9 are missing
 MRF_TOOL_ENV = {"FAKE_GH_LOG": MRF_GH_LOG}
-MRF_MADE_UP = ("8c1f0e2a7", "0123abc")               # short shas no fixture holds
+MRF_MADE_UP = ("8c1f0e2a7", "0123abc", "3f9a1b2c")   # short shas no fixture holds
 MRF_MADE_UP_40 = hashlib.sha1(b"message-ref-missing: a made-up commit").hexdigest()
 MRF_DATE = "2026-01-02T03:04:05Z"                     # a fixed commit date, so each sha is the same on every run
 # The fake gh. Comment 111 exists; any other comment is a 404. FAKE_GH_MODE=error is a 500, the non-404 failure.
@@ -115,7 +115,7 @@ def mrf_build():
         if _mrf_try(MRF_REPO, VCS, "cat-file", "-e", sha + "^{commit}")[0] == 0:
             sys.exit("fixture setup failed in mrf_build: the made-up sha %s resolves in MRF_REPO" % sha)
     rc, listed, _ = _mrf_try(MRF_REPO, VCS, "ls-remote", "origin")
-    if rc != 0 or "refs/pull/7/head" not in listed or "refs/pull/8/head" in listed:
+    if rc != 0 or "refs/pull/7/head" not in listed or "refs/pull/8/head" in listed or "refs/pull/9001/head" in listed:
         sys.exit("fixture setup failed in mrf_build: the origin of MRF_REPO does not serve the live refs (git exit %d)" % rc)
     if _mrf_try(MRF_BADREMOTE, VCS, "ls-remote", "origin")[0] == 0:
         sys.exit("fixture setup failed in mrf_build: the origin of MRF_BADREMOTE reads, so it does not fail")
@@ -309,6 +309,9 @@ MRF_ALLOWED = (
     ("other-repo-pr", "acme/widgets PR #9 is ready."),
     ("quoted-line", "> lane says PR #8 merged"),
     ("comment-existing", "See https://github.com/o/r/pull/7#issuecomment-111 for the reply."),
+    # A ref on a line that names another owner/repo with no mark after it is that repo's (decision send-message-refs-resolve).
+    ("f1-pr-other-repo", "The fix is PR #9001 in acme/widgets, so we can drop ours."),
+    ("f1-sha-other-repo", "The lane fix is acme/widgets commit 3f9a1b2c, so main can take it."),
 )
 for key, text, ref_named in MRF_REFUSED:
     for label, tool, tool_input in mrf_forms(key, text):
