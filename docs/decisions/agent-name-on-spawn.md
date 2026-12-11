@@ -32,7 +32,7 @@ The send half, under the existing rule `sendmessage-session-id` (no second rule;
 
 ## Cost
 
-- No process, no network, no file written. A transcript read, only for a built-in `SendMessage` from a session whose own record proves a lane (one more read for the spawns).
+- No process, no network, no file written. A transcript read, only for a built-in `SendMessage` from a session whose own record proves a lane (another read for the spawns).
 
 ## Limits
 
