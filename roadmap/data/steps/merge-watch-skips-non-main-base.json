@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-11T17:44:32-06:00",
+  "id": "merge-watch-skips-non-main-base",
+  "title": "The merge watch skips a merge whose base is not the default branch",
+  "why": "Lane messaging, 17:4x CST Dec 11: hooks/ci_wake.py woke the merging lane twice today about a main run after #4607 (8dda344386) and #4633 (4f6e9459b4) merged into claude/messaging-final-plan-76209d, not main; no main run exists for those commits, the wake read unknown and each lane spent a turn.",
+  "note": "Fix: the watch skips a merge whose base is not the default branch. Not read by me in code (hooks/ci_wake.py). No builder.",
+  "source": "Lane messaging message to triage, 17:4x CST Dec 11"
+}
