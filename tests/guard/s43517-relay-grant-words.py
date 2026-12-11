@@ -320,7 +320,8 @@ FIXTURELESS_CHECKS.add(lane_index_names_relay_case)  # reads guard.py's docstrin
 
 # The debt grant-start-form-stale: each file that shows a lane start line names both starts. A send_message start is the
 # quoted form the relay rule accepts; a create_session start keeps the bare `Grant: <owner words>, <time>` form, which
-# the relay rule does not judge. The templates word their placeholders differently, so the bare form is matched loosely.
+# the relay rule does not judge. The bare form is matched exactly: the quoted form also ends in `, <time>`, so a loose
+# match would pass a file that holds only the quoted start.
 START_FORM_FILES = (
     "docs/decisions/session-tiers.md",
     "docs/decisions/agent-model-cap.md",
@@ -332,7 +333,7 @@ START_FORM_FILES = (
     "skills/project-ops/templates/brief-triage.md",
     "skills/project-ops/tests/test_brief_from_step.py",
 )
-START_BARE = re.compile(r"Grant: [^\n]*, <time>")
+START_BARE = re.compile(r"Grant: <owner words>, <time>")
 
 
 def start_files_name_both_forms():
