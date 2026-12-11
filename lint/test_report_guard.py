@@ -3960,6 +3960,15 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
     def box(self, side=False):
         return self.call("AskUserQuestion", {}, side=side)
 
+    def mail_send(self, target, result):
+        """A Bash `mail send --to <target>` whose heredoc body is the pick, with `result` as its tool result text (None
+        for no result). A lane's mail to its parent takes the form `cloud/<parent id>`: the parent's id after `cloud/`,
+        as bin/mail's own_addrs names a cloud session (its `cse_` id reads as `session_`). `@parent` is no mail address,
+        since SAFE refuses `@`, and `parent` is a mailbox no session reads. Its success line is
+        `sent <hex> to <target>`, which bin/mail send prints once the send lands."""
+        command = "mail send --to %s --kind inform --body-file - <<'EOF'\nPick?\nEOF" % target
+        return self.call("Bash", {"command": command}, result=result)
+
     def lane_record(self, tags=("cs-build:lane",), parent=PARENT):
         """This session's own get_session result. A lane tag or a parent id marks a lane."""
         ccr = {"id": self.LANE_ID, "tags": list(tags), "parent_session_id": parent}
@@ -4522,11 +4531,14 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
     # Lane turn.
 
     def test_ln_green_send_to_parent_in_the_turn_passes(self):
-        # Catches: a lane's question sent to its parent in its turn not read as sent, in any of the three forms.
+        # Catches: a lane's question sent to its parent in its turn not read as sent, in any of the four forms: the two
+        # send tools, and a Bash `mail send --to cloud/<parent id>` whose result holds bin/mail's success line.
         # The human-first shape pins the send after a human message. A peers-only lane is skipped before it.
         shapes = (("peers only", [peer_msg("pick?")]), ("human first", [human("decide"), peer_msg("pick?")]))
+        sent = "sent 0123456789ab to cloud/%s" % self.PARENT
         forms = (("@parent", self.send(session_id="@parent")), ("parent id", self.send(session_id=self.PARENT)),
-                 ("to parent", self.send(to="parent")))
+                 ("to parent", self.send(to="parent")),
+                 ("mail send to cloud/<parent id>", self.mail_send("cloud/" + self.PARENT, sent)))
         for shape, incoming in shapes:
             for label, send in forms:
                 with self.subTest(shape=shape, form=label):
@@ -4590,10 +4602,13 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
 
     def test_ln_green_ack_from_the_parent_after_a_send_keeps_the_turn(self):
         # Catches: the parent's ack of a lane's send starting a new turn, which hides the send and blocks the question.
-        # The ack is a peer message from the session the send went to.
+        # The ack is a peer message from the session the send went to. The mail form is `cloud/<parent id>`, with
+        # bin/mail's success line in the result, as mail_send documents.
         ack = peer_msg("got it", from_session=self.PARENT)
+        sent = "sent 0123456789ab to cloud/%s" % self.PARENT
         forms = (("@parent", self.send(session_id="@parent")), ("parent id", self.send(session_id=self.PARENT)),
-                 ("to parent", self.send(to="parent")))
+                 ("to parent", self.send(to="parent")),
+                 ("mail send to cloud/<parent id>", self.mail_send("cloud/" + self.PARENT, sent)))
         for label, send in forms:
             with self.subTest(form=label):
                 self.assertIsNone(self.lane(*send, ack, assistant_text(self.reply(["Close q_max #969?"]))))
@@ -4603,6 +4618,30 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
         # and the reply that follows it blocks.
         self.assert_blocked(self.lane(peer_msg("pick?", from_session=self.PARENT),
                                       assistant_text(self.reply(["Close q_max #969?"]))), "Lane pick guard")
+
+    def test_ln_red_mail_send_that_did_not_send_does_not_reach_the_parent(self):
+        # Catches: a lane's Bash `mail send` counted as its send to the parent when its result holds no success line
+        # (`sent <hex> to <addr>`), when it goes to the alias `parent` (no session reads that mailbox), or to another
+        # session. The parent's ack after such a send must not keep the turn either. Each shape is blocked with and
+        # without the ack. The send's form is `cloud/<parent id>`, as mail_send documents.
+        parent = "cloud/" + self.PARENT
+        not_sent = "not sent: the mail ref kept moving, 5 tries"
+        ack = peer_msg("got it", from_session=self.PARENT)
+        shapes = (("a result that reads not sent", self.mail_send(parent, not_sent)),
+                  ("no result", self.mail_send(parent, None)),
+                  ("the alias parent, with its success line",
+                   self.mail_send("parent", "sent 0123456789ab to parent")),
+                  ("another session, with its success line",
+                   self.mail_send("cloud/session_other9", "sent 0123456789ab to cloud/session_other9")),
+                  ("false && that never ran, with an empty result",
+                   self.call("Bash", {"command": "false && mail send --to %s --kind inform --body-file - <<'EOF'\n"
+                                                 "Pick?\nEOF" % parent}, result="")))
+        for label, send in shapes:
+            for acked in (False, True):
+                with self.subTest(shape=label, acked=acked):
+                    tail = [ack] if acked else []
+                    out = self.lane(peer_msg("pick?"), *send, *tail, assistant_text(self.reply(["Close q_max #969?"])))
+                    self.assert_blocked(out, "Lane pick guard")
 
     def test_ln_landed_turn_follows_the_lane_rule(self):
         commit = self.call("Bash", {"command": "git commit -m x"})
