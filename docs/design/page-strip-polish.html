@@ -218,6 +218,7 @@ const ANS = [1055, 1014];
 const STATES = {
   open: { label: "Open items", tri: [], wait: [], sent: 2 },
   wait: { label: "Two waiting on triage", tri: [1093, 1079], wait: [1093, 1079], sent: 4 },
+  "wait-disc": { label: "Two waiting on triage, disc only", tri: [1093, 1079], wait: [1093, 1079], sent: 4 },
   mate: { label: "Group mate waiting", tri: [1030], wait: [], sent: 3 },
   send: { label: "Send row: ready", card: "send", tri: [], wait: [], sent: 2 },
   long: { label: "Send row: long line", card: "long", tri: [], wait: [], sent: 2 },
@@ -233,7 +234,7 @@ const q = new URLSearchParams(location.hash.slice(1));
 const S = { s: q.get("s") in STATES ? q.get("s") : "open", v: q.get("v") === "today" ? "today" : "new", t: ["light", "dark", "both"].includes(q.get("t")) ? q.get("t") : "auto",
   w: ["390", "700", "1020", "1100"].includes(q.get("w")) ? q.get("w") : "all", lab: q.get("lab") !== "off", hide: (q.get("hide") || "").split(",").filter(Boolean),
   p: ["coarse", "fine"].includes(q.get("p")) ? q.get("p") : "auto", check: q.get("check") === "1", focus: q.get("focus") || "" };
-if (q.get("o") === "disc" && !S.hide.includes("quiet")) S.hide.push("quiet");
+if ((q.get("o") === "disc" || S.s === "wait-disc") && !S.hide.includes("quiet")) S.hide.push("quiet");
 
 function rail(st, view, ids) {
   const isNew = view === "new", tri = new Set(st.tri), out = new Set(st.wait), lab = (txt) => (S.lab && isNew ? txt : null);
@@ -268,7 +269,7 @@ function rail(st, view, ids) {
 /* Answered holds only sunk items: a waiting item sits in its group, and 1030 stays in Whenever with its open mates. */
 function frame(w, theme, cap, ids) {
   const coarse = S.p === "coarse" || (S.p === "auto" && w === 390);
-  const f = h("div", { class: "frame v-" + S.v + (theme ? " fr-" + theme : "") + (coarse ? " sim-coarse" : "") + (S.hide.includes("quiet") ? " no-quiet" : "") + (S.lab ? " lab-on" : ""), style: "width:" + w + "px", "data-w": w });
+  const f = h("div", { class: "frame v-" + S.v + (theme ? " fr-" + theme : "") + (coarse ? " sim-coarse" : "") + (S.hide.includes("quiet") ? " no-quiet" : "") + (S.lab ? " lab-on" : ""), style: "width:" + w + "px", "data-w": w, "data-state": S.s });
   const st = STATES[S.s];
   const r = ROWSTATES.includes(S.s) ? h("div", { class: "stub railstub" }, "Today: the rail. Not drawn in the Send row states.") : rail(st, S.v, ids);
   const list = st.card ? card(st.card, S.v === "new", ids) : h("div", { class: "stub" }, "Today: the Step filter and the cards. Not drawn; this lane changes the rail only.");
