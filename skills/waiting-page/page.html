@@ -3207,7 +3207,8 @@ function renderSent() {
 function landSent(newest, more) {
   const sc = $("sentIn"), line = $("sent").querySelector("[data-earlier]");
   if (more && line.hidden) line.hidden = false;
-  sc.scrollTop = newest.offsetHeight + 16 > sc.clientHeight ? newest.offsetTop : sc.scrollHeight;
+  // offsetTop rounds, which could land the list a fraction below the edge; the floor keeps it at or above.
+  sc.scrollTop = newest.offsetHeight + 16 > sc.clientHeight ? Math.floor(newest.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop) : sc.scrollHeight;
 }
 // How many receipts lie at or above the list's top edge, read from the geometry, since the list scrolls and Close, Undo and expiry change what is above.
 function updateEarlier(byScroll) {
