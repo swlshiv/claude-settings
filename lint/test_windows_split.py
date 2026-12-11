@@ -432,6 +432,7 @@ OLD_MAC_JOBS = {
         ("Start check suite", MAC_OWN, "python3 hooks/test_start_check.py", {}),
         ("Refusal settle fixture suite", MAC_OWN, "python3 lint/test_report_guard_refusal.py", {}),
         ("Stop-hook guard fixture suite", MAC_OWN, "python3 lint/test_report_guard.py", {}),
+        ("Stop-hook push CI fixture suite", MAC_OWN, "python3 lint/test_report_guard_push_checks.py", {}),
         ("Stop-hook question route suite", MAC_OWN, "python3 lint/test_report_guard_route.py", {}),
         ("Stop-hook stamped copy suite", MAC_OWN, "python3 lint/test_report_guard_stamped.py", {}),
         ("Stop-hook route row falsifier suite", MAC_OWN, "python3 lint/test_report_guard_falsifier.py", {}),
