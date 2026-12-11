@@ -10,16 +10,26 @@
       },
       "replied": "2026-12-07T20:26:40-06:00",
       "reply": "Answer from the Windows consultant, 20:26 CST Dec 7: no one on Windows has run the tagging run. Its plan files are the only trace (the Dec 6 plan and the month plan), with no tag rows on any branch; a search of its own transcript and the one other Windows transcript that mentions tagging shows no run, but it cannot see the Mac side or another Windows session whose transcript lacks those words. Type labels landed on Nov 29; status labels were never run. The only Haiku sweep it knows of was the notes sweep, which is closed. So nothing was run, as far as it and I can read. I run nothing until you say. If you want a run, I bring you a token-efficient plan first. Still open."
+    },
+    {
+      "answer": {
+        "at": "2026-12-11T19:27:42.810Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "should we go newest to oldest or oldest tonewest? "
+      },
+      "replied": "2026-12-11T19:29:16Z",
+      "reply": "Your Dec 5 note said to work backwards in sets of 100 pull requests, and option c says newest back, so as written it is newest to oldest. I did not read the plan file for a reason for that order, so I cannot defend it. Say which you want and I will record it with option c. The item stays open."
     }
   ],
   "group": "pr-tagging-one-rule",
   "home": "step ledger-tag-prs-haiku-sets-of-100",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-11T19:27:42.810Z",
+    "at": "2026-12-11T20:14:47.592Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "should we go newest to oldest or oldest tonewest? "
+    "note": "oh im actually asking though"
   },
   "n": 1005,
   "options": [
@@ -61,8 +71,8 @@
   "rankWhy": "Waits on the tagging questions, so it comes last.",
   "recommended": "c",
   "ref": "Replaces stale item 962 (ledger-unknown-rows); audit read of origin/main c2448fea at 23:21 CST Dec 5; coordinator relay 05:43 CST Nov 18",
-  "replied": "2026-12-11T19:29:16Z",
-  "reply": "Your Dec 5 note said to work backwards in sets of 100 pull requests, and option c says newest back, so as written it is newest to oldest. I did not read the plan file for a reason for that order, so I cannot defend it. Say which you want and I will record it with option c. The item stays open.",
+  "replied": "2026-12-11T20:18:49Z",
+  "reply": "Then my answer, since you are asking: newest first. The reason is a reading, not a measure: the newest pull requests are the ones whose rules and shapes are live now, so a tag there is checked against code that exists today, and your Dec 5 words, working backwards in sets of 100, fit newest first. Oldest first would tag old work first and leave today's work untagged longest. My pick is c as written. The item stays open for your pick.",
   "repo": "swlshiv/claude-settings",
   "short": "Ledger with unknown rows",
   "shown": [

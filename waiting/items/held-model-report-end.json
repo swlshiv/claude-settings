@@ -1,8 +1,14 @@
 {
   "added": "2026-12-09T16:04:30-06:00",
+  "closed": "2026-12-11T20:18:49Z",
   "context": "Goal: a model you name holds for exactly as long as you meant.\nProblem (rule): your ruling says the named model ends with the flow and not at the next report, and the code also ends it at a report, a choice a session made and not you.\nBased on (ruling): your \"1000 a\" at 23:10 CST Dec 5; the option shown said the hold ends when the flow ends, not by a time window or the next report.\nBased on (read): hooks/override.py:1339 on main ends a hold at a report, and the decision record marks it as the session's own call.\nDeparts from: main \u2014 a report ends the hold \u2014 option a writes that into your ruling, option b lets the hold run past a report.\nWaiting on: nothing stopped; the held model lane acts next.",
   "home": "step held-model-report-end",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-11T20:18:06.966Z",
+    "choice": "a",
+    "note": ""
+  },
   "n": 1078,
   "options": [
     {
@@ -27,6 +33,8 @@
   "rankWhy": "Nothing waits on it; it closes a gap between your ruling and the code.",
   "recommended": "a",
   "ref": "step held-model-report-end (a named model also ends at a report)",
+  "replied": "2026-12-11T20:18:49Z",
+  "reply": "Filed as your ruling: a, keep the hold ending at a report and amend your Dec 5 ruling to say so. The Coordinator and the held-model lane are told.",
   "repo": "swlshiv/claude-settings",
   "short": "Held model at report",
   "shown": [
@@ -41,7 +49,7 @@
       "label": "Drop it and follow your words"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should a model you name for one flow also end at a report?",
   "why": "The report end can only end a hold sooner, so the worst case is typing the model again."
 }

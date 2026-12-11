@@ -1,8 +1,9 @@
 {
-  "at": "2026-12-08T02:18:24.819Z",
-  "choice": "none",
+  "at": "2026-12-11T20:18:46.017Z",
+  "choice": "a",
   "item": "tagging-q3-open-merged-status",
-  "label": "none of these",
+  "label": "A: Open and merged PRs get no status; mailaudit's `live` is not a status",
   "n": 1030,
-  "note": "has type of PR (design, plumbing, prose, etc) -- landed?"
+  "note": "",
+  "optionId": "no-status-on-open-merged"
 }
