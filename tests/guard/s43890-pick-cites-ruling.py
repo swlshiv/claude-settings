@@ -8,9 +8,10 @@ FAMILY = "pick-cites-ruling"  # a coordinator's pick cites a ruling before it is
 # Scope: the sends hooks/send_text.py reads, which are SendMessage, both send_message tools and `bin/mail send`.
 # create_session is outside them and is not judged here.
 #
-# Identity: the sender is a coordinator when a Standing sessions row of the roadmap
-# record (own_session.roster_rows) names its own id with role Coordinator. The own id is the cse_ env value, read as
-# session_<x> (override.remote_session_id). A roster that cannot be read, or an own id that cannot be read, passes.
+# Identity: the sender is a coordinator when a Standing sessions row of the roadmap record (own_session.roster_rows) names
+# its own id with role Coordinator. The own id is the cse_ env value, read as session_<x> (override.remote_session_id), or
+# the desktop app's CLAUDE_CODE_HOST_SESSION_ID, a local_<uuid> (own_session.local_session_id). A roster that cannot be
+# read, or an own id that cannot be read, passes.
 #
 # Each DENY row is a send the guard must refuse on this rule, with the remedy that names `no ruling found:`. Each ALLOW
 # row is a send it must pass with nothing printed on stdout.
@@ -24,10 +25,13 @@ PICK_TRIAGE_ENV = {"CLAUDE_CODE_REMOTE_SESSION_ID": "cse_" + ROSTER_TRIAGE[len("
 PICK_LANE_ENV = {"CLAUDE_CODE_REMOTE_SESSION_ID": "cse_" + ROSTER_LANE[len("session_"):]}  # a lane id on no roster row
 PICK_MESSAGE = "Pick: route B for the lane."
 PICK_PEER = "lane-pick-route"  # a SendMessage peer named by its agent name
+PICK_AGENT_ID = "a1b2c3d4e5f6a7b8c"  # an agent's id on the payload: 17 hex characters, the shape the guard reads
 
-# A local coordinator's roster row names a `local_<uuid>` id, which no env value carries. Its own id cannot be read, so
-# its pick passes: a known gap, pinned by the last case.
+# A local coordinator's roster row names a `local_<uuid>` id. The desktop app puts that id in CLAUDE_CODE_HOST_SESSION_ID on
+# its CLI, so the env value is the coordinator's own id, and its uncited pick is refused like a remote coordinator's.
 PICK_LOCAL_COORD = "local_5c1a9e20-7f3b-4d8e-9a61-2b4c8d0e6f13"
+PICK_LOCAL_ENV = {"CLAUDE_CODE_HOST_SESSION_ID": PICK_LOCAL_COORD}
+PICK_LOCAL_UNSET_ENV = {"CLAUDE_CODE_HOST_SESSION_ID": None}  # None unsets the variable, whatever the runner's env holds
 PICK_LOCAL_ROSTER = os.path.join(ROOT, "roster-local-coord")
 PICK_LOCAL_ROW = ('- Coordinator (starts every other session, holds lane state, talks with the owner): '
                   '"coordinator", %s, since 2026-12-10 09:00 CST.' % PICK_LOCAL_COORD)
@@ -45,13 +49,15 @@ def build_pick_fixtures():
 lazy_fixture([PICK_LOCAL_ROSTER, PICK_BODY_FILE], build_pick_fixtures)
 
 
-def pick_send(name, expected, message, tool=PICK_SEND, env=PICK_COORD_ENV, cwd=ROSTER_REPO):
-    """A send_message or SendMessage the rule judges. A send_message tool names its peer in session_id, SendMessage in `to`."""
+def pick_send(name, expected, message, tool=PICK_SEND, env=PICK_COORD_ENV, cwd=ROSTER_REPO, **extra):
+    """A send_message or SendMessage the rule judges. A send_message tool names its peer in session_id, SendMessage in `to`.
+    `extra` adds to the call's payload, such as agent_id."""
     peer = {"to": PICK_PEER} if tool == PICK_AGENT else {"session_id": ROSTER_RUNNER}
     if expected == "deny":
-        add(name, "deny", rule=PICK_RULE, carries=("no ruling found",), tool=tool, cwd=cwd, env=env, message=message, **peer)
+        add(name, "deny", rule=PICK_RULE, carries=("no ruling found",), tool=tool, cwd=cwd, env=env, message=message,
+            **dict(peer, **extra))
     else:
-        add(name, "allow", tool=tool, cwd=cwd, env=env, silent=True, message=message, **peer)
+        add(name, "allow", tool=tool, cwd=cwd, env=env, silent=True, message=message, **dict(peer, **extra))
 
 
 def pick_mail(name, expected, command, env=PICK_COORD_ENV, cwd=ROSTER_REPO):
@@ -72,6 +78,10 @@ pick_send("pick-cites-ruling: a send_message pick with no cite is refused", "den
 pick_send("pick-cites-ruling: the desktop send tool with a pick and no cite is refused", "deny",
           "I pick route B for the lane.", tool=PICK_DESKTOP)
 pick_send("pick-cites-ruling: a SendMessage Pick: line with no cite is refused", "deny", PICK_MESSAGE, tool=PICK_AGENT)
+pick_send("pick-cites-ruling: a SendMessage Our pick: line with no cite is refused", "deny",
+          "Our pick: route B for the lane.", tool=PICK_AGENT)
+pick_send("pick-cites-ruling: a SendMessage Recommended pick: line with no cite is refused", "deny",
+          "Recommended pick: route B for the lane.", tool=PICK_AGENT)
 pick_mail("pick-cites-ruling: a heredoc mail send that holds a hold with no cite is refused", "deny",
           HEREDOC % "Hold the lane until the CI passes.")
 pick_mail("pick-cites-ruling: a piped mail send with a pick and no cite is refused", "deny", PIPED % PICK_MESSAGE)
@@ -80,14 +90,19 @@ pick_mail("pick-cites-ruling: a mail send --body-file with a pick and no cite is
 pick_send("pick-cites-ruling: a no ruling found: line with no words after its colon is no cite", "deny",
           PICK_MESSAGE + "\nno ruling found:")
 pick_send("pick-cites-ruling: a bare item number is no cite", "deny", "Pick: route B, per item 644.")
+pick_send("pick-cites-ruling: a bare R-number after route is no cite", "deny", "Pick: route R2 for the lane.")
+pick_send("pick-cites-ruling: a cite on a second pick does not clear the first pick", "deny", "Pick: A. Pick: B, per R51.")
 
 # ---- Passed: a pick that cites a ruling, or says `no ruling found:` with its search.
 pick_send("pick-cites-ruling: a pick that cites a plan R-number passes", "allow", "Pick: route B, per R51.")
 pick_send("pick-cites-ruling: a pick that cites a decision passes", "allow",
           "I pick route B, per decision pick-cites-ruling-before-send.")
+pick_send("pick-cites-ruling: a decision: slug cite with its colon passes", "allow",
+          "Pick: route B, decision: pick-cites-ruling-before-send.")
 pick_send("pick-cites-ruling: a hold that cites a step passes", "allow", "Hold the lane, per step pick-ack-past-ruling.")
 pick_send("pick-cites-ruling: a pick that cites a page item with its letter after a space passes", "allow",
           "Pick: route B, per page item 644 b.")
+pick_send("pick-cites-ruling: a cite in the sentence after a pick clears that pick", "allow", "Pick: B. Per R51.")
 pick_send("pick-cites-ruling: a no ruling found: line that names its search passes", "allow",
           PICK_MESSAGE + " no ruling found: searched the decisions and R1 to R60 for pick.")
 pick_send("pick-cites-ruling: a SendMessage pick that cites a plan R-number passes", "allow",
@@ -102,8 +117,13 @@ pick_send("pick-cites-ruling: pick up, holding company and hold on are chatter, 
           "Pick up the lane work after the holding company review; hold on.")
 pick_send("pick-cites-ruling: a hyphenated step id and held up are chatter, not a pick", "allow",
           "The pick-ack-past-ruling step is held up by CI.")
+pick_send("pick-cites-ruling: a PR held by a red main is chatter, not a pick", "allow",
+          "PR 4601 is held by the red main; the lane waits.")
+pick_send("pick-cites-ruling: the picks page as a noun is chatter, not a pick", "allow", "The picks page lists five items.")
 pick_send("pick-cites-ruling: a SendMessage hold with no marker is no pick", "allow",
           "Hold the lane until the CI passes.", tool=PICK_AGENT)
+pick_send("pick-cites-ruling: an agent's pick passes: its call carries agent_id", "allow", PICK_MESSAGE,
+          tool=PICK_AGENT, agent_id=PICK_AGENT_ID)
 
 # ---- Passed: the sender is not a coordinator, or its roster is not readable.
 pick_send("pick-cites-ruling: a triage session's pick is not judged", "allow", PICK_MESSAGE, env=PICK_TRIAGE_ENV)
@@ -115,7 +135,11 @@ pick_send("pick-cites-ruling: a cwd with no git fails open: the pick passes", "a
 pick_mail("pick-cites-ruling: an echo that quotes mail send is not a send", "allow",
           'echo "Pick: route B for the lane. Then run mail send to ' + PICK_PEER + '."')
 
-# Known gap: a local coordinator's own id cannot be read, so its uncited pick passes.
-add("pick-cites-ruling: KNOWN GAP a local coordinator whose own id cannot be read fails open: the pick passes", "allow",
-    tool=PICK_SEND, cwd=PICK_LOCAL_ROSTER, env=None, session=PICK_LOCAL_COORD, silent=True,
-    session_id=ROSTER_RUNNER, message=PICK_MESSAGE)
+# ---- A local coordinator: its own id is the host id, so its uncited pick is refused on a send and on a mail send.
+pick_send("pick-cites-ruling: a local coordinator's uncited pick is refused by its host id", "deny", PICK_MESSAGE,
+          cwd=PICK_LOCAL_ROSTER, env=PICK_LOCAL_ENV)
+pick_mail("pick-cites-ruling: a local coordinator's uncited mail send is refused by its host id", "deny",
+          HEREDOC % PICK_MESSAGE, env=PICK_LOCAL_ENV, cwd=PICK_LOCAL_ROSTER)
+# The green control: the same pick with no host id set passes, so the refusal above is the host id's doing.
+pick_send("pick-cites-ruling: a local coordinator's pick passes when no host id is set", "allow", PICK_MESSAGE,
+          cwd=PICK_LOCAL_ROSTER, env=PICK_LOCAL_UNSET_ENV)
