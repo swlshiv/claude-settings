@@ -75,9 +75,9 @@ Owner-questions covers questions to the owner, their form, and the waiting page.
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit f41a37a997f63d793c13c8cbe8a418dbbd91adca
+Built from store commit 2518774ec0e68bc183037aba864d331241fd451e
 
-Built from records commit d2135b2c9a2be5429d31010b185e850844f3a22a
+Built from records commit 2ae5c946645bd40f552790137b25747c4fbfb615
 
 - owner, 2026-11-15T11:30:50-06:00: `"a"` — store own-3476-successor-a, step question-checks-rulings-first
 - owner, 2026-11-15T02:48:00-06:00: `"(b). No reader, no record: delete the six writer-written receipts, close #3486 with a one-line pointer, lastAnswer is the record for chat answers. My (b)/(a) at 02:44-02:45 are withdrawn. Keep step writer-never-writes-receipts."` — store own-no-receipt-for-chat-answer, step writer-never-writes-receipts
@@ -93,7 +93,7 @@ Built from records commit d2135b2c9a2be5429d31010b185e850844f3a22a
 - owner, 2026-11-13T13:20:00-06:00: `"565 a"` — store own-565-a-poll-30s, step page-data-one-store
 - owner, 2026-11-13T13:20:00-06:00: `"566 a"` — store own-566-a-sort-stopped, step tier-items-sorted
 - owner, 2026-11-13T13:04:25-06:00: `"in general on this artifact can pick stand's not be preselected answers please"` — store page-no-preselected-pick, step page-no-preselected-pick
-- owner, 2026-11-12T21:37:00-06:00: `"sort the artifact by time so i can quickly answer thr newest ones"` — store page-newest-first, step page-sort-newest-first
+- owner, 2026-11-12T21:37:00-06:00: `"sort the artifact by time so i can quickly answer thr newest ones; I would also like for comment times to affect the page's order ranking not just the time of the question's creation, makes sense?"` — store page-newest-first, step page-sort-newest-first
 - owner, 2026-11-12T15:07:00-06:00: `"in general if sessions create options triage should hold those letters the same (or they shd be referenced by IDs each option rather than A B which can be arbitrarily swapped)"` — store r60, step option-keys-match-chat
 - owner, 2026-11-12T12:40:00-06:00: `"the artifact is never operated upon by two accounts at the same time ... so as long as the artifact/data gets exported in a timely enough matter (not real time) it's morerso okay ... if ... the setup with all the lanes + triage is causing some sorta internal lag, then we should still be open to the switchr otue"` — store ow-13-q-max-past-rates-a, step page-data-one-store
 - owner, 2026-11-12T12:35:00-06:00: `"it's weird that ure making half-baked calls; sure approved; A pick reads its ruling before it is sent; no ruling found: <search>"` — store ow-14-q-max-past-rates-a
@@ -120,7 +120,7 @@ Built from records commit d2135b2c9a2be5429d31010b185e850844f3a22a
 - waiting/answers/drain-3006-reply-form.json (2026-11-15T17:57:48Z = 11:57:48 CST Nov 15, choice a, optionId page-and-lines, no note). Owner; filed by triage., 2026-11-15T11:57:48-06:00, store text: Owner, page item 713 (drain-3006-reply-form), option a "Page item plus option lines", saved 11:57:48 CST Nov 15: when a reply to the owner holds options, chat keeps `Page item: <id>` plus the `a) <label>` lines, as main's guard option-labels-match-chat enforces; PR #3006 is rebuilt to match, not main changed to match it. This narrows R18's "chat holds one line, on the page, item N" for a reply that holds options only; a reply with no options keeps one line. Cost accepted: about one line per option (15 to 30 words each, unmeasured per reply). Covers the act a names, no variant. — store own-713-a-reply-page-item-plus-lines, step option-keys-match-chat
 - waiting/answers/answers-guard-allows-delete.json; outbox old line 969, 2026-11-12T15:46:25-06:00, store text: Owner page save, 15:46 CST Nov 12, item 635 (answers-guard-allows-delete), pick a: allow a delete. The guard refuses set, update and str_replace on the answers files; a delete passes. This is the widening option, which the owner picked over his earlier shared-tool ruling. PR 2971 still waits on item 636. — store answers-guard-delete-passes, step answers-session-write-guard
 - waiting/answers/pick-page-checks-narrow.json; outbox old line 953, 2026-11-12T15:26:23-06:00, store text: Owner page save, 15:26 CST Nov 12, item 616 (pick-page-checks-narrow), pick b: the owner overruled the narrow fix. The lane revives PR 1533's full fix, brings it up to date with main and sends it to review. Branch page-checks-reach-triage-narrow is dropped. — store page-checks-full-fix-revived, step page-checks-reach-triage
-- record, 2026-11-25: "A queued send counts only with a check-in or a reply" — questions-go-to-owner, no step
+- record, 2026-11-25: "A queued send counts only once it is cleared" — questions-go-to-owner, no step
 - record, 2026-11-10: "Queued sends: built, and what checks them" — questions-go-to-owner, no step
 - record, 2026-11-14: "Owner ruling `own-goal-dont-wait-on-me`" — questions-go-to-owner, no step
 - record, no date: "Limits that still wait for the owner." — questions-go-to-owner, no step
