@@ -1,53 +1,55 @@
 {
   "added": "2026-12-11T15:28:37-06:00",
-  "context": "Goal: a new agent never fails to start only because the machine is busy; it waits its turn.\nProblem (rule): your Dec 10 ruling says every new agent queues, but desktop foreground agents are never refused at busy load, so only you can say whether they queue too.\nBased on (ruling): own-1090-c-queue-new-agents (16:57 CST Dec 10).\nBased on (ruling): decisions/machine-load-brake (2026-10-21), may be stale: its Busy rule lets only a foreground agent start pass, and pick c says every start queues. The lane merged the modes in PR 4604 without the agent queue.\nBased on (notes): the brake lane's plan and refuter round: a wait inside the hook is out, because a hook past its 600 second limit lets the call through unbraked (decision guard-hooks-fail-closed); on your desktop an agent started in the foreground carries no background flag, so a busy processor never refuses it in any mode, and full processor load never refuses a start. I did not read the decision or the code.\nDeparts from: main \u2014 refuses an agent start at Busy (background) or Full (every agent); the change is that a start waits for the load to fall.\nWaiting on: nothing; the other brake questions are closed.",
-  "earlier": [],
+  "context": "Goal: a new agent waits its turn when the machine is busy, without making a mess on Mac, cloud or Windows.\nProblem (rule): your pick that new agents are queued in every mode can be built three ways, and the measured data says braking starts may not lower the load.\nBased on (measured): Dec 10, 16:58 to 21:53 CST, the guard's refusal log: 254 agent starts passed and none was refused; 128 of 139 refusals were agents' own commands (81 heavy ones at Busy, 47 plain reads at Full) and 11 were the main session's; load against agent count r = 0.39 (biased); heavy work used 1.65 of 15 cores and the rest of the load is unknown.\nBased on (ruling): decisions/machine-load-brake (2026-10-21), may be stale: its Busy rule lets a foreground or left-out agent start pass, and on the desktop that field does not exist, so every desktop agent passes; the 2026-10-22 reason, that a refusal stalls a session that cannot choose foreground, does not cover a queue that does not freeze.\nBased on (ruling): own-1090-c-queue-new-agents (16:57 CST Dec 10), your pick that new agents are queued in every mode.\nDeparts from: main \u2014 lets an agent start pass at a busy processor; options a, b and d change that, option c does not.\nWaiting on: nothing; the lane builds nothing until your pick shows, and the other brake questions are closed.",
+  "earlier": [
+    "The brake lane ran a plan and a refuter round, as you asked at 15:21 CST. The route holds (a refusal that names one background waiter; a wait in the hook is out). The refuter found the real question is different: your desktop's foreground agents carry no background flag, so a busy processor never refuses them in any mode, and full processor load never refuses a start. Option d is new and asks whether foreground agents queue too. Option b is reworded to the narrower build the lane now proposes (its pick); option a is marked out. Nothing is built until you pick."
+  ],
   "home": "step brake-light-turbo-modes",
   "kind": "decision",
   "n": 1140,
   "options": [
     {
-      "gain": "You see nothing.",
-      "how": "The hook waits.",
+      "gain": "A real queue: agents start in turn and nobody retries.",
+      "how": "The hook holds the call itself until the load drops.",
       "id": "wait-inside-the",
       "key": "a",
-      "label": "Wait inside the hook, 9 minute cap, then refuse",
-      "lose": "Your session freezes while it waits.",
-      "note": "Now means: out. A hook past its 600 second limit lets the call through unbraked, so a wait inside the hook cannot hold the brake."
+      "label": "A hook that parks the call and starts the agent when the load falls",
+      "lose": "Your session freezes while the call waits, and a hook past its 600 second limit lets the call through unbraked.",
+      "note": "Now means: a hook that parks the call (before, a 9 minute wait then a refusal)."
     },
     {
-      "gain": "Your session never freezes, and queueing reaches the starts the brake can see.",
-      "how": "The refusal names one background waiter that waits for the load to fall and then starts the agent.",
+      "gain": "Your Dec 10 pick holds on Mac and the command line, with one rule and no desktop special case.",
+      "how": "The refusal names a waiter that takes no compile slot, and the session retries; the agent starts for the audit are exempt.",
       "id": "keep-the-refusal",
       "key": "b",
-      "label": "Keep the refusal and name one helper that waits, for Workflow, background starts and full memory; desktop foreground agents stay as today",
-      "lose": "Desktop foreground agents still start while the processor is busy."
+      "label": "Refuse every agent start at a busy processor in every mode, and name one background waiter that starts it when the load falls",
+      "lose": "Sessions wait with no order among the retries, and Windows, Linux and cloud sessions are skipped."
     },
     {
-      "gain": "No change.",
-      "how": "No change.",
+      "gain": "No stalls on a guess, and you learn what loads the machine.",
+      "how": "No change to agent starts; the lane measures first.",
       "id": "leave-agent-starts",
       "key": "c",
-      "label": "Leave agent starts as on main",
-      "lose": "Your ruling that new agents queue stays unmet."
+      "label": "Leave agent starts as on main, and first take two process listings 120 seconds apart during the next brake to see what loads the machine",
+      "lose": "Your Dec 10 pick that new agents queue stays unmet for now."
     },
     {
-      "gain": "Your Dec 10 ruling holds for every agent start.",
-      "how": "Foreground agent starts wait at busy processor load too; this departs from your 2026-10-22 ruling that lets a foreground agent pass.",
+      "gain": "The starts that bypass the brake today get a turn order.",
+      "how": "Foreground agent starts wait at busy processor load; this reverses your 2026-10-22 ruling that lets a foreground agent pass.",
       "id": "queue-foreground-agents-too",
       "key": "d",
-      "label": "Also queue desktop foreground agents when the processor is busy",
-      "lose": "A foreground agent you wait on can sit in a queue, and the ruling that let it pass is reversed."
+      "label": "Queue only desktop foreground agents at a busy processor; background starts stay as on main",
+      "lose": "A foreground agent you wait on can sit in a queue."
     }
   ],
   "owner": "local_066d13a7-6882-425a-8863-121535988298",
   "port": false,
   "rank": 83,
   "rankWhy": "Nothing is stopped; the lane keeps the merged modes meanwhile.",
-  "recommended": "b",
+  "recommended": "c",
   "ref": "step brake-light-turbo-modes (lane lint-load, PR 4604)",
-  "replied": "2026-12-11T15:40:05-06:00",
-  "reply": "The brake lane ran a plan and a refuter round, as you asked at 15:21 CST. The route holds (a refusal that names one background waiter; a wait in the hook is out). The refuter found the real question is different: your desktop's foreground agents carry no background flag, so a busy processor never refuses them in any mode, and full processor load never refuses a start. Option d is new and asks whether foreground agents queue too. Option b is reworded to the narrower build the lane now proposes (its pick); option a is marked out. Nothing is built until you pick.",
+  "replied": "2026-12-11T16:21:00-06:00",
+  "reply": "The brake lane ran two plan and refute rounds, as you asked at 15:21 and 15:57 CST, and replaced this question with its cleaner form. Its own measure shows braking agent starts may not lower the load, so it picks option c and builds nothing until you pick. Three smaller questions travel with it, each with the lane's lean: should memory pressure queue starts too (lean: processor only); at full processor load should an agent's reads and recovery commands pass (lean: yes); should the 5-minute load average stay as the reading (lean: yes). Say so if you want any of them as its own item.",
   "repo": "swlshiv/claude-settings",
   "short": "Agent start queue route",
   "shown": [
@@ -74,5 +76,5 @@
   ],
   "status": "open",
   "title": "How should a new agent wait for a busy machine without freezing your session?",
-  "why": "The lane's pick: a hook that waits holds the session and the machine at once."
+  "why": "The lane's pick: its own measure shows braking starts may not lower the load, so look first."
 }
