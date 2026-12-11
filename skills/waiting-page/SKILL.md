@@ -59,7 +59,7 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
   - The page derives the tier from these fields. Never write a tier.
     - `holds` (one plain sentence: what is stopped until the answer) puts the item in Blocking.
     - `holdsLane` (boolean `true`) retires: the writer sets it on no new item. A lane that waits is named in `holds` and in `stops` (`lane <slug>`). It does not move the tier. See `lane`. The page lists it in `itemFields` so a write passes, and never draws it. An older item that carries it keeps it until the withdrawn path or unpark drops it with `lane`.
-    - `by` (an ISO deadline) puts an item with no `holds` in Upcoming.
+    - `by` (an ISO deadline) puts an item with no `holds` in Upcoming. On the floor (see `rank`), the nearer deadline sorts first, and a dated item comes before an undated one.
     - An item with neither is in Whenever.
   - `arbiter: true` marks a ruling: an item the arbiter decided (decision `session-tiers`, Arbiter, "On the page").
     The arbiter hands each ruling to the writer. The writer writes it closed, with the item's `status` `closed`,
@@ -70,12 +70,14 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
     current (see "Update a repo's pages"). An older page hides closed items, so the ruling would not show.
   - `stops` (a list of strings, each once) names what the answer stops: `"lane <slug>"`, `"PR #<n>"` or `"step <id>"`. `holds` carries each entry's slug (the entry
     "step merge-queue" needs the slug "merge-queue" in `holds`; a PR needs "#<n>" or "PR <n>"), and `stops` needs `holds`. The writer refuses a write that sets `stops` without `holds`, or with a
-    `stops` entry that `holds` does not name. It does not see a later reword of `holds` alone (debt `stops-holds-reword-gap`). Blocking sorts by the count; the card shows "stops N". A group counts each entry once across its members.
+    `stops` entry that `holds` does not name. It does not see a later reword of `holds` alone (debt `stops-holds-reword-gap`). On the floor (see `rank`) the count sorts most first; the card shows "stops N". A group counts each entry once across its members.
     An update that sets `stops` carries `holds` too.
-  - `rank` (an integer, lower first) orders items inside a tier. Only the page's writer sets it
-    (see "The writer"), except that a session that reopens an item sends it in that write. It never moves an item to another tier. In Blocking, `rank` follows `stops`. An item with no `rank` follows the
-    ranked items, newest first. A group sits together at its best member's `rank`. Inside a tier,
-    new items come first, then seen ones, each part in that order. Inside each tier, one sub-group per repo, this repo first. Seen: the item is open, has no
+  - `rank` (an integer, lower first) lifts an item above the floor of its tier. Only the page's writer sets it
+    (see "The writer"), except that a session that reopens an item sends it in that write. It never moves an item to another tier. A rank lifts only while the writer's last wake is fresh: `woke` in `meta/page` (see "Read the answers") is within `RANK_LIVE_HOURS` of the page's clock, earlier or later. `RANK_LIVE_HOURS` is 12 in `page.html`, a guess, unmeasured. With no `woke`, one more than `RANK_LIVE_HOURS` old, or a `meta/page` that has not loaded or failed to load, no rank lifts. The card's "Why here" (`rankWhy`) shows whether or not the rank lifts.
+    - Order inside a tier (owner's pick d on waiting-page item 1084, 2026-12-10 16:57 CST). One sub-group per repo, this repo first. A group never splits. A rank lifts an item only inside its own repo's sub-group, so no rank in another repo passes this repo's items. Inside a sub-group, items that arrive after load come first, then new items, then seen ones. Inside each of those parts, a live rank sorts first, lower first. Items with equal live ranks, and items with none, fall to the floor.
+    - The floor, most first: the count of `stops` (a group counts each entry once across its members); then the nearer `by`, a dated item before an undated one; then, in Whenever, decisions before tasks; then the newer `added`, then the higher `n`. A group sorts on its best member: its lowest rank, its nearest deadline, its newest `added`. It sits at its best member's place.
+    - Frozen at first sight. The page keeps each item's `rank`, `stops`, `by`, `added` and `repo`, and its rank liveness, from the first render that sees the item (at load, or on arrival). An update on the open page moves no card. A reload works them out again. The tier is not frozen.
+    - Seen: the item is open, has no
     `answers/<id>`, and was `added` before the owner's last Send (the newest `answers/<id>.at` or
     `lastAnswer.at` on any item, closed ones too). A group is seen only when every member is; a ruling is
     never seen. The page works this out once at load and keeps it; a reload works it out again. A seen card keeps every answer part open (options, or steps, command and links; the ready
@@ -274,7 +276,7 @@ extras key `page-writer`; the pick guard uses it when the transcript has no `met
 - The writer ranks. The fact tiers are the base: Blocking, Upcoming and Whenever. Never
   write a tier. Inside a tier the writer sets `rank` and `rankWhy` on each item (a write that sets `added` carries both), judged against every open item on
   the page, not only its own. It re-ranks when it adds, updates or closes an item. A close by
-  another session needs no re-rank. The writer re-ranks at its next add or update.
+  another session needs no re-rank. The writer re-ranks at its next add or update. A rank lifts only while `woke` is fresh (see `rank`). The writer writes `woke` at the end of each comment wake ("Read the answers"), so a page with no comment wake for longer than `RANK_LIVE_HOURS` lifts no rank until the next one.
 
 ## Chat first
 
