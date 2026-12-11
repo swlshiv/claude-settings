@@ -1,0 +1,9 @@
+name = "waiting-page"
+main = "core.mjs"
+compatibility_date = "2026-12-01"
+
+# Secrets are never listed here: APP_PRIVATE_KEY and DEVICE_KEY_HASHES go in through `wrangler secret put`, by the owner.
+# APP_ID and INSTALLATION_ID come with the GitHub App, which does not exist yet; the owner adds them then.
+[vars]
+MAILBOX_REPO = "swlshiv/session-mailbox"
+ALLOWED_ADDRS = "repo/swlshiv-page-test"
