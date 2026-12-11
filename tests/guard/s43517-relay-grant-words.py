@@ -279,11 +279,17 @@ LOG_CHECKS = LOG_CHECKS + ((RECEIVER_LABEL, receiver_reads_the_times_the_cases_j
 FIXTURELESS_CHECKS.add(receiver_reads_the_times_the_cases_judge)
 
 
-# RELAY_TOOLS: the family module judges exactly the two tools that carry a message to another session. The rule reads
-# the constant, so a tool added or dropped there is the one edit. Cost: one import of the family module, no fixture.
-def relay_tools_are_the_two_send_tools():
-    """hooks/guard_relay_grant.py exposes hit(call) and RELAY_TOOLS, and RELAY_TOOLS names the remote send_message and
-    the built-in SendMessage, and no other tool."""
+# The send tools and their text fields, read from hooks/send_text.py: the one home the gate and this section share.
+from send_text import SEND_FIELDS  # noqa: E402  the send tools and their text fields (the one home)
+PROBE_TOOL = "mcp__probe_added__send_message"  # a send tool that exists only in the child process of the probe below
+
+
+# RELAY_TOOLS follows the send tools that send_text reads (SEND_FIELDS): a tool added there is judged with no edit here.
+# A second list kept by hand in the family module fails the probe, which adds a send tool in a child process and checks
+# that RELAY_TOOLS picks it up. Cost: one child import of the family module, no fixture.
+def relay_tools_follow_send_fields():
+    """hooks/guard_relay_grant.py exposes hit(call), and RELAY_TOOLS names exactly the send tools of SEND_FIELDS. A send
+    tool added to send_text's text fields reaches RELAY_TOOLS too."""
     if not os.path.isfile(os.path.join(HERE, "guard_relay_grant.py")):
         return False, "hooks/guard_relay_grant.py is not there, so the rule has no family module with RELAY_TOOLS"
     import importlib
@@ -294,17 +300,43 @@ def relay_tools_are_the_two_send_tools():
     tools = getattr(mod, "RELAY_TOOLS", None)
     if tools is None:
         return False, "guard_relay_grant names no RELAY_TOOLS"
-    if sorted(tools) != sorted((SEND_MESSAGE, SENDMESSAGE_TOOL)):
-        return False, "RELAY_TOOLS is %r, want the remote send_message and SendMessage" % (tuple(tools),)
+    if set(tools) != set(SEND_FIELDS):
+        return False, "RELAY_TOOLS is %r, want the send tools of send_text.SEND_FIELDS: %r" % (
+            tuple(sorted(tools)), tuple(sorted(SEND_FIELDS)))
     if not callable(getattr(mod, "hit", None)):
         return False, "guard_relay_grant has no hit(call)"
-    return True, ""
+    import subprocess
+    import sys
+    code = ("import sys\n"
+            "sys.path.insert(0, %r)\n"
+            "import answered_claims\n"
+            "answered_claims.TEXT_FIELDS[%r] = 'message'\n"
+            "import guard_relay_grant\n"
+            "print('PROBE', %r in guard_relay_grant.RELAY_TOOLS)\n") % (HERE, PROBE_TOOL, PROBE_TOOL)
+    run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+    if run.stdout.strip().endswith("PROBE True"):
+        return True, ""
+    seen = (run.stdout.strip() or run.stderr.strip())[-160:] or "no output"
+    return False, "a send tool added to send_text's text fields does not reach RELAY_TOOLS (probe: %s): the list is kept by hand" % seen
 
 
-TOOLS_LABEL = "relay-grant-words: RELAY_TOOLS names the remote send_message and SendMessage, and no other tool"
-LOG_FAMILY[TOOLS_LABEL] = FAMILY
-LOG_CHECKS = LOG_CHECKS + ((TOOLS_LABEL, relay_tools_are_the_two_send_tools),)
-FIXTURELESS_CHECKS.add(relay_tools_are_the_two_send_tools)
+RELAY_TOOLS_LABEL = ("relay-grant-words: RELAY_TOOLS follows the send tools that send_text reads, and a send tool "
+                     "added there reaches it")
+LOG_FAMILY[RELAY_TOOLS_LABEL] = FAMILY
+LOG_CHECKS = LOG_CHECKS + ((RELAY_TOOLS_LABEL, relay_tools_follow_send_fields),)
+FIXTURELESS_CHECKS.add(relay_tools_follow_send_fields)
+
+# Every send tool that send_text reads, other than the two the cases above name, is judged the same way: a quoted owner
+# line with unlogged words is refused, and one with logged words passes. The tool list is SEND_FIELDS, not a second list.
+UNLOGGED_LINE = 'Grant: "merge everything on main" (owner, 13:19 CST Nov 10) covers merging PR 12.'
+LOGGED_LINE = 'Grant: "go ahead and merge PR 12" (owner, 13:19 CST Nov 10) covers merging PR 12.'
+for _tool in sorted(t for t in SEND_FIELDS if t not in (SEND_MESSAGE, SENDMESSAGE_TOOL)):
+    add("relay-grant-words: send tool %s: a quoted owner line with unlogged words is refused" % _tool, "deny",
+        rule=RELAY_RULE, carries=(RELAY_FORM, "not a whole owner message"), tool=_tool, cwd=NOGIT, session=RELAY_SENDER,
+        config=RELAY_CFG, session_id=RELAY_TARGET, **{SEND_FIELDS[_tool]: UNLOGGED_LINE})
+    add("relay-grant-words: send tool %s: a quoted owner line with logged words is allowed" % _tool, "allow", tool=_tool,
+        cwd=NOGIT, session=RELAY_SENDER, config=RELAY_CFG, session_id=RELAY_TARGET, silent=True,
+        **{SEND_FIELDS[_tool]: LOGGED_LINE})
 
 
 # The guard's index (its module docstring) names the rule on the lane-one-topic entry, since a send_message Grant line
