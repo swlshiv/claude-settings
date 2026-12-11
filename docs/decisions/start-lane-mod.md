@@ -10,7 +10,7 @@ Scope: the start-lane mod (`mods/start-lane`, tool `start_lane`) is offered to e
 - Initiation: Always `user_asked`. It is not an input, and no input can change it.
 - Result: A started session returns the app's text, as it came, as `{ result: <string> }`. An error returns `{ deny: <text> }`, which the model reads as an error result. Whether the audit and the session board count it as a failed call is unmeasured, as is whether PostToolUse fires for a mod's tool at all. An error is a result the app marks `isError`, a result text that begins "Not started:", or a thrown error (text "start_lane: the call threw: <message>. A session may have started; check the session list before you call again.").
 - One call: The tool never retries on a refusal, and never retries after an error, because an error can follow a start. It never throws.
-- Accepted cost (owner ruling, 16:41 CST Dec 10, 2026): any session that loads the mod can start a session on a turn the owner's message did not open, because the app's turn-origin gate does not stop a start made by installed code (one probe, 18:09 CST Dec 6, 2026). Every such start is labelled `user_asked`.
+- Cost, as this lane reads the scope above; the ruling covers the scope only. Any session that loads the mod can start a session on a turn the owner's message did not open, because the app's turn-origin gate does not stop a start made by installed code. That cause was measured once (one probe, 18:09 CST Dec 6, 2026). Every such start is labelled `user_asked`.
 
 ## Owner pick
 
