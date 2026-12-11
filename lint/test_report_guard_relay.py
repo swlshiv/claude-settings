@@ -30,6 +30,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import test_report_guard as trg  # noqa: E402  the fixture, helpers and run folder (one home)
 import test_report_guard_model_line as mlt  # noqa: E402  task_notice: a background agent's completion notice (one home)
+import report_guard as RG  # noqa: E402  the relay check itself, called beside the Stop path in test_rl_red_relay_turn_long_reply_blocks
 
 RUN_FOLDER = trg.RUN_FOLDER  # this run's one folder (test-temp-standard); every case takes its folder from it
 ONE_LINE = "Still working through the cases."
@@ -114,6 +115,10 @@ class RelayTurnTests(unittest.TestCase):
         self.assertEqual(relay_turn(trg.peer_msg("status?"), THREE_LINES)[2]["origin"]["kind"], "peer")
         queued = trg.background_agent_done(0)
         self.assertEqual(queued["attachment"]["type"], "queued_command", "scope: the notice is queued, as the app queues it")
+        # The check itself, beside the Stop path: the peer note (index 2, scoped above) gets its refusal from relay_reply_problem.
+        turn = relay_turn(trg.peer_msg("status?"), THREE_LINES)
+        self.assertRegex(RG.relay_reply_problem(turn, 2, THREE_LINES), ONE_LINE_RE,
+                         "relay_reply_problem gives no refusal for a three-line reply on a peer-note turn")
         shapes = (("peer note", trg.peer_msg("status?")), ("task-notification", mlt.task_notice()),
                   ("task-notification queued as an attachment", queued))
         for label, first in shapes:
