@@ -1,0 +1,61 @@
+{
+  "added": "2026-12-11T13:55:38-06:00",
+  "context": "Goal: the overview strip of the page shows at a glance which items wait on you.\nProblem (goal): a designer drew a small grey chip for items that wait on the triage session's turn instead of yours; you never picked or rejected it, nothing is built, and the strip in draft pull request #4602 ships without it.\nBased on (notes): the waiting-page lane's handoff, read by the lane and not re-measured today.\nDeparts from: main \u2014 the overview strip has no chip for items that wait on the triage session; this adds a small grey chip with a disc for them.\nWaiting on: nothing stopped; the waiting-page lane acts on your pick.",
+  "home": "step page-card-redesign",
+  "kind": "decision",
+  "n": 1110,
+  "options": [
+    {
+      "gain": "You can tell at a glance which items are not yours to answer.",
+      "how": "The strip gets the small grey chip with a disc, for items that wait on the triage session.",
+      "id": "add-quiet-chip",
+      "key": "a",
+      "label": "Add the grey chip to the strip",
+      "lose": "One more symbol to learn, for items you do not owe."
+    },
+    {
+      "gain": "A simpler strip with nothing new to learn.",
+      "how": "The strip ships as drawn in the draft, with no chip.",
+      "id": "leave-chip-out",
+      "key": "b",
+      "label": "Leave the chip out",
+      "lose": "Items waiting on the triage session look like any other item."
+    },
+    {
+      "gain": "The chip can be judged on the strip as it then looks.",
+      "how": "Decide with the strip's next change.",
+      "id": "chip-later",
+      "key": "c",
+      "label": "Decide later, with the strip's next change",
+      "lose": "The question stays open and the lane keeps it in mind."
+    }
+  ],
+  "owner": "local_4aa1613c-99b4-4895-be05-19d6f2909b6f",
+  "port": false,
+  "rank": 46,
+  "rankWhy": "Nothing is stopped and either choice can be undone.",
+  "recommended": "b",
+  "ref": "step page-card-redesign (strip polish, from the waiting-page lane at 13:55 CST Dec 11)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Quiet chip for the strip",
+  "shown": [
+    {
+      "id": "add-quiet-chip",
+      "key": "a",
+      "label": "Add the grey chip to the strip"
+    },
+    {
+      "id": "leave-chip-out",
+      "key": "b",
+      "label": "Leave the chip out"
+    },
+    {
+      "id": "chip-later",
+      "key": "c",
+      "label": "Decide later, with the strip's next change"
+    }
+  ],
+  "status": "open",
+  "title": "Should the strip get a grey chip for items that wait on the triage session?",
+  "why": "The lane's pick: it adds a symbol to learn for items you do not owe."
+}
