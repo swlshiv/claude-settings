@@ -1531,7 +1531,7 @@ LANE_REFUSAL = owner_line(
 NO_PAGE_NOTE = "pick not sent: this repo has no waiting page"
 NO_WRITER_NOTE = "question not sent: this repo has no page writer"
 # Once the question is on the page, the reply cites the item by the id the session sent and names no item number,
-# which only the page writer knows (owner ruling own-713-a, "Chat first" in the waiting-page skill).
+# which only the page writer knows ("Chat first" in the waiting-page skill holds the form).
 ON_PAGE_FORM_REASON = owner_line(
     "Pick guard",
     "a send to the page writer or an items write went out this turn, so the question is on the page, and the reply "
