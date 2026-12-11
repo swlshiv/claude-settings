@@ -736,10 +736,17 @@ class CapEnds(unittest.TestCase):
                          "a job that failed, passed or was skipped is read as a cap end: only a cancel stopped by its cap is one")
 
     def test_a_matrix_job_takes_the_cap_of_its_expression_key(self):
-        """The cap of `name: run (${{ matrix.os }})` applies to the expanded job name `run (windows-latest)`, through JobCaps.get."""
-        caps = clear_rule.job_caps([workflow(("checks", ["name: run (${{ matrix.os }})", "timeout-minutes: 30", *STEPS]))])
-        self.assertEqual(clear_rule.cap_ends([job_row("run (windows-latest)", "cancelled", minutes=40)], caps), [("run (windows-latest)", 30, 40)],
-                         "the expanded matrix job is not capped at the 30 minutes its expression key names")
+        """The cap of a matrix job's key applies to its expanded name, through JobCaps.get: `name: run (${{ matrix.os }})` expands to `run (windows-latest)`,
+        and a plain key with no name: (`scope`) is named `scope (ubuntu-latest)` by the API, the matrix suffix dropped before the key is read."""
+        rows = [
+            ("expression key", clear_rule.job_caps([workflow(("checks", ["name: run (${{ matrix.os }})", "timeout-minutes: 30", *STEPS]))]),
+             "run (windows-latest)", 30),
+            ("plain key", clear_rule.job_caps([workflow(("scope", ["timeout-minutes: 37", *STEPS]))]), "scope (ubuntu-latest)", 37),
+        ]
+        for label, caps, name, cap in rows:
+            with self.subTest(label):
+                self.assertEqual(clear_rule.cap_ends([job_row(name, "cancelled", minutes=40)], caps), [(name, cap, 40)],
+                                 f"the {label} matrix job is not capped at the {cap} minutes its key names")
 
 
 class AlarmWakes(unittest.TestCase):
@@ -884,14 +891,14 @@ class AlarmWakesNotes(unittest.TestCase):
 
     def test_an_expression_timeout_on_a_cancelled_job_is_a_note_and_wakes_nothing(self):
         text = workflow(("scope-guard", [RUNS_ON, "timeout-minutes: ${{ inputs.cap }}", *STEPS]))
-        wakes, notes, _reads, _texts = cap_pass([wake_run(60, "cancelled")], {(60, None): [job_row("scope-guard", "cancelled", minutes=40)]}, text=text)
+        wakes, notes, _reads, _texts = cap_pass([wake_run(60, "cancelled")], {(60, None): [job_row("scope-guard", "cancelled", minutes=400)]}, text=text)
         self.assertEqual(wakes, [], "a cancelled job whose timeout-minutes is an expression wakes an attempt")
         self.assertEqual(notes, ["job scope-guard of run 60 attempt 1 has a timeout-minutes that is no plain number, so its cap is not read"],
                          "a cancelled job whose timeout-minutes is an expression is not a note")
 
     def test_a_cancelled_job_the_workflow_file_does_not_name_is_a_note_and_wakes_nothing(self):
         text = workflow(("other-job", [RUNS_ON, "timeout-minutes: 37", *STEPS]))
-        wakes, notes, _reads, _texts = cap_pass([wake_run(61, "cancelled")], {(61, None): [job_row("scope-guard", "cancelled", minutes=40)]}, text=text)
+        wakes, notes, _reads, _texts = cap_pass([wake_run(61, "cancelled")], {(61, None): [job_row("scope-guard", "cancelled", minutes=400)]}, text=text)
         self.assertEqual(wakes, [], "a cancelled job the workflow file does not name wakes an attempt, so its 360 default is a guess")
         self.assertEqual(notes, ["job scope-guard of run 61 attempt 1 is not in the workflow file at the run's head, so its cap is not read"])
 
