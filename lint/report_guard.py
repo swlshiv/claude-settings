@@ -4335,6 +4335,10 @@ def _stop_hook():
         pick_reason, note = question_problem(records, turn, text, hook)
     except Exception:
         pass
+    # The chat-form refusal joins last, so each other check's reason still opens the refusal.
+    page_form = ""
+    if pick_reason == ON_PAGE_FORM_REASON:
+        page_form, pick_reason = pick_reason, ""
     review, review_note = "", ""
     try:
         review, review_note = review_record_problem(hook, text)
@@ -4395,6 +4399,7 @@ def _stop_hook():
             pass
         try:
             pick.append(refusal)
+            pick.append(page_form)
             pick = [r for r in pick if r]
             if pick:
                 reason = " ".join(pick) + " (rule reports-order-of-labels)"
@@ -4461,6 +4466,8 @@ def _stop_hook():
     reasons += plain_form_reasons(text)
     if refusal:
         reasons.append(refusal)
+    if page_form:
+        reasons.append(page_form)
     if reasons:
         reason = " ".join(reasons) + " (rule reports-order-of-labels)"
         # A wrong-name refusal leaves a marker, as a missing report does: the harness's feedback record then counts as
