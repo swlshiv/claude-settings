@@ -132,9 +132,14 @@ date with no year takes the build year, or the year before if it would be in the
 not exist is skipped. When the newest claim in a note is STALE_DAYS or more days old, the entry reads
 `<step id> (<date as written>)`. The row reads the notes only, so it needs no live file.
 
-The upkeep row "rulings with no step", just before the last row, names each open ruling in the store on origin/roadmap
+The upkeep row "rulings with no step", after the status-drift row, names each open ruling in the store on origin/roadmap
 that names no step (open as lint/ruled_store.py open_entries reads it, no step as its steps_of reads it). Each entry is
 the ruling's id. An unreadable store, or no named checkout, reads one unknown entry.
+
+The upkeep row "notes expired or undated" (notes_summary) counts the note files of the checkout whose last Seen date is
+over 30 days old (decision notes-sightings-expiry) plus those with no valid Seen date, and prints the split and the oldest
+expired slug. It lists no note per line and never changes the exit code. No named checkout, or an unreadable layout, reads
+unknown. Cost: one folder listing and one file read per note, inside the build; no process start, no file written.
 
 The last upkeep row, "done without check", names each done step that closed without showing its Done check green on
 main (step done-needs-check). Only a done step whose updatedAt is on or after DONE_CHECK_SINCE (an ISO UTC time) is read.
@@ -297,6 +302,7 @@ sys.path.insert(0, str(LINT))
 try:
     from report_guard import DONE_REF_RE  # noqa: E402  the one home of a source ref in a Done line (lint/report_guard.py)
     import ruled_store  # noqa: E402  the one home of the ruling store reader (lint/ruled_store.py)
+    import check_record_slugs  # noqa: E402  the one home of Seen dates, expired notes and open debts (lint/check_record_slugs.py)
 finally:
     sys.path.remove(str(LINT))
 
@@ -2014,6 +2020,35 @@ def rulings_with_no_step(repo):
     return sorted(str(e.get("id", "?")) for e in ruled_store.open_entries(entries, repo) if not ruled_store.steps_of(e))
 
 
+NOTES_ROW = "notes expired or undated"
+
+
+class Summary(list):
+    """An upkeep row that prints a count of its own and one detail line, not one entry per item."""
+
+
+def summary_row(count, detail):
+    row = Summary([detail] if detail else [])
+    row.count = count
+    return row
+
+
+def notes_summary(repo):
+    """(count, detail) of the upkeep row NOTES_ROW: the note files of the checkout whose last Seen date is over 30 days
+    old, and those with no valid Seen date (decision notes-sightings-expiry). The count is both added; the detail names the
+    split and the oldest expired note. One listing and one read per note, inside the build; it writes nothing."""
+    if repo is None:
+        return 1, "unknown (the checkout was not named)"
+    try:
+        expired, undated = check_record_slugs.expired_notes(repo, check_record_slugs.today())
+    except (check_record_slugs.layout.LayoutError, OSError, ValueError):  # a layout fault is named by the checks that own it
+        return 1, "unknown (the note folder could not be read)"
+    if not expired and not undated:
+        return 0, ""
+    oldest = " (%s)" % min(expired)[1] if expired else ""
+    return len(expired) + len(undated), "%d expired%s, %d undated" % (len(expired), oldest, len(undated))
+
+
 def shown_green(text):
     """True when the text holds `Done check green on main:` (GREEN_PHRASE) and then, with no word between, a ref
     that DONE_REF_RE accepts. A URL holds its ref inside the word, and `PR 12` holds a space, so a ref counts when only
@@ -2554,10 +2589,12 @@ def upkeep(steps, added, marks, strays, work=None, slug=None, repo=None, main_br
             (NUDGE_LINE, lanes_to_nudge(work or {"read": "unknown (no --live file)"}, steps)),
             (DRIFT_LINE, [drift_why] if drift_why else ["%s (hand %s, derived %s)" % t for t in drift]),
             ("rulings with no step", rulings_with_no_step(repo)),
+            (NOTES_ROW, summary_row(*notes_summary(repo))),  # a summary row: it names no note per line
             ("done without check", done_without_check(steps))]
     # A hold line is shown, never counted as a lane to archive.
     print("upkeep: " + "; ".join(
-        f"{label}: {len([x for x in v if not (label == IDLE_LANES_LINE and x.startswith('hold ('))])}" for label, v in rows))
+        f"{label}: {v.count if isinstance(v, Summary) else len([x for x in v if not (label == IDLE_LANES_LINE and x.startswith('hold ('))])}"
+        for label, v in rows))
     for label, v in rows:
         if v:
             print(f"  {label}: {', '.join(v)}")
