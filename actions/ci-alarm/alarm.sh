@@ -12,6 +12,9 @@
 # commit, once per KEY `cap:<run id>:<attempt>` (its hidden marker is the memory), and no issue. A red run still opens the issue "CI red on
 # BRANCH" through issue.sh; the issue names the red runs only. A commit with no merged pull request cannot be woken: wake.sh exits non-zero,
 # and after every attempt was handled this script prints its verdict and exits 1, naming the run id and attempt.
+# A cap end that cannot be judged is unknown, never green: an attempt with no jobs, a cancelled job with an end time and no start time, and a
+# cancelled job that the workflow file at the run's head does not name or gives a timeout-minutes that is no plain number (clear_rule.py
+# alarm_wakes). A cancelled push run that a newer run replaced, with no job started, is no case of it.
 # Cost per alarm, besides the clear's reads: one jobs read for each cancelled and each failed run of the 100-run window (a bound of 100, and no
 # measure), one per earlier attempt of a re-run, one contents read of the workflow file at a run's head when one of its jobs was cancelled
 # after a full minute, and one python3 start (the same one). Each woken attempt adds one pulls read, one comments read per 100 comments of its
