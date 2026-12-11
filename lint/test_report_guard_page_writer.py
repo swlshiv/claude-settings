@@ -149,10 +149,10 @@ class PageWriterTests(PickFixture, unittest.TestCase):
         return self.call(name, {"action": "update", "collection": "items", "url": url, "doc_id": "q1", "data": {}})
 
     def test_rw_key_names_a_send_id_for_this_repo(self):
-        # Catches: this repo's layout-extras.json going back to `none` or to a value no send can match, while a Triage
-        # session holds lease/triage. The owner ruled the `none` reason gone and named the live Triage's desktop id
-        # as a one-time stopgap (owner, 16:18 CST Dec 11 2026, "still do session id for now as a one time bandaid").
-        # The test pins the id's shape, not the id: a rotation changes the id and must not turn this red.
+        # Catches: this repo's layout-extras.json going back to `none` or to a value no send can match. The owner ruled
+        # the `none` reason gone and named the live Triage's desktop id as a one-time stopgap (owner, 16:18 CST Dec 11
+        # 2026, "still do session id for now as a one time bandaid"). The test pins the id's shape, not the id: a
+        # rotation changes the id and must not turn this red. When the owner retires the key, re-point this case.
         writer = layout.page_writer_key(self.real_root())
         self.assertRegex(writer or "", r"^(local_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|session_[A-Za-z0-9]+)$",
                          "this repo's layout-extras.json page-writer is not a session send id: %r" % writer)
