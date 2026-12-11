@@ -166,6 +166,9 @@ class BashBodyCases(unittest.TestCase):
         with self.subTest(form="printf format"):
             self.assertEqual(bodies(bash("printf '%s\\n' '<relay>' 'second line' | " + MAIL + " --body-file -")),
                              ["<relay>\nsecond line"], "a piped printf expands its format, one line per argument")
+        with self.subTest(form="echo through tee"):
+            self.assertEqual(bodies(bash("echo hi | tee x | " + MAIL + " --body-file -")), ["hi"],
+                             "a piped echo that passes through tee is the body")
 
     def test_body_file_relative_path_is_read_under_the_payload_cwd(self):
         self.assertEqual(bodies(bash(MAIL + " --body-file body.md", cwd=FILES)), ["from a file"],
@@ -239,7 +242,8 @@ class BashBodyCases(unittest.TestCase):
             ("for loop", "for x in a; do bin/mail send" + send + "\ndone", "form body"),
             ("if", "if true; then bin/mail send" + send + "\nfi", "form body"),
             ("brace group", "{ bin/mail send" + send + "\n}", "form body"),
-            ("bash -c", "bash -c 'bin/mail send --to cloud/session_b --kind inform --body-file body.md'", "from a file"),
+            ("bash -c", "bash -c 'bin/mail send --to cloud/session_b --kind inform --body-file body.md'",
+             "from a file"),
         )
         for form, cmd, text in forms:
             with self.subTest(form=form):
@@ -255,7 +259,8 @@ class BashBodyCases(unittest.TestCase):
         for form in ("python3 -X dev bin/mail send", "py -3 bin/mail send"):
             with self.subTest(form=form):
                 self.assertEqual(bodies(bash(form + " --to x --kind y --body-file body.md")), ["from a file"],
-                                 "an interpreter option with a value is dropped with its value, and --body-file is read")
+                                 "an interpreter option with a value is dropped with its value, and --body-file "
+                                 "is read")
 
     def test_powershell_call_sends_its_body(self):
         with self.subTest(form="piped body"):
@@ -270,6 +275,14 @@ class BashBodyCases(unittest.TestCase):
             self.assertEqual(bodies(bash("@'\nline one\nline two\n'@ | mail.cmd send --to cloud/session_b --kind inform"
                                          " --body-file -", tool="PowerShell")), ["line one\nline two"],
                              "a PowerShell here-string piped to mail.cmd send is the body")
+        with self.subTest(form="quoted text piped"):
+            self.assertEqual(bodies(bash('"text" | bin\\mail.cmd send --to cloud/session_b --kind inform --body-file -',
+                                         tool="PowerShell")), ["text"],
+                             "a PowerShell string piped to mail.cmd send is the body")
+        with self.subTest(form="Write-Output piped"):
+            self.assertEqual(bodies(bash("Write-Output 'text' | bin\\mail.cmd send --to cloud/session_b --kind inform"
+                                         " --body-file -", tool="PowerShell")), ["text"],
+                             "a PowerShell Write-Output piped to mail.cmd send is the body")
 
     def test_a_body_read_from_a_file_on_stdin_is_the_body(self):
         self.assertEqual(bodies(heredoc_send("hi")), ["hi"], "control: a heredoc body under --body-file - is sent")
@@ -279,6 +292,10 @@ class BashBodyCases(unittest.TestCase):
         with self.subTest(form="piped cat"):
             self.assertEqual(bodies(bash("cat body.md | " + MAIL + " --body-file -")), ["from a file"],
                              "a piped cat of a file is the body, read under the payload cwd")
+        with self.subTest(form="PowerShell Get-Content"):
+            self.assertEqual(bodies(bash("Get-Content body.md | bin\\mail.cmd send --to cloud/session_b --kind inform"
+                                         " --body-file -", tool="PowerShell")), ["from a file"],
+                             "a Get-Content file piped to mail.cmd send is the body, read under the payload cwd")
 
     def test_body_file_dev_stdin_takes_the_heredoc(self):
         self.assertEqual(bodies(heredoc_send("hi")), ["hi"], "control: a heredoc body under --body-file - is sent")
