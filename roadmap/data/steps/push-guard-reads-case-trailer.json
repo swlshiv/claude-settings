@@ -1,12 +1,12 @@
 {
   "repo": "swlshiv/claude-settings",
-  "phase": "later",
+  "phase": "now",
   "blockedBy": [],
   "status": "todo",
-  "updatedAt": "2026-12-11T14:11:45-06:00",
+  "updatedAt": "2026-12-11T15:42:17-06:00",
   "id": "push-guard-reads-case-trailer",
   "title": "The push guard refuses a push whose commit adds test lines with Red-run none and no Case trailer",
   "why": "Messaging lane: draft PR 4614 has one older commit, 3e5a75ec85, a round-3 test-file rename with no Case trailer, so check_red_run fails in CI; the push guard never reads that trailer, so the gap showed only in CI.",
   "source": "Messaging lane message, 14:11 CST Dec 11 (relayed; triage has not read lint/check_red_run.py or hooks/guard_merge.py).",
-  "note": "Todo, unverified. Messaging lane, 14:11 CST Dec 11: the push guard (judge in hooks/guard_merge.py) should refuse a push whose commit adds test lines with Red-run none and no Case trailer, so the gap shows at push, not in CI. Incident: PR 4614, Dec 11. First act: read lint/check_red_run.py and the push judge, then check for overlap with steps red-run-none-new-case-refused and ready-runs-check-red-run. A guard change: review rounds apply."
+  "note": "Todo, unverified. Messaging lane, 14:11 CST Dec 11: the push guard (judge in hooks/guard_merge.py) should refuse a push whose commit adds test lines with Red-run none and no Case trailer, so the gap shows at push, not in CI. Incident: PR 4614, Dec 11. First act: read lint/check_red_run.py and the push judge, then check for overlap with steps red-run-none-new-case-refused and ready-runs-check-red-run. A guard change: review rounds apply. Second incident, 15:39 CST Dec 11 (lane messaging): draft PR 4600 hit the same CI failure (commit 1e51b7f, Red-run none with no Case trailer; run 48877844371); the fix again needs a new PR because history cannot be rewritten. Two incidents in one day: raised to phase now (high), at the lane's ask."
 }
