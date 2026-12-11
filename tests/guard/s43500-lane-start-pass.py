@@ -242,7 +242,7 @@ add(LSP_TOKEN + ": a lane start that breaks no lane-start rule is allowed silent
 add(LSP_TOKEN + ": a create_session with no lane tag is not judged by the lane-start rules", "allow", silent=True,
     tool=LANE_TOOL, cwd=LANE_REPO, **_lsp_fields(tags=None, effort="medium", source_url=None, title=LSP_BAD_TITLE))
 # send_message briefs keep one rule each: a brief with a bare session id and no lane start is refused under that rule alone.
-add(LSP_TOKEN + ": a send_message brief that names a bare session id is refused under brief-ids-in-roster alone", "deny",
+add(f"{LSP_TOKEN}: a send_message brief that names a bare session id is refused under brief-ids-in-roster alone", "deny",
     "brief-ids-in-roster", tool="mcp__claude-code-remote__send_message",
     message=LANE_GRANT + "\n" + LSP_BARE_ID_LINE, carries=(LSP_REMEDY["brief-ids-in-roster"],),
     lacks=(LSP_COUNT_WORDS,))
