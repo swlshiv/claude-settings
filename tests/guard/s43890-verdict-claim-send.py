@@ -46,6 +46,11 @@ VC_TURNS = {
     "run": [role_said(VC_OWNER)] + vc_bash("v1", "python3 hooks/test_claim_fixture.py"),
     "run-unittest": [role_said(VC_OWNER)] + vc_bash("v2", "python3 -m unittest discover -s hooks -p test_claim_fixture.py"),
     "run-verdict": [role_said(VC_OWNER)] + vc_bash("v3", "verdict python3 hooks/test_claim_fixture.py"),
+    "run-compile-queue": [role_said(VC_OWNER)] + vc_bash("v8", "compile-queue run -- python3 hooks/test_guard.py"),
+    "run-node-id": [role_said(VC_OWNER)] + vc_bash("v9", "pytest hooks/test_guard.py::test_x"),
+    "run-module-pytest": [role_said(VC_OWNER)]
+    + vc_bash("v10", "python3 -m pytest tests/guard/s43890-verdict-claim-send.py::case_x -q"),
+    "run-module": [role_said(VC_OWNER)] + vc_bash("v11", "python3 -m unittest hooks.test_guard"),
     "read": [role_said(VC_OWNER), role_use("r1", "Read", {"file_path": VC_FILE}), role_result("r1", VC_FILE_TEXT)],
     "cat": [role_said(VC_OWNER)] + vc_bash("v4", "cat hooks/test_claim_fixture.py"),
     "py-compile": [role_said(VC_OWNER)] + vc_bash("v5", "python3 -m py_compile hooks/test_claim_fixture.py"),
@@ -99,6 +104,8 @@ vc_send("an adverb between the forecast and the verb", "The check will probably 
 vc_send("not before a bare verb that ends the sentence", "The check will not pass.")
 vc_send("a bullet line that forecasts", "Status:\n- The check will refuse it.")
 vc_send("a lone apostrophe does not hide the forecast", "Owner's note: the check will refuse it without the stop.")
+vc_send("a code span around the subject does not hide the forecast", "`CI` will pass.")
+vc_send("a code span around a guard subject does not hide the forecast", "The `guard` will refuse it.")
 vc_send("a cite to an absent file backs nothing", VC_NAMED + " (test hooks/test_missing.py::case_refuses_it)", cwd=VC_REPO)
 vc_send("a cite whose name is not defined at head backs nothing", VC_NAMED + " (test %s::case_missing)" % VC_FILE,
         cwd=VC_REPO)
@@ -138,6 +145,15 @@ vc_send("a unittest discover run of the file in this turn backs the forecast", V
         transcript=vc_transcript("run-unittest"))
 vc_send("a verdict-wrapped run of the file in this turn backs the forecast", VC_NAMED, expected="allow",
         transcript=vc_transcript("run-verdict"))
+vc_send("a compile-queue run with -- before the command backs the forecast", "The check hooks/test_guard.py will pass.",
+        expected="allow", transcript=vc_transcript("run-compile-queue"))
+vc_send("a pytest node id run of the file backs the forecast", "The check hooks/test_guard.py will pass.",
+        expected="allow", transcript=vc_transcript("run-node-id"))
+vc_send("a python -m pytest node id run of the file backs the forecast",
+        "The check tests/guard/s43890-verdict-claim-send.py will pass.", expected="allow",
+        transcript=vc_transcript("run-module-pytest"))
+vc_send("a python -m unittest module run of the file backs the forecast", "The check hooks/test_guard.py will pass.",
+        expected="allow", transcript=vc_transcript("run-module"))
 vc_shell("a heredoc mail send whose claim a run this turn backs",
          "bin/mail send --to peer-lane --kind inform <<'EOF'\nThe check " + VC_FILE + " will refuse it.\nEOF",
          expected="allow", transcript=vc_transcript("run"))
@@ -154,6 +170,8 @@ vc_send("a forecast of the actor's own act is no claim", "I will block it until 
 vc_send("a past report is no claim", "The check refused it at 16:20 without the stop.", expected="allow")
 vc_send("a forecast in a fenced block is no claim", "Result:\n```\nThe check will refuse it.\n```", expected="allow")
 vc_send("a forecast in double quotes is no claim", 'He wrote "The check will refuse it." in the note.', expected="allow")
+vc_send("a code span that only quotes a forecast is no claim", "The string `CI will pass` appears in the log.",
+        expected="allow")
 vc_send("a forecast whose subject is no check is no claim", "The owner will pass it along.", expected="allow")
 vc_send("a bare verb followed by a word is no claim", "The hook will catch OSError.", expected="allow")
 vc_send("a word after the bare verb is no claim", "The test will fail on the old code.", expected="allow")
