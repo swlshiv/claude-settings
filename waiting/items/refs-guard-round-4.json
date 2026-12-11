@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-11T13:10:30-06:00",
+  "context": "Goal: a message that names a commit, pull request or record that does not exist is refused before it is sent.\nProblem (rule): the draft pull request 4614 that adds this refusal has used its three review rounds, and a fourth round needs your grant; the third reviewer's replay found it reads mail ids and session ids as commit names, which would refuse good messages.\nBased on (notes): the messaging lane's report at 13:09 CST Dec 11: in a replay of 60 past transcripts the third reviewer found 12-character mail ids and 8-character session ids read as commit names; I read the pull request's state (open draft, not merged) and not the replay.\nBased on (ruling): decisions/pr-review-record (date unread), may be stale: it caps a change at three review rounds and says a fourth needs your grant; I have not re-read the record.\nDeparts from: main \u2014 a message naming a missing commit, pull request or record is sent unchecked; option a lets the draft get a fourth round that skips ids after words like mail, session, id and reply to, option b drops the refusal from this work.\nWaiting on: nothing stopped; the draft stays parked and unmerged, and no other lane waits on it.",
+  "home": "step messaging-via-git-goes-to-the-ro",
+  "kind": "decision",
+  "n": 1104,
+  "options": [
+    {
+      "gain": "A refusal that works, without the false alarm on mail and session ids.",
+      "how": "The lane gets one more review round for the draft. Its fix skips ids that follow the words mail, session, id, Re or reply to.",
+      "id": "grant-round-four",
+      "key": "a",
+      "label": "Grant a fourth review round to the draft",
+      "lose": "One more round of review and its checks before the draft can merge."
+    },
+    {
+      "gain": "Nothing more to build, review or maintain.",
+      "how": "The lane drops the refusal from this revival and the draft is closed unmerged.",
+      "id": "drop-refs-refusal",
+      "key": "b",
+      "label": "Drop the refusal from this work",
+      "lose": "A message naming a missing commit, pull request or record goes out unchecked, as it does today."
+    }
+  ],
+  "owner": "local_7759d757-3e03-459a-b062-6869b6771aec",
+  "port": false,
+  "rank": 34,
+  "rankWhy": "Nothing is stopped; the draft stays parked and no other lane waits.",
+  "recommended": "a",
+  "ref": "step messaging-via-git-goes-to-the-ro (refusal of unknown references, from the messaging lane's 13:09 CST report)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Round 4 for refs refusal",
+  "shown": [
+    {
+      "id": "grant-round-four",
+      "key": "a",
+      "label": "Grant a fourth review round to the draft"
+    },
+    {
+      "id": "drop-refs-refusal",
+      "key": "b",
+      "label": "Drop the refusal from this work"
+    }
+  ],
+  "status": "open",
+  "title": "May the draft that refuses messages naming a missing commit get a fourth review round?",
+  "why": "It is the lane's pick: one more round fixes the one known false alarm and keeps a guard that catches a real mistake."
+}
