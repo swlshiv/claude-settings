@@ -75,9 +75,9 @@ Owner-questions covers questions to the owner, their form, and the waiting page.
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit f41a37a997f63d793c13c8cbe8a418dbbd91adca
+Built from store commit 8cc8261f72a3c59b2d6adef047c54f9118864f07
 
-Built from records commit d2135b2c9a2be5429d31010b185e850844f3a22a
+Built from records commit 260cf0a6d07a14137e7c14e02d70b5205a504aa3
 
 - owner, 2026-11-15T11:30:50-06:00: `"a"` — store own-3476-successor-a, step question-checks-rulings-first
 - owner, 2026-11-15T02:48:00-06:00: `"(b). No reader, no record: delete the six writer-written receipts, close #3486 with a one-line pointer, lastAnswer is the record for chat answers. My (b)/(a) at 02:44-02:45 are withdrawn. Keep step writer-never-writes-receipts."` — store own-no-receipt-for-chat-answer, step writer-never-writes-receipts
@@ -93,7 +93,7 @@ Built from records commit d2135b2c9a2be5429d31010b185e850844f3a22a
 - owner, 2026-11-13T13:20:00-06:00: `"565 a"` — store own-565-a-poll-30s, step page-data-one-store
 - owner, 2026-11-13T13:20:00-06:00: `"566 a"` — store own-566-a-sort-stopped, step tier-items-sorted
 - owner, 2026-11-13T13:04:25-06:00: `"in general on this artifact can pick stand's not be preselected answers please"` — store page-no-preselected-pick, step page-no-preselected-pick
-- owner, 2026-11-12T21:37:00-06:00: `"sort the artifact by time so i can quickly answer thr newest ones"` — store page-newest-first, step page-sort-newest-first
+- owner, 2026-11-12T21:37:00-06:00: `"sort the artifact by time so i can quickly answer thr newest ones; I would also like for comment times to affect the page's order ranking not just the time of the question's creation, makes sense?"` — store page-newest-first, step page-sort-newest-first
 - owner, 2026-11-12T15:07:00-06:00: `"in general if sessions create options triage should hold those letters the same (or they shd be referenced by IDs each option rather than A B which can be arbitrarily swapped)"` — store r60, step option-keys-match-chat
 - owner, 2026-11-12T12:40:00-06:00: `"the artifact is never operated upon by two accounts at the same time ... so as long as the artifact/data gets exported in a timely enough matter (not real time) it's morerso okay ... if ... the setup with all the lanes + triage is causing some sorta internal lag, then we should still be open to the switchr otue"` — store ow-13-q-max-past-rates-a, step page-data-one-store
 - owner, 2026-11-12T12:35:00-06:00: `"it's weird that ure making half-baked calls; sure approved; A pick reads its ruling before it is sent; no ruling found: <search>"` — store ow-14-q-max-past-rates-a
