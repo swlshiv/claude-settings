@@ -780,7 +780,8 @@ class PushCheckTests(unittest.TestCase):
         fixture_ = answers(prs=[pr_entry()], runs=[PENDING])
         decision, reason, _ = self.stop(turn(WRONG_NAME_REPLY, *steps), fixture_, session_id=session)
         self.assertEqual(decision, "block", "scope: a wrong-name report with no CI line was not blocked")
-        self.assertIn("matches no test-author spawn", reason, "scope: the block does not name the wrong name: %s" % reason)
+        self.assertIn("matches no test-author spawn", reason,
+                      "scope: the block does not name the wrong name: %s" % reason)
         self.assertIn("CI running on " + HEAD7, reason, "scope: the block does not name the pending head: %s" % reason)
         decision, reason, _ = self.stop(turn(RIGHT_NAME_REPLY, *steps), fixture_, stop_active=True,
                                         session_id=session)
@@ -795,10 +796,12 @@ class PushCheckTests(unittest.TestCase):
         fixture_ = answers(prs=[pr_entry()], runs=[PENDING])
         decision, reason, _ = self.stop(turn(WRONG_NAME_REPLY, *steps), fixture_, session_id=session)
         self.assertEqual(decision, "block", "scope: a wrong-name report with no CI line was not blocked")
-        self.assertIn("matches no test-author spawn", reason, "scope: the block does not name the wrong name: %s" % reason)
+        self.assertIn("matches no test-author spawn", reason,
+                      "scope: the block does not name the wrong name: %s" % reason)
         named = "> **Done** BUILT abc123, PR #1430 (test-author haiku)\n> **Next** CI running on %s" % HEAD7
         decision, reason, _ = self.stop(turn(named, *steps), fixture_, stop_active=True, session_id=session)
-        self.assertIsNone(decision, "a rewrite that names the window's model and the running line was blocked: " + reason)
+        self.assertIsNone(decision,
+                          "a rewrite that names the window's model and the running line was blocked: " + reason)
 
     def test_pending_run_on_ready_pr_blocks_until_next_names_running(self):
         decision, reason, _ = self.stop(turn(REPORT, push(push_out(HEAD7))),
