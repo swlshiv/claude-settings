@@ -76,8 +76,9 @@ The owner picks later (his words, Dec 8: he decides later). The log's counts wou
 
 - The step note and the open-work ledger row (commit `fa06ae28cc`) name the lane: "Roles lane (moved from the busy lane worker by the Sim Manager, 10:11 CST Dec 5)".
 - The Roles lane acted on the step after that move. Its Dec 6 18:30 CST mail, forwarded by the Windows Sim Manager, opened waiting-page items 1045 to 1047. It started the logging build on Dec 8 (section 4).
-- The sources show the Roles lane held and acted on the step, so the lane line stands as sourced. The brief that started this lane said otherwise; no source backs that.
-- This lane wrote this record on Dec 10. A build lane takes the draft later. Changing the step's lane line belongs to the roadmap's owner session; this record does not edit the roadmap branch.
+- The sources conflict. The step note's lane line says Roles lane. The same note's later text (Windows' audit, Dec 10) says the Roles lane never held the step. The note also shows the Roles lane sending the Dec 6 mail and starting the Dec 8 logging build.
+- The owner granted that the wrong roadmap lane is corrected (ruling `own-keep-going-one-concept`, roadmap). This record does not choose the right name. The roadmap's owner session applies the correction; this record does not edit the roadmap branch.
+- This lane wrote this record on Dec 10. The step note (roadmap, updated 16:28 CST Dec 10) says draft PR 4591, branch `keep-going-log-final`, builds log only. That supersedes "a build lane takes the draft later" in section 7.
 
 ## Sources
 
