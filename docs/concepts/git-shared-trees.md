@@ -38,6 +38,7 @@ Git shared trees covers branches, worktrees, pushes, deletes and archive branche
 - ruling: handed-in-push-fourth-way
 - ruling: push-batch-held-is-a-refusal
 - ruling: own-agent-owned-processes
+- record: readonly-agent-moves-no-checkout
 
 ## Rulings
 
@@ -110,4 +111,5 @@ Built from records commit 036f809ab975660cd6a9dbb6a1ca16c17b6167ee
 - record, no date: "Liveness." — the-janitor-is-one-machine-wide-sweep, no step
 - record, no date: "Proof." — the-janitor-is-one-machine-wide-sweep, no step
 - record, no date: "Other tiers have their own records." — the-janitor-is-one-machine-wide-sweep, no step
+- record, no date: A read-only agent moves no checkout it does not own, ruling text: `` Rule `readonly-shell-write` in `hooks/guard_readonly.py` also refuses a git verb that changes files or a branch, run by a read-only agent in a folder it did not… `` — readonly-agent-moves-no-checkout, no step
 <!-- concept-rulings:end -->

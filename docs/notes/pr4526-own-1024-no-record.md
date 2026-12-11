@@ -1,0 +1,1 @@
+- pr4526-own-1024-no-record: PR 4526 (queued-send count): no docs/ record holds owner ruling own-1024-a-approve-lane1-plan, or the escalation route that hooks/feedback_guard.py:1008-1012 sets. Seen: 2026-12-10 x1

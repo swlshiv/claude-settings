@@ -1,0 +1,1 @@
+- pr4526-escalation-tests-repeat: PR 4526 (queued-send count): four new cases in hooks/test_feedback_inbox.py (lines 3052, 3071, 3102, 3125) repeat one structure and could be rows of one case. Seen: 2026-12-10 x1

@@ -130,6 +130,12 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 - ruling: own-812-a-judge-suite-runs
 - ruling: own-788-b-interim-review-later
 - ruling: own-819-b-slug-or-role
+- record: agent-tree-scratch
+- record: dispatch-not-on-pr-head
+- record: inline-code-guard
+- record: pr-create-session-link
+- record: readonly-agent-moves-no-checkout
+- record: run-cancel
 
 ## Rulings
 
@@ -311,5 +317,11 @@ Built from records commit 9eb5ab6c2733399757228f0bcd6e1c24f477aec5
 - record, 2026-10-29: A waiting-page task names the check that shows only the owner can do it, ruling text: `A session never hands the owner an act that a session can do.` — task-names-its-check, no step
 - record, 2026-11-02: A mockup that a waiting item or a roadmap step names lives in the design folder, ruling text: `Git is each artifact's home (owner ruling fb-1458-1, 2026-11-02 14:58 CST, option A).` — mockup-home, no step
 - record, no date: A question on another repo is checked with that repo, ruling text: `An open decision or task on a repo's waiting page names the repo it is about.` — cross-repo-question-checked, no step
+- record, no date: An agent's scratch files go in the scratchpad, never in a git folder, ruling text: `Owner, 22:49 CST Dec 2, 2026 (gripe fix, item 1 of 62a): refuse the write, and point the agent to the session scratchpad.` — agent-tree-scratch, no step
+- record, 2026-12-01: A manual run stays off an open PR's head, ruling text: `Sim Manager pick 1, 2026-12-01 02:44 CST: the guard refuses a manual run when its ref's commit is the head of an open pull request (PR) that shows any run: queu…` — dispatch-not-on-pr-head, no step
+- record, 2026-12-03: The guard reads the code inside python3 -c and node -e, and a call with a single-quoted body runs with no prompt, ruling text: `` Owner, 2026-12-03 09:36 CST, item fb-0936-1, option a, "approved": build the guard fix first, so the guard reads the code inside `python3 -c` and `node -e`. `` — inline-code-guard, no step
+- record, no date: A pull request opened by MCP carries its session's link in the body, ruling text: `` Question: may a session open a pull request by the GitHub MCP create tool with a body that holds no `Session: https://claude.ai/code/<id>` line for its own sess… `` — pr-create-session-link, no step
+- record, no date: A read-only agent moves no checkout it does not own, ruling text: `` Rule `readonly-shell-write` in `hooks/guard_readonly.py` also refuses a git verb that changes files or a branch, run by a read-only agent in a folder it did not… `` — readonly-agent-moves-no-checkout, no step
+- record, no date: A cancel of a moving CI run is refused, ruling text: `Question: may a session cancel a CI run?` — run-cancel, no step
 - unknown: record guard-reads-turn-guard-on has no ruling section
 <!-- concept-rulings:end -->

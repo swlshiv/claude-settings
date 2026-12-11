@@ -2,7 +2,7 @@
 
 ## Why
 
-Some surfaces have strong checks (the question box, the waiting page, agent spawns, drafts and merges, the model judges) and others have prose only. They do not all use the owner's shared-savings idea (decision `shared-savings-mandate`), so the plumbing is unevenly mechanized. The owner, 13:37 CST Dec 6, 2026: "some parts of the plumbing of our repo have such strong and good checks (pre tool question use, page, agent spawns, drafts, etc, ai judges, etc) but they're not all using one shared savings concept (my core top thing) nor concepts page and so it's so unevenly mechanized". The three reads below are the lane's design, answering in part Undecided item 4 of `shared-savings-mandate` ("What is the mechanized form?"); the owner's own rulings are the numbered list under The owner's rulings.
+Some surfaces have strong checks (the question box, the waiting page, agent spawns, drafts and merges, the model judges) and others have prose only. They do not all use the owner's shared-savings idea (decision `shared-savings-mandate`), so the plumbing is unevenly mechanized. The owner, 13:37 CST Dec 6, 2026: "some parts of the plumbing of our repo have such strong and good checks (pre tool question use, page, agent spawns, drafts, etc, ai judges, etc) but they're not all using one shared savings concept (my core top thing) nor concepts page and so it's so unevenly mechanized". The three reads below are the lane's design, answering in part Undecided item 4 of `shared-savings-mandate` ("What is the mechanized form?"); the owner's own rulings are the numbered list under Ruling.
 
 ## The model
 
@@ -14,7 +14,9 @@ Three reads. Each surface calls them at its own moment. Nothing runs on every to
 
 Homes are remolded, not added: Read A in `lint/search_claims.py` behind `bin/item-search` (the prior-work verdict moves out of `hooks/guard_merge.py` into it); Read C in `lint/hook_catalog.py`; the concept page is `docs/concepts/shared-savings.md` (ruling 7).
 
-## The owner's rulings (relayed by the lane from his question-box answers, Dec 6 2026, between 13:59 and 14:06 CST)
+## Ruling
+
+Every check surface calls the same three reads at its own moment: prior work by depth, a ruling with a home record, and the concept index. The owner ruled seven points, relayed by the lane from his question-box answers on Dec 6 2026 between 13:59 and 14:06 CST:
 
 1. Depth and indexing go together, atop the step `cite-resolver-one-home`, which is reworked rather than dropped. His words: "i mean probably the resolver step just needs reworking doesn't it? it should be depth and indexing atop".
 2. Rewrite decision `premise-format` so a `[ruling]` premise needs a resolving home. Option "Yes, rewrite it".
