@@ -14,7 +14,7 @@ key. It never reuses main's.
 1. Load the `artifact-capabilities` skill.
 2. Publish `page.html` from this skill folder as a new private artifact with the capabilities
    `db` and `comments` (the full form, `{comments: {}}`). Before you publish, set the page's
-   `<title>` to "<repo> Cockpit" (owner ruling, 2026-11-02 11:12 CST). Change nothing else. A republish keeps the title, and renames an old "Queue" or "Roadmap" title to "<repo> Cockpit" (`splice.carry`). A page
+   `<title>` to "CNS: <repo>" (owner, 16:39 CST Dec 10, 2026). Change nothing else. A republish (`splice.carry`) renames an old "Queue", "Roadmap", "Cockpit" or "Queue · Status" title, bare or after a repo name, to "CNS: <repo>" (bare "CNS" when there is no repo name). A title already in the new form, and any other title, carries as is. A page
    published with `db` only keeps working and wakes no one. Republish it with both capabilities
    to turn this on.
 3. Triage writes `meta/page` with `checked`, an empty `parked` and `identity`. Take `brand` and `icon` from
@@ -25,7 +25,7 @@ key. It never reuses main's.
 4. Set the URL: `python3 ~/.claude/lint/layout.py set-waiting-page <repo root> <url> <label>`. `label` is a
    required, plain name for your Claude account, such as `current`, never an email. When the repo's extras file,
    `.claude/layout-extras.json`, has a `waiting-page` role entry in `artifacts`, it sets that account's link in the
-   entry's `links`: it replaces the account's link, or adds one beside the others. With no such entry, it writes the
+   entry's `links`: it replaces the account's link, in place, or adds a new account's link first (a read with no account returns the account added last, not the one re-set last). With no such entry, it writes the
    old `waiting-page` key once. Exit 0 wrote it. Exit 1 means nothing changed: the account's link names the same
    artifact, or the old key is already set. It prints the URL and writes nothing. Exit 2 means the URL is not an
    artifact link, the account is not a plain label, or the extras file cannot be read or written. The file alone

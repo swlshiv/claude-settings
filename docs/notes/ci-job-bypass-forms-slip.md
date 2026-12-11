@@ -1,0 +1,1 @@
+- ci-job-bypass-forms-slip: `bash -o pipefail bin/ci-job <job>` and `cd bin && python3 ci-job <job>` slip past the script-tail check (`CHECK_SCRIPT_TAIL` in `hooks/guard_stream.py`), so the heavy run is not read as a `ci-job` run; and `bash -n bin/ci-job` is refused though it runs nothing. Seen from the ci-job remedy review. Seen: 2026-12-07 x1

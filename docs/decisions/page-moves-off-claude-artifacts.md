@@ -1,0 +1,113 @@
+# The page moves off Claude artifacts
+
+## The ruling
+
+Status: accepted for host, as of 16:46 CST Dec 10, 2026. A Cloudflare Worker hosts the page (the host ruling, 16:16 CST Dec 10, 2026, in the ruled store). The build and any deploy each need their own grant. No Face ID or passkey check on the page (`own-1079-no-face-id`, 11:17 CST Dec 10). Design: a tap sends. Slice 0 and the page address have landed. Nothing else is built, and no deploy is granted.
+
+Owner, 2026-12-06 12:52 CST, relayed in the lane brief (13:23 CST Dec 6): "is it time to graduate off of claude artifacts then for the page itself and move somewehre more durable (it would kill the need for all this account swapping bullshit too frankly, i lean strongly towards having it, especially now that i've learned about stuff like agentaiton that can wake a claude session -- go send a full two rounds of plan and refute on how to move off claude artifact pages)". At 13:23 CST he moved the work to the lane `off-artifacts`. Owner, 2026-12-06 14:17 CST, typed in the lane's chat: "sure conceptually this is fine ... if we pick github/render/cloudflare/home-assistant it wont really matter in terms of the conceptual". The host stayed open until the 16:16 CST Dec 10 ruling.
+
+Scope. Owner, typed in the lane's chat, 11:12 CST Dec 10 (not in the ruled store): "I plan on becoming code platform agnostic ie using codex/antigravity/opencode". The local-first plan is his 11:17 CST typed line, recorded in `own-1079-no-face-id`: he intends to work largely on local, so cloud is an afterthought. Design: the answer path stays a plain mail file that any tool's waker can read. Design: each such waker is a loop of ours, and it needs its own cost record.
+
+Why: each Claude account sees only its own artifacts, so a switch of account breaks the page links (decision `waiting-data-in-repo`, the data-in-repo decision; ruling `own-page-urls-list-per-repo`, the per-repo page links). A 4.7 MB designs block emptied the designs and the Status tab at a republish (step `designs-pruned-at-republish`, the incident step) and broke the read-before-publish rule.
+
+### The design
+
+- Host: one Cloudflare Worker on its own `workers.dev` origin. It serves `skills/waiting-page/page.html`, read from `stable` at request and cached, so a page edit needs no deploy. A Worker code change does need one. Survey, 14:00 CST Dec 6: Neon is a database and wakes nothing. Home Assistant was rejected for a sync server in mailaudit (`sync-revamp-cloudflare`). Render is a process of ours. GitHub Pages shares the origin `swlshiv.github.io` with mailaudit (debts in the mailaudit repo: `shared-origin-needs-namespace`, `token-sits-on-shared-origin`). The owner asked at 13:50 CST why Pages was picked unsurveyed, and the survey followed.
+- Runtime: the Worker core uses web globals only, as mailaudit's Worker core does. Otherwise it needs the `nodejs_compat` flag, and a plain node test would test another runtime. Tests run under plain node, with no miniflare or vitest.
+- Send: the phone posts the answer to the Worker. The Worker writes one mail file, `mail/repo/<owner>-<repo>/<id>.md`, on the `mail` branch of the private repo `swlshiv/session-mailbox`, through the Contents API. A 409 retries once after a re-read. A GitHub App installation token does the write. The commit's committer is the App's `[bot]` name, and the file's `from` is `page/<device>`. `bin/mail send` always writes `addrs[0]` as the sender (`pc/` or `cloud/`), so a session never sets the `page/` mark. `page_grant.py` checks both marks (mail mode, not built). Probe 0's mail was written by hand with a `from` the session chose, so a hand-written `from page/` is a real mistake shape. The committer mark is what stops it. Both marks stop a session's mistakes. They do not stop a deliberate forgery, because git lets any committer name be set (decision `guard-guards-mistakes-only`, the mistakes-only guard rule).
+- Device key: the phone holds only a device key, pasted by hand (a QR scan reaches Safari, not the home-screen app). The Worker keeps only its sha256 hash. A leaked key can post answers, asks and read marks to the allow-listed page addresses. That forges grants. It can also undo open page mail and read items. claude-settings items are public; child repos' items are not. It cannot write other mail paths, read mail, or change the store or the code. Revoking a key needs his Cloudflare login.
+- Wake: the page address is `repo/<owner>-<repo>`. The page writer (the triage lease holder) adds it to its doorbell with `mail wait --also` and reads it with `mail read --addr`. `own_addrs` is unchanged, and no session reads a lease to find its address. Landed in PR 4484 (commit 0277420653). Known gap: a session whose plain doorbell still runs when it becomes the writer gets exit 2 from `mail wait --also`. Page mail is still read at the next turn start (note `mail-wait-also-nits`).
+- Store: the record branch's `waiting/` folder holds the data, and the Stop guards read it. The page writer writes items, groups, meta and receipts there. The Status block becomes a JSON file there. Owner-written records (answers, asks, park, mark read) go to the mailbox. The Worker merges both by id on read. A write is a commit, so the copy lag (up to 8 h, owner-visible) goes away.
+- Store finding, measured 2026-12-10 on `origin/roadmap` 731ad80d86: `waiting/items` holds 1052 item files (3.1 MB), and 23 items are open. `waiting/page/` is 15 MB (`designData.json` 9.07 MB, `page.html` 5.97 MB). The Worker cannot find the open items without an index. The store writer (slice 2) writes that index as `waiting/view.json`, in the same commit as the write it reflects. The Worker reads the view file, never the folder.
+- Designs stay in each repo's `docs/design` (decision `mockup-home`).
+- Contract: the phone page builds the message text in JS. A contract test holds it to `mail.HEADER`: Node runs the builder, then `HEADER` must parse the output and `open_messages` must list it. `mail.build_message` (`hooks/mail.py`) is the one Python home of the text.
+- The chat view the owner wants of the mailbox (lane `messaging`) is one more view of this page: same host, same key.
+
+### Parts: kept, replaced, retired
+
+The lucidity lane keeps item placement, parked lines and filters. The interface is the store fields `rank`, `group`/`groups`, `holds`, `stops`, `by`, `meta.parked`, `answers/park.*` and the render functions in `page.html`; the data layer is the only boundary.
+
+- KEPT: the page screen; item guard rules (`question_form.*_hit`), moved to run inside the store writer; `page_link_check`; receipts; `--items`, `--parked`, kept-answer logic (`stale_pages.py`); `page_grant` routing.
+- REPLACED: the data layer (`window.claude.use("db")`) by the same calls over Worker GET and POST, polling about every 30 s (ruling `own-565-a-poll-30s`, the 30 s poll rule); the export (`export_page.py`) by a store writer that commits, with a ref-tip check in place of `if_version`; the Send wake by `mail wait --also`; Undo by a Worker delete of the open mail; the inbox page proof and `page_note` capture by `mail take`; `page_grant` by a mail-and-record-branch reader that counts an answer only when the `from` and committer marks are both present.
+- RETIRED at cutover. The first two are owner-ruled checks and need the owner's grant before they go. The others are asked with them (Departs from: `export_check` in `hooks/feedback_guard.py`, ruled in `page-check-at-export`, item 298, 2026-11-06 14:17 CST; the page-built stamp and stale-publish guard, ruled in `page-stale-publish`; the `ArtifactData`/`ArtifactComments` watch; comments and the "Awaiting reply: N" report, where the owner's free text uses the Ask box). Until cutover every one of them stays live. The per-account links registry stays for other artifacts.
+- A new guard refuses a hand-made commit to `waiting/`. It is the one home of the ruled but unbuilt guard on `waiting/answers/**` (ruling `own-565-a-poll-30s`). Grounds: commit 2c1a483799 was made by hand.
+- `DELETE:` commits are ruled and not followed (`origin/roadmap` has none). The store writer applies the rule.
+
+### Slices
+
+Each slice names the grant it needs. A slice with no grant line is landed.
+
+- Slice 0, landed: PR 4448 (commit bc113357de). `feedback_guard.page_problem` counts an item as filed when the tree holds it or a commit since the owner's message touched it (`touched_since`). A closed item then clears its feedback line with no hand-made `[closed]` mark. Known limit: a closed item the copy never held gets no commit and still loops.
+- Page address, landed: PR 4484 (commit 0277420653). `mail.build_message`, `mail wait --also`, skill steps.
+- Probe 0, passed (below).
+- H0, this record: files the host ruling and the no-Face-ID ruling, the free-tier limits, the mail write path, and this slice order. Grant: none.
+- Slice 1, in order:
+  1. Message builder and its contract test (the port of `mail.build_message`). Grant: his build grant.
+  2. Worker core with POST `/send` only: a device-key check (a bad key gives 401 and no upstream call), the App-token PUT with the 409 retry, and a bare send form to a test address. The artifact's Send stays live, so one live Send per repo holds. Grant: his build grant for the code, his deploy grant for the deploy.
+  3. His hand acts (below): the GitHub App, the Cloudflare login, the device key. Grant: each is his act, under the deploy grant.
+- page_grant mail mode: `page_grant.py --mail`, with `mail.committer_of` as the one home of the committer read. It counts a mail answer only when `from` starts with `page/` and the committer is the App's bot name. Rules 3 to 9 still apply. It follows the App step, because the bot name exists only then. Grant: his build grant. Until the Q3 reword, a mail answer is not a grant. The Relayed Grant entry in `settings.json` (line 109) counts only answers fetched with ArtifactData and checked by `page_grant --fetched`, and it refuses "a change to the Relayed Grant entry itself".
+- Slice 2, the store writer. It owns the generated view file `waiting/view.json`, the shared hit list, the raw-commit guard, `mail take` capture, and Worker GET for items and Status. It also ports the page's data layer (`hostDb`, which polls GET `/state` every 30 s and on focus). It imports `as_artifact_data` from `lint/_transcript.py`. Grant: his build grant. A Worker code change needs his deploy grant. A page edit does not.
+- Slice 3, cutover of claude-settings. Freeze the artifact's Send, empty its answers once, rewrite `SKILL.md` "Read the answers", and apply the retirements. One live Send per repo at any time. Grant: the Q3 reword must be typed first, because freezing the Send is the cutover for grants. Each retirement needs his word (Q4).
+- Slice 4, other repos: banchi and mailaudit, then degen and home. One PR per repo. Older mockups that exist only in `designData` move out. Each repo gets its own device key. Grant: his grant per repo.
+
+### His hand acts
+
+No App credentials are on this Mac. The saved wrangler login's file (`~/Library/Preferences/.wrangler/config/default.toml`) shows `expiration_time` 2026-11-28T22:49:04Z, which is already past (today is 2026-12-10), and holds `offline_access`. Whether that login works is unknown. Check with `npx wrangler whoami`. The Mailaudit Coordinator's report says deploys run by hand from this Mac with that login, last recorded 2026-10-13. That report is not re-checked here.
+
+1. Type the build grant for slice 1. `.claude/CLAUDE.md` holds no such grant today.
+2. Make the GitHub App on his web login. Permissions: Contents read-write and Metadata read. No webhook. Install it on `swlshiv/session-mailbox` only. Never install it on claude-settings: a GitHub App's permission applies to every repo it is installed on, so an installed key could write there.
+3. Check the first line of the downloaded key. GitHub usually issues PKCS#1 (`BEGIN RSA PRIVATE KEY`), which WebCrypto cannot import. Convert it with `openssl pkcs8 -topk8 -nocrypt -in <downloaded.pem> -out <pkcs8.pem>`. A `BEGIN PRIVATE KEY` line needs no conversion. Send the PKCS#8 key into `wrangler secret put APP_PRIVATE_KEY`, then delete both files. Never put either on a session-readable path. The Worker test generates a PKCS#1 key and converts it the same way before import.
+4. Run `npx wrangler login`, then `npx wrangler whoami`.
+5. Make the device key on the phone or in his own terminal, never in a session. Put only its sha256 into `wrangler secret put DEVICE_KEY_HASHES`. A key a session shows stays in its transcript.
+6. Type the deploy grant. He runs the deploy.
+7. On the phone: open the URL, paste the key, Add to Home Screen.
+8. Before slice 3: type the Q3 reword and the Q4 retirements.
+
+### What it costs to run
+
+- Doorbell: processes 1, interval 30 s, reads per hour 120, files written 1 (lock), pinned by `hooks/test_mail_wait.py`. Word for word as today. `--also` adds one grep path per address, no process or file.
+- Per answer: one commit on the mail ref, plus on a 409 one re-read and one retry; one fetch and one grep for each `mail wait` running then.
+- Store writer, not pinned yet: one commit and one push per page write. On a push collision it re-reads the tip and retries. Retry count and cost per write: unmeasured, set in slice 2.
+- Record-branch commits per day, from `git log origin/roadmap --since=2026-11-28 --format=%ad --date=short` (run 2026-12-10, 16:46 CST): Dec 5, 50; Dec 6, 127; Dec 7, 56; Dec 8, 1; Dec 9, 23; Dec 10 up to 16:46, 29. The command lists no commit dated Nov 28 to Dec 4. The branch's oldest commit is dated 2026-10-22.
+- Phone: about 3 REST reads each time the page opens or regains focus, and 1 write per Send. Both unmeasured.
+- Worker: Cloudflare's Workers Free limits (read 2026-12-09 at developers.cloudflare.com/workers/platform/limits) are up to 100,000 requests a day, up to 10 ms CPU per request, and up to 50 subrequests per request.
+- Per Send: 1 request, at most 4 subrequests, and 1 commit on the mail ref. CPU per request is unmeasured (U2).
+- Per visible page hour: at most 120 `/state` requests (one per 30 s poll). Two visible hours a day: 240 requests, plus Sends.
+- New processes of ours: 0. The `ArtifactComments` watch retires at cutover.
+
+### Probe 0 result
+
+Measured 2026-12-07 21:32 CST by this lane, on main's code after PR 4484: a `mail wait --also repo/swlshiv-claude-settings` waiter exited 11 s after one file `mail/repo/swlshiv-claude-settings/probe0-1796700741.md` was written to branch `mail` of `swlshiv/session-mailbox` through the GitHub Contents API (poll interval 10 s), and printed the message line. The Worker writes the same way, so the wake needs no change beyond `--also`. One run, 1 of 1. A plain `mail wait` without `--also` does not listen on this address. The probe message was taken afterwards.
+
+### Unknowns and probes
+
+- U1, the bot committer: one Contents API PUT with the App token. Then `git log -1 --format='%cn %ce'` in the mail cache must show `<slug>[bot]`.
+- U2, CPU: `wrangler tail` CPU time for one `/send` (RS256 sign) and one `/state`, against the 10 ms limit, after the deploy grant.
+- U3, Mac wake: in an idle local session whose doorbell runs, send one probe mail and time the turn. Repeat after the Mac sleeps. It uses the existing doorbell only: no new process or timer (rule `outcomes-mechanize-rules`).
+- U4, idle cloud wake, only if cheap: one cloud session left idle 30 minutes with its doorbell, then one probe mail. It takes about 35 cloud-session minutes.
+- U5, iOS key storage: whether the home-screen app keeps the key past 7 days. His own use measures it.
+- U6, escaping of item text: a page test row where item text `<img onerror>` must not run under the CSP.
+
+### Open questions for the owner
+
+- Q1, the host: answered 16:16 CST Dec 10 (the host ruling, in the ruled store). A Cloudflare Worker hosts the page.
+- Q2, how the Worker reads claude-settings. Options: (a) `raw.githubusercontent.com`, with no App, up to about 5 minutes of CDN lag; (b) a second read-only App. Recommend (a). The write App stays off claude-settings either way.
+- Q3, the Relayed Grant reword. Reword the entry in `settings.json` (line 109) to name "an answer `page_grant.py` reads". The grant refuses a change to its own entry, so only his typed word can make it. It is needed before the artifact Send is frozen. Recommend yes.
+- Q4, retirements at cutover: `export_check`, the stale-publish guard and the comments. Recommend yes, at slice 3.
+- Q5, signed answers. Options: (a) the committer and `from` marks now, signing later; (b) the Worker signs each file with an SSH key held only in Cloudflare secrets, and `ssh-keygen -Y verify` checks it with no network, on any tool. Recommend (a).
+- Q6, build grant scope: one grant for slices 1 and 2 together, or one each. Recommend one each, because a grant covers the act it names.
+
+### Risks
+
+- A script in item text could steal the device key. A content-security policy with a per-load nonce and `connect-src 'self'` helps. Escaping is unverified (U6).
+- iOS may clear the stored key without the home-screen install (after 7 days). Unmeasured (U5).
+- Whether a cloud session on the second account reaches the mailbox is unmeasured (`session-messages.md`, "Reach across GitHub accounts").
+- The page writer no longer learns of an answer from a comment. Who runs `mail take` on page-answer mail is open for slice 2.
+- `GET /state` reads every `done/` mail file, and that folder only grows. No bound is set. Workers Free allows up to 50 subrequests per request, so slice 2 must set a bound.
+- `designData` (9.07 MB) streams into the page at serve time, so a raw `page.html` holds it empty (the incident). How the Worker serves it, and what that costs per load, is unplanned and unmeasured.
+- mailaudit's Worker holds no token and writes no git, so a Worker with an App token has no precedent.
+- Whether the deploy works from cloud or Windows is unknown.
+
+Kind: build
+Plan: docs/decisions/page-moves-off-claude-artifacts.md#the-ruling (all)
+Home: skills/waiting-page/page.html

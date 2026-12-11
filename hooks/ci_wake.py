@@ -145,7 +145,7 @@ def gh(args, cwd, timeout=READ_TIMEOUT):
 
 def gh_json(args, cwd, gone="", timeout=READ_TIMEOUT):
     """-> the JSON gh prints. gone: text in a failed read's output that means the PR does not exist (NoPR).
-    timeout: seconds for the one gh read; precompact_handoff's goal-order reminder passes a short one."""
+    timeout: seconds for the one gh read; swlshiv_precompaction's goal-order reminder passes a short one."""
     rc, out, err = gh(args, cwd, timeout)
     if rc != 0:
         if gone and gone in (out + err).lower():
@@ -608,7 +608,7 @@ def adds_workflow(pr, repo, cwd):
 
 def pr_state(p):
     """A REST pull request's state: OPEN, CLOSED or MERGED. The list endpoint has `merged_at` only, so either marks a
-    merge. The one home of that reading: pr_fields and precompact_handoff's goal read call it."""
+    merge. The one home of that reading: pr_fields and swlshiv_precompaction's goal read call it."""
     return "MERGED" if p.get("merged") or p.get("merged_at") else p["state"].upper()
 
 
