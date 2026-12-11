@@ -1,8 +1,9 @@
 {
-  "at": "2026-12-08T02:12:39.509Z",
+  "at": "2026-12-11T20:17:03.058Z",
   "choice": "none",
+  "commentOnly": true,
   "item": "packaged-app-rule-wide",
-  "label": "none of these",
+  "label": "comment",
   "n": 1040,
-  "note": "ask the windows lane to verify that it needs to be true for all windows devices or is it unique to it "
+  "note": "I need a plan on this from windows"
 }

@@ -1,6 +1,9 @@
 {
   "added": "2026-12-11T13:51:49-06:00",
-  "context": "Goal: a red or capped CI run on main reaches the session or the coordinator who can act on it, with nothing new to keep running.\nProblem (goal): you picked option c and asked for a plan before any build; the messaging lane's plan has two parts, and part B needs your pick between a new mailing workflow that departs from nothing but needs a secret, and no new wake that departs from your coordinator ruling.\nBased on (ruling): own-1096-c-wake-merger-plan-first (2026-12-11), may be stale: it asks for the merging session and the coordinator, and option b below drops the coordinator for runs with no merge behind them.\nBased on (notes): the messaging lane's plan at 13:51 CST Dec 11, written by a Plan agent and revised by a refuter, read on main at 516c04b1bc; I did not read the code.\nDeparts from: main \u2014 a job stopped at its time cap is not counted red, and no wake follows a main run that no merge caused; this counts a capped job as red and adds a wake for such a run.\nWaiting on: draft pull request #4611 stays unready until you sign; the messaging lane builds only after your answer.",
+  "context": "Goal: a red or capped CI run on main reaches the session or the coordinator who can act on it, with nothing new to keep running.\nProblem (goal): you chose that a red run on main wakes the merging session and the coordinator, with a plan to sign off before any build; the messaging lane's plan, revised at 14:14 CST Dec 11 to need no job time cap, has two parts, and part B needs your pick between a new mailing workflow that departs from nothing but needs a secret, and no new wake that departs from your coordinator ruling.\nBased on (ruling): own-1096-c-wake-merger-plan-first (2026-12-11), may be stale: it asks for the merging session and the coordinator, and option b below drops the coordinator for runs with no merge behind them.\nBased on (notes): the messaging lane's plan at 13:51 CST Dec 11, written by a Plan agent and revised by a refuter, read on main at 516c04b1bc; I did not read the code.\nBased on (ruling): ruled:r3 (2026-11-10) and decisions/time-limits-end-hangs-only (date unread), may be stale: it says time limits that feel arbitrary make little sense, and your Dec 11 ruling bans static numbers unless a named exception cites why, which this revised plan now follows.\nDeparts from: main \u2014 a job on main that ends cancelled or timed out is not counted red, and no wake follows a main run that no merge caused; this counts such a job as red whenever it stops, with no cap number read, and adds a wake for such a run.\nWaiting on: draft pull request #4611 stays unready until you sign; the messaging lane builds only after your answer.",
+  "earlier": [
+    "Yes, that matches your new ruling: static number limits are banned unless a named exception cites why, and a time cap is a static number. The plan does not add a cap. It says how a job that already hits its existing cap (60 to 75 minutes today) is read: as red, so a hang that ran out its cap is not missed. I asked the messaging lane to say plainly whether the plan relies on any cap, and how it fits your ruling, and to revise it if not. The item stays open; nothing builds."
+  ],
   "holds": "Draft pull request #4611 stays unready and unmerged until you sign this plan.",
   "home": "step messaging-via-git-goes-to-the-ro",
   "kind": "decision",
@@ -14,7 +17,7 @@
   "options": [
     {
       "gain": "Part A as written, and a red daily, Windows or manual run reaches the coordinator the same hour, as your ruling says.",
-      "how": "Part A: a job stopped at its time cap counts as red in the run verdict; the merge watch already wakes the merger on a red within 55 minutes and, at 55 minutes, tells the merger to set one check-in at the run's latest cap end. No new process, no secret. Part B: a small workflow mails the coordinator when a run with no merge behind it goes red.",
+      "how": "Part A: any job on main that ended cancelled or timed out counts as red in the run verdict, unless a newer push replaced the run, so a hung job reads red whenever it stops. When the merge watch's wait ends with the run still going, its line tells the merger to set one check-in at the run's expected end, from the median length of recent main runs, measured each time. No cap number is read, no new process, no secret. Part B: a small workflow mails the coordinator when a run with no merge behind it goes red.",
       "id": "sign-a-and-b-mail",
       "key": "a",
       "label": "Sign off part A, and for part B add a small workflow that mails the coordinator",
@@ -28,7 +31,7 @@
     },
     {
       "gain": "Part A as written, with no secret and nothing new to keep up.",
-      "how": "Part A as above. Part B: no new wake; the next merge's watch reads main's red and wakes that merger.",
+      "how": "Part A: any job on main that ended cancelled or timed out counts as red in the run verdict, unless a newer push replaced the run, so a hung job reads red whenever it stops. When the merge watch's wait ends with the run still going, its line tells the merger to set one check-in at the run's expected end, from the median length of recent main runs, measured each time. No cap number is read, no new process, no secret. Part B: no new wake; the next merge's watch reads main's red and wakes that merger.",
       "id": "sign-a-no-new-wake",
       "key": "b",
       "label": "Sign off part A, and for part B add no new wake",
@@ -49,8 +52,8 @@
   "rankWhy": "It stops draft pull request 4611, nothing else.",
   "recommended": "a",
   "ref": "step messaging-via-git-goes-to-the-ro (the messaging lane's plan for your pick c, 13:51 CST Dec 11)",
-  "replied": "2026-12-11T20:13:52Z",
-  "reply": "Yes, that matches your new ruling: static number limits are banned unless a named exception cites why, and a time cap is a static number. The plan does not add a cap. It says how a job that already hits its existing cap (60 to 75 minutes today) is read: as red, so a hang that ran out its cap is not missed. I asked the messaging lane to say plainly whether the plan relies on any cap, and how it fits your ruling, and to revise it if not. The item stays open; nothing builds.",
+  "replied": "2026-12-11T14:14:52-06:00",
+  "reply": "The messaging lane revised the plan after your comment: it no longer relies on any job time cap. A job that ends cancelled or timed out counts as red whenever it stops, and the check-in time comes from the median length of recent main runs, measured each time. Whether to drop the job caps themselves is a separate question. One unknown: whether GitHub marks a timed-out job cancelled or failed; the builder reads that first.",
   "repo": "swlshiv/claude-settings",
   "short": "Sign the alarm plan",
   "shown": [

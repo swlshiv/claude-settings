@@ -1,8 +1,9 @@
 {
-  "at": "2026-12-08T02:18:24.819Z",
+  "at": "2026-12-11T20:14:47.592Z",
   "choice": "none",
+  "commentOnly": true,
   "item": "ledger-unknown-rows-rerun",
-  "label": "none of these",
+  "label": "comment",
   "n": 1005,
-  "note": "I think windows or someone already recently ran this -- do not re run this until we confirm no one has ever ran this. Then I'd need a token efficient plan if we have to rerun it"
+  "note": "oh im actually asking though"
 }

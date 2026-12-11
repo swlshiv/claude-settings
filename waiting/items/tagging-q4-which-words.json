@@ -1,5 +1,6 @@
 {
   "added": "2026-12-06T16:02:57-06:00",
+  "closed": "2026-12-11T20:17:18Z",
   "context": "Goal: tagging closed pull requests lands once, for every repo, so a reader can find lost work.\nProblem (rule): you asked at 15:52 CST Dec 6 to be asked the remaining tagging questions one at a time; this is question 4 of the seven still open (question 6 was answered by your 1019 A). The built words are wrapped, superseded, dead-end and unknown; mailaudit adds `live`, Windows used `lost`, and replaced, duplicate and wontfix also appear.\nBased on (ruling): your 14:28 CST Dec 6 pick own-1019-a-pointer-on-superseded answered question 6 only; decision pr-ledger (questions 36 to 38: no label from idle time; PRs closed before Nov 14 stay unknown; a draft with no hold label shows no label); your 13:28 CST rulings own-1018-a-one-home-pr-tagging and own-1019-research-tagging-first.\nBased on (read): my lean, from the 13:36 CST Sonnet audit of origin/main, origin/roadmap and PRs by number; not re-read since. Child-repo prose for degen, joyous, banchi, q_max, home and ios-adblock was not read.\nDeparts from: main builds four words (merge.py:6570) \u2014 option a adds `lost` and drops the rest; option b keeps the four.\nWaiting on: item 1005 (the Windows haiku tagging run) and the one decision wait for these seven answers; Mailaudit Triage keeps to tag files only; nothing else is stopped; a record-writer files the decision after the seven picks.\nGrouped with items 1005 and 1018: one rule for tagging pull requests in every repo.\nPlain version (added 17:29 CST after your note 'can I get this explained more plainly'). A tag is one word on a closed pull request. Four words are already built: wrapped = closed without merging, but its work reached main through another PR; superseded = closed because a named newer PR replaced it; dead-end = abandoned on purpose, with a note saying why; unknown = nobody wrote why. The question: add a fifth word, `lost` = closed without merging and its work is in no other PR (the one a person should look at), and retire three older words (replaced, duplicate, wontfix) that mean the same as the four. Option a does that. Option b keeps just the four; lost work would then be a yes or no in the PR's row, not a word. Mailaudit's `live` (an open PR being worked on) is item 1030's question, not this one.",
   "earlier": [
     {
@@ -14,16 +15,26 @@
       },
       "replied": "2026-12-10T22:52:26Z",
       "reply": "You picked a and asked whether lost and unknown should be one word. They answer different questions, which is why a keeps both: unknown means nobody wrote why the pull request closed; lost means it closed unmerged and its work is in no other pull request. A pull request can be unknown and still not lost (its work may sit in another one), and for the old ones closed before Nov 14 nobody has checked which. If you want one word only, that is option b: four words, with unknown as the catch-all and a yes or no field in the row that says whether the work is lost. Your pick a is saved. Say 'b' to switch, or 'a stands' and I file it."
+    },
+    {
+      "answer": {
+        "at": "2026-12-11T19:27:42.810Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "maybe we add lost and then remove unknown then? since isn't unknown = untagged then basically?"
+      },
+      "replied": "2026-12-11T19:29:17Z",
+      "reply": "Unknown does the work of untagged only in part: it also marks a pull request that was read but whose closing reason nobody wrote, and the pr-ledger decision says one that closed before Nov 14 stays unknown. If you want unknown gone, the cost is that difference: a pull request with no tag then means nobody has read it, and a read-but-unexplained one has no word. I added that as option c (add lost, drop unknown, no tag means unread). Options a and b are unchanged. The item stays open."
     }
   ],
   "group": "pr-tagging-one-rule",
   "home": "step ledger-tag-prs-haiku-sets-of-100",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-11T19:27:42.810Z",
-    "choice": "none",
+    "at": "2026-12-11T20:14:24.797Z",
+    "choice": "c",
     "commentOnly": true,
-    "note": "maybe we add lost and then remove unknown then? since isn't unknown = untagged then basically?"
+    "note": "the ruling was never supposed to have been old closed ones stay unknown it was just that for now let's keep them unknown because it'll be a monumental task to run through them all just yet, it was never a ruling. "
   },
   "n": 1031,
   "options": [
@@ -58,8 +69,8 @@
   "rankWhy": "Last tagging question: the words come after the purpose.",
   "recommended": "a",
   "ref": "step ledger-tag-prs-haiku-sets-of-100; decision pr-ledger; items 1005, 1018, 1019, 1026",
-  "replied": "2026-12-11T19:29:17Z",
-  "reply": "Unknown does the work of untagged only in part: it also marks a pull request that was read but whose closing reason nobody wrote, and the pr-ledger decision says one that closed before Nov 14 stays unknown. If you want unknown gone, the cost is that difference: a pull request with no tag then means nobody has read it, and a read-but-unexplained one has no word. I added that as option c (add lost, drop unknown, no tag means unread). Options a and b are unchanged. The item stays open.",
+  "replied": "2026-12-11T20:17:18Z",
+  "reply": "Filed as your ruling: c, add lost and drop unknown, so a closed pull request with no tag means nobody has read it. Your note is filed too: old closed pull requests staying unknown was never a ruling, only a for-now step because running through them all is a monumental task. The pull request ledger decision's wording that they stay unknown is to be reworded; I asked Windows.",
   "repo": "swlshiv/claude-settings",
   "short": "Tagging 4: the words",
   "shown": [
@@ -79,7 +90,7 @@
       "label": "Add `lost` and drop `unknown`; a closed pull request with no tag means nobody has read it"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Which words may a tag use?",
   "why": "This is the lean of the 13:36 CST audit, and a decision filed on it can be revised; say 'b' to change it."
 }

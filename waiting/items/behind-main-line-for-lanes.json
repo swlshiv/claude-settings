@@ -3,6 +3,12 @@
   "context": "Goal: a lane that has lived for days is told plainly that its checkout is far behind main, without moving its work.\nProblem (goal): after a merge, main's checkout and the pinned live copy move, but a lane's own branch never does, and a lane days behind is told only at start, resume, compact, clear and fork; you asked on the page whether there is a balance, and a plan needs your sign-off before any build.\nBased on (notes): the session start lane's plan at 13:50 CST Dec 11, read-only on main at 516c04b1bc, nothing run; its cost figures are unmeasured, and I did not read the code.\nBased on (ruling): own-session-start-clean-only (date unread), may be stale: it bars new output at session start, and this plan prints at a prompt, not at start.\nDeparts from: main \u2014 a lane days behind main gets its behind-main line only at start, resume, compact, clear and fork; this adds the same line, once per new main head, at a prompt when the checkout is at least 30 commits behind.\nWaiting on: nothing stopped; the session start lane builds only after your yes and measures how far behind today's worktrees are first.",
   "home": "step lane-brings-main-in-when-behind",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-11T20:14:24.797Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "btw, does stable branch still move after any green run, not after the nightly run of all checks goes green?\n\ni dislike the idea being 30 commits. I know for a fact the answer isn't B -- but 30 commits doesn't sound like the right way to measure "
+  },
   "n": 1108,
   "options": [
     {
@@ -28,6 +34,8 @@
   "rankWhy": "Nothing is stopped; it is your own question, and the lane builds only after your yes.",
   "recommended": "a",
   "ref": "step lane-brings-main-in-when-behind (the session start lane's plan, 13:50 CST Dec 11, for your 13:48 CST question)",
+  "replied": "2026-12-11T20:17:19Z",
+  "reply": "Two things, both asked of the session start lane. First: does the stable branch move after any green run, not only after the nightly all-checks run. I have not read that, so I will not say yes or no; I only know from the record that the stable mover reads a main run's result. Second: you do not want a commit count as the measure, and you say the answer is not B. I asked the lane to propose a measure that is not a number of commits, such as whether the checkout is behind the stable branch, and to answer the first question with facts. The item stays open.",
   "repo": "swlshiv/claude-settings",
   "short": "Behind-main line for lanes",
   "shown": [

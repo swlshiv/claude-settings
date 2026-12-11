@@ -1,8 +1,14 @@
 {
   "added": "2026-12-11T13:36:19-06:00",
+  "closed": "2026-12-11T20:17:18Z",
   "context": "Goal: a run stops on time only when it hangs, when a named event happens, or at a fixed limit, as your Nov 23 and Dec 2 words say.\nProblem (rule): the plan for job time caps says each job keeps a cap computed from measured green runs, but no script on main computes one: every cap is a typed number, and whether a step's own cap should go once the hang stop covers it is the consultant's reading of your Nov 23 words, not yours.\nBased on (notes): the Windows consultant's mail 9cbd62476617 at 13:34 CST Dec 11, which read the decision's open questions on main at 13:32 CST; I did not read the decision myself.\nBased on (ruling): decisions/time-limits-end-hangs-only (date unread), may be stale: it is an open decision with seven questions for you, and it may have changed since the consultant read it.\nDeparts from: main \u2014 every job and step has a typed time cap; this replaces the typed job cap with one computed from green runs, or drops it, and removes a step's own cap where the hang stop covers it.\nWaiting on: nothing stopped; the Windows lane writes the decision after your answers. This is the first of seven questions; the rest follow one at a time.",
   "home": "step time-limits-end-hangs-only",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-11T20:14:24.797Z",
+    "choice": "b",
+    "note": "explain that drawback of a busy loop that keeps priniting, that may need to be addressed, separately as part of the prerequisites of dropping a job cap. "
+  },
   "n": 1105,
   "options": [
     {
@@ -28,6 +34,8 @@
   "rankWhy": "Nothing is stopped and no lane waits; it is the first of seven questions on one decision.",
   "recommended": "a",
   "ref": "step time-limits-end-hangs-only (question A of seven, from the consultant's mail at 13:34 CST Dec 11)",
+  "replied": "2026-12-11T20:17:18Z",
+  "reply": "Filed as your ruling: b, drop a job cap once every step in it is under the hang stop, with your condition that the busy-loop case is handled first. The drawback: the hang stop only ends a step that is silent with an idle processor. A loop that keeps printing, or keeps the processor busy, never looks hung, so with no job cap nothing would stop it until GitHub's own limit, which is six hours by default (from GitHub's documentation, not measured here). So before a job cap can go, something else must recognize a run that is busy but making no progress. I asked Windows to write that prerequisite as its own question.",
   "repo": "swlshiv/claude-settings",
   "short": "Job caps and step caps",
   "shown": [
@@ -42,7 +50,7 @@
       "label": "Drop a job cap once every step in it is under the hang stop"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should each CI job keep a time cap as a safety net once the hang stop covers its steps?",
   "why": "The consultant's pick: the hang stop only sees silence, and a loop that keeps printing would keep running."
 }
