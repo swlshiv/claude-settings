@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-11T17:54:35-06:00",
+  "id": "session-tags-retired-readers-rest",
+  "title": "Code and docs that still find a session by tag move to leases, beyond the consultant",
+  "why": "Owner, 17:52 CST Dec 11, typed in the session-tags lane's chat, relayed: \"approved\" to the ruling covering every session tag (ruling own-tags-retired-leases-only).",
+  "note": "Not started. Remaining readers per lane session-tags (local_4d0f1382, draft PR 4639; I read none of it): decision session-tiers, brief-ids-in-roster, the briefs and the guards still say find by tag. Record: docs/plans/session-tags-gap.md on PR 4639 (section 4 Option B is the rule rewrite; section 6 the drift check, the refuter said revise). The lane builds nothing until this step exists. Related: step consultant-tag-retired-readers (the consultant's part).",
+  "source": "Coordinator message 17:5x CST Dec 11, relaying lane session-tags"
+}
