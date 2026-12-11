@@ -15,18 +15,28 @@ Standard library only, and no test runner. The contract the cases state:
   heredoc (<<EOF, <<'EOF', <<"EOF", <<-EOF), a here-string (<<<), a piped echo or printf, or the file of
   `--body-file <path>`. `--body-file -` reads the body from the heredoc or the pipe. A relative path is read against
   the payload's cwd. A read is bounded at 64 KiB. A missing or unreadable file sends nothing and does not raise.
+- The body also comes from a file on stdin (`< <path>`, `cat <path> |`), from `--body-file /dev/stdin` with a
+  heredoc, and from a PowerShell here-string piped to `mail.cmd send`. `printf` expands its format.
+- A wrapper word before the command (`timeout 60 bin/mail send`) does not hide the send. argparse takes `--body <path>`
+  and `--body=<path>` as `--body-file`, so both name the body file.
+- A `#` inside a word (`--re abc#1`) or inside quotes is no comment. A body line that starts with `#` is body text.
+- body_unreadable(payload) -> bool. True for a mail send that names a body file which cannot be read (missing, not yet
+  written, or a directory). False for a readable file, an empty one included, for `--body-file -`, for a command that
+  runs no send, and for a non-mail tool. The reader reports it; a guard chooses whether to fail closed.
 - Not sends: `mail read`, `take`, `wait`, `status`, and a command that only quotes the words.
 - A malformed payload fails open: [] and no exception.
 
-With hooks/send_text.py absent, the cases run against a stub that sends nothing. Each positive case then fails on
-its own assert, never on an import error. Each positive assert sits beside a control in the same case, so a stub
-that returns [] for everything fails. The fail-open case is the green control: it passes on the stub by design.
+With hooks/send_text.py absent, the cases run against a stub that sends nothing (and body_unreadable a stub that
+reports every body readable). Each positive case then fails on its own assert, never on an import error. Each positive
+assert sits beside a control in the same case, so a stub that returns [] for everything fails. The fail-open case is
+the green control: it passes on the stub by design.
 
 A Bash body is compared after its final newline is removed. A heredoc has no such newline in its text, but echo and
 a here-string add one, and the newline is not part of the message.
 
 Temp files live in one run folder from lint/_test_temp.py (test-temp-standard). No case reads the clock.
 """
+import contextlib
 import importlib.util
 import os
 import sys
@@ -62,18 +72,35 @@ BIG_FILE = write("big.md", "x" * (BODY_LIMIT + 4096))
 os.makedirs(os.path.join(FILES, "subdir"))  # a directory is no readable file
 
 
-def load_send_texts():
-    """hooks/send_text.py's send_texts. With the file absent, a stub that sends nothing, so each positive case
-    fails on its own assert and not on an import error."""
+def load_module():
+    """hooks/send_text.py as a module, or None while the file is absent."""
     if not os.path.isfile(MODULE):
-        return lambda payload: []
+        return None
     spec = importlib.util.spec_from_file_location("send_text", MODULE)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return module.send_texts
+    return module
 
 
-send_texts = load_send_texts()
+IMPL = load_module()
+# With the file absent, stubs: a reader that sends nothing and a body_unreadable that reports every body readable. Each
+# positive assert then fails on its own line and not on an import or attribute error.
+send_texts = IMPL.send_texts if IMPL else (lambda payload: [])
+body_unreadable = getattr(IMPL, "body_unreadable", None) or (lambda payload: False)
+
+
+@contextlib.contextmanager
+def stdin_at_eof():
+    """Points fd 0 at an empty file for one case. A reader that opens /dev/stdin then reads this, never the caller's
+    terminal, so a red run cannot hang on it."""
+    saved, null = os.dup(0), os.open(os.devnull, os.O_RDONLY)
+    try:
+        os.dup2(null, 0)
+        yield
+    finally:
+        os.dup2(saved, 0)
+        os.close(null)
+        os.close(saved)
 
 
 def bash(command, cwd=FILES, tool="Bash"):
@@ -136,6 +163,9 @@ class BashBodyCases(unittest.TestCase):
         with self.subTest(form="printf"):
             self.assertEqual(bodies(bash("printf 'one two' | " + MAIL + " --body-file -")), ["one two"],
                              "a piped printf is the body")
+        with self.subTest(form="printf format"):
+            self.assertEqual(bodies(bash("printf '%s\\n' '<relay>' 'second line' | " + MAIL + " --body-file -")),
+                             ["<relay>\nsecond line"], "a piped printf expands its format, one line per argument")
 
     def test_body_file_relative_path_is_read_under_the_payload_cwd(self):
         self.assertEqual(bodies(bash(MAIL + " --body-file body.md", cwd=FILES)), ["from a file"],
@@ -192,7 +222,7 @@ class BashBodyCases(unittest.TestCase):
 
     def test_each_command_form_of_mail_send_sends_its_body(self):
         forms = ("bin/mail send", "python3 bin/mail send", "mail send", "mail.cmd send",
-                 "MAILBOX_REPO=/x/repo bin/mail send", "/x/repo/bin/mail send")
+                 "MAILBOX_REPO=/x/repo bin/mail send", "/x/repo/bin/mail send", "timeout 60 bin/mail send")
         for form in forms:
             with self.subTest(form=form):
                 cmd = form + " --to cloud/session_b --kind inform --body-file - <<EOF\nform body\nEOF"
@@ -215,6 +245,48 @@ class BashBodyCases(unittest.TestCase):
             self.assertEqual(bodies(bash("bin\\mail.cmd send --to cloud/session_b --kind inform --body-file body.md",
                                          tool="PowerShell")), ["from a file"],
                              "a PowerShell mail.cmd send reads its --body-file under the payload cwd")
+        with self.subTest(form="here-string"):
+            self.assertEqual(bodies(bash("@'\nline one\nline two\n'@ | mail.cmd send --to cloud/session_b --kind inform"
+                                         " --body-file -", tool="PowerShell")), ["line one\nline two"],
+                             "a PowerShell here-string piped to mail.cmd send is the body")
+
+    def test_a_body_read_from_a_file_on_stdin_is_the_body(self):
+        self.assertEqual(bodies(heredoc_send("hi")), ["hi"], "control: a heredoc body under --body-file - is sent")
+        with self.subTest(form="stdin redirect"):
+            self.assertEqual(bodies(bash(MAIL + " --body-file - < body.md")), ["from a file"],
+                             "a stdin redirect from a file is the body, read under the payload cwd")
+        with self.subTest(form="piped cat"):
+            self.assertEqual(bodies(bash("cat body.md | " + MAIL + " --body-file -")), ["from a file"],
+                             "a piped cat of a file is the body, read under the payload cwd")
+
+    def test_body_file_dev_stdin_takes_the_heredoc(self):
+        self.assertEqual(bodies(heredoc_send("hi")), ["hi"], "control: a heredoc body under --body-file - is sent")
+        with stdin_at_eof():
+            self.assertEqual(bodies(bash(MAIL + " --body-file /dev/stdin <<'EOF'\nline one\nEOF")), ["line one"],
+                             "--body-file /dev/stdin takes the heredoc, as --body-file - does")
+
+    def test_body_file_abbreviation_and_equals_spelling_are_read(self):
+        self.assertEqual(bodies(bash(MAIL + " --body-file=body.md")), ["from a file"],
+                         "control: --body-file=<path> is read")
+        with self.subTest(form="--body <path>"):
+            self.assertEqual(bodies(bash(MAIL + " --body body.md")), ["from a file"],
+                             "argparse takes --body as the prefix of --body-file, so its path is read")
+        with self.subTest(form="--body=<path>"):
+            self.assertEqual(bodies(bash(MAIL + " --body=body.md")), ["from a file"],
+                             "argparse takes --body=<path> as --body-file, so its path is read")
+
+    def test_a_hash_inside_a_word_or_quotes_is_no_comment(self):
+        self.assertEqual(bodies(heredoc_send("body line")), ["body line"], "control: a heredoc body is sent")
+        with self.subTest(form="hash inside a word"):
+            self.assertEqual(bodies(bash(MAIL + " --re abc#1 --body-file - <<'EOF'\nbody line\nEOF")), ["body line"],
+                             "an unquoted # inside a word is no comment, so the heredoc after it is read")
+        with self.subTest(form="hash inside quotes"):
+            cmd = MAIL + ' --re "abc#1" --body-file - <<\'EOF\'\nbody line\nEOF'
+            self.assertEqual(bodies(bash(cmd)), ["body line"],
+                             "a # inside quotes is no comment, so the heredoc after it is read")
+        with self.subTest(form="body lines that start with hash"):
+            self.assertEqual(bodies(heredoc_send("# heading\n# second line")), ["# heading\n# second line"],
+                             "a body line that starts with # is body text")
 
 
 class NonSendCases(unittest.TestCase):
@@ -237,6 +309,46 @@ class NonSendCases(unittest.TestCase):
                     "bin/mail wait", "bin/mail status"):
             with self.subTest(cmd=cmd):
                 self.assertEqual(bodies(bash(cmd)), [], "a mail subcommand other than send is no send")
+
+
+class BodyUnreadableCases(unittest.TestCase):
+    """body_unreadable(payload) -> bool. The reader only reports the state; a guard chooses whether to fail closed."""
+
+    def test_a_named_body_file_that_cannot_be_read_is_unreadable(self):
+        absent = os.path.join(FILES, "nope.md").replace("\\", "/")
+        # the file is written by this call's first command, after the hook has read the call
+        later = "printf hi > not-yet.md && " + MAIL + " --body-file not-yet.md"
+        ps_send = "bin\\mail.cmd send --to cloud/session_b --kind inform --body-file nope.md"
+        cases = (
+            ("missing relative path", bash(MAIL + " --body-file nope.md")),
+            ("not yet written by an earlier command", bash(later)),
+            ("a directory", bash(MAIL + " --body-file subdir")),
+            ("missing absolute path", bash('%s --body-file "%s"' % (MAIL, absent))),
+            ("--body-file=<path>", bash(MAIL + " --body-file=nope.md")),
+            ("python3 bin/mail send", bash("python3 bin/mail send --to x --kind y --body-file nope.md")),
+            ("PowerShell mail.cmd send", bash(ps_send, tool="PowerShell")),
+        )
+        for form, payload in cases:
+            with self.subTest(form=form):
+                self.assertEqual(send_texts(payload), [], "control: a body file that cannot be read sends nothing")
+                self.assertIs(body_unreadable(payload), True,
+                              "a mail send naming a body file that cannot be read is unreadable")
+
+    def test_a_readable_or_absent_body_file_is_not_unreadable(self):
+        cases = (
+            ("a readable --body-file", bash(MAIL + " --body-file body.md")),
+            ("an empty file, which is readable", bash(MAIL + " --body-file " + os.path.basename(EMPTY_FILE))),
+            ("a heredoc body, which names no file", heredoc_send("hi")),
+            ("--body-file - with no heredoc", bash(MAIL + " --body-file -")),
+            ("a command that runs no mail send", bash("ls -la")),
+            ("a mail read", bash("bin/mail read --addr cloud/session_a")),
+            ("a non-mail tool that names an unreadable path",
+             {"tool_name": "Write", "tool_input": {"file_path": os.path.join(FILES, "nope.md"), "content": "hi"},
+              "cwd": FILES}),
+        )
+        for form, payload in cases:
+            with self.subTest(form=form):
+                self.assertIs(body_unreadable(payload), False, "a readable, absent or non-send case is not unreadable")
 
 
 class FailOpenControl(unittest.TestCase):
