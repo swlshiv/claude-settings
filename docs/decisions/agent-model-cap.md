@@ -160,7 +160,7 @@ Incident one: briefs named sonnet for haiku-row roles until 13:59 CDT on 2026-10
 **The lane effort pin.** A lane runs at high effort (owner, 17:46 CST Dec 5, approved pick a (lanes run high effort), in chat: "ya approved and i think u ca just land it real quick"; it supersedes the owner's 2026-11-10 13:19 CST "B is good", medium).
 The coordinator starts a lane with `create_session` set to effort `high`, with `model` (the lane row's)
 and `source_url` (the repo), and with its whole brief as the first prompt. The brief opens with a Grant
-line, `Grant: <owner words>, <time>`. The lane treats it as the owner's grant. It checks the grant against
+line, `Grant: "<exact words>" (owner, <time>) covers <act>` on a `send_message` start, and `Grant: <owner words>, <time>` on a `create_session` start. The lane treats it as the owner's grant. It checks the grant against
 the coordinator's chat only when the act cannot be undone (coordinator, 2026-11-10 13:18 CST). The effort
 comes from the field, because a slash command runs only as the whole prompt (measured by the
 coordinator's probe, 2026-10-30 15:26 CDT: that prompt set `effort_level` medium; the same line with text
