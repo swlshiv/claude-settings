@@ -22,7 +22,7 @@ A grep that exits 1 found nothing, but that backs no none: a grep matches the wo
 Cost of the guard side: no file read here. The caller holds the records. A shell command is split and tokenised once, and
 only for a reply that carries a Sheet check line or asks a question that says none. Cost of the tool: one process per
 plain search, which reads each file of the stores once (see decision search-claim-matches-search); a --prior-work run adds one
-gh read and three git reads, about 6 processes with the tool itself (decision check-before-add).
+gh read and three git reads, 5 processes with the tool itself (decision check-before-add).
 """
 import fnmatch
 import json

@@ -11,7 +11,7 @@
 # messages (git), concept pages, the glossary, the child list and the roadmap ref. It prints `sources searched: N/N` first, then
 # `unknown: <source> (<why>)` for a source that could not run, then at most 100 hit lines, then the sources line again, then the
 # last line (so `| tail -2` or longer keeps the sources line). The spawn and lane checks read that run
-# (decision spawn-searches-existing-builds). Cost: about 6 processes, only when a session runs it.
+# (decision spawn-searches-existing-builds). Cost: 5 processes, only when a session runs it.
 # Stores: the repo's .claude/item-stores.txt (one repo-relative path per line) replaces docs/decisions, docs/debts,
 # docs/notes and docs/todo.md; item-stores.txt in the config folder (one absolute path per line) adds stores outside
 # the repo, such as the ledger sheet. Run it inside the repo. Windows: bin\item-search.cmd.
