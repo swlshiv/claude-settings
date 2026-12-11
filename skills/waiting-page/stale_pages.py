@@ -110,8 +110,8 @@ Cost: one python process, reads 3 files (plus the step files with ROADMAP_STEPS_
 
 Unread mode, run by the writer at a comment wake, never at turn start (SKILL.md, "Read the answers").
 The writer writes `woke` at the end of each turn start and each comment wake, as one `ArtifactData update meta/page`
-per wake that carries `woke` (ISO UTC with a trailing Z) with any other meta change. It writes none while the
-stale-pages check prints `unknown:`.
+per wake that carries only `woke` (ISO UTC with a trailing Z). It writes none while the stale-pages check prints
+`unknown:`, and none until a `--unread` run has passed in its session.
 
     python3 ~/.claude/skills/waiting-page/stale_pages.py --unread <dir>
 
