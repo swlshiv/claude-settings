@@ -520,6 +520,7 @@ Other tools, in `judge` order:
                        error or a timeout passes with one stderr line. An override lifts it. (answered-claims-match-page)
   search-claim-matches-search, check-before-add, case-new-searched
                        deny. Text: hooks/guard_search_claim.py
+  pick-cites-ruling    deny. Text: hooks/guard_pick_cite.py
   ci-wait-cap          deny. Text: hooks/guard_ci_wait.py
   run-cancel           deny. Text: hooks/guard_run_cancel.py
   merge-checks, draft-pr, impeccable-review-only
@@ -603,7 +604,7 @@ if sys.path[:1] != [_HERE]:
 _FAMILY_MODULES = ("guard_branch_worktree", "guard_shared_tree", "guard_pointer",
                    "guard_push_delete", "guard_merge", "guard_run_cancel", "guard_review_log", "guard_frozen", "guard_env",
                    "guard_kill", "guard_browser", "guard_argv", "guard_stream", "guard_rm_var",
-                   "guard_search_claim", "guard_agent_tree_scratch", "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
+                   "guard_search_claim", "guard_pick_cite", "guard_agent_tree_scratch", "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
                    "guard_handoff", "guard_paths", "guard_scratchpad_owner", "guard_pages",
                    "guard_impeccable", "guard_simulator", "guard_workflow_args", "guard_ci_wait",
                    "guard_mask_script", "guard_wsl", "guard_rule9", "guard_load_brake", "guard_agent_spawn", "guard_brief", "guard_throwaway", "guard_review_policy", "guard_lane_start")
@@ -1340,6 +1341,8 @@ while True:
         )
         _loading = "guard_search_claim"
         import guard_search_claim  # noqa: F401  its hit(call) runs through guard_core.run_family_hits
+        _loading = "guard_pick_cite"
+        import guard_pick_cite  # noqa: F401  its hit(call) and shell_hit(call) run through guard_core.run_family_hits
         # Flat modules the guard reads on every call. A failed import takes this same wait-then-refuse
         # path (decision install-hooks-whole), never a fallback that judges with the read missing.
         # guard_kill imports proc_env above, so its failure surfaces under guard_kill's name.
