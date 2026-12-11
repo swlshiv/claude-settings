@@ -1,0 +1,1250 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Replies and settled</title>
+<style>
+/* Tokens: copied by value from skills/waiting-page/page.html :root (no repo token file exists). */
+:root {
+  --surface: #ffffff; --ink: #161b22; --muted: #565f6b; --faint: #5b6470; --line: #d9dee5; --chip: #eef1f4;
+  --holds: #b3261e; --due: #8a5300; --due-soft: #fbefd9; --calm: #56606e;
+  --good: #1d7445; --good-soft: #e0f2e7; --gold-soft: #fbf3d6; --gold-ink: #6b5000;
+  --ground: #f3f4f6; --hdr: #4b5a6b; --on-hdr: #ffffff;
+  --acc: #4b5a6b; --on-acc: #ffffff; --acc-soft: #eceff3;
+  --body: "Atkinson Hyperlegible Next", "Atkinson Hyperlegible", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --r: 10px;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --surface: #191e26; --ink: #e8ecf1; --muted: #a3adba; --faint: #8b95a2; --line: #2c3440; --chip: #222a35;
+  --holds: #ff8b7f; --due: #f2b55c; --due-soft: #35270f; --calm: #a3adba;
+  --good: #6fcf98; --good-soft: #15301f; --gold-soft: #2f2a14; --gold-ink: #ecd37a;
+  --ground: #11151b; --hdr: #2b3440; --on-hdr: #ffffff;
+  --acc: #9fb0c2; --on-acc: #11151b; --acc-soft: #222a35; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --surface: #191e26; --ink: #e8ecf1; --muted: #a3adba; --faint: #8b95a2; --line: #2c3440; --chip: #222a35;
+  --holds: #ff8b7f; --due: #f2b55c; --due-soft: #35270f; --calm: #a3adba;
+  --good: #6fcf98; --good-soft: #15301f; --gold-soft: #2f2a14; --gold-ink: #ecd37a;
+  --ground: #11151b; --hdr: #2b3440; --on-hdr: #ffffff;
+  --acc: #9fb0c2; --on-acc: #11151b; --acc-soft: #222a35; color-scheme: dark }
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { background: var(--ground); }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 16px/1.55 var(--body); }
+button, input, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+h1, h2, h3 { margin: 0; text-wrap: balance; }
+
+/* ---------- Mockup chrome (not part of the page) ---------- */
+.sample { background: var(--gold-soft); color: var(--gold-ink); border-bottom: 1px solid var(--line); padding: 8px 16px; font-size: 14px; font-weight: 600; }
+.chrome { padding: 12px 16px; display: grid; gap: 10px; font-size: 14px; color: var(--muted); }
+.chrome .row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.chrome .lbl { color: var(--ink); font-weight: 600; min-width: 4.5em; }
+.chrome button { min-height: 32px; padding: 2px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; font-size: 13.5px; }
+.chrome button:hover { border-color: var(--acc); }
+.chrome button[aria-pressed="true"] { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
+.chrome label { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; }
+.chrome-off .chrome { display: none; }
+.stage { padding: 0 16px 32px; display: grid; justify-items: start; }
+@media (max-width: 700px) { .stage { padding: 0; } }
+section[data-state] { display: grid; gap: 6px; width: 100%; justify-items: start; }
+.cap { font-size: 13.5px; color: var(--muted); max-width: 80ch; padding-inline: 2px; }
+.chrome-off .cap { display: none; }
+@media (max-width: 700px) { .cap { padding-inline: 16px; } }
+
+/* The frame is the page at one width. It scrolls inside itself, so the Send bar sits at its foot. */
+.frame { container: pg / inline-size; width: min(1100px, 100%); height: 760px; overflow: auto; overscroll-behavior: contain; background: var(--ground); border: 1px solid color-mix(in srgb, var(--ink) 18%, transparent); border-radius: 6px; display: flex; flex-direction: column; position: relative; }
+@media (max-width: 700px) { .frame { border-radius: 0; border-inline: 0; } }
+.page { flex: 1 0 auto; }
+
+/* Dashed labels: what exists today and what this design adds. */
+.lab-on [data-lab]:not(.fab):not(.sheet) { position: relative; }
+.lab-on [data-lab] { outline: 1.5px dashed color-mix(in srgb, var(--acc) 70%, transparent); outline-offset: 3px; }
+.lab-on [data-lab]::after { content: attr(data-lab); position: absolute; top: -12px; right: 8px; z-index: 3; padding: 0 6px; border-radius: 4px; background: var(--surface); color: var(--acc); border: 1px dashed var(--acc); font: 600 11px/16px var(--body); white-space: nowrap; pointer-events: none; }
+.lab-on [data-lab^="New"]::after { color: var(--good); border-color: var(--good); }
+.lab-on .tabs[data-lab]::after { top: auto; bottom: 4px; }
+.lab-on [data-lab^="New"] { outline-color: color-mix(in srgb, var(--good) 75%, transparent); }
+
+/* Cull switches: one press hides one option. */
+.hide-hint .fab-t { display: none !important; }
+.hide-cardline [data-opt="cardline"] { display: none !important; }
+.hide-nudge [data-opt="nudge"] { display: none !important; }
+.nonudge { display: none; }
+.hide-nudge .nonudge { display: inline; }
+.nudge { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--ink); }
+
+/* ---------- The page, as page.html draws it ---------- */
+.in { max-width: 1160px; margin: 0 auto; padding-inline: 16px; }
+.hdr { position: sticky; top: 0; z-index: 7; background: var(--hdr); color: var(--on-hdr); }
+.hdr .in { padding-block: 6px; min-height: 44px; display: flex; align-items: center; gap: 12px; }
+.mark { flex: none; width: 28px; height: 28px; border-radius: 7px; background: var(--on-hdr); color: var(--hdr); display: grid; place-items: center; font: 800 15px/1 system-ui, sans-serif; }
+.repo { font: 700 18px/1.2 system-ui, sans-serif; }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); padding-top: 10px; }
+.tabs a { padding: 8px 14px; border-radius: 8px 8px 0 0; color: var(--muted); text-decoration: none; font-weight: 600; border: 1px solid transparent; border-bottom: none; margin-bottom: -1px; min-height: 44px; display: inline-flex; align-items: center; }
+.tabs a[aria-selected="true"] { color: var(--ink); background: var(--surface); border-color: var(--line); }
+
+.g { display: inline-block; flex: none; width: 12px; height: 12px; }
+.g.holds { background: var(--holds); border-radius: 2px; }
+.g.due { width: 0; height: 0; border-left: 7px solid transparent; border-right: 7px solid transparent; border-bottom: 12px solid var(--due); }
+.g.calm { border: 2px solid var(--calm); border-radius: 50%; }
+.g.done { background: var(--good); border-radius: 50%; position: relative; }
+.g.done::after { content: ""; position: absolute; left: 4px; top: 1.5px; width: 3px; height: 6px; border: solid var(--surface); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+/* The Pending disc: a session owes a reply. */
+.g.wait { border: 2px solid var(--calm); border-radius: 50%; background: linear-gradient(90deg, var(--calm) 50%, transparent 50%); }
+
+.top-stack { display: grid; gap: 16px; padding-top: 16px; }
+.main { padding-block: 16px 40px; display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 28px; align-items: start; }
+.rail { position: sticky; top: 60px; display: grid; gap: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+.ov-head { display: flex; align-items: center; gap: 7px; min-height: 32px; font-weight: 700; }
+.ov-head .ct { margin-left: auto; color: var(--muted); font-weight: 600; }
+.chips-n { display: flex; flex-wrap: wrap; gap: 6px; }
+.nchip { min-width: 56px; height: 32px; padding: 0 8px; border-radius: 8px; border: 1.5px solid var(--line); background: var(--surface); font: 600 13.5px var(--mono); display: inline-flex; align-items: center; justify-content: center; }
+.nchip.tri { background: var(--chip); border-color: transparent; color: var(--muted); }
+.list { display: grid; gap: 30px; min-width: 0; }
+.tier { display: grid; gap: 12px; }
+.tier > header h2, .tierh { font: 700 19px/1.25 var(--body); display: flex; align-items: center; gap: 10px; }
+.ct { font: 600 13px var(--mono); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; }
+@container pg (max-width: 960px) {
+  .main { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .rail { position: static; }
+  .rail .ov-tier { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+}
+
+/* Item card */
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: clamp(16px, 2.4cqi, 24px); display: grid; gap: 14px; min-width: 0; }
+.card.due { border-left: 6px solid var(--due); }
+.card .top { display: flex; align-items: baseline; gap: 10px; }
+.num { font: 600 15px var(--mono); color: var(--acc); white-space: nowrap; }
+.title { font: 700 clamp(19px, 2cqi, 22px)/1.3 var(--body); max-width: 40ch; }
+.hline { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; font-size: 14px; color: var(--muted); }
+.turn { display: inline-flex; align-items: center; gap: 6px; min-height: 26px; padding: 0 10px; border-radius: 999px; border: 1.5px solid var(--acc); color: var(--ink); font-weight: 600; }
+.stake { display: inline-flex; gap: 6px; align-items: center; font-weight: 600; }
+.stake.due { color: var(--due); }
+.ctx { margin: 0; max-width: 70ch; }
+.opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 10px; }
+.opt { display: grid; gap: 8px; padding: 14px; border: 1.5px solid var(--line); border-radius: var(--r); background: var(--surface); cursor: pointer; text-align: left; }
+.opt:hover { border-color: var(--faint); }
+.opt .head { display: flex; gap: 10px; align-items: flex-start; }
+.key { min-width: 26px; height: 26px; padding-inline: 6px; border-radius: 7px; border: 1.5px solid var(--line); text-align: center; font: 600 13px/23px var(--mono); color: var(--muted); }
+.opt .lab { font-weight: 700; line-height: 1.3; padding-top: 2px; }
+.tr { margin: 0; display: grid; gap: 4px; font-size: 14.5px; }
+.tr div { display: grid; grid-template-columns: 18px minmax(0, 1fr); }
+.tr .s { font: 600 15px/1.4 var(--mono); }
+.tr .gain .s { color: var(--good); }
+.tr .lose .s { color: var(--holds); }
+.foot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.foot .csend { margin-left: auto; }
+.stub { background: var(--surface); border: 1px dashed var(--line); border-radius: 12px; padding: 12px 16px; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; color: var(--muted); font-size: 14.5px; }
+.stub b { color: var(--ink); }
+
+.btn { min-height: 44px; padding: 8px 16px; border-radius: var(--r); border: 1.5px solid var(--acc); background: var(--acc); color: var(--on-acc); font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.btn:hover { filter: brightness(1.08); }
+.btn.alt { background: transparent; color: var(--acc); }
+.btn.alt:hover { background: var(--acc-soft); filter: none; }
+.btn.quiet { border-color: transparent; background: transparent; color: var(--muted); font-weight: 500; padding-inline: 10px; }
+.btn.quiet:hover { color: var(--ink); background: var(--acc-soft); filter: none; }
+.btn.dash { border: 1.5px dashed var(--faint); background: transparent; color: var(--muted); font-weight: 500; }
+.btn.dash:hover { color: var(--ink); filter: none; }
+.btn[aria-disabled="true"] { background: var(--chip); color: var(--muted); border-color: var(--line); cursor: default; filter: none; }
+.linkbtn { background: none; border: 0; padding: 0 4px; min-height: 44px; color: var(--acc); font-weight: 600; cursor: pointer; font-size: 14.5px; }
+.linkbtn:hover { text-decoration: underline; text-underline-offset: 3px; }
+.morebtn { justify-self: start; background: none; border: 0; padding: 0; min-height: 32px; color: var(--acc); font-weight: 600; cursor: pointer; font-size: 14.5px; display: inline-flex; align-items: center; gap: 6px; }
+.morebtn::before { content: "\25B8"; font-size: 12px; }
+.morebtn[aria-expanded="true"]::before { content: "\25BE"; }
+.morebtn:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+/* The one "new since you last read" mark, as page.html's .newmark. */
+.newmark { display: inline-flex; align-items: center; min-height: 24px; padding: 0 8px; border-radius: 12px; border: 1.5px solid var(--good); color: var(--good); font-weight: 600; white-space: nowrap; font-size: 14px; }
+.newmark.dot { padding: 0; width: 34px; height: 22px; justify-content: center; }
+.newmark.dot::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.stepchip { display: inline-flex; align-items: center; min-height: 26px; padding: 0 10px; border-radius: 999px; background: var(--chip); font: 600 12.5px var(--mono); overflow-wrap: anywhere; }
+
+/* ---------- New: the replies strip ---------- */
+/* Outlined in the green of the New reply mark: the strip is that mark, at page scale. */
+.rstrip { background: var(--surface); border: 1.5px solid color-mix(in srgb, var(--good) 70%, var(--line)); border-radius: 12px; display: grid; min-width: 0; }
+.rs-h { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; padding: 12px 16px 2px 14px; }
+.rs-h h2 { font: 700 17px/1.25 var(--body); display: flex; align-items: center; gap: 10px; }
+.rs-h .ct { background: var(--good-soft); border-color: transparent; color: var(--good); }
+.rs-h p { margin: 0; font-size: 14px; color: var(--muted); }
+.rs-list { list-style: none; margin: 0; padding: 4px 0 6px; display: grid; }
+.rs-row { display: grid; min-width: 0; }
+.rs-row + .rs-row { border-top: 1px solid var(--line); }
+.rs-btn { width: 100%; min-height: 56px; display: grid; grid-template-columns: 34px minmax(0, 1fr) auto 14px; align-items: center; gap: 2px 12px; padding: 8px 16px 8px 12px; background: none; border: 0; text-align: left; cursor: pointer; color: var(--ink); }
+.rs-btn:hover { background: var(--acc-soft); }
+.rs-what { display: grid; min-width: 0; }
+.rs-t { font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rs-no { font: 600 14px var(--mono); color: var(--acc); margin-inline-end: 8px; }
+.rs-lead { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
+.rs-lead .by { color: var(--muted); }
+.rs-when { font-size: 14px; color: var(--muted); white-space: nowrap; }
+.chev { color: var(--muted); font-size: 13px; }
+.chev::before { content: "\25B8"; }
+[aria-expanded="true"] > .chev::before { content: "\25BE"; }
+.rs-row.read .newmark { color: var(--faint); border-color: var(--line); }
+.rs-row.read .newmark::before { background: transparent; box-shadow: inset 0 0 0 1.5px currentColor; }
+.rs-body { display: grid; gap: 12px; padding: 4px 16px 16px 58px; max-width: calc(70ch + 74px); }
+.you { margin: 0; display: grid; gap: 2px; padding: 8px 12px; border-radius: 8px; background: var(--acc-soft); }
+.you .who, .reply .who { font-size: 13.5px; color: var(--muted); }
+.reply { display: grid; gap: 6px; }
+.dec { margin: 0; font-weight: 700; font-size: 16.5px; }
+.ev { margin: 0; font-size: 14.5px; color: var(--muted); display: grid; gap: 6px; }
+.ev p { margin: 0; }
+.rs-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.rs-acts .end { margin-inline-start: auto; display: flex; gap: 8px; }
+.rs-empty { margin: 0; padding: 12px 16px 14px; color: var(--muted); }
+.rstrip.unk { border-color: var(--due); }
+.rstrip.unk .rs-h h2 { color: var(--due); }
+@container pg (max-width: 520px) {
+  .rs-btn { grid-template-columns: 34px minmax(0, 1fr) 14px; align-items: start; padding-block: 10px; }
+  .rs-btn > .newmark { margin-top: 1px; }
+  .rs-when { grid-column: 2; grid-row: 2; }
+  .rs-btn > .chev { grid-column: 3; grid-row: 1; padding-top: 2px; }
+  .rs-t { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .rs-lead { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .rs-body { padding-left: 16px; }
+  .rs-acts .end { margin-inline-start: 0; width: 100%; }
+  .rs-acts .end .btn { flex: 1; }
+}
+
+/* ---------- Waiting on triage group, as built ---------- */
+.wline { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; min-height: 52px; padding: 8px 16px; display: flex; align-items: center; gap: 12px; }
+.wline .t { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+
+/* ---------- New: Answered as one line ---------- */
+.ans { display: grid; gap: 8px; }
+.ans-h { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 4px 8px 4px 12px; min-height: 56px; }
+.rhead { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 6px 0 0; border: 0; background: none; cursor: pointer; text-align: left; }
+.rhead h2 { font: 700 17px/1.25 var(--body); }
+.rhead .chev { width: 1em; }
+.ans-sum { color: var(--muted); font-size: 15px; flex: 1 1 auto; }
+.ans-sum b { color: var(--ink); font-weight: 600; }
+.alist { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.alist:not(.open) .aline.filed { display: none; }
+.aline { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px 10px 14px; display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 2px 12px; align-items: start; }
+.aline > .g { margin-top: 6px; }
+.al-main { display: grid; gap: 2px; min-width: 0; }
+.al-t { margin: 0; font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.al-t .num { font-size: 14px; margin-inline-end: 8px; }
+.al-pick { margin: 0; color: var(--muted); font-size: 15px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.al-pick b { color: var(--ink); font-weight: 600; }
+.al-side { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.al-where { grid-column: 2 / -1; display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
+.ans-rcpt { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 8px 8px 8px 14px; border: 1px dashed var(--good); border-radius: 12px; background: var(--surface); }
+.ans-rcpt .w { flex: 1 1 16rem; }
+@container pg (max-width: 520px) {
+  .aline { grid-template-columns: 16px minmax(0, 1fr); }
+  .al-side { grid-column: 2; justify-content: flex-start; }
+  .al-t { white-space: normal; }
+  .ans-sum { flex-basis: 100%; padding-left: 26px; order: 3; padding-bottom: 6px; }
+  .ans-h .markall { margin-left: auto; }
+}
+
+/* ---------- Ask area ---------- */
+.asks { border-top: 1px solid var(--line); padding-block: 24px 40px; display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 28px; align-items: start; }
+@container pg (max-width: 960px) { .asks { grid-template-columns: minmax(0, 1fr); gap: 12px; } }
+.asks-head { display: grid; gap: 8px; align-content: start; justify-items: start; }
+.asks-head h2 { font: 700 19px/1.25 var(--body); }
+.asks-head p { margin: 0; font-size: 14.5px; color: var(--muted); max-width: 44ch; }
+.asklist { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; min-width: 0; }
+.askc { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; display: grid; min-width: 0; }
+.frow { width: 100%; min-height: 56px; padding: 8px 16px; background: none; border: 0; border-radius: 12px; text-align: left; cursor: pointer; display: grid; grid-template-columns: 7.5em minmax(0, 1fr) 14px; align-items: center; gap: 0 12px; color: var(--ink); }
+.frow .ast { justify-self: start; grid-row: 1 / span 2; }
+.frow .ftext { grid-column: 2; grid-row: 1; }
+.frow .fwhen { grid-column: 2; grid-row: 2; }
+.frow > .chev { grid-column: 3; grid-row: 1 / span 2; }
+.page { padding-bottom: 72px; }
+.frow:hover { background: var(--acc-soft); }
+.ast { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; white-space: nowrap; }
+.ast.wait { color: var(--muted); }
+.ast.read { color: var(--faint); font-weight: 500; }
+.ast.read::before { content: ""; width: 8px; height: 8px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px currentColor; }
+.ftext { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.askc.isread .ftext { font-weight: 500; color: var(--muted); }
+.fwhen { font-size: 14px; color: var(--muted); white-space: nowrap; }
+.abody { display: grid; gap: 12px; padding: 4px 16px 16px; max-width: calc(70ch + 32px); }
+.about-tag { font: 600 12.5px var(--mono); color: var(--acc); }
+@container pg (max-width: 520px) {
+  .frow { grid-template-columns: minmax(0, 1fr) 14px; padding-block: 10px; }
+  .frow .ast { grid-column: 1; grid-row: 1; padding-bottom: 2px; }
+  .frow .ftext { grid-column: 1; grid-row: 2; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .frow .fwhen { grid-column: 1; grid-row: 3; white-space: normal; }
+  .frow > .chev { grid-column: 2; grid-row: 1; }
+}
+/* Item 16's other option: the word heads its group, the row keeps the shape. */
+.agroups { display: grid; gap: 8px; min-width: 0; }
+.agh { display: flex; align-items: center; gap: 8px; font: 600 14.5px var(--body); color: var(--muted); padding-top: 8px; }
+.agh:first-child { padding-top: 0; }
+.agh .ast.read { font-size: 0; }
+.grouped .frow { grid-template-columns: 34px minmax(0, 1fr) 14px; }
+.grouped .frow .ast { font-size: 0; gap: 0; justify-self: center; grid-column: 1; grid-row: 1 / span 2; }
+.grouped .frow .ftext { grid-column: 2; grid-row: 1; }
+.grouped .frow .fwhen { grid-column: 2; grid-row: 2; }
+.grouped .frow > .chev { grid-column: 3; grid-row: 1 / span 2; }
+.empty { color: var(--muted); padding: 20px; border: 1px dashed var(--line); border-radius: 12px; background: var(--surface); display: grid; gap: 4px; }
+.empty b { color: var(--ink); }
+
+/* A line on a card for an ask about it. */
+.askline { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--line); font-size: 14.5px; }
+.askline q { font-weight: 600; quotes: "\201C" "\201D"; }
+
+/* ---------- The Send bar, and New: the standing Ask button above it ---------- */
+.barwrap { position: sticky; bottom: 0; z-index: 8; margin-top: auto; }
+.bar { background: color-mix(in srgb, var(--surface) 94%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-top: 1px solid var(--line); }
+.bar .in { padding-block: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.bar .st { flex: 1 1 0; font-size: 14.5px; color: var(--muted); min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.btn.send { min-height: 48px; padding-inline: 18px; }
+.fab { position: absolute; right: 16px; bottom: calc(100% + 12px); min-height: 48px; padding: 0 18px 0 14px; border-radius: 999px; border: 1.5px solid var(--acc); background: var(--surface); color: var(--acc); font-weight: 700; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; box-shadow: 0 6px 18px -6px color-mix(in srgb, var(--ink) 40%, transparent); }
+.fab:hover { background: var(--acc-soft); }
+.fab svg { flex: none; }
+.fab .fab-t { font-weight: 600; color: var(--ink); }
+.fab .fab-w { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; color: var(--muted); font-size: 14px; padding-inline-start: 8px; border-inline-start: 1px solid var(--line); }
+.sheet { position: absolute; right: 16px; bottom: calc(100% + 12px); width: min(400px, calc(100% - 32px)); background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; display: grid; gap: 12px; box-shadow: 0 16px 40px -12px color-mix(in srgb, var(--ink) 45%, transparent); }
+.sh-h { display: flex; align-items: center; gap: 8px; }
+.sh-h h2 { font: 700 17px/1.25 var(--body); flex: 1; }
+.about { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.about legend { float: left; font-size: 14px; color: var(--muted); margin-inline-end: 4px; padding: 0; line-height: 36px; }
+.pill { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1.5px solid var(--line); cursor: pointer; font-size: 14.5px; font-weight: 600; }
+.pill input { position: absolute; opacity: 0; pointer-events: none; }
+.pill:has(input:checked) { border-color: var(--acc); background: var(--acc-soft); }
+.pill:has(input:checked)::before { content: "\2713"; font-size: 13px; }
+.pill:has(input:focus-visible) { outline: 2px solid var(--acc); outline-offset: 2px; }
+.sheet textarea { width: 100%; min-height: 96px; field-sizing: content; max-height: 40dvh; resize: vertical; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--ground); }
+.sh-note { margin: 0; font-size: 14px; color: var(--muted); }
+.sh-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.sh-why { margin: 0; font-size: 13.5px; color: var(--due); }
+/* The ask's receipt sits in the bar above its Send row, where page.html's .sent receipts sit, so it covers no card. */
+.fab-rcpt { border-bottom: 1px solid var(--line); background: var(--surface); }
+.fab-rcpt .in { padding-block: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 14.5px; }
+.fab-rcpt .w { flex: 1 1 18rem; min-width: 0; }
+.fab-rcpt b { color: var(--good); }
+@container pg (max-width: 520px) {
+  .sheet { left: 0; right: 0; width: auto; bottom: 100%; border-radius: 16px 16px 0 0; border-bottom: 0; }
+  .bar .st { font-size: 13.5px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* Motion only answers a press: the script adds .anim when he opens the sheet. */
+  .sheet.anim:not([hidden]) { animation: rise 180ms cubic-bezier(0.2, 0, 0, 1) both; }
+}
+@keyframes rise { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (forced-colors: active) { .newmark, .rstrip, .fab, .pill { border-color: CanvasText; } }
+</style>
+</head>
+<body>
+<div class="sample" id="sampleBanner">Sample: no figure, item, reply or time on this page is real. Designer kind: informed. Mockup replies-and-settled.</div>
+
+<div class="chrome" aria-label="Mockup controls">
+  <div class="row"><span class="lbl">State</span>
+    <button type="button" data-set="s=strip">1 Replies strip</button>
+    <button type="button" data-set="s=strip-open">2 Strip, one open</button>
+    <button type="button" data-set="s=answered">3a Answered, one line</button>
+    <button type="button" data-set="s=answered-open">3b Answered, open</button>
+    <button type="button" data-set="s=fab">4a Ask button</button>
+    <button type="button" data-set="s=fab-open">4b Ask, typing</button>
+    <button type="button" data-set="s=fab-sent">4c Ask, after Send</button>
+    <button type="button" data-set="s=side-reply">5 Ask reply arrives</button>
+    <button type="button" data-set="s=asks">6 Ask area</button>
+    <button type="button" data-set="s=empty">7 Empty</button>
+    <button type="button" data-set="s=unknown">Strip read failed</button>
+    <button type="button" data-set="s=answered-clear">Answered, button says Clear filed</button>
+    <button type="button" data-set="s=asks-grouped">Ask, word once per group</button>
+  </div>
+  <div class="row"><span class="lbl">Theme</span>
+    <button type="button" data-set="t=light">Light</button><button type="button" data-set="t=dark">Dark</button>
+    <span class="lbl">Width</span>
+    <button type="button" data-set="w=390">Phone 390</button><button type="button" data-set="w=1100">Laptop 1100</button>
+    <label><input type="checkbox" data-flag="labels"> Today and New labels</label>
+  </div>
+  <div class="row"><span class="lbl">Hide</span>
+    <label><input type="checkbox" data-hide="hint"> Option 4: "about No." on the Ask button</label>
+    <label><input type="checkbox" data-hide="cardline"> Option 9: the ask line on its card</label>
+    <label><input type="checkbox" data-hide="nudge"> Option 10: the New reply nudge in the bar</label>
+  </div>
+</div>
+
+<template id="sheetTpl">
+  <div class="sheet" role="dialog" aria-label="Ask" data-lab="New: the ask sheet">
+    <div class="sh-h"><h2>Ask</h2><button class="btn quiet" type="button" data-act="fab-close">Close</button></div>
+    <fieldset class="about"><legend>About</legend>
+      <label class="pill"><input type="radio" name="about-t" value="item" checked><span class="pt">No. 1130</span></label>
+      <label class="pill"><input type="radio" name="about-t" value="none">Nothing in particular</label>
+    </fieldset>
+    <textarea aria-label="Your ask" placeholder="A question, feedback, anything"></textarea>
+    <p class="sh-note">cs triage on the Mac answers. The reply shows at the top of the page.</p>
+    <p class="sh-why" hidden>Type your ask first.</p>
+    <div class="sh-acts"><button class="btn alt" type="button" data-act="fab-add">Add to list</button><button class="btn" type="button" data-act="fab-send" aria-disabled="true">Send ask</button></div>
+  </div>
+</template>
+
+<main class="stage">
+
+<!-- ======================= 1. strip ======================= -->
+<section data-state="strip" data-at="">
+<p class="cap">1. Top of the page. Two replies he has not read sit above the open tiers, one row each. Tap a row to read it in place.</p>
+<div class="frame">
+<div class="page">
+  <header class="hdr"><div class="in"><span class="mark">cs</span><h1 class="repo">claude-settings</h1></div></header>
+  <div class="in"><nav class="tabs" data-lab="Today: tabs, no count in the tab title"><a href="#" aria-selected="true">Waiting</a><a href="#">Status</a></nav></div>
+  <div class="in top-stack">
+    <section class="rstrip" id="f-strip" aria-labelledby="rsh-strip" data-lab="New: replies strip">
+      <div class="rs-h"><h2 id="rsh-strip">New replies <span class="ct">2</span></h2><p>Open one to read it. It leaves once you close it.</p></div>
+      <ul class="rs-list">
+        <li class="rs-row" data-item="1057">
+          <button class="rs-btn" type="button" data-act="row" aria-expanded="false">
+            <span class="newmark dot" aria-label="New reply"></span>
+            <span class="rs-what"><span class="rs-t"><span class="rs-no">No. 1057</span>Wake a spawner early for a hung agent?</span><span class="rs-lead"><span class="by">cs triage:</span> Filed. The guard blocks a young agent once.</span></span>
+            <span class="rs-when">12 min ago</span><span class="chev" aria-hidden="true"></span>
+          </button>
+          <div class="rs-body" hidden>
+            <p class="you"><span class="who">You picked</span><span>Block a young agent once, and keep today's refusal once per agent.</span></p>
+            <div class="reply"><span class="who">cs triage on the Mac, 16:47</span>
+              <p class="dec">Filed. The guard now blocks a young agent once, then lets the spawner wake it.</p>
+              <button class="morebtn" type="button" data-act="toggle" aria-expanded="false">Evidence</button>
+              <div class="ev" hidden><p>Four agents hung last week. Each was under ten minutes old when its spawner gave up.</p><p>The change is one guard line and its test.</p></div>
+            </div>
+            <div class="rs-acts"><button class="linkbtn" type="button" data-act="where" aria-expanded="false">Where it is filed</button><span class="stepchip" hidden>step agent-overrun-wake</span>
+              <span class="end"><button class="btn alt" type="button" data-act="unread">Mark unread</button><button class="btn" type="button" data-act="close-row">Close</button></span></div>
+          </div>
+        </li>
+        <li class="rs-row" data-ask="merge-sync">
+          <button class="rs-btn" type="button" data-act="row" aria-expanded="false">
+            <span class="newmark dot" aria-label="New reply"></span>
+            <span class="rs-what"><span class="rs-t"><span class="rs-no">Your ask</span>After a merge to main, does the lane's checkout catch up?</span><span class="rs-lead"><span class="by">cs triage:</span> No, not by itself. A lane merges main in only on a conflict.</span></span>
+            <span class="rs-when">40 min ago</span><span class="chev" aria-hidden="true"></span>
+          </button>
+          <div class="rs-body" hidden>
+            <p class="you"><span class="who">You asked, 13:48</span><span>After a successful merge to main from a session or worktree, does that checkout get fast-forwarded to main too? If not, would that be a problem with many PRs in one session?</span></p>
+            <div class="reply"><span class="who">cs triage on the Mac, 16:19</span>
+              <p class="dec">No, not by itself. A lane merges main in only on a conflict, so a long lane can fall days behind.</p>
+              <button class="morebtn" type="button" data-act="toggle" aria-expanded="false">Evidence</button>
+              <div class="ev" hidden><p>The standing grant "Main merge into handed-in branches" merges main into a ready PR only on a conflict.</p><p>I opened No. 1130 so you can pick how a lane catches up.</p></div>
+            </div>
+            <div class="rs-acts"><span class="end"><button class="btn alt" type="button" data-act="unread">Mark unread</button><button class="btn" type="button" data-act="close-row">Close</button></span></div>
+          </div>
+        </li>
+      </ul>
+    </section>
+  </div>
+  <div class="in main">
+    <aside class="rail" data-lab="Today: overview rail">
+      <div class="ov-tier"><span class="ov-head"><span class="g due"></span>Upcoming <span class="ct">1</span></span><span class="chips-n"><span class="nchip">1130</span></span></div>
+      <div class="ov-tier"><span class="ov-head"><span class="g calm"></span>Whenever <span class="ct">1</span></span><span class="chips-n"><span class="nchip">1131</span></span></div>
+    </aside>
+    <div class="list">
+      <section class="tier"><header><h2><span class="g due"></span>Upcoming</h2></header>
+        <article class="card due" data-item="1130" data-lab="Today: question card">
+          <div class="top"><span class="num">No. 1130</span><h3 class="title">Keep a lane's checkout near main?</h3></div>
+          <div class="hline"><span class="turn">&#9998; Your turn</span><span class="stake due"><span class="g due"></span>Due today: lane-sync waits on it</span></div>
+          <p class="ctx">Lanes that live for days fall far behind main. Pick how a lane catches up.</p>
+          <div class="opts">
+            <button class="opt" type="button"><span class="head"><span class="key">a</span><span class="lab">Merge main in each morning</span></span><span class="tr"><span class="gain"><span class="s">+</span><span>No lane is more than a day behind</span></span><span class="lose"><span class="s">&minus;</span><span>One more merge commit a day per lane</span></span></span></button>
+            <button class="opt" type="button"><span class="head"><span class="key">b</span><span class="lab">Merge main in only on a conflict, as today</span></span><span class="tr"><span class="gain"><span class="s">+</span><span>No extra commits</span></span><span class="lose"><span class="s">&minus;</span><span>A long lane can fall days behind</span></span></span></button>
+          </div>
+          <div class="foot"><button class="btn dash" type="button">None of these</button><button class="btn dash" type="button">Park</button><button class="btn csend" type="button" aria-disabled="true" title="Nothing to send yet: pick an answer.">Send</button></div>
+        </article>
+      </section>
+      <section class="tier"><header><h2><span class="g calm"></span>Whenever</h2></header>
+        <div class="stub" data-item="1131"><span class="num">No. 1131</span><b>Page title fonts</b> <span>card as built, shortened here</span></div>
+      </section>
+      <div class="stub"><span class="g wait"></span><b>Answered</b> and <b>Ask</b> sit below, as in states 3 and 6.</div>
+    </div>
+  </div>
+</div>
+<div class="barwrap">
+  <button class="fab" type="button" data-act="fab-open" data-lab="New: standing Ask button"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4.5A1.5 1.5 0 0 1 4.5 3h11A1.5 1.5 0 0 1 17 4.5v8a1.5 1.5 0 0 1-1.5 1.5H8l-4 3v-3h0.5A1.5 1.5 0 0 1 3 12.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>Ask<span class="fab-t">about No. 1130</span></button>
+  <div class="bar" data-lab="Today: Send bar"><div class="in"><span class="st">Pick an answer, then Send.</span><button class="btn send" type="button" aria-disabled="true" title="Nothing to send yet: pick an answer.">Send</button></div></div>
+</div>
+</div>
+</section>
+
+<!-- ======================= 2. strip-open ======================= -->
+<section data-state="strip-open">
+<p class="cap">2. The strip open on one reply, in place. His pick in words, then the reply led by its decision. Evidence and where it is filed sit behind a tap. Opening marks it read; Close takes the row away.</p>
+<div class="frame">
+<div class="page">
+  <header class="hdr"><div class="in"><span class="mark">cs</span><h1 class="repo">claude-settings</h1></div></header>
+  <div class="in"><nav class="tabs"><a href="#" aria-selected="true">Waiting</a><a href="#">Status</a></nav></div>
+  <div class="in top-stack">
+    <section class="rstrip" aria-labelledby="rsh-open" data-lab="New: replies strip">
+      <div class="rs-h"><h2 id="rsh-open">New replies <span class="ct">2</span></h2><p>Open one to read it. It leaves once you close it.</p></div>
+      <ul class="rs-list">
+        <li class="rs-row read" data-item="1057" id="f-strip-open">
+          <button class="rs-btn" type="button" data-act="row" aria-expanded="true">
+            <span class="newmark dot" aria-label="Read"></span>
+            <span class="rs-what"><span class="rs-t"><span class="rs-no">No. 1057</span>Wake a spawner early for a hung agent?</span><span class="rs-lead"><span class="by">cs triage:</span> Filed. The guard blocks a young agent once.</span></span>
+            <span class="rs-when">12 min ago</span><span class="chev" aria-hidden="true"></span>
+          </button>
+          <div class="rs-body" data-lab="New: reply read in place">
+            <p class="you"><span class="who">You picked</span><span>Block a young agent once, and keep today's refusal once per agent.</span></p>
+            <div class="reply"><span class="who">cs triage on the Mac, 16:47</span>
+              <p class="dec">Filed. The guard now blocks a young agent once, then lets the spawner wake it.</p>
+              <button class="morebtn" type="button" data-act="toggle" aria-expanded="false">Evidence</button>
+              <div class="ev" hidden><p>Four agents hung last week. Each was under ten minutes old when its spawner gave up.</p><p>The change is one guard line and its test.</p></div>
+            </div>
+            <div class="rs-acts"><button class="linkbtn" type="button" data-act="where" aria-expanded="false">Where it is filed</button><span class="stepchip" hidden>step agent-overrun-wake</span>
+              <span class="end"><button class="btn alt" type="button" data-act="unread">Mark unread</button><button class="btn" type="button" data-act="close-row">Close</button></span></div>
+          </div>
+        </li>
+        <li class="rs-row" data-ask="merge-sync">
+          <button class="rs-btn" type="button" data-act="row" aria-expanded="false">
+            <span class="newmark dot" aria-label="New reply"></span>
+            <span class="rs-what"><span class="rs-t"><span class="rs-no">Your ask</span>After a merge to main, does the lane's checkout catch up?</span><span class="rs-lead"><span class="by">cs triage:</span> No, not by itself. A lane merges main in only on a conflict.</span></span>
+            <span class="rs-when">40 min ago</span><span class="chev" aria-hidden="true"></span>
+          </button>
+          <div class="rs-body" hidden>
+            <p class="you"><span class="who">You asked, 13:48</span><span>After a successful merge to main from a session or worktree, does that checkout get fast-forwarded to main too? If not, would that be a problem with many PRs in one session?</span></p>
+            <div class="reply"><span class="who">cs triage on the Mac, 16:19</span>
+              <p class="dec">No, not by itself. A lane merges main in only on a conflict, so a long lane can fall days behind.</p>
+              <button class="morebtn" type="button" data-act="toggle" aria-expanded="false">Evidence</button>
+              <div class="ev" hidden><p>The standing grant "Main merge into handed-in branches" merges main into a ready PR only on a conflict.</p><p>I opened No. 1130 so you can pick how a lane catches up.</p></div>
+            </div>
+            <div class="rs-acts"><span class="end"><button class="btn alt" type="button" data-act="unread">Mark unread</button><button class="btn" type="button" data-act="close-row">Close</button></span></div>
+          </div>
+        </li>
+      </ul>
+    </section>
+  </div>
+  <div class="in main">
+    <aside class="rail">
+      <div class="ov-tier"><span class="ov-head"><span class="g due"></span>Upcoming <span class="ct">1</span></span><span class="chips-n"><span class="nchip">1130</span></span></div>
+      <div class="ov-tier"><span class="ov-head"><span class="g calm"></span>Whenever <span class="ct">1</span></span><span class="chips-n"><span class="nchip">1131</span></span></div>
+    </aside>
+    <div class="list">
+      <section class="tier"><header><h2><span class="g due"></span>Upcoming</h2></header>
+        <article class="card due" data-item="1130">
+          <div class="top"><span class="num">No. 1130</span><h3 class="title">Keep a lane's checkout near main?</h3></div>
+          <div class="hline"><span class="turn">&#9998; Your turn</span><span class="stake due"><span class="g due"></span>Due today: lane-sync waits on it</span></div>
+          <p class="ctx">Lanes that live for days fall far behind main. Pick how a lane catches up.</p>
+        </article>
+      </section>
+    </div>
+  </div>
+</div>
+<div class="barwrap">
+  <button class="fab" type="button" data-act="fab-open"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4.5A1.5 1.5 0 0 1 4.5 3h11A1.5 1.5 0 0 1 17 4.5v8a1.5 1.5 0 0 1-1.5 1.5H8l-4 3v-3h0.5A1.5 1.5 0 0 1 3 12.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>Ask<span class="fab-t">about No. 1130</span></button>
+  <div class="bar"><div class="in"><span class="st">Pick an answer, then Send.</span><button class="btn send" type="button" aria-disabled="true" title="Nothing to send yet: pick an answer.">Send</button></div></div>
+</div>
+</div>
+</section>
+
+<!-- ======================= 3a. answered ======================= -->
+<section data-state="answered" data-at="f-answered">
+<p class="cap">3a. Answered as one line. Only the line with an unread reply shows under it. The open arrow shows every filed line.</p>
+<div class="frame">
+<div class="page">
+  <header class="hdr"><div class="in"><span class="mark">cs</span><h1 class="repo">claude-settings</h1></div></header>
+  <div class="in"><nav class="tabs"><a href="#" aria-selected="true">Waiting</a><a href="#">Status</a></nav></div>
+  <div class="in top-stack">
+    <section class="rstrip" aria-label="New replies">
+      <div class="rs-h"><h2>New replies <span class="ct">1</span></h2><p>Open one to read it. It leaves once you close it.</p></div>
+      <ul class="rs-list">
+        <li class="rs-row" data-item="1057">
+          <button class="rs-btn" type="button" data-act="row" aria-expanded="false">
+            <span class="newmark dot" aria-label="New reply"></span>
+            <span class="rs-what"><span class="rs-t"><span class="rs-no">No. 1057</span>Wake a spawner early for a hung agent?</span><span class="rs-lead"><span class="by">cs triage:</span> Filed. The guard blocks a young agent once.</span></span>
+            <span class="rs-when">12 min ago</span><span class="chev" aria-hidden="true"></span>
+          </button>
+          <div class="rs-body" hidden>
+            <p class="you"><span class="who">You picked</span><span>Block a young agent once, and keep today's refusal once per agent.</span></p>
+            <div class="reply"><span class="who">cs triage on the Mac, 16:47</span>
+              <p class="dec">Filed. The guard now blocks a young agent once, then lets the spawner wake it.</p>
+              <button class="morebtn" type="button" data-act="toggle" aria-expanded="false">Evidence</button>
+              <div class="ev" hidden><p>Four agents hung last week. Each was under ten minutes old when its spawner gave up.</p></div>
+            </div>
+            <div class="rs-acts"><button class="linkbtn" type="button" data-act="where" aria-expanded="false">Where it is filed</button><span class="stepchip" hidden>step agent-overrun-wake</span>
+              <span class="end"><button class="btn alt" type="button" data-act="unread">Mark unread</button><button class="btn" type="button" data-act="close-row">Close</button></span></div>
+          </div>
+        </li>
+      </ul>
+    </section>
+  </div>
+  <div class="in main">
+    <aside class="rail">
+      <div class="ov-tier"><span class="ov-head"><span class="g due"></span>Upcoming <span class="ct">1</span></span><span class="chips-n"><span class="nchip">1130</span></span></div>
+      <div class="ov-tier"><span class="ov-head"><span class="g wait"></span>Waiting on triage <span class="ct">1</span></span><span class="chips-n"><span class="nchip tri">1125</span></span></div>
+    </aside>
+    <div class="list">
+      <section class="tier"><header><h2><span class="g due"></span>Upcoming</h2></header>
+        <div class="stub" data-item="1130"><span class="num">No. 1130</span><b>Keep a lane's checkout near main?</b> <span>card as built, shortened here</span></div>
+      </section>
+      <section class="tier" data-lab="Today: Waiting on triage"><header><h2><span class="g wait"></span>Waiting on triage</h2></header>
+        <div class="wline"><span class="num">No. 1125</span><span class="t">Page title fonts</span><span class="ast wait"><span class="g wait"></span>Triage's turn</span></div>
+      </section>
+      <section class="ans" id="f-answered" aria-label="Answered" data-lab="New: Answered as one line">
+        <div class="ans-h">
+          <button class="rhead" type="button" data-act="ans" aria-expanded="false"><span class="chev" aria-hidden="true"></span><span class="g done"></span><h2>Answered</h2></button>
+          <span class="ans-sum"><b>6 filed</b>, 1 new reply</span>
+          <button class="btn quiet markall" type="button" data-act="markall">Mark all read</button>
+        </div>
+        <ol class="alist">
+          <li class="aline unread" data-item="1057"><span class="g done"></span><div class="al-main"><p class="al-t"><span class="num">No. 1057</span>Wake a spawner early for a hung agent?</p><p class="al-pick">You picked: <b>block a young agent once, and keep today's refusal once per agent.</b></p></div><div class="al-side"><span class="newmark">New reply</span><button class="linkbtn" type="button" data-act="totop">Read it</button></div></li>
+          <li class="aline filed" data-item="1076"><span class="g done"></span><div class="al-main"><p class="al-t"><span class="num">No. 1076</span>Start's extra lookup</p><p class="al-pick">You picked: <b>count it as cleanup and keep it, with the refuter's change from the last reply.</b></p></div><div class="al-side"><button class="linkbtn" type="button" data-act="where" aria-expanded="false">Filed in</button><span class="stepchip" hidden>step session-start-fetch-once</span></div></li>
+          <li class="aline filed" data-item="1107"><span class="g done"></span><div class="al-main"><p class="al-t"><span class="num">No. 1107</span>Chunk long git path list</p><p class="al-pick">You picked: <b>split the list into chunks, so no git line runs too long.</b></p></div><div class="al-side"><button class="linkbtn" type="button" data-act="where" aria-expanded="false">Filed in</button><span class="stepchip" hidden>step ruled-store-git-status-long-line</span></div></li>
+          <li class="aline filed" data-item="1030"><span class="g done"></span><div class="al-main"><p class="al-t"><span class="num">No. 1030</span>Tagging 3: open, merged</p><p class="al-pick">You picked: <b>tag a PR open, then merged, from the record branch.</b></p></div><div class="al-side"><button class="linkbtn" type="button" data-act="where" aria-expanded="false">Filed in</button><span class="stepchip" hidden>step ledger-tag-prs-haiku-sets-open</span></div></li>
+          <li class="aline filed" data-item="1078"><span class="g done"></span><div class="al-main"><p class="al-t"><span class="num">No. 1078</span>Held model at report</p><p class="al-pick">You picked: <b>keep the hold until the lane reports, then drop it.</b></p></div><div class="al-side"><button class="linkbtn" type="button" data-act="where" aria-expanded="false">Filed in</button><span class="stepchip" hidden>step held-model-report-end</span></div></li>
+          <li class="aline filed" data-item="1112"><span class="g done"></span><div class="al-main"><p class="al-t"><span class="num">No. 1112</span>Red check on refs draft</p><p class="al-pick">You withdrew it, <b>so no pick was needed.</b></p></div><div class="al-side"><button class="linkbtn" type="button" data-act="where" aria-expanded="false">Filed in</button><span class="stepchip" hidden>step messaging-via-git-goes-to-triage</span></div></li>
+        </ol>
+        <p class="ans-rcpt" role="status" hidden><span class="w"><b class="n">6</b> marked read. They leave the page; each stays filed in the repo.</span><button class="btn quiet" type="button" data-act="undo-all">Undo</button></p>
+      </section>
+      <div class="stub"><b>Ask</b> sits below, as in state 6.</div>
+    </div>
+  </div>
+</div>
+<div class="barwrap">
+  <button class="fab" type="button" data-act="fab-open"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4.5A1.5 1.5 0 0 1 4.5 3h11A1.5 1.5 0 0 1 17 4.5v8a1.5 1.5 0 0 1-1.5 1.5H8l-4 3v-3h0.5A1.5 1.5 0 0 1 3 12.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>Ask<span class="fab-t" hidden></span></button>
+  <div class="bar"><div class="in"><span class="st">Pick an answer, then Send.</span><button class="btn send" type="button" aria-disabled="true" title="Nothing to send yet: pick an answer.">Send</button></div></div>
+</div>
+</div>
+</section>
+
+<!-- ======================= 3b. answered-open ======================= -->
+<section data-state="answered-open" data-at="f-answered-open">
+<p class="cap">3b. Answered open. Each line says what he picked, in words, on two lines; where it is filed sits behind a tap. One Mark all read clears the lot, and read lines never come back on reload.</p>
+<div class="frame">
+<div class="page">
+  <header class="hdr"><div class="in"><span class="mark">cs</span><h1 class="repo">claude-settings</h1></div></header>
+  <div class="in"><nav class="tabs"><a href="#" aria-selected="true">Waiting</a><a href="#">Status</a></nav></div>
+  <div class="in top-stack">
+    <section class="rstrip" aria-label="New replies">
+      <div class="rs-h"><h2>New replies <span class="ct">1</span></h2><p>Open one to read it. It leaves once you close it.</p></div>
+      <ul class="rs-list">
+        <li class="rs-row" data-item="1057">
+          <button class="rs-btn" type="button" data-act="row" aria-expanded="false">
+            <span class="newmark dot" aria-label="New reply"></span>
+            <span class="rs-what"><span class="rs-t"><span class="rs-no">No. 1057</span>Wake a spawner early for a hung agent?</span><span class="rs-lead"><span class="by">cs triage:</span> Filed. The guard blocks a young agent once.</span></span>
+            <span class="rs-when">12 min ago</span><span class="chev" aria-hidden="true"></span>
+          </button>
+          <div class="rs-body" hidden>
+            <p class="you"><span class="who">You picked</span><span>Block a young agent once, and keep today's refusal once per agent.</span></p>
+            <div class="reply"><span class="who">cs triage on the Mac, 16:47</span>
+              <p class="dec">Filed. The guard now blocks a young agent once, then lets the spawner wake it.</p>
+              <button class="morebtn" type="button" data-act="toggle" aria-expanded="false">Evidence</button>
+              <div class="ev" hidden><p>Four agents hung last week. Each was under ten minutes old when its spawner gave up.</p></div>
+            </div>
+            <div class="rs-acts"><button class="linkbtn" type="button" data-act="where" aria-expanded="false">Where it is filed</button><span class="stepchip" hidden>step agent-overrun-wake</span>
+              <span class="end"><button class="btn alt" type="button" data-act="unread">Mark unread</button><button class="btn" type="button" data-act="close-row">Close</button></span></div>
+          </div>
+        </li>
+      </ul>
+    </section>
+  </div>
+  <div class="in main">
+    <aside class="rail">
+      <div class="ov-tier"><span class="ov-head"><span class="g due"></span>Upcoming <span class="ct">1</span></span><span class="chips-n"><span class="nchip">1130</span></span></div>
+      <div class="ov-tier"><span class="ov-head"><span class="g wait"></span>Waiting on triage <span class="ct">1</span></span><span class="chips-n"><span class="nchip tri">1125</span></span></div>
+    </aside>
+    <div class="list">
+      <section class="tier"><header><h2><span class="g due"></span>Upcoming</h2></header>
+        <div class="stub" data-item="1130"><span class="num">No. 1130</span><b>Keep a lane's checkout near main?</b> <span>card as built, shortened here</span></div>
+      </section>
+      <section class="ans" id="f-answered-open" aria-label="Answered" data-lab="New: Answered, open">
+        <div class="ans-h">
+          <button class="rhead" type="button" data-act="ans" aria-expanded="true"><span class="chev" aria-hidden="true"></span><span class="g done"></span><h2>Answered</h2></button>
+          <span class="ans-sum"><b>6 filed</b>, 1 new reply</span>
+          <button class="btn quiet markall" type="button" data-act="markall">Mark all read</button>
+        </div>
+        <ol class="alist open">
+          <li class="aline unread" data-item="1057"><span class="g done"></span><div class="al-main"><p class="al-t"><span class="num">No. 1057</span>Wake a spawner early for a hung agent?</p><p class="al-pick">You picked: <b>block a young agent once, and keep today's refusal once per agent.</b></p></div><div class="al-side"><span class="newmark">New reply</span><button class="linkbtn" type="button" data-act="totop">Read it</button></div></li>
+          <li class="aline filed" data-item="1076"><span class="g done"></span><div class="al-main"><p class="al-t"><span class="num">No. 1076</span>Start's extra lookup</p><p class="al-pick">You picked: <b>count it as cleanup and keep it, with the refuter's change from the last reply.</b></p></div><div class="al-side"><button class="linkbtn" type="button" data-act="where" aria-expanded="true">Filed in</button><span class="stepchip">step session-start-fetch-once</span></div></li>
+          <li class="aline filed" data-item="1107"><span class="g done"></span><div class="al-main"><p class="al-t"><span class="num">No. 1107</span>Chunk long git path list</p><p class="al-pick">You picked: <b>split the list into chunks, so no git line runs too long.</b></p></div><div class="al-side"><button class="linkbtn" type="button" data-act="where" aria-expanded="false">Filed in</button><span class="stepchip" hidden>step ruled-store-git-status-long-line</span></div></li>
+          <li class="aline filed" data-item="1030"><span class="g done"></span><div class="al-main"><p class="al-t"><span class="num">No. 1030</span>Tagging 3: open, merged</p><p class="al-pick">You picked: <b>tag a PR open, then merged, from the record branch.</b></p></div><div class="al-side"><button class="linkbtn" type="button" data-act="where" aria-expanded="false">Filed in</button><span class="stepchip" hidden>step ledger-tag-prs-haiku-sets-open</span></div></li>
+          <li class="aline filed" data-item="1078"><span class="g done"></span><div class="al-main"><p class="al-t"><span class="num">No. 1078</span>Held model at report</p><p class="al-pick">You picked: <b>keep the hold until the lane reports, then drop it.</b></p></div><div class="al-side"><button class="linkbtn" type="button" data-act="where" aria-expanded="false">Filed in</button><span class="stepchip" hidden>step held-model-report-end</span></div></li>
+          <li class="aline filed" data-item="1112"><span class="g done"></span><div class="al-main"><p class="al-t"><span class="num">No. 1112</span>Red check on refs draft</p><p class="al-pick">You withdrew it, <b>so no pick was needed.</b></p></div><div class="al-side"><button class="linkbtn" type="button" data-act="where" aria-expanded="false">Filed in</button><span class="stepchip" hidden>step messaging-via-git-goes-to-triage</span></div></li>
+        </ol>
+        <p class="ans-rcpt" role="status" hidden><span class="w"><b class="n">6</b> marked read. They leave the page; each stays filed in the repo.</span><button class="btn quiet" type="button" data-act="undo-all">Undo</button></p>
+      </section>
+    </div>
+  </div>
+</div>
+<div class="barwrap">
+  <button class="fab" type="button" data-act="fab-open"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4.5A1.5 1.5 0 0 1 4.5 3h11A1.5 1.5 0 0 1 17 4.5v8a1.5 1.5 0 0 1-1.5 1.5H8l-4 3v-3h0.5A1.5 1.5 0 0 1 3 12.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>Ask<span class="fab-t" hidden></span></button>
+  <div class="bar"><div class="in"><span class="st">Pick an answer, then Send.</span><button class="btn send" type="button" aria-disabled="true" title="Nothing to send yet: pick an answer.">Send</button></div></div>
+</div>
+</div>
+</section>
+
+<!-- ======================= 4a. fab ======================= -->
+<section data-state="fab">
+<p class="cap">4a. The standing Ask button, closed. A card is in view, so it offers that card as the default subject.</p>
+<div class="frame">
+<div class="page">
+  <header class="hdr"><div class="in"><span class="mark">cs</span><h1 class="repo">claude-settings</h1></div></header>
+  <div class="in"><nav class="tabs"><a href="#" aria-selected="true">Waiting</a><a href="#">Status</a></nav></div>
+  <div class="in main">
+    <aside class="rail">
+      <div class="ov-tier"><span class="ov-head"><span class="g due"></span>Upcoming <span class="ct">1</span></span><span class="chips-n"><span class="nchip">1130</span></span></div>
+      <div class="ov-tier"><span class="ov-head"><span class="g calm"></span>Whenever <span class="ct">1</span></span><span class="chips-n"><span class="nchip">1131</span></span></div>
+    </aside>
+    <div class="list">
+      <section class="tier"><header><h2><span class="g due"></span>Upcoming</h2></header>
+        <article class="card due" data-item="1130">
+          <div class="top"><span class="num">No. 1130</span><h3 class="title">Keep a lane's checkout near main?</h3></div>
+          <div class="hline"><span class="turn">&#9998; Your turn</span><span class="stake due"><span class="g due"></span>Due today: lane-sync waits on it</span></div>
+          <p class="ctx">Lanes that live for days fall far behind main. Pick how a lane catches up.</p>
+          <div class="opts">
+            <button class="opt" type="button"><span class="head"><span class="key">a</span><span class="lab">Merge main in each morning</span></span><span class="tr"><span class="gain"><span class="s">+</span><span>No lane is more than a day behind</span></span><span class="lose"><span class="s">&minus;</span><span>One more merge commit a day per lane</span></span></span></button>
+            <button class="opt" type="button"><span class="head"><span class="key">b</span><span class="lab">Merge main in only on a conflict, as today</span></span><span class="tr"><span class="gain"><span class="s">+</span><span>No extra commits</span></span><span class="lose"><span class="s">&minus;</span><span>A long lane can fall days behind</span></span></span></button>
+          </div>
+          <div class="foot"><button class="btn dash" type="button">None of these</button><button class="btn dash" type="button">Park</button><button class="btn csend" type="button" aria-disabled="true" title="Nothing to send yet: pick an answer.">Send</button></div>
+        </article>
+      </section>
+      <section class="tier"><header><h2><span class="g calm"></span>Whenever</h2></header>
+        <div class="stub" data-item="1131"><span class="num">No. 1131</span><b>Page title fonts</b> <span>card as built, shortened here</span></div>
+      </section>
+    </div>
+  </div>
+</div>
+<div class="barwrap">
+  <button class="fab" id="f-fab" type="button" data-act="fab-open" data-lab="New: standing Ask button"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4.5A1.5 1.5 0 0 1 4.5 3h11A1.5 1.5 0 0 1 17 4.5v8a1.5 1.5 0 0 1-1.5 1.5H8l-4 3v-3h0.5A1.5 1.5 0 0 1 3 12.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>Ask<span class="fab-t">about No. 1130</span></button>
+  <div class="bar"><div class="in"><span class="st">Pick an answer, then Send.</span><button class="btn send" type="button" aria-disabled="true" title="Nothing to send yet: pick an answer.">Send</button></div></div>
+</div>
+</div>
+</section>
+
+<!-- ======================= 4b. fab-open ======================= -->
+<section data-state="fab-open">
+<p class="cap">4b. The Ask button open: a side question about No. 1130, typed. The subject can change to nothing in particular. Add to list and Send ask work as today's Ask form.</p>
+<div class="frame">
+<div class="page">
+  <header class="hdr"><div class="in"><span class="mark">cs</span><h1 class="repo">claude-settings</h1></div></header>
+  <div class="in"><nav class="tabs"><a href="#" aria-selected="true">Waiting</a><a href="#">Status</a></nav></div>
+  <div class="in main">
+    <aside class="rail">
+      <div class="ov-tier"><span class="ov-head"><span class="g due"></span>Upcoming <span class="ct">1</span></span><span class="chips-n"><span class="nchip">1130</span></span></div>
+      <div class="ov-tier"><span class="ov-head"><span class="g calm"></span>Whenever <span class="ct">1</span></span><span class="chips-n"><span class="nchip">1131</span></span></div>
+    </aside>
+    <div class="list">
+      <section class="tier"><header><h2><span class="g due"></span>Upcoming</h2></header>
+        <article class="card due" data-item="1130">
+          <div class="top"><span class="num">No. 1130</span><h3 class="title">Keep a lane's checkout near main?</h3></div>
+          <div class="hline"><span class="turn">&#9998; Your turn</span><span class="stake due"><span class="g due"></span>Due today: lane-sync waits on it</span></div>
+          <p class="ctx">Lanes that live for days fall far behind main. Pick how a lane catches up.</p>
+          <div class="opts">
+            <button class="opt" type="button"><span class="head"><span class="key">a</span><span class="lab">Merge main in each morning</span></span><span class="tr"><span class="gain"><span class="s">+</span><span>No lane is more than a day behind</span></span><span class="lose"><span class="s">&minus;</span><span>One more merge commit a day per lane</span></span></span></button>
+            <button class="opt" type="button"><span class="head"><span class="key">b</span><span class="lab">Merge main in only on a conflict, as today</span></span><span class="tr"><span class="gain"><span class="s">+</span><span>No extra commits</span></span><span class="lose"><span class="s">&minus;</span><span>A long lane can fall days behind</span></span></span></button>
+          </div>
+        </article>
+      </section>
+    </div>
+  </div>
+</div>
+<div class="barwrap">
+  <button class="fab" type="button" data-act="fab-open" aria-expanded="true"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4.5A1.5 1.5 0 0 1 4.5 3h11A1.5 1.5 0 0 1 17 4.5v8a1.5 1.5 0 0 1-1.5 1.5H8l-4 3v-3h0.5A1.5 1.5 0 0 1 3 12.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>Ask<span class="fab-t">about No. 1130</span></button>
+  <div class="sheet" id="f-fab-open" role="dialog" aria-label="Ask" data-lab="New: the ask sheet">
+    <div class="sh-h"><h2>Ask</h2><button class="btn quiet" type="button" data-act="fab-close">Close</button></div>
+    <fieldset class="about"><legend>About</legend>
+      <label class="pill"><input type="radio" name="about-open" value="item" checked><span class="pt">No. 1130</span></label>
+      <label class="pill"><input type="radio" name="about-open" value="none">Nothing in particular</label>
+    </fieldset>
+    <textarea aria-label="Your ask">Would morning merges also catch lanes that sit idle for days?</textarea>
+    <p class="sh-note">cs triage on the Mac answers. The reply shows at the top of the page.</p>
+    <p class="sh-why" hidden>Type your ask first.</p>
+    <div class="sh-acts"><button class="btn alt" type="button" data-act="fab-add">Add to list</button><button class="btn" type="button" data-act="fab-send">Send ask</button></div>
+  </div>
+  <div class="bar"><div class="in"><span class="st">Pick an answer, then Send.</span><button class="btn send" type="button" aria-disabled="true" title="Nothing to send yet: pick an answer.">Send</button></div></div>
+</div>
+</div>
+</section>
+
+<!-- ======================= 4c. fab-sent ======================= -->
+<section data-state="fab-sent">
+<p class="cap">4c. Just after Send ask. The answer shows at the button. Until the reply comes, the card he asked about carries one line, and the button shows that a reply is owed.</p>
+<div class="frame">
+<div class="page">
+  <header class="hdr"><div class="in"><span class="mark">cs</span><h1 class="repo">claude-settings</h1></div></header>
+  <div class="in"><nav class="tabs"><a href="#" aria-selected="true">Waiting</a><a href="#">Status</a></nav></div>
+  <div class="in main">
+    <aside class="rail">
+      <div class="ov-tier"><span class="ov-head"><span class="g due"></span>Upcoming <span class="ct">1</span></span><span class="chips-n"><span class="nchip">1130</span></span></div>
+      <div class="ov-tier"><span class="ov-head"><span class="g calm"></span>Whenever <span class="ct">1</span></span><span class="chips-n"><span class="nchip">1131</span></span></div>
+    </aside>
+    <div class="list">
+      <section class="tier"><header><h2><span class="g due"></span>Upcoming</h2></header>
+        <article class="card due" data-item="1130">
+          <div class="top"><span class="num">No. 1130</span><h3 class="title">Keep a lane's checkout near main?</h3></div>
+          <div class="hline"><span class="turn">&#9998; Your turn</span><span class="stake due"><span class="g due"></span>Due today: lane-sync waits on it</span></div>
+          <p class="ctx">Lanes that live for days fall far behind main. Pick how a lane catches up.</p>
+          <div class="opts">
+            <button class="opt" type="button"><span class="head"><span class="key">a</span><span class="lab">Merge main in each morning</span></span><span class="tr"><span class="gain"><span class="s">+</span><span>No lane is more than a day behind</span></span><span class="lose"><span class="s">&minus;</span><span>One more merge commit a day per lane</span></span></span></button>
+            <button class="opt" type="button"><span class="head"><span class="key">b</span><span class="lab">Merge main in only on a conflict, as today</span></span><span class="tr"><span class="gain"><span class="s">+</span><span>No extra commits</span></span><span class="lose"><span class="s">&minus;</span><span>A long lane can fall days behind</span></span></span></button>
+          </div>
+          <p class="askline" data-opt="cardline" data-lab="New: your ask on its card"><span class="g wait"></span><span>Your ask: <q>Would morning merges also catch lanes that sit idle for days?</q></span><span class="ast wait">Waiting for cs triage</span></p>
+          <div class="foot"><button class="btn dash" type="button">None of these</button><button class="btn dash" type="button">Park</button><button class="btn csend" type="button" aria-disabled="true" title="Nothing to send yet: pick an answer.">Send</button></div>
+        </article>
+      </section>
+    </div>
+  </div>
+</div>
+<div class="barwrap">
+  <button class="fab" type="button" data-act="fab-open"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4.5A1.5 1.5 0 0 1 4.5 3h11A1.5 1.5 0 0 1 17 4.5v8a1.5 1.5 0 0 1-1.5 1.5H8l-4 3v-3h0.5A1.5 1.5 0 0 1 3 12.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>Ask<span class="fab-t">about No. 1130</span><span class="fab-w"><span class="g wait"></span>1 waiting</span></button>
+  <div class="bar"><div class="fab-rcpt" id="f-fab-sent" role="status" data-lab="New: the ask's receipt in the bar"><div class="in"><span class="w"><b>Sent.</b> cs triage on the Mac has your ask about No. 1130. The reply shows at the top of the page.</span><button class="btn quiet" type="button" data-act="undo-ask">Undo</button></div></div><div class="in"><span class="st">Pick an answer, then Send.</span><button class="btn send" type="button" aria-disabled="true" title="Nothing to send yet: pick an answer.">Send</button></div></div>
+</div>
+</div>
+</section>
+
+<!-- ======================= 5. side-reply ======================= -->
+<section data-state="side-reply">
+<p class="cap">5. The reply to his side question arrives. It takes a row in the strip; the card's line turns to New reply; the Ask area lists it first. If he is scrolled away, the bar says so once, with a jump to the strip.</p>
+<div class="frame">
+<div class="page">
+  <header class="hdr"><div class="in"><span class="mark">cs</span><h1 class="repo">claude-settings</h1></div></header>
+  <div class="in"><nav class="tabs"><a href="#" aria-selected="true">Waiting</a><a href="#">Status</a></nav></div>
+  <div class="in top-stack">
+    <section class="rstrip" aria-labelledby="rsh-side" data-lab="New: replies strip">
+      <div class="rs-h"><h2 id="rsh-side">New replies <span class="ct">1</span></h2><p>Open one to read it. It leaves once you close it.</p></div>
+      <ul class="rs-list">
+        <li class="rs-row" data-ask="idle-lanes" id="f-side-reply">
+          <button class="rs-btn" type="button" data-act="row" aria-expanded="false">
+            <span class="newmark dot" aria-label="New reply"></span>
+            <span class="rs-what"><span class="rs-t"><span class="rs-no">Your ask about No. 1130</span>Would morning merges also catch lanes that sit idle?</span><span class="rs-lead"><span class="by">cs triage:</span> Yes. An idle lane gets the same morning merge.</span></span>
+            <span class="rs-when">just now</span><span class="chev" aria-hidden="true"></span>
+          </button>
+          <div class="rs-body" hidden>
+            <p class="you"><span class="who">You asked about No. 1130, 17:02</span><span>Would morning merges also catch lanes that sit idle for days?</span></p>
+            <div class="reply"><span class="who">cs triage on the Mac, 17:06</span>
+              <p class="dec">Yes. An idle lane gets the same morning merge, so it is never more than a day behind.</p>
+              <button class="morebtn" type="button" data-act="toggle" aria-expanded="false">Evidence</button>
+              <div class="ev" hidden><p>The merge runs per open branch, not per active session, so a lane with no session open still gets it.</p></div>
+            </div>
+            <div class="rs-acts"><button class="linkbtn" type="button" data-act="tocard">Go to No. 1130</button><span class="end"><button class="btn alt" type="button" data-act="unread">Mark unread</button><button class="btn" type="button" data-act="close-row">Close</button></span></div>
+          </div>
+        </li>
+      </ul>
+    </section>
+  </div>
+  <div class="in main">
+    <aside class="rail">
+      <div class="ov-tier"><span class="ov-head"><span class="g due"></span>Upcoming <span class="ct">1</span></span><span class="chips-n"><span class="nchip">1130</span></span></div>
+    </aside>
+    <div class="list">
+      <section class="tier"><header><h2><span class="g due"></span>Upcoming</h2></header>
+        <article class="card due" data-item="1130">
+          <div class="top"><span class="num">No. 1130</span><h3 class="title">Keep a lane's checkout near main?</h3></div>
+          <div class="hline"><span class="turn">&#9998; Your turn</span><span class="stake due"><span class="g due"></span>Due today: lane-sync waits on it</span></div>
+          <p class="ctx">Lanes that live for days fall far behind main. Pick how a lane catches up.</p>
+          <p class="askline" data-opt="cardline" data-ask="idle-lanes"><span class="newmark dot" aria-label="New reply"></span><span>Your ask: <q>Would morning merges also catch lanes that sit idle for days?</q></span><button class="linkbtn" type="button" data-act="totop">Read it</button></p>
+        </article>
+      </section>
+      <section class="ans" aria-label="Answered">
+        <div class="ans-h"><button class="rhead" type="button" data-act="ans" aria-expanded="false"><span class="chev" aria-hidden="true"></span><span class="g done"></span><h2>Answered</h2></button><span class="ans-sum"><b>6 filed</b>, all read</span><button class="btn quiet markall" type="button" data-act="markall">Mark all read</button></div>
+        <ol class="alist"><li class="aline filed" data-item="1076"><span class="g done"></span><div class="al-main"><p class="al-t"><span class="num">No. 1076</span>Start's extra lookup</p><p class="al-pick">You picked: <b>count it as cleanup and keep it.</b></p></div><div class="al-side"></div></li><li class="aline filed"><span class="g done"></span><div class="al-main"><p class="al-t"><span class="num">No. 1107</span>Chunk long git path list</p><p class="al-pick">You picked: <b>split the list into chunks.</b></p></div><div class="al-side"></div></li><li class="aline filed"><span class="g done"></span><div class="al-main"><p class="al-t"><span class="num">No. 1030</span>Tagging 3: open, merged</p><p class="al-pick">You picked: <b>tag a PR open, then merged.</b></p></div><div class="al-side"></div></li><li class="aline filed"><span class="g done"></span><div class="al-main"><p class="al-t"><span class="num">No. 1078</span>Held model at report</p><p class="al-pick">You picked: <b>keep the hold until the lane reports.</b></p></div><div class="al-side"></div></li><li class="aline filed"><span class="g done"></span><div class="al-main"><p class="al-t"><span class="num">No. 1112</span>Red check on refs draft</p><p class="al-pick">You withdrew it.</p></div><div class="al-side"></div></li><li class="aline filed"><span class="g done"></span><div class="al-main"><p class="al-t"><span class="num">No. 1057</span>Wake a spawner early for a hung agent?</p><p class="al-pick">You picked: <b>block a young agent once.</b></p></div><div class="al-side"></div></li></ol>
+        <p class="ans-rcpt" role="status" hidden><span class="w"><b class="n">6</b> marked read. They leave the page; each stays filed in the repo.</span><button class="btn quiet" type="button" data-act="undo-all">Undo</button></p>
+      </section>
+    </div>
+  </div>
+  <section class="in asks" data-anchor="asks" aria-label="Ask">
+    <div class="asks-head"><h2>Ask</h2><p>A question, feedback, anything. A session answers under your ask, so you need not watch the chat.</p><button class="btn alt" type="button" data-act="fab-open">New ask</button></div>
+    <ol class="asklist">
+      <li class="askc" data-ask="idle-lanes"><button class="frow" type="button" data-act="ask" aria-expanded="false"><span class="ast newmark">New reply</span><span class="ftext">Would morning merges also catch lanes that sit idle&hellip;</span><span class="fwhen">cs triage on the Mac, just now</span><span class="chev" aria-hidden="true"></span></button>
+        <div class="abody" hidden><span class="about-tag">About No. 1130</span><p class="you"><span class="who">You asked, 17:02</span><span>Would morning merges also catch lanes that sit idle for days?</span></p><div class="reply"><p class="dec">Yes. An idle lane gets the same morning merge, so it is never more than a day behind.</p><button class="morebtn" type="button" data-act="toggle" aria-expanded="false">Evidence</button><div class="ev" hidden><p>The merge runs per open branch, not per active session.</p></div></div></div></li>
+    </ol>
+  </section>
+</div>
+<div class="barwrap">
+  <button class="fab" type="button" data-act="fab-open"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4.5A1.5 1.5 0 0 1 4.5 3h11A1.5 1.5 0 0 1 17 4.5v8a1.5 1.5 0 0 1-1.5 1.5H8l-4 3v-3h0.5A1.5 1.5 0 0 1 3 12.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>Ask<span class="fab-t">about No. 1130</span></button>
+  <div class="bar"><div class="in"><span class="st"><span data-opt="nudge" class="nudge" data-lab="New: one nudge when scrolled away"><span class="newmark dot" aria-hidden="true"></span>A reply came from cs triage <button class="linkbtn" type="button" data-act="totop">Read it</button></span><span class="nonudge">Pick an answer, then Send.</span></span><button class="btn send" type="button" aria-disabled="true" title="Nothing to send yet: pick an answer.">Send</button></div></div>
+</div>
+</div>
+</section>
+
+<!-- ======================= 6. asks ======================= -->
+<section data-state="asks" data-at="f-asks">
+<p class="cap">6. The Ask area. One status word per ask: New reply first, then Waiting, then Read. Each names the session in words, never its id. Each title is the ask's first words. A read ask leaves at the next load.</p>
+<div class="frame">
+<div class="page">
+  <header class="hdr"><div class="in"><span class="mark">cs</span><h1 class="repo">claude-settings</h1></div></header>
+  <div class="in"><nav class="tabs"><a href="#" aria-selected="true">Waiting</a><a href="#">Status</a></nav></div>
+  <div class="in main">
+    <div class="list" style="grid-column: 1 / -1">
+      <div class="stub"><b>Open tiers</b> and <b>Answered</b> sit above, as in states 1 and 3.</div>
+    </div>
+  </div>
+  <section class="in asks" id="f-asks" data-anchor="asks" aria-label="Ask" data-lab="New: Ask area with status words">
+    <div class="asks-head"><h2>Ask</h2><p>A question, feedback, anything. A session answers under your ask, so you need not watch the chat.</p><button class="btn alt" type="button" data-act="fab-open">New ask</button></div>
+    <ol class="asklist">
+      <li class="askc" data-ask="merge-sync"><button class="frow" type="button" data-act="ask" aria-expanded="false"><span class="ast newmark">New reply</span><span class="ftext">After a merge to main, does the lane's checkout catch up&hellip;</span><span class="fwhen">cs triage on the Mac, 40 min ago</span><span class="chev" aria-hidden="true"></span></button>
+        <div class="abody" hidden><p class="you"><span class="who">You asked, 13:48</span><span>After a successful merge to main from a session or worktree, does that checkout get fast-forwarded to main too? If not, would that be a problem with many PRs in one session?</span></p><div class="reply"><span class="who">cs triage on the Mac, 16:19</span><p class="dec">No, not by itself. A lane merges main in only on a conflict, so a long lane can fall days behind.</p><button class="morebtn" type="button" data-act="toggle" aria-expanded="false">Evidence</button><div class="ev" hidden><p>The standing grant "Main merge into handed-in branches" merges main into a ready PR only on a conflict. I opened No. 1130 so you can pick how a lane catches up.</p></div></div><div class="rs-acts"><span class="end"><button class="btn alt" type="button" data-act="ask-unread">Mark unread</button></span></div></div></li>
+      <li class="askc" data-ask="status-holder"><button class="frow" type="button" data-act="ask" aria-expanded="false"><span class="ast newmark">New reply</span><span class="ftext">Can the Status tab show who holds triage right now&hellip;</span><span class="fwhen">waiting-page lane, 1 hour ago</span><span class="chev" aria-hidden="true"></span></button>
+        <div class="abody" hidden><p class="you"><span class="who">You asked, 15:02</span><span>Can the Status tab show who holds triage right now, and since when?</span></p><div class="reply"><span class="who">waiting-page lane, 16:00</span><p class="dec">Yes, queued as a step. The Status tab will name the holder and the time it took the lease.</p><button class="morebtn" type="button" data-act="toggle" aria-expanded="false">Evidence</button><div class="ev" hidden><p>The lease branch already records who took it and when; the page only needs to read it.</p></div></div><div class="rs-acts"><span class="end"><button class="btn alt" type="button" data-act="ask-unread">Mark unread</button></span></div></div></li>
+      <li class="askc" data-ask="degen-items"><button class="frow" type="button" data-act="ask" aria-expanded="false"><span class="ast wait"><span class="g wait"></span>Waiting</span><span class="ftext">Two more items from the Degen coordinator: queue each&hellip;</span><span class="fwhen">for cs triage on the Mac, sent 3 hours ago</span><span class="chev" aria-hidden="true"></span></button>
+        <div class="abody" hidden><p class="you"><span class="who">You asked, 13:58</span><span>Two more items from the Degen coordinator. Queue each as a roadmap step or debt with its incident, or fix it if small.</span></p><p class="ast wait"><span class="g wait"></span>cs triage on the Mac has not read it yet.</p></div></li>
+      <li class="askc isread" data-ask="receipt-list"><button class="frow" type="button" data-act="ask" aria-expanded="false"><span class="ast read">Read</span><span class="ftext">Build the step that lists answers with no receipt&hellip;</span><span class="fwhen">batch runner, today 11:20</span><span class="chev" aria-hidden="true"></span></button>
+        <div class="abody" hidden><p class="you"><span class="who">You asked, 09:40</span><span>Build the roadmap step that lists each waiting-page answer with no receipt from its session.</span></p><div class="reply"><span class="who">batch runner, 11:20</span><p class="dec">Built and merged. The writer's check now names each answer with no receipt.</p></div></div></li>
+    </ol>
+  </section>
+</div>
+<div class="barwrap">
+  <button class="fab" type="button" data-act="fab-open"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4.5A1.5 1.5 0 0 1 4.5 3h11A1.5 1.5 0 0 1 17 4.5v8a1.5 1.5 0 0 1-1.5 1.5H8l-4 3v-3h0.5A1.5 1.5 0 0 1 3 12.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>Ask<span class="fab-t" hidden></span><span class="fab-w"><span class="g wait"></span>1 waiting</span></button>
+  <div class="bar"><div class="in"><span class="st">Pick an answer, then Send.</span><button class="btn send" type="button" aria-disabled="true" title="Nothing to send yet: pick an answer.">Send</button></div></div>
+</div>
+</div>
+</section>
+
+<!-- ======================= answered-clear (option of item 13) ======================= -->
+<section data-state="answered-clear" data-at="f-answered-clear">
+<p class="cap">The other wording for the clear button: it says what it does, "Clear filed". Everything else as 3b.</p>
+<div class="frame">
+<div class="page">
+  <header class="hdr"><div class="in"><span class="mark">cs</span><h1 class="repo">claude-settings</h1></div></header>
+  <div class="in"><nav class="tabs"><a href="#" aria-selected="true">Waiting</a><a href="#">Status</a></nav></div>
+  <div class="in main">
+    <aside class="rail">
+      <div class="ov-tier"><span class="ov-head"><span class="g due"></span>Upcoming <span class="ct">1</span></span><span class="chips-n"><span class="nchip">1130</span></span></div>
+    </aside>
+    <div class="list">
+      <section class="tier"><header><h2><span class="g due"></span>Upcoming</h2></header>
+        <div class="stub" data-item="1130"><span class="num">No. 1130</span><b>Keep a lane's checkout near main?</b> <span>card as built, shortened here</span></div>
+      </section>
+      <section class="ans" aria-label="Answered">
+        <div class="ans-h">
+          <button class="rhead" type="button" data-act="ans" aria-expanded="true"><span class="chev" aria-hidden="true"></span><span class="g done"></span><h2>Answered</h2></button>
+          <span class="ans-sum"><b>6 filed</b>, 1 new reply</span>
+          <button class="btn quiet markall" id="f-answered-clear" type="button" data-act="markall" data-lab="New: Clear filed">Clear filed</button>
+        </div>
+        <ol class="alist open">
+          <li class="aline unread" data-item="1057"><span class="g done"></span><div class="al-main"><p class="al-t"><span class="num">No. 1057</span>Wake a spawner early for a hung agent?</p><p class="al-pick">You picked: <b>block a young agent once, and keep today's refusal once per agent.</b></p></div><div class="al-side"><span class="newmark">New reply</span></div></li>
+          <li class="aline filed" data-item="1076"><span class="g done"></span><div class="al-main"><p class="al-t"><span class="num">No. 1076</span>Start's extra lookup</p><p class="al-pick">You picked: <b>count it as cleanup and keep it, with the refuter's change from the last reply.</b></p></div><div class="al-side"><button class="linkbtn" type="button" data-act="where" aria-expanded="false">Filed in</button><span class="stepchip" hidden>step session-start-fetch-once</span></div></li>
+          <li class="aline filed" data-item="1107"><span class="g done"></span><div class="al-main"><p class="al-t"><span class="num">No. 1107</span>Chunk long git path list</p><p class="al-pick">You picked: <b>split the list into chunks, so no git line runs too long.</b></p></div><div class="al-side"><button class="linkbtn" type="button" data-act="where" aria-expanded="false">Filed in</button><span class="stepchip" hidden>step ruled-store-git-status-long-line</span></div></li>
+          <li class="aline filed" data-item="1030"><span class="g done"></span><div class="al-main"><p class="al-t"><span class="num">No. 1030</span>Tagging 3: open, merged</p><p class="al-pick">You picked: <b>tag a PR open, then merged, from the record branch.</b></p></div><div class="al-side"><button class="linkbtn" type="button" data-act="where" aria-expanded="false">Filed in</button><span class="stepchip" hidden>step ledger-tag-prs-haiku-sets-open</span></div></li>
+          <li class="aline filed" data-item="1078"><span class="g done"></span><div class="al-main"><p class="al-t"><span class="num">No. 1078</span>Held model at report</p><p class="al-pick">You picked: <b>keep the hold until the lane reports, then drop it.</b></p></div><div class="al-side"><button class="linkbtn" type="button" data-act="where" aria-expanded="false">Filed in</button><span class="stepchip" hidden>step held-model-report-end</span></div></li>
+          <li class="aline filed" data-item="1112"><span class="g done"></span><div class="al-main"><p class="al-t"><span class="num">No. 1112</span>Red check on refs draft</p><p class="al-pick">You withdrew it, <b>so no pick was needed.</b></p></div><div class="al-side"><button class="linkbtn" type="button" data-act="where" aria-expanded="false">Filed in</button><span class="stepchip" hidden>step messaging-via-git-goes-to-triage</span></div></li>
+        </ol>
+        <p class="ans-rcpt" role="status" hidden><span class="w"><b class="n">6</b> cleared. They leave the page; each stays filed in the repo.</span><button class="btn quiet" type="button" data-act="undo-all">Undo</button></p>
+      </section>
+    </div>
+  </div>
+</div>
+<div class="barwrap">
+  <button class="fab" type="button" data-act="fab-open"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4.5A1.5 1.5 0 0 1 4.5 3h11A1.5 1.5 0 0 1 17 4.5v8a1.5 1.5 0 0 1-1.5 1.5H8l-4 3v-3h0.5A1.5 1.5 0 0 1 3 12.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>Ask<span class="fab-t" hidden></span></button>
+  <div class="bar"><div class="in"><span class="st">Pick an answer, then Send.</span><button class="btn send" type="button" aria-disabled="true" title="Nothing to send yet: pick an answer.">Send</button></div></div>
+</div>
+</div>
+</section>
+
+<!-- ======================= asks-grouped (option of item 16) ======================= -->
+<section data-state="asks-grouped" data-at="f-asks-grouped">
+<p class="cap">The other way to show ask status: each status word heads its group once, and each row carries only the shape (house rule ux-label-once).</p>
+<div class="frame">
+<div class="page">
+  <header class="hdr"><div class="in"><span class="mark">cs</span><h1 class="repo">claude-settings</h1></div></header>
+  <div class="in"><nav class="tabs"><a href="#" aria-selected="true">Waiting</a><a href="#">Status</a></nav></div>
+  <div class="in main">
+    <div class="list" style="grid-column: 1 / -1">
+      <div class="stub"><b>Open tiers</b> and <b>Answered</b> sit above, as in states 1 and 3.</div>
+    </div>
+  </div>
+  <section class="in asks" data-anchor="asks" aria-label="Ask">
+    <div class="asks-head"><h2>Ask</h2><p>A question, feedback, anything. A session answers under your ask, so you need not watch the chat.</p><button class="btn alt" type="button" data-act="fab-open">New ask</button></div>
+    <div class="agroups" id="f-asks-grouped" data-lab="New: status word once per group">
+      <h3 class="agh"><span class="newmark dot" aria-hidden="true"></span>New reply</h3>
+      <ol class="asklist grouped">
+        <li class="askc" data-ask="merge-sync"><button class="frow" type="button" data-act="ask" aria-expanded="false"><span class="ast newmark dot" aria-label="New reply"></span><span class="ftext">After a merge to main, does the lane's checkout catch up&hellip;</span><span class="fwhen">cs triage on the Mac, 40 min ago</span><span class="chev" aria-hidden="true"></span></button>
+          <div class="abody" hidden><div class="reply"><span class="who">cs triage on the Mac, 16:19</span><p class="dec">No, not by itself. A lane merges main in only on a conflict, so a long lane can fall days behind.</p></div></div></li>
+        <li class="askc" data-ask="status-holder"><button class="frow" type="button" data-act="ask" aria-expanded="false"><span class="ast newmark dot" aria-label="New reply"></span><span class="ftext">Can the Status tab show who holds triage right now&hellip;</span><span class="fwhen">waiting-page lane, 1 hour ago</span><span class="chev" aria-hidden="true"></span></button>
+          <div class="abody" hidden><div class="reply"><span class="who">waiting-page lane, 16:00</span><p class="dec">Yes, queued as a step. The Status tab will name the holder and the time it took the lease.</p></div></div></li>
+      </ol>
+      <h3 class="agh"><span class="g wait" aria-hidden="true"></span>Waiting</h3>
+      <ol class="asklist grouped">
+        <li class="askc" data-ask="degen-items"><button class="frow" type="button" data-act="ask" aria-expanded="false"><span class="ast wait" aria-label="Waiting"><span class="g wait"></span></span><span class="ftext">Two more items from the Degen coordinator: queue each&hellip;</span><span class="fwhen">for cs triage on the Mac, sent 3 hours ago</span><span class="chev" aria-hidden="true"></span></button>
+          <div class="abody" hidden><p class="ast wait"><span class="g wait"></span>cs triage on the Mac has not read it yet.</p></div></li>
+      </ol>
+      <h3 class="agh"><span class="ast read" aria-hidden="true"></span>Read</h3>
+      <ol class="asklist grouped">
+        <li class="askc isread" data-ask="receipt-list"><button class="frow" type="button" data-act="ask" aria-expanded="false"><span class="ast read" aria-label="Read"></span><span class="ftext">Build the step that lists answers with no receipt&hellip;</span><span class="fwhen">batch runner, today 11:20</span><span class="chev" aria-hidden="true"></span></button>
+          <div class="abody" hidden><div class="reply"><span class="who">batch runner, 11:20</span><p class="dec">Built and merged. The writer's check now names each answer with no receipt.</p></div></div></li>
+      </ol>
+    </div>
+  </section>
+</div>
+<div class="barwrap">
+  <button class="fab" type="button" data-act="fab-open"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4.5A1.5 1.5 0 0 1 4.5 3h11A1.5 1.5 0 0 1 17 4.5v8a1.5 1.5 0 0 1-1.5 1.5H8l-4 3v-3h0.5A1.5 1.5 0 0 1 3 12.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>Ask<span class="fab-t" hidden></span><span class="fab-w"><span class="g wait"></span>1 waiting</span></button>
+  <div class="bar"><div class="in"><span class="st">Pick an answer, then Send.</span><button class="btn send" type="button" aria-disabled="true" title="Nothing to send yet: pick an answer.">Send</button></div></div>
+</div>
+</div>
+</section>
+
+<!-- ======================= 7. empty ======================= -->
+<section data-state="empty">
+<p class="cap">7. Empty: nothing waits, nothing unread, nothing settled left. No strip and no Answered section are drawn. One sentence and one control.</p>
+<div class="frame">
+<div class="page">
+  <header class="hdr"><div class="in"><span class="mark">cs</span><h1 class="repo">claude-settings</h1></div></header>
+  <div class="in"><nav class="tabs"><a href="#" aria-selected="true">Waiting</a><a href="#">Status</a></nav></div>
+  <div class="in main">
+    <div class="list" style="grid-column: 1 / -1">
+      <div class="empty" id="f-empty" data-lab="New: empty page"><b>All is well. Nothing waits on you.</b><span>To ask a session anything, use Ask.</span></div>
+    </div>
+  </div>
+  <section class="in asks" data-anchor="asks" aria-label="Ask">
+    <div class="asks-head"><h2>Ask</h2><p>A question, feedback, anything. A session answers under your ask, so you need not watch the chat.</p></div>
+    <p class="empty">No ask is open. A new ask and its reply show here.</p>
+  </section>
+</div>
+<div class="barwrap">
+  <button class="fab" type="button" data-act="fab-open"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4.5A1.5 1.5 0 0 1 4.5 3h11A1.5 1.5 0 0 1 17 4.5v8a1.5 1.5 0 0 1-1.5 1.5H8l-4 3v-3h0.5A1.5 1.5 0 0 1 3 12.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>Ask<span class="fab-t" hidden></span></button>
+  <div class="bar"><div class="in"><span class="st">Nothing to send.</span><button class="btn send" type="button" aria-disabled="true" title="Nothing to send yet.">Send</button></div></div>
+</div>
+</div>
+</section>
+
+<!-- ======================= unknown ======================= -->
+<section data-state="unknown">
+<p class="cap">Strip read failed. Unknown is not empty: the strip says it could not read replies, and Try again reads them.</p>
+<div class="frame">
+<div class="page">
+  <header class="hdr"><div class="in"><span class="mark">cs</span><h1 class="repo">claude-settings</h1></div></header>
+  <div class="in"><nav class="tabs"><a href="#" aria-selected="true">Waiting</a><a href="#">Status</a></nav></div>
+  <div class="in top-stack">
+    <section class="rstrip unk" id="f-unknown" aria-labelledby="rsh-unk" data-lab="New: strip, read failed">
+      <div class="rs-h"><h2 id="rsh-unk">Replies could not be read</h2></div>
+      <p class="rs-empty">The page could not reach its store, so a reply may be waiting. <button class="linkbtn" type="button" data-set="s=strip">Try again</button></p>
+    </section>
+  </div>
+  <div class="in main">
+    <div class="list" style="grid-column: 1 / -1"><div class="stub"><b>Open tiers</b> as built.</div></div>
+  </div>
+</div>
+<div class="barwrap">
+  <button class="fab" type="button" data-act="fab-open"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4.5A1.5 1.5 0 0 1 4.5 3h11A1.5 1.5 0 0 1 17 4.5v8a1.5 1.5 0 0 1-1.5 1.5H8l-4 3v-3h0.5A1.5 1.5 0 0 1 3 12.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>Ask<span class="fab-t" hidden></span></button>
+  <div class="bar"><div class="in"><span class="st">Pick an answer, then Send.</span><button class="btn send" type="button" aria-disabled="true" title="Nothing to send yet: pick an answer.">Send</button></div></div>
+</div>
+</div>
+</section>
+
+</main>
+
+<script>
+(function () {
+  "use strict";
+  var secs = Array.prototype.slice.call(document.querySelectorAll("section[data-state]"));
+  var ORIG = new Map();
+  secs.forEach(function (s) { ORIG.set(s, s.innerHTML); });
+  var HIDES = ["hint", "cardline", "nudge"];
+  var observer = null;
+
+  function params() {
+    var p = new URLSearchParams(location.hash.replace(/^#/, ""));
+    return { s: p.get("s") || "strip", t: p.get("t"), w: p.get("w"), labels: p.get("labels"), at: p.get("at"), chrome: p.get("chrome"), hide: (p.get("hide") || "").split(",").filter(Boolean) };
+  }
+  function setParam(kv) {
+    var p = new URLSearchParams(location.hash.replace(/^#/, ""));
+    var i = kv.indexOf("="); p.set(kv.slice(0, i), kv.slice(i + 1));
+    location.hash = p.toString();
+  }
+  function live() { return secs.filter(function (s) { return !s.hidden; })[0]; }
+
+  function apply() {
+    var P = params(), root = document.documentElement;
+    if (P.t === "light" || P.t === "dark") root.setAttribute("data-theme", P.t); else root.removeAttribute("data-theme");
+    root.classList.toggle("lab-on", P.labels !== "off");
+    root.classList.toggle("chrome-off", P.chrome === "off");
+    HIDES.forEach(function (h) { root.classList.toggle("hide-" + h, P.hide.indexOf(h) >= 0); });
+    var known = secs.some(function (s) { return s.dataset.state === P.s; });
+    secs.forEach(function (s) {
+      var on = known ? s.dataset.state === P.s : s === secs[0];
+      s.innerHTML = ORIG.get(s);
+      s.hidden = !on;
+    });
+    var sec = live(), fr = sec.querySelector(".frame");
+    var w = P.w ? parseInt(P.w, 10) : 0;
+    var narrow = w ? w < 700 : window.innerWidth < 700;
+    fr.style.width = w ? w + "px" : "";
+    fr.style.height = (narrow ? 844 : 760) + "px";
+    var target = null;
+    if (P.at) target = sec.querySelector("#" + CSS.escape(P.at)) || sec.querySelector('[data-anchor="' + P.at + '"]');
+    if (!target && sec.dataset.at) target = sec.querySelector("#" + CSS.escape(sec.dataset.at));
+    fr.scrollTop = 0;
+    if (target) fr.scrollTop = Math.max(0, target.getBoundingClientRect().top - fr.getBoundingClientRect().top - 72);
+    document.querySelectorAll(".chrome [data-set]").forEach(function (b) {
+      var kv = b.getAttribute("data-set").split("="), cur = kv[0] === "s" ? (known ? P.s : secs[0].dataset.state) : kv[0] === "t" ? P.t : kv[0] === "w" ? (P.w || (narrow ? "390" : "1100")) : null;
+      b.setAttribute("aria-pressed", String(cur === kv[1]));
+    });
+    var lab = document.querySelector('.chrome [data-flag="labels"]'); if (lab) lab.checked = P.labels !== "off";
+    document.querySelectorAll(".chrome [data-hide]").forEach(function (c) { c.checked = P.hide.indexOf(c.getAttribute("data-hide")) >= 0; });
+    watchCards(sec, fr);
+  }
+
+  /* The Ask button names the card most in view as its default subject. */
+  function watchCards(sec, fr) {
+    if (observer) observer.disconnect();
+    var fab = sec.querySelector(".fab .fab-t");
+    if (!fab || !("IntersectionObserver" in window)) return;
+    var cards = sec.querySelectorAll("[data-item].card, [data-item].stub");
+    if (!cards.length) return;
+    var seen = new Map();
+    observer = new IntersectionObserver(function (es) {
+      es.forEach(function (e) { seen.set(e.target, e.intersectionRatio); });
+      var best = null, r = 0.25;
+      seen.forEach(function (v, k) { if (v > r) { r = v; best = k; } });
+      if (best) { fab.textContent = "about No. " + best.getAttribute("data-item"); fab.hidden = false; }
+      else { fab.hidden = true; }
+    }, { root: fr, threshold: [0, 0.25, 0.5, 0.75, 1] });
+    cards.forEach(function (c) { observer.observe(c); });
+  }
+
+  function stripCount(sec) {
+    var strip = sec.querySelector(".rstrip:not(.unk)"); if (!strip) return;
+    var rows = strip.querySelectorAll(".rs-row:not(.gone)");
+    var ct = strip.querySelector(".rs-h .ct"); if (ct) ct.textContent = rows.length;
+    strip.hidden = rows.length === 0;
+    var nudge = sec.querySelector(".nudge");
+    if (nudge && rows.length === 0) { nudge.hidden = true; sec.querySelector(".nonudge").style.display = "inline"; }
+  }
+  function answeredSum(sec) {
+    sec.querySelectorAll(".ans").forEach(function (a) {
+      var lines = a.querySelectorAll(".aline"), unread = a.querySelectorAll(".aline .newmark").length;
+      var sum = a.querySelector(".ans-sum"); if (!sum) return;
+      sum.innerHTML = "<b>" + lines.length + " filed</b>, " + (unread ? unread + (unread === 1 ? " new reply" : " new replies") : "all read");
+    });
+  }
+  function readEverywhere(sec, li) {
+    var item = li.getAttribute("data-item"), ask = li.getAttribute("data-ask");
+    if (item) sec.querySelectorAll('.aline[data-item="' + item + '"]').forEach(function (l) {
+      var nm = l.querySelector(".newmark"); if (nm) nm.remove();
+      var go = l.querySelector('[data-act="totop"]'); if (go) go.remove();
+      l.classList.remove("unread"); l.classList.add("filed");
+    });
+    if (ask) {
+      sec.querySelectorAll('.askc[data-ask="' + ask + '"]').forEach(markAskRead);
+      sec.querySelectorAll('.askline[data-ask="' + ask + '"] .newmark').forEach(function (n) { n.outerHTML = '<span class="ast read">Read</span>'; });
+    }
+    answeredSum(sec);
+  }
+  function markAskRead(c) {
+    var st = c.querySelector(".frow .ast"); if (!st || st.classList.contains("wait")) return;
+    st.className = "ast read"; st.textContent = "Read"; c.classList.add("isread");
+  }
+
+  document.addEventListener("click", function (ev) {
+    var set = ev.target.closest("[data-set]");
+    if (set) { ev.preventDefault(); setParam(set.getAttribute("data-set")); return; }
+    if (ev.target.closest(".tabs a")) { ev.preventDefault(); return; }
+    var b = ev.target.closest("[data-act]"); if (!b) return;
+    var sec = b.closest("section[data-state]"); if (!sec) return;
+    var act = b.getAttribute("data-act"), li, body;
+    switch (act) {
+      case "row":
+        li = b.closest(".rs-row"); body = li.querySelector(".rs-body");
+        var open = b.getAttribute("aria-expanded") !== "true";
+        b.setAttribute("aria-expanded", String(open)); body.hidden = !open;
+        if (open) { li.classList.add("read"); li.querySelector(".newmark").setAttribute("aria-label", "Read"); }
+        break;
+      case "close-row":
+        li = b.closest(".rs-row"); readEverywhere(sec, li);
+        li.classList.add("gone"); li.hidden = true; stripCount(sec);
+        break;
+      case "unread":
+        li = b.closest(".rs-row"); li.classList.remove("read");
+        li.querySelector(".newmark").setAttribute("aria-label", "New reply");
+        li.querySelector(".rs-btn").setAttribute("aria-expanded", "false"); li.querySelector(".rs-body").hidden = true;
+        break;
+      case "toggle":
+        var nx = b.nextElementSibling, o = b.getAttribute("aria-expanded") !== "true";
+        b.setAttribute("aria-expanded", String(o)); nx.hidden = !o;
+        break;
+      case "where":
+        var chip = b.nextElementSibling, w = b.getAttribute("aria-expanded") !== "true";
+        b.setAttribute("aria-expanded", String(w)); chip.hidden = !w;
+        break;
+      case "ans":
+        var list = b.closest(".ans").querySelector(".alist"), e = b.getAttribute("aria-expanded") !== "true";
+        b.setAttribute("aria-expanded", String(e)); list.classList.toggle("open", e);
+        break;
+      case "markall":
+        var a = b.closest(".ans"), n = a.querySelectorAll(".aline").length;
+        a.querySelector(".alist").hidden = true; a.querySelector(".ans-h").hidden = true;
+        var rc = a.querySelector(".ans-rcpt"); rc.querySelector(".n").textContent = n; rc.hidden = false;
+        a.querySelectorAll(".aline[data-item]").forEach(function (l) {
+          sec.querySelectorAll('.rs-row[data-item="' + l.getAttribute("data-item") + '"]').forEach(function (r) { r.classList.add("gone", "byall"); r.hidden = true; });
+        });
+        stripCount(sec);
+        break;
+      case "undo-all":
+        var a2 = b.closest(".ans");
+        a2.querySelector(".alist").hidden = false; a2.querySelector(".ans-h").hidden = false; a2.querySelector(".ans-rcpt").hidden = true;
+        sec.querySelectorAll(".rs-row.byall").forEach(function (r) { r.classList.remove("gone", "byall"); r.hidden = false; });
+        stripCount(sec);
+        break;
+      case "ask":
+        var c = b.closest(".askc"), ab = c.querySelector(".abody"), ao = b.getAttribute("aria-expanded") !== "true";
+        b.setAttribute("aria-expanded", String(ao)); ab.hidden = !ao;
+        if (ao) {
+          markAskRead(c);
+          sec.querySelectorAll('.rs-row[data-ask="' + c.getAttribute("data-ask") + '"]').forEach(function (r) { r.classList.add("gone"); r.hidden = true; });
+          stripCount(sec);
+        }
+        break;
+      case "ask-unread":
+        var c2 = b.closest(".askc"), st = c2.querySelector(".frow .ast");
+        st.className = "ast newmark"; st.textContent = "New reply"; c2.classList.remove("isread");
+        c2.querySelector(".frow").setAttribute("aria-expanded", "false"); c2.querySelector(".abody").hidden = true;
+        break;
+      case "totop":
+        var fr = sec.querySelector(".frame"); fr.scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+        var from = b.closest("[data-item], [data-ask]"), key = from && (from.hasAttribute("data-item") ? '[data-item="' + from.getAttribute("data-item") + '"]' : '[data-ask="' + from.getAttribute("data-ask") + '"]');
+        var row = (key && sec.querySelector(".rs-row:not(.gone)" + key)) || sec.querySelector(".rs-row:not(.gone)");
+        if (row) {
+          var rb = row.querySelector(".rs-btn");
+          if (key && rb.getAttribute("aria-expanded") !== "true") rb.click();
+          rb.focus({ preventScroll: true });
+        }
+        break;
+      case "tocard":
+        var card = sec.querySelector('.card[data-item="1130"]'), f2 = sec.querySelector(".frame");
+        if (card) f2.scrollTop += card.getBoundingClientRect().top - f2.getBoundingClientRect().top - 72;
+        break;
+      case "fab-open":
+        var bw = sec.querySelector(".barwrap"), sh = bw.querySelector(".sheet");
+        if (!sh) {
+          sh = document.getElementById("sheetTpl").content.firstElementChild.cloneNode(true);
+          var t = bw.querySelector(".fab .fab-t"), pt = sh.querySelector(".pt");
+          if (t && !t.hidden && t.textContent) pt.textContent = t.textContent.replace(/^about /, "");
+          else { sh.querySelector('input[value="item"]').closest(".pill").remove(); sh.querySelector('input[value="none"]').checked = true; }
+          sh.querySelectorAll("input[type=radio]").forEach(function (r) { r.name = "about-" + sec.dataset.state; });
+          bw.insertBefore(sh, bw.querySelector(".bar"));
+        }
+        var rcp = bw.querySelector(".fab-rcpt"); if (rcp) rcp.hidden = true;
+        sh.classList.add("anim"); sh.hidden = false; sh.querySelector("textarea").focus();
+        break;
+      case "fab-close":
+        b.closest(".sheet").hidden = true;
+        break;
+      case "fab-add":
+      case "fab-send":
+        var sh2 = b.closest(".sheet"), ta = sh2.querySelector("textarea");
+        if (!ta.value.trim()) { sh2.querySelector(".sh-why").hidden = false; ta.focus(); break; }
+        if (act === "fab-send") setParam("s=fab-sent");
+        else { sh2.hidden = true; var st2 = sec.querySelector(".bar .st"); st2.textContent = "1 ask on the list. Send sends it with your answers."; }
+        break;
+      case "undo-ask":
+        setParam("s=fab-open");
+        break;
+    }
+  });
+  document.addEventListener("input", function (ev) {
+    var ta = ev.target.closest(".sheet textarea"); if (!ta) return;
+    var sh = ta.closest(".sheet"), go = sh.querySelector('[data-act="fab-send"]');
+    if (ta.value.trim()) { go.removeAttribute("aria-disabled"); sh.querySelector(".sh-why").hidden = true; }
+    else go.setAttribute("aria-disabled", "true");
+  });
+  document.addEventListener("change", function (ev) {
+    var t = ev.target;
+    if (t.matches('.chrome [data-flag="labels"]')) setParam("labels=" + (t.checked ? "on" : "off"));
+    if (t.matches(".chrome [data-hide]")) {
+      var P = params(), h = t.getAttribute("data-hide"), list = P.hide.filter(function (x) { return x !== h; });
+      if (t.checked) list.push(h);
+      setParam("hide=" + list.join(","));
+    }
+  });
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key !== "Escape") return;
+    var sh = document.querySelector("section[data-state]:not([hidden]) .sheet:not([hidden])");
+    if (sh) { sh.hidden = true; var f = sh.parentNode.querySelector(".fab"); if (f) f.focus(); }
+  });
+  window.addEventListener("hashchange", apply);
+  apply();
+})();
+</script>
+</body>
+</html>

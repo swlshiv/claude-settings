@@ -118,7 +118,8 @@ chat) as the brief quotes them; today's page read from `page.html` and the live 
 14. Settle by itself (not drawn). A filed item with no unread reply could leave at the next load
     with no press at all. Gain: the pile never forms, even if he never presses Mark all read.
     Loss: a filing he did not see on the page is never shown; the record holds it. Owner grant:
-    yes. Pick: offer only; Mark all read is drawn.
+    yes. Pick: a filed and read item leaves the page (owner, 17:28 CST Dec 11, 2026, typed in the
+    waiting-page lane's chat: "agreed").
 15. No counted limits. The Ask area drops "Show 24 older asks" and "Show 18 read asks", and the
     "newest 3 answers already seen" rule. A read ask leaves at the next load, like an Answered
     line. Departs from: `page.html` `#askOlder`, `#askDismissed`; SKILL.md, the asks bullet on
