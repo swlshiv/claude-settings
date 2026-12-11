@@ -3,10 +3,10 @@
   "phase": "next",
   "blockedBy": [],
   "status": "todo",
-  "updatedAt": "2026-12-05T22:03:00-06:00",
+  "updatedAt": "2026-12-11T14:10:41-06:00",
   "id": "layout-extras-queue-link-stale",
   "title": "The registered queue link names the live waiting page, or a record says how a PC session checks an answer",
-  "why": "Windows Sim Manager, mail 1b23a5d3d0d4, found 21:50 CST Dec 5: the queue entry in .claude/layout-extras.json (role waiting-page, account current) links artifact:gmail (id RddcgXbB6SvTrFZHPmsvFx), an old copy whose newest item was added Nov 18 and which has no items 989 or 991. The live page is 9bia4YZRso3r194PnvMmmh on the owner's other account, so a PC session cannot read an answer and falls back on a relay.",
+  "why": "Windows Sim Manager, mail 1b23a5d3d0d4, found 21:50 CST Dec 5: the queue entry in .claude/layout-extras.json (role waiting-page, account current) links the gmail account's copy (id RddcgXbB6SvTrFZHPmsvFx), an old copy whose newest item was added Nov 18 and which has no items 989 or 991. The live page is 9bia4YZRso3r194PnvMmmh on the owner's other account, so a PC session cannot read an answer and falls back on a relay.",
   "source": "Windows mail 1b23a5d3d0d4, read 22:03 CST Dec 5 (not rechecked).",
   "note": "Done looks like: the registered link names the live page, or a record says which account holds it and how a PC session checks an answer. Draft PR 4384 (head b9dcdccde7, round 1 FAIL, held until the Status tab has data) already registers the new URL; this step may merge into it. The git copy of the page is waiting/ on origin/roadmap (items, answers, receipts), refreshed 21:57 CST at 7f22d9feab; a PC session can read answers there once the writer exports them. Related: start-hook-page-link-per-account. Not started."
 }
