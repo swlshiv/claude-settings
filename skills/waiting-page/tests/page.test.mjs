@@ -3912,6 +3912,39 @@ test("strip polish: blocking line: a pick on a Blocking item still reads 1 block
   assert.match((await page.locator("#sent").textContent()).replace(/\s+/g, " "), /1 blocking item can move again once read\./, "the receipt of a pick on a Blocking item lost its blocking line");
 });
 
+// A page Send replaces only an earlier page Send's receipt. A card's own Send keeps its receipt, whichever came first: a folded pick in its slot, or a comment in the box.
+const barSend = async (page, it) => { await choose(page, it, "a"); await send(page); await page.waitForFunction((id) => !!window.__answers()[id], it.id); };
+test("strip polish: bar Send: a page Send after a page Send leaves one receipt in the box, the newer one", async (t) => {
+  const a = mk("bar-a", 1), b = mk("bar-b", 2);
+  const page = await open(t, { items: [a, b] }); if (!page) return;
+  await barSend(page, a);
+  await barSend(page, b);
+  const n = await page.locator("#sent .sent-one").count();
+  assert.equal(n, 1, `two page Sends left ${n} receipts in the box, not 1: the earlier page Send's receipt was kept`);
+  assert.equal(await page.getByRole("button", { name: /^Undo/ }).count(), 1, "the earlier page Send's receipt still holds an Undo");
+});
+test("strip polish: bar Send: a page Send after a card's comment keeps the comment's receipt, and drops only the earlier page receipt", async (t) => {
+  const a = mk("bar-a", 1), b = mk("bar-b", 2), c = mk("bar-c", 3);
+  const page = await open(t, { items: [a, b, c] }); if (!page) return;
+  await barSend(page, a);
+  await KINDS["a comment"](page, c);
+  await page.waitForFunction((id) => !!window.__answers()[id], c.id);
+  await barSend(page, b);
+  const n = await page.locator("#sent .sent-one").count();
+  assert.equal(n, 2, `the box holds ${n} receipts after the second page Send, not 2: the comment's receipt or the earlier page receipt was not kept right`);
+  assert.match(await page.locator("#sent").innerText(), /Comment sent\./, "the comment's receipt is not in the box after a page Send");
+});
+test("strip polish: bar Send: a card's own Send before a page Send keeps the card's folded receipt, and the page Send's receipt is the one in the box", async (t) => {
+  const a = mk("bar-a", 1), c = mk("bar-c", 3);
+  const page = await open(t, { items: [a, c] }); if (!page) return;
+  await choose(page, c, "a");
+  await ownSend(page, c);
+  await page.waitForFunction((id) => !!window.__answers()[id], c.id);
+  await barSend(page, a);
+  assert.equal(await card(page, c).getByRole("button", { name: "Undo", exact: true }).count(), 1, `No. ${c.n}'s own receipt lost its Undo when a page Send came after it`);
+  assert.equal(await page.locator("#sent .sent-one").count(), 1, "the page Send's receipt is not the one receipt in the box");
+});
+
 // A linked group stays whole in its tier while one member is still open, and its waiting member reads Triage's turn there. The group goes to
 // Waiting on triage only when no member is open, the rule Answered keeps (SKILL.md, the Answered paragraph).
 test("triage group: a linked group with one waiting member and one open member stays whole in its tier, and the waiting member reads Triage's turn", async (t) => {
