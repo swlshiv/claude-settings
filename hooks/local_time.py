@@ -8,6 +8,8 @@ Modes:
   reason, logged to guard.log. `override <n>[m|h]` and `override off` mean that only as the whole prompt.
   The owner's `in service <name>`, `in service here <name>` and `in service off [<name>]` words print one line too
   (override.grant_service; decision in-service).
+  The owner's `brake light|normal|turbo [8h|30m]` words write the load brake's mode file and print one line too
+  (override.grant_mode; decision machine-load-brake).
   A plain typed ask that holds the word `override` may grant one too, after a model call
   (decision owner-override; hooks/override.py). It prints one more line.
   When the session's folder is gone, it also prints a line that says so.
@@ -160,9 +162,21 @@ def service_line(result):
     return "In service: %s grants nothing: %s." % (name, result[3])
 
 
+def brake_line(result):
+    """The context line for an override.grant_mode result: the mode the load brake now judges by and when it ends, Central time,
+    so the owner sees every switch."""
+    kind, until, mode = result
+    if kind == "brake-off":
+        return "Brake mode: normal (the mode ended)."
+    ends = "until %s" % central_full(until) if until else "until you type `brake normal`"
+    return "Brake mode: %s %s. It changes the CPU limits of the load brake only; memory and disk stay as they are." % (mode, ends)
+
+
 def override_line(result):
     """The context line for a grant() result: names the override and when it ends, Central time."""
     kind, until = result[:2]
+    if kind in ("brake", "brake-off"):
+        return brake_line(result)
     if kind == "off":
         return "Override: ended."
     if kind in ("service", "service-off", "service-refused"):
@@ -469,6 +483,9 @@ def grant_override(raw, at):
         if result is None:  # the owner's `in service ...` words: no override form reads them, and no judge is called
             result = override.grant_service(hook.get("session_id"), hook.get("prompt"), at,
                                             transcript=hook.get("transcript_path"), source=hook.get("source"))
+        if result is None:  # the owner's `brake light|normal|turbo [8h|30m]` words: no override form reads them, and no judge is called
+            result = override.grant_mode(hook.get("session_id"), hook.get("prompt"), at,
+                                         transcript=hook.get("transcript_path"), source=hook.get("source"))
         if result is None:
             result = override.grant_model_ask(hook.get("session_id"), hook.get("prompt"), at,
                                               transcript=hook.get("transcript_path"),

@@ -13,9 +13,10 @@ writes, so a session cannot grant itself an override. It is valid only while now
   timed  `override 15m`, `override 2h`, `override 15` (minutes): every refused act until the end.
          It reaches agents. The owner picks the length, so there is no cap.
   A scoped grant names one rule and lifts only that rule's refusals (decision owner-override: the override is as narrow as
-  the block). `override <rule-id>` is a one-act grant of that rule, `override <rule-id> <n>[m|h]` a timed one. The id is
-  accepted only when this session's guard.log holds a refusal of it within ONCE_WINDOW of the prompt (_recent_refusal),
-  so an unknown id grants nothing: a hyphenated word that is no such rule is no reason either. A bare `override`, or one
+  the block). `override <rule-id>` is a one-act grant of that rule, `override <rule-id> <n>[m|h]` a timed one. The one-act
+  id is accepted only when this session's guard.log holds a refusal of it within ONCE_WINDOW of the prompt (_recent_refusal).
+  The timed id is accepted on a refusal of it in the log's tail (the last 256 KiB), else when the rule list names it (_known_rule), so it may be typed
+  in advance. An unknown id grants nothing: a hyphenated word that is no such rule is no reason either. A bare `override`, or one
   with a reason, binds to the rule of the newest refusal made by the session's own calls in that window, else the newest
   made by an agent (_recent_refusal; an agent's rule is lifted by `override <rule-id>`), and is the blanket one-act
   override only when the log holds none. The file's kind is `once-rule` or `timed-rule` with a `rule` field, a kind
@@ -243,6 +244,8 @@ SERVICE_NEVER = ("load-brake", "guard-crash", "swlshiv_precompaction.py", "preco
                  "handoff-shell-write", "handoff-sections", "handoff-too-big", "handoff-unread", "handoff-plan-unread")
 SERVICE_NAME = re.compile(r"[A-Za-z0-9][\w.-]*")  # a name that may be a file name under service/: no separator
 SERVICE_LINE = re.compile(r"in\s+service(?:\s+(off|here))?(?:\s+(\S+))?", re.I)  # `in service [off|here] [<name>]`
+BRAKE_MODES = ("light", "normal", "turbo")  # the load brake's modes (decision machine-load-brake, the modes): the one list
+BRAKE_LINE = re.compile(r"brake\s+(light|normal|turbo)(?:\s+([1-9]\d*)([mh]))?", re.I)  # `brake <mode> [<n>h|<n>m]`
 STEP_REF = "refs/remotes/origin/roadmap"  # the record branch as the lane last fetched it; never fetched here
 STEP_DIR = "roadmap/data/steps/"
 LANE_ENV, LANE_ENV_PREFIX, LANE_PREFIX = "CLAUDE_CODE_REMOTE_SESSION_ID", "cse_", "session_"
@@ -333,8 +336,9 @@ def _log_reader():
     return _lint_module("guard_log_report")
 
 
-def _refusal_rows(session_id, at, decisions=REFUSALS):
-    """(rule, by_agent) of each row of a decision in `decisions` this session's guard.log holds within ONCE_WINDOW before `at`,
+def _refusal_rows(session_id, at, decisions=REFUSALS, window=ONCE_WINDOW):
+    """(rule, by_agent) of each row of a decision in `decisions` this session's guard.log holds within `window` before `at`
+    (None: any age within the log's tail, the last 256 KiB; the FUTURE_SLACK bound still holds),
     newest first, each pair once. The decisions are the refusals' unless a caller adds the wait's. `by_agent` is true when
     the line's seventh field names an agent (guard_core.log_line). Each line is read by guard_log_report.parse_line, the one
     reader. It reads the log's tail. A log that cannot be read, or a line that is no
@@ -365,7 +369,7 @@ def _refusal_rows(session_id, at, decisions=REFUSALS):
         pair = (row.rule, bool(row.agent))
         if pair in found:
             continue
-        if row.at is not None and -FUTURE_SLACK <= at - row.at <= ONCE_WINDOW:
+        if row.at is not None and -FUTURE_SLACK <= at - row.at and (window is None or at - row.at <= window):
             found.append(pair)
     return found
 
@@ -380,14 +384,15 @@ def _recent_refusals(session_id, at):
     return rules
 
 
-def _recent_refusal(session_id, at, rule=None):
+def _recent_refusal(session_id, at, rule=None, window=ONCE_WINDOW):
     """The rule a typed `override` binds to, or with `rule` that rule as the log spells it, else None. The one home of the
     choice of refusal (owner, "the targeted bypass of the specific blocker im encountering"): with `rule` named, a refusal
     of it by the session or by an agent. With none named, the newest refusal made by the session's own calls, else the
     newest made by an agent, else None. A rule named also binds to the rule's own `wait` row (WAITS), which a lint writes while
-    the CPU holds it: the owner's `override load-brake` is typed in answer to that wait, with no refusal behind it."""
+    the CPU holds it: the owner's `override load-brake` is typed in answer to that wait, with no refusal behind it. `window` is how far back the
+    named rule's row may sit (None: any age within the log's tail, the last 256 KiB); the unnamed choice always reads ONCE_WINDOW."""
     if rule is not None:
-        rows = _refusal_rows(session_id, at, REFUSALS + WAITS)
+        rows = _refusal_rows(session_id, at, REFUSALS + WAITS, window)
         return next((r for r, _ in rows if r.lower() == rule.lower()), None)
     rows = _refusal_rows(session_id, at)
     return next((r for r, by_agent in rows if not by_agent), rows[0][0] if rows else None)
@@ -965,8 +970,13 @@ def _grant_first_word(session_id, prompt, at, defer=True, source=None):
         return None  # a plain ask with a length: grant_override_ask judges it
     form = None if word else _scoped_form(reason)
     if form:
-        found = _recent_refusal(session_id, at, form[0])
-        if found:  # a rule this session was refused: the grant is for that rule alone
+        timed = form[1] is not None and form[3]
+        # The timed hyphenated id takes a refusal of the rule in the log's tail, else an id on the rule list (owner, 10:31 CST
+        # Dec 10 2026, "ah ok fix that then"); every other scoped form needs a refusal within ONCE_WINDOW.
+        found = _recent_refusal(session_id, at, form[0], None if timed else ONCE_WINDOW)
+        if not found and timed:
+            found = _known_rule(form[0])
+        if found:  # a rule this session was refused, or the list names: the grant is for that rule alone
             kind = "once" if form[1] is None else "timed"
             return _write_override(session_id, path, kind,
                                    at + ONCE_WINDOW if kind == "once" else _length_end(at, form[1], form[2]), found)
@@ -1090,6 +1100,19 @@ def _wired_scripts():
     return {name.lower() for command in commands for name in re.findall(r"/(?:hooks|lint)/([\w.-]+\.py)", command)}
 
 
+def _rule_list():
+    """The rule ids the guards emit (rule_audit.emitted_rule_ids, the one list), else None when it cannot be read."""
+    try:
+        return list(_lint_module("rule_audit").emitted_rule_ids())
+    except Exception:
+        return None
+
+
+def _known_rule(word):
+    """`word` as the rule list spells it when the list names it (any case), else None: not listed, or the list is unreadable."""
+    return next((rule for rule in _rule_list() or () if rule.lower() == word.lower()), None)
+
+
 def _service_refusal(name):
     """Why an in service grant of `name` grants nothing, else None. A rule id must be one the guards emit
     (rule_audit.emitted_rule_ids, the one list); a hook name must be a script settings.json wires and that calls
@@ -1107,11 +1130,10 @@ def _service_refusal(name):
         except OSError:
             lifts = False
         return None if lifts else "that hook blocks without refuse(), so no grant reaches it yet"
-    try:
-        emitted = {rule.lower() for rule in _lint_module("rule_audit").emitted_rule_ids()}
-    except Exception:
+    rules = _rule_list()
+    if rules is None:
         return "the guards' rule ids could not be read"
-    return None if low in emitted else "no guard emits that rule id"
+    return None if low in {rule.lower() for rule in rules} else "no guard emits that rule id"
 
 
 def grant_service(session_id, prompt, at, transcript=None, source=None):
@@ -1155,6 +1177,45 @@ def grant_service(session_id, prompt, at, transcript=None, source=None):
         return "service-refused", None, name, why
     _write_override(session_id if mode == "here" else None, _service_path(name), SERVICE_KIND, None, name.lower())
     return "service", None, name, mode == "here"
+
+
+def brake_mode_path():
+    """The brake mode file (decision machine-load-brake, the modes): <config dir>/state/brake-mode.json. The one home of the path:
+    grant_mode writes it and guard_load_brake.brake_mode reads it."""
+    return os.path.join(config_dir(), "state", "brake-mode.json")
+
+
+def grant_mode(session_id, prompt, at, transcript=None, source=None):
+    """The owner's brake mode words (decision machine-load-brake, the modes): `brake light`, `brake turbo 8h`, `brake turbo 30m`,
+    `brake normal`. Only an owner-typed prompt writes, as the whole prompt or a whole line of a prose prompt (_keyword_line),
+    through the gates of grant_service (_owner_ask), and a local or cloud seed brief writes nothing either (_seed_turn). An
+    agent's, a notice's, a system's, a loop's, a schedule's, a poll's and the SDK's words write nothing: the `source` gate is
+    OPUS_ASK_SOURCES. The file is {"mode", "until": an ISO time or null, "id": the session, "at"}; `brake normal` removes it. No
+    timer: the brake compares `until` when it reads the file. Returns ("brake", until, mode) for a mode, ("brake-off", None,
+    "normal") for `brake normal`, else None: not these words. Cost: a prompt with no whole line `brake ...` reads nothing."""
+    if not isinstance(prompt, str):
+        return None
+    typed = _typed(prompt)
+    try:
+        gated = _owner_ask(typed, source, transcript, lambda text: _keyword_line(text, BRAKE_LINE) is not None)
+        if gated is None or _seed_turn(gated[1], typed):
+            return None
+    except Exception as exc:  # a gate that cannot run writes nothing
+        print("override: brake mode writes nothing: %s" % " ".join(str(exc).split()), file=sys.stderr)
+        return None
+    mode, number, unit = BRAKE_LINE.fullmatch(_keyword_line(gated[0], BRAKE_LINE)).groups()
+    mode = mode.lower()
+    path = brake_mode_path()
+    if mode == "normal":
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            pass
+        return "brake-off", None, "normal"
+    until = _length_end(at, number, unit) if number else None
+    _write(path, {"mode": mode, "until": until.astimezone(timezone.utc).isoformat() if until else None,
+                  "id": session_id if isinstance(session_id, str) else None, "at": at.astimezone(timezone.utc).isoformat()})
+    return "brake", until, mode
 
 
 def _sweep_claims(folder):
