@@ -2319,6 +2319,7 @@ test("inside a tier, rank overrides age, and an item with no rank sorts after th
   ];
   const page = await open(t, { items, ...rankClock(WOKE_LIVE) }); if (!page) return;
   const calm = orderIds(await order(page), "tier-calm");
+  assert.deepEqual([...calm].sort(), items.map((it) => it.id).sort(), "the Whenever tier does not hold all four items");
   assert.deepEqual(calm.slice(0, 2), ["old-rank1", "new-rank2"], "in Whenever, rank did not lead age: the ranked rows did not sort by rank");
   assert.deepEqual(calm.slice(2), ["new-none", "old-none"], "in Whenever, an item with no rank did not sort after the ranked ones by age");
 });
