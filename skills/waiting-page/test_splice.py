@@ -217,7 +217,10 @@ OLD_TITLES = [
     (r"\g<0> $& \\ Compass Roadmap", r"\g<0> $& \\ Compass"),
 ]
 # A title already in the new form carries as is, and so does a title that only contains an old word.
-OTHER_TITLES = ["CNS: Compass", "CNS", "Compass Queues", "Requeue", "Compass Queue · Other", "Queue Status", "Cockpit Notes", ""]
+OTHER_TITLES = ["CNS: Compass", "CNS", "Compass Queues", "Requeue", "Compass Queue · Other", "Queue Status", "Cockpit Notes", "",
+                # A new-form title ends in an old word too: its name after "CNS: " is kept, never renamed again.
+                "CNS: Job Queue", "CNS: Queue", "CNS: Job Queue · Status", "CNS: Roadmap", "CNS: Cockpit",
+                r"CNS: Don't /* // # $1 \1 Compass Queue", r"CNS: Don't /* // # $1 \1 Compass"]
 
 
 class Carry(Folder):
@@ -323,6 +326,11 @@ class Carry(Folder):
         template = live_page(block=EMPTY_BLOCK, design=EMPTY_DESIGN, extra=CHANGED_LINE)
         first = self.carried(template, live_page())
         self.assertEqual(self.carried(template, first), first)
+        # Every old form and every new form: a second carry of the carried page returns the same page.
+        for title in [old for old, _ in OLD_TITLES] + OTHER_TITLES:
+            with self.subTest(title=title):
+                once = self.carried(template, live_page(title=title))
+                self.assertEqual(self.carried(template, once), once, "a second carry changed the page's title")
 
     def refused(self, template, live, word, why):
         """The same command carries a good pair, so a refusal here is the carry's own."""
