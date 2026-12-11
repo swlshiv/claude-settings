@@ -30,7 +30,8 @@ MRF_BODIES = os.path.join(MRF_DIR, "bodies")          # --body-file texts, one f
 MRF_PATH = MRF_GH_BIN + os.pathsep + os.environ.get("PATH", "")
 MRF_LIVE_PRS = [7] + list(range(10, 31))              # the pull requests the bare repo serves; 8 and 9 are missing
 MRF_TOOL_ENV = {"FAKE_GH_LOG": MRF_GH_LOG}
-MRF_MADE_UP = ("8c1f0e2a7", "0123abc", "3f9a1b2c")   # short shas no fixture holds
+MRF_MADE_UP = ("8c1f0e2a7", "0123abc", "3f9a1b2c", "0b4a3831dbf5", "116087a7f825", "2c5e9a1d7f30", "7e3f0a9c1b52",
+               "a40b0243", "5a0c9e71", "d1e0b7f3", "8f2b6d1e0a47", "a7c3e0f92b15")   # shas and mail or session ids no fixture holds
 MRF_MADE_UP_40 = hashlib.sha1(b"message-ref-missing: a made-up commit").hexdigest()
 MRF_DATE = "2026-01-02T03:04:05Z"                     # a fixed commit date, so each sha is the same on every run
 MRF_TREE = ("bin/mail", "hooks/guard.py", "lint/check.py", "tests/guard/test_x.py", "docs/notes/n.md",
@@ -326,6 +327,15 @@ MRF_ALLOWED = (
     # A ref on a line that names another owner/repo with no mark after it is that repo's (decision send-message-refs-resolve).
     ("f1-pr-other-repo", "The fix is PR #9001 in acme/widgets, so we can drop ours."),
     ("f1-sha-other-repo", "The lane fix is acme/widgets commit 3f9a1b2c, so main can take it."),
+    # A hex id after the word mail, session, id, Re or reply to names no commit. The same token after commit is refused below.
+    ("mail-word-id", "Read mail 0b4a3831dbf5 before you send."),
+    ("mail-colon-id", "mail: 2c5e9a1d7f30 is the reply."),
+    ("reply-to-id", "Reply to 116087a7f825 is in."),
+    ("re-colon-id", "Re: 7e3f0a9c1b52 has the answer."),
+    ("session-word-id", "The session a40b0243 is idle."),
+    ("session-colon-id", "session: 5a0c9e71 is idle."),
+    ("id-word-id", "The lane id d1e0b7f3 is parked."),
+    ("mixed-case-id", "MAIL 8f2b6d1e0a47 is the reply."),
 )
 for key, text, ref_named in MRF_REFUSED:
     for label, tool, tool_input in mrf_forms(key, text):
@@ -452,6 +462,9 @@ MRF_PR_ALLOWED = (
 )
 for label, text in MRF_PR_ALLOWED:
     mrf_add("SendMessage, %s, is allowed" % label, "allow", "SendMessage", {"to": "peer-lane", "message": text}, silent=True)
+# A mail id in backticks. SendMessage only: a backtick inside the echo forms is shell text.
+mrf_add("SendMessage, a mail id in backticks after mail, is allowed", "allow", "SendMessage",
+        {"to": "peer-lane", "message": "The reply is in mail `a7c3e0f92b15`."}, silent=True)
 
 # ---- mail send, the body of the command: the scanner's own cases (quotes, `#`, a lone apostrophe, a multi-line body)
 mrf_add("mail send heredoc: a # heading line before PR #8 is refused", "deny", "Bash",
