@@ -486,6 +486,8 @@ class PushCheckTests(unittest.TestCase):
 
     def test_lone_quote_in_a_name_and_a_comment_does_not_hide_the_filter(self):
         # A lone apostrophe is text, not the start of a string: the path and the comment after it still read.
+        self.assertEqual(ci_wake._strip_comment("  name: don't # c"), "  name: don't",
+                         "a lone apostrophe in a plain name kept the comment after it, so the # was not read as one")
         text = ("name: Don't build\non:\n  push:\n    paths:\n      - docs/don't.md  # don't widen this\n"
                 "jobs:\n  unit:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n")
         self.assertTrue(ci_wake.workflow_runs_for(text, ["docs/don't.md"]),
