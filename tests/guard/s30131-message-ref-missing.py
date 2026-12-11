@@ -301,6 +301,9 @@ MRF_REFUSED = (
     ("prs", "PRs 7 and 8 are open.", "#8"),
     ("pull-url", "See https://github.com/o/r/pull/8 for it.", "#8"),
     ("comment", "See https://github.com/o/r/pull/7#issuecomment-222 for the reply.", "222"),
+    # A ref on a line that names this repo with no mark after it is judged here: the fix for the line above must keep it.
+    ("f1-this-repo-pr", "The fix is PR #9001 in o/r, so we can drop ours.", "#9001"),
+    ("f1-this-repo-sha", "The lane fix is o/r commit 3f9a1b2c, so main can take it.", "3f9a1b2c"),
 )
 # ---- the allows: each form carries a ref that exists, or a ref of another repo, or a quoted or non-ref text
 MRF_ALLOWED = (
