@@ -1,0 +1,1 @@
+- push-ci-sibling-run-unlisted: `head_state` judges only the runs the commit list shows, so a sibling workflow the push has not yet started is invisible: a listed green run reads green and no CI line is owed in a narrow window (hooks/ci_wake.py `head_state`, `judge_runs`). Seen: 2026-12-10 x1

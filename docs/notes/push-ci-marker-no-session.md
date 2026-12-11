@@ -1,0 +1,1 @@
+- push-ci-marker-no-session: with no valid session id the push-CI marker path is None, the marker is not written and no note is returned, so the rewrite's CI line goes unchecked silently (lint/report_guard.py `write_marker`, hooks/local_time.py `_marker_path`). Seen: 2026-12-10 x1
