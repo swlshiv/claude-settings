@@ -113,7 +113,44 @@ Worst three, for the owner:
 3. Lane-start rules on Desktop: add a hook on `mcp__ccd_session__start_session` (it has none) that reads the prompt's `Lane brief:` line for the topic and the step slug, in place of tags. Same checks (one topic, step-dup, effort, repo), different carrier.
 4. Show the owner the fails-open rows (lane ready mark, lane-closes-after-records, report-guard review-record check, duplicate-coordinator check) in their own list, because they are today silent.
 
-**The guard that would have caught the drift** (queue as `step:` or debt; not built here): a lint that, for each line naming a session tool or field (`set_session_tags`, `tags` filter, `tags` row field), requires a stamp `(measured <date>, cloud)` or `(measured <date>, desktop)`. It fails on a line with no stamp, and on a `cloud` stamp in text every session follows (briefs, templates, `session-tiers`) unless the line says "cloud only". A second part: a fixture-origin check, so a test that builds `tags` rows must name the captured real result it was copied from, or be marked invented. This stops the pattern in section 1, where one cloud measurement became a rule for every session. Cost: one lint pass over the rule texts per CI run, no process, no log.
+**The guard that would have caught the drift** (queue as `step:` or debt; not built here; plan and refuter verdict in section 6): a lint that, for each line naming a session tool or field (`set_session_tags`, `tags` filter, `tags` row field), requires a stamp `(measured <date>, cloud)` or `(measured <date>, desktop)`. It fails on a line with no stamp, and on a `cloud` stamp in text every session follows (briefs, templates, `session-tiers`) unless the line says "cloud only". A second part: a fixture-origin check, so a test that builds `tags` rows must name the captured real result it was copied from, or be marked invented. This stops the pattern in section 1, where one cloud measurement became a rule for every session. Cost: one lint pass over the rule texts per CI run, no process, no log.
+
+## 5. Refuter on Option A (restore a tag read)
+
+Verdict: Option A is dominated; offer it as a feature request to the app, not as a pick. (refuter, read-only; read at `origin/main` b14e039ee6 and this record at adfeb313f6.)
+- On Desktop nothing works until the app adds tags to its tools. The repo can only build a store keyed by session id, which is a lease or the roster, which is Option B.
+- Every tag guard already never fires or falls back to a lease or the roster (section 3).
+- The one case that reopens A, for cloud only: a captured cloud result shows tags work and cloud rows lack `originCwd` or `startedBy`. Then A for cloud plus B for Desktop wins, at the cost of two lookup paths.
+- Gaps in B, to measure before it is applied: one real cloud `list_sessions` row (do cloud rows carry `originCwd` and `startedBy`?), and whether `start_session` can set a session's name or title (B step 1 assumes a step can ride in the name).
+
+## 6. Drift-check plan (Plan agent, then refuter: revise)
+
+Owner asked for a plan at 17:2x CST Dec 11. Plan read at `origin/main` 24123cb397. Term: a check passes or fails a change (GLOSSARY.md:42), so this is a drift check, and a `(measured <date>, <surface>)` line is a measured cite.
+
+Plan:
+1. Home: a new reader STALE011 in `lint/stale_cites.py` (the stale-cites check), not a new file. It reads only added lines, so day one fails 0 lines. Trigger: a tag-prefix constant, the tag tool name, or `tags` in the same sentence as `list_sessions`, `get_session`, `start_session` or `create_session`. Fences and HTML comments never trigger. Backing: a measured cite with a surface word, or `(route <id>)` whose row exists (STALE005 already checks route rows). In text every session follows, an unbacked line fails and a `cloud` surface fails unless the sentence says "cloud only". Notes, debts and plans: report only.
+2. Constants: build the tag prefixes from `REPO_TAG`, `STEP_TAG`, `BUILD_TAG` and the tool name already in `hooks/shared_names.py` (lines 31, 142-147); add `SURFACES = ("local","cloud")` beside `route_match.surface()` (`hooks/route_match.py` 59-62).
+3. Fixture-origin check: new `lint/check_fixture_origin.py --base`: an added `tags` dict or `tags=` argument in a test file needs `# fixture-origin: <route id | captured path | invented>`. Fixtures that need it today: `role_record` and `stepdup_row` (`tests/guard/s13406-merge.py` 760, 838).
+4. Tests: red then green through `bin/red-run`; red on the real line `brief-ids-in-roster.md:26`, a bare tag-tool line, a cloud cite in a skill; green on "cloud only", a `local` cite, a disable marker, a fence.
+5. Whole-tree grep, for scale only: 93 lines in 26 files of text every session follows; 1 carries a dated cite (`brief-ids-in-roster.md:26`) and it has no surface; 0 say "cloud only".
+6. Cost per CI run: STALE011 adds no process start (it runs in the existing stale-cites run); the fixture check adds 1 python start and 2 git starts, only when a test file changed; no file, log or timer.
+
+Refuter's verdict: revise.
+- Holds: the owner's idea, the need for a check, new-lines-only scope, and the premise that no captured tags result exists to cite.
+- Fails as written: Act 1 must build from the existing tag constants, not new literals; the retire test of the debt (roster or field lookup, or a measured Desktop read) does not match what STALE011 passes (`cloud only` lines and `local` cites), so pointing the debt at the check is wrong.
+- Order against Option B: "merge the check first" stalls B, because a tag line B keeps can only carry the 11-15 cloud shape plus "cloud only", and the plan fails `(unmeasured, cloud only)`. Either get owner question 4 answered first, or merge B with its "cloud only" markers first, then the check.
+- Do not red-case the surface word `desktop` before owner question 1 is answered: `route_match.surface()` cannot tell the Desktop app from the terminal CLI, and a Desktop result stamped `local` would let one surface's measurement govern another, which is the drift being stopped. Accepting `desktop` is recommended.
+- Defer the fixture-origin check until owner question 5 names where captures live; until then it can only mint `invented` markers. The owner asked for it, so this is a deferral, not a drop.
+- Simpler cite form (departs from the owner's stamp, needs his word): in text every session follows, accept `cloud only` or `(route <id>)` and drop the dated cite, since no Desktop tag read exists to measure.
+- Gaps: no green case for a tag named as a label, not read (the `.claude/CLAUDE.md` grant bullets say "tag `cs-build:coordinator`"); `TOPIC_TAG` (`cs-topic:`) is in neither the owner's list nor the plan (scope question); how STALE011 picks its file set in other repos, where `landed-dirs.txt` does not exist, is unknown (`actions/ste-lint/run.sh:8`); `hooks/start_check.py` 57-61 and `hooks/session_start.sh` 46-49 send tag-read text to every session and fall to a second slice.
+
+Owner questions (none blocking the record):
+1. Surface word: `local` (what the code emits) or add `desktop`? Recommended: accept `desktop` and `local`.
+2. Cite form: `(measured <date>, <surface>: <check and result>)`, which keeps what decision `claims-carry-backing` requires? Recommended: yes.
+3. Also accept `(route <id>)`, the surface read from its row? Recommended: yes.
+4. Unmeasured cloud lines: delete them, or write `(unmeasured, cloud only)`? This decides the order against Option B.
+5. Where does a captured real result live: a route row's `evidence` or a folder such as `tests/captured/`?
+6. Does `cs-topic:` count as a tag the check covers?
 
 ## Unknown, stated as unknown
 
