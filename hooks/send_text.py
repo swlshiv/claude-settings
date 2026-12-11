@@ -48,12 +48,12 @@ from shared_names import CREATE_SESSION_TOOL  # noqa: E402  the one home of the 
 
 SEND_FIELDS = {tool: field for tool, field in TEXT_FIELDS.items() if tool != CREATE_SESSION_TOOL}
 SHELL_TOOLS = ("Bash", "PowerShell")
-BODY_LIMIT = 64 * 1024
+BODY_LIMIT = 64 * 1024  # time-pinned-ok: our own read bound on a message body's size, no outside system sets it
 MAIL_COMMANDS = ("mail", "mail.cmd")
 # Commands that print or search their words and run none of them: `echo mail send` is no send.
 TEXT_ONLY = ("echo", "printf", "grep", "egrep", "fgrep", "rg", "git")
 C_FLAG = re.compile(r"-(?:[a-z]*c|command)", re.I)  # `bash -c`, `sh -lc`, `pwsh -Command`: the next word is a command
-MAX_NESTING = 3
+MAX_NESTING = 3  # time-pinned-ok: our own depth bound on nested shell wrappers, no outside system sets it
 # A command text that names a mail send somewhere; with no send resolved, a variable command word makes it unresolved.
 MAIL_WORD = re.compile(r"(?<![A-Za-z0-9_])mail(?:\.cmd)?(?![A-Za-z0-9_])", re.I)
 SEND_WORD = re.compile(r"(?<![A-Za-z0-9_])send(?![A-Za-z0-9_])")
