@@ -27,7 +27,7 @@ from shared_names import REMOTE_SERVER  # noqa: E402  the one home of the remote
 
 SEND_FIELDS = {tool: field for tool, field in TEXT_FIELDS.items() if tool != REMOTE_SERVER + "__create_session"}
 SHELL_TOOLS = ("Bash", "PowerShell")
-BODY_LIMIT = 64 * 1024
+BODY_LIMIT = 64 * 1024  # time-pinned-ok: read cap in bytes for a body file, no outside system sets it
 MAIL_COMMANDS = ("mail", "mail.cmd")
 INTERPRETER = re.compile(r"python[\d.]*")  # `python3 bin/mail send` runs the mail script
 SEGMENT_CHARS = frozenset(";&|()\n")  # shlex joins a run of these into one token, such as "|\n" or "&&"
