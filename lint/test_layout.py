@@ -103,6 +103,7 @@ class Tree(unittest.TestCase):
         this run whose account-labels.json holds `labels` ({uuid: label}) as JSON, or `raw` as it is. Neither: no map."""
         config = tempfile.mkdtemp(prefix="config_", dir=RUN_FOLDER)
         self.addCleanup(tracked_tree.rm_tree, config)
+        self.config_dir = config
         if labels is not None or raw is not None:
             with open(os.path.join(config, "account-labels.json"), "w", encoding="utf-8") as handle:
                 handle.write(raw if raw is not None else json.dumps(labels))
@@ -1322,6 +1323,71 @@ class Registry(Tree):
             self.layout.set_waiting_page(self.tree, self.OTHER, account="someone@example.com")
         with open(extras, "rb") as handle:
             self.assertEqual(handle.read(), before, "a refused account still rewrote the extras file")
+
+
+class AccountLabel(Tree):
+    """`layout.py account-label <label>` records this session's account: its UUID (CLAUDE_CODE_ACCOUNT_UUID) maps to the
+    label in account-labels.json under CLAUDE_CONFIG_DIR. Other entries stay; a label for the same UUID is replaced. The
+    map is never written in the working folder."""
+
+    def map_path(self):
+        return os.path.join(self.config_dir, "account-labels.json")
+
+    def snapshot(self):
+        """The map's bytes, or None when there is no map file."""
+        if not os.path.exists(self.map_path()):
+            return None
+        with open(self.map_path(), "rb") as handle:
+            return handle.read()
+
+    def read_map(self):
+        with open(self.map_path(), encoding="utf-8") as handle:
+            return json.load(handle)
+
+    def verb(self, label):
+        """The CLI, `account-label <label>`, run from this case's working folder."""
+        return run([os.path.join(LINT, "layout.py"), "account-label", label], self.tree)
+
+    def test_account_label_writes_this_sessions_uuid_under_its_label_and_exits_0(self):
+        self.set_session()
+        code, out = self.verb("work")
+        self.assertEqual(code, 0, "the CLI with a session UUID did not exit 0: %s" % out)
+        self.assertEqual(self.read_map(), {SESSION_UUID: "work"}, "the UUID was not written under its label")
+        self.assertFalse(os.path.exists(os.path.join(self.tree, "account-labels.json")), "the map was written in the working folder")
+
+    def test_account_label_keeps_the_other_accounts_entries(self):
+        self.set_session(labels={OTHER_UUID: "outlook"})
+        code, out = self.verb("work")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.read_map(), {OTHER_UUID: "outlook", SESSION_UUID: "work"},
+                         "the other account's entry was lost, or this session's UUID was not added beside it")
+
+    def test_account_label_replaces_a_changed_label_for_the_same_uuid(self):
+        self.set_session(labels={SESSION_UUID: "outlook"})
+        code, out = self.verb("work")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.read_map(), {SESSION_UUID: "work"}, "the label for this session's UUID was not replaced")
+
+    def test_account_label_with_no_env_value_exits_2_and_writes_no_file(self):
+        for name, labels in (("no map", None), ("a map that holds another account", {OTHER_UUID: "outlook"})):
+            with self.subTest(state=name):
+                self.set_session(uuid=None, labels=labels)
+                before = self.snapshot()
+                code, out = self.verb("work")
+                self.assertEqual(code, 2, "%s: exit %d with no CLAUDE_CODE_ACCOUNT_UUID, not 2: %s" % (name, code, out))
+                self.assertNotIn("Traceback", out, "%s: the refusal printed a traceback: %s" % (name, out))
+                self.assertEqual(self.snapshot(), before, "%s: the map changed with no account UUID" % name)
+
+    def test_account_label_refuses_an_email_or_an_invalid_label_and_writes_nothing(self):
+        for label in ("someone@example.com", "", " work", "work "):
+            for name, labels in (("no map", None), ("a map that holds another account", {OTHER_UUID: "outlook"})):
+                with self.subTest(label=label, state=name):
+                    self.set_session(labels=labels)
+                    before = self.snapshot()
+                    code, out = self.verb(label)
+                    self.assertEqual(code, 2, "label %r, %s: exit %d, not 2: %s" % (label, name, code, out))
+                    self.assertNotIn("Traceback", out, "label %r, %s: the refusal printed a traceback: %s" % (label, name, out))
+                    self.assertEqual(self.snapshot(), before, "label %r, %s: the map changed" % (label, name))
 
 
 class WaitingPageBranding(Tree):
