@@ -1478,9 +1478,11 @@ const stopsUnion = (it, read) => [...new Set(mates(it).flatMap((x) => stopsOf(re
 // A rank lifts its item only while the writer's last wake (meta/page `woke`) is within this many hours of the page's clock: a rank the writer has not
 // refreshed since is a guess about a list that may have changed. Read through splitMeta, so a meta that failed or came late lifts nothing.
 const RANK_LIVE_HOURS = 12;
+// A woke counts only as an ISO string with an explicit offset: an offset-less one would read as the viewer's local time. A woke ahead of the clock is live (clock skew).
+const WOKE_FORM = /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)$/;
 const ranksLive = () => {
-  const m = splitMeta(), woke = m ? Date.parse(m.woke) : NaN;
-  return Number.isFinite(woke) && Math.abs(Date.now() - woke) <= RANK_LIVE_HOURS * 3600000;
+  const m = splitMeta(), w = m && typeof m.woke === "string" && WOKE_FORM.test(m.woke) ? Date.parse(m.woke) : NaN;
+  return Number.isFinite(w) && Date.now() - w < RANK_LIVE_HOURS * 3600000;
 };
 // The sort inputs of an item, kept from the first render after load (an arrival: from its first render), so a writer's update on the open page moves no card
 // (ux-order-holds-still). A reload works them out again. The tier stays live, as an item that gains `holds` must still change tier.
@@ -2209,7 +2211,8 @@ function replyMark(it) {
     : h("span", { class: "newmark dot", title: full }, h("span", { class: "sr" }, full));
 }
 // The words "Why here:" and "Stands alone" show on the first such card of the page; each later one is a glyph with the words for a screen reader (ux-label-once).
-const showsWhy = (it) => !isAnswered(it) && !placementProblem(it).length;
+// Why here names triage's place for the item, so it shows only while the item's rank is live (K holds the live rank, frozen like the sort).
+const showsWhy = (it) => !isAnswered(it) && !placementProblem(it).length && Number.isFinite(K(it).rank);
 const showsAlone = (it) => !isAnswered(it) && it.alone === true;
 function placeFirst(it, shows) {
   if (!shows(it)) return false;
@@ -2370,7 +2373,8 @@ function buildCard(it) {
   let why = null;
   if (!saved) {
     const miss = placementProblem(it);
-    if (!miss.length) why = h("p", { class: "whyhere" }, svgEl(ORDER_SVG), h("span", {}, placeFirst(it, showsWhy) ? [h("span", { class: "w" }, "Why here:"), " "] : h("span", { class: "sr" }, "Why here: "), it.rankWhy.trim()));
+    // A placed item with a dead rank draws no Why here and no warning: the floor places it.
+    if (!miss.length) { if (Number.isFinite(K(it).rank)) why = h("p", { class: "whyhere" }, svgEl(ORDER_SVG), h("span", {}, placeFirst(it, showsWhy) ? [h("span", { class: "w" }, "Why here:"), " "] : h("span", { class: "sr" }, "Why here: "), it.rankWhy.trim())); }
     else card.append(h("div", { class: "status unplaced" }, h("span", {}, "Not placed. Its place in this list is a guess until the page writer adds:"), h("ul", {}, miss.map((m) => h("li", {}, m)))));
   }
   if (saved && sunk) {
