@@ -562,7 +562,9 @@ class DesktopSendTests(PickFixture, unittest.TestCase):
         # The parent's reply after the send is the control, for each target form. Catches: a lane's queued send to its parent
         # counted with no reply, or with only a same-turn one-time check-in. The target is the parent's session id, or the
         # @parent alias that the guard's own remedy names (session_id @parent). The alias is not the parent id the queued-send
-        # check matches, so a queued send to it passed with no reply and no check-in.
+        # check matches, so a queued send to it passed with no reply and no check-in. An uncleared send is refused with the lane
+        # text, which must say the send was made and only queued, not that it was not sent: a lane that reads "not sent"
+        # resends and double-messages its parent. The last block is the control: a lane that sent nothing still reads "not sent".
         root = self.desktop_root()
         os.environ[REMOTE_ENV] = trs.TRIAGE_ENV  # the lane's own record is read from the transcript
         lane = trs.own_record(trs.TRIAGE_ID, ["cs-build:lane"], parent=PARENT_ID)
@@ -580,12 +582,31 @@ class DesktopSendTests(PickFixture, unittest.TestCase):
                 self.assertEqual(len(transcript.queued_tool_use_ids(acts)), 1, "scope: the lane's send is not read as queued")
                 refusal = self.question_refusal(root, acts)
                 self.assertNotEqual(refusal, "", "a lane's queued send to %s, with no check-in and no reply, passed" % target)
+                self.assert_lane_text_says_only_queued(refusal, target)
             with self.subTest(target=target, shape="a same-turn one-time check-in only"):
                 acts = [*lane, *self.parent_send(queued, target=target), *self.checkin()]
                 self.assertEqual(len(transcript.queued_tool_use_ids(acts)), 1, "scope: the lane's send is not read as queued")
                 refusal = self.question_refusal(root, acts)
                 self.assertNotEqual(refusal, "", "a lane's queued send to %s, with only a same-turn one-time check-in, passed"
                                     % target)
+                self.assert_lane_text_says_only_queued(refusal, target)
+        with self.subTest(shape="a lane that sent nothing to its parent"):
+            refusal = self.question_refusal(root, [*lane])
+            self.assertNotEqual(refusal, "", "scope: a lane with no send to its parent passed, so its refusal text is not read")
+            self.assertIn("not sent to its parent", refusal,
+                          "a lane that sent nothing to its parent is no longer refused as not sent to its parent")
+
+    def assert_lane_text_says_only_queued(self, refusal, target):
+        """The lane refusal for an uncleared queued send to the parent. It does not say the send was not sent, and it says the
+        send was only queued: the first clause of QUEUED_FACT, read from the guard so no words are copied into this file."""
+        fact = trg.RG.QUEUED_FACT.split(",")[0]
+        self.assertTrue(fact, "scope: QUEUED_FACT has no first clause to check the lane text against")
+        with self.subTest(target=target, claim="not refused as not sent to the parent"):
+            self.assertNotIn("not sent to its parent", refusal,
+                             "a lane's queued send to %s was made and only queued, yet was refused as not sent to its parent"
+                             % target)
+        with self.subTest(target=target, claim="names that the send was only queued"):
+            self.assertIn(fact, refusal, "a lane's queued send to %s was refused without saying the send was only queued" % target)
 
     def test_desktop_queued_send_refusal_tells_the_session_to_checkin_and_verify(self):
         # Catches:the refusal for a queued send with no same-turn check-in saying only that the send
