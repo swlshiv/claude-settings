@@ -266,6 +266,13 @@ class BashBodyCases(unittest.TestCase):
                          "a quoted heredoc line ending in a backslash is literal: the terminator still ends the body, "
                          "and the later --body-file send is read")
 
+    def test_a_comment_ending_in_a_backslash_joins_no_line(self):
+        self.assertEqual(bodies(bash(MAIL + " --body-file body.md")), ["from a file"],
+                         "control: a send line with no comment before it is read")
+        cmd = "# copy to C:\\temp\\\n" + MAIL + " --body-file body.md"
+        self.assertEqual(bodies(bash(cmd)), ["from a file"],
+                         "a comment that ends in a backslash does not join the line after it, so the send is read")
+
     def test_eof_inside_quotes_in_a_here_string_is_the_body(self):
         self.assertEqual(bodies(bash(MAIL + ' --body-file - <<< "EOF"')), ["EOF"],
                          "a here-string whose quoted text is the word EOF is the body")
