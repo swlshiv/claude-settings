@@ -44,7 +44,7 @@ DESKTOP_CHECKIN_TOOLS = ("CronCreate", "ScheduleWakeup")
 CHECKIN_DELETE_TOOL = "CronDelete"
 
 
-def checkin_tool(name):
+def checkin_tool(name: str) -> Optional[str]:
     """The short check-in tool name (a CI_CHECKIN_TOOLS entry) that the tool call name `name` is, or None. A check-in is
     a bare name, or a name on the remote server (REMOTE_SERVER + "__" + short). A tool of any other MCP server is no
     check-in, though its short name matches (Neon's database create_trigger). The one reader of a call name for a
