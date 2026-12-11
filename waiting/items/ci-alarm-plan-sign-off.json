@@ -1,0 +1,71 @@
+{
+  "added": "2026-12-11T13:51:49-06:00",
+  "context": "Goal: a red or capped CI run on main reaches the session or the coordinator who can act on it, with nothing new to keep running.\nProblem (goal): you picked option c and asked for a plan before any build; the messaging lane's plan has two parts, and part B needs your pick between a new mailing workflow that departs from nothing but needs a secret, and no new wake that departs from your coordinator ruling.\nBased on (ruling): own-1096-c-wake-merger-plan-first (2026-12-11), may be stale: it asks for the merging session and the coordinator, and option b below drops the coordinator for runs with no merge behind them.\nBased on (notes): the messaging lane's plan at 13:51 CST Dec 11, written by a Plan agent and revised by a refuter, read on main at 516c04b1bc; I did not read the code.\nDeparts from: main \u2014 a job stopped at its time cap is not counted red, and no wake follows a main run that no merge caused; this counts a capped job as red and adds a wake for such a run.\nWaiting on: draft pull request #4611 stays unready until you sign; the messaging lane builds only after your answer.",
+  "holds": "Draft pull request #4611 stays unready and unmerged until you sign this plan.",
+  "home": "step messaging-via-git-goes-to-the-ro",
+  "kind": "decision",
+  "n": 1109,
+  "options": [
+    {
+      "gain": "Part A as written, and a red daily, Windows or manual run reaches the coordinator the same hour, as your ruling says.",
+      "how": "Part A: a job stopped at its time cap counts as red in the run verdict; the merge watch already wakes the merger on a red within 55 minutes and, at 55 minutes, tells the merger to set one check-in at the run's latest cap end. No new process, no secret. Part B: a small workflow mails the coordinator when a run with no merge behind it goes red.",
+      "id": "sign-a-and-b-mail",
+      "key": "a",
+      "label": "Sign off part A, and for part B add a small workflow that mails the coordinator",
+      "links": [
+        {
+          "label": "Repository secrets",
+          "url": "https://github.com/swlshiv/claude-settings/settings/secrets/actions"
+        }
+      ],
+      "lose": "You must add a repo secret that can write only to the mailbox, and the coordinator must wait on a role address."
+    },
+    {
+      "gain": "Part A as written, with no secret and nothing new to keep up.",
+      "how": "Part A as above. Part B: no new wake; the next merge's watch reads main's red and wakes that merger.",
+      "id": "sign-a-no-new-wake",
+      "key": "b",
+      "label": "Sign off part A, and for part B add no new wake",
+      "lose": "It departs from your coordinator ruling, and a red daily run waits for the next merge, about a day."
+    },
+    {
+      "gain": "You see a changed plan before anything is built.",
+      "how": "Draft 4611 stays a draft and the lane rewrites the plan from your note.",
+      "id": "revise-plan",
+      "key": "c",
+      "label": "Do not sign; the lane revises the plan from your note",
+      "lose": "Nothing moves on the alarm until the next plan."
+    }
+  ],
+  "owner": "local_7759d757-3e03-459a-b062-6869b6771aec",
+  "port": false,
+  "rank": 45,
+  "rankWhy": "It stops draft pull request 4611, nothing else.",
+  "recommended": "a",
+  "ref": "step messaging-via-git-goes-to-the-ro (the messaging lane's plan for your pick c, 13:51 CST Dec 11)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Sign the alarm plan",
+  "shown": [
+    {
+      "id": "sign-a-and-b-mail",
+      "key": "a",
+      "label": "Sign off part A, and for part B add a small workflow that mails the coordinator"
+    },
+    {
+      "id": "sign-a-no-new-wake",
+      "key": "b",
+      "label": "Sign off part A, and for part B add no new wake"
+    },
+    {
+      "id": "revise-plan",
+      "key": "c",
+      "label": "Do not sign; the lane revises the plan from your note"
+    }
+  ],
+  "status": "open",
+  "stops": [
+    "PR #4611"
+  ],
+  "title": "Do you sign the plan for the CI alarm on main, and which way for runs with no merge behind them?",
+  "why": "The lane's pick: it is your own ruling that the coordinator hears of a red run no merge caused."
+}
