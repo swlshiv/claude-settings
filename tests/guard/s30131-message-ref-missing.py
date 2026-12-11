@@ -35,7 +35,7 @@ MRF_MADE_UP = ("8c1f0e2a7", "0123abc", "3f9a1b2c", "0b4a3831dbf5", "116087a7f825
                "9d2e4f6a0b13", "4b7d0e21", "6f1d9b2e4a07", "3c7e1d9a0f54", "3e8a1f0c5d92", "0c9a4e7b1")   # shas and mail or session ids no fixture holds
 MRF_MADE_UP_40 = hashlib.sha1(b"message-ref-missing: a made-up commit").hexdigest()
 MRF_DATE = "2026-01-02T03:04:05Z"                     # a fixed commit date, so each sha is the same on every run
-MRF_TREE = ("bin/mail", "hooks/guard.py", "lint/check.py", "tests/guard/test_x.py", "docs/notes/n.md",
+MRF_TREE = ("bin/mail-stub", "hooks/guard.py", "lint/check.py", "tests/guard/test_x.py", "docs/notes/n.md",
             ".github/workflows/ci.yml", "skills/foo-bar/SKILL.md")  # MRF_REPO's files: one top-level folder per path term
 MRF_PATH_TOP = ("bin", "hooks", "lint", "src", "tests", "docs", ".github", "skills")  # the folders MRF_REPO holds at top level
 MRF_NOT_TOP = ("main", "test", "bash", "and", "either", "w", "n", "y", "pass", "client")  # first segments no folder of it has
@@ -428,7 +428,7 @@ for label, text, ref_named in MRF_OWN_FORMS:
 # it names no other repo, so the line's made-up PR and sha are refused. Each line names both, so the reason names both.
 # MRF_PATH_TOP and MRF_NOT_TOP pin the checkout in mrf_build. The first five terms also go through a mail send heredoc.
 MRF_SLASH_TERMS = (
-    "bin/merge", "bin/ci-job", "bin/red-run", "hooks/guard_merge", "lint/foo", "src/main", "tests/guard", "docs/notes",
+    "bin/merge", "bin/ci-job", "bin/red-walk", "hooks/guard_merge", "lint/foo", "src/main", "tests/guard", "docs/notes",
     ".github/workflows", "skills/foo-bar", "main/stable",
     "and/or", "either/or", "w/o", "n/a", "y/n", "pass/fail", "client/server", "test/lint", "bash/sh",
 )
