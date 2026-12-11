@@ -54,6 +54,9 @@ SHA_INDEX_HEADER = re.compile(r"index [0-9a-f]+\.\.[0-9a-f]+")
 URL_WORD = re.compile(r"(?<![\w+.-])[A-Za-z][\w+.-]*://\S*")
 SHA_MARKS_END = re.compile(r"[.,;:)\]*\"`]*(?:\s|$)")
 SHA_TOUCH = "-_/#@="
+# A hex id right after one of these words is a mail or session id, never a commit: the 12-hex mail id and the 8-hex session id
+# read as shas. The skip is per id, so a commit word and a hex run later on the same line is still judged.
+SHA_ID_WORD = re.compile(r"(?<![\w-])(?:mail|session|id|re|reply\s+to)[\s#:`]*$", re.IGNORECASE)
 QUOTED_SPAN = re.compile(r'"[^"\n]*"')
 QUOTE_LINE = re.compile(r"\s*>(\s|$)")
 
@@ -146,7 +149,8 @@ def line_shas(raw):
     found = []
     for run in SHA_HEX_RUN.finditer(line):
         token = run.group()
-        if sha_token(token) and token not in found and sha_judged(line, run):
+        if (sha_token(token) and token not in found and sha_judged(line, run)
+                and not SHA_ID_WORD.search(line[:run.start()])):
             found.append(token)
     return found
 
