@@ -4293,6 +4293,8 @@ GUARD_MODULE_FAMILIES = {
     "hooks/guard_checkout.py": ["worktree-home", "session-home", "hand-made-worktree"],
     "hooks/guard_workflow_args.py": ["workflow-args"],
     "hooks/guard_ci_wait.py": ["ci-wait-cap"],
+    # hooks/guard_relay_grant.py holds the relay-grant-words rule and its RELAY_TOOLS constant. Its mutants meet that family's section.
+    "hooks/guard_relay_grant.py": ["relay-grant-words"],
     # hooks/guard_cite.py holds the cite family moved out of guard.py. Its mutants meet the cite and scratchpad-message sections.
     "hooks/guard_cite.py": ["cite", "scratchpad-message"],
     # hooks/guard_model_cap.py holds the model-cap family moved out of guard.py. Its mutants meet the model-cap and ask-alone sections.

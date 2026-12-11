@@ -28,10 +28,10 @@ WORDS_LOWER = "go ahead and merge PR 17"      # lowercase in the log, quoted wit
 
 
 def save_log_message(path, stamp, text):
-    """One owner message into a log, through local_time.save_message, the one writer of the inbox."""
+    """One owner message into a log, through local_time.save_message, the one writer of the feedback log."""
     err = local_time.save_message(path, stamp, text)
     if err is not None:
-        raise RuntimeError("relay fixture: the inbox write failed: %s" % err)
+        raise RuntimeError("relay fixture: the feedback log write failed: %s" % err)
 
 
 def build_relay_logs():

@@ -271,6 +271,8 @@ roster_start("brief-ids-in-roster: a lane start with local in its slug and words
 
 # ---- Read wider. A Grant or Lane brief line is read wherever it sits, after a markdown lead. A quote hides an id only when
 # it sits right before and right after it. An id matches in any case and ends before a dot, a dash or `.md`.
+# brief-ids-in-roster refuses first on the next two denies: they pin that order, not the relay rule (their Grant lines
+# have a lead the relay rule refuses too).
 roster_send("brief-ids-in-roster: a bold Grant line, with a wrong id on a later line, is refused", "deny",
             "**Grant:** owner said go, 2026-11-13 10:00 CST.\nWake " + ROSTER_WRONG, bad=ROSTER_WRONG)
 roster_send("brief-ids-in-roster: a quoted Grant line, with a wrong id on a later line, is refused", "deny",
