@@ -68,6 +68,14 @@ UNKNOWN = "> **Done** BUILT abc123\n> **Next** CI unknown on %s" % HEAD7
 UNKNOWN_HEAD = "> **Done** BUILT abc123\n> **Next** CI unknown on HEAD"  # a push whose branch read failed
 UNKNOWN_BRANCH = "> **Done** BUILT abc123\n> **Next** CI unknown on %s" % BRANCH  # a push that named no head
 DONE_CLAIMS_HEAD = "> **Done** BUILT %s\n> **Next** CI running on %s" % (HEAD7, HEAD7)
+# The states under `**Next:**` as a list item. The bare sha is the control: the list shape alone must pass. The
+# backticked sha is how a report writes a sha in code style, and it reads the same state.
+LIST_RUNNING = "> **Done:** BUILT abc123\n> **Next:**\n> - CI running on %s" % HEAD7
+LIST_RED = "> **Done:** BUILT abc123\n> **Next:**\n> - CI red on %s" % HEAD7
+LIST_UNKNOWN = "> **Done:** BUILT abc123\n> **Next:**\n> - CI unknown on %s" % HEAD7
+TICKED_RUNNING = "> **Done:** BUILT abc123\n> **Next:**\n> - CI running on `%s`" % HEAD7
+TICKED_RED = "> **Done:** BUILT abc123\n> **Next:**\n> - CI red on `%s`" % HEAD7
+TICKED_UNKNOWN = "> **Done:** BUILT abc123\n> **Next:**\n> - CI unknown on `%s`" % HEAD7
 PUSH_UNKNOWN_NOTE = "Push-CI guard: UNKNOWN, the check did not run"  # the note of a push check that did not run
 REMOTE_URL = "https://github.com/shivinate7/claude-settings.git"  # a push to a URL updates no remote-tracking ref
 REMOTE_LINE = "To %s\n" % REMOTE_URL  # the header git prints for a push; it names no ref
@@ -726,7 +734,9 @@ class PushCheckTests(unittest.TestCase):
         decision, reason, _ = self.stop(turn(REPORT, push(push_out(HEAD7))),
                                         answers(prs=[pr_entry()], runs=[PENDING]))
         self.assertEqual(decision, "block", "a push to a ready PR with a pending run passed with no CI line")
-        self.assertIn("CI running on " + HEAD7, reason, "the block does not name the pending head")
+        # The correction names the exact accepted form: the sha in backticks, the form TICKED_RUNNING passes with.
+        self.assertIn("CI running on `%s`" % HEAD7, reason,
+                      "the correction does not name the accepted form, the sha in backticks: %s" % reason)
 
     def test_red_run_on_ready_pr_blocks_until_next_names_red(self):
         decision, reason, _ = self.stop(turn(REPORT, push(push_out(HEAD7))),
@@ -1203,6 +1213,12 @@ class PushCheckTests(unittest.TestCase):
             ("running", RUNNING, answers(prs=[pr_entry()], runs=[PENDING])),
             ("red", RED, answers(prs=[pr_entry()], runs=[RED_RUN])),
             ("unknown", UNKNOWN, answers(prs=[pr_entry()], mode="error")),
+            ("running, list item", LIST_RUNNING, answers(prs=[pr_entry()], runs=[PENDING])),
+            ("red, list item", LIST_RED, answers(prs=[pr_entry()], runs=[RED_RUN])),
+            ("unknown, list item", LIST_UNKNOWN, answers(prs=[pr_entry()], mode="error")),
+            ("running, backticked sha in a list item", TICKED_RUNNING, answers(prs=[pr_entry()], runs=[PENDING])),
+            ("red, backticked sha in a list item", TICKED_RED, answers(prs=[pr_entry()], runs=[RED_RUN])),
+            ("unknown, backticked sha in a list item", TICKED_UNKNOWN, answers(prs=[pr_entry()], mode="error")),
         ]
         for state, reply, fixture_ in cases:
             with self.subTest(state=state):
