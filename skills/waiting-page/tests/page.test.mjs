@@ -2306,7 +2306,7 @@ const WOKE_LIVE = "2026-11-06T09:00:00Z", WOKE_STALE = "2026-11-06T05:00:00Z";
 // open's options for a rank case: the fixed clock and a meta/page holding woke (and the meta the case already passes, if any). Pass woke undefined for no woke.
 const rankClock = (woke, meta = {}) => ({ clock: LOAD_AT, meta: { ...meta, woke } });
 // The ids of one tier's cards, in order. A missing tier reads as none, so a membership assert, not a crash, names it.
-const tierIds = (sections, id) => (sections.find((x) => x[0] === id) || [id, []])[1];
+const orderIds = (sections, id) => (sections.find((x) => x[0] === id) || [id, []])[1];
 
 test("inside a tier, rank overrides age, and an item with no rank sorts after the ranked ones by age", async (t) => {
   const items = [
@@ -2371,7 +2371,7 @@ test("floor order: in Upcoming, an item that stops work sorts before a nearer de
     mk("due-stops", 2, { by: "2030-06-01T00:00:00Z", added: at(2), stops: ["a merge"] }),
   ];
   const page = await open(t, { items }); if (!page) return;
-  const due = tierIds(await order(page), "tier-due");
+  const due = orderIds(await order(page),"tier-due");
   assert.deepEqual([...due].sort(), ["due-near", "due-stops"], "the Upcoming tier does not hold both items");
   assert.deepEqual(due, ["due-stops", "due-near"], "in Upcoming, the item that stops work did not sort before the nearer deadline");
 });
@@ -2382,7 +2382,7 @@ test("floor order: in Blocking with equal stops, a dated item sorts before an un
     mk("hold-dated", 2, { holds: "A lane waits.", added: at(1), by: "2030-01-01T00:00:00Z" }),
   ];
   const page = await open(t, { items }); if (!page) return;
-  const blocking = tierIds(await order(page), "tier-holds");
+  const blocking = orderIds(await order(page),"tier-holds");
   assert.deepEqual([...blocking].sort(), ["hold-dated", "hold-undated"], "the Blocking tier does not hold both items");
   assert.deepEqual(blocking, ["hold-dated", "hold-undated"], "in Blocking, with equal stops, the undated item sorted before the dated one");
 });
@@ -2390,7 +2390,7 @@ test("floor order: in Blocking with equal stops, a dated item sorts before an un
 test("floor order: in Whenever with no stops and no deadline, the newest item comes first", async (t) => {
   const items = [mk("calm-old", 1, { added: at(1) }), mk("calm-new", 2, { added: at(9) }), mk("calm-mid", 3, { added: at(5) })];
   const page = await open(t, { items }); if (!page) return;
-  const calm = tierIds(await order(page), "tier-calm");
+  const calm = orderIds(await order(page),"tier-calm");
   assert.deepEqual([...calm].sort(), ["calm-mid", "calm-new", "calm-old"], "the Whenever tier does not hold the three items");
   assert.deepEqual(calm, ["calm-new", "calm-mid", "calm-old"], "in Whenever, the floor did not put the newest item first");
 });
@@ -2401,7 +2401,7 @@ test("a live rank lifts an item above the floor: in Blocking, a ranked item that
     mk("hold-ranked", 2, { holds: "A lane waits.", added: at(1), stops: ["a"], rank: 0 }),
   ];
   const page = await open(t, { items, ...rankClock(WOKE_LIVE) }); if (!page) return;
-  const blocking = tierIds(await order(page), "tier-holds");
+  const blocking = orderIds(await order(page),"tier-holds");
   assert.deepEqual([...blocking].sort(), ["hold-ranked", "hold-stops3"], "the Blocking tier does not hold both items");
   assert.deepEqual(blocking, ["hold-ranked", "hold-stops3"], "a live rank did not lift its item above the item that stops more work");
 });
@@ -2413,7 +2413,7 @@ test("a stale woke lifts no rank: in Upcoming, a rank from more than 12 hours be
     mk("due-stops", 2, { by: "2030-01-01T00:00:00Z", added: at(9), stops: ["a merge"] }),
   ];
   const page = await open(t, { items, ...rankClock(WOKE_STALE) }); if (!page) return;
-  const due = tierIds(await order(page), "tier-due");
+  const due = orderIds(await order(page),"tier-due");
   assert.deepEqual([...due].sort(), ["due-ranked", "due-stops"], "the Upcoming tier does not hold both items");
   assert.deepEqual(due, ["due-stops", "due-ranked"], "a rank from a stale woke still lifted its item above the floor");
 });
@@ -2424,7 +2424,7 @@ test("a missing woke lifts no rank: in Upcoming, a rank with no woke does not li
     mk("due-stops", 2, { by: "2030-01-01T00:00:00Z", added: at(9), stops: ["a merge"] }),
   ];
   const page = await open(t, { items, ...rankClock(undefined) }); if (!page) return;
-  const due = tierIds(await order(page), "tier-due");
+  const due = orderIds(await order(page),"tier-due");
   assert.deepEqual([...due].sort(), ["due-ranked", "due-stops"], "the Upcoming tier does not hold both items");
   assert.deepEqual(due, ["due-stops", "due-ranked"], "a rank with no woke still lifted its item above the floor");
 });
@@ -2436,7 +2436,7 @@ test("equal live ranks fall to the floor: in Upcoming, two items at one rank sor
     mk("due-stops", 2, { by: "2030-06-01T00:00:00Z", added: at(1), rank: 2, stops: ["a merge"] }),
   ];
   const page = await open(t, { items, ...rankClock(WOKE_LIVE) }); if (!page) return;
-  const due = tierIds(await order(page), "tier-due");
+  const due = orderIds(await order(page),"tier-due");
   assert.deepEqual([...due].sort(), ["due-plain", "due-stops"], "the Upcoming tier does not hold both items");
   assert.deepEqual(due, ["due-stops", "due-plain"], "two items at one live rank did not fall to the floor: the one that stops work sorted after the nearer deadline");
 });
@@ -2449,7 +2449,7 @@ test("a group with a live-ranked member sits above a newer solo, and stays whole
     mk("grp-ranked", 3, { added: at(1), group: "g", rank: 1 }),
   ];
   const page = await open(t, { items, ...rankClock(WOKE_LIVE) }); if (!page) return;
-  const calm = tierIds(await order(page), "tier-calm");
+  const calm = orderIds(await order(page),"tier-calm");
   assert.deepEqual([...calm].sort(), ["grp-plain", "grp-ranked", "solo-new"], "the Whenever tier does not hold the three items");
   assert.deepEqual(calm.slice(2), ["solo-new"], "the group did not sit at its live-ranked member's place: the newer solo is not last");
   assert.deepEqual(calm.slice(0, 2).sort(), ["grp-plain", "grp-ranked"], "the group is split: its members are not together above the solo");
@@ -11837,7 +11837,7 @@ test("page-filter-bar: under a Step filter a group mate is marked Outside your f
 test("page-filter-bar: under a Step filter the Why here and Stands alone words show once, on the first card on screen", async (t) => {
   const W101 = mk("why-101", 101, { owner: "sess-a", home: "c1", rank: 1, rankWhy: "Blocks the release.", alone: true });
   const W102 = mk("why-102", 102, { owner: "sess-a", home: "c2", rank: 2, rankWhy: "Blocks the release.", alone: true });
-  const page = await open(t, { items: sevenWith([W101, W102]) }); if (!page) return;
+  const page = await open(t, { items: sevenWith([W101, W102]), ...rankClock(WOKE_LIVE) }); if (!page) return;
   await need(card(page, W101), `No. ${W101.n} is not drawn`);
   await need(card(page, W102), `No. ${W102.n} is not drawn`);
   // Which cards carry the visible words: a Why here: label, or a Stands alone that is not the screen-reader copy. The first card on screen is the first article in the list's order.
