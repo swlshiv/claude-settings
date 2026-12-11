@@ -5503,7 +5503,7 @@ class ScopeLint(Job):
     SCOPE_SKIP_LINE = "--step named it, but it did not run (skipped): " + SCOPE_SKIP_TEXT
     ALWAYS_ROWS = ("Rules and records move together", "Silent undo check", "Code check")  # gated on the event or on !cancelled(): no scope flag
     SCOPE_SKIPPED_ROWS = ("Comment narration check", "Windows split guard", "Mutant anchor census", "project-ops skill scaffold suite",
-                          "Time-pinned new-finding check")  # bare step names, as ready_by_job gives them (the entry's job is dropped)
+                          "Red-run trailer", "Time-pinned new-finding check")  # bare step names, as ready_by_job gives them (the entry's job is dropped)
 
     def scoped(self, names, *steps):
         """ci-job with --step NAME for each of `names`, --scoped and --base main: the ready pass's run of those steps on the lane's diff."""
