@@ -1,0 +1,17 @@
+name: probe-pwsh
+on:
+  push:
+    branches: [probe-pwsh-windowstyle]
+jobs:
+  probe:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: pwsh accepts -WindowStyle Hidden
+        shell: bash
+        run: |
+          pwsh --version
+          pwsh -NoProfile -NonInteractive -WindowStyle Hidden -Command "Write-Output ok; exit 0"
+          echo "exit code: $?"
