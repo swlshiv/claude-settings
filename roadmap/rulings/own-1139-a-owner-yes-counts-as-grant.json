@@ -1,0 +1,11 @@
+{
+  "id": "own-1139-a-owner-yes-counts-as-grant",
+  "at": "2026-12-11T15:38:40-06:00",
+  "title": "His yes to a guard a session proposes counts like his own ask, for that one guard",
+  "ruling": "Owner, 15:26 CST Dec 11, typed in the test-authoring lane's chat: yes, to counting his yes to a guard a session proposes like his own ask (option a of page item 1139, so rule building-guard-needs-incident no longer asks that guard for an incident). He first asked what differentiates his own ask from a proposal he agrees to. The lane's reviewer made the rule say his yes covers one named guard only, quoted with its time.",
+  "quote": "yes",
+  "source": "Relayed: lane test-authoring (local_82922da2) quoted his typed word in a message to triage, Dec 11; filed as his, marked relayed.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "guard-incident-rule-typed-words-sentence"
+}

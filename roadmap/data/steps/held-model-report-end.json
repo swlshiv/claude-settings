@@ -3,12 +3,12 @@
   "phase": "next",
   "id": "held-model-report-end",
   "title": "A held model with no length also ends at a report: keep or drop",
-  "status": "todo",
+  "status": "done",
   "owner": "triage",
   "lane": "local_e8294749-a076-42c8-8418-a21360f45fa2",
   "blockedBy": [],
   "why": "Lane held-model (PR 4453 merged) asks through the Coordinator: ruling own-1000-a says the hold ends with the flow and not at the next report; hooks/override.py also ends it at a report, marked Orchestrator's call.",
-  "note": "Waits on the owner on the waiting page. The lane recommends keep and amend the ruling.",
+  "note": "Done. Lane held-model's PR 4628 merged as a1174a78167ed7b5a5e78fac465cf6acfaf73215 (head 5513c276b, green run; review round 1 failed on one wording finding, a Sonnet fix check passed). The decisions agent-model-cap and owner-override now cite ruling own-1078-a for the report end; the 2h backstop stays an orchestrator's call and is named as a departure from the Dec 5 words. Closed by triage 15:3x CST Dec 11 on the lane's report.",
   "source": "triage, 16:03 CST Dec 9",
-  "updatedAt": "2026-12-09T16:03:53-06:00"
+  "updatedAt": "2026-12-11T15:38:40-06:00"
 }

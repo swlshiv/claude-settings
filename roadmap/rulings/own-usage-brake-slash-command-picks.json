@@ -1,0 +1,11 @@
+{
+  "id": "own-usage-brake-slash-command-picks",
+  "at": "2026-12-11T15:38:40-06:00",
+  "title": "Usage brake: read-out first then a /brake command; the edit reaches all sessions; accept the self-edit gap",
+  "ruling": "Owner, Dec 10 afternoon (15:5x to 16:0x CST, box answers carry no stamp), in the usage-brake lane's question box: (1) build the brake read-out, then a /brake command; (2) a /brake edit reaches all sessions on the machine; (3) accept the gap: no guard protects the saved levels. The decision record must say a session at 88 to 92 percent can still edit the file (the lane put the sentence in docs/decisions/usage-brake.md line 25 on its draft PR 4596).",
+  "quote": "Read-out, then /brake command; All sessions on the machine (Recommended); Accept the gap",
+  "source": "Relayed: lane usage-brake (local_4164876e) sent his exact option labels from its question box, Dec 11 about 15:35 CST; filed as his, marked relayed. The box transcript holds no typed prose beyond the labels.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "usage-brake-slash-command"
+}

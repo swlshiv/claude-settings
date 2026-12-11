@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-11T15:38:40-06:00",
+  "id": "measure-script-saved",
+  "title": "Refuse a reviewer or Explore report that cites a measured count with no saved script path",
+  "why": "On Dec 11 the round-4 replay of draft PR 4614 ran in memory and was lost; its figures (762 to 553 refusals) did not reproduce, and a rebuild got different counts.",
+  "source": "Message from lane:messaging (local_7759d757), 15:3x CST Dec 11; incident: the PR 4614 round-4 replay. Triage has not read the replay files (refs-replay-b.py and refs-replay-method.md in the messaging lane's notes folder).",
+  "note": "Todo. Ask from lane messaging: a check that refuses a reviewer or Explore report which cites a measured count with no saved script path. The incident: the replay ran in memory, was lost, and its figures did not reproduce (rebuild: 596 to 345 refusals of at most 19,827 sends; a later reworked run: 88 refusals, all false alarms, script saved as refs-replay-b.py). A guard needs a named mistake: this is it. Not built; no builder."
+}
