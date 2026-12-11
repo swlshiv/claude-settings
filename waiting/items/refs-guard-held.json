@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-11T14:43:27-06:00",
+  "context": "Goal: a message that names a commit, pull request or record that does not exist gets refused.\nProblem (rule): four review rounds are done and the commit part still refuses real sends; a held change gets no more work without your word.\nBased on (measured): the messaging lane's round 4 replay of 26,001 past sends: the commit-id skip cut false refusals by only 28%, and most of the rest hit commits from other repos; I did not re-run it.\nBased on (ruling): decisions/hold-unsafe-after-round-3 and own-1104-a-refs-guard-round-four (2026-12-11), may be stale: your Dec 11 grant covered one more round, not a new lane for a change the reviewer held.\nDeparts from: main \u2014 the revived messaging has no check on made-up references; option b adds a narrower one, option a adds none.\nWaiting on: nothing stopped; the messaging lane acts on your pick.",
+  "home": "step messaging-via-git-goes-to-the-ro",
+  "kind": "decision",
+  "n": 1115,
+  "options": [
+    {
+      "gain": "Nothing more to review or maintain.",
+      "how": "The messaging revival ships with no check on made-up pull request, commit or record references, and the draft pull request closes.",
+      "id": "drop-refs-check",
+      "key": "a",
+      "label": "Drop the whole check from the revival and close the draft",
+      "lose": "A message that names a made-up reference goes through unchecked."
+    },
+    {
+      "gain": "Catches made-up pull request and record references, the likely common case.",
+      "how": "A fresh lane builds a narrower refusal, starting its review count again, and shows its own replay of past sends before it merges.",
+      "id": "narrow-refs-check",
+      "key": "b",
+      "label": "A new lane at round 1 that checks only pull request numbers and record names in this repo, never bare commit ids",
+      "lose": "One more lane and review; how many false refusals remain is unmeasured until its replay."
+    }
+  ],
+  "owner": "local_7759d757-3e03-459a-b062-6869b6771aec",
+  "port": false,
+  "rank": 44,
+  "rankWhy": "Nothing is stopped; it replaces the red-check question, which is moot now the change is held.",
+  "recommended": "b",
+  "ref": "step messaging-via-git-goes-to-the-ro (refs check held after round 4, messaging lane 14:4x CST Dec 11)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Refs check held",
+  "shown": [
+    {
+      "id": "drop-refs-check",
+      "key": "a",
+      "label": "Drop the whole check from the revival and close the draft"
+    },
+    {
+      "id": "narrow-refs-check",
+      "key": "b",
+      "label": "A new lane at round 1 that checks only pull request numbers and record names in this repo, never bare commit ids"
+    }
+  ],
+  "status": "open",
+  "title": "The refs check failed review at round 4: drop it, or build a narrower one?",
+  "why": "The lane's pick: pull request numbers and record names are the likely common made-up references and carry no cross-repo false refusals."
+}

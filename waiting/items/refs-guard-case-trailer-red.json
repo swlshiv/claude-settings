@@ -1,5 +1,6 @@
 {
   "added": "2026-12-11T14:12:28-06:00",
+  "closed": "2026-12-11T14:44:00-06:00",
   "context": "Goal: the check that refuses a message naming a missing commit, pull request or record reaches the messaging branch.\nProblem (rule): the draft pull request #4614 that adds it fails one CI check, the red-run check, on an older commit: a test-file rename whose commit message lacks the closing line that names the case it fixes; history cannot be fixed without a force push, and your rule never to merge a red run bars merging it as it is.\nBased on (notes): the messaging lane's message at 14:11 CST Dec 11, read from the red-run check on main by the lane; I did not read the check or the commit.\nBased on (ruling): rule git-never-merge-failing-ci (date unread), may be stale: option a below would break it for one named check.\nDeparts from: main \u2014 draft pull request #4614 carries the red check; options b and c move the same final tree to a new pull request.\nWaiting on: nothing stopped; the lane finishes round 4 meanwhile and acts on your pick.",
   "home": "step messaging-via-git-goes-to-the-ro",
   "kind": "decision",
@@ -60,8 +61,8 @@
   "rankWhy": "Nothing is stopped; the lane finishes its review round meanwhile.",
   "recommended": "c",
   "ref": "step messaging-via-git-goes-to-the-ro (refusal draft #4614, from the messaging lane at 14:11 CST Dec 11)",
-  "replied": "2026-12-11T20:18:49Z",
-  "reply": "Your rule needs no nuance, and c follows it: no red run merges. How it happened: the check that failed reads each commit message for a closing line that names the case a test change fixes. One older commit of that draft, a rename of a test file, had no such line. The push check never reads that line, so nothing caught it until the full check ran in CI. History cannot be edited without a force push, so the same final tree moves to a new pull request whose commit has the line. I filed a step to make the push check read that line so this shows at push. The item stays open for your pick.",
+  "replied": "2026-12-11T14:44:00-06:00",
+  "reply": "Withdrawn, no pick needed. To your question: the red check came from an old commit message lacking its closing line, which history cannot fix without a force push, and your rule never to merge a red run is plain: the way out is a new pull request of the same final tree, option c, never a merge of the red one. That is now moot: the reviewer's round 4 held the whole change, so the red check no longer matters. The new question is the item on whether to drop the refs check or build a narrower one.",
   "repo": "swlshiv/claude-settings",
   "short": "Red check on refs draft",
   "shown": [
@@ -81,7 +82,7 @@
       "label": "New pull request with the same final tree, the round 4 review carried over"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "How should the refs refusal reach main when one old commit makes its CI check red?",
   "why": "The lane's pick: the tree is identical, so the review carries over, and no red run merges."
 }
