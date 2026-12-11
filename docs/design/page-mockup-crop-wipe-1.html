@@ -390,7 +390,7 @@ function frame(width, theme, st, first) {
     return b;
   }
   const optCard = (o, i) => h("label", { class: "opt", "data-key": o.key, onclick: () => picked(o) },
-    h("div", { "data-lab": i === 0 ? "Today: the part on the card (owner's picks)" : null }, picBox(o)),
+    h("div", { "data-lab": i === 0 ? "New: the part on the card (owner's pick)" : null }, picBox(o)),
     h("span", { class: "head" }, h("span", { class: "key" }, o.key), h("span", { class: "lab" }, o.label)),
     h("p", { class: "how" }, o.how),
     h("div", { class: "tr" }, h("div", { class: "gain" }, h("span", { class: "s" }, "+"), h("span", {}, o.gain)), h("div", { class: "lose" }, h("span", { class: "s" }, "−"), h("span", {}, o.lose))));
@@ -398,7 +398,7 @@ function frame(width, theme, st, first) {
   const card = h("article", { class: "card" },
     h("div", { class: "top" }, h("span", { class: "num" }, "No. " + q.n), h("h3", { class: "title" }, q.title)),
     h("div", { class: "hline" }, h("span", { class: "turn" }, "✎ Your turn"), h("span", {}, q.waited),
-      h("span", { class: "sbadge", "data-lab": "Today: Sample badge (owner's pick)" }, "Sample")),
+      h("span", { class: "sbadge", "data-lab": "New: Sample badge (owner's pick)" }, "Sample")),
     h("div", { class: "recline" }, h("span", { class: "spark" }, "✦"), h("p", {}, h("b", {}, "Recommended: "), q.rec + ", " + q.opts.find((o) => o.key === q.rec).label + ". " + q.recWhy)),
     withPic.length >= 2 ? h("div", { class: "cmprow" },
       h("button", { class: "btn alt", type: "button", id: idOf("wipe-open"), "data-lab": "New: Compare opens the wipe", onclick: () => openWipe({}) }, svg(I.wipe), "Compare pictures")) : null,
@@ -442,7 +442,7 @@ function frame(width, theme, st, first) {
     const sides = h("div", { class: "wsides", id: idOf("wipe-sides"), "data-lab": "New: which side is which" }, slotL, swapBtn, slotR);
     const pickL = h("button", { class: "btn pl", type: "button" }), pickR = h("button", { class: "btn pr", type: "button" });
     const hint = h("p", { class: "hint" });
-    const wholeBtn = h("button", { class: "vbtn", type: "button", "data-lab": touch ? null : "Today: whole screen (owner's pick)" });
+    const wholeBtn = h("button", { class: "vbtn", type: "button", "data-lab": touch ? null : "New: whole screen (owner's pick)" });
     let mkL = null, mkR = null;
     const sz = () => ({ w: stage.clientWidth, h: stage.clientHeight });
 
@@ -456,7 +456,7 @@ function frame(width, theme, st, first) {
       line.style.left = X + "px";
       // The grip stays whole inside the picture, so near an edge it slides off-centre from the line.
       const gw = grip.offsetWidth, room = 6, gx = Math.max(room - X, Math.min(sw - room - X, -gw / 2));
-      grip.style.left = gx + "px";
+      grip.style.left = (gx + hit.offsetWidth / 2) + "px";
       const pct = Math.round(pos * 100);
       grip.setAttribute("aria-valuenow", String(pct));
       grip.setAttribute("aria-valuetext", `${L.key}, ${L.label}, on the left, ${pct} percent; ${R.key}, ${R.label}, on the right`);

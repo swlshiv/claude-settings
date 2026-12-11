@@ -71,6 +71,8 @@ Sizes: 1100 (mouse and keyboard) and 390 (touch), from the brief. `layout.py dev
 - Proposal: an option with no picture never takes a side.
 - With fewer than two options that have a picture, there is no Compare button. The card's own "No picture for this option" state stays as the informed mockup draws it.
 - With three or more options, an option with no picture shows in the which-two list as in item 7.
+- Gain: the wipe never shows a blank half. Loss: an option with no picture cannot be seen against the others in the view.
+- Pick: as proposed.
 
 ## 9. A picture wider than the screen, state `wide`
 
@@ -84,17 +86,23 @@ Sizes: 1100 (mouse and keyboard) and 390 (touch), from the brief. `layout.py dev
 ## 10. Sample label in the compare view
 
 - The compare view covers the card, so the card's Sample badge is out of sight. The view header carries one "Sample" tag, as the informed full-screen view does. That is the only Sample label on that screen (ux-label-once).
+- Gain: the person still knows the pictures are made up after the card is covered. Loss: one more Sample label in the product.
+- Pick: keep the tag in the view header.
 - Owner grant: yes. The owner's 16:12 pick puts Sample on the card. This keeps a second Sample in the full-screen views, which the pick did not name.
 
 ## 11. Pick from the compare view
 
 - Each side has its own "Pick" button, at that side, in the footer. Pick closes the view and marks the option chosen on the card, as the full-screen view's Pick does.
 - On a phone the two buttons share the footer row, in thumb reach.
+- Gain: the person picks where they decided, with no trip back to the card. Loss: two filled buttons of equal weight; the view does not mark the recommended one.
+- Pick: as drawn.
 
 ## 12. A picture that fails to load in the compare view (not drawn)
 
 - Proposal: that side of the line shows the card's own failed state, in words, over a plain ground. The other side still shows its picture, and the line still moves.
 - Its Pick button stays, because the option can still be picked from its words.
 - Not drawn in this mockup: the informed mockup has no failed state yet to copy.
+- Gain: one failed picture does not close the compare. Loss: half the view shows text, not a picture.
+- Pick: as proposed.
 
 Departs from: `docs/design/page-item-1121/page-mockup-crop-informed-1.html` `openCompare`. The side-by-side compare and the flip are not drawn. The owner's 16:14 pick replaces them with the wipe.
