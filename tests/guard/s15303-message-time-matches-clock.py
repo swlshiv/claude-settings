@@ -7,6 +7,7 @@ FAMILY = "message-time-matches-clock"
 # `(`, then an optional date `YYYY-MM-DD `, then `H:MM` or `HH:MM`, an optional `:SS`, then the zone `CST` or `CDT` in
 # any letter case. Anything may follow it. A line that opens with a date is no header: its date is a stamp's date, never
 # a label word. A label's first word must hold a letter, so a line that opens with `-` or `|` and then a stamp is no header.
+# A list marker before a label (`- `, `1. `, a bullet, an em dash) is read past, so `- Coordinator, 20:40 CST` is a header.
 # The zone must be the clock's own: a CDT stamp in CST season and a CST stamp in CDT season are refused, whatever the minutes.
 # A dated stamp is an instant with its zone's offset, refused when it is more than 1 minute ahead, with no upper
 # limit. An undated stamp is a signed minute-of-day offset mod 1440, refused only when it is 2 to 60 minutes ahead:
@@ -22,6 +23,7 @@ MTC_BODY = "detail " * 2500                       # a long body after the first 
 MTC_MORNING = "2026-11-08T07:08:00-06:00"        # 07:08 CST, the clock of the header-form, zone and window cases
 MTC_CDT = "2026-10-30T13:22:00-05:00"            # 13:22 CDT, the clock of the CDT-season cases
 MTC_EVENING = "2026-11-07T19:22:00-06:00"        # 19:22 CST, the clock of the punctuation-label cases: 19:25 is 3 minutes ahead
+MTC_LIST_CLOCK = "2026-11-07T20:22:00-06:00"     # 20:22 CST, the clock of the list-marker cases: 20:40 is 18 minutes ahead
 # The helper a session reads the time from, later than the stamp. Every message-time refusal names it. The test
 # side holds this one copy: no product constant holds the path alone (local_time's NOW_CENTRAL_POINTER is a sentence).
 NOW_CENTRAL_PATH = "~/.claude/bin/now-central"
@@ -268,6 +270,15 @@ mtc_allow("a bullet, - 19:25 CST: merge, 3 minutes ahead is allowed: a bullet is
 mtc_allow("a table cell, | 19:25 CST | merge |, 3 minutes ahead is allowed: a bar is no label",
           "| 19:25 CST | merge |", clock=MTC_EVENING)
 
+# Refused: a list marker before a label does not hide the header, so the label's first word is judged. Each form is a header
+# 18 minutes ahead of MTC_LIST_CLOCK (20:22 CST), and passes at the clock's own minute. The reason prints 20:22 CST.
+MTC_LIST_FORMS = (("- ", "a dash"), ("1. ", "a numbered item"), ("• ", "a bullet"), ("— ", "an em dash"))
+for mark, mark_name in MTC_LIST_FORMS:
+    mtc_refuse("a list marker, " + mark_name + ", before a label header 18 minutes ahead is refused",
+               mark + "Coordinator, 20:40 CST: x", clock=MTC_LIST_CLOCK, carries=("20:22 CST",))
+    mtc_allow("a list marker, " + mark_name + ", before a label header at the clock's own minute is allowed",
+              mark + "Coordinator, 20:22 CST: x", clock=MTC_LIST_CLOCK)
+
 # ---- mail send: a Bash call that runs `mail send` sends its body, and the body's first non-blank line is judged the same
 # way as a send_message's first line, by the one text test both paths call. The body is read by send_texts
 # (hooks/send_text.py): a heredoc, a here-string, a piped echo, or the file of --body-file. A command that only quotes
@@ -286,11 +297,11 @@ def write_mtc_send_body():
 lazy_fixture([MTC_SEND_BODY_DIR], write_mtc_send_body)
 
 
-def mtc_send_refuse(name, command, cwd=NOGIT, clock=MTC_CLOCK):
+def mtc_send_refuse(name, command, cwd=NOGIT, clock=MTC_CLOCK, carries=("13:22 CST",)):
     """A Bash call whose `mail send` body is a header off the clock. The guard refuses the call, and the reason names the
-    rule, the clock and the now-central helper."""
+    rule, the clock and the now-central helper. `carries` is the clock's time the reason must print."""
     sh("message-time-matches-clock: " + name, command, "deny", rule=MTC_RULE, cwd=cwd, env=mtc_env(clock),
-       carries=("13:22 CST", NOW_CENTRAL_PATH))
+       carries=tuple(carries) + (NOW_CENTRAL_PATH,))
 
 
 def mtc_send_allow(name, command, cwd=NOGIT, clock=MTC_CLOCK):
@@ -324,6 +335,13 @@ mtc_send_allow("a mail send heredoc whose body opens with a bullet, - 19:25 CST:
                MTC_SEND_CMD + " --body-file - <<'EOF'\n- 19:25 CST: merge\nEOF", clock=MTC_EVENING)
 mtc_send_allow("a mail send heredoc whose body opens with a table cell, | 19:25 CST | merge |, 3 minutes ahead is allowed",
                MTC_SEND_CMD + " --body-file - <<'EOF'\n| 19:25 CST | merge |\nEOF", clock=MTC_EVENING)
+# Refused: the same list-marker forms as the send_message cases above, as the first line of a mail send heredoc.
+for mark, mark_name in MTC_LIST_FORMS:
+    mtc_send_refuse("a mail send heredoc whose body opens with a list marker, " + mark_name + ", before a label is refused",
+                    MTC_SEND_CMD + " --body-file - <<'EOF'\n" + mark + "Coordinator, 20:40 CST: x\nEOF",
+                    clock=MTC_LIST_CLOCK, carries=("20:22 CST",))
+    mtc_send_allow("a mail send heredoc whose body opens with a list marker, " + mark_name + ", before a label at the clock's own minute is allowed",
+                   MTC_SEND_CMD + " --body-file - <<'EOF'\n" + mark + "Coordinator, 20:22 CST: x\nEOF", clock=MTC_LIST_CLOCK)
 # Passes: an echo that only quotes `mail send` runs no send, so the header inside its words is not judged.
 mtc_send_allow("an echo that quotes a mail send with a header in it runs no send and is allowed",
                'echo "bin/mail send --to coordinator --kind inform <<EOF Coordinator 13:40 CST: pick 1 taken EOF"')
