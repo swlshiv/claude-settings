@@ -333,10 +333,14 @@ class JobCaps(dict):
         self.known, self.unread = set(), set()
 
     def get(self, name, default=None):
-        if name in self:
-            return self[name]
-        hits = [cap for key, cap in self.items() if "${{" in key and (m := expression_name(key)) and m.fullmatch(name)]
-        return max(hits) if hits else default
+        """The cap of the job `name`: the same match as `names` (an exact key, else an expression key, the exact name tried before the name with its matrix suffix ` (...)` dropped), so `get` and `knows` never disagree about which job a check run is."""
+        for candidate in (name, MATRIX_SUFFIX.sub("", name)):
+            if candidate in self:
+                return self[candidate]
+            hits = [cap for key, cap in self.items() if "${{" in key and (m := expression_name(key)) and m.fullmatch(candidate)]
+            if hits:
+                return max(hits)
+        return default
 
     def names(self, name, ids):
         """True when `name` is one of `ids` (job ids and names of the files): the same match as `get`, the expression standing for any text, and a matrix suffix ` (...)` dropped."""
@@ -429,7 +433,7 @@ def start_missing(job):
 
 def cap_ends(jobs, caps):
     """-> [(job name, cap, whole minutes run)] for the jobs API rows `jobs` of one attempt that ended at their cap: completed, cancelled, and run for at least the cap
-    (`capped`, the one test). A job with no cap in `caps` has GitHub's default, CAP_DEFAULT; `alarm_wakes` has judged by then that the files name the job and its cap is a plain number or none. A job with no start or end
+    (`capped`, the one test). A job with no cap in `caps` has GitHub's default, CAP_DEFAULT. The caller passes only jobs whose cap it has read: `alarm_wakes` leaves out a job the files do not name and one whose `timeout-minutes` is no plain number, since 360 would be a guess for them. A job with no start or end
     time, or that ended at its start (cancelled before it ran), is no cap end here. A job with an end and no start is no cap end here either, but `start_missing` finds it, and `alarm_wakes` calls it unknown."""
     ends = []
     for j in jobs:
@@ -711,7 +715,7 @@ def alarm_wakes(runs, branch, jobs_read, text_of):
     a failed read; `text_of(run)` the workflow file at the run's head, None on a failed read. Each attempt costs one jobs read; the workflow file is read once per file and head, and only when a job was
     cancelled after a full minute. A failed read is a note, never a cap end and never green. So is each case where an attempt cannot be judged: it has no jobs, a job a cancel stopped has an end time and no start time
     (`start_missing`), or a job a cancel stopped after a full minute is not named in the workflow file or has a `timeout-minutes` that is no plain number (`JobCaps.knows`, `cap_unread`), since GitHub's 360 would be
-    a guess for it. A job with a name and no `timeout-minutes` has that 360. A cancelled push run that a newer run of its file and group replaced, with no job started (`superseded_run`), proves nothing and is no note.
+    a guess for it; a job so noted is left out of the cap ends, a note and never a wake. A job with a name and no `timeout-minutes` has that 360. A cancelled push run that a newer run of its file and group replaced, with no job started (`superseded_run`), proves nothing and is no note.
     Unmeasured: whether GitHub gives such a replaced run no jobs or rows of jobs that never ran; the test is the same one `judge` steps over it with."""
     wakes, notes, texts = [], [], {}
     events = base_events()
@@ -751,7 +755,8 @@ def alarm_wakes(runs, branch, jobs_read, text_of):
                     notes.append(f"job {name} of run {r['id']} attempt {number} is not in the workflow file at the run's head, so its cap is not read")
                 elif caps.cap_unread(name):
                     notes.append(f"job {name} of run {r['id']} attempt {number} has a timeout-minutes that is no plain number, so its cap is not read")
-            ends = cap_ends(jobs, caps)
+            skipped = {name for name in ran if not caps.knows(name) or caps.cap_unread(name)}  # noted above: a cap that is not read is a note, never a wake
+            ends = cap_ends([j for j in jobs if j["name"] not in skipped], caps)
             if not ends:
                 continue
             lines = [f"  cap end: job {name} ran {used} min, cap {cap} min, run {r['id']} attempt {number}" for name, cap, used in ends]
@@ -766,7 +771,7 @@ def alarm_verdict(rows, workflows, repo, own, branch="main"):
     the reason: a re-run in flight (the older run under it is the one being re-run), a failed read of the judge, or a note of the cap pass. green: the rest.
     A cancelled run with no red job is never red (decision no-merge-onto-red-main): the judge reads none of its jobs, so a red job of it counts for nothing. The cap pass does read them, since a cap end
     wakes the batch runner and opens no issue (owner, R53). The judge has no job caps, so a job cancelled at its cap reads as a cancel there. A wake is made whatever the judge says: a red run
-    does not hide a cap end, and a re-run in flight does not."""
+    does not hide a cap end, and a re-run in flight does not. A judge that is unknown beside a wake (a re-run in flight, a failed read) keeps the verdict `alarm` and adds one note, so alarm.sh still prints the reason as a warning."""
     runs = alarm_runs(rows, workflows, own)
     read = {}  # (run id, attempt) -> jobs: each read once, for the judge and the cap pass
 
@@ -782,14 +787,19 @@ def alarm_verdict(rows, workflows, repo, own, branch="main"):
         return gh_text(repo, n["path"].split("@")[0], n.get("head_sha"))
     j = judge(runs, sorted({r["path"] for r in runs}), (), {}, jobs_of, text_of, detail=False)
     wakes, notes = alarm_wakes(runs, branch, jobs_read, text_of)
+    if j.unknown:
+        unknown = "; ".join(f"run {r['id']} of {r['name']} is being re-run (attempt {r['run_attempt']}, {r['status']}): {r['url']}" for r in j.unknown)
+    elif j.verdict == "unknown" and not j.cancelled:  # a read gave None: never a green
+        unknown = "a read of the jobs of a run or of a workflow file failed"
+    else:
+        unknown = None
     if j.red:
         return "red", [f"- {e.run['name']} ({e.run['conclusion']}): {e.run['url']}" for e in j.red], wakes, notes
     if wakes:
-        return "alarm", [line for w in wakes for line in w.text.splitlines() if line.startswith("  cap end:")], wakes, notes
-    if j.unknown:
-        return "unknown", ["; ".join(f"run {r['id']} of {r['name']} is being re-run (attempt {r['run_attempt']}, {r['status']}): {r['url']}" for r in j.unknown)], wakes, notes
-    if j.verdict == "unknown" and not j.cancelled:  # a read gave None: never a green
-        return "unknown", ["a read of the jobs of a run or of a workflow file failed"], wakes, notes
+        # The wake stays, and the verdict stays `alarm`, but the judge's unknown is still said: a note, which alarm.sh prints as a warning.
+        return "alarm", [line for w in wakes for line in w.text.splitlines() if line.startswith("  cap end:")], wakes, notes + ([f"the judge is unknown: {unknown}"] if unknown else [])
+    if unknown:
+        return "unknown", [unknown], wakes, notes
     if notes:
         return "unknown", ["; ".join(notes)], wakes, notes
     return "green", [], wakes, notes

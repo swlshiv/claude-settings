@@ -12,8 +12,8 @@
 # holds it gets no second comment. WAKE_DRY=1 (the test seam) prints the body and posts nothing.
 # A commit with no pull request merged into BASE has nobody to wake: the message goes to GITHUB_STEP_SUMMARY when
 # set, else stderr, and the exit is non-zero so the alarm job ends red.
-# Cost per call: one pulls read, one comments read per 100 comments of the pull request, and at most one comment
-# write. It starts no long-lived process and writes no file; a failed wake appends one message to GITHUB_STEP_SUMMARY.
+# Cost per call: one pulls read (always, before the marker check), then one comments read per 100 comments of the pull request (none when no pull
+# request holds the commit), and at most one comment write (none when the marker is there). The alarm calls it each run for every cap-end attempt of its window, so the reads repeat each cycle. It starts no long-lived process and writes no file; a failed wake appends one message to GITHUB_STEP_SUMMARY.
 set -uo pipefail
 
 for v in REPO SHA KEY TEXT; do

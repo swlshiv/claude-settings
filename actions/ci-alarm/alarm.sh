@@ -11,14 +11,15 @@
 # re-run, cleared or not. Each attempt with a cap end is woken through wake.sh: a comment on the merged pull request that holds the run's
 # commit, once per KEY `cap:<run id>:<attempt>` (its hidden marker is the memory), and no issue. A red run still opens the issue "CI red on
 # BRANCH" through issue.sh; the issue names the red runs only. A commit with no merged pull request cannot be woken: wake.sh exits non-zero,
-# and after every attempt was handled this script prints its verdict and exits 1, naming the run id and attempt.
+# and after every attempt was handled this script prints its verdict and exits 1, naming the run id and attempt. The same exit repeats on every run until that run leaves the 100-run window.
 # A cap end that cannot be judged is unknown, never green: an attempt with no jobs, a cancelled job with an end time and no start time, and a
 # cancelled job that the workflow file at the run's head does not name or gives a timeout-minutes that is no plain number (clear_rule.py
 # alarm_wakes). A cancelled push run that a newer run replaced, with no job started, is no case of it.
 # Cost per alarm, besides the clear's reads: one jobs read for each cancelled and each failed run of the 100-run window (a bound of 100, and no
 # measure), one per earlier attempt of a re-run, one contents read of the workflow file at a run's head when one of its jobs was cancelled
-# after a full minute, and one python3 start (the same one). Each woken attempt adds one pulls read, one comments read per 100 comments of its
-# pull request and at most one comment write (wake.sh). No long-lived process starts; the files written are temp cache files in a folder this
+# after a full minute, and one python3 start (the same one). Every run of this script calls wake.sh for each attempt with a cap end in the window, woken before or not, so these reads repeat
+# each cycle until the run leaves the window: per such attempt one pulls read (before the marker check), then one comments read per 100 comments of its pull request and at most one comment
+# write, only when the marker is absent (wake.sh). No long-lived process starts; the files written are temp cache files in a folder this
 # script removes on exit, and a failed wake appends one message to GITHUB_STEP_SUMMARY.
 # Needs python3 (stdlib only), gh, jq and clear_rule.py and wake.sh beside this file; no checkout. Env: BRANCH, SELF (this workflow's name,
 # left out), GH_TOKEN, GITHUB_REPOSITORY. Exit 0, except 1 when a cap end could not be woken. Prints "green", "red", "alarm" (a cap end and no
