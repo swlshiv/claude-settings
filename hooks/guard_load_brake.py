@@ -153,13 +153,18 @@ def cpu_full_limit(platform=None, mode=None):
     return _mode_limit(CPU_FULL_LIMIT_BASE, platform, mode)
 
 
+# The shipped points of the two memory rows, the fallback when hooks/limits.json cannot be read (a broken limits file must not turn
+# the brake off). Rows `memory-busy` and `memory-full` of hooks/limits.json hold the owner's values, so keep these equal to them.
+MEMORY_FALLBACK_POINTS = {MEMORY_BUSY_ROW: 80.0, MEMORY_FULL_ROW: 90.0}
+
+
 def memory_point(row_id):
-    """The memory percent a row of hooks/limits.json holds (MEMORY_BUSY_ROW, MEMORY_FULL_ROW), or None when the file or the row
-    cannot be read: memory is then not judged, as a reading that cannot be read counts as normal."""
+    """The memory percent a row of hooks/limits.json holds (MEMORY_BUSY_ROW, MEMORY_FULL_ROW). When the file or the row cannot be
+    read, the shipped point of that row (MEMORY_FALLBACK_POINTS): an unread point never counts as absent."""
     try:
         return float(limits.limit(row_id))
     except Exception:
-        return None
+        return MEMORY_FALLBACK_POINTS.get(row_id)
 
 
 def _judge(per_cpu, limit, caller, mode=MODE_NORMAL) -> dict:
