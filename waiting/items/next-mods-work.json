@@ -1,0 +1,78 @@
+{
+  "added": "2026-12-11T15:24:41-06:00",
+  "context": "Goal: keep your mods useful and cheap.\nProblem (goal): the mods lane's first pick is done (the timer Cost lines, draft PR 4451, waiting on its draft run). It needs your pick of the next mods work.\nBased on (notes): the lane read docs/concepts/mods.md: it lists no record for token-weather. The roadmap step cloud-mod-bands-missing is ready and unowned. I read the step title only.\nDeparts from: main \u2014 adds work on the mods; nothing is built until you pick.\nWaiting on: nothing; the lane stays idle meanwhile.",
+  "home": "step cloud-mod-bands-missing",
+  "kind": "decision",
+  "multi": true,
+  "n": 1120,
+  "options": [
+    {
+      "gain": "You see the context bar in cloud sessions, or get a record of the platform limit.",
+      "how": "A builder and a reviewer diagnose it.",
+      "id": "find-why-the",
+      "key": "a",
+      "label": "Find why the token-weather band does not draw in cloud sessions",
+      "lose": "A builder and reviewer run."
+    },
+    {
+      "gain": "You can see in one place how token-weather is meant to work and why.",
+      "how": "Records only.",
+      "id": "write-a-token",
+      "key": "b",
+      "label": "Write a token-weather record for the concept page",
+      "lose": "Records only; no behaviour changes."
+    },
+    {
+      "gain": "You see what those two mods spend.",
+      "how": "A few Haiku probe runs under your standing grant.",
+      "id": "measure-the-token",
+      "key": "c",
+      "label": "Measure the token cost of decision-watch and plain-diff",
+      "lose": "A few Haiku probe runs."
+    },
+    {
+      "gain": "Closes owner-decides notes.",
+      "how": "You decide each note.",
+      "id": "walk-through-the",
+      "key": "d",
+      "label": "Walk through the plain-diff secret-gap notes that wait on you",
+      "lose": "Your time."
+    }
+  ],
+  "owner": "local_0d731ff2-f5c2-42f3-9d26-84000d144fa9",
+  "port": false,
+  "rank": 54,
+  "rankWhy": "Nothing is stopped; the lane stays idle meanwhile.",
+  "recommended": [
+    "a",
+    "b"
+  ],
+  "ref": "step cloud-mod-bands-missing (mods-work lane, 15:2x CST Dec 11)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Next mods work",
+  "shown": [
+    {
+      "id": "find-why-the",
+      "key": "a",
+      "label": "Find why the token-weather band does not draw in cloud sessions"
+    },
+    {
+      "id": "write-a-token",
+      "key": "b",
+      "label": "Write a token-weather record for the concept page"
+    },
+    {
+      "id": "measure-the-token",
+      "key": "c",
+      "label": "Measure the token cost of decision-watch and plain-diff"
+    },
+    {
+      "id": "walk-through-the",
+      "key": "d",
+      "label": "Walk through the plain-diff secret-gap notes that wait on you"
+    }
+  ],
+  "status": "open",
+  "title": "Which mods work should the mods lane do next?",
+  "why": "These can be done together. Triage's pick, the lane gave none: a and b are the cheapest and close known gaps; c and d wait for a free moment."
+}

@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-11T15:28:37-06:00",
+  "context": "Goal: a relayed owner word is checked wherever a session quotes it.\nProblem (rule): the relay guard built in PR 4619 (merged into the messaging branch) checks messages sent by send_message, SendMessage and mail, but not the Grant: <owner words> line in a lane start, so a made-up grant in a lane brief passes.\nBased on (notes): the messaging lane's account; the test tests/guard/s29666-rule9.py pins that line's form; I did not read the guard.\nDeparts from: main \u2014 the relay check covers three send paths; option a adds lane starts.\nWaiting on: nothing; both are merged on the messaging branch as built.",
+  "home": "step messaging-via-git-goes-to-the-ro",
+  "kind": "decision",
+  "n": 1134,
+  "options": [
+    {
+      "gain": "A made-up grant in a lane brief is caught.",
+      "how": "A new lane and its review.",
+      "id": "check-lane-starts",
+      "key": "a",
+      "label": "Check lane starts too, in a new small lane",
+      "lose": "One more lane and its review."
+    },
+    {
+      "gain": "Nothing to build.",
+      "how": "No build.",
+      "id": "leave-lane-starts",
+      "key": "b",
+      "label": "Leave lane starts unchecked",
+      "lose": "A lane brief can carry a grant you never gave."
+    }
+  ],
+  "owner": "local_7759d757-3e03-459a-b062-6869b6771aec",
+  "port": false,
+  "rank": 77,
+  "rankWhy": "Nothing is stopped; it is merged as built.",
+  "recommended": "a",
+  "ref": "step messaging-via-git-goes-to-the-ro (messaging lane, 08:34 CST Dec 11)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Relay check on lane star",
+  "shown": [
+    {
+      "id": "check-lane-starts",
+      "key": "a",
+      "label": "Check lane starts too, in a new small lane"
+    },
+    {
+      "id": "leave-lane-starts",
+      "key": "b",
+      "label": "Leave lane starts unchecked"
+    }
+  ],
+  "status": "open",
+  "title": "Check the Grant line of a lane start too, so a made-up grant cannot pass?",
+  "why": "The lane's pick."
+}

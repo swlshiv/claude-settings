@@ -1,0 +1,61 @@
+{
+  "added": "2026-12-11T15:30:22-06:00",
+  "context": "Goal: your yes typed in one chat counts in another chat on your Mac, so you stop retyping it where the act runs.\nProblem (rule): the chat-match walkthrough needs two limits only you can set; no record fixes either, and the sender check on the messaging branch checks neither.\nBased on (ruling): your 10:41 and 11:03 CST Nov 25 words: any word relayed from you anywhere counts as yours, then a relayed word counts when matched to what you typed; a cloud relay that cannot be matched grants nothing until git messaging.\nBased on (notes): the relayed-owner-words lane's walkthrough on origin/ledger/sim-manager (commit fef7d45c8b). Its correction: PR 4619 on the messaging branch already adds a sender-side check of the Grant line; it judges neither the age nor the act. I did not read either.\nDeparts from: main \u2014 adds a chat-match route beside the page route and the narrow merge relay; the Nov 3 sign-off of a fixed grant word stays unbuilt.\nWaiting on: nothing; the lane builds nothing and waits on your answer.",
+  "home": "step relayed-owner-words-count",
+  "kind": "decision",
+  "n": 1148,
+  "options": [
+    {
+      "gain": "Matches a held model's default; a yes from this morning cannot run an act tonight.",
+      "how": "A relayed yes older than 2 hours does not count.",
+      "id": "2-hours",
+      "key": "a",
+      "label": "2 hours",
+      "lose": "A slow day means asking again."
+    },
+    {
+      "gain": "The tightest window.",
+      "how": "Tightest window.",
+      "id": "30-minutes",
+      "key": "b",
+      "label": "30 minutes",
+      "lose": "You retype often."
+    },
+    {
+      "gain": "One yes covers the day.",
+      "how": "One yes covers the day.",
+      "id": "24-hours",
+      "key": "c",
+      "label": "24 hours",
+      "lose": "A stale yes can run an act you have since forgotten."
+    }
+  ],
+  "owner": "local_9b636969-6aa4-4ad8-86b7-f68b1c10ec5a",
+  "port": false,
+  "rank": 91,
+  "rankWhy": "Nothing is stopped; the lane builds nothing meanwhile.",
+  "recommended": "a",
+  "ref": "step relayed-owner-words-count (relayed-owner-words lane, 15:16 CST Dec 11)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Relayed yes age limit",
+  "shown": [
+    {
+      "id": "2-hours",
+      "key": "a",
+      "label": "2 hours"
+    },
+    {
+      "id": "30-minutes",
+      "key": "b",
+      "label": "30 minutes"
+    },
+    {
+      "id": "24-hours",
+      "key": "c",
+      "label": "24 hours"
+    }
+  ],
+  "status": "open",
+  "title": "How old may a relayed yes be and still count?",
+  "why": "The lane's pick."
+}

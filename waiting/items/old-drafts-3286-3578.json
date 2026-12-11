@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-11T15:24:41-06:00",
+  "context": "Goal: keep live work out of the draft cull.\nProblem (goal): the backlog-health lane tagged neither draft. For 3286, main keeps the design reviewer on Opus where the draft says Sonnet. For 3578, the step open-asks-listed-at-wake is marked done but its code is not on main. Only you can say keep or close.\nBased on (notes): the lane's drafts-close-list note and symbol searches, not a full diff replay; I did not read them.\nDeparts from: main \u2014 adds a keep-or-close choice for two drafts; nothing changes on main.\nWaiting on: nothing; the lane does nothing on these two meanwhile.",
+  "home": "step pr-backlog-clear",
+  "kind": "decision",
+  "n": 1118,
+  "options": [
+    {
+      "gain": "Nothing live is lost.",
+      "how": "Neither is tagged or closed.",
+      "id": "keep-both-open",
+      "key": "a",
+      "label": "Keep both open and parked",
+      "lose": "Two more old drafts stay open."
+    },
+    {
+      "gain": "Two fewer drafts.",
+      "how": "Archive first, then close.",
+      "id": "close-both-after",
+      "key": "b",
+      "label": "Close both after archiving each to archive/<branch>",
+      "lose": "Possible live work is hidden."
+    }
+  ],
+  "owner": "local_efd14eb2-ce68-4dc3-aab2-3cc8a831d149",
+  "port": false,
+  "rank": 52,
+  "rankWhy": "Nothing is stopped; the lane acts on your pick.",
+  "recommended": "a",
+  "ref": "step pr-backlog-clear (backlog-health lane, 15:20 CST Dec 11)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Old drafts 3286, 3578",
+  "shown": [
+    {
+      "id": "keep-both-open",
+      "key": "a",
+      "label": "Keep both open and parked"
+    },
+    {
+      "id": "close-both-after",
+      "key": "b",
+      "label": "Close both after archiving each to archive/<branch>"
+    }
+  ],
+  "status": "open",
+  "title": "Keep or close the two old draft pull requests 3286 and 3578?",
+  "why": "The lane's lean: nothing live is lost."
+}

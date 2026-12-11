@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-11T15:25:22-06:00",
+  "context": "Goal: section names match what they hold.\nProblem (rule): a Stop check trips on the word Answered, and the section holds answers you have sent, not answers received.\nBased on (notes): lane waiting-page; I did not read the Stop check.\nDeparts from: main \u2014 the section is named Answered; the change renames it Sent.\nWaiting on: nothing stopped; the lane follows up in its page-last-activity work.",
+  "home": "step page-card-redesign",
+  "kind": "decision",
+  "n": 1123,
+  "options": [
+    {
+      "gain": "Matches what it holds; the check stops tripping.",
+      "how": "The section heading and the code change together.",
+      "id": "rename-it-to",
+      "key": "a",
+      "label": "Rename it to Sent",
+      "lose": "A rename across page code and text."
+    },
+    {
+      "gain": "No rename.",
+      "how": "The check learns that the word is a section name.",
+      "id": "keep-answered-and",
+      "key": "b",
+      "label": "Keep Answered and fix the Stop check",
+      "lose": "The name stays loose."
+    }
+  ],
+  "owner": "local_4aa1613c-99b4-4895-be05-19d6f2909b6f",
+  "port": false,
+  "rank": 57,
+  "rankWhy": "Nothing is stopped; the lane follows up later.",
+  "recommended": "a",
+  "ref": "step page-card-redesign (lane waiting-page)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Rename Answered to Sent",
+  "shown": [
+    {
+      "id": "rename-it-to",
+      "key": "a",
+      "label": "Rename it to Sent"
+    },
+    {
+      "id": "keep-answered-and",
+      "key": "b",
+      "label": "Keep Answered and fix the Stop check"
+    }
+  ],
+  "status": "open",
+  "title": "Rename the page section Answered to Sent?",
+  "why": "The lane's pick."
+}

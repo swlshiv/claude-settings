@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-11T15:30:22-06:00",
+  "context": "Goal: remove the 20 minute cap on the post-compaction audit hold, so a stuck audit agent pauses the session until you pick it up.\nProblem (rule): once the 20 minute cap is gone, a hung audit leaves the session paused with no way out, and how you end that pause is yours to set under your fail-closed ruling.\nBased on (ruling): owner 20:19 CST Dec 9 \"the session CAN stop the agent but in doing so it also must stop itself until I'm around\"; 15:50 CST Dec 10 \"fail closed ... the session just stops\" (home docs/decisions/precompact-handoff.md); the first part of the change is merged (PR 4597, which removed the cap's first use); the rest waits on your answers.\nDeparts from: main \u2014 the hold ends by itself after 20 minutes; the change makes the session pause until you act.\nWaiting on: nothing; the rest of the audit-hold change waits on your answer here.",
+  "home": "step compaction-audit-before-reply",
+  "kind": "decision",
+  "n": 1145,
+  "options": [
+    {
+      "gain": "One typed line.",
+      "how": "The session goes on as if the audit ended.",
+      "id": "your-typed-override",
+      "key": "a",
+      "label": "Your typed override compaction-audit releases it",
+      "lose": "No audit of that compaction."
+    },
+    {
+      "gain": "The audit still happens.",
+      "how": "The audit is still owed.",
+      "id": "the-pause-ends",
+      "key": "b",
+      "label": "The pause ends back in an owed audit",
+      "lose": "Another audit run."
+    }
+  ],
+  "owner": "local_8db367c0-e4c0-4315-9ae0-42ce4f33f85b",
+  "port": false,
+  "rank": 88,
+  "rankWhy": "The rest of the audit-hold change waits on it.",
+  "recommended": "a",
+  "ref": "step compaction-audit-before-reply (lane compaction-settings, asked 16:21 CST Dec 10)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Audit hold pickup",
+  "shown": [
+    {
+      "id": "your-typed-override",
+      "key": "a",
+      "label": "Your typed override compaction-audit releases it"
+    },
+    {
+      "id": "the-pause-ends",
+      "key": "b",
+      "label": "The pause ends back in an owed audit"
+    }
+  ],
+  "status": "open",
+  "title": "How do you end the pause when the post-compaction audit hangs?",
+  "why": "The lane's pick."
+}

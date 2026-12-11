@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-11T15:25:22-06:00",
+  "context": "Goal: the shape rules get a red-then-green proof.\nProblem (rule): the grant names a throwaway mod through --plugin-dir; the lane's proof needs a bare claude -p run in an isolated folder.\nBased on (notes): the lane's reading of the grant; I did not read the grant text.\nDeparts from: main \u2014 the grant covers a throwaway mod through --plugin-dir; option a widens it to a bare claude -p run.\nWaiting on: nothing; the lane waits.",
+  "home": "step too-complex-refusal-study",
+  "kind": "decision",
+  "n": 1127,
+  "options": [
+    {
+      "gain": "The lane can prove shape rules.",
+      "how": "The lane runs claude -p in an isolated folder.",
+      "id": "yes-it-covers",
+      "key": "a",
+      "label": "Yes, it covers that run",
+      "lose": "The grant is read wider than it was written."
+    },
+    {
+      "gain": "The grant stays as you wrote it.",
+      "how": "The lane uses a throwaway mod.",
+      "id": "no-keep-the",
+      "key": "b",
+      "label": "No, keep the grant as written",
+      "lose": "The proof is harder."
+    }
+  ],
+  "owner": "local_af5e65f5-e6ba-4e8c-a2d1-c33f1f24c4d6",
+  "port": false,
+  "rank": 61,
+  "rankWhy": "Nothing is stopped; the lane waits.",
+  "recommended": "b",
+  "ref": "step too-complex-refusal-study (lane too-complex-refusal)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Haiku grant covers claud",
+  "shown": [
+    {
+      "id": "yes-it-covers",
+      "key": "a",
+      "label": "Yes, it covers that run"
+    },
+    {
+      "id": "no-keep-the",
+      "key": "b",
+      "label": "No, keep the grant as written"
+    }
+  ],
+  "status": "open",
+  "title": "Does the Haiku probe grant cover a bare claude -p run in a worktree-isolated folder?",
+  "why": "Triage's pick, the lane gave none: an extended use needs your word."
+}

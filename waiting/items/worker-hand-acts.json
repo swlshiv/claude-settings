@@ -1,6 +1,9 @@
 {
   "added": "2026-12-10T21:44:39-06:00",
   "context": "Why yours: checked 21:50 CST Dec 10 on this Mac: no Cloudflare login (no wrangler folder, no Cloudflare variable set), no wrangler installed, and the gh login cannot act as a GitHub App (it gets 401 on the App call); a key and a login that must stay yours are yours to make. (measured 2026-12-10, ls of the wrangler folders failed, no CLOUDFLARE variable set, gh api /app answered 401)\nThese are your own acts for the Worker deploy, in order. None is needed today: they matter only once you have granted the deploy and slice 2 is merged. The lane will put the exact command for each in this item when it is time. The lane can do none of them: each uses your logins or makes a secret that must stay yours.",
+  "earlier": [
+    "Not marked done. The message guard would not let me ask the mailaudit coordinator, so I read the mailaudit repo myself: it uses wrangler 4.149.0 through npx (package.json line 29, the worker:deploy script) and was deployed live on Oct 12 and 13 (docs/decisions/live-verification.md lines 86 to 111), so you are right that wrangler is already in use. The whoami test on the other item already passed. The login act on this task stays on hold until you say what to do with it."
+  ],
   "home": "step page-moves-off-artifacts",
   "kind": "task",
   "lastAnswer": {
@@ -18,8 +21,8 @@
   "rank": 40,
   "rankWhy": "Not needed until the deploy is granted and slice 2 is merged.",
   "ref": "step page-moves-off-artifacts (the deploy's hand acts, from the lane's 21:44 CST report)",
-  "replied": "2026-12-11T21:08:05Z",
-  "reply": "Not marked done. The message guard would not let me ask the mailaudit coordinator, so I read the mailaudit repo myself: it uses wrangler 4.149.0 through npx (package.json line 29, the worker:deploy script) and was deployed live on Oct 12 and 13 (docs/decisions/live-verification.md lines 86 to 111), so you are right that wrangler is already in use. The whoami test on the other item already passed. The login act on this task stays on hold until you say what to do with it.",
+  "replied": "2026-12-11T15:23:29-06:00",
+  "reply": "Your comment is answered by item 1100 option a, which you picked: the whoami check the lane ran at about 13:3x CST Dec 11 shows you logged in to Cloudflare with workers write scope, so this item needs no wrangler login act from you. The mailaudit repo already uses wrangler through npx (package.json worker:deploy; read by me), so your memory is right. I did not message the mailaudit coordinator. The remaining hand acts on this item stay on hold; the item stays open.",
   "repo": "swlshiv/claude-settings",
   "short": "Worker hand acts",
   "status": "open",

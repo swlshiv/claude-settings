@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-11T15:30:22-06:00",
+  "context": "Goal: your yes typed in one chat counts in another chat on your Mac, without widening a guard.\nProblem (rule): the lane's list of excluded acts needs your word; your 'yup B' at 10:49 CST Nov 25 may have accepted a wider reading.\nBased on (ruling): your 10:41 and 11:03 CST Nov 25 words: any word relayed from you anywhere counts as yours, then a relayed word counts when matched to what you typed; a cloud relay that cannot be matched grants nothing until git messaging.\nBased on (notes): the relayed-owner-words lane's walkthrough on origin/ledger/sim-manager (commit fef7d45c8b). Its correction: PR 4619 on the messaging branch already adds a sender-side check of the Grant line; it judges neither the age nor the act. I did not read either.\nDeparts from: main \u2014 lists relays as not built; the change adds the chat-match route with an excluded-act list.\nWaiting on: nothing; the lane builds nothing and waits on your answer.",
+  "home": "step relayed-owner-words-count",
+  "kind": "decision",
+  "n": 1149,
+  "options": [
+    {
+      "gain": "Nothing here widens a guard.",
+      "how": "Excluded: cloud, unmatched relays, permissions, hooks, env, overrides, models above Sonnet, merges (own route), acts that cannot be undone.",
+      "id": "keep-the-lane",
+      "key": "a",
+      "label": "Keep the lane's list",
+      "lose": "A relayed override or Opus grant does not count yet."
+    },
+    {
+      "gain": "One rule, no exceptions.",
+      "how": "As your 'yup B' at 10:49 CST Nov 25 accepted.",
+      "id": "also-let-a",
+      "key": "b",
+      "label": "Also let a relayed override and a relayed Opus grant count",
+      "lose": "One mistaken relay lifts a guard or starts Opus in another session."
+    }
+  ],
+  "owner": "local_9b636969-6aa4-4ad8-86b7-f68b1c10ec5a",
+  "port": false,
+  "rank": 92,
+  "rankWhy": "Nothing is stopped; the lane builds nothing meanwhile.",
+  "recommended": "a",
+  "ref": "step relayed-owner-words-count (relayed-owner-words lane, 15:16 CST Dec 11)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Relayed yes excluded act",
+  "shown": [
+    {
+      "id": "keep-the-lane",
+      "key": "a",
+      "label": "Keep the lane's list"
+    },
+    {
+      "id": "also-let-a",
+      "key": "b",
+      "label": "Also let a relayed override and a relayed Opus grant count"
+    }
+  ],
+  "status": "open",
+  "title": "Which acts stay excluded from a relayed yes?",
+  "why": "The lane's pick."
+}

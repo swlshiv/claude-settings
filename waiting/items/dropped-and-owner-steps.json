@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-11T15:24:41-06:00",
+  "context": "Goal: one clear list of steps only you can close.\nProblem (goal): eight steps sit at status dropped (triage left them) and 82 steps are tagged owner. Nobody closes them without your word.\nBased on (notes): the lane's todo-sort-owner list and the dropped list from the Dec 6 sort; I did not read them.\nDeparts from: main \u2014 adds a one-time list of owner-only steps; nothing changes on main.\nWaiting on: nothing; the lane does nothing on them meanwhile.",
+  "home": "step notes-backlog-review",
+  "kind": "decision",
+  "n": 1119,
+  "options": [
+    {
+      "gain": "The backlog shrinks.",
+      "how": "The 82 owner-tagged steps stay as they are.",
+      "id": "read-the-eight",
+      "key": "a",
+      "label": "Read the eight dropped steps now and pick close or keep for each",
+      "lose": "Your time."
+    },
+    {
+      "gain": "No cost.",
+      "how": "No list is shown.",
+      "id": "leave-all-90",
+      "key": "b",
+      "label": "Leave all 90 as they are",
+      "lose": "The backlog stays unread."
+    }
+  ],
+  "owner": "local_efd14eb2-ce68-4dc3-aab2-3cc8a831d149",
+  "port": false,
+  "rank": 53,
+  "rankWhy": "Nothing is stopped; the lane acts on your pick.",
+  "recommended": "a",
+  "ref": "step notes-backlog-review (backlog-health lane, 15:20 CST Dec 11)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Dropped and owner steps",
+  "shown": [
+    {
+      "id": "read-the-eight",
+      "key": "a",
+      "label": "Read the eight dropped steps now and pick close or keep for each"
+    },
+    {
+      "id": "leave-all-90",
+      "key": "b",
+      "label": "Leave all 90 as they are"
+    }
+  ],
+  "status": "open",
+  "title": "Read the eight dropped steps now, or leave all ninety owner-only steps alone?",
+  "why": "The lane leans a for the eight and leaves the 82 alone."
+}

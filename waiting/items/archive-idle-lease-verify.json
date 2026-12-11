@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-11T15:27:19-06:00",
+  "context": "Goal: fewer idle sessions in the list.\nProblem (goal): the side session local_8caf0177 (lease-verify) has been idle since 13:43 CST and duplicates the roster work already filed.\nBased on (notes): lane waiting-page's account; I did not read the session.\nDeparts from: main \u2014 adds the archiving of one idle duplicate session, which sits in the active list today.\nWaiting on: nothing stopped.",
+  "home": "step lane-no-pr-archiver",
+  "kind": "decision",
+  "n": 1124,
+  "options": [
+    {
+      "gain": "One fewer idle session.",
+      "how": "Archive session local_8caf0177-cf6a-47d2-b812-4409f876d45c.",
+      "id": "archive-it",
+      "key": "a",
+      "label": "Archive it",
+      "lose": "The session leaves the active list (it can be unarchived)."
+    },
+    {
+      "gain": "Nothing changes.",
+      "how": "Leave it idle.",
+      "id": "keep-it",
+      "key": "b",
+      "label": "Keep it",
+      "lose": "An idle duplicate stays."
+    }
+  ],
+  "owner": "local_4aa1613c-99b4-4895-be05-19d6f2909b6f",
+  "port": false,
+  "rank": 58,
+  "rankWhy": "Nothing is stopped; the owner of the session archives it on your yes.",
+  "recommended": "a",
+  "ref": "session local_8caf0177 (lane waiting-page)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Archive idle lease-verif",
+  "shown": [
+    {
+      "id": "archive-it",
+      "key": "a",
+      "label": "Archive it"
+    },
+    {
+      "id": "keep-it",
+      "key": "b",
+      "label": "Keep it"
+    }
+  ],
+  "status": "open",
+  "title": "Archive the idle duplicate session lease-verify?",
+  "why": "The lane's pick: the work is filed."
+}

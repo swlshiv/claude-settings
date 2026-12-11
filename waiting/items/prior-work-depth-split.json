@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-11T15:27:19-06:00",
+  "context": "Goal: prior work read by depth everywhere.\nProblem (rule): PR 4530 (merged) built the run-based depth read (S2a). Your ruling 1 asked for depth plus a saved index; the index (S2b) is a later PR.\nBased on (notes): lane even-mechanization's account of PR 4530; I did not read the PR.\nDeparts from: main \u2014 only the depth read (S2a) exists; S2b adds one saved index per repo.\nWaiting on: nothing; none blocks a merged PR.",
+  "home": "step shared-savings-routes",
+  "kind": "decision",
+  "n": 1130,
+  "options": [
+    {
+      "gain": "Depth shipped now.",
+      "how": "Depth ships now, the index follows.",
+      "id": "ratify-the-split",
+      "key": "a",
+      "label": "Ratify the split; S2b next",
+      "lose": "The index waits."
+    },
+    {
+      "gain": "You see the depth read and the saved index judged as one finished whole.",
+      "how": "One whole story.",
+      "id": "hold-s2a-as",
+      "key": "b",
+      "label": "Hold S2a as unfinished until S2b lands",
+      "lose": "The depth read already merged is not counted done until the saved index ships."
+    }
+  ],
+  "owner": "local_cef58868-16a1-4209-bec4-85fefd66ccdf",
+  "port": false,
+  "rank": 64,
+  "rankWhy": "Nothing is stopped; none blocks a merged PR.",
+  "recommended": "a",
+  "ref": "decision shared-savings-every-surface (lane even-mechanization)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Depth read now, index la",
+  "shown": [
+    {
+      "id": "ratify-the-split",
+      "key": "a",
+      "label": "Ratify the split; S2b next"
+    },
+    {
+      "id": "hold-s2a-as",
+      "key": "b",
+      "label": "Hold S2a as unfinished until S2b lands"
+    }
+  ],
+  "status": "open",
+  "title": "Ratify splitting prior work into the depth read now and the saved index later?",
+  "why": "Triage's pick, the lane gave none: the depth read is already merged and works alone."
+}

@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-11T15:31:57-06:00",
+  "context": "Goal: the file is fresh when you open the page, at no standing cost.\nProblem (rule): a CI job on every record commit is a new watcher; the page writer already runs each turn.\nBased on (ruling): CLAUDE.md: tracking that we build reads on demand inside a process already running.\nDeparts from: main \u2014 adds a rebuild of the phone page's view file, by the page writer in option a or by a new CI job in option b.\nWaiting on: nothing; the lane builds slice 2 on your pick.",
+  "home": "step page-moves-off-artifacts",
+  "kind": "decision",
+  "n": 1144,
+  "options": [
+    {
+      "gain": "No new running process.",
+      "how": "No new job.",
+      "id": "the-page-writer",
+      "key": "a",
+      "label": "The page writer rebuilds and commits it in its own turn",
+      "lose": "An item added outside a writer turn shows at the next turn."
+    },
+    {
+      "gain": "Always fresh.",
+      "how": "A new job.",
+      "id": "a-ci-job",
+      "key": "b",
+      "label": "A CI job rebuilds it on every record-branch commit",
+      "lose": "A new job on many commits a day, plus a race when two land together."
+    }
+  ],
+  "owner": "local_93884138-3a60-4845-a0a0-ef2e64f6ef8b",
+  "port": false,
+  "rank": 87,
+  "rankWhy": "Nothing is stopped; the lane builds slice 2 on your pick.",
+  "recommended": "a",
+  "ref": "step page-moves-off-artifacts (lane off-artifacts, slice 2)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Who rebuilds the view fi",
+  "shown": [
+    {
+      "id": "the-page-writer",
+      "key": "a",
+      "label": "The page writer rebuilds and commits it in its own turn"
+    },
+    {
+      "id": "a-ci-job",
+      "key": "b",
+      "label": "A CI job rebuilds it on every record-branch commit"
+    }
+  ],
+  "status": "open",
+  "title": "Who rebuilds the phone page's view file: the page writer or a CI job?",
+  "why": "The lane's pick: no new running process."
+}

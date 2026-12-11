@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-11T15:28:37-06:00",
+  "context": "Goal: docs-only changes skip round 1 safely.\nProblem (risk): the merge tool trusts a posted Kind: docs-only line at merge time; the check that the diff holds only docs files runs only when the log is printed, so a hand-posted line on a code PR reads as done with no round. Main reads it the same way today, so PR 4626 opens no new path.\nBased on (ruling): own-1065-a-docs-only-own-ruling (2026-12-11 13:27 CST): the exemption stays outside the table.\nBased on (notes): the lane's notes pr4626-docs-only-merge-read; I did not read them.\nDeparts from: main \u2014 trusts the Kind line at merge; the change also re-checks the diff at merge.\nWaiting on: nothing; the lane keeps the PR as built and merges on green.",
+  "home": "step docs-only-record-checks-diff",
+  "kind": "decision",
+  "n": 1136,
+  "options": [
+    {
+      "gain": "Closes the hand-posted gap.",
+      "how": "One more diff read per docs-only merge.",
+      "id": "re-run-the",
+      "key": "a",
+      "label": "Re-run the non-docs-file check at the merge gate",
+      "lose": "One more diff read per docs-only merge."
+    },
+    {
+      "gain": "No new work.",
+      "how": "No new work.",
+      "id": "leave-as-is",
+      "key": "b",
+      "label": "Leave as is",
+      "lose": "The gap stays, as on main."
+    }
+  ],
+  "owner": "local_636449aa-3ca7-4447-958f-55e0a73a8cad",
+  "port": false,
+  "rank": 79,
+  "rankWhy": "Nothing is stopped; the lane merges on green meanwhile.",
+  "recommended": "a",
+  "ref": "step docs-only-record-checks-diff (lane uniform-review, PR 4626, round 1 review)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Docs-only re-check at me",
+  "shown": [
+    {
+      "id": "re-run-the",
+      "key": "a",
+      "label": "Re-run the non-docs-file check at the merge gate"
+    },
+    {
+      "id": "leave-as-is",
+      "key": "b",
+      "label": "Leave as is"
+    }
+  ],
+  "status": "open",
+  "title": "Should the merge gate re-check that a docs-only change holds only docs files?",
+  "why": "The lane's pick."
+}

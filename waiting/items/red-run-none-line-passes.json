@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-11T15:28:37-06:00",
+  "context": "Goal: a lane that changes a lint check cannot weaken it unnoticed, at low cost.\nProblem (rule): the build in draft PR 4608 fails a changed check unless a real Red-run: <cmd> -> N failed on <sha> line names its test. The lane built it strict, so a comment-only check edit passes only through a mutant red run.\nBased on (measured): the lane's replay over the last 600 main commits: 91 changed a check; 85 had no Red-run line, 4 only a none: line, 2 a real line; 90 of 91 would fail under strict, 4 of them would pass if none: counted. I did not read the replay.\nBased on (ruling): your earlier pick to have the changed-check proof built in the lane; the strict form follows the Red-run rule's part on none: lines, which is meant for a change that adds no new test claim (decision red-run-trailer-on-test-commits).\nDeparts from: main \u2014 passes any check change with no named test; the build fails them; option b lets a none: line through.\nWaiting on: draft PR 4608 stays unmerged until you pick or the strict form stands.",
+  "home": "step check-judged-by-main-copy",
+  "kind": "decision",
+  "n": 1138,
+  "options": [
+    {
+      "gain": "The line proves a run.",
+      "how": "Only a real Red-run line passes.",
+      "id": "keep-real-line",
+      "key": "a",
+      "label": "Keep real-line only",
+      "lose": "Comment-only check edits need a mutant run."
+    },
+    {
+      "gain": "Easy edits.",
+      "how": "A none: line naming the test passes.",
+      "id": "let-none-naming",
+      "key": "b",
+      "label": "Let none: naming the test pass",
+      "lose": "A bypass with no run, close to today."
+    }
+  ],
+  "owner": "local_6968d204-40e4-4585-8a24-ba2e844638cf",
+  "port": false,
+  "rank": 81,
+  "rankWhy": "Nothing is stopped; the lane keeps the draft meanwhile.",
+  "recommended": "a",
+  "ref": "step check-judged-by-main-copy (lane judged-by-main-plan, draft PR 4608)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Red-run none line",
+  "shown": [
+    {
+      "id": "keep-real-line",
+      "key": "a",
+      "label": "Keep real-line only"
+    },
+    {
+      "id": "let-none-naming",
+      "key": "b",
+      "label": "Let none: naming the test pass"
+    }
+  ],
+  "status": "open",
+  "title": "Should a Red-run: none line that names the test pass the changed-check build?",
+  "why": "The lane's pick: the line proves a run."
+}

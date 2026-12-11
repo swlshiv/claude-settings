@@ -1,0 +1,61 @@
+{
+  "added": "2026-12-11T15:28:37-06:00",
+  "context": "Goal: a new agent never fails to start only because the machine is busy; it waits its turn.\nProblem (rule): your Dec 10 ruling that new agents queue in every mode asks for queueing in every mode. The brake runs in a pre-check hook, and a wait inside the hook holds your whole session still, so how it waits needs your word.\nBased on (ruling): own-1090-c-queue-new-agents (16:57 CST Dec 10).\nBased on (ruling): decisions/machine-load-brake (2026-10-21), may be stale: its Busy rule lets only a foreground agent start pass, and pick c says every start queues. The lane merged the modes in PR 4604 without the agent queue.\nDeparts from: main \u2014 refuses an agent start at Busy (background) or Full (every agent); the change is that a start waits for the load to fall.\nWaiting on: nothing; the other brake questions are closed.",
+  "home": "step brake-light-turbo-modes",
+  "kind": "decision",
+  "n": 1140,
+  "options": [
+    {
+      "gain": "You see nothing.",
+      "how": "The hook waits.",
+      "id": "wait-inside-the",
+      "key": "a",
+      "label": "Wait inside the hook, 9 minute cap, then refuse",
+      "lose": "Your session freezes while it waits."
+    },
+    {
+      "gain": "Your session never freezes.",
+      "how": "The agent runs that helper itself.",
+      "id": "keep-the-refusal",
+      "key": "b",
+      "label": "Keep the refusal and name one helper command that waits, then starts the agent",
+      "lose": "The agent runs that helper itself."
+    },
+    {
+      "gain": "No change.",
+      "how": "No change.",
+      "id": "leave-agent-starts",
+      "key": "c",
+      "label": "Leave agent starts as on main",
+      "lose": "Your ruling that new agents queue stays unmet."
+    }
+  ],
+  "owner": "local_066d13a7-6882-425a-8863-121535988298",
+  "port": false,
+  "rank": 83,
+  "rankWhy": "Nothing is stopped; the lane keeps the merged modes meanwhile.",
+  "recommended": "b",
+  "ref": "step brake-light-turbo-modes (lane lint-load, PR 4604)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Agent start queue route",
+  "shown": [
+    {
+      "id": "wait-inside-the",
+      "key": "a",
+      "label": "Wait inside the hook, 9 minute cap, then refuse"
+    },
+    {
+      "id": "keep-the-refusal",
+      "key": "b",
+      "label": "Keep the refusal and name one helper command that waits, then starts the agent"
+    },
+    {
+      "id": "leave-agent-starts",
+      "key": "c",
+      "label": "Leave agent starts as on main"
+    }
+  ],
+  "status": "open",
+  "title": "How should a new agent wait for a busy machine without freezing your session?",
+  "why": "The lane's pick: a hook that waits holds the session and the machine at once."
+}

@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-11T15:28:37-06:00",
+  "context": "Goal: no split in the review path (your 2026-12-06 21:08 CST words).\nProblem (rule): with the guard-path list gone, a docs-only edit to the model-per-role table (decision agent-model-cap, which code reads to decide rounds) counts as a doc, so a standing session can merge it with no review log. Main held it through the guard-path list.\nBased on (ruling): owner 2026-12-06 21:08 CST \"i strongly disagree with making a distinction\", may be stale: it may be silent on this case.\nDeparts from: main \u2014 holds a docs-only edit to the model table; PR 4626 lets it merge as docs.\nWaiting on: nothing; the lane keeps the PR as built and merges on green.",
+  "home": "step docs-only-round-one",
+  "kind": "decision",
+  "n": 1137,
+  "options": [
+    {
+      "gain": "The table that sets review rounds never merges unreviewed.",
+      "how": "A named exception to docs-only.",
+      "id": "treat-that-one",
+      "key": "a",
+      "label": "Treat that one decision as non-doc",
+      "lose": "One named exception, the kind of list you disliked."
+    },
+    {
+      "gain": "One path and no list.",
+      "how": "One path, no list.",
+      "id": "accept-it-as",
+      "key": "b",
+      "label": "Accept it as docs",
+      "lose": "A table edit can merge with no round."
+    }
+  ],
+  "owner": "local_636449aa-3ca7-4447-958f-55e0a73a8cad",
+  "port": false,
+  "rank": 80,
+  "rankWhy": "Nothing is stopped; the lane merges on green meanwhile.",
+  "recommended": "a",
+  "ref": "step docs-only-round-one (lane uniform-review, PR 4626, round 1 review)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Model table edit review",
+  "shown": [
+    {
+      "id": "treat-that-one",
+      "key": "a",
+      "label": "Treat that one decision as non-doc"
+    },
+    {
+      "id": "accept-it-as",
+      "key": "b",
+      "label": "Accept it as docs"
+    }
+  ],
+  "status": "open",
+  "title": "Should a docs-only edit to the model-per-role table need review?",
+  "why": "The lane's pick."
+}

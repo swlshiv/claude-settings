@@ -1,0 +1,61 @@
+{
+  "added": "2026-12-11T15:23:36-06:00",
+  "context": "Goal: every role gets a printed brief with a done-check (today about 10 percent of designer briefs carry one).\nProblem (rule): two records disagree. The plan-refuter decision says the refuter gets no printed brief; the lane-brief-from-step decision lists the refuter in the printer's scope. A build waits for your ruling.\nBased on (notes): lane subagents read the brief printer's role table and the two decisions; the printer has no designer, design reviewer, record writer or refuter brief. I did not read the code.\nBased on (ruling): decision blind-briefs-use-a-template keeps blind designer briefs out of the printer by design.\nDeparts from: main \u2014 the printer prints builder, test-author, reviewer, Plan and Explore briefs only; the change adds designer, design reviewer and record writer, and the refuter only under option b.\nWaiting on: the subagents lane waits on this item only; it builds nothing until you pick.",
+  "home": "step brief-from-step",
+  "kind": "decision",
+  "n": 1117,
+  "options": [
+    {
+      "gain": "Closes the done-check gap and honours the plan-refuter decision.",
+      "how": "Correct line 5 of lane-brief-from-step so it no longer lists the refuter.",
+      "id": "add-designer-design",
+      "key": "a",
+      "label": "Add designer, design reviewer and record writer; keep the refuter unprinted",
+      "lose": "Refuter briefs stay hand-written."
+    },
+    {
+      "gain": "One printer for every role.",
+      "how": "The printed refuter brief takes exactly two inputs: the plan and the task.",
+      "id": "also-print-a",
+      "key": "b",
+      "label": "Also print a refuter brief and amend the plan-refuter decision",
+      "lose": "A refuter must see only the plan and the task, so the printed brief needs a strict two-input form."
+    },
+    {
+      "gain": "No change.",
+      "how": "Leave the printer as it is.",
+      "id": "hold-change-nothing",
+      "key": "c",
+      "label": "Hold; change nothing",
+      "lose": "The done-check gap stays."
+    }
+  ],
+  "owner": "local_f425ec84-f466-48d5-a9dc-d5e6569e0b1f",
+  "port": false,
+  "rank": 51,
+  "rankWhy": "Nothing is stopped; one lane waits on it.",
+  "recommended": "a",
+  "ref": "step brief-from-step (lane subagents, 15:20 CST Dec 11)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Role-brief printer scope",
+  "shown": [
+    {
+      "id": "add-designer-design",
+      "key": "a",
+      "label": "Add designer, design reviewer and record writer; keep the refuter unprinted"
+    },
+    {
+      "id": "also-print-a",
+      "key": "b",
+      "label": "Also print a refuter brief and amend the plan-refuter decision"
+    },
+    {
+      "id": "hold-change-nothing",
+      "key": "c",
+      "label": "Hold; change nothing"
+    }
+  ],
+  "status": "open",
+  "title": "Which roles should the brief printer cover: designer, design reviewer, record writer, and the refuter?",
+  "why": "The lane's pick: it closes the gap and keeps the plan-refuter ruling."
+}

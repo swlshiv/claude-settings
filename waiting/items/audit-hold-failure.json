@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-11T15:30:22-06:00",
+  "context": "Goal: remove the 20 minute cap on the post-compaction audit hold.\nProblem (risk): an unreadable transcript, a crash, or a restart that lost the audit agent.\nBased on (ruling): owner 20:19 CST Dec 9 \"the session CAN stop the agent but in doing so it also must stop itself until I'm around\"; 15:50 CST Dec 10 \"fail closed ... the session just stops\" (home docs/decisions/precompact-handoff.md); the first part of the change is merged (PR 4597, which removed the cap's first use); the rest waits on your answers.\nDeparts from: main \u2014 the hold ends by itself after 20 minutes; the change makes the session pause until you act.\nWaiting on: nothing; the rest of the audit-hold change waits on your answer here.",
+  "home": "step compaction-audit-before-reply",
+  "kind": "decision",
+  "n": 1147,
+  "options": [
+    {
+      "gain": "Matches your ruling.",
+      "how": "It waits for you.",
+      "id": "the-session-stops",
+      "key": "a",
+      "label": "The session stops (fail closed)",
+      "lose": "You must pick it up."
+    },
+    {
+      "gain": "No stop.",
+      "how": "No stop.",
+      "id": "it-goes-through",
+      "key": "b",
+      "label": "It goes through",
+      "lose": "An unaudited compaction passes silently."
+    }
+  ],
+  "owner": "local_8db367c0-e4c0-4315-9ae0-42ce4f33f85b",
+  "port": false,
+  "rank": 90,
+  "rankWhy": "The rest of the audit-hold change waits on it.",
+  "recommended": "a",
+  "ref": "step compaction-audit-before-reply (lane compaction-settings, asked 16:21 CST Dec 10)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Audit hold failure",
+  "shown": [
+    {
+      "id": "the-session-stops",
+      "key": "a",
+      "label": "The session stops (fail closed)"
+    },
+    {
+      "id": "it-goes-through",
+      "key": "b",
+      "label": "It goes through"
+    }
+  ],
+  "status": "open",
+  "title": "What should happen when the audit cannot run (unreadable transcript, crash, lost agent)?",
+  "why": "The lane's pick: it matches your ruling."
+}

@@ -1,0 +1,78 @@
+{
+  "added": "2026-12-11T15:24:41-06:00",
+  "context": "Goal: a question with pictures shows the decided part of a mockup clearly.\nProblem (goal): the lane needs one base design for the picture view; the three candidates differ in how you compare and open pictures.\nBased on (notes): lane waiting-page's account; the informed file is on origin branch design/page-mockup-crop-informed-1, and you said OK to its four grants at 15:06 CST. I did not open the mockups.\nDeparts from: main \u2014 pictures in questions are not cropped today; the change adds one base design for crop, full-screen view and side-by-side compare.\nWaiting on: the builder of lane page-mockup-crop; the lane acts on your pick. Both candidates are playable once the lane publishes them (owed).",
+  "holds": "The builder for lane page-mockup-crop waits on this pick (lane page-mockup-crop).",
+  "home": "step page-card-redesign",
+  "kind": "decision",
+  "n": 1121,
+  "options": [
+    {
+      "gain": "Shows the decided part and compares options side by side.",
+      "how": "Crop to the decided part; a tap opens a full-screen view; side-by-side compare on wide screens.",
+      "id": "the-informed-design",
+      "key": "a",
+      "label": "The informed design page-mockup-crop-informed-1",
+      "lose": "One design only; no blind concept is used."
+    },
+    {
+      "gain": "A different look.",
+      "how": "A strip view of each option's picture.",
+      "id": "the-blind-concept",
+      "key": "b",
+      "label": "The blind concept Focus strip",
+      "lose": "Not yet played."
+    },
+    {
+      "gain": "A different look.",
+      "how": "Slide along the option names to flip between pictures.",
+      "id": "the-blind-concept-2",
+      "key": "c",
+      "label": "The blind concept Blink stage",
+      "lose": "Not yet played."
+    },
+    {
+      "gain": "Takes the best of each.",
+      "how": "You name which parts to combine.",
+      "id": "a-mix-of",
+      "key": "d",
+      "label": "A mix of these",
+      "lose": "A bigger build."
+    }
+  ],
+  "owner": "local_4aa1613c-99b4-4895-be05-19d6f2909b6f",
+  "port": false,
+  "rank": 55,
+  "rankWhy": "It stops one lane's builder.",
+  "recommended": "a",
+  "ref": "step page-card-redesign (lane waiting-page, lane page-mockup-crop)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Mockup base for pictures",
+  "shown": [
+    {
+      "id": "the-informed-design",
+      "key": "a",
+      "label": "The informed design page-mockup-crop-informed-1"
+    },
+    {
+      "id": "the-blind-concept",
+      "key": "b",
+      "label": "The blind concept Focus strip"
+    },
+    {
+      "id": "the-blind-concept-2",
+      "key": "c",
+      "label": "The blind concept Blink stage"
+    },
+    {
+      "id": "a-mix-of",
+      "key": "d",
+      "label": "A mix of these"
+    }
+  ],
+  "status": "open",
+  "stops": [
+    "lane page-mockup-crop"
+  ],
+  "title": "Which mockup should be the base for pictures inside questions on the page?",
+  "why": "The lane's pick: it is the informed design and its grants are agreed."
+}

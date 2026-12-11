@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-11T15:27:19-06:00",
+  "context": "Goal: no pick of the lane stands unless you agree.\nProblem (rule): the lane took four picks without asking: (1) a prior-work line that finds nothing may say just the one word none; (2) the lint of the lane's first slice, which checks concept pages, stays opt-in, so a repo with no concept pages is not subject, pinned by a test; (3) the record saying the keep-going Stop check is one concept goes on the concept page docs/concepts/reports.md (guards.md as an optional second); (4) three decisions go on the concept page docs/concepts/owner-questions.md, and the record on moving the page off Claude artifacts to its own host is the loosest fit there.\nBased on (notes): lane even-mechanization's list; I did not read the records.\nDeparts from: main \u2014 adds four lane picks; nothing changes until you ratify or name changes.\nWaiting on: nothing; none blocks a merged PR.",
+  "home": "step shared-savings-routes",
+  "kind": "decision",
+  "n": 1132,
+  "options": [
+    {
+      "gain": "Nothing to redo.",
+      "how": "The lane keeps them.",
+      "id": "ratify-all-four",
+      "key": "a",
+      "label": "Ratify all four",
+      "lose": "You accept four picks unread."
+    },
+    {
+      "gain": "You steer the placement.",
+      "how": "You tell the lane which to change.",
+      "id": "name-which-to",
+      "key": "b",
+      "label": "Name which to move",
+      "lose": "Your time."
+    }
+  ],
+  "owner": "local_cef58868-16a1-4209-bec4-85fefd66ccdf",
+  "port": false,
+  "rank": 66,
+  "rankWhy": "Nothing is stopped; none blocks a merged PR.",
+  "recommended": "a",
+  "ref": "decision shared-savings-every-surface (lane even-mechanization)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Ratify lane picks",
+  "shown": [
+    {
+      "id": "ratify-all-four",
+      "key": "a",
+      "label": "Ratify all four"
+    },
+    {
+      "id": "name-which-to",
+      "key": "b",
+      "label": "Name which to move"
+    }
+  ],
+  "status": "open",
+  "title": "Ratify the picks the lane took without asking?",
+  "why": "Triage's pick, the lane gave none: every pick is small and reversible."
+}

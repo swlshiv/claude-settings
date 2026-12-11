@@ -1,0 +1,78 @@
+{
+  "added": "2026-12-11T15:25:22-06:00",
+  "context": "Goal: fewer refusals of simple commands.\nProblem (goal): the lane's revised plan has four steps; only the first is read-only.\nBased on (notes): the lane's plan in its notes file; I did not read it.\nDeparts from: main \u2014 adds one shape-line constant in hooks/agent_brief.py and prints it in worktree sessions.\nWaiting on: nothing; the lane builds nothing until you pick.",
+  "home": "step too-complex-refusal-study",
+  "kind": "decision",
+  "multi": true,
+  "n": 1128,
+  "options": [
+    {
+      "gain": "Shows what separates them.",
+      "how": "Read-only.",
+      "id": "compare-the-8",
+      "key": "a",
+      "label": "Compare the 8 always-refused sessions with the 38 never-refused",
+      "lose": "A read."
+    },
+    {
+      "gain": "One home for the line.",
+      "how": "Replaces eight agent-file copies.",
+      "id": "one-shape-line",
+      "key": "b",
+      "label": "One shape-line constant in hooks/agent_brief.py",
+      "lose": "A build and a review."
+    },
+    {
+      "gain": "Sessions see the rule.",
+      "how": "A new line at session start.",
+      "id": "print-it-from",
+      "key": "c",
+      "label": "Print it from hooks/session_start.sh in worktree sessions",
+      "lose": "A new line at a prompt needs your word under your start-clean-only ruling."
+    },
+    {
+      "gain": "Shows whether anything changed.",
+      "how": "Repeat the measure.",
+      "id": "remeasure-on-version",
+      "key": "d",
+      "label": "Remeasure on version 2.1.337",
+      "lose": "A measure run."
+    }
+  ],
+  "owner": "local_af5e65f5-e6ba-4e8c-a2d1-c33f1f24c4d6",
+  "port": false,
+  "rank": 62,
+  "rankWhy": "Nothing is stopped; the lane builds nothing until you pick.",
+  "recommended": [
+    "a",
+    "d"
+  ],
+  "ref": "step too-complex-refusal-study (lane too-complex-refusal)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Which study steps build",
+  "shown": [
+    {
+      "id": "compare-the-8",
+      "key": "a",
+      "label": "Compare the 8 always-refused sessions with the 38 never-refused"
+    },
+    {
+      "id": "one-shape-line",
+      "key": "b",
+      "label": "One shape-line constant in hooks/agent_brief.py"
+    },
+    {
+      "id": "print-it-from",
+      "key": "c",
+      "label": "Print it from hooks/session_start.sh in worktree sessions"
+    },
+    {
+      "id": "remeasure-on-version",
+      "key": "d",
+      "label": "Remeasure on version 2.1.337"
+    }
+  ],
+  "status": "open",
+  "title": "Which steps of the too-complex study may build?",
+  "why": "These can be done together. Triage's pick, the lane gave none: the two read-only steps first; the builds wait for their result."
+}

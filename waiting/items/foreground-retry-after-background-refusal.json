@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-11T15:25:22-06:00",
+  "context": "Goal: fewer simple commands refused as too complex to verify inside the worktree.\nProblem (rule): the guard fg-bash-while-bg refuses a foreground call and prints rerun with run_in_background; the program then refuses that background call as too complex. The lane has seen this twice (lanes waiting-page and compaction-settings).\nBased on (measured): the lane's study of the 60 newest transcripts: two sightings; worktree background calls refused 10 percent, foreground 1.2 percent. I did not read the notes file.\nDeparts from: main \u2014 the guard's remedy always says run in background; option b adds one exception.\nWaiting on: nothing; the lane waits on this item and builds nothing meanwhile.",
+  "home": "step too-complex-refusal-study",
+  "kind": "decision",
+  "n": 1125,
+  "options": [
+    {
+      "gain": "The guard stays whole.",
+      "how": "Keep the guard as is; add a line to the guidance.",
+      "id": "prose-only",
+      "key": "a",
+      "label": "Prose only",
+      "lose": "Lanes wait."
+    },
+    {
+      "gain": "Frees the lane.",
+      "how": "The guard checks the transcript for that refusal.",
+      "id": "let-a-foreground",
+      "key": "b",
+      "label": "Let a foreground retry through when the program just refused the same text in the background",
+      "lose": "Loosens one guard."
+    }
+  ],
+  "owner": "local_af5e65f5-e6ba-4e8c-a2d1-c33f1f24c4d6",
+  "port": false,
+  "rank": 59,
+  "rankWhy": "Nothing is stopped; the lane waits.",
+  "recommended": "b",
+  "ref": "step too-complex-refusal-study (lane too-complex-refusal)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Foreground retry on refu",
+  "shown": [
+    {
+      "id": "prose-only",
+      "key": "a",
+      "label": "Prose only"
+    },
+    {
+      "id": "let-a-foreground",
+      "key": "b",
+      "label": "Let a foreground retry through when the program just refused the same text in the background"
+    }
+  ],
+  "status": "open",
+  "title": "Let a foreground retry pass when the program just refused the same command in the background?",
+  "why": "The lane's lean: with two sightings the exception is worth it."
+}

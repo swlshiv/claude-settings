@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-11T15:27:19-06:00",
+  "context": "Goal: a real red run proves each mutant.\nProblem (risk): bin/red-run cannot show a red run for a mutant that needs the repo as its working folder, so a test author wrote a placeholder instead.\nBased on (notes): lane even-mechanization; I did not read bin/red-run.\nDeparts from: main \u2014 red-run has no working-folder option; option a adds --cwd.\nWaiting on: nothing; none blocks a merged PR.",
+  "home": "step shared-savings-routes",
+  "kind": "decision",
+  "n": 1133,
+  "options": [
+    {
+      "gain": "Real red proof.",
+      "how": "One more tool option.",
+      "id": "teach-red-run",
+      "key": "a",
+      "label": "Teach red-run a --cwd form",
+      "lose": "One more tool change."
+    },
+    {
+      "gain": "No change to the tool.",
+      "how": "No change.",
+      "id": "leave-it-the",
+      "key": "b",
+      "label": "Leave it; the test author notes the case",
+      "lose": "Some mutants stay unproven."
+    }
+  ],
+  "owner": "local_cef58868-16a1-4209-bec4-85fefd66ccdf",
+  "port": false,
+  "rank": 67,
+  "rankWhy": "Nothing is stopped; none blocks a merged PR.",
+  "recommended": "a",
+  "ref": "decision shared-savings-every-surface (lane even-mechanization)",
+  "repo": "swlshiv/claude-settings",
+  "short": "red-run --cwd form",
+  "shown": [
+    {
+      "id": "teach-red-run",
+      "key": "a",
+      "label": "Teach red-run a --cwd form"
+    },
+    {
+      "id": "leave-it-the",
+      "key": "b",
+      "label": "Leave it; the test author notes the case"
+    }
+  ],
+  "status": "open",
+  "title": "Teach bin/red-run a --cwd form for mutants that need the repo as working folder?",
+  "why": "The lane's lean is open; triage's pick: real proof is cheaper than a placeholder."
+}

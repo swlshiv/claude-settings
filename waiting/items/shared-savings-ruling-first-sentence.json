@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-11T15:27:19-06:00",
+  "context": "Goal: your words lead the concept page.\nProblem (rule): the sentence \"Every check surface calls the same three reads at its own moment: prior work by depth, a ruling with a home record, and the concept index\" is the lane's design, not your ruling, yet it leads the concept page and reads as your words.\nBased on (notes): lane even-mechanization; the line is at docs/decisions/shared-savings-every-surface.md line 19, which I did not read.\nDeparts from: main \u2014 the line shows as your words; option a marks it lane design.\nWaiting on: nothing; none blocks a merged PR.",
+  "home": "step shared-savings-routes",
+  "kind": "decision",
+  "n": 1131,
+  "options": [
+    {
+      "gain": "The gist reads well.",
+      "how": "Add a mark that the line is the lane's design.",
+      "id": "keep-it-and",
+      "key": "a",
+      "label": "Keep it and mark it lane design",
+      "lose": "A design line sits first under Ruling."
+    },
+    {
+      "gain": "Your words lead.",
+      "how": "You write the line.",
+      "id": "you-reword-it",
+      "key": "b",
+      "label": "You reword it",
+      "lose": "One more PR."
+    }
+  ],
+  "owner": "local_cef58868-16a1-4209-bec4-85fefd66ccdf",
+  "port": false,
+  "rank": 65,
+  "rankWhy": "Nothing is stopped; none blocks a merged PR.",
+  "recommended": "a",
+  "ref": "decision shared-savings-every-surface (lane even-mechanization)",
+  "repo": "swlshiv/claude-settings",
+  "short": "First sentence under Rul",
+  "shown": [
+    {
+      "id": "keep-it-and",
+      "key": "a",
+      "label": "Keep it and mark it lane design"
+    },
+    {
+      "id": "you-reword-it",
+      "key": "b",
+      "label": "You reword it"
+    }
+  ],
+  "status": "open",
+  "title": "Keep the lane's first sentence under Ruling in shared-savings-every-surface, or reword it yourself?",
+  "why": "Triage's pick, the lane gave none: it is cheapest and the mark keeps it honest."
+}

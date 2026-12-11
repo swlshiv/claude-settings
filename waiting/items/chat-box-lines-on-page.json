@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-11T15:25:22-06:00",
+  "context": "Goal: one place for the evidence of a question, so chat boxes stay short.\nProblem (rule): today every chat question box carries all question lines. Moving them to the page item means the guard reads them there.\nBased on (ruling): decisions/question-form (2026-10-30 12:50), may be stale: it says a question has one form for the chat box and for a page item, and this item would split the lines between the two.\nBased on (notes): lane waiting-page; a preview shows at once, measured by the preview-probe session, so a preview cannot hide evidence. I did not read the probe.\nDeparts from: main \u2014 the chat box carries Goal, Problem, Based on and Departs from; the change keeps the decision and a line Page item: <id> and puts the other lines on the page item.\nWaiting on: nothing stopped; the lane builds nothing on it meanwhile.",
+  "home": "step page-moves-off-artifacts",
+  "kind": "decision",
+  "n": 1122,
+  "options": [
+    {
+      "gain": "Short boxes; one home for the lines.",
+      "how": "The box carries the decision plus Page item: <id>; the guard reads the other lines on the page item.",
+      "id": "yes-plan-first",
+      "key": "a",
+      "label": "Yes: plan first, then a refuter, then build",
+      "lose": "The guard must change to read the page."
+    },
+    {
+      "gain": "No change.",
+      "how": "Chat boxes change often; keep them whole.",
+      "id": "no-keep-all",
+      "key": "b",
+      "label": "No: keep all lines in the box",
+      "lose": "Long boxes stay."
+    }
+  ],
+  "owner": "local_4aa1613c-99b4-4895-be05-19d6f2909b6f",
+  "port": false,
+  "rank": 56,
+  "rankWhy": "Nothing is stopped; the lane builds nothing on it meanwhile.",
+  "recommended": "a",
+  "ref": "step page-moves-off-artifacts notes (lane waiting-page)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Chat box: decision only",
+  "shown": [
+    {
+      "id": "yes-plan-first",
+      "key": "a",
+      "label": "Yes: plan first, then a refuter, then build"
+    },
+    {
+      "id": "no-keep-all",
+      "key": "b",
+      "label": "No: keep all lines in the box"
+    }
+  ],
+  "status": "open",
+  "title": "Should a chat question box carry only the decision, with the Based-on and Departs-from lines on the page item?",
+  "why": "The lane's pick."
+}

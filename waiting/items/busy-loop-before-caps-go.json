@@ -1,6 +1,9 @@
 {
   "added": "2026-12-11T14:20:28-06:00",
   "context": "Goal: a CI job cap can go once every step in it is under the hang stop, without a runaway run ending up unstopped.\nProblem (goal): the hang stop sees only a step that is silent with an idle processor; a run that keeps printing or keeps the processor busy, with no progress, is not seen by it, and today only the typed job cap ends such a run; you chose to drop the job cap and asked for this case to be handled first.\nBased on (ruling): ruled:r3 (2026-11-10) and own-1105-b-drop-job-cap-after-busy-loop (2026-12-11), may be stale: your Dec 11 ruling bans typed number limits unless a named exception cites why, and option a below needs a typed window.\nBased on (notes): the Windows consultant's mail 26bcafdf80e4 at 14:19 CST Dec 11, which read the decisions on time limits and the hang stop; I did not read them.\nDeparts from: main \u2014 such a run is ended only by the typed time limit of its job; this adds a way to recognize and stop it before job caps go.\nWaiting on: nothing stopped; the Windows consultant writes the decision after your pick.",
+  "earlier": [
+    "Routed. I asked the Windows consultant for a plan and a refuter's read first, and for a separate agent to check the web for best practices on stopping a run that keeps printing or stays busy with no progress. I tried to start that web agent here and the spawn check refused it, so the consultant runs it. I put the plan, the refuter's verdict and the web findings here before you pick. The item stays open."
+  ],
   "home": "step time-limits-end-hangs-only",
   "kind": "decision",
   "lastAnswer": {
@@ -26,16 +29,24 @@
       "key": "b",
       "label": "A per-step time bound computed from that step's own green runs",
       "lose": "The script that computes it does not exist, so it is a build first, and a new step with no history has no bound."
+    },
+    {
+      "gain": "No new number and no code; it fits your rule that a slow run that keeps printing is never cut.",
+      "how": "A job with no cap keeps GitHub's 360 minute limit as its last net. Main already records this for a busy loop in a job with no cap (decision time-limits-end-hangs-only, row github-job-minutes).",
+      "id": "accept-github-360-net",
+      "key": "c",
+      "label": "Accept GitHub's 360 minutes as the only net for a loop, and add no new bound",
+      "lose": "A loop can use up to 6 hours of runner time and take 6 hours to turn red; unknown whether the repo pays for runner minutes; 0 loops seen in 50 push runs."
     }
   ],
   "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
   "port": false,
   "rank": 49,
   "rankWhy": "Nothing is stopped; it is the prerequisite you asked for before job caps can go.",
-  "recommended": "b",
+  "recommended": "c",
   "ref": "step time-limits-end-hangs-only (the busy-loop prerequisite, Windows consultant's mail 26bcafdf80e4, 14:19 CST Dec 11)",
-  "replied": "2026-12-11T21:08:04Z",
-  "reply": "Routed. I asked the Windows consultant for a plan and a refuter's read first, and for a separate agent to check the web for best practices on stopping a run that keeps printing or stays busy with no progress. I tried to start that web agent here and the spawn check refused it, so the consultant runs it. I put the plan, the refuter's verdict and the web findings here before you pick. The item stays open.",
+  "replied": "2026-12-11T15:23:29-06:00",
+  "reply": "Plan, refuter and web findings are in (Windows consultant, mail 005a088a27f6; a Plan agent and a refuter, both Opus, read at main 516c04b1bc). The refuter's verdict was revise, and the consultant withdrew its earlier pick b and now picks the new option c. What the plan found: no job cap can drop today under any option, because only 6 run steps set the hang stop and every job also has checkout and often setup steps outside it. The hang stop sees only silence with an idle processor; a third loop kind (a silent step that keeps starting short processes) is also missed. The script that option b needs exists on branch ci-limits-from-green-runs (PR 2863, closed as stale 2026-11-19), but it computes job limits, not step limits, and it rewrites two decisions main has since rewritten. What the refuter added: your Nov 10 ruling (confirmed 14:10 CST) says a slow run that keeps printing is never cut, and option b is a total time limit, so it cuts exactly that run. The ban on fixed numbers allows a number cited as an exception with a reason, so it is weaker against a and c than I said; it also hits b's own inputs (the 30-run window, the 600 second floor). Measured: 0 job-cap ends and 4 step-cap ends in 50 push runs, all slow runs, not loops. Web findings (a sub-agent's read, each claim with a source): no tool separates keeps printing with no progress from healthy; output-silence timers reset on any output; fixed hand-set caps are the norm (GitHub, Buildkite, Bazel, pytest-timeout, Gradle); Jenkins Elastic sets a cap from recent successful builds but you still pick the multiplier, with one report of false timeouts. Nobody uses repeat-output or process-progress signals. If you pick option b you also owe three answers: does every step mean run steps with GitHub's net covering uses steps; the basis of the green-run window; and how a bound stop reads (hung, unknown or red). Option c is new; options a and b keep their letters. Nothing is built meanwhile.",
   "repo": "swlshiv/claude-settings",
   "short": "Busy loop before caps go",
   "shown": [
@@ -48,9 +59,14 @@
       "id": "per-step-computed-bound",
       "key": "b",
       "label": "A per-step time bound computed from that step's own green runs"
+    },
+    {
+      "id": "accept-github-360-net",
+      "key": "c",
+      "label": "Accept GitHub's 360 minutes as the only net for a loop, and add no new bound"
     }
   ],
   "status": "open",
   "title": "How should a run that keeps printing or stays busy with no progress be stopped once job caps are dropped?",
-  "why": "The consultant's pick: it needs no marker for legitimate waits, covers both kinds of loop, and follows your own words."
+  "why": "The consultant's pick after a plan and a refuter's read: it fits both of your rulings and costs nothing to build; the cost is runner time, which 50 runs say has not been spent."
 }

@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-11T15:28:37-06:00",
+  "context": "Goal: one list of finished lanes, not two.\nProblem (goal): merge --idle-lanes already lists done lanes, so the board's done flag may duplicate it.\nBased on (notes): open question 1 of plan coordinator-role, merged in PR 4561 as note lane-board-done-flag under docs/notes; I did not read the note.\nDeparts from: main \u2014 the lane board shows a done flag; the change drops it.\nWaiting on: nothing; the lane builds nothing on it.",
+  "home": "step coordinator-role-plan",
+  "kind": "decision",
+  "n": 1141,
+  "options": [
+    {
+      "gain": "One fewer flag; no duplicate listing.",
+      "how": "The board loses the flag.",
+      "id": "drop-the-done",
+      "key": "a",
+      "label": "Drop the done flag",
+      "lose": "A done lane no longer shows on the board."
+    },
+    {
+      "gain": "No change.",
+      "how": "No change.",
+      "id": "keep-it",
+      "key": "b",
+      "label": "Keep it",
+      "lose": "Two lists of done lanes."
+    }
+  ],
+  "owner": "local_12ce42be-f511-4857-942f-6cc01fa2bbd9",
+  "port": false,
+  "rank": 84,
+  "rankWhy": "Nothing is stopped; the lane builds nothing on it.",
+  "recommended": "a",
+  "ref": "step coordinator-role-plan (lane coordinator-role, note lane-board-done-flag)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Drop the lane board done",
+  "shown": [
+    {
+      "id": "drop-the-done",
+      "key": "a",
+      "label": "Drop the done flag"
+    },
+    {
+      "id": "keep-it",
+      "key": "b",
+      "label": "Keep it"
+    }
+  ],
+  "status": "open",
+  "title": "Drop the done flag from the lane board?",
+  "why": "Triage's pick, the lane gave none: the question as asked leans to the drop."
+}

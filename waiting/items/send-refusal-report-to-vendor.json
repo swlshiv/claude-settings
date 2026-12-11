@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-11T15:27:19-06:00",
+  "context": "Goal: the too-complex refusal gets fixed at its source, since it comes from the program and not our hooks.\nProblem (cannot undo): the report would go outside the repo to the vendor.\nBased on (notes): the lane's measured split (8 sessions refused every background call, 38 never) and identical-text pairs; I did not read the notes file.\nDeparts from: main \u2014 adds a report sent outside the repo to the vendor; today the study stays in the repo.\nWaiting on: nothing; the lane keeps the report in its notes meanwhile.",
+  "home": "step too-complex-refusal-study",
+  "kind": "decision",
+  "n": 1126,
+  "options": [
+    {
+      "gain": "The vendor sees the evidence.",
+      "how": "The lane sends the report.",
+      "id": "yes-send-it",
+      "key": "a",
+      "label": "Yes, send it",
+      "lose": "A message outside the repo that cannot be recalled."
+    },
+    {
+      "gain": "Nothing leaves the repo.",
+      "how": "The notes stay with us.",
+      "id": "no-keep-it",
+      "key": "b",
+      "label": "No, keep it in the repo",
+      "lose": "The vendor does not hear of it."
+    }
+  ],
+  "owner": "local_af5e65f5-e6ba-4e8c-a2d1-c33f1f24c4d6",
+  "port": false,
+  "rank": 60,
+  "rankWhy": "Nothing stops on it.",
+  "recommended": "b",
+  "ref": "step too-complex-refusal-study (lane too-complex-refusal)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Send report to vendor",
+  "shown": [
+    {
+      "id": "yes-send-it",
+      "key": "a",
+      "label": "Yes, send it"
+    },
+    {
+      "id": "no-keep-it",
+      "key": "b",
+      "label": "No, keep it in the repo"
+    }
+  ],
+  "status": "open",
+  "title": "May the lane send its refusal report to the Claude Code vendor?",
+  "why": "Triage's pick, the lane gave none: a message that cannot be recalled waits for you to read the report first."
+}

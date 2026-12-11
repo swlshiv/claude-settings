@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-11T15:27:19-06:00",
+  "context": "Goal: every check that reads a ruling uses one reader for record ids.\nProblem (rule): the three reads (prior work, a ruling with a home, the concept index) need one id reader; two exist today (hooks/ruling_home.py and past_rulings in question_form).\nBased on (notes): lane even-mechanization; the decision shared-savings-every-surface Open section; I did not read it.\nDeparts from: main \u2014 two readers exist; one is made the home and the other calls it.\nWaiting on: nothing; the lane keeps working; none blocks a merged PR.",
+  "home": "step shared-savings-routes",
+  "kind": "decision",
+  "n": 1129,
+  "options": [
+    {
+      "gain": "The three shared reads ship sooner, because this reader already resolves a premise to its record.",
+      "how": "The question-form check (question_form) is rewired to call it.",
+      "id": "hooks-ruling-home",
+      "key": "a",
+      "label": "hooks/ruling_home.py is the home",
+      "lose": "The question-form check is reworked first, which delays changes to that check."
+    },
+    {
+      "gain": "Fewer record kinds are missed, because this reader reads more of them.",
+      "how": "The handoff guards are rewired to call it.",
+      "id": "past-rulings-in",
+      "key": "b",
+      "label": "past_rulings (in question_form) is the home",
+      "lose": "The handoff guards are reworked first, which delays changes to them."
+    }
+  ],
+  "owner": "local_cef58868-16a1-4209-bec4-85fefd66ccdf",
+  "port": false,
+  "rank": 63,
+  "rankWhy": "Nothing is stopped; the lane keeps working.",
+  "recommended": "a",
+  "ref": "decision shared-savings-every-surface (lane even-mechanization)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Read B id reader",
+  "shown": [
+    {
+      "id": "hooks-ruling-home",
+      "key": "a",
+      "label": "hooks/ruling_home.py is the home"
+    },
+    {
+      "id": "past-rulings-in",
+      "key": "b",
+      "label": "past_rulings (in question_form) is the home"
+    }
+  ],
+  "status": "open",
+  "title": "Which id reader becomes the home for the three shared reads?",
+  "why": "The lane's lean."
+}

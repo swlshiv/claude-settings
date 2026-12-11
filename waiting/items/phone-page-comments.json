@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-11T15:31:19-06:00",
+  "context": "Goal: comments and replies work on the phone as on the artifact page today.\nProblem (goal): slice 2 must say whether the first version carries comments.\nBased on (notes): the page-moves record says the answer kind is built and comments are another mail kind; I did not read the record.\nDeparts from: main \u2014 adds comments to the phone page; the artifact page has them today, and the change ports them in slice 2 or a later slice.\nWaiting on: nothing; the lane builds slice 2 on your pick.",
+  "home": "step page-moves-off-artifacts",
+  "kind": "decision",
+  "n": 1143,
+  "options": [
+    {
+      "gain": "No feature lost at cutover.",
+      "how": "Both are built.",
+      "id": "answers-and-comments",
+      "key": "a",
+      "label": "Answers and comments in slice 2",
+      "lose": "A bigger slice 2, so it lands later."
+    },
+    {
+      "gain": "Slice 2 lands sooner and is easier to check.",
+      "how": "Comments follow.",
+      "id": "answers-only-in",
+      "key": "b",
+      "label": "Answers only in slice 2; comments in a later slice before cutover",
+      "lose": "Cutover waits for the comment slice."
+    }
+  ],
+  "owner": "local_93884138-3a60-4845-a0a0-ef2e64f6ef8b",
+  "port": false,
+  "rank": 86,
+  "rankWhy": "Nothing is stopped; the lane builds slice 2 on your pick.",
+  "recommended": "b",
+  "ref": "step page-moves-off-artifacts (lane off-artifacts, slice 2)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Comments in slice 2",
+  "shown": [
+    {
+      "id": "answers-and-comments",
+      "key": "a",
+      "label": "Answers and comments in slice 2"
+    },
+    {
+      "id": "answers-only-in",
+      "key": "b",
+      "label": "Answers only in slice 2; comments in a later slice before cutover"
+    }
+  ],
+  "status": "open",
+  "title": "Should slice 2 of the phone page carry comments, or answers only?",
+  "why": "The lane's pick: answers unblock sessions; comments follow before cutover."
+}
