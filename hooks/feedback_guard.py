@@ -914,7 +914,7 @@ class Pages:
 
     def __init__(self, path):
         self.path, self.records, self.owners, self.unread, self.skip = path, None, None, None, {}
-        self.failed = set()
+        self.failed, self.mailed = set(), set()
 
     def _load(self):
         if self.records is None:
@@ -929,6 +929,7 @@ class Pages:
             self.failed = (_transcript.failed_tool_use_ids(self.records)
                            | _transcript.exit_failed_tool_use_ids(self.records)
                            | _transcript.undelivered_tool_use_ids(self.records))
+            self.mailed = _transcript.mail_sent_tool_use_ids(self.records)
             for i, rec in enumerate(self.records):
                 text = _transcript.owner_text(rec, MACHINE_TAGS)
                 if text is not None:
@@ -959,9 +960,12 @@ class Pages:
 
     def _uses_after(self, start):
         """The tool_use blocks after `start` whose result is no error and no queued or undelivered desktop send; a
-        failed or undelivered send proves nothing. A send with no result yet still counts."""
+        failed or undelivered send proves nothing. A send_message with no result yet still counts. A Bash `mail send`
+        counts only when its result holds bin/mail's success line (`mailed`): one with no result, an empty result or an
+        error text did not send."""
         return (use for r in self.records[start:] if r.get("type") == "assistant"
-                for use in _transcript.tool_uses(r) if use.get("id") not in self.failed)
+                for use in _transcript.tool_uses(r) if use.get("id") not in self.failed
+                and (use.get("id") in self.mailed or not _transcript.is_mail_send_use(use)))
 
     def proof_state(self, text, k, proof, stamp, label="page"):
         """True when a tool_use that `proof(use)` accepts follows the owner record that anchors the
