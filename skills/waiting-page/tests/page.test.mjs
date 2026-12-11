@@ -3945,6 +3945,58 @@ test("strip polish: bar Send: a card's own Send before a page Send keeps the car
   assert.equal(await page.locator("#sent .sent-one").count(), 1, "the page Send's receipt is not the one receipt in the box");
 });
 
+// The receipt box is bounded on a phone: at most 40% of the screen, scrolled inside, with the newest receipt in view. A comment Send does not fold, so the comments stack in the box.
+const STACK = [1, 2, 3, 4, 5].map((n) => itemFor("a comment", n));
+// The clicks go through the element, not the pointer, so a bar that covers a Send cannot stop the setup; the cover check below is the one that looks at the pointer.
+const stackComments = async (page, items) => {
+  for (const it of items) {
+    await page.fill(`#n-${it.id}`, "Can we keep the old rail?");
+    await page.locator(`#b-send-${it.id}`).evaluate((b) => b.click());
+    await page.waitForFunction((id) => !!window.__answers()[id], it.id);
+  }
+};
+for (const [h, scheme] of [[700, "light"], [700, "dark"], [844, "light"], [844, "dark"]]) {
+  test(`strip polish: receipt box at 390 by ${h} px, ${scheme}, five stacked receipts: at most 40% of the screen, scrolls inside, newest receipt in view, top on screen`, async (t) => {
+    const page = await open(t, { items: STACK, viewport: { width: 390, height: h }, hasTouch: true, scheme }); if (!page) return;
+    await stackComments(page, STACK);
+    const m = await page.evaluate(() => {
+      const box = document.getElementById("sent"), r = box.getBoundingClientRect(), cs = getComputedStyle(box);
+      const rows = [...document.querySelectorAll("#sentIn > .sent-one")], last = rows[rows.length - 1].getBoundingClientRect();
+      return { count: rows.length, h: r.height, vh: innerHeight, top: r.top, bottom: r.bottom, overflow: cs.overflowY, sh: box.scrollHeight, ch: box.clientHeight, lastTop: last.top, lastBottom: last.bottom };
+    });
+    assert.equal(m.count, 5, `the box holds ${m.count} receipts after five comment Sends, not 5`);
+    assert.ok(m.h <= 0.4 * m.vh, `the receipt box is ${Math.round(m.h)} px tall on a ${m.vh} px screen: more than 40% of the screen`);
+    assert.match(m.overflow, /^(auto|scroll)$/, `the receipt box's overflow-y is ${m.overflow}, not auto or scroll: it does not scroll inside`);
+    assert.ok(m.sh > m.ch, `the receipt box does not scroll inside: scrollHeight ${m.sh} is not above clientHeight ${m.ch}`);
+    assert.ok(m.lastTop >= m.top && m.lastBottom <= m.bottom && m.lastBottom <= m.vh, "the newest receipt is not in the box's visible area");
+    assert.ok(m.top >= 0, `the receipt box's top is ${Math.round(m.top)} px, above the top of the screen`);
+  });
+}
+test("strip polish: receipt box at 390 by 700 px with three receipts: a further card's own Send is not under the bar", async (t) => {
+  const three = [1, 2, 3].map((n) => itemFor("a comment", n)), four = mk("cov-4", 4, { added: at(9) });
+  const page = await open(t, { items: [...three, four], viewport: { width: 390, height: 700 }, hasTouch: true }); if (!page) return;
+  await stackComments(page, three);
+  await page.locator(`label[for="o-${four.id}-a"] .lab`).evaluate((e) => e.click());
+  const btn = page.locator(`#b-send-${four.id}`);
+  await need(btn, `No. ${four.n} has no Send of its own once it is picked`);
+  const hit = await btn.evaluate((b) => {
+    b.scrollIntoView({ block: "center" });
+    const r = b.getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return { ok: !!e && b.contains(e), what: e ? (e.id ? "#" + e.id : e.tagName.toLowerCase()) : "nothing" };
+  });
+  assert.equal(hit.ok, true, `the bar covers No. ${four.n}'s own Send at its centre: elementFromPoint finds ${hit.what}`);
+});
+for (const w of [700, 1020, 1100]) {
+  test(`strip polish: receipt box with one receipt at ${w} px: the box shows and its receipt is on screen (control)`, async (t) => {
+    const it = itemFor("a comment", 1);
+    const page = await open(t, { items: [it], viewport: { width: w, height: 900 } }); if (!page) return;
+    await stackComments(page, [it]);
+    const m = await page.evaluate(() => { const r = document.querySelector("#sentIn > .sent-one").getBoundingClientRect(); return { shown: !document.getElementById("sent").hidden, top: r.top, bottom: r.bottom, vh: innerHeight }; });
+    assert.equal(m.shown, true, `the receipt box is hidden after one comment Send at ${w} px`);
+    assert.ok(m.top >= 0 && m.bottom <= m.vh, `the one receipt is not on screen at ${w} px: top ${Math.round(m.top)}, bottom ${Math.round(m.bottom)}`);
+  });
+}
+
 // A linked group stays whole in its tier while one member is still open, and its waiting member reads Triage's turn there. The group goes to
 // Waiting on triage only when no member is open, the rule Answered keeps (SKILL.md, the Answered paragraph).
 test("triage group: a linked group with one waiting member and one open member stays whole in its tier, and the waiting member reads Triage's turn", async (t) => {
