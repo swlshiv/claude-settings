@@ -402,7 +402,7 @@ def js_scan(rel, src):
 # Shared helpers of the PowerShell, VBA and Python-string scans
 
 MASK = "\x00"          # replaces the characters of a string or comment in a masked view
-HOLE = "\x01"          # stands for the value of an f-string field
+FIELD_MARK = "\x01"          # stands for the value of an f-string field
 PS_COMMAND = re.compile(r"(?<![\w$.:\-])(Start-Process|Invoke-CimMethod|Invoke-WmiMethod|iwmi)(?![\w\-])", re.I)
 PS_ALIAS = re.compile(r"(?<![\w$.:\-\\/@])(start|saps)(?![\w\-.:])", re.I)     # Start-Process, by its aliases
 PS_CMD = re.compile(r"(?<![\w$.:\-@])cmd(?:\.exe)?(?![\w\-.])", re.I)
@@ -892,7 +892,7 @@ def python_strings(text):
     A run is bare when it is a whole statement, as a docstring is. members is [(value, srow, erow, rows)], rows the
     source row of each character of value, or None for an f-string.
     Uses the tokenizer, so a comment mark inside a string and a quote inside a comment are read right. An f-string
-    field is a HOLE."""
+    field is a FIELD_MARK."""
     items = []                 # ("str", value, srow, erow) or ("tok", type)
     comment_lines = {}         # row -> comment text
     frames = []                # open f-strings: [parts, expression depth, srow, raw]
@@ -921,7 +921,7 @@ def python_strings(text):
                     frame[0].append(s if frame[3] else unescape(s))
             elif kind == tokenize.OP and s == "{":
                 if frame[1] == 0:
-                    frame[0].append(HOLE)
+                    frame[0].append(FIELD_MARK)
                 frame[1] += 1
             elif kind == tokenize.OP and s == "}":
                 frame[1] -= 1
@@ -933,7 +933,7 @@ def python_strings(text):
             value = literal_value(s)
             rows = None
             if re.match(r"[A-Za-z]*[fF][A-Za-z]*['\"]", s):
-                value = re.sub(r"\{\{|\}\}|\{[^{}]*\}", lambda m: m.group(0)[0] if m.group(0) in ("{{", "}}") else HOLE,
+                value = re.sub(r"\{\{|\}\}|\{[^{}]*\}", lambda m: m.group(0)[0] if m.group(0) in ("{{", "}}") else FIELD_MARK,
                                re.match(r"[A-Za-z]*(?:'''|\"\"\"|'|\")(.*)(?:'''|\"\"\"|'|\")$", s, re.S).group(1))
             elif er > sr:
                 rows = source_rows(s, sr, value)
@@ -1023,7 +1023,7 @@ def text_scan(kind, raw, rel):
 def tracked(root):
     """The tracked paths under root, or raises OSError with the reason."""
     try:
-        r = _nowindow.run(["git", "-C", root, "ls-files", "-z"], capture_output=True, timeout=60)
+        r = _nowindow.run(["git", "-C", root, "ls-files", "-z"], capture_output=True, timeout=60)  # time-pinned-ok: a hang guard on one git read; it changes no verdict, a timeout raises OSError and the scan exits 2, never clean
     except (OSError, subprocess.SubprocessError) as e:
         raise OSError("git did not run (%s)" % type(e).__name__)
     if r.returncode != 0:
