@@ -36,9 +36,9 @@ Building covers four principles: one home per capability, a port keeps behaviour
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit a293a9bf3404c4fbd3a9539f48db53c8844ab3c5
+Built from store commit 805523276f318f2c89458519ee518e191044de57
 
-Built from records commit 036f809ab975660cd6a9dbb6a1ca16c17b6167ee
+Built from records commit 4cffda10157449a05be0e47f25fd13317746b55f
 
 - owner, 2026-11-15T18:18:00-06:00: `"im 10000% sure a pr already exists that rors that. u need to (abd all standing sessions frankly)) eed to first see if what they dpawn hasnt already been built somewhere before just starting it again | this guidance itself needs to be mechanized via a hook thats prob alrdy been built and if not u build it w subagents and see it thru main"` — store own-search-before-spawn, step spawn-searches-existing-builds — newer ruling: own-spawn-check-exempt-list
 - owner, 2026-11-14T20:17:00-06:00: `"I want max efficiency with no waste and remaining accurate at the fastest outcome possible that’s it."` — store own-goal-max-efficiency-accurate-fast
@@ -66,7 +66,7 @@ Built from records commit 036f809ab975660cd6a9dbb6a1ca16c17b6167ee
 - record, 2026-10-22: One layout for every repo, ruling text: `Every repo keeps each kind of file in the same place.` — one-layout-every-repo, no step
 - record, 2026-11-12: Degen and home switch to per-lane merge now; other child repos switch together, ruling text: `` Owner ruling Q1 a (the cutover), 2026-11-12 09:42 CST, relayed by the coordinator at 09:50 CST: the per-lane merge target of R42 part 2 (`docs/plans/restart-pla… `` — all-repos-switch-together, no step
 - record, 2026-11-02: A child repo names a claude-settings record and never copies it, ruling text: `Owner, 2026-11-02 10:41 CST, ruling fb-1041-2 ("Stop rule churn and drift in the other repos"):` — child-cites-not-copies, no step
-- record, 2026-11-15: A spawn names the prior work it searched, unless exempt or blind, ruling text: `` Rule `spawn-searches-existing-builds` (the search-before-spawn rule) in `hooks/guard_brief.py` refuses a spawn whose brief has no `Prior work:` line that names … `` — spawn-searches-existing-builds, no step
+- record, 2026-11-15: A spawn names the prior work it searched, unless exempt or blind, ruling text: `` Rule `spawn-searches-existing-builds` (the search-before-spawn rule), checked by `hooks/guard_brief.py` `spawn_search_check`, refuses a spawn whose brief has no… `` — spawn-searches-existing-builds, no step
 - record, no date: The merge asks where else a landed ruling applies, ruling text: `When a pull request lands a ruling, rule or guard, the merge tool asks the model once where else in the repo the same mistake class or principle applies.` — where-else-judge-prints-places, no step
 - unknown: record shared-savings-every-surface has no ruling section
 <!-- concept-rulings:end -->
