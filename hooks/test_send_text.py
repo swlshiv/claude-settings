@@ -342,6 +342,14 @@ class BashBodyCases(unittest.TestCase):
             self.assertEqual(bodies(bash("Get-Content body.md | bin\\mail.cmd send --to cloud/session_b --kind inform"
                                          " --body-file -", tool="PowerShell")), ["from a file"],
                              "a Get-Content file piped to mail.cmd send is the body, read under the payload cwd")
+        with self.subTest(form="stdin redirect on the outer shell -c"):
+            cmd = "sh -c 'bin/mail send --to cloud/session_b --kind inform --body-file -' < body.md"
+            self.assertEqual(bodies(bash(cmd)), ["from a file"],
+                             "a file redirected into a shell -c that runs the send is the body")
+        with self.subTest(form="piped cat into the outer bash -c"):
+            self.assertEqual(bodies(bash("cat body.md | bash -c 'bin/mail send --to cloud/session_b --kind inform"
+                                         " --body-file -'")), ["from a file"],
+                             "a file piped into a bash -c that runs the send is the body")
 
     def test_body_file_dev_stdin_takes_the_heredoc(self):
         self.assertEqual(bodies(heredoc_send("hi")), ["hi"], "control: a heredoc body under --body-file - is sent")
