@@ -380,7 +380,8 @@ class NonSendCases(unittest.TestCase):
     def test_a_command_that_only_quotes_the_words_sends_nothing(self):
         self.assertEqual(bodies(heredoc_send("hi")), ["hi"], "control: a mail send with a heredoc is sent")
         for cmd in ('echo "mail send"', "grep 'mail send' notes.md", "git commit -m 'mail send'",
-                    'echo "bin/mail send --to cloud/session_b --kind inform --body-file - <<EOF"', 'echo "x <<EOF"'):
+                    'echo "bin/mail send --to cloud/session_b --kind inform --body-file - <<EOF"', 'echo "x <<EOF"',
+                    "echo mail send --body-file body.md", 'echo "mail send --body-file body.md"'):
             with self.subTest(cmd=cmd):
                 self.assertEqual(bodies(bash(cmd)), [], "a command that only quotes mail send is no send")
 
