@@ -139,7 +139,7 @@ REMOTE_SUBCOMMANDS = ("ls-remote", "fetch", "push")
 SLOW_REMOTE = 6
 # Git's author and committer dates and the Taken-by stamp are pinned, so two takers in one case build one commit.
 SAME_SECOND = {"GIT_AUTHOR_DATE": "1800000000 +0000", "GIT_COMMITTER_DATE": "1800000000 +0000"}
-PINNED_STAMP = "2026-01-01T00:00:00Z"
+PINNED_TIME = "2026-01-01T00:00:00Z"
 REAL_GIT = shutil.which("git")  # resolved before any case edits PATH: the stand-in execs this
 ORIGIN = "https://github.com/acme/widgets.git"  # the pc slug is acme-widgets
 PC_HOST = "box-one"
@@ -1651,7 +1651,7 @@ class TakeSameSecond(MailCase):
                 take_as("second", second)
             return real_push(env, commit)
 
-        with mock.patch.object(cli, "stamp", return_value=PINNED_STAMP), \
+        with mock.patch.object(cli, "stamp", return_value=PINNED_TIME), \
                 mock.patch.object(cli.mail, "push", new=push_after_the_second_take):
             take_as("first", first)
         self.assertTrue(interleaved, "control: the second taker never ran inside the first taker's take: %r" % results)
@@ -2260,7 +2260,7 @@ class StatusCommand(MailCase):
             store.seed("cloud/sess-b", mid, "request", "cloud/sess-a", "Body marker: open-%d\n" % n)
         for n, mid in enumerate(done_ids):
             store.seed("cloud/sess-b", mid, "request", "cloud/sess-a", "Body marker: done-%d\n" % n,
-                       folder="done", tail="Taken-by: cloud/sess-c %s 0a0b0c%02x\n" % (PINNED_STAMP, n))
+                       folder="done", tail="Taken-by: cloud/sess-c %s 0a0b0c%02x\n" % (PINNED_TIME, n))
         self.assertEqual(len(store.files("mail/cloud/sess-b/")), 6, "control: the store does not hold six open messages")
         self.assertEqual(len(store.files("done/cloud/sess-b/")), 6, "control: the store does not hold six done files")
         reader = self.machine("b", store, session="sess-b")
@@ -2270,7 +2270,7 @@ class StatusCommand(MailCase):
                              % (mid, status.returncode, combined(status)))
         for mid in done_ids:
             status = self.status(reader, mid)
-            self.assertEqual(status.stdout.strip(), "taken %s by cloud/sess-c" % PINNED_STAMP,
+            self.assertEqual(status.stdout.strip(), "taken %s by cloud/sess-c" % PINNED_TIME,
                              "status of taken %s in a full store did not read taken with its taker: exit %d: %s"
                              % (mid, status.returncode, combined(status)))
         status = self.status(reader, "0a1b2c3d7ff")
@@ -2398,12 +2398,12 @@ class StatusCommand(MailCase):
         mid = "0a1b2c3d4ec2"
         folder = "pc/box-one/acme-widgets/sess-x"
         store.seed(folder, mid, "request", "cloud/sess-a", "Body marker: slash-taken\n", folder="done",
-                   tail="Taken-by: cloud/sess-c %s 0a0b0c10\n" % PINNED_STAMP)
+                   tail="Taken-by: cloud/sess-c %s 0a0b0c10\n" % PINNED_TIME)
         self.assertEqual(store.files("done/%s/" % folder), ["done/%s/%s.md" % (folder, mid)],
                          "control: the seeded done file is not under its nested folder")
         caller = self.machine("c", store, session="sess-c")
         bare = self.status(caller, mid)
-        self.assertEqual(bare.stdout.strip(), "taken %s by cloud/sess-c" % PINNED_STAMP,
+        self.assertEqual(bare.stdout.strip(), "taken %s by cloud/sess-c" % PINNED_TIME,
                          "control: the bare id did not read taken with its taker: exit %d: %s"
                          % (bare.returncode, combined(bare)))
         tail = "sess-x/%s" % mid
@@ -2419,14 +2419,14 @@ class StatusCommand(MailCase):
         open_mid, taken_mid = "0a1b2c3d4ec3", "0a1b2c3d4ec4"
         store.seed(folder, open_mid, "request", "cloud/sess-a", "Body marker: bare-open\n")
         store.seed(folder, taken_mid, "request", "cloud/sess-a", "Body marker: bare-taken\n", folder="done",
-                   tail="Taken-by: cloud/sess-c %s 0a0b0c11\n" % PINNED_STAMP)
+                   tail="Taken-by: cloud/sess-c %s 0a0b0c11\n" % PINNED_TIME)
         caller = self.machine("c", store, session="sess-c")
         opened = self.status(caller, open_mid)
         self.assertEqual(opened.stdout.strip(), "open", "the bare id of a nested open message did not read open: exit %d: %s"
                          % (opened.returncode, combined(opened)))
         self.assertEqual(opened.returncode, 0, "the bare id of a nested open message exited %d, expected 0" % opened.returncode)
         taken = self.status(caller, taken_mid)
-        self.assertEqual(taken.stdout.strip(), "taken %s by cloud/sess-c" % PINNED_STAMP,
+        self.assertEqual(taken.stdout.strip(), "taken %s by cloud/sess-c" % PINNED_TIME,
                          "the bare id of a nested taken message did not read taken with its taker: exit %d: %s"
                          % (taken.returncode, combined(taken)))
         self.assertEqual(taken.returncode, 0, "the bare id of a nested taken message exited %d, expected 0" % taken.returncode)
