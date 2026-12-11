@@ -232,10 +232,10 @@
       "unit": "s",
       "imposer": "owner",
       "owner_picked": true,
-      "source": "owner, 00:28 CST Dec 5 2026, typed on the Mac, question 109 (the seven margin rows): \"can you just do whatever's generous in making sure it works for rn with no  time worry\". The value is set generously under that word and is unmeasured; step judge-limits-drawn-down-to-measure replaces it with a measured value. The margin must cover the work after the SendMessage busy call (hooks/sendmessage_state.py): the busy call's judge-call line and the refusal's line, each waiting at most LOG_LOCK_WAIT (2.0 s) in hooks/guard_core.py, so about 4 s. The busy call, the wording call and the join all end by the deadline, so the margin also covers the join. 30 s is far above that need.",
+      "source": "owner, 00:28 CST Dec 5 2026, typed on the Mac, question 109 (the seven margin rows): \"can you just do whatever's generous in making sure it works for rn with no  time worry\". The value is set generously under that word and is unmeasured; step judge-limits-drawn-down-to-measure replaces it with a measured value. The margin must cover the work after the SendMessage wording call (hooks/sendmessage_state.py): the call's judge-call line and the refusal's line, each waiting at most LOG_LOCK_WAIT (2.0 s) in hooks/guard_core.py, so about 4 s. The wording call and the join end by the deadline, so the margin also covers the join. The busy judge is off, and the row keeps its name. 30 s is far above that need.",
       "date": "2026-12-05",
       "source_kind": "owner-ruling",
-      "note": "Seconds the hook keeps back from the command-hook-timeout row for the SendMessage busy call (hooks/sendmessage_state.py): the deadline is the row less this margin, and the busy call, the wording call and the join all end by it. Set generously by the owner's grant and unmeasured."
+      "note": "Seconds the hook keeps back from the command-hook-timeout row for the SendMessage wording call (hooks/sendmessage_state.py): the deadline is the row less this margin, and the wording call and the join end by it. The row keeps its old name (busy), because the busy judge is off. Set generously by the owner's grant and unmeasured."
     },
     {
       "id": "judge-margin-send-wording",
@@ -271,6 +271,52 @@
       "date": "2026-12-09",
       "source_kind": "owner-ruling",
       "note": "The 5-minute load average per CPU at which a running agent's or a lane's shell and file-write calls stop (hooks/guard_load_brake.py running_agent_hit, lane_session_hit). At or above the limit. Windows and Linux have no row, so they judge no CPU."
+    },
+    {
+      "id": "load-per-cpu-light-factor-darwin",
+      "value": 0.6666666666666666,
+      "unit": "factor of the CPU Busy and Full limits",
+      "imposer": "owner",
+      "owner_picked": true,
+      "platform": "darwin",
+      "source": "owner, 16:08 CST Dec 10 2026 (own-1089-modes-third-less-quarter-more): light mode allows \"a third less\" load than normal, so each CPU limit is multiplied by 2/3. The owner switches the mode by hand (own-1091-battery-by-hand, 16:08 CST Dec 10 2026). Only darwin has a CPU row, so only darwin has a factor",
+      "date": "2026-12-10",
+      "source_kind": "owner-ruling",
+      "note": "hooks/guard_load_brake.py cpu_limit and cpu_full_limit multiply the platform's Busy and Full rows by this factor while the brake mode is light (the file state/brake-mode.json). A platform with no factor row judges by the normal limit, never as no brake."
+    },
+    {
+      "id": "load-per-cpu-turbo-factor-darwin",
+      "value": 1.25,
+      "unit": "factor of the CPU Busy and Full limits",
+      "imposer": "owner",
+      "owner_picked": true,
+      "platform": "darwin",
+      "source": "owner, 16:08 CST Dec 10 2026 (own-1089-modes-third-less-quarter-more): turbo mode allows \"a quarter more\" load than normal, so each CPU limit is multiplied by 1.25. The owner switches the mode by hand (own-1091-battery-by-hand, 16:08 CST Dec 10 2026). Only darwin has a CPU row, so only darwin has a factor",
+      "date": "2026-12-10",
+      "source_kind": "owner-ruling",
+      "note": "hooks/guard_load_brake.py cpu_limit and cpu_full_limit multiply the platform's Busy and Full rows by this factor while the brake mode is turbo (the file state/brake-mode.json). A platform with no factor row judges by the normal limit, never as no brake."
+    },
+    {
+      "id": "memory-busy",
+      "value": 80.0,
+      "unit": "percent of memory in use",
+      "imposer": "owner",
+      "owner_picked": true,
+      "source": "owner, 16:41 CST Dec 10 2026, typed in lane lint-load's chat: \"I'd prefer 80% and 90%\" (80% is the Busy point, 90% the Full point); it replaces 85% and 95%. The point is the same in every brake mode",
+      "date": "2026-12-10",
+      "source_kind": "owner-ruling",
+      "note": "Memory in use over this share is Busy (hooks/guard_load_brake.py load_hit). Over is strictly above the point. Read on every platform that reads memory (Mac, Windows, Linux, and a cloud session's Linux)."
+    },
+    {
+      "id": "memory-full",
+      "value": 90.0,
+      "unit": "percent of memory in use",
+      "imposer": "owner",
+      "owner_picked": true,
+      "source": "owner, 16:41 CST Dec 10 2026, typed in lane lint-load's chat: \"I'd prefer 80% and 90%\" (90% is the Full point, 80% the Busy point); it replaces 85% and 95%. The point is the same in every brake mode",
+      "date": "2026-12-10",
+      "source_kind": "owner-ruling",
+      "note": "Memory in use over this share is Full (hooks/guard_load_brake.py load_full): every start refused, a running agent or lane stopped, a background lint refused. A cloud session's start is refused over it too. Over is strictly above the point."
     },
     {
       "id": "local-time-hook-timeout",

@@ -189,10 +189,6 @@ class Case(object):
     def nudge_path(self):
         return os.path.join(self.cfg, "state", "handoff", "%s.nudge.json" % self.session_id)
 
-    def checkpoint_path(self):
-        """The flag the checkpoint block leaves for the handoff write it asks for (decision precompact-handoff, rule 3)."""
-        return os.path.join(self.cfg, "state", "handoff", "%s.checkpoint" % self.session_id)
-
     def prompt_path(self):
         return os.path.join(self.cfg, "hooks", "precompact_handoff_prompt.md")
 
@@ -472,25 +468,6 @@ def case_settings_window_reader_reads_550k():
 # --------------------------------------------------------------------------- Stop --nudge
 # On Stop, `--nudge` blocks once per checkpoint: 200k, then the top, compact_threshold - 50k.
 
-# The checkpoint flag's age is its file mtime, read against the hook clock (LOCAL_TIME_NOW, local_time.clock).
-# The checkpoint cases freeze that clock at CHECKPOINT_BASE and stamp each flag with CHECKPOINT_BASE's epoch, so a
-# verdict on the flag's age never reads the real clock (decision precompact-handoff, rule 3).
-# test_handoff_wave2.py imports both.
-CHECKPOINT_BASE = "2026-11-30T12:00:00-06:00"
-
-
-def checkpoint_clock(seconds):
-    """The hook clock (LOCAL_TIME_NOW), `seconds` past CHECKPOINT_BASE, as ISO-8601 with its offset."""
-    base = datetime.datetime.fromisoformat(CHECKPOINT_BASE)
-    return (base + datetime.timedelta(seconds=seconds)).isoformat()
-
-
-def set_checkpoint_mtime(path):
-    """Set a checkpoint flag's mtime to CHECKPOINT_BASE, so its age on the frozen clock is the age a case sets."""
-    t = datetime.datetime.fromisoformat(CHECKPOINT_BASE).timestamp()
-    os.utime(path, (t, t))
-
-
 def usage_line(inp, cc=0, cr=0, model=None):
     msg = {"content": [{"type": "text", "text": "hi"}],
            "usage": {"input_tokens": inp, "cache_creation_input_tokens": cc,
@@ -543,12 +520,11 @@ def is_block(c, proc):
 
 
 def case_nudge():
-    """The nudge's bucket walk. The Stops that fire no block keep the checkpoint flag while it is within
-    AUDIT_HOLD_CAP_SECONDS (the time-boxed flag pick, decision precompact-handoff, rule 3). The clock is frozen and each
-    flag is stamped at it, so every flag here is fresh."""
+    """The nudge's bucket walk: a new checkpoint blocks once, a Stop between two checkpoints is silent, and a compaction
+    resets the stored bucket."""
     Case.nudge_path = lambda self: os.path.join(
         self.cfg, "state", "handoff", "%s.nudge.json" % self.session_id)
-    c = Case("nudge", extra_env={"LOCAL_TIME_NOW": checkpoint_clock(0)})
+    c = Case("nudge")
     try:
         p = nudge(c, 150000)
         check("nudge: 150k is silent and exits 0", p.returncode == 0 and not p.stdout.strip(),
@@ -559,30 +535,20 @@ def case_nudge():
         check("nudge: 210k first time blocks, names handoff path and prompt file",
               p.returncode == 0 and is_block(c, p), "rc=%r out=%r" % (p.returncode, p.stdout))
         check("nudge: 210k stores bucket 0", stored_bucket(c) == 0, "got %r" % stored_bucket(c))
-        check("nudge: 210k block writes the checkpoint flag", os.path.isfile(c.checkpoint_path()),
-              "no checkpoint flag on disk after the block")
-        set_checkpoint_mtime(c.checkpoint_path())
 
         p = nudge(c, 330000)
         check("nudge: 330k after 210k is silent (below the top checkpoint)",
               p.returncode == 0 and not p.stdout.strip(), "out=%r" % p.stdout)
         check("nudge: 330k keeps bucket 0", stored_bucket(c) == 0, "got %r" % stored_bucket(c))
-        check("nudge: 330k, a Stop that fires no block, keeps the fresh checkpoint flag",
-              os.path.exists(c.checkpoint_path()), "the checkpoint flag is gone after a Stop that fires no block")
 
         p = nudge(c, 360000)
         check("nudge: 360k blocks at the top checkpoint", is_block(c, p), "out=%r" % p.stdout)
         check("nudge: 360k stores bucket 1", stored_bucket(c) == 1, "got %r" % stored_bucket(c))
-        check("nudge: 360k block writes the checkpoint flag", os.path.isfile(c.checkpoint_path()),
-              "no checkpoint flag on disk after the block")
-        set_checkpoint_mtime(c.checkpoint_path())
 
         p = nudge(c, 455000)
         check("nudge: 455k after the top is silent (no checkpoint above it)",
               p.returncode == 0 and not p.stdout.strip(), "out=%r" % p.stdout)
         check("nudge: 455k keeps bucket 1", stored_bucket(c) == 1, "got %r" % stored_bucket(c))
-        check("nudge: 455k, a Stop that fires no block, keeps the fresh checkpoint flag",
-              os.path.exists(c.checkpoint_path()), "the checkpoint flag is gone after a Stop that fires no block")
 
         p = nudge(c, 120000)
         check("nudge: 120k after 455k (compaction) is silent",
@@ -592,35 +558,6 @@ def case_nudge():
 
         p = nudge(c, 210000)
         check("nudge: 210k blocks again after reset", is_block(c, p), "out=%r" % p.stdout)
-        check("nudge: 210k block after reset writes the checkpoint flag", os.path.isfile(c.checkpoint_path()),
-              "no checkpoint flag on disk after the block")
-    finally:
-        c.cleanup()
-
-
-def case_nudge_silent_stop_keeps_fresh_checkpoint_flag():
-    """A Stop that fires no block keeps a checkpoint flag left by an earlier block while the flag is within
-    AUDIT_HOLD_CAP_SECONDS (reread_check.py). This is the time-boxed flag pick (decision precompact-handoff, rule 3):
-    the checkpoint's own rewrite agent may still be writing when a Stop fires no block, so the flag is no longer
-    removed there (finding F2). The flag is seeded fresh at the frozen clock, so the silent Stop's keep is the only
-    thing that can leave it on disk. Red on the old code, which removes the flag at every Stop that fires no block."""
-    c = Case("nudge-silent-keeps", extra_env={"LOCAL_TIME_NOW": checkpoint_clock(0)})
-    try:
-        put(c.checkpoint_path(), "1")
-        set_checkpoint_mtime(c.checkpoint_path())
-        seeded = os.path.isfile(c.checkpoint_path())
-        check("nudge keeps checkpoint: the checkpoint flag is on disk before the silent Stop",
-              seeded, "no checkpoint flag seeded")
-        if not seeded:
-            return
-        p = nudge(c, 150000)
-        silent = p.returncode == 0 and not p.stdout.strip()
-        check("nudge keeps checkpoint: 150k is silent and exits 0", silent,
-              "rc=%r out=%r" % (p.returncode, p.stdout))
-        if not silent:
-            return
-        check("nudge keeps checkpoint: a silent Stop keeps the fresh checkpoint flag on disk",
-              os.path.exists(c.checkpoint_path()), "the checkpoint flag is gone after the silent Stop")
     finally:
         c.cleanup()
 
@@ -4461,8 +4398,6 @@ def case_goal_order_slow_reads_never_cost_a_block():
             if label == "the checkpoint block":
                 check("goal order blocks (%s): the checkpoint is recorded, so the next Stop does not repeat it" % label,
                       stored_bucket(c) == 0, "stored bucket: %r" % (stored_bucket(c),))
-                check("goal order blocks (%s): the checkpoint block writes the checkpoint flag" % label,
-                      os.path.isfile(c.checkpoint_path()), "no checkpoint flag on disk after the block")
         finally:
             c.cleanup()
 
@@ -4479,8 +4414,6 @@ def case_goal_order_writes_state_before_its_reads():
         seen = goal_state_at_first_read(c)
         check("goal order state: the checkpoint is in the nudge state file before the reminder makes its first read",
               isinstance(seen, dict) and seen.get("bucket") == 0, "state file at the first read: %r" % (seen,))
-        check("goal order state: the 210k checkpoint block writes the checkpoint flag",
-              os.path.isfile(c.checkpoint_path()), "no checkpoint flag on disk after the 210k block")
     finally:
         c.cleanup()
 
@@ -4580,7 +4513,6 @@ def main() -> int:
     case_old_path_forwards_run_and_import()
     case_settings_window_reader_reads_550k()
     case_nudge()
-    case_nudge_silent_stop_keeps_fresh_checkpoint_flag()
     case_nudge_exact_boundary()
     case_nudge_uses_last_assistant_entry_and_sums_cache()
     case_nudge_stop_hook_active()

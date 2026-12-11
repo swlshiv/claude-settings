@@ -220,7 +220,7 @@ class Stale(unittest.TestCase):
     def test_a_page_that_differs_only_in_its_title_is_current_in_both_modes(self):
         # The verdict ignores the <title> text, so a title alone never makes a page behind. The title holds a lone
         # quote and comment openers; every other byte is page.html's.
-        titled = re.sub(r"<title>[^<]*</title>", "<title>Bob's /* // Compass Cockpit</title>", NULLED_PAGE, count=1)
+        titled = re.sub(r"<title>[^<]*</title>", "<title>Bob's /* // CNS: Compass</title>", NULLED_PAGE, count=1)
         self.assertNotEqual(titled, NULLED_PAGE)
         with self.subTest("batch"):
             root = self.repo("titled", "KKK")
@@ -241,7 +241,7 @@ class Stale(unittest.TestCase):
         self.assertIn(svg, open(main, encoding="utf-8").read())
         edited_svg = write_text(os.path.join(self.fetched, "svg-edited.html"), open(main, encoding="utf-8").read().replace("Icon label", "Edited label"))
         main_text = open(main, encoding="utf-8").read()
-        retitled = with_title(main_text, "Compass Cockpit")
+        retitled = with_title(main_text, "CNS: Compass")
         self.assertNotEqual(retitled, main_text, "the edit changed no title")
         edited_title = write_text(os.path.join(self.fetched, "title-edited.html"), retitled)
         r = self.page_run(edited_svg, "--main", main)

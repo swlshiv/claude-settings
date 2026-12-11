@@ -94,7 +94,7 @@ def wp_write_pages():
     pages = ((WP_CURRENT, template), (WP_BEHIND, behind), (WP_WRITER, wp_writer(template)),
              (WP_DESIGN_LIVE, wp_writer(template, roadmap=False, title=False)),
              (WP_ROADMAP_LIVE, wp_writer(template, design=False, title=False)),
-             (WP_TITLED_EMPTY, wp_writer(template, design=False, roadmap=False, title_text="claude-settings Cockpit")),
+             (WP_TITLED_EMPTY, wp_writer(template, design=False, roadmap=False, title_text="CNS: claude-settings")),
              (WP_QUEUE_EMPTY, wp_writer(template, design=False, roadmap=False, title_text="Queue")),
              (WP_SPACED, wp_writer(template, roadmap=False, title=False, design_text="{ }")))
     for path, text in pages:
@@ -262,20 +262,21 @@ LOG_CHECKS_EXTRA.append(("page-stale: an allowed publish of a page with live dat
 
 
 def page_empty_reason_names_the_page_case():
-    """The remedy PAGE_EMPTY_REASON gives names the page "<repo> <page name>", the name in skills/waiting-page/splice.py
-    The old "<repo> Queue" is checked first, so a failure names the old text, not a missing name."""
+    """The remedy PAGE_EMPTY_REASON gives tells the writer to title the page "<PAGE_NAME>: <repo>", the name in skills/waiting-page/splice.py.
+    The old "<repo> Queue" and "<repo> Cockpit" are checked first, so a failure names the old text, not a missing name."""
     guard = _load_guard_module()
     reason = guard.PAGE_EMPTY_REASON
-    if "<repo> Queue" in reason:
-        return False, "PAGE_EMPTY_REASON still tells the writer to title the page \"<repo> Queue\""
+    for old in ("<repo> Queue", "<repo> Cockpit"):
+        if old in reason:
+            return False, "PAGE_EMPTY_REASON still tells the writer to title the page \"%s\"" % old
     with open(os.path.join(REPO, "skills", "waiting-page", "splice.py"), encoding="utf-8") as handle:
         found = re.search(r'^PAGE_NAME = "([^"]*)"', handle.read(), re.M)
     if not found:
         return False, "skills/waiting-page/splice.py has no PAGE_NAME line"
-    want = "<repo> " + found.group(1)
+    want = found.group(1) + ": <repo>"
     if want not in reason:
-        return False, "PAGE_EMPTY_REASON does not name the page %r" % want
-    return True, "PAGE_EMPTY_REASON names the page %r" % want
+        return False, "PAGE_EMPTY_REASON does not tell the writer to title the page %r" % want
+    return True, "PAGE_EMPTY_REASON tells the writer to title the page %r" % want
 
 
 FIXTURELESS_CHECKS.add(page_empty_reason_names_the_page_case)  # loads the guard and reads one file, builds no fixture
