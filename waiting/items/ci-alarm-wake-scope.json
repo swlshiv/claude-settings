@@ -4,6 +4,12 @@
   "holds": "PR 4611 stays unready and unmerged until you answer.",
   "home": "step messaging-via-git-goes-to-the-ro",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-11T19:15:56.609Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "this feels like a very stale quesiton that we've since resolved? we have /allow sessions to set autofix checkins if fneeded (which wake on red) along with the time cap, and it's weird that you say \"batch runner wakes\" why speciifcally the batch runner?"
+  },
   "n": 1096,
   "options": [
     {
@@ -29,6 +35,8 @@
   "rankWhy": "It holds one draft pull request until you answer.",
   "recommended": "a",
   "ref": "step messaging-via-git-goes-to-the-ro (revived CI alarm, from the messaging lane's 18:47 CST report)",
+  "replied": "2026-12-11T19:19:49Z",
+  "reply": "You may be right that this is stale. Why the batch runner: the wording comes from your Nov 12 ruling (every CI or merge alarm wakes the batch runner) and the lane copied it; I have not checked that the batch runner is still the one to wake today, since the Mac lane now merges. What you describe is a different route that may cover the red case: a session can set an Auto-fix check-in on its own pull request, which wakes it on a red run, and the time cap ends a wait. I have not checked whether that also covers a red run on main itself, which has no pull request, so that is the open point. I asked the lane whether the revived alarm is still needed given those check-ins, and who should be woken. The item stays open and the draft stays parked; your pick can wait for the lane's answer.",
   "repo": "swlshiv/claude-settings",
   "short": "CI alarm wake scope",
   "shown": [
