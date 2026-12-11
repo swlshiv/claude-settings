@@ -4272,8 +4272,10 @@ GUARD_MODULE_FAMILIES = {
     "hooks/guard_branch_worktree.py": ["branch-worktree"],
     # hooks/guard_merge.py reads the commit message that the case-new-searched check reads (guard_search_claim.case_new_hit).
     # The octopus-push reader (octopus_push_hit) holds the drops-lines-trailer push refusal too, so its families meet the
-    # guard_merge mutants.
-    "hooks/guard_merge.py": ["merge", "dispatch-pr-head", "case-new-searched", "octopus-push"],
+    # guard_merge mutants. The header-stamp reader (header_text_hit, which send_message and mail send both call) and the lane
+    # SendMessage reader (agent_send_hit) hold the message-time and sendmessage-session-id families.
+    "hooks/guard_merge.py": ["merge", "dispatch-pr-head", "case-new-searched", "octopus-push",
+                             "message-time-matches-clock", "sendmessage-session-id"],
     "hooks/guard_mask_script.py": ["mask-script"],
     "hooks/guard_argv.py": ["argv"],
     "hooks/guard_review_log.py": ["review-log"],
