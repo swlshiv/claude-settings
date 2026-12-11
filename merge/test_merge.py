@@ -20842,9 +20842,9 @@ class StandingMergeRole(CloudSession):
                     self.assert_standing_refused()
 
     def test_an_own_guard_path_pr_with_no_review_log_is_refused_under_standing(self):
-        # the model record is a doc under docs/, yet a guard path (decision agent-model-cap); hooks/ is a guard path too.
-        # A guard path is a code change, so it needs a passing reviewer record, and this one has none.
-        for path in ("docs/decisions/agent-model-cap.md", "hooks/rules.md"):
+        # CLAUDE.md is rule text, not a doc: a doc is a .md under docs/ or the root README.md. A path past docs needs a passing reviewer record,
+        # and these have none. A docs/ .md would be docs-only, so it would merge with no record.
+        for path in ("CLAUDE.md", "hooks/rules.md"):
             with self.subTest(path=path):
                 self.own_pr([(path, "modified", 1)])
                 self.scripted_records()
@@ -24378,7 +24378,8 @@ class ReviewFixFlag(ReviewEnv):
     def test_the_printed_record_carries_the_fix_line_after_the_rounds(self):
         rc, out, err = self.run_args("7", "--review-record", *self.flags(), "--fix-check", self.fix_value(), host=self.earlier_host())
         self.assertEqual(rc, 0, "merge refused --fix-check:\n" + out + err)
-        self.assertEqual(posted_body(self, out).splitlines()[5:], ["Round 1: reviewer, sonnet, PASS", fix_verifier_line(), "Net value: not owed", REVIEW_CI_LINE])
+        # the header is the marker, PR and Head lines; this record has no Kind or Grant line, so the rounds start at line 3
+        self.assertEqual(posted_body(self, out).splitlines()[3:], ["Round 1: reviewer, sonnet, PASS", fix_verifier_line(), "Net value: not owed", REVIEW_CI_LINE])
 
     def test_the_printed_fix_line_parses_back_to_the_flag_value(self):
         rc, out, err = self.run_args("7", "--review-record", *self.flags(), "--fix-check", self.fix_value(), host=self.earlier_host())
