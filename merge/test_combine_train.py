@@ -1355,6 +1355,11 @@ class BatchVerdictByMinutes(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
 
+    def write_mode(self, mode):
+        os.makedirs(os.path.join(self.config_dir, "state"))
+        with open(os.path.join(self.config_dir, "state", "brake-mode.json"), "w", encoding="utf-8") as handle:
+            json.dump({"mode": mode, "until": None}, handle)
+
     def test_slow_lints_fold_into_one_batch(self):
         # k=4: 4 * 550 = 2200 s, against 550 + 0.1 * 600 = 610 s
         v = verdict_of(self, [member(n) for n in range(1, 5)], measures(lint=550.0, clash=0.1, rebuild=600.0, load=1.0))
@@ -1381,6 +1386,25 @@ class BatchVerdictByMinutes(unittest.TestCase):
         at = verdict_of(self, members, measures(load=4.0))
         self.assertFalse(at.fold, "a load of 4.0 per CPU is at the limit, so the backlog must go alone: %s" % at.reason)
         self.assertTrue(names_measure(at.reason, "load"), "the reason does not name the load limit: %s" % at.reason)
+
+    def test_a_light_mode_takes_a_third_off_the_load_limit(self):
+        # light: 4.0 * 2/3 = 2.67 per CPU. A load of 3.0 folds under the normal limit (control) and goes alone under light.
+        members = [member(n) for n in range(1, 5)]
+        normal = verdict_of(self, members, measures(load=3.0))
+        self.assertTrue(normal.fold, "control: a load of 3.0 per CPU is under the normal limit of 4.0 with no mode file, so the backlog must fold: %s" % normal.reason)
+        self.write_mode("light")
+        light = verdict_of(self, members, measures(load=3.0))
+        self.assertFalse(light.fold, "a load of 3.0 per CPU is over the light limit of 2.67, so the backlog must go alone: %s" % light.reason)
+        self.assertTrue(names_measure(light.reason, "load"), "the reason does not name the load limit: %s" % light.reason)
+
+    def test_a_turbo_mode_adds_a_quarter_to_the_load_limit(self):
+        # turbo: 4.0 * 1.25 = 5.0 per CPU. A load of 4.5 goes alone under the normal limit (control) and folds under turbo.
+        members = [member(n) for n in range(1, 5)]
+        normal = verdict_of(self, members, measures(load=4.5))
+        self.assertFalse(normal.fold, "control: a load of 4.5 per CPU is over the normal limit of 4.0 with no mode file, so the backlog must go alone: %s" % normal.reason)
+        self.write_mode("turbo")
+        turbo = verdict_of(self, members, measures(load=4.5))
+        self.assertTrue(turbo.fold, "a load of 4.5 per CPU is under the turbo limit of 5.0, so the backlog must fold: %s" % turbo.reason)
 
     def test_equal_minutes_and_a_single_member_go_alone(self):
         # strict: 2 * 100 == 100 + 1.0 * 100
