@@ -1726,6 +1726,17 @@ def case_override_line_in_prose_by_source():
               "rc=%s stderr %r" % (proc and proc.returncode, proc and proc.stderr.strip()[-120:]))
         check("override: prose line, source %s: grants no override" % source, not ov_pass_files(cfg),
               "files %r; got %r" % (ov_pass_files(cfg), ov_pass(cfg)))
+    # The brake switch (the BRAKE MODE SWITCH cases) reads the same sources: a brake line from any source but the owner's writes
+    # nothing. The sources are the refused ones plus the schedule, poll and sdk words the design names.
+    for source in OV_PROSE_SOURCES_REFUSED + ("schedule", "poll", "sdk"):
+        cfg = ov_cfg()
+        ov_type(cfg, BRAKE_PROSE, extra={"source": source})
+        check("brake: prose line `%s`, source %s: writes no mode file" % (BRAKE_LINE, source), brake_state(cfg) is None,
+              "state %r" % (brake_state(cfg),))
+    cfg = ov_cfg()
+    ov_type(cfg, BRAKE_PROSE, extra={"source": "user"})
+    check("brake: control, the owner's prose line `%s`, source user: writes the mode file" % BRAKE_LINE,
+          brake_state(cfg) is not None, "state %r" % (brake_state(cfg),))
     cfg = ov_cfg()
     proc = ov_type(cfg, OV_PROSE_LINE, extra={"source": "user"})
     check("override: prose line, source user (control): the hook exits 0", proc is not None and proc.returncode == 0,
@@ -1745,6 +1756,14 @@ def case_override_line_in_prose_after_a_notice():
           "rc=%s stderr %r" % (proc and proc.returncode, proc and proc.stderr.strip()[-120:]))
     check("override: prose line after a notice, source user: grants no override", not ov_pass_files(cfg),
           "files %r; got %r" % (ov_pass_files(cfg), ov_pass(cfg)))
+    # The brake switch meets the same notice gate and the fence: a brake line after a notice, or in a fenced block, writes nothing.
+    # Its red control is the owner's typed brake line (case_brake_turbo_line_writes_the_mode_file).
+    for name, brake_prompt in (("after a notice", "<system-reminder>\nThe build is red in CI.\n</system-reminder>\n" + BRAKE_LINE),
+                               ("in a fenced block", "```\n" + BRAKE_LINE + "\n```")):
+        cfg = ov_cfg()
+        ov_type(cfg, brake_prompt, extra={"source": "user"})
+        check("brake: %s, source user: writes no mode file" % name, brake_state(cfg) is None,
+              "state %r" % (brake_state(cfg),))
 
 
 # THE APP'S LINKED-SESSIONS BLOCK (decision owner-override). A desktop app puts a <system-reminder> block ahead of the owner's
@@ -2100,6 +2119,74 @@ def case_override_line_in_a_seed_brief_grants_nothing():
             agent_lift = override.take(OV_SESSION, "agent-1", OV_NOW)
         check("override: seed brief, %s: take() with an agent id lifts nothing" % name, not lifted(agent_lift),
               "take returned %r" % (agent_lift,))
+        # The brake switch keeps the seed gate: a seed brief that carries the brake line writes no mode file.
+        brake_cfg = ov_cfg()
+        brake_path = transcript_file([owner_turn(brief + "\n" + BRAKE_LINE)])
+        ov_type(brake_cfg, brief + "\n" + BRAKE_LINE, transcript=brake_path, remote=OV_SEED_REMOTE)
+        check("brake: seed brief, %s, with `%s` after it: writes no mode file" % (name, BRAKE_LINE),
+              brake_state(brake_cfg) is None, "state %r" % (brake_state(brake_cfg),))
+    # The seed gate is local as well as cloud (grant_mode's _seed_turn): a whole `brake turbo` line in a LOCAL seed turn (the
+    # host's synthetic turnOrigin, no remote session) writes nothing. The control is the owner's own local turn, which writes.
+    seed_prompt = "Task: fix the parser\n" + BRAKE_LINE
+    local_cfg = ov_cfg()
+    ov_type(local_cfg, seed_prompt, transcript=transcript_file([raw_turn(seed_prompt, turnOrigin="host_synthetic")]))
+    check("brake: local seed turn (turnOrigin host_synthetic, no cloud session) with `%s` as a whole line: writes no mode file"
+          % BRAKE_LINE, brake_state(local_cfg) is None, "state %r" % (brake_state(local_cfg),))
+    owner_cfg = ov_cfg()
+    ov_type(owner_cfg, seed_prompt, transcript=transcript_file([owner_turn(seed_prompt)]))
+    check("brake: control, the owner's own local turn with `%s` as a whole line: writes the mode file" % BRAKE_LINE,
+          brake_state(owner_cfg) is not None, "state %r" % (brake_state(owner_cfg),))
+
+
+# THE BRAKE MODE SWITCH (decision machine-load-brake, the modes). The owner's typed line `brake light|normal|turbo [8h|30m]` writes
+# <config dir>/state/brake-mode.json, {"mode", "until"}; `brake normal` ends a mode. A line from any other source writes nothing (the
+# sibling cases above hold the gates). The clock is OV_NOW (LOCAL_TIME_NOW), so the length is read at a synthetic time.
+BRAKE_LINE = "brake turbo 8h"
+BRAKE_PROSE = "The build is still red.\nbrake turbo 8h\nTell me when it is green."
+
+
+def brake_state(cfg):
+    """The mode file under the config folder `cfg`, as a dict, or None when it is missing or unreadable."""
+    try:
+        with open(os.path.join(cfg, "state", "brake-mode.json"), encoding="utf-8") as handle:
+            return json.load(handle)
+    except (OSError, ValueError):
+        return None
+
+
+def brake_until_is(state, delta):
+    """True when the mode file's `until` is OV_NOW plus `delta`, as an instant (an offset may differ)."""
+    try:
+        return datetime.fromisoformat(state.get("until")) == OV_NOW + delta
+    except (AttributeError, TypeError, ValueError):
+        return False
+
+
+def case_brake_turbo_line_writes_the_mode_file():
+    for line, delta in (("brake turbo 8h", timedelta(hours=8)), ("brake turbo 30m", timedelta(minutes=30))):
+        cfg = ov_cfg()
+        proc = ov_type(cfg, line)
+        check("brake: %r typed by the owner: the hook exits 0" % line, proc is not None and proc.returncode == 0,
+              "rc=%s stderr %r" % (proc and proc.returncode, proc and proc.stderr.strip()[-120:]))
+        state = brake_state(cfg)
+        check("brake: %r typed by the owner writes mode turbo" % line,
+              isinstance(state, dict) and state.get("mode") == "turbo", "state %r" % (state,))
+        check("brake: %r sets until to OV_NOW plus %s" % (line, delta),
+              isinstance(state, dict) and brake_until_is(state, delta), "state %r" % (state,))
+
+
+def case_brake_normal_ends_a_mode():
+    cfg = ov_cfg()
+    ov_type(cfg, "brake turbo 8h")
+    before = brake_state(cfg)
+    check("brake: scope, turbo is written before `brake normal` ends it",
+          isinstance(before, dict) and before.get("mode") == "turbo", "state %r" % (before,))
+    proc = ov_type(cfg, "brake normal")
+    check("brake: `brake normal` typed by the owner: the hook exits 0", proc is not None and proc.returncode == 0,
+          "rc=%s stderr %r" % (proc and proc.returncode, proc and proc.stderr.strip()[-120:]))
+    after = brake_state(cfg)
+    check("brake: `brake normal` ends the turbo mode: the file is gone or reads normal",
+          after is None or (isinstance(after, dict) and after.get("mode") == "normal"), "state %r" % (after,))
 
 
 # RULING CITES IN COMMENTS. A comment that cites a ruling by the owner gives its date and time, so a reader can find the
@@ -5088,6 +5175,8 @@ def suite_cases():
         case_override_line_in_prose,
         case_override_prose_mention_grants_nothing,
         case_override_line_in_prose_by_source,
+        case_brake_turbo_line_writes_the_mode_file,
+        case_brake_normal_ends_a_mode,
         case_override_line_in_prose_after_a_notice,
         case_override_line_in_a_seed_brief_grants_nothing,
         case_ruling_cites_carry_their_time,

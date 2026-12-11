@@ -244,6 +244,8 @@ SERVICE_NEVER = ("load-brake", "guard-crash", "swlshiv_precompaction.py", "preco
                  "handoff-shell-write", "handoff-sections", "handoff-too-big", "handoff-unread", "handoff-plan-unread")
 SERVICE_NAME = re.compile(r"[A-Za-z0-9][\w.-]*")  # a name that may be a file name under service/: no separator
 SERVICE_LINE = re.compile(r"in\s+service(?:\s+(off|here))?(?:\s+(\S+))?", re.I)  # `in service [off|here] [<name>]`
+BRAKE_MODES = ("light", "normal", "turbo")  # the load brake's modes (decision machine-load-brake, the modes): the one list
+BRAKE_LINE = re.compile(r"brake\s+(light|normal|turbo)(?:\s+([1-9]\d*)([mh]))?", re.I)  # `brake <mode> [<n>h|<n>m]`
 STEP_REF = "refs/remotes/origin/roadmap"  # the record branch as the lane last fetched it; never fetched here
 STEP_DIR = "roadmap/data/steps/"
 LANE_ENV, LANE_ENV_PREFIX, LANE_PREFIX = "CLAUDE_CODE_REMOTE_SESSION_ID", "cse_", "session_"
@@ -1175,6 +1177,45 @@ def grant_service(session_id, prompt, at, transcript=None, source=None):
         return "service-refused", None, name, why
     _write_override(session_id if mode == "here" else None, _service_path(name), SERVICE_KIND, None, name.lower())
     return "service", None, name, mode == "here"
+
+
+def brake_mode_path():
+    """The brake mode file (decision machine-load-brake, the modes): <config dir>/state/brake-mode.json. The one home of the path:
+    grant_mode writes it and guard_load_brake.brake_mode reads it."""
+    return os.path.join(config_dir(), "state", "brake-mode.json")
+
+
+def grant_mode(session_id, prompt, at, transcript=None, source=None):
+    """The owner's brake mode words (decision machine-load-brake, the modes): `brake light`, `brake turbo 8h`, `brake turbo 30m`,
+    `brake normal`. Only an owner-typed prompt writes, as the whole prompt or a whole line of a prose prompt (_keyword_line),
+    through the gates of grant_service (_owner_ask), and a local or cloud seed brief writes nothing either (_seed_turn). An
+    agent's, a notice's, a system's, a loop's, a schedule's, a poll's and the SDK's words write nothing: the `source` gate is
+    OPUS_ASK_SOURCES. The file is {"mode", "until": an ISO time or null, "id": the session, "at"}; `brake normal` removes it. No
+    timer: the brake compares `until` when it reads the file. Returns ("brake", until, mode) for a mode, ("brake-off", None,
+    "normal") for `brake normal`, else None: not these words. Cost: a prompt with no whole line `brake ...` reads nothing."""
+    if not isinstance(prompt, str):
+        return None
+    typed = _typed(prompt)
+    try:
+        gated = _owner_ask(typed, source, transcript, lambda text: _keyword_line(text, BRAKE_LINE) is not None)
+        if gated is None or _seed_turn(gated[1], typed):
+            return None
+    except Exception as exc:  # a gate that cannot run writes nothing
+        print("override: brake mode writes nothing: %s" % " ".join(str(exc).split()), file=sys.stderr)
+        return None
+    mode, number, unit = BRAKE_LINE.fullmatch(_keyword_line(gated[0], BRAKE_LINE)).groups()
+    mode = mode.lower()
+    path = brake_mode_path()
+    if mode == "normal":
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            pass
+        return "brake-off", None, "normal"
+    until = _length_end(at, number, unit) if number else None
+    _write(path, {"mode": mode, "until": until.astimezone(timezone.utc).isoformat() if until else None,
+                  "id": session_id if isinstance(session_id, str) else None, "at": at.astimezone(timezone.utc).isoformat()})
+    return "brake", until, mode
 
 
 def _sweep_claims(folder):
