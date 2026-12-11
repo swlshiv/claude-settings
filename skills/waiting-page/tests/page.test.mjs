@@ -2407,6 +2407,28 @@ test("floor order: in Whenever with no stops and no deadline, the item with the 
   assert.deepEqual(calm, ["calm-old", "calm-new", "calm-mid"], "in Whenever, the floor did not put the item with the latest activity first");
 });
 
+test("floor order: in Blocking with equal stops and no deadline, the older item with a newer writer reply comes first", async (t) => {
+  const items = [
+    mk("hold-new", 1, { holds: "A lane waits.", added: at(9) }),
+    mk("hold-old", 2, { holds: "A lane waits.", added: at(1), reply: "Red, not grey.", replied: at(12) }),
+  ];
+  const page = await open(t, { items }); if (!page) return;
+  const blocking = orderIds(await order(page), "tier-holds");
+  assert.deepEqual([...blocking].sort(), ["hold-new", "hold-old"], "the Blocking tier does not hold both items");
+  assert.deepEqual(blocking, ["hold-old", "hold-new"], "in Blocking, the writer's reply did not lift the older item above the newer one");
+});
+
+test("floor order: in Upcoming with equal deadlines, the older item with a newer owner message comes first", async (t) => {
+  const items = [
+    mk("due-new", 1, { by: "2030-01-01T00:00:00Z", added: at(9) }),
+    mk("due-old", 2, { by: "2030-01-01T00:00:00Z", added: at(1), lastAnswer: answerWithMessage(at(12)) }),
+  ];
+  const page = await open(t, { items }); if (!page) return;
+  const due = orderIds(await order(page), "tier-due");
+  assert.deepEqual([...due].sort(), ["due-new", "due-old"], "the Upcoming tier does not hold both items");
+  assert.deepEqual(due, ["due-old", "due-new"], "in Upcoming, the owner's message did not lift the older item above the newer one");
+});
+
 test("a live rank lifts an item above the floor: in Blocking, a ranked item that stops less work sorts above one that stops more", async (t) => {
   const items = [
     mk("hold-stops3", 1, { holds: "A lane waits.", added: at(9), stops: ["a", "b", "c"] }),
