@@ -15,8 +15,8 @@ The send half, under the existing rule `sendmessage-session-id` (no second rule;
 - Judged only in a session proved a lane: its own newest get_session record tags `cs-build:lane` with the claude-settings repo tag (`_own_record_is_lane`). A call with an `agent_id` passes, so an agent's own send is never judged.
 - A built-in `SendMessage` whose `to` is the bare agentId of a spawn in the lane's transcript, one trailing ` [ref]` stripped:
   - deny when that spawn had a non-blank `name`. The reason says to send to the name given at spawn. It never carries the agent id or the name (rule `git-remedy-never-names-target`).
-  - ask when that spawn had no name, since no name can address it.
-- Passes: a name, `main`, an id no spawn holds, the older of two spawns that took one name (the newer spawn holds the name, so the raw id is the only route to the older; a send to the newer id still denies), a send from an agent, a transcript that cannot be read, and a session that is not a lane.
+  - pass when that spawn had no name, or a name of spaces only. The `SendMessage` tool text prescribes the raw agent id for an agent with no name, so no name can address it and an ask was a false alarm.
+- Passes: a name, `main`, a spawn with no name or a blank one, an id no spawn holds, the older of two spawns that took one name (the newer spawn holds the name, so the raw id is the only route to the older; a send to the newer id still denies), a send from an agent, a transcript that cannot be read, and a session that is not a lane.
 - The spawn's id is the launch result's `toolUseResult.agentId`; its name is the Agent or Task call's input `name`. `spawn_kinds` reads both. The other readers of `toolUseResult.agentId` (`_scan_ready_records` in `hooks/guard_merge.py`, `_scan_audit` in `hooks/reread_check.py`) answer other questions and keep no name, so this is a separate reader on purpose.
 
 ## What is dropped, and why

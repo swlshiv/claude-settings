@@ -2821,7 +2821,7 @@ def spawn_kinds(transcript: str):
         for use in _transcript.tool_uses(rec):
             if use.get("name") in _SPAWN_TOOL_NAMES and isinstance(use.get("id"), str):
                 name = (use.get("input") or {}).get("name")
-                given[use["id"]] = name if isinstance(name, str) else ""
+                given[use["id"]] = name.strip() if isinstance(name, str) else ""  # blank is no name
         result = rec.get("toolUseResult")
         if isinstance(result, dict) and isinstance(result.get("agentId"), str):
             for block in _transcript.tool_results(rec):
@@ -2832,12 +2832,13 @@ def spawn_kinds(transcript: str):
 
 
 def agent_send_hit(payload, tool: str, tool_input, transcript: str):
-    """Return ("deny" | "ask", matched) when a lane's built-in SendMessage is addressed to the bare agentId of one of its
-    spawns, else None (rule sendmessage-session-id). A spawn that had a name is denied, since the name addresses it; a
-    spawn with no name asks, since no name can. Passes: a name, `main`, an id no spawn holds, the older of two spawns
-    that took one name (the newer holds the name, so the raw id is the only route), a send from an agent, and a session
-    that is not a lane or whose transcript cannot be read. A spawn with no name is not refused at launch: the PreToolUse
-    payload may strip `name`, unmeasured. Cost: a transcript read, only for a SendMessage from a session that is a lane."""
+    """Return ("deny", matched) when a lane's built-in SendMessage is addressed to the bare agentId of a spawn that had a
+    name, else None (rule sendmessage-session-id). The name addresses it. Passes: a name, `main`, an id no spawn holds, a
+    spawn with no name or a blank one (the SendMessage tool text prescribes the raw id for it, so no name can address it),
+    the older of two spawns that took one name (the newer holds the name, so the raw id is the only route), a send from
+    an agent, and a session that is not a lane or whose transcript cannot be read. A spawn with no name is not refused at
+    launch: the PreToolUse payload may strip `name`, unmeasured. Cost: a transcript read, only for a SendMessage from a
+    session that is a lane."""
     if tool != "SendMessage" or not isinstance(tool_input, dict) or (payload or {}).get("agent_id"):
         return None
     target = tool_input.get("to")
@@ -2847,8 +2848,8 @@ def agent_send_hit(payload, tool: str, tool_input, transcript: str):
     if not target or not _own_record_is_lane(transcript):
         return None
     kind = (spawn_kinds(transcript) or {}).get(target)
-    if kind in ("named", "unnamed"):
-        return ("deny" if kind == "named" else "ask"), "SendMessage to a bare agent id"
+    if kind == "named":
+        return "deny", "SendMessage to a bare agent id"
     return None
 
 
@@ -4457,9 +4458,10 @@ STAMP_QUOTE_MINUTES = 60  # an undated stamp more than this far ahead reads as a
 # A header is a label of 1 to 4 words, then an optional `,` or `:` or a dash spaced on both sides (a plain space also
 # separates), an optional `[` or `(` before the time, an optional date, then `H:MM` or `HH:MM`, an optional `:SS`, and
 # `CST` or `CDT` in any case. Anything may follow. The label is lazy so a date after it is read as the date, and its
-# first word is never date-shaped, so a line that opens with a date is no header.
+# first word is never date-shaped, so a line that opens with a date is no header. The first word holds a letter, so a
+# bullet `-` or a table bar `|` before a time is no label.
 _STAMP_HEADER = re.compile(
-    _MARKDOWN_LEAD + r"(?!\d{4}-\d{2}-\d{2})[^\s,:]+(?:\s+[^\s,:]+){0,3}?(?:[,:]\s*|\s[-\u2014\u2013]\s*|\s+)[\[(]?"
+    _MARKDOWN_LEAD + r"(?!\d{4}-\d{2}-\d{2})(?=[^\s,:]*[^\W\d_])[^\s,:]+(?:\s+[^\s,:]+){0,3}?(?:[,:]\s*|\s[-\u2014\u2013]\s*|\s+)[\[(]?"
     r"(?:(?P<date>\d{4}-\d{2}-\d{2})\s+)?"
     r"(?P<hour>\d{1,2}):(?P<minute>\d{2})(?::\d{2})?\s+(?P<zone>CST|CDT)\b", re.IGNORECASE)
 _STAMP_OFFSET_HOURS = {"CST": -6, "CDT": -5}

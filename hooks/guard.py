@@ -2086,10 +2086,6 @@ SENDMESSAGE_AGENT_REASON = ("This SendMessage goes to the bare agent id of an ag
                             "Send it to the name you gave the agent at spawn. "
                             "Rule sendmessage-session-id "
                             "(decision agent-name-on-spawn, a lane addresses each agent by its name).")
-SENDMESSAGE_UNNAMED_REASON = ("This SendMessage goes to the bare agent id of an agent spawned with no name, and no name can address it. "
-                              "Name each agent when you spawn it (the `name` field of the Agent call), then send to that name. "
-                              "Rule sendmessage-session-id "
-                              "(decision agent-name-on-spawn, a lane addresses each agent by its name).")
 
 
 # The same gate for the protected-path rule, which reads more write forms (`writes_to`, protected=True).
@@ -2444,8 +2440,6 @@ def judge(payload) -> None:
         agent_send = agent_send_hit(payload, tool, tool_input, payload.get("transcript_path"))
         if agent_send and agent_send[0] == "deny":
             refuse(tool, "deny", "sendmessage-session-id", SENDMESSAGE_AGENT_REASON, agent_send[1])
-        if agent_send and agent_send[0] == "ask":
-            refuse(tool, "ask", "sendmessage-session-id", SENDMESSAGE_UNNAMED_REASON, agent_send[1])
 
     # A send_message whose header stamp is off the clock (rule message-time-matches-clock).
     stamped = header_time_hit(tool, tool_input)
