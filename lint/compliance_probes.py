@@ -1241,7 +1241,8 @@ def excel_kind(root, files):
         return "unknown", "%s cannot be read as a JSON object" % EXCEL_EXTRAS
     if extras.get("kind") == "excel":
         return "pass", "%s names kind excel" % EXCEL_EXTRAS
-    return "gap", "%s names kind %r, not excel" % (EXCEL_EXTRAS, extras.get("kind"))
+    kind = extras.get("kind")
+    return "gap", "%s names %s, not excel" % (EXCEL_EXTRAS, "kind %r" % kind if kind is not None else "no kind")
 
 
 def probe_excel(root):
@@ -1266,7 +1267,7 @@ def probe_excel(root):
     body = "\n".join("\n".join(uncommented(t)) for t in texts.values() if t is not None)
     for name in EXCEL_ACTIONS:
         if not os.path.isdir(os.path.join(ACTIONS_DIR, name)):
-            item(name, "unknown", "the shared action %s does not exist yet in %s" % (name, ACTIONS_DIR))
+            item(name, "unknown", "the shared action actions/%s does not exist yet in claude-settings" % name)
         elif re.search(r"\buses:\s*[^\s,}]*/actions/%s@" % re.escape(name), body):
             item(name, "pass", "a workflow uses the shared %s action" % name)
         elif unreadable:
