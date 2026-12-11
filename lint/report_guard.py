@@ -259,7 +259,7 @@ def _hooks_on_path():
 
 
 _hooks_on_path()
-from shared_names import CI_CHECKIN_TOOLS, CONSULTANT_TAG, LANE_TAG  # noqa: E402  the one home of the lane, consultant and check-in names, shared with hooks/guard_merge.py (lane and consultant), hooks/guard_load_brake.py (lane) and hooks/stall_watch.py (check-in)
+from shared_names import CI_CHECKIN_TOOLS, CONSULTANT_TAG, LANE_TAG, checkin_tool  # noqa: E402  the one home of the lane, consultant and check-in names, shared with hooks/guard_merge.py (lane and consultant), hooks/guard_load_brake.py (lane) and hooks/stall_watch.py (check-in)
 from shared_names import MODEL_FAMILIES  # noqa: E402  the one home of the model list, shared with hooks/guard.py and hooks/override.py
 
 # guard.py owns the one shell parser this repo trusts: quote-aware segment splitting,
@@ -1929,7 +1929,7 @@ def _queued_to(records, uses, sends, writer):
     if not at:
         return set(), set()
     failed = failed_tool_use_ids(records)
-    last_checkin = max((n for n, u in enumerate(uses) if one_time_checkin(u, failed, CI_CHECKIN_TOOLS)), default=-1)
+    last_checkin = max((n for n, u in enumerate(uses) if checkin_tool(str(u.get("name", ""))) is not None and one_time_checkin(u, failed, CI_CHECKIN_TOOLS)), default=-1)  # checkin_tool drops another MCP server's same-named tool (Neon's create_trigger)
     return set(at), {i for i, n in at.items() if n < last_checkin or replied_after(records, i, writer)}
 
 

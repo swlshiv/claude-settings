@@ -116,7 +116,9 @@ Stop: stall_watch.py --stop
   CronCreate or ScheduleWakeup call covers it, unless its tool_result has is_error true. An open wait with no check-in prints
   {"decision": "block", "reason": ...} naming the PR (the systemMessage of any stale job rides in the same
   line). Rule git-ci-wait-checks-in. The block names every tool in CI_CHECKIN_TOOLS (CI_REMEDY is built from it),
-  except a desktop session's: CI_REMEDY_DESKTOP names Auto-fix first, then create_trigger as the one green check-in.
+  except a desktop session's: CI_REMEDY_DESKTOP names Auto-fix first, then CronCreate (recurring false), or ScheduleWakeup where
+  CronCreate is not there, as the green check-in (DESKTOP_CHECKIN_TOOLS). A check-in is a bare tool name or one on the
+  claude-code-remote server (checkin_tool); another MCP server's create_trigger is none.
   A desktop session (records with "entrypoint": "claude-desktop") whose app has Auto-fix on for the waited PR gets the
   block too, for the green check-in: Auto-fix wakes on failures, conflicts and comments, and green comes from that
   check-in (owner, 00:36 CST Dec 8, 2026, option a). Its reason says Auto-fix covers red (CI_REMEDY_DESKTOP_WATCHED).
@@ -212,11 +214,15 @@ except ImportError:  # without it a wrapped merge reads as the wrapper and close
         return 0 if tokens else None
 try:
     from shared_names import CI_CHECKIN_TOOLS, TASK_NOTIFICATION_TAG  # the one home of the notice tag and the check-in tools
-    from shared_names import DESKTOP_CHECKIN_TOOL, DESKTOP_MISSING_CHECKIN_TOOL  # the one home of the desktop remedy's tool names
+    from shared_names import DESKTOP_CHECKIN_TOOLS, CHECKIN_DELETE_TOOL, checkin_tool  # the one home of the desktop remedy's tool names, and of reading a call name as a check-in
 except ImportError:  # without the tag no notice can close a job, so Stop prints nothing; without the tools no check-in can be seen, so no CI wait or long-running agent reads as open and Stop never refuses on its own failure
     CI_CHECKIN_TOOLS = ()
     TASK_NOTIFICATION_TAG = None
-    DESKTOP_CHECKIN_TOOL = DESKTOP_MISSING_CHECKIN_TOOL = ""
+    DESKTOP_CHECKIN_TOOLS = ("", "")
+    CHECKIN_DELETE_TOOL = ""
+
+    def checkin_tool(name):
+        return None
 try:
     from shared_names import AGENT_WAITING_TEXT  # the one home of the waiting notice's text
 except ImportError:  # without the text no notice says waiting: an agent's notice closes it, as before
@@ -1169,24 +1175,29 @@ CI_REMEDY = ("The CI watcher wakes this session on red or green. As the fallback
              "(%s) at the run's expected end (rule git-ci-wait-checks-in), then stop. Set the next one after each red CI "
              "verdict, never past 55 minutes." % ", ".join(CI_CHECKIN_TOOLS))
 # The remedy for a desktop session. A CronCreate or ScheduleWakeup timer makes the app refuse start_session, so Auto-fix is named
-# first and asks for no timer; the check-in tool is only the green fallback (decision ci-wait-reads-run-status).
+# first and asks for no timer; the timer is only the green fallback (decision ci-wait-reads-run-status). The desktop app has
+# no send_later, and no create_trigger on macOS, so the timer is DESKTOP_CHECKIN_TOOLS: CronCreate with recurring false (a
+# CHECKIN_DELETE_TOOL clears it before start_session), or ScheduleWakeup where CronCreate is not there. Only the CronCreate
+# clause names the delete: a ScheduleWakeup returns no id to delete.
+DESKTOP_TIMER = "%s with recurring false (a live timer makes the app refuse start_session: delete it with %s before you start a session), or %s where %s is not there" % (
+    DESKTOP_CHECKIN_TOOLS[0], CHECKIN_DELETE_TOOL, DESKTOP_CHECKIN_TOOLS[1], DESKTOP_CHECKIN_TOOLS[0])
+DESKTOP_TIMER_CAUTION = ("The app's own advice not to schedule CI checks assumes a watcher that wakes on green, which "
+                         "Auto-fix did not.")
 CI_REMEDY_DESKTOP = ("This session runs in the desktop app. First turn on Auto-fix for this PR: call mcp__ccd_pr__set_monitor "
                      "with auto_fix true. It arms no timer, so the app still takes start_session, and it wakes this session on "
                      "a red check, a merge conflict or a review comment. It did not wake on green in a draft run (probe, "
-                     "2026-12-07), so also set one one-time check-in for green with %s at the run's expected end "
-                     "(rule git-ci-wait-checks-in), then stop. The desktop app has no %s. A push that Auto-fix makes is a "
-                     "new head: it needs a fix verifier and counts toward the three-round review cap. Set the next "
-                     "check-in after each red CI verdict, never past 55 minutes."
-                     % (DESKTOP_CHECKIN_TOOL, DESKTOP_MISSING_CHECKIN_TOOL))
+                     "2026-12-07), so also set one one-time check-in for green at the run's expected end "
+                     "(rule git-ci-wait-checks-in): %s. Then stop. %s A push that Auto-fix makes is a new head: it needs a "
+                     "fix verifier and counts toward the three-round review cap. Set the next check-in after each red CI "
+                     "verdict, never past 55 minutes." % (DESKTOP_TIMER, DESKTOP_TIMER_CAUTION))
 # The same, for a desktop session whose app has Auto-fix on for the waited PR. Auto-fix covers red, so the one thing left
 # to ask is the green check-in (owner, 00:36 CST Dec 8, 2026, option a; decision ci-wait-reads-run-status).
 CI_REMEDY_DESKTOP_WATCHED = ("Auto-fix is on for this PR: it covers red CI, merge conflicts and review comments, with no "
                              "timer. It did not wake on green in a draft run (probe, 2026-12-07), so set one one-time "
-                             "check-in for green with %s at the run's expected end (rule git-ci-wait-checks-in), then "
-                             "stop. The desktop app has no %s. A push that Auto-fix makes is a new head: it needs a fix "
-                             "verifier and counts toward the three-round review cap. Set the next check-in after each "
-                             "red CI verdict, never past 55 minutes."
-                             % (DESKTOP_CHECKIN_TOOL, DESKTOP_MISSING_CHECKIN_TOOL))
+                             "check-in for green at the run's expected end (rule git-ci-wait-checks-in): %s. Then stop. %s "
+                             "A push that Auto-fix makes is a new head: it needs a fix verifier and counts toward the "
+                             "three-round review cap. Set the next check-in after each red CI verdict, never past 55 "
+                             "minutes." % (DESKTOP_TIMER, DESKTOP_TIMER_CAUTION))
 
 
 def unquoted(command, keep_quoted=False):
@@ -1589,8 +1600,9 @@ def ci_events(rec):
             continue
         name, inp = str(b.get("name")), b["input"]
         tool = name.rsplit("__", 1)[-1]
-        if tool in CI_CHECKIN_TOOLS:
-            events.append(("checkin", b.get("id"), json.dumps(inp, ensure_ascii=False), tool))
+        short = checkin_tool(name)
+        if short is not None:
+            events.append(("checkin", b.get("id"), json.dumps(inp, ensure_ascii=False), short))
         elif tool == "CronDelete":
             if inp.get("id"):
                 events.append(("delete", b.get("id"), str(inp["id"])))
@@ -1925,6 +1937,11 @@ AGENT_CHECKIN_REMEDY = ("A background agent that runs this long needs one check-
                         "one-time send_later check-in, at most %d minutes ahead, whose text names its agent id, then stop. "
                         "At the check-in, read the last records of its transcript, then stop it or tell the owner."
                         % AGENT_CHECKIN_AHEAD)
+# The same for a desktop session, which has no send_later: the timer is DESKTOP_TIMER.
+AGENT_CHECKIN_REMEDY_DESKTOP = ("A background agent that runs this long needs one check-in (decision stall-watch). For each, "
+                                "set one one-time check-in, at most %d minutes ahead, whose text names its agent id: %s. "
+                                "Then stop. At the check-in, read the last records of its transcript, then stop it or tell "
+                                "the owner." % (AGENT_CHECKIN_AHEAD, DESKTOP_TIMER))
 
 
 def checkin_minutes_ahead(when, text):
@@ -2016,6 +2033,7 @@ def stop():
     except Exception:  # guard-hooks-fail-closed: a failed check prints nothing and does not block
         return 0
     out = {}
+    desktop = False  # scan_ci_wait returns the flag and this assigns it; a failed scan leaves it False, so the plain remedy prints
     try:
         global SESSION_CWD
         SESSION_CWD = call.get("cwd") if isinstance(call.get("cwd"), str) else None
@@ -2110,7 +2128,7 @@ def stop():
             except Exception as exc:  # one job that does not read never hides the rows of the others
                 rows.append("%s: unread, the check could not read this job (%s); stop it or tell the owner" % (job, type(exc).__name__))
         if long_rows:
-            reason = " ".join(long_rows) + " " + AGENT_CHECKIN_REMEDY
+            reason = " ".join(long_rows) + " " + (AGENT_CHECKIN_REMEDY_DESKTOP if desktop else AGENT_CHECKIN_REMEDY)
             out["decision"] = "block"
             out["reason"] = (out["reason"] + " " + reason) if "reason" in out else reason
         busy = busy_outputs(list(quiet_shells.values()))  # a job whose process tree burns CPU is not quiet
