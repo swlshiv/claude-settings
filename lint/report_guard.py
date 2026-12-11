@@ -75,7 +75,7 @@ REWRITE_CAP; no file written, no timer, no log.
 
 The notification-markup check (rule `no-self-written-notification`): on every Stop that is not a stop_hook_active
 rewrite, landed or not, with or without a human record, it refuses each line of the last reply that holds notification
-markup as an opening tag (NOTIFICATION_TAGS: `<task-notification`, `<cross-session-message`, `<webhook-payload`,
+markup as an opening tag (NOTIFICATION_TAGS: `<task-notification`, `<cross-session-message`, `<agent-message`, `<webhook-payload`,
 `<system-reminder`, `<local-command-caveat`, `<child-session-event`, `<wake` with `reason=`, `<event` with `source=`; any
 case, mid-line or in a blockquote), outside fences and inline code spans, read as CommonMark: a fence closes at a bare run
 of its own character at least as long as its opener, and a backslash before a backtick makes it plain text. An unclosed
@@ -278,7 +278,7 @@ def _hooks_on_path():
 _hooks_on_path()
 from shared_names import CI_CHECKIN_TOOLS, CONSULTANT_TAG, LANE_TAG  # noqa: E402  the one home of the lane, consultant and check-in names, shared with hooks/guard_merge.py (lane and consultant), hooks/guard_load_brake.py (lane) and hooks/stall_watch.py (check-in)
 from shared_names import MODEL_FAMILIES  # noqa: E402  the one home of the model list, shared with hooks/guard.py and hooks/override.py
-from shared_names import PEER_FRAME_NAME, SYSTEM_REMINDER_TAG, TASK_NOTIFICATION_TAG  # noqa: E402  the one home of the machine tag names, so NOTIFICATION_TAGS repeats no literal
+from shared_names import HAND_BACK_NAME, PEER_FRAME_NAME, SYSTEM_REMINDER_TAG, TASK_NOTIFICATION_TAG  # noqa: E402  the one home of the machine tag names, so NOTIFICATION_TAGS repeats no literal
 
 # guard.py owns the one shell parser this repo trusts: quote-aware segment splitting,
 # heredoc-body stripping, and `git_calls`, which resolves each `git` invocation past `sudo`
@@ -1009,6 +1009,7 @@ def answered_problem(text):
 NOTIFICATION_TAGS = {
     TASK_NOTIFICATION_TAG.strip("<>"): None,
     PEER_FRAME_NAME: None,
+    HAND_BACK_NAME: None,
     "webhook-payload": None,
     SYSTEM_REMINDER_TAG.strip("<>"): None,
     "local-command-caveat": None,
