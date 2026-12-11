@@ -40,7 +40,7 @@ SHELL_TOOLS = ("Bash", "PowerShell")
 CITE = "(decision pick-cites-ruling-before-send, a coordinator's pick cites a ruling before it is sent)"
 REASON = ("A coordinator's pick names a past ruling to weigh, or says what it searched. Add the ruling it follows "
           "(a plan R-number such as `per R51`, `ruling own-<slug>`, `decision <slug>`, `step <slug>`, `debt <slug>`, a "
-          "`docs/decisions/<slug>.md` path or a page item number), or the line `no ruling found: <what was searched>`, "
+          "decision or debt record path or a page item number), or the line `no ruling found: <what was searched>`, "
           "and send it again.")
 MATCH_MAX = 120  # most characters of the sent text the refusal logs
 
