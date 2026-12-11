@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-10T21:44:39-06:00",
+  "context": "Goal: the waiting page runs on a Cloudflare Worker, with its own data working there.\nProblem (rule): you ruled that each part of the Worker build needs its own grant, and the first part is done, so the lane may not start the second until you grant it.\nBased on (ruling): own-1094-a-worker-build-slice-one (2026-12-10 16:57 CST), may be stale: it granted slice 1 only and said slice 2 and the deploy each need their own grant; slice 1 is now done.\nBased on (notes): the off-artifacts lane's report at 21:44 CST Dec 10: slice 1 merged on main (pull request 4603, not deployed), with the mail message builder, the Worker's Send route, a bare form and 83 tests in CI; I have not read the code.\nDeparts from: main \u2014 slice 1 is on main and slice 2 is not built; option a builds slice 2 (a store writer, a generated view file, and moving the page's data layer onto the Worker), option b builds nothing more.\nWaiting on: nothing stopped; the off-artifacts lane has no more to build until you grant this or the deploy.",
+  "home": "step page-moves-off-artifacts",
+  "kind": "decision",
+  "n": 1097,
+  "options": [
+    {
+      "gain": "The page's own data works on the Worker, tested, before you decide to deploy anything.",
+      "how": "The lane builds slice 2 (store writer, generated view file, page data layer) and its tests. It deploys nothing.",
+      "id": "build-slice-two",
+      "key": "a",
+      "label": "Grant the build of slice 2, no deploy",
+      "lose": "A bigger set of changes for you to review, granted before you have seen slice 1 run."
+    },
+    {
+      "gain": "Nothing more is built until you have looked at slice 1.",
+      "how": "The lane builds nothing more and keeps its record current.",
+      "id": "wait-after-slice-one",
+      "key": "b",
+      "label": "Wait, build nothing more yet",
+      "lose": "The move off the artifact page stalls."
+    }
+  ],
+  "owner": "local_93884138-3a60-4845-a0a0-ef2e64f6ef8b",
+  "port": false,
+  "rank": 28,
+  "rankWhy": "Nothing is stopped; the lane has nothing else to build.",
+  "recommended": "a",
+  "ref": "step page-moves-off-artifacts (slice 2, from the lane's 21:44 CST report)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Worker slice 2 grant",
+  "shown": [
+    {
+      "id": "build-slice-two",
+      "key": "a",
+      "label": "Grant the build of slice 2, no deploy"
+    },
+    {
+      "id": "wait-after-slice-one",
+      "key": "b",
+      "label": "Wait, build nothing more yet"
+    }
+  ],
+  "status": "open",
+  "title": "May the lane build slice 2 of the Worker page?",
+  "why": "It is the lane's order of work: tested code is ready before any deploy, and nothing goes live without your next grant."
+}

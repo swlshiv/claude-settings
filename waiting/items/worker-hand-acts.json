@@ -1,0 +1,29 @@
+{
+  "added": "2026-12-10T21:44:39-06:00",
+  "context": "Why yours: checked 21:50 CST Dec 10 on this Mac: no Cloudflare login (no wrangler folder, no Cloudflare variable set), no wrangler installed, and the gh login cannot act as a GitHub App (it gets 401 on the App call); a key and a login that must stay yours are yours to make. (measured 2026-12-10, ls of the wrangler folders failed, no CLOUDFLARE variable set, gh api /app answered 401)\nThese are your own acts for the Worker deploy, in order. None is needed today: they matter only once you have granted the deploy and slice 2 is merged. The lane will put the exact command for each in this item when it is time. The lane can do none of them: each uses your logins or makes a secret that must stay yours.",
+  "home": "step page-moves-off-artifacts",
+  "kind": "task",
+  "links": [
+    {
+      "label": "Create a GitHub App",
+      "url": "https://github.com/settings/apps/new"
+    }
+  ],
+  "n": 1099,
+  "owner": "local_93884138-3a60-4845-a0a0-ef2e64f6ef8b",
+  "rank": 40,
+  "rankWhy": "Not needed until the deploy is granted and slice 2 is merged.",
+  "ref": "step page-moves-off-artifacts (the deploy's hand acts, from the lane's 21:44 CST report)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Worker hand acts",
+  "status": "open",
+  "steps": [
+    "Create a GitHub App that can reach only the session-mailbox repository, and note its App id and installation id.",
+    "Convert the App's private key to the PKCS#8 form and store it as a Worker secret.",
+    "Log in to Cloudflare from your terminal with wrangler.",
+    "Make the device key and store only its sha256 as a Worker secret.",
+    "Put the real allowed addresses, App id and installation id in the Worker's settings file, which holds guesses today."
+  ],
+  "title": "Your hand acts before the Worker deploy",
+  "why": "The lane cannot use your Cloudflare login or hold your keys."
+}
