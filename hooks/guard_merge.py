@@ -2107,7 +2107,7 @@ def _commit_red_run(args, bodies, check_red_run, top, read_adds):
 def _chain_safe(segment):
     """True when the segment cannot change the tree a later commit reads: a git add, a git read,
     `true`, `false`, `cd` (the root already resolves through a cd), `mkdir` (git tracks no empty folder) or a plain
-    `VAR=value`. A commit is judged on its own, so
+    `VAR=value`, or an `echo` or `printf` with no redirect and no substitution. A commit is judged on its own, so
     the caller never asks about one."""
     call = git_call_of(segment)
     if call is not None:
@@ -2118,6 +2118,8 @@ def _chain_safe(segment):
     index = resolve_command(tokens) if tokens else None
     if index is not None and basename(tokens[index]) == "mkdir":
         return not set(segment) & set("`(")   # a substitution in its operands could run anything
+    if index is not None and basename(tokens[index]) in ("echo", "printf"):
+        return not set(segment) & set("`(<>")   # a redirect writes a file and a substitution runs a command: either can change the tree
     return index is not None and basename(tokens[index]) in ("true", "false", "cd")
 
 

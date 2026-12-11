@@ -19,7 +19,7 @@ from proc_env import holds_session_tag  # the one home of the exec-environment r
 from guard_core import (
     QUOTE_MARKS,
     ASSIGNMENT, CMD_EXE_NAMES, DURATION, ENV_PATTERN_COMMANDS, PLAYWRIGHT_PS_SHELLS,
-    POWERSHELL_CALL, PowerShellScript, SILENT_WRITE_REDIRECT, _pwsh_script, _skip_assignments_and_keywords,
+    POWERSHELL_CALL, PowerShellScript, SILENT_WRITE_REDIRECT, _pwsh_script, _skip_assignments_and_keywords, _walk_wrappers,
     _split_heredocs, _strip_heredoc_bodies_unconditionally, _wrapper_flags, backgrounding_amp_spots, backgrounding_amps, basename,
     inline_script, inner_commands, resolve_command, segment_tokens, split_segments, strip_heredoc_bodies, walk_quotes,
 )
@@ -551,23 +551,26 @@ def _ends_in_background_paren(tokens) -> bool:
 
 
 def detach_wrapper_hit(tokens) -> str:
-    """Return the matched word when a segment's own head, BEFORE any wrapper unwrap, is a wrapper
-    that detaches its child, else ''.
+    """Return the matched word when a segment runs `setsid`, bare or under any wrapper (`nohup`, `sudo`,
+    `env`, `time`, ...), else ''.
 
     `setsid` starts its own session and returns at once, so the child outlives the call; `-w`
     (`--wait`) makes it wait for the child, which then runs in the foreground, so it passes.
     `nohup` only ignores the hangup signal and waits for its child: with no `&` it detaches
-    nothing. The `&` forms (`nohup cmd &`) are refused by `bare_background_hit`. A `setsid` that
-    `nohup` wraps detaches the same way, so the check reads past `nohup` to it.
+    nothing. The `&` forms (`nohup cmd &`) are refused by `bare_background_hit`. `resolve_command` reads
+    past every wrapper, so a `setsid` that `nohup` or `sudo` wraps detaches the same way.
+    Two forms pass: `command -v setsid` (a lookup runs nothing) and the bounded job the remedy names,
+    `timeout N setsid <cmd> &` (`_under_limit_and_session`).
     """
-    index = _skip_assignments_and_keywords(tokens)
-    while index < len(tokens) and basename(tokens[index]) == "nohup":
-        index = _skip_assignments_and_keywords(tokens, index + 1)   # nohup hands on to its child
-    if index >= len(tokens):
+    index = resolve_command(tokens)
+    if index is None or basename(tokens[index]) != "setsid":
+        return ""
+    if any(word == "command" and {"-v", "-V"} & {flag for flag, _ in flags}
+           for word, flags in _walk_wrappers(tuple(tokens))[1]):
+        return ""
+    if "&" in tokens and _under_limit_and_session(tokens):
         return ""
     word = tokens[index]
-    if basename(word) != "setsid":
-        return ""
     for arg in tokens[index + 1:]:
         if not arg.startswith("-") or arg == "-":
             break

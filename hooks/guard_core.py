@@ -2955,6 +2955,20 @@ def inner_commands(tokens, local: bool = False):
     return [text for text in found if text]
 
 
+def nested_shell_texts(command: str) -> list:
+    """The script text each segment of `command` hands to a shell or `eval` (`nested_script`: `bash -c`, `pwsh -Command`,
+    `eval`, `env -S`, `cmd /c`, `iex`), each read once. `judge_shell` judges every such text as a command of its own, so a
+    rule that reads the typed command needs no reader of these wrappers (`inner_commands` stays for a rule that reads one itself).
+    The text of a runner (`red-run`, `docker exec`, `find -exec`) and of `ssh` is left out: it runs another program or host."""
+    found = []
+    for segment in split_segments(command):
+        tokens = segment_tokens(segment) if segment.strip() else None
+        text = nested_script(tokens) if tokens else ""
+        if text and text.strip() and text not in found:
+            found.append(text)
+    return found
+
+
 def _command_starts(tokens):
     """The token indexes where a command may start: 0, and each unquoted `(` or `$(`."""
     quoted = getattr(tokens, "quoted", ())
