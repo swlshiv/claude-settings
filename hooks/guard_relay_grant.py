@@ -34,6 +34,11 @@ from shared_names import LANE_GRANT_MARKER
 # UNGUARDED GAPS (pass or refuse wrongly): the time in the line is not compared with the log heading's stamp, and the act
 # is not compared with what the words cover. A relay of a relay is always refused, since the forwarder holds the words
 # in no log of its own.
+# Also unguarded, each failing open: (1) a `mail send` body the shared reader marks unreadable (written and sent in one
+# command, piped through another producer, oversize or rewritten; hooks/send_text.py body_unreadable) gives hit no text,
+# so a Grant line in it passes unjudged. Why only: failing closed would refuse about 140 of 250 real sends until the
+# reader fix in docs/debts/send-text-written-body.md lands, nearly all of them false alarms. (2) A lane start through create_session whose brief carries a `Grant: <words>, <time>` form is not
+# judged; an owner pick is pending.
 # Why the words only: the owner's exact words are the part of a grant a relay can fake, and the log holds them. A check
 # of the time against the log block's stamp needs a read of the block heading, and the act has no source to compare with.
 # A time check is easy to add: one comparison in relay_hit, which every send route already passes through.
