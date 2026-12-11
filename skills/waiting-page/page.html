@@ -1400,7 +1400,7 @@ writeStamp("waiting.visit");
 const newReply = (it) => state.sendAt !== null && !isRuling(it) && Date.parse(it.replied) > Math.max(state.sendAt, VISIT ?? -Infinity);
 // A folded card of a new reply opens in place; a press on its fold wins for the rest of the visit.
 const foldOpen = (it) => (it.id in state.unfold ? !!state.unfold[it.id] : newReply(it));
-// Seen, worked out once (freezeSeen) and kept: an open item with no saved answer that was added before the owner's last Send. A later item is new,
+// Seen, worked out once (freezeSeen) and kept: an open item with no saved answer whose last activity is at or before the owner's last Send. A later one is new,
 // and a Send on the open page re-sorts no tier. A reload works it out again.
 // A group is seen only while every member is in the frozen set, so a member that arrives after load makes the whole group new.
 const isSeen = (it) => !!state.seen && mates(it).every((x) => state.seen.has(x.id));
@@ -1426,7 +1426,9 @@ function freezeSeen() {
   const times = [...Object.values(state.answers).map((a) => a && a.at), ...feed.all.map((i) => i && lastOf(i) && lastOf(i).at)].map(ts).filter(Number.isFinite);
   const last = times.length ? Math.max(...times) : -Infinity;
   state.sendAt = last;
-  const old = (it) => !isRuling(it) && !state.answers[it.id] && !answeredByWait(it) && ts(it.added) < last;
+  // Seen means its last activity is at or before the last Send: a reply that came after it makes an older question new, and the owner's own times never do.
+  // An item with no valid time has activity -Infinity, so it counts as seen once any Send exists.
+  const old = (it) => Number.isFinite(last) && !isRuling(it) && !state.answers[it.id] && !answeredByWait(it) && activityOf(it) <= last;
   state.seen = new Set(state.items.filter(old).map((it) => it.id));
   // Known, kept beside seen: every item present at load. An item outside it arrived later and sorts first in its tier; a group is known only while every member is.
   state.known = new Set(state.items.map((it) => it.id));
