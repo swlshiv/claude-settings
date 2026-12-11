@@ -2799,6 +2799,59 @@ def _own_record_is_lane(transcript: str) -> bool:
     return tags is not None and LANE_TAG in tags and _tags_name_lane_merge_repo(tags)
 
 
+_AGENT_REF = re.compile(r"\s*\[[^\]]*\]\s*$")  # a SendMessage reply address ends in ` [ref]`; the bare id is what stays
+_SPAWN_TOOL_NAMES = ("Agent", "Task")
+
+
+def spawn_kinds(transcript: str):
+    """{agentId: "named" | "unnamed" | "older"} for the Agent spawns in `transcript`, or None when it cannot be read.
+    The id is the launch result's toolUseResult.agentId; "named" is a spawn whose input carried a `name` that no newer
+    spawn took, "older" the earlier of two spawns that took one name, "unnamed" a spawn with no name."""
+    try:
+        from guard_core import lint_dir  # lazy: the one home of where lint/ is
+        lint = lint_dir()
+        if lint not in sys.path:
+            sys.path.insert(0, lint)
+        import _transcript
+        records = _transcript.read_transcript(transcript)
+    except Exception:
+        return None
+    given, spawns = {}, []  # tool_use id -> name; (agentId, name) in launch order
+    for rec in records:
+        for use in _transcript.tool_uses(rec):
+            if use.get("name") in _SPAWN_TOOL_NAMES and isinstance(use.get("id"), str):
+                name = (use.get("input") or {}).get("name")
+                given[use["id"]] = name if isinstance(name, str) else ""
+        result = rec.get("toolUseResult")
+        if isinstance(result, dict) and isinstance(result.get("agentId"), str):
+            for block in _transcript.tool_results(rec):
+                if block.get("tool_use_id") in given:
+                    spawns.append((result["agentId"], given[block["tool_use_id"]]))
+    holder = {name: agent for agent, name in spawns if name}  # the newest spawn holds a name
+    return {agent: ("unnamed" if not name else "named" if holder[name] == agent else "older") for agent, name in spawns}
+
+
+def agent_send_hit(payload, tool: str, tool_input, transcript: str):
+    """Return ("deny" | "ask", matched) when a lane's built-in SendMessage is addressed to the bare agentId of one of its
+    spawns, else None (rule sendmessage-session-id). A spawn that had a name is denied, since the name addresses it; a
+    spawn with no name asks, since no name can. Passes: a name, `main`, an id no spawn holds, the older of two spawns
+    that took one name (the newer holds the name, so the raw id is the only route), a send from an agent, and a session
+    that is not a lane or whose transcript cannot be read. A spawn with no name is not refused at launch: the PreToolUse
+    payload may strip `name`, unmeasured. Cost: a transcript read, only for a SendMessage from a session that is a lane."""
+    if tool != "SendMessage" or not isinstance(tool_input, dict) or (payload or {}).get("agent_id"):
+        return None
+    target = tool_input.get("to")
+    if not isinstance(target, str) or not isinstance(transcript, str) or not transcript:
+        return None
+    target = _AGENT_REF.sub("", target)
+    if not target or not _own_record_is_lane(transcript):
+        return None
+    kind = (spawn_kinds(transcript) or {}).get(target)
+    if kind in ("named", "unnamed"):
+        return ("deny" if kind == "named" else "ask"), "SendMessage to a bare agent id"
+    return None
+
+
 def lane_mcp_ready_hit(tool: str, tool_input, transcript: str) -> str:
     """Return a label when a cloud session whose own record is a claude-settings lane's (_own_record_is_lane) marks a pull request ready through the MCP update tool (draft false), else ''.
     Only a draft of exactly False counts: a title edit, no draft field and draft true mark nothing ready. The refusal is LANE_READY_REASON, as for

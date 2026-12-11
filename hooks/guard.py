@@ -281,8 +281,9 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        unreadable settings.json covers nothing. An override lifts it.
   sendmessage-session-id
                        deny. A SendMessage whose `to` is a string starting `session_`: that is no agent name, and the
-                       hand-off could go missing. A missing or non-string `to`, an agent name, @parent and the
-                       mcp__claude-code-remote__send_message tool pass. An override lifts it.
+                       hand-off could go missing. A lane's `to` that is the bare agentId of a named spawn is denied, and
+                       of an unnamed spawn asks (decision agent-name-on-spawn). A missing or non-string `to`, an agent
+                       name, @parent and the mcp__claude-code-remote__send_message tool pass. An override lifts it.
   draft-pr             deny. A `gh pr create` without `--draft`. (draft-until-reviewed)
   gh-write-cloud       deny. In a cloud session, a gh write: `gh pr` create, merge, comment, edit, close, review or
                        ready; `gh issue` create, comment, edit or close; `gh api` with a write method, or with a field
@@ -740,7 +741,7 @@ while True:
             HOOK_BYPASS_REASON, conflict_markers_hit, hook_bypass_hit, octopus_push_hit, red_run_reason, _push_calls, gh_write_of, merge_call_of, merge_check, merge_check_reason, merge_tool_merges, merge_tool_target, record_writer_hit,
             records_page_hit, repo_proof_hit, role_proof_hit, lane_ready_hit, lane_mcp_ready_hit,
             settings_roots,  # noqa: F401  re-export: tests patch guard.settings_roots
-            record_reason, TRUST_REASON, archive_hit, brief_hit, brief_roster_hit, header_time_hit, step_dup_hit, step_pr_hit, target_roster_hit, trust_card_hit, written_time_hit,
+            record_reason, TRUST_REASON, agent_send_hit, archive_hit, brief_hit, brief_roster_hit, header_time_hit, step_dup_hit, step_pr_hit, target_roster_hit, trust_card_hit, written_time_hit,
             undrafted_pr_create, uses_merge_tool, ready_page_hit, ready_mark_hit, ready_push_hit, create_pr_link_hit,
         )
         _loading = "guard_run_cancel"
@@ -2081,6 +2082,14 @@ SENDMESSAGE_REASON = ("A session_ id is not an agent name, so this SendMessage m
                       "mcp__claude-code-remote__send_message, passing the id as session_id, the sure route. "
                       "Rule sendmessage-session-id "
                       "(decision sendmessage-session-id-refused, a SendMessage names an agent, not a cloud session).")
+SENDMESSAGE_AGENT_REASON = ("This SendMessage goes to the bare agent id of an agent you named at spawn, and that id may not reach it. "
+                            "Send it to the name you gave the agent at spawn. "
+                            "Rule sendmessage-session-id "
+                            "(decision agent-name-on-spawn, a lane addresses each agent by its name).")
+SENDMESSAGE_UNNAMED_REASON = ("This SendMessage goes to the bare agent id of an agent spawned with no name, and no name can address it. "
+                              "Name each agent when you spawn it (the `name` field of the Agent call), then send to that name. "
+                              "Rule sendmessage-session-id "
+                              "(decision agent-name-on-spawn, a lane addresses each agent by its name).")
 
 
 # The same gate for the protected-path rule, which reads more write forms (`writes_to`, protected=True).
@@ -2432,6 +2441,11 @@ def judge(payload) -> None:
         target = tool_input.get("to")
         if isinstance(target, str) and target.startswith("session_"):
             refuse(tool, "deny", "sendmessage-session-id", SENDMESSAGE_REASON, target[:120])
+        agent_send = agent_send_hit(payload, tool, tool_input, payload.get("transcript_path"))
+        if agent_send and agent_send[0] == "deny":
+            refuse(tool, "deny", "sendmessage-session-id", SENDMESSAGE_AGENT_REASON, agent_send[1])
+        if agent_send and agent_send[0] == "ask":
+            refuse(tool, "ask", "sendmessage-session-id", SENDMESSAGE_UNNAMED_REASON, agent_send[1])
 
     # A send_message whose header stamp is off the clock (rule message-time-matches-clock).
     stamped = header_time_hit(tool, tool_input)
