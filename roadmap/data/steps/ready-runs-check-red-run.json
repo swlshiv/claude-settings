@@ -2,11 +2,11 @@
   "repo": "swlshiv/claude-settings",
   "phase": "next",
   "blockedBy": [],
-  "status": "todo",
-  "updatedAt": "2026-12-07T18:52:57-06:00",
+  "status": "done",
+  "updatedAt": "2026-12-11T17:51:31-06:00",
   "id": "ready-runs-check-red-run",
   "title": "`merge --ready` runs the Red-run check on the PR's commits before the ready mark",
   "why": "A draft CI run skips the Red-run check, so a bad commit message showed only in the full run and cost a replay.",
   "source": "lane:lucidity relay, 18:5x CST Dec 7 (its own mistake)",
-  "note": "Not started; no builder. Relayed from lane:lucidity (local_0a80cf52-6db9-4c4b-a7e3-870470edd3e5), 18:5x CST Dec 7, from its own mistake: a draft CI run skips lint/check_red_run.py, so one bad commit message ('Red-run: none' with no Case trailer) showed only in the full run after the ready mark and cost a replay of the branch. Wanted: `merge --ready` runs check_red_run.py on the PR's commits before the ready mark, with a verdict line like the other dry checks. Near: step fast-checks-before-ready (done; its six checks do not include red-run per the step title; unchecked in code). Read Dec 7: merge/merge.py names check_red_run.py only in a comment (line 2818), so whether the ready pass already runs it is unchecked; the builder reads that first. Harm: a replayed branch and a lost CI run. Unmeasured: how often a bad Red-run line reaches the full run."
+  "note": "Not started; no builder. Relayed from lane:lucidity (local_0a80cf52-6db9-4c4b-a7e3-870470edd3e5), 18:5x CST Dec 7, from its own mistake: a draft CI run skips lint/check_red_run.py, so one bad commit message ('Red-run: none' with no Case trailer) showed only in the full run after the ready mark and cost a replay of the branch. Wanted: `merge --ready` runs check_red_run.py on the PR's commits before the ready mark, with a verdict line like the other dry checks. Near: step fast-checks-before-ready (done; its six checks do not include red-run per the step title; unchecked in code). Read Dec 7: merge/merge.py names check_red_run.py only in a comment (line 2818), so whether the ready pass already runs it is unchecked; the builder reads that first. Harm: a replayed branch and a lost CI run. Unmeasured: how often a bad Red-run line reaches the full run. Landed: PR 4629 merged into main as df8085662 at 17:49 CST Dec 11 (read by REST). Left unbuilt, per lane lucidity: the check is not in merge.readyDiffChecks, so cheap-lints --diff still does not run it."
 }
