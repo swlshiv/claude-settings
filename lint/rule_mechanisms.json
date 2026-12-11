@@ -813,7 +813,7 @@
     "roles-review-cap-three": {
       "mechanism": {
         "kind": "unmechanized",
-        "reason": "Round counts live in briefs and reviewer reports. No check reads how many rounds a PR had. The hold rests on the round-3 reviewer's 'Net safety value:' line in agents/reviewer.md, which the orchestrator reads. No check blocks the merge of a held lane."
+        "reason": "Round counts live in briefs and reviewer reports. No check reads how many rounds a PR had. The hold rests on the round-3 reviewer's 'Net value:' line in agents/reviewer.md, which the orchestrator reads. The merge tool holds a record whose Net value is negative (review_state in merge/merge.py)."
       }
     },
     "roles-findings-are-debts-or-notes": {
