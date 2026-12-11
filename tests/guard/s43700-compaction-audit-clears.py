@@ -28,6 +28,9 @@ def ca_copy(name, drop_layout):
         os.makedirs(os.path.join(root, "hooks"), exist_ok=True)
         for path in mutate_shared.module_files(os.path.dirname(GUARD)):
             shutil.copy(path, os.path.join(root, "hooks"))
+        # The data a hook reads beside itself (hooks/limits.json: the memory and CPU rows), with the modules.
+        for path in mutate_shared.data_files(os.path.dirname(GUARD)):
+            shutil.copy(path, os.path.join(root, "hooks"))
         shutil.copy(GUARD, guard_copy)
         shutil.copytree(os.path.join(REPO, "lint"), os.path.join(root, "lint"),
                         ignore=shutil.ignore_patterns("__pycache__"))
