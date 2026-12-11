@@ -60,7 +60,7 @@ CI: read live by merge --reviewed
 
 ## The done rules
 
-Owner, 2026-12-06 21:08 CST, typed in the Coordinator's chat: these rules hold for every change. No `Kind` or `Guard or check` field and no delete-only route (record `hold-unsafe-after-round-3`).
+Owner, 2026-12-06 21:08 CST, typed in the Coordinator's chat: these rules hold for every change. No `Guard or check` field and no delete-only route, and `Kind` names only docs-only (record `hold-unsafe-after-round-3`).
 
 A change is done at the first round, or the first fix verifier, that passes. Source: rule `roles-review-cap-three`; owner item 741, 2026-11-13 13:29 CST; owner, 14:01 CST: "just stopping round 3 if earlier rounds already solved a problem". No net value is owed after a pass. Round 3 runs only after a round 2 FAIL, or a round 1 FAIL with one or more fix verifiers that all FAIL, as the builder's third try. Its record may open at round 3 only under three conditions. A round 2 FAIL, or a round 1 FAIL and one or more fix verifiers that all FAIL, stands earlier on the PR. No record since reads done. The PR holds no round 3. `--review-record` refuses it otherwise. A change is done when one of these holds:
 
