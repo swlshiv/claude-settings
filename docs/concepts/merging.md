@@ -106,9 +106,9 @@ Merging covers how a pull request reaches main: who may merge, the merge tool's 
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 26300381e70e44bb33231bc5daf16d3df3b3b0a5
+Built from store commit 033cbd800e6401ae591f394b82fe03d46da61f7f
 
-Built from records commit fda6fbb0eddf09540f0625fae7101a595bc138ca
+Built from records commit 1904070c9cfd07731890e301203f48f20b4b4dd7
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T14:57:50-06:00: `"yes this overrides that order. you'd be merging them yourself since it was your work that coordinator spawned for you, now ofc if coordinator merges it or someone else does that's fine, but you are also being held responsible to seeing it through to main (And should attempt the merge yourslef)"` — store own-triage-merges-page-prs, step page-recommend-and-waiting-on
@@ -193,7 +193,7 @@ Built from records commit fda6fbb0eddf09540f0625fae7101a595bc138ca
 - record, 2026-10-15: A passing round or fix check ends the review, and a guard or check change whose round 3 fails gets the net-value test, ruling text: `Owner, 2026-10-15 12:00 CDT.` — hold-unsafe-after-round-3, no step
 - record, 2026-11-23: A non-draft PR that is red and idle for 2 hours returns to draft, ruling text: `Owner ruling R6, typed 2026-11-23 10:54 CST.` — idle-red-pr-returns-to-draft, no step
 - record, 2026-11-15: main branch protection, ruling text: `` `main` of swlshiv/claude-settings requires no status check. `` — main-branch-protection, no step
-- record, 2026-11-03: A cloud merge confirm acts only in a repo its own record names, ruling text: `Orchestrator call (lane merge-repo-dir-flag); the owner may rule otherwise.` — merge-confirm-repo, no step
+- record, 2026-11-03: A cloud merge confirm acts only from a checkout that proves the session, ruling text: `Orchestrator call (lane merge-repo-dir-flag); the owner may rule otherwise.` — merge-confirm-repo, no step
 - record, 2026-10-25: A merge deletes its own branch only, ruling text: `Owner pick A for R42 part 2 (per-lane merge).` — merge-deletes-batch-lanes, no step
 - record, no date: "Holder." — merge-lock, no step
 - record, no date: "Time limit." — merge-lock, no step

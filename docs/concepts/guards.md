@@ -134,9 +134,9 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 3274fb4992956af6288e139c10b30a5bca05524e
+Built from store commit 033cbd800e6401ae591f394b82fe03d46da61f7f
 
-Built from records commit 01de42e823b2eeb8006eef3274fafc3402f73f1d
+Built from records commit 1904070c9cfd07731890e301203f48f20b4b4dd7
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
@@ -244,7 +244,7 @@ Built from records commit 01de42e823b2eeb8006eef3274fafc3402f73f1d
 - record, 2026-11-17: "Lane lint at the full point, cloud too." — machine-load-brake, no step
 - record, no date: "How it reads." — machine-load-brake, no step
 - record, no date: "An owner override lifts a refusal, and a CPU wait" — machine-load-brake, no step
-- record, 2026-11-03: A cloud merge confirm acts only in a repo its own record names, ruling text: `Orchestrator call (lane merge-repo-dir-flag); the owner may rule otherwise.` — merge-confirm-repo, no step
+- record, 2026-11-03: A cloud merge confirm acts only from a checkout that proves the session, ruling text: `Orchestrator call (lane merge-repo-dir-flag); the owner may rule otherwise.` — merge-confirm-repo, no step
 - record, 2026-11-06: A mistake Claude made means a guard is missing, ruling text: `Owner, 2026-11-06 11:38 CST: AI sometimes assumes it broke something by accident.` — mistake-means-missing-guard, no step
 - record, 2026-11-08: A push never sends a merge of more than two parents, ruling text: `` Rule `octopus-push` in `hooks/guard.py` refuses a `git push` whose new commits hold a merge with more than two parents. `` — octopus-push-refused, no step
 - record, no date: A command may not set the Playwright browser path, ruling text: `No command sets PLAYWRIGHT_BROWSERS_PATH to work around a missing browser build.` — playwright-browsers-path, no step
