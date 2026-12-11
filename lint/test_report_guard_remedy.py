@@ -32,6 +32,7 @@ import re
 import shutil
 import sys
 import tempfile
+import tokenize
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -52,7 +53,7 @@ FIXTURES = ("missing_report", "correction_tail", "done_format", "models", "unsta
             "recovered", "departs_unlanded", "departs_landed", "answered", "mistake", "hand_off", "refusal",
             "lane", "pick_known_writer", "rewrite_stamp", "triage_hold", "unvetted_unreadable",
             "unvetted_cited", "rewrite_model", "rewrite_unstarted", "rewrite_answered", "rewrite_recovered",
-            "recovered_no_source", "past_ruling_order", "refusal_two_tools",
+            "recovered_no_source", "past_ruling_order", "refusal_two_tools", "page_form",
             "plain_time", "plain_contradiction", "plain_cite", "hassio_path", "search_claim")
 FACT_SENTENCES = ("Pick guard: the page writer is session session_writer1 (decision guard-remedy-not-to-owner).",
                   "Names of the checks sit in the record. Keys are one option set per question.",
@@ -195,6 +196,8 @@ class RemedyReasons(trg.SameTurnWriter, unittest.TestCase):
     PROSE = "Nothing landed. The state is unchanged."
     HAND_OFF = ("Why yours: I can't push from here, since check_red_run showed the trailer needs the owner.\n"
                 "> **Done** OTHER read the code\n> **Next** wait")
+    # The pick with options in prose, once its question is on the page. It carries the Departs-from line a pick needs.
+    PAGE_FORM_REPLY = PICK.replace("> **Next** wait", "> " + trg.PickGuardTests.DEPARTS_LINE + "\n> **Next** wait")
 
     def sent_to_writer(self):
         """The same-turn send to the page writer, so a question's own check stays quiet."""
@@ -311,6 +314,9 @@ class RemedyReasons(trg.SameTurnWriter, unittest.TestCase):
             # Pick with a known writer: the writer read names it, and nothing is sent to it.
             "pick_known_writer": lambda: case([trg.human("decide"), *self.writer_read(self.WRITER),
                                                trg.assistant_text(trg.RELAY)], "pick", bare),
+            # A question already sent to the writer: the block names the form the reply takes.
+            "page_form": lambda: case([trg.human("decide"), *self.sent_to_writer(),
+                                       trg.assistant_text(self.PAGE_FORM_REPLY)], "pick", bare),
             # Rewrite stamp: the record was last committed before the ruling the rewrite sentence names.
             "rewrite_stamp": lambda: self.rewrite_stamp_case(),
             "triage_hold": lambda: case([trg.human("wake"), *trs.own_record(trs.TRIAGE_ID, ["cs-build:triage"]),
@@ -431,6 +437,11 @@ class RemedyReasons(trg.SameTurnWriter, unittest.TestCase):
                 reason = self.assert_past_ruling_verdict(self.run_stop(c), tcj.APPS_SLUG)
                 self.assertNotIn(order, reason, "the judge's mid-clause order reached the owner: %r" % reason)
                 self.assertEqual(RG.session_wording(reason), "", "the reason holds an order: %r" % reason)
+
+    def test_page_form_block_names_the_form_and_what_was_sent(self):
+        # Catches: the block for a question already sent to the writer naming no form, or saying the page already holds it.
+        out = self.run_stop(self.fixture("page_form"))
+        trg.assert_on_the_page(self, out, trg.OPTIONS_FORM)
 
     def test_1a_control_fact_sentences_are_not_flagged(self):
         for fact in FACT_SENTENCES:
@@ -633,6 +644,31 @@ for _name in FIXTURES:
     setattr(RemedyReasons, "test_1b_%s_cites_record" % _name, _case_1b(_name))
     setattr(RemedyReasons, "test_1c_%s_first_sentence_names_check" % _name, _case_1c(_name))
     setattr(RemedyReasons, "test_2_%s_still_blocks" % _name, _case_2(_name))
+
+
+# A comment says why a case is written. It never narrates the review round or the roadmap step a case came from, since
+# git keeps that history. The tokenizer reads the comments, so a `#` inside a string is no comment.
+HISTORY_IN_COMMENT = re.compile(r"\bitem \d+ of\b|\bround \d\b|\bpage-wakes-and-relays\b|\bold diff\b|\boverturned\b")
+WAITING_PAGE_TESTS = os.path.join(HERE, "..", "skills", "waiting-page", "test_skill_park_relay.py")
+ROUND_FREE_FILES = (os.path.join(HERE, "test_report_guard.py"), os.path.join(HERE, "test_report_guard_remedy.py"),
+                    os.path.join(HERE, "test_report_guard_route.py"), WAITING_PAGE_TESTS)
+
+
+def comments_of(path):
+    """The comment texts of the Python file at `path`, read by the tokenizer."""
+    with open(path, encoding="utf-8") as handle:
+        return [tok.string for tok in tokenize.generate_tokens(handle.readline) if tok.type == tokenize.COMMENT]
+
+
+class CommentsSayWhy(unittest.TestCase):
+    def test_comments_hold_no_round_or_step_history(self):
+        # Scope first: each file holds comments, so the empty list below is a real read.
+        for path in ROUND_FREE_FILES:
+            with self.subTest(file=os.path.basename(path)):
+                comments = comments_of(path)
+                self.assertTrue(comments, "scope: no comment read from %s" % path)
+                hits = [c for c in comments if HISTORY_IN_COMMENT.search(c)]
+                self.assertEqual(hits, [], "a comment narrates history or a round, not why the case is written: %r" % hits)
 
 
 if __name__ == "__main__":
