@@ -802,5 +802,62 @@ class CompileQueueWaitHomeTest(unittest.TestCase):
                          "the queue's CPU wait did not go through the brake's wait as compile-queue: %s" % (recorder.callers,))
 
 
+# The brake mode (decision machine-load-brake, the modes): the mode file is <config dir>/state/brake-mode.json. The opens of it are
+# counted by an audit hook (every open() and pathlib read raises the "open" event), only while MODE_WATCH is set, so a case counts the
+# reads its own wait makes and no other.
+MODE_OPENS = []
+MODE_WATCH = [False]
+
+
+def count_mode_opens(event, args):
+    if event == "open" and MODE_WATCH[0] and args and isinstance(args[0], (str, bytes, os.PathLike)):
+        path = os.fsdecode(args[0])
+        if path.endswith(os.path.join("state", "brake-mode.json")):
+            MODE_OPENS.append(path)
+
+
+sys.addaudithook(count_mode_opens)
+
+
+class ModeWaitTest(CpuWaitHarness):
+    """The brake mode and the wait (decision machine-load-brake): a switch to turbo ends a wait at its next poll, and each poll
+    reads the mode file once, beside the override read. The fake clock and the cap bound each case, so a wait that never
+    ends fails its assert and does not hang."""
+
+    def mode_path(self):
+        return os.path.join(self.config, "state", "brake-mode.json")
+
+    def write_mode(self, mode, until=None):
+        os.makedirs(os.path.dirname(self.mode_path()), exist_ok=True)
+        with open(self.mode_path(), "w", encoding="utf-8") as handle:
+            json.dump({"mode": mode, "until": until}, handle)
+
+    def test_switching_to_turbo_mid_wait_ends_the_wait_at_its_next_poll(self):
+        def after(n):
+            if n == 1:
+                self.write_mode("turbo")
+        run = self.wait_run(lambda s: 4.5, after=after, cap=25)
+        self.assertTrue(run.returned, "the wait parked past 25 polls at 4.5 per CPU after a switch to turbo: turbo Busy is 5.0, "
+                        "so the wait should end at the next poll")
+        self.assertEqual(len(run.sleeps), 1, "the wait slept %d time(s) before it returned, want 1: the switch is read at the next poll"
+                         % len(run.sleeps))
+
+    def test_control_the_same_wait_with_no_switch_parks_at_4_5_per_cpu(self):
+        run = self.wait_run(lambda s: 4.5, cap=5)
+        self.assertFalse(run.returned, "the wait returned at 4.5 per CPU with no mode file: normal Busy is 4.0, so it must park")
+
+    def test_each_poll_reads_the_mode_file_once(self):
+        self.write_mode("light")
+        del MODE_OPENS[:]
+        MODE_WATCH[0] = True
+        try:
+            run = self.wait_run(lambda s: 4.1, cap=25)
+        finally:
+            MODE_WATCH[0] = False
+        self.assertGreater(len(run.reads), 1, "scope: the wait polled %d time(s), so one read per poll is not counted" % len(run.reads))
+        self.assertEqual(len(MODE_OPENS), len(run.reads),
+                         "the wait opened the mode file %d time(s) for %d polls: want one open per poll" % (len(MODE_OPENS), len(run.reads)))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -20,13 +20,14 @@ Load and leases covers the caps on how much machine, usage or API budget a sessi
 - ruling: sim-lease-pid-expiry
 - ruling: own-3381-a
 - ruling: merge-lock-gitlock-on-mac
+- record: resource-manager
 
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 3f1a0d1304b362d304f7c0189e9250cf4483b057
+Built from store commit e494773e6488101a34fd1e2aa796016cec2ac655
 
-Built from records commit 8bcb0e987e092ccf7d7c74cbac56b52540d927d5
+Built from records commit ffe8cb5b7998acc2f00d357f05f7ce9e3c9c0f9b
 
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
 - owner, 2026-11-12T21:59:00-06:00: `"q1 d22 - there shud be as many sims there needs to be it shudnt be hard coded to a certain sim just load related brake"` — store sims-load-brake-only, step sim-lease-load-brake
@@ -38,6 +39,7 @@ Built from records commit 8bcb0e987e092ccf7d7c74cbac56b52540d927d5
 - owner, 2026-11-06T15:24:00-06:00: `"a"` — store load-def-shared-304a, step one-load-definition
 - record, no date: "Readings." — machine-load-brake, no step
 - record, 2026-12-09: "The CPU limit (one home)." — machine-load-brake, no step
+- record, no date: "Modes" — machine-load-brake, no step
 - record, 2026-12-04: "Who reads the CPU today." — machine-load-brake, no step
 - record, 2026-10-22: "Busy." — machine-load-brake, no step
 - record, 2026-11-19: "Full." — machine-load-brake, no step
@@ -85,5 +87,6 @@ Built from records commit 8bcb0e987e092ccf7d7c74cbac56b52540d927d5
 - record, no date: "Backends." — merge-lock, no step
 - record, no date: "Release." — merge-lock, no step
 - record, no date: "Unlock." — merge-lock, no step
+- record, 2026-11-24: Resource manager is planned, not built, ruling text: `The resource manager is PLANNED, NOT BUILT: one per machine, owning every shared resource there (sims, database branches).` — resource-manager, no step
 - unknown: record sim-lease-tool has no ruling section
 <!-- concept-rulings:end -->

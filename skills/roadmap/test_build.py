@@ -2682,6 +2682,64 @@ class UntouchedInLivePhase(UpkeepFixture):
                                  "the unreadable step is listed, and the fresh active step is not")
 
 
+class UntouchedRowByPhase(UpkeepFixture):
+    """The upkeep row `untouched 5 days in a live phase` stays one entry per step up to build.STALE_LIST_MAX steps. Over
+    that it prints one line per phase instead: the phase, its untouched count, and its oldest build.STALE_OLDEST steps
+    with their age in days. At most build.STALE_PHASES phases get a line; the rest fold into one `other phases` line.
+    The count in the summary is still every untouched step. The row never changes the exit code."""
+
+    ROW = "untouched 5 days in a live phase"
+
+    def commit_phases(self, phases, per_phase):
+        """Each phase holds one fresh doing step (so it is live) and per_phase todo steps, `<phase>-s<i>`, i days older
+        than 10 days. Returns the build output."""
+        order = 0
+        for ph in phases:
+            order += 1
+            self.write_step(ph + "-doing", dict(STEP, status="doing", phase=ph, note="Working.", updatedAt=iso_ago(5), order=order))
+            for i in range(per_phase):
+                order += 1
+                self.write_step("%s-s%02d" % (ph, i), dict(STEP, status="todo", phase=ph, note="Waits.",
+                                                           updatedAt=iso_ago((10 + i) * 24 * 60), order=order))
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "steps")
+        return self.build_from_main()[1]
+
+    def row_lines(self, out):
+        """The row's own printed lines: its first line and the indented lines that follow it."""
+        lines = out.splitlines()
+        start = next(i for i, l in enumerate(lines) if l.startswith("  %s: " % self.ROW))
+        end = start + 1
+        while end < len(lines) and lines[end].startswith("    "):
+            end += 1
+        return lines[start:end]
+
+    def test_over_the_limit_the_row_groups_by_phase_with_the_oldest_steps(self):
+        out = self.commit_phases(["alpha", "beta"], build.STALE_LIST_MAX)  # 2 x limit steps, so over it
+        count, _ = self.row(out, self.ROW)
+        self.assertEqual(count, 2 * build.STALE_LIST_MAX, "the summary still counts every untouched step")
+        lines = self.row_lines(out)
+        self.assertEqual(len(lines), 3, "one head line and one line per phase:\n%s" % "\n".join(lines))
+        top = "alpha-s%02d (%dd)" % (build.STALE_LIST_MAX - 1, 10 + build.STALE_LIST_MAX - 1)
+        self.assertIn(top, lines[1], "a phase line names its oldest step with its age")
+        self.assertEqual(lines[1].count("-s"), build.STALE_OLDEST, "a phase line names only its oldest steps")
+        self.assertIn("alpha: %d" % build.STALE_LIST_MAX, lines[1])
+
+    def test_many_phases_fold_into_one_line_and_the_row_stays_short(self):
+        phases = ["p%02d" % i for i in range(build.STALE_PHASES + 3)]
+        out = self.commit_phases(phases, 2)  # over the limit by phase count: STALE_PHASES + 3 phases of 2
+        self.assertGreater(2 * len(phases), build.STALE_LIST_MAX)
+        lines = self.row_lines(out)
+        self.assertEqual(len(lines), 1 + build.STALE_PHASES + 1, "head, one line per shown phase, one other-phases line")
+        self.assertIn("other phases: 3 phases, 6 steps", lines[-1])
+
+    def test_at_or_under_the_limit_the_row_lists_each_step(self):
+        out = self.commit_phases(["alpha"], build.STALE_LIST_MAX)
+        _, detail = self.row(out, self.ROW)
+        self.assertEqual(len(self.entries(detail)), build.STALE_LIST_MAX)
+        self.assertEqual(len(self.row_lines(out)), 1)
+
+
 class LiveStatusPhase(UpkeepFixture):
     """A phase is live when it holds an open step whose status is in build.LIVE_STATUS (doing, and the legacy active).
     The two rows, `untouched 5 days in a live phase` (updatedAt STALE_DAYS old or more) and `no note in a live phase`
@@ -2755,15 +2813,16 @@ class LiveStatusPhase(UpkeepFixture):
         self.assertEqual(literal, [], "upkeep spells a status word itself, at these lines of its source; "
                                       "it must read the status constants in build")
 
-    def test_thirty_stale_steps_in_a_live_phase_are_all_listed(self):
+    def test_thirty_stale_steps_in_a_live_phase_are_all_counted_and_grouped(self):
+        # Re-pointed (owner approved the grouped row at 17:57 CST Dec 6, relayed by the coordinator in the backlog-health brief; the ruling is not yet filed in the ruled store): over build.STALE_LIST_MAX the row prints a phase
+        # line, not 30 ids. What the old case protected holds: no step drops out of the count, and the line says 30.
         self.commit_step("build-doing", status="doing", phase="build", note="Working.", updatedAt=iso_ago(5), order=1)
-        ids = sorted("ready-%02d" % i for i in range(30))
-        for n, sid in enumerate(ids, start=2):
+        for n, sid in enumerate(sorted("ready-%02d" % i for i in range(30)), start=2):
             self.commit_step(sid, status="ready", phase="build", note="Parked for a lane.",
                              updatedAt=self.ten_days_ago(), order=n)
-        (count, stale), _ = self.stale_and_empty()
-        self.assertEqual(count, 30, "all 30 stale ready steps in build are counted")
-        self.assertEqual(stale, ids, "the row lists all 30, with no cut-off for a long list")
+        _, out = self.build_from_main()
+        self.assertEqual(self.row(out, self.STALE)[0], 30, "all 30 stale ready steps in build are counted")
+        self.assertIn("    build: 30 (", out, "the phase line says 30")
 
     def test_folded_blocked_and_queued_steps_are_read_by_neither_row(self):
         self.commit_step("build-doing", status="doing", phase="build", note="Working.", updatedAt=iso_ago(5), order=1)
@@ -3072,6 +3131,41 @@ class NotesExpiryRow(UpkeepFixture):
 
     def test_a_checkout_with_no_note_folder_reads_empty(self):
         self.assertEqual(self.row(self.build_on("2026-12-18"), self.ROW), (0, ""))
+
+
+class DebtsRow(UpkeepFixture):
+    """The upkeep row `open debts`: the count of debt files in the checkout, and in its detail the slug that
+    `check_record_slugs.py --next-debt` names (highest Seen count, then oldest date, then slug). Never changes the exit code."""
+
+    ROW = "open debts"
+
+    def write_debts(self, **debts):
+        folder = self.repo / "docs" / "debts"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "README.md").write_text("# Debts\n", encoding="utf-8")  # not a debt
+        for slug, seen in debts.items():
+            slug = slug.replace("_", "-")
+            (folder / (slug + ".md")).write_text("# %s\n\n%s\n" % (slug, seen), encoding="utf-8")
+
+    def test_the_row_counts_the_debts_and_names_the_one_next_debt_names(self):
+        self.write_debts(alpha="Seen: 2026-11-20 x1", beta="Seen: 2026-11-19 x2", gamma="")
+        self.assertEqual(self.row(self.build_from_main()[1], self.ROW), (3, "next: beta"))
+        self.assertEqual(self.code, 0, "the row never changes the exit code")
+
+    def test_the_named_slug_is_the_next_debt_flag_s(self):
+        self.write_debts(alpha="Seen: 2026-11-20 x1", beta="Seen: 2026-11-19 x2")
+        flag = subprocess.run([sys.executable, str(HERE.parent.parent / "lint" / "check_record_slugs.py"), "--next-debt"],
+                              cwd=self.repo, capture_output=True, text=True).stdout.strip()
+        self.assertEqual(self.row(self.build_from_main()[1], self.ROW)[1], "next: " + flag)
+
+    def test_the_row_reads_the_debt_folder_once(self):
+        self.write_debts(alpha="Seen: 2026-11-20 x1", beta="Seen: 2026-11-19 x2")
+        with mock.patch.object(build.check_record_slugs, "open_debts", wraps=build.check_record_slugs.open_debts) as reads:
+            self.assertEqual(build.debts_summary(str(self.repo)), (2, "next: beta"))
+        self.assertEqual(reads.call_count, 1, "one listing and one read per debt, as the row's cost says")
+
+    def test_a_checkout_with_no_debts_reads_empty(self):
+        self.assertEqual(self.row(self.build_from_main()[1], self.ROW), (0, ""))
 
 
 class RulingsWithNoStep(UpkeepFixture):

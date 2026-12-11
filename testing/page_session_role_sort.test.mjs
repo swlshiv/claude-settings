@@ -38,6 +38,10 @@ const SENT_AT = at(10);
 const ASKED_AFTER_SEND = "2026-10-30T00:00:00Z";
 const LATER = "2026-11-20T00:00:00Z";
 const sentItem = () => mk("sent-closed", 90, { status: "closed", lastAnswer: { choice: "a", at: SENT_AT, note: "" } });
+// A rank lifts its item only while meta/page.woke is under 12 hours before the page's clock (page.html RANK_LIVE_HOURS). The clock is fixed,
+// so no case reads the real date (P5). WOKE_LIVE is 9 hours before RANK_AT.
+const RANK_AT = "2026-11-06T18:00:00Z", WOKE_LIVE = "2026-11-06T09:00:00Z";
+const LIVE_RANK = { fixedAt: RANK_AT, meta: { woke: WOKE_LIVE } };
 
 // The stub database: each collection is a map of id to data, and each write fires its listeners. window.__putItem is a session's
 // write after load; window.__answers reads the answers the page wrote.
@@ -82,8 +86,9 @@ function stubDb({ items, answers, groups, meta, holdMeta, failMeta, metaFirst })
 }
 
 // Loads the page with these items and waits until the first one is drawn. Each case gets its own browser page. `clock` puts the page's timers on
-// Playwright's fake clock before it loads, so a case advances them with page.clock.runFor and never waits on the wall clock.
-async function open(t, { items, answers = {}, groups = {}, meta, holdMeta = false, failMeta = false, metaFirst = false, clock = false }) {
+// Playwright's fake clock before it loads, so a case advances them with page.clock.runFor and never waits on the wall clock. `fixedAt` pins the
+// page's Date to one ISO time, so a rank's woke is judged against a fixed clock.
+async function open(t, { items, answers = {}, groups = {}, meta, holdMeta = false, failMeta = false, metaFirst = false, clock = false, fixedAt = null }) {
   browser = browser || await needEnv(t, "chromium", async () => require("playwright").chromium.launch());
   if (!browser) return null;
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
@@ -93,6 +98,7 @@ async function open(t, { items, answers = {}, groups = {}, meta, holdMeta = fals
   await page.route("**/*", (r) => (r.request().url() === ORIGIN ? r.fulfill({ contentType: "text/html; charset=utf-8", body: html }) : r.abort()));
   await page.addInitScript(stubDb, { items, answers, groups, meta, holdMeta, failMeta, metaFirst });
   if (clock) await page.clock.install();
+  if (fixedAt) await page.clock.setFixedTime(new Date(fixedAt));
   await page.goto(ORIGIN);
   await page.waitForFunction("state.items.length > 0");
   // A held or failed meta draws no card until it settles, so a case with one waits on its own marker instead.
@@ -184,11 +190,12 @@ test("Blocking: a new item sits above a seen one, whatever the seen one stops", 
 test("Upcoming and Whenever keep their own keys, and ignore stops", async (t) => {
   const soon = mk("due-soon", 1, { added: at(3), by: "2026-11-05T00:00:00Z" });
   const soonerStops = mk("due-later-stops", 2, { added: at(1), by: LATER, stops: ["lane a", "lane b", "lane c"] });
-  const calmOld = mk("calm-old", 3, { added: at(1) });
-  const calmNew = mk("calm-new-stops", 4, { added: at(5), stops: ["lane a", "lane b", "lane c"] });
-  const page = await open(t, { items: [soon, soonerStops, calmOld, calmNew] }); if (!page) return;
+  // Whenever: the older item stops work and the newer one does not, so a count of stops would put the older one first.
+  const calmStops = mk("calm-old-stops", 3, { added: at(1), stops: ["lane a", "lane b", "lane c"] });
+  const calmNew = mk("calm-new", 4, { added: at(5) });
+  const page = await open(t, { items: [soon, soonerStops, calmStops, calmNew] }); if (!page) return;
   assert.deepEqual(await sectionIds(page, "due"), [soon.id, soonerStops.id], "Upcoming is not nearest deadline first");
-  assert.deepEqual(await sectionIds(page, "calm"), [calmNew.id, calmOld.id], "Whenever is not newest first");
+  assert.deepEqual(await sectionIds(page, "calm"), [calmNew.id, calmStops.id], "Whenever counts stops: the older item that stops work sorts above the newer one");
 });
 
 // ---------------------------------------------------------------- the order is worked out at load and kept
@@ -197,7 +204,7 @@ test("a writer's update and a Send on the open page move no Blocking card", asyn
   const first = blk("held-first", 1, { added: at(1), rank: 1 });
   const second = blk("held-second", 2, { added: at(2), rank: 2 });
   const pick = mk("whenever-pick", 3, { added: at(3) });
-  const page = await open(t, { items: [first, second, pick] }); if (!page) return;
+  const page = await open(t, { items: [first, second, pick], ...LIVE_RANK }); if (!page) return;
   assert.deepEqual(await sectionIds(page, "holds"), [first.id, second.id], "the load order is not rank order");
   // The writer moves the second item to the top while the page is open: rank 0 and three stops.
   await page.evaluate((it) => window.__putItem(it), { ...second, rank: 0, stops: ["lane a", "lane b", "lane c"] });
@@ -252,17 +259,17 @@ test("each tier head has one line that names its key, and the line shows once on
   const held = blk("key-held", 1, { added: at(1), rank: 1, stops: ["lane a"] });
   const due = mk("key-due", 2, { added: at(2), by: LATER, rank: 1 });
   const calm = mk("key-calm", 3, { added: at(3), rank: 1 });
-  const page = await open(t, { items: [held, due, calm] }); if (!page) return;
+  const page = await open(t, { items: [held, due, calm], ...LIVE_RANK }); if (!page) return;
   const keys = [
-    ["holds", /Most stopped work first, then triage['’]s order, then newest\./i],
+    ["holds", /Triage['’]s order first, then most stopped work, then nearest deadline, then newest\./i],
     ["due", /Triage['’]s order first, then nearest deadline, then newest\./i],
     ["calm", /Triage['’]s order first, then decisions, then newest\./i],
   ];
   for (const [k] of keys) assert.equal(await page.locator(`#tier-${k}`).count(), 1, `no tier-${k} section on the page`);
+  // Each section names its own key first, so a tier that draws another tier's line fails by its name, not by a repeat on the page.
+  for (const [k, re] of keys) assert.match(await page.locator(`#tier-${k}`).innerText(), re, `tier-${k} has no line that names its key`);
   const body = await page.evaluate(() => document.body.innerText);
   for (const [k, re] of keys) {
-    const section = await page.locator(`#tier-${k}`).innerText();
-    assert.match(section, re, `tier-${k} has no line that names its key`);
     const shown = (body.match(new RegExp(re.source, "gi")) || []).length;
     assert.equal(shown, 1, `tier-${k}'s key line shows ${shown} times on the page`);
   }
