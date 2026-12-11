@@ -156,7 +156,7 @@ button { font: inherit; color: inherit; }
 .vw-foot { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px 12px 12px; background: var(--surface); border-top: 1px solid var(--line); }
 .vw-foot .hint { grid-column: 1 / -1; margin: 0; font-size: 13px; color: var(--muted); }
 @container pg (min-width: 700px) { .vw-foot { grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; padding: 10px 16px; } .vw-foot .hint { grid-column: auto; } }
-.zoomtag { position: absolute; left: 10px; top: 10px; padding: 2px 8px; border-radius: 999px; background: var(--pic-cue); color: var(--on-pic-cue); font: 600 12px/20px var(--body); pointer-events: none; }
+.vw-foot .hint b { color: var(--ink); }
 
 /* ---------- New: the wide compare view ---------- */
 .vw.cmp { grid-template-rows: auto auto minmax(0, 1fr); }
@@ -460,7 +460,7 @@ function frame(width, theme, st) {
     h("div", { class: "main" }, width >= 961 ? h("div", { class: "stub", "data-lab": "Today: overview rail" }, "Overview rail, as today") : null, card));
 
   /* ----- Placement shared by the full-screen view, compare and flip: one scale and one offset, kept across options ----- */
-  function partPlace(sw, sh) { const s = Math.min(sw / reg.w, sh / reg.h, 2); return { s, tx: (sw - reg.w * s) / 2 - reg.x * s, ty: (sh - reg.h * s) / 2 - reg.y * s, mode: "part" }; }
+  function partPlace(sw, sh, floor) { let s = Math.min(sw / reg.w, sh / reg.h, 2); if (floor) s = Math.max(s, 1); return { s, tx: (sw - reg.w * s) / 2 - reg.x * s, ty: (sh - reg.h * s) / 2 - reg.y * s, mode: "part" }; }
   function wholePlace(sw, sh) { const s = Math.min(sw / reg.W, sh / reg.H); return { s, tx: (sw - reg.W * s) / 2, ty: (sh - reg.H * s) / 2, mode: "whole" }; }
   // Drag pans, two fingers pinch, Ctrl plus scroll (a trackpad pinch) zooms at the pointer, plain scroll pans, double click steps between part and whole.
   function gestures(stage, get, set, toggle) {
@@ -496,11 +496,12 @@ function frame(width, theme, st) {
     const wholeBtn = h("button", { class: "btn alt", type: "button", "data-lab": "New: one step to the whole screen" });
     const pickBtn = h("button", { class: "btn", type: "button", "data-lab": "New: Pick in the view" });
     const hint = h("p", { class: "hint" }, width < 700 ? "Pinch or drag to move. Double tap steps to the whole screen and back." : "Drag to move; pinch, or Ctrl and scroll, to zoom. Double click steps to the whole screen. Arrow keys: Prev and Next. Esc closes.");
-    const zt = h("span", { class: "zoomtag" });
+    const where = h("b", {}), how = width < 700 ? "Pinch or drag to move. Double tap steps to the whole screen and back." : "Drag to move; pinch, or Ctrl and scroll, to zoom. Double click steps to the whole screen. Arrow keys: Prev and Next. Esc closes.";
+    hint.replaceChildren(where, " ", how);
     let mk = null;
     const sz = () => ({ w: stage.clientWidth, h: stage.clientHeight });
-    const set = (p, ease) => { place = p; if (mk) apply(mk, p, ease); wholeBtn.textContent = p.mode === "whole" ? "Back to the part" : "Whole screen"; zt.textContent = p.mode === "whole" ? "Whole screen" : p.mode === "part" ? "The part this question is about" : Math.round(p.s * 100) + "%"; };
-    const toggle = () => { const { w, h: hh } = sz(); set(place && place.mode === "whole" ? partPlace(w, hh) : wholePlace(w, hh), true); };
+    const set = (p, ease) => { place = p; if (mk) apply(mk, p, ease); wholeBtn.textContent = p.mode === "whole" ? "Back to the part" : "Whole screen"; where.textContent = p.mode === "whole" ? "Whole screen." : p.mode === "part" ? "The part this question is about." : "Zoom " + Math.round(p.s * 100) + "%."; };
+    const toggle = () => { const { w, h: hh } = sz(); set(place && place.mode === "whole" ? partPlace(w, hh, true) : wholePlace(w, hh), true); };
     wholeBtn.onclick = toggle;
     function show(k) {
       i = (k + list.length) % list.length; const o = list[i];
@@ -509,13 +510,13 @@ function frame(width, theme, st) {
       pickBtn.replaceChildren("Pick ", h("span", { class: "key" }, o.key)); pickBtn.setAttribute("aria-label", "Pick " + o.label);
       pickBtn.onclick = () => { picked(o); close(); };
       stage.replaceChildren(); mk = null;
-      if (o.mk) { mk = mockEl(o.mk(marked)); stage.append(mk, zt); wholeBtn.hidden = false; ovl.querySelector(".vfull").hidden = false; if (place) apply(mk, place); }
+      if (o.mk) { mk = mockEl(o.mk(marked)); stage.append(mk); wholeBtn.hidden = false; ovl.querySelector(".vfull").hidden = false; if (place) apply(mk, place); }
       else { stage.append(h("div", { class: "none" }, h("p", {}, h("b", {}, "No picture for this option"), "Ask the session for one design per option. You can still pick it."))); wholeBtn.hidden = true; ovl.querySelector(".vfull").hidden = true; } hint.hidden = !o.mk;
     }
     const head = h("div", { class: "vw-head", "data-lab": "New: title names the device" }, title, h("span", { class: "tag" }, "Sample"), pos,
       h("button", { class: "vbtn", type: "button", "aria-label": "Previous option", onclick: () => show(i - 1) }, h("span", { class: "lg" }, "Prev"), h("span", { class: "sm", "aria-hidden": "true" }, "‹")),
       h("button", { class: "vbtn", type: "button", "aria-label": "Next option", onclick: () => show(i + 1) }, h("span", { class: "lg" }, "Next"), h("span", { class: "sm", "aria-hidden": "true" }, "›")),
-      h("button", { class: "vbtn vfull", type: "button", "aria-label": "Open full size in a new tab", "data-lab": "Today: Open full size", onclick: () => { const o = list[i]; if (!o.mk) return; try { window.open(URL.createObjectURL(new Blob(["<!doctype html><meta charset=utf-8><style>" + document.querySelector("style").textContent + "</style><div class='mk' style='width:" + o.mk(marked).w + "px'>" + o.mk(marked).html + "</div>"], { type: "text/html" })), "_blank", "noopener"); } catch (e) {} } }, h("span", { class: "lg" }, "Open full size"), h("span", { class: "sm", "aria-hidden": "true" }, "⤢")),
+      h("button", { class: "vbtn vfull", type: "button", "aria-label": "Open full size in a new tab", "data-lab": "Today: Open full size", onclick: () => { const o = list[i]; if (!o.mk) return; try { window.open(URL.createObjectURL(new Blob(["<!doctype html><meta charset=utf-8><style>" + document.querySelector("style").textContent + "</style><div class='mk' style='width:" + o.mk(marked).w + "px'>" + o.mk(marked).html + "</div>"], { type: "text/html" })), "_blank", "noopener"); } catch (e) {} } }, h("span", { class: "lg" }, "Open full size"), h("span", { class: "sm", "aria-hidden": "true" }, "↗")),
       cfg.cmp !== "question" ? h("button", { class: "vbtn cmpv", type: "button", id: "alt-cmp-viewer", onclick: () => openCompare("side") }, "Side by side") : null,
       h("button", { class: "vbtn", type: "button", "aria-label": "Close", onclick: close }, h("span", { class: "lg" }, "Close"), h("span", { class: "sm", "aria-hidden": "true" }, "✕")));
     ovl = h("div", { class: "vw", role: "dialog", "aria-modal": "true", "aria-label": "Picture of an option" }, head, stage, h("div", { class: "vw-foot" }, hint, wholeBtn, pickBtn));
@@ -523,7 +524,7 @@ function frame(width, theme, st) {
     F.append(ovl);
     gestures(stage, () => place, (p) => set(p), toggle);
     show(at);
-    requestAnimationFrame(() => { const { w, h: hh } = sz(); set(whole ? wholePlace(w, hh) : partPlace(w, hh)); });
+    requestAnimationFrame(() => { const { w, h: hh } = sz(); set(whole ? wholePlace(w, hh) : partPlace(w, hh, true)); });
     head.querySelector(".vbtn:last-child").focus({ preventScroll: true });
   }
 
@@ -536,7 +537,7 @@ function frame(width, theme, st) {
     const set = (p, ease) => { place = p; mks.forEach((m) => apply(m, p, ease)); wholeBtn.textContent = p.mode === "whole" ? "Back to the part" : "Whole screen"; };
     const sz = () => ({ w: stages[0].clientWidth, h: stages[0].clientHeight });
     const toggle = () => { const { w, h: hh } = sz(); set(place && place.mode === "whole" ? partPlace(w, hh) : wholePlace(w, hh), true); };
-    const wholeBtn = h("button", { class: "btn alt", type: "button", onclick: toggle });
+    const wholeBtn = h("button", { class: "vbtn", type: "button", onclick: toggle });
     function build() {
       const shown = mode === "flip" ? [q.opts.find((o) => o.key === on[at % on.length])] : q.opts.filter((o) => on.includes(o.key));
       root.classList.toggle("flip", mode === "flip");
@@ -555,10 +556,10 @@ function frame(width, theme, st) {
             onclick: () => { if (mode === "flip") { if (o.mk) { at = on.indexOf(o.key); if (at < 0) { on.push(o.key); at = on.length - 1; } build(); } return; } if (last) return; on = isOn ? on.filter((k) => k !== o.key) : q.opts.filter((x) => x.key === o.key || on.includes(x.key)).map((x) => x.key); build(); } },
             h("span", { class: "key" }, o.key), o.label);
         })),
-        h("span", { class: "sp" }), wholeBtn);
+        );
       requestAnimationFrame(() => { const { w, h: hh } = sz(); set(place && place.mode === "free" ? place : (place && place.mode === "whole" ? wholePlace(w, hh) : partPlace(w, hh))); });
     }
-    root.append(h("div", { class: "vw-head", "data-lab": mode === "flip" ? "New: flip in place" : "New: compare side by side" }, h("h2", {}, q.title + " (" + q.device + ")"), h("span", { class: "tag" }, "Sample"),
+    root.append(h("div", { class: "vw-head", "data-lab": mode === "flip" ? "New: flip in place" : "New: compare side by side" }, h("h2", {}, q.title + " (" + q.device + ")"), h("span", { class: "tag" }, "Sample"), wholeBtn,
       h("button", { class: "vbtn", type: "button", "aria-label": "Close", onclick: close }, h("span", { class: "lg" }, "Close"), h("span", { class: "sm", "aria-hidden": "true" }, "✕"))), bar, grid);
     root.setAttribute("role", "dialog"); root.setAttribute("aria-modal", "true"); root.setAttribute("aria-label", "Compare options");
     root.addEventListener("keydown", (e) => {
@@ -566,7 +567,7 @@ function frame(width, theme, st) {
       else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && mode === "flip") { at = (at + (e.key === "ArrowRight" ? 1 : -1) + on.length) % on.length; build(); }
     });
     ovl = root; F.append(root); build();
-    root.querySelector(".vw-head .vbtn").focus({ preventScroll: true });
+    root.querySelector(".vw-head .vbtn:last-child").focus({ preventScroll: true });
   }
 
   if (st.v === "view") requestAnimationFrame(() => openView(st.at, !!st.whole));

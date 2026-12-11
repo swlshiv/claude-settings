@@ -80,12 +80,13 @@ Ctrl and scroll stands in for a trackpad pinch; touch pinch is wired but not sho
 
 ## 8. The full-screen view (`#s=view`, `#s=whole`, `#s=view-next`)
 
-- What: the view opens on the part, fitted to the stage. Drag pans; pinch, or Ctrl and scroll, zooms; double tap or the Whole screen button steps to the whole screen and back.
+- What: the view opens on the part, fitted to the stage, and never smaller than the mockup's own pixels, so a wide part on a phone opens readable and pans.
+  The foot line names what shows ("The part this question is about.", "Whole screen.", or the zoom), so no tag covers the picture. Drag pans; pinch, or Ctrl and scroll, zooms; double tap or the Whole screen button steps to the whole screen and back.
   Prev and Next keep the zoom and the place, so a press flips one option to the next in place. Pick, with the option's key, sits in the foot on phone and wide.
   The title names the device: "Due date at the right edge (Phone)", "Menu on the page you hold (Duo, open)". On a phone the title takes its own row under the buttons, so the device is never cut.
-  Open full size stays.
+  Open full size stays. On a phone its icon is the new-tab arrow, as page.html's links use, so the expand mark on a card keeps one meaning (Departs from: `#dFull`'s `&#10530;` icon).
 - Gain: the owner reads the part at once, compares in place, and picks without leaving the view.
-- Loss: a wide part on a phone opens at the phone's width (`#s=view-book` at 390); the owner pinches or turns the phone.
+- Loss: a wide part on a phone opens cut at both sides (`#s=view-book` at 390); the owner pans, or steps to the whole screen.
 - Pick: this one.
 - Departs from: `stageFrame` fits the whole mockup to the stage's width only; the sheet has no Pick; and the title reads `d.width || "Phone"`, which named a Duo picture "(Phone)".
 - Device name: a design carries `device`, a name from the repo's device list (`layout.py devices`). With no device list, the title shows the option's name only. Owner grant: yes (writer contract).
@@ -102,7 +103,7 @@ Ctrl and scroll stands in for a trackpad pinch; touch pinch is wired but not sho
 ## 10. Compare side by side (wide, `#s=compare`, `#s=compare-dash`)
 
 - What: on the page's wide layout (961px and up, page.html's own break), a view with one column per option, the same part at the same zoom in each.
-  One drag or zoom moves every column together. Option chips choose the columns; two stay at least, and the last two say why on hover. Each column has its Pick. Whole screen steps every column at once.
+  One drag or zoom moves every column together. Option chips choose the columns; two stay at least, and the last two say why on hover. Each column has its Pick. Whole screen, in the header, steps every column at once. The single view's readable floor does not apply here: each column shows the whole part.
 - Where it starts, two options (control "Compare starts"):
   - "Compare side by side" on the question, beside the Sample line (`#alt-cmp-question`).
   - "Side by side" in the view's header (`#alt-cmp-viewer`).
