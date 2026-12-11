@@ -9,6 +9,7 @@
 **Measured.** Lane waiting-page, 2026-12-11 16:08 CST, in a Claude Desktop session on this Mac:
 - No tag tool loads. `ToolSearch` for "set_session_tags tags session" returned none. The tool list has `set_session_title`, and no `set_session_tags`.
 - The `list_sessions` tool's own description and parameters (`group`, `include_archived`, `limit`, `linked`) show no `tags` filter and no `tags` field.
+- Peer report, from the Coordinator (16:15 CST Dec 11; not measured here): `start_session` has no tags field in this app. So the lane-start helper's tags (`cs-build:lane`, `cs-topic`, `cs-step`, `cs-repo`) cannot be set through it.
 
 So the lines that name `set_session_tags`, a `tags` filter or `tags` rows describe a tool that session does not have. They are decision `session-tiers` (lines 56, 66, 104, 106, 216, 280-281), decision `brief-ids-in-roster` (line 26), `hooks/own_session.py` (line 176, the `set_session_tags` check, and line 376, `sessions_seen`) and `hooks/guard_merge.py` (line 3166, `_own_proved_tags`). Line 106 says the `tags` filter errored when tested 2026-11-12. The measured schema has no tags parameter at all.
 
