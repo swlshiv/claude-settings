@@ -124,6 +124,30 @@ class NotificationMarkupTests(unittest.TestCase):
         self.assert_allowed("The tag `%s` is quoted." % tag)
         self.assert_allowed("```\n" + tag + "\n```")
 
+    def test_nt_red_a_teammate_message_opening_tag_is_refused(self):
+        # Catches: `<teammate-message` is a notice frame in hooks/shared_names.py (NOTICE_FRAMES) but not in the check's
+        # tag list, so a teammate notice read as an opening tag passes. The code span and the fence are the controls.
+        tag = "<teammate-message>hi"
+        self.assert_refused("Status line.\n" + tag, tag)
+        self.assert_allowed("The tag `%s` is quoted." % tag)
+        self.assert_allowed("```\n" + tag + "\n```")
+
+    def test_nt_red_a_side_sessions_event_opening_tag_is_refused(self):
+        # Catches: `<side-sessions-event` is a notice frame in hooks/shared_names.py (NOTICE_FRAMES) but not in the check's
+        # tag list, so a side-session notice read as an opening tag passes. The code span and the fence are the controls.
+        tag = "<side-sessions-event>x"
+        self.assert_refused("Status line.\n" + tag, tag)
+        self.assert_allowed("The tag `%s` is quoted." % tag)
+        self.assert_allowed("```\n" + tag + "\n```")
+
+    def test_nt_red_a_ci_monitor_event_opening_tag_is_refused(self):
+        # Catches: `<ci-monitor-event` is a notice frame in hooks/shared_names.py (NOTICE_FRAMES) but not in the check's
+        # tag list, so a CI monitor notice read as an opening tag passes. The code span and the fence are the controls.
+        tag = "<ci-monitor-event>x"
+        self.assert_refused("Status line.\n" + tag, tag)
+        self.assert_allowed("The tag `%s` is quoted." % tag)
+        self.assert_allowed("```\n" + tag + "\n```")
+
     def test_nt_red_upper_case_tags_are_refused(self):
         # Catches: the tag names match only in lower case, so an upper-case opening tag passes.
         for line in ("<TASK-NOTIFICATION>x</TASK-NOTIFICATION>", '<Wake Reason="x">y</Wake>',
