@@ -1577,8 +1577,8 @@ const byKind = (a, b) => (a.kind === b.kind ? 0 : a.kind === "decision" ? -1 : 1
 // "This repo first. " heads a line only when the list holds this repo and another.
 const repoFirst = (plan) => (plan.length > 1 && plan.some((g) => g.key === "") ? "This repo first. " : "");
 // Each tier's floor, worded for the key. A tier with no live ranked item has no triage order to name, so its key says only the floor (ux-statements-are-true).
-const TIER_KEY = { holds: "Triage's order first, then most stopped work, then nearest deadline, then last activity.", due: "Triage's order first, then nearest deadline, then last activity.", calm: "Triage's order first, then decisions, then last activity." };
-const TIER_KEY_PLAIN = { holds: "Most stopped work first, then nearest deadline, then last activity.", due: "Nearest deadline first, then last activity.", calm: "Decisions first, then last activity." };
+const TIER_KEY = { holds: "Triage's order first, then most stopped work, then nearest deadline, then latest activity.", due: "Triage's order first, then nearest deadline, then latest activity.", calm: "Triage's order first, then decisions, then latest activity." };
+const TIER_KEY_PLAIN = { holds: "Most stopped work first, then nearest deadline, then latest activity.", due: "Nearest deadline first, then latest activity.", calm: "Decisions first, then latest activity." };
 const tierKey = (k, plan, ranked) => repoFirst(plan) + (ranked ? TIER_KEY : TIER_KEY_PLAIN)[k];
 // One sub-group per repo: this repo first, then each other repo at its first item's place by cmp, A to Z on a tie. A group never splits. A tier and the Answered section both split this way.
 function repoPlan(list, cmp) {
