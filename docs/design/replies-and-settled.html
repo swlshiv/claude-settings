@@ -526,7 +526,7 @@ section[data-state] { display: grid; gap: 6px; width: 100%; justify-items: start
 
 <!-- ======================= 3a. answered ======================= -->
 <section data-state="answered" data-at="f-answered">
-<p class="cap">3a. Answered as one line. Only the line with an unread reply shows under it. The open arrow shows every filed line.</p>
+<p class="cap">3a. Answered as one line. Only filed items with an unread reply are listed under it; a read one has cleared.</p>
 <div class="frame">
 <div class="page">
   <header class="hdr"><div class="in"><span class="mark">cs</span><h1 class="repo">claude-settings</h1></div></header>
@@ -570,15 +570,10 @@ section[data-state] { display: grid; gap: 6px; width: 100%; justify-items: start
       <section class="ans" id="f-answered" aria-label="Answered" data-lab="New: Answered as one line">
         <div class="ans-h">
           <button class="rhead" type="button" data-act="ans" aria-expanded="false"><span class="chev" aria-hidden="true"></span><span class="g done"></span><h2>Answered</h2></button>
-          <span class="ans-sum"><b>6 filed</b>, 1 new reply</span>
+          <span class="ans-sum"><b>1 filed</b>, 1 new reply</span>
         </div>
         <ol class="alist">
           <li class="aline unread" data-item="1057"><span class="g done"></span><div class="al-main"><p class="al-t"><span class="num">No. 1057</span>Wake a spawner early for a hung agent?</p><p class="al-pick">You picked: <b>block a young agent once, and keep today's refusal once per agent.</b></p></div><div class="al-side"><span class="newmark">New reply</span><button class="linkbtn" type="button" data-act="totop">Read it</button></div></li>
-          <li class="aline filed" data-item="1076"><span class="g done"></span><div class="al-main"><p class="al-t"><span class="num">No. 1076</span>Start's extra lookup</p><p class="al-pick">You picked: <b>count it as cleanup and keep it, with the refuter's change from the last reply.</b></p></div><div class="al-side"><button class="linkbtn" type="button" data-act="where" aria-expanded="false">Filed in</button><span class="stepchip" hidden>step session-start-fetch-once</span></div></li>
-          <li class="aline filed" data-item="1107"><span class="g done"></span><div class="al-main"><p class="al-t"><span class="num">No. 1107</span>Chunk long git path list</p><p class="al-pick">You picked: <b>split the list into chunks, so no git line runs too long.</b></p></div><div class="al-side"><button class="linkbtn" type="button" data-act="where" aria-expanded="false">Filed in</button><span class="stepchip" hidden>step ruled-store-git-status-long-line</span></div></li>
-          <li class="aline filed" data-item="1030"><span class="g done"></span><div class="al-main"><p class="al-t"><span class="num">No. 1030</span>Tagging 3: open, merged</p><p class="al-pick">You picked: <b>tag a PR open, then merged, from the record branch.</b></p></div><div class="al-side"><button class="linkbtn" type="button" data-act="where" aria-expanded="false">Filed in</button><span class="stepchip" hidden>step ledger-tag-prs-haiku-sets-open</span></div></li>
-          <li class="aline filed" data-item="1078"><span class="g done"></span><div class="al-main"><p class="al-t"><span class="num">No. 1078</span>Held model at report</p><p class="al-pick">You picked: <b>keep the hold until the lane reports, then drop it.</b></p></div><div class="al-side"><button class="linkbtn" type="button" data-act="where" aria-expanded="false">Filed in</button><span class="stepchip" hidden>step held-model-report-end</span></div></li>
-          <li class="aline filed" data-item="1112"><span class="g done"></span><div class="al-main"><p class="al-t"><span class="num">No. 1112</span>Red check on refs draft</p><p class="al-pick">You withdrew it, <b>so no pick was needed.</b></p></div><div class="al-side"><button class="linkbtn" type="button" data-act="where" aria-expanded="false">Filed in</button><span class="stepchip" hidden>step messaging-via-git-goes-to-triage</span></div></li>
         </ol>
       </section>
       <div class="stub"><b>Ask</b> sits below, as in state 6.</div>
@@ -814,18 +809,17 @@ section[data-state] { display: grid; gap: 6px; width: 100%; justify-items: start
           <p class="askline" data-opt="cardline" data-ask="idle-lanes"><span class="newmark dot" aria-label="New reply"></span><span>Your ask: <q>Would morning merges also catch lanes that sit idle for days?</q></span><button class="linkbtn" type="button" data-act="totop">Read it</button></p>
         </article>
       </section>
-      <section class="ans" aria-label="Answered">
-        <div class="ans-h"><button class="rhead" type="button" data-act="ans" aria-expanded="false"><span class="chev" aria-hidden="true"></span><span class="g done"></span><h2>Answered</h2></button><span class="ans-sum"><b>6 filed</b>, all read</span></div>
-        <ol class="alist"><li class="aline filed" data-item="1076"><span class="g done"></span><div class="al-main"><p class="al-t"><span class="num">No. 1076</span>Start's extra lookup</p><p class="al-pick">You picked: <b>count it as cleanup and keep it.</b></p></div><div class="al-side"></div></li><li class="aline filed"><span class="g done"></span><div class="al-main"><p class="al-t"><span class="num">No. 1107</span>Chunk long git path list</p><p class="al-pick">You picked: <b>split the list into chunks.</b></p></div><div class="al-side"></div></li><li class="aline filed"><span class="g done"></span><div class="al-main"><p class="al-t"><span class="num">No. 1030</span>Tagging 3: open, merged</p><p class="al-pick">You picked: <b>tag a PR open, then merged.</b></p></div><div class="al-side"></div></li><li class="aline filed"><span class="g done"></span><div class="al-main"><p class="al-t"><span class="num">No. 1078</span>Held model at report</p><p class="al-pick">You picked: <b>keep the hold until the lane reports.</b></p></div><div class="al-side"></div></li><li class="aline filed"><span class="g done"></span><div class="al-main"><p class="al-t"><span class="num">No. 1112</span>Red check on refs draft</p><p class="al-pick">You withdrew it.</p></div><div class="al-side"></div></li><li class="aline filed"><span class="g done"></span><div class="al-main"><p class="al-t"><span class="num">No. 1057</span>Wake a spawner early for a hung agent?</p><p class="al-pick">You picked: <b>block a young agent once.</b></p></div><div class="al-side"></div></li></ol>
-      </section>
     </div>
   </div>
   <section class="in asks" data-anchor="asks" aria-label="Ask">
     <div class="asks-head"><h2>Ask</h2><p>A question, feedback, anything. A session answers under your ask, so you need not watch the chat.</p><button class="btn alt" type="button" data-act="fab-open">New ask</button></div>
-    <ol class="asklist">
-      <li class="askc" data-ask="idle-lanes"><button class="frow" type="button" data-act="ask" aria-expanded="false"><span class="ast newmark">New reply</span><span class="ftext">Would morning merges also catch lanes that sit idle&hellip;</span><span class="fwhen">cs triage on the Mac, just now</span><span class="chev" aria-hidden="true"></span></button>
+    <div class="agroups">
+      <h3 class="agh"><span class="newmark dot" aria-hidden="true"></span>New reply</h3>
+      <ol class="asklist grouped">
+      <li class="askc" data-ask="idle-lanes"><button class="frow" type="button" data-act="ask" aria-expanded="false"><span class="ast newmark dot" aria-label="New reply"></span><span class="ftext">Would morning merges also catch lanes that sit idle&hellip;</span><span class="fwhen">cs triage on the Mac, just now</span><span class="chev" aria-hidden="true"></span></button>
         <div class="abody" hidden><span class="about-tag">About No. 1130</span><p class="you"><span class="who">You asked, 17:02</span><span>Would morning merges also catch lanes that sit idle for days?</span></p><div class="reply"><p class="dec">Yes. An idle lane gets the same morning merge, so it is never more than a day behind.</p><button class="morebtn" type="button" data-act="toggle" aria-expanded="false">Evidence</button><div class="ev" hidden><p>The merge runs per open branch, not per active session.</p></div></div></div></li>
-    </ol>
+      </ol>
+    </div>
   </section>
 </div>
 <div class="barwrap">

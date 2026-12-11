@@ -45,8 +45,8 @@ chat) as the brief quotes them; today's page read from `page.html` and the live 
 - Tokens: copied by value from `page.html` `:root`. The repo has no token file. No font link, so
   the page opens with no network; the font stacks fall back to the system font.
 - Every tap works: strip rows open, close and mark unread; Evidence and Filed in open; Answered
-  opens and Mark all read clears with Undo; the Ask button opens the sheet; Send ask goes to the
-  sent state; an Ask entry opens and marks read.
+  opens, and lists only filed items he has not read yet; the Ask button opens the sheet; Send ask
+  goes to the sent state; an Ask entry opens and marks read.
 
 ## Design choices
 
@@ -97,18 +97,19 @@ chat) as the brief quotes them; today's page read from `page.html` and the live 
     once per reply and clears when the row is read. Gain: a reply that lands while he is deep in
     the page is still seen. Loss: it takes the bar's status line for that time. Hide: Option 10.
     Pick: keep.
-11. Answered as one line. The section is one line: "Answered", "6 filed, 1 new reply" (or "6
-    filed, all read"), Mark all read, and an arrow. A line with an unread reply shows under it
-    always; the arrow shows every filed line. Each line says what he picked, in words, clamped to
-    two lines; "Filed in" opens the step chip. No Mark read on each line. Departs from: `page.html`
+11. Answered as one line. The section is one line: "Answered", a count such as "1 filed, 1 new
+    reply", and an arrow. Only filed items he has not read yet are listed under it; a read one has
+    cleared, and no button clears them. Each line says what he picked, in words, clamped to two
+    lines; "Filed in" opens the step chip. No Mark read on each line. Departs from: `page.html`
     `section#tier-answered`, where each answer is a folded card (`.rline`) with its step chip,
     "Filed as your ruling" and its own Mark read (`.btn.dismiss`). Pick: as the owner agreed
-    ("exactly").
-12. Settled items leave. Mark all read clears every line at once, and the strip rows of those
-    items. A receipt says "6 marked read. They leave the page; each stays filed in the repo." with
-    Undo. A read line never returns on reload (the `dismissed` rule today, applied to all at once).
-    The record of each stays in the repo, so the page keeps none. With nothing filed and unread
-    the section is not drawn. Pick: keep.
+    (owner, 16:57 CST Dec 11, 2026, "exactly").
+12. Settled items leave. A filed item he has read clears on its own at the next load, with no
+    button (owner, 17:51 CST Dec 11, 2026, typed in the waiting-page lane's chat: "i dont want to
+    hit a button to clear filed they shd just be cleared"). Settled items leave the page once
+    filed and read (owner, 17:28 CST, "agreed"). A read line never returns on reload (the
+    `dismissed` rule today). The record of each stays in the repo, so the page keeps none. With
+    nothing filed and unread the section is not drawn (`#s=side-reply` and `#s=empty`). Pick: keep.
 13. No clear button. The item asked what the button that clears `Answered` says. There is no
     button: a filed item he has read clears on its own at the next load. The expanded Answered
     (`#s=answered-open`, focus `f-answered-open`) lists only filed items he has not read yet, and
@@ -116,7 +117,7 @@ chat) as the brief quotes them; today's page read from `page.html` and the live 
     no button (owner, 17:51 CST Dec 11, 2026, typed in the waiting-page lane's chat: "i dont want
     to hit a button to clear filed they shd just be cleared").
 14. Settle by itself (not drawn). A filed item with no unread reply could leave at the next load
-    with no press at all. Gain: the pile never forms, even if he never presses Mark all read.
+    with no press at all. Gain: the pile never forms, and no button is needed.
     Loss: a filing he did not see on the page is never shown; the record holds it. Owner grant:
     yes. Pick: a filed and read item leaves the page (owner, 17:28 CST Dec 11, 2026, typed in the
     waiting-page lane's chat: "agreed").
