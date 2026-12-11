@@ -2364,9 +2364,16 @@ test("rank never moves an item across tiers", async (t) => {
 
 // ---------------------------------------------------------------- list order: the floor, and the live rank that lifts above it
 // With no live rank, each tier has its own floor. Blocking: the item that stops more work first, then the nearer deadline (a dated item before an
-// undated one), then the newer item. Upcoming: the nearer deadline, then the newer item; what an item stops does not count. Whenever: decisions
-// first, then the newer item; what an item stops does not count. A live rank sorts above the floor in its own tier, in rank order.
+// undated one), then the latest activity. Upcoming: the nearer deadline, then the latest activity; what an item stops does not count. Whenever: decisions
+// first, then the latest activity; what an item stops does not count. An item's activity is the latest of its own times: `added`, the owner's answer
+// `lastAnswer.at`, each owner message `lastAnswer.messages[].at`, the writer's `replied`, and each earlier exchange's `replied` and `answer.at`. A missing or
+// unparseable time counts as nothing. A live rank sorts above the floor in its own tier, in rank order.
 // Each claim has its own case, so a red names one cause. Membership is asserted before the order (P7).
+// EARLY is the owner's answer time where a case needs one. It sits before every `added` here, so it moves no last Send (freezeSeen reads lastAnswer.at) and
+// no card is seen: every item of a tier sorts in the same new-or-seen part, and only the activity time decides.
+const EARLY = "2026-09-01T00:00:00Z";
+// An owner answer whose second message is at `later`: the first message is at EARLY, so only the second can lift its item.
+const answerWithMessage = (later) => ({ choice: "a", at: EARLY, messages: [{ text: "Which shade?", at: EARLY }, { text: "Blue would also do.", at: later }] });
 
 test("floor order: in Upcoming, the nearer deadline sorts before an item that stops work", async (t) => {
   // The stopped item is listed first, so the list order is not the expected order and a tier with no sort fails here.
@@ -2391,12 +2398,13 @@ test("floor order: in Blocking with equal stops, a dated item sorts before an un
   assert.deepEqual(blocking, ["hold-dated", "hold-undated"], "in Blocking, with equal stops, the undated item sorted before the dated one");
 });
 
-test("floor order: in Whenever with no stops and no deadline, the newest item comes first", async (t) => {
-  const items = [mk("calm-old", 1, { added: at(1) }), mk("calm-new", 2, { added: at(9) }), mk("calm-mid", 3, { added: at(5) })];
+test("floor order: in Whenever with no stops and no deadline, the item with the latest activity comes first", async (t) => {
+  // calm-old is the oldest by added. Its owner's second message is the latest time in the tier, so the floor puts it first.
+  const items = [mk("calm-old", 1, { added: at(1), lastAnswer: answerWithMessage(at(12)) }), mk("calm-new", 2, { added: at(9) }), mk("calm-mid", 3, { added: at(5) })];
   const page = await open(t, { items }); if (!page) return;
   const calm = orderIds(await order(page),"tier-calm");
   assert.deepEqual([...calm].sort(), ["calm-mid", "calm-new", "calm-old"], "the Whenever tier does not hold the three items");
-  assert.deepEqual(calm, ["calm-new", "calm-mid", "calm-old"], "in Whenever, the floor did not put the newest item first");
+  assert.deepEqual(calm, ["calm-old", "calm-new", "calm-mid"], "in Whenever, the floor did not put the item with the latest activity first");
 });
 
 test("a live rank lifts an item above the floor: in Blocking, a ranked item that stops less work sorts above one that stops more", async (t) => {
