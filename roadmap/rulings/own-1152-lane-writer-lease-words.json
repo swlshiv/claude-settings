@@ -1,0 +1,11 @@
+{
+  "id": "own-1152-lane-writer-lease-words",
+  "at": "2026-12-11T16:26:30-06:00",
+  "title": "His words on a lane that takes the triage lease when no Triage runs: a dead holder is ok; the printed-note route is better but not perfect",
+  "ruling": "Owner, 16:25 CST Dec 11, typed in the lease-verify side session's chat, replying to three lines of that session's report (relayed; page item 1152, no live Triage). To the risk \"a Triage that dies holding it blocks every lane until you lift it\": \"thats ok\". To the simpler route (store the writer's send id; with no live writer a send to the parent plus a printed note passes): \"it sounds better than what we currently have but still not perfect\"; he did not say what is imperfect. To \"or the lane takes the lease and writes\": \"correct\". This is not a pick between item 1152's options a and b: the side session reads it as picking b and accepting the dead-holder risk, and that reading is its own, so item 1152 stays open for a plain a or b. What stands as his: a dead lease holder blocking lanes until lifted is accepted.",
+  "quote": "thats ok; it sounds better than what we currently have but still not perfect; correct",
+  "source": "Relayed: side session lease-verify (local_dcada5f6) quoted his typed replies in a message to triage, Dec 11 16:26 CST; filed as his, marked relayed.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "question-reaches-writer"
+}
