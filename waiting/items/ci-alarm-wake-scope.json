@@ -1,0 +1,52 @@
+{
+  "added": "2026-12-10T18:49:25-06:00",
+  "context": "Goal: the batch runner wakes when CI on main needs it.\nProblem (rule): your ruling R53 point 1 (the runner wakes when CI on main needs it) also covers red runs, but the revived CI alarm wakes the runner only when a run hits its time cap.\nBased on (ruling): your ruling R53 point 1, in docs/operating-model.md line 84 as the messaging lane cites it, which says the batch runner wakes when CI on main needs it.\nBased on (notes): the messaging lane's report at 18:47 CST Dec 10 on its draft pull request 4611, which revives two earlier closed ones; I have not read the draft.\nDeparts from: main \u2014 the CI alarm on main opens an issue and wakes no one; option a adds a wake when a run ends at its time cap, option b adds a wake for red runs too.\nWaiting on: draft pull request 4611 stays unready and unmerged until you answer; the messaging lane acts next, and it blocks no other lane.",
+  "holds": "PR 4611 stays unready and unmerged until you answer.",
+  "home": "step messaging-via-git-goes-to-the-ro",
+  "kind": "decision",
+  "n": 1096,
+  "options": [
+    {
+      "gain": "Less code, and no second wake right after the merge watch's red wake.",
+      "how": "The CI alarm wakes the batch runner only when a run on main is cut at its time cap.",
+      "id": "cap-ends-only",
+      "key": "a",
+      "label": "Wake on a time-cap end only",
+      "lose": "A red run on main wakes the runner only through the merge watch; if that watch misses it, nobody is woken."
+    },
+    {
+      "gain": "A red run on main wakes the runner from the CI alarm itself, even if the merge watch misses it.",
+      "how": "The CI alarm wakes the batch runner on a cap end and on a red run on main.",
+      "id": "cap-ends-and-red",
+      "key": "b",
+      "label": "Wake on a cap end and on a red run",
+      "lose": "More code, and a second wake right after the merge watch's wake for the same red run."
+    }
+  ],
+  "owner": "local_7759d757-3e03-459a-b062-6869b6771aec",
+  "port": false,
+  "rank": 8,
+  "rankWhy": "It holds one draft pull request until you answer.",
+  "recommended": "a",
+  "ref": "step messaging-via-git-goes-to-the-ro (revived CI alarm, from the messaging lane's 18:47 CST report)",
+  "repo": "swlshiv/claude-settings",
+  "short": "CI alarm wake scope",
+  "shown": [
+    {
+      "id": "cap-ends-only",
+      "key": "a",
+      "label": "Wake on a time-cap end only"
+    },
+    {
+      "id": "cap-ends-and-red",
+      "key": "b",
+      "label": "Wake on a cap end and on a red run"
+    }
+  ],
+  "status": "open",
+  "stops": [
+    "PR 4611"
+  ],
+  "title": "Should the CI alarm on main wake the runner on red runs too, or only on a time-cap end?",
+  "why": "It is the lane's pick: it is less code, and the merge watch already wakes on a red run."
+}
