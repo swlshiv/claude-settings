@@ -462,6 +462,15 @@ class BodyUnreadableCases(unittest.TestCase):
             with self.subTest(form=form):
                 self.assertIs(body_unreadable(payload), False, "a readable, absent or non-send case is not unreadable")
 
+    def test_a_body_the_reader_cannot_resolve_is_unreadable(self):
+        self.assertEqual(bodies(heredoc_send("readable")), ["readable"], "control: a heredoc body is read")
+        self.assertIs(body_unreadable(heredoc_send("readable")), False, "control: a heredoc body is not unreadable")
+        with self.subTest(form="an unknown producer piped in"):
+            payload = bash("python3 make_body.py | " + MAIL + " --body-file -")
+            self.assertIs(body_unreadable(payload), True,
+                          "a body piped from a producer the reader does not know is unreadable")
+            self.assertEqual(send_texts(payload), [], "a body the reader cannot read gives no text")
+
 
 @unittest.skipIf(os.name == "nt", "a FIFO is a POSIX file; Windows has no os.mkfifo")
 class FifoBodyCases(unittest.TestCase):
