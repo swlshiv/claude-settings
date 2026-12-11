@@ -1,4 +1,4 @@
-Grant: <owner words that started the consultant>, <time>
+Grant: "<exact words>" (owner, <time>) covers <act>
 Consultant brief: {{topic}}. Plan file: {{plan_file}}.
 
 The owner starts the consultant on demand, in claude-settings. The consultant is not a tier: the owner starts it, and no coordinator sets its tag. The guard reads the tag `cs-build:consultant`.

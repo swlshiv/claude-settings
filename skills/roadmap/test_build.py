@@ -6150,6 +6150,20 @@ class IdleLanes(UpkeepFixture):
         self.assertEqual([row.get("owner") for row in rows], ["session_a"],
                          "live_work dropped the owner of an items row, so the lane that asked cannot be seen")
 
+    def test_live_items_keep_the_home_step_of_a_page_item(self):
+        # A waiting-page item names its receiver in `home`, the roadmap step its answer feeds. The receiver is a step, not
+        # a session, so an item carries no `owner`. The live file's copy must keep `home`, or the step that receives the
+        # answer cannot be seen. The copy is the items row in live_work.
+        self.land({"c1": {"status": "done", "order": 1}})
+        self.publish(sessions=[self.lane("session_a", "c1")],
+                     items=[{"n": 1, "status": "open", "home": "step c1"}])
+        source, why = build.record_source(self.repo, "roadmap")
+        self.assertIsNotNone(source, why)
+        steps = build.load(source)["steps"]
+        rows = build.live_work(str(self.live), steps, self.SLUG)["pageItems"]
+        self.assertEqual([row.get("home") for row in rows], ["step c1"],
+                         "live_work dropped the home step of an items row, so the step that receives the answer cannot be seen")
+
     def test_an_open_page_item_owned_by_a_lane_session_holds_that_lane(self):
         # The item names no lane, so the lane is still waiting on its own question. session_b is the control.
         self.land({"c1": {"status": "done", "order": 1}, "c2": {"status": "done", "order": 2}})
