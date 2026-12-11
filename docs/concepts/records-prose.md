@@ -87,9 +87,9 @@ Records and prose covers how written records and prose are shaped, placed, cited
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit a293a9bf3404c4fbd3a9539f48db53c8844ab3c5
+Built from store commit 805523276f318f2c89458519ee518e191044de57
 
-Built from records commit 036f809ab975660cd6a9dbb6a1ca16c17b6167ee
+Built from records commit 98d270ae0eeadfe85e290857cf9bc8369ec85a06
 
 - owner, 2026-11-16T14:34:28-06:00: `"whatever is faster -- ask consultant to decide off that outcome"` — store own-926-a-merge-writes-records-page, step records-page-before-ready
 - owner, 2026-11-15T19:13:00-06:00: `"Freeze the old file; new notes only get their own files"` — store own-notes-new-only, step notes-new-only-layout
@@ -171,5 +171,6 @@ Built from records commit 036f809ab975660cd6a9dbb6a1ca16c17b6167ee
 - record, 2026-12-03: A local path or user name in a public repo is not a leak, ruling text: `Owner, 2026-12-03, 17:04 CST, on a proposed scrub: "like this is a cry wolf scenario + unnecessary work".` — public-paths-no-scrub, no step
 - record, no date: A rule sentence reads one way on the first read, ruling text: `Write each rule sentence to read one way, so a first read needs no other context.` — speak-rule-reads-one-way, no step
 - record, 2026-11-11: Stalled steps, ruling text: `` Nobody types a step's `doing` status. `` — stalled-steps, no step
+- record, 2026-12-06: A note counts its sightings and expires, ruling text: `A note is a finding Claude is not likely to hit in normal work.` — notes-sightings-expiry, no step
 - unknown: record fewest-words-mandate has no ruling section
 <!-- concept-rulings:end -->

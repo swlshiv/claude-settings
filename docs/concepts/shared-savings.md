@@ -15,14 +15,15 @@ Shared savings covers the owner's core idea: one shared home for each job, and a
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit a293a9bf3404c4fbd3a9539f48db53c8844ab3c5
+Built from store commit 805523276f318f2c89458519ee518e191044de57
 
-Built from records commit 036f809ab975660cd6a9dbb6a1ca16c17b6167ee
+Built from records commit 3ebc91fabd5c27d8b49099572f3afee2abccbf45
 
 - record, no date: Shared savings: the owner's mandate in his words, ruling text: `The owner approved recording this mandate.` — shared-savings-mandate, no step
+- record, no date: Every check surface uses the same three savings reads, ruling text: `The owner ruled seven points, relayed by the lane from his question-box answers on Dec 6 2026 between 13:59 and 14:06 CST:` — shared-savings-every-surface, no step
 - record, no date: Prior work: find what exists and remold it, ruling text: `The owner's words, 18:16 and 18:17 CST, Dec 5, 2026, on notes and feedback:…` — check-before-add, no step
 - record, 2026-11-15: A spawn names the prior work it searched, unless exempt or blind, ruling text: `` Rule `spawn-searches-existing-builds` (the search-before-spawn rule) in `hooks/guard_brief.py` refuses a spawn whose brief has no `Prior work:` line that names … `` — spawn-searches-existing-builds, no step
 - record, 2026-11-30: A Sheet check line must rest on a search that ran, ruling text: `` A reply line that starts `Sheet check: <words searched> -> <lines found or none>` claims a search ran. `` — search-claim-matches-search, no step
 - record, no date: The merge asks where else a landed ruling applies, ruling text: `When a pull request lands a ruling, rule or guard, the merge tool asks the model once where else in the repo the same mistake class or principle applies.` — where-else-judge-prints-places, no step
-- unknown: record shared-savings-every-surface has no ruling section
+- unknown: record case-new-searched has no ruling section
 <!-- concept-rulings:end -->
