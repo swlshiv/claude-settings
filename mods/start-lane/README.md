@@ -1,6 +1,6 @@
 # start-lane
 
-A mod. It adds one tool, `start_lane`, to the session. The tool starts a session by calling the desktop app's `start_session` tool from installed code. The Coordinator calls `start_lane` in place of `start_session` to start a lane. Every session that loads the mod is offered the tool, by intent, not only the Coordinator (owner ruling, 16:41 CST Dec 10, 2026).
+A mod. It adds one tool, `start_lane`, to the session. The tool starts a session by calling the desktop app's `start_session` tool from installed code. The Coordinator calls `start_lane` in place of `start_session` to start a lane. Every session that loads the mod is offered the tool, by intent, not only the Coordinator (owner ruling, 16:41 CST Dec 10, 2026; ruling `own-4481-start-lane-open-to-any-session`).
 
 Why: the app refuses `mcp__ccd_session__start_session` on a turn the owner's own message did not open. A start made by installed code is allowed on such a turn. Record: `docs/decisions/start-lane-mod.md`.
 

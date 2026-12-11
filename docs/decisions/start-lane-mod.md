@@ -2,7 +2,7 @@
 
 ## The ruling
 
-Owner ruling, 16:41 CST Dec 10, 2026, typed in chat to the remote-control-start lane. Asked whether to keep the tool open to every non-agent session or build a Coordinator-only check, the owner answered: "it's intentional to be allowed for any session, not a coordinator, anything, goes hand in hand with my 'Hats' rules." The hats rule (`roles-pick-mode-from-request`, root CLAUDE.md) lets a session wear several roles.
+Owner ruling, 16:41 CST Dec 10, 2026 (ruling `own-4481-start-lane-open-to-any-session`), typed in chat to the remote-control-start lane. Asked whether to keep the tool open to every non-agent session or build a Coordinator-only check, the owner answered: "it's intentional to be allowed for any session, not a coordinator, anything, goes hand in hand with my 'Hats' rules." The hats rule (`roles-pick-mode-from-request`, root CLAUDE.md) lets a session wear several roles.
 
 Scope: the start-lane mod (`mods/start-lane`, tool `start_lane`) is offered to every session that loads the mod, by intent, not only the Coordinator. The tool starts a session by calling the desktop app's `start_session` tool through `$.mcp.call`, from installed code. The Coordinator calls `start_lane` in place of `start_session` to start a lane. An agent may not call it: an agent's call gets `{ deny: "start_lane: an agent may not start sessions" }` and no start is made, because the `tool.run` hook reads `agentId` on the event, which an agent's call carries and the main loop's does not (per host types, unmeasured live).
 
