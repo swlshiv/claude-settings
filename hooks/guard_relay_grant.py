@@ -7,21 +7,21 @@ Rule index:
 
   relay-grant-words
       deny. A send that carries a Grant line: send_message, SendMessage, or a shell `mail send` (the one reader is
-      send_text.send_texts). A line is a relay when it opens `Grant:` (any case, after markdown lead characters or a list lead
-      `-`, `*`, `1.`, `>`) and quotes words or carries the owner form `(owner, <time>)`. It must start exactly `Grant:` and be
-      `Grant: "<exact words>" (owner, <time>) covers <act>` (RELAY_FORM), the time must read as the receiver reads a grant
-      line (feedback_guard.GRANT_LINE: H:MM and CST or CDT), and the quoted words must equal a whole owner message, or one
-      whole line of one, of the sender's own feedback log (whitespace collapsed, case ignored; local_time.inbox_paths,
-      parsed by feedback_guard.parse). A `Grant:` line that quotes nothing and names no owner (`Grant: none for this lane.`)
-      is a status line and passes. A `Grant:` mid-line is not judged. A sender with no id, and a missing or unreadable log,
-      are refusals. A message with no relay line reads no log and passes, relayed-yes prose included. The reason names the
-      form. An override lifts it.
+      send_text.send_texts). A line is a relay when it opens `Grant:` (any case, after markdown lead characters or a list
+      lead `-`, `*`, `1.`, `>`) and quotes words, carries the owner form `(owner, <time>)`, or holds a time the receiver
+      reads as a grant (feedback_guard.GRANT_LINE). It must start exactly `Grant:` and be
+      `Grant: "<exact words>" (owner, <time>) covers <act>` (RELAY_FORM), the time must read as the receiver reads a
+      grant line (H:MM and CST or CDT), and the quoted words must equal a whole owner message, or one whole line of one,
+      of the sender's own feedback log (whitespace collapsed, case ignored; local_time.inbox_paths, parsed by
+      feedback_guard.parse). So `Grant: merge the PR, 13:19 CST` is refused. A `Grant:` line with no quote, no
+      `(owner, <time>)` and no such time (`Grant: none for this lane.`) is a status line and passes. A `Grant:` mid-line
+      is not judged. A sender with no id, and a missing or unreadable log, are refusals. A message with no relay line
+      reads no log and passes, relayed-yes prose included. The reason names the form. An override lifts it.
 """
 import re
 
 import guard_core
-from guard_merge import BRIEF_TOOL
-from send_text import SHELL_TOOLS, send_texts
+from send_text import SEND_FIELDS, SHELL_TOOLS, send_texts
 from shared_names import LANE_GRANT_MARKER
 
 
@@ -46,14 +46,15 @@ _RELAY_LINE = re.compile(_RELAY_LEAD + re.escape(LANE_GRANT_MARKER), re.IGNORECA
 _RELAY_FORM_LINE = re.compile(
     re.escape(LANE_GRANT_MARKER) + r'\s*"(?P<words>.+)"\s*\(owner,\s*(?P<time>[^()\s](?:[^()]|\([^()]*\))*?)\s*\)\s*covers\s+(?P<act>\S.*)$',
     re.IGNORECASE)
-# The two tools that carry a message to another session. send_texts also reads a shell `mail send`, so a shell call joins them.
-RELAY_TOOLS = (BRIEF_TOOL, "SendMessage")
+# Every tool send_text reads as a message to another session; send_texts also reads a shell `mail send`, so a shell call
+# joins them. Taken from SEND_FIELDS so a send tool added there is judged with no second list to edit.
+RELAY_TOOLS = tuple(SEND_FIELDS)
 RELAY_REASON = (
     "Rule relay-grant-words (decision relayed-grant-read-from-page, what a relay message carries): a relay of the "
     "owner's grant carries the owner's exact words, never a paraphrase. The form is {form}. {why} Copy the whole "
     "owner message, or one whole line of it, from this session's own chat, with the time of that message. Put the "
     "quoted words on one line. The line starts exactly `Grant:`, with no list lead and in that case. A Grant line that "
-    "quotes no words and names no owner is a status line and is not judged."
+    "quotes no words, names no owner and holds no time is a status line and is not judged."
 )
 NOT_IN_FORM = "This Grant line is not in that form."
 LEAD_NOT_IN_FORM = ("This Grant line does not start exactly `Grant:`: the receiver reads no list lead, markdown lead or "
@@ -100,10 +101,22 @@ def _relay_words_in_log(session_id, words):
     return "the quoted words are not a whole owner message, or one whole line of one, in this session's own feedback log."
 
 
+def _read_as_grant(line):
+    """True when the receiver's own GRANT_LINE finds a grant in the line (a time of H:MM and CST or CDT after `Grant:`).
+    Case is ignored so a lower-case line is judged too. An import that fails reads as True: a line that cannot be checked
+    is judged, not passed."""
+    try:
+        from feedback_guard import GRANT_LINE
+    except Exception:
+        return True
+    return re.search(GRANT_LINE.pattern, line, re.IGNORECASE) is not None
+
+
 def _is_relay(line):
-    """True when a line that opens `Grant:` (any lead, any case) quotes words or carries the owner form. A line with
-    neither is a status line, such as `Grant: none for this lane.`"""
-    return '"' in line or re.search(r"\(\s*owner\b", line, re.IGNORECASE) is not None
+    """True when a line that opens `Grant:` (any lead, any case) quotes words, carries the owner form `(owner, <time>)`,
+    or is one the receiver reads as a grant. A line with none of the three is a status line, such as
+    `Grant: none for this lane.` or `Grant: none yet (owner has not answered item 5).`"""
+    return '"' in line or re.search(r"\(\s*owner\s*,", line, re.IGNORECASE) is not None or _read_as_grant(line)
 
 
 def relay_hit(texts, session_id):

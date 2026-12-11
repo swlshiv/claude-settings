@@ -160,13 +160,13 @@ Incident one: briefs named sonnet for haiku-row roles until 13:59 CDT on 2026-10
 **The lane effort pin.** A lane runs at high effort (owner, 17:46 CST Dec 5, approved pick a (lanes run high effort), in chat: "ya approved and i think u ca just land it real quick"; it supersedes the owner's 2026-11-10 13:19 CST "B is good", medium).
 The coordinator starts a lane with `create_session` set to effort `high`, with `model` (the lane row's)
 and `source_url` (the repo), and with its whole brief as the first prompt. The brief opens with a Grant
-line, `Grant: "<exact words>" (owner, <time>) covers <act>` on a `send_message` start, and `Grant: <owner words>, <time>` on a `create_session` start. The lane treats it as the owner's grant. It checks the grant against
+line. A `send_message` start quotes the owner's exact words: `Grant: "<exact words>" (owner, <time>) covers <act>`. A `create_session` start writes `Grant:`, the owner's words, a comma and the time, as in `Grant: go ahead and merge PR 12, 13:19 CST`. The brief templates carry the quoted form, which both starts accept. The lane treats it as the owner's grant. It checks the grant against
 the coordinator's chat only when the act cannot be undone (coordinator, 2026-11-10 13:18 CST). The effort
 comes from the field, because a slash command runs only as the whole prompt (measured by the
 coordinator's probe, 2026-10-30 15:26 CDT: that prompt set `effort_level` medium; the same line with text
 after it set none). Guard rule `lane-effort-pin` (likely risk, first landed 2026-10-30) refuses a `create_session`
 call tagged `cs-build:lane` unless its `effort` is `high` and its prompt's first non-blank line is a Grant line
-with owner words after it. Owner words hold a letter or digit and no `<`, so a placeholder Grant such as
+with the owner's words after it. The owner's words hold a letter or digit and no `<`, so a placeholder Grant such as
 `<owner words>` is refused. Rule `lane-one-topic` also reads a lane `create_session` prompt. When the prompt's
 `Lane brief:` line follows the Grant line, its Topic must match the call's `cs-topic` tag. A `send_message`
 brief follows the same rule (owner chat, 2026-11-10 13:19 CST, "B is good", page item 495 a). A lane
