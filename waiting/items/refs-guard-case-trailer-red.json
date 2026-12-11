@@ -1,0 +1,79 @@
+{
+  "added": "2026-12-11T14:12:28-06:00",
+  "context": "Goal: the check that refuses a message naming a missing commit, pull request or record reaches the messaging branch.\nProblem (rule): the draft pull request #4614 that adds it fails one CI check, the red-run check, on an older commit: a test-file rename whose commit message lacks the closing line that names the case it fixes; history cannot be fixed without a force push, and your rule never to merge a red run bars merging it as it is.\nBased on (notes): the messaging lane's message at 14:11 CST Dec 11, read from the red-run check on main by the lane; I did not read the check or the commit.\nBased on (ruling): rule git-never-merge-failing-ci (date unread), may be stale: option a below would break it for one named check.\nDeparts from: main \u2014 draft pull request #4614 carries the red check; options b and c move the same final tree to a new pull request.\nWaiting on: nothing stopped; the lane finishes round 4 meanwhile and acts on your pick.",
+  "home": "step messaging-via-git-goes-to-the-ro",
+  "kind": "decision",
+  "n": 1112,
+  "options": [
+    {
+      "gain": "No new pull request.",
+      "how": "Merge #4614 with that one check red, and say so in the merge note.",
+      "id": "merge-red-named",
+      "key": "a",
+      "label": "Merge the draft with that one check red, named",
+      "links": [
+        {
+          "label": "Pull request 4614",
+          "url": "https://github.com/swlshiv/claude-settings/pull/4614"
+        }
+      ],
+      "lose": "A merge on a red run, against your rule."
+    },
+    {
+      "gain": "Follows the review rules with no grant.",
+      "how": "A new pull request off the messaging branch holds the same final tree; review restarts at round 1.",
+      "id": "new-pr-restart-review",
+      "key": "b",
+      "label": "New pull request, with review restarting at round 1",
+      "links": [
+        {
+          "label": "Pull request 4614",
+          "url": "https://github.com/swlshiv/claude-settings/pull/4614"
+        }
+      ],
+      "lose": "Up to three more review rounds for a change already reviewed."
+    },
+    {
+      "gain": "A green run, no force push and no repeat review.",
+      "how": "A new pull request off the messaging branch holds the same final tree as one commit whose message has that closing line; the round 4 review carries over because the tree is identical; the draft is closed.",
+      "id": "new-pr-same-tree",
+      "key": "c",
+      "label": "New pull request with the same final tree, the round 4 review carried over",
+      "links": [
+        {
+          "label": "Pull request 4614",
+          "url": "https://github.com/swlshiv/claude-settings/pull/4614"
+        }
+      ],
+      "lose": "A second pull request number for the same change."
+    }
+  ],
+  "owner": "local_7759d757-3e03-459a-b062-6869b6771aec",
+  "port": false,
+  "rank": 48,
+  "rankWhy": "Nothing is stopped; the lane finishes its review round meanwhile.",
+  "recommended": "c",
+  "ref": "step messaging-via-git-goes-to-the-ro (refusal draft #4614, from the messaging lane at 14:11 CST Dec 11)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Red check on refs draft",
+  "shown": [
+    {
+      "id": "merge-red-named",
+      "key": "a",
+      "label": "Merge the draft with that one check red, named"
+    },
+    {
+      "id": "new-pr-restart-review",
+      "key": "b",
+      "label": "New pull request, with review restarting at round 1"
+    },
+    {
+      "id": "new-pr-same-tree",
+      "key": "c",
+      "label": "New pull request with the same final tree, the round 4 review carried over"
+    }
+  ],
+  "status": "open",
+  "title": "How should the refs refusal reach main when one old commit makes its CI check red?",
+  "why": "The lane's pick: the tree is identical, so the review carries over, and no red run merges."
+}
