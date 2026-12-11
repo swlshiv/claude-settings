@@ -1,0 +1,1 @@
+- red-run-remedy-no-route: check_red_run's CHANGED_REMEDY (PR 4608) prints alone and gives no reword route for a changed-check commit below the tip, says 'valid Red-run line' though a none: line is valid but fails, and does not name the mutant red-run form, the only real-line route for a comment-only check edit. Seen: 2026-12-10 x1
