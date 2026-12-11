@@ -198,6 +198,14 @@ class BashBodyCases(unittest.TestCase):
                 cmd = form + " --to cloud/session_b --kind inform --body-file - <<EOF\nform body\nEOF"
                 self.assertEqual(bodies(bash(cmd)), ["form body"], "a mail send in this form sends its body")
 
+    def test_python_interpreter_keeps_the_body_file_flag(self):
+        # The interpreter's own flag (-u) is dropped, but --body-file after `send` is an argument of the mail script.
+        # Dropping every dashed word after python3 loses it, and the file's text is then never sent.
+        self.assertEqual(bodies(bash("python3 bin/mail send --to x --kind y --body-file body.md")), ["from a file"],
+                         "python3 bin/mail send reads its --body-file under the payload cwd")
+        self.assertEqual(bodies(bash("python3 -u bin/mail send --to x --kind y --body-file body.md")), ["from a file"],
+                         "python3 -u bin/mail send drops only the interpreter flag, and reads its --body-file")
+
     def test_powershell_call_sends_its_body(self):
         with self.subTest(form="piped body"):
             self.assertEqual(bodies(bash('echo "one two" | mail.cmd send --to cloud/session_b --kind inform --body-file -',
