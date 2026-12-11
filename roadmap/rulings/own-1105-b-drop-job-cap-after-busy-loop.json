@@ -1,0 +1,11 @@
+{
+  "id": "own-1105-b-drop-job-cap-after-busy-loop",
+  "at": "2026-12-11T14:14:00-06:00",
+  "title": "Drop a CI job cap once every step in it is under the hang stop, after the busy-loop case is handled separately",
+  "ruling": "Owner, 14:14 CST Dec 11, page item 1105, picked option b: drop a job cap once every step in it is under the hang stop. His note: the drawback of a busy loop that keeps printing may need to be addressed separately, as part of the prerequisites of dropping a job cap.",
+  "quote": "Pick: \"B\" (drop a job cap once every step in it is under the hang stop); note: \"explain that drawback of a busy loop that keeps priniting, that may need to be addressed, separately as part of the prerequisites of dropping a job cap.\"",
+  "source": "Owner, saved on the waiting page 14:14 CST Dec 11 (answers/<item>), read by triage, not relayed.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "time-limits-end-hangs-only"
+}

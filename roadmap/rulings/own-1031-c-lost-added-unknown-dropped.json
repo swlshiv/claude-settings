@@ -1,0 +1,11 @@
+{
+  "id": "own-1031-c-lost-added-unknown-dropped",
+  "at": "2026-12-11T14:14:00-06:00",
+  "title": "Add lost to the tag words and drop unknown; a closed pull request with no tag means nobody has read it",
+  "ruling": "Owner, 14:14 CST Dec 11, page item 1031, picked option c: add lost, drop unknown; a closed pull request with no tag means nobody has read it. His note: old closed pull requests staying unknown was never a ruling, only 'for now' because running through them all is a monumental task. Decision pr-ledger's wording that those stay unknown is therefore not a ruling and is to be reworded.",
+  "quote": "Pick: \"C\" (add lost, drop unknown); note: \"the ruling was never supposed to have been old closed ones stay unknown it was just that for now let's keep them unknown because it'll be a monumental task to run through them all just yet, it was never a ruling.\"",
+  "source": "Owner, saved on the waiting page 14:14 CST Dec 11 (answers/<item>), read by triage, not relayed.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "ledger-tag-prs-haiku-sets-of-100"
+}
