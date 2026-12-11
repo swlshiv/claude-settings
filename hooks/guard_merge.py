@@ -921,9 +921,29 @@ def _dispatch_run_shown(host, head: str):
     return bool(runs), ""
 
 
+def mail_header_hit(call):
+    """Refuse a Bash or PowerShell call whose `mail send` body opens with a header stamp that is wrong for the clock
+    (rule message-time-matches-clock): the same text test as a send_message, on the body hooks/send_text.py reads.
+    Cost: one substring test per call, then one shlex pass over a call that names `send`. Fails open."""
+    raw = getattr(call, "raw", None)
+    if not raw or "send" not in raw:
+        return
+    try:
+        import send_text
+        bodies = send_text.send_texts(call.payload)
+    except Exception:
+        return
+    for body in bodies:
+        stamped = header_text_hit(body)
+        if stamped:
+            guard_core.refuse(call.tool, "deny", "message-time-matches-clock", stamped[1], stamped[0])
+
+
 def shell_hit(call):
-    """Refuse a `gh workflow run` whose ref is the head of an open pull request that shows a run (rule dispatch-pr-head).
+    """Refuse a `gh workflow run` whose ref is the head of an open pull request that shows a run (rule dispatch-pr-head),
+    and a `mail send` whose body header is off the clock (mail_header_hit).
     A failed read, or a ref the guard cannot read, lets the call through with one stderr line."""
+    mail_header_hit(call)
     stripped = getattr(call, "stripped", None)
     if not stripped or "workflow" not in stripped:
         return
@@ -4381,10 +4401,12 @@ def target_roster_hit(tool: str, tool_input, cwd: str, transcript: str = ""):
 # ---- send_message: a header stamp matches the clock (rule message-time-matches-clock)
 STAMP_LIMIT_MINUTES = 1  # a header stamp this far ahead of the clock passes; one more minute ahead is refused
 STAMP_QUOTE_MINUTES = 60  # an undated stamp more than this far ahead reads as a quote from an earlier day, and passes
-# A header is a label of 1 to 4 words, then `,` or `:` or a dash spaced on both sides, an optional date, then
-# `H:MM` or `HH:MM`, an optional `:SS`, and `CST` or `CDT` in any case. Anything may follow.
+# A header is a label of 1 to 4 words, then an optional `,` or `:` or a dash spaced on both sides (a plain space also
+# separates), an optional `[` or `(` before the time, an optional date, then `H:MM` or `HH:MM`, an optional `:SS`, and
+# `CST` or `CDT` in any case. Anything may follow. The label is lazy so a date after it is read as the date, and its
+# first word is never date-shaped, so a line that opens with a date is no header.
 _STAMP_HEADER = re.compile(
-    _MARKDOWN_LEAD + r"[^\s,:]+(?:\s+[^\s,:]+){0,3}(?:[,:]|\s[-\u2014\u2013])\s*"
+    _MARKDOWN_LEAD + r"(?!\d{4}-\d{2}-\d{2})[^\s,:]+(?:\s+[^\s,:]+){0,3}?(?:[,:]\s*|\s[-\u2014\u2013]\s*|\s+)[\[(]?"
     r"(?:(?P<date>\d{4}-\d{2}-\d{2})\s+)?"
     r"(?P<hour>\d{1,2}):(?P<minute>\d{2})(?::\d{2})?\s+(?P<zone>CST|CDT)\b", re.IGNORECASE)
 _STAMP_OFFSET_HOURS = {"CST": -6, "CDT": -5}
@@ -4408,7 +4430,16 @@ def _minutes_ahead(then, now) -> int:
 
 def header_time_hit(tool: str, tool_input):
     """Return (matched, reason) when this send_message opens with a header stamp that is wrong for the clock, else
-    None. Only the first non-blank line is read, and only its header stamp. Wrong means one of three things. The
+    None. The text test is header_text_hit."""
+    if tool != BRIEF_TOOL or not isinstance(tool_input, dict):
+        return None
+    return header_text_hit(tool_input.get("message"))
+
+
+def header_text_hit(message):
+    """Return (matched, reason) when the text opens with a header stamp that is wrong for the clock, else None. The one
+    test both the send_message path and the `mail send` path call. Only the first non-blank line is read, and only
+    its header stamp. Wrong means one of three things. The
     zone name is not the clock's own (local_time's DST rule names the current zone), whatever the minutes. A dated
     stamp is more than STAMP_LIMIT_MINUTES ahead, compared as an instant with its zone's offset, with no upper limit.
     An undated stamp is between STAMP_LIMIT_MINUTES (exclusive) and STAMP_QUOTE_MINUTES (inclusive) ahead, as a
@@ -4417,9 +4448,6 @@ def header_time_hit(tool: str, tool_input):
     The clock is local_time.clock(), and the reason's time comes from local_time.central_hhmm: one home of the
     clock and its DST rule. Cost: one clock read, no transcript, no file, no process. Fails open: the stamp is
     advice about a time, so a missing clock module or an impossible date lets the message through."""
-    if tool != BRIEF_TOOL or not isinstance(tool_input, dict):
-        return None
-    message = tool_input.get("message")
     first = next((ln.strip() for ln in message.splitlines() if ln.strip()), "") if isinstance(message, str) else ""
     found = _STAMP_HEADER.match(first)
     if not found:

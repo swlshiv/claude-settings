@@ -1,0 +1,1 @@
+- star-lead-header-quadratic: a first line of thousands of `*` matches in quadratic time, 4000 of them in about 0.4 s (measured 2026-12-10; hooks/guard_merge.py `_STAMP_HEADER`). Decision: local-time-central. Fix: none, not a form Claude writes. Seen: 2026-12-10 x1
