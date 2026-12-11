@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Before a SendMessage, a past-ruling check and two model judges read the call. Any may refuse it, and an
-owner override lifts the refusal (decision owner-override), as it lifts every guard.
+"""Before a SendMessage, a past-ruling check, a pass for replies and standing sessions, and a wording judge read the
+call. Any refusal can be lifted by an owner override (decision owner-override), as it lifts every guard.
 
 Rule: parallelism-no-mid-task-talk (a lane messages a peer only when the branch must hear
-something that changes its work). Spec: docs/decisions/agent-model-cap.md, the two SendMessage rows.
+something that changes its work). Spec: docs/decisions/agent-model-cap.md, the SendMessage wording row.
 
 - The past-ruling check runs first and calls no model. A message that settles a question ("settled",
   "no owner item", "already ruled", "already decided"; not after `not` or `n't`) and cites a decision gets a
@@ -16,30 +16,25 @@ something that changes its work). Spec: docs/decisions/agent-model-cap.md, the t
   reply cited a decision a later ruling had replaced). Cost: two git processes, only for a settling message
   that cites a decision; any other message starts none. A missing store allows silently; an unreadable
   store, or a payload with no cwd, allows with one stderr line.
-- The wording judge reads every send, by wording only (WORDING_PROMPT). It lives here, not in a
+- A send to a standing session or a reply passes with no model call (the owner's fast loosening of the rule). A reply: the target is the sender of a peer message record in the payload's own transcript, read in process
+  (lint/_transcript.peer_sender), no process start. A standing session: the target is the session id of a row of
+  the Standing sessions section of CLAUDE.md on origin/roadmap of the payload's cwd (own_session.roster_record, one
+  local `git cat-file`, never a fetch). That read starts only for a target shaped like a session id, after the
+  reply check fails, and only when the payload has a cwd. Any other send, or a read that fails, goes on to the judge.
+- The wording judge reads every other send, by wording only (WORDING_PROMPT). It lives here, not in a
   settings.json prompt hook: a prompt hook sees only the call's JSON, so it cannot read the override
-  file, and a command hook cannot stop a sibling hook.
-- The busy judge reads the receiver's state from the session board: `claude agents --json`, read by
-  mods/session-board/hooks/receiver-state.mjs (lib.mjs is the one home of that read). One word:
-  busy, idle, waiting or unseen. Only busy gets a model call (build_prompt). idle and waiting are not
-  mid-task; unseen (main, an in-process teammate, no row, a duplicate name, node or claude missing)
-  is left to the wording judge.
-Both model calls go through decision_watch.invoke_model, the one model caller. The wording call runs
-in a thread beside the board read, so the two do not add their times.
+  file, and a command hook cannot stop a sibling hook. There is no busy judge and no session-board read: a
+  receiver's state no longer decides a send.
+The model call goes through decision_watch.invoke_model, the one model caller.
 
 A refusal goes through guard_core.refuse(), the one home of the override check and the guard.log line.
 Fail open. Any judge error allows, with one stderr line. A refusal: one PreToolUse deny JSON, exit 0.
-receiver-state.mjs is found in the pointer checkout (a copy install has no mods/ beside hooks/),
-else beside this file's real path (a symlink install, a worktree). Neither found reads as unseen.
 """
 import json
 import os
 import re
-import shutil
-import signal
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 
@@ -51,15 +46,11 @@ try:
 except ImportError:  # a hook never dies for a missing helper (it lands a moment after the hook in an install)
     _nowindow = subprocess
 
-READER_PARTS = ("mods", "session-board", "hooks", "receiver-state.mjs")
 OK_SHAPE = {"ok": (True, False)}
 # THE TIME BUDGET. One deadline for the whole hook: the settings.json PreToolUse entry's "timeout", the
-# command-hook-timeout row, less limits row BUSY_MARGIN_ROW, counted from the start of main(). The board read
-# (READER_TIMEOUT, plus up to 5 s for kill_tree) then the busy call run beside the wording call. The busy call waits
-# the deadline's time left; the wording call is given a limit limits row WORDING_MARGIN_ROW shorter, and the join waits
-# until the deadline. The wording check can hold a refusal while the busy call runs, so a cut at the app's limit would
-# lose that refusal: every call ends, and the refusal prints, before it.
-READER_TIMEOUT = 12
+# command-hook-timeout row, less limits row BUSY_MARGIN_ROW, counted from the start of main(). The wording call is given
+# a limit limits row WORDING_MARGIN_ROW shorter, and the join waits until the deadline, so a refusal prints before the
+# app's cut. The row keeps its old name (busy) because limits.json and its readers name it.
 RULINGS_TIMEOUT = 5  # one deadline for the whole past-ruling read (ref list, then one grep of about 150 small files)
 BUSY_MARGIN_ROW = "judge-margin-send-busy"
 WORDING_MARGIN_ROW = "judge-margin-send-wording"
@@ -70,11 +61,14 @@ RULE_CITE = "(decision haiku-prompt-hooks, the SendMessage wording judge holds a
 WORDING_PROMPT = (
     "Judge this SendMessage call: %s\nAnswer {\"ok\": true} at once for a resume, a status message, "
     "or an orchestrator instruction. Rule: parallelism-no-mid-task-talk (a lane messages a peer only "
-    "when the branch must hear something that changes its work). Judge by wording only: a separate "
-    "state check handles a receiver on the session board. Block only on a clear breach; when unsure "
-    "answer {\"ok\": true}. Reply JSON only: {\"ok\": true} or {\"ok\": false, \"reason\": "
-    "\"<rule id and the fix, one line>\"}."
+    "when the branch must hear something that changes its work). Judge by wording only. Block only on a "
+    "clear breach; when unsure answer {\"ok\": true}. Reply JSON only: {\"ok\": true} or {\"ok\": false, "
+    "\"reason\": \"<rule id and the fix, one line>\"}."
 )
+# A wording refusal ends with where to send instead: it names the routes the rule allows.
+GO_INSTEAD = ("Instead, reply to the session id in the `from` of the message you received, send to a standing session "
+              "(its id is in the roster), or send to your parent.")
+TRANSCRIPT_SCAN_MAX = 16 << 20  # bytes read from the end of the sender's transcript to find a peer message (a full miss reads in 20 to 85 ms)
 PAST_RULE = "past-ruling"
 PAST_RULE_CITE = "(decision question-form, a settled answer must not rest on a decision a later ruling replaced)"
 RULINGS_PATH = "roadmap/rulings"
@@ -95,73 +89,74 @@ SLUG = re.compile(r"\w+(?:-\w+)+")
 REF_PATH = re.compile(r"\s*(?:docs/)?decisions/([\w-]+)(?:\.md)?\s*(?::\s*(.*))?$", re.S)
 REF_SLUG = re.compile(r"\s*([\w-]+)\s*(?::\s*(.*))?$", re.S)
 KEY_MIN_LETTERS, KEY_NEEDED = 5, 2  # a sentence is "shared" when the reply holds this many of its key words
-MESSAGE_MAX = 4000  # the prompt rides stdin (decision_watch.invoke_model), so no argv cap; the clip bounds cost and latency only (unmeasured)
+MESSAGE_MAX = 4000  # time-pinned-ok: our own clip on what the judge reads, no outsider sets it; the prompt rides stdin (decision_watch.invoke_model), so no argv cap; the clip bounds cost and latency only (a full miss reads in 20 to 85 ms)
 
 
-def find_reader():
-    """The reader's path, or ''. The pointer checkout first (guard_pointer.pointer_checkout, the one
-    Python reader of the `@<clone>/CLAUDE.md` line the installers write), then the clone this file
-    really sits in. A copy install has only the first."""
-    roots = []
+READ_MARKS = (b"peer", b"user", b"SendMessage", b"send_message")  # a line with none of these is no record the scan reads
+
+
+def peer_from(_transcript, rec):
+    """(is a peer record, its sender) for one transcript record. A peer record is a top-level `origin` of kind peer, or a
+    mid-turn attachment record whose `attachment.origin` is of kind peer and names the sender in `from`."""
+    if _transcript._is_peer(rec.get("origin")):
+        return True, _transcript.peer_sender(rec)
+    attached = rec.get("attachment")
+    origin = attached.get("origin") if isinstance(attached, dict) else None
+    if rec.get("type") == "attachment" and _transcript._is_peer(origin):
+        sender = origin.get("from")
+        return True, sender if isinstance(sender, str) and sender else None
+    return False, None
+
+
+def reply_target(payload, to):
+    """True when `to` is the sender of the most recent peer message record in the payload's own transcript and nothing
+    since has answered or overtaken it: the send answers the message the session last received. An older peer message
+    licenses nothing. A send of the session's own to `to`, or a newer human record, after that peer record means a
+    further send is no reply. Read in process from the end of the file, no process start (lint/_transcript, the one
+    home of what a peer record is). A missing or unreadable transcript, no transcript_path, or no peer record is False."""
+    path = payload.get("transcript_path")
+    if not isinstance(path, str) or not path:
+        return False
     try:
-        from guard_pointer import pointer_checkout
-        roots.append(pointer_checkout())
+        from guard_core import lint_dir
+        lint = lint_dir()
+        if lint not in sys.path:
+            sys.path.insert(0, lint)
+        import _transcript
+        for line in _transcript._lines_backwards(path, limit=TRANSCRIPT_SCAN_MAX):
+            if not any(mark in line for mark in READ_MARKS):
+                continue
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(rec, dict):
+                continue
+            is_peer, sender = peer_from(_transcript, rec)
+            if is_peer:
+                return sender == to  # the latest peer record decides
+            if _transcript.is_last_human(rec):
+                return False  # a newer human record overtook the peer message
+            if not rec.get("isSidechain") and any(to in _transcript.send_targets(use) for use in _transcript.tool_uses(rec)):
+                return False  # the session already answered the peer message
     except Exception:
         pass
-    roots.append(os.path.join(HERE, ".."))
-    for root in roots:
-        path = os.path.join(root, *READER_PARTS) if root else ""
-        if os.path.isfile(path):
-            return path
-    return ""
+    return False
 
 
-def receiver_state(name):
-    node, reader = shutil.which("node"), find_reader()
-    if not node or not reader:
-        return "unseen"
-    # Stdout goes to a file, not a pipe: on Windows, subprocess.run reads the pipe again after the
-    # kill, and a grandchild that holds the pipe then holds the hook with no bound.
-    with tempfile.TemporaryFile() as out:
-        proc = _nowindow.Popen([node, reader, name], stdin=subprocess.DEVNULL, stdout=out,
-                                stderr=subprocess.DEVNULL, start_new_session=os.name != "nt")
-        try:
-            code = proc.wait(timeout=READER_TIMEOUT)
-        except subprocess.TimeoutExpired:  # slow board read: unseen, the wording judge covers it
-            kill_tree(proc)
-            print("sendmessage state judge failed open: the board read timed out", file=sys.stderr)
-            return "unseen"
-        out.seek(0)
-        word = out.read().decode("utf-8", "replace").strip()
-    return word if code == 0 and word in ("busy", "idle", "waiting") else "unseen"
-
-
-def kill_tree(proc):
-    """Kill the reader and what it started. Only the process this hook started."""
+def standing_role_target(payload, to):
+    """True when `to` is the session id of a row of the Standing sessions section on origin/roadmap in the payload's
+    cwd. One local `git cat-file` (own_session.roster_record), started only for a target shaped like a session id and
+    only when the payload has a cwd. Any failure is False: the send goes on to the wording judge."""
+    cwd = payload.get("cwd")
     try:
-        if os.name == "nt":
-            _nowindow.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, timeout=5)
-        else:
-            os.killpg(proc.pid, signal.SIGKILL)
+        import own_session
+        if not (isinstance(cwd, str) and cwd and own_session._ROSTER_ID.fullmatch(to)):
+            return False
+        text = own_session.roster_record(cwd)
+        return text is not None and any(sid == to for _role, _title, sid in own_session.roster_rows(text))
     except Exception:
-        pass
-    try:
-        proc.kill()
-        proc.wait(timeout=5)
-    except Exception:
-        pass
-
-
-def build_prompt(to, message):
-    return (
-        "Judge this message from one agent to a peer. The peer is BUSY: mid-task on the session "
-        "board right now.\nRule: parallelism-no-mid-task-talk (message a peer only when the branch "
-        "must hear something that changes its work). Answer {\"ok\": true} when the message "
-        "names a fact, a correction or a stop that changes the peer's work, or is a short status "
-        "the peer needs now. Answer {\"ok\": false, \"reason\": \"<rule id and the fix, one line>\"} "
-        "for chat, a progress check, or news the peer does not need before it finishes. When unsure "
-        "answer {\"ok\": true}. Reply JSON only.\n\nTo: %s\nMessage:\n%s" % (to, message[:MESSAGE_MAX])
-    )
+        return False
 
 
 def build_wording_prompt(tool_input, message):
@@ -298,7 +293,7 @@ def past_ruling_hit(payload, message):
     return None
 
 
-def refuse(payload, to, reason, rule=RULE, verdict=None):
+def refuse(payload, to, reason, rule=RULE, verdict=None, go_instead=False):
     """Refuse through guard_core.refuse(), which lets an owner override lift it. refuse() exits. A refusal a model gave
     passes its `verdict`, whose durations open the line's matched field (decision_watch.with_durations)."""
     reason = reason.strip()
@@ -306,7 +301,7 @@ def refuse(payload, to, reason, rule=RULE, verdict=None):
         reason = reason[len(rule):].lstrip(" :-")
     reason = reason or "the receiver must hear only what changes its work."
     cite = PAST_RULE_CITE if rule == PAST_RULE else RULE_CITE
-    text = reason + " " + cite  # the one text both the refuse() path and the fallback print carry
+    text = reason + " " + (GO_INSTEAD + " " if go_instead else "") + cite  # the one text both the refuse() path and the fallback print carry
     try:
         import guard_core
         guard_core.set_log_session(payload.get("session_id"))
@@ -331,9 +326,6 @@ def main():
         payload = json.load(sys.stdin)
         tool_input = payload.get("tool_input") or {}
         to, message = tool_input.get("to"), tool_input.get("message")
-        # A structured message or a non-string receiver still gets the wording judge; only a plain
-        # message to a named receiver gets the board read and the busy judge.
-        plain = isinstance(to, str) and bool(to.strip()) and isinstance(message, str)
     except Exception as exc:
         print("sendmessage state judge failed open: %s" % " ".join(("%s: %s" % (type(exc).__name__, exc)).split()),
               file=sys.stderr)
@@ -355,6 +347,9 @@ def main():
         return refuse(payload, to if isinstance(to, str) else "",
                       "the judges' time limits (hooks/limits.json) could not be read, so this message cannot be judged. "
                       "Fix the limits file, then send it again; an owner override lifts this refusal.")
+    # A reply and a send to a standing session pass with no judge call. The past-ruling check and the limits check ran first.
+    if isinstance(to, str) and to.strip() and (reply_target(payload, to) or standing_role_target(payload, to)):
+        return 0
     log_as = ("SendMessage", payload.get("session_id"))
 
     def left():  # seconds to the deadline: the row less the busy margin, from the start of main()
@@ -365,27 +360,15 @@ def main():
                                kwargs={"model": WORDING_MODEL, "effort": None, "log_as": log_as,
                                        "timeout": max(0.0, left() - wording_margin)})
     wording.start()
-    try:
-        if plain and receiver_state(to) == "busy":
-            ask(answers, "busy", build_prompt(to, message), timeout=left(), log_as=log_as)
-    except Exception as exc:
-        answers["busy"] = (None, "%s: %s" % (type(exc).__name__, exc))
     wording.join(left())
     answers.setdefault("wording", (None, "the wording call did not return"))
-    reasons, judged = [], []
-    for key, label in (("wording", "sendmessage wording judge"), ("busy", "sendmessage state judge")):
-        if key not in answers:
-            continue
-        verdict, error = answers[key]
-        if error:
-            print("%s failed open: %s" % (label, " ".join(error.split())), file=sys.stderr)
-        elif verdict.get("ok") is False:
-            reason = verdict.get("reason")
-            reasons.append(reason if isinstance(reason, str) else "")
-            judged.append(verdict)
-    if reasons:
-        pick = next((i for i, r in enumerate(reasons) if r.strip()), 0)  # the verdict that gave the reason the refusal prints
-        return refuse(payload, to if isinstance(to, str) else "", reasons[pick], verdict=judged[pick])
+    verdict, error = answers["wording"]
+    if error:
+        print("sendmessage wording judge failed open: %s" % " ".join(error.split()), file=sys.stderr)
+    elif verdict.get("ok") is False:
+        reason = verdict.get("reason")
+        return refuse(payload, to if isinstance(to, str) else "", reason if isinstance(reason, str) else "",
+                      verdict=verdict, go_instead=True)
     return 0
 
 
