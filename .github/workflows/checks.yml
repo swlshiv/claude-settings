@@ -1458,7 +1458,7 @@ jobs:
         if: ${{ (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_skills == 'true' || needs.scope.outputs.doc_other == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 skills/waiting-page/test_skill_park_relay.py
       - name: Waiting page message route suite
-        if: ${{ (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_skills == 'true' || needs.scope.outputs.doc_decisions == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
+        if: ${{ (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_decisions == 'true' || needs.scope.outputs.doc_skills == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 skills/waiting-page/test_message_route.py
 
       - name: Roadmap builder fixture suite
