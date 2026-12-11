@@ -1536,7 +1536,7 @@ ON_PAGE_FORM_REASON = owner_line(
     "Pick guard",
     "a send to the page writer or an items write went out this turn, so the question is on the page, and the reply "
     "takes the chat form: with options, `Page item: <id>` and one `a) <label>` line per option, and nothing longer; "
-    "with no options, `Page item: <id>` alone (owner ruling own-713-a)")
+    "with no options, `Page item: <id>` alone (owner ruling own-713-a, a page item plus option lines)")
 PARENT_TARGETS = set(layout.PARENT_TARGETS)
 # A "?" ends a question unless a word character follows it, so a URL query (a?b=1) never counts. Quoted
 # text, backticked text and a blockquoted line are past words, never a question asked now. A straight
@@ -1906,7 +1906,7 @@ QUEUED_FACT = ("its send was only queued, and a queued send counts once the same
 
 
 CITE_LINE_RE = re.compile(r"Page item:\s*\S+")
-CHAT_OPTION_RE = re.compile(r"[a-f]\)\s+\S")
+CHAT_OPTION_RE = re.compile(r"[a-z]\)\s+\S")  # question_source.render keys options a to z
 DEPARTS_LINE_RE = re.compile(r"(?:\*\*)?Departs from:", re.I)
 
 
