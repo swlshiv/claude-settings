@@ -372,15 +372,160 @@ def _record_text(rec):
 
 def peer_sender(rec):
     """The id of the session that sent a peer message record, else None. A cloud record names it in
-    origin.fromSession; a desktop record names it in the `from` attribute of its cross-session-message tag."""
-    origin = rec.get("origin")
+    origin.fromSession; a desktop record names it in the `from` attribute of its cross-session-message tag. A
+    queued_command attachment carries the same origin under attachment.origin (fromSession or from) and its words in
+    attachment.prompt."""
+    origin, text = rec.get("origin"), None
     if not _is_peer(origin):
-        return None
-    found = origin.get("fromSession")
+        att = rec.get("attachment")
+        if not (isinstance(att, dict) and att.get("type") == "queued_command" and _is_peer(att.get("origin"))):
+            return None
+        origin, text = att["origin"], att.get("prompt")
+    found = origin.get("fromSession") or origin.get("from")
     if not (isinstance(found, str) and found):
-        match = CROSS_SESSION_FROM.search(_record_text(rec))
+        match = CROSS_SESSION_FROM.search(text if isinstance(text, str) else _record_text(rec))
         found = match.group(1) if match else None
     return found if isinstance(found, str) and found else None
+
+
+def replied_after(records, use_id, sender):
+    """True when a record after the tool call `use_id` is a peer message from `sender`, a session id or a set of them."""
+    senders = {sender} if isinstance(sender, str) else set(sender)
+    seen = False
+    for rec in records:
+        if seen and peer_sender(rec) in senders:
+            return True
+        seen = seen or any(u.get("id") == use_id for u in tool_uses(rec))
+    return False
+
+
+def one_time_checkin(use, failed, checkin_tools):
+    """True for a check-in call (a tool named in `checkin_tools`, shared_names.CI_CHECKIN_TOOLS) that did not fail and
+    fires once. CronCreate repeats unless its `recurring` input is false (the tool's default is true); another
+    check-in tool is one-shot unless `recurring` is true."""
+    name = str(use.get("name", "")).rsplit("__", 1)[-1]
+    inp = use.get("input")
+    if name not in checkin_tools or use.get("id") in failed or not isinstance(inp, dict):
+        return False
+    return inp.get("recurring") is False or (name != "CronCreate" and inp.get("recurring") is not True)
+
+
+def _local_tzinfo():
+    """The tzinfo of hooks/local_time.py's clock (the one home of the clock, which LOCAL_TIME_NOW replaces in tests), loaded
+    by path as _db_prefix loads shared_names; None when it cannot be read."""
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks", "local_time.py")
+    try:
+        spec = importlib.util.spec_from_file_location("_transcript_local_time", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.clock().tzinfo
+    except Exception:  # no readable clock: an `at` with no offset has no readable time
+        return None
+
+
+def checkin_wait_minutes(inp, when, default_tz=None):
+    """How many minutes ahead a check-in set at epoch seconds `when` asks to wake: the larger of its delay_minutes (a number
+    or a string of digits), its delaySeconds / 60 and its `at` time (ISO-8601) minus `when`. `inp` is the check-in's input
+    dict. An `at` with no offset reads in `default_tz`, and is skipped when that is None. None when no field reads. The home of
+    this reader for transcript scans: hooks/stall_watch.py checkin_minutes_ahead calls it. hooks/guard_ci_wait.py
+    ci_wait_minutes keeps its own reader, because its clock reads "now"."""
+    if not isinstance(inp, dict):
+        return None
+    waits = []
+    delay = inp.get("delay_minutes")
+    if isinstance(delay, str) and re.fullmatch(r"\d+(?:\.\d+)?", delay.strip()):
+        waits.append(float(delay))
+    elif isinstance(delay, (int, float)) and not isinstance(delay, bool):
+        waits.append(delay)
+    seconds = inp.get("delaySeconds")  # a ScheduleWakeup check-in
+    if isinstance(seconds, (int, float)) and not isinstance(seconds, bool):
+        waits.append(seconds / 60)
+    at = inp.get("at")
+    if isinstance(at, str) and when is not None:
+        from datetime import datetime
+        raw = at.strip()
+        try:
+            target = datetime.fromisoformat(raw[:-1] + "+00:00" if raw[-1:] in ("Z", "z") else raw)
+        except ValueError:  # an `at` that does not read leaves the waits already read standing
+            target = None
+        if target is not None and target.tzinfo is None and default_tz is not None:
+            target = target.replace(tzinfo=default_tz)
+        if target is not None and target.tzinfo is not None:
+            waits.append((target.timestamp() - when) / 60)
+    return max(waits) if waits else None
+
+
+def checkin_delay(use, when):
+    """The seconds a check-in call set at epoch seconds `when` waits before it fires, from its own input (checkin_wait_minutes:
+    delaySeconds, delay_minutes as a number or a string of digits, an `at` time), never below 0; else None. A check-in whose
+    input gives none of these (a cron expression, say) has no readable fire time here; queued_send_cleared reads a one-time
+    CronCreate's fire time from its result (cron_fire_time)."""
+    inp = use.get("input")
+    if not isinstance(inp, dict):
+        return None
+    minutes = checkin_wait_minutes(inp, when, _local_tzinfo() if isinstance(inp.get("at"), str) else None)
+    return None if minutes is None else max(minutes, 0) * 60
+
+
+def cron_fire_time(rec, pending):
+    """The fire time, in epoch seconds, a tool-result record `rec` gives for a CronCreate call whose id is in `pending`: the
+    record's toolUseResult.nextFireAt (epoch milliseconds), the only place a CronCreate's fire time appears. None when the
+    record answers none of them, is an error result, or gives no number there."""
+    res = rec.get("toolUseResult")
+    content = (rec.get("message") or {}).get("content")
+    if not isinstance(res, dict) or not isinstance(content, list):
+        return None
+    ms = res.get("nextFireAt")
+    if isinstance(ms, bool) or not isinstance(ms, (int, float)):
+        return None
+    if any(isinstance(b, dict) and b.get("type") == "tool_result" and b.get("tool_use_id") in pending
+           and b.get("is_error") is not True for b in content):
+        return ms / 1000
+    return None
+
+
+def queued_send_cleared(records, use_id, failed, checkin_tools):
+    """True when the queued desktop send `use_id` is shown to have reached a live session: a later record is a peer
+    message from the send's target; or a one-time check-in set after the send has fired (a later record whose time is the
+    check-in's time plus its own delay) and, in a record after that, a send that did not fail goes to a session other than
+    the target and its message names the target (the escalation). A target is a session id the send's `to` or `session_id`
+    names. A one-time CronCreate fires at the nextFireAt its result gives; a recurring one, or one whose result gives none,
+    never fires. One forward pass over the records; the caller asks only for a queued send."""
+    targets, fire_times, fired, crons = None, [], False, set()
+    for rec in records:
+        if targets is None:
+            send = next((u for u in tool_uses(rec) if u.get("id") == use_id), None)
+            if send is not None:
+                targets = send_targets(send)
+                if not targets:
+                    return False
+            continue
+        if peer_sender(rec) in targets:
+            return True
+        if rec.get("isSidechain"):
+            continue
+        uses = list(tool_uses(rec))
+        at = parse_utc_timestamp(rec.get("timestamp"))
+        # The record's own time can fire a check-in set earlier, so a send in this record can be the escalation; a check-in
+        # set in this record is added below, after the test, and never fires for itself.
+        fired = fired or (at is not None and any(at >= t for t in fire_times))
+        if fired and any(send_targets(u) and not send_targets(u) & targets and u.get("id") not in failed
+                         and any(t in str((u.get("input") or {}).get("message") or "") for t in targets)
+                         for u in uses):
+            return True
+        for use in uses:
+            if str(use.get("name", "")).rsplit("__", 1)[-1] == "CronCreate" and one_time_checkin(use, failed, checkin_tools):
+                crons.add(use.get("id"))
+        cron_at = cron_fire_time(rec, crons)
+        if cron_at is not None:
+            fire_times.append(cron_at)
+        if at is None:
+            continue
+        for use in uses:
+            delay = checkin_delay(use, at)
+            if delay is not None and one_time_checkin(use, failed, checkin_tools):
+                fire_times.append(at + delay)
+    return False
 
 
 def last_incoming_index(records, acks=None):
@@ -556,10 +701,11 @@ def undelivered_tool_use_ids(records):
     return undelivered
 
 
-def queued_tool_use_ids(records):
+def queued_tool_use_ids(records, failed=None):
     """The tool_use ids of desktop sends whose result carries the queued state and is no failure (by
-    `failed_tool_use_ids`). Only the result counts, never the send's input."""
-    failed = failed_tool_use_ids(records)
+    `failed_tool_use_ids`, which a caller that has it passes as `failed`). Only the result counts, never the send's
+    input."""
+    failed = failed_tool_use_ids(records) if failed is None else failed
     queued = set()
     for r in records:
         if r.get("type") != "user":

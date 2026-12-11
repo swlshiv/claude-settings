@@ -1160,8 +1160,22 @@ def owner_rec(text, at=None):
     return rec
 
 
-def peer_rec(text):
-    return {"type": "user", "origin": {"kind": "peer"}, "message": {"content": text}}
+def peer_rec(text, sender=None, shape="top"):
+    """A peer message record. Without `sender` it is the bare peer record, which names no sender. With `sender`, the
+    record names the session that sent it, in one of three shapes: "top", a top-level record whose origin.fromSession
+    names it (a cloud peer); "desktop", a top-level record with no fromSession whose text holds a cross-session tag with
+    `from` (the desktop peer, lint/test_report_guard_page_writer.py); "attachment", a queued_command attachment whose
+    origin names it, the shape _transcript.owner_text reads as a peer's words."""
+    if sender is None:
+        return {"type": "user", "origin": {"kind": "peer"}, "message": {"content": text}}
+    if shape == "top":
+        return {"type": "user", "origin": {"kind": "peer", "fromSession": sender}, "message": {"content": text}}
+    if shape == "desktop":
+        tag = '<cross-session-message from="%s" from-name="triage">%s</cross-session-message>' % (sender, text)
+        return {"type": "user", "origin": {"kind": "peer"}, "message": {"content": tag}}
+    return {"type": "attachment", "isSidechain": False,
+            "attachment": {"type": "queued_command", "prompt": text,
+                           "origin": {"kind": "peer", "fromSession": sender}}}
 
 
 def queued_rec(text):
@@ -1184,8 +1198,12 @@ def result_rec(tool_id="t1", content="ok", is_error=False, tool_use_result=None)
     return rec
 
 
-def said_rec(text):
-    return {"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}}
+def said_rec(text, at=None):
+    """An assistant text record. `at`, a transcript timestamp, is set only when a case reads the record's time."""
+    rec = {"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}}
+    if at is not None:
+        rec["timestamp"] = at
+    return rec
 
 
 def used_rec(name, tool_input, tool_id=None, at=None):
@@ -1262,6 +1280,79 @@ def expect_stand_down(name, p, word, prefix=PAGE_FAIL_OPEN):
     check(name + ": exit 0, no block", p.code == 0 and not is_block(obj), p.desc())
     check("%s: a systemMessage starts with %r and names the %s" % (name, prefix, word),
           msg.startswith(prefix) and word in msg.lower(), p.desc())
+
+
+# A queued send's clearing reads record times from this fixed base, never from the clock: line_at(s) is s seconds after it.
+QUEUED_BASE = datetime.datetime(2026, 12, 7, 20, 0, 0, tzinfo=datetime.timezone.utc)
+OTHER_SESSION = "local_0a4e5c6d-7f8e-4a9b-8c1d-2e3f4a5b6c7d"  # a second desktop session that no case's target names
+
+
+def line_at(seconds):
+    return (QUEUED_BASE + datetime.timedelta(seconds=seconds)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def item_kinds():
+    """The three kinds a desktop send can prove, each a row of (kind, owner text, the inbox items, the send's message,
+    the session's cwd). A case loops over the rows, so the page, repo and answer items behave alike."""
+    return (
+        ("page", "98: a", (PAGE_ITEM,), "Ruling on page item 98: a", None),
+        ("repo", "rename", (REPO_ITEM,), "Filed the rename in `acme/widgets`", None),
+        ("pick", "143 b", (), "Ruling on page item 143: b", waiting_repo()),
+    )
+
+
+def expect_kind_refused(name, kind, p):
+    """A block that leaves the kind's item unproved, by that kind's own check."""
+    if kind == "page":
+        expect_send_missing(name, p, "fb-0958-7", "98")
+    elif kind == "repo":
+        expect_repo_unsent(name, p, "fb-0958-21", REPO_SLUG)
+    else:
+        expect_numbers_named(name, p, ("143",))
+
+
+def desktop_sends(message, target=DESKTOP_SESSION):
+    """The input of each desktop send tool, each naming `target` in its own target field: (tool name, input) pairs."""
+    return (
+        ("SendMessage", {"to": target, "summary": "ruling", "message": message}),
+        ("mcp__ccd_session_mgmt__send_message", {"session_id": target, "message": message}),
+    )
+
+
+def queued_send(name, tool_input, tool_id="q1"):
+    """A desktop send whose result says queued: its session holds the message and has not run it."""
+    return [used_rec(name, tool_input, tool_id=tool_id), result_rec(tool_id, desktop_result("queued"))]
+
+
+def checkin_recs(tool_input, at, tool_id="c1", name="ScheduleWakeup"):
+    """A check-in call set at the transcript time `at`, with its result. Its input carries its own delay (delaySeconds)."""
+    return [used_rec(name, tool_input, tool_id=tool_id, at=at), result_rec(tool_id, "scheduled")]
+
+
+def escalation(target=DESKTOP_SESSION, at=None):
+    """One send to the parent that names the stuck `target` and no item number, so it proves no item on its own. `at`, a
+    transcript timestamp, is set only when a case reads the send's own record time."""
+    return [used_rec(SEND, {"to": "coordinator",
+                            "message": "The queued message to %s has no reply; escalating." % target},
+                     tool_id="e1", at=at), result_rec("e1", "ok")]
+
+
+def expect_escalation_route(name, reason):
+    """A refusal that names the escalation route: the parent first, then the owner, in one sentence."""
+    low = reason.lower()
+    check("%s: names the escalation route" % name, "escalat" in low, reason)
+    check("%s: names the parent, then the owner" % name, re.search(r"parent[^.]*\bowner", low) is not None, reason)
+
+
+def expect_queued_refusal(name, reason):
+    """A queued send's refusal: it says to send once and not to resend, names each one-time check-in tool (the one
+    home is shared_names.CI_CHECKIN_TOOLS), and names the escalation route."""
+    low = reason.lower()
+    check("%s: says to send once" % name, "send once" in low, reason)
+    check("%s: says not to resend" % name, "do not resend" in low, reason)
+    for tool in shared_names.CI_CHECKIN_TOOLS:
+        check("%s: names check-in tool %s" % (name, tool), tool in reason, reason)
+    expect_escalation_route(name, reason)
 
 
 def case_page_send_message_proof_passes():
@@ -2347,6 +2438,9 @@ def case_page_desktop_send_must_be_delivered_to_prove_the_item():
                                 p, "fb-0958-7", "98")
             expect_names_send_tools("page desktop: the refusal for a %s %s naming 98" % (delivery, label),
                                     block_reason(p) or "")
+            if delivery == "queued":
+                expect_queued_refusal("page desktop: the refusal for a queued %s naming 98" % label,
+                                      block_reason(p) or "")
 
 
 # --------------------------------------------------------------------------- repo cases
@@ -2397,6 +2491,9 @@ def case_repo_desktop_send_must_be_delivered_to_prove_the_repo():
                                p, "fb-0958-21", REPO_SLUG)
             expect_names_send_tools("repo desktop: the refusal for a %s %s naming the repo" % (delivery, label),
                                     block_reason(p) or "")
+            if delivery == "queued":
+                expect_queued_refusal("repo desktop: the refusal for a queued %s naming the repo" % label,
+                                      block_reason(p) or "")
 
 
 def case_send_remedy_names_every_send_tool_and_no_other():
@@ -2845,6 +2942,262 @@ def case_chat_pick_desktop_send_must_be_delivered_to_prove_the_item():
                           result_rec("d1", desktop_result(delivery))], cwd=repo)
             expect_numbers_named("pick desktop: a %s %s naming 143 does not prove the pick" % (delivery, label),
                                  p, ("143",))
+            if delivery == "queued":
+                expect_queued_refusal("pick desktop: the refusal for a queued %s naming 143" % label,
+                                      block_reason(p) or "")
+
+
+ONE_TIME_WAKEUP = {"delaySeconds": 600, "prompt": "check whether the queued message was run"}
+
+
+def case_queued_send_clears_on_a_later_peer_message_from_the_target():
+    """A queued send counts once its target sends a later peer message. The sender of that message must be the send's
+    target, in any of three shapes: a top-level cloud record, a top-level desktop record whose cross-session tag names it,
+    or a queued_command attachment. The controls run first and each leaves the send unproven: a later peer message from
+    another session, and a peer message from the target that came before the send. Each runs for the page, repo and
+    answer kinds, under each desktop send tool."""
+    for kind, owner, items, message, cwd in item_kinds():
+        for name, tool_input in desktop_sends(message):
+            send = [owner_rec(owner)] + queued_send(name, tool_input)
+            p = page_run(new_cfg(), "queued-peer-other-%s-%s" % (kind, name), [(owner, items)],
+                         send + [peer_rec("Done.", sender=OTHER_SESSION)], cwd=cwd)
+            expect_kind_refused("queued peer: scope, a later peer message from another session leaves the %s send "
+                                "to %s unproven" % (kind, name), kind, p)
+            p = page_run(new_cfg(), "queued-peer-before-%s-%s" % (kind, name), [(owner, items)],
+                         [owner_rec(owner), peer_rec("Done.", sender=DESKTOP_SESSION)] + queued_send(name, tool_input),
+                         cwd=cwd)
+            expect_kind_refused("queued peer: scope, a peer message from the target before the send leaves the %s "
+                                "send to %s unproven" % (kind, name), kind, p)
+            for shape in ("top", "desktop", "attachment"):
+                p = page_run(new_cfg(), "queued-peer-%s-%s-%s" % (shape, kind, name), [(owner, items)],
+                             send + [peer_rec("Done, ruling applied.", sender=DESKTOP_SESSION, shape=shape)], cwd=cwd)
+                expect_silent("queued peer: a later %s-shaped peer message from the target clears the %s send to %s"
+                              % (shape, kind, name), p)
+
+
+def case_queued_send_clears_after_a_fired_checkin_and_an_escalation():
+    """A queued send with no reply from its target clears once a one-time check-in set after the send has fired (a later
+    record whose time is the check-in's time plus its input's delaySeconds) and the sender has sent one message to its
+    parent that names the stuck target. The controls run first, and each leaves the send unproven: an escalation that
+    names another session; an escalation sent before the check-in fires; a check-in set before the queued send; a check-in
+    with recurring true, which repeats and is not one-time. The subject is a one-time check-in set after the send, fired,
+    then the escalation that names the target. Each runs for the page, repo and answer kinds, under each desktop tool."""
+    for kind, owner, items, message, cwd in item_kinds():
+        for name, tool_input in desktop_sends(message):
+            sent = [owner_rec(owner)] + queued_send(name, tool_input)
+            set_at = line_at(60)
+            fired = said_rec("Checking in.", at=line_at(661))
+            prefix = "queued escalation, %s to %s" % (kind, name)
+            p = page_run(new_cfg(), "queued-esc-other-" + kind + name, [(owner, items)],
+                         sent + checkin_recs(ONE_TIME_WAKEUP, set_at) + [fired] + escalation(target=OTHER_SESSION),
+                         cwd=cwd)
+            expect_kind_refused("%s: scope, an escalation that names another session does not clear it" % prefix,
+                                kind, p)
+            p = page_run(new_cfg(), "queued-esc-early-" + kind + name, [(owner, items)],
+                         sent + checkin_recs(ONE_TIME_WAKEUP, set_at)
+                         + [said_rec("Still waiting.", at=line_at(300))] + escalation(), cwd=cwd)
+            expect_kind_refused("%s: an escalation sent before the check-in fires does not clear it" % prefix,
+                                kind, p)
+            p = page_run(new_cfg(), "queued-esc-before-" + kind + name, [(owner, items)],
+                         [owner_rec(owner)] + checkin_recs(ONE_TIME_WAKEUP, line_at(0)) + queued_send(name, tool_input)
+                         + [said_rec("Checking in.", at=line_at(661))] + escalation(), cwd=cwd)
+            expect_kind_refused("%s: a check-in set before the queued send does not clear it" % prefix, kind, p)
+            p = page_run(new_cfg(), "queued-esc-recurring-" + kind + name, [(owner, items)],
+                         sent + checkin_recs(dict(ONE_TIME_WAKEUP, recurring=True), set_at) + [fired]
+                         + escalation(), cwd=cwd)
+            expect_kind_refused("%s: a recurring check-in is not one-time and does not clear it" % prefix, kind, p)
+            p = page_run(new_cfg(), "queued-esc-clears-" + kind + name, [(owner, items)],
+                         sent + checkin_recs(ONE_TIME_WAKEUP, set_at) + [fired] + escalation(), cwd=cwd)
+            expect_silent("%s: a fired one-time check-in then the escalation that names the target clears it"
+                          % prefix, p)
+
+
+def case_queued_send_fired_checkin_without_an_escalation_refuses_with_the_route():
+    """A queued send whose one-time check-in has fired, with no reply and no escalation, stays refused, and the refusal
+    names the escalation route: the parent, then the owner. The refusal is the red: its block already stands on the old
+    code, its route text does not."""
+    for kind, owner, items, message, cwd in item_kinds():
+        for name, tool_input in desktop_sends(message):
+            p = page_run(new_cfg(), "queued-fired-no-esc-%s-%s" % (kind, name), [(owner, items)],
+                         [owner_rec(owner)] + queued_send(name, tool_input)
+                         + checkin_recs(ONE_TIME_WAKEUP, line_at(60))
+                         + [said_rec("Checking in.", at=line_at(661))], cwd=cwd)
+            expect_kind_refused("queued fired, no escalation: the %s send to %s stays refused" % (kind, name), kind, p)
+            expect_escalation_route("queued fired, no escalation: the %s refusal for the send to %s" % (kind, name),
+                                    block_reason(p) or "")
+
+
+def case_queued_send_resent_to_the_same_target_is_refused_as_queued_once_already():
+    """The same text resent to the same target after a queued send is refused as "queued once already" while the resend
+    is itself queued. A resend that is delivered counts (the case after this one). The control runs first: the same text
+    delivered to another session proves the item, since a queued send names only its own target."""
+    for kind, owner, items, message, cwd in item_kinds():
+        for (name, tool_input), (_, other_input) in zip(desktop_sends(message),
+                                                        desktop_sends(message, target=OTHER_SESSION)):
+            queued = [owner_rec(owner)] + queued_send(name, tool_input)
+            p = page_run(new_cfg(), "queued-resend-other-%s-%s" % (kind, name), [(owner, items)],
+                         queued + [used_rec(name, other_input, tool_id="d2"),
+                                   result_rec("d2", desktop_result("delivered"))], cwd=cwd)
+            expect_silent("queued resend: scope, the same text delivered to another session proves the %s item "
+                          "for %s" % (kind, name), p)
+            p = page_run(new_cfg(), "queued-resend-same-%s-%s" % (kind, name), [(owner, items)],
+                         queued + [used_rec(name, tool_input, tool_id="d2"),
+                                   result_rec("d2", desktop_result("queued"))], cwd=cwd)
+            expect_kind_refused("queued resend: the same text resent to the same target is refused for the %s item "
+                                "of %s" % (kind, name), kind, p)
+            check("queued resend: the %s refusal for %s says queued once already" % (kind, name),
+                  "queued once already" in (block_reason(p) or "").lower(), block_reason(p) or "")
+
+
+def case_queued_send_clears_after_a_string_delay_minutes_and_an_escalation():
+    """A one-time check-in whose delay_minutes is a string of digits fires as a number does: its fire time is its set time
+    plus the minutes. The control, the same check-in not yet fired, refuses first. Each runs for the page, repo and answer
+    kinds, under each desktop send tool."""
+    for kind, owner, items, message, cwd in item_kinds():
+        for name, tool_input in desktop_sends(message):
+            sent = [owner_rec(owner)] + queued_send(name, tool_input)
+            prefix = "queued string delay, %s to %s" % (kind, name)
+            wait = {"delay_minutes": "1", "prompt": "check on the queued message"}
+            p = page_run(new_cfg(), "queued-str-early-" + kind + name, [(owner, items)],
+                         sent + checkin_recs(wait, line_at(60), name="send_later")
+                         + [said_rec("Still waiting.", at=line_at(90))] + escalation(), cwd=cwd)
+            expect_kind_refused("%s: the check-in has not fired and does not clear it" % prefix, kind, p)
+            p = page_run(new_cfg(), "queued-str-clears-" + kind + name, [(owner, items)],
+                         sent + checkin_recs(wait, line_at(60), name="send_later")
+                         + [said_rec("Checking in.", at=line_at(125))] + escalation(), cwd=cwd)
+            expect_silent("%s: the fired check-in and the escalation clear it" % prefix, p)
+
+
+def case_queued_send_clears_after_an_at_time_and_an_escalation():
+    """A one-time check-in whose input gives an `at` time (an ISO-8601 time with its offset) fires once a record's time
+    reaches that time. The control, a record before the `at` time, refuses first."""
+    for kind, owner, items, message, cwd in item_kinds():
+        for name, tool_input in desktop_sends(message):
+            sent = [owner_rec(owner)] + queued_send(name, tool_input)
+            prefix = "queued at time, %s to %s" % (kind, name)
+            wait = {"at": line_at(120), "prompt": "check on the queued message"}
+            p = page_run(new_cfg(), "queued-at-early-" + kind + name, [(owner, items)],
+                         sent + checkin_recs(wait, line_at(60), name="send_later")
+                         + [said_rec("Still waiting.", at=line_at(100))] + escalation(), cwd=cwd)
+            expect_kind_refused("%s: a record before the at time does not fire it" % prefix, kind, p)
+            p = page_run(new_cfg(), "queued-at-clears-" + kind + name, [(owner, items)],
+                         sent + checkin_recs(wait, line_at(60), name="send_later")
+                         + [said_rec("Checking in.", at=line_at(125))] + escalation(), cwd=cwd)
+            expect_silent("%s: a record past the at time fires it, and the escalation clears it" % prefix, p)
+
+
+def cron_checkin_recs(recurring, fires_at=None, at=line_at(60), tool_id="c1"):
+    """A CronCreate check-in as the tool emits it: its input is a cron expression, `recurring` and a prompt, and its fire
+    time is only in the result's toolUseResult.nextFireAt (epoch milliseconds). `fires_at` is seconds after QUEUED_BASE;
+    None leaves nextFireAt out of the result."""
+    tool_use_result = {"id": tool_id, "humanSchedule": "14 22 24 11 *", "recurring": recurring, "durable": False}
+    if fires_at is not None:
+        due = QUEUED_BASE + datetime.timedelta(seconds=fires_at)
+        tool_use_result["nextFireAt"] = int(due.timestamp() * 1000)
+    return [used_rec("CronCreate", {"cron": "14 22 24 11 *", "recurring": recurring, "prompt": "check on the queued message"},
+                     tool_id=tool_id, at=at),
+            result_rec(tool_id, "Scheduled task (14 22 24 11 *).", tool_use_result=tool_use_result)]
+
+
+def case_queued_send_clears_after_a_one_time_cron_fires_at_its_next_fire_time():
+    """A one-time CronCreate check-in (recurring false) fires at the time its tool result gives, toolUseResult.nextFireAt,
+    because its input carries only a cron expression. Once a record's time is past that time, the escalation clears the
+    send. The controls run first, and each leaves the send unproven: a recurring CronCreate never counts as fired; a
+    one-time CronCreate whose result gives no nextFireAt has no readable fire time."""
+    for kind, owner, items, message, cwd in item_kinds():
+        for name, tool_input in desktop_sends(message):
+            sent = [owner_rec(owner)] + queued_send(name, tool_input)
+            prefix = "queued cron, %s to %s" % (kind, name)
+            past = [said_rec("Checking in.", at=line_at(185))]
+            p = page_run(new_cfg(), "queued-cron-recurring-" + kind + name, [(owner, items)],
+                         sent + cron_checkin_recs(True, fires_at=180) + past + escalation(), cwd=cwd)
+            expect_kind_refused("%s: a recurring check-in never counts as fired" % prefix, kind, p)
+            p = page_run(new_cfg(), "queued-cron-no-next-" + kind + name, [(owner, items)],
+                         sent + cron_checkin_recs(False) + past + escalation(), cwd=cwd)
+            expect_kind_refused("%s: a one-time check-in whose result gives no nextFireAt does not clear" % prefix,
+                                kind, p)
+            p = page_run(new_cfg(), "queued-cron-one-time-" + kind + name, [(owner, items)],
+                         sent + cron_checkin_recs(False, fires_at=180) + past + escalation(), cwd=cwd)
+            expect_silent("%s: a one-time check-in whose result gives nextFireAt, a record past it, then the escalation, "
+                          "clears it" % prefix, p)
+
+
+def case_queued_send_clears_when_the_escalation_is_in_the_first_record_past_the_fire_time():
+    """An escalation in the first record whose time is past the check-in's fire time clears the send: that record's own
+    time is the fire, and the send it holds is the escalation. The control is the same escalation one record earlier,
+    before the check-in fires, which refuses."""
+    for kind, owner, items, message, cwd in item_kinds():
+        for name, tool_input in desktop_sends(message):
+            sent = [owner_rec(owner)] + queued_send(name, tool_input)
+            prefix = "queued escalation at the fire time, %s to %s" % (kind, name)
+            wait = {"delaySeconds": 600, "prompt": "check on the queued message"}
+            p = page_run(new_cfg(), "queued-first-early-" + kind + name, [(owner, items)],
+                         sent + checkin_recs(wait, line_at(60)) + escalation(at=line_at(600)), cwd=cwd)
+            expect_kind_refused("%s: an escalation before the check-in fires does not clear it" % prefix, kind, p)
+            p = page_run(new_cfg(), "queued-first-clears-" + kind + name, [(owner, items)],
+                         sent + checkin_recs(wait, line_at(60)) + escalation(at=line_at(661)), cwd=cwd)
+            expect_silent("%s: the escalation in the first record past the fire time clears it" % prefix, p)
+
+
+def case_queued_send_then_a_delivered_same_text_send_counts():
+    """A send of the same text to the same target, delivered after a queued send, keeps its verdict: it counts, and the
+    item is proved. Only a resend that is itself queued is refused as queued once already (the case before this one).
+    The control runs first: a queued resend stays refused."""
+    for kind, owner, items, message, cwd in item_kinds():
+        for name, tool_input in desktop_sends(message):
+            queued = [owner_rec(owner)] + queued_send(name, tool_input)
+            p = page_run(new_cfg(), "queued-then-queued-%s-%s" % (kind, name), [(owner, items)],
+                         queued + [used_rec(name, tool_input, tool_id="d2"),
+                                   result_rec("d2", desktop_result("queued"))], cwd=cwd)
+            expect_kind_refused("queued then delivered: control, a queued resend of the %s send to %s stays refused"
+                                % (kind, name), kind, p)
+            p = page_run(new_cfg(), "queued-then-delivered-%s-%s" % (kind, name), [(owner, items)],
+                         queued + [used_rec(name, tool_input, tool_id="d2"),
+                                   result_rec("d2", desktop_result("delivered"))], cwd=cwd)
+            expect_silent("queued then delivered: the delivered same-text send of the %s item to %s counts"
+                          % (kind, name), p)
+
+
+def case_read_result_quoting_a_queued_send_does_not_hold_a_later_write():
+    """A non-send tool whose result quotes a queued delivery state (a Read of a transcript, say) holds no send. It must
+    not put a later ArtifactData write into the resend state, so the write still proves the page item. The control is the
+    read alone, which proves nothing."""
+    read = [used_rec("Read", {"file_path": "/notes/transcript-excerpt.txt"}, tool_id="r1"),
+            result_rec("r1", desktop_result("queued"))]
+    p = page_run(new_cfg(), "read-quote-alone", [("98: a", (PAGE_ITEM,))], [owner_rec("98: a")] + read)
+    expect_send_missing("read quote: control, a Read that quotes a queued send proves nothing alone", p,
+                        "fb-0958-7", "98")
+    p = page_run(new_cfg(), "read-quote-then-write", [("98: a", (PAGE_ITEM,))],
+                 [owner_rec("98: a")] + read
+                 + [used_rec("ArtifactData", tool_input("update", collection="items", doc_id="disk-cleanup",
+                                                        data={"n": 98}), tool_id="w1"),
+                    result_rec("w1", "ok")])
+    expect_silent("read quote: an ArtifactData write of item 98 after a Read that quotes a queued send proves 98", p)
+
+
+def case_checkin_in_the_queued_sends_own_record_does_not_count():
+    """A one-time check-in made in the same assistant record as the queued send is not set after the send, so it never
+    fires for that send. The fired record and the escalation are the same as in the clearing case, so only the record
+    the check-in shares with the send decides it. The control is the same check-in set in the next record, which clears."""
+    for kind, owner, items, message, cwd in item_kinds():
+        for name, tool_input in desktop_sends(message):
+            wait = {"delaySeconds": 600, "prompt": "check on the queued message"}
+            same = {"type": "assistant", "timestamp": line_at(60),
+                    "message": {"content": [
+                        {"type": "tool_use", "name": name, "input": tool_input, "id": "q1"},
+                        {"type": "tool_use", "name": "ScheduleWakeup", "input": wait, "id": "c1"}]}}
+            tail = [said_rec("Checking in.", at=line_at(661))] + escalation()
+            p = page_run(new_cfg(), "queued-same-record-%s-%s" % (kind, name), [(owner, items)],
+                         [owner_rec(owner), same, result_rec("q1", desktop_result("queued")),
+                          result_rec("c1", "scheduled")] + tail, cwd=cwd)
+            expect_kind_refused("queued same record: a check-in in the send's own record does not clear the %s send "
+                                "to %s" % (kind, name), kind, p)
+            p = page_run(new_cfg(), "queued-next-record-%s-%s" % (kind, name), [(owner, items)],
+                         [owner_rec(owner), used_rec(name, tool_input, tool_id="q1"),
+                          result_rec("q1", desktop_result("queued")),
+                          used_rec("ScheduleWakeup", wait, tool_id="c1", at=line_at(60)),
+                          result_rec("c1", "scheduled")] + tail, cwd=cwd)
+            expect_silent("queued next record: a check-in set after the %s send to %s clears it" % (kind, name), p)
 
 
 def case_chat_multi_pick_partial_send_blocks():
@@ -6381,6 +6734,17 @@ CASES = (
     case_pick_letters_a_to_h_passes,
     case_chat_pick_with_a_send_passes,
     case_chat_pick_desktop_send_must_be_delivered_to_prove_the_item,
+    case_queued_send_clears_on_a_later_peer_message_from_the_target,
+    case_queued_send_clears_after_a_fired_checkin_and_an_escalation,
+    case_queued_send_fired_checkin_without_an_escalation_refuses_with_the_route,
+    case_queued_send_resent_to_the_same_target_is_refused_as_queued_once_already,
+    case_queued_send_clears_after_a_string_delay_minutes_and_an_escalation,
+    case_queued_send_clears_after_an_at_time_and_an_escalation,
+    case_queued_send_clears_after_a_one_time_cron_fires_at_its_next_fire_time,
+    case_queued_send_clears_when_the_escalation_is_in_the_first_record_past_the_fire_time,
+    case_queued_send_then_a_delivered_same_text_send_counts,
+    case_read_result_quoting_a_queued_send_does_not_hold_a_later_write,
+    case_checkin_in_the_queued_sends_own_record_does_not_count,
     case_chat_prose_and_no_waiting_page_pass,
     case_grant_without_a_home_blocks,
     case_grant_with_a_home_passes,
