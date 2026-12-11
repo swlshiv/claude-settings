@@ -92,6 +92,7 @@ def vc_shell(name, command, expected="deny", transcript=None, cwd=NOGIT, tool="B
 
 # REFUSED: a forecast of a check's verdict with no run this turn and no cite. Each form is one the old guard named.
 vc_send("CI will pass, with no file, run or cite", VC_CI)
+vc_send("a plain guard forecast with no run or cite is refused", "The guard will refuse it.")
 vc_send("a named file's forecast with no run in this turn", VC_NAMED, transcript=vc_transcript("none"),
         carries=(("(test", "(read"),))  # the refusal names the cite forms a send can carry
 vc_send("a pull request number forecast with no cite", "PR #1516 will pass. See http://example.invalid/checks.")
@@ -177,6 +178,11 @@ vc_send("a code span that only quotes a forecast is no claim", "The string `CI w
 vc_send("a forecast whose subject is no check is no claim", "The owner will pass it along.", expected="allow")
 vc_send("a bare verb followed by a word is no claim", "The hook will catch OSError.", expected="allow")
 vc_send("a word after the bare verb is no claim", "The test will fail on the old code.", expected="allow")
+vc_send("an imperative that asks for a test of a forecast is no claim", "Add a test so that the guard will refuse it.",
+        expected="allow")
+vc_send("a request to make sure a check passes is no claim", "Please make sure CI will pass.", expected="allow")
+vc_send("a spec sentence with a when clause is no claim", "The new rule should refuse it when the file is missing.",
+        expected="allow")
 vc_send("a send with no forecast word reads no transcript", "The check refuses it without the stop.", expected="allow",
         transcript=VC_MISSING)
 vc_shell("an echo that only quotes mail send is no send",
