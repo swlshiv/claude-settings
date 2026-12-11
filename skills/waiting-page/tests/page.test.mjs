@@ -2337,20 +2337,23 @@ test("inside a tier, the latest activity comes first, and rank still leads", asy
   assert.deepEqual(by["tier-holds"], ["hold-new", "hold-old"]);
 });
 
-// A group sits at its latest member's activity: the reply on grp-reply (its older member) lifts the group above solo-mid, which an `added` time
-// alone would not. An item with no valid time (garbage added, replied and lastAnswer, or no time at all) comes last among the new items, and throws nothing.
-test("inside a tier, a group sits at its latest member, and an undated item comes last among the new items", async (t) => {
+// A group sits at its latest member's activity: the reply on grp-reply (its older member, after the last Send) makes the group new and lifts it above
+// the seen solos, which an `added` time alone would not. An item with no valid time (garbage added, replied and lastAnswer, or no time at all) counts
+// as nothing, so it is seen with the others once a Send is in, comes last, and throws nothing.
+test("inside a tier, a group sits at its latest member, and an undated item comes last, among the seen ones", async (t) => {
   const items = [
     mk("solo-mid", 1, { added: at(5) }), mk("solo-old", 2, { added: at(1) }),
     mk("undated", 3, { added: "garbage", reply: "Red, not grey.", replied: "soon", lastAnswer: { choice: "a", at: "soon", messages: [{ text: "Blue would also do.", at: "soon" }] } }),
     mk("undated-none", 6, { added: undefined }),
     mk("grp-reply", 4, { added: at(1), reply: "Red, not grey.", replied: at(12), group: "g" }), mk("grp-added", 5, { added: at(4), group: "g" }),
+    sentItem(),
   ];
   const errors = [];
   const page = await open(t, { items, errors }); if (!page) return;
   assert.deepEqual(errors, [], "the page threw an error on an item with no valid time");
   const calm = orderIds(await order(page), "tier-calm");
-  assert.deepEqual([...calm].sort(), items.map((it) => it.id).sort(), "the Whenever tier does not hold all six items");
+  const openItems = items.filter((it) => it.status !== "closed");
+  assert.deepEqual([...calm].sort(), openItems.map((it) => it.id).sort(), "the Whenever tier does not hold all six open items");
   // The two items with no valid time (garbage in one, missing in the other) come last, in either order: their activity is the same, so only their place matters.
   assert.deepEqual(calm.slice(-2).sort(), ["undated", "undated-none"], "an item with no valid time did not come last");
   assert.deepEqual(calm.slice(0, 2), ["grp-reply", "grp-added"], "the group did not sit at its latest member's activity: the reply on its older member did not count");
@@ -2470,24 +2473,28 @@ test("floor order: an earlier exchange's answer time counts, so an older item wi
   assert.deepEqual(calm, ["eans-old", "eans-new"], "in Whenever, an earlier exchange's answer time did not lift the older item above the newer one");
 });
 
-// The freeze: a reply written after load moves no card until a reload, and the reload then sorts it by its activity.
-test("last activity is frozen at first sight: a reply written after load moves no card until a reload", async (t) => {
+// The freeze: a reply written after load moves no card until a reload, and the reload then sorts it by its activity. Both items are seen at load:
+// sentItem's last answer (at(10)) is the last Send, and both were added before it. The reply is after that Send, so only a reload makes its card new.
+test("seen and last activity are frozen at first sight: a reply written after load moves no card until a reload, and the reload makes it new", async (t) => {
   const newer = mk("frz-newer", 1, { added: at(5) }), older = mk("frz-older", 2, { added: at(1) });
   const SYNC = mk("frz-sync", 50, { added: at(20) }); // a card written after the reply, so the page has drawn the reply's write before the order is read
-  const page = await open(t, { items: [newer, older], keepItems: true }); if (!page) return;
+  const page = await open(t, { items: [newer, older, sentItem()], keepItems: true }); if (!page) return;
   const before = orderIds(await order(page), "tier-calm");
   assert.deepEqual([...before].sort(), [newer.id, older.id].sort(), "the Whenever tier does not hold both items");
   assert.deepEqual(before, [newer.id, older.id], "at load, the newer item did not lead");
+  assert.equal(await seenOf(page, older), "true", "at load, the older item is not seen");
   await page.evaluate((it) => window.__putItem(it), { ...older, reply: "Red, not grey.", replied: at(12) });
   await page.evaluate((it) => window.__putItem(it), SYNC);
   await card(page, SYNC).waitFor();
   const after = orderIds(await order(page), "tier-calm").filter((id) => id !== SYNC.id);
   assert.deepEqual(after, [newer.id, older.id], "a reply written after load moved its card before a reload");
+  assert.equal(await seenOf(page, older), "true", "a reply written after load made its card new before a reload");
   await page.reload();
   await page.waitForFunction("state.items.length > 0");
   await card(page, newer).waitFor();
   const reloaded = orderIds(await order(page), "tier-calm").filter((id) => id !== SYNC.id);
   assert.deepEqual(reloaded, [older.id, newer.id], "after a reload the item with the later reply did not lead");
+  assert.notEqual(await seenOf(page, older), "true", "after a reload the item with a reply after the last Send is still marked seen");
 });
 
 // A comment time that is missing or unparseable counts as nothing (never NaN): the item keeps its added time as its activity.
@@ -2791,10 +2798,11 @@ const optsShown = (page, it) => card(page, it).locator(".opts").isVisible();
 
 // An item the owner still owes never folds: only an answered card folds. Its options show with no fold control.
 // The new item is a task: a seen decision would lead a task on kind alone, so only the seen sink puts it last.
+// The seen item also carries the owner's comment (at(8)), sent before the last Send (sentItem, at(10)): a comment never makes an item new.
 test("a seen, owed decision sinks under a new one in Whenever, and its options show with no fold press", async (t) => {
-  const seen = mk("seen-old", 1, { added: at(5) }), fresh = { ...TASK, id: "fresh-new", n: 2, added: at(20) };
+  const seen = mk("seen-old", 1, { added: at(5), lastAnswer: { choice: "a", at: at(8), messages: [{ text: "Which shade?", at: at(8) }] } }), fresh = { ...TASK, id: "fresh-new", n: 2, added: at(20) };
   const page = await open(t, { items: [seen, fresh, sentItem()] }); if (!page) return;
-  assert.equal(await seenOf(page, seen), "true", "the seen item is not marked seen");
+  assert.equal(await seenOf(page, seen), "true", "the seen item with the owner's comment before the last Send is not marked seen");
   assert.notEqual(await seenOf(page, fresh), "true", "the new item is marked seen");
   assert.deepEqual(await idsInSection(page, "calm"), ["fresh-new", "seen-old"], "the seen decision leads the new task in Whenever");
   assert.equal(await card(page, fresh).locator("ol.steps").isVisible(), true, "a new task's steps are hidden");
@@ -3367,16 +3375,25 @@ test("a step updated before the last visit stays closed, with no Updated words",
   assert.doesNotMatch(await row.getAttribute("aria-label"), /Updated since your last visit/, "a2's row names an update before the visit");
 });
 
-// Case 6: a replied time moves no card. The same page with and without replied draws every card in the same section and order.
-test("card order is the same with and without replied", async (t) => {
-  const plain = [mk("order-seen", 1, { added: at(5) }), mk("order-new", 2, { added: NEW_ADDED }), mk("order-sunk", 3, { added: at(6), reply: "Thanks, noted." })];
-  const dated = plain.map((it) => ({ ...it, replied: REPLIED_AT }));
+// Case 6: a reply moves a card only when it is later than the last Send (ANSWERED_AT). A reply at or before it moves no card. A later reply makes
+// an open card new: it leads the new cards by its latest activity, and it sits above the "Asked before" divider that keeps the seen ones.
+test("a reply moves a card only when it is later than the last Send, and then it leads the new cards", async (t) => {
+  const plain = [mk("order-seen", 1, { added: at(5) }), mk("order-new", 2, { added: NEW_ADDED }), mk("order-sunk", 3, { added: at(6), reply: "Thanks, noted." }), mk("order-still", 4, { added: at(3) })];
   const answers = answerOf(plain[2]);
   const before = await open(t, { items: plain, answers, storage: VISIT }); if (!before) return;
   const layoutBefore = await layout(before);
-  assert.equal(layoutBefore.length, 3, "the page did not draw the three cards");
-  const after = await open(t, { items: dated, answers, storage: VISIT }); if (!after) return;
-  assert.deepEqual(await layout(after), layoutBefore, "a replied time moved a card");
+  assert.equal(layoutBefore.length, 4, "the page did not draw the four cards");
+  // Control, green on the old code: a reply at 2026-10-26T00:30Z is before the last Send, so the card stays where it was.
+  const early = plain.map((it) => (it.id === "order-seen" ? { ...it, replied: "2026-10-26T00:30:00Z" } : it));
+  const earlyPage = await open(t, { items: early, answers, storage: VISIT }); if (!earlyPage) return;
+  assert.deepEqual(await layout(earlyPage), layoutBefore, "a reply before the last Send moved a card");
+  // REPLIED_AT is after the last Send: order-seen is new, and its reply is later than order-new's added time, so it leads.
+  const late = plain.map((it) => (it.id === "order-seen" ? { ...it, replied: REPLIED_AT } : it));
+  const latePage = await open(t, { items: late, answers, storage: VISIT }); if (!latePage) return;
+  assert.deepEqual(await idsInSection(latePage, "calm"), ["order-seen", "order-new", "order-still"], "a reply after the last Send did not lead its card above the newer question");
+  assert.notEqual(await seenOf(latePage, plain[0]), "true", "a card with a reply after the last Send is still marked seen");
+  const ids = await latePage.evaluate(() => [...document.querySelectorAll("article.card, #seen-div")].map((e) => e.id));
+  assert.ok(ids.indexOf("item-order-seen") < ids.indexOf("seen-div") && ids.indexOf("seen-div") < ids.indexOf("item-order-still"), "the Asked before divider does not sit between the new card and the seen one");
 });
 
 // Case 7: after load, waiting.visit holds the load's time. The page's clock is fixed at LOAD_AT, so the time the page writes is
