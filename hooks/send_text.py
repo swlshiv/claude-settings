@@ -16,13 +16,23 @@ Sends it reads:
   up, so `--body <path>` and `--body=<path>` name it too. The `--to` address and the other options are never part of
   the body. A command that only quotes the words runs no send.
 
-body_unreadable(payload) -> bool is True when a mail send names a body file that cannot be read, or pipes in a body
-that cannot be read statically. send_texts still gives
-no text for it; a guard chooses whether to fail closed.
+body_unreadable(payload) -> bool is True when a mail send has a body the reader cannot give whole. A guard chooses
+whether to fail closed. send_texts gives no text for such a body, except the first BODY_LIMIT bytes of a file that is
+larger. The cases:
+- a `--body-file` or `<` file that is missing, no regular file, or over BODY_LIMIT bytes;
+- a body file that an earlier part of the same command writes (`> f`, `>> f`, `tee f`): the disk holds the old text;
+- a body piped in from any other producer, or a `$` or backtick in an echo, printf or here-string body (the shell
+  expands it);
+- a send it cannot resolve: a command word held in a variable (`$CMD`, `$m send`), a `-c` or `eval` text taken from a
+  variable, a send nested deeper than MAX_NESTING, or a command whose quoting never closes, when the text names `mail`
+  and `send`. A command that only quotes the words (`git commit -m "mail send fix"`) is none of these.
+Named limits: a `$` in a heredoc body is not read as an expansion; a file written by anything but `>`, `>>` or `tee`
+(`cp`, `sed -i`, a script) is read as it is on the disk when the hook runs; the `-c` flag is read in every command
+except the TEXT_ONLY ones.
 
 The command is split with shlex, so a quoted `mail send` or `<<EOF` is one word and no command. A `--body-file` path is
 read against the payload's cwd, only when it is a regular file, and at most BODY_LIMIT bytes, so a hook never reads a
-large file, a FIFO or the wrong tree.
+large file, a FIFO or the wrong tree. Neither function raises.
 """
 import os
 import re
@@ -44,6 +54,9 @@ MAIL_COMMANDS = ("mail", "mail.cmd")
 TEXT_ONLY = ("echo", "printf", "grep", "egrep", "fgrep", "rg", "git")
 C_FLAG = re.compile(r"-(?:[a-z]*c|command)", re.I)  # `bash -c`, `sh -lc`, `pwsh -Command`: the next word is a command
 MAX_NESTING = 3
+# A command text that names a mail send somewhere; with no send resolved, a variable command word makes it unresolved.
+MAIL_WORD = re.compile(r"(?<![A-Za-z0-9_])mail(?:\.cmd)?(?![A-Za-z0-9_])", re.I)
+SEND_WORD = re.compile(r"(?<![A-Za-z0-9_])send(?![A-Za-z0-9_])")
 FILE_READERS = ("cat", "get-content", "gc", "type")
 VALUE_FLAGS = ("-encoding", "-totalcount", "-head", "-tail", "-first", "-last", "-readcount", "-delimiter")
 PATH_FLAGS = ("-path", "-literalpath", "-pspath")
@@ -113,6 +126,11 @@ def _tokens(chunk):
     return list(lex)
 
 
+def _dynamic(text):
+    """True when the shell would expand the text: a `$` or a backtick. The reader cannot know what it becomes."""
+    return "$" in text or "`" in text
+
+
 def _continues(line):
     """True when the line ends in an odd run of backslashes, which joins it to the next line."""
     line = line.rstrip("\r")
@@ -125,12 +143,14 @@ def _segments(command):
     whose quote is open joins the next line. A backslash-newline joins lines outside a heredoc body only: inside a
     heredoc a trailing backslash is text, and the terminator line still ends it. Empty when the quoting never closes."""
     lines, segments, i = command.split("\n"), [], 0
-    new = lambda piped: {"words": [], "piped": piped, "here": [], "stdin_file": "", "to_file": False}  # noqa: E731
+    new = lambda piped: {"words": [], "piped": piped, "here": [], "stdin_file": "", "to_file": False,  # noqa: E731
+                         "writes": []}
 
-    def take():
+    def take(quote=""):
+        # the continuation is read on the line without its comment, so a comment that ends in a backslash joins nothing
         nonlocal i
         line, i = lines[i], i + 1
-        while _continues(line) and i < len(lines):
+        while _continues(_scan(line, quote)[0]) and i < len(lines):
             line, i = line.rstrip("\r")[:-1] + " " + lines[i], i + 1
         return line
 
@@ -141,7 +161,7 @@ def _segments(command):
         while quote:  # one scan per line; tokenizing waits until the quote closes, so a long string costs one pass
             if i >= len(lines):
                 return []
-            parts.append(take())
+            parts.append(take(quote))
             quote = _scan(parts[-1], quote)[1]
         try:
             tokens = _tokens("\n".join(parts))
@@ -165,10 +185,12 @@ def _segments(command):
                 cur["here"].append("\n".join(body))
                 j += 1
             elif tok == "<<<" and j + 1 < len(tokens):
-                cur["here"].append(tokens[j + 1])
+                cur["here"].append(None if _dynamic(tokens[j + 1]) else tokens[j + 1])
                 j += 1
             elif tok in STDOUT_REDIRECTS + ("<", "<&") and j + 1 < len(tokens):
                 cur["to_file"] = cur["to_file"] or tok in STDOUT_REDIRECTS
+                if tok in STDOUT_REDIRECTS:
+                    cur["writes"].append(tokens[j + 1])
                 if tok == "<":
                     cur["stdin_file"] = tokens[j + 1]
                 j += 1
@@ -181,11 +203,32 @@ def _segments(command):
     return segments
 
 
+def _first_word(words):
+    """The command word: the first that is no leading `VAR=value`, else ''."""
+    return next((w for w in words if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", w)), "")
+
+
+def _text_only(words):
+    """True when the command only prints or searches its words, so neither a send nor a `-c` string in it runs."""
+    return os.path.basename(_first_word(words)) in TEXT_ONLY
+
+
+def _dynamic_command(words):
+    """True when the command word, or the text of a `-c` flag or `eval`, is held in a variable or a substitution."""
+    if _text_only(words):
+        return False
+    first = _first_word(words)
+    if first[:1] in ("$", "`"):
+        return True
+    if any(C_FLAG.fullmatch(words[n]) and _dynamic(words[n + 1]) for n in range(len(words) - 1)):
+        return True
+    return first == "eval" and any(_dynamic(w) for w in words[1:])
+
+
 def _send_args(words):
     """The words after `send` when `words` run the mail script's send, else None. The script is found by its word, not
     by what wraps it: a `mail`, `bin/mail` or `mail.cmd` word followed by `send`, after any wrapper or interpreter."""
-    first = [w for w in words if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", w)][:1]
-    if first and os.path.basename(first[0]) in TEXT_ONLY:
+    if _text_only(words):
         return None
     for n in range(len(words) - 1):
         if words[n + 1] == "send" and os.path.basename(words[n].replace("\\", "/")) in MAIL_COMMANDS:
@@ -218,15 +261,27 @@ def _body_file_arg(args):
     return None
 
 
-def _read_body_file(path, cwd):
-    """The file's text up to BODY_LIMIT bytes; None when it cannot be read, is no regular file, or a relative path has no
-    cwd to read against. The type is read from the open descriptor, and the open does not block, so a FIFO with no
-    writer or a device is refused before any read."""
+class _Clipped(str):
+    """The first BODY_LIMIT bytes of a larger file: text the reader gives, and a body it did not read whole."""
+
+
+def _body_path(path, cwd):
+    """The file's absolute normal path; None for a relative path with no cwd to read against."""
     path = os.path.expanduser(path)
     if not os.path.isabs(path):
         if not cwd:
             return None
         path = os.path.join(cwd, path)
+    return os.path.normpath(path)
+
+
+def _read_body_file(path, cwd):
+    """The file's text up to BODY_LIMIT bytes (a _Clipped when the file holds more); None when it cannot be read, is no
+    regular file, or a relative path has no cwd to read against. The type is read from the open descriptor, and the open
+    does not block, so a FIFO with no writer or a device is refused before any read."""
+    path = _body_path(path, cwd)
+    if path is None:
+        return None
     try:
         fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0))
     except (OSError, ValueError):
@@ -235,7 +290,9 @@ def _read_body_file(path, cwd):
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             return None
         with open(fd, "rb", closefd=False) as f:
-            return f.read(BODY_LIMIT).decode("utf-8", errors="replace")
+            data = f.read(BODY_LIMIT + 1)
+        text = data[:BODY_LIMIT].decode("utf-8", errors="replace")
+        return _Clipped(text) if len(data) > BODY_LIMIT else text
     except OSError:
         return None
     finally:
@@ -314,9 +371,10 @@ def _stdin_texts(segments, n, cwd):
         if name in FILE_READERS and _reader_files(words):
             return [_read_body_file(path, cwd) for path in _reader_files(words)]
         if name == "printf":
-            return [_printf_text(words[1:])]
+            return [None if any(_dynamic(w) for w in words[1:]) else _printf_text(words[1:])]
         if name in PRINTERS:
-            return [" ".join(w for w in words[1:] if not re.fullmatch(r"-(?:[neE]+|nonewline|inputobject)", w, re.I))]
+            text = " ".join(w for w in words[1:] if not re.fullmatch(r"-(?:[neE]+|nonewline|inputobject)", w, re.I))
+            return [None if _dynamic(text) else text]
         if words and name not in FILE_READERS and name != "tee":
             return [None]
 
@@ -351,25 +409,52 @@ def _powershell_command(command):
     return "".join(out) + _powershell_plain(command[last:])
 
 
-def _send_bodies(command, cwd, powershell, outer=None, depth=0):
+def _written_by(words, writes):
+    """The files a simple command writes: its stdout redirect targets, and the files `tee` names."""
+    files = list(writes)
+    if words and os.path.basename(words[0]).lower() == "tee":
+        files += [w for w in words[1:] if not w.startswith("-")]
+    return files
+
+
+def _names_a_send(command):
+    """True when the command text holds a `mail` word and a `send` word, however they are quoted or held."""
+    return bool(MAIL_WORD.search(command) and SEND_WORD.search(command))
+
+
+def _send_bodies(command, cwd, powershell, outer=None, depth=0, written=frozenset()):
     """For each `mail send` in the command, its body texts; a None among them is a body that cannot be read. A
     `--body-file` path wins over a heredoc, here-string or pipe, because the mail script reads that file; `--body-file -`
     (or /dev/stdin) takes the heredoc, the redirected file or the pipe. A send inside a `-c` string or `eval` takes the
-    input of the command that runs the string when the string feeds it none (`outer` reads that input)."""
+    input of the command that runs the string when the string feeds it none (`outer` reads that input). `written` holds
+    the files that commands before this text write: a send that reads one gets None, as the disk holds the old text.
+    A text that names a send it cannot resolve gives one [None]: quoting that never closes, a command word held in a
+    variable, a `-c` text from a variable, or a send nested past MAX_NESTING."""
     segments, sends = _segments(_powershell_command(command) if powershell else command), []
+    unresolved = _names_a_send(command)
+    if not segments and command.strip() and unresolved:
+        return [[None]]
+    written = set(written)
     for n, seg in enumerate(segments):
         args = _send_args(seg["words"])
         if args is None:
+            inners = [] if _text_only(seg["words"]) else list(_inner_commands(seg["words"]))
             if depth < MAX_NESTING:
                 feed = lambda n=n: _stdin_texts(segments, n, cwd)  # noqa: E731
-                for inner in _inner_commands(seg["words"]):
-                    sends.extend(_send_bodies(inner, cwd, False, feed, depth + 1))
-            continue
-        path = _body_file_arg(args)
-        if path and path not in STDIN_PATHS:
-            sends.append([_read_body_file(path, cwd)])
+                for inner in inners:
+                    sends.extend(_send_bodies(inner, cwd, False, feed, depth + 1, written))
+            elif inners and unresolved:
+                sends.append([None])
+            if unresolved and _dynamic_command(seg["words"]):
+                sends.append([None])
         else:
-            sends.append(_stdin_texts(segments, n, cwd) or (outer() if outer else []))
+            path = _body_file_arg(args)
+            if path and path not in STDIN_PATHS:
+                body_path = _body_path(path, cwd)
+                sends.append([None if body_path in written else _read_body_file(path, cwd)])
+            else:
+                sends.append(_stdin_texts(segments, n, cwd) or (outer() if outer else []))
+        written.update(p for p in map(lambda f: _body_path(f, cwd), _written_by(seg["words"], seg["writes"])) if p)
     return sends
 
 
@@ -391,6 +476,7 @@ def mail_send_bodies(command, cwd, powershell=False):
 
 
 def body_unreadable(payload):
-    """True when a mail send in the call names a body file that cannot be read."""
+    """True when a mail send in the call has a body that cannot be given whole (see the module docstring)."""
     call = _shell_command(payload)
-    return bool(call) and any(text is None for body in _send_bodies(*call) for text in body)
+    return bool(call) and any(text is None or isinstance(text, _Clipped)
+                              for body in _send_bodies(*call) for text in body)
