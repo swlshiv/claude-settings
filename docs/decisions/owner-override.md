@@ -101,7 +101,7 @@ What is true now:
 
 - There is no keyword form for a model. `opus 2h` and `opus builders 2h` are plain words, read by the model judge like any other model ask. The one keyword left is an end word: `no <model>` or `<model> off`, such as `opus off`, ends a held model with no judge call (`_grant_end_word`).
 - A held model lifts the spawn refusal of its own model only (`_take_opus`, given the spawn's model). A held Opus lifts an Opus spawn; a held Fable lifts a Fable spawn.
-- The roles a hold names are `MODEL_ROLES`: `ASK_ROLES` plus Explore. Plan, the designer, the design reviewer and the refuter are not in it, because they run Opus by standing grant. An Explore on Opus with no `Audit:` marker is refused, and a held Opus that names Explore lifts it (owner, 2026-11-01 18:38 CST, item 137, pick a).
+- The roles a hold names are `MODEL_ROLES`: `ASK_ROLES` plus Explore. Plan, the designer and the refuter are not in it, because their rows in `agent-model-cap` hold their models by standing grant. An Explore on Opus with no `Audit:` marker is refused, and a held Opus that names Explore lifts it (owner, 2026-11-01 18:38 CST, item 137, pick a).
 - It lifts nothing else: not the settings-write ask of `agent-model-cap`, and no other rule.
 - It reaches agents, as a timed `override` does. It covers only the session where the owner typed it.
 - The file is `state/override/opus/<session>.json` for every model. It has kind `opus`, `model`, `at`, `said`, `role` and, with no length stated, `end` `report`. It sits in its own folder, so a held model and an override do not replace each other, and `override off` leaves a held model in place. `state/` is frozen against Claude's writes, so a session cannot grant itself a hold.

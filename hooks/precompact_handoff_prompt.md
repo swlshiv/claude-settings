@@ -33,7 +33,7 @@ Change it only in a PR, never as this update.
 Use the compaction summary above. Read the digest file the reorient message named, when
 it named one. Together they cover the work since the handoff's last write.
 
-After a compaction, also send one Explore agent on Sonnet to audit the handoff. Print its
+After a compaction, also send one Explore agent, with the `Audit:` marker, to audit the handoff. Print its
 brief with the command that the guard's refusal and the Stop block print, which ends in
 `--audit-brief --handoff <your handoff path>`. After you read the handoff, the guard refuses a
 Bash call until the audit runs, so a refusal gives you the command. Send that brief as it is.
