@@ -1,0 +1,11 @@
+{
+  "id": "own-read-main-and-open-prs-before-push",
+  "at": "2026-12-11T19:00:28-06:00",
+  "title": "Before a push or merge, read origin/main since the branch point and the open pull requests for the step's files (standing, relayed)",
+  "ruling": "Owner, 18:53 CST Dec 11, relayed by the Coordinator (message 19:00 CST) as a standing line, quoted: before you push or merge, read git log origin/main since your branch point and the open pull requests for your step's files; if another pull request or commit does the same job, stop and tell the Coordinator. Sessions keep it in their handoffs or memory until the Coordinator says the shared-work mechanization has landed. Tracked home: step prior-work-search-depth (the current-work check). Triage read no code.",
+  "quote": "Before you push or merge, read `git log origin/main` since your branch point and the open PRs for your step's files. If another PR or commit does the same job, stop and tell the Coordinator.",
+  "source": "Owner, 18:53 CST Dec 11, relayed by the Coordinator local_072434c6-b316-4775-a642-90bebfd0e80a at 19:00 CST (quoted).",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "prior-work-search-depth"
+}

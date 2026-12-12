@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-11T19:00:42-06:00",
+  "id": "triage-hat-look-and-delegation",
+  "title": "Triage hat lane's second change: look-question rules in the Triage bullet and brief, and delegate-first wording for the Triage and Coordinator bullets and briefs",
+  "why": "Relayed 19:00 CST Dec 11 by lane coordinator-role (triage read none): the triage-hat lane (local_403f5180) makes a second pull request. Part one: look-question rules in the Triage bullet and brief.md, asked by the waiting-page lane (a look question carries look: true and a design per option). Part two: subagent-use fixes 1 and 3: delegate-first wording for the Triage and Coordinator bullets and briefs, and a spawn recipe that names the brief form and `bin/item-search --prior-work`. Owner yes for fixes 1 and 3: 18:14 CST Dec 11 (ruling own-coordinator-role-fixes-1-3-yes). Not in scope: fix 2 (the lease take text in hooks/lease.py) and fix 4.",
+  "note": "Filed 19:00 CST Dec 11 by triage; lane local_403f5180 owns it (step triage-hat-rework is its first part). Its first pull request, #4630, merged as 3868df5ee per the lane; the Coordinator is confirming through REST, triage read none. Not started.",
+  "source": "lane coordinator-role message 19:00 CST Dec 11, suggested slug from the triage-hat lane"
+}
