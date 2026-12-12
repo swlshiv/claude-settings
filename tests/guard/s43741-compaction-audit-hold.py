@@ -7,12 +7,13 @@ FAMILY = "compaction-audit"
 # command, the disk cleanup and another Audit: spawn, and the refusal tells the session to end its turn. A spawn that was
 # denied owes the audit again. There is no release by time (decision precompact-handoff, item 21): an agent silent for
 # AUDIT_SILENCE_SECONDS (600 s, from the later of its spawn and its own transcript's mtime), an unreadable session
-# transcript and a TaskStop of the audit agent write `paused`. A restart does not reach the hold: no SessionStart entry
-# that runs --reorient matches `resume` (settings.json), so audit_restart never runs live. A paused flag refuses every call,
+# transcript and a TaskStop of the audit agent write `paused`, and so does a failed, killed or stopped end notice with no
+# reply; a notice after a TaskStop does not clear that pause. A restart does not reach the hold: no SessionStart entry that
+# runs --reorient matches `resume` (settings.json), so audit_restart never runs live. A paused flag refuses every call,
 # names the owner's `override compaction-audit`, and only the owner's word ends it: no PostCompact, SessionEnd, sweep or
-# restart clears it. One one-time check-in (CronCreate with recurring false, or ScheduleWakeup) whose text names the audit
-# agent passes the hold once; its wake's Stop pauses a still-silent agent (owner's page item 1146). The cases below read the flag file's text, `paused`, not the constant's name, so a missing name is
-# never their red.
+# restart clears it. The guard's matcher (settings.json) holds no TaskStop, CronCreate or ScheduleWakeup, so no case pins
+# the guard passing one of them; a check-in's wake still runs a Stop, which pauses a still-silent agent (owner's page item
+# 1146). The cases below read the flag file's text, `paused`, not the constant's name, so a missing name is never their red.
 # The cases run the real guard as a subprocess (ca_call), and reread_check's --stop and its file hooks (ca_hook, ca_stop).
 # Every case runs on a synthetic clock: LOCAL_TIME_NOW, which local_time.clock() reads. Each case's first step asserts that
 # the flag holds right after the spawn (ah_spawn_held): a guard that clears the flag in the spawn's own call fails it.
@@ -237,12 +238,12 @@ def ah_paused(folder, cfg, where, flag):
     return ""
 
 
-def ah_task_stop(folder, cfg, where):
-    """TaskStop of the audit agent, as the session stops it (the input `task_id`, as hooks/test_stall_watch_stop.py writes it).
-    -> why when the call is not allowed."""
-    got = ah_call(folder, cfg, where, "TaskStop", {"task_id": AH_AGENT})
-    why = ov_want(got[0], got[1], "allow", AH_RULE)
-    return "the TaskStop of the audit agent was not allowed: %s" % why if why else ""
+def ah_stop_lines(agent, tu, minutes):
+    """The session's TaskStop of a background agent, as the transcript holds it: the call, then the result the harness writes
+    (a JSON message, the shape hooks/test_stall_watch_stop.py writes and stall_watch.STOPPED reads)."""
+    call = ah_line("assistant", [{"type": "tool_use", "id": tu, "name": "TaskStop", "input": {"task_id": agent}}], minutes)
+    body = json.dumps({"message": "Successfully stopped task: " + agent, "task_id": agent})
+    return [call, ah_result(tu, body, minutes)]
 
 
 def ah_hook(folder, script, body, cfg, where, args):
@@ -844,21 +845,33 @@ def _ah_fresh_agent_write_keeps_old_spawn_held():
     return (False, why) if why else (True, "a spawn past the old cap still holds while its agent wrote a minute ago")
 
 
+AH_PREFIX = "a7f3c9e10b2d4e5"   # the audit agent's id less its last character: a TaskStop of it must not match the audit agent
+
+
 @ah_timed
 def _ah_task_stop_pauses():
-    """RED: TaskStop of the audit agent passes (it is how the session stops the agent) and writes paused: the next call is
-    refused, the flag reads paused, Stop names the override. Red on the old code, which refuses the TaskStop while held."""
+    """RED: a TaskStop of the audit agent, written into the transcript, pauses the hold: the next call is refused, the flag
+    reads paused, Stop names the override. A TaskStop of an id that only starts with the audit agent's id leaves the hold
+    running, so the pause is the named agent's. Red on the old code, which never reads a TaskStop from the transcript."""
     folder, cfg, where, flag, why = ah_agent_setup("stop", 1, 1)
     if why:
         return False, why
     why = ah_spawn_held(folder, cfg, where, flag)
     if why:
         return False, why
-    why = ah_task_stop(folder, cfg, where)
+    base = [ah_spawn("t1", 1), ah_launch("t1", AH_AGENT, 1)]
+    ah_write_transcript(where, base + ah_stop_lines(AH_PREFIX, "t2", 0))
+    why = ah_held_refusal(folder, cfg, where)
     if why:
-        return False, why
+        return False, "a TaskStop of a prefix id did not leave the hold running: " + why
+    if ah_flag_text(flag) != "sent":
+        return False, "a TaskStop of a prefix id changed the audit flag to %r, want 'sent'" % ah_flag_text(flag)
+    ah_write_transcript(where, base + ah_stop_lines(AH_PREFIX, "t2", 0) + ah_stop_lines(AH_AGENT, "t3", 0))
     why = ah_paused(folder, cfg, where, flag)
-    return (False, why) if why else (True, "TaskStop of the audit agent passes and leaves the hold paused")
+    return (False, "after a TaskStop of the audit agent: " + why) if why \
+        else (True, "a TaskStop of the audit agent pauses the hold, and a TaskStop of a prefix id does not")
+
+
 
 
 @ah_timed
@@ -932,64 +945,6 @@ def _ah_restart_keeps_pause():
         else (True, "a restart leaves a paused audit flag paused")
 
 
-AH_CHECKIN_TEXT = "Audit agent " + AH_AGENT + " has run 11 minutes: check whether it is still silent."
-AH_CHECKIN_OTHER = "Audit agent a7f3c9e10b2d4e5 has run 11 minutes: check whether it is still silent."   # one character short
-AH_CHECKIN_NAMELESS = "Check on the handoff audit."
-AH_CHECKIN_CRON = {"cron": "0 0 1 1 *", "recurring": False, "prompt": AH_CHECKIN_TEXT}   # one-time, names the audit agent
-AH_CHECKIN_WAKE = {"delaySeconds": 660, "prompt": AH_CHECKIN_TEXT}                        # ScheduleWakeup, names it too
-
-
-@ah_timed
-def _ah_checkin_passes_once_naming_the_agent():
-    """RED: the hold passes ONE one-time check-in (CronCreate, recurring false) whose text names the audit agent. A nameless
-    check-in and one that names another id are refused first, and a second check-in (ScheduleWakeup naming the agent) is
-    refused after the pass. The check-in leaves the flag at sent: the agent still runs. Red on the old code, which refuses
-    every call while held."""
-    folder, cfg, where, flag, why = ah_agent_setup("checkin", AH_RUNNING, AH_RUNNING)
-    if why:
-        return False, why
-    why = ah_spawn_held(folder, cfg, where, flag)
-    if why:
-        return False, why
-    for label, text in (("a nameless check-in", AH_CHECKIN_NAMELESS), ("a check-in that names another id", AH_CHECKIN_OTHER)):
-        got = ah_call(folder, cfg, where, "CronCreate", dict(AH_CHECKIN_CRON, prompt=text))
-        why = ov_want(got[0], got[1], "deny", AH_RULE)
-        if why:
-            return False, "%s was not refused while the audit is held: %s" % (label, why)
-    got = ah_call(folder, cfg, where, "CronCreate", AH_CHECKIN_CRON)
-    why = ov_want(got[0], got[1], "allow", AH_RULE)
-    if why:
-        return False, "the one check-in that names the audit agent was not let through: %s" % why
-    if ah_flag_text(flag) != "sent":
-        return False, "the check-in changed the audit flag to %r, want 'sent': the agent still runs" % ah_flag_text(flag)
-    got = ah_call(folder, cfg, where, "ScheduleWakeup", AH_CHECKIN_WAKE)
-    why = ov_want(got[0], got[1], "deny", AH_RULE)
-    if why:
-        return False, "a second check-in that names the audit agent was not refused: %s" % why
-    return True, "the hold passes one check-in that names the audit agent, and refuses a nameless, another-id and a second one"
-
-
-@ah_timed
-def _ah_scheduled_wakeup_checkin_passes_once():
-    """RED: a ScheduleWakeup check-in that names the audit agent passes the hold once, as the one-time check-in does, and a
-    CronCreate check-in after it is refused. Red on the old code, which refuses every call while held."""
-    folder, cfg, where, flag, why = ah_agent_setup("wakeup", AH_RUNNING, AH_RUNNING)
-    if why:
-        return False, why
-    why = ah_spawn_held(folder, cfg, where, flag)
-    if why:
-        return False, why
-    got = ah_call(folder, cfg, where, "ScheduleWakeup", AH_CHECKIN_WAKE)
-    why = ov_want(got[0], got[1], "allow", AH_RULE)
-    if why:
-        return False, "the ScheduleWakeup check-in that names the audit agent was not let through: %s" % why
-    got = ah_call(folder, cfg, where, "CronCreate", AH_CHECKIN_CRON)
-    why = ov_want(got[0], got[1], "deny", AH_RULE)
-    if why:
-        return False, "a second check-in after the ScheduleWakeup one was not refused: %s" % why
-    return True, "the hold passes one ScheduleWakeup check-in that names the audit agent, and refuses a second"
-
-
 @ah_timed
 def _ah_checkin_wake_pauses_silent_agent():
     """RED: the one-time check-in fires 11 minutes after the spawn, and the audit agent has written nothing since its spawn.
@@ -1054,7 +1009,7 @@ AH_CHECKS = (
      _ah_quiet_agent_stays_held),
     ("compaction-audit hold: a spawn past the old cap still holds while its agent wrote a minute ago",
      _ah_fresh_agent_write_keeps_old_spawn_held),
-    ("compaction-audit hold: TaskStop of the audit agent passes and leaves the hold paused",
+    ("compaction-audit hold: a TaskStop of the audit agent pauses the hold, and a prefix id does not",
      _ah_task_stop_pauses),
     ("compaction-audit hold: a failed audit agent's notice with no reply pauses the hold, and the pause holds",
      _ah_failed_notice_pauses),
@@ -1070,10 +1025,6 @@ AH_CHECKS = (
      _ah_sweep_keeps_pause),
     ("compaction-audit hold: a restart leaves a paused audit flag paused",
      _ah_restart_keeps_pause),
-    ("compaction-audit hold: the hold passes one check-in that names the audit agent, and refuses a nameless, another-id and a second one",
-     _ah_checkin_passes_once_naming_the_agent),
-    ("compaction-audit hold: the hold passes one ScheduleWakeup check-in that names the audit agent, and refuses a second",
-     _ah_scheduled_wakeup_checkin_passes_once),
     ("compaction-audit hold: the check-in wake's Stop pauses a still-silent audit agent",
      _ah_checkin_wake_pauses_silent_agent),
 )
