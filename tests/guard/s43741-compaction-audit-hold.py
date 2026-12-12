@@ -7,7 +7,8 @@ FAMILY = "compaction-audit"
 # command, the disk cleanup and another Audit: spawn, and the refusal tells the session to end its turn. A spawn that was
 # denied owes the audit again. There is no release by time (decision precompact-handoff, item 21): an agent silent for
 # AUDIT_SILENCE_SECONDS (600 s, from the later of its spawn and its own transcript's mtime), an unreadable session
-# transcript, a TaskStop of the audit agent and a restart that lost it write `paused`. A paused flag refuses every call,
+# transcript and a TaskStop of the audit agent write `paused`. A restart does not reach the hold: no SessionStart entry
+# that runs --reorient matches `resume` (settings.json), so audit_restart never runs live. A paused flag refuses every call,
 # names the owner's `override compaction-audit`, and only the owner's word ends it: no PostCompact, SessionEnd, sweep or
 # restart clears it. One one-time check-in (CronCreate with recurring false, or ScheduleWakeup) whose text names the audit
 # agent passes the hold once; its wake's Stop pauses a still-silent agent (owner's page item 1146). The cases below read the flag file's text, `paused`, not the constant's name, so a missing name is
@@ -434,7 +435,8 @@ def _ah_stop_with_report_runs_rewrite_check():
 
 @ah_timed
 def _ah_gone_no_report_opens():
-    """RED: a background agent's own terminal notice with no reply opens the hold on the next call."""
+    """A control: a background agent's own `completed` notice with no reply opens the hold on the next call. The ended
+    notices that are not completed pause it (the end-notice cases)."""
     lines = [ah_spawn("t1", AH_RUNNING), ah_launch("t1", AH_AGENT, AH_RUNNING)]
     folder, cfg, where, flag, why = ah_setup("gone", lines)
     if why:
@@ -444,7 +446,49 @@ def _ah_gone_no_report_opens():
         return False, why
     ah_write_transcript(where, lines + [ah_notice(AH_AGENT, 0)])
     why = ah_opened(folder, cfg, where, flag)
-    return (False, why) if why else (True, "a terminal notice with no reply opens the hold on the next call")
+    return (False, why) if why else (True, "a completed notice with no reply opens the hold on the next call")
+
+
+def ah_notice_status(agent, minutes, status):
+    """The terminal notice of a background agent that ended with `status`, with no reply text."""
+    note = "<task-notification>\n<task-id>%s</task-id>\n<status>%s</status>\n</task-notification>" % (agent, status)
+    return ah_line("user", [{"type": "text", "text": note}], minutes)
+
+
+def _ah_end_notice_pauses(status):
+    """A background agent whose own notice ends `status` with no reply pauses the hold: the next call is refused, and the
+    flag reads paused. Only a report or a `completed` notice clears the hold; the other ends do not."""
+    lines = [ah_spawn("t1", AH_RUNNING), ah_launch("t1", AH_AGENT, AH_RUNNING)]
+    folder, cfg, where, flag, why = ah_setup("end-" + status, lines)
+    if why:
+        return False, why
+    why = ah_spawn_held(folder, cfg, where, flag)
+    if why:
+        return False, why
+    ah_write_transcript(where, lines + [ah_notice_status(AH_AGENT, 0, status)])
+    why = ah_paused(folder, cfg, where, flag)
+    return (False, why) if why else (True, "a %s notice with no reply pauses the hold: the next call is refused" % status)
+
+
+@ah_timed
+def _ah_failed_notice_pauses():
+    """RED: a background agent whose own notice ends `failed`, with no reply, pauses the hold on the next call. Red on the
+    old code, which reads any terminal notice as gone and clears the hold."""
+    return _ah_end_notice_pauses("failed")
+
+
+@ah_timed
+def _ah_killed_notice_pauses():
+    """RED: a background agent whose own notice ends `killed`, with no reply, pauses the hold on the next call. Red on the
+    old code, which reads any terminal notice as gone and clears the hold."""
+    return _ah_end_notice_pauses("killed")
+
+
+@ah_timed
+def _ah_stopped_notice_pauses():
+    """RED: a background agent whose own notice ends `stopped`, with no reply, pauses the hold on the next call. Red on the
+    old code, which reads any terminal notice as gone and clears the hold."""
+    return _ah_end_notice_pauses("stopped")
 
 
 @ah_timed
@@ -818,23 +862,6 @@ def _ah_task_stop_pauses():
 
 
 @ah_timed
-def _ah_restart_pauses_lost_agent():
-    """RED: a restart (SessionStart, source resume) while the audit agent runs has lost it: the hold pauses, and the next call
-    is refused. Red on the old code, which keeps the hold as it was (the flag still reads sent)."""
-    folder, cfg, where, flag, why = ah_agent_setup("restart", 1, 1)
-    if why:
-        return False, why
-    why = ah_spawn_held(folder, cfg, where, flag)
-    if why:
-        return False, why
-    proc = ah_reorient(folder, cfg, where)
-    if proc.returncode != 0:
-        return False, "setup: --reorient exited %d on a restart" % proc.returncode
-    why = ah_paused(folder, cfg, where, flag)
-    return (False, why) if why else (True, "a restart that lost the audit agent pauses the hold")
-
-
-@ah_timed
 def _ah_post_compact_keeps_pause():
     """RED: PostCompact does not end a pause: with the flag reading paused, PostCompact leaves it paused. Red on the old code,
     which writes the owed flag `1` over it."""
@@ -993,7 +1020,7 @@ AH_CHECKS = (
      _ah_stop_passes_while_held),
     ("compaction-audit hold: after the report, Stop runs the rewrite check and blocks on a MISSING token",
      _ah_stop_with_report_runs_rewrite_check),
-    ("compaction-audit hold: a background agent's terminal notice with no reply opens the hold on the next call",
+    ("compaction-audit hold: a background agent's completed notice with no reply opens the hold on the next call",
      _ah_gone_no_report_opens),
     ("compaction-audit hold: a spawn past the old cap, silent since, pauses the hold: the next call is refused",
      _ah_old_spawn_pauses),
@@ -1029,8 +1056,12 @@ AH_CHECKS = (
      _ah_fresh_agent_write_keeps_old_spawn_held),
     ("compaction-audit hold: TaskStop of the audit agent passes and leaves the hold paused",
      _ah_task_stop_pauses),
-    ("compaction-audit hold: a restart that lost the audit agent pauses the hold",
-     _ah_restart_pauses_lost_agent),
+    ("compaction-audit hold: a failed audit agent's notice with no reply pauses the hold, and the pause holds",
+     _ah_failed_notice_pauses),
+    ("compaction-audit hold: a killed audit agent's notice with no reply pauses the hold, and the pause holds",
+     _ah_killed_notice_pauses),
+    ("compaction-audit hold: a stopped audit agent's notice with no reply pauses the hold, and the pause holds",
+     _ah_stopped_notice_pauses),
     ("compaction-audit hold: PostCompact leaves a paused audit flag paused",
      _ah_post_compact_keeps_pause),
     ("compaction-audit hold: SessionEnd with reason clear leaves a paused audit flag paused",
