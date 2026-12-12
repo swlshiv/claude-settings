@@ -161,6 +161,16 @@ def py_dict(name, items):
     return "%s = {%s}\n" % (name, ", ".join('"%s": 1' % item for item in items))
 
 
+def dict_block(name, items):
+    """A dict display over lines: its opener is line 1 and each key sits on a line of its own."""
+    return "%s = {\n%s\n}\n" % (name, ",\n".join('    "%s": 1' % item for item in items))
+
+
+def call_block(items):
+    """A list passed to subprocess.run over lines: the opener is the call's line, and each item sits on a line of its own."""
+    return "x = subprocess.run([\n%s\n])\n" % ",\n".join('    "%s"' % item for item in items)
+
+
 def json_array(items):
     return '{"uv_flags": [%s]}\n' % ", ".join('"%s"' % item for item in items)
 
@@ -280,15 +290,20 @@ class StatedCopies(unittest.TestCase):
     """Behaviour 4: a copy marked `# copy-of: <home>: <reason>` passes. The marker is the only difference from a refused copy."""
 
     def test_stated_copy_with_a_reason_passes_and_the_bare_copy_beside_it_is_refused(self):
-        head = {
-            "hooks/copy_marked.py": MARK + py_list("UV_FLAGS", TWELVE),
-            "hooks/copy_bare.py": py_list("UV_FLAGS", TWELVE),
-        }
-        root, base = make_repo("marked", base={HOME: py_list("UV_FLAGS", TWELVE)}, head=head)
-        rc, out = check_range(root, base)
-        self.assertEqual(rc, 1, out)
-        self.assertIn("hooks/copy_bare.py:1: copied-lists:", out)
-        self.assertNotIn("hooks/copy_marked.py", out)
+        # The dict and call shapes span lines, so their opener is not their first item: the marker sits above the opener.
+        shapes = [
+            ("list", py_list("UV_FLAGS", TWELVE)),
+            ("dict display", dict_block("UV_FLAGS", TWELVE)),
+            ("subprocess call", call_block(TWELVE)),
+        ]
+        for kind, body in shapes:
+            with self.subTest(kind=kind):
+                head = {"hooks/copy_marked.py": MARK + body, "hooks/copy_bare.py": body}
+                root, base = make_repo("marked-" + kind.replace(" ", "-"), base={HOME: py_list("UV_FLAGS", TWELVE)}, head=head)
+                rc, out = check_range(root, base)
+                self.assertEqual(rc, 1, out)
+                self.assertIn("hooks/copy_bare.py:1: copied-lists:", out)
+                self.assertEqual([line for line in out.splitlines() if line.startswith("hooks/copy_marked.py:")], [], out)
 
     def test_marker_without_a_reason_is_refused(self):
         head = {"hooks/copy_flags.py": "# copy-of: hooks/home_flags.py\n" + py_list("UV_FLAGS", TWELVE)}
