@@ -113,7 +113,7 @@ OPEN_REFUSED_TODAY = {
 # Measured on origin/main: handoff-shell-write refuses a shell or eval wrap of a session-handoff write before the rule the
 # canonical row names, so those variants print handoff-shell-write. Each is pinned to the rule that refuses it (P3). The
 # shapes that reach the canonical's own rule (the wrappers, the env prefix, the chain) keep that rule.
-HANDOFF_WRAP_RULES = frozenset({"handoff-checked-stamp", "handoff-sections", "handoff-too-big"})
+HANDOFF_WRAP_RULES = frozenset({"handoff-checked-stamp", "handoff-sections", "handoff-too-big"})  # glossary-ok: the guard's own rule ids, emitted by the guard; a rule is not renamed in a test
 HANDOFF_WRAP_REFUSER = "handoff-shell-write"
 HANDOFF_WRAP_SHAPES = ("shell:", "eval:", "ansi-c", "nested-bash-c")
 
