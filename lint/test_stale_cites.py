@@ -571,12 +571,16 @@ class IgnoredPathTests(StaleCase):
     def test_tree_check_excuses_a_generated_page_only_when_the_revision_ignore_file_lists_it_exactly(self):
         """--tree reads the same rule at its revision. Each row cites the paths in order from line 3; `dead` names the
         cites (by index) that must still print STALE003."""
+        # No row lists `docs/` or `*.md`: those would ignore the NOTES page too, and the commit's `git add -A` would not track it.
         rows = (
             ("a generated page the ignore file lists exactly is no dead cite", ["docs/records.md"], "docs/records.md\n", ()),
             ("a generated page the ignore file does not list is a dead cite", ["docs/records.md"], "node_modules/\n", (0,)),
             ("a misspelt page the ignore file lists exactly is a dead cite", ["docs/recrds.md"], "docs/recrds.md\n", (0,)),
             ("paths the ignore file lists that no generator writes are dead cites",
              ["docs/node_modules/x.md", "docs/logs/a.md"], "docs/node_modules/x.md\ndocs/logs/a.md\n", (0, 1)),
+            ("a glob line that matches the page excuses nothing", ["docs/records.md"], "docs/*.md\n", (0,)),
+            ("a prefix glob that matches the page excuses nothing", ["docs/records.md"], "docs/rec*\n", (0,)),
+            ("a bare name that matches the page excuses nothing", ["docs/records.md"], "records.md\n", (0,)),
         )
         for label, cites, ignore_text, dead in rows:
             with self.subTest(label):
