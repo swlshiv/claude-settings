@@ -5157,7 +5157,7 @@ def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_t
 PROSE_JUDGE_MAX_CALLS = 3  # model calls one merge makes. They run at once, after the lock is released, so the judge adds at most PROSE_JUDGE_TIMEOUT s to the merge command, whatever the count; the where-else read then runs after it. A line that fits no call reads UNKNOWN
 PROSE_JUDGE_TIMEOUT = 300  # seconds one judge call may run: one sample took 195 s for a 24 KB call, past MODEL_TIMEOUT; today's prompt is unmeasured. Only this judge passes it; every other invoke_model caller keeps MODEL_TIMEOUT
 PROSE_JUDGE_CALL_BYTES = 24000  # UTF-8 bytes one prose judge prompt may hold, excerpts included; the lines are packed into at most PROSE_JUDGE_MAX_CALLS calls by this budget
-PROSE_JUDGE_MAX_LINES = 20  # finding lines (stale, unbacked) one merge prints for the prose judge; the rest are one count line. UNKNOWN lines never count against it
+PROSE_JUDGE_MAX_LINES = 20  # time-pinned-ok: the cap only keeps the merge output readable, and the count line says how many rows there were; finding rows (stale, unbacked, unknown) one merge prints for the prose judge, in file order; past the cap the stale rows stay first, then the unbacked, then the unknown, and the rest are one count line. The UNKNOWN count line of lines not judged never counts against it
 PROSE_JUDGE_CAUSES = ("timed out", "model error", "no readable verdict", "past the call cap", "skipped by the reply")  # the buckets of the one UNKNOWN count line, in print order; the count line carries no raw error text
 TIMED_OUT, MODEL_ERROR, NO_VERDICT, PAST_CAP, SKIPPED = PROSE_JUDGE_CAUSES
 
@@ -5227,24 +5227,26 @@ PROSE_JUDGE_REPLY = ("Each line below is labelled `<path>:<N>`. Give each one ve
 PROSE_JUDGE_LINE_CHARS = 2000  # a line over one call's budget on its own is cut to this many characters, and its cited rows to NAMED_ROW_CHARS, so its call fits
 
 def prose_judge_named_entry(p, names, body, memo):
-    """The prompt text of the excerpt of named path `p` for `names`: the rows around the names, a one-line note when the file is over 256 KB, or None when the
-    file is missing or holds no name. Kept in `memo`, so lines that give the same names build it once. An excerpt is at most 40 rows of 200 characters."""
+    """-> (text, left_out): the prompt text of the excerpt of named path `p` for `names`: the rows around the names, a one-line note when the file is over 256 KB, or None when the
+    file is missing or holds no name. `left_out` is the reason the file was left out of the prompt (the over-256 KB note), else None. Kept in `memo`, so lines that give the same
+    names build it once. An excerpt is at most 40 rows of 200 characters."""
     import stale_cites
     key = ("named", p, tuple(names))
     if key not in memo:
         got = body(p)
         if got and stale_cites.named_too_large(got):
-            memo[key] = f"  named path: {p} skipped for size (over 256 KB), no excerpt shown"
+            memo[key] = (f"  named path: {p} skipped for size (over 256 KB), no excerpt shown", f"the named file {p} skipped for size (over 256 KB)")
         else:
             shown = stale_cites.named_excerpt(names, got) if got else None
-            memo[key] = None if shown is None else (
-                f"  named path: {p}\n  lines of {p} around the names this line gives:\n" + "\n".join("    " + r for r in shown.split("\n")))
+            memo[key] = (None if shown is None else (
+                f"  named path: {p}\n  lines of {p} around the names this line gives:\n" + "\n".join("    " + r for r in shown.split("\n"))), None)
     return memo[key]
 
 def prose_judge_row_block(row, body, memo, tight=False):
-    """-> (head, entries) for one selected line `row` = (path, number, text, cites), built once per line and kept in `memo`. `head` is the line's `<path>:<N>:`
+    """-> (head, entries, left_out) for one selected line `row` = (path, number, text, cites), built once per line and kept in `memo`. `head` is the line's `<path>:<N>:`
     label, the line, and each cite as written with the text it points at. `entries` is [(key, text)]: the excerpt of each backticked path the line names but
-    does not cite, with the windows around the names this line gives (prose_judge_named_entry). `body(path)` is the text of a file or None.
+    does not cite, with the windows around the names this line gives (prose_judge_named_entry). `left_out` is the reason of each source the prompt leaves out of
+    that line: a cited file that cannot be read, a named file over 256 KB. `body(path)` is the text of a file or None.
     `tight` cuts the line to PROSE_JUDGE_LINE_CHARS and each cited row to NAMED_ROW_CHARS, for a line that is over one call's budget alone."""
     import stale_cites
     path, number, text, cites = row
@@ -5252,28 +5254,33 @@ def prose_judge_row_block(row, body, memo, tight=False):
     if memo_key in memo:
         return memo[memo_key]
     parts = [f"{path}:{number}:", f"Line {number}: {stale_cites.cut_row(text, PROSE_JUDGE_LINE_CHARS) if tight else text}"]
+    left_out = []
     for cite in cites:
         backing = stale_cites.backing_path(*stale_cites.cite_kind(cite))
         got = body(backing) if backing else None
         shown = stale_cites.cited_excerpt(cite, got, row_chars=stale_cites.NAMED_ROW_CHARS if tight else None) if got is not None else None
         if shown is None:
             shown = "(the cited file cannot be read)"
+            if backing and body.present(backing):  # a cite of a file that is not at the head (missing, or this change deletes it) is a dead cite, no source the prompt left out
+                left_out.append(f"the cited file {backing} cannot be read")
         parts.append(f"  cite: ({cite})\n  cited text of {backing}:\n" + "\n".join("    " + r for r in shown.split("\n")))
     cited = {stale_cites.backing_path(*stale_cites.cite_kind(c)) for c in cites}
     paths, names = stale_cites.named_in_code_spans(text)
     entries = []
     for p in paths:
-        entry = None if p in cited or not names else prose_judge_named_entry(p, names, body, memo)
+        entry, skipped = (None, None) if p in cited or not names else prose_judge_named_entry(p, names, body, memo)
         if entry:
             entries.append(((p, entry), entry))
-    memo[memo_key] = (plain_text("\n".join(parts)), entries)
+        if skipped:
+            left_out.append(skipped)
+    memo[memo_key] = (plain_text("\n".join(parts)), entries, list(dict.fromkeys(left_out)))
     return memo[memo_key]
 
 def prose_judge_pieces(state, row, block):
     """-> (pieces, shown): the prompt pieces that line `row` adds to a call in `state` = {"file": the file of the last line, "seen": {entry key: label of the line
     that showed it}}, and the entry keys this line shows first. A `File:` header opens a run of one file. An excerpt that another line of the call already shows is
     a one-line note naming that line, so a call holds each window once. The state is not changed here; prose_judge_take does that."""
-    head, entries = block
+    head, entries, _ = block
     label = f"{row[0]}:{row[1]}"
     pieces = [f"File: {row[0]}"] if row[0] != state["file"] else []
     pieces.append(head)
@@ -5313,13 +5320,16 @@ def prose_judge_prompt_of(rows, body, memo):
     return "\n".join(parts)
 
 def prose_judge_body(wt, read=None):
-    """-> `body(path)`: the text of a file at `wt` through `read` (read_backing by default), each file read once per body."""
+    """-> `body(path)`: the text of a file at `wt` through `read` (read_backing by default), each file read once per body. `body.present(path)` is True when the
+    path exists at `wt` (a symlink counts), so a read that gave None for a file that exists is told from a file that is not there. It costs one lstat, asked only
+    for a cited file that read None."""
     fetch, seen = read or read_backing, {}
 
     def body(path):
         if path not in seen:
             seen[path] = fetch(wt, path)
         return seen[path]
+    body.present = lambda path: os.path.lexists(os.path.join(wt, path))
     return body
 
 def prose_judge_prompt(wt, path, by_line, read=None):
@@ -5331,39 +5341,53 @@ def prose_judge_prompt(wt, path, by_line, read=None):
     return prose_judge_prompt_of(rows, prose_judge_body(wt, read), {})
 
 def prose_judge_alone(row, body, memo, room):
-    """-> the pieces of line `row`, which is over one call's budget alone, at most `room` UTF-8 bytes: the line cut to PROSE_JUDGE_LINE_CHARS and each cited row
-    cut to NAMED_ROW_CHARS, both with stale_cites.cut_row's marker. When that is still over `room` (many cites), the pieces are one text cut at the byte room, with the same marker."""
-    pieces, _ = prose_judge_pieces(prose_judge_new_state(), row, prose_judge_row_block(row, body, memo, tight=True))
+    """-> (pieces, left_out): the pieces of line `row`, which is over one call's budget alone, at most `room` UTF-8 bytes: the line cut to PROSE_JUDGE_LINE_CHARS and each cited row
+    cut to NAMED_ROW_CHARS, both with stale_cites.cut_row's marker. When that is still over `room` (many cites), the pieces are one text cut at the byte room, with the same marker.
+    `left_out` is the reason of each source the call leaves out of that line: what the row block records, and each cited or named file whose section the byte cut removed."""
+    block = prose_judge_row_block(row, body, memo, tight=True)
+    pieces, _ = prose_judge_pieces(prose_judge_new_state(), row, block)
+    left_out = list(block[2])
     if prose_judge_bytes(pieces) <= room:
-        return pieces
+        return pieces, left_out
     marker = " [row cut at %d characters]"
     kept = "\n".join(pieces).encode("utf-8")[:max(room - 1 - len((marker % 10 ** 9).encode("utf-8")), 0)].decode("utf-8", "ignore")
-    return [kept + marker % len(kept)]
+    import stale_cites
+    for backing in dict.fromkeys(stale_cites.backing_path(*stale_cites.cite_kind(c)) for c in row[3]):
+        if backing and body(backing) is not None and f"cited text of {backing}:" not in kept and not any(f"cited file {backing} cannot" in x for x in left_out):
+            left_out.append(f"the cited file {backing} is over the call budget")
+    for (named, _), entry in block[1]:
+        if f"  named path: {named}" not in kept and not any(f"named file {named} skipped" in x for x in left_out):
+            left_out.append(f"the named file {named} is over the call budget")
+    return [kept + marker % len(kept)], left_out
 
 def prose_judge_pack(wt, picked):
     """-> (jobs, past): the selected lines of `picked` ({path: {line: (text, cites)}}) packed in stable order (path, then line) into at most
     PROSE_JUDGE_MAX_CALLS calls. A call takes lines while its prompt, excerpts included, stays at most PROSE_JUDGE_CALL_BYTES (UTF-8); a file
     splits across calls at a line boundary. A line over the budget on its own is cut (prose_judge_alone) and gets a call of its own, so no call is over the
-    budget. Each line's block is built once, and its bytes are added to the call's running size. A job is (paths, [(path, line)], prompt).
-    `past` counts the lines that fit no call."""
+    budget. Each line's block is built once, and its bytes are added to the call's running size. A job is (paths, [(path, line)], prompt, left_out), where
+    `left_out` is {(path, line): reason} for each line the prompt leaves a source out of (prose_judge_row_block, prose_judge_alone). `past` counts the lines that fit no call."""
     rows = [(path, number, text, tuple(cites)) for path, by_line in sorted(picked.items()) for number, (text, cites) in sorted(by_line.items())]
     body, memo, jobs, i = prose_judge_body(wt), {}, [], 0
     while i < len(rows) and len(jobs) < PROSE_JUDGE_MAX_CALLS:
-        state, take, parts, alone = prose_judge_new_state(), [], [PROSE_JUDGE_HEADER], False
+        state, take, parts, alone, left_out = prose_judge_new_state(), [], [PROSE_JUDGE_HEADER], False, {}
         size = len(PROSE_JUDGE_HEADER.encode("utf-8"))
         while i < len(rows) and not alone:
             row = rows[i]
-            pieces, shown = prose_judge_pieces(state, row, prose_judge_row_block(row, body, memo))
+            block = prose_judge_row_block(row, body, memo)
+            pieces, shown = prose_judge_pieces(state, row, block)
+            reasons = block[2]
             if size + prose_judge_bytes(pieces) > PROSE_JUDGE_CALL_BYTES:
                 if take:
                     break
-                pieces, shown, alone = prose_judge_alone(row, body, memo, PROSE_JUDGE_CALL_BYTES - size), {}, True
+                (pieces, reasons), shown, alone = prose_judge_alone(row, body, memo, PROSE_JUDGE_CALL_BYTES - size), {}, True
+            if reasons:
+                left_out[(row[0], row[1])] = "; ".join(reasons)
             prose_judge_take(state, row, shown)
             take.append(row)
             parts += pieces
             size += prose_judge_bytes(pieces)
             i += 1
-        jobs.append((tuple(dict.fromkeys(r[0] for r in take)), [(r[0], r[1]) for r in take], "\n".join(parts)))
+        jobs.append((tuple(dict.fromkeys(r[0] for r in take)), [(r[0], r[1]) for r in take], "\n".join(parts), left_out))
     return jobs, len(rows) - i
 
 def prose_judge_row(n, path, number, word, why):
@@ -5371,7 +5395,7 @@ def prose_judge_row(n, path, number, word, why):
 
 def prose_judge_plan(wt, sha, base_ref, names, n):
     """Under the merge lock: read the tree and build every prompt, because the worktree goes when the lock does. -> a list in report order, each
-    item a finished report line or a (paths, [(path, line)], prompt) job for prose_judge_run, which calls the model once the lock is released.
+    item a finished report line or a (paths, [(path, line)], prompt, left_out) job for prose_judge_run, which calls the model once the lock is released.
     The selected lines of all files are packed into at most PROSE_JUDGE_MAX_CALLS jobs (prose_judge_pack). A selection that failed is an UNKNOWN
     line here. The lines that fit no job are one (PAST_CAP, count) item."""
     try:
@@ -5431,14 +5455,18 @@ def prose_judge_calls(decision_watch, prompts):
 
 def prose_judge_run(plan, n):
     """Report-only (outcomes-mechanize-rules), after the lock is released: one decision_watch.invoke_model call per job in `plan`, all at once (prose_judge_calls), looked up
-    at call time. A verdict maps to its line by (path, line). -> the report lines: one per line the model calls stale or unbacked, at most PROSE_JUDGE_MAX_LINES, then one count line for
-    the rest; then one UNKNOWN count line for every line not judged, by cause (PROSE_JUDGE_CAUSES; it carries no raw error text). A plan-level failure line names its exception type and message. Nothing here refuses a merge or writes a file."""
-    findings = []
+    at call time. A verdict maps to its line by (path, line). -> the report lines: one row per line the model calls stale or unbacked, in file order, at most PROSE_JUDGE_MAX_LINES, then one count line for the rest.
+    Past the cap the stale rows stay first, then the unbacked, then the unknown. An unbacked verdict on a line whose prompt left a source out (the job's `left_out`: a file too big, unreadable or past
+    the call budget) is an unknown row with that reason, because the model could not see the source; a stale verdict stays stale. Then one UNKNOWN count line for every line not judged, by cause
+    (PROSE_JUDGE_CAUSES; it carries no raw error text). A plan-level failure line names its exception type and message. The last line is the total of every row and every unjudged line, past
+    the cap too, and is absent when all four counts are 0. Nothing here refuses a merge or writes a file."""
+    rows_by = {"stale": [], "unbacked": [], "unknown": []}
+    in_order = []  # (kind, row) in file order
     plan_failures = []  # a plan-level UNKNOWN line stands alone, whole
     counts = dict.fromkeys(PROSE_JUDGE_CAUSES, 0)
     try:
         import decision_watch
-        prompts = [item[2] for item in plan or [] if not isinstance(item, str) and len(item) == 3]
+        prompts = [item[2] for item in plan or [] if not isinstance(item, str) and len(item) == 4]
         try:
             answers = prose_judge_calls(decision_watch, prompts)
         except Exception:  # the calls could not start: each one reads as a call that raised, so its lines are counted, not judged
@@ -5450,7 +5478,7 @@ def prose_judge_run(plan, n):
             if len(item) == 2:
                 counts[item[0]] += item[1]
                 continue
-            paths, rows, prompt = item
+            paths, rows, prompt, left_out = item
             answer = next(answers)
             if answer is None:  # a model that cannot run is unknown, never a refusal
                 counts[MODEL_ERROR] += len(rows)
@@ -5472,17 +5500,29 @@ def prose_judge_run(plan, n):
                     counts[NO_VERDICT] += 1
                     continue
                 e = given[-1]
-                if e["verdict"] != "holds":
-                    findings.append(prose_judge_row(n, path, number, e["verdict"], e.get("why") or ""))
+                if e["verdict"] == "unbacked" and (path, number) in left_out:
+                    in_order.append(("unknown", prose_judge_row(n, path, number, "unknown", left_out[(path, number)])))
+                elif e["verdict"] != "holds":
+                    in_order.append((e["verdict"], prose_judge_row(n, path, number, e["verdict"], e.get("why") or "")))
     except Exception as e:
         plan_failures.append(f"merge: #{n} prose judge UNKNOWN: it could not run ({type(e).__name__}: {' '.join(str(e).split())[:200]}).")
-    report = findings
-    if len(report) > PROSE_JUDGE_MAX_LINES:
-        report[PROSE_JUDGE_MAX_LINES:] = [f"merge: #{n} prose judge: {len(findings) - PROSE_JUDGE_MAX_LINES} more lines not shown"]
+    for kind, row in in_order:
+        rows_by[kind].append(row)
+    report = [row for _, row in in_order]
+    if len(report) > PROSE_JUDGE_MAX_LINES:  # the cap keeps stale rows first, then unbacked, then unknown, so it never hides a stale row behind another kind; the kept rows print in file order
+        kept = set(range(len(in_order)))
+        for kind in ("unknown", "unbacked", "stale"):  # drop from the end of the lowest kind first
+            for i in reversed([i for i, (k, _) in enumerate(in_order) if k == kind]):
+                if len(kept) > PROSE_JUDGE_MAX_LINES:
+                    kept.discard(i)
+        report = [in_order[i][1] for i in sorted(kept)] + [f"merge: #{n} prose judge: {len(in_order) - PROSE_JUDGE_MAX_LINES} more lines not shown"]
     report += plan_failures
     total = sum(counts.values())
     if total:
         report.append(f"merge: #{n} prose judge UNKNOWN: {total} lines not judged ({', '.join(f'{counts[c]} {c}' for c in PROSE_JUDGE_CAUSES if counts[c])})")
+    sums = (len(rows_by["stale"]), len(rows_by["unbacked"]), len(rows_by["unknown"]), total)
+    if any(sums):
+        report.append(f"merge: #{n} prose judge total: {sums[0]} stale, {sums[1]} unbacked, {sums[2]} unknown, {sums[3]} not judged")
     return report
 
 WHERE_ELSE_MAX_PLACES = 10  # candidate lines one merge prints; the rest are one count line

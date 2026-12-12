@@ -46,7 +46,9 @@
       "checks-3:Rule mechanization audit",
       "checks-3:Tests set config check",
       "checks-3:Hook stub check",
-      "checks-3:Hook dup-name check"
+      "checks-3:Hook dup-name check",
+      "checks-rest:Map check",
+      "checks-rest:Scanner trap lint"
     ],
     "readyDiffChecks": [
       "STE lint",
