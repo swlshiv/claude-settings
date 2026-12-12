@@ -33,7 +33,8 @@
       "STE lint",
       "Comment narration check",
       "Ruling kind check",
-      "Silent undo check"
+      "Silent undo check",
+      "Red-run trailer"
     ],
     "lintJobs": ["checks", "checks-2", "checks-3"],
     "lintSuites": [
