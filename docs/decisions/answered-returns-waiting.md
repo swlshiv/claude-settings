@@ -16,8 +16,9 @@ answer with a note and a `done` that is not `true`.
 - The return covers: an open item whose saved answer asked something back, and whose reply is newer than
   that answer.
 - Neither covers: a plain option pick, a park answer, a closed item, an arbiter ruling or an item with
-  `waits`. These stay in Answered. A filed item with a newer reply stays in Answered, and so does an item on
-  a lane whose `lastAnswer.at` equals the answer's `at`.
+  `waits`. These stay in Answered. A filed item with a newer reply stays in Answered, unless its answer is a
+  comment with no pick (owner, 2026-12-11 20:31 and 20:34 CST). A filed "None of these" with a note still does.
+  So does an item on a lane whose `lastAnswer.at` equals the answer's `at`.
 
 The owner's words, with their times:
 
@@ -33,6 +34,9 @@ The owner's words, with their times:
 - Ruling `own-answered-page-fix-go-a` (the go to land this fix), owner, 2026-12-06 01:23 CST. Typed in the Sim
   Manager's chat and relayed; not read first-hand: "go  land it now here with [agents] of ur session thinking
   big and well include a planner, design reviewer etc". (word in brackets edited to the repo term; the verbatim text is in ruling own-answered-page-fix-go-a)
+- Owner, 2026-12-11 20:31 CST, relayed by the page writer: "let this be known to the page lane".
+- Owner, 2026-12-11 20:34 CST, typed in the waiting-page lane chat, said of page items 1153 and 1135, shown under
+  Answered though open with only his comment: "are u fixing this in our improved page that's gonna land?"
 
 The owner's rulings on the group, 2026-12-09 CST (design `waiting-card-combo`, the question cards):
 
@@ -93,14 +97,15 @@ Layer 2, the page. `skills/waiting-page/page.html`:
 - `superseded()` is true when the item is open (status not `closed`), not a ruling, has reply text, has no `waits` (a malformed
   one counts as `waits`), is not on a lane (a lane counts only when its `lastAnswer.at` equals the saved
   answer's `at`),
-  has no filing receipt at or after the answer, its answer asked something back, and `replied` is later than
+  has no filing receipt at or after the answer (not checked for a comment with no pick, `commentOnly`), its answer
+  asked something back, and `replied` is later than
   the answer's `at`. Both times must read.
 - A superseded answer is no saved answer. The card leaves the group and sorts into the open list in its place
   (Blocking, Upcoming or Whenever), marked "New reply". Its thread still shows that answer as a "You" row.
 - A plain option pick never returns on the page, and layer 1 never names one.
 - On load, an item that could supersede (open, reply newer than its answer, answer asks back) waits for its
   receipts before it sorts. Every other saved answer sorts at once. A filing receipt that arrives
-  keeps the item in Answered. Without one, the item stays in the open list. So a card can move when its
+  keeps the item in Answered, unless the answer is a comment with no pick. Without one, the item stays in the open list. So a card can move when its
   receipts arrive.
 
 ## Departs from the old behaviour
