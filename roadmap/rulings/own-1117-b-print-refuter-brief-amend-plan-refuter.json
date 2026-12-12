@@ -1,0 +1,11 @@
+{
+  "id": "own-1117-b-print-refuter-brief-amend-plan-refuter",
+  "at": "2026-12-11T21:01:36-06:00",
+  "title": "The brief printer also prints a refuter brief, and the plan-refuter decision is amended (his page pick b)",
+  "ruling": "Owner, page item 1117 (role-brief-printer-scope), option b, saved 20:57 CST Dec 11: \"Also print a refuter brief and amend the plan-refuter decision\". That makes true that the brief printer covers the designer, the design reviewer, the record writer and the refuter, and that the plan-refuter decision is amended to match.",
+  "quote": "Also print a refuter brief and amend the plan-refuter decision",
+  "source": "Owner page save 20:57 CST Dec 11 (02:57Z Dec 12), waiting/answers/role-brief-printer-scope.json; filed by triage at 21:01 CST Dec 11. Owner.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "brief-from-step"
+}
