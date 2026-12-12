@@ -66,7 +66,7 @@ def refuter_name_check():
 # The owner's real decision file: each role, with the first word of its Model cell.
 ROLE_REAL_WANT = {"Explore": "haiku", "claude-code-guide": "haiku", "test-author": "haiku",
                   "reviewer": "haiku", "record-writer": "haiku", "builder": "sonnet", "Plan": "opus",
-                  "designer": "opus", "design-reviewer": "opus", REFUTER: "opus", "general-purpose": "sonnet",
+                  "designer": "opus", "design-reviewer": "sonnet", REFUTER: "opus", "general-purpose": "sonnet",
                   "claude": "sonnet"}
 # Bytes that are not text, so no reader can take the decision file as a table.
 ROLE_TABLE_UNREADABLE = b"# Agent model cap\n\xff\xfe\x80 not text\n"
@@ -259,11 +259,13 @@ role_opus_refuse("role-model: a role with no row on opus is denied under agent-m
                "scout", "opus", "Look around.")
 role_opus_refuse("role-model: reviewer on opus with Round 3 of 3 is denied under agent-model-cap (item 127)",
                "reviewer", "opus", "Round 3 of 3. Re-check the diff.")
-# Standing grants stay allowed on Opus (rule 9d): Plan and the design reviewer. A builder's third round has no grant,
-# so its Opus spawn is refused like any builder's.
+# Standing grants stay allowed on Opus (rule 9d): Plan. The design reviewer has none, and it runs Sonnet at high effort.
+# A builder's third round has no grant, so its Opus spawn is refused like any builder's.
 role_model_allow("role-model: Plan on opus is allowed (standing grant)", "Plan", "opus", "Plan the change.")
-role_model_allow("role-model: design-reviewer on opus is allowed (standing grant)", "design-reviewer", "opus",
-                 "Review the mockup.")
+role_opus_refuse("role-model: design-reviewer on opus is refused (no standing grant, ruling 15:49 CST Dec 12, 2026)",
+                 "design-reviewer", "opus", "Review the mockup.")
+role_model_allow("role-model: design-reviewer on sonnet is allowed (its row, the control beside the refusal)", "design-reviewer",
+                 "sonnet", "Review the mockup.")
 role_opus_refuse("role-model: builder on opus with Round 3 of 3 is denied under agent-model-cap (no builder grant)",
                  "builder", "opus", "Round 3 of 3. Finish the fix.")
 # The refuter's grant (page item 279, pick d): an Agent or Task spawn on Opus is allowed. Failure class: a false deny,
@@ -417,7 +419,8 @@ workflow_refuse("role-model: Workflow Explore on sonnet with a variable brief is
                 rule=ROLE_MODEL_RULE, carries=BRIEF_LITERAL_REMEDY, lacks=ROLE_LACKS)
 
 # H4: a call whose agentType the scan cannot read is skipped, not judged as general-purpose (guard.py spawn_inputs).
-# A shorthand agentType is unread, so the designer and design-reviewer rows pass on opus.
+# A shorthand agentType is unread, so the loop's designer and design-reviewer spawns pass on opus. The guard reads no role from
+# the loop, so this pins that gap, not an Opus grant for either role (the design reviewer's grant is gone, ruling 15:49 CST Dec 12, 2026).
 workflow_allow("role-model: Workflow designer and design-reviewer on opus, a shorthand agentType in a loop, are allowed",
                "for (const agentType of ['designer', 'design-reviewer']) agent(`Review the screen.`, {agentType, model: 'opus'});")
 # A spread of an object the scan cannot read hides the agentType, so the call is skipped and not judged as general-purpose.
@@ -1895,7 +1898,7 @@ add("prior-work: a designer spawn whose none found for its words is allowed when
 add("prior-work: a refuter spawn with no Prior work line is allowed", "allow",
     config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn(REFUTER, "opus", "Refute the plan."))
 add("prior-work: a design-reviewer spawn with no Prior work line is allowed", "allow",
-    config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("design-reviewer", "opus", "Review the mockup."))
+    config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("design-reviewer", "sonnet", "Review the mockup."))
 # Only a reader's spawn is exempt (rule spawn-searches-existing-builds). A Plan spawn and a spawn with no subagent_type are
 # judged, since neither is a reader. A `plugin:` prefix does not hide a reader's role, and a `plugin:` builder is still judged.
 add("prior-work: a Plan spawn with no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,

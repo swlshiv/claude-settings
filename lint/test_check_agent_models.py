@@ -49,10 +49,11 @@ ROLES = ("explore", "claude-code-guide", "test-author", "reviewer")
 MODELS = ("haiku", "claude-haiku-5-5", "Haiku")
 # The real agent roles by the table's spelling: (model, effort), each the first word of the row's cell. PinEffort ties this to the
 # record two ways: the check prints the row's effort for a wrong one (test_every_real_row_names_the_effort_the_fixtures_assume), and
-# each real agent file carries it (test_every_real_agent_file_carries_its_rows_effort).
+# each real agent file carries it (test_every_real_agent_file_carries_its_rows_effort). The design reviewer runs Sonnet at high
+# effort, so its pin is Sonnet and not Opus.
 ROW_PINS = {"Explore": ("haiku", "xhigh"), "claude-code-guide": ("haiku", "xhigh"), "test-author": ("haiku", "xhigh"),
             "reviewer": ("haiku", "xhigh"), "record-writer": ("haiku", "xhigh"), "builder": ("sonnet", "high"),
-            "Plan": ("opus", "high"), "designer": ("opus", "high"), "design-reviewer": ("opus", "high"),
+            "Plan": ("opus", "high"), "designer": ("opus", "high"), "design-reviewer": ("sonnet", "high"),
             "refuter": ("opus", "high")}
 # The model table of docs/decisions/agent-model-cap.md, reduced to its lane session row. Only the effort cell varies.
 RECORD_RELPATH = os.path.join("docs", "decisions", "agent-model-cap.md")
@@ -165,7 +166,7 @@ class PinEqualsRow(unittest.TestCase):
         # Sonnet and opus pins clear the Haiku floor, so these fail only on the pin-equals-row rule.
         cases = (("reviewer", "sonnet", "haiku"), ("reviewer", "claude-sonnet-5-5", "haiku"),
                  ("reviewer", "opus", "haiku"), ("Explore", "sonnet", "haiku"),
-                 ("Plan", "sonnet", "opus"), ("designer", "sonnet", "opus"), ("design-reviewer", "sonnet", "opus"))
+                 ("Plan", "sonnet", "opus"), ("designer", "sonnet", "opus"), ("design-reviewer", "opus", "sonnet"))
         for role, pin, row in cases:
             with self.subTest(role=role, pin=pin):
                 self.assertRow(role, row)
@@ -176,7 +177,7 @@ class PinEqualsRow(unittest.TestCase):
 
     def test_pin_equal_to_its_row_passes(self):
         cases = [("Plan", "opus", "opus"), ("Plan", "claude-opus-5-5", "opus"), ("designer", "opus", "opus"),
-                 ("design-reviewer", "opus", "opus"), ("builder", "sonnet", "sonnet")]
+                 ("design-reviewer", "sonnet", "sonnet"), ("builder", "sonnet", "sonnet")]
         cases += [(role, model, "haiku") for role in ("Explore", "claude-code-guide", "test-author", "reviewer",
                                                        "record-writer") for model in MODELS]
         for role, model, row in cases:
