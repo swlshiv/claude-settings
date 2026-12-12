@@ -33282,13 +33282,26 @@ class DraftReady(CloudSession):
         self.assertEqual(self.head("lane-101"), old, "a draft on another base was pushed to:\n" + text)
         self.assertEqual(self.lane_pushes(), [])
 
-    def other_base_lane(self, checks):
+    def test_a_conflicting_head_on_another_base_prints_the_conflict_before_the_unfinished_run_refusal(self):  # red on the old code: the conflict stop replaces the refusal
+        old = self.other_base_lane(checks=True, main_files={"lanes/101.txt": "main side\n"}, workflow=True)  # main adds the lane's own file with other text: an add-add conflict on release
+        self.host.draft_rows = {old: [draft_row("touched", status="in_progress")]}
+        rc, out = self.ready_text()
+        conflict, refusal = out.find("fail merge with release"), out.find("is not finished, not a pass")
+        self.assertNotEqual(conflict, -1, "the head's conflict with release was not printed: " + out)
+        self.assertNotEqual(refusal, -1, "the draft run that is not finished was not refused: the conflict stop replaced the refusal: " + out)
+        self.assertLess(conflict, refusal, "the conflict came after the unfinished-run refusal: " + out)
+        self.assertEqual(rc, 1, "a conflicting draft on release exited %s, not 1: %s" % (rc, out))
+        self.assertEqual(self.lane_pushes(), [], "a conflicting draft pushed to the lane: " + out)
+        self.assertEqual(self.host.readies, [], "a conflicting draft was marked ready: " + out)
+
+    def other_base_lane(self, checks, main_files=None, workflow=False):
         """Lane 101 cut before main moves, and a release branch at main's new tip, which the lane lacks: the lane's draft names release.
-        checks: main declares the ready check first, so release carries it too. -> the lane's head."""
+        checks: main declares the ready check first, so release carries it too. main_files: what main's new commit sets (None: main_moves' own
+        path). workflow: the lane owes a draft run. -> the lane's head."""
         if checks:
             self.ready_checks_on_main()
-        old = self.lane(101)
-        self.main_moves()
+        old = self.lane(101, workflow=workflow)
+        self.main_moves(main_files)
         sh(self.other, "git", "push", "-q", "origin", "main:refs/heads/release")
         self.host.batch_pulls[101].update(base="release", draft=True)
         return old
