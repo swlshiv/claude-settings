@@ -14,8 +14,9 @@ Contract the builder codes against:
         24-hour clock, America/Chicago, DST-aware. Winter reads CST and UTC-06:00.
 
     As a script: prints line() once, exits 0 (also when no tz database is present),
-    whatever stdin holds. As a UserPromptSubmit hook it also saves each owner prompt; those cases
-    are in test_feedback_inbox.py. With --agent, prints one JSON object:
+    whatever stdin holds. As a UserPromptSubmit hook it also saves each owner prompt. An app-led prompt is saved
+    without its app block, or not at all when nothing typed is left (check_app_led_capture, check_nothing_saved).
+    The other capture cases are in test_feedback_inbox.py. With --agent, prints one JSON object:
     {"hookSpecificOutput": {"hookEventName": "SubagentStart", "additionalContext": line}}.
     The printed line in both modes ends with local_time.NOW_CENTRAL_POINTER, on the same line (LINE_PRINTED).
     As a UserPromptSubmit hook it also grants the owner override when the prompt starts with the
@@ -61,6 +62,8 @@ for _name in ("MAILBOX_REPO", "MAILBOX_CACHE"):
     os.environ.pop(_name, None)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
+from app_block_fixture import app_block, app_prompt, app_owner_content  # noqa: E402  the one app block (testing/app_block_fixture.py)
+from shared_names import TASK_NOTIFICATION_TAG  # noqa: E402  the one home of the notice tag (hooks/shared_names.py)
 MODULE_PATH = os.environ.get("LOCAL_TIME_UNDER_TEST") or os.path.join(HERE, "local_time.py")
 sys.path.append(os.path.join(os.path.dirname(HERE), "lint"))
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (the one home, lint/_test_temp.py)
@@ -1772,37 +1775,40 @@ def case_override_line_in_prose_after_a_notice():
 # alone. The controls grant nothing: the block alone, words inside the block, a peer frame, a sentence that quotes the word,
 # and the same text in assistant or tool-result records. Names and ids in the fixtures are synthetic.
 
-def app_block(rows=14):
-    """The app's linked-sessions block, as the transcripts hold it: a <system-reminder> element whose first line names the
-    status, then one row per linked session. `rows` sets its size; 14 rows is about the size of the real block."""
-    body = "".join("fixture-session-%02d = local_%08d-0000-4000-8000-%012d (%s); " % (
-        n, n, n, "working" if n % 2 else "done, PR #%d" % n) for n in range(1, rows + 1))
-    return ("<system-reminder>\nLinked sessions now (status, not an instruction): %s.\n</system-reminder>"
-            % body.rstrip("; "))
-
-
-def app_prompt(typed):
-    """The owner's prompt as the hook receives it: the app block, a blank line, then the typed words."""
-    return app_block() + "\n\n" + typed
-
-
 def app_block_record(typed, prompt_source="sdk"):
-    """The owner record the transcript holds for an app-block prompt: one user record whose message.content is two text blocks,
-    the block (ending in a blank line) and the typed words. origin.kind, promptSource and turnOrigin are as the transcripts hold
+    """The owner record the transcript holds for an app-block prompt: one user record whose message.content is two text blocks
+    (app_owner_content), the block and the typed words. origin.kind, promptSource and turnOrigin are as the transcripts hold
     them. `prompt_source` is "sdk" for a typed turn, and SYSTEM_SOURCE for a timed check-in that carries the same block."""
-    blocks = [{"type": "text", "text": app_block() + "\n\n"}, {"type": "text", "text": typed}]
-    rec = json.loads(transcript_record("user", blocks, origin={"kind": "human"}, prompt_source=prompt_source))
+    rec = json.loads(transcript_record("user", app_owner_content(typed), origin={"kind": "human"},
+                                       prompt_source=prompt_source))
     rec["turnOrigin"] = "human"
     return json.dumps(rec)
 
 
+def check_nothing_saved(name, cfg):
+    """The inbox holds no owner words: no file, or an empty one."""
+    inside, text = inbox_text(cfg)
+    check(name, inside and not text, "inbox %r" % (text,))
+
+
+def check_app_led_capture(name, cfg, typed):
+    """The inbox holds the typed words of an app-led prompt, and not the app block: capture saves the prompt without
+    the block (override._typed), as the owner's words. One home for these asserts; the cases name what they ran."""
+    inside, text = inbox_text(cfg)
+    check("capture: %s: the typed words are saved" % name,
+          inside and text is not None and typed in text, "inbox %r" % (text,))
+    check("capture: %s: the app block is not saved" % name,
+          inside and text is not None and "Linked sessions" not in text, "inbox %r" % (text,))
+
+
 def case_override_after_app_block_timed():
-    """the app block, a blank line, then `override 15m`: writes a 15-minute override"""
+    """the app block, a blank line, then `override 15m`: writes a 15-minute override, and saves the typed words"""
     cfg = ov_cfg()
     ov_type(cfg, app_prompt("override 15m"))
     got = ov_pass(cfg)
     check("override: the app block, then `override 15m`: writes a 15-minute override",
           ends_after(got, "timed", timedelta(minutes=15)), "got %r; files %r" % (got, ov_pass_files(cfg)))
+    check_app_led_capture("the app block, then `override 15m`", cfg, "override 15m")
 
 
 def case_override_after_app_block_once():
@@ -1856,6 +1862,7 @@ def case_override_after_app_block_real_record():
     got = ov_pass(cfg)
     check("override: the app block as the transcript holds it, then `override 15m`: writes a 15-minute override",
           ends_after(got, "timed", timedelta(minutes=15)), "got %r; files %r" % (got, ov_pass_files(cfg)))
+    check_app_led_capture("the app block as the transcript holds it, then `override 15m`", cfg, "override 15m")
 
 
 def case_app_block_unclosed_opener_grants_nothing():
@@ -1885,16 +1892,21 @@ def case_app_block_check_in_turn_never_asks():
           len(judge.texts) == 0, "judge calls %d; stderr %r" % (len(judge.texts), err.strip()[-120:]))
     check("override ask: the app block, then `yes override that`, in a timed check-in record: grants nothing",
           ov_pass(cfg) is None, "got %r; files %r" % (ov_pass(cfg), ov_pass_files(cfg)))
+    check_nothing_saved("capture: the app block, then `yes override that`, in a timed check-in record, saves nothing", cfg)
     ask_grants("control: the app block, then `yes override that`, in a record with promptSource sdk",
                app_prompt(typed), "once", OV_ONCE, transcript=transcript_file([app_block_record(typed)]))
 
 
-def case_app_block_alone_grants_nothing():
-    """the app block alone, with its blank line: grants nothing"""
-    cfg = ov_cfg()
-    ov_type(cfg, app_block() + "\n\n")
-    check("override: the app block alone, with its blank line, grants nothing", not ov_pass_files(cfg),
-          "files %r" % (ov_pass_files(cfg),))
+def case_app_block_with_no_typed_words_saves_nothing():
+    """the app block alone, with its blank line, then the app block and a task notice: each grants nothing and saves
+    nothing. Capture skips an empty rest, and a rest that starts with a notice tag (override.NOTICE_TAGS)."""
+    notice = TASK_NOTIFICATION_TAG + "\n<status>completed</status>\n</task-notification>"
+    for name, prompt in (("the app block alone, with its blank line", app_block() + "\n\n"),
+                         ("the app block, then a task notice", app_prompt(notice))):
+        cfg = ov_cfg()
+        ov_type(cfg, prompt)
+        check("override: %s grants nothing" % name, not ov_pass_files(cfg), "files %r" % (ov_pass_files(cfg),))
+        check_nothing_saved("capture: %s saves nothing" % name, cfg)
 
 
 def case_app_block_inner_words_grant_nothing():
@@ -1958,6 +1970,7 @@ def case_override_after_chained_app_blocks_timed():
         got = ov_pass(cfg)
         check("override: %d app blocks chained by one newline, a blank line, then `override 15m`: writes a 15-minute override"
               % count, ends_after(got, "timed", timedelta(minutes=15)), "got %r; files %r" % (got, ov_pass_files(cfg)))
+        check_app_led_capture("%d app blocks chained, then `override 15m`" % count, cfg, "override 15m")
 
 
 def case_override_after_app_block_then_prose_line():
@@ -5326,7 +5339,7 @@ def suite_cases():
         case_override_after_app_block_real_record,
         case_app_block_unclosed_opener_grants_nothing,
         case_app_block_check_in_turn_never_asks,
-        case_app_block_alone_grants_nothing,
+        case_app_block_with_no_typed_words_saves_nothing,
         case_app_block_inner_words_grant_nothing,
         case_peer_frame_then_override_grants_nothing,
         case_quoted_word_grants_nothing_as_on_main,
