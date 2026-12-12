@@ -3,6 +3,7 @@
 
     python3 brief_from_step.py SLUG [--repo DIR] [--ref REF] [--topic SLUG] [--cap N]
         [--role R] [--files PATH...] [--round N] [--prior-work TEXT] [--transcript F] [--json]
+        [--task-file F --plan-file F]
 
 The step is roadmap/data/steps/SLUG.json at REF in DIR (default: the current folder at origin/roadmap). The rulings
 are the store's entries (lint/ruled_store.py) whose step is SLUG, open or closed, plus each entry whose id or alias the
@@ -12,7 +13,7 @@ A step file has no field for files or a topic, and an optional `done_check` (tex
 a marker for each one missing, for the coordinator to fill, and invents nothing; `ci_only` adds `proved at batch CI`. Under Files it lists only the paths the step note names; it copies no other note text.
 An absent or unreadable store prints `Rulings: unknown (store ...)`, never "no rulings".
 
-`--role lane` (the default) prints the lane brief above. `--role builder|test-author|reviewer|fix-verifier|plan|explore`
+`--role lane` (the default) prints the lane brief above. `--role builder|test-author|reviewer|fix-verifier|plan|explore|designer|design-reviewer|record-writer`
 prints that agent's brief instead: the `## ` headings are BRIEF_FIELDS (hooks/shared_names.py), their bodies the matching
 sections of the same template, and the lane-only lines stay out. An explore brief has Task, Files, Rulings and Report cap
 only; a plan brief adds the premise form (decision premise-format). A template line that starts `[lane] `, `[agent] ` or
@@ -24,8 +25,13 @@ for each under Done-check. `--prior-work` fills the Prior work line; `--transcri
 reads to back a `none found for ...` there, so a none with no search in it exits 3. `--json` prints {prompt, subagent_type, model,
 effort}, the model and effort from the round rows and the role rows of decision agent-model-cap. The brief is judged by
 guard.spawn_brief_hits before it prints. A printed brief passes the guard only when `--transcript` is given: without it the
-guard cannot read a `none found` Prior work line and does not refuse it. `--role refuter` prints
-nothing: its brief is the task and the plan word for word (decision plan-refuter).
+guard cannot read a `none found` Prior work line and does not refuse it. A designer brief is the non-blind form; a
+blind designer brief is built from its own template (decision blind-briefs-use-a-template).
+
+`--role refuter` reads no step. It prints the file of `--task-file` and the file of `--plan-file` word for word under
+`## Task brief` and `## Plan`, then the report-cap line and the verdict instruction, and nothing else (decision
+plan-refuter). A file that is missing, unreadable or empty exits 1 with the file's name on stderr and prints nothing.
+`--task-file` and `--plan-file` fit no other role.
 
 Exit 0 with the brief on stdout; exit 1 when the step file is missing or unreadable; exit 2 on a bad argument; exit 3
 when the guard's brief checks refuse the brief (the rule and its reason on stderr).
@@ -185,7 +191,8 @@ def build(slug, repo=".", ref=ruled_store.STORE_REF, topic=None, cap=None):
 # The brief of one agent role. Each body is the template's own section; a role keeps the first paragraph of Done-check,
 # where the rest is the lane's own process.
 ROLE_AGENT = {"builder": "builder", "test-author": "test-author", "reviewer": "reviewer", "fix-verifier": "reviewer",
-              "plan": "Plan", "explore": "Explore"}
+              "plan": "Plan", "explore": "Explore", "designer": "designer", "design-reviewer": "design-reviewer",
+              "record-writer": "record-writer"}
 ROUND_ROLES = ("builder", "reviewer")  # a brief for these may open with `Round N of 3`
 EXPLORE_FIELDS = ("Task", "Files", "Rulings", "Report cap")  # a read-only search has no failure classes or done check
 EXPLORE_DROPS = ("Fences:", "For test or merge changes")  # Task lines of a role that changes nothing
@@ -353,6 +360,30 @@ def role_row(role, rnd, files):
     return agent, "unknown", "unknown"
 
 
+REFUTER_VERDICT = "Give one verdict: `holds`, `revise` or `refuted` (decision plan-refuter)."
+
+
+def read_input(path, label):
+    """The text of one refuter input file, without its outer blank lines. Raises NoStep for a file that cannot be read
+    or holds nothing, so no partial brief prints."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read().strip("\n")
+    except (OSError, ValueError) as e:
+        raise NoStep("cannot read the %s file %s: %s" % (label, path, e))
+    if not text.strip():
+        raise NoStep("the %s file %s is empty" % (label, path))
+    return text
+
+
+def refuter_brief(task_file, plan_file, cap=None):
+    """The refuter's brief: the task brief and the plan word for word under two headings, the template's agent
+    report-cap line and the verdict instruction. It reads no step."""
+    task, plan = read_input(task_file, "task"), read_input(plan_file, "plan")
+    report = fill(template_sections()["Report cap"].split("\n\n")[0], {"cap": "" if cap is None else " (at most %d lines)" % cap}, {}, "agent")
+    return "## Task brief\n\n%s\n\n## Plan\n\n%s\n\n%s\n%s\n" % (task, plan, report, REFUTER_VERDICT)
+
+
 ROLES = ("lane",) + tuple(ROLE_AGENT) + ("refuter",)
 
 
@@ -369,14 +400,28 @@ def main(argv):
     ap.add_argument("--prior-work")
     ap.add_argument("--transcript", default="")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--task-file")
+    ap.add_argument("--plan-file")
     a = ap.parse_args(argv)
     if a.role == "refuter":
-        print("brief_from_step: the refuter has no printed brief: it gets the task brief and the plan word for word "
-              "(decision plan-refuter)", file=sys.stderr)
-        return 2
+        # The refuter's brief is its two files; every other flag is about a step's brief.
+        misfit = [f for f, given in (("--files", a.files), ("--round", a.rnd), ("--prior-work", a.prior_work),
+                                     ("--transcript", a.transcript), ("--json", a.json)) if given]
+        absent = [f for f, given in (("--task-file", a.task_file), ("--plan-file", a.plan_file)) if not given]
+        if misfit or absent:
+            print("brief_from_step: %s" % ("--role refuter needs %s" % " and ".join(absent) if absent else
+                  "%s does not apply to --role refuter" % ", ".join(misfit)), file=sys.stderr)
+            return 2
+        try:
+            sys.stdout.write(refuter_brief(a.task_file, a.plan_file, a.cap))
+        except NoStep as e:
+            print("brief_from_step: %s" % e, file=sys.stderr)
+            return 1
+        return 0
     other = ROLES[1:]  # every role but the lane
     flags = (("--files", a.files, other), ("--round", a.rnd, ROUND_ROLES), ("--prior-work", a.prior_work, other),
-             ("--transcript", a.transcript, other), ("--json", a.json, other))  # (flag, given, the roles it fits)
+             ("--transcript", a.transcript, other), ("--json", a.json, other),
+             ("--task-file", a.task_file, ()), ("--plan-file", a.plan_file, ()))  # (flag, given, the roles it fits)
     misfit = [flag for flag, given, fits in flags if given and a.role not in fits]  # each flag once
     if misfit:
         print("brief_from_step: %s does not apply to --role %s" % (", ".join(misfit), a.role), file=sys.stderr)
