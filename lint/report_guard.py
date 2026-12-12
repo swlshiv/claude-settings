@@ -1667,14 +1667,25 @@ def asks_a_question(text):
     return bool(QUESTION_MARK_RE.search(QUOTED_RE.sub("", kept)))
 
 
-QUESTION_SENTENCE_RE = re.compile(r"[^.!?\n]+\?(?!\w)")
+# Quotes and brackets around a question become spaces, so a wrapped sentence matches its bare twin; a
+# single quote goes only at a word edge, so "don't" keeps its apostrophe.
+WRAP_RE = re.compile(r"[\"“”()\[\]{}]|(?<!\w)['‘’]|['‘’](?!\w)")
+SENTENCE_END_RE = re.compile(r"(?<=[.!?])\s+")
 MARKUP_RE = re.compile(r"[*_`]")
 
 
 def _question_sentences(text):
-    """The "?" sentences of `text`, markup stripped, whitespace collapsed, case folded."""
-    plain = MARKUP_RE.sub("", html.unescape(text))
-    return {" ".join(q.split()).casefold() for q in QUESTION_SENTENCE_RE.findall(plain)} - {""}
+    """The "?" sentences of `text`, markup and wrapping quotes stripped, whitespace collapsed, case folded.
+    A sentence ends at ".", "!" or "?" before whitespace or the end of a line, never inside "v3.0" or "bar.py".
+    Splitting first, then keeping the pieces that end in "?", reads a long line in linear time."""
+    plain = WRAP_RE.sub(" ", MARKUP_RE.sub("", html.unescape(text)))
+    found = set()
+    for line in plain.splitlines():
+        for piece in SENTENCE_END_RE.split(line.strip()):
+            piece = " ".join(piece.split()).casefold()
+            if piece.endswith("?"):
+                found.add(re.sub(r"^\W+", "", piece))
+    return found - {"", "?"}
 
 
 def _same_question(quote, sent):
