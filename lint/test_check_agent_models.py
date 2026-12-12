@@ -1169,7 +1169,7 @@ class McpTools(unittest.TestCase):
                 self.assertTrue(names(out, "%s.md" % role), "no line names %s.md: %r" % (role, out))
 
 
-# THE JUDGE CALLS (decision agent-model-cap; the owner's ruling of 2026-12-12 14:43 CST: "All should be in one spot only").
+# THE JUDGE CALLS (decision agent-model-cap): one table holds each judge's model and effort, and no call types them.
 # A Python call to invoke_model names its row with a literal `row=` key: the row's first cell, lowercased, without its note.
 # It types no model and no effort; the reader takes both from the row at run time. A typed model that reaches a call, in the
 # call or in a constant the call uses, is red. The one exception is the reader's fallback, JUDGE_FALLBACK_MODEL in

@@ -622,7 +622,7 @@ class CostTests(unittest.TestCase):
                          % (run["models"][0]["timeout"], row, margin, spent))
 
 
-# THE RUN-TIME ROW (decision agent-model-cap; the owner's ruling of 2026-12-12 14:43 CST: "All should be in one spot only"). The
+# THE RUN-TIME ROW (decision agent-model-cap). The
 # judge takes its model and effort from its row of the model table, read when its call runs. A table that cannot be read falls
 # back to one fallback, which names itself on stderr and is never above the row's model. A path the judge skips reads no table.
 # These cases run the real decision_watch with its `_run_model` recorded, so the arguments the model call reaches are seen.
