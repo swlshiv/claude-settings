@@ -3083,6 +3083,41 @@ class ExportCommit(RecordBranch):
         self.assertEqual(self.head(clone), after, "the same run made a commit")
         self.assertEqual(read_bytes(os.path.join(clone, VIEW_FILE)), view_bytes, "the same run rewrote the view")
 
+    def copy_with_its_view_committed(self, name):
+        """A record-branch clone whose copy holds item 50 revised, committed with its view.json and pushed: the state a changed
+        run leaves. Returns (clone, fetched), with the fetch that run read."""
+        _origin, clone = self.record_branch(name)
+        fetched = self.fetch_120(revised=(50,))
+        self.assertChanged(self.export_in(clone, fetched), 1)
+        self.push_record(clone)
+        return clone, fetched
+
+    def test_a_same_copy_whose_only_change_is_its_tracked_view_prints_same(self):
+        """The view is derived from the copy, so a changed view.json adds no count. leftover_verdict drops the view's status
+        line, and here that line is the only one the copy has."""
+        clone, fetched = self.copy_with_its_view_committed("view-tracked-changed")
+        write_text(os.path.join(clone, VIEW_FILE), "a view changed by hand\n")
+        self.assertEqual(self.git(clone, "status", "--porcelain", "--", COPY_FOLDER).split(), ["M", VIEW_FILE],
+                         "scope: the view is not the one tracked, modified file, so the case does not reach the view filter")
+        r = self.export_in(clone, fetched)
+        self.assertEqual(r.returncode, 0, shown(r))
+        self.assertFalse(says(r, "changed"), "the copy is unchanged and its only change is the tracked view.json, but the run "
+                         "printed `changed`: the view is counted. Output:\n" + shown(r))
+        self.assertVerdict(r, "same")
+
+    def test_control_an_untracked_view_alone_prints_same(self):
+        """Control: the same view, untracked with the copy clean, is dropped on its `??` line, which keeps its marker. It prints
+        `same` on the old code too."""
+        clone, fetched = self.copy_with_its_view_committed("view-untracked")
+        self.git(clone, "rm", "-q", "--cached", VIEW_FILE)
+        self.git(clone, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "stop tracking the view", when=DAY_TWO)
+        self.push_record(clone)
+        self.assertEqual(self.git(clone, "status", "--porcelain", "--", COPY_FOLDER).split(), ["??", VIEW_FILE],
+                         "scope: the view is not an untracked file alone, so the case does not test an untracked view")
+        r = self.export_in(clone, fetched)
+        self.assertEqual(r.returncode, 0, shown(r))
+        self.assertVerdict(r, "same")
+
     def test_a_same_run_after_a_no_commit_run_commits_the_copy_it_left_uncommitted(self):
         """A run with --no-commit writes the copy and makes no commit. A later run whose fetch is the same, while that copy is
         still uncommitted in an eligible checkout, commits the copy's change and prints `changed`, not `same`: a `same` line
