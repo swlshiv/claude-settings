@@ -8,7 +8,7 @@ Rule: building-one-home-per-capability (each thing has one home, and every other
 retyped list on Dec 12, 2026 (14:12 CST), and ruled that a copy which must stay is a named exception with a check that keeps
 it in line (15:39 CST). Decision: copied-lists-fail.
 
-A list is a Python list, set, tuple, or dict (its string keys), a JSON array, or the step names (`uses: <ref>` for a step with no name) or the run commands of a
+A list is a Python list, set, tuple, or dict (its string keys), a JSON array, or the step names (`uses: <ref>` for a step with no name) or the run commands (each line of a multi-line run body) of a
 GitHub workflow in .github/workflows/ (each one list over the whole file). Its strings are its distinct, non-empty str items.
 No string is cut by its length: a cut at 3 characters hides 99 copies, and 5 of the 6 read are real, such as the `.md`, `.txt`
 extension set that two files each spell. A list is a copy when another file holds a list with at least SHARE percent of its
@@ -225,7 +225,7 @@ def workflow_value(raw):
 
 
 def workflow_lists(path, text):
-    """Two lists for a workflow: the names of all its steps (`uses: <ref>` for a step with no name) and the one-line commands of all its `run:` steps."""
+    """Two lists for a workflow: the names of all its steps (`uses: <ref>` for a step with no name) and the lines of the run bodies of all its `run:` steps."""
     text = text.replace("\r\n", "\n")  # a CRLF file reads as an LF one; each line keeps its number
     _, _, jobs = text.partition("\njobs:\n")
     base = len(text) - len(jobs)
@@ -244,10 +244,10 @@ def workflow_lists(path, text):
                 name = "uses: " + uses  # an unnamed step is its `uses:` line, as lint/test_checks_step_scope.py `identity` names it
             if name:
                 names.append((name, line))
-            run = workflow_steps.run_body(step)
-            run = workflow_value(run.rstrip("\n")) if run is not None and "\n" not in run.rstrip("\n") else ""
-            if run:
-                runs.append((run, line))
+            for run in (workflow_steps.run_body(step) or "").rstrip("\n").split("\n"):
+                run = workflow_value(run)  # each line of a multi-line run body is a command, as lint/test_windows_split.py LINUX_SUITES spells them
+                if run:
+                    runs.append((run, line))
     out = []
     for members in (names, runs):
         if len({s for s, _ in members}) >= FLOOR:
