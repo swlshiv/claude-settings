@@ -1,0 +1,61 @@
+{
+  "added": "2026-12-11T20:29:25-06:00",
+  "context": "Goal: Four Windows lanes start the work their cards describe.\nProblem (goal): four lane cards (task_bbfeb790, task_8bd69c8d, task_ccf8aa9e, task_3d721975) each wait for your click, and no lane can start one from a mail turn.\nBased on (notes): the Windows session reports all four still waiting at 20:25 CST Dec 11; I did not read the cards.\nDeparts from: main shows the four cards waiting \u2014 you click each one in the Windows app and its lane starts.\nWaiting on: four Windows lanes wait for your clicks; nothing else is stopped.",
+  "home": "step triage-windows-direct-line",
+  "kind": "decision",
+  "n": 1175,
+  "options": [
+    {
+      "gain": "All four lanes start.",
+      "how": "You open each of the four cards in the Windows app and click it once.",
+      "id": "i-click-each",
+      "key": "a",
+      "label": "I click each card",
+      "lose": "Four clicks on the Windows machine."
+    },
+    {
+      "gain": "You pick the lanes you want running now.",
+      "how": "You tell the diplomat which cards to start and click only those.",
+      "id": "click-only-some",
+      "key": "b",
+      "label": "Click only some",
+      "lose": "The unclicked lanes stay stopped."
+    },
+    {
+      "gain": "No clicks today.",
+      "how": "Nothing is clicked.",
+      "id": "not-now",
+      "key": "c",
+      "label": "Not now",
+      "lose": "All four lanes stay stopped."
+    }
+  ],
+  "owner": "local_9723b333-434c-40c2-b9c2-3a8dcbf30db4",
+  "port": false,
+  "rank": 72,
+  "rankWhy": "Blocks four lanes but nothing urgent.",
+  "recommended": "a",
+  "ref": "step triage-windows-direct-line (Windows status mail 040556dd0392, 20:25 CST Dec 11, relayed by the diplomat)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Click four Windows cards",
+  "shown": [
+    {
+      "id": "i-click-each",
+      "key": "a",
+      "label": "I click each card"
+    },
+    {
+      "id": "click-only-some",
+      "key": "b",
+      "label": "Click only some"
+    },
+    {
+      "id": "not-now",
+      "key": "c",
+      "label": "Not now"
+    }
+  ],
+  "status": "open",
+  "title": "Will you click the four waiting lane cards in the Windows app so their lanes start?",
+  "why": "Four clicks start four lanes; the cost to you is small and each lane is already briefed."
+}

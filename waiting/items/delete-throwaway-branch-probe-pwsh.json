@@ -1,0 +1,61 @@
+{
+  "added": "2026-12-11T20:29:25-06:00",
+  "context": "Goal: A throwaway test branch is gone from the remote without losing any work.\nProblem (cannot undo): the Windows session's guard refuses to delete the branch, and a deleted branch cannot be brought back unless a copy was kept first.\nBased on (notes): a branch is never deleted without your word; archiving a copy first and then deleting is allowed.\nDeparts from: main keeps the branch probe-pwsh-windowstyle on the remote \u2014 this removes it, with or without an archive copy first.\nWaiting on: nothing stopped; the Windows session deletes the branch the moment you pick.",
+  "home": "step archive-push-gates-delete",
+  "kind": "decision",
+  "n": 1173,
+  "options": [
+    {
+      "gain": "The test branch is gone from the list and a copy stays if you ever want it.",
+      "how": "The Windows session pushes the branch to archive/probe-pwsh-windowstyle, then deletes the original.",
+      "id": "archive-a-copy",
+      "key": "a",
+      "label": "Archive a copy, then delete",
+      "lose": "One more branch exists under the archive name, which you may later want removed."
+    },
+    {
+      "gain": "The branch is gone and no archive name is left behind.",
+      "how": "You type the override for the delete guard, and the Windows session deletes the branch with no archive copy.",
+      "id": "delete-it-with",
+      "key": "b",
+      "label": "Delete it with no copy",
+      "lose": "Nothing keeps the branch if you later want it back."
+    },
+    {
+      "gain": "No risk of losing the test branch.",
+      "how": "Nothing is deleted.",
+      "id": "leave-the-branch",
+      "key": "c",
+      "label": "Leave the branch",
+      "lose": "The stray test branch stays in the remote's branch list."
+    }
+  ],
+  "owner": "local_9723b333-434c-40c2-b9c2-3a8dcbf30db4",
+  "port": false,
+  "rank": 70,
+  "rankWhy": "Cleanup only; nothing is stopped.",
+  "recommended": "a",
+  "ref": "step archive-push-gates-delete (Windows status mail 040556dd0392, 20:25 CST Dec 11, relayed by the diplomat)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Delete probe-pwsh branch",
+  "shown": [
+    {
+      "id": "archive-a-copy",
+      "key": "a",
+      "label": "Archive a copy, then delete"
+    },
+    {
+      "id": "delete-it-with",
+      "key": "b",
+      "label": "Delete it with no copy"
+    },
+    {
+      "id": "leave-the-branch",
+      "key": "c",
+      "label": "Leave the branch"
+    }
+  ],
+  "status": "open",
+  "title": "Should the Windows session archive and then delete its throwaway branch probe-pwsh-windowstyle?",
+  "why": "A throwaway test branch costs one archive branch to keep a copy; deleting with no copy gains little."
+}
