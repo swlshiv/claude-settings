@@ -567,6 +567,14 @@ def case_closed_stood_and_updates():
          entry_of({"why": "Ship it. Test it."}), (FORM_RULE, "why"))
     page("an update with no kind and no Goal line that carries a one-sentence why passes", "update",
          entry_of({"why": "Ship it."}), None)
+    # An update with no kind is judged on the options it carries: each option's how, gain and lose, one sentence each.
+    # The guard cannot see the stored kind, so the options are judged on the update's own fields, as the set path does.
+    for name, options, _chat, want in OPTION_VARIANTS:
+        if options is not None:
+            page("an update with no kind that carries " + name, "update",
+                 entry_of(tcj.with_frozen_fields({"options": options})), want)
+    page("an update with no kind that carries options with one sentence in each how, gain and lose passes", "update",
+         entry_of(tcj.with_frozen_fields({"options": copy.deepcopy(ITEM92["options"])})), None)
 
 
 def case_str_replace():
