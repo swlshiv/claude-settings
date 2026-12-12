@@ -1,0 +1,11 @@
+{
+  "id": "own-1146-a-one-time-check-in-audit-agent",
+  "at": "2026-12-11T20:49:07-06:00",
+  "title": "Allow one one-time check-in that names the audit agent, about 11 minutes after it starts (his page pick a)",
+  "ruling": "Owner, page item 1146 (audit-hold-dead-agent), option a, saved 20:47 CST Dec 11: \"Allow one one-time check-in naming the audit agent about 11 minutes after it starts\". That makes true that a dead or looping post-compaction audit agent is noticed by one extra check-in, and the session then stops, as the earlier rule says.",
+  "quote": "Allow one one-time check-in naming the audit agent about 11 minutes after it starts",
+  "source": "Owner page save 20:47 CST Dec 11 (02:47Z Dec 12), waiting/answers/audit-hold-dead-agent.json; filed by triage at 20:49 CST Dec 11. Owner.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "compaction-audit-before-reply"
+}

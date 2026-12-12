@@ -1,0 +1,11 @@
+{
+  "id": "own-1158-a-plan-refute-then-act",
+  "at": "2026-12-11T20:49:07-06:00",
+  "title": "Lane-scope check: his pick a, but first a plan between a and b, refuted, then the lane acts with his permission (his page save)",
+  "ruling": "Owner, page item 1158 (lane-scope-check-on-work-messages), option a picked with this note, saved 20:47 CST Dec 11: \"send a plan+refute to create a good solution between A and B and then it acts on it permitted by me\". That makes true that the owning lane first writes a plan for a message scope check that sits between option a (check any message whose first line names a step or topic) and option b (also require that first line on every message), has a refuter test it, and builds only after his permission. It is not a go to build option a as written.",
+  "quote": "send a plan+refute to create a good solution between A and B and then it acts on it permitted by me",
+  "source": "Owner page save 20:47 CST Dec 11 (02:47Z Dec 12), waiting/answers/lane-scope-check-on-work-messages.json; filed by triage at 20:49 CST Dec 11. Owner.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "route-reads-lane-scopes"
+}

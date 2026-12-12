@@ -1,0 +1,11 @@
+{
+  "id": "own-1138-c-and-d-red-run-none",
+  "at": "2026-12-11T20:49:07-06:00",
+  "title": "Red-run none line passes only for a comment-only change to the check, and the real line may be read from any commit in the pull request (his page pick c, D also wanted)",
+  "ruling": "Owner, page item 1138 (red-run-none-line-passes), option c picked, saved 20:47 CST Dec 11: \"A none line passes only for a comment-only change to the check\"; his note: \"D also seems like a good thing to have\". That makes true that the changed-check build accepts a Red-run none line only for a comment-only change to the check (c), and that reading the real red-run line from any commit in the pull request (d) is also wanted. If c and d do not fit together, the lane sends the conflict to triage before building.",
+  "quote": "A none line passes only for a comment-only change to the check; D also seems like a good thing to have",
+  "source": "Owner page save 20:47 CST Dec 11 (02:47Z Dec 12), waiting/answers/red-run-none-line-passes.json; filed by triage at 20:49 CST Dec 11. Owner.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "check-judged-by-main-copy"
+}
