@@ -110,9 +110,9 @@ Unmeasured: whether the Mac build has the same values; whether a scheduled-task 
 - One convention, plain text, so any harness can carry it. First line of a mailbox message:
   `Msg <id> from <addr> to <addr> kind request|inform|reply re <id or -> try <n>`. The addresses are set
   out under Design. Id: 12 lowercase hex characters (`secrets.token_hex(6)` in `hooks/mail.py`).
-  If a doorbell is built (open), its cloud `send_message` target is picked by all of its tags, in the forms of
-  skills/project-ops/templates/operating-model.md (`cs-repo:<owner>/<name>` plus `cs-build:<tier>` or
-  `cs-step:<step id>`).
+  If a doorbell is built (open), its cloud `send_message` target is a standing session from the standing-sessions
+  roster printed at session start (role, title, id), or a lane from the `list_sessions` row whose `name` or `branch`
+  is the step and whose `originCwd`/`cwd` is the repo (cloud only, unmeasured).
 - `try` counts push attempts inside one `mail send`. A push race keeps the id and raises `try` by one.
   A new `mail send` is a new message with a new id. A `SendMessage` resend keeps the request id and raises
   `try` by one, so the peer guard's 30 s same-text check does not drop it. The mailbox does not pass
@@ -174,7 +174,7 @@ Design:
   - Page address: `repo/<owner>-<repo>`, with no host. Its reader is the page writer, which starts its doorbell as
     `mail wait --also repo/<owner>-<repo>` and runs `mail read --addr repo/<owner>-<repo>` at each turn start. No
     session lists it as its own address.
-  A hook cannot read session tags (`hooks/session_start.sh`). So an address uses only what the hook gets
+  A hook cannot look up a session (`hooks/session_start.sh`). So an address uses only what the hook gets
   from the payload and the environment.
 - Send. `mail send --to <addr> --kind request|inform|reply [--re <id>] --body-file <file|->`, in
   `bin/mail`, with `bin/mail.cmd` beside it. The cache is a bare clone: `MAILBOX_CACHE`, else

@@ -1,17 +1,17 @@
 Grant: <the coordinator's standing merge grant, as the owner gave it>, <time>
 Batch runner brief: {{repo}}. Checkout roots: {{roots}}.
 
-The coordinator starts the batch runner with triage, as a trio, before any lane. Its tags are `cs-repo:{{repo}}`
-and `cs-build:batch-runner`, set by the coordinator at spawn. It holds no grant of its own. It runs merges under the coordinator's grant.
+The coordinator starts the batch runner with triage, as a trio, before any lane, and sends triage its id for the standing-sessions roster.
+It holds no grant of its own. It runs merges under the coordinator's grant.
 
-Start step, at start and after each resume: run `~/.claude/bin/lease take batch-runner`. The lease proves the merge role; the tag only names the session for finding it. If the lease reads `held`, run `~/.claude/bin/lease show batch-runner` and tell the coordinator who holds it.
+Start step, at start and after each resume: run `~/.claude/bin/lease take batch-runner`. The lease proves the merge role. If the lease reads `held`, run `~/.claude/bin/lease show batch-runner` and tell the coordinator who holds it.
 
 If `lease take` is refused or prompts, post it to the waiting page (skill `waiting-page`).
 
 ## Task
 
 Run the merge tool (`merge`) for {{repo}}. Each wake, run `merge --reviewed` once, with one `--root` per checkout
-of each repo in its `cs-repo` tags.
+of each repo it owns.
 
 Until the cutover, it owns the integration batch (decision `all-repos-switch-together`: all repos switch together).
 After the cutover, it merges each PR by the situation, whatever's faster (the owner's 10:23 CST Nov 20 ruling): the first ready item in CI and lint goes alone, and a backlog combines in parallel pairs, 8>4>2>1, when the batch verdict says so (no fixed count, owner 15:27 CST Nov 25, relayed; the merge tool's batch verdict, `batch_verdict` in `merge/combine_train.py`, decides). Combining after the cutover is not built yet. After the cutover, it also runs the bisect
