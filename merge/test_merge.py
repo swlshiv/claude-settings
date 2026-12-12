@@ -367,6 +367,30 @@ def check_run_reads(reads):
     """The shas whose check runs were read, in the order read. A read of any other path is not in it."""
     return [m.group(1) for r in reads if (m := re.fullmatch(r"commits/([0-9a-f]+)/check-runs", r))]
 
+class FastOnlyHost(DraftRunReads):
+    """The real Host with its check-run pages scripted, as DraftRunReads does, and no workflow run: head_state then reads the head's check rows
+    alone, and Host.fast_only reads the QUEUE_DEFERRED_JOB marker among them."""
+
+    def runs(self, sha):
+        return []
+
+class FastOnlyRead(unittest.TestCase):
+    """Host.fast_only, on the real Host. Its marker is the QUEUE_DEFERRED_JOB row of the head's check runs: a passing row
+    makes the head fast-only, and no such row leaves it not fast-only. Each case reads the head through head_state, which fills the rows fast_only reads."""
+
+    SHA = "d" * 40
+
+    def fast_only(self, rows):
+        host = FastOnlyHost({self.SHA: rows}, [])
+        host.head_state(7, self.SHA)  # the read that fills the head's check rows
+        return host.fast_only(self.SHA)
+
+    def test_a_head_whose_queue_deferred_job_passed_is_fast_only(self):
+        self.assertTrue(self.fast_only([draft_row(merge.QUEUE_DEFERRED_JOB, "success")]), "a passing queue-deferred row did not read the head as fast-only")
+
+    def test_a_head_with_no_queue_deferred_row_is_not_fast_only(self):
+        self.assertFalse(self.fast_only([draft_row("checks", "success")]), "a head with no queue-deferred row read as fast-only")
+
 MAILAUDIT_CHECK = "mailaudit-check"  # the required check a second checkout's stamp config names: a read of that config shows which checkout it came from
 
 class RepoHost(FakeHost):
@@ -12833,6 +12857,21 @@ class RecordsRebuild(RecordsEnv):
             return reads.get(sha, others or f"pending: all-jobs-passed has no run on {(sha or '')[:9]}")
         self.host.head_state = read
 
+    def lock_reads_in_pauses(self, stale):
+        """Observe a wait's pauses: GitHub reads `stale` until the first pause, and that pause clears it, so the wait for the pushed head ends
+        there. FakeHost has no pause, so the case's host takes Host.pause and Host.minute here. Each pause records whether the merge lock
+        is held. -> the list of those reads, one per pause."""
+        seen = []
+        self.host.minute = 60
+        self.host.head_override = stale
+
+        def pause(seconds):
+            seen.append(self.lock_ref())
+            self.host.head_override = None
+            assert len(seen) <= 50, "fixture: the wait paused more than 50 times and never ended"
+        self.host.pause = pause
+        return seen
+
     def drop_pending_record(self):
         """The head holds no pending record, so a confirm claims no number and the page is its only change to make."""
         self.drop("feat", "docs/decisions/second.md", "drop the pending decision")
@@ -13026,6 +13065,39 @@ class RecordsRebuild(RecordsEnv):
         self.assertFalse(getattr(self.host, "merged", False), "the PUT was sent under a merge_queue rule:\n" + out)
         self.assertEqual(rc, 0, "the healed head under a merge_queue rule was refused:\n" + out)
         self.assertEqual(self.host.enqueued, [(7, healed)], "the healed head was not enqueued at the sha its page commit pushed")
+
+    def test_a_queue_heal_waits_for_its_pushed_head_with_the_lock_released(self):
+        # wait_healed_head waits for GitHub to show the pushed heal, up to five minutes, and the lock is still held
+        # then. Under a queue rule the lock is released for that wait and taken again for the enqueue.
+        self.host.queue = QUEUE_RULE
+        self.set_required(["checks"])
+        self.drop_pending_record()
+        self.on("feat", {"docs/records.md": page("ghost")})  # a page that names a debt nobody has
+        stale = self.head()  # the head before the heal: GitHub shows it until the wait's first pause
+        self.rollup_reads(stale, others="green")
+        seen = self.lock_reads_in_pauses(stale)
+        held_at_enqueue = []
+        self.host.on_enqueue = lambda: held_at_enqueue.append(self.lock_ref())
+        rc, out = self.run_merge_once("7", "--confirm")
+        self.assertTrue(seen, "scope: no wait paused, so the lock was never read inside one:\n" + out)
+        self.assertEqual(seen, [False] * len(seen), "the merge lock was held while the pushed heal was waited for:\n" + out)
+        self.assertEqual(rc, 0, "the healed head under a merge_queue rule was refused:\n" + out)
+        self.assertEqual(held_at_enqueue, [True], "the merge lock was not held at the enqueue of the healed head")
+
+    def test_a_queue_claim_under_none_waits_for_its_pushed_head_with_the_lock_released(self):
+        # The no_ci claim path: the pending record makes the confirm push a claim, and under none nothing runs on it,
+        # so the wait for the pushed claim is the whole wait. The lock is released for it and taken again for the enqueue.
+        self.host.queue = QUEUE_RULE
+        self.set_required("none")
+        stale = self.head()  # the head before the claim: GitHub shows it until the wait's first pause
+        seen = self.lock_reads_in_pauses(stale)
+        held_at_enqueue = []
+        self.host.on_enqueue = lambda: held_at_enqueue.append(self.lock_ref())
+        rc, out = self.run_merge("7", "--confirm")  # the claim step, then the merge step
+        self.assertTrue(seen, "scope: no wait paused, so the lock was never read inside one:\n" + out)
+        self.assertEqual(seen, [False] * len(seen), "the merge lock was held while the pushed claim was waited for:\n" + out)
+        self.assertEqual(rc, 0, "the claimed head under a merge_queue rule was refused:\n" + out)
+        self.assertEqual(held_at_enqueue, [True], "the merge lock was not held at the enqueue of the claimed head")
         self.assertIn(healed, self.host.state_reads, "no check read named the healed sha the enqueue waited on")
 
     def test_a_named_protection_heals_a_stale_page_on_a_green_proven_head(self):
