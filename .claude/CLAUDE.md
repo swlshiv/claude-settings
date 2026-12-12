@@ -1,6 +1,6 @@
 # This repo is claude-settings
 
-**Merge queue trial** (note approved 14:21 CST Dec 12, 2026; owner, 13:53 CST: "all local atm, no cloud").
+**Merge queue trial** (first text approved 14:21 CST Dec 12, 2026; owner, 13:53 CST: "all local atm, no cloud").
 `main` has a merge queue, on as a trial since 06:56 CST Dec 12. Cloud sessions stay out and leave the merge to a local session.
 `merge N --confirm` puts a green PR in the queue; once it reads MERGED, a second `merge N --confirm` runs the after-merge steps.
 While the queue is on, only a green run of the live head counts; a lane-lint PASS or a carried proof does not.
@@ -47,7 +47,7 @@ output style load in each session on each repo.
   its revert, a page-only commit (a commit whose files are all generated pages: the records page, the catalog, or a concept page; a catalog or concept page counts only when proven, and on this path a records-only one is carried by its shape alone; owner, 09:26 CST Dec 4, 2026, "yes"; decision `records-index-at-merge`), or, on the default branch, clean merges of main. It does not check that `--head` against the relay.
   `relayed_head_holds` in `merge/merge.py` reads no review record.
 - **Lane draft PR** (owner, 2026-11-12 17:19 CST; changed by owner, 12:58 CST Nov 16, "No now everyone merges",
-  and 13:06 CST Nov 20, "let's lock that"; changed by owner, 14:46 CST Nov 23, 2026, ruling Q4 a; changed by owner, 14:11 CST Dec 4, 2026, ruling 100a; changed by owner, 14:28 CST Dec 12, 2026, the ready route in his proposed words; ruling Q2). Any lane that a coordinator or another lane started may open its own draft PR. It marks that PR
+  and 13:06 CST Nov 20, "let's lock that"; changed by owner, 14:46 CST Nov 23, 2026, ruling Q4 a; changed by owner, 14:11 CST Dec 4, 2026, ruling 100a; changed by owner, 14:28 CST Dec 12, 2026, "then gh pr ready" added; the cloud route is `READY_ROUTES` in `merge/merge.py`, not his words; ruling Q2). Any lane that a coordinator or another lane started may open its own draft PR. It marks that PR
   ready after its review, and again after any return to draft, by running `merge N --ready`, then marking it ready: on a computer with `gh pr ready N`, in the cloud with MCP `update_pull_request` and `draft: false`, and never marks another PR ready. It merges on whichever proof of its head arrives first: a green `all-jobs-passed` rollup, or a local lane-lint PASS. The proof may sit under the merge tool's own page-only commits (decision `records-index-at-merge`: all files generated pages; a catalog or concept page only when proven) or clean merges of main; the live head's own run must not be red or unknown. Source:
   decision `draft-until-reviewed` (every PR opens as a draft).
 - **Main merge into handed-in branches** (owner, 2026-11-13 13:12 CST; until withdrawn; changed by owner,
