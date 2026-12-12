@@ -27,7 +27,8 @@ When the home is a test, the line ends `Fix: move the list to one non-test file,
 to import from a test. A non-test home is named before a test one that holds more.
 
 Judged: with --base, a list with a line the range adds (moved lines excepted, lint/diff_moves.py) whose strings the base
-file did not already hold as a list, so a reflow or a move is no new copy. With --all, every list.
+file did not already hold as a list, so a reflow or a move is no new copy. A range that deletes the `# copy-of:` marker above a
+list edits it too (freed_openers), and the list is judged though its strings are the base's. With --all, every list.
 
 Pointing at the home passes: an import, or a read of the home at run time, has no list in it. A copy that must stay says so
 on the line above the list's opener, in a Python comment:
@@ -50,14 +51,17 @@ workflow by lint/workflow_steps.py, the one home of the step reader; the changed
 two literals, and a list built by `+`, `*` or a spread (only the literal strings in it count); a dict's values (its keys
 count); two files whose markers name each other (each is a stated copy of the other, so no list is the home).
 
-Values: a module constant is `NAME = <str, int or float literal>` at the top of a non-test Python file (an annotated one too). It
-is a copy when the change adds or edits its lines (moved lines excepted; the line above counts only when it is the constant's own marker, `touched_constants`) and another non-test file holds the same value, in one
+Values: a module constant is `NAME = <str, int or float literal>` at the top of a non-test Python file (an annotated one too, and
+each name of a chain `A = B = "x"`). A name counts by its last binding at module level, as the module holds it at run time. It
+is a copy when the change adds or edits its lines (moved lines excepted; the line above counts only when it is the constant's own
+marker, `touched_constants`; a deleted marker above it counts as an edit) and another non-test file holds the same value, in one
 of two ways: under the same NAME, when the name has MIN_WORDS words (MIN_NUMBER_WORDS for a number), or under any name, when the
 value is a string of LONG characters or more. The home is picked as for lists (rank_key). A value is judged whenever its line is
 touched, also when the base held the same pair: a copy that starts failing as things touch it is the point (owner, 15:49 CST Dec
 12, 2026). The marker is the one of lists, on the line above the constant, and it passes only while the named file, not the
 constant's own, holds a constant of the same type and value (a marker that names its own file is refused). A test file is not
-judged, and is never a home: a test that retypes a value goes red when the home changes. Not read: tuple unpacking
+judged, and is never a home: a test that retypes a value goes red when the home changes. A `_test_*` helper is a test file here
+and for lists (is_test). Not read: tuple unpacking
 (`A, B = ...`), a constant below module level, a negative number, a bool, None, bytes, JavaScript, shell.
 
 Exit 0 clean. Exit 1 on a copy or a bad marker, one line each:
@@ -146,6 +150,7 @@ MIN_NUMBER_WORDS = 3
 # under 4 names, `unreadable`. The replay of 100 merges refuses 2 at 20 and 3 at 12, all real. 12 is the smallest value whose added hits are mostly real.
 LONG = 12
 MARKER = re.compile(r"#\s*copy-of:\s*([^\s:]*)[ \t]*(?::[ \t]*(.*))?$")
+ADJACENT = re.compile(r"""["']\s*["']""")
 WORKFLOWS = ".github/workflows/"
 TEST_HOME_FIX = "move the list to one non-test file, and import it in both."  # the only home is a test: the fix never says to import from one
 
@@ -168,7 +173,10 @@ class Const:
 
 @functools.lru_cache(maxsize=None)
 def is_test(path):
-    return guard_paths.is_test_rel(path)
+    """A test path by the shared reader, or a `_test_*` helper. The shared reader (hooks/guard_paths.py) leaves a helper out, and
+    widening it would change which files a builder may not edit, so this check adds the prefix itself. The two readers of product code
+    (REPLAY_PROFILES in hooks/mutate_guard.py, lint/check_python_floor.py) both skip a helper too. A helper is a fixture, which is no home."""
+    return guard_paths.is_test_rel(path) or os.path.basename(path).startswith("_test_")
 
 
 def kind_of(path):
@@ -212,19 +220,27 @@ def python_lists(path, text):
 
 def python_constants(path, text):
     """Every module-level `NAME = <literal>` of a Python file, where NAME is upper case and the literal is a non-empty str, an int
-    or a float. An annotated one counts; a tuple target, a bool, None, bytes and a negative number (a unary minus) do not."""
-    out = []
+    or a float. An annotated one counts, and so does each name of a chain (`A = B = "x"`). A name counts by its last binding at
+    module level, as the module holds it at run time: a name bound again to another literal reads that one, and a name whose last
+    binding is no such literal (a call, an `+=`) is no constant. A tuple target, a bool, None, bytes and a negative number (a
+    unary minus) do not count."""
+    last = {}
     for node in parse_python(path, text).body:
-        if isinstance(node, ast.Assign) and len(node.targets) == 1:
-            target, value = node.targets[0], node.value
+        if isinstance(node, ast.Assign):
+            targets, value = node.targets, node.value
         elif isinstance(node, ast.AnnAssign) and node.value is not None:
-            target, value = node.target, node.value
+            targets, value = [node.target], node.value
+        elif isinstance(node, ast.AugAssign):
+            targets, value = [node.target], None
         else:
             continue
-        if (isinstance(target, ast.Name) and target.id.isupper() and isinstance(value, ast.Constant)
-                and isinstance(value.value, (str, int, float)) and not isinstance(value.value, bool) and value.value != ""):
-            out.append(Const(path, node.lineno, node.end_lineno, target.id, value.value))
-    return out
+        literal = (isinstance(value, ast.Constant) and isinstance(value.value, (str, int, float))
+                   and not isinstance(value.value, bool) and value.value != "")
+        for target in targets:
+            if isinstance(target, ast.Name) and target.id.isupper():
+                last.pop(target.id, None)  # the order is that of the last binding
+                last[target.id] = Const(path, node.lineno, node.end_lineno, target.id, value.value) if literal else None
+    return [c for c in last.values() if c]
 
 
 def python_comments(text):
@@ -349,10 +365,16 @@ def tracked(root):
     return [p for p in narration.git("ls-files", "-z", cwd=root).split("\0") if p and kind_of(p)]
 
 
+def joined(text):
+    """The text with each pair of adjacent string literals read as one (`"ab" "cd"` as `abcd`), as Python reads them, so a string that
+    a file wraps in two literals is found. It widens a file filter and never a verdict: the file is parsed to judge it."""
+    return ADJACENT.sub("", text)
+
+
 def raw_key(string):
     """The first 24 characters of a string as a file spells them, or None when a quote, a backslash, a control or a non-ASCII
     character in them can be spelled another way (an escape, a JSON \\u). A string cut at 24 reads the same when a file wraps it; a string that a file spells as two literals inside
-    those 24 characters is missed."""
+    those 24 characters is found through `joined`."""
     head = string[:24]
     return None if re.search(r"""[\\'"\x00-\x1f\x7f-\U0010ffff]""", head) else head
 
@@ -375,13 +397,18 @@ def may_hold(root, paths, candidates, keep):
         except Unread:
             out.append(path)
             continue
-        memo = {}
+        memo, whole = {}, []
 
         def spelled(key):
             if key is None:
                 return True
             if key not in memo:
-                memo[key] = key in text
+                if key in text:
+                    memo[key] = True
+                else:
+                    if not whole:
+                        whole.append(joined(text))
+                    memo[key] = key in whole[0]
             return memo[key]
 
         if path in keep or any(any(spelled(k) for k in few) and sum(1 for k in keys if spelled(k)) >= need
@@ -579,7 +606,8 @@ def wants_text(candidates):
             else:
                 pieces.append(piece)
     pattern = re.compile(r"\b(?:%s)\b" % "|".join(map(re.escape, sorted(names)))) if names else None
-    return lambda text: every or bool(pattern and pattern.search(text)) or any(p in text for p in pieces)
+    return lambda text: (every or bool(pattern and pattern.search(text)) or any(p in text for p in pieces)
+                         or bool(pieces) and any(p in joined(text) for p in pieces))
 
 
 def by_place(row):
@@ -665,6 +693,38 @@ def touched_constants(consts, added, comments_of):
     return out
 
 
+HUNK_AT = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
+
+
+def freed_openers(root, fork):
+    """{path: {line}} of the line that follows a `# copy-of:` marker the range deletes, in the file as the head holds it. A deleted
+    marker is an edit of the list or constant it stood above, though no line is added there, so that one is judged as if its line
+    were added. A marker counts when it is the last line a hunk deletes (the thing under it stayed), and the opener sits where the
+    hunk's new side ends. One `git diff` limited to files with a changed `copy-of:` line."""
+    diff = narration.git("diff", "-U0", "-M", "--no-color", "--no-ext-diff", "-G", "copy-of:", fork, "--", "*.py", cwd=root)
+    out, path, header, last, at = {}, None, False, None, None
+
+    def close():
+        if path and at is not None and last is not None and MARKER.match(last.strip()):
+            out.setdefault(path, set()).add(at)
+
+    for row in diff.split("\n"):
+        if row.startswith("diff --git "):
+            close()
+            path, header, last, at = None, True, None, None
+        elif header and row.startswith("+++ "):
+            path = None if row == "+++ /dev/null" else row[6:].split("\t")[0]
+        elif (m := HUNK_AT.match(row)):
+            close()
+            header, last = False, None
+            start, count = int(m.group(1)), 1 if m.group(2) is None else int(m.group(2))
+            at = start + count if count else start + 1  # with no new line the hunk's number is the line before the gap
+        elif not header and row.startswith("-"):
+            last = row[1:]
+    close()
+    return out
+
+
 def base_strings(root, fork, path):
     """The string sets of the lists the file held at `fork`; none when the file did not exist or is unreadable there."""
     try:
@@ -697,7 +757,13 @@ def run_range(root, base):
             comments[path] = python_comments(texts[path]) if kind_of(path) == "python" and path in texts else {}
         return comments[path]
 
+    try:
+        freed = freed_openers(root, fork)
+    except Unread as e:
+        print("unknown: %s (base %s)" % (" ".join(str(e).split()), base))
+        return 2
     for path, (lang, added) in sorted(changed.items()):
+        added = added | freed.get(path, set())  # a deleted marker edits what stood under it
         if not added:
             continue
         try:
@@ -709,7 +775,7 @@ def run_range(root, base):
         old = base_strings(root, fork, path)
         for lst in touched(mine[path], added):
             candidates.append(lst)
-            if lst.strings in old:
+            if lst.strings in old and lst.line not in freed.get(path, ()):
                 unchanged.add(id(lst))
             need = (SHARE * len(lst.strings) + 99) // 100
             if not any(len(lst.strings & held) >= need for held in old):
