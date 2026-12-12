@@ -605,14 +605,17 @@ def case_str_replace():
     replace("that swaps a read cite for a premise that names path:line is allowed",
             "Based on (read): hooks/guard.py:120",
             "Based on (read): the cloud allow rules cover only the merge form, at hooks/guard.py:121", None)
-    # One plain sentence per labelled line (decision question-form). The edit's new text carries no label, but it lands
-    # inside the Goal line, so the line is judged by its new text: a second sentence in it is refused. The control keeps
-    # the line one sentence.
-    replace("that adds a second sentence inside the Goal line is refused",
-            "with no help from the coordinator or you.", "with no help. The coordinator never waits for you.",
-            (FORM_RULE, "sentence"))
+    # A labelled line that a str_replace rewrites whole is judged by its new text: a second sentence in it is refused.
+    replace("that adds a second sentence to the whole Goal line is refused",
+            GOAL, GOAL + " The coordinator never waits for you.", (FORM_RULE, "sentence"))
     replace("that adds a clause inside the Goal line and keeps one sentence is allowed",
             "with no help from the coordinator or you.", "alone, with no help from the coordinator or you.", None)
+    # An unlabelled evidence line is not judged (decision question-form), so an edit that starts inside it and adds a
+    # sentence passes, whatever the line's first letter.
+    replace("that adds a sentence to an unlabelled evidence line that starts feed.db is allowed",
+            "feed.db holds 40 rows.", "feed.db holds 41 rows. The sync ran at 09:00.", None)
+    replace("that adds a sentence to an unlabelled evidence line that starts iPhone is allowed",
+            "iPhone 16 holds the Duo build.", "iPhone 16 holds the Duo build. It was made at 09:00.", None)
 
 
 # ------------------------------------------------------------------ a stands:true item is an ordinary item
