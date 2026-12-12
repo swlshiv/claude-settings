@@ -1,0 +1,11 @@
+{
+  "id": "own-chunking-card-approved",
+  "at": "2026-12-11T18:02:32-06:00",
+  "title": "The chunking card is approved; Windows is to be told",
+  "ruling": "Owner, 18:01 CST Dec 11 (relayed by the Mac diplomat, word for word): he approved the chunking card already (card task_31198fdd, the Windows git path-list fix; page item 1107, his pick a) and says triage should have messaged Windows about it. Triage's mail to Windows 8c321142e20a (18:03 CST) passes his words and asks it to read the card and start the lane. Whether the card itself shows approved on the Windows side is unread by me.",
+  "quote": "I approved the chunking card already. Triage should have messaged it about it.",
+  "source": "Owner, relayed by the Mac diplomat's message at 18:01 CST Dec 11 (quoted word for word).",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "ruled-store-git-status-long-line"
+}
