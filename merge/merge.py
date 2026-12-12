@@ -7709,8 +7709,9 @@ def review_state(rec, head, earlier=()):
     owed, last, net_owed = review_policy()  # the model record's one review row
     final = last + bool(rec.get("grant"))  # the row's last round, or a granted round after it, is the final round
     if fix and fix[3] != "PASS":
-        return "open", (f"the fix verifier failed, so the next full round is round {top + 1}, a fresh review of the live head, which a clean merge of main does not replace"
-                        if top < final else f"the fix verifier failed after round {final}, the last round, so no round is left")
+        seen = max([top, *(i for e in earlier if e for i, *_ in e["rounds"])])  # a record with only a fix check line stands on the rounds the earlier records hold
+        return "open", (f"the fix verifier failed, so the next full round is round {seen + 1}, a fresh review of the live head, which a clean merge of main does not replace"
+                        if seen < final else f"the fix verifier failed after round {final}, the last round, so no round is left: land what works, and what still fails goes into a new pull request in a new lane at round 1")
     fix_model = review_round_model(REVIEW_FIX_ROW) if fix else None
     if fix and fix[2].lower() != fix_model:
         return "open", f"the fix check must run on {fix_model}, not {fix[2]}"
@@ -8171,9 +8172,11 @@ def pr_waits_item(notes):
                 return m.group(1)
     return None
 
-def pr_next_round(rec):
-    """-> the round an open record owes next: one past the top recorded round, never past the final round. A failed fix check owes the next full round too, never round 1 again."""
+def pr_next_round(rec, earlier=()):
+    """-> the round an open record owes next: one past the top recorded round, never past the final round. A failed fix check owes the next full round too, never round 1 again. `earlier` is the pull request's earlier parsed records: a record with only a fix check line stands on their rounds."""
     top = max((i for i, *_ in rec["rounds"]), default=0)
+    if not rec["rounds"]:
+        top = max([top, *(i for e in earlier if e for i, *_ in e["rounds"])])
     return min(top + 1, REVIEW_LAST_ROUND + bool(rec.get("grant")))
 
 def pr_event_label(row):
@@ -8293,7 +8296,7 @@ def reviewed_read(h, cfgrel=None, facts=None, ledger=None):
                 rec = parse_review(source_log[-1][0]) if source_log else None
             row["state"], row["fix"] = state, rec and rec.get("fix")
             if state == "open":
-                row["next_round"] = pr_next_round(rec) if rec else 1
+                row["next_round"] = pr_next_round(rec, own_records(n, bodies[:-1]) if bodies else ()) if rec else 1
             log_state = state  # the log's own state, kept before a missing lane-lint turns the line's state into a lint state; lost_work_rows judges the log
             if state == "done":
                 lint, lint_head = lint_state(lints.get(n, []), sha), sha
