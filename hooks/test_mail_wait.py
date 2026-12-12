@@ -1088,10 +1088,10 @@ def count_line(shown, total):
     """The line that ends a cut poll: how many of its new messages the wake named, then how many it found. Its read
     command has no --addr: the waiter watches the session's address and the repo address, and plain mail read lists
     every own address."""
-    return "mail: new messages, showing %d of %d; read: `mail read`" % (shown, total)
+    return "mail wait: showing %d of %d new messages; read: `mail read`" % (shown, total)
 
 
-WAKE_LINE = re.compile(r"^mail: new [0-9a-f]+ from ")  # one named message; the count line reads `mail: new messages, ...`
+WAKE_LINE = re.compile(r"^mail: new [0-9a-f]+ from ")  # one named message; the count line reads `mail wait: showing K of N ...`
 
 
 def wake_lines(text):
