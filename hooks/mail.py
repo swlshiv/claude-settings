@@ -603,8 +603,7 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
                     if len(fresh) > WAKE_MAX_NAMED:
                         # Plain `mail read`: the extras may sit at either of the waiter's addresses.
                         print("mail: new messages, %s; read: `mail read`" % total)
-                    else:
-                        print("mail: new messages, %s" % total)
+                    # An uncut list prints no total line: a waiter reads one wake line per new message.
                     return 0
             except MailError:
                 continue  # a transient failure: the tip stays as it was, so the next poll tries the same move again

@@ -26,6 +26,7 @@ Risk kind: incident, per `building-guard-needs-incident`: the five of 20 finding
 
 - The check cannot tell a list from a string. A cut of one string (`line[:240]`) takes the marker.
 - It reads a slice with no lower bound only. A tool that cuts a list by another route (`islice`, `del rows[20:]`, a counter in a loop) passes.
+- The mail wake output (`hooks/mail.py`) prints its total line only when the list is cut: a waiting session reads one wake line per new message, so a total line on a whole list would count as a message.
 - A line the tool emits for a machine reader, such as `(N more hits not shown)` in `lint/search_claims.py` (read back by `MORE_HITS_RE`), is outside this record until that reader moves.
 
 ## CI step needed
