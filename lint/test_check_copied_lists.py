@@ -814,7 +814,7 @@ class ValuesScanning(unittest.TestCase):
 
     def test_strings_with_comment_openers_and_quotes_are_read_right(self):
         special = "cpl#01 // cpl/*03 don't edit"  # the home's value; a copy under another name is refused as SPECIAL_TEXT
-        root, base_sha = make_repo("special", base={VALUE_HOME_PATH: VALUE_HOME},
+        root, base_sha = make_repo("values-special", base={VALUE_HOME_PATH: VALUE_HOME},
                                    head={"hooks/copy_special.py": "OTHER_TEXT = %r\n" % special})
         rc, out = check_range(root, base_sha, kept={})
         self.assertEqual(rc, 1, out)
@@ -844,6 +844,34 @@ class ValuesScanning(unittest.TestCase):
         self.assertEqual(rc, 1, out)
         self.assertEqual(value_refusals(out), [value_line("hooks/copy_note.py", 2, "DEFAULT_BRANCH", "trunk-main", VALUE_HOME_PATH,
                                                           line_of(VALUE_HOME, "DEFAULT_BRANCH = "))], out)
+
+
+class ValuesTotals(unittest.TestCase):
+    """Behaviour 12 and 13: `--all` ends with the values total, then the lists total, and exits 1 when either counts a refusal. A
+    clean `--base` run prints both judged lines last. Each case passes `kept={}`, so the real JSON_KEPT table adds no row."""
+
+    def test_all_counts_a_values_refusal_alone(self):
+        root, _ = make_repo("totals-values", base={VALUE_HOME_PATH: BRANCH_LINE}, head={"hooks/copy_b.py": BRANCH_LINE})
+        rc, out = run_check(root, "--all", kept={})
+        self.assertEqual(rc, 1, out)
+        self.assertEqual(value_refusals(out), [value_line("hooks/copy_b.py", 1, "DEFAULT_BRANCH", "trunk-main", VALUE_HOME_PATH, 1)],
+                         out)
+        self.assertEqual(out.strip().splitlines()[-2:], ["copied-values: total 1", "copied-lists: total 0"], out)
+
+    def test_all_counts_a_lists_refusal_alone(self):
+        base = {HOME: py_list("UV_FLAGS", TWENTY), "hooks/copy_flags.py": py_list("UV_FLAGS", TWELVE)}
+        root, _ = make_repo("totals-lists", base=base)
+        rc, out = run_check(root, "--all", kept={})
+        self.assertEqual(rc, 1, out)
+        self.assertEqual(out.strip().splitlines()[-2:], ["copied-values: total 0", "copied-lists: total 1"], out)
+
+    def test_clean_base_run_ends_with_both_judged_lines(self):
+        root, base_sha = make_repo("totals-clean", base={HOME: py_list("UV_FLAGS", TWENTY)},
+                                   head={"lint/unrelated.py": "import os\n"})
+        rc, out = check_range(root, base_sha, kept={})
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(out.strip().splitlines()[-2:], ["copied-lists: judged 0 lists in 1 changed files, none copied",
+                                                         "copied-values: judged 0 constants, none copied"], out)
 
 
 if __name__ == "__main__":
