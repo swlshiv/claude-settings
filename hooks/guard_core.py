@@ -2975,12 +2975,13 @@ def nested_shell_texts(command: str) -> list:
         if at is not None and basename(tokens[at]) in CMD_EXE_NAMES:
             text = ""   # cmd's `&` joins two commands, and no rule reads cmd's own grammar: a bash or PowerShell reading would call it a background job
         if text and text.strip():
-            lead = [word for word in tokens[:at] if ASSIGNMENT.match(word)] if at is not None else []
+            # Each word is re-quoted: a value such as `hi; rm -rf /` or `R&D` stays one word, as the user typed it.
+            lead = [shlex.quote(word) for word in tokens[:at] if ASSIGNMENT.match(word)] if at is not None else []
             before = context + (["export " + " ".join(lead)] if lead else [])
             full = type(text)(" && ".join(before + [text])) if before else text
             if full not in found:
                 found.append(full)
-        elif ends[number] != "|" and (at is None or basename(tokens[at]) in ("cd", "pushd", "export")):
+        elif ends[number] != "|" and (at is None or basename(tokens[at]).lower() in (*CD_WORDS, "export")):
             context.append(segment)   # a plain `VAR=value` has no command word: `at` is None
     return found
 
