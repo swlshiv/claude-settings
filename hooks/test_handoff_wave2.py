@@ -3689,6 +3689,36 @@ def case_missing_token_is_required():
         c.cleanup()
 
 
+def case_many_missing_tokens_end_the_list_with_the_total():
+    """A rewrite that drops 14 MISSING tokens is refused at Stop. The refusal names the first twelve, then ends its list
+    with the total, `showing 12 of 14`, and never says `and 2 more`."""
+    many = ["#%d" % (4100 + number) for number in range(14)]
+    # The DONE and STALE lists free the baseline's two tokens, so the only lacking tokens are the fourteen MISSING ones.
+    reply = "\n".join(["MISSING"] + ["- `%s` open PR with no line in the handoff" % token for token in many]
+                      + ["STALE", "- `%s` no longer standing" % BASE_FB_STALE, "DONE", "- `%s` merged" % BASE_PR_DONE, ""])
+    c = Case("missing-many")
+    try:
+        f = rewrite_flow(c, SID, without(KEPT, PR_MISSING), reply=reply)
+        if not step("the compaction, the read and the audit spawn run, and the spawn is allowed", flow_why(f)):
+            return
+        obj = json_or_none(f["stop"].stdout)
+        if not step("a rewrite that drops 14 MISSING tokens is refused at Stop",
+                    "" if isinstance(obj, dict) and obj.get("decision") == "block"
+                    else "Stop did not block: %r" % tail(f["stop"].stdout)):
+            return
+        reason = str(obj.get("reason", ""))
+        step("the refusal ends its list with the total: showing 12 of 14",
+             "" if "showing 12 of 14. " in reason else "the refusal does not show the total: %r" % tail(reason, 240))
+        step("the refusal names the first twelve missing tokens and not the thirteenth",
+             "" if all(token in reason for token in many[:12]) and many[12] not in reason
+             else "the named tokens are not the first twelve: %r" % tail(reason, 240))
+        step("the refusal says no hand-written count of the tokens left out",
+             "" if not re.search(r"\band \d+ more\b", reason) else "the refusal says and N more: %r" % tail(reason, 240))
+    finally:
+        c.cleanup()
+
+
+
 def case_unreadable_audit_falls_back():
     """An audit result the transcript cannot read: MISSING is unknown, so nothing is required on its account; a DONE
     token must still be kept (the baseline holds). Control: keeping the DONE PR passes. Twin: dropping it is refused."""
@@ -5301,6 +5331,7 @@ def main() -> int:
     run_case(case_done_or_stale_token_may_be_dropped)
     run_case(case_live_job_id_is_required)
     run_case(case_missing_token_is_required)
+    run_case(case_many_missing_tokens_end_the_list_with_the_total)
     run_case(case_unreadable_audit_falls_back)
     run_case(case_stop_quiet_while_audit_runs)
     run_case(case_failed_precompact_passes_and_clears)
