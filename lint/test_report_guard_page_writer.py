@@ -655,15 +655,17 @@ class DesktopSendTests(PickFixture, unittest.TestCase):
 class BoxProblemTests(PickFixture, unittest.TestCase):
     """box_problem judges an AskUserQuestion box at PreToolUse. The box is not in the transcript, so the turn is what
     follows the last incoming message, and the box stands for the question with no reply text. Its route is
-    question_problem's: an owner-facing box needs a delivered send to the page writer in the turn, a lane's box needs a
-    send to its parent, the page writer's own box passes, and a box counts in a repo with no waiting page. The Stop-side
-    box cases (QuestionReachesPageTests.test_qm_green_box_in_the_turn_passes and test_ln_red_box_or_items_write_blocks,
+    question_problem's: an owner-facing box needs a delivered send to the page writer in the turn, or an items write to
+    the waiting page; a lane's box needs a send to its parent; a box counts in a repo with no waiting page. The page
+    writer's own box is owner-facing too, though its record names a parent. The Stop-side box cases
+    (QuestionReachesPageTests.test_qm_green_box_in_the_turn_passes and test_ln_red_box_or_items_write_blocks,
     PickGuardTests.test_pk_green_unknown_page_box_and_write_pass) judge a reply through question_problem, not this check."""
 
     lane_record = trg.QuestionReachesPageTests.lane_record  # the lane's own get_session result (one home)
     LANE_ENV = trg.QuestionReachesPageTests.LANE_ENV  # the lane's remote id; override reads it as LANE_ID
     LANE_ID = trg.QuestionReachesPageTests.LANE_ID  # the id lane_record names for this session
     PARENT = trg.QuestionReachesPageTests.PARENT
+    items_write = trg.QuestionReachesPageTests.items_write  # the items write a question makes on this repo's page (one home)
 
     def box_hook(self, root, acts, before=(), incoming=None):
         """(records, hook) for a box asked after `acts` in its turn. `before` holds earlier turns, ahead of the message the
@@ -727,9 +729,9 @@ class BoxProblemTests(PickFixture, unittest.TestCase):
                 refusal = self.box_refusal(root, send, before=self.lane_record(), incoming=[trg.peer_msg("pick?")])
                 self.assertEqual(refusal, "", "a lane's box after a send to %s was refused: %s" % (label, refusal))
 
-    def test_bx_green_page_writer_box_with_no_send_passes(self):
-        # Catches: the page writer's own box refused as a lane's box, because its record names a parent. The page writer is
-        # owner-facing, so its box passes with no send.
+    def test_bx_red_page_writer_box_with_no_send_or_items_write_is_refused(self):
+        # Catches: the page writer's own box passing with nothing in its turn. Its record names a parent, which does not make
+        # the box a lane's, so it takes the owner-facing route: with no send to the writer and no items write, it is refused.
         root = self.page_repo("box_triage")
         os.environ[REMOTE_ENV] = trs.TRIAGE_ENV
         before = trs.own_record(trs.TRIAGE_ID, ["cs-build:triage"], parent=PARENT_ID)
@@ -737,7 +739,20 @@ class BoxProblemTests(PickFixture, unittest.TestCase):
         self.assertTrue(trg.RG._is_page_writer(hook["transcript_path"]),
                         "scope: the triage record does not read as the page writer, so the case proves nothing")
         refusal = trg.RG.box_problem(records, hook)
-        self.assertEqual(refusal, "", "the page writer's own box was refused with no send: %s" % refusal)
+        self.assertNotEqual(refusal, "", "the page writer's own box with no send and no items write passed the box check")
+
+    def test_bx_green_page_writer_box_with_an_items_write_in_the_turn_passes(self):
+        # Catches: the page writer's items write to its own waiting page in its turn not counted for its box, so the box is
+        # refused. The control of the case above: the same session and box, with the items write in the turn.
+        root = self.page_repo("box_triage_write")
+        os.environ[REMOTE_ENV] = trs.TRIAGE_ENV
+        before = trs.own_record(trs.TRIAGE_ID, ["cs-build:triage"], parent=PARENT_ID)
+        self.assertTrue(layout.is_waiting_page_url(root, self.PAGE), "scope: the fixture's extras file does not name this page")
+        records, hook = self.box_hook(root, self.items_write(), before=before)
+        self.assertTrue(trg.RG._is_page_writer(hook["transcript_path"]),
+                        "scope: the triage record does not read as the page writer, so the case proves nothing")
+        refusal = trg.RG.box_problem(records, hook)
+        self.assertEqual(refusal, "", "the page writer's box after its items write to the page in the turn was refused: %s" % refusal)
 
     def test_bx_green_box_in_a_repo_with_no_waiting_page_passes(self):
         # Catches: a box refused in a repo with no waiting page, where the box is the route.
