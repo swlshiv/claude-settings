@@ -23,7 +23,7 @@ The load brake is not one of the three. Locally, an agent's own write may read t
 
 The doorbell (`mail wait`) is a waiting process beside these three, not one of them. Its record is the doorbell section of decision `session-messages` (ruling 3.15, owner 2026-11-11 13:22 CST). That section names cost test `test_the_decision_states_the_measured_doorbell_cost` in `hooks/test_mail_wait.py`.
 
-A model-call hook is not an exception. Each one is a child inside its own hook budget (decision `haiku-prompt-hooks`).
+A model-call hook is not an exception. Each one is a child inside its own hook budget, and each call reads a stored key or token file but starts no extra process for it (decision `haiku-prompt-hooks`).
 
 ## Adding a guard rule
 
