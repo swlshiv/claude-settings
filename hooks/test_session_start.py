@@ -33,6 +33,7 @@ import capped_tree  # noqa: E402  one home of a fixture tree whose stdout cap is
 import test_ruled_store as fixture  # noqa: E402  the one home of a ruled-store fixture (lint/test_ruled_store.py)
 import own_session  # noqa: E402  the one reader of the roster rows and the created session ids (hooks/own_session.py)
 import limits  # noqa: E402  the one reader of the fixed limits, the live hooks/limits.json (hooks/limits.py)
+import agent_brief  # noqa: E402  the one home of the split line (SPLIT_RULE in hooks/agent_brief.py), read here and never typed here
 SESSION = "session-start-cases"  # the session id every run_hook payload names
 VCS = "g" + "it"  # assembled so this file cannot itself look like the command it tests
 IDENT = ["-c", "user.email=session-start-cases@example.invalid", "-c", "user.name=session-start-cases"]
@@ -481,6 +482,50 @@ class SessionStartSessionHomeTests(SessionStartAgentWorktreeNoticeTests):
         lines = self.run_hook(source="resume", session_cwd=outside)
         self.assertEqual(self.last_stderr, "", "the hook wrote to stderr: %r" % self.last_stderr)
         self.assertEqual(self.enter_lines(lines), [], "a resume outside git printed the line: %r" % lines)
+
+
+SPLIT_KEY = "python3 -I -c"  # a stable fragment of the split constant, its measured program form, in each line that holds it
+SPLIT_RULE = getattr(agent_brief, "SPLIT_RULE", None)  # the constant the start prints, read from hooks/agent_brief.py
+
+
+class SessionStartSplitLineTests(SessionStartAgentWorktreeNoticeTests):
+    """Step C of the too-complex ruling: a session that starts in an agent worktree prints the split constant once, and the
+    primary checkout prints none of it. The line is agent_brief's SPLIT_RULE, read here and never typed."""
+
+    # The 51-worktree case builds 51 worktrees; this class does not repeat it.
+    test_no_notice_at_fifty_and_one_notice_at_fifty_one = None
+
+    def add_lane(self, name):
+        """A worktree at `.claude/worktrees/<name>`, the folder an agent session starts in. Returns its path."""
+        lane = os.path.join(self.primary, ".claude", "worktrees", name)
+        vcs(self.primary, "worktree", "add", "-q", "--detach", "--no-checkout", lane, "HEAD")
+        return lane
+
+    @staticmethod
+    def split_lines(lines):
+        return [line for line in lines if SPLIT_KEY in line]
+
+    def test_startup_in_an_agent_worktree_prints_the_split_line_once(self):
+        lane = self.add_lane("agent-split-once")
+        lines = self.run_hook(source="startup", session_cwd=lane)
+        self.assertTrue(any(line.startswith("checkout ") for line in lines),
+                        "control: the start line did not print, so the hook did not run: %r" % lines)
+        hits = self.split_lines(lines)
+        self.assertEqual(len(hits), 1, "want the split line once in an agent worktree, got %d: %r" % (len(hits), hits))
+
+    def test_the_printed_split_line_is_the_constant(self):
+        self.assertIsNotNone(SPLIT_RULE, "agent_brief has no SPLIT_RULE constant, so the start has no line to print")
+        lane = self.add_lane("agent-split-text")
+        lines = self.run_hook(source="startup", session_cwd=lane)
+        self.assertIn(SPLIT_RULE, lines, "the worktree start does not print agent_brief's SPLIT_RULE: %r"
+                      % self.split_lines(lines))
+
+    def test_startup_in_the_primary_checkout_prints_no_split_line(self):
+        lines = self.run_hook(source="startup")
+        self.assertTrue(any(line.startswith("checkout ") for line in lines),
+                        "control: the start line did not print, so the hook did not run: %r" % lines)
+        self.assertEqual(self.split_lines(lines), [], "the primary checkout printed the split line: %r"
+                         % self.split_lines(lines))
 
 
 def tearDownModule():
