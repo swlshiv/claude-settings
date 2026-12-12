@@ -74,6 +74,10 @@ class FlagTests(unittest.TestCase):
     LOOP_ROWS = [
         ("a for over a cut, printed", "lines = []\nfor line in lines[:10]:\n    print(line)\n", 2),
         ("one assignment, then a printed loop", "lines = []\nshown = lines[:10]\nfor line in shown:\n    print(line)\n", 2),
+        ("a for over enumerate of a cut, printed", "lines = []\nfor i, line in enumerate(lines[:5]):\n    print(i, line)\n", 2),
+        ("a for over sorted of a cut, printed", "lines = []\nfor line in sorted(lines[:5]):\n    print(line)\n", 2),
+        ("a for over zip of a cut, printed", "lines = []\nnames = []\nfor line, name in zip(lines[:5], names):\n    print(line, name)\n", 3),
+        ("one assignment, then enumerate, printed", "lines = []\nshown = lines[:5]\nfor i, line in enumerate(shown):\n    print(i, line)\n", 2),
     ]
 
     def test_cut_slice_printed_through_join_is_flagged(self):
@@ -120,9 +124,16 @@ class GreenTests(unittest.TestCase):
     def test_string_slice_inside_a_percent_format_is_green(self):
         self.assertGreen('sha = "abc1234def"\nmsg = "commit %s" % sha[:9]\n', "sha_percent.py")
 
+    # A slice that feeds logic and no text: a comparison, a sum, and a loop over enumerate that prints nothing.
+    LOGIC_ROWS = [
+        ("a comparison and a sum", 'rows = []\nif rows[:2] == ["a", "b"]:\n    total = sum(len(r) for r in rows[:3])\n'),
+        ("enumerate of a cut in a loop that does not print", "rows = []\ntotal = 0\nfor i, r in enumerate(rows[:5]):\n    total += len(r) + i\n"),
+    ]
+
     def test_slice_that_only_feeds_logic_is_green(self):
-        self.assertGreen('rows = []\nif rows[:2] == ["a", "b"]:\n    total = sum(len(r) for r in rows[:3])\n',
-                         "logic.py")
+        for i, (case, source) in enumerate(self.LOGIC_ROWS):
+            with self.subTest(case=case):
+                self.assertGreen(source, "logic_%02d.py" % i)
 
     def test_docstring_that_names_the_and_n_more_text_is_green(self):
         self.assertGreen('"""Prints " and %d more" when a list is cut."""\n', "docstring.py")
