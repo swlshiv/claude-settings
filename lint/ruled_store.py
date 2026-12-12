@@ -279,7 +279,8 @@ def _path_batches(repo_dir, args, paths):
 
 def last_commit_touching(repo_dir, ref, paths):
     """(commit, state) for the newest commit reachable from `ref` that touched one of `paths` in repo_dir. The commit is
-    the 40-hex sha, or None when no commit touched any of them. The state is "unreadable" when git cannot answer. Each
+    the 40-hex sha, or None when no commit touched any of them (an empty `paths` is no filter: it gives the newest
+    commit on `ref`). The state is "unreadable" when git cannot answer. Each
     path is literal: a `*` in it is no glob. A path that was deleted counts: the deleting commit touched it. A long list
     goes in batches (_path_batches); the answer is the newest of the batches' answers."""
     args = ["--literal-pathspecs", "log", "-1", "--format=%H", ref, "--"]
@@ -292,11 +293,21 @@ def last_commit_touching(repo_dir, ref, paths):
         if SHA.fullmatch(commit) and commit not in found:
             found.append(commit)
     if len(found) > 1:
-        # One call returns the first touching commit in git's newest-first order; sort the batches' answers the same way.
+        # One call returns the first touching commit in git's newest-first walk. That walk visits a child before its
+        # parent, but committer dates tie within one second, so date order alone can put the parent first. Date order
+        # decides between unrelated commits; a candidate that descends from the leader takes its place.
         code, out = _git(repo_dir, ["rev-list", "--no-walk=sorted"] + found)
         if code != 0:
             return None, "unreadable"
-        found = [line for line in out.decode("utf-8", "replace").split() if SHA.fullmatch(line)] or found
+        ordered = [line for line in out.decode("utf-8", "replace").split() if SHA.fullmatch(line)] or found
+        newest = ordered[0]
+        for other in ordered[1:]:
+            code, _out = _git(repo_dir, ["merge-base", "--is-ancestor", newest, other])
+            if code not in (0, 1):  # 1 is the answer "no"; any other code is a failed start
+                return None, "unreadable"
+            if code == 0:
+                newest = other
+        found = [newest]
     return (found[0] if found else None), "ok"
 
 
