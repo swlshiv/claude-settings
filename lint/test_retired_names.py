@@ -30,6 +30,7 @@ from hook_catalog import CONCEPT_BEGIN, CONCEPT_END, CONCEPTS_DIR  # the one hom
 RUN_FOLDER = _test_temp.run_folder()
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GLOSSARY = "GLOSSARY.md"  # its "Not" cells name retired words on purpose
+LANE_KIND = "Lane " "kind:"  # a retired name, split so this file's own source holds none in matchable form
 
 
 def tracked(repo):
@@ -43,7 +44,7 @@ def make_repo(files):
     repo = tempfile.mkdtemp(prefix="repo-", dir=RUN_FOLDER)
     subprocess.run(["git", "-C", repo, "init", "-q"], check=True)
     if GLOSSARY not in files:  # the check reads its table first, so a fixture without one is unknown, not clean
-        files = dict(files, **{GLOSSARY: retired_table([("old-row-name", "new-row-name", "—")])})
+        files = dict(files, **{GLOSSARY: retired_table(FIXTURE_ROWS)})
     for path, text in files.items():
         full = os.path.join(repo, path)
         os.makedirs(os.path.dirname(full), exist_ok=True)
@@ -54,39 +55,39 @@ def make_repo(files):
 
 
 class LineScope(unittest.TestCase):
-    OLD = "Lane kind:"
+    OLD = LANE_KIND
     FILE = "hooks/test_blind_brief.py"
 
     def test_unmarked_old_header_line_in_its_file_is_a_hit(self):
-        repo = make_repo({GLOSSARY: retired_table([(self.OLD, "Designer kind:", self.FILE)]), self.FILE: 'old = brief(header="Lane kind: blind")\n'})
+        repo = make_repo({GLOSSARY: retired_table([(self.OLD, "Designer kind:", self.FILE)]), self.FILE: 'old = brief(header="%s blind")\n' % self.OLD})
         self.assertTrue(self.FILE in tracked(repo), "the fixture does not track %s" % self.FILE)
         self.assertEqual(named_paths(repo, self.OLD), [self.FILE])
 
     def test_marked_old_header_line_in_its_file_is_not_a_hit(self):
-        repo = make_repo({GLOSSARY: retired_table([(self.OLD, "Designer kind:", self.FILE)]), self.FILE: 'old = brief(header="Lane kind: blind")  # glossary-ok: quoted to be refused\n'})
+        repo = make_repo({GLOSSARY: retired_table([(self.OLD, "Designer kind:", self.FILE)]), self.FILE: 'old = brief(header="%s blind")  # glossary-ok: quoted to be refused\n' % self.OLD})
         self.assertTrue(self.FILE in tracked(repo), "the fixture does not track %s" % self.FILE)
         self.assertEqual(named_paths(repo, self.OLD), [])
 
     def test_marker_inside_a_string_on_one_line_is_not_a_marker(self):
         # A comment opener inside a string opens no comment, so the marker there marks nothing.
-        repo = make_repo({GLOSSARY: retired_table([(self.OLD, "Designer kind:", self.FILE)]), self.FILE: 'old = brief(header="Lane kind: blind  # glossary-ok: quoted")\n'})
+        repo = make_repo({GLOSSARY: retired_table([(self.OLD, "Designer kind:", self.FILE)]), self.FILE: 'old = brief(header="%s blind  # glossary-ok: quoted")\n' % self.OLD})
         self.assertTrue(self.FILE in tracked(repo), "the fixture does not track %s" % self.FILE)
         self.assertEqual(named_paths(repo, self.OLD), [self.FILE])
 
     def test_marker_inside_a_multi_line_string_is_not_a_marker(self):
-        repo = make_repo({GLOSSARY: retired_table([(self.OLD, "Designer kind:", self.FILE)]), self.FILE: 'doc = """\nold = brief(header="Lane kind: blind")  # glossary-ok: quoted\n"""\n'})
+        repo = make_repo({GLOSSARY: retired_table([(self.OLD, "Designer kind:", self.FILE)]), self.FILE: 'doc = """\nold = brief(header="%s blind")  # glossary-ok: quoted\n"""\n' % self.OLD})
         self.assertTrue(self.FILE in tracked(repo), "the fixture does not track %s" % self.FILE)
         self.assertEqual(named_paths(repo, self.OLD), [self.FILE])
 
     def test_lone_quote_in_a_comment_keeps_its_marker(self):
         # Green control: the apostrophe sits in the comment, so the comment still holds the marker.
-        repo = make_repo({GLOSSARY: retired_table([(self.OLD, "Designer kind:", self.FILE)]), self.FILE: 'old = "Lane kind: blind"  # don\'t drop this glossary-ok: quoted\n'})
+        repo = make_repo({GLOSSARY: retired_table([(self.OLD, "Designer kind:", self.FILE)]), self.FILE: 'old = "%s blind"  # don\'t drop this glossary-ok: quoted\n' % self.OLD})
         self.assertTrue(self.FILE in tracked(repo), "the fixture does not track %s" % self.FILE)
         self.assertEqual(named_paths(repo, self.OLD), [])
 
     def test_marker_does_not_exempt_another_file(self):
         other = "hooks/other.py"
-        repo = make_repo({GLOSSARY: retired_table([(self.OLD, "Designer kind:", self.FILE)]), other: 'old = "Lane kind: blind"  # glossary-ok: quoted to be refused\n'})
+        repo = make_repo({GLOSSARY: retired_table([(self.OLD, "Designer kind:", self.FILE)]), other: 'old = "%s blind"  # glossary-ok: quoted to be refused\n' % self.OLD})
         self.assertTrue(other in tracked(repo), "the fixture does not track %s" % other)
         self.assertEqual(named_paths(repo, self.OLD), [other])
 
@@ -151,6 +152,8 @@ def named_paths(repo, name):
 
 PLANTED = "HARNESS_" "SCOPE"  # a retired name, split so this file's own source holds none in matchable form
 OLD_WORD = "sub" "agent"  # a retired word, split the same way: a ruling's text or id carried it before the rename
+FIXTURE_ROWS = [("old-row-name", "new-row-name", "—"),  # the table every scratch repo reads unless a case gives its own
+                (PLANTED + " (inside words)", "CI_SCOPE", "—"), (OLD_WORD + " (inside words)", "agent", "—")]
 
 
 class ScanScope(unittest.TestCase):
@@ -193,7 +196,7 @@ class ScanScope(unittest.TestCase):
 
     def test_skip_entries_match_exact_paths_and_folders_only(self):
         planted = 'NOTE = "%s"\n' % PLANTED
-        repo = make_repo({"GLOSSARY.md": retired_table([("old-row-name", "new-row-name", "—")]) + planted, "GLOSSARY.md.bak": planted,
+        repo = make_repo({"GLOSSARY.md": retired_table(FIXTURE_ROWS) + planted, "GLOSSARY.md.bak": planted,
                           "skills/impeccable/a.md": planted, "skills/impeccable-old/a.md": planted})
         self.assertIn("GLOSSARY.md.bak", tracked(repo), "the fixture does not track GLOSSARY.md.bak")
         self.assertEqual(retired_hits(repo), ["GLOSSARY.md.bak:1: %s" % PLANTED,
@@ -402,7 +405,7 @@ class ConceptMemberIds(unittest.TestCase):
         page_hits = [h for h in hits if h.startswith(self.PAGE + ":")]
         self.assertEqual(page_hits, [], "a record id with a decision file is a hit on its member line")
         # The exemption covers the id on the member line only: the decision file's own name is still a path hit.
-        self.assertEqual([h for h in hits if h.startswith(decision)], ["%s: subagent" % decision],
+        self.assertEqual([h for h in hits if h.startswith(decision)], ["%s: %s" % (decision, OLD_WORD)],
                          "the decision file's own path is not reported as a path hit")
 
     def test_made_up_id_on_member_line_is_a_hit(self):
@@ -513,7 +516,8 @@ class RetiredTableContract(unittest.TestCase):
         """(exit code, first line of stdout, git grep starts) for one run of the command on repo."""
         fd, trace = tempfile.mkstemp(dir=RUN_FOLDER, suffix=".trace")
         os.close(fd)
-        env = dict(os.environ, GIT_TRACE=trace,  # git writes one "built-in: git <verb>" line per process it starts
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}  # the caller's GIT_* stay out, as check_run strips them
+        env.update(GIT_TRACE=trace,  # git writes one "built-in: git <verb>" line per process it starts
                    GIT_CEILING_DIRECTORIES=os.path.dirname(RUN_FOLDER))  # a fixture never finds a repo above it
         done = subprocess.run([sys.executable, os.path.join(ROOT, CHECK), "--repo", repo], cwd=ROOT,
                               env=env, capture_output=True, encoding="utf-8", errors="replace", timeout=300)
@@ -539,14 +543,14 @@ class RetiredTableContract(unittest.TestCase):
                          "a name of a table row in a file is not a finding: (exit, first line) differs")
 
     def test_name_outside_its_stays_file_is_a_finding(self):  # green control: the stays column is per file
-        repo = self.repo_with(retired_table([("Lane kind:", "Designer kind:", "hooks/test_blind_brief.py")]),
-                              {"lib/a.py": 'old = brief(header="Lane kind: blind")\n'})
+        repo = self.repo_with(retired_table([(LANE_KIND, "Designer kind:", "hooks/test_blind_brief.py")]),
+                              {"lib/a.py": 'old = brief(header="%s blind")\n' % LANE_KIND})
         code, _, _ = self.run_check(repo)
         self.assertEqual(code, 1, "a name in a file its row does not name: exit %d, expected 1" % code)
 
     def test_name_may_stay_in_the_file_its_row_names_on_a_marked_line(self):  # green control: the stays column carries the marked name
-        repo = self.repo_with(retired_table([("Lane kind:", "Designer kind:", "hooks/test_blind_brief.py")]),
-                              {"hooks/test_blind_brief.py": 'old = brief(header="Lane kind: blind")  # glossary-ok: quoted\n'})
+        repo = self.repo_with(retired_table([(LANE_KIND, "Designer kind:", "hooks/test_blind_brief.py")]),
+                              {"hooks/test_blind_brief.py": 'old = brief(header="%s blind")  # glossary-ok: quoted\n' % LANE_KIND})
         code, _, _ = self.run_check(repo)
         self.assertEqual(code, 0, "a marked name in the file its row names: exit %d, expected 0" % code)
 
@@ -591,6 +595,8 @@ class RealTable(unittest.TestCase):
         """The real table: each path its third column lets keep a name is a tracked file."""
         with open(os.path.join(ROOT, GLOSSARY), encoding="utf-8") as handle:
             rows = check.retired_rows(handle.read())
+        if not os.path.exists(os.path.join(ROOT, ".git")):  # a red-run copy holds no git, so no tracked list to read
+            self.skipTest("no .git in %s: the tracked paths are read from git" % ROOT)
         files = tracked(ROOT)
         for old, _new, stays in rows:
             for path in stays:
@@ -600,17 +606,17 @@ class RealTable(unittest.TestCase):
 class WholeWordNames(unittest.TestCase):
     """A table name is a hit as a whole word, any case: inside a longer identifier it is not. Each case builds its
     own repo; the plain name is the green control."""
-    OLD, NEW = "worker_transcript", "agent_transcript"
+    OLD, NEW = "worker" "_transcript", "agent_transcript"  # OLD split, as LANE_KIND is, so this file holds no matchable form
 
     def scan_of(self, text):
         return check.scan(make_repo({GLOSSARY: retired_table([(self.OLD, self.NEW, "—")]), "lib/a.py": text}))
 
     def test_plain_name_is_a_hit(self):  # green control
-        _rows, table, _pattern = self.scan_of("x = worker_transcript\n")
+        _rows, table, _pattern = self.scan_of("x = %s\n" % self.OLD)
         self.assertEqual(table, [(self.OLD, "lib/a.py", 1)])
 
     def test_name_inside_a_longer_identifier_is_not_a_hit(self):
-        _rows, table, _pattern = self.scan_of("x_worker_transcript = 1\n")
+        _rows, table, _pattern = self.scan_of("x_%s = 1\n" % self.OLD)
         self.assertEqual(table, [], "a table name inside a longer identifier was a hit")
 
 
