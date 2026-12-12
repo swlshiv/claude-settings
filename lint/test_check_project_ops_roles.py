@@ -657,6 +657,22 @@ CAN_DO_PHRASES = (
     r"(?i)\bread\b[^.;]*\b(?:PRs?|pull requests?)\b",
 )
 BRIEF_PHRASES = (r"(?i)\bstrategic\b", JUDGMENT_RE)
+# Each pair binds a word the live text already holds (count, routing, audit, measured) to its partner in one clause,
+# so the pin stays red until the new claim is written.
+UNFILED_PHRASES = (
+    r"(?i)\bfiled\b[^.;]*\breceipts?\b|\breceipts?\b[^.;]*\bfiled\b",
+    r"(?i)\bcount\w*\b[^.;]*\bfirst line\b|\bfirst line\b[^.;]*\bcount\w*\b",
+    r"(?i)\b(?:over|more than) 5\b",
+    r"(?i)\bparsed\b",
+)
+ROUTING_PHRASES = (
+    r"(?i)\brouting\b[^.;]*\baudit\b|\baudit\b[^.;]*\brouting\b",
+    r"(?i)\btranscript lines?\b",
+)
+MEASURE_PHRASES = (
+    r"(?i)\bunmeasured\b",
+    r"(?i)\bmeasure\w*\b[^.;]*\b(?:once|claims?)\b|\b(?:once|claims?)\b[^.;]*\bmeasure\w*\b",
+)
 
 
 def repo_live(case, rel):
@@ -777,6 +793,30 @@ class TriageHat(unittest.TestCase):
     def test_triage_brief_carries_the_strategic_split_and_the_judgment(self):
         # Pins the same split in the brief, so the brief and the bullet agree.
         assert_each(self, one_line(self.read(TRIAGE_BRIEF)), BRIEF_PHRASES, TRIAGE_BRIEF)
+
+    def test_triage_bullet_counts_unfiled_answers_at_each_wake(self):
+        # Pins the unfiled count: at each wake Triage counts saved answers with no later filed receipt, in the first line.
+        assert_each(self, self.bullet(), UNFILED_PHRASES, "the Triage bullet")
+
+    def test_triage_brief_counts_unfiled_answers_at_each_wake(self):
+        # Pins the same count in the brief, so the brief and the bullet agree.
+        assert_each(self, one_line(self.read(TRIAGE_BRIEF)), UNFILED_PHRASES, TRIAGE_BRIEF)
+
+    def test_triage_bullet_audits_routing_after_each_filing_batch(self):
+        # Pins the routing audit: after each filing batch one subagent lists each saved answer, its owner and its transcript line.
+        assert_each(self, self.bullet(), ROUTING_PHRASES, "the Triage bullet")
+
+    def test_triage_brief_audits_routing_after_each_filing_batch(self):
+        # Pins the same routing audit in the brief, so the brief and the bullet agree.
+        assert_each(self, one_line(self.read(TRIAGE_BRIEF)), ROUTING_PHRASES, TRIAGE_BRIEF)
+
+    def test_triage_bullet_measures_a_tool_or_agent_claim_once_or_marks_it_unmeasured(self):
+        # Pins the untested-claim rule: a claim about what a tool or agent can do is measured once, or marked unmeasured.
+        assert_each(self, self.bullet(), MEASURE_PHRASES, "the Triage bullet")
+
+    def test_triage_brief_measures_a_tool_or_agent_claim_once_or_marks_it_unmeasured(self):
+        # Pins the same rule in the brief, so the brief and the bullet agree.
+        assert_each(self, one_line(self.read(TRIAGE_BRIEF)), MEASURE_PHRASES, TRIAGE_BRIEF)
 
 
 class CoordinatorHat(unittest.TestCase):
