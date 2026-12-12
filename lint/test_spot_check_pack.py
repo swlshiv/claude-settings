@@ -134,16 +134,18 @@ def commit(repo, files, message):
     return git(repo, "rev-parse", "HEAD").strip()
 
 
-def history(root, plants=PLANT_DOC, extra=None):
-    """(repo, base sha). The base holds the ledger, the fillers and the plants file; later commits add the rest."""
+def history(root, plants=PLANT_DOC, extra=None, tests=True):
+    """(repo, base sha). The base holds the ledger, the fillers and the plants file; later commits add the rest. With
+    tests=False the beta and gamma commits are left out, so the extra files are the only change since the base."""
     repo = new_repo(root)
     base_files = {"lint/test_ledger.py": LEDGER_BASE, "lint/test_filler.py": filler_file(FILLER_WORDS)}
     if plants is not None:
         base_files[PLANTS_PATH] = json.dumps(plants, indent=1)
     base = commit(repo, base_files, "Base: the ledger, the fillers and the plants file")
-    commit(repo, {"lint/test_beta.py": BETA}, "Add beta: a twin of the ledger test, and a basket test")
-    commit(repo, {"lint/test_gamma.py": GAMMA, "lint/test_ledger.py": LEDGER_EDITED},
-           "Add gamma: the basket twin, and edit the ledger's second test")
+    if tests:
+        commit(repo, {"lint/test_beta.py": BETA}, "Add beta: a twin of the ledger test, and a basket test")
+        commit(repo, {"lint/test_gamma.py": GAMMA, "lint/test_ledger.py": LEDGER_EDITED},
+               "Add gamma: the basket twin, and edit the ledger's second test")
     if extra:
         commit(repo, extra, "Add the extra files")
     return repo, base
@@ -653,6 +655,24 @@ class PackModeTests(unittest.TestCase):
                 with self.subTest(pack=p["id"], id=tid):
                     self.assertEqual(len(appear[tid]), 1, "%s shows %s, not one marker and one group"
                                      % (tid, sorted(appear[tid])))
+
+    def test_a_raw_only_pack_frames_each_pair_as_two_raw_items(self):
+        repo, base = history(self.root, extra=RAW_FILES, tests=False)
+        rc, text = pack_cli(repo, base, self.out)
+        self.assertEqual(rc, 0, text)
+        packs, _ = load_packs(self.out)
+        self.assertTrue(packs and all(p["entry"]["plants"] for p in packs), "the raw-only fixture holds no planted pair")
+        for p in packs:
+            appear, _ = pack_shape(p["text"])
+            plant_ids = set(i for x in p["entry"]["plants"] for i in x["ids"])
+            real = [t for t in appear if t not in plant_ids]
+            with self.subTest(pack=p["id"], part="scope"):
+                self.assertTrue(real and all(("raw", "") in appear[t] for t in real),
+                                "a block of the raw-only pack %s that is no planted pair is not a raw item" % p["id"])
+            for x in p["entry"]["plants"]:
+                for tid in x["ids"]:
+                    with self.subTest(plant=x["plant"], id=tid):
+                        self.assertRegex(p["text"], r"(?m)^### %s \[raw\] " % tid, "%s is not a raw item" % tid)
 
     def test_an_unreadable_commit_stops_with_exit_2_and_no_pack(self):
         repo, _ = history(self.root)
