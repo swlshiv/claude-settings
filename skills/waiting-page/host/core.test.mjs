@@ -14,8 +14,8 @@
      POST /send's is. The view and status files come through deps as readView(addr) and readStatus(addr): each resolves
      to the file's text, and rejects when the read fails.
    - The mail read is one GraphQL call. Its reply the route reads is data.repository.object, the tree at mail/<addr>
-     with `oid` and `entries`; a blob's `object` holds `text` and `lastCommit.author.name`. The request names
-     `mail:mail/<addr>` in the mailbox repo.
+     with `oid` and `entries`, and data.repository.ref.target.history.nodes: the first node's `author.name` is the
+     folder's last-commit author. A blob's `object` holds `text`. The request names `mail:mail/<addr>` in the mailbox repo.
    - GET /state replies {"v":1,"view":<view bytes>,"mail":[{id,text,author}...]}, the view spliced in verbatim. GET
      /status replies the status file's bytes. Both carry a quoted ETag, and If-None-Match on it gets 304 with no body.
 
@@ -63,23 +63,31 @@ const ODD_VIEWS = {
   "CRLF and tabs": '{\r\n\t"v"\t:1,\r\n\t"items":[\r\n\t]\r\n}\r\n',
   "one line, no spaces": '{"v":1,"items":[{"id":"q-1","kind":"answer"}]}',
 };
-/* Open mail files as the route reads them: id, text, and the author of the file's last commit. */
+/* Open mail files as the route reads them: id and text. */
 const mailOf = (n) =>
   Array.from({ length: n }, (_, i) => ({
     id: `q-${i + 1}`,
     text: `Msg q-${i + 1} from repo/swlshiv-claude-settings kind question\n\nQuestion ${i + 1}?\n`,
-    author: "page-host[bot]",
   }));
-/* The GraphQL reply for the tree at mail/<addr>/: one blob per open file, then the done/ folder, which the route must
-   leave out. */
+/* The GraphQL reply the route reads: the tree at mail/<addr>/, one blob per open file, then the done/ folder, which the
+   route must leave out; and the history of that path on the branch, whose first node carries the folder's last-commit
+   author. `noHistory` leaves the node list empty. */
 function treeReply(state) {
   const files = state.mail.map((m) => ({
     name: `${m.id}.md`,
     type: "blob",
-    object: { oid: `blob-${m.id}`, text: m.text, lastCommit: { author: { name: m.author } } },
+    object: { oid: `blob-${m.id}`, text: m.text },
   }));
   const done = { name: "done", type: "tree", object: { oid: "tree-done" } };
-  return { data: { repository: { object: { oid: state.treeOid, entries: [...files, done] } } } };
+  const nodes = state.noHistory ? [] : [{ author: { name: state.folderAuthor } }];
+  return {
+    data: {
+      repository: {
+        object: { oid: state.treeOid, entries: [...files, done] },
+        ref: { target: { history: { nodes } } },
+      },
+    },
+  };
 }
 
 /* A fresh world per case: an injected clock, a recording fake of GitHub, and the env the core reads.
@@ -102,7 +110,7 @@ function world({ puts = [], files = {}, gets = [] } = {}) {
   const store = new Map(Object.entries(files));
   // The read side: `state` is what GitHub and the files hold now, and a case changes it between requests. `reads`
   // counts the view and status reads the route makes through deps.
-  const state = { view: VIEW, status: STATUS, mail: mailOf(1), treeOid: "tree-1", mailStatus: 200, viewFails: false, statusFails: false };
+  const state = { view: VIEW, status: STATUS, mail: mailOf(1), treeOid: "tree-1", mailStatus: 200, viewFails: false, statusFails: false, folderAuthor: "page-host[bot]", noHistory: false };
   const reads = { view: [], status: [] };
   const fetch = async (url, init = {}) => {
     const u = String(url);
@@ -810,11 +818,26 @@ test("GET /state's reply parses as v 1, the view as its JSON value, and mail ent
   assert.equal(body.v, 1, "GET /state: v");
   assert.deepEqual(body.view, JSON.parse(VIEW), "GET /state: view");
   assert.ok(Array.isArray(body.mail), "GET /state: mail is not a list");
+  const entries = body.mail.map(({ id, text, author }) => ({ id, text, author }));
   assert.deepEqual(
-    body.mail.map(({ id, text, author }) => ({ id, text, author })),
+    entries.map(({ id, text }) => ({ id, text })),
     w.state.mail,
-    "GET /state: mail entries",
+    "GET /state: mail entries of id and text",
   );
+  assert.deepEqual(
+    entries.map(({ author }) => author),
+    w.state.mail.map(() => w.state.folderAuthor),
+    "GET /state: mail entries' author is not the folder's last-commit author",
+  );
+});
+
+test("GET /state with no history node in the GraphQL reply still gets 200, with each mail entry's author null", async () => {
+  const w = world();
+  w.state.noHistory = true;
+  const res = await run(w, readReq());
+  assert.equal(res.status, 200, "GET /state, no history node: status");
+  const body = JSON.parse(await res.text());
+  assert.deepEqual(body.mail.map((m) => m.author), [null], "GET /state, no history node: mail authors");
 });
 
 test("GET /state's mail holds only files directly under the address folder, never done/", async () => {
