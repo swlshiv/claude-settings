@@ -3543,10 +3543,22 @@ def dropped_rule_lines(brief):
     return [line for line in brief.splitlines() if "dropped" in line.lower()]
 
 
+def dropped_rule_sentences(rules):
+    """The sentences of the dropped-line rules, each cut after a full stop or a semicolon."""
+    return [s for line in rules for s in re.split(r"(?<=[.;])\s+", line)]
+
+
+def skip_sentences(rules):
+    """The sentences of the dropped-line rules that tell the audit to skip a line."""
+    return [s for s in dropped_rule_sentences(rules) if re.search(r"\bskip", s, re.I)]
+
+
 def case_audit_brief_names_paths():
     """The helper's brief names the session's transcript path and its state file, and its first line passes
     audit_spawn. A first compaction stores no dropped line, and the brief says so. After a cut, the brief asks for the
-    dropped line as MISSING only (no DONE), and does not paste the line."""
+    dropped line as MISSING, does not paste the line, and skips a line that an earlier audit reply listed DONE or
+    STALE, or whose PR is merged or closed. DONE is a skip reason only, never a mark. An unchanged compaction carries
+    the list, and the brief does not call that list since the compaction before."""
     c = Case("brief")
     try:
         proc = c.run(PRECOMPACT, "--audit-brief", {"session_id": SID, "hook_event_name": "PreCompact",
@@ -3585,14 +3597,51 @@ def case_audit_brief_names_paths():
         rules = dropped_rule_lines(proc.stdout)
         step("after a cut, the brief asks for a dropped line as MISSING",
              "" if any("MISSING" in line for line in rules) else "the dropped-line rule names no MISSING: %r" % rules)
-        step("the dropped-line rule offers no DONE mark",
-             "" if not any("DONE" in line and "no DONE" not in line for line in rules)
-             else "the dropped-line rule offers DONE: %r" % rules)
+        skips = skip_sentences(rules)
+        step("the dropped-line rule skips a line an earlier audit reply listed DONE or STALE",
+             "" if any(re.search(r"(earlier|previous|prior)\b.*\baudit|audit\b.*(earlier|previous|prior)", s, re.I)
+                       and "DONE" in s and "STALE" in s for s in skips)
+             else "no skip clause names an earlier audit's DONE or STALE lines: %r" % rules)
+        step("the dropped-line rule skips a line whose PR GitHub shows merged or closed",
+             "" if any("merged" in s.lower() and "closed" in s.lower() for s in skips)
+             else "no skip clause names a merged or closed PR: %r" % rules)
+        step("the dropped-line rule offers no DONE mark: DONE appears only in a skip clause",
+             "" if not any("DONE" in s and not re.search(r"\bskip", s, re.I) for s in dropped_rule_sentences(rules))
+             else "the dropped-line rule offers DONE outside a skip clause: %r" % rules)
         step("the brief does not paste the dropped line's text",
              "" if ASK_PHRASE not in proc.stdout else "the brief pastes the dropped line: %r" % tail(proc.stdout, 160))
         rc, out, err = audit_judged(c, {"session_id": SID, "tool_name": "Agent",
                                         "tool_input": {"prompt": proc.stdout}, "transcript_path": SESSION_TRANSCRIPT})
         step("the brief after a cut passes audit_spawn",
+             "" if (rc == 0 and out == "true") else "rc=%r out=%r err=%r" % (rc, out, tail(err)))
+    finally:
+        c.cleanup()
+
+    c = Case("brief-carried")
+    try:
+        put(c.handoff(SID), section_text([ASK_LINE, KEEP_LINE]))
+        write_transcript_at(c, [rec("user", [{"type": "text", "text": "hello"}])])
+        pre_compact_at(c, SID)
+        put(c.handoff(SID), section_text([KEEP_LINE]))
+        pre_compact_at(c, SID)
+        pre = pre_compact_at(c, SID)   # the handoff is unchanged, so the stored list is carried over
+        if not step("the compaction on the unchanged handoff exits 0", exit_why(pre)):
+            return
+        proc = c.run(PRECOMPACT, "--audit-brief", {"session_id": SID, "hook_event_name": "PreCompact",
+                                                    "transcript_path": SESSION_TRANSCRIPT, "cwd": c.proj})
+        if not step("--audit-brief exits 0 after an unchanged compaction", exit_why(proc)):
+            return
+        rules = dropped_rule_lines(proc.stdout)
+        step("after an unchanged compaction, the brief still names the state file that holds the dropped lines",
+             "" if c.state("%s.json" % SID) in proc.stdout else "the brief names no state path: %r" % tail(proc.stdout, 160))
+        step("after an unchanged compaction, the carried dropped line is still asked for as MISSING",
+             "" if any("MISSING" in line for line in rules) else "the dropped-line rule names no MISSING: %r" % rules)
+        step("after an unchanged compaction, the brief does not call the list since the compaction before",
+             "" if not any(re.search(r"since\s+the\s+compaction\s+before", line, re.I) for line in rules)
+             else "the carried list is called since the compaction before: %r" % rules)
+        rc, out, err = audit_judged(c, {"session_id": SID, "tool_name": "Agent",
+                                        "tool_input": {"prompt": proc.stdout}, "transcript_path": SESSION_TRANSCRIPT})
+        step("the brief after an unchanged compaction passes audit_spawn",
              "" if (rc == 0 and out == "true") else "rc=%r out=%r err=%r" % (rc, out, tail(err)))
     finally:
         c.cleanup()
