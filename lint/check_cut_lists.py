@@ -228,7 +228,10 @@ def python_files(paths):
             for folder, names, files in os.walk(path):
                 names[:] = sorted(n for n in names if n not in SKIP_FOLDERS and n not in TEST_FOLDERS)
                 for name in sorted(files):
-                    rel = os.path.relpath(os.path.join(folder, name), ROOT).replace(os.sep, "/")
+                    try:
+                        rel = os.path.relpath(os.path.join(folder, name), ROOT).replace(os.sep, "/")
+                    except ValueError:  # a path on another Windows drive than ROOT: not in EXEMPT
+                        rel = ""
                     if rel in EXEMPT:
                         print("exempt: %s (%s)" % (rel, EXEMPT[rel]))
                         continue

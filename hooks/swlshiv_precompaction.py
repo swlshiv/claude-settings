@@ -2050,16 +2050,22 @@ def _cc_show(value):
 
 def _cc_line(head, changes):
     """One line of at most CC_MAX_LINE characters. Each change is "name old -> new". A line that cuts the changes ends
-    with cut_list's `showing K of N`."""
+    with cut_list's `showing K of N` before the tail. When even the first change does not fit beside that total, the
+    first change is cut and ends with "..."; it counts as shown."""
     import cut_list  # inside the function: a hook that lands before its sibling still builds its digest, and the caller fails open
+    room = CC_MAX_LINE - len(head) - len(CC_TAIL)
+    if len("; ".join(changes)) <= room:
+        return head + "; ".join(changes) + CC_TAIL
     shown = []
-    for i, change in enumerate(changes):
-        if shown and len(head + "; ".join(shown + [change, cut_list.total_line(len(shown) + 1, len(changes))])
-                         + CC_TAIL) > CC_MAX_LINE:
-            shown.append(cut_list.total_line(len(shown), len(changes)))
+    for change in changes:
+        if len("; ".join(shown + [change, cut_list.total_line(len(shown) + 1, len(changes))])) > room:
             break
         shown.append(change)
-    return (head + "; ".join(shown) + CC_TAIL)[:CC_MAX_LINE]
+    if shown:
+        return head + "; ".join(shown + [cut_list.total_line(len(shown), len(changes))]) + CC_TAIL
+    total = cut_list.total_line(1, len(changes))
+    keep = max(0, room - len("; ") - len(total) - len("..."))
+    return head + changes[0][:keep] + "...; " + total + CC_TAIL
 
 
 def cc_version_check(env=None, config=None):
