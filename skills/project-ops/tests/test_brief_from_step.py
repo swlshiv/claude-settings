@@ -642,21 +642,29 @@ class Cli(BriefCase):
             self.assertIn(verdict, rest.lower(), "the verdict instruction does not name %r" % verdict)
         self.assertIn("succinct", rest.lower(), "the refuter brief has no report-cap line")
 
-    def test_refuter_with_a_missing_file_fails_with_a_message_and_prints_no_partial_brief(self):
+    def test_refuter_with_a_missing_or_empty_file_fails_with_a_message_and_prints_no_partial_brief(self):
+        # A file the brief cannot print, missing or with no text, exits 1 with its name on stderr and prints nothing
+        # (the printer's module doc).
         task, plan = self.refuter_files()
         missing = os.path.join(self.root, "no-such-file.md")
+        empty = os.path.join(self.root, "empty.md")
+        with open(empty, "w", encoding="utf-8") as handle:
+            handle.write("")
         control = cli(*refuter_args("--task-file", task, "--plan-file", plan))
         self.assertNotIn("unrecognized", control.stderr, "the printer takes no --task-file flag on this checkout")
         self.assertEqual(control.returncode, 0, "control: --role refuter with both files did not exit 0 (exit %d)"
                          % control.returncode)
-        for label, args in (("task", ("--task-file", missing, "--plan-file", plan)),
-                            ("plan", ("--task-file", task, "--plan-file", missing))):
-            with self.subTest(missing=label):
+        for label, args, bad in (("missing task", ("--task-file", missing, "--plan-file", plan), missing),
+                                 ("empty task", ("--task-file", empty, "--plan-file", plan), empty),
+                                 ("missing plan", ("--task-file", task, "--plan-file", missing), missing),
+                                 ("empty plan", ("--task-file", task, "--plan-file", empty), empty)):
+            with self.subTest(bad=label):
                 done = cli(*refuter_args(*args))
-                self.assertNotEqual(done.returncode, 0, "a refuter with a missing %s file exited 0" % label)
-                self.assertEqual(done.stdout, "", "a refuter with a missing %s file printed a partial brief: %r"
+                self.assertEqual(done.returncode, 1, "a refuter with a %s file did not exit 1 (exit %d): %s"
+                                 % (label, done.returncode, done.stderr.strip()))
+                self.assertEqual(done.stdout, "", "a refuter with a %s file printed a partial brief: %r"
                                  % (label, done.stdout[:200]))
-                self.assertIn(os.path.basename(missing), done.stderr, "the message does not name the missing file")
+                self.assertIn(os.path.basename(bad), done.stderr, "the message does not name the %s file" % label)
 
     def test_refuter_role_needs_no_slug_and_prints_the_same_brief_as_with_one(self):
         # The refuter reads no step, so the slug is not required. A slug given changes nothing (control).
