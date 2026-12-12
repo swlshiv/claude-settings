@@ -1747,7 +1747,13 @@ class ModelNameRed(unittest.TestCase):
         self.red_at("cfg/probe.json", '{\n  "model": "haiku"\n}\n', '"haiku"', entries=())
 
     def test_quoted_model_in_yaml_is_red_at_its_line(self):
-        self.red_at(".github/workflows/probe.yml", "name: probe\nmodel: \"sonnet\"\n", 'model: "sonnet"', entries=())
+        # A `#` inside a quoted string, and `a#b`, open no comment, so the model name after either is a value and is red at its
+        # line. Each row runs at the short and the full-size state.
+        rows = ('model: "sonnet"', 'note: "a # b", model: "sonnet"', 'note: a#b, model: "sonnet"')
+        for size, filler in SIZES:
+            for row in rows:
+                with self.subTest(size=size, row=row):
+                    self.red_at(".github/workflows/probe.yml", py_sized("name: probe\n%s\n" % row, filler), row, entries=())
 
     def test_settings_key_outside_the_table_is_red(self):
         code, out = run_names(names_root({"settings.json": '{"env": {"NEW_JUDGE_MODEL": "haiku"}}\n'}), entries=())
@@ -1799,9 +1805,13 @@ class ModelNameRed(unittest.TestCase):
         self.assertTrue(names(out, "README.md", "stale"), "the stale sentence entry is not named: %r" % out)
 
     def test_live_sentence_saying_a_design_reviewer_runs_a_model_is_red(self):
+        # The design reviewer runs Sonnet. A live sentence that gives it Opus is red, alone or in a list of roles that lift Opus.
+        rows = (("The design reviewer runs Opus.\n", "The design reviewer"),
+                ("Plan, the designer, the design reviewer, the refuter lift Opus only.\n", "lift Opus only"))
         for size, filler in SIZES:
-            with self.subTest(size=size):
-                self.red_at("docs/guide.md", prose_sized("The design reviewer runs Opus.\n", filler), "The design reviewer", entries=())
+            for sentence, needle in rows:
+                with self.subTest(size=size, sentence=sentence):
+                    self.red_at("docs/guide.md", prose_sized(sentence, filler), needle, entries=())
 
     def test_live_sentence_saying_a_judge_runs_a_model_is_red(self):
         self.red_at("docs/guide.md", "The judge runs haiku through the call.\n", "The judge runs", entries=())
@@ -1880,8 +1890,11 @@ class ModelNameControls(unittest.TestCase):
         self.clean({MOD_JUDGE: mod}, rows=(MOD_ROW,))
 
     def test_yaml_comment_naming_a_model_is_no_name(self):
-        # A comment is text, not a value. Red on the built check: its config reader reads a comment's quoted name.
-        self.clean({".github/workflows/comment_probe.yml": "# model: \"haiku\"\nname: probe\n"})
+        # A comment is text, not a value. Red on the built check: its config reader reads a comment's quoted name. The apostrophe
+        # of `don't` opens no string, so the `#` after it still opens a comment and the `"haiku"` behind it is text.
+        for row in ("# model: \"haiku\"\nname: probe\n", "note: don't # \"haiku\"\nname: probe\n"):
+            with self.subTest(row=row):
+                self.clean({".github/workflows/comment_probe.yml": row})
 
 
 class NewJudgeOnTheRealTree(unittest.TestCase):
