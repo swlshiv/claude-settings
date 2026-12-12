@@ -46,7 +46,7 @@ The outcome: text that a session keeps for itself stays current. A stale file is
 
 ## Retired
 
-The checked ledger push is retired with its sheet (slice 5 of decision `lucidity-design`). Plan re-reads now live in decision `lucidity-design` Q3. The owner's "closed items need proof" ruling (23:50 CST Dec 3, this record) has no check on main now.
+The checked ledger push is retired with its sheet (decision `lucidity-design`). Plan re-reads now live in decision `lucidity-design` Q3. The owner's "closed items need proof" ruling (23:50 CST Dec 3, this record) has no check on main now.
 
 ## Cost
 
