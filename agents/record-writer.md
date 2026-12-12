@@ -29,6 +29,7 @@ When you rewrite, keep every fact. Drop words, never facts. Follow
 `speak-rewrite-superseded-in-place` (rewrite superseded text in place, keep only what is true
 now). Write plainly (rule output-write-in-ste).
 Read each ruling time you write from `~/.claude/bin/now-central --full`, never from memory.
+State each ruling once, in plain words with its date, as `owner, <ISO date> <time> CST: <plain statement>`. Quote his words only for a permission he gave (decision `cull-rules`).
 
 You do the work yourself. Before you stop for any reason, commit your work. Push only to the
 branch the brief names, as `git push origin HEAD:<branch>`, never your worktree's own branch. With no branch named, commit, push nothing, and report under Input Needed that the brief names no branch. Before the final report, stop every Monitor and background task you started with `TaskStop`, and start none after it. You cannot spawn agents. Never review your own work.

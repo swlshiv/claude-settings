@@ -6,7 +6,7 @@
 
 The step is roadmap/data/steps/SLUG.json at REF in DIR (default: the current folder at origin/roadmap). The rulings
 are the store's entries (lint/ruled_store.py) whose step is SLUG, open or closed, plus each entry whose id or alias the
-step note names. Each ruling prints with its quote word for word, its time and its source.
+step note names. Each ruling prints with its id, its time, its source and its plain statement (`ruling`), never the store's `quote`.
 
 A step file has no field for files or a topic, and an optional `done_check` (text) and `ci_only` (true). The tool prints
 a marker for each one missing, for the coordinator to fill, and invents nothing; `ci_only` adds `proved at batch CI`. Under Files it lists only the paths the step note names; it copies no other note text.
@@ -57,7 +57,6 @@ PROVED = "proved at batch CI"  # the Done-check form for a check only batch CI c
 # A template line that starts with one of these tags prints, tag cut off, only in the brief it names: `ci_only` when the
 # step sets ci_only, `lane` in the lane brief, `agent` in each role brief, `plan` in the plan's brief.
 LINE_TAG = re.compile(r"\[(ci_only|lane|agent|plan)\] ")
-PARAPHRASE = "(paraphrase, no owner quote)"
 # A file name in step-note text; the same shape the test reads as "a path".
 PATH = re.compile(r"[\w./~-]+\.(?:py|md|json|sh|mjs|js|yml|yaml|html|txt|tmpl)\b")
 FENCE = re.compile(r"```.*?(?:```|\Z)", re.S)
@@ -99,13 +98,9 @@ def governing(entries, slug, note):
 
 
 def ruling_line(entry):
-    quote = entry.get("quote")
     when = "%s, %s" % (entry.get("at", "?"), entry.get("source", "?"))
     mark = " [closed]" if entry.get("status") == "closed" else ""
-    if isinstance(quote, str) and quote.strip():
-        return '- %s%s: "%s" (%s)' % (entry.get("id", "?"), mark, quote, when)
-    return "- %s%s: %s %s (%s)" % (entry.get("id", "?"), mark, " ".join(str(entry.get("ruling", "")).split()),
-                                   PARAPHRASE, when)
+    return "- %s%s: %s (%s)" % (entry.get("id", "?"), mark, " ".join(str(entry.get("ruling", "")).split()), when)
 
 
 def unreadable_files(repo, ref, read):
