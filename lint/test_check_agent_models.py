@@ -1418,6 +1418,74 @@ class JudgeRowFiles(unittest.TestCase):
         self.assertTrue(names(out, "agent-model-cap.md", "hooks/gone_judge.py"), "the gone row is not named: %r" % out)
 
 
+class NamedExceptions(unittest.TestCase):
+    """exception_problems: each entry of NO_POINTER_EXCEPTIONS is a copy that no pointer can keep equal to its row. The check
+    fails an entry whose file, name or row is gone, and a constant whose value differs from its row, each as file:line.
+    A fixture folder holds one file. The constant sits on line 201, after 200 filler lines, so the file:line the check
+    prints is checked, not just its text. The entries and rows are passed in, so each case fixes one thing. Owner ruling,
+    15:39 CST Dec 12, 2026: a copy that cannot be a pointer is a named exception, kept in line by this check."""
+    KEY = "judge fallback"
+    FILE = "hooks/guard_agent_spawn.py"  # the entries' own spelling: a forward slash, as the check's messages print it
+    MODEL = (FILE, "JUDGE_FALLBACK_MODEL", "no pointer can work there", KEY, "model")
+    EFFORT = (FILE, "JUDGE_FALLBACK_EFFORT", "no pointer can work there", KEY, "effort")
+    ROWS = {KEY: ("haiku", "xhigh")}
+
+    @staticmethod
+    def source(model="'haiku'", effort="'xhigh'", names=("model", "effort")):
+        lines = ["# filler %03d" % number for number in range(200)]
+        if "model" in names:
+            lines.append("JUDGE_FALLBACK_MODEL = %s" % model)
+        if "effort" in names:
+            lines.append("JUDGE_FALLBACK_EFFORT = %s" % effort)
+        return "\n".join(lines) + "\n"
+
+    def problems(self, text, entries, rows=None, rel=FILE):
+        root = tempfile.mkdtemp(dir=RUN_FOLDER)
+        if text is not None:
+            write_files(root, {rel: text})
+        with mock.patch.object(C, "ROOT", root):
+            return C.exception_problems(self.ROWS if rows is None else rows, entries)
+
+    def test_equal_model_and_effort_pass(self):
+        # A control: both constants equal their row, so no line is said.
+        self.assertEqual(self.problems(self.source(), (self.MODEL, self.EFFORT)), [])
+
+    def test_model_that_differs_from_its_row_is_red_with_file_and_line(self):
+        text = self.source(model="'sonnet'")
+        problems = self.problems(text, (self.MODEL,))
+        line = line_of(text, "JUDGE_FALLBACK_MODEL =")[0]
+        self.assertEqual(len(problems), 1, "a model that differs from its row gives %r" % problems)
+        self.assertTrue(problems[0].startswith("%s:%d: " % (self.FILE, line)),
+                        "the differing model is not named file:line %s:%d: %r" % (self.FILE, line, problems))
+
+    def test_effort_that_differs_from_its_row_is_red_with_file_and_line(self):
+        text = self.source(effort="'low'")
+        problems = self.problems(text, (self.EFFORT,))
+        line = line_of(text, "JUDGE_FALLBACK_EFFORT =")[0]
+        self.assertEqual(len(problems), 1, "an effort that differs from its row gives %r" % problems)
+        self.assertTrue(problems[0].startswith("%s:%d: " % (self.FILE, line)),
+                        "the differing effort is not named file:line %s:%d: %r" % (self.FILE, line, problems))
+
+    def test_gone_name_is_red_and_names_the_constant(self):
+        text = self.source(names=("effort",))
+        problems = self.problems(text, (self.MODEL,))
+        self.assertEqual(len(problems), 1, "a gone name gives %r" % problems)
+        self.assertTrue("JUDGE_FALLBACK_MODEL" in problems[0] and "is gone from" in problems[0] and self.FILE in problems[0],
+                        "the gone name is not said: %r" % problems)
+
+    def test_gone_file_is_red_and_names_the_file(self):
+        problems = self.problems(None, (self.MODEL,))
+        self.assertEqual(len(problems), 1, "a gone file gives %r" % problems)
+        self.assertTrue("cannot be read" in problems[0] and self.FILE in problems[0],
+                        "the gone file is not said: %r" % problems)
+
+    def test_gone_row_is_red_and_names_the_row(self):
+        problems = self.problems(self.source(), (self.MODEL,), rows={})
+        self.assertEqual(len(problems), 1, "a gone row gives %r" % problems)
+        self.assertTrue("does not hold" in problems[0] and self.KEY in problems[0],
+                        "the gone row is not said: %r" % problems)
+
+
 def overlay_without_rows(paths):
     """This repository with its model record's rows for `paths` taken out. Every other folder and file is a symlink to the real
     one, so the check reads the real tree. The scanner must follow symlinked folders. A row for one of `paths` is what a
