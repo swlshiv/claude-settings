@@ -487,7 +487,8 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
 .sent .in { position: relative; flex: 1 1 auto; min-height: 0; max-width: none; margin: 0; padding: 16px var(--side-r) 16px var(--side-l); display: grid; gap: 17px; font-size: 15px; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none; }
 .sent .sent-earlier { flex: none; height: var(--earlier-h); padding: 4px var(--side-r) 3px var(--side-l); border-bottom: 1px solid var(--line); font: 500 12px/16px var(--mono); color: var(--muted); }
 /* One receipt per Send, oldest first, each with its own stamp, words and Undo. */
-.sent-one { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
+/* Undo and Close sit in the receipt's head row. Where they do not fit beside the words, wrap-reverse puts their line above the words, so a tall receipt lands with both in view. */
+.sent-one { display: flex; flex-wrap: wrap-reverse; align-items: center; gap: 12px 16px; }
 /* Every receipt has the same 16px at its top, a 1px rule and 15px of padding, so a close that leaves one first changes no height and the receipts below it move by the closed one's footprint alone.
    The first receipt draws no rule, and its 16px lies over the list's own top padding. The list's gap is 17px, so a receipt's words keep the place the rule's own pixel gave them. A landing at a receipt's
    top edge, within 3 px of it, puts its rule beside the row's rule, so that receipt draws none until the list moves it away (at-edge); its padding takes the pixel, so nothing shifts. */
@@ -495,7 +496,7 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
 .sent-one:first-child { margin-top: -16px; }
 .sent-one:first-child, .sent-one.at-edge { padding-top: 16px; border-top-style: none; }
 /* The stamp hangs from the head's top, level with the headline, so a landing at the receipt's top edge keeps both in the list. */
-.sent-head { flex: 1 1 320px; min-width: 0; display: flex; gap: 16px; align-items: flex-start; }
+.sent-head { flex: 999 1 320px; min-width: 0; display: flex; gap: 16px; align-items: flex-start; }
 .sent-what { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .sent-line { margin: 0; }
 .stamp { flex: none; transform: rotate(-4deg); border: 2px solid var(--good); color: var(--good); border-radius: 8px; padding: 4px 8px; font: 700 18px/20px var(--body); letter-spacing: .06em; text-transform: uppercase; text-align: center; }
@@ -508,8 +509,10 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
 .sent-list li:not(:has(.dstate)) { padding-inline-end: 12px; }
 .dstate { padding: 0 8px; line-height: 20px; border-radius: 999px; background: var(--surface); color: var(--faint); font-size: 12.5px; }
 .dstate.on { background: var(--good-soft); color: var(--good); font-weight: 600; }
-.sent .row { display: flex; flex: none; flex-wrap: wrap; justify-content: flex-end; gap: 8px; min-width: 16rem; margin-inline-start: auto; } /* a fixed width, so the bar wraps the same with or without Undo */
+.sent .row { display: flex; flex: 1 0 auto; flex-wrap: wrap; justify-content: flex-end; gap: 8px; min-width: 16rem; } /* a minimum width, so the bar wraps the same with or without Undo */
 .sent .undo { font-variant-numeric: tabular-nums; }
+/* The newest receipt's buttons stay at the list's top while it scrolls under them; an older receipt's words are never covered. The shadows cover the padding above, not the rule, and part of the gap below. */
+.sent-one:last-child > .row { position: sticky; top: 0; background: var(--surface); box-shadow: 0 -15px var(--surface), 0 8px var(--surface); }
 @media (max-width: 520px) { .bar .st { flex-basis: 0; font-size: 13.5px; } .btn.send { padding-inline: 12px; } }
 /* With Copy answers shown on a phone, two buttons leave the status too narrow to read, so it takes its own row. */
 @media (max-width: 520px) { .bar .brow:has(> #copy:not([hidden])) > .st { flex-basis: 100%; } }
@@ -3239,7 +3242,8 @@ function renderSent() {
   else if (toOne) landSent(blocks[0]);
   // A list at its bottom stop stays there when the content grows, whatever grew it.
   else if (sentPinned) repin(wrap);
-  updateEarlier(grew);
+  // A list held at its bottom stop has landed again, so a receipt that growth leaves at the top edge draws no rule there.
+  updateEarlier(grew || sentPinned);
   sentPinned = atBottom(wrap);
   syncBarH();
 }
@@ -3259,7 +3263,7 @@ function anchorBelow(sc, gone) {
   return null;
 }
 // A new receipt scrolls into view inside the list. One that fits lands at the bottom stop, which shows its headline, stamp, Undo and Close whole. A taller one lands at its own
-// top edge, so its headline and stamp are in view and Undo and Close are reached by scrolling. The row is shown or hidden before this runs, so the list is measured at its final height.
+// top edge, so its headline, stamp, Undo and Close are in view. The row is shown or hidden before this runs, so the list is measured at its final height.
 function landSent(newest) {
   const sc = $("sentIn");
   const tall = newest.offsetHeight + 16 > sc.clientHeight;
@@ -3268,33 +3272,32 @@ function landSent(newest) {
   clearAtEdge(sc);
 }
 const clearAtEdge = (sc) => sc.querySelectorAll(".at-edge").forEach((e) => e.classList.remove("at-edge"));
-// How many receipts lie at or above the list's top edge, read from the geometry, since the list scrolls and Close, Undo and expiry change what is above.
+// How many receipts start above the list's top edge, cut or wholly above, read from the geometry, since the list scrolls and Close, Undo and expiry change what is above.
 function updateEarlier(landed) {
   const box = $("sent"), sc = $("sentIn"), line = box.querySelector("[data-earlier]");
   const rect = (e) => e.getClientRects()[0];
   // Receipts stack in order, so the count stops at the first one that reaches below the edge. A list with no layout box, such as one under a hidden bar, has no edge and counts none.
-  // The first receipt that reaches below the edge is the only one that can lie at it, so the count's reads also say where the edge's rule goes.
-  let lead = null;
+  // The first receipt that reaches below the edge is counted when the edge cuts it. It is also the only one that can lie at the edge, so the count's reads say where the edge's rule goes.
+  let lead = null, above = 0;
   const count = () => {
-    lead = null;
+    lead = null; above = 0;
     const top = box.hidden ? null : rect(sc);
     if (!top) return 0;
     const edge = top.top + 0.5;
-    let n = 0;
     for (const e of sc.children) {
       const r = rect(e);
       if (!r) break;
       if (r.bottom > edge) { lead = { e, gap: r.top - top.top }; break; }
-      n++;
+      above++;
     }
-    return n;
+    return above + (lead && lead.gap < -0.5 ? 1 : 0);
   };
   const n = count();
   // The row keeps its height whatever it reads, so a scroll, a close or an Undo moves nothing but the number.
   const text = n ? n + " earlier" : "";
   if (line.textContent !== text) line.textContent = text;
-  // A receipt within 3 px of the list's top edge draws no rule beside the row's. A landing sets that; a layout change takes it away when the receipt is no longer there.
-  const atEdge = lead && n && lead.gap <= 3 && lead.gap >= -3;
+  // A receipt within 3 px of the list's top edge draws no rule beside the row's. A landing, or a return to the bottom stop, sets that; a layout change takes it away when the receipt is no longer there.
+  const atEdge = lead && above && lead.gap <= 3 && lead.gap >= -3;
   sc.querySelectorAll(".at-edge").forEach((e) => { if (!atEdge || e !== lead.e) e.classList.remove("at-edge"); });
   if (landed && atEdge) lead.e.classList.add("at-edge");
   earlierSeen = sc.scrollTop;
@@ -3311,7 +3314,7 @@ const sentWatch = window.ResizeObserver ? new ResizeObserver(() => {
   const lost = sentPinned && !atBottom(sc);
   if (lost) repin(sc);
   // A landed receipt that a size change moved off the list's top edge takes its rule back.
-  if (lost || sc.querySelector(".at-edge")) updateEarlier();
+  if (lost || sc.querySelector(".at-edge")) updateEarlier(lost);
 }) : {};
 const watched = new WeakSet();
 function watchReceipt(e) { if (sentWatch.observe && !watched.has(e)) { watched.add(e); sentWatch.observe(e); } }
@@ -3333,7 +3336,9 @@ function sentBlock(p, i) {
   const key = p.at + "|" + n;
   // The stamp is not rebuilt while the key holds, so it does not settle again each second.
   if (p.el && p.el.firstElementChild.dataset.k === key) { p.el.firstElementChild.lastElementChild.replaceWith(what); p.el.lastElementChild.replaceWith(row); return p.el; }
-  const head = h("div", { class: "sent-head", "data-k": key }, h("span", { class: "stamp" }, n ? "Sent" : "Withdrawn", h("small", {}, fmt(p.at, false))), what);
+  // SENT marks a real answer. A receipt whose writes all wait on triage sends none, so it wears no stamp.
+  const stamp = an || !n ? h("span", { class: "stamp" }, n ? "Sent" : "Withdrawn", h("small", {}, fmt(p.at, false))) : null;
+  const head = h("div", { class: "sent-head", "data-k": key }, stamp, what);
   p.el = h("div", { class: "sent-one" }, head, row);
   return p.el;
 }
