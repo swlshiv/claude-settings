@@ -1,14 +1,20 @@
 {
   "added": "2026-12-11T15:25:22-06:00",
+  "closed": "2026-12-11T20:59:46-06:00",
   "context": "Goal: one place for the evidence of a question, so chat boxes stay short.\nProblem (rule): today every chat question box carries all question lines. Moving them to the page item means the guard reads them there.\nBased on (ruling): decisions/question-form (2026-10-30 12:50), may be stale: it says a question has one form for the chat box and for a page item, and this item would split the lines between the two.\nBased on (notes): lane waiting-page; a preview shows at once, measured by the preview-probe session, so a preview cannot hide evidence. I did not read the probe.\nDeparts from: main \u2014 the chat box carries Goal, Problem, Based on and Departs from; the change keeps the decision and a line Page item: <id> and puts the other lines on the page item.\nWaiting on: nothing stopped; the lane builds nothing on it meanwhile.",
-  "earlier": [],
+  "earlier": [
+    {
+      "replied": "2026-12-11T19:51:39-06:00",
+      "reply": "You are not misunderstanding. Your instinct is right on one point, and the item does not answer the other.\n\nWhat the item says: today every chat question box carries all of the lines (Goal, Problem, Based on, Departs from). The proposal keeps the decision and a short pointer to the page item in the chat box, and leaves the other lines on the page item. The page item already carries those lines, so by the item's own text it would look the same in your view. Only the chat box gets shorter.\n\nWhy split, instead of making both shorter: the item gives one reason, that the evidence then has one home and chat boxes stay short. It does not say why the page item should stay long, and it does not offer a version where both forms shrink. I read the item text only, not the lane's notes or the rule that says a question has one form in both places.\n\nTriage asks the page lane to answer your question directly: why split, and what the page item would look like. The card stays open.\n\nThe waiting-page lane's answer (19:4x CST Dec 11; I did not re-check; it did not re-read the question-form code): you are right and the split is not needed. The split was the lane's own pick; its only stated reason, shorter boxes with one home for the lines, does not need a split. A split also departs from your Oct 30 steer that the chat box and the page item keep one form and one guard. Making both shorter keeps that steer, and the page item would look the same as today in your view: the same Goal, Problem, Based on and Departs from lines and the same options, each line cut to one plain sentence, with the long evidence behind Details. What you would lose is room for premises and the change in full: shorter lines carry fewer words, not fewer lines. I added a new option c for that; the lane recommends c and builds nothing meanwhile. The card stays open."
+    }
+  ],
   "home": "step page-moves-off-artifacts",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-11T23:05:39.343Z",
-    "choice": "none",
+    "at": "2026-12-12T02:55:27.642Z",
+    "choice": "c",
     "commentOnly": true,
-    "note": "why would page items also not get smaller? why split? they should stay looking the same in my view unless if im misunderstanding the aks here "
+    "note": ""
   },
   "n": 1122,
   "options": [
@@ -43,8 +49,8 @@
   "rankWhy": "Nothing is stopped; the lane builds nothing on it meanwhile.",
   "recommended": "c",
   "ref": "step page-moves-off-artifacts notes (lane waiting-page)",
-  "replied": "2026-12-11T19:51:39-06:00",
-  "reply": "You are not misunderstanding. Your instinct is right on one point, and the item does not answer the other.\n\nWhat the item says: today every chat question box carries all of the lines (Goal, Problem, Based on, Departs from). The proposal keeps the decision and a short pointer to the page item in the chat box, and leaves the other lines on the page item. The page item already carries those lines, so by the item's own text it would look the same in your view. Only the chat box gets shorter.\n\nWhy split, instead of making both shorter: the item gives one reason, that the evidence then has one home and chat boxes stay short. It does not say why the page item should stay long, and it does not offer a version where both forms shrink. I read the item text only, not the lane's notes or the rule that says a question has one form in both places.\n\nTriage asks the page lane to answer your question directly: why split, and what the page item would look like. The card stays open.\n\nThe waiting-page lane's answer (19:4x CST Dec 11; I did not re-check; it did not re-read the question-form code): you are right and the split is not needed. The split was the lane's own pick; its only stated reason, shorter boxes with one home for the lines, does not need a split. A split also departs from your Oct 30 steer that the chat box and the page item keep one form and one guard. Making both shorter keeps that steer, and the page item would look the same as today in your view: the same Goal, Problem, Based on and Departs from lines and the same options, each line cut to one plain sentence, with the long evidence behind Details. What you would lose is room for premises and the change in full: shorter lines carry fewer words, not fewer lines. I added a new option c for that; the lane recommends c and builds nothing meanwhile. The card stays open.",
+  "replied": "2026-12-11T20:59:46-06:00",
+  "reply": "You picked C: shorten both the chat question box and the page item, and keep one guard for them. Recorded as your ruling. The waiting-page lane builds it, with the usual review rounds. Closed on your pick.",
   "repo": "swlshiv/claude-settings",
   "short": "Chat box: decision only",
   "shown": [
@@ -64,7 +70,7 @@
       "label": "Shorten both forms, keep one guard"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should a chat question box carry only the decision, with the Based-on and Departs-from lines on the page item?",
   "why": "The lane that proposed the split now agrees it is not needed; shortening both forms keeps one form for both places, as you asked."
 }
