@@ -426,6 +426,17 @@ await test('F7 register: after overlapping runs settle, a later run still makes 
   assert.equal(t.calls.length, 3)
 })
 
+// F9 register: a list cut at MAX_FILES says how many files it shows, out of how many
+await test('F9 register: 31 changed files show 30 and the line `showing 30 of 31 files`', async () => {
+  const many = Array.from({ length: lib.MAX_FILES + 1 }, (_, i) => fileDiff(`lim/g${i}.txt`, `g${i}`)).join('')
+  const t = host({ diff: many, model: quick })
+  await t.run()
+  const texts = await t.rows()
+  const cut = `showing ${lib.MAX_FILES} of ${lib.MAX_FILES + 1} files`
+  const lines = texts.split('\n')
+  assert.ok(lines.includes(cut), `pane lines naming a count: ${lines.filter(x => x.includes('showing')).join(' | ') || 'none'}`)
+})
+
 // F8 parse, base, failure text: register
 await test('F8 register: no commits shows the file, not an ambiguous-HEAD error', async () => {
   const t = host({ diff: fileDiff('fresh.txt', 'hello'), hasHead: false })
