@@ -11,7 +11,7 @@ or rows[:LIMIT], with no lower bound or step):
 Green: the helper (hooks/cut_list.py); a window (parts[1:3]), an end trim (ids[:-1]) or a computed bound; a slice
 inside an f-string or a % format, which cuts one string; a slice that only feeds logic; a line whose real comment
 says `# cut-ok: <reason>`. A marker with no reason is a flag. The check reads Python with ast, so a comment opener
-inside a string is not a marker. merge/merge.py is HELD: a folder walk skips it, and a named file is still read.
+inside a string is not a marker. merge/merge.py is EXEMPT: a folder walk skips it and prints `exempt:`, and a named file is still read.
 """
 import os
 import subprocess
@@ -118,23 +118,23 @@ class GreenTests(unittest.TestCase):
         self.assertGreen('items = []\nn = 2\nprint(", ".join(items[:max(0, n)]))\n', "computed_bound.py")
 
 
-class HeldTests(unittest.TestCase):
-    """merge/merge.py is HELD: a folder walk over merge/ skips it and says so, and a file named on the command line is
-    still read. Both run the check on the repo's own merge folder, which the check reads and does not write."""
+class ExemptTests(unittest.TestCase):
+    """merge/merge.py is EXEMPT: a folder walk over merge/ skips it and prints `exempt:`, and a file named on the command
+    line is still read. Both run the check on the repo's own merge folder, which the check reads and does not write."""
 
     def run_check(self, args):
         proc = subprocess.run([sys.executable, CHECK] + args, capture_output=True, text=True, cwd=ROOT)
         return proc.returncode, proc.stdout + proc.stderr
 
-    def test_folder_walk_skips_the_held_file_and_says_so(self):
+    def test_folder_walk_skips_the_exempt_file_and_says_so(self):
         rc, out = self.run_check(["merge"])
-        self.assertIn("held: merge/merge.py (", out, "a folder walk does not say merge/merge.py is held: %r" % out)
-        self.assertNotRegex(out, r"(^|\n)merge/merge\.py:\d+:", "a folder walk flags the held file merge/merge.py")
+        self.assertIn("exempt: merge/merge.py (", out, "a folder walk does not say merge/merge.py is exempt: %r" % out)
+        self.assertNotRegex(out, r"(^|\n)merge/merge\.py:\d+:", "a folder walk flags the exempt file merge/merge.py")
 
-    def test_named_held_file_is_still_read(self):
+    def test_named_exempt_file_is_still_read(self):
         rc, out = self.run_check([os.path.join(ROOT, "merge", "merge.py")])
-        self.assertEqual(rc, 1, "a named held file is not read to a flag: exit %d, output %r" % (rc, out[-300:]))
-        self.assertRegex(out, r"merge\.py:\d+: ", "a named held file prints no flag line: %r" % out[-300:])
+        self.assertEqual(rc, 1, "a named exempt file is not read to a flag: exit %d, output %r" % (rc, out[-300:]))
+        self.assertRegex(out, r"merge\.py:\d+: ", "a named exempt file prints no flag line: %r" % out[-300:])
 
 
 class ReadTests(unittest.TestCase):
