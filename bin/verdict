@@ -275,6 +275,9 @@ def main(argv):
         if beat < 1: beat = 120
         hang = hang_seconds()
         if hang: _nowindow.warm_job_api()  # Windows: the one-time ctypes setup runs before the child starts, so a child cannot start in its window and fall outside the job
+        if os.name != "nt" and signal.getsignal(signal.SIGINT) == signal.SIG_IGN:
+            # Claude Code starts a background command with INT ignored, and a child inherits that. A shell cannot trap an INT ignored at its start, so verdict's own Ctrl-C handling returns first; exec resets a Python handler, so the child starts with the default. Windows has no such inherited state.
+            signal.signal(signal.SIGINT, signal.default_int_handler)
         try: proc = _nowindow.Popen(argv, stdout=f, stderr=subprocess.STDOUT)  # the caller's group, so a KILL to it reaches the child; a TERM or HUP to verdict alone is forwarded down the tree
         except OSError as e: proc = None; f.write(f"verdict: cannot run {argv[0]}: {e}\n".encode()); rc = 127
         if proc:
