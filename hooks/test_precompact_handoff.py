@@ -565,9 +565,10 @@ def case_restamped_premise_is_not_dropped():
 
 
 def case_unreadable_handoff_carries_dropped_forward():
-    """A compaction that cannot read the handoff carries the stored text and the dropped list forward, so the next
-    readable compaction still compares with the last readable text. The unreadable handoff is a directory at its path:
-    the read fails, and the path's mtime still reads."""
+    """A compaction that cannot read the handoff, or finds none, carries the stored text and the dropped list forward,
+    so the next readable compaction still compares with the last readable text. The unreadable handoff is a directory
+    at its path: the read fails, and the path's mtime still reads. A missing handoff is the same, and it reports no
+    line of the kept text as dropped."""
     c = Case("unreadable")
     try:
         tpath = dropped_transcript(c)
@@ -582,12 +583,22 @@ def case_unreadable_handoff_carries_dropped_forward():
               "returncode=%r stderr=%r" % (p3.returncode, p3.stderr[-300:]))
         check("unreadable: that compaction keeps the dropped ask line", drops(state3, ASK_PHRASE),
               "dropped: %r" % dropped_of(state3))
-        shutil.rmtree(c.handoff_path())
+        os.rmdir(c.handoff_path())
+        p4 = c.run_precompact(tpath)
+        state4 = c.read_state()
+        check("missing: the compaction that finds no handoff exits 0", p4.returncode == 0,
+              "returncode=%r stderr=%r" % (p4.returncode, p4.stderr[-300:]))
+        check("missing: that compaction keeps the dropped ask line", drops(state4, ASK_PHRASE),
+              "dropped: %r" % dropped_of(state4))
+        check("missing: that compaction reports no line of the kept text as dropped", not drops(state4, KEEP_PHRASE),
+              "dropped: %r" % dropped_of(state4))
+        check("missing: that compaction keeps the stored text", state4 is not None and state4.get("text") == section_text([KEEP_LINE]),
+              "text: %r" % (state4 or {}).get("text"))
         put(c.handoff_path(), section_text([]))
         c.run_precompact(tpath)
-        state4 = c.read_state()
+        state5 = c.read_state()
         check("unreadable: the next readable compaction still compares with the last readable text",
-              drops(state4, KEEP_PHRASE), "dropped: %r" % dropped_of(state4))
+              drops(state5, KEEP_PHRASE), "dropped: %r" % dropped_of(state5))
     finally:
         c.cleanup()
 
