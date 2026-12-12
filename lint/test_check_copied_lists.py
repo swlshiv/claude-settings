@@ -682,5 +682,81 @@ class ValuesOneHome(unittest.TestCase):
         self.assertEqual(value_refusals(out), want, out)
 
 
+CONTROL_PATH = "hooks/copy_control.py"  # a copy the rules do refuse, added beside each pass row to show the check read the range
+CONTROL_TEXT = "cpl-flag-abc"  # the control's value is not the pass rows' value, so a move in a row cannot pair with the control's line
+VALUE_MARK = "# copy-of: %s: keeps the branch name in step\n" % VALUE_HOME_PATH
+
+
+def with_control(head):
+    """`head` plus the refused control copy: a 12-character string under another name, refused as FLAG_TEXT."""
+    head = dict(head)
+    head[CONTROL_PATH] = "import os\nOTHER_TEXT = %r\n" % CONTROL_TEXT
+    return head
+
+
+class ValuesPassing(unittest.TestCase):
+    """Behaviour 3, 4, 5, 6, 10 and 11: a constant the rules do not judge passes. Each pass row sits beside a refused control, and the
+    case asserts the control's refusal first, so a check that reads nothing cannot pass a row. A refusal of a row's own copy adds a
+    line to the refusals, and the exact list of refusals catches it."""
+
+    def assert_only_the_control_refused(self, root, base_sha):
+        rc, out = check_range(root, base_sha, kept={})
+        control = value_line(CONTROL_PATH, 2, "OTHER_TEXT", CONTROL_TEXT, VALUE_HOME_PATH, line_of(VALUE_HOME, "FLAG_TEXT = "),
+                             "FLAG_TEXT")
+        self.assertEqual(rc, 1, out)
+        self.assertEqual(value_refusals(out), [control], out)
+
+    def test_short_and_numeric_copies_pass_beside_a_refused_control(self):
+        rows = [
+            ("one word, same name", 'PAGE = "page-short"\n', "hooks/copy_page.py"),
+            ("two words, a number, same name", "GIT_TIMEOUT = 300\n", "hooks/copy_timeout.py"),
+            ("11 characters, another name", 'OTHER_ROLE = "%s"\n' % BELOW_LONG, "hooks/copy_roles.py"),
+        ]
+        for kind, text, path in rows:
+            with self.subTest(kind=kind):
+                root, base_sha = make_repo("pass-" + path.split("/")[-1].replace(".py", ""), base={VALUE_HOME_PATH: VALUE_HOME},
+                                           head=with_control({path: "import os\n" + text}))
+                self.assert_only_the_control_refused(root, base_sha)
+
+    def test_test_file_constant_passes_beside_a_refused_control(self):
+        # A test file is neither judged nor a home: its DEFAULT_BRANCH holds the product's value and is not named.
+        root, base_sha = make_repo("pass-test-file", base={VALUE_HOME_PATH: VALUE_HOME},
+                                   head=with_control({"lint/test_copy.py": "import os\n" + BRANCH_LINE}))
+        self.assert_only_the_control_refused(root, base_sha)
+
+    def test_product_constant_held_only_by_a_test_passes_beside_a_refused_control(self):
+        # The only other holder is a test file, which is no home, so the product constant is not refused.
+        base = {VALUE_HOME_PATH: VALUE_HOME, "lint/test_held.py": 'HELD_TEXT = "cpl-held-by-test"\n'}
+        root, base_sha = make_repo("pass-held-by-test", base=base,
+                                   head=with_control({"lint/product_held.py": 'PRODUCT_HELD = "cpl-held-by-test"\n'}))
+        self.assert_only_the_control_refused(root, base_sha)
+
+    def test_marker_with_a_reason_and_an_equal_value_passes_beside_a_refused_control(self):
+        root, base_sha = make_repo("pass-marked", base={VALUE_HOME_PATH: VALUE_HOME},
+                                   head=with_control({"hooks/copy_marked.py": VALUE_MARK + BRANCH_LINE}))
+        self.assert_only_the_control_refused(root, base_sha)
+
+    def test_moved_constant_is_not_judged(self):
+        # The copy moves from one file to another with its text: the added line is a move, so the range adds no copy.
+        base = {VALUE_HOME_PATH: VALUE_HOME, "hooks/old_copy.py": "X = 1\n" + BRANCH_LINE}
+        head = with_control({"hooks/old_copy.py": "X = 1\n", "hooks/new_copy.py": BRANCH_LINE})
+        root, base_sha = make_repo("pass-moved", base=base, head=head)
+        self.assert_only_the_control_refused(root, base_sha)
+
+    def test_forms_the_check_does_not_read_pass_beside_a_refused_control(self):
+        # A bool, None, a negative number, a tuple unpack and a constant inside a function are not module constants read here.
+        unread = (
+            "DEBUG_MODE_FLAG = True\n"
+            "EMPTY_MODE_NAME = None\n"
+            "NEG_LIMIT_VALUE = -5\n"
+            'FIRST_TEXT, SECOND_TEXT = "cpl-flag-abc", "merge-lanes"\n'
+            "def read_nested():\n"
+            '    NESTED_OTHER = "%s"\n' % AT_LONG
+        )
+        root, base_sha = make_repo("pass-unread", base={VALUE_HOME_PATH: VALUE_HOME},
+                                   head=with_control({"hooks/copy_unread.py": unread}))
+        self.assert_only_the_control_refused(root, base_sha)
+
+
 if __name__ == "__main__":
     unittest.main()
