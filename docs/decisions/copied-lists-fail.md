@@ -8,7 +8,7 @@ Dec 12, 2026, 15:39 CST: a pointer that cannot work is a named exception, with a
 
 Rule `building-one-home-per-capability` says each shared thing has one home, and every other place points at it. For lists, a change that adds or edits a list whose strings another file already holds fails. The check is `lint/check_copied_lists.py`.
 
-- A list is a Python list, set, tuple or dict (its string keys), a JSON array, or the step names or run commands of a workflow in `.github/workflows/`.
+- A list is a Python list, set, tuple or dict (its string keys), a JSON array, or the step names or run commands of a workflow in `.github/workflows/`. A step with no name counts as `uses: <ref>`, the form `lint/test_checks_step_scope.py` `identity` gives it, and each line of a multi-line `run:` body is a run command, as `LINUX_SUITES` in `lint/test_windows_split.py` spells them (`workflow_lists`). The run-body change left the `--all` count at 341 on this tree (Dec 12, 2026).
 - It is a copy when another file holds a list with at least 80 percent of its strings (`lint/check_copied_lists.py` `SHARE`), and both lists hold 6 strings or more (`FLOOR`).
 - The home, between two non-test lists or two test lists that hold each other, is the older file by `git log` (`judge`, `rank_key`). A list that holds another and is not held by it is the home of the smaller. Between a test and a product list, the product list is the home, with one exception under `--base`: a test is the home of a new product list (one its base file held no list of) when the range leaves the test file alone. So a new product list that an older test holds is a copy, and a test that pins an older product list is the copy, never the product list. Under `--all` no list is new, so a test is the home only of a product list it holds and is not held by. Where the home is a test, the line says to move the list to a non-test file and import it in both, so no line tells a reader to import from a test.
 - `--base REF` judges the lists the range adds or changes. `--all` lists every copy on the tree and ends with `copied-lists: total <n>`.
@@ -65,7 +65,9 @@ Read on `origin/main` at 7fb12714f9, Dec 12, 2026: 5,878 module constants in 615
 
 ## Cost
 
-Reads on demand, inside the one process of the check. No hook, no log, no timer, no process left running. One run for each of the last 100 first-parent merges of main, on a busy machine, Dec 12, 2026 (`origin/main` 6a8dbd2fa3): median 0.94 s, mean 1.59 s, longest 11.0 s. `--all` on `origin/main`: 20 s to 29 s. The docstring of the check holds the full line and the reader that keeps a run short. Values add a parse of each changed non-test Python file and of the files that spell a judged name, and start nothing more. An earlier run over 10 merges found that judging the markers of a touched home added 18 ms a run on average (6.79 s without, 6.98 s with).
+CI runs it on pull requests (Dec 12, 2026). Step `Copied lists check` of job `checks` in `.github/workflows/checks.yml` runs `python3 lint/check_copied_lists.py --base "origin/$BASE_REF"`, under the `lint_comment_narration` scope flag that the comment narration check uses (a change with a non-.md path). Step `Copied lists fixture suite` runs `lint/test_check_copied_lists.py`. The check is in `merge.readyChecks` (`.github/stamp.json`), so the ready pass runs it too: it takes under 10 s on a usual change (median 1.2 s), and the longest of the 100 runs below, 15.7 s, was a range that adds a 500-line module. It is not in `merge.readyDiffChecks`, so `bin/cheap-lints --diff` does not run it. A push, a merge queue run and a `.md`-only pull request skip the step.
+
+Reads on demand, inside the one process of the check. No hook, no log, no timer, no process left running. One run for each of the last 100 first-parent merges of main, on a busy machine, Dec 12, 2026: median 1.2 s, mean 1.9 s, longest 15.7 s. The change of that day (a test is the home of a new product list) made no difference: 1.23, 2.04 and 18.8 s before it. The docstring of the check holds the full line and the reader that keeps a run short. Values add a parse of each changed non-test Python file and of the files that spell a judged name, and start nothing more.
 
 ## Replay
 
@@ -83,13 +85,13 @@ No rule covers the git-call hits without hiding real copies. Of the 10 lists on 
 
 ## Limits
 
-- Not built yet: the CI steps that run the check. They wait for the pull request that changes the workflow.
-- A `JSON_KEPT` row is read with `--base` only when the range touches its JSON file or its test file. Until the test of the first row is on main, a range that touches `.github/stamp.json` or that test file is refused.
+- A `JSON_KEPT` row is read with `--base` only when the range touches its JSON file or its test file. Its first row names `ReadyListMatchesCi`, which main holds once the ready-list parity pull request has merged, so before then a range that touches `.github/stamp.json` or that test file is refused.
+- A change that edits the older test too excuses a new product list that the test holds. A test is the home of a new product list only when the range leaves the test file alone, so a range that edits both is judged as before: the product list is the home. A session can retype a product list into a test it also edits (finding F11 of the fix check).
+- A list moved to a new file under a new name reads as new: the base file held no list of it, so nothing marks it a move (finding F12 of the fix check).
 - A single value typed twice is read as the Values section says, not a list of fewer than 6 strings.
 - Python, JSON and the workflow are read. JavaScript, shell and Swift lists are not.
 - A file that git moved reads as new, so it ranks as the newest.
 - Not read: two lists in one file, a string joined by `+` or split in two literals, a list built by `+`, `*` or a spread (only its literal strings count), the values of a dict (its keys count), and two files whose `copy-of` markers name each other (each is a stated copy of the other, so no list is the home).
-- A test is the home of a new product list only when the range leaves the test file alone. A range that edits both the test and the product list is judged as before: the product list is the home.
 - A git call whose words are git's own is a known hit (see Replay).
 
 Kind: process

@@ -2357,7 +2357,7 @@ LINT_STEPS = {  # flag -> the `name:` of each step it controls in checks.yml
     "lint_red_run": ("Red-run trailer",),
     "lint_plan_refuter": ("Plan refuter line",),
     "lint_ruling_kind": ("Ruling kind check",),
-    "lint_comment_narration": ("Comment narration check", "Time-pinned new-finding check"),
+    "lint_comment_narration": ("Comment narration check", "Copied lists check", "Time-pinned new-finding check"),
 }
 
 

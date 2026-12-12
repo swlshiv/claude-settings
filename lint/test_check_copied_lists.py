@@ -64,6 +64,13 @@ WORKFLOW = "name: checks\non: push\njobs:\n  checks:\n    runs-on: ubuntu-latest
     "      - name: Suite %02d\n        run: python3 lint/test_suite_%02d.py\n" % (n, n) for n in range(1, 13))
 SUITE_NAMES = ["Suite %02d" % n for n in range(1, 13)]
 SUITE_RUNS = ["python3 lint/test_suite_%02d.py" % n for n in range(1, 13)]
+# Twelve unnamed steps: each is its `uses: <ref>` line, the step name MAIN_STEPS spells for a step with no name.
+WORKFLOW_UNNAMED = "name: checks\non: push\njobs:\n  checks:\n    runs-on: ubuntu-latest\n    steps:\n" + "".join(
+    "      - uses: example/action-%02d@v1\n" % n for n in range(1, 13))
+USES_REFS = ["uses: example/action-%02d@v1" % n for n in range(1, 13)]
+# One step whose run body spans twelve lines: each line is one run command, as LINUX_SUITES spells them.
+WORKFLOW_BODY = ("name: checks\non: push\njobs:\n  checks:\n    runs-on: ubuntu-latest\n    steps:\n"
+                 "      - name: Suites\n        run: |\n" + "".join("          python3 lint/test_suite_%02d.py\n" % n for n in range(1, 13)))
 READ_AT_RUN = (
     "import ast\n"
     "\n"
@@ -242,6 +249,8 @@ class RetypedCopies(unittest.TestCase):
             ("CRLF home", {WORKFLOW_PATH: crlf}, {"lint/test_windows_split.py": copy}, "lint/test_windows_split.py:1: copied-lists:"),
             ("CRLF copy", {WORKFLOW_PATH: WORKFLOW}, {".github/workflows/checks_copy.yml": crlf},
              ".github/workflows/checks_copy.yml:%d: copied-lists:" % line_of(WORKFLOW, "Suite 01")),
+            ("unnamed uses steps", {WORKFLOW_PATH: WORKFLOW_UNNAMED},
+             {"lint/test_windows_split.py": py_list("MAIN_STEPS", USES_REFS)}, "lint/test_windows_split.py:1: copied-lists:"),
         ]
         for kind, base_files, head, expect in shapes:
             with self.subTest(kind=kind):
@@ -253,13 +262,17 @@ class RetypedCopies(unittest.TestCase):
                 self.assertIn("import or read the home", out)
 
     def test_copy_of_workflow_run_commands_is_refused(self):
-        root, base = make_repo("runs", base={WORKFLOW_PATH: WORKFLOW},
-                               head={"lint/test_windows_split.py": py_list("LINUX_SUITES", SUITE_RUNS)})
-        rc, out = check_range(root, base)
-        self.assertEqual(rc, 1, out)
-        self.assertIn("lint/test_windows_split.py:1: copied-lists:", out)
-        self.assertIn("held by %s" % WORKFLOW_PATH, out)
-        self.assertIn("import or read the home", out)
+        # A one-line run and each line of a multi-line run body are run commands, so a copy of either is refused.
+        shapes = [("one-line run steps", WORKFLOW), ("multi-line run body", WORKFLOW_BODY)]
+        for kind, workflow in shapes:
+            with self.subTest(kind=kind):
+                root, base = make_repo("runs-" + kind.replace(" ", "-"), base={WORKFLOW_PATH: workflow},
+                                       head={"lint/test_windows_split.py": py_list("LINUX_SUITES", SUITE_RUNS)})
+                rc, out = check_range(root, base)
+                self.assertEqual(rc, 1, out)
+                self.assertIn("lint/test_windows_split.py:1: copied-lists:", out)
+                self.assertIn("held by %s" % WORKFLOW_PATH, out)
+                self.assertIn("import or read the home", out)
 
 
 class PointingLists(unittest.TestCase):
@@ -403,29 +416,49 @@ class TestFiles(unittest.TestCase):
 
     def test_product_list_and_an_older_test_follow_the_test_home_rule(self):
         # Each row is one shape: the base and head files, the path refused (None when the row passes), the text its line
-        # holds, and the paths that must not be refused. Rows 1 and 2: a new product list that an older test holds, equal or inside
-        # a bigger list, is refused with the test as its home. Row 3: a product list that grows beside an older pin test the change
-        # leaves alone passes. Row 4: a product list and its pin test both new flag the test only. Row 5: a new product list
-        # passes when the change edits its older test.
+        # holds, the paths that must not be refused, and whether the run is `--all` (True) or a range (False). Rows 1 and 2: a new
+        # product list that an older test holds, equal or inside a bigger list, is refused with the test as its home. Row 3: a product
+        # list that grows beside an older pin test the change leaves alone passes. Row 4: a product list and its pin test both new
+        # flag the test only. Row 5: a new product list passes when the change edits its older test. Row 6: a new list in a product
+        # file that already holds another list is refused. Row 7: the base file's list shares 2 of 12 strings, under SHARE, so the
+        # new list is still new and its older test is its home. Row 8: `--all` keeps two files whose markers name each other apart.
         pin = "lint/test_pinned.py"
         product = "hooks/copy_flags.py"
         test_home = "move the list to one non-test file, and import it in both."
+        other_list = ["own-flag-%02d" % n for n in range(1, 13)]  # no string of TWELVE
+        shared_list = ["cpl-flag-01", "cpl-flag-02"] + ["own-flag-%02d" % n for n in range(1, 11)]  # 2 of 12 strings of TWELVE
+        mark_a, mark_b = "hooks/marks_a.py", "hooks/marks_b.py"
         shapes = [
             ("older test holds it equal", {pin: py_list("PINNED", TWELVE)}, {product: py_list("UV_FLAGS", TWELVE)},
-             product, "12 of 12 strings are held by %s:1. Fix: %s" % (pin, test_home), [pin]),
+             product, "12 of 12 strings are held by %s:1. Fix: %s" % (pin, test_home), [pin], False),
             ("older test holds it inside a bigger list", {pin: py_list("PINNED", TWENTY)},
-             {product: py_list("UV_FLAGS", TWELVE)}, product, "12 of 12 strings are held by %s:1. Fix: %s" % (pin, test_home), [pin]),
+             {product: py_list("UV_FLAGS", TWELVE)}, product, "12 of 12 strings are held by %s:1. Fix: %s" % (pin, test_home), [pin], False),
             ("product list grows beside an older pin test", {product: py_list("UV_FLAGS", TWELVE), pin: py_list("PINNED", TWELVE)},
-             {product: py_list("UV_FLAGS", TWELVE + ["cpl-flag-13"])}, None, None, [product, pin]),
+             {product: py_list("UV_FLAGS", TWELVE + ["cpl-flag-13"])}, None, None, [product, pin], False),
             ("product list and its pin test both new", {"lint/unrelated.py": "VALUE = 1\n"},
              {product: py_list("UV_FLAGS", TWELVE), pin: py_list("PINNED", TWELVE)},
-             pin, "12 of 12 strings are held by %s:1. Fix: import or read the home." % product, [product]),
+             pin, "12 of 12 strings are held by %s:1. Fix: import or read the home." % product, [product], False),
             ("new product list beside an older test the change edits", {pin: py_list("PINNED", TWELVE)},
-             {product: py_list("UV_FLAGS", TWELVE), pin: py_list("PINNED", TWELVE) + "VALUE = 2\n"}, None, None, [product, pin]),
+             {product: py_list("UV_FLAGS", TWELVE), pin: py_list("PINNED", TWELVE) + "VALUE = 2\n"}, None, None, [product, pin], False),
+            ("new list beside another list of its product file", {pin: py_list("PINNED", TWELVE), product: py_list("OTHER", other_list)},
+             {product: py_list("OTHER", other_list) + py_list("UV_FLAGS", TWELVE)},
+             product, "12 of 12 strings are held by %s:1. Fix: %s" % (pin, test_home), [pin], False),
+            ("new list beside a list of its file that shares 2 of 12", {pin: py_list("PINNED", TWELVE), product: py_list("MIXED", shared_list)},
+             {product: py_list("MIXED", shared_list) + py_list("UV_FLAGS", TWELVE)},
+             product, "12 of 12 strings are held by %s:1. Fix: %s" % (pin, test_home), [pin], False),
+            ("markers name each other, in --all",
+             {mark_a: "# copy-of: %s: the reader keeps its own copy\n" % mark_b + py_list("UV_FLAGS", TWELVE),
+              mark_b: "# copy-of: %s: the reader keeps its own copy\n" % mark_a + py_list("UV_FLAGS", TWELVE)},
+             None, None, None, [mark_a, mark_b], True),
         ]
-        for kind, base_files, head, flag, text, clear in shapes:
+        for kind, base_files, head, flag, text, clear, tree in shapes:
             with self.subTest(kind=kind):
                 root, base = make_repo("table-" + kind.replace(" ", "-"), base=base_files, head=head)
+                if tree:
+                    rc, out = run_check(root, "--all", kept={})  # no row: the real stamp.json row names a case this tree does not hold
+                    self.assertEqual(rc, 0, out)
+                    self.assertEqual(last_line(out), "copied-lists: total 0", out)
+                    continue
                 rc, out = check_range(root, base)
                 lines = out.splitlines()
                 for path in clear:
