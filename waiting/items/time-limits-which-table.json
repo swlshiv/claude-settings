@@ -1,0 +1,61 @@
+{
+  "added": "2026-12-11T21:48:31-06:00",
+  "context": "Goal: The stale 3-hour ledger-push limit gets a row in the one table you meant.\nProblem (goal): that row is owed to your table, but no table is named, so it is unclear where the row goes.\nBased on (ruling): own-3-hours-for-now-stale-handwritten-limit (2026-12-05), may be stale: it was relayed by the Mac lane from your words 'every spot we have hand written times' (Dec 3 11:17) and 'that one table we keep of all the handwritten time limits' (Dec 5 18:06), and it names no table.\nBased on (ruling): decisions/outsider-fixed-numbers (2026-12-02 10:27), may be stale: it says a fixed number may stop or alter a run only when an outsider imposes it or you picked it, and it does not name a table.\nBased on (notes): the counts below (42, about 54 and about 480 rows) are the Windows consultant's read, not re-checked.\nDeparts from: main \u2014 names no table you chose; the limits file calls itself 'the one home' with 42 rows; this names which table is yours.\nWaiting on: nothing stopped; the Windows session acts after your pick.",
+  "home": "step limits-json-basis-field",
+  "kind": "decision",
+  "n": 1178,
+  "options": [
+    {
+      "gain": "It is the most complete table, the one you described on Dec 3.",
+      "how": "Use the one-time list of about 480 sites on the ledger branch as the table.",
+      "id": "the-census-of",
+      "key": "a",
+      "label": "The census of every hand-written time",
+      "lose": "It is a one-time snapshot on the ledger branch and no code reads it."
+    },
+    {
+      "gain": "It is on main, with a basis for each row.",
+      "how": "Use the table of about 54 rows in the decision on time limits.",
+      "id": "the-table-in",
+      "key": "b",
+      "label": "The table in the decision record",
+      "lose": "It is hand-written and holds no values on purpose."
+    },
+    {
+      "gain": "Code reads it, so the table cannot drift from what runs.",
+      "how": "Use the hooks' limits file (42 rows) and add a basis column.",
+      "id": "the-limits-file",
+      "key": "c",
+      "label": "The limits file the hooks read",
+      "lose": "It holds only 42 rows, not every hand-written time."
+    }
+  ],
+  "owner": "local_9723b333-434c-40c2-b9c2-3a8dcbf30db4",
+  "port": false,
+  "rank": 75,
+  "rankWhy": "Nothing is stopped; it names a home for one row.",
+  "recommended": "c",
+  "ref": "step limits-json-basis-field (Windows consultant's time-limits questions, mail e9efc6d47ce3 (21:45 CST Dec 11, relayed by triage))",
+  "repo": "swlshiv/claude-settings",
+  "short": "Which table of time limi",
+  "shown": [
+    {
+      "id": "the-census-of",
+      "key": "a",
+      "label": "The census of every hand-written time"
+    },
+    {
+      "id": "the-table-in",
+      "key": "b",
+      "label": "The table in the decision record"
+    },
+    {
+      "id": "the-limits-file",
+      "key": "c",
+      "label": "The limits file the hooks read"
+    }
+  ],
+  "status": "open",
+  "title": "Which table is 'that one table we keep' of hand-written time limits?",
+  "why": "It is the one table that code actually reads, and your earlier table questions were answered by adding rows to it."
+}

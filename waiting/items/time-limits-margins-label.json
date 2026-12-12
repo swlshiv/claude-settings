@@ -1,0 +1,61 @@
+{
+  "added": "2026-12-11T21:48:31-06:00",
+  "context": "Goal: Every time limit in the hooks carries an honest label saying who chose it.\nProblem (risk): seven time margins in the hooks' limits file (30, 90, 90, 30, 30, 30 and 30 seconds) are labelled as your picks, but the Sim Manager session set them, which clashes with your rule that a limit is labelled only as your own pick or an outsider's; only you can say whether they stay.\nBased on (ruling): decisions/outsider-fixed-numbers (2026-12-02 10:27), may be stale: it records your words \"i never recall saying these words - can you just do whatever's generous in making sure it works for rn with no time worry\", and your later labelling rule allows only your own or an outsider's label.\nBased on (notes): the numbers and the three options below come from the Windows consultant's read; I did not re-check its line cites.\nDeparts from: main \u2014 runs all seven margins labelled as your picks; this relabels them, or you name each value, or the rows go.\nWaiting on: nothing stopped; the seven margins keep working as they are; the Windows session acts after your pick.",
+  "home": "step judge-limits-drawn-down-to-measure",
+  "kind": "decision",
+  "n": 1176,
+  "options": [
+    {
+      "gain": "The hooks keep running unchanged and keep a reserve under the app's 600-second cut.",
+      "how": "The seven margins stay as they are and their label changes to 'delegated', the one label that fits what happened.",
+      "id": "keep-them-relabelled",
+      "key": "a",
+      "label": "Keep them, relabelled to follow your labelling rule",
+      "lose": "'Delegated' is a third label that your labelling rule did not list."
+    },
+    {
+      "gain": "Every label is true.",
+      "how": "You pick all seven values yourself, so each label becomes true.",
+      "id": "you-name-each",
+      "key": "b",
+      "label": "You name each number",
+      "lose": "You set seven numbers that nobody has measured."
+    },
+    {
+      "gain": "No hand-set margin remains.",
+      "how": "The seven margins are deleted from the limits file.",
+      "id": "remove-the-rows",
+      "key": "c",
+      "label": "Remove the rows",
+      "lose": "A missing row reads as zero seconds left, so the model check times out at once and the question and past-ruling hooks refuse questions as unvetted."
+    }
+  ],
+  "owner": "local_9723b333-434c-40c2-b9c2-3a8dcbf30db4",
+  "port": false,
+  "rank": 73,
+  "rankWhy": "Nothing is stopped; label hygiene only.",
+  "recommended": "a",
+  "ref": "step judge-limits-drawn-down-to-measure (Windows consultant's time-limits questions, mail e9efc6d47ce3 (21:45 CST Dec 11, relayed by triage))",
+  "repo": "swlshiv/claude-settings",
+  "short": "Seven time margins: labe",
+  "shown": [
+    {
+      "id": "keep-them-relabelled",
+      "key": "a",
+      "label": "Keep them, relabelled to follow your labelling rule"
+    },
+    {
+      "id": "you-name-each",
+      "key": "b",
+      "label": "You name each number"
+    },
+    {
+      "id": "remove-the-rows",
+      "key": "c",
+      "label": "Remove the rows"
+    }
+  ],
+  "status": "open",
+  "title": "Should the seven hand-set time margins that are labelled as your picks stay as they are?",
+  "why": "Keeping the numbers with an honest label costs you nothing and breaks nothing; the other two cost you work or risk."
+}

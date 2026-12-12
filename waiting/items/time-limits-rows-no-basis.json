@@ -1,0 +1,61 @@
+{
+  "added": "2026-12-11T21:48:31-06:00",
+  "context": "Goal: No static number limit stays in the hooks unless a named exception says why it exists.\nProblem (rule): the hooks still run these rows, which conflicts with your ban on static numbers; about 25 rows in the table of hand-set time limits (the one in the decision on time limits) read none or unknown for their basis.\nBased on (ruling): own-static-numbers-banned-unless-exception (2026-12-11), may be stale: relayed by the Coordinator from about 14:00 CST; it says a number is banned unless a named exception cites why, and it does not say how each existing row is retired or whether the ban covers display-only numbers.\nBased on (notes): the row counts come from the Windows consultant's read, not re-checked.\nDeparts from: main \u2014 runs these rows today; the change is that each row loses its place or gets a named exception.\nWaiting on: nothing stopped; the rows keep running; the Windows session and the fixed-number lane act after your pick.",
+  "home": "step fixed-number-limits-census",
+  "kind": "decision",
+  "n": 1179,
+  "options": [
+    {
+      "gain": "It fits your ban and each row is decided once.",
+      "how": "You review the rows and either state why each number exists or it is removed.",
+      "id": "you-give-a",
+      "key": "a",
+      "label": "You give a basis for each row or it goes",
+      "lose": "You review about 25 rows."
+    },
+    {
+      "gain": "It costs you no time.",
+      "how": "A row is removed or justified the next time someone edits the file it sits in.",
+      "id": "each-row-goes",
+      "key": "b",
+      "label": "Each row goes when its file is next touched",
+      "lose": "Hand-set numbers keep stopping runs for an unknown while."
+    },
+    {
+      "gain": "You set the pace.",
+      "how": "Each row becomes its own card the moment it causes a stop.",
+      "id": "you-rule-each",
+      "key": "c",
+      "label": "You rule each row when it comes up",
+      "lose": "Many cards, and the rows stay in force meanwhile."
+    }
+  ],
+  "owner": "local_9723b333-434c-40c2-b9c2-3a8dcbf30db4",
+  "port": false,
+  "rank": 76,
+  "rankWhy": "Nothing is stopped; it decides how the old rows retire.",
+  "recommended": "a",
+  "ref": "step fixed-number-limits-census (Windows consultant's time-limits questions, mail e9efc6d47ce3 (21:45 CST Dec 11, relayed by triage))",
+  "repo": "swlshiv/claude-settings",
+  "short": "Time rows with no basis",
+  "shown": [
+    {
+      "id": "you-give-a",
+      "key": "a",
+      "label": "You give a basis for each row or it goes"
+    },
+    {
+      "id": "each-row-goes",
+      "key": "b",
+      "label": "Each row goes when its file is next touched"
+    },
+    {
+      "id": "you-rule-each",
+      "key": "c",
+      "label": "You rule each row when it comes up"
+    }
+  ],
+  "status": "open",
+  "title": "What should happen to the hand-set time rows that have no stated basis?",
+  "why": "It settles each row once and matches your ban; the other two leave hand-set numbers running."
+}

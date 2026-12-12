@@ -54,6 +54,10 @@
     {
       "replied": "2026-12-11T17:31:49-06:00",
       "reply": "The questions A to G are the seven time-limits questions the Windows consultant listed. A (job caps) is item 1105, which you answered. B is item 1116, which you just answered (b). C to G are not on the page yet: I write them one at a time so each answer can shape the next. This card (1049) is not one of them, and I do not see that they wait on it. It stays open for your pick of a, b or c, which the roles lane needs to write its hang decision. Nothing is wrong on your side."
+    },
+    {
+      "replied": "2026-12-11T21:03:36-06:00",
+      "reply": "C to G are not on the page yet, and you are right to ask. The Windows session writes them; I asked it to send all five now so I put them up together, not one at a time."
     }
   ],
   "home": "step time-limits-end-hangs-only",
@@ -97,8 +101,8 @@
   "rankWhy": "A rule record is written after your answer.",
   "recommended": "a",
   "ref": "Records R3, ruling 557a, hang-stop.md line 22; Windows mail bbbb06458c03",
-  "replied": "2026-12-11T21:03:36-06:00",
-  "reply": "C to G are not on the page yet, and you are right to ask. The Windows session writes them; I asked it to send all five now so I put them up together, not one at a time.",
+  "replied": "2026-12-11T21:49:54-06:00",
+  "reply": "C, D, E and G are now on the page as cards 1176, 1177, 1178 and 1179, sent by the Windows session at 21:45 CST. F needs no card: you already ruled it (the audit stops the session when it cannot run, and one check-in names a dead audit agent). The card on this question (hung or red) still waits for your pick.",
   "repo": "swlshiv/claude-settings",
   "short": "Hang: hung or red?",
   "shown": [
