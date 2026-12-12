@@ -64,7 +64,7 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
   - `arbiter: true` marks a ruling: an item the arbiter decided (decision `session-tiers`, Arbiter, "On the page").
     The arbiter hands each ruling to the writer. The writer writes it closed, with the item's `status` `closed`,
     `home` the ruling's record id, `recommended` (old name `pick`) the ruled option's key, `why`, and `ruled` (an ISO time). It cites the ruling.
-    The page shows it in "Arbiter rulings", newest first, with one Overturn button. Every other closed item with a `closed` time stays as one line in "Answered" until the owner marks it read. A closed item with no `closed` time counts as read and stays hidden.
+    The page shows it in "Arbiter rulings", newest first, with one Overturn button. Every other closed item with a `closed` time stays as one line in "Sent" until the owner marks it read and the page is loaded again. A closed item with no `closed` time counts as read and stays hidden.
     A ruling is never in a tier and never counts as open. It keeps `n`, `title` and `options` (and `owner`, on an older ruling that has one):
     the card names the ruled option from `options`. Write a ruling only on a page that `stale_pages.py` reports
     current (see "Update a repo's pages"). An older page hides closed items, so the ruling would not show.
@@ -83,18 +83,18 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
     `lastAnswer.at` on any item, closed ones too). An item with no valid time has no activity, so it is never seen. A group is seen only when every member is; a ruling is
     never seen. The page works this out once at load and keeps it; a reload works it out again. A seen card keeps every answer part open (options, or steps, command and links; the ready
     line; Mark done; None of these; the note box), under a divider that reads "Asked before". An item the owner
-    still owes never folds. It folds only once answered (see "Answered" below).
+    still owes never folds. It folds only once answered (see "Sent" below).
   - `rankWhy` (one plain sentence) is the reason for the item's `rank`. An open item is placed when it has its own `rank` and a `rankWhy` that is not blank; the reason may say the item shares its group's priority. The page draws `rankWhy` behind the card's Details, as "Why here", only while the item's rank lifts (see `rank`). An open item with no rank, or a rank with no reason, shows a dashed "Not placed" box on its card that names what is missing. The box blocks nothing, and Send still works. A closed item and an arbiter ruling are never asked to be placed. The page's rule is `placementProblem` in `page.html`. The write guard (rule `item-placed`) reads the `placementForms` block there and refuses a new or reopened open item with no placement, an update that sets `rank` without `rankWhy` or removes or blanks either, and a `str_replace` that blanks `rankWhy`. It does not check `rankAt`. Both pass the cases in `tests/placement_cases.json`. Not built: an export note that counts unplaced items, and a `db_write` case row.
   - `alone` (boolean `true`) marks an item that goes with no group, so a reader can tell "judged, and it stands alone" from "never judged". `group` and `alone` are optional: placement needs `rank` with `rankWhy` only. The page marks the card "Stands alone".
     An item that arrives after load is new, and so is any group that gains a member after load. It sorts first in its
     tier, ahead of the other new items. A group is an arrival while any member is. The page keeps the set of ids
-    present at load. An open card sits above an answered one: a Send moves the sent card out of its tier (see "Answered"),
+    present at load. An open card sits above an answered one: a Send moves the sent card out of its tier (see "Sent"),
     and a group moves only when every member is sent.
   - An item answered at or before load (`answers/<id>` exists, filed or not) sits in the
-    "Answered" section, after the open tiers and before "Arbiter rulings", newest answer first. An answer that asked
+    "Sent" section, after the open tiers and before "Arbiter rulings", newest answer first. An answer that asked
     something back (a `none` choice with a note, a comment with no pick included, or a task note with `done` not true) with no
-    newer reply is not there: its item is one line in the "Waiting on triage" group, after the tiers and before "Answered",
-    filed or not. A routed answer, which a busy lane holds, stays in "Answered". The line opens to the thread and an "Add to your question" box, with no options. A group sits in Answered only
+    newer reply is not there: its item is one line in the "Waiting on triage" group, after the tiers and before "Sent",
+    filed or not. A routed answer, which a busy lane holds, stays in "Sent". The line opens to the thread and an "Add to your question" box, with no options. A group sits in Sent only
     when every member is answered, as one frame headed by its group title, or "Answered together" when it has none, at its newest member's time. A group with an
     open member stays whole in its tier. The page works this out once, when the items and answers have loaded, and keeps
     it: a receipt that arrives later moves no card until a reload. The page has one switch, `SENT_MOVE`. With "sink" (the
@@ -168,11 +168,12 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
     `answers/<id>` until the receiver reports the act done. Then the page writer drops `lane` and deletes `answers/<id>` (see "Route and close", the busy-lane path).
     The page shows no "waits on lane" row for that closed item.
   - `closed` (an ISO UTC time with a trailing `Z`) is when the item closed. The session that closes the item writes it in the same `update` as `status: "closed"`
-    (step 2 of "Route and close"; the writer does the same for a chat answer). The page shows a closed item that has a `closed` time as one line in "Answered" until the owner marks it read.
+    (step 2 of "Route and close"; the writer does the same for a chat answer). The page shows a closed item that has a `closed` time as one line in "Sent" until the owner marks it read.
     A closed item with no `closed` time counts as read, so the page never shows it.
   - `dismissed` (an ISO time, or `null`) is the owner's read mark. Only the page writes it, at the owner's press, with `update`: Mark read writes the time, and Mark unread writes `null`
     (the runtime has no field delete). No session writes `dismissed`. A session changes a closed item, or any item the owner may have marked, only with `update`, never `set`:
     `set` drops `closed` and `dismissed`, and the item then counts as read and leaves the page. A `replied` time later than `dismissed` brings the line back.
+    A line the owner marks read, a closed item's or a filed answer's, stays as "Marked read." until the next load. That load leaves it off the page, with no fold that lists read items.
     A re-ask (an open item that is owed again) shows as a card, whatever `dismissed` says. A Mark read on an open item changes its version, so a close pinned to the version you read
     can conflict. Read the item again and retry the close. Never drop it.
   - `waits` (`{repo, run}` or `{repo, pr}`: a CI run id or a PR number) is set while the item waits on that run or PR. Setting or dropping it also sets `replied` to now, so the item's `reply` then reads as newer than an answer given before: a close with no new reply keeps it on the item, and a new reply replaces it (the `earlier` bullet). `run` and
@@ -218,7 +219,7 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
   trailing `Z`: the `--unread` check reads a time with no zone in the host's zone. The page shows
   them on the answered card. In a tier (an item answered on the open page), with no record the card says
   "Answered, filing pending" and the save time; with `filed`, "Answered, filed in <home>" (the item's `home`) and the
-  filed time. In the Answered section, the same two read "Filing pending, sent" and "Filed in <home>". With only
+  filed time. In the Sent section, the same two read "Filing pending, sent" and "Filed in <home>". With only
   `read`, the card also says "Read by <owner>" and the time.
 - `asks/<id>`: one per ask typed in the page's Ask box, and one per reply the owner writes under an answer, never an item. The owner stacks asks with Add to list (nothing is
   written), then one Send writes every stacked ask and the typed box. The page writes `id` (the key,
@@ -260,7 +261,7 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
 
 The page hides an item with status `closed`, except an arbiter ruling (see `arbiter` above). It shows an item as answered when
 `answers/<id>` exists: a green edge and the badge "Filing pending, sent" or "Filed
-in <home>" in the Answered section (see `rank` above), never "waited". An item answered on the open page goes where `SENT_MOVE` says (see "Answered" above); while it keeps its tier it
+in <home>" in the Sent section (see `rank` above), never "waited". An item answered on the open page goes where `SENT_MOVE` says (see "Sent" above); while it keeps its tier it
 carries the badge "Answered, filing pending" or "Answered, filed in <home>". It stays on the page until the page writer closes the item.
 
 ## The writer
