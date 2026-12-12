@@ -136,8 +136,8 @@ test("Blocking: the item that stops more work sits above an older one that stops
 });
 
 test("Blocking: the most stops comes before the writer's rank", async (t) => {
-  const ranked = blk("rank-first", 1, { added: at(1), rank: 0, stops: ["lane a"] });
-  const stopping = blk("rank-last", 2, { added: at(2), rank: 5, stops: ["lane a", "lane b"] });
+  const ranked = blk("rank-first", 1, { added: at(1), rank: 0, rankAt: null, stops: ["lane a"] });
+  const stopping = blk("rank-last", 2, { added: at(2), rank: 5, rankAt: null, stops: ["lane a", "lane b"] });
   const page = await open(t, { items: [ranked, stopping] }); if (!page) return;
   assert.deepEqual(await sectionIds(page, "holds"), [stopping.id, ranked.id]);
 });
