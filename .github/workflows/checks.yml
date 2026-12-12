@@ -4011,7 +4011,10 @@ jobs:
   # schedule and a dispatch only (Nov 24 cut), so ci-done needs them and this job does not. The third is the job-level `if: needs.scope.outputs.records_only_skip != 'true'` on the
   # suite jobs: a records-only run skips them, and the rollup reads that all-skipped run as green only when scope's
   # records_only_skip output is true.
-  # It runs on a ready pull_request only: on a push or a schedule it would read green over a red shard job it does not need.
+  # It runs on a ready pull_request and on a merge_group: on a push or a schedule it would read green over a red shard job it does not need.
+  # Accepted gaps of the one-day merge queue trial (owner, 23:48 CST Dec 11): these run on a pull_request only, or skip on a merge_group, so
+  # the rollup reads green without them there: checks-debt-retire and the eight lint steps of checks and checks-3, the Windows slice
+  # steps, the Code check base checks, the aligned probe of claude-md-cites, mutation-report (off), and ci-done with the red-job wake.
   all-jobs-passed:
     runs-on: ubuntu-latest
     needs:
