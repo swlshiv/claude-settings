@@ -758,19 +758,55 @@ SC_BOX_INCIDENT = "Problem (risk): No inbox cleanup item found on the open sheet
 SC_BOX_SHEET = "ledger/claude-settings-open-work.md"
 
 
+# The page writer a box's transcript reads and sends its question to. The route check (call_judge _box_route_refusal)
+# refuses a main-session box whose turn holds no delivered send to the writer, so each transcript below carries one.
+PAGE_WRITER_SESSION = "session_pagewriter1"
+
+
+def ask_record():
+    """The user's ask that starts the turn of a box's transcript."""
+    return {"type": "user", "message": {"role": "user", "content": "check the sheet"}}
+
+
+def writer_sent_records(writer=PAGE_WRITER_SESSION):
+    """The records of a turn that reads the page's writer, then sends to it and sees delivery: a meta/page read whose
+    result names `writer`, and a SendMessage to `writer` whose cloud body reports delivered. The one home of a send to the
+    page writer in a box's transcript (lint/_transcript.py page_writer_id and delivered_tool_use_ids read these records)."""
+    return [
+        {"type": "assistant", "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": "pw-read", "name": "ArtifactData",
+             "input": {"action": "get", "path": "meta/page"}}]}},
+        {"type": "user", "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "pw-read", "content": json.dumps({"writer": writer}), "is_error": False}]}},
+        {"type": "assistant", "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": "pw-send", "name": "SendMessage",
+             "input": {"to": writer, "summary": "pick", "message": "Two ways"}}]}},
+        {"type": "user", "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "pw-send", "content": json.dumps({"status": "delivered"}),
+             "is_error": False}]}},
+    ]
+
+
+def transcript_file(name, records):
+    """Write `records` as a session transcript file of `name` under ROOT, and return its path."""
+    path = os.path.join(ROOT, name + ".jsonl")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(json.dumps(r) for r in records) + "\n")
+    return path
+
+
 def sc_box_transcript(name, results):
-    """A session transcript file of `name`: the user's ask, then one Bash call per (command, result, error) of `results`."""
-    records = [{"type": "user", "message": {"role": "user", "content": "check the sheet"}}]
+    """A session transcript file of `name`: the user's ask, the turn's delivered send to the page writer (so the route
+    check passes and the search-claim check is what a case tests), then one Bash call per (command, result, error) of
+    `results`."""
+    records = [ask_record(), *writer_sent_records()]
     for index, (command, text, error) in enumerate(results):
         use = "sc%d" % index
         records.append({"type": "assistant", "message": {"role": "assistant", "content": [
             {"type": "tool_use", "id": use, "name": "Bash", "input": {"command": command}}]}})
         records.append({"type": "user", "message": {"role": "user", "content": [
             {"type": "tool_result", "tool_use_id": use, "content": text, "is_error": error}]}})
-    path = os.path.join(ROOT, name + ".jsonl")
-    with open(path, "w", encoding="utf-8") as f:
-        f.write("\n".join(json.dumps(r) for r in records) + "\n")
-    return path
+    return transcript_file(name, records)
 
 
 SC_BOX_UNSEARCHED = sc_box_transcript("sc-box-unsearched", [("git status --short", "", False)])
