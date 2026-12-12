@@ -74,6 +74,7 @@ Why: every merge to main re-ran suites that a passing PR run had passed on the s
   Pushes average 22 a day (37 on Nov 14). So a red daily can leave that window after about 16 to 27 hours.
   Main then reads green while the Windows leg is still red. This change does not touch the read.
   Unknown: the fetch composition, that is, whether `stable` `workflow_run` runs count in the 50.
+  Since the generated index job (decision `records-index-at-merge`) adds a run to each push, the read takes the newest 100 (`MAIN_RUNS_READ`). The hours above were figured for 50 and are not figured again.
   Follow-up step: `red-main-reads-back-to-daily`. The red-main read looks back to the newest daily by its own query. Debt `red-daily-not-yet-visible` holds this gap, with Risk B.
 - Risk D (item 880, named limit): none now. The mover reads no job of the run, so a green Linux-only push run moves `stable` and ends green, with no red `stable` workflow run.
 - Risk: accepted (coordinator, 16:37 CST Nov 13, reviewer-recommended). A skipped push run reads as evidence for the red-main check after a narrowed PR run too. So a revert whose PR run scoped out the broken suite can clear a red main. That suite is never re-run. A revert usually touches the broken paths, so the suite usually runs. Filed as note `push-skip-narrowed-clears-red-main`.

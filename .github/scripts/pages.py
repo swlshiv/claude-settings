@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Writes the generated pages of the current checkout to an orphan branch, and writes no other branch.
+"""Writes the generated index of the current checkout to an orphan branch, and writes no other branch.
 
 Run in a clone of the repo (origin is the repo) whose HEAD is the commit to describe: the pages workflow checks out the tip
-of the base branch, so a re-run of an old run builds the newest pages, never older ones. The generator (lint/hook_catalog.py
-of the checkout) writes the pages under a folder outside the tree with `--link-base` and `--built-from`: each link of the
+of the base branch, so a re-run of an old run builds the newest generated index, never an older one. The generator (lint/hook_catalog.py
+of the checkout) writes its pages under a folder outside the tree with `--link-base` and `--built-from`: each link of the
 records page then points at the base branch, and each page names the commit it was built from. One commit holds exactly those
-pages, so a page that the generator no longer writes is gone from the branch in the same commit. Its parent is the branch's tip, and the first commit has none. The commit message carries the line
-`Pages-source: <sha>`.
+pages, so a page that the generator no longer writes is gone from the branch in the same commit. Its parent is the branch's tip, and the first commit has none.
+The commit message carries the line `Pages-source: <sha>`.
 
 A run commits only when the pages differ from the tip's. The pages name their commit, so every new commit of the base branch
 gives a new page, and only a re-run of the same commit changes nothing. The push is never forced. A push that origin rejects
@@ -14,15 +14,19 @@ is a red run: one workflow group runs one writer at a time, so a rejection means
 run builds on the new tip. A read that cannot run is UNKNOWN (exit 2), never a pass. So are a missing LINK_BASE, a generator that exits 2, and a generator that
 writes no page while the pages branch stands: an empty output is more likely a fault than a fact.
 
+The token goes to the push alone: the reads of origin (`ls-remote`, the fetch) carry none, and the generator and every other child run without GH_TOKEN. The fetch takes the tip only
+(`--depth 1`): the run reads the tip's tree and parents the new commit on it. A network call that sends no byte for HANG_SECONDS_DEFAULT seconds ends by git's own silence stop
+(`http.lowSpeedLimit` and `http.lowSpeedTime`: the hang rule of decision hang-stop, with the number of its one home, hooks/_nowindow.py). No wall-clock cap bounds a call: the job's own limit bounds the run.
+
 Environment:
   LINK_BASE     the URL a link is made absolute against: the base branch's file view, such as https://host/owner/repo/blob/main/ (required; missing is UNKNOWN)
   PAGES_BRANCH  the branch to write (default pages); never the base branch
   BASE_BRANCH   the branch the links point to (default main)
   GENERATOR     the generator to run (default lint/hook_catalog.py of the checkout)
-  GH_TOKEN      a token that can push; none is needed for a local origin
+  GH_TOKEN      a token that can push; none is needed for a local origin. Given to the push alone
 
-Output lines start `pages: pushed`, `pages: nothing changed`, `pages: nothing to publish`, `pages: refused:` or `pages: UNKNOWN:`.
-Exit 0: pushed, nothing changed, or nothing to publish with no pages branch. Exit 1: refused, or the push failed. Exit 2: UNKNOWN.
+Output lines start `pages: pushed`, `pages: nothing changed`, `pages: nothing to publish`, `pages: refused:`, `pages: failed:` or `pages: UNKNOWN:`.
+Exit 0: pushed, nothing changed, or nothing to publish with no pages branch. Exit 1: refused, or failed (the generator exited 1, or the push failed). Exit 2: UNKNOWN.
 """
 import os
 import re
@@ -31,6 +35,9 @@ import subprocess
 import sys
 import tempfile
 from base64 import b64encode
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "hooks"))
+from _nowindow import HANG_SECONDS_DEFAULT  # noqa: E402  the hang stop's one home: the seconds with no byte after which a call ends
 
 IDENTITY = {
     "GIT_AUTHOR_NAME": "github-actions[bot]",
@@ -57,6 +64,17 @@ def refused(why):
     return Stop(1, "pages: refused: " + why)
 
 
+def failed(why):
+    return Stop(1, "pages: failed: " + why)
+
+
+SILENCE_STOP = ["-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=%d" % HANG_SECONDS_DEFAULT]  # a call to origin that gets no byte for that long ends: the hang rule, never a wall-clock cap
+
+
+def without_token(env):
+    return {k: v for k, v in env.items() if k != "GH_TOKEN"}
+
+
 class Repo:
     def __init__(self, root, token):
         self.root = root
@@ -64,10 +82,11 @@ class Repo:
         if token:
             basic = b64encode(("x-access-token:" + token).encode()).decode()
             self.auth = ["-c", "http.extraheader=AUTHORIZATION: basic " + basic]
-        self.env = dict(os.environ, GIT_TERMINAL_PROMPT="0", **IDENTITY)
+        self.env = without_token(dict(os.environ, GIT_TERMINAL_PROMPT="0", **IDENTITY))
 
-    def git(self, *args, env=None, cwd=None, net=False):
-        cmd = ["git"] + (self.auth if net else []) + list(args)
+    def git(self, *args, env=None, cwd=None, net=False, push=False):
+        """net: a read of origin, which ends on silence. push: the one call that carries the token, and ends on silence too."""
+        cmd = ["git"] + (SILENCE_STOP if net or push else []) + (self.auth if push else []) + list(args)
         return subprocess.run(cmd, cwd=cwd or self.root, env=env or self.env, capture_output=True, text=True, check=False)
 
     def out(self, *args, why):
@@ -79,11 +98,11 @@ class Repo:
 
 def generate(root, generator, out, cfg, sha):
     run = subprocess.run([sys.executable, generator, "--root", root, "--out", out, "--link-base", cfg["link_base"], "--built-from", sha],
-                         capture_output=True, text=True, check=False)
+                         capture_output=True, text=True, check=False, env=without_token(os.environ))
     sys.stdout.write(run.stdout)
     if run.returncode != 0:
         why = "the generator failed (exit %d): %s" % (run.returncode, (run.stderr or run.stdout).strip())
-        raise unknown(why) if run.returncode == 2 else Stop(1, "pages: " + why)
+        raise unknown(why) if run.returncode == 2 else failed(why)
 
 
 def tree_of(repo, out, scratch):
@@ -107,7 +126,7 @@ def stands(repo, branch):
 def publish(repo, branch, sha, tree):
     parent = None
     if stands(repo, branch):
-        fetched = repo.git("fetch", "--no-tags", "origin", "+refs/heads/%s:refs/remotes/origin/%s" % (branch, branch), net=True)
+        fetched = repo.git("fetch", "--no-tags", "--depth", "1", "origin", "+refs/heads/%s:refs/remotes/origin/%s" % (branch, branch), net=True)
         if fetched.returncode != 0:
             raise unknown("fetch of %s failed: %s" % (branch, fetched.stderr.strip()))
         parent = repo.out("rev-parse", "refs/remotes/origin/" + branch, why="cannot read the fetched " + branch)
@@ -116,9 +135,9 @@ def publish(repo, branch, sha, tree):
             return 0
     message = "Write the generated pages for %s\n\nPages-source: %s\n" % (sha[:12], sha)
     commit = repo.out("commit-tree", tree, "-m", message, *(["-p", parent] if parent else []), why="commit-tree failed")
-    pushed = repo.git("push", "origin", "%s:refs/heads/%s" % (commit, branch), net=True)
+    pushed = repo.git("push", "origin", "%s:refs/heads/%s" % (commit, branch), push=True)
     if pushed.returncode != 0:
-        raise Stop(1, "pages: the push of %s to %s failed: %s" % (commit, branch, pushed.stderr.strip()))
+        raise failed("the push of %s to %s failed: %s" % (commit, branch, pushed.stderr.strip()))
     print("pages: pushed %s to %s (built from %s)" % (commit, branch, sha))
     return 0
 

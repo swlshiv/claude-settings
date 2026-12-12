@@ -1,10 +1,12 @@
 name: pages
 
-# Rebuilds the generated pages (the records page and the catalog) after each push to main and writes them to the orphan
+# Rebuilds the generated index (the records page and the catalog) after each push to main and writes it to the orphan
 # branch `pages`, each link made absolute to main and each page naming the commit it was built from. No pull request
-# carries them, and the job writes neither main nor any other branch (decision records-index-at-merge). It runs beside
-# the checks run, not after it, so the pages follow main by the job's own run time, also while main is red.
+# carries it, and the job writes neither main nor any other branch (decision records-index-at-merge). It runs beside
+# the checks run, not after it, so the generated index follows main by the job's own run time, also while main is red.
 # Only a push to main starts it: a pull request run and a merge queue run (the gh-readonly-queue branches) start nothing.
+# The merge tool's readers (the red-main read, the head read, the merge watch) leave a run out of a verdict by its name (merge.ignoreChecks in .github/stamp.json),
+# so no other workflow may take the name `pages`: lint/check_stable_readers.py refuses a tree where one does.
 on:
   push:
     branches: [main]
@@ -14,7 +16,7 @@ permissions: {}
 jobs:
   write:
     # One writer at a time: the group is one run going and one pending, and a newer pending run replaces an older one.
-    # Nothing is lost by that, because each run builds the pages of main's tip when it starts. Nothing cancels a running run.
+    # Nothing is lost by that, because each run builds the generated index of main's tip when it starts. Nothing cancels a running run.
     concurrency:
       group: pages
       cancel-in-progress: false
@@ -33,7 +35,7 @@ jobs:
         with:
           python-version: "3.15"
 
-      - name: Write the pages branch
+      - name: Write the generated index to the pages branch
         env:
           LINK_BASE: ${{ github.server_url }}/${{ github.repository }}/blob/main/
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

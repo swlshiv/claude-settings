@@ -55,7 +55,7 @@
     "ignoreChecks": [
       {
         "name": "pages",
-        "reason": "The pages workflow writes the generated pages to the pages branch after each push to main. It is no merge gate: its run says nothing about whether main is green."
+        "reason": "The pages workflow writes the generated index to the pages branch after each push to main. It is no merge gate: its run says nothing about whether main is green."
       }
     ]
   }
