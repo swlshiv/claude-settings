@@ -39,6 +39,12 @@ Every check surface calls the same three reads at its own moment: prior work by 
 
 Left to existing steps, not slices here: tool pins wired into CI (steps `tool-pins-wiring`, `pr-3968-tool-pins-run-the`); `bin/ci-job` has one writer at a time, in the order the tool-pins step, then `ci-job-runs-remote-cites` (draft PR 3551 was closed on the owner's page pick, item 1007). Whether the question vetting checks that Goal, Gain and Lose are true is step `option-cost-read-from-code`.
 
+## S4, the question box (built)
+
+The mistake it stops: a question reached the owner that a settled pull request, branch or ruling already covered, because the box read no prior-work run. `call_judge.py` now refuses an AskUserQuestion box (rule `prior-work-at-answer`) when the session transcript holds no `bin/item-search --prior-work` run that backs the box's words, read by `prior_run_gap`, the spawn guard's own reader. The words are the box less the form's labels (Goal, Problem, Based on, Departs from, Gain, Lose), so a run of label words backs nothing. The one transcript reader is `search_claims.prior_gap_in_transcript`, which the spawn guard and the box both call. The ruling read stays the second step of the same vetting: `past_rulings` feeds the judge after the run check passes, and slice S5 widens its sources. The check covers the chat box only: a question relayed through the page writer holds no run in that session's transcript, so the page write is not refused. A missing or unreadable transcript allows, with one stderr line.
+
+Cost: one read of the session transcript per question of a box, from its end, stopping at the first run that backs; the agents' transcripts are read only when the session's own leave it unbacked. No process, no file written. Test: `case_question_box_prior_work_reads_the_transcript_once` in `hooks/test_call_judge.py`; red on the old box: `case_question_box_prior_work`.
+
 ## Open (a pick for the owner)
 
 1. The one id reader for Read B: `cited_rulings` over the `past_rulings` index, or `citation_problem` with a git read for ruled-store ids. The refuter found `citation_problem` reads only `path::name` and that the `past_rulings` index is filtered open entries only, so a valid id can fail it.

@@ -4201,12 +4201,7 @@ def _run_gap(transcript, make_gap, session=""):
     if not isinstance(transcript, str) or not os.path.isfile(transcript):
         return None
 
-    def read(sc):
-        runs = []
-        if sc.prior_run_in_session(transcript, lambda found: make_gap(sc, found) is None, session, runs):
-            return None
-        return make_gap(sc, runs)
-    return _guarded(read)
+    return _guarded(lambda sc: sc.prior_gap_in_transcript(transcript, lambda runs: make_gap(sc, runs), session))
 
 
 def _none_gap(held, transcript, test_author, session="", brief=""):
