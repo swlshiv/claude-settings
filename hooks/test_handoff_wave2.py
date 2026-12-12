@@ -1409,6 +1409,8 @@ BASH = {"command": "echo hi"}
 SESSION_TRANSCRIPT = "transcript-%s.jsonl" % SID
 AUDIT_SPAWN = {"description": "audit", "subagent_type": "Explore", "model": "sonnet",
                "prompt": "Audit: check the handoff against the repo. Transcript: " + SESSION_TRANSCRIPT}
+# The audit's reply, as its spawn's result holds it: a DONE list only, so the rewrite check has nothing to require.
+AUDIT_REPORT = "DONE\n- `#40002` merged\n"
 # The same Audit: brief with no transcript path: the stray spawn that the path rule refuses.
 PATHLESS_SPAWN = {"description": "audit", "subagent_type": "Explore", "model": "sonnet",
                   "prompt": "Audit: check the handoff against the repo."}
@@ -1583,9 +1585,9 @@ def case_compaction_audit_refuses_bash_and_write():
 
 
 def case_audit_spawn_clears_flag_and_writes_pass():
-    """An Audit: spawn from the main session is allowed and marks the audit flag `sent`: the hold. The next call
-    finds no transcript (none is written here), so the hold opens and clears the flag. After it, Bash, Write
-    and Stop all pass."""
+    """An Audit: spawn from the main session is allowed and marks the audit flag `sent`: the hold. The audit reports
+    into the transcript before the next call, so the hold opens and clears the flag. After it, Bash, Write and Stop
+    all pass. (With no report and no writes the hold pauses instead: decision precompact-handoff, item 21.)"""
     c = Case("clears")
     try:
         post, rd = compact(c, SID)
@@ -1600,7 +1602,8 @@ def case_audit_spawn_clears_flag_and_writes_pass():
         if not step("the Audit: spawn from the main session is allowed", allowed_why(spawn)):
             return
         step("the Audit: spawn marks the audit flag sent, so the hold holds it", audit_sent(c, SID))
-        step("the next call, with no transcript to read, opens the hold: Bash is allowed",
+        write_transcript_at(c, [spawn_call("t1", AUDIT_SPAWN), spawn_result("t1", AUDIT_REPORT)])
+        step("the next call, with the report in the transcript, opens the hold: Bash is allowed",
              allowed_why(guard_call(c, SID, "Bash", BASH)))
         step("the open hold clears the audit flag",
              "" if not os.path.isfile(audit_flag(c, SID)) else "the audit flag is still set after the next call")
@@ -1805,8 +1808,8 @@ def case_refused_audit_spawn_keeps_flag():
 
 def case_refused_then_accepted_audit_spawn_clears():
     """After a refused Audit: spawn, the same spawn on Sonnet is allowed, marks the audit flag sent (the hold),
-    and the next Bash call passes: no transcript is read, so the hold opens. The refused spawn leaves the
-    flag set, for the accepted spawn to mark."""
+    and the next Bash call passes once the audit has reported into the transcript, so the hold opens. The refused spawn
+    leaves the flag set, for the accepted spawn to mark."""
     c = Case("refused-then-ok")
     try:
         post, rd = compact(c, SID)
@@ -1821,7 +1824,8 @@ def case_refused_then_accepted_audit_spawn_clears():
         accepted = dict(HAIKU_AUDIT_SPAWN, model="sonnet")
         step("the same Audit: spawn on Sonnet is allowed", allowed_why(guard_call(c, SID, "Agent", accepted)))
         step("the accepted Audit: spawn marks the audit flag sent, the hold", audit_sent(c, SID))
-        step("after the accepted spawn, a Bash call passes", allowed_why(guard_call(c, SID, "Bash", BASH)))
+        write_transcript_at(c, [spawn_call("t1", accepted), spawn_result("t1", AUDIT_REPORT)])
+        step("after the accepted spawn and its report, a Bash call passes", allowed_why(guard_call(c, SID, "Bash", BASH)))
     finally:
         c.cleanup()
 
@@ -3583,7 +3587,8 @@ def case_audit_spawn_sets_rewrite_flag():
         step("the audit spawn marks the audit flag sent, the hold", audit_sent(c, SID))
         step("the spawn itself sets no rewrite flag",
              "" if not os.path.isfile(c.state("%s.rewrite" % SID)) else "the rewrite flag is set by the spawn itself")
-        step("the next call, with no transcript to read, opens the hold: Bash is allowed",
+        write_transcript_at(c, [spawn_call("t1", AUDIT_SPAWN), spawn_result("t1", AUDIT_REPORT)])
+        step("the next call, with the report in the transcript, opens the hold: Bash is allowed",
              allowed_why(guard_call(c, SID, "Bash", BASH)))
         step("the open hold sets the rewrite flag, state/handoff/<sid>.rewrite",
              "" if os.path.isfile(c.state("%s.rewrite" % SID)) else "no %s.rewrite flag after the hold opened" % SID)
@@ -3755,7 +3760,8 @@ def case_failed_precompact_passes_and_clears():
         if not step("the Audit: spawn is allowed", allowed_why(spawn)):
             return
         step("the audit spawn marks the audit flag sent, the hold", audit_sent(c, SID))
-        step("the next call, with no transcript to read, opens the hold: Bash is allowed",
+        write_transcript_at(c, [spawn_call("t1", AUDIT_SPAWN), spawn_result("t1", AUDIT_REPORT)])
+        step("the next call, with the report in the transcript, opens the hold: Bash is allowed",
              allowed_why(guard_call(c, SID, "Bash", BASH)))
         step("the open hold sets the rewrite flag",
              "" if os.path.isfile(c.state("%s.rewrite" % SID)) else "no %s.rewrite flag after the hold opened" % SID)

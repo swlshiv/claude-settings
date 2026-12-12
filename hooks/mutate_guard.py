@@ -3731,7 +3731,8 @@ MUTATIONS = [
      "guard", "after the disk cleanup call the audit stays owed"),
     # ---- compaction-audit hold (tests/guard/s43741-compaction-audit-hold.py). Its cases are LOG_CHECKS of test_guard.py,
     # so these rows name target "guard". Each anchor is in reread_check.py, one of the guard's anchor files.
-    # A background agent's terminal notice with no reply is not an end: the hold stays until the cap.
+    # A background agent's own terminal notice with no reply ends the hold. The hold has no release by time (decision
+    # precompact-handoff, item 21): without the notice, a report or the owner's word, it stays held or pauses.
     ("compaction-audit: a background agent's terminal notice with no reply does not open the hold",
      'if seen["noticed"] or (seen["answered"] and not seen["agent"]):',
      "if False:",

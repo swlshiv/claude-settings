@@ -39,7 +39,9 @@ Spec: docs/decisions/precompact-handoff.md, items 9 and 16. Four flag files per 
       audit_clear does); the guard's main() calls it when judge() returns, or when a later rule crashes after the spawn
       was marked. audit_held(payload) is the hold: while the flag reads `sent` it reads the transcript once and either
       opens (audit_clear drops the flag and sets the rewrite flag, <sid>.rewrite), re-owes a denied spawn, or holds the
-      call until the agent's report, its own end notice or AUDIT_HOLD_CAP_SECONDS. A Stop while it holds prints nothing.
+      call until the agent's report or its own end notice, and pauses (the flag reads `paused`) when the agent is silent for
+      AUDIT_SILENCE_SECONDS, is stopped, is lost to a restart or the transcript cannot be read. Only the owner's override ends
+      a pause. A Stop while it holds prints nothing; while paused it prints a systemMessage.
   --stop (Stop), with the audit flag cleared and the rewrite flag set: judges the rewritten handoff (rewrite_check).
       Required: each `#N`, `fb-`, `step:` and `lane:` id the handoff held at PreCompact (the baseline in the state file),
       each token the audit's MISSING list names, and each job or agent that still runs (stall_watch.scan_jobs). A token
@@ -63,7 +65,7 @@ import re
 import shlex
 import sys
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 try:
     sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
@@ -289,20 +291,35 @@ def unread_handoff(payload):
 
 
 # The audit flag's text once an Audit: spawn passed: the audit agent may still run (decision precompact-handoff, item 16).
-# Any other text, `1` as PostCompact writes it, is an owed audit.
+# Any other text, `1` as PostCompact writes it, is an owed audit. A paused hold is ph.AUDIT_PAUSED (item 21).
 AUDIT_SENT = "sent"
-# How long a sent audit may hold the session with no report and no end notice, in seconds. Basis: one measured run of
-# 6 min 45 s (decision precompact-handoff, item 16). Reset it from more runs.
-AUDIT_HOLD_CAP_SECONDS = 1200
+# How long the audit agent may write nothing before the hold pauses, in seconds. Basis: the owner's "Approved on ten
+# minutes of silence" (20:20 CST Dec 9, 2026), against a longest measured audit of 9.3 min.
+AUDIT_SILENCE_SECONDS = 600
+AUDIT_PAUSED_NOTICE = (
+    "The handoff audit is paused: its agent was silent, stopped or lost, and no release by time follows. The session "
+    "stays stopped until the owner acts. To resume, the owner types `override compaction-audit`. "
+    "(decision precompact-handoff, item 21)")
 
 
 def audit_flag_state(sid):
-    """"" with no audit flag, AUDIT_SENT when the flag reads `sent`, else "owed". Never raises."""
+    """"" with no audit flag, AUDIT_SENT when the flag reads `sent`, ph.AUDIT_PAUSED when it reads `paused`, else "owed".
+    Never raises."""
     try:
         with open(ph.audit_flag_path(sid), "r", encoding="utf-8") as f:
-            return AUDIT_SENT if f.read().strip() == AUDIT_SENT else "owed"
+            text = f.read().strip()
+        return text if text in (AUDIT_SENT, ph.AUDIT_PAUSED) else "owed"
     except Exception:
         return ""
+
+
+def audit_pause(sid):
+    """Write `paused` into the audit flag: the hold stops the session until the owner's word. Never raises."""
+    try:
+        with open(ph.audit_flag_path(sid), "w", encoding="utf-8") as f:
+            f.write(ph.AUDIT_PAUSED)
+    except Exception:
+        pass
 
 
 def audit_pending(payload):
@@ -316,6 +333,8 @@ def audit_pending(payload):
         sid = payload.get("session_id")
         if not sid or not isinstance(sid, str) or not os.path.isfile(ph.audit_flag_path(sid)):
             return ""
+        if audit_flag_state(sid) == ph.AUDIT_PAUSED:
+            return ""   # a paused audit is the hold's too
         if os.path.isfile(ph.reread_flag_path(sid)) or audit_flag_state(sid) == AUDIT_SENT:
             return ""   # a sent audit is the hold's to judge (audit_held), not an owed one
         return ph.handoff_path(sid)
@@ -347,10 +366,15 @@ def audit_spawn(payload, spawn_tools):
 
 
 def audit_clear(payload):
-    """Drop the session's audit flag and set its rewrite flag: the next Stop judges the rewritten handoff. Never raises."""
+    """Drop the session's audit flag and its check-in mark, and set its rewrite flag: the next Stop judges the rewritten
+    handoff. Never raises."""
     try:
         os.remove(ph.audit_flag_path(payload["session_id"]))
     except Exception:
+        pass
+    try:
+        _remove(ph.checkin_flag_path(payload["session_id"]))
+    except Exception:   # a payload with no session id
         pass
     try:
         flag = ph.rewrite_flag_path(payload["session_id"])
@@ -372,44 +396,120 @@ def audit_mark_sent(payload):
             return
         with open(ph.audit_flag_path(payload["session_id"]), "w", encoding="utf-8") as f:
             f.write(AUDIT_SENT)
+        _remove(ph.checkin_flag_path(payload["session_id"]))   # a new agent is owed its own check-in
     except Exception:
         pass
 
 
+def audit_silent(payload, spawned, agent):
+    """True when the audit agent has written nothing for AUDIT_SILENCE_SECONDS: the clock (local_time.clock, which
+    LOCAL_TIME_NOW replaces in tests) against the later of the spawn time and the agent's own transcript mtime
+    (stall_watch.agent_transcripts; a foreground spawn or a missing file has the spawn time alone). A time that cannot
+    be read at all is silent: the hold fails closed."""
+    import local_time
+    last = spawned
+    if agent:
+        stall = importlib.import_module("stall_watch")   # by name, as _scan_audit does: the guard never runs it
+        for path in stall.agent_transcripts(payload.get("transcript_path"), agent, None):
+            try:
+                at = datetime.fromtimestamp(os.stat(path).st_mtime, timezone.utc)
+            except (OSError, ValueError, OverflowError):
+                continue
+            last = at if last is None else max(last, at)
+            break
+    return last is None or (local_time.clock() - last).total_seconds() >= AUDIT_SILENCE_SECONDS
+
+
 def audit_held(payload):
-    """(state, handoff path, opens at) for the main session's call while its audit flag reads `sent`. It reads the
-    transcript once (audit_state) and acts on the outcome:
-      reported or gone (a reply, the agent's own end notice, a spawn older than AUDIT_HOLD_CAP_SECONDS, an unreadable
-        transcript, or no spawn after the last compact_boundary): audit_clear, and ("", "", None);
+    """(state, handoff path, audit agent id) for the main session's call while its audit flag reads `sent` or `paused`.
+    A paused flag reads no transcript. A sent one reads it once (audit_state) and acts on the outcome:
+      reported or gone (a reply, the agent's own end notice, or no spawn after the last compact_boundary): audit_clear,
+        and ("", "", None);
       denied (the spawn's own result is an error): the flag is written back as owed, and ("owed", path, None);
-      running: ("held", path, the spawn time plus the cap). `opens at` is a timezone-aware datetime.
+      running: ("held", path, agent) while the agent has written within AUDIT_SILENCE_SECONDS (audit_silent), else the
+        flag is written `paused` and the state is ("paused", path, agent);
+      unreadable transcript, or any failure here: paused (decision precompact-handoff, item 21). The hold has no release by
+        time: only a report, an end notice or the owner's word ends it.
     An agent's call, a bad payload and any other flag text give ("", "", None) before any transcript open. Never raises."""
     none = ("", "", None)
+    sid = None
     try:
         if ph is None or not isinstance(payload, dict) or payload.get("agent_id"):
             return none
         sid = payload.get("session_id")
-        if not sid or not isinstance(sid, str) or audit_flag_state(sid) != AUDIT_SENT:
+        state = audit_flag_state(sid) if sid and isinstance(sid, str) else ""
+        if state == ph.AUDIT_PAUSED:
+            return ("paused", ph.handoff_path(sid), None)
+        if state != AUDIT_SENT:
             return none
         path = payload.get("transcript_path")
-        outcome, spawned = audit_state(path) if isinstance(path, str) and path else ("gone", None)
+        outcome, spawned, agent = audit_state(path) if isinstance(path, str) and path else ("unreadable", None, None)
         if outcome == "denied":
             with open(ph.audit_flag_path(sid), "w", encoding="utf-8") as f:
                 f.write("1")
             return ("owed", ph.handoff_path(sid), None)
-        if outcome == "running" and spawned is not None:
-            import local_time   # the hook's own clock: LOCAL_TIME_NOW replaces it in tests
-            opens = spawned + timedelta(seconds=AUDIT_HOLD_CAP_SECONDS)
-            if local_time.clock() < opens:
-                return ("held", ph.handoff_path(sid), opens)
+        if outcome == "running" and not audit_silent(payload, spawned, agent):
+            return ("held", ph.handoff_path(sid), agent)
+        if outcome in ("running", "unreadable"):
+            audit_pause(sid)
+            return ("paused", ph.handoff_path(sid), agent)
         audit_clear(payload)
         return none
     except Exception:
-        try:
-            audit_clear(payload)   # a hold that cannot be read opens: it must never lock the session
-        except Exception:
-            pass
+        if isinstance(sid, str) and sid:
+            audit_pause(sid)   # a hold that cannot be read stops the session: it must never release itself
+            return ("paused", ph.handoff_path(sid), None)
         return none
+
+
+def audit_agent(payload):
+    """The background audit agent's id, read from the session transcript, else None. One transcript read. Never raises."""
+    try:
+        path = payload.get("transcript_path")
+        return audit_state(path)[2] if isinstance(path, str) and path else None
+    except Exception:
+        return None
+
+
+def audit_checkin_hit(payload, tool, tool_input, agent):
+    """True for the one check-in the held hold passes: CronCreate with recurring false, or ScheduleWakeup, whose input
+    names the audit agent as a whole token (stall_watch.checked_in, the one reader of a check-in's text), when none
+    passed before for this agent (the check-in mark, ph.checkin_flag_path). Never raises."""
+    try:
+        if not agent or not isinstance(tool_input, dict) or os.path.isfile(ph.checkin_flag_path(payload["session_id"])):
+            return False
+        short = shared_names.checkin_tool(tool)
+        if short not in shared_names.DESKTOP_CHECKIN_TOOLS or (short == "CronCreate" and tool_input.get("recurring") is not False):
+            return False
+        import local_time
+        now = local_time.clock().timestamp()
+        return importlib.import_module("stall_watch").checked_in(agent, now, [(now, json.dumps(tool_input))])
+    except Exception:
+        return False
+
+
+def audit_checkin_mark(sid):
+    """Record that the hold passed its one check-in. Never raises."""
+    try:
+        with open(ph.checkin_flag_path(sid), "w", encoding="utf-8") as f:
+            f.write("1")
+    except Exception:
+        pass
+
+
+def audit_restart(payload):
+    """A restart (SessionStart, source `resume`) while the audit flag reads `sent`: the audit agent ran in the old process,
+    so unless its transcript already shows an end the hold pauses (decision precompact-handoff, item 21). Never raises."""
+    try:
+        sid = payload.get("session_id")
+        if not sid or not isinstance(sid, str) or audit_flag_state(sid) != AUDIT_SENT:
+            return
+        path = payload.get("transcript_path")
+        outcome = audit_state(path)[0] if isinstance(path, str) and path else "unreadable"
+        if outcome in ("running", "unreadable"):
+            audit_pause(sid)
+    except Exception:
+        pass
 
 
 def _esc(text):
@@ -603,24 +703,28 @@ def audit_reply(transcript):
 
 
 def audit_state(transcript):
-    """(outcome, spawn time) for the hold, from one read of `transcript`: its newest `Audit:` spawn after the last
-    compact_boundary, found by the marker alone. Outcomes:
-      denied   the spawn's own result is an error;
-      reported the reply parses;
-      gone     the agent's own end notice arrived, a foreground spawn ended with no report, the transcript cannot be
-               read, or no spawn follows the boundary;
-      running  none of those. A background agent's launch result (`isAsync`) is not an end: only its own notice is.
-    The spawn time is a timezone-aware datetime, None when the record has no usable timestamp. Never raises."""
+    """(outcome, spawn time, agent id) for the hold, from one read of `transcript`: its newest `Audit:` spawn after the
+    last compact_boundary, found by the marker alone. Outcomes:
+      denied     the spawn's own result is an error;
+      reported   the reply parses;
+      gone       the agent's own end notice arrived, a foreground spawn ended with no report, or no spawn follows the
+                 boundary;
+      unreadable the transcript cannot be read;
+      running    none of those. A background agent's launch result (`isAsync`) is not an end: only its own notice is.
+    The spawn time is a timezone-aware datetime, None when the record has no usable timestamp. The agent id is the
+    background agent's, None for a foreground spawn. Never raises."""
     seen = _scan_audit(transcript, False)
-    if not seen or not seen["tu"]:
-        return "gone", None
+    if not seen:
+        return "unreadable", None, None
+    if not seen["tu"]:
+        return "gone", None, None
     if seen["error"]:
-        return "denied", seen["spawned"]
+        return "denied", seen["spawned"], seen["agent"]
     if _parsed_reply(seen["texts"]):
-        return "reported", seen["spawned"]
+        return "reported", seen["spawned"], seen["agent"]
     if seen["noticed"] or (seen["answered"] and not seen["agent"]):
-        return "gone", seen["spawned"]
-    return "running", seen["spawned"]
+        return "gone", seen["spawned"], seen["agent"]
+    return "running", seen["spawned"], seen["agent"]
 
 
 def _held(text, token):
@@ -1081,8 +1185,9 @@ def main():
             os.makedirs(os.path.dirname(flag), exist_ok=True)
             with open(flag, "w", encoding="utf-8") as f:
                 f.write("1")
-            with open(audit_flag, "w", encoding="utf-8") as f:
-                f.write("1")
+            if audit_flag_state(sid) != ph.AUDIT_PAUSED:   # the pause is the owner's to end
+                with open(audit_flag, "w", encoding="utf-8") as f:
+                    f.write("1")
             with open(ph.plans_flag_path(sid), "w", encoding="utf-8") as f:
                 f.write("1")
             for stale in (ph.rewrite_flag_path(sid), ph.gone_path(sid)):
@@ -1111,9 +1216,11 @@ def main():
             elif not from_agent(payload):
                 # A sent audit: the turn may end while its agent runs (its end wakes the session). A report or an end
                 # notice opens the hold and the rewrite check below judges the rewrite; a denied spawn owes the audit again.
-                state, handoff, _opens = audit_held(payload)
+                state, handoff, _agent = audit_held(payload)
                 if state == "owed":
                     print(json.dumps({"decision": "block", "reason": audit_reason(handoff)}))
+                elif state == "paused":
+                    print(json.dumps({"systemMessage": AUDIT_PAUSED_NOTICE}))
                 elif state != "held" and os.path.isfile(ph.rewrite_flag_path(sid)):
                     reason = rewrite_check(payload)
                     if reason:
