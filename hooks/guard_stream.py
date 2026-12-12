@@ -5,6 +5,7 @@ guard.py is the only entry point, and it runs these checks in its fixed order.
 Other files reach these names through `guard`.
 """
 import importlib
+import json
 import os
 import re
 import shlex
@@ -1896,8 +1897,47 @@ FG_BACKGROUND_REASON = (
     "background command or agent that is still running. A long foreground call holds the session still, so no "
     "notice from that work can be read until it ends (decision fg-bash-while-bg, owner, 2026-11-16 13:47 CST). "
     "Remedy: rerun it with run_in_background and it is allowed. Read its result when its notice arrives. "
-    "A quick read stays in the foreground."
+    "A quick read stays in the foreground. A call whose exact text the harness already refused in the background "
+    "as too complex to verify its worktree passes."
 )
+
+# The two texts of the harness's worktree refusal of a background call. The refused call starts no job, so the
+# foreground retry is the only way to run that text (decision fg-bash-while-bg).
+FG_WORKTREE_REFUSALS = ("too complex to verify that it stays inside the worktree", "names git in a form too complex")
+
+
+def background_retry_refused(transcript, command) -> bool:
+    """True when the most recent background Bash call of exactly this command text was refused by the harness with its
+    worktree refusal (an error result that holds one of FG_WORKTREE_REFUSALS). A later background call of the same text
+    that ran, or was refused otherwise, supersedes it. Reads the same transcript as background_work_running. False for no
+    transcript, an unreadable one or an empty command: the rule keeps its refusal."""
+    if not isinstance(transcript, str) or not transcript or not isinstance(command, str) or not command:
+        return False
+    try:
+        text_of = importlib.import_module("stall_watch").text_of
+        pending, refused = {}, {}  # pending: call id -> command of a background Bash call; refused: command -> latest verdict
+        with open(transcript, "rb") as handle:
+            for line in handle:
+                launches, answers = b"run_in_background" in line, bool(pending) and b"tool_use_id" in line
+                if not (launches or answers):
+                    continue
+                try:
+                    blocks = json.loads(line).get("message", {}).get("content")
+                except Exception:  # a bad or half-written line is skipped, as scan_jobs skips it
+                    continue
+                for block in blocks if isinstance(blocks, list) else ():
+                    if not isinstance(block, dict):
+                        continue
+                    tool_input = block.get("input")
+                    if (block.get("type") == "tool_use" and block.get("name") == "Bash" and isinstance(tool_input, dict)
+                            and tool_input.get("run_in_background") is True and isinstance(tool_input.get("command"), str)):
+                        pending[block.get("id")] = tool_input["command"]
+                    elif block.get("type") == "tool_result" and block.get("tool_use_id") in pending:
+                        refused[pending.pop(block["tool_use_id"])] = block.get("is_error") is True and any(
+                            phrase in text_of([block]) for phrase in FG_WORKTREE_REFUSALS)
+        return refused.get(command, False)
+    except Exception:
+        return False
 
 
 # ------------------------------------------------------------------ a tree switch while a background command runs

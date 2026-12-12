@@ -771,7 +771,7 @@ while True:
         from guard_stream import (
             BACKGROUND_END_REASON, CHECK_TAIL_REASON, CHECK_TIMEOUT_REASON, FG_BACKGROUND_REASON, LIVE_STREAM_REASON, LN_DESCENDS_REASON,
             NARRATED_TAIL_REASON, PATTERN_POLLER_REASON, PIPE_HIDES_GIT_FAILURE_REASON, VERDICT_PIPE_REASON, WAITER_REASON,
-            agent_full_lint_hit, agent_full_lint_reason, background_end_hit, background_work_running, check_tail_hit, check_timeout_hit, fg_long_hit,
+            agent_full_lint_hit, agent_full_lint_reason, background_end_hit, background_retry_refused, background_work_running, check_tail_hit, check_timeout_hit, fg_long_hit,
             live_stream_hit, ln_descends_hit,
             loop_condition_polls_a_pattern, narrated_tail_hit, pipe_hides_git_failure_hit, verdict_pipe_hit, waiter_verdict,
         )
@@ -1768,7 +1768,7 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     # its rerun then meets check-timeout's limit. Only a call that can run long reads the transcript.
     if not background and not agent:
         matched = fg_long_hit(split_segments(stripped), timeout_ms)
-        if matched and background_work_running(transcript):
+        if matched and background_work_running(transcript) and not background_retry_refused(transcript, raw):
             refuse(tool, "deny", "fg-bash-while-bg", FG_BACKGROUND_REASON, matched)
     matched = check_timeout_hit(stripped, timeout_ms)
     if matched:
