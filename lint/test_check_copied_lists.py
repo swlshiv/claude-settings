@@ -442,6 +442,11 @@ class Scanning(unittest.TestCase):
         self.assertIn("held by %s:1" % HOME, out)
 
 
+def unknown_rows(out, path):
+    """The `unknown:` lines of `out` that name `path`."""
+    return [row for row in out.splitlines() if row.startswith("unknown: %s:" % path)]
+
+
 class Unknown(unittest.TestCase):
     """Behaviour 8: a base the clone lacks, or an added file that is not text, is unknown (exit 2), never a pass."""
 
@@ -458,6 +463,29 @@ class Unknown(unittest.TestCase):
         rc, out = check_range(root, base_sha)
         self.assertEqual(rc, 2, out)
         self.assertIn("unknown: lint/copy_bytes.py", out)
+
+    def test_unparsable_file_two_readers_read_is_one_unknown_line(self):
+        # The list reader and the value reader both read this unparsable tracked file: it is named once, not once per reader.
+        base = {HOME: py_list("UV_FLAGS", TWELVE),
+                "hooks/old_broken.py": py_list("UV_FLAGS", TWELVE) + 'DEFAULT_BRANCH = "x"\nUV = [\n'}
+        head = {"lint/new.py": 'DEFAULT_BRANCH = "trunk-main-line"\n', "hooks/copy_flags.py": py_list("UV_FLAGS", TWELVE)}
+        root, base_sha = make_repo("unknown-twice", base=base, head=head)
+        rc, out = check_range(root, base_sha, kept={})
+        self.assertEqual(len(unknown_rows(out, "hooks/old_broken.py")), 1, out)
+
+    def test_unparsable_file_on_an_all_run_is_one_unknown_line(self):
+        base = {HOME: py_list("UV_FLAGS", TWELVE),
+                "hooks/old_broken.py": py_list("UV_FLAGS", TWELVE) + 'DEFAULT_BRANCH = "x"\nUV = [\n'}
+        root, _ = make_repo("unknown-all", base=base)
+        rc, out = run_check(root, "--all", kept={})
+        self.assertEqual(len(unknown_rows(out, "hooks/old_broken.py")), 1, out)
+
+    def test_changed_unparsable_file_is_one_unknown_line(self):
+        root, base_sha = make_repo("unknown-changed", base={HOME: py_list("UV_FLAGS", TWELVE)},
+                                   head={"lint/broken_new.py": "UV = [\n"})
+        rc, out = check_range(root, base_sha, kept={})
+        self.assertEqual(rc, 2, out)
+        self.assertEqual(len(unknown_rows(out, "lint/broken_new.py")), 1, out)
 
 
 class JsonKeptRow(unittest.TestCase):
