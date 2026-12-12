@@ -3,9 +3,9 @@
 # A test-author shows a case red on the old code with it, and a mutant of a file runs in the same copy. The copy is the commit's
 # tree from this repo, with no .git in it or above it, in a run folder of the test temp root (<temp>/claude-settings-test-temp/<pid>-<uuid>,
 # lint/_test_temp.py). --add puts this checkout's file (or folder) at the same path in the copy; --replace swaps the one literal text
-# <old> for <new> in a copy's file (a text that is not there, or is there twice, is STALE: exit 2). Paths are read from this
-# checkout's cwd and must lie inside this repo. The test command runs in the copy's root, or in --cwd, a folder of the copy (given once,
-# repo-relative, `.` for the root; a folder the copy lacks after --add and --replace is a bad call: exit 2). Its output is printed as it stands, then one line
+# <old> for <new> in a copy's file (a text that is not there, or is there twice, is STALE: exit 2). --add and --replace paths are read from this
+# checkout's cwd; every path must lie inside this repo. The test command runs in the copy's root, or in --cwd, a folder of the copy (given once,
+# read from the repo root, not the cwd, `.` for the root; a folder the copy lacks after --add and --replace is a bad call: exit 2). Its output is printed as it stands, then one line
 # names the class of the run: pass, assert (a FAIL line, the red that counts), crash (red with no FAIL line) or timeout (hooks/mutate_shared.py
 # classify_run). The copy goes at the end of the run, whichever way it ends, and on TERM, HUP or INT, which stop the test command and the
 # processes below it first. A run folder that a live process holds is kept by the sweep (lint/_test_temp.py), so a long run keeps its copy.
@@ -72,8 +72,9 @@ def repo_path(top, arg):
 
 
 def cwd_path(top, arg):
-    """`arg` of --cwd as a path relative to the repo at `top`: `.` is the root of the copy, which repo_path refuses."""
-    return os.curdir if os.path.realpath(os.path.abspath(arg)) == os.path.realpath(top) else repo_path(top, arg)
+    """`arg` of --cwd, read from the repo root `top` (not the cwd), as a path relative to it: `.` is the root of the copy, which repo_path refuses."""
+    target = os.path.join(top, arg)
+    return os.curdir if os.path.realpath(target) == os.path.realpath(top) else repo_path(top, target)
 
 
 def stop_child(proc):
