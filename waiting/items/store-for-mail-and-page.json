@@ -10,6 +10,10 @@
     {
       "replied": "2026-12-11T19:10:00-06:00",
       "reply": "Your question, will the store hold the whole record branch, given that status and design mockups are not wired properly. What I know: the page's items, answers, receipts and meta live in the page database today; the roadmap (steps, rulings) is git files on the record branch; the Status tab's roadmap block and the design mockups are stored inside the page's own file, not in the database, and a separate step publishes them. So you are right that status and mockups are not wired to any data store: that part is manual. Whether the new store must hold the record branch is not on this card: options a, b and c describe a store for the mailbox and the page data only. I asked the off-artifacts lane to say in one paragraph whether its plan keeps the record in git and how status and mockups would reach the new page. The card stays open."
+    },
+    {
+      "replied": "2026-12-11T21:01:36-06:00",
+      "reply": "You said: let me know, then resurface the question. I asked the lane that owns the page move to send the plain answer to your earlier question (will the store hold the whole record branch, given that status and design pictures are not wired yet). When it arrives I put it on this card and put the card back in your question area for your pick."
     }
   ],
   "home": "step page-moves-off-artifacts",
@@ -53,8 +57,8 @@
   "rankWhy": "Nothing is stopped; it replaces the earlier question you reframed.",
   "recommended": "a",
   "ref": "step page-moves-off-artifacts (platform comparison from the off-artifacts lane, 14:2x CST Dec 11)",
-  "replied": "2026-12-11T21:01:36-06:00",
-  "reply": "You said: let me know, then resurface the question. I asked the lane that owns the page move to send the plain answer to your earlier question (will the store hold the whole record branch, given that status and design pictures are not wired yet). When it arrives I put it on this card and put the card back in your question area for your pick.",
+  "replied": "2026-12-11T21:03:36-06:00",
+  "reply": "Yes: any of the three would hold the whole page by size (about 44 MB for everything the page touches; the whole record branch was not measured). The lane's pick is still git as the store, with a Durable Object only as a read cache, because every page write must reach git anyway and a second full copy adds nothing. If you want the database as the main store, that is a different design and the lane would ask it as its own question.",
   "repo": "swlshiv/claude-settings",
   "short": "Store for mail and page",
   "shown": [

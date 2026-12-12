@@ -40,16 +40,20 @@
       },
       "replied": "2026-12-11T21:08:04Z",
       "reply": "I asked a refuter (an Opus agent given only the question, the options and my lean). Verdict: not newest first. Your oldest-first lean is closer, with two changes. Reasons: your Dec 5 words fit either order, because \"backwards\" was never the owner's order, it came from the options; the claim that newer pull requests are checked against today's code fails, since lost means not on main now, which is one git check for a pull request of any age; and the old end is where the model-free status can not help, because the pointer comments that carry a status start Nov 14. Better route: run the built status sweep once from Nov 6 without writing (it gives every pull request with a pointer comment a status with no model call), then give the rest to the Haiku agent oldest first from Nov 6 forward, tagging closed unmerged pull requests only, since your 14:18 ruling gives open and merged ones no status. Order would not matter if that list is 100 or fewer; that count is unmeasured. This changes my pick: option c, but oldest first and with the sweep first. The options as written still say newest first. The item stays open for your pick."
+    },
+    {
+      "replied": "2026-12-11T17:31:49-06:00",
+      "reply": "The status sweep is a tool that already exists (built from decision pr-ledger). For each pull request it reads the pointer comment, the short comment the merge tool leaves when a pull request is replaced or dropped, and turns it into a status, with no AI model. 'Run it once from Nov 6 without writing' means a trial run: it prints the statuses it would give from Nov 6 forward and saves nothing, so you see how many pull requests it already covers before a Haiku agent tags the rest. I took this from the refuter's text and did not run or read the tool. Nothing to do on your side but the pick (a to d). My lean stays c, sweep first, oldest first."
     }
   ],
   "group": "pr-tagging-one-rule",
   "home": "step ledger-tag-prs-haiku-sets-of-100",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-11T23:22:27.518Z",
+    "at": "2026-12-12T03:02:13.510Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "\"run the built status sweep once from Nov 6 without writing (it gives every pull request with a pointer comment a status with no model call),\" whats this do?"
+    "note": "ok go try trial run "
   },
   "n": 1005,
   "options": [
@@ -91,8 +95,8 @@
   "rankWhy": "Waits on the tagging questions, so it comes last.",
   "recommended": "c",
   "ref": "Replaces stale item 962 (ledger-unknown-rows); audit read of origin/main c2448fea at 23:21 CST Dec 5; coordinator relay 05:43 CST Nov 18",
-  "replied": "2026-12-11T17:31:49-06:00",
-  "reply": "The status sweep is a tool that already exists (built from decision pr-ledger). For each pull request it reads the pointer comment, the short comment the merge tool leaves when a pull request is replaced or dropped, and turns it into a status, with no AI model. 'Run it once from Nov 6 without writing' means a trial run: it prints the statuses it would give from Nov 6 forward and saves nothing, so you see how many pull requests it already covers before a Haiku agent tags the rest. I took this from the refuter's text and did not run or read the tool. Nothing to do on your side but the pick (a to d). My lean stays c, sweep first, oldest first.",
+  "replied": "2026-12-11T21:03:36-06:00",
+  "reply": "Understood: go ahead with the trial run (it prints the statuses it would write and writes nothing). I asked the Windows session to run it and report; your pick among A to D waits for its result.",
   "repo": "swlshiv/claude-settings",
   "short": "Ledger with unknown rows",
   "shown": [
