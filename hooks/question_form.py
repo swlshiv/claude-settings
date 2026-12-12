@@ -1193,9 +1193,19 @@ def _page_sentence_miss(op, data) -> str:
     return ""
 
 
+def _told_by_another_check(line) -> bool:
+    """A box line with no form label that another check tells the box to carry: the past-ruling check's `Unvetted:` line,
+    and a Sheet check claim, which the search-claim check then judges. Each is read by its reader's own pattern."""
+    if UNVETTED_LINE.match(line):
+        return True
+    search_claims = _claims()
+    return bool(search_claims and search_claims.sheet_check_claim(line))
+
+
 def _chat_sentence_miss(text, options) -> str:
     """The sentence miss for a chat question: its labelled lines, then each option's description split into how, gain
-    and lose. The box has no Details, so a non-blank line with no form label is a miss too."""
+    and lose. The box has no Details, so a non-blank line with no form label is a miss too, unless another check tells
+    the box to carry it (_told_by_another_check)."""
     miss = _line_sentence_miss(text)
     if miss:
         return miss
@@ -1210,7 +1220,7 @@ def _chat_sentence_miss(text, options) -> str:
     if miss:
         return miss
     for line in text.split("\n"):
-        if line.strip() and not LABELLED_LINE.match(line):
+        if line.strip() and not LABELLED_LINE.match(line) and not _told_by_another_check(line):
             return "a line with no form label (the box has no Details): %s" % line.strip()[:60]
     return ""
 
