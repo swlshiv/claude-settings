@@ -71,8 +71,10 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 .main { padding-block: 18px 40px; display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 28px; align-items: start; }
 .rail { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 60px); display: grid; gap: 16px; align-content: start; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
 /* A sticky rail taller than the window would run off its bottom edge, so on the wide layout it scrolls on its own. The height is the window less the top offset above, the send bar and a 16px gap (vh first, dvh after it where supported).
-   --rail-room (fitRail) caps it further from where the rail stands now: lower at the page's top, and shorter at the page's end, where the list stops. */
+   --rail-room (fitRail) caps it further from where the rail stands now: lower at the page's top, and shorter at the page's end, where the row stops.
+   --rail-full (fitRail) holds the row at the uncapped rail's height beside a shorter list, so that cap does not move the page's end. */
 @media (min-width: 961px) {
+  .main { grid-template-rows: minmax(var(--rail-full, 0px), auto); }
   .rail { max-height: min(calc(100vh - env(safe-area-inset-top, 0px) - 60px - var(--bar-h, 0px) - 16px), var(--rail-room, 100vh)); max-height: min(calc(100dvh - env(safe-area-inset-top, 0px) - 60px - var(--bar-h, 0px) - 16px), var(--rail-room, 100dvh)); overflow-y: auto; overscroll-behavior: contain; }
 }
 .ov-prog { display: grid; gap: 8px; }
@@ -3045,18 +3047,20 @@ function renderRail() {
   if (rail.innerHTML !== was) fitRail();
   if (focusId && $(focusId)) $(focusId).focus({ preventScroll: true });
 }
-// The rail ends above the send bar and no lower than the list beside it. So it clears the bar before it sticks, and at the page's end it shrinks and stays under the header. With too little room left to read, it is not drawn.
-// It is capped only while the list is at least as tall as the rail, since a rail that sets the row's height would shorten the page as it shrank.
+// The rail ends above the send bar and no lower than the row it shares with the list. So it clears the bar before it sticks, and at the page's end it shrinks and stays under the header. With too little room left to read, it is not drawn.
 function fitRail() {
   if (!matchMedia("(min-width: 961px)").matches) return; // the narrow layout stacks the rail, so it has nothing to fit
   const rail = $("rail"), list = $("list"), stuck = parseFloat(getComputedStyle(rail).top) || 0;
-  let room = null;
-  if (list.offsetHeight >= Math.min(rail.scrollHeight + 2, innerHeight - stuck)) {
-    const end = Math.min(list.getBoundingClientRect().bottom, innerHeight - $("bar").offsetHeight - 16);
-    room = Math.max(end - Math.max(rail.getBoundingClientRect().top, stuck), 0);
-    rail.style.setProperty("--rail-room", room + "px");
-  } else rail.style.removeProperty("--rail-room");
-  rail.classList.toggle("spent", room !== null && room < 80);
+  // A rail not drawn (the Status tab, or nothing to list) holds no row open.
+  if (!rail.getClientRects().length) { rail.parentElement.style.removeProperty("--rail-full"); return; }
+  const lowest = innerHeight - $("bar").offsetHeight - 16;
+  // The row keeps the height the CSS-capped rail would give it, so a cap below that never shortens the page.
+  const full = Math.max(Math.min(rail.scrollHeight + 2, lowest - stuck), 0);
+  rail.parentElement.style.setProperty("--rail-full", full + "px");
+  const end = Math.min(list.getBoundingClientRect().top + Math.max(list.offsetHeight, full), lowest);
+  const room = Math.max(end - Math.max(rail.getBoundingClientRect().top, stuck), 0);
+  rail.style.setProperty("--rail-room", room + "px");
+  rail.classList.toggle("spent", room < 80);
   rail.classList.toggle("scroll", rail.scrollHeight > rail.clientHeight);
   picEdges(rail);
 }
