@@ -4280,7 +4280,7 @@ SCOPE_SKIP_TEXT = "CI's scope job skips it for this diff (.github/scripts/ci-sco
 SCOPE_NOT_RUN = "--step named it, but it did not run (skipped): " + SCOPE_SKIP_TEXT  # bin/ci-job's detail for a listed step the scope script skips, wrapped by its --step line
 REAL_MERGE_CONFIG = os.path.join(os.path.dirname(HERE), ".github", "stamp.json")  # merge.readyChecks lives here
 # The six CI-only checks a draft's ready run must read, so no CI rerun is paid to a cheap check. Each is one step of job checks, found by the script its run: line calls.
-CHEAP_CHECK_SCRIPTS = ("lint/hook_catalog.py", "lint/test_retired_names.py", "lint/check_silent_undo.py",
+CHEAP_CHECK_SCRIPTS = ("lint/hook_catalog.py", "lint/check_retired_names.py", "lint/check_silent_undo.py",
                        "lint/check_ruling_kind.py", "lint/test_check_skill_model_rows.py", "lint/test_check_project_ops_roles.py")
 
 
@@ -5318,8 +5318,8 @@ class ReadyChecks(CiJobStub, tm.RecordsEnv):
         self.assert_cheap_check_refuses_the_draft("lint/hook_catalog.py", "faults/stale-catalog-page")
 
     def test_cheap_check_retired_names_failing_refuses_the_draft(self):
-        """Retired names, one word per meaning: a retired word in a tracked file. Its suite: lint/test_retired_names.py test_no_retired_name."""
-        self.assert_cheap_check_refuses_the_draft("lint/test_retired_names.py", "faults/retired-word-in-tracked-file")
+        """Retired names, one word per meaning: a retired word in a tracked file. Its step runs the check first, then its suite, lint/test_retired_names.py."""
+        self.assert_cheap_check_refuses_the_draft("lint/check_retired_names.py", "faults/retired-word-in-tracked-file")
 
     def test_cheap_check_silent_undo_failing_refuses_the_draft(self):
         """Silent undo check, a reversed hunk. Its suite: lint/test_check_silent_undo.py test_reversal_widened_by_an_adjacent_edit."""
