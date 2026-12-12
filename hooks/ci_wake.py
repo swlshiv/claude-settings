@@ -722,7 +722,7 @@ def queues(pr, repo, cwd):
 
 def queue_runs(number, repo, cwd):
     """-> the merge_group runs of PR `number`, newest first. The queue names each run's branch
-    gh-readonly-queue/<base>/pr-<n>-<sha>; the `-` after the number keeps PR 43990 out of PR 4399."""
+    gh-readonly-queue/<base>/pr-<n>-<sha>; the `-` after the number keeps pr-43990- out of pr-4399-."""
     listed = gh_json(["run", "list", "--event", "merge_group", "--limit", "100", *(["-R", repo] if repo else []),
                       "--json", RUN_FIELDS + ",headBranch"], cwd)
     mine = re.compile(r"^gh-readonly-queue/[^/]+/pr-%s-" % re.escape(number))
