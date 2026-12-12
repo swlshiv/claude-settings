@@ -263,22 +263,22 @@ jobs:
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 actions/test_ruling_kind_records_dir.py
 
-      # Pull requests and merge groups only: the range is base..HEAD, and a push has no base. A merge group has no github.base_ref, so BASE_REF falls back to the default branch. The checkout is full-depth (fetch-depth 0).
+      # Pull requests only: the range is base..HEAD, and a push has no base. The checkout is full-depth (fetch-depth 0).
       # Each of the four pull-request lint steps (this one, Plan refuter line, Ruling kind check, Comment narration check) also needs its
       # scope flag (.github/scripts/ci-scope.sh), so it runs only when a file it reads changed. Red-run trailer reads every non-.md
       # path and a .md path under a test folder. Plan refuter line reads docs/plans/ and the files check_plan_refuter.py imports.
       # Ruling kind check reads docs/decisions/, CLAUDE.md and output-styles/shiv-stylisms.md. Comment narration check reads every non-.md path.
-      # Silent undo check reads every merge, so it keeps the event condition alone.
+      # Silent undo check reads every merge, so it keeps the pull-request condition alone.
       - name: Red-run trailer
-        if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.scope.outputs.lint_red_run == 'true' }}
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.scope.outputs.lint_red_run == 'true' }}
         env:
-          BASE_REF: ${{ github.base_ref || github.event.repository.default_branch }}
+          BASE_REF: ${{ github.base_ref }}
         run: python3 lint/check_red_run.py --base "origin/$BASE_REF"
 
       - name: Plan refuter line
-        if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.scope.outputs.lint_plan_refuter == 'true' }}
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.scope.outputs.lint_plan_refuter == 'true' }}
         env:
-          BASE_REF: ${{ github.base_ref || github.event.repository.default_branch }}
+          BASE_REF: ${{ github.base_ref }}
         run: python3 lint/check_plan_refuter.py --base "origin/$BASE_REF"
 
       # No `if:`: ci-scope.sh turns no flag on for a docs/map/*.md path, and a map page changed alone must still be read.
@@ -364,16 +364,16 @@ jobs:
         run: python3 lint/test_check_ruling_kind.py
 
       - name: Ruling kind check
-        if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.scope.outputs.lint_ruling_kind == 'true' }}
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.scope.outputs.lint_ruling_kind == 'true' }}
         env:
-          BASE_REF: ${{ github.base_ref || github.event.repository.default_branch }}
+          BASE_REF: ${{ github.base_ref }}
         run: python3 lint/check_ruling_kind.py --base "origin/$BASE_REF"
 
       # Rule and record move together (decision child-cites-not-copies). The action's aligned step diffs origin/<base>...HEAD and reads the PR
       # body from the event file, and only when a gap needs it. No scope flag on purpose: decisions are .md files, so a docs-only pull request must run it. The `checks` job is read
       # by all-jobs-passed. The action reads the full-depth checkout above.
       - name: Rules and records move together
-        if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         uses: $/actions/claude-md-cites
 
       # Four shards of one suite (SILENT_UNDO_SHARD=<i>/<n>, read by the suite's entry point), so no one step is the pool's tail.
@@ -407,10 +407,10 @@ jobs:
         run: python3 lint/test_check_debt_retire.py
 
       - name: Silent undo check
-        if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         env:
-          BASE_REF: ${{ github.base_ref || github.event.repository.default_branch }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: python3 lint/check_silent_undo.py --upstream "origin/$BASE_REF" --head "$HEAD_SHA" --strict
 
       - name: Stable readers fixture suite
@@ -425,9 +425,9 @@ jobs:
       # Cost per run: one git archive and tar, then four python starts (this script, a probe of each tree's readers, and the stable records generator), plus one temporary
       # worktree and one more python start (a generator run) when this pull request changed the records page. Measured on this repo: 2.8 s, or 7.8 s with the page proof (n=1 each, a laptop).
       - name: Stable readers accept this tree
-        if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         env:
-          BASE_REF: ${{ github.base_ref || github.event.repository.default_branch }}
+          BASE_REF: ${{ github.base_ref }}
         run: |
           scratch="$(mktemp -d)"
           trap 'rm -rf "$scratch"' EXIT
@@ -439,9 +439,9 @@ jobs:
         run: python3 lint/test_check_comment_narration.py
 
       - name: Comment narration check
-        if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.scope.outputs.lint_comment_narration == 'true' }}
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.scope.outputs.lint_comment_narration == 'true' }}
         env:
-          BASE_REF: ${{ github.base_ref || github.event.repository.default_branch }}
+          BASE_REF: ${{ github.base_ref }}
         run: python3 lint/check_comment_narration.py --base "origin/$BASE_REF"
 
       - name: List lines fixture suite
@@ -1014,11 +1014,11 @@ jobs:
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_find_time_pinned.py
 
-      # Pull requests and merge groups only, as the comment narration check: the range is base..HEAD. It reads every non-.md path, a superset of the test files this reads, so it shares that scope flag.
+      # Pull requests only, as the comment narration check: the range is base..HEAD. It reads every non-.md path, a superset of the test files this reads, so it shares that scope flag.
       - name: Time-pinned new-finding check
-        if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.scope.outputs.lint_comment_narration == 'true' }}
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.scope.outputs.lint_comment_narration == 'true' }}
         env:
-          BASE_REF: ${{ github.base_ref || github.event.repository.default_branch }}
+          BASE_REF: ${{ github.base_ref }}
         run: python3 lint/find_time_pinned.py . --check --base "origin/$BASE_REF"
 
       - name: Mod version fixture suite
@@ -4011,7 +4011,7 @@ jobs:
   # schedule and a dispatch only (Nov 24 cut), so ci-done needs them and this job does not. The third is the job-level `if: needs.scope.outputs.records_only_skip != 'true'` on the
   # suite jobs: a records-only run skips them, and the rollup reads that all-skipped run as green only when scope's
   # records_only_skip output is true.
-  # It runs on a ready pull_request and on a merge_group only: on a push or a schedule it would read green over a red shard job it does not need.
+  # It runs on a ready pull_request only: on a push or a schedule it would read green over a red shard job it does not need.
   all-jobs-passed:
     runs-on: ubuntu-latest
     needs:
