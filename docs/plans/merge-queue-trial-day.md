@@ -14,7 +14,7 @@ Five merges are on main:
 
 ## The ruleset
 
-Written at 06:57 CST Dec 12, 2026, on `swlshiv/claude-settings`:
+Created at 06:56 CST Dec 12, 2026 (created_at 06:56:24 CST), on `swlshiv/claude-settings`:
 
 - Ruleset id `29362865`, name `main-merge-queue-trial`.
 - Merge queue: method MERGE, build 5, merge 1 to 5, min entries 1, wait 0 minutes, grouping ALLGREEN, check timeout 90 minutes.
@@ -24,10 +24,15 @@ Written at 06:57 CST Dec 12, 2026, on `swlshiv/claude-settings`:
 
 ## Undo, in order
 
-1. Disarm each armed PR. List them with `gh pr list --state open --json number,autoMergeRequest`, then run `gh pr merge N --disable-auto` on each armed one. An armed PR merges at once when the ruleset goes.
+1. Disarm each armed PR. List them with `gh pr list --state open --json number,autoMergeRequest`, then run `gh pr merge N --disable-auto` on each armed one. An armed PR merges at once when the ruleset goes. A cloud session may have armed one too (see the next section).
 2. Delete the ruleset: `gh api repos/swlshiv/claude-settings/rulesets/29362865 --method DELETE`.
 3. Re-run the checks of each ready PR whose last run was fast-only. Its run shows a `queue-deferred` job.
 4. Run `merge N --confirm` again. With no queue rule, the merge tool falls back to its direct merge call (PUT).
+
+## Trial end and cloud path
+
+- The trial runs until the owner says it is over. He judges speed. The lane that wrote the ruleset runs the undo on his word, and writes the measured numbers into the ruling in place.
+- Cloud path: a cloud session arms auto-merge through `mcp__github__enable_pr_auto_merge` itself. The 22:32 grant's bar on auto-merge arming binds only the lane that wrote the ruleset. So undo step 1 may find armed PRs.
 
 ## Open notes, not fixed
 
@@ -45,14 +50,7 @@ Each open note is its own file in `docs/notes/`. The text stays there, not here.
 
 ## What to measure on the trial day
 
-- Ready-to-enqueue wait.
-- Queue wait.
-- Group run time.
-- Time to main, and time to `stable`.
-- Rebuilt runs per merge.
-- Ejects, and their causes.
-- Job-minutes per merge.
-- Lock hold time.
+Ready-to-enqueue wait, queue wait, group run time, time to main and time to `stable`, rebuilt runs per merge, ejects and their causes, job-minutes per merge, and lock hold time.
 
 Count the lint-lifted merges as their own baseline class. Today, a lane-lint PASS merge skips the full wait.
 
