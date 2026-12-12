@@ -1,0 +1,11 @@
+{
+  "id": "own-degen-492-a-app-screen-wording-rule",
+  "at": "2026-12-11T18:52:45-06:00",
+  "title": "Ask claude-settings for a rule that keeps on-screen words short (his pick a on Degen page card 492, relayed)",
+  "ruling": "Owner, 18:51 CST Dec 11, on the Degen page card 492, option a, relayed by the Degen Coordinator (message 18:52 CST): 'A: Ask for a wording rule'. The ask: claude-settings gets a rule that keeps on-screen words short (a row subtitle only when the title is unclear, a footnote of one sentence, no notes on how a chart is drawn), checked by design review. This is the filing held as step app-screen-wording-rule. Triage read neither the Degen card nor any skill file.",
+  "quote": "A: Ask for a wording rule",
+  "source": "Owner, 18:51 CST Dec 11, page save on Degen's page card 492; relayed by the Degen Coordinator (local_97e620e9-327c-48f2-8993-72113b590e95) at 18:52 CST.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "app-screen-wording-rule"
+}
