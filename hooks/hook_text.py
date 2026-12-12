@@ -3,12 +3,12 @@
 
 A caller passes its parts, so its remedy and override line (the head) and its closing lines (the tail)
 survive. fit() cuts only the items between them, and only when hooks/limits.json has an enforced, verified
-row for the field (hooks/limits.py field_cap). The items kept are the first ones. The text says how many
-it left out and where the full list is (the pointer). Standard library only.
+row for the field (hooks/limits.py field_cap). The items kept are the first ones. A cut list ends with its
+total (hooks/cut_list.py) and the pointer to the full list. Standard library only.
 
 This is the third cutter in the repo, and it differs from the other two. hooks/daily_note.py fit swaps one
 line for a shorter one and cuts no list. guard_core.cap_safe cuts a text at a number its caller passes and
-marks the cut. This one is keyed by field, reads its number from the limits home, and counts what it leaves out.
+marks the cut. This one is keyed by field, reads its number from the limits home, and ends a cut list with its total.
 
 Whenever it cannot cut safely it prints the text whole and notes why on stderr: a limits reader or a size count
 that fails, or a head and tail that alone pass the cap. A refusal must never lose its remedy to a cut.
@@ -21,6 +21,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)  # a runner other than `python hook_text.py` still finds limits beside this file
 import limits  # noqa: E402  the one reader of the fixed limits
+import cut_list  # noqa: E402  the one home of a cut list's total line
 
 JOIN = "\n"
 
@@ -38,8 +39,9 @@ def _join(parts):
     return JOIN.join(part for part in parts if part)
 
 
-def _more(count, pointer):
-    return "[%d more not shown%s]" % (count, ": " + pointer if pointer else "")
+def _total(kept, count, pointer):
+    """The line that ends a cut list: its total from cut_list, then the pointer to the full list."""
+    return cut_list.total_line(kept, count) + (": " + pointer if pointer else "")
 
 
 def fit(head, items, tail, pointer, field, printed="", share=1):
@@ -50,8 +52,8 @@ def fit(head, items, tail, pointer, field, printed="", share=1):
     SHARE is how many parts that can grow still have to print, this one included. This part keeps one share of the room
     PRINTED leaves, so the first of two cannot take it all and the sum of the parts stays under the cap.
 
-    Under the field's cap, or with no cap, the text is whole. Over it, the first items that fit stay, a line
-    "[N more not shown: POINTER]" stands for the rest, and HEAD and TAIL stay whole. No cut is made, and a
+    Under the field's cap, or with no cap, the text is whole. Over it, the first items that fit stay, a last line
+    "showing K of N: POINTER" ends the list, and HEAD and TAIL stay whole. No cut is made, and a
     note goes to stderr, when the limits reader or the size count fails or when PRINTED, HEAD, TAIL and that line alone pass the cap.
     """
     items = list(items)
@@ -64,7 +66,7 @@ def fit(head, items, tail, pointer, field, printed="", share=1):
         if _size(whole) <= budget:
             return whole
         for kept in range(len(items) - 1, -1, -1):
-            text = _join([head] + items[:kept] + [_more(len(items) - kept, pointer), tail])
+            text = _join([head] + items[:kept] + [_total(kept, len(items), pointer), tail])
             if _size(text) <= budget:
                 return text
     except Exception as error:  # a limits reader or a size count that fails: a refusal must not fail open into a cut

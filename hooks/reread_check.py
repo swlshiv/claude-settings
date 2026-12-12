@@ -73,6 +73,12 @@ except Exception as e:
     sys.stderr.write("reread_check: cannot import swlshiv_precompaction: %s\n" % e)
 
 try:
+    import cut_list  # the one home of a cut list's total line
+except Exception as e:
+    cut_list = None  # the rewrite check below catches the call on None and fails open
+    sys.stderr.write("reread_check: cannot import cut_list: %s\n" % e)
+
+try:
     import importlib.util
     import shared_names
     # Loaded by file path, not by a sys.path entry: a lint/ entry left on sys.path would let question_form find
@@ -905,17 +911,16 @@ def rewrite_check(payload):
             return ""
         with open(flag, "w", encoding="utf-8") as f:
             f.write(seen)
-        shown = "; ".join("`%s` (%s)" % pair for pair in lacking[:REWRITE_SHOWN])
-        more = " and %d more" % (len(lacking) - REWRITE_SHOWN) if len(lacking) > REWRITE_SHOWN else ""
+        shown = cut_list.joined(["`%s` (%s)" % pair for pair in lacking], REWRITE_SHOWN, "; ")
         why_none = "" if parsed else " (the audit's reply could not be read, so none may go on its account)"
-        return ("The handoff you rewrote after compaction leaves out %d item(s) that must stay: %s%s. "
+        return ("The handoff you rewrote after compaction leaves out %d item(s) that must stay: %s. "
                 "Remedy: write the whole handoff again and keep each token, in a few words on its line. A token may go "
                 "only when the audit's DONE or STALE list names it%s, when the guard proved it done at your write (GitHub "
                 "shows its pull request merged or closed, or the owner-feedback inbox marks it closed), when it is a "
                 "`plan:` pointer whose plan the record branch no longer holds, or when it is a job that no longer runs. "
                 "If none of that holds, keep the token for this one rewrite. If the size limit leaves no room, summarize "
                 "text, never drop a token. (decision precompact-handoff)"
-                % (len(lacking), shown, more, why_none))
+                % (len(lacking), shown, why_none))
     except Exception as e:
         sys.stderr.write("reread_check: rewrite check: %s\n" % e)
         return ""

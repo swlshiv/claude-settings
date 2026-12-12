@@ -20,6 +20,7 @@ from guard_core import (
     REPLAY_MARKS, dir_before_segment, heredoc_heads, inline_script, inner_commands, own_heredoc_bodies, resolve_command, resolve_default_base, segment_tokens, split_segments,
     is_cloud, lint_dir, shell_abs, strip_heredoc_bodies, strip_redirections,
 )
+import cut_list  # the one home of a cut list's total line
 import guard_core  # attribute call keeps `refuse` readable by rule_audit; a nested `refuse` below keeps its own name
 import lease  # hooks/lease.py: the one home of a lease and its hat names
 import own_session  # the one home of the own get_session read, small so report_guard imports it too
@@ -1610,15 +1611,15 @@ def red_run_reason(matched, commit=False):
         # conflict_markers_hit never builds this shape; the deny check still answers, with the remedy and no rows.
         found, tip, rewritten = [], "", False
     check_red_run = _red_run_module()
-    rows = ["%s %s: adds lines to %s" % row for row in found[:RED_RUN_SHOWN]] or ["a pushed test commit"]
-    more = " and %d more" % (len(found) - RED_RUN_SHOWN) if len(found) > RED_RUN_SHOWN else ""
+    *rows, total = cut_list.render(["%s %s: adds lines to %s" % row for row in found] or ["a pushed test commit"],
+                                   RED_RUN_SHOWN)
     lines = [line.removeprefix("check_red_run: ")[:1].upper() + line.removeprefix("check_red_run: ")[1:]
              for line in check_red_run.REMEDY[:2]]
     if commit and found:
         return RED_RUN_COMMIT_REASON.format(paths=cap_safe(found[0][2], 300), form=lines[0]), cap_safe(rows[0], 120)
     below = any(row[0] not in (tip, "new") for row in found)
     fix = RED_RUN_PUSHED_FIX if rewritten else " ".join(lines[:1] + [RED_RUN_BELOW_FIX] if below else lines)
-    return RED_RUN_PUSH_REASON.format(flagged=cap_safe("; ".join(rows), 600) + more, fix=fix), cap_safe(rows[0], 120)
+    return RED_RUN_PUSH_REASON.format(flagged=cap_safe("; ".join(rows), 600) + "; " + total, fix=fix), cap_safe(rows[0], 120)
 
 
 def _rewritten(where, tracking, base, source):

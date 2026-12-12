@@ -67,6 +67,7 @@ import tarfile
 import tempfile
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "hooks"))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
+import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cut_list.py)
 
 SELF_REL = "lint/check_red_run.py"
 RED = re.compile(r"^Red-run: \S.*? -> (\d+) failed on [0-9a-fA-F]{7,64}\s*$")
@@ -330,7 +331,7 @@ def check_landed(root, rev):
 
 
 def _shown(paths):
-    return ", ".join(paths[:MAX_PATHS]) + (" and %d more" % (len(paths) - MAX_PATHS) if len(paths) > MAX_PATHS else "")
+    return cut_list.joined(paths, MAX_PATHS)
 
 
 def pending_gap(message, paths):

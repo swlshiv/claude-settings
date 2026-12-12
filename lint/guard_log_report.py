@@ -35,6 +35,7 @@ from datetime import datetime, timedelta, timezone
 # repo and under ~/.claude, so the hop holds in both places (lint/report_guard.py does the same).
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "hooks"))
 from guard_core import LOG_CUT_MARK, SESSION_LOG_PLACEHOLDER, is_cloud  # noqa: E402
+import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cut_list.py)
 
 COUNTED = ("deny", "ask", "noted")
 OVERRIDE = "override"  # a refusal an owner override lifted: counted, and a key only when present
@@ -187,9 +188,8 @@ def render(s, by_session=False, ids=None):
     if by_session:
         flat = [(label, r, c) for label, rules in s["by_session"].items() for r, c in rules.items()]
         flat.sort(key=lambda t: (-t[2]["deny"], t[0], t[1]))
-        out += [""] + table(["session", "rule"], [((label, r), c) for label, r, c in flat[:BY_SESSION_ROWS]])
-        if len(flat) > BY_SESSION_ROWS:
-            out.append("... and %d more" % (len(flat) - BY_SESSION_ROWS))
+        *shown, total = cut_list.render(flat, BY_SESSION_ROWS)
+        out += [""] + table(["session", "rule"], [((label, r), c) for label, r, c in shown]) + [total]
     out += ["", "| day | denies |", "|---|---|"]
     out += ["| %s | %d |" % kv for kv in sorted(s["per_day"].items())]
     out += ["", "```"] + s["other"] + ["```", "", "unreadable: %d" % s["unreadable"]]

@@ -19,6 +19,12 @@ def total_line(shown, total):
     return "showing %d of %d" % (shown, total)
 
 
+def joined(items, limit, sep=", "):
+    """The first LIMIT of ITEMS joined by SEP, then "; " and the line that gives the count, for a list in a sentence."""
+    *kept, last = render(items, limit)
+    return sep.join(kept) + "; " + last if kept else last
+
+
 def render(items, limit):
     """The first LIMIT of ITEMS as given, then the line that gives the count (see total_line)."""
     items = list(items)
