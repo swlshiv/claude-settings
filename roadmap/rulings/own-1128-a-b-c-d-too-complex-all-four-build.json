@@ -1,0 +1,11 @@
+{
+  "id": "own-1128-a-b-c-d-too-complex-all-four-build",
+  "at": "2026-12-11T20:56:14-06:00",
+  "title": "All four steps of the too-complex-command study may build (his page ticks a, b, c, d)",
+  "ruling": "Owner, page item 1128 (too-complex-which-steps-build), options a, b, c and d ticked, saved 20:51 CST Dec 11: \"Compare the 8 always-refused sessions with the 38 never-refused\"; \"One shape-line constant in hooks/agent_brief.py\"; \"Print it from hooks/session_start.sh in worktree sessions\"; \"Remeasure on version 2.1.337\". That makes true that all four steps may build; it widens the earlier read-only go on steps a and d to steps b and c.",
+  "quote": "a, b, c and d ticked",
+  "source": "Owner page save 20:51 CST Dec 11 (02:51Z Dec 12), waiting/answers/too-complex-which-steps-build.json; filed by triage at 20:56 CST Dec 11. Owner.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "too-complex-refusal-study"
+}
