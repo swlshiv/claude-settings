@@ -1,0 +1,1 @@
+- ci-alarm-quote-case-twice: actions/ci-alarm/test_clear_rule.py:172-177 (a `#` inside a quoted job name) repeats the quote-tracking case at :113-117; extend that case or keep the new one under its own name. Also a typo in actions/ci-alarm/clear_rule.py:38 ("cancelledjob"). Seen: 2026-12-10 x1

@@ -169,6 +169,13 @@ class ClearRuleScanner(unittest.TestCase):
         self.assertFalse(clear_rule.clears(R, N, PUSH, text),
                          "a real || means the job may run in a push run, so it stays needed and its skip blocks the clear")
 
+    def test_a_hash_inside_a_quoted_job_name_is_text_and_the_name_reads_whole(self):
+        # `#` sits inside the quotes of name:, so it is text, not a comment: the name reads as `lint # docs`, and the if: reads too.
+        # Named failure: a comment cut at the opener leaves `'lint` as the name, so the job maps to no name and its read fails.
+        want = "github.event_name == 'pull_request'"
+        text = extra_workflow("name: 'lint # docs'", f"if: {want}")
+        self.assert_read(text, want, want_name="lint # docs")
+
     def test_a_lone_quote_in_plain_text_does_not_change_the_if_read(self):
         # A comment line and a trailing comment, each with a lone quote, around a pull_request-only if:. Both are text, so the if: reads as the test.
         # Named failure: a comment read as part of the if: makes it unreadable, so the job stays needed.
@@ -670,6 +677,296 @@ class SupersededJobStarted(unittest.TestCase):
         """Control: a job a cancel replaced keeps the cancel time as started_at, but has runner 0 and no steps, so it did not start."""
         self.assertFalse(clear_rule.job_started(job_row("checks", "cancelled", minutes=2, runner_id=0, steps=[])),
                          "a job with runner 0 and no steps is judged started, so the run it is in reads as a real cancel")
+
+
+CAP_TEXT = workflow(("scope-guard", [RUNS_ON, "timeout-minutes: 37", *STEPS]))  # the workflow file at every head of the cap cases: scope-guard capped at 37
+
+
+def wake_run(rid, conclusion, attempt=1, status="completed"):
+    """A run as alarm_runs gives it: the fields alarm_wakes reads (its url, not html_url)."""
+    return {"id": rid, "name": "checks", "path": WF_CHECKS, "event": PUSH, "status": status, "conclusion": conclusion,
+            "run_attempt": attempt, "head_sha": f"{rid:040x}", "url": f"https://example.invalid/runs/{rid}"}
+
+
+def cap_pass(runs, jobs, text=CAP_TEXT, branch="main"):
+    """alarm_wakes over `runs`. `jobs` maps (run id, attempt) to the job rows of that attempt, attempt None for the newest; a key with no rows reads
+    as a failed read. Returns (wakes, notes, the jobs reads made, the workflow-file reads made)."""
+    reads, text_reads = [], []
+
+    def jobs_read(run_id, attempt=None):
+        reads.append((run_id, attempt))
+        return jobs.get((run_id, attempt))
+
+    def text_of(run):
+        text_reads.append(run["id"])
+        return text
+
+    wakes, notes = clear_rule.alarm_wakes(runs, branch, jobs_read, text_of)
+    return wakes, notes, reads, text_reads
+
+
+class CapEnds(unittest.TestCase):
+    """cap_ends, the one reader of the cap ends of one attempt's jobs (decision no-merge-onto-red-main, the CI alarm bullet; owner page items 549 a and 588 a).
+    A cap end is a cancelled job that ran its whole cap, and a job with no cap has GitHub's CAP_DEFAULT. Each case pins one end: (name, cap, minutes run)."""
+
+    def test_a_cancelled_job_that_ran_past_its_cap_is_a_cap_end(self):
+        self.assertEqual(clear_rule.cap_ends([job_row("scope-guard", "cancelled", minutes=40)], {"scope-guard": 37}), [("scope-guard", 37, 40)],
+                         "a job cancelled at 40 minutes under a 37-minute cap is not read as a cap end")
+
+    def test_a_cancelled_job_at_exactly_its_cap_is_a_cap_end(self):
+        self.assertEqual(clear_rule.cap_ends([job_row("scope-guard", "cancelled", minutes=37)], {"scope-guard": 37}), [("scope-guard", 37, 37)],
+                         "a job cancelled at its whole cap, 37 of 37 minutes, is not read as a cap end")
+
+    def test_a_cancelled_job_under_its_cap_is_no_cap_end(self):
+        self.assertEqual(clear_rule.cap_ends([job_row("scope-guard", "cancelled", minutes=2)], {"scope-guard": 37}), [],
+                         "a job cancelled at 2 minutes under a 37-minute cap is read as a cap end")
+
+    def test_a_job_with_no_cap_is_capped_at_github_360_minutes(self):
+        self.assertEqual(clear_rule.cap_ends([job_row("scope-guard", "cancelled", minutes=360)], {}), [("scope-guard", 360, 360)],
+                         "a job with no cap cancelled at 360 minutes is not read as a cap end under GitHub's default")
+
+    def test_a_job_with_no_cap_cancelled_at_359_minutes_is_no_cap_end(self):
+        self.assertEqual(clear_rule.cap_ends([job_row("scope-guard", "cancelled", minutes=359)], {}), [],
+                         "a job with no cap cancelled at 359 minutes is read as a cap end, so the default is below 360")
+
+    def test_a_job_that_never_started_is_no_cap_end_whatever_its_cap(self):
+        self.assertEqual(clear_rule.cap_ends([job_row("scope-guard", "cancelled")], {"scope-guard": 37}), [],
+                         "a cancelled job with no start time is read as a cap end, so a job that never ran would wake the batch runner")
+
+    def test_a_job_still_running_is_no_cap_end_even_when_cancelled(self):
+        self.assertEqual(clear_rule.cap_ends([job_row("scope-guard", "cancelled", status="in_progress", minutes=40)], {"scope-guard": 37}), [],
+                         "a job that is not completed is read as a cap end")
+
+    def test_a_failed_or_passed_or_skipped_job_is_no_cap_end_at_any_length(self):
+        jobs = [job_row("a", "failure", minutes=40), job_row("b", "success", minutes=40), job_row("c", "skipped", minutes=40)]
+        self.assertEqual(clear_rule.cap_ends(jobs, {"a": 37, "b": 37, "c": 37}), [],
+                         "a job that failed, passed or was skipped is read as a cap end: only a cancel stopped by its cap is one")
+
+    def test_a_matrix_job_takes_the_cap_of_its_expression_key(self):
+        """The cap of a matrix job's key applies to its expanded name, through JobCaps.get: `name: run (${{ matrix.os }})` expands to `run (windows-latest)`,
+        and a plain key with no name: (`scope`) is named `scope (ubuntu-latest)` by the API, the matrix suffix dropped before the key is read."""
+        rows = [
+            ("expression key", clear_rule.job_caps([workflow(("checks", ["name: run (${{ matrix.os }})", "timeout-minutes: 30", *STEPS]))]),
+             "run (windows-latest)", 30),
+            ("plain key", clear_rule.job_caps([workflow(("scope", ["timeout-minutes: 37", *STEPS]))]), "scope (ubuntu-latest)", 37),
+        ]
+        for label, caps, name, cap in rows:
+            with self.subTest(label):
+                self.assertEqual(clear_rule.cap_ends([job_row(name, "cancelled", minutes=40)], caps), [(name, cap, 40)],
+                                 f"the {label} matrix job is not capped at the {cap} minutes its key names")
+
+
+class AlarmWakes(unittest.TestCase):
+    """alarm_wakes, the cap pass of the CI alarm (decision no-merge-onto-red-main, the CI alarm bullet; owner page items 549 a and 588 a, ruling R53).
+    It names each attempt with a cap end, and the reasons an attempt could not be judged. Each case scripts the jobs reads and the workflow file."""
+
+    def test_a_cancelled_run_whose_job_ran_its_cap_wakes_its_attempt(self):
+        wakes, notes, _reads, _texts = cap_pass([wake_run(40, "cancelled")], {(40, None): [job_row("scope-guard", "cancelled", minutes=40)]})
+        self.assertEqual(notes, [])
+        self.assertEqual([(w.key, w.sha) for w in wakes], [("cap:40:1", f"{40:040x}")], "a cap end in a cancelled run wakes no attempt under its own key")
+        self.assertEqual(wakes[0].text.splitlines(), ["CI job hit its time cap on main: scope-guard", "", "- checks (cancelled): https://example.invalid/runs/40",
+                                                      "  cap end: job scope-guard ran 40 min, cap 37 min, run 40 attempt 1"],
+                         "the wake text does not name the job, its cap, its minutes and the run")
+
+    def test_a_cap_end_in_a_failed_run_wakes_its_attempt(self):
+        wakes, _notes, _reads, _texts = cap_pass([wake_run(41, "failure")], {(41, None): [job_row("scope-guard", "cancelled", minutes=40)]})
+        self.assertEqual([w.key for w in wakes], ["cap:41:1"], "a cap end in a failed run wakes nothing")
+
+    def test_a_cap_end_under_a_newer_green_run_still_wakes(self):
+        """Every cap end in the page counts, cleared or not (owner page item 549 a): the green newer run does not hide the cancelled older run's cap end."""
+        runs = [wake_run(43, "success"), wake_run(42, "cancelled")]
+        wakes, _notes, _reads, _texts = cap_pass(runs, {(43, None): [job_row("checks", "success")], (42, None): [job_row("scope-guard", "cancelled", minutes=40)]})
+        self.assertEqual([w.key for w in wakes], ["cap:42:1"], "a cap end under a newer green run wakes nothing")
+
+    def test_a_green_run_is_not_read_and_wakes_nothing(self):
+        wakes, notes, reads, texts = cap_pass([wake_run(44, "success")], {})
+        self.assertEqual((wakes, notes, reads, texts), ([], [], [], []), "a green first attempt is read for a cap end, so every green run costs a jobs read")
+
+    def test_a_first_attempt_still_going_is_not_read(self):
+        wakes, notes, reads, _texts = cap_pass([wake_run(45, None, status="in_progress")], {})
+        self.assertEqual((wakes, notes, reads), ([], [], []), "a first attempt still in progress is read for a cap end")
+
+    def test_a_cancelled_run_under_its_cap_wakes_nothing(self):
+        wakes, notes, _reads, texts = cap_pass([wake_run(46, "cancelled")], {(46, None): [job_row("scope-guard", "cancelled", minutes=2)]})
+        self.assertEqual((wakes, notes), ([], []), "a cancel under its cap wakes its attempt")
+        self.assertEqual(texts, [46], "a job that ran a full minute is not read against its cap: the workflow file is read once for it")
+
+    def test_a_cancel_under_a_full_minute_reads_no_workflow_file(self):
+        wakes, notes, _reads, texts = cap_pass([wake_run(65, "cancelled")], {(65, None): [job_row("scope-guard", "cancelled", minutes=0.5)]})
+        self.assertEqual((wakes, notes, texts), ([], [], []), "a job cancelled under a full minute reads the workflow file for its cap")
+
+    def test_an_earlier_attempt_with_a_cap_end_wakes_under_its_own_key(self):
+        jobs = {(47, None): [job_row("scope-guard", "success", minutes=5)], (47, 1): [job_row("scope-guard", "cancelled", minutes=40)]}
+        wakes, notes, reads, _texts = cap_pass([wake_run(47, "success", attempt=2)], jobs)
+        self.assertEqual((notes, [w.key for w in wakes]), ([], ["cap:47:1"]), "a cap end in attempt 1 of a re-run does not wake attempt 1")
+        self.assertEqual(reads, [(47, 1)], "a green re-run read more than its earlier attempts: its newest attempt is green and is not read")
+
+    def test_each_attempt_of_a_cancelled_rerun_wakes_under_its_own_key(self):
+        jobs = {(48, None): [job_row("scope-guard", "cancelled", minutes=40)], (48, 1): [job_row("scope-guard", "cancelled", minutes=40)]}
+        wakes, _notes, _reads, texts = cap_pass([wake_run(48, "cancelled", attempt=2)], jobs)
+        self.assertEqual(sorted(w.key for w in wakes), ["cap:48:1", "cap:48:2"], "a cancelled re-run wakes one attempt, not each attempt with a cap end")
+        self.assertEqual(texts, [48], "the workflow file of one head was read once per attempt, not once for the run")
+
+    def test_a_job_with_no_cap_of_its_own_takes_the_360_default_not_the_cap_of_the_job_its_name_matches(self):
+        """`lint (docs)` is the name of job `docs`, which has no timeout-minutes; its check run is named `lint (docs)`. A lookup that drops the
+        ` (docs)` suffix finds job `lint`, capped at 30. The exact name wins, so the cap is GitHub's 360: no wake at 40 minutes, a wake at 400."""
+        text = workflow(("lint", [RUNS_ON, "timeout-minutes: 30", *STEPS]), ("docs", ["name: lint (docs)", RUNS_ON, *STEPS]))
+        wakes, notes, _reads, _texts = cap_pass([wake_run(55, "cancelled")], {(55, None): [job_row("lint (docs)", "cancelled", minutes=40)]}, text=text)
+        self.assertEqual((wakes, notes), ([], []), "a cancel of lint (docs) at 40 minutes wakes under lint's 30-minute cap, not under GitHub's 360 default")
+        wakes, notes, _reads, _texts = cap_pass([wake_run(56, "cancelled")], {(56, None): [job_row("lint (docs)", "cancelled", minutes=400)]}, text=text)
+        self.assertEqual(notes, [], "a cancel of lint (docs) at 400 minutes is a note, so its cap is not read")
+        self.assertEqual([w.key for w in wakes], ["cap:56:1"], "a cancel of lint (docs) at 400 minutes, past GitHub's 360 default, does not wake")
+        self.assertIn("  cap end: job lint (docs) ran 400 min, cap 360 min, run 56 attempt 1", wakes[0].text.splitlines(),
+                      "the wake does not name the 360-minute default as the cap of lint (docs)")
+
+    def test_a_failed_jobs_read_is_a_note_and_wakes_nothing(self):
+        wakes, notes, _reads, _texts = cap_pass([wake_run(49, "cancelled")], {})
+        self.assertEqual([w.key for w in wakes], [], "a failed jobs read woke an attempt")
+        self.assertEqual(notes, ["the jobs of run 49 attempt 1 could not be read, so its cap ends are not judged"],
+                         "a failed jobs read is not named as a note, so the alarm reports it as unknown")
+
+    def test_an_unreadable_workflow_file_is_a_note_and_wakes_nothing(self):
+        wakes, notes, _reads, _texts = cap_pass([wake_run(50, "cancelled")], {(50, None): [job_row("scope-guard", "cancelled", minutes=40)]}, text=None)
+        self.assertEqual((wakes, notes), ([], ["the workflow file of run 50 could not be read, so its cap ends are not judged"]),
+                         "an unreadable workflow file wakes an attempt, or is not named as a note")
+
+    def test_the_title_names_the_first_cap_job_in_list_order_and_the_branch(self):
+        jobs = {(51, None): [job_row("scope-guard", "cancelled", minutes=40), job_row("build-guard", "cancelled", minutes=50)]}
+        text = workflow(("scope-guard", [RUNS_ON, "timeout-minutes: 37", *STEPS]), ("build-guard", [RUNS_ON, "timeout-minutes: 37", *STEPS]))
+        wakes, _notes, _reads, _texts = cap_pass([wake_run(51, "cancelled")], jobs, text=text, branch="batch-103")
+        self.assertEqual(wakes[0].text.splitlines()[0], "CI job hit its time cap on batch-103: scope-guard",
+                         "the title does not name the first cap job of the run's list on the run's branch")
+        self.assertIn("  cap end: job build-guard ran 50 min, cap 37 min, run 51 attempt 1", wakes[0].text.splitlines(),
+                      "the wake text does not name the second cap job of the run")
+
+
+class JobCapsKnows(unittest.TestCase):
+    """JobCaps.knows and JobCaps.cap_unread, the two reads the CI alarm makes of a cancelled job's name (decision no-merge-onto-red-main, the CI alarm
+    bullet). knows: the workflow files name the job, by id or by name, with a matrix suffix dropped and an expression standing for any text. cap_unread:
+    the job's timeout-minutes is an expression, so it has no cap that can be read."""
+
+    def caps(self, *jobs):
+        return clear_rule.job_caps([workflow(*jobs)])
+
+    def test_a_job_id_and_its_name_are_known(self):
+        caps = self.caps(("checks", ["name: Build linux", "timeout-minutes: 30", *STEPS]))
+        self.assertTrue(caps.knows("checks"), "a job id of the files is not known")
+        self.assertTrue(caps.knows("Build linux"), "a job name of the files is not known")
+
+    def test_a_check_run_named_with_a_matrix_suffix_is_known_as_its_job(self):
+        caps = self.caps(("checks", [RUNS_ON, *STEPS]))
+        self.assertTrue(caps.knows("checks (ubuntu-latest)"), "a check run named with a matrix suffix is not known as its job")
+
+    def test_an_expression_name_is_known_for_any_expanded_text(self):
+        caps = self.caps(("checks", ["name: run (${{ matrix.os }})", "timeout-minutes: 30", *STEPS]))
+        self.assertTrue(caps.knows("run (windows-latest)"), "an expanded matrix name is not known through its expression key")
+
+    def test_a_job_no_workflow_file_names_is_not_known(self):
+        caps = self.caps(("checks", [RUNS_ON, *STEPS]))
+        self.assertFalse(caps.knows("scope-guard"), "a job no workflow file names is known, so its cap would be read as GitHub's default")
+
+    def test_an_expression_timeout_is_unread_and_has_no_cap(self):
+        caps = self.caps(("scope-guard", [RUNS_ON, "timeout-minutes: ${{ inputs.cap }}", *STEPS]))
+        self.assertTrue(caps.cap_unread("scope-guard"), "an expression timeout-minutes is not unread")
+        self.assertIsNone(caps.get("scope-guard"), "an expression timeout-minutes gives a cap")
+
+    def test_a_plain_timeout_is_read_and_not_unread(self):
+        caps = self.caps(("scope-guard", [RUNS_ON, "timeout-minutes: 37", *STEPS]))
+        self.assertFalse(caps.cap_unread("scope-guard"), "a plain timeout-minutes is unread")
+        self.assertEqual(caps.get("scope-guard"), 37)
+
+    def test_a_job_with_no_timeout_is_neither_unread_nor_capped(self):
+        caps = self.caps(("scope-guard", [RUNS_ON, *STEPS]))
+        self.assertFalse(caps.cap_unread("scope-guard"), "a job with no timeout-minutes is unread, so GitHub's 360 would be read as a guess")
+        self.assertIsNone(caps.get("scope-guard"))
+
+
+class StartMissing(unittest.TestCase):
+    """start_missing: a completed job row with an end time and no start time, so how long it ran cannot be read. A row with neither time is a job a cancel
+    stopped before it ran, which holds no cap end and no note (the module docstring)."""
+
+    def test_an_end_with_no_start_is_missing_its_start(self):
+        row = {"name": "scope-guard", "status": "completed", "conclusion": "cancelled", "completed_at": "2026-01-02T10:40:00Z"}
+        self.assertTrue(clear_rule.start_missing(row), "a completed job with an end time and no start time is not read as missing its start")
+
+    def test_a_job_with_both_times_has_its_start(self):
+        self.assertFalse(clear_rule.start_missing(job_row("scope-guard", "cancelled", minutes=40)))
+
+    def test_a_job_with_neither_time_is_not_missing_its_start(self):
+        self.assertFalse(clear_rule.start_missing(job_row("scope-guard", "cancelled")),
+                         "a job with no times is read as missing its start, so a job cancelled before it ran becomes a note")
+
+    def test_a_job_still_running_is_not_missing_its_start(self):
+        row = {"name": "scope-guard", "status": "in_progress", "conclusion": None, "completed_at": "2026-01-02T10:40:00Z"}
+        self.assertFalse(clear_rule.start_missing(row))
+
+
+class AlarmWakesNotes(unittest.TestCase):
+    """The notes alarm_wakes gives for an attempt it cannot judge (decision no-merge-onto-red-main, the CI alarm bullet): a job with an expression timeout, a job the
+    workflow file does not name, a job with an end and no start, an attempt with no jobs. And the superseded-run exemption: a cancelled push run that a newer run of
+    its group replaced, with no job started, gives no note. Each exemption case has a control on the same shape that gives the note."""
+
+    NO_START = {"name": "scope-guard", "status": "completed", "conclusion": "cancelled", "completed_at": "2026-01-02T10:40:00Z"}
+
+    def test_an_expression_timeout_on_a_cancelled_job_is_a_note_and_wakes_nothing(self):
+        text = workflow(("scope-guard", [RUNS_ON, "timeout-minutes: ${{ inputs.cap }}", *STEPS]))
+        wakes, notes, _reads, _texts = cap_pass([wake_run(60, "cancelled")], {(60, None): [job_row("scope-guard", "cancelled", minutes=400)]}, text=text)
+        self.assertEqual(wakes, [], "a cancelled job whose timeout-minutes is an expression wakes an attempt")
+        self.assertEqual(notes, ["job scope-guard of run 60 attempt 1 has a timeout-minutes that is no plain number, so its cap is not read"],
+                         "a cancelled job whose timeout-minutes is an expression is not a note")
+
+    def test_a_cancelled_job_the_workflow_file_does_not_name_is_a_note_and_wakes_nothing(self):
+        text = workflow(("other-job", [RUNS_ON, "timeout-minutes: 37", *STEPS]))
+        wakes, notes, _reads, _texts = cap_pass([wake_run(61, "cancelled")], {(61, None): [job_row("scope-guard", "cancelled", minutes=400)]}, text=text)
+        self.assertEqual(wakes, [], "a cancelled job the workflow file does not name wakes an attempt, so its 360 default is a guess")
+        self.assertEqual(notes, ["job scope-guard of run 61 attempt 1 is not in the workflow file at the run's head, so its cap is not read"])
+
+    def test_a_cancelled_job_with_an_end_and_no_start_is_a_note_and_reads_no_workflow_file(self):
+        wakes, notes, _reads, texts = cap_pass([wake_run(62, "cancelled")], {(62, None): [self.NO_START]})
+        self.assertEqual((wakes, texts), ([], []), "a job with an end and no start wakes an attempt, or reads the workflow file for a cap it cannot judge")
+        self.assertEqual(notes, ["job scope-guard of run 62 attempt 1 was cancelled with no start time, so its cap end is not judged"])
+
+    def test_a_cancelled_job_with_a_start_and_no_end_is_a_note_and_wakes_nothing(self):
+        """A job a cancel stopped after it started, with no end time, ran for a time that cannot be read, so its cap end is not judged: a note,
+        never a wake and never silence. Control: the same job with neither time is no note (test_a_cancelled_job_with_neither_time_is_no_note)."""
+        started = {"name": "scope-guard", "status": "completed", "conclusion": "cancelled", "started_at": START.strftime(TIME_FMT)}
+        wakes, notes, _reads, _texts = cap_pass([wake_run(53, "cancelled")], {(53, None): [started]})
+        self.assertEqual(wakes, [], "a cancelled job with a start time and no end time wakes an attempt, so its run time is guessed")
+        self.assertEqual(len(notes), 1, f"a cancelled job with a start time and no end time gives no note, so its cap end is silently unjudged: {notes}")
+        self.assertIn("scope-guard", notes[0], "the note does not name the job")
+        self.assertIn("run 53 attempt 1", notes[0], "the note does not name the run and attempt")
+
+    def test_a_cancelled_job_with_neither_time_is_no_note(self):
+        """Control for the case above: a job with neither time never ran, so it holds no cap end and no note."""
+        wakes, notes, _reads, _texts = cap_pass([wake_run(54, "cancelled")], {(54, None): [job_row("scope-guard", "cancelled")]})
+        self.assertEqual((wakes, notes), ([], []), "a cancelled job with neither time gives a wake or a note, so a job a cancel stopped before it ran is judged")
+
+    def test_an_attempt_with_no_jobs_is_a_note(self):
+        wakes, notes, _reads, _texts = cap_pass([wake_run(63, "cancelled")], {(63, None): []})
+        self.assertEqual(wakes, [])
+        self.assertEqual(notes, ["run 63 attempt 1 has no jobs, so its cap ends are not judged"], "an attempt with no jobs is not a note")
+
+    def test_a_cancelled_push_run_replaced_by_a_newer_run_with_no_job_started_gives_no_note(self):
+        """The superseded-run exemption: GitHub cancels a pending run that a newer run of its group replaced, so the run proves nothing and is no note."""
+        wakes, notes, _reads, texts = cap_pass([wake_run(71, "success"), wake_run(70, "cancelled")], {(70, None): [self.NO_START]})
+        self.assertEqual((wakes, notes, texts), ([], [], []), "a cancelled push run a newer run replaced, with no job started, gives a note")
+
+    def test_control_the_same_cancelled_run_with_no_newer_run_is_a_note(self):
+        """Control: with no newer run the cancel is a human cancel, so the same job is the note it would be."""
+        wakes, notes, _reads, _texts = cap_pass([wake_run(70, "cancelled")], {(70, None): [self.NO_START]})
+        self.assertEqual(notes, ["job scope-guard of run 70 attempt 1 was cancelled with no start time, so its cap end is not judged"])
+
+    def test_control_a_newer_run_of_another_workflow_file_does_not_replace_it(self):
+        """Control: a newer run of another file is not the group the cancelled run belongs to, so the run is no replaced run and its note stands."""
+        other = dict(wake_run(71, "success"), path=".github/workflows/links.yml")
+        wakes, notes, _reads, _texts = cap_pass([other, wake_run(70, "cancelled")], {(70, None): [self.NO_START]})
+        self.assertEqual(notes, ["job scope-guard of run 70 attempt 1 was cancelled with no start time, so its cap end is not judged"])
+
+    def test_control_a_job_that_started_in_the_replaced_run_is_not_replaced(self):
+        """Control: a job that started (it has a runner) makes the run no replaced run, so its note stands."""
+        started = dict(self.NO_START, runner_id=4242)
+        wakes, notes, _reads, _texts = cap_pass([wake_run(71, "success"), wake_run(70, "cancelled")], {(70, None): [started]})
+        self.assertEqual(notes, ["job scope-guard of run 70 attempt 1 was cancelled with no start time, so its cap end is not judged"])
 
 
 if __name__ == "__main__":
