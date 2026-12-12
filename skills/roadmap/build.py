@@ -1206,6 +1206,26 @@ def status_json(data):
     return json.dumps(data, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
 
 
+def status_path_refusal(raw):
+    """Why `raw`, the --status-json PATH, cannot be written, else None. main asks this before it writes anything, so a bad PATH
+    leaves the page and the PATH as they were. The empty string is a PATH the caller named, not a missing flag."""
+    if not raw:
+        return "the PATH is empty. Name a file"
+    path = pathlib.Path(raw)
+    if path.is_dir():
+        return "%s is a folder. Name a file in it" % path
+    parent = path.resolve().parent
+    if parent.exists() and not parent.is_dir():
+        return "the parent %s is a regular file, not a folder. Name a file in a folder" % parent
+    if not parent.is_dir():
+        return "the folder %s does not exist. Make it, or name a file in a folder that exists" % parent
+    if not os.access(parent, os.W_OK | os.X_OK):
+        return "the folder %s is not writable. Name a file in a folder you can write to" % parent
+    if path.exists() and not os.access(path, os.W_OK):
+        return "%s is not writable. Name another file" % path
+    return None
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Bake a repo's roadmap into one read-only page.")
     ap.add_argument("--repo", default=".", help="the checkout to read (default: the current folder)")
@@ -1222,10 +1242,10 @@ def main(argv=None):
     ap.add_argument("--status-json", metavar="FILE",
                     help="write the roadmap data as canonical JSON to FILE; with no --out it writes only FILE")
     args = ap.parse_args(argv)
-    status_path = pathlib.Path(args.status_json) if args.status_json else None
-    if status_path is not None and not status_path.resolve().parent.is_dir():
-        print("--status-json: the folder %s does not exist, so nothing was written. Make it, or name a file in a folder that exists."
-              % status_path.resolve().parent, file=sys.stderr)
+    status_path = pathlib.Path(args.status_json) if args.status_json is not None else None
+    refusal = status_path_refusal(args.status_json) if status_path is not None else None
+    if refusal:
+        print("--status-json: %s, so nothing was written." % refusal, file=sys.stderr)
         raise SystemExit(1)
     page_wanted = not status_path or bool(args.out) or args.block
     repo = pathlib.Path(args.repo).resolve()
@@ -1272,13 +1292,17 @@ def main(argv=None):
                      {"why": "unknown (steps unknown)", "steps": None, "unknown": []})
     if page_wanted:
         out.write_text(render_block(data, info) if args.block else render(data, info), encoding="utf-8")
-    if status_path is not None:
+    if status_path is not None and data is not None:
         status_path.write_text(status_json(data), encoding="utf-8")
     if data is None:
         print(f"{out.name}: steps unknown ({why})")
         print("%s: unknown (steps unknown)" % PAIR_LINE)
         print("\n".join(stalled_lines(info["stalled"])))
         print("\n".join(ready_lines(info["ready"])))
+        if status_path is not None:
+            # A null status file would replace a good one with nothing, so none is written and the run fails.
+            print("--status-json: no status file was written, because the steps are unknown (%s)." % why, file=sys.stderr)
+            raise SystemExit(1)
         return
     print(f"{out.name}: {len(data['steps'])} steps, {len(data['topics'])} topics, {len(data['meta'])} meta")
     pairs = todo_pairs(data["steps"], info["live"])
