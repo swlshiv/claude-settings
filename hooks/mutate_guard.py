@@ -4330,6 +4330,7 @@ GUARD_MODULE_FAMILIES = {
     # meet the port-question section. The page-stale section holds the cases of page_stale_hit, and page-item-design holds
     # the cases of mockup_home_hit and page_design_hit. No mutant is anchored in those rules yet.
     "hooks/guard_pages.py": ["port-question", "page-stale", "page-item-design"],
+    "hooks/guard_waiting_raw.py": ["waiting-raw-commit"],
     # hooks/guard.py holds the rules that no guard_<x>.py module owns. A mutant of it meets six families that read those rules.
     "hooks/guard.py": ["write", "paths", "diff", "model-cap", "cite", "hook-bypass"],
 }
