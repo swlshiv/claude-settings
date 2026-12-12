@@ -1,0 +1,1 @@
+- state-claim-regex-nits: (step report-claim-from-unchecked-premise, round 2 fix verifier, Dec 11) `STATE_CLAIM` in hooks/reply_judge.py also matches honest text such as "No stored credentials were found in the log excerpt" (the `no stored \w+` form), and misses "can not say anything true". A hit only runs one judge call; the judge never refuses. Seen: 2026-12-11 x1
