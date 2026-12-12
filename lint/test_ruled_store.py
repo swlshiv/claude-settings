@@ -1588,8 +1588,9 @@ class FilesAtCommitStates(RepoCase):
         self.assertEqual(state, "unreadable", "a lost tree gave state %r, want unreadable" % state)
 
 
-WINDOWS_COMMAND_LINE_LIMIT = 32767  # the most characters one command line takes on Windows (CreateProcess)
-LONG_LIST = 1000  # a listed record set as long as the one that broke the Windows ready pass
+WINDOWS_COMMAND_LINE_LIMIT = 32767  # CreateProcess counts the terminating NUL, so a line of this many characters already fails
+LONG_LIST = 1000  # its paths alone pass the limit, so one git start cannot carry them
+SAME_SECOND = "2026-12-01T09:00:00-06:00"  # a parent and its child committed in one second: their committer dates tie
 
 
 def listed_path(index):
@@ -1597,17 +1598,32 @@ def listed_path(index):
     return "docs/zz-synthetic/pad-record-%04d-list.md" % index
 
 
+def at_windows_limit(argv):
+    """True when the command line for `argv` is at or over the Windows limit."""
+    return len(subprocess.list2cmdline(argv)) >= WINDOWS_COMMAND_LINE_LIMIT
+
+
+def paths_at_the_limit(prefix):
+    """Listed paths that make one command line of exactly the limit after `prefix` (an argv). The last path is
+    lengthened by the characters that are left over."""
+    paths, length = [], len(subprocess.list2cmdline(prefix))
+    while length + 2 * (len(listed_path(len(paths))) + 1) <= WINDOWS_COMMAND_LINE_LIMIT:
+        paths.append(listed_path(len(paths)))
+        length += len(paths[-1]) + 1
+    last = listed_path(len(paths))
+    paths.append(last + "x" * (WINDOWS_COMMAND_LINE_LIMIT - length - 1 - len(last)))
+    return paths
+
+
 class LongPathListTests(RepoCase):
-    """uncommitted_paths and last_commit_touching pass the whole path list to one git start. A Windows command line holds
-    32,767 characters, so about a thousand record paths made git fail to start: uncommitted_paths read None, and merge
-    --ready said unknown. over_limit fails every start past that limit as CreateProcess does, so each case means the same
-    on Linux, macOS and Windows. Each case checks the short list first (the normal answer, green on the old code), then
-    the long list, which must give the same answer, never None or unreadable."""
+    """uncommitted_paths and last_commit_touching split a long path list into batches, one git start each, and combine
+    the batches' answers. Each case states the answer for the short list first, then requires the long list to match
+    it. over_limit refuses each start at or over the Windows limit with the error CreateProcess raises, so the cases
+    mean the same on every platform."""
 
     def over_limit(self):
-        """(refused, stub): fails each git start whose command line is over the Windows limit, with the OSError that
-        CreateProcess raises. ruled_store's _git reads that OSError as git that cannot start."""
-        return git_start_stub(lambda argv: len(subprocess.list2cmdline(argv)) > WINDOWS_COMMAND_LINE_LIMIT,
+        """(refused, stub): refuses each git start at or over the Windows command-line limit."""
+        return git_start_stub(at_windows_limit,
                               lambda argv: OSError(errno.ENAMETOOLONG, "The filename or extension is too long"))
 
     def write_files(self, repo, files):
@@ -1618,10 +1634,12 @@ class LongPathListTests(RepoCase):
             with open(full, "w", encoding="utf-8", newline="\n") as handle:
                 handle.write(text)
 
-    def commit_all(self, repo, message):
-        """Stages and commits every change with one git add and one git commit. Returns the new commit."""
+    def commit_all(self, repo, message, when=None):
+        """Stages and commits every change with one git add and one git commit. `when` (an ISO time with a zone), if
+        given, is both the author and the committer date. Returns the new commit."""
         git(repo, "add", "-A")
-        git(repo, "commit", "-q", "-m", message)
+        dates = {"GIT_AUTHOR_DATE": git_time(when), "GIT_COMMITTER_DATE": git_time(when)} if when else {}
+        git(repo, "commit", "-q", "-m", message, env=dict(ENV, **dates))
         return git(repo, "rev-parse", "HEAD")
 
     def test_uncommitted_paths_of_a_long_list_is_the_short_list_answer(self):
@@ -1633,9 +1651,9 @@ class LongPathListTests(RepoCase):
         full = [listed_path(i) for i in range(LONG_LIST)]
         short = [listed_path(i) for i in (0, 250, 500, 999)]
         dirty = sorted(listed_path(i) for i in (0, 500, 999))
-        self.assertGreater(len(subprocess.list2cmdline(["git", "-C", repo, "--literal-pathspecs", "status", "--porcelain",
-                                                        "--untracked-files=all", "--"] + full)), WINDOWS_COMMAND_LINE_LIMIT,
-                           "scope: the listed paths fit one command line, so this case does not reach the limit")
+        self.assertTrue(at_windows_limit(["git", "-C", repo, "--literal-pathspecs", "status", "--porcelain",
+                                          "--untracked-files=all", "--"] + full),
+                        "scope: the listed paths fit one command line, so this case does not reach the limit")
         _refused, stub = self.over_limit()
         with mock.patch.object(ruled_store._nowindow, "run", new=stub):
             short_answer = ruled_store.uncommitted_paths(repo, short)
@@ -1649,33 +1667,35 @@ class LongPathListTests(RepoCase):
 
     def test_last_commit_touching_of_a_long_list_finds_the_newest_touch_in_any_part(self):
         repo = self.make_repo("touched")
-        self.write_files(repo, {listed_path(0): "first\n", listed_path(999): "first\n"})
-        self.commit_all(repo, "fixture: the first and the last listed records")
-        self.write_files(repo, {listed_path(500): "second\n"})
-        newest = self.commit_all(repo, "fixture: a listed record in the middle")
-        self.write_files(repo, {"README.md": "not listed\n"})
-        self.commit_all(repo, "fixture: an unlisted file")
+        self.write_files(repo, {listed_path(0): "first\n"})
+        parent = self.commit_all(repo, "fixture: the parent touches the first listed record", when=SAME_SECOND)
+        self.write_files(repo, {listed_path(LONG_LIST - 1): "second\n"})
+        newest = self.commit_all(repo, "fixture: the child touches the last listed record", when=SAME_SECOND)
+        ends = [listed_path(0), listed_path(LONG_LIST - 1)]
         full = [listed_path(i) for i in range(LONG_LIST)]
-        self.assertGreater(len(subprocess.list2cmdline(["git", "-C", repo, "--literal-pathspecs", "log", "-1", "--format=%H",
-                                                        "HEAD", "--"] + full)), WINDOWS_COMMAND_LINE_LIMIT,
-                           "scope: the listed paths fit one command line, so this case does not reach the limit")
+        self.assertEqual(git(repo, "rev-parse", newest + "^"), parent, "scope: the newest commit is not the child of the parent")
+        self.assertEqual(git(repo, "show", "-s", "--format=%ct", parent), git(repo, "show", "-s", "--format=%ct", newest),
+                         "scope: the parent and the child differ in committer time, so their dates do not tie")
+        self.assertTrue(at_windows_limit(["git", "-C", repo, "--literal-pathspecs", "log", "-1", "--format=%H", "HEAD", "--"]
+                                         + full),
+                        "scope: the listed paths fit one command line, so this case does not reach the limit")
         _refused, stub = self.over_limit()
         with mock.patch.object(ruled_store._nowindow, "run", new=stub):
-            short_answer = ruled_store.last_commit_touching(repo, "HEAD", [listed_path(500)])
+            short_answer = ruled_store.last_commit_touching(repo, "HEAD", ends)
             listed = ruled_store.last_commit_touching(repo, "HEAD", full)
         self.assertEqual(short_answer, (newest, "ok"),
-                         "scope: the short list read %r, want the commit that edited record 500 (%s)" % (short_answer, newest))
-        self.assertEqual(listed, (newest, "ok"), "last_commit_touching over %d listed paths read %r, want the newest touch %s"
-                         % (LONG_LIST, listed, newest))
+                         "scope: the two ends in one call read %r, want the child %s" % (short_answer, newest))
+        self.assertEqual(listed, (newest, "ok"), "last_commit_touching over %d listed paths read %r, want the child %s, the "
+                         "newest touch" % (LONG_LIST, listed, newest))
 
     def test_last_commit_touching_of_a_long_list_that_no_commit_touched_is_none_and_ok(self):
         repo = self.make_repo("untouched")
         self.write_files(repo, {"README.md": "not listed\n"})
         self.commit_all(repo, "fixture: an unlisted file")
         full = [listed_path(i) for i in range(LONG_LIST)]
-        self.assertGreater(len(subprocess.list2cmdline(["git", "-C", repo, "--literal-pathspecs", "log", "-1", "--format=%H",
-                                                        "HEAD", "--"] + full)), WINDOWS_COMMAND_LINE_LIMIT,
-                           "scope: the listed paths fit one command line, so this case does not reach the limit")
+        self.assertTrue(at_windows_limit(["git", "-C", repo, "--literal-pathspecs", "log", "-1", "--format=%H", "HEAD", "--"]
+                                         + full),
+                        "scope: the listed paths fit one command line, so this case does not reach the limit")
         _refused, stub = self.over_limit()
         with mock.patch.object(ruled_store._nowindow, "run", new=stub):
             short_answer = ruled_store.last_commit_touching(repo, "HEAD", [listed_path(0)])
@@ -1684,6 +1704,42 @@ class LongPathListTests(RepoCase):
                          % (short_answer,))
         self.assertEqual(listed, (None, "ok"), "last_commit_touching over %d listed paths no commit touched read %r, want "
                          "(None, 'ok') and not unreadable" % (LONG_LIST, listed))
+
+    def test_uncommitted_paths_of_a_list_at_the_limit_is_split(self):
+        repo = self.make_repo("at-limit-dirty")
+        self.write_files(repo, {"README.md": "committed\n"})
+        self.commit_all(repo, "fixture: a README")
+        self.write_files(repo, {listed_path(0): "new\n"})  # untracked: the one listed path that is dirty
+        prefix = ["git", "-C", repo, "--literal-pathspecs", "status", "--porcelain", "--untracked-files=all", "--"]
+        full = paths_at_the_limit(prefix)
+        self.assertEqual(len(subprocess.list2cmdline(prefix + full)), WINDOWS_COMMAND_LINE_LIMIT,
+                         "scope: the listed paths do not make one command line of exactly the limit")
+        _refused, stub = self.over_limit()
+        with mock.patch.object(ruled_store._nowindow, "run", new=stub):
+            short_answer = ruled_store.uncommitted_paths(repo, [listed_path(0)])
+            listed = ruled_store.uncommitted_paths(repo, full)
+        self.assertEqual(short_answer, [listed_path(0)],
+                         "scope: the one listed path read %r, want it dirty" % (short_answer,))
+        self.assertIsNotNone(listed, "uncommitted_paths over a list at the limit gave None: its one git start was refused")
+        self.assertEqual(listed, [listed_path(0)], "uncommitted_paths over a list at the limit gave %r, want the dirty record"
+                         % (listed,))
+
+    def test_last_commit_touching_of_a_list_at_the_limit_is_split(self):
+        repo = self.make_repo("at-limit-touched")
+        self.write_files(repo, {listed_path(0): "first\n"})
+        touched = self.commit_all(repo, "fixture: a listed record")
+        prefix = ["git", "-C", repo, "--literal-pathspecs", "log", "-1", "--format=%H", "HEAD", "--"]
+        full = paths_at_the_limit(prefix)
+        self.assertEqual(len(subprocess.list2cmdline(prefix + full)), WINDOWS_COMMAND_LINE_LIMIT,
+                         "scope: the listed paths do not make one command line of exactly the limit")
+        _refused, stub = self.over_limit()
+        with mock.patch.object(ruled_store._nowindow, "run", new=stub):
+            short_answer = ruled_store.last_commit_touching(repo, "HEAD", [listed_path(0)])
+            listed = ruled_store.last_commit_touching(repo, "HEAD", full)
+        self.assertEqual(short_answer, (touched, "ok"), "scope: the one listed path read %r, want the commit %s"
+                         % (short_answer, touched))
+        self.assertEqual(listed, (touched, "ok"), "last_commit_touching over a list at the limit read %r, want the commit %s"
+                         % (listed, touched))
 
 
 def tearDownModule():
