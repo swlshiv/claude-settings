@@ -64,12 +64,12 @@ Limit: a transcript with only peer messages and no human record skips the model 
 
 ### Unstarted guard (landed turns)
 
-Text: `UNSTARTED_REASON`. It applies when the turn ran a builder.
+Text: `UNSTARTED_REASON`. It applies when the turn ran a builder and Next holds no "Unstarted:" line. A turn with no builder owes no such line.
 
 - Next holds an "Unstarted:" line. Name each queued item with every question answered that you left unstarted, with its reason.
 - If none, write "Unstarted: none".
 
-Text: `UNSTARTED_FILE_REASON`. It applies when an Unstarted item waits on another lane's merge, PR or landing and names neither a code need nor a measured conflict. A shared file alone is no reason to wait.
+Text: `UNSTARTED_FILE_REASON`. It applies in every turn, builder or not, that has an "Unstarted:" line (owner, 14:43 CST Dec 12, 2026: the guard reads every report that lists waiting work; the survey that closed the false alarms below covered 14 days and 293 refused items). It applies when an Unstarted item waits on another lane's merge, PR or landing and names neither a code need nor a measured conflict. A shared file alone is no reason to wait.
 
 - Start the lane now. It settles a conflict at its merge of main. This is the consultant's reading, not the owner's words (see Source below).
 - A bare "Unstarted:" line owns the bullets under it, and each top-level bullet is one item.
@@ -78,18 +78,20 @@ Text: `UNSTARTED_FILE_REASON`. It applies when an Unstarted item waits on anothe
 - A leading also, and, plus, then, that or this is skipped before that test.
 - Any other clause joins the item before it.
 - An item that begins with "none" or "nothing" takes no clause, so each later clause starts its own item.
-- The waiting words are wait and await (any ending), need or needs, blocked, block or blocks, until, till, after, once, when, behind, before, first, follow or follows, pending, depend, depends or dependent, hold, holds, holding or held, gated, stuck, "stacked on", "based on", and "start" or "starts" before at, on or with.
+- The waiting words are wait and await (any ending), need or needs, blocked, block or blocks, until, till, after, once, when, behind, first, follow or follows, pending, depend, depends or dependent, hold, holds, holding or held, gated, stuck, "stacked on", "based on", and "start" or "starts" before at, on or with. "before" is one only after a negation ("not before", "cannot start before"): "red since before #<n>" and "must exist before merge" order the item ahead of the PR and wait on nothing. A bare "wait" after a determiner or a hyphenated word, with no preposition after it, is a noun ("the flaky-test wait works") and waits on nothing.
 - A PR is named by its number ("PR #<n>", "PR <n>", "pull request <n>" or "#<n>"), or by a definite noun: "the PR", "that PR", "the stamp lane's PR". "a PR" and "its own PR" name no PR.
-- The merge words are merge, merges, merged, merging, land, lands, landed and landing, each as a whole word that is no part of a name, and not followed by a noun such as tool, rules, queue, policy or page (the list is in `_MERGE_WORD_RE`).
+- The merge words are merge, merges, merged, merging, land, lands, landed and landing, each as a whole word that is no part of a name, not followed by a noun such as tool, rules, queue, policy or page (the list is in `_MERGE_WORD_RE`), and not after every, each, any or all ("flags when every merge used a full run" names no merge).
+- A merge or landing of the lane's own earlier part passes: "this part", "the main part", "the first part" or "an earlier part", then a merge word ("held until the main part lands"). A numbered slice, part or PR is another lane's and is judged.
 - A hyphen joins a word here, so "pr-reader" and "checkin-cancel-on-merge" hold no PR word.
-- A PR word is judged only beside a waiting word in the same clause. A clause ends at a comma, a semicolon or a line end.
-- An item with no PR word passes, whatever it waits on: the owner's grant or ruling, a test only the owner can run, the load brake, or a lane not briefed yet.
+- A PR word is judged only beside a waiting word in the same clause. A clause ends at a comma, a semicolon, a line end or a sentence end, so a PR named in the next sentence is no part of a wait ("held for that grant line. Recovered: PR #<n>'s merge" waits on no PR).
+- A waiting word inside a parenthesis does not reach a PR after the closing paren: "#<n> (Undo after stop saving) and #<m>, held for weekly usage" waits on no PR.
+- An item with no PR word passes, whatever it waits on: the owner's grant or ruling, a test only the owner can run, the load brake (weekly usage at the brake's limit included), or a lane not briefed yet.
 - A PR word with no waiting word passes, unless the clause orders the item: "PR #<n> must merge", "PR #<n> blocks", or "first", "before", "ahead" or "prior" after the PR with no review word between, or "merges first" or "lands before". "PR #<n> awaits review" passes.
 - An item with a PR word and a waiting word passes only when the item holds one of the two accepted wordings. A code need covers only a wait on the PR it names. A wait that names no PR is covered by any code need. A code need that names no PR covers any wait.
 - An owner word (owner, grant, ruling, pick and the like) also passes when it is about a PR, as in "waits on the owner's grant on PR #<n>", or when it names a merge with no PR number, as in "waits on the owner's pick for the merge". No "and", "or", "then" or "plus" may stand between them. A PR already merged, with its time after it, passes too. The load brake does not exempt a wait on a PR. A test only the owner can run does, when a preposition such as "for" or "on" stands between "owner" and the PR: "waits on a test only the owner can run for PR #<n>" passes; "before PR #<n>" does not.
-- Accepted wording one: "needs PR #<n>'s code: `symbol`"; "needs PR #<n>'s" followed by a noun from the code's list (`_CODE_NEED_RE`) and then `symbol`; or "needs `symbol` from PR #<n>", where "in", "of" or "out of" may stand for "from". The symbol is in backticks.
+- Accepted wording one: "needs PR #<n>'s code: `symbol`" or "needs PR #<n>'s code (`symbol`)"; "needs PR #<n>'s" followed by a noun from the code's list (`_CODE_NEED_RE`) and then `symbol`; or "needs `symbol` from PR #<n>", where "in", "of" or "out of" may stand for "from". The symbol is in backticks. A command named by its path, such as `bin/hook-cap-test`, names the code too; a source file named by its path (`lint/sweep.py`) does not.
 - No backtick or semicolon may stand between "needs" and the symbol.
-- The name is no symbol when it is a common word, a build file name such as Makefile, or a name with a source suffix from the code's short list (such as .py or .md).
+- The name is no symbol when it is a common word, a build file name such as Makefile, or a name with a source suffix from the code's short list (such as .py or .md), with or without a directory before it.
 - Accepted wording two: "measured conflict in", "measured conflicts in", "measured a conflict in", "conflict measured in", "conflicts measured in" or "merge-tree shows a conflict in", then a file name in the same item.
 - No other phrasing of a measured conflict counts.
 - A code need with no symbol, a measured conflict with no file, and a wait that names only a shared file are refused.
