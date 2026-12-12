@@ -1,8 +1,15 @@
 {
   "added": "2026-12-11T15:23:36-06:00",
   "context": "Goal: every role gets a printed brief with a done-check (today about 10 percent of designer briefs carry one).\nProblem (rule): two records disagree. The plan-refuter decision says the refuter gets no printed brief; the lane-brief-from-step decision lists the refuter in the printer's scope. A build waits for your ruling.\nBased on (notes): lane subagents read the brief printer's role table and the two decisions; the printer has no designer, design reviewer, record writer or refuter brief. I did not read the code.\nBased on (ruling): decision blind-briefs-use-a-template keeps blind designer briefs out of the printer by design.\nDeparts from: main \u2014 the printer prints builder, test-author, reviewer, Plan and Explore briefs only; the change adds designer, design reviewer and record writer, and the refuter only under option b.\nWaiting on: the subagents lane waits on this item only; it builds nothing until you pick.",
+  "earlier": [],
   "home": "step brief-from-step",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-11T23:05:39.343Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "what does printer mean"
+  },
   "n": 1117,
   "options": [
     {
@@ -36,6 +43,8 @@
   "rankWhy": "Nothing is stopped; one lane waits on it.",
   "recommended": "a",
   "ref": "step brief-from-step (lane subagents, 15:20 CST Dec 11)",
+  "replied": "2026-12-11T19:39:00-06:00",
+  "reply": "\"Printer\" here means the tool that writes the task brief an agent is handed when it starts. It fills the brief in from the step's record: the goal, the rulings that apply, the files, and a check that proves the work is done. For example, when a builder agent starts a lane, the tool writes that builder's brief. The word \"printer\" is the item's name for it; the step record calls it a tool that builds each lane brief from its step file. Today it writes briefs for five roles: builder, test-author, reviewer, Plan and Explore. Designer, design reviewer and record writer briefs are written by hand, and about 10 percent of designer briefs carry a done-check. A refuter is an agent that tries to knock holes in a plan; a standing decision says it gets no printed brief, and another decision lists it in the printer's scope, so the two disagree. Your options: A adds designer, design reviewer and record writer and leaves the refuter unprinted. B also prints a refuter brief, with only the plan and the task in it. C changes nothing. The lane leans A. I read this from the item text and the step record; I did not read the code. The card stays open.",
   "repo": "swlshiv/claude-settings",
   "short": "Role-brief printer scope",
   "shown": [

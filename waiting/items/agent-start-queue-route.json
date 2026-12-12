@@ -1,11 +1,21 @@
 {
   "added": "2026-12-11T15:28:37-06:00",
+  "closed": "2026-12-11T19:39:00-06:00",
   "context": "Goal: a new agent waits its turn when the machine is busy, without making a mess on Mac, cloud or Windows.\nProblem (rule): your pick that new agents are queued in every mode can be built three ways, and the measured data says braking starts may not lower the load.\nBased on (measured): Dec 10, 16:58 to 21:53 CST, the guard's refusal log: 254 agent starts passed and none was refused; 128 of 139 refusals were agents' own commands (81 heavy ones at Busy, 47 plain reads at Full) and 11 were the main session's; load against agent count r = 0.39 (biased); heavy work used 1.65 of 15 cores and the rest of the load is unknown.\nBased on (ruling): decisions/machine-load-brake (2026-10-21), may be stale: its Busy rule lets a foreground or left-out agent start pass, and on the desktop that field does not exist, so every desktop agent passes; the 2026-10-22 reason, that a refusal stalls a session that cannot choose foreground, does not cover a queue that does not freeze.\nBased on (ruling): own-1090-c-queue-new-agents (16:57 CST Dec 10), your pick that new agents are queued in every mode.\nDeparts from: main \u2014 lets an agent start pass at a busy processor; options a, b and d change that, option c does not.\nWaiting on: nothing; the lane builds nothing until your pick shows, and the other brake questions are closed.",
   "earlier": [
-    "The brake lane ran a plan and a refuter round, as you asked at 15:21 CST. The route holds (a refusal that names one background waiter; a wait in the hook is out). The refuter found the real question is different: your desktop's foreground agents carry no background flag, so a busy processor never refuses them in any mode, and full processor load never refuses a start. Option d is new and asks whether foreground agents queue too. Option b is reworded to the narrower build the lane now proposes (its pick); option a is marked out. Nothing is built until you pick."
+    "The brake lane ran a plan and a refuter round, as you asked at 15:21 CST. The route holds (a refusal that names one background waiter; a wait in the hook is out). The refuter found the real question is different: your desktop's foreground agents carry no background flag, so a busy processor never refuses them in any mode, and full processor load never refuses a start. Option d is new and asks whether foreground agents queue too. Option b is reworded to the narrower build the lane now proposes (its pick); option a is marked out. Nothing is built until you pick.",
+    {
+      "replied": "2026-12-11T16:21:00-06:00",
+      "reply": "The brake lane ran two plan and refute rounds, as you asked at 15:21 and 15:57 CST, and replaced this question with its cleaner form. Its own measure shows braking agent starts may not lower the load, so it picks option c and builds nothing until you pick. Three smaller questions travel with it, each with the lane's lean: should memory pressure queue starts too (lean: processor only); at full processor load should an agent's reads and recovery commands pass (lean: yes); should the 5-minute load average stay as the reading (lean: yes). Say so if you want any of them as its own item."
+    }
   ],
   "home": "step brake-light-turbo-modes",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-11T23:05:39.343Z",
+    "choice": "c",
+    "note": ""
+  },
   "n": 1140,
   "options": [
     {
@@ -48,8 +58,8 @@
   "rankWhy": "Nothing is stopped; the lane keeps the merged modes meanwhile.",
   "recommended": "c",
   "ref": "step brake-light-turbo-modes (lane lint-load, PR 4604)",
-  "replied": "2026-12-11T16:21:00-06:00",
-  "reply": "The brake lane ran two plan and refute rounds, as you asked at 15:21 and 15:57 CST, and replaced this question with its cleaner form. Its own measure shows braking agent starts may not lower the load, so it picks option c and builds nothing until you pick. Three smaller questions travel with it, each with the lane's lean: should memory pressure queue starts too (lean: processor only); at full processor load should an agent's reads and recovery commands pass (lean: yes); should the 5-minute load average stay as the reading (lean: yes). Say so if you want any of them as its own item.",
+  "replied": "2026-12-11T19:39:00-06:00",
+  "reply": "You picked option C: leave agent starts as they are on main, and first take two process listings 120 seconds apart during the next brake, to see what loads the machine. Nothing about agent starts changes now. The brake lane does the measuring. It will take the two listings the next time the brake trips, and it will report what it sees. The cost, as the item said, is that your earlier pick that new agents queue in every mode stays unmet for now. The lane's three smaller questions (memory pressure, reads at full load, the 5-minute load reading) are not answered by this pick; they keep the lane's own leans until you say otherwise. This is from the item text; I did not read the code or the guard's log. Closed on your pick.",
   "repo": "swlshiv/claude-settings",
   "short": "Agent start queue route",
   "shown": [
@@ -74,7 +84,7 @@
       "label": "Also queue desktop foreground agents when the processor is busy"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "How should a new agent wait for a busy machine without freezing your session?",
   "why": "The lane's pick: its own measure shows braking starts may not lower the load, so look first."
 }

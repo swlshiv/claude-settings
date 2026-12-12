@@ -1,8 +1,15 @@
 {
   "added": "2026-12-11T15:30:22-06:00",
+  "closed": "2026-12-11T19:39:00-06:00",
   "context": "Goal: remove the 20 minute cap on the post-compaction audit hold.\nProblem (risk): an unreadable transcript, a crash, or a restart that lost the audit agent.\nBased on (ruling): owner 20:19 CST Dec 9 \"the session CAN stop the agent but in doing so it also must stop itself until I'm around\"; 15:50 CST Dec 10 \"fail closed ... the session just stops\" (home docs/decisions/precompact-handoff.md); the first part of the change is merged (PR 4597, which removed the cap's first use); the rest waits on your answers.\nDeparts from: main \u2014 the hold ends by itself after 20 minutes; the change makes the session pause until you act.\nWaiting on: nothing; the rest of the audit-hold change waits on your answer here.",
+  "earlier": [],
   "home": "step compaction-audit-before-reply",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-11T23:05:39.343Z",
+    "choice": "a",
+    "note": ""
+  },
   "n": 1147,
   "options": [
     {
@@ -28,6 +35,8 @@
   "rankWhy": "The rest of the audit-hold change waits on it.",
   "recommended": "a",
   "ref": "step compaction-audit-before-reply (lane compaction-settings, asked 16:21 CST Dec 10)",
+  "replied": "2026-12-11T19:39:00-06:00",
+  "reply": "You picked A, \"The session stops (fail closed)\". In plain words: after a compaction (the session's memory being squeezed), an audit agent checks the new summary against the old transcript. If that audit cannot run, because the transcript cannot be read or the audit agent crashed or was lost, the session stops and waits for you. It no longer carries on after 20 minutes. This matches your two earlier rulings on the same question. Next: triage files your pick as a ruling, and I asked the lane that owns this change to build it. I read the item text and the step note; I did not read the code. Closed on your pick.",
   "repo": "swlshiv/claude-settings",
   "short": "Audit hold failure",
   "shown": [
@@ -42,7 +51,7 @@
       "label": "It goes through"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "What should happen when the audit cannot run (unreadable transcript, crash, lost agent)?",
   "why": "The lane's pick: it matches your ruling."
 }

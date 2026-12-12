@@ -1,8 +1,15 @@
 {
   "added": "2026-12-11T15:27:19-06:00",
   "context": "Goal: every check that reads a ruling uses one reader for record ids.\nProblem (rule): the three reads (prior work, a ruling with a home, the concept index) need one id reader; two exist today (hooks/ruling_home.py and past_rulings in question_form).\nBased on (notes): lane even-mechanization; the decision shared-savings-every-surface Open section; I did not read it.\nDeparts from: main \u2014 two readers exist; one is made the home and the other calls it.\nWaiting on: nothing; the lane keeps working; none blocks a merged PR.",
+  "earlier": [],
   "home": "step shared-savings-routes",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-11T23:05:39.343Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "\" past_rulings in question_form).\" what's this?"
+  },
   "n": 1129,
   "options": [
     {
@@ -28,6 +35,8 @@
   "rankWhy": "Nothing is stopped; the lane keeps working.",
   "recommended": "a",
   "ref": "decision shared-savings-every-surface (lane even-mechanization)",
+  "replied": "2026-12-11T19:39:00-06:00",
+  "reply": "past_rulings is the name of one function in the check that tests a question before it reaches you (the question-form check). Its job: given a question, look up your earlier rulings and the store of your past answers, so a judge can tell whether you already settled it. Example from this repo: if you already ruled \"start all four lanes\", past_rulings is the thing that finds that ruling when a lane tries to ask you the same question again. It is one of two lookup tools in this item. The other is hooks/ruling_home.py, which, per the item, already turns a statement into the record that backs it. Option a keeps ruling_home.py as the one tool and makes past_rulings call it. Option b keeps past_rulings as the one tool and makes the handoff checks call it. I took this from the item and the lane's plan text; I did not read the code. The card stays open.",
   "repo": "swlshiv/claude-settings",
   "short": "Read B id reader",
   "shown": [

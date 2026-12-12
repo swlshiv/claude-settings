@@ -1,8 +1,15 @@
 {
   "added": "2026-12-11T15:28:37-06:00",
   "context": "Goal: a lane that changes a lint check cannot weaken it unnoticed, at low cost.\nProblem (rule): the build in draft PR 4608 fails a changed check unless a real Red-run: <cmd> -> N failed on <sha> line names its test. The lane built it strict, so a comment-only check edit passes only through a mutant red run.\nBased on (measured): the lane's replay over the last 600 main commits: 91 changed a check; 85 had no Red-run line, 4 only a none: line, 2 a real line; 90 of 91 would fail under strict, 4 of them would pass if none: counted. I did not read the replay.\nBased on (ruling): your earlier pick to have the changed-check proof built in the lane; the strict form follows the Red-run rule's part on none: lines, which is meant for a change that adds no new test claim (decision red-run-trailer-on-test-commits).\nDeparts from: main \u2014 passes any check change with no named test; the build fails them; option b lets a none: line through.\nWaiting on: draft PR 4608 stays unmerged until you pick or the strict form stands.",
+  "earlier": [],
   "home": "step check-judged-by-main-copy",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-11T23:05:39.343Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "I need a plan+refute on here "
+  },
   "n": 1138,
   "options": [
     {
@@ -28,6 +35,8 @@
   "rankWhy": "Nothing is stopped; the lane keeps the draft meanwhile.",
   "recommended": "a",
   "ref": "step check-judged-by-main-copy (lane judged-by-main-plan, draft PR 4608)",
+  "replied": "2026-12-11T19:39:00-06:00",
+  "reply": "Context, from the item text only; I did not read the replay or the build. The new check fails a change to a lint check unless the commit carries a \"Red-run\" line: a line saying the named test was run against a broken copy and failed. The lane replayed the last 600 commits to main. 91 changed a check. 85 had no such line, 4 had only a \"none:\" line (which says no run was needed), and 2 had a real line. So a strict check would fail nearly all of them, and the 4 \"none:\" ones would pass if that form counted. Option a keeps real lines only: the line proves a run, but a comment-only edit to a check needs a broken-copy run too. Option b lets a \"none:\" line that names the test pass: easier, but it is a bypass with no run, close to today. The lane's pick is a. The draft stays unmerged until you pick. Next: I asked the lane for a plan and a refuter's challenge of it, to bring back here. The card stays open.",
   "repo": "swlshiv/claude-settings",
   "short": "Red-run none line",
   "shown": [

@@ -1,8 +1,15 @@
 {
   "added": "2026-12-11T15:28:37-06:00",
   "context": "Goal: docs-only changes skip round 1 safely.\nProblem (risk): the merge tool trusts a posted Kind: docs-only line at merge time; the check that the diff holds only docs files runs only when the log is printed, so a hand-posted line on a code PR reads as done with no round. Main reads it the same way today, so PR 4626 opens no new path.\nBased on (ruling): own-1065-a-docs-only-own-ruling (2026-12-11 13:27 CST): the exemption stays outside the table.\nBased on (notes): the lane's notes pr4626-docs-only-merge-read; I did not read them.\nDeparts from: main \u2014 trusts the Kind line at merge; the change also re-checks the diff at merge.\nWaiting on: nothing; the lane keeps the PR as built and merges on green.",
+  "earlier": [],
   "home": "step docs-only-record-checks-diff",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-11T23:05:39.343Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "what's this hand-posted gap being described and if the merge tool was able to do it then why did we do it by hand "
+  },
   "n": 1136,
   "options": [
     {
@@ -28,6 +35,8 @@
   "rankWhy": "Nothing is stopped; the lane merges on green meanwhile.",
   "recommended": "a",
   "ref": "step docs-only-record-checks-diff (lane uniform-review, PR 4626, round 1 review)",
+  "replied": "2026-12-11T19:39:00-06:00",
+  "reply": "From the item text and an older record; I did not read the merge tool. The merge tool can post a review record with a line \"Kind: docs-only\", and when it does it checks that the change touches only docs files. The gap is at merge time. The merge step reads that line off the pull request but does not look at the files again. So if someone typed the same line into a comment by hand on a change that holds code, the merge would read it as docs-only and skip the first review round. A change can also grow after the line is posted. An older record I read describes a docs-only change that later picked up guard code after another change merged into it. The item does not say anyone has actually posted such a line by hand. It describes a possibility the round-1 reviewer found, and says main works the same way today. Option a makes the merge step re-check the files itself. Option b leaves it. Next: I asked the lane to say plainly whether a hand-posted line has ever happened. The card stays open.",
   "repo": "swlshiv/claude-settings",
   "short": "Docs-only re-check at me",
   "shown": [

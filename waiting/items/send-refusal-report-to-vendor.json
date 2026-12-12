@@ -1,8 +1,15 @@
 {
   "added": "2026-12-11T15:27:19-06:00",
   "context": "Goal: the too-complex refusal gets fixed at its source, since it comes from the program and not our hooks.\nProblem (cannot undo): the report would go outside the repo to the vendor.\nBased on (notes): the lane's measured split (8 sessions refused every background call, 38 never) and identical-text pairs; I did not read the notes file.\nDeparts from: main \u2014 adds a report sent outside the repo to the vendor; today the study stays in the repo.\nWaiting on: nothing; the lane keeps the report in its notes meanwhile.",
+  "earlier": [],
   "home": "step too-complex-refusal-study",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-11T23:05:39.343Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "so often u ask if i want to file a refusal/issue with claude online please stop asking me those for good "
+  },
   "n": 1126,
   "options": [
     {
@@ -28,6 +35,8 @@
   "rankWhy": "Nothing stops on it.",
   "recommended": "b",
   "ref": "step too-complex-refusal-study (lane too-complex-refusal)",
+  "replied": "2026-12-11T19:39:00-06:00",
+  "reply": "Understood. Nothing is sent. You do not want to be asked about filing a refusal or an issue with Claude online, now or later. The item said the lane keeps the report in its notes meanwhile, so the report stays in the repo.\n\nI read the item text only. I cannot make a standing rule from a card. Triage gets your line as a flag, so it can be filed as a rule that every lane reads and not asked again. The card stays open.",
   "repo": "swlshiv/claude-settings",
   "short": "Send report to vendor",
   "shown": [

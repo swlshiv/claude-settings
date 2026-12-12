@@ -1,8 +1,15 @@
 {
   "added": "2026-12-11T15:25:22-06:00",
+  "closed": "2026-12-11T19:39:00-06:00",
   "context": "Goal: section names match what they hold.\nProblem (rule): a Stop check trips on the word Answered, and the section holds answers you have sent, not answers received.\nBased on (notes): lane waiting-page; I did not read the Stop check.\nDeparts from: main \u2014 the section is named Answered; the change renames it Sent.\nWaiting on: nothing stopped; the lane follows up in its page-last-activity work.",
+  "earlier": [],
   "home": "step page-card-redesign",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-11T23:05:39.343Z",
+    "choice": "a",
+    "note": ""
+  },
   "n": 1123,
   "options": [
     {
@@ -28,6 +35,8 @@
   "rankWhy": "Nothing is stopped; the lane follows up later.",
   "recommended": "a",
   "ref": "step page-card-redesign (lane waiting-page)",
+  "replied": "2026-12-11T19:39:00-06:00",
+  "reply": "You picked: Rename it to Sent. The page section now called Answered holds the answers you have sent, so it gets the name Sent. The heading and the page code change together, and that also stops the Stop check from tripping on the word. The page lane does the rename in its follow-up work. Nothing is renamed by this reply. I read the item text; I did not read the Stop check or the page code. Closed on your pick.",
   "repo": "swlshiv/claude-settings",
   "short": "Rename Answered to Sent",
   "shown": [
@@ -42,7 +51,7 @@
       "label": "Keep Answered and fix the Stop check"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Rename the page section Answered to Sent?",
   "why": "The lane's pick."
 }

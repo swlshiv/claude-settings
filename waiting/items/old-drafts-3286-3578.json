@@ -1,8 +1,15 @@
 {
   "added": "2026-12-11T15:24:41-06:00",
   "context": "Goal: keep live work out of the draft cull.\nProblem (goal): the backlog-health lane tagged neither draft. For 3286, main keeps the design reviewer on Opus where the draft says Sonnet. For 3578, the step open-asks-listed-at-wake is marked done but its code is not on main. Only you can say keep or close.\nBased on (notes): the lane's drafts-close-list note and symbol searches, not a full diff replay; I did not read them.\nDeparts from: main \u2014 adds a keep-or-close choice for two drafts; nothing changes on main.\nWaiting on: nothing; the lane does nothing on these two meanwhile.",
+  "earlier": [],
   "home": "step pr-backlog-clear",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-11T23:05:39.343Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "i need mroe details?"
+  },
   "n": 1118,
   "options": [
     {
@@ -28,6 +35,8 @@
   "rankWhy": "Nothing is stopped; the lane acts on your pick.",
   "recommended": "a",
   "ref": "step pr-backlog-clear (backlog-health lane, 15:20 CST Dec 11)",
+  "replied": "2026-12-11T19:39:00-06:00",
+  "reply": "Here is what the item and the record show. A draft is a proposed change that has not been merged. Two old ones are in question. The first is draft 3286: it keeps the design reviewer agent on Sonnet, while main keeps it on Opus. The second is draft 3578: its step, named open-asks-listed-at-wake, is marked done, but the lane found its code is not on main. Both facts come from one Sonnet agent searching for names in the code, not replaying each change; the record says the same method wrongly closed about 20 percent of steps in a first pass. So neither draft is proven live or dead. Option A keeps both open and parked, so nothing live is lost but two old drafts stay. Option B copies each to an archive branch and then closes it, which hides possible live work. The lane leans A. I have not read either draft. I asked the backlog-health lane to post a fuller read of each: what it changes, what main holds today, and what closing would lose. The card stays open.",
   "repo": "swlshiv/claude-settings",
   "short": "Old drafts 3286, 3578",
   "shown": [

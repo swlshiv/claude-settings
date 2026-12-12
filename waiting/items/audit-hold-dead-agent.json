@@ -1,8 +1,15 @@
 {
   "added": "2026-12-11T15:30:22-06:00",
   "context": "Goal: remove the 20 minute cap on the post-compaction audit hold.\nProblem (risk): a dead audit agent never wakes the session.\nBased on (ruling): owner 20:19 CST Dec 9 \"the session CAN stop the agent but in doing so it also must stop itself until I'm around\"; 15:50 CST Dec 10 \"fail closed ... the session just stops\" (home docs/decisions/precompact-handoff.md); the first part of the change is merged (PR 4597, which removed the cap's first use); the rest waits on your answers.\nBased on (ruling): decisions/stall-watch (2026-10-26), may be stale: it has the session learn within minutes that a background command stalled, and a dead audit agent may need exactly that wake, which the audit hold's own timeout replaced.\nDeparts from: main \u2014 the hold ends by itself after 20 minutes; the change makes the session pause until you act.\nWaiting on: nothing; the rest of the audit-hold change waits on your answer here.",
+  "earlier": [],
   "home": "step compaction-audit-before-reply",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-11T23:05:39.343Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "considering if the audit fails i want hte session to stop, i assume this becomes a moot queiston?"
+  },
   "n": 1146,
   "options": [
     {
@@ -28,6 +35,8 @@
   "rankWhy": "The rest of the audit-hold change waits on it.",
   "recommended": "a",
   "ref": "step compaction-audit-before-reply (lane compaction-settings, asked 16:21 CST Dec 10)",
+  "replied": "2026-12-11T19:39:00-06:00",
+  "reply": "Mostly yes, but not fully. If the audit agent reports that it failed, the session stops, as your earlier rule says, and that part needs no question. The open part is an audit agent that dies or loops without reporting anything. The item says a dead agent never wakes the session, so the session would not know there was anything to stop for. Option A is one extra wake-up, about 11 minutes after the audit starts, so the session finds out and stops. Option B has no extra wake-up; the session pauses only once the agent has run past 30 minutes, so a dead agent can sit unseen for up to 30 minutes. This is from the item text; I did not read the code. The card stays open.",
   "repo": "swlshiv/claude-settings",
   "short": "Audit hold dead agent",
   "shown": [

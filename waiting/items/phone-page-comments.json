@@ -1,8 +1,15 @@
 {
   "added": "2026-12-11T15:31:19-06:00",
+  "closed": "2026-12-11T19:39:00-06:00",
   "context": "Goal: comments and replies work on the phone as on the artifact page today.\nProblem (goal): slice 2 must say whether the first version carries comments.\nBased on (notes): the page-moves record says the answer kind is built and comments are another mail kind; I did not read the record.\nDeparts from: main \u2014 adds comments to the phone page; the artifact page has them today, and the change ports them in slice 2 or a later slice.\nWaiting on: nothing; the lane builds slice 2 on your pick.",
+  "earlier": [],
   "home": "step page-moves-off-artifacts",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-11T23:05:39.343Z",
+    "choice": "a",
+    "note": ""
+  },
   "n": 1143,
   "options": [
     {
@@ -28,6 +35,8 @@
   "rankWhy": "Nothing is stopped; the lane builds slice 2 on your pick.",
   "recommended": "b",
   "ref": "step page-moves-off-artifacts (lane off-artifacts, slice 2)",
+  "replied": "2026-12-11T19:39:00-06:00",
+  "reply": "You picked option A: answers and comments both in slice 2 of the phone page. So the phone page will carry comments and replies from its first version, as the artifact page does today, and no feature is lost at cutover. The cost, as the item said, is a bigger slice 2 that lands later. The lane that builds the phone page does this work; the pick goes to it. This is from the item text; I did not read the page-moves record or the code. Closed on your pick.",
   "repo": "swlshiv/claude-settings",
   "short": "Comments in slice 2",
   "shown": [
@@ -42,7 +51,7 @@
       "label": "Answers only in slice 2; comments in a later slice before cutover"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should slice 2 of the phone page carry comments, or answers only?",
   "why": "The lane's pick: answers unblock sessions; comments follow before cutover."
 }

@@ -1,8 +1,15 @@
 {
   "added": "2026-12-11T15:27:19-06:00",
+  "closed": "2026-12-11T19:39:00-06:00",
   "context": "Goal: a real red run proves each mutant.\nProblem (risk): bin/red-run cannot show a red run for a mutant that needs the repo as its working folder, so a test author wrote a placeholder instead.\nBased on (notes): lane even-mechanization; I did not read bin/red-run.\nDeparts from: main \u2014 red-run has no working-folder option; option a adds --cwd.\nWaiting on: nothing; none blocks a merged PR.",
+  "earlier": [],
   "home": "step shared-savings-routes",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-11T23:05:39.343Z",
+    "choice": "a",
+    "note": ""
+  },
   "n": 1133,
   "options": [
     {
@@ -28,6 +35,8 @@
   "rankWhy": "Nothing is stopped; none blocks a merged PR.",
   "recommended": "a",
   "ref": "decision shared-savings-every-surface (lane even-mechanization)",
+  "replied": "2026-12-11T19:39:00-06:00",
+  "reply": "You picked: Teach red-run a --cwd form. red-run is the tool that runs a test against a deliberately broken copy of the code, to show the test goes red. Today it cannot be told which folder to run in. So when the broken copy needs the whole repo as its folder, a test author wrote a placeholder instead of a real red run. Your pick fixes that with one more option on the tool. Next: triage files your pick as a ruling and passes the lane that raised this the one act of adding the option. That lane builds it. I read the item text only; I did not read the tool. Closed on your pick.",
   "repo": "swlshiv/claude-settings",
   "short": "red-run --cwd form",
   "shown": [
@@ -42,7 +51,7 @@
       "label": "Leave it; the test author notes the case"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Teach bin/red-run a --cwd form for mutants that need the repo as working folder?",
   "why": "The lane's lean is open; triage's pick: real proof is cheaper than a placeholder."
 }

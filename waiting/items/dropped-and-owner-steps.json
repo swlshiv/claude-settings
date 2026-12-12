@@ -1,8 +1,15 @@
 {
   "added": "2026-12-11T15:24:41-06:00",
   "context": "Goal: one clear list of steps only you can close.\nProblem (goal): eight steps sit at status dropped (triage left them) and 82 steps are tagged owner. Nobody closes them without your word.\nBased on (notes): the lane's todo-sort-owner list and the dropped list from the Dec 6 sort; I did not read them.\nDeparts from: main \u2014 adds a one-time list of owner-only steps; nothing changes on main.\nWaiting on: nothing; the lane does nothing on them meanwhile.",
+  "earlier": [],
   "home": "step notes-backlog-review",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-11T23:05:39.343Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "whats this mean/about"
+  },
   "n": 1119,
   "options": [
     {
@@ -28,6 +35,8 @@
   "rankWhy": "Nothing is stopped; the lane acts on your pick.",
   "recommended": "a",
   "ref": "step notes-backlog-review (backlog-health lane, 15:20 CST Dec 11)",
+  "replied": "2026-12-11T19:39:00-06:00",
+  "reply": "This is about housekeeping the roadmap: the list of work steps we track. Two groups of steps cannot be closed without your word. Dropped steps are ones triage stopped tracking and left for you; the item says there are eight. Owner-tagged steps are ones marked as yours to close; the item says there are 82. That is 90 in all. Option A: the lane shows you the eight dropped steps, and you pick close or keep for each; the 82 stay as they are. Option B: leave all 90 alone. The lane leans A. One example from the record is a dropped step titled \"Raise two session-platform gaps upstream\"; I do not know whether it is one of the eight. I read the roadmap record: it shows 13 steps at status dropped, not eight, and I could not find the 82 owner-tagged steps by the field I checked. I do not know why the counts differ. I asked the backlog-health lane to list the eight, one line each, with why each was dropped. The card stays open.",
   "repo": "swlshiv/claude-settings",
   "short": "Dropped and owner steps",
   "shown": [

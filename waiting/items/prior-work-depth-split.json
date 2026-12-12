@@ -1,8 +1,15 @@
 {
   "added": "2026-12-11T15:27:19-06:00",
+  "closed": "2026-12-11T19:39:00-06:00",
   "context": "Goal: prior work read by depth everywhere.\nProblem (rule): PR 4530 (merged) built the run-based depth read (S2a). Your ruling 1 asked for depth plus a saved index; the index (S2b) is a later PR.\nBased on (notes): lane even-mechanization's account of PR 4530; I did not read the PR.\nDeparts from: main \u2014 only the depth read (S2a) exists; S2b adds one saved index per repo.\nWaiting on: nothing; none blocks a merged PR.",
+  "earlier": [],
   "home": "step shared-savings-routes",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-11T23:05:39.343Z",
+    "choice": "a",
+    "note": "explain what depth means?"
+  },
   "n": 1130,
   "options": [
     {
@@ -28,6 +35,8 @@
   "rankWhy": "Nothing is stopped; none blocks a merged PR.",
   "recommended": "a",
   "ref": "decision shared-savings-every-surface (lane even-mechanization)",
+  "replied": "2026-12-11T19:39:00-06:00",
+  "reply": "Your question first. \"Depth\" means how thoroughly the prior-work search looks. Prior work is what already exists for a job, such as a pull request or a branch someone already made. Before a session builds something, it must search for that. A thin search checks one place and says \"none\". A deep search checks every place in one run: pull requests in every state, branches, commit messages, decisions, debts, notes, concept pages and more. It prints how many places it covered, and the check only accepts a \"Prior work\" line after that run. That is the part already merged. The saved index, still to come, is a stored list of what the search found, kept per repo, so later searches reuse it instead of reading everything again. That is from the decision text; I did not read the pull request. You picked \"Ratify the split; S2b next\": the merged depth read stands as done, and the saved index follows as a later pull request. The lane that built the depth read carries on with the index, since you already started it. Closed on your pick.",
   "repo": "swlshiv/claude-settings",
   "short": "Depth read now, index la",
   "shown": [
@@ -42,7 +51,7 @@
       "label": "Hold S2a as unfinished until S2b lands"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Ratify splitting prior work into the depth read now and the saved index later?",
   "why": "Triage's pick, the lane gave none: the depth read is already merged and works alone."
 }

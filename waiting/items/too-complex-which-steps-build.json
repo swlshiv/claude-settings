@@ -1,8 +1,15 @@
 {
   "added": "2026-12-11T15:25:22-06:00",
   "context": "Goal: fewer refusals of simple commands.\nProblem (goal): the lane's revised plan has four steps; only the first is read-only.\nBased on (notes): the lane's plan in its notes file; I did not read it.\nDeparts from: main \u2014 adds one shape-line constant in hooks/agent_brief.py and prints it in worktree sessions.\nWaiting on: nothing; the lane builds nothing until you pick.",
+  "earlier": [],
   "home": "step too-complex-refusal-study",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-11T23:05:39.343Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "A and D for sure, can you explain B and C?"
+  },
   "multi": true,
   "n": 1128,
   "options": [
@@ -48,6 +55,8 @@
     "d"
   ],
   "ref": "step too-complex-refusal-study (lane too-complex-refusal)",
+  "replied": "2026-12-11T19:39:00-06:00",
+  "reply": "Got it: you want the compare step (A) and the remeasure step (D) for sure. Both only read; neither builds anything. Here is B and C in everyday words, from the item text. I did not read the lane's notes or the code. The study found that simple commands get refused as too complex depending on their shape, such as loops or commands with a command nested inside another. B: today eight agent files each carry their own copy of a short reminder line about those shapes. B would write that line once, in one file that builds the briefs agents get (hooks/agent_brief.py), and drop the eight copies. You gain one place to fix the line. It costs a build and a review. C: print that same line at the start of every session that runs in a worktree (a separate working copy of the repo), so the session sees the rule before it types a command. You gain sessions that see the rule. The cost is that adding a new line at session start needs your word under your earlier ruling that sessions start clean. C also needs B first, because it prints the line B creates. Nothing builds until you pick. Triage did not start A or D from this note, because the card is still open. The card stays open.",
   "repo": "swlshiv/claude-settings",
   "short": "Which study steps build",
   "shown": [

@@ -1,8 +1,15 @@
 {
   "added": "2026-12-11T15:25:22-06:00",
+  "closed": "2026-12-11T19:39:00-06:00",
   "context": "Goal: the shape rules get a red-then-green proof.\nProblem (rule): the grant names a throwaway mod through --plugin-dir; the lane's proof needs a bare claude -p run in an isolated folder.\nBased on (notes): the lane's reading of the grant; I did not read the grant text.\nDeparts from: main \u2014 the grant covers a throwaway mod through --plugin-dir; option a widens it to a bare claude -p run.\nWaiting on: nothing; the lane waits.",
+  "earlier": [],
   "home": "step too-complex-refusal-study",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-11T23:05:39.343Z",
+    "choice": "a",
+    "note": ""
+  },
   "n": 1127,
   "options": [
     {
@@ -28,6 +35,8 @@
   "rankWhy": "Nothing is stopped; the lane waits.",
   "recommended": "b",
   "ref": "step too-complex-refusal-study (lane too-complex-refusal)",
+  "replied": "2026-12-11T19:39:00-06:00",
+  "reply": "You picked \"Yes, it covers that run\". That means the Haiku test permission you gave earlier also covers a plain claude -p command run in a separate, throwaway folder. The lane that studies why simple commands are refused as too complex needs that run to prove its rules go from failing to passing. Triage files your pick as a ruling and passes it to that lane, which then makes the run. I read the item text only; I did not read the original permission text. Closed on your pick.",
   "repo": "swlshiv/claude-settings",
   "short": "Haiku grant covers claud",
   "shown": [
@@ -42,7 +51,7 @@
       "label": "No, keep the grant as written"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Does the Haiku probe grant cover a bare claude -p run in a worktree-isolated folder?",
   "why": "Triage's pick, the lane gave none: an extended use needs your word."
 }

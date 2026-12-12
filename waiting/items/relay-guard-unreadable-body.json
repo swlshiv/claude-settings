@@ -1,8 +1,15 @@
 {
   "added": "2026-12-11T15:28:37-06:00",
   "context": "Goal: the relay check never blocks honest messages.\nProblem (risk): when the guard cannot read a mail send body, it lets the send through (fails open). Failing closed would block many honest sends.\nBased on (measured): the send-guards lane's replay: failing closed would refuse about 124 of 250 real sends. I did not read the replay.\nDeparts from: main \u2014 has no relay check; PR 4619 adds one that fails open on an unreadable body.\nWaiting on: nothing; it is merged as built.",
+  "earlier": [],
   "home": "step messaging-via-git-goes-to-the-ro",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-11T23:05:39.343Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "why is the mail not being read that often?"
+  },
   "n": 1135,
   "options": [
     {
@@ -28,6 +35,8 @@
   "rankWhy": "Nothing is stopped; it is merged as built.",
   "recommended": "a",
   "ref": "step messaging-via-git-goes-to-the-ro (messaging lane, 08:34 CST Dec 11)",
+  "replied": "2026-12-11T19:39:00-06:00",
+  "reply": "The item does not say why, and I did not read the guard or the lane's replay, so I do not know the cause. What the item does say: when the relay check cannot read the body of a mail send, it lets the send through. The lane replayed 250 real sends and found that refusing the unreadable ones would have refused about 124 of them, nearly half. So about half of real mail bodies are unreadable to the guard. Your question points at a third route the card does not offer: make the guard able to read them, so failing closed costs little. Next: I asked the lane that built the check to find out why so many bodies cannot be read and tell you in plain words. The card stays open.",
   "repo": "swlshiv/claude-settings",
   "short": "Relay check unreadable m",
   "shown": [
