@@ -2080,7 +2080,6 @@ def case_premise_cheap_check_reads_origin_main():
           "it printed %r for h.txt, which this checkout changed" % own.stdout.strip())
 
     _git(work, "update-ref", "-d", "refs/remotes/origin/main")
-    # copy-of: merge/test_merge.py: a git rev-parse command line, whose argv is git's, outside this repo
     gone = subprocess.run(["git", "-C", work, "rev-parse", "--verify", "-q", "refs/remotes/origin/main"],
                           capture_output=True, text=True, timeout=60)
     check("premise cheap check unknown scope: origin/main is missing from the checkout", gone.returncode != 0,
