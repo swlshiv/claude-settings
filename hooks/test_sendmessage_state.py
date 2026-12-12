@@ -732,8 +732,9 @@ def make_repo(name, rulings=None, ref="roadmap", origin_extra=None, record=None,
     remote-tracking ref refs/remotes/origin/roadmap) or None (no store ref). With no rulings, the store commit
     is the main commit, so the ref holds no rulings. `origin_extra` (file name -> JSON text) is committed on top
     of the store as origin/roadmap, so the local ref can lack a ruling that origin has. `record` (the text of
-    CLAUDE.md) is committed on top of the store as origin/roadmap: the Standing sessions rows the send judge reads.
-    `leases` (hat -> lease record text) makes each hat's tracking ref refs/remotes/origin/lease/<hat>, the lease the send judge reads."""
+    CLAUDE.md) is committed on top of the store as origin/roadmap: its stale Standing sessions rows, which no send reads (decision
+    lease). `leases` (hat -> lease record text) makes each hat's tracking ref refs/remotes/origin/lease/<hat>, the lease the
+    standing-session pass reads."""
     repo = os.path.join(ROOT, name)
     os.makedirs(repo)
     git_out(repo, "init", "-q")
@@ -836,8 +837,9 @@ def store_text(repo, ref, path):
 def check_allow_with_no_git(r, label):
     check("%s: allow (exit 0, no output, no stderr)" % label, r.code == 0 and r.out == "" and r.err == "", detail(r))
     check("%s: the send reaches the wording judge once" % label, len(r.wording_calls) == 1, detail(r))
-    # The send reads the Standing sessions record once (the one git read a send may make), and never the rulings store.
-    check("%s: no rulings store read, and at most one git start, the Standing sessions read" % label,
+    # A send makes at most one git start, the hat lease read (one for-each-ref of refs/remotes/origin/lease/), and never reads
+    # the rulings store.
+    check("%s: no rulings store read, and at most one git start, the hat lease read" % label,
           not r.rulings_reads and len(r.git_starts) <= 1 and len(r.roster_reads) == len(r.git_starts),
           detail(r) + " git=%r" % r.git_starts)
 
@@ -1219,10 +1221,10 @@ def case_hook_runs():
 
 
 # ---- the standing-role pass and the reply pass (the fast loosening of
-# parallelism-no-mid-task-talk). A send to a standing role on the roadmap record's Standing sessions rows passes with no
-# judge call. So does a reply: its target is the from of a peer record in the sender's own transcript. A role is read from
-# origin/roadmap:CLAUDE.md in the payload's cwd (the one git read a send makes); a reply is read from the payload's
-# transcript_path in process, with no start.
+# parallelism-no-mid-task-talk). A send to a standing session passes with no judge call: a hat lease holder's send id (decision
+# lease). So does a reply: its target is the from of a peer record in the sender's own transcript. A standing session is read
+# from the lease refs refs/remotes/origin/lease/<hat> in the payload's cwd (one local git for-each-ref, the one git start that
+# pass makes); a reply is read from the payload's transcript_path in process, with no start.
 
 def peer_transcript(name, records):
     """A transcript file under the run folder, one JSON record per line."""
@@ -1446,7 +1448,8 @@ class CostTests(unittest.TestCase):
     @POSIX_ONLY
     def test_a_plain_message_to_a_busy_receiver_costs_one_wording_call_and_no_reader_child(self):
         # The busy judge is retired for SendMessage: the send costs its wording call only, and no
-        # node reader starts. The one git start a send may make is the Standing sessions read, and this send names no cwd.
+        # node reader starts. The hat lease read is the one git start of the standing-session pass; it needs a session-id
+        # target and a payload cwd, and this send has neither, so it starts no git process.
         run = self.hook(self.send("peer", "Done"), state="busy")
         self.assertEqual(len(run["models"]), 1, "the wording call only; got %r" % run["models"])
         self.assertNotIn("node", cost_probe.names(run["children"]), "no reader child: got %r" % run["children"])
