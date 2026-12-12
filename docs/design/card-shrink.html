@@ -34,7 +34,7 @@ body { margin: 0; background: var(--h-bg); color: var(--h-ink); font: 15px/1.5 s
 <body>
 <div class="sample" id="sampleBanner">Sample. No item, number, name, repo, lane or time on this page is real.</div>
 <header class="tool">
-  <h1>Waiting page card: options with no pictures are rows, an earlier reply shows its first 3 lines behind Show more, the newest reply shows in full, and the card's own words are cut to the fewest</h1>
+  <h1>Waiting page card, shrunk: a short question and what changed first, options as rows, the thread newest first, each fact once</h1>
   <div class="row" id="rowS"><span>State</span>
     <button data-s="closed">Shrunk, earlier reply folded</button>
     <button data-s="open">Shrunk, earlier reply opened</button>
@@ -42,6 +42,16 @@ body { margin: 0; background: var(--h-bg); color: var(--h-ink); font: 15px/1.5 s
   </div>
   <div class="row" id="rowK"><span>Keep</span>
     <button class="keep" data-keep="rows" data-name="option cards"></button>
+    <button class="keep" data-keep="order" data-name="oldest-first thread"></button>
+    <button class="keep" data-keep="since" data-name="fold by count"></button>
+    <button class="keep" data-keep="lead" data-name="reply below the options"></button>
+    <button class="keep" data-keep="ask" data-name="no short question"></button>
+    <button class="keep" data-keep="once" data-name="repeated facts"></button>
+    <button class="keep" data-keep="behind" data-name="names and times shown"></button>
+    <button class="keep" data-keep="phrases" data-name="long option names"></button>
+    <button class="keep" data-keep="chips" data-name="phone chips"></button>
+    <button class="keep" data-keep="sent" data-name="Answered card"></button>
+    <button class="keep" data-keep="activity" data-name="then newest"></button>
     <button class="keep" data-keep="reply" data-name="reply clamp"></button>
     <button class="keep" data-keep="ready" data-name="ready line"></button>
     <button class="keep" data-keep="send" data-name="Send reason"></button>
@@ -59,14 +69,14 @@ body { margin: 0; background: var(--h-bg); color: var(--h-ink); font: 15px/1.5 s
     <button data-t="light">Light</button><button data-t="dark">Dark</button>
     <button id="labBtn">Labels on</button>
   </div>
-  <p>Each Keep button puts back today's words for one group, so one press culls one cut. Deep links: <code>#s=closed|open|today</code>, <code>&amp;w=all|390|1280</code>, <code>&amp;t=light|dark</code>, <code>&amp;lab=off</code>, <code>&amp;keep=rows,reply,ready,send,box,due,hints,dest,pill,fold</code>. In the frames, press Show more on an earlier reply, Show 2 earlier, the age (waited N days), Details, the Answered card's fold, or a grey Send to see its reason. Drawn from skills/waiting-page/page.html at build/page-cue 11c573b8. Notes: card-shrink-notes.md.</p>
+  <p>Each Keep button puts back today's words for one group, so one press culls one cut. Deep links: <code>#s=closed|open|today</code>, <code>&amp;w=all|390|1280</code>, <code>&amp;t=light|dark</code>, <code>&amp;lab=off</code>, <code>&amp;keep=rows,order,since,lead,ask,once,behind,phrases,chips,sent,activity,reply,ready,send,box,due,hints,dest,pill,fold</code>. In the frames, press Show more on an earlier reply, Show N earlier, a dotted fact (age, due, stops, a writer's name) to see its detail, Details, the Sent line, or a grey Send to see its reason. Drawn from skills/waiting-page/page.html at build/page-cue 11c573b8. Notes: card-shrink-notes.md.</p>
 </header>
 <main id="stage"></main>
 
 <!-- The waiting page reads each state and focus from this static markup. In its frame, the script draws the state as the screen itself with the same ids. -->
 <div id="pics" hidden>
   <i data-state="closed"></i><i data-state="open"></i><i data-state="today"></i>
-  <i id="rpe-41-0"></i><i id="b-more-rpe-41-0"></i><i id="rp-41"></i><i id="item-41"></i>
+  <i id="rpe-41-1"></i><i id="b-more-rpe-41-1"></i><i id="rp-41"></i><i id="item-41"></i>
 </div>
 
 <script type="text/plain" id="pagecss">
@@ -1244,10 +1254,29 @@ html.nolab [data-new]::after, html.nolab [data-today]::after { display: none; }
 @media (pointer: coarse) { .msgtext > .morebtn, .msgrow.foldrow .morebtn, .bg > .morebtn { min-height: 44px; } }
 /* The age in the top row: plain text that shows its add time on hover, focus or tap, in the shape of the Send reason (.csend-why). */
 .age { position: relative; padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: help; text-decoration: underline dotted; text-underline-offset: 3px; }
-@media (pointer: coarse) { .age { min-height: 44px; } }
+/* A touch target of 44 px without growing the line: the hit area reaches past the text. */
+@media (pointer: coarse) { .age::before { content: ""; position: absolute; inset: -11px -6px; } }
 .age .agetip { position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 4; width: max-content; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); box-shadow: 0 4px 12px color-mix(in srgb, #000 20%, transparent); font-size: 13.5px; visibility: hidden; }
 .age:hover .agetip, .age:focus-visible .agetip, .age[aria-expanded="true"] .agetip { visibility: visible; }
 .age[data-new], .age[data-today] { position: relative; }
+.msgwho .age.who { font-weight: inherit; color: inherit; }
+
+/* The short question on the latest reply: the card opens with it, under the title and before the longer context. */
+.shortq { margin: 0; font: 600 17px/1.35 var(--body); color: var(--ink); max-width: 60ch; }
+/* The newest reply, when new since he last looked, leads the card: the thread's frame with the accent bar of a picked row. */
+.thread.rows.leadreply { box-shadow: inset 4px 0 0 var(--acc); }
+/* A phone shows no run of number chips before the first question: the rail keeps its progress and tier heads. */
+@media (max-width: 520px) { .rail.nochips .chips-n { display: none; } }
+/* A sent item is one line: Sent, its number and title, and a chevron. A tap opens its pick, note and reply under it. */
+.sentlist { gap: 8px; }
+.sentline { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-left: 6px solid var(--good); border-radius: var(--r); background: var(--surface); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.sentline:hover { border-color: var(--faint); border-left-color: var(--good); }
+.sentline .st { display: inline-flex; align-items: center; gap: 6px; color: var(--good); font-weight: 700; }
+.sentline .num { font: 600 14px var(--mono); color: var(--acc); }
+.sentline .tt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sentline .chev::before { content: "\25B8"; color: var(--muted); }
+.sentline[aria-expanded="true"] .chev::before { content: "\25BE"; }
+.sentbody { display: grid; gap: 8px; padding: 8px 0 0 18px; }
 
 /* Options with no pictures are rows: one list, thin dividers, one full-width row per option (owner, 14:24 CST Dec 11 and 15:25 CST Dec 12).
    The list takes the frame of the thread under it (.thread.rows). Options with pictures (.opts.pics) keep today's side-by-side cards.
@@ -1291,35 +1320,41 @@ const STAR = SPARK.replace('aria-hidden="true">', 'aria-label="Recommended" titl
 
 /* ---------- Words: today's (build/page-cue) and the shrunk ones. A Keep press puts one group back to today's. ---------- */
 const STATES = ["closed", "open", "today"];
-const GROUPS = ["rows", "reply", "ready", "send", "box", "due", "hints", "dest", "pill", "fold"];
+const GROUPS = ["rows", "order", "since", "lead", "ask", "once", "behind", "phrases", "chips", "sent", "activity", "reply", "ready", "send", "box", "due", "hints", "dest", "pill", "fold"];
 const P = { s: "closed", w: "all", t: "", lab: "on", keep: [] };
 const isNew = (g) => P.s !== "today" && !P.keep.includes(g);
 const W = (g, today, nu) => (isNew(g) ? nu : today);
 // A dashed label on what a group changes, or on today's form of it in the Today state.
 const tag = (g, what) => (isNew(g) ? ` data-new="${esc(what)}"` : P.s === "today" ? ` data-today="${esc(what)}"` : "");
+// A fact behind a tap: quiet text that shows its detail on hover, focus or tap (the .age pattern). Ids restart with each screen.
+let TIPN = 0;
+const tipBtn = (text, detail, cls = "", attrs = "") => { const id = "tp-" + (++TIPN); return `<button type="button" class="age${cls ? " " + cls : ""}" aria-expanded="false" aria-describedby="${id}"${attrs}>${esc(text)}<span class="agetip" id="${id}" role="tooltip">${esc(detail)}</span></button>`; };
 
-/* ---------- Sample items. The page loaded Dec 12, 15:00 CST. ---------- */
+/* ---------- Sample items. The page loaded Dec 12, 15:00 CST. The owner last looked Dec 11, 12:00 CST. ---------- */
+// msgs run oldest first. `since`: after the owner last looked or sent. `ask`: the short question the writer puts on that reply.
 const A = {
-  n: 41, k: "holds", title: "Which store should the status reader keep between wakes?", holds: "Stops lane status-cache", stops: 2,
-  due: ["Answer by Dec 14, 17:00 CST, 2 days from now.", "Due Dec 14, 17:00 CST, in 2 days."], waited: "waited 2 days", added: "Dec 10, 09:12 CST", minutes: "about 5 min",
+  n: 41, k: "holds", title: "Which store should the status reader keep between wakes?", holds: "Stops lanes status-cache and page-cue", stops: 2, stopNames: "status-cache and page-cue",
+  due: ["Answer by Dec 14, 17:00 CST, 2 days from now.", "Due Dec 14, 17:00 CST, in 2 days."], dueRel: "Due in 2 days", dueAt: "Dec 14, 17:00 CST",
+  waited: "waited 2 days", added: "Dec 10, 09:12 CST", minutes: "about 5 min",
   ctx: "The status reader runs on each wake and reads three files from disk. On a cold disk a wake takes about 2 s.",
   rest: "It reads the roadmap, the lane list and the merge log. No other reader writes these files during a wake.",
   why: "Two lanes wait on it.", home: "docs/decisions",
   options: [
-    { key: "a", label: "Read the files each wake", how: "No store. Each wake reads all three files.", gain: "Nothing can go stale", lose: "About 2 s on each cold wake" },
-    { key: "b", label: "Keep a store per session", how: "Each session keeps what it read until a file changes.", gain: "One read per session and no lock", lose: "Each session still reads once on its first wake" },
-    { key: "c", label: "One shared store", how: "All sessions read one store that a hook refreshes.", gain: "Fewest reads overall", lose: "A lock, and a store that can go stale" },
+    { key: "a", label: "Read each wake", long: "Read all three files from disk on every wake", how: "No store. Each wake reads all three files.", gain: "Nothing can go stale", lose: "About 2 s on each cold wake" },
+    { key: "b", label: "Store per session", long: "Keep a store in each session until a file changes", how: "Each session keeps what it read until a file changes.", gain: "No lock", lose: "One read on each session's first wake" },
+    { key: "c", label: "One shared store", long: "Share one store across sessions, refreshed by a hook", how: "All sessions read one store that a hook refreshes.", gain: "Fewest reads", lose: "A lock, and it can go stale" },
   ],
-  rec: "b", recWhy: "One read per session and nothing to lock.", choice: "b",
-  earlier: [
-    { who: "triage", at: "Dec 10, 16:20 CST", text: "I timed the reader on three repos. A cold wake reads the roadmap in 1.1 s, the lane list in 0.6 s and the merge log in 0.4 s. A warm wake reads all three in under 0.2 s, so the cost is only on the first wake after the disk cache empties.\n\nThe merge log grows by about 40 lines a day. At that rate the cold read passes 3 s in about four months, which is why I am asking now and not later." },
+  rec: "b", recWhy: "One read per session and nothing to lock.", choice: "b", leads: true,
+  msgs: [
+    { who: "you", at: "Dec 11, 10:02 CST", note: "Does a per-session store survive a restart, and who clears it?" },
+    { who: "triage", at: "Dec 11, 16:20 CST", since: true, text: "Timing first; the restart answer follows. I timed the reader on three repos. A cold wake reads the roadmap in 1.1 s, the lane list in 0.6 s and the merge log in 0.4 s. A warm wake reads all three in under 0.2 s, so the cost is only on the first wake after the disk cache empties.\n\nThe merge log grows by about 40 lines a day. At that rate the cold read passes 3 s in about four months, which is why I am asking now and not later." },
+    { who: "triage", at: "Dec 12, 09:40 CST", since: true, ask: "Keep a store per session?", text: "A per-session store does not survive a restart: it lives in the session's own folder and goes with it, so after a restart the reader reads the three files once again. Nothing clears it by hand.\n\nWhen a file changes, the store drops that file's entry and reads it again on the next wake. The change check reads each file's size and time: one stat call per file.\n\nIf two sessions run at once, each keeps its own copy. Neither writes the other's, so there is no lock. The cost is one extra read per session, about 2 s once.\n\nA shared store (C) saves those reads but needs a lock and a hook to refresh it. I would not take that on until more than five sessions run at once." },
   ],
-  you: { at: "Dec 11, 10:02 CST", note: "Does a per-session store survive a restart, and who clears it?" },
-  reply: { at: "Dec 12, 09:40 CST", text: "No. A per-session store lives in the session's own folder and goes with it, so after a restart the reader reads the three files once again. Nothing clears it by hand.\n\nWhen a file changes, the store drops that file's entry and reads it again on the next wake. The change check reads each file's size and time: one stat call per file.\n\nIf two sessions run at once, each keeps its own copy. Neither writes the other's, so there is no lock. The cost is one extra read per session, about 2 s once.\n\nA shared store (C) saves those reads but needs a lock and a hook to refresh it. I would not take that on until more than five sessions run at once." },
 };
 const B = {
   n: 38, k: "due", title: "Which repos get the link lint before the release?", with: 39,
-  due: ["Answer by Dec 13, 12:00 CST, 21 hours from now.", "Due Dec 13, 12:00 CST, in 21 hours."], waited: "waited 4 hours", added: "Dec 12, 10:48 CST",
+  due: ["Answer by Dec 13, 12:00 CST, 21 hours from now.", "Due Dec 13, 12:00 CST, in 21 hours."], dueRel: "Due in 21 hours", dueAt: "Dec 13, 12:00 CST",
+  waited: "waited 4 hours", added: "Dec 12, 10:48 CST",
   ctx: "The lint checks each record's links. Three repos fail it today.", home: "docs/decisions",
   options: [
     { key: "a", label: "claude-settings", how: "Fails on 4 links.", gain: "Catches the most broken links", lose: "Four fixes first" },
@@ -1331,125 +1366,17 @@ const C = {
   n: 33, k: "calm", title: "Rotate the deploy key on the build box", waited: "waited 6 days", added: "Dec 6, 08:30 CST", minutes: "about 10 min",
   ctx: "The key expires Dec 20.", home: "docs/runbooks",
   steps: ["Open the build box's key page.", "Make a new key and save it in the vault entry named build deploy.", "Delete the old key."],
-  earlier: [
+  msgs: [
     { who: "you", at: "Dec 7, 09:15 CST", line: "Not marked done.", note: "Which vault entry?" },
     { who: "triage", at: "Dec 7, 11:02 CST", text: "The entry named build deploy, in the team vault." },
+    { who: "you", at: "Dec 8, 16:40 CST", line: "Not marked done.", note: "Steps 1 and 2 are done. The delete button is grey." },
+    { who: "triage", at: "Dec 9, 08:05 CST", since: true, ask: "Run a build, then delete the old key?", text: "Run any build first. The old key stays grey until the new one has run once." },
   ],
-  you: { at: "Dec 8, 16:40 CST", line: "Not marked done.", note: "Steps 1 and 2 are done. The delete button is grey." },
-  reply: { at: "Dec 9, 08:05 CST", text: "Run any build first. The old key stays grey until the new one has run once." },
 };
 const D = {
   n: 29, title: "Keep both CI runners, or drop the slow one?", sent: "Dec 12, 11:05 CST", choice: "You chose A: Keep both.", note: "Only until the cache lands.",
-  reply: { at: "Dec 12, 13:20 CST", text: "Both runners stay. I opened a debt to drop the slow one once the cache lands, and linked it from the decision. The slow runner's queue is 6 minutes on average, so nothing waits on it today." },
+  reply: { who: "triage", at: "Dec 12, 13:20 CST", text: "Both runners stay. I opened a debt to drop the slow one once the cache lands, and linked it from the decision. The slow runner's queue is 6 minutes on average, so nothing waits on it today." },
 };
-
-/* ---------- Parts, as buildCard() in page.html builds them ---------- */
-// Options with no pictures draw as rows; with pictures (none in this sample) they keep the side-by-side cards.
-const rowsCls = () => (isNew("rows") ? " rows" : "");
-const key = (it, k) => String.fromCharCode(97 + it.options.findIndex((o) => o.key === k)).toUpperCase();
-function optCard(it, o, chosen, multi) {
-  const sfx = it.n + "-" + o.key, sel = multi ? false : chosen === o.key, input = multi
-    ? `<input type="checkbox" id="o-${sfx}" value="${o.key}" aria-labelledby="l-${sfx}" aria-describedby="h-${sfx} t-${sfx}">`
-    : `<input type="radio" name="g-${it.n}" id="o-${sfx}" value="${o.key}"${sel ? " checked" : ""} aria-labelledby="l-${sfx}" aria-describedby="h-${sfx} t-${sfx}${it.rec === o.key ? " p-" + sfx : ""}">`;
-  const head = multi ? `<span class="tick mark" aria-hidden="true"></span>` : "";
-  const widens = o.widens ? `<p class="stake due dwarn widens"${tag("hints", "shorter warning")}>${G("due")}<span>${esc(W("hints", "Goes against your ruling: a repo changes to fit a shared tool, never the tool to fit a repo", "Against your ruling: change the repo, not the shared tool"))}</span></p>` : "";
-  const lose = o.dif ? `<div class="lose dif"><span class="sr">Sets this option apart: </span><span class="s" aria-label="You lose">−</span><span>${esc(o.lose)}</span><span class="ne" aria-hidden="true">≠</span></div>`
-    : `<div class="lose"><span class="s" aria-label="You lose">−</span><span>${esc(o.lose)}</span></div>`;
-  return `<label class="opt${sel ? " sel" : ""}" for="o-${sfx}">${input}<span class="head">${head}<span class="key">${key(it, o.key)}</span><span class="lab" id="l-${sfx}">${esc(o.label)}</span></span>`
-    + `<p class="how" id="h-${sfx}">${esc(o.how)}</p><div class="tr" id="t-${sfx}">${widens}<div class="gain"><span class="s" aria-label="You gain">+</span><span>${esc(o.gain)}</span></div>${lose}</div>`
-    + (it.rec === o.key ? `<div class="pick star" id="p-${sfx}">${STAR}</div>` : `<span class="nopick"></span>`) + `</label>`;
-}
-function topRow(it, o) {
-  const turn = o.firstTurn ? `<span class="turn you">${PEN}Your turn</span>` : `<span class="turn you bare" role="img" aria-label="Your turn">${PEN}</span>`;
-  const mark = o.newReply ? `<span class="newmark">New reply<span class="sr"> since your last Send</span></span>` : "";
-  const holds = it.holds ? `<span class="stake holds">${G("holds")}<span>${esc(it.holds)}</span></span>` : "";
-  const due = it.due ? `<span class="stake due"${tag("due", "Due, in")}>${G("due")}<span>${esc(W("due", it.due[0], it.due[1]))}</span></span>` : "";
-  // The add time moves from the Lands-in line to the age's tooltip, so the age keeps it one hover away.
-  // Shrunk: the age is a quiet button. Hover, focus or a tap shows "Added <time>" over it; a phone has no hover, so the tap carries it.
-  const age = isNew("dest")
-    ? `<button type="button" class="age" id="age-${it.n}" aria-expanded="false" aria-describedby="added-${it.n}"${tag("dest", "age shows Added on hover, focus, tap")}>${esc(it.waited)}<span class="agetip" id="added-${it.n}" role="tooltip">Added ${esc(it.added)}</span></button>`
-    : `<span>${esc(it.waited)}</span>`;
-  const mins = it.minutes ? `<span>${esc(it.minutes)}</span>` : "";
-  const stops = it.stops ? ` <span class="stops" title="Stops until you answer: lane status-cache and lane page-cue">stops ${it.stops}<span class="sr">: lane status-cache and lane page-cue</span></span>` : "";
-  const goes = it.with ? `<span class="inbundle">goes with No. ${it.with}</span>` : "";
-  return `<div class="top"><span class="num" aria-label="No. ${it.n}" title="No. ${it.n}">No. ${it.n}</span><span class="hline">${turn}${mark}${holds}${due}${age}${mins}${stops}${goes}</span></div>`;
-}
-function context(it) {
-  if (!it.rest && !it.why) return `<div class="ctxall" id="ctx-${it.n}"><p class="ctx">${esc(it.ctx)}</p></div>`;
-  return `<div class="bg" id="bg-${it.n}"><div class="ctxall" id="ctx-${it.n}"><p class="ctx">${esc(it.ctx)}</p>${it.rest ? `<p class="ctx" hidden>${esc(it.rest)}</p>` : ""}</div>`
-    + `<button class="morebtn details" id="b-details-${it.n}" type="button" aria-expanded="false" aria-controls="bg-${it.n}" data-show="Details" data-hide="Hide details">Details</button>`
-    + `<div class="facts" id="facts-${it.n}" hidden><p class="whyhere"><span class="w">Why here:</span> ${esc(it.why)}</p></div></div>`;
-}
-// The reply row. Shrunk: every reply clamps to 3 lines, and Show more draws only when the text is taller than that (fitReplies measures it).
-// Today: only a reply over 220 characters clamps, with "More of the reply", and an earlier reply never clamps.
-// Shrunk (owner ruling, 14:40 CST Dec 11): the newest reply never folds and has no button, however long. Each earlier reply clamps to 3 lines,
-// and Show more draws only when its text is taller than that (fitReplies measures it). Today: only the newest reply clamps, when over 220 characters.
-function replyRow(it, r, id, earlier) {
-  const neu = isNew("reply"), open = P.s === "open" && earlier;
-  const can = neu ? earlier : r.text.length > 220 && !earlier;
-  const clamp = can && !open;
-  const words = neu ? ["Show more", "Show less"] : ["More of the reply", "Less"];
-  const btn = can ? `<button class="morebtn rpbtn" id="b-more-${id}" type="button" aria-expanded="${open}" aria-controls="${id}" data-show="${words[0]}" data-hide="${words[1]}"${tag("reply", "earlier reply: Show more, 3 lines")}><span class="lbl">${open ? words[1] : words[0]}</span>${neu ? `<span class="sr"> of triage's earlier reply on No. ${it.n}</span>` : ""}</button>` : "";
-  const mark = neu && !earlier && r.text.length > 220 ? tag("reply", "newest reply: never folds") : "";
-  return `<div class="msgrow triage"><p class="msgwho"><b>Triage</b><span>${esc(r.at)}</span></p><div class="msgtext"><p class="ctx reply${clamp ? " clamp" : ""}" id="${id}"${can && neu ? ' data-measure="1"' : ""}${mark}>${esc(r.text)}</p>${btn}</div></div>`;
-}
-function youRow(m) {
-  return `<div class="msgrow you"><p class="msgwho"><b>You</b><span>${esc(m.at)}</span></p><div class="msgtext"><div class="receipt last">${m.line ? `<div class="line"><b>${esc(m.line)}</b></div>` : ""}<p class="rnote">${esc("Note: " + m.note)}</p></div></div></div>`;
-}
-function box(it, o) {
-  const ph = o.need ? W("box", "Say what you want instead.", "What instead?") : o.has ? W("box", "Reply to triage", "Reply") : W("box", "Comment or ask triage", "Comment");
-  const need = o.need ? `<span class="needmsg" id="nm-${it.n}"${tag("box", "Needs a note")}>${esc(W("box", "Needed: None of these sends only with a note.", "Needs a note."))}</span>` : "";
-  return `<div class="msgrow msgbox note${o.need ? " need" : ""}"><textarea id="n-${it.n}" rows="1" placeholder="${esc(ph)}" aria-label="${o.has ? "Reply to triage on No. " : "Comment on No. "}${it.n}"${o.need ? ` aria-describedby="nm-${it.n}"` : ""}${tag("box", "placeholder " + ph)}></textarea>${need}</div>`;
-}
-function thread(it, o) {
-  const rows = [];
-  (it.earlier || []).forEach((m, i) => rows.push(m.who === "you" ? youRow(m) : replyRow(it, m, "rpe-" + it.n + "-" + i, true)));
-  if (it.you) rows.push(youRow(it.you));
-  if (it.reply) rows.push(replyRow(it, it.reply, "rp-" + it.n, false));
-  let fold = "";
-  if (rows.length > 3) {
-    const hid = rows.length - 2, show = W("fold", `Show ${hid} earlier messages`, `Show ${hid} earlier`), hide = W("fold", "Show only the last 2", "Hide earlier");
-    fold = `<div class="msgrow foldrow"><button class="morebtn earlier" id="b-earlier-${it.n}" type="button" aria-expanded="false" data-show="${esc(show)}" data-hide="${esc(hide)}"${tag("fold", show)}>${esc(show)}</button></div>`;
-    rows.forEach((r, i) => { if (i < hid) rows[i] = r.replace('class="msgrow', 'data-early="1" hidden class="msgrow'); });
-  }
-  return `<section class="thread rows" id="thread-${it.n}" aria-label="${rows.length ? "Comments with triage on" : "Comment on"} No. ${it.n}">${fold}${rows.join("")}${box(it, o)}</section>`;
-}
-function sendRow(it, o) {
-  const ready = o.ready ? `<p class="ready${o.ready.on ? " on" : ""}" aria-live="polite"${o.ready.text[1] ? tag("ready", "Ready: …") : ""}>${esc(W("ready", o.ready.text[0], o.ready.text[1]))}</p>` : `<p class="ready" aria-live="polite"></p>`;
-  const fits = (o.fits || []).map((f) => `<p class="readyfit" aria-hidden="true">${esc(W("ready", f[0], f[1]))}</p>`).join("");
-  const why = o.why ? W("send", o.why[0], o.why[1]) : "";
-  return `<div class="sendrow${o.tip ? " tip" : ""}"><div class="alts">${o.main}<button class="btn dash parkbtn" type="button" id="b-park-${it.n}" aria-label="Park No. ${it.n}" aria-pressed="false">Park</button></div>`
-    + `<div class="readybox">${ready}${fits}</div>`
-    + `<button class="btn csend" type="button" id="b-send-${it.n}" aria-label="Send No. ${it.n} only"${why ? ` aria-disabled="true" aria-describedby="sendwhy-${it.n}"` : ""}>Send</button>`
-    + `<p class="csend-why" id="sendwhy-${it.n}"${why ? tag("send", "reason") : ""}>${esc(why)}</p></div>`;
-}
-const dest = (it) => `<p class="dest"${tag("dest", "Lands in, add time moved to the age")}>${esc(W("dest", `Lands in ${it.home}. Added ${it.added}.`, `Lands in ${it.home}.`))}</p>`;
-
-function cardA() {
-  const it = A, rec = `<div class="recline" id="rec-${it.n}">${SPARK.replace('class="spark"', 'class="spark"')}<div><p class="rechead single"><b>Recommended:</b> <span class="key">B</span> <span class="rn">${esc(it.options[1].label)}</span></p><p class="recwhy">${esc(it.recWhy)}</p></div></div>`;
-  const fits = it.options.map((o) => ["Ready to send: " + o.label + ", your choice.", "Ready: " + o.label + "."]).concat([["Ready to send: none of these.", "Ready: none of these."]]);
-  return `<article class="card holds twoline" id="item-${it.n}" aria-labelledby="t-${it.n}">${topRow(it, { firstTurn: true, newReply: true })}<h3 class="title" id="t-${it.n}">${esc(it.title)}</h3>`
-    + context(it) + rec
-    + `<div class="opts${rowsCls()}" role="radiogroup" aria-label="Options for No. ${it.n}"${tag("rows", "options as rows")}>${it.options.map((o) => optCard(it, o, it.choice)).join("")}</div>`
-    + thread(it, { has: true })
-    + sendRow(it, { main: `<button class="btn dash nonebtn" type="button" id="b-none-${it.n}" aria-label="None of these on No. ${it.n}" aria-pressed="false">None of these</button>`,
-      ready: { on: true, text: ["Ready to send: Keep a store per session, your choice.", "Ready: Keep a store per session."] }, fits })
-    + dest(it) + `</article>`;
-}
-function cardB() {
-  const it = B;
-  const fits = [["Ready to send: claude-settings, home and All repos at once, your choice.", "Ready: claude-settings, home and All repos at once."], ["Ready to send: none of these, with your note.", "Ready: none of these, with your note."]];
-  return `<article class="card due twoline" id="item-${it.n}" aria-labelledby="t-${it.n}">${topRow(it, { firstTurn: false })}<h3 class="title" id="t-${it.n}">${esc(it.title)}</h3>`
-    + context(it)
-    + `<p class="multihint" id="mh-${it.n}"${tag("hints", "Tick any")}>${esc(W("hints", "Tick any that apply.", "Tick any."))}</p>`
-    + `<div class="opts${rowsCls()}" role="group" aria-label="Options for No. ${it.n}" aria-describedby="mh-${it.n}"${tag("rows", "multi options as rows")}>${it.options.map((o) => optCard(it, o, null, true)).join("")}</div>`
-    + `<p class="difkey"><span class="ne" aria-hidden="true">≠</span><span${tag("hints", "what differs")}>${esc(W("hints", "marks what sets an option apart.", "what differs."))}</span></p>`
-    + thread(it, { need: true })
-    + sendRow(it, { main: `<button class="btn dash nonebtn" type="button" id="b-none-${it.n}" aria-label="None of these on No. ${it.n}" aria-pressed="true">None of these</button>`,
-      // Shrunk, the ready line says nothing while None of these waits for its note: the box's own line says it once.
-      ready: { on: false, text: ["Say what you want instead.", ""] }, fits, why: ["Nothing to send yet: None of these needs a note.", "Add a note first."] })
-    + dest(it) + `</article>`;
-}
 // A ranked item: two of three ticked, in order. Its rows keep Up and Down; the label stretches over the row, so a press anywhere ticks it.
 const E = {
   n: 36, k: "calm", title: "In what order should the three page fixes land?", waited: "waited 1 day", added: "Dec 11, 14:05 CST", home: "docs/roadmap",
@@ -1461,6 +1388,144 @@ const E = {
   ],
   order: ["a", "b"],
 };
+
+/* ---------- Parts, as buildCard() in page.html builds them ---------- */
+// Options with no pictures draw as rows; with pictures (none in this sample) they keep the side-by-side cards.
+const rowsCls = () => (isNew("rows") ? " rows" : "");
+const key = (it, k) => String.fromCharCode(97 + it.options.findIndex((o) => o.key === k)).toUpperCase();
+// Short parallel option names: today's sample names are long sentences (No. 41), the shrunk ones a few words each.
+const labelOf = (o) => (!isNew("phrases") && o.long ? o.long : o.label);
+function optCard(it, o, chosen, multi) {
+  const sfx = it.n + "-" + o.key, sel = multi ? false : chosen === o.key, input = multi
+    ? `<input type="checkbox" id="o-${sfx}" value="${o.key}" aria-labelledby="l-${sfx}" aria-describedby="h-${sfx} t-${sfx}">`
+    : `<input type="radio" name="g-${it.n}" id="o-${sfx}" value="${o.key}"${sel ? " checked" : ""} aria-labelledby="l-${sfx}" aria-describedby="h-${sfx} t-${sfx}${it.rec === o.key ? " p-" + sfx : ""}">`;
+  const head = multi ? `<span class="tick mark" aria-hidden="true"></span>` : "";
+  const widens = o.widens ? `<p class="stake due dwarn widens"${tag("hints", "shorter warning")}>${G("due")}<span>${esc(W("hints", "Goes against your ruling: a repo changes to fit a shared tool, never the tool to fit a repo", "Against your ruling: change the repo, not the shared tool"))}</span></p>` : "";
+  const lose = o.dif ? `<div class="lose dif"><span class="sr">Sets this option apart: </span><span class="s" aria-label="You lose">−</span><span>${esc(o.lose)}</span><span class="ne" aria-hidden="true">≠</span></div>`
+    : `<div class="lose"><span class="s" aria-label="You lose">−</span><span>${esc(o.lose)}</span></div>`;
+  return `<label class="opt${sel ? " sel" : ""}" for="o-${sfx}">${input}<span class="head">${head}<span class="key">${key(it, o.key)}</span><span class="lab" id="l-${sfx}"${o.long ? tag("phrases", "short parallel name") : ""}>${esc(labelOf(o))}</span></span>`
+    + `<p class="how" id="h-${sfx}">${esc(o.how)}</p><div class="tr" id="t-${sfx}">${widens}<div class="gain"><span class="s" aria-label="You gain">+</span><span>${esc(o.gain)}</span></div>${lose}</div>`
+    + (it.rec === o.key ? `<div class="pick star" id="p-${sfx}">${STAR}</div>` : `<span class="nopick"></span>`) + `</label>`;
+}
+function topRow(it, o) {
+  const turn = o.firstTurn ? `<span class="turn you">${PEN}Your turn</span>` : `<span class="turn you bare" role="img" aria-label="Your turn">${PEN}</span>`;
+  const mark = o.newReply ? `<span class="newmark">New reply<span class="sr"> since your last Send</span></span>` : "";
+  // Lane names and clock times sit behind a tap (group behind); the stop count is said once, by the holds line (group once).
+  const holds = !it.holds ? "" : isNew("behind")
+    ? `<span class="stake holds"${tag("behind", "lane names on tap")}>${G("holds")}${tipBtn("Stops " + it.stops + " lanes", it.stopNames)}</span>`
+    : `<span class="stake holds">${G("holds")}<span>${esc(it.holds)}</span></span>`;
+  const due = !it.due ? "" : isNew("behind")
+    ? `<span class="stake due"${tag("behind", "clock time on tap")}>${G("due")}${tipBtn(it.dueRel, it.dueAt)}</span>`
+    : `<span class="stake due"${tag("due", "Due, in")}>${G("due")}<span>${esc(W("due", it.due[0], it.due[1]))}</span></span>`;
+  // The add time leaves the Lands-in line for the age: hover, focus or a tap shows "Added <time>".
+  const age = isNew("dest") ? tipBtn(it.waited, "Added " + it.added, "", tag("dest", "Added on tap")) : `<span>${esc(it.waited)}</span>`;
+  const mins = it.minutes ? `<span>${esc(it.minutes)}</span>` : "";
+  const stops = it.stops && !isNew("once") ? ` <span class="stops" title="Stops until you answer: lane status-cache and lane page-cue"${P.s === "today" ? "" : tag("once", "")}>stops ${it.stops}<span class="sr">: lane status-cache and lane page-cue</span></span>` : "";
+  const goes = it.with ? `<span class="inbundle">goes with No. ${it.with}</span>` : "";
+  return `<div class="top"><span class="num" aria-label="No. ${it.n}" title="No. ${it.n}">No. ${it.n}</span><span class="hline">${turn}${mark}${holds}${due}${age}${mins}${stops}${goes}</span></div>`;
+}
+// The short question the writer puts on the latest reply. The card opens with it, before the longer context.
+function shortQ(it) {
+  const m = (it.msgs || []).slice().reverse().find((x) => x.who === "triage");
+  return isNew("ask") && m && m.ask ? `<p class="shortq"${tag("ask", "short question on the latest reply")}>${esc(m.ask)}</p>` : "";
+}
+function context(it) {
+  const facts = [it.why ? `<p class="whyhere"><span class="w">Why here:</span> ${esc(it.why)}</p>` : "",
+    isNew("behind") ? `<p class="about"${tag("behind", "Lands in, behind Details")}><b>Lands in:</b> ${esc(it.home)}</p>` : ""].join("");
+  if (!it.rest && !facts) return `<div class="ctxall" id="ctx-${it.n}"><p class="ctx">${esc(it.ctx)}</p></div>`;
+  return `<div class="bg" id="bg-${it.n}"><div class="ctxall" id="ctx-${it.n}"><p class="ctx">${esc(it.ctx)}</p>${it.rest ? `<p class="ctx" hidden>${esc(it.rest)}</p>` : ""}</div>`
+    + `<button class="morebtn details" id="b-details-${it.n}" type="button" aria-expanded="false" aria-controls="bg-${it.n}" data-show="Details" data-hide="Hide details">Details</button>`
+    + `<div class="facts" id="facts-${it.n}" hidden>${facts}</div></div>`;
+}
+// Who wrote a message, and when. Behind a tap (group behind), the time shows on hover, focus or a tap of the name.
+const msgWho = (who, at) => isNew("behind") ? `<p class="msgwho"><b>${tipBtn(who, at, "who")}</b></p>` : `<p class="msgwho"><b>${who}</b><span>${esc(at)}</span></p>`;
+// A triage message. Shrunk (owner ruling, 14:40 CST Dec 11): the newest reply never folds and has no button, however long. Each earlier reply
+// clamps to 3 lines, and Show more draws only when its text is taller than that (fitReplies measures it). Today: only the newest reply clamps, over 220 characters.
+function replyRow(it, r, id, earlier) {
+  const neu = isNew("reply"), open = P.s === "open" && earlier;
+  const can = neu ? earlier : r.text.length > 220 && !earlier;
+  const clamp = can && !open;
+  const words = neu ? ["Show more", "Show less"] : ["More of the reply", "Less"];
+  const btn = can ? `<button class="morebtn rpbtn" id="b-more-${id}" type="button" aria-expanded="${open}" aria-controls="${id}" data-show="${words[0]}" data-hide="${words[1]}"${tag("reply", "earlier reply: Show more, 3 lines")}><span class="lbl">${open ? words[1] : words[0]}</span>${neu ? `<span class="sr"> of triage's earlier reply on No. ${it.n}</span>` : ""}</button>` : "";
+  const mark = neu && !earlier && r.text.length > 220 ? tag("reply", "newest reply: never folds") : "";
+  return `<div class="msgrow triage">${msgWho("Triage", r.at)}<div class="msgtext"><p class="ctx reply${clamp ? " clamp" : ""}" id="${id}"${can && neu ? ' data-measure="1"' : ""}${mark}>${esc(r.text)}</p>${btn}</div></div>`;
+}
+function youRow(m) {
+  return `<div class="msgrow you">${msgWho("You", m.at)}<div class="msgtext"><div class="receipt last">${m.line ? `<div class="line"><b>${esc(m.line)}</b></div>` : ""}<p class="rnote">${esc("Note: " + m.note)}</p></div></div></div>`;
+}
+function box(it, o) {
+  const ph = o.need ? W("box", "Say what you want instead.", "What instead?") : o.has ? W("box", "Reply to triage", "Reply") : W("box", "Comment or ask triage", "Comment");
+  const need = o.need ? `<span class="needmsg" id="nm-${it.n}"${tag("box", "Needs a note")}>${esc(W("box", "Needed: None of these sends only with a note.", "Needs a note."))}</span>` : "";
+  return `<div class="msgrow msgbox note${o.need ? " need" : ""}"><textarea id="n-${it.n}" rows="1" placeholder="${esc(ph)}" aria-label="${o.has ? "Reply to triage on No. " : "Comment on No. "}${it.n}"${o.need ? ` aria-describedby="nm-${it.n}"` : ""}></textarea>${need}</div>`;
+}
+// The newest reply leads the card when it is new since the owner last looked (group lead). It then shows there, and not again in the thread.
+const leadIdx = (it) => (isNew("lead") && it.leads ? it.msgs.length - 1 : -1);
+function leadEl(it) {
+  const i = leadIdx(it); if (i < 0) return "";
+  return `<section class="thread rows leadreply" id="lead-${it.n}" aria-label="Newest reply on No. ${it.n}"${tag("lead", "newest reply leads the card")}>${replyRow(it, it.msgs[i], "rp-" + it.n, false)}</section>`;
+}
+// The thread. Shrunk: newest first, with the box he writes in still last (group order). Messages since he last looked or sent stay open;
+// only older ones fold (group since). Today: oldest first, and more than 3 messages fold to the last 2.
+function thread(it, o) {
+  const all = it.msgs || [], last = all.length - 1, li = leadIdx(it);
+  const items = all.map((m, i) => ({ m, i })).filter((x) => x.i !== li);
+  const row = (x) => (x.m.who === "you" ? youRow(x.m) : replyRow(it, x.m, x.i === last ? "rp-" + it.n : "rpe-" + it.n + "-" + x.i, x.i !== last));
+  let shown = items, hidden = [];
+  if (isNew("since")) { hidden = items.filter((x) => !x.m.since); shown = items.filter((x) => x.m.since); }
+  else if (items.length > 3) { hidden = items.slice(0, -2); shown = items.slice(-2); }
+  const newest = isNew("order");
+  if (newest) { shown = shown.slice().reverse(); hidden = hidden.slice().reverse(); }
+  let fold = "";
+  if (hidden.length) {
+    const n = hidden.length, show = W("fold", `Show ${n} earlier message${n === 1 ? "" : "s"}`, `Show ${n} earlier`), hide = W("fold", `Show only the last ${shown.length}`, "Hide earlier");
+    const lbl = isNew("since") ? tag("since", "folds what is older than your last look") : tag("fold", show);
+    fold = `<div class="msgrow foldrow"><button class="morebtn earlier" id="b-earlier-${it.n}" type="button" aria-expanded="false" data-show="${esc(show)}" data-hide="${esc(hide)}"${lbl}>${esc(show)}</button></div>`;
+  }
+  const hid = hidden.map((x) => row(x).replace('class="msgrow', 'data-early="1" hidden class="msgrow')).join("");
+  const body = newest ? shown.map(row).join("") + fold + hid : fold + hid + shown.map(row).join("");
+  const lbl = items.length > 1 ? tag("order", "newest first; the box stays last") : "";
+  return `<section class="thread rows" id="thread-${it.n}" aria-label="${items.length ? "Comments with triage on" : "Comment on"} No. ${it.n}"${lbl}>${body}${box(it, o)}</section>`;
+}
+function sendRow(it, o) {
+  const ready = o.ready ? `<p class="ready${o.ready.on ? " on" : ""}" aria-live="polite"${o.ready.text[1] ? tag("ready", "Ready: …") : ""}>${esc(W("ready", o.ready.text[0], o.ready.text[1]))}</p>` : `<p class="ready" aria-live="polite"></p>`;
+  const fits = (o.fits || []).map((f) => `<p class="readyfit" aria-hidden="true">${esc(W("ready", f[0], f[1]))}</p>`).join("");
+  const why = o.why ? W("send", o.why[0], o.why[1]) : "";
+  return `<div class="sendrow${o.tip ? " tip" : ""}"><div class="alts">${o.main}<button class="btn dash parkbtn" type="button" id="b-park-${it.n}" aria-label="Park No. ${it.n}" aria-pressed="false">Park</button></div>`
+    + `<div class="readybox">${ready}${fits}</div>`
+    + `<button class="btn csend" type="button" id="b-send-${it.n}" aria-label="Send No. ${it.n} only"${why ? ` aria-disabled="true" aria-describedby="sendwhy-${it.n}"` : ""}>Send</button>`
+    + `<p class="csend-why" id="sendwhy-${it.n}"${why ? tag("send", "reason") : ""}>${esc(why)}</p></div>`;
+}
+// The Lands-in line. Behind a tap (group behind) it moves into Details; else it drops its add time (group dest).
+const dest = (it) => (isNew("behind") ? "" : `<p class="dest"${tag("dest", "Lands in, add time moved to the age")}>${esc(W("dest", `Lands in ${it.home}. Added ${it.added}.`, `Lands in ${it.home}.`))}</p>`);
+// The ready line names a pick once: its letter, since the row and the Recommended line already name it (group once).
+const readyName = (it, k) => (isNew("once") ? key(it, k) : labelOf(it.options.find((o) => o.key === k)));
+
+function cardA() {
+  const it = A, b = it.options[1];
+  const rec = `<div class="recline" id="rec-${it.n}"${tag("once", "the option is named on its row only")}>${SPARK}<div><p class="rechead single"><b>Recommended:</b> <span class="key">B</span>${isNew("once") ? "" : ` <span class="rn">${esc(labelOf(b))}</span>`}</p><p class="recwhy">${esc(it.recWhy)}</p></div></div>`;
+  const fits = it.options.map((o) => ["Ready to send: " + labelOf(o) + ", your choice.", "Ready: " + readyName(it, o.key) + "."]).concat([["Ready to send: none of these.", "Ready: none of these."]]);
+  return `<article class="card holds twoline" id="item-${it.n}" aria-labelledby="t-${it.n}">${topRow(it, { firstTurn: true, newReply: true })}<h3 class="title" id="t-${it.n}">${esc(it.title)}</h3>`
+    + shortQ(it) + leadEl(it) + context(it) + rec
+    + `<div class="opts${rowsCls()}" role="radiogroup" aria-label="Options for No. ${it.n}"${tag("rows", "options as rows")}>${it.options.map((o) => optCard(it, o, it.choice)).join("")}</div>`
+    + thread(it, { has: true })
+    + sendRow(it, { main: `<button class="btn dash nonebtn" type="button" id="b-none-${it.n}" aria-label="None of these on No. ${it.n}" aria-pressed="false">None of these</button>`,
+      ready: { on: true, text: ["Ready to send: " + labelOf(b) + ", your choice.", "Ready: " + readyName(it, "b") + "."] }, fits })
+    + dest(it) + `</article>`;
+}
+function cardB() {
+  const it = B;
+  const fits = [["Ready to send: claude-settings, home and All repos at once, your choice.", isNew("once") ? "Ready: A, B and C." : "Ready: claude-settings, home and All repos at once."], ["Ready to send: none of these, with your note.", "Ready: none of these, with your note."]];
+  return `<article class="card due twoline" id="item-${it.n}" aria-labelledby="t-${it.n}">${topRow(it, { firstTurn: false })}<h3 class="title" id="t-${it.n}">${esc(it.title)}</h3>`
+    + context(it)
+    + `<p class="multihint" id="mh-${it.n}"${tag("hints", "Tick any")}>${esc(W("hints", "Tick any that apply.", "Tick any."))}</p>`
+    + `<div class="opts${rowsCls()}" role="group" aria-label="Options for No. ${it.n}" aria-describedby="mh-${it.n}"${tag("rows", "multi options as rows")}>${it.options.map((o) => optCard(it, o, null, true)).join("")}</div>`
+    + `<p class="difkey"><span class="ne" aria-hidden="true">≠</span><span${tag("hints", "what differs")}>${esc(W("hints", "marks what sets an option apart.", "what differs."))}</span></p>`
+    + thread(it, { need: true })
+    + sendRow(it, { main: `<button class="btn dash nonebtn" type="button" id="b-none-${it.n}" aria-label="None of these on No. ${it.n}" aria-pressed="true">None of these</button>`,
+      // Shrunk, the ready line says nothing while None of these waits for its note: the box's own line says it once.
+      ready: { on: false, text: ["Say what you want instead.", ""] }, fits, why: ["Nothing to send yet: None of these needs a note.", "Add a note first."] })
+    + dest(it) + `</article>`;
+}
 const ARROW = (d) => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="${d === "up" ? "M12 19V5M5 12l7-7 7 7" : "M12 5v14M5 12l7 7 7-7"}"/></svg>`;
 function rankedOpt(it, o) {
   const sfx = it.n + "-" + o.key, at = it.order.indexOf(o.key), sel = at >= 0, n = it.order.length;
@@ -1472,49 +1537,64 @@ function rankedOpt(it, o) {
     + `<div class="rank${sel ? "" : " gone"}"><span class="sr" id="r-${sfx}">${sel ? ["First", "Second", "Third"][at] + " of " + n : "Not in your order"}</span>${mv("up")}${mv("down")}</div></div>`;
 }
 function cardE() {
-  const it = E, names = "Fix the clock, Drop the stale cache";
+  const it = E, names = isNew("once") ? "A, B" : "Fix the clock, Drop the stale cache";
   return `<article class="card calm twoline" id="item-${it.n}" aria-labelledby="t-${it.n}">${topRow(it, { firstTurn: false })}<h3 class="title" id="t-${it.n}">${esc(it.title)}</h3>`
     + context(it)
     + `<p class="multihint" id="mh-${it.n}"${tag("hints", "Tick any, best first")}>${esc(W("hints", "Tick any that apply, then order them, best first.", "Tick any, best first."))}</p>`
     + `<div class="opts ranked${rowsCls()}" role="group" aria-label="Options for No. ${it.n}" aria-describedby="mh-${it.n}"${tag("rows", "ranked options as rows")}>${it.options.map((o) => rankedOpt(it, o)).join("")}</div>`
     + thread(it, {})
     + sendRow(it, { main: `<button class="btn dash nonebtn" type="button" id="b-none-${it.n}" aria-label="None of these on No. ${it.n}" aria-pressed="false">None of these</button>`,
-      ready: { on: true, text: ["Ready to send: " + names + ", your order.", "Ready: " + names + ", in order."] },
-      fits: [["Ready to send: Fix the clock, Drop the stale cache, Wrap long titles, your order.", "Ready: Fix the clock, Drop the stale cache, Wrap long titles, in order."], ["Ready to send: none of these, with your note.", "Ready: none of these, with your note."]] })
+      ready: { on: true, text: ["Ready to send: Fix the clock, Drop the stale cache, your order.", "Ready: " + names + ", in order."] },
+      fits: [["Ready to send: Fix the clock, Drop the stale cache, Wrap long titles, your order.", isNew("once") ? "Ready: A, B, C, in order." : "Ready: Fix the clock, Drop the stale cache, Wrap long titles, in order."], ["Ready to send: none of these, with your note.", "Ready: none of these, with your note."]] })
     + dest(it) + `</article>`;
 }
 function cardC() {
   const it = C;
   return `<article class="card calm twoline" id="item-${it.n}" aria-labelledby="t-${it.n}">${topRow(it, { firstTurn: false })}<h3 class="title" id="t-${it.n}">${esc(it.title)}</h3>`
-    + context(it)
+    + shortQ(it) + context(it)
     + `<ol class="steps">${it.steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol>`
     + thread(it, { has: true })
     + sendRow(it, { main: `<button class="btn dash donebtn" type="button" id="b-done-${it.n}" aria-label="Mark done on No. ${it.n}" aria-pressed="false">Mark done</button>`,
       fits: [["Ready to send: note, not done.", "Ready: note, not done."]], why: ["Nothing to send yet: press Mark done or write a comment.", "Mark done or comment first."] })
     + dest(it) + `</article>`;
 }
+// Today: a sent item is a folded "Answered" card. Shrunk (group sent): one line, "Sent", its number and title; a tap opens the pick, note and reply.
 function cardD() {
-  const it = D, show = W("fold", "Show your note and the reply", "Show note and reply"), hide = W("fold", "Hide your note and the reply", "Hide note and reply");
+  const it = D, r = it.reply;
+  if (isNew("sent")) {
+    return `<div class="sentitem" id="item-${it.n}"><button type="button" class="sentline" id="sl-${it.n}" aria-expanded="false" aria-controls="sb-${it.n}"${tag("sent", "Sent, one line")}><span class="st">${G("done")}Sent</span><span class="num">No. ${it.n}</span><span class="tt">${esc(it.title)}</span><span class="chev" aria-hidden="true"></span></button>`
+      + `<div class="sentbody" id="sb-${it.n}" hidden><div class="receipt"><div class="line">${G("done")}<b>${esc(it.choice)}</b><button class="btn quiet changebtn" type="button">Change</button></div><p class="rnote">${esc("Note: " + it.note)}</p></div><section class="thread rows" aria-label="Comments with triage on No. ${it.n}">${replyRow(it, r, "rp-" + it.n, false)}</section></div></div>`;
+  }
+  const show = W("fold", "Show your note and the reply", "Show note and reply"), hide = W("fold", "Hide your note and the reply", "Hide note and reply");
   const pill = `<span class="ans"${tag("pill", "Sent, time")}>${esc(W("pill", "Filing pending, sent ", "Sent "))}<span class="t">${esc(it.sent)}</span></span>`;
-  const r = it.reply;
   return `<article class="card answered" id="item-${it.n}" aria-labelledby="t-${it.n}"><div class="top"><span class="num" aria-label="No. ${it.n}">No. ${it.n}</span>${pill}</div><h3 class="title" id="t-${it.n}">${esc(it.title)}</h3>`
     + `<div class="receipt"><div class="line">${G("done")}<b>${esc(it.choice)}</b><button class="btn quiet changebtn" type="button">Change</button></div></div>`
     + `<button type="button" class="unfold" id="unfold-${it.n}" aria-expanded="false" aria-controls="fold-${it.n}"${tag("fold", show)}><span class="chev" aria-hidden="true"></span><span class="uf-labels"><span class="uf-show">${esc(show)}</span><span class="uf-hide">${esc(hide)}</span><span class="uf-lock">Stays open: your answer is ready</span></span><span class="sr"> for No. ${it.n}</span></button>`
     + `<div class="foldbody" id="fold-${it.n}" hidden><p class="rnote">${esc("Note: " + it.note)}</p><section class="thread rows" id="thread-${it.n}" aria-label="Comments with triage on No. ${it.n}">${replyRow(it, r, "rp-" + it.n, false)}</section></div></article>`;
 }
+// The rail. Today it lists number chips per tier, which on a phone sit above the first question. Shrunk (group chips): no chips on a phone.
 function rail() {
-  return `<nav class="rail" id="rail" aria-label="Overview"><div class="ov-prog"><div class="big"><b>1</b>of 5 sent</div><div class="sub"><i class="sw"></i>2 ready to send</div><div class="track" aria-hidden="true"><i class="s" style="width:20%"></i><i class="r" style="width:40%"></i></div></div></nav>`;
+  const chip = (n, t, cls = "") => `<button type="button" class="nchip${cls}" aria-label="No. ${n}, ${esc(t)}" title="${esc(t)}"><span class="no">${n}</span><span class="nt">${esc(t)}</span></button>`;
+  const tierRow = (k, name, chips) => `<div class="ov-tier"><a class="ov-head" href="#tier-${k}">${G(k)}${name}<span class="ct">${chips.length}</span></a><div class="chips-n">${chips.join("")}</div></div>`;
+  return `<nav class="rail${isNew("chips") ? " nochips" : ""}" id="rail" aria-label="Overview"${tag("chips", "phone: no number chips")}><div class="ov-prog"><div class="big"><b>1</b>of 5 sent</div><div class="sub"><i class="sw"></i>2 ready to send</div><div class="track" aria-hidden="true"><i class="s" style="width:20%"></i><i class="r" style="width:40%"></i></div></div>`
+    + tierRow("holds", "Blocking", [chip(41, "Status store", " ready")]) + tierRow("due", "Upcoming", [chip(38, "Link lint")]) + tierRow("calm", "Whenever", [chip(36, "Fix order", " ready"), chip(33, "Deploy key")])
+    + `</nav>`;
 }
-const tierHead = (k, name, sub, ct = 1) => `<header><h2 id="th-${k}">${G(k)}${name}<span class="ct">${ct}</span></h2><p class="tsub">${esc(sub)}</p></header>`;
+const TSUB = { holds: ["Most stopped work first, then nearest deadline, then newest.", "Most stopped work first, then nearest deadline, then latest activity."],
+  due: ["Nearest deadline first, then newest.", "Nearest deadline first, then latest activity."], calm: ["Decisions first, then newest.", "Decisions first, then latest activity."] };
+const tierHead = (k, name, ct = 1) => `<header><h2 id="th-${k}">${G(k)}${name}<span class="ct">${ct}</span></h2><p class="tsub"${tag("activity", "then latest activity")}>${esc(W("activity", TSUB[k][0], TSUB[k][1]))}</p></header>`;
 function screen() {
+  TIPN = 0;
+  const sent = isNew("sent")
+    ? `<section class="tier sentlist" id="tier-sent" aria-label="Sent">${cardD()}</section>`
+    : `<section class="tier sunk" id="tier-answered" aria-labelledby="th-answered"><header><h2 id="th-answered"><button class="rhead" type="button" aria-expanded="true" aria-controls="ab"><span class="chev" aria-hidden="true"></span>${G("done")}Answered<span class="ct">1</span></button></h2></header><div class="rlist" id="ab">${cardD()}</div></section>`;
   return `<header class="hdr"><div class="in"><div class="mark" id="mark" aria-hidden="true"></div><div class="who"><h1 class="repo" id="repoName">Questions</h1></div></div></header>`
     + `<nav class="in tabs" id="tabs" aria-label="Page"><div class="tl" role="tablist" aria-label="Page parts"><a href="#" role="tab" aria-selected="true">Questions <span class="cnt">4</span></a><a href="#" role="tab" aria-selected="false" tabindex="-1">Status</a></div></nav>`
     + `<div class="in main" id="qView">${rail()}<div class="list" id="list">`
-    + `<section class="tier" id="tier-holds" aria-labelledby="th-holds">${tierHead("holds", "Blocking", "Most stopped work first, then nearest deadline, then newest.")}${cardA()}</section>`
-    + `<section class="tier" id="tier-due" aria-labelledby="th-due">${tierHead("due", "Upcoming", "Nearest deadline first, then newest.")}${cardB()}</section>`
-    + `<section class="tier" id="tier-calm" aria-labelledby="th-calm">${tierHead("calm", "Whenever", "Decisions first, then newest.", 2)}${cardE()}${cardC()}</section>`
-    + `<section class="tier sunk" id="tier-answered" aria-labelledby="th-answered"><header><h2 id="th-answered"><button class="rhead" type="button" aria-expanded="true" aria-controls="ab"><span class="chev" aria-hidden="true"></span>${G("done")}Answered<span class="ct">1</span></button></h2></header><div class="rlist" id="ab">${cardD()}</div></section>`
-    + `</div></div>`;
+    + `<section class="tier" id="tier-holds" aria-labelledby="th-holds">${tierHead("holds", "Blocking")}${cardA()}</section>`
+    + `<section class="tier" id="tier-due" aria-labelledby="th-due">${tierHead("due", "Upcoming")}${cardB()}</section>`
+    + `<section class="tier" id="tier-calm" aria-labelledby="th-calm">${tierHead("calm", "Whenever", 2)}${cardE()}${cardC()}</section>`
+    + sent + `</div></div>`;
 }
 
 /* ---------- In a frame: measure each reply, and wire the presses ---------- */
@@ -1536,6 +1616,8 @@ function wire(doc) {
     if (t.closest("a")) e.preventDefault();
     const age = t.closest(".age");
     if (age) { age.setAttribute("aria-expanded", String(age.getAttribute("aria-expanded") !== "true")); return; }
+    const sl = t.closest(".sentline");
+    if (sl) { const o = sl.getAttribute("aria-expanded") !== "true"; sl.setAttribute("aria-expanded", String(o)); doc.getElementById(sl.getAttribute("aria-controls")).hidden = !o; return; }
     const b = t.closest(".morebtn, .unfold, .csend");
     if (!b) return;
     if (b.classList.contains("csend")) { if (b.getAttribute("aria-disabled") === "true") { const row = b.parentNode; row.classList.add("tip"); setTimeout(() => row.classList.remove("tip"), 3000); } return; }

@@ -10,7 +10,7 @@ Mockup: `docs/design/card-shrink.html`. It draws with page.html's own `<style>` 
 
 - States: `#s=closed` (earlier reply folded), `#s=open` (earlier reply opened), `#s=today` (page-cue words, for comparison).
 - Sizes: `&w=all|390|1280`. Themes: `&t=light|dark`. Labels: `&lab=off`.
-- Cull: `&keep=rows,reply,ready,send,box,due,hints,dest,pill,fold` puts back today's words for each named group.
+- Cull: `&keep=rows,order,since,lead,ask,once,behind,phrases,chips,sent,activity,reply,ready,send,box,due,hints,dest,pill,fold` puts back today's words for each named group.
   Each Keep button in the toolbar does the same for one group.
 - Sizes: phone 390 and wide 1280, as the brief names. `layout.py devices` prints `unknown` for this repo.
 
@@ -65,6 +65,51 @@ Mockup: `docs/design/card-shrink.html`. It draws with page.html's own `<style>` 
    glance across. An unticked ranked row keeps the room of its hidden Up and Down (`.rank.gone`), so a
    tick moves nothing; at 390 that shows as a blank band under the row. Pick: yes.
    Departs from: page.html `.opts` and `.opt` (side-by-side cards, lines 166 to 244 at 11c573b8).
+
+8. **The thread runs newest first; the box he writes in stays last.** Owner, Dec 11: "agreed". Group
+   `order`. Today `threadEl` lists oldest first. Gain: the newest message is the first one read. Loss:
+   a reader who scrolls down reads back in time. Pick: yes.
+9. **No fold by count: what came since he last looked or sent stays open; only older messages fold.**
+   Owner, Dec 11: "oh great idea. agreed." Group `since`. Today more than 3 messages fold to the last 2
+   (`threadEl`, `msgs.length > 3`). The fold reads "Show N earlier" and sits under the open messages.
+   No. 33: three messages before his last Send fold, the reply since stays open. Sits with choice 1: the
+   newest reply never folds, and an earlier long reply clamps at 3 lines. Loss: his own last message
+   folds with the rest. Needs: the time he last looked, which the page has (`VISIT`, `state.sendAt`). Pick: yes.
+10. **Each card opens with a short question written on the latest reply.** Owner, Dec 11: "yeah this
+    seems like the right direction". Group `ask`. A line in 17 px semibold under the title, before the
+    reply and context: "Keep a store per session?" on No. 41, "Run a build, then delete the old key?" on
+    No. 33. Needs a new field the writer sets with a reply (named `ask` here). Owner grant: yes (new item
+    field; guard `item-field-rendered` and `itemFields`). Pick: yes.
+11. **Lead with what changed.** Owner, Dec 8, "Shrinking without counting": "love it". Group `lead`. A
+    reply new since he last looked sits under the short question, before the context and options, with
+    the accent bar; the thread does not show it again. Read here as: any new reply leads, since a page
+    cannot tell which reply "changes the question" without a writer flag. Departs from: `buildCard`, where
+    the thread sits under the options (Dec 9 ruling, "the back-and-forth with triage sits under the
+    choices", waiting-card-combo-notes ruling 2). Owner grant: yes. Pick: yes.
+12. **Say each fact once.** Same "love it", Dec 8. Group `once`. The Recommended line keeps the letter
+    and the why; the name is on the row with the star. The ready line names the pick by letter ("Ready:
+    B."). The "stops 2" chip goes when the holds line says it. Loss: "Ready: B." needs a glance up to
+    the row. Pick: yes.
+13. **Decision words first; names, files and clock times behind a tap.** Same "love it", Dec 8. Group
+    `behind`. Due reads "Due in 2 days" with the clock time on tap; holds reads "Stops 2 lanes" with the
+    lane names on tap; each thread message shows the writer's name, with its time on tap; "Lands in X"
+    moves into Details. Each tap target is the dotted-underline `.age` button, with a 44 px hit area
+    on touch that does not grow the line. "No. N" and "goes with No. N" stay: he answers by number.
+    Loss: a clock time costs one tap. Pick: yes.
+14. **Options as short parallel phrases, one gain and one loss each.** Same "love it", Dec 8. Group
+    `phrases`. No. 41's names go from sentences ("Keep a store in each session until a file changes")
+    to a few words ("Store per session"). This is a writer rule (the question form) more than a page
+    rule; the page draws what the writer sends. Pick: yes.
+15. **On a phone, no run of number chips before the first question.** Same "love it", Dec 8. Group
+    `chips`. Under 521 px the rail keeps its progress and tier heads and drops `.chips-n`. At 1280 the
+    chips stay in the side rail. Pick: yes.
+16. **A sent item is one line, "Sent", not an Answered card.** As `replies-and-settled-notes` item 11
+    (owner, 16:57 CST Dec 11, "exactly"), on `origin/design/replies-and-settled-kept`. Group `sent`. The
+    line: Sent, No. 29, the title cut to one line, a chevron; a tap opens his pick, note and reply. The
+    "Answered" section head goes. Pick: yes.
+17. **Tier heads say "then latest activity".** Group `activity`. "Most stopped work first, then
+    nearest deadline, then newest." becomes "..., then latest activity." in each tier. Departs from:
+    page.html `TIER_KEY_PLAIN`. Pick: yes.
 
 Kept as is, by choice: "Your turn" and "New reply" (owner rulings and ux-label-once), "Recommended:",
 "Why here:", "Details" and "Hide details", "Waiting on:", "Departs from:" (a ruled line), "Goes to:",
@@ -136,4 +181,6 @@ and the Ask box.
 
 - Choice 1 rewrites SKILL.md line 155 to the 14:40 CST Dec 11 ruling: newest reply in full, earlier replies fold after 3 lines. Owner grant: yes.
 - Choice 4, the pill rows marked "spec". Owner grant: yes.
+- Choice 10, the short question, needs a new item field. Owner grant: yes.
+- Choice 11, a new reply above the options, departs from the Dec 9 ruling that the thread sits under the choices. Owner grant: yes.
 - Choice 7, options as rows, changes the waiting-page skill's option layout. Owner grant: yes (asked 14:24 CST Dec 11; the spec text still changes).
