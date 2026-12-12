@@ -204,6 +204,24 @@ def script_group_end(text: str, i: int) -> int:
     return -1
 
 
+SCRIPT_IDENT = re.compile(r"[A-Za-z_$][\w$]*\Z")
+SCRIPT_BOUND = "bound:%s=%s"  # an `unseen` entry: the key's value is the bare name (a shorthand key or `key: name`); script_loop_roles reads the name
+SCRIPT_LOOP = r"\bfor\s*\(\s*(?:const|let|var)\s+%s\s+of\s*\[((?:\s*\x00\d+\x00\s*,?)*)\s*\]\s*\)"
+
+
+def script_loop_roles(script: str, name: str):
+    """The string literals that a `for (const NAME of ['a', 'b'])` loop of the script binds to NAME, or None when no such loop holds only plain
+    string literals (a variable list, a template or a spread is no literal). With two such loops, the roles of both."""
+    text, strings = mask_script(script)
+    found = []
+    for loop in re.finditer(SCRIPT_LOOP % re.escape(name), text):
+        items = re.findall(r"\x00(\d+)\x00", loop.group(1))
+        if not items or not all(isinstance(strings[int(k)], str) for k in items):
+            return None
+        found += [strings[int(k)] for k in items]
+    return found or None
+
+
 def script_agent_calls(script: str):
     """Yield (prompt, bodies) for each agent() call in a Workflow script. `prompt` is the first argument when
     it is one string literal, or the `prompt` key of a first-argument options object; else None. A template's
@@ -233,12 +251,16 @@ def script_agent_calls(script: str):
                 token = pair and SCRIPT_TOKEN.match(pair.group(3))
                 if not pair:
                     unseen.add("...")
+                    if SCRIPT_IDENT.match(part):
+                        unseen.add(SCRIPT_BOUND % (part, part))
                     continue
                 key = pair.group(1) or read(pair.group(2))
                 if token:
                     literals[key] = strings[int(token.group(1))]
                 if not token or not isinstance(strings[int(token.group(1))], str):
                     unseen.add(key)
+                    if SCRIPT_IDENT.match(pair.group(3).strip()):
+                        unseen.add(SCRIPT_BOUND % (key, pair.group(3).strip()))
             bodies.append((keys, unseen, literals))
         first, prompt = SCRIPT_FIRST_ARG.match(text, call.end()), None
         if first:
