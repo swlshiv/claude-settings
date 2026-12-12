@@ -440,5 +440,30 @@ class JsonKeptRow(unittest.TestCase):
         self.assertIn("held by %s:1" % HOME, out)
 
 
+class JsonKeptCaseGone(unittest.TestCase):
+    """Behaviour 2: a row whose case is gone is refused, whether its test file is still there without the case or is gone.
+    The refusal line names JSON_KEPT and the row's key."""
+
+    def test_case_gone_from_a_test_file_that_exists_is_refused(self):
+        head = {KEPT_FILE: json_block("uv_flags", TWELVE), KEPT_TEST: kept_test(with_equal=False)}
+        root, base = make_repo("gone-file", base={HOME: py_list("UV_FLAGS", TWELVE)}, head=head)
+        rc, out = check_range(root, base, kept=KEPT_TABLE)
+        self.assertEqual(rc, 1, out)
+        lines = [line for line in out.splitlines() if "JSON_KEPT" in line]
+        self.assertEqual(len(lines), 1, out)
+        self.assertIn("%s#uv_flags" % KEPT_FILE, lines[0])
+        self.assertIn("does not exist", lines[0])
+
+    def test_case_whose_test_file_is_gone_is_refused(self):
+        head = {KEPT_FILE: json_block("uv_flags", TWELVE)}  # KEPT_TEST is never written
+        root, base = make_repo("gone-missing", base={HOME: py_list("UV_FLAGS", TWELVE)}, head=head)
+        rc, out = check_range(root, base, kept=KEPT_TABLE)
+        self.assertEqual(rc, 1, out)
+        lines = [line for line in out.splitlines() if "JSON_KEPT" in line]
+        self.assertEqual(len(lines), 1, out)
+        self.assertIn("%s#uv_flags" % KEPT_FILE, lines[0])
+        self.assertIn("does not exist", lines[0])
+
+
 if __name__ == "__main__":
     unittest.main()
