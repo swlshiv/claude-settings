@@ -1551,9 +1551,8 @@ def judged_item_writes(writes, cwd=""):
 
 def reply_item_writes(writes, cwd=""):
     """The writes of a page item or ask that the reply judge reads (decision page-reply-in-proportion). A set or update
-    whose data carries a non-blank `reply` is read as {"op", "doc_id", "data"}, the data cut to `reply` and the owner's
-    words (an item's `lastAnswer`, an ask's `text`), closed or not: an answer closes its item in the same write as its
-    reply. A str_replace on `reply`
+    whose data carries a non-blank `reply` is read as {"op", "doc_id", "data"}, the data cut to `reply` and `lastAnswer`
+    (the owner's words on an item), closed or not: an answer closes its item in the same write as its reply. A str_replace on `reply`
     is read as {"op", "doc_id", "field", "new_str"}: its new_str alone. `cwd` reads a `file_path`, as
     judged_item_writes does."""
     found = []
@@ -1567,7 +1566,7 @@ def reply_item_writes(writes, cwd=""):
             continue
         if isinstance(data.get("reply"), str) and data["reply"].strip():
             found.append({"op": op, "doc_id": entry.get("doc_id"),
-                          "data": {key: data[key] for key in ("reply", "lastAnswer", "text") if key in data}})
+                          "data": {key: data[key] for key in ("reply", "lastAnswer") if key in data}})
     return found
 
 

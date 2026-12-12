@@ -409,14 +409,11 @@ def ask_words(payload, doc_id):
 
 def ask_replies(payload, entries):
     """(entries to judge, id of the first ask the session never read) for the reply `entries` of collection `asks`. Each
-    judged entry holds the owner's words in `ask`: the stored words a read showed, else a `text` this write carries."""
+    judged entry holds the owner's words in `ask`, only as a read of the ask showed them: a `text` in the write is the
+    session's own, so it is never taken for his."""
     judged = []
     for entry in entries:
-        data = dict(entry.get("data") or {})
-        written = data.pop("text", None)
         words = ask_words(payload, entry.get("doc_id"))
-        if not words and isinstance(written, str) and written.strip():
-            words = written
         if words is None:
             print("call judge: %s not judged for ask %s: no transcript to read its words from"
                   % (REPLY_RULE, entry.get("doc_id")), file=sys.stderr)
@@ -424,7 +421,7 @@ def ask_replies(payload, entries):
         if not words:
             return judged, entry.get("doc_id")
         if "data" in entry:
-            judged.append(dict(entry, data=dict(data, ask=words)))
+            judged.append(dict(entry, data=dict(entry["data"], ask=words)))
         else:
             judged.append(dict(entry, ask=words))
     return judged, None
