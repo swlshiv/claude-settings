@@ -98,6 +98,21 @@ class ClearRuleJobs(unittest.TestCase):
         self.assertTrue(clear_rule.clears(r, n, PUSH, text),
                         "a key match with a pull_request-only if: leaves the job out, so the skip does not block the clear")
 
+    def test_a_job_whose_every_or_arm_names_another_event_is_left_out_of_a_push_clear(self):
+        # The all-jobs-passed shape: every arm of the job's `||` is a pull_request or merge_group test, so no push run runs the job,
+        # and a green push run clears the red run. Control: one arm that names push keeps the job needed, so its skip blocks the clear.
+        # Named failure: the `||` reads as kept, the job stays needed, and its skip in the push run blocks the clear.
+        R, N = runs("all-jobs-passed")
+        for if_text, want, named in (
+            ("github.event_name == 'pull_request' || github.event_name == 'merge_group'", True,
+             "a job whose every || arm names another event is left out, so a green push run clears the red run"),
+            ("github.event_name == 'pull_request' || github.event_name == 'push'", False,
+             "an || arm that names push may run the job in a push run, so the job stays needed and its skip blocks the clear"),
+        ):
+            with self.subTest(if_text=if_text):
+                text = workflow(("checks", [RUNS_ON, *STEPS]), ("all-jobs-passed", [RUNS_ON, f"if: {if_text}", *STEPS]))
+                self.assertEqual(clear_rule.clears(R, N, PUSH, text), want, named)
+
 
 class OtherEventOnly(unittest.TestCase):
     """clear_rule.other_event_only, called directly: the rule's own cases (P11). A top-level `||` leaves a job out of an event only when every
