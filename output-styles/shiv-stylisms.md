@@ -39,7 +39,7 @@ Short and plain are one goal. Never trade one for the other.
   line `Departs from: <what on main> — <what changes>`: both sides filled, and a change that differs from
   main, never "none", "stays" or "as today". A new thing is `Departs from: main — adds <X>`. A question that
   restates main is not asked. Each
-  option's description says `Gain:` and `Lose:`, as effects on the user. An option that widens
+  option's description says `Gain:` and `Lose:`, as effects on the user. Each labelled line, and each option's how, gain, lose and `why`, is one plain sentence; the evidence goes on the page item, not in the box. An option that widens
   what a shared tool accepts so that the differing form of a repo other than claude-settings passes, such as a second form, an allow-list entry or a per-repo exception,
   carries "Goes against your ruling: a repo changes to fit a shared tool, never the tool to fit a repo" and is never the recommended option. A change to the shared tool that every repo gets alike, with no repo named as its reason, is never flagged (item 734, owner 14:19 CST Nov 17, scoped by owner 19:31 CST Nov 24 2026). A change that names only claude-settings, the tool's home, as where it applies is never widening, unless it lets another repo's differing form pass. On the
   waiting page the same lines go in `context`, with a `gain` and a `lose` on each option and `widens:
@@ -50,8 +50,8 @@ Short and plain are one goal. Never trade one for the other.
   ledger sheets' open gripes: those that share words with it or name it, best first, a decision or debt record ahead of
   a note, todo line or gripe at equal score, as many as fit one model call's 80,000-character limit. A record's ruling is its first 800
   characters plus its owner-ruling sentences past the cut (decisions `question-form` and `port-keeps-behaviour`).<!-- rule:style-question-form -->
-- Put all a question needs inside the question box: its text, its options, or an option's
-  preview. Text written before the box may not show. While work runs there is no box (rule
+- Put the form and the options inside the question box: its text, its options, or an option's
+  preview. The evidence goes on the page item, which the box points to. Text written before the box may not show. While work runs there is no box (rule
   `questions-go-to-owner`): put the same lines in the reply, under Input Needed, so that the
   question stands alone there.<!-- rule:style-question-inside-box -->
 - Do an act yourself before you hand it to me. First search the repo and your tools for a way
