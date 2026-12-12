@@ -196,6 +196,7 @@ temporary worktree, one `git show` and one run of the records generator, once pe
 """
 import bisect
 import datetime
+import html
 import json
 import os
 import re
@@ -206,7 +207,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 from _transcript import (  # noqa: E402
     ARTIFACT_DATA, SEND_TOOLS, delivered_tool_use_ids, failed_tool_use_ids, inactive_tool_use_ids, is_incoming, is_last_human, is_peer, is_stop_feedback, items_write, last_incoming_index, last_reply, one_time_checkin, opens_with_frame, page_read_ran, page_writer_id, peer_sender, queued_tool_use_ids, replied_after, tool_verb, undelivered_tool_use_ids,
-    read_transcript, records_after_last_human, send_targets, tool_results, tool_uses)
+    read_transcript, records_after_last_human, send_targets, tool_results, tool_uses, _record_text)
 import layout  # noqa: E402
 import _clause  # noqa: E402
 import search_claims  # noqa: E402  the Sheet check parser and search matcher (one home)
@@ -1666,6 +1667,52 @@ def asks_a_question(text):
     return bool(QUESTION_MARK_RE.search(QUOTED_RE.sub("", kept)))
 
 
+# Quotes and brackets around a question become spaces, so a wrapped sentence matches its bare twin; a
+# single quote goes only at a word edge, so "don't" keeps its apostrophe.
+WRAP_RE = re.compile(r"[\"“”()\[\]{}]|(?<!\w)['‘’]|['‘’](?!\w)")
+SENTENCE_END_RE = re.compile(r"(?<=[.!?])\s+")
+MARKUP_RE = re.compile(r"[*_`]")
+
+
+def _question_sentences(text):
+    """The "?" sentences of `text`, markup and wrapping quotes stripped, whitespace collapsed, case folded.
+    A sentence ends at ".", "!" or "?" before whitespace or the end of a line, never inside "v3.0" or "bar.py".
+    Splitting first, then keeping the pieces that end in "?", reads a long line in linear time."""
+    plain = WRAP_RE.sub(" ", MARKUP_RE.sub("", html.unescape(text)))
+    found = set()
+    for line in plain.splitlines():
+        for piece in SENTENCE_END_RE.split(line.strip()):
+            piece = " ".join(piece.split()).casefold()
+            if piece.endswith("?"):
+                found.add(re.sub(r"^\W+", "", piece))
+    return found - {"", "?"}
+
+
+def _same_question(quote, sent):
+    """Equal, or one ends the other at a word boundary and the shorter has 4 words or more (so a label
+    like "Q:" before the sentence matches, but "ok?" inside "Lane 3 is ok?" or "Ready?" in "Already?" does not)."""
+    short, long_ = sorted((quote, sent), key=len)
+    if short == long_:
+        return True
+    return long_.endswith(" " + short) and len(short.split()) >= 4
+
+
+def relayed_question(records, text):
+    """True when a "?" sentence that Input Needed quotes or blockquotes matches a "?" sentence of a peer
+    message anywhere in `records` (questions-reach-page: the reply relays a peer's question for the owner).
+    A quote of the owner's own words, or of a sentence no peer sent, is no relay."""
+    section = input_needed_section(text)
+    if not section.strip():
+        return False
+    spans = [m.group(0)[1:-1] for m in QUOTED_RE.finditer(section)]
+    spans += [re.sub(r"^[\s>]+", "", line) for line in section.splitlines() if line.lstrip().startswith(">")]
+    asked = set().union(*(_question_sentences(span) for span in spans))
+    if not asked:
+        return False
+    mail = set().union(*(_question_sentences(_record_text(rec)) for rec in records if is_peer(rec)))
+    return any(_same_question(q, m) for q in asked for m in mail)
+
+
 # compaction-carry: after a compaction the session reports two lines, `Recovered:` (what it got back
 # from git, the page or a digest) and `Handoff gave:` (what the handoff supplied that the summary
 # did not), each until one lands. A label counts only where it starts an item: at line start (after
@@ -1952,10 +1999,11 @@ QUEUED_FACT = ("its send was only queued, and a queued send counts once the same
                "that the message reached it")
 
 
-def question_problem(records, turn, text, hook):
+def question_problem(records, turn, text, hook, relayed=False):
     """(refusal, note) for a reply whose Input Needed item asks the owner a question (a pick or a "?"
     sentence), judged on `turn`, the records after the last incoming message (questions-reach-page). The
-    ack of a send this turn made to the writer or the parent starts no turn.
+    ack of a send this turn made to the writer or the parent starts no turn. `relayed` (relayed_question) owes
+    the same send for a peer's question that Input Needed quotes, which asks_a_question skips.
     Owner-facing: a send to the page writer, or an items write to this repo's page. The writer is the newest
     meta/page read's; with no such read at all, the layout's `page-writer` (its ack starts no turn either).
     A send to the newest read's writer does not count when its desktop result says queued or undelivered
@@ -1975,7 +2023,7 @@ def question_problem(records, turn, text, hook):
     import and a transcript read, only in a session with a remote id. A lane reads no layout; an owner-facing
     turn with no counted send reads the extras file for the writer key (`layout.page_writer_key`) first, when the transcript
     has no meta/page read, then for the page (`layout.waiting_page`); a send to the key writer returns after the first read."""
-    if not (offers_a_pick(text) or asks_a_question(text)):
+    if not (relayed or offers_a_pick(text) or asks_a_question(text)):
         return "", ""
     writer = page_writer_id(records)
     acks = {writer: {writer}} if writer else {}
@@ -4395,7 +4443,11 @@ def _stop_hook():
     note = ""
     pick_reason = ""
     try:
-        pick_reason, note = question_problem(records, turn, text, hook)
+        try:
+            relayed = relayed_question(records, text)
+        except Exception:  # a relay check that could not run reads as no relay, so the older checks still run
+            relayed = False
+        pick_reason, note = question_problem(records, turn, text, hook, relayed=relayed)
     except Exception:
         pass
     review, review_note = "", ""
