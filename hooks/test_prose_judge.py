@@ -622,6 +622,100 @@ class CostTests(unittest.TestCase):
                          % (run["models"][0]["timeout"], row, margin, spent))
 
 
+# THE RUN-TIME ROW (decision agent-model-cap; the owner's ruling of 2026-12-12 14:43 CST: "All should be in one spot only"). The
+# judge takes its model and effort from its row of the model table, read when its call runs. A table that cannot be read falls
+# back to one fallback, which names itself on stderr and is never above the row's model. A path the judge skips reads no table.
+# These cases run the real decision_watch with its `_run_model` recorded, so the arguments the model call reaches are seen.
+RECORD_REL = os.path.join("docs", "decisions", "agent-model-cap.md")
+RECORD_HEAD = "| Point | Model | Effort |\n|---|---|---|\n"
+PROSE_ROW = ("| prose judge (`hooks/prose_judge.py`, PreToolUse on Edit and Write) "
+             "| sonnet, through `decision_watch.invoke_model` | high |\n")
+RECORDED_CHILD = r"""
+import builtins, io, json, os, sys
+sys.path.insert(0, sys.argv[1])
+opened, calls = [], []
+real_open = builtins.open
+def tracking_open(file, *args, **kwargs):
+    if isinstance(file, (str, bytes, os.PathLike)):
+        opened.append(os.fsdecode(file))
+    return real_open(file, *args, **kwargs)
+builtins.open = tracking_open
+import decision_watch
+def recorded_run(prompt, model, timeout, shape, effort):
+    calls.append({"model": model, "effort": effort})
+    return {"ok": True}, None
+decision_watch._run_model = recorded_run
+import prose_judge
+sys.stdin = io.TextIOWrapper(io.BytesIO(os.environ["CHILD_PAYLOAD"].encode("utf-8")), encoding="utf-8")
+code = prose_judge.main()
+sys.stdout.write("\n" + json.dumps({"code": code, "calls": calls, "opened": opened}))
+"""
+
+
+def recorded_run(payload, config_dir):
+    """Run the hook in a new interpreter with decision_watch's `_run_model` recorded, not run. CLAUDE_CONFIG_DIR is
+    `config_dir`, so the rules pointer it holds decides which model record the judge reads. Return (exit code, the recorded
+    result or None, stderr)."""
+    raw = payload if isinstance(payload, str) else json.dumps(payload)
+    env = dict(os.environ, CHILD_PAYLOAD=raw, CLAUDE_CONFIG_DIR=config_dir)
+    proc = subprocess.run([sys.executable, "-c", RECORDED_CHILD, HERE], env=env, capture_output=True, text=True,
+                          encoding="utf-8", timeout=60)
+    _, _, tail = proc.stdout.rpartition("\n")
+    try:
+        result = json.loads(tail)
+    except ValueError:
+        result = None
+    return proc.returncode, result, proc.stderr
+
+
+def settings_config(row=None):
+    """A config folder whose rules pointer names a settings folder. With `row`, that folder holds a model record whose prose
+    judge row is `row`; with none, the pointer names a folder with no record. Returns the config folder."""
+    run = _test_temp.run_folder()
+    settings, config = tempfile.mkdtemp(dir=run), tempfile.mkdtemp(dir=run)
+    if row is not None:
+        record = os.path.join(settings, RECORD_REL)
+        os.makedirs(os.path.dirname(record))
+        with open(record, "w", encoding="utf-8") as handle:
+            handle.write(RECORD_HEAD + row)
+    with open(os.path.join(config, "CLAUDE.md"), "w", encoding="utf-8") as handle:
+        handle.write("@%s/CLAUDE.md\n" % settings.replace("\\", "/"))
+    return config
+
+
+def decision_edit(path="decisions/x.md"):
+    return {"hook_event_name": "PreToolUse", "tool_name": "Edit",
+            "tool_input": {"file_path": path, "old_string": "a", "new_string": "b"}}
+
+
+def case_i_the_row_model_and_effort_reach_the_model_call():
+    _, result, _ = recorded_run(decision_edit(), settings_config(PROSE_ROW))
+    calls = (result or {}).get("calls")
+    check("case_i_the_row_model_and_effort_reach_the_model_call", calls == [{"model": "sonnet", "effort": "high"}],
+          "the model call got %r, not the prose judge row's sonnet at high" % (calls,))
+
+
+def case_j_an_unreadable_table_falls_back_and_says_so():
+    from shared_names import MODEL_FAMILIES
+    _, result, err = recorded_run(decision_edit(), settings_config(None))
+    calls = (result or {}).get("calls") or []
+    model = calls[0]["model"] if calls else None
+    check("case_j_the_fallback_is_named_on_stderr", "fallback" in err.lower(),
+          "the table could not be read, and stderr does not name the fallback: %r" % err)
+    # The row's model is haiku in the shipped table, so the fallback may not rank above it.
+    check("case_j_the_fallback_is_never_above_the_row_ceiling",
+          model in MODEL_FAMILIES and MODEL_FAMILIES.index(model) <= MODEL_FAMILIES.index("haiku"),
+          "the fallback model %r ranks above the prose judge row's haiku" % (model,))
+
+
+def case_k_a_skipped_path_reads_no_table():
+    # A control on the hook as it is: a path the judge skips reaches neither the model call nor the table.
+    _, result, _ = recorded_run(decision_edit("src/app.ts"), settings_config(PROSE_ROW))
+    opened = [path for path in (result or {}).get("opened") or [] if path.endswith("agent-model-cap.md")]
+    check("case_k_a_skipped_path_reads_no_table", result is not None and result.get("calls") == [] and not opened,
+          "a skipped path reached the model call or opened the table: %r, %r" % ((result or {}).get("calls"), opened))
+
+
 def main():
     for case in (case_a_other_paths_make_no_model_call, case_a_prose_named_in_a_ts_body_is_not_judged,
                  case_b_md_edit_calls_model_once_with_rule_and_change,
@@ -633,7 +727,10 @@ def main():
                  case_e_the_unreplaced_call_reaches_decision_watch,
                  case_e_a_failed_decision_watch_import_does_not_block,
                  case_f_an_override_lifts_the_refusal, case_h_in_service_names_the_hook,
-                 case_g_one_kind_line_record_is_not_refused_for_a_kind_count):
+                 case_g_one_kind_line_record_is_not_refused_for_a_kind_count,
+                 case_i_the_row_model_and_effort_reach_the_model_call,
+                 case_j_an_unreadable_table_falls_back_and_says_so,
+                 case_k_a_skipped_path_reads_no_table):
         try:
             case()
         except Exception as exc:
