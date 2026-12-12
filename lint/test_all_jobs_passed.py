@@ -1144,6 +1144,13 @@ class CheckCli(unittest.TestCase):
         self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
         self.assert_first_line(done.stdout, "UNKNOWN")
 
+    def test_a_workflow_with_no_jobs_mapping_exits_2_and_the_unknown_line_names_it(self):
+        """A workflow whose jobs: key is renamed holds jobs this reader cannot judge: UNKNOWN, with the missing mapping named."""
+        code, out = child_check(GOOD.replace("jobs:\n", "job-list:\n", 1), cli=CHECK_CLI)
+        self.assertEqual(code, 2, out)
+        self.assert_first_line(out, "UNKNOWN")
+        self.assertIn("has no jobs: mapping", out.split("\n", 1)[0], "the UNKNOWN line does not name the missing jobs: mapping")
+
 
 if __name__ == "__main__":
     unittest.main()
