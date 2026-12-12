@@ -167,6 +167,12 @@ Source: `origin/roadmap` at 7401fa7796 (ruled store and roadmap steps). Not foun
 
 Owner, 17:52 CST Dec 11, typed in this lane's chat, on "confirm the Dec 7 ruling covers all tags, not only the consultant's": "approved". Read as: session tags are retired everywhere; roles by lease; lanes and peers by roster and row fields. The ruling's home is `own-tags-retired-leases-only` (open); filing the approval is triage's job. The rule rewrite (section 4, Option B) is not built: his approval names the scope of the ruling, not a build.
 
+Homes filed by triage at 17:56 CST Dec 11 (read at `origin/roadmap`, commit 4769993fbc, and PR 4645 by REST):
+- The ruling `own-tags-retired-leases-only` is widened with his "approved".
+- Step `session-tags-retired-readers-rest` (todo): moves the rest of the tag readers, beyond the consultant, to leases. It holds the rewrite of section 4 Option B and this record as its source.
+- Step `prior-work-search-reads-rulings` (todo, phase now) and draft PR 4645 ("Read the ruled store in the prior-work search"): make `bin/item-search --prior-work` read `roadmap/rulings/`, so the probe above then hits the ruling file. The search gap is the coordinator's.
+- The rule rewrite and the drift check still wait on the owner's picks. Nothing is built.
+
 ## Unknown, stated as unknown
 
 - Whether cloud tags work today. The two cloud sessions that claimed it are unreadable ("Session not found"); the only cloud-side text is repo prose and one quoted error.
