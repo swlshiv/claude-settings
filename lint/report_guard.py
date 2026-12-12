@@ -547,17 +547,21 @@ QUEUE_MERGED_LINE_RES = (
     re.compile(r"^merge: #(\d+) was merged by the queue as [0-9a-f]+\.", re.M),
     re.compile(r"^merge: #(\d+) merged as [0-9a-f]+\.", re.M),
 )
-MERGE_TOOL_CALL_RE = re.compile(r"^\s*(?:\S*/)?merge\s+#?(\d+)\b")
 
 
 def _pr_calls(command):
     """[(kind, pull request number)] for the segments of a Bash `command`: kind "merge" for a run of the merge tool
     (`merge 12 --confirm`), kind "view" for `gh pr view 12`. Needs `guard` loaded."""
+    import guard_merge  # on the path once guard loaded
     calls = []
+    if "merge" not in command and "view" not in command:
+        return calls
     for segment in guard.split_segments(guard.strip_heredoc_bodies(command)):
-        found = MERGE_TOOL_CALL_RE.match(segment)
-        if found:
-            calls.append(("merge", int(found.group(1))))
+        merge_args = guard_merge.merge_tool_args(segment)   # the one reader of which segment runs the merge tool
+        if merge_args is not None:
+            number = next((a.lstrip("#") for a in merge_args if a.lstrip("#").isdigit()), None)
+            if number:
+                calls.append(("merge", int(number)))
             continue
         rest = guard.gh_call_of(segment)
         if rest is not None and rest[:2] == ["pr", "view"] and len(rest) > 2 and rest[2].lstrip("#").isdigit():
@@ -583,7 +587,7 @@ def own_merge_prs(records):
         _load_guard()
     if guard is None:
         return set()
-    return {n for _, cmd in _bash_commands(records) for kind, n in _pr_calls(cmd) if kind == "merge"}
+    return {n for _, cmd in _bash_commands(records) if "merge" in cmd for kind, n in _pr_calls(cmd) if kind == "merge"}
 
 
 def _view_reads_merged(text, since):
@@ -599,12 +603,13 @@ def _view_reads_merged(text, since):
     return merged_at is not None and merged_at >= since
 
 
-def _queue_merge_shown(records, since, own):
+def _queue_merge_shown(records, since, history):
     """True when a main-session Bash result in `records` shows this session's own pull request merged in the turn: the
     merge tool's merged-by-the-queue or merged-as line for the pull request its call named, or a `gh pr view` of a pull
-    request in `own` that reads MERGED with a merge time at or after `since`. A result stamped before `since` is not this
+    request in `own_merge_prs(history)` that reads MERGED with a merge time at or after `since`. A result stamped before `since` is not this
     turn's. An enqueue line, another session's pull request, and an agent's report read none of these."""
     calls = {id_: _pr_calls(cmd) for id_, cmd in _bash_commands(records)}
+    own = None   # read from the whole transcript, and only when a view result reads MERGED
     for rec in records:
         stamp = parse_utc_timestamp(rec.get("timestamp"))
         if rec.get("isSidechain") or (since is not None and stamp is not None and stamp < since):
@@ -616,15 +621,17 @@ def _queue_merge_shown(records, since, own):
             for kind, n in calls.get(result.get("tool_use_id"), ()):
                 if kind == "merge" and any(int(m.group(1)) == n for rx in QUEUE_MERGED_LINE_RES for m in rx.finditer(text)):
                     return True
-                if kind == "view" and n in (own or ()) and _view_reads_merged(text, since):
-                    return True
+                if kind == "view" and _view_reads_merged(text, since):
+                    own = own_merge_prs(history) if own is None and history is not None else (own or set())
+                    if n in own:
+                        return True
     return False
 
 
-def turn_landed(records, since=None, own=None):
+def turn_landed(records, since=None, history=None):
     """True when the turn's `records` landed something: a git or gh write, a landing tool, or a tool result that shows this
     session's own pull request merged in the turn (_queue_merge_shown). `since` is the turn's start in epoch seconds and
-    `own` the pull requests this session ran the merge tool on (own_merge_prs of the whole transcript)."""
+    `history` the whole transcript, which says what pull requests are this session's own (own_merge_prs)."""
     if not any(b.get("name") == "Bash" or b.get("name") in LANDING_TOOLS
                for rec in records for b in tool_uses(rec)):
         return False
@@ -645,14 +652,14 @@ def turn_landed(records, since=None, own=None):
                         return True
             elif name in LANDING_TOOLS and guard.merge_tool_merges(name, b.get("input") or {}):
                 return True   # the app's auto-merge switch turned off lands nothing, as `gh pr merge --disable-auto`
-    return _queue_merge_shown(records, since, own)
+    return _queue_merge_shown(records, since, history)
 
 
 def landed_in_turn(records, start):
     """turn_landed over the turn that the message at index `start` of `records` began: the records after it, from its own
     timestamp. One merge lands one turn: a merge in an earlier turn is not read again."""
     return turn_landed(records[start + 1:], since=parse_utc_timestamp(records[start].get("timestamp")),
-                       own=own_merge_prs(records))
+                       history=records)
 
 
 def find_block_start(lines):
@@ -4531,7 +4538,8 @@ def _stop_hook():
               % type(exc).__name__, file=sys.stderr)
     landed = False
     if last_human_idx is not None:
-        # A turn a relay frame began lands only on its own records: a merge in an earlier turn is that turn's report, not this one's.
+        # Git writes and landing tools are read over the owner's whole turn. A tool result that shows a merge is read only
+        # from the start of the relay turn that began it: one merge earns one report, not one per later notice.
         turn_start = last_human_idx
         try:
             relay_start = last_incoming_index(records, _turn_acks(records, hook), queued=True)
@@ -4539,7 +4547,8 @@ def _stop_hook():
                 turn_start = relay_start
         except Exception:
             pass
-        landed = landed_in_turn(records, turn_start)
+        landed = turn_landed(after, since=parse_utc_timestamp(records[turn_start].get("timestamp")),
+                             history=records)
     if last_human_idx is None or not landed:
         # An unlanded turn is judged on the question check and the Departs from check alone. An error in
         # either fails open on its own: the Departs from check never drops the question refusal.
