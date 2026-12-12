@@ -29,27 +29,27 @@ Messaging covers messages between sessions and relays. It says how words travel 
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
+Built from store commit aa62ce2f10f944b09a891dbf10ae270a8e48c346
 
-Built from records commit 55765636dad7d58d2d640bd0d87f01e09934c41d
+Built from records commit 5a3b13e7cb9fe151eeecbfec6bae4a1b31cc8402
 
-- owner, 2026-11-15T13:30:00-06:00: `"yeah i lean towards wanting both as both is kinda vlaid"` — store own-ids-by-harness-roster, step session-roster-at-start
-- owner, 2026-11-14T00:21:40-06:00: `"B: A brief names a slug or role only; the lane looks the id up in the roster (R22 point 3 as written)"` — store own-819-b-slug-or-role, step brief-ids-from-roster
-- owner, 2026-11-13T20:56:00-06:00: `"yes session ids are for local too (thats how messaging is going to work too)"` — store own-local-session-ids-exist, step local-autonomy-equals-cloud
-- owner, 2026-11-13T19:42:37-06:00: `"sessions can just add it if they tried it shd just be noted to add it always"` — store own-763-add-repo-self, step mail-send-cloud-auth
-- owner, 2026-11-13T14:24:00-06:00: `"754 a"` — store own-754-a-mailbox-env-repo, step mail-send-cloud-auth
-- owner, 2026-11-13T12:26:00-06:00: `"end send_message, use the mailbox"` — store mailbox-replaces-send-message, step mail-guards-read-send-message
-- owner, 2026-11-13T09:06:00-06:00: `"D20 -- i'm pretty sure read receipts exist, and anyways we're leaving anthropic's messaging system for our own right? can't we add read receipts there"` — store mail-read-receipt, step mail-read-receipt
-- owner, 2026-11-12T14:17:00-06:00: `"q2: ya C"` — store ow-30-q-max-past-rates-a, step mail-doorbell-wait
-- owner, 2026-11-12T14:14:00-06:00: `"keep mail only; a whole other route that's translataable anywhere"` — store r57, step mail-doorbell-wait
-- owner, 2026-11-12T14:14:00-06:00: `"b: keep mail only ... the doorbell was supposed to be via a whole other route that's translatable anywhere"` — store ow-28-q-max-past-rates-a, step mail-doorbell-wait
-- owner, 2026-11-12T13:45:00-06:00: `"maybe if there's steps clearly being waited on in the roadmap and a lane was spawned and we havent heard from them those get a targetted nudge?"` — store r56, step coordinator-session-board
-- owner, 2026-11-12T13:37:00-06:00: `"ya yes start it"` — store ow-21-q-max-past-rates-a, step mailbox-wake-routes
-- owner, 2026-11-12T12:33:00-06:00: `"it's weird that ure making half-baked calls; sure approved; no ruling found: <search>"` — store r51, step pick-ack-past-ruling
-- owner, 2026-11-12T11:59:00-06:00: `"windows as well now that windows works -- we're just waiting on mac i believe"` — store r49, step session-mailbox-followups
-- owner, 2026-11-10T19:19:00-06:00: `"its moreso that a session ended coordinwtor and all and a new coordinator and sessions respawned and somehow no one rewrote the session ids to now be the new ones; so keep no second copy in the repo"` — store r22, step roster-on-record-branch
-- owner, 2026-11-10T16:46:00-06:00: `"I do think the process of what's being woken, and how to pass words along / relays needs to be vastly improved as the current process is broken/flawed; too many sessions seem too tapped in to the artifact like they'll be woken for any change to the artifact not just an update to their specific question; relayed grants need to come in more easily and more intuitively ... we never protect against maliciousness only carelessness/negligence; agreed yes -- but it should also be known by sessions how to carry my grant so that way it's not like problematic or a cause of pain; on the page, item N; <ex"` — store r18, step page-wakes-and-relays
-- plans/owner-rulings-2026-11-12.md@roadmap, bullet 25, 2026-11-12T13:46:00-06:00, store text: R56, asked 13:46 CST, "go" 13:52 CST (via retrospective, plan a853c38): targeted nudge to silent lanes others wait on (blockedBy target or R55 express), once per R54 read, no broadcast. Home: decision session-tiers; step coordinator-session-board. — store ow-25-q-max-past-rates-a
+- 2026-11-15T13:30:00-06:00, store text: `Owner chat, verbatim 13:30 CST Nov 15, relayed by the consultant (RELAYED, not typed to triage; note the owner says "lean", so this is a lean, not a firm pick):…` — store own-ids-by-harness-roster, step session-roster-at-start
+- 2026-11-14T00:21:40-06:00, store text: `Owner, saved on the waiting page 00:19 CST Nov 14 (06:19:47Z), item 819, pick b: a brief names a slug or role only; the lane looks the id up in the roster (R22 …` — store own-819-b-slug-or-role, step brief-ids-from-roster
+- 2026-11-13T20:56:00-06:00, store text: `Owner 20:56 CST Nov 13, on the waiting page (item 797, none of these): session ids exist for local sessions too, and that is how messaging will work.` — store own-local-session-ids-exist, step local-autonomy-equals-cloud
+- 2026-11-13T19:42:37-06:00, store text: `Owner 19:42 CST Nov 13, page item 763 (act-env-repo-list-mailbox), no option, note only: a session can add the repo itself if it tries, and this should be noted…` — store own-763-add-repo-self, step mail-send-cloud-auth
+- 2026-11-13T14:24:00-06:00, store text: `Owner 14:24 CST, page item 754 a: add session-mailbox to the cloud environment's GitHub repo list, so every cloud session can use mail.` — store own-754-a-mailbox-env-repo, step mail-send-cloud-auth
+- 2026-11-13T12:26:00-06:00, store text: `Owner 2026-11-13 12:26 CST, relayed by the retrospective and then the coordinator (not typed to triage): end send_message and use the mailbox.` — store mailbox-replaces-send-message, step mail-guards-read-send-message
+- 2026-11-13T09:06:00-06:00, store text: `Owner 09:06 CST Nov 13, answering the retrospective's draft of D19 and D20 (no read receipt on messages between sessions): D20 leaves the upstream raise; the gi…` — store mail-read-receipt, step mail-read-receipt
+- 2026-11-12T14:17:00-06:00, store text: `R57, 14:17 CST (plan 79eb441): doorbell route a, a background mail-wait; the retrospective builds it ("q2: ya C").` — store ow-30-q-max-past-rates-a, step mail-doorbell-wait
+- 2026-11-12T14:14:00-06:00, store text: `**R57.` — store r57, step mail-doorbell-wait
+- 2026-11-12T14:14:00-06:00, store text: `14:14 CST (via coordinator, relayed by retrospective):…` — store ow-28-q-max-past-rates-a, step mail-doorbell-wait
+- 2026-11-12T13:46:00-06:00, store text: `R56, asked 13:46 CST, "go" 13:52 CST (via retrospective, plan a853c38): targeted nudge to silent lanes others wait on (blockedBy target or R55 express), once pe…` — store ow-25-q-max-past-rates-a
+- 2026-11-12T13:45:00-06:00, store text: `**R56.` — store r56, step coordinator-session-board
+- 2026-11-12T13:37:00-06:00, store text: `13:37 CST, via retrospective: step mailbox-wake-routes may start one extra cloud session to post test comments, "ya yes start it".` — store ow-21-q-max-past-rates-a, step mailbox-wake-routes
+- 2026-11-12T12:33:00-06:00, store text: `**R51.` — store r51, step pick-ack-past-ruling
+- 2026-11-12T11:59:00-06:00, store text: `**R49.` — store r49, step session-mailbox-followups
+- 2026-11-10T19:19:00-06:00, store text: `**R22.` — store r22, step roster-on-record-branch
+- 2026-11-10T16:46:00-06:00, store text: `**R18.` — store r18, step page-wakes-and-relays
 - record, 2026-11-06: Messages to and from sessions, in a form any harness can carry, ruling text: `Owner asks ask-mw5b3m9hl0 (2026-11-06 12:27 CST) and ask-mw5a0ekdlv (11:56 CST).` — session-messages, no step
 - record, 2026-11-08: A SendMessage to a session_ id is refused, ruling text: `` Rule `sendmessage-session-id` in `hooks/guard.py` refuses a `SendMessage` call whose `to` is a string that starts `session_`. `` — sendmessage-session-id-refused, no step
 - record, 2026-11-13: A brief names a slug or a role, never a session id; every session knows the right ids from the harness, ruling text: `` Two rules in `hooks/guard.py` keep a hand-typed session id out of a message. `` — brief-ids-in-roster, no step

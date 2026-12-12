@@ -38,27 +38,27 @@ Background-waits covers how a session starts, watches, waits on or stops a backg
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 805523276f318f2c89458519ee518e191044de57
+Built from store commit aa62ce2f10f944b09a891dbf10ae270a8e48c346
 
-Built from records commit cf0e4b743cbfb0407da9dc0a2e1652a1353cb2e7
+Built from records commit 51ec28b62f25e8a95ec329e7d6eee0e69ec0b1af
 
-- owner, 2026-11-16T13:39:00-06:00: `"have consultant pick"` — store own-854-consultant-pick-keep, step ci-wait-stop-needs-checkin
-- owner, 2026-11-15T23:10:39-06:00: `"B: Overrule it"` — store own-584-b-second-300s-cap, step overage-reader-then-300s-cap
-- owner, 2026-11-14T20:20:00-06:00: `"Nothing can't be undone don't wait on me"` — store coord-836-b-one-wait-per-ready-pr, step ci-wait-stop-needs-checkin — newer ruling: own-853-a-keep-836-b-one-wait
-- owner, 2026-11-14T20:20:00-06:00: `"Nothing can't be undone don't wait on me"` — store coord-837-d-send-later-session-waits, step ci-wait-stop-needs-checkin
-- owner, 2026-11-13T22:25:52-06:00: `"A: Ship now, measure the false-alarm rate after (recommended by the lane)"` — store own-cry-wolf-gate-waived, step ci-wait-subscribes-first
-- owner, 2026-11-13T21:39:00-06:00: `"why are u not setting a watcher and or just polling to be woken? why setting check ins"` — store own-ci-wait-subscribe-guard, step ci-wait-subscribes-first
-- owner, 2026-11-13T14:37:00-06:00: `"i agree ensure that triage marks that (14:37 CST) | if the excel lesson is specific to excel ... the takeaway ... is more broad (14:36 CST)"` — store own-agent-owned-processes, step agent-owned-processes
-- owner, 2026-11-13T14:09:00-06:00: `"B"` — store own-stall-beat-and-cpu-b, step merge-tool-beats-every-phase
-- owner, 2026-11-12T14:17:00-06:00: `"q2: ya C"` — store ow-30-q-max-past-rates-a, step mail-doorbell-wait
-- owner, 2026-11-12T14:14:00-06:00: `"keep mail only; a whole other route that's translataable anywhere"` — store r57, step mail-doorbell-wait
-- owner, 2026-11-12T11:51:00-06:00: `"a"` — store hung-job-twice, step time-limits-end-hangs-only
-- owner, 2026-11-11T13:22:00-06:00: `"i banned stuff that seemed buggy from anthropic and that it was never supposed to be a llarger permanent hard ban; A on keeping sessions warm too"` — store timer-allowed-when-cheaper, step timer-rule-reason-only
-- owner, 2026-11-11T10:57:00-06:00: `"i also wonder when the coordinator spawns lanes if there's ways to be more token efficient (here, and elsewhere tbh -- worried i overuse tokens in some ways); Audit now; /effort medium; the first message in cloud sessions spawns is often just ;  and then they get messaged their brief rather htan it being preloaded; given my spend says i spent like thousands of dollars on like nov 8 -- i feel like u didn't properly catch where all my spend has gone. also remember, dollar savings shouldn't come at the cost of speed -- speed is more important (but it's all relative and not absolute); Finish measu"` — store r32, step token-spend-sources
-- owner, 2026-11-10T14:09:00-06:00: `"time limits as a rule make little to no sense when they feel arbitrary and are not outcomes related ... I understand keeping time limits at some point for letting hung tests end; yes, that three-part form matches what I meant; , never ; : never red, never a merge refusal; retried once, then reported. 3. A total-time limit that must stay (CI billing) comes from measured green runs each time, never a number stored in code. Details, owner 14:24 CST Nov 10 (answers to triage's four points): - A check that gives a verdict (lint, tests, Retire) stops on silence, reads ; , retries once. Any other bac"` — store r3, step time-limits-end-hangs-only
-- owner, 2026-11-08T06:09:00-06:00: `"a"` — store stall-log-kept-405a, step stall-watch-quiet-lint
-- owner, 2026-11-06T12:19:00-06:00: `"pick a"` — store stall-watch-exceptions-180a, step watchers-plan-lanes
-- waiting/answers/taken-836-b-one-wait.json (2026-11-15T17:57:48Z = 11:57:48 CST Nov 15, choice a, optionId keep-taken-836-b-one-wait, no note). Owner; filed by triage., 2026-11-15T11:57:48-06:00, store text: Owner, page item 853 (taken-836-b-one-wait), option a "Keep: the pick stands", saved 11:57:48 CST Nov 15: the coordinator's pick of item 836 option b (the Stop check keeps one wait per ready PR), taken 20:20 CST Nov 14 under his "Nothing can't be undone don't wait on me", is now the owner's own pick. It replaces the coordinator-pick status of ruling coord-836-b-one-wait-per-ready-pr; the build under step ci-wait-stop-needs-checkin stands. Cost accepted: a green line with no PR must close all waits or none, a new rule to write and test. Covers the act a names, no variant. — store own-853-a-keep-836-b-one-wait, step ci-wait-stop-needs-checkin
+- 2026-11-16T13:39:00-06:00, store text: `Owner, page item 854 "none of these", saved 13:35:54 CST Nov 16 with the note "have consultant pick".` — store own-854-consultant-pick-keep, step ci-wait-stop-needs-checkin
+- 2026-11-15T23:10:39-06:00, store text: `Owner, page item 584 (pick-overage-cache-gap), answer b (overrule the pick), saved 23:10 CST Nov 15: a second 300 s CI wait cap is used while overage shows, and…` — store own-584-b-second-300s-cap, step overage-reader-then-300s-cap
+- 2026-11-15T11:57:48-06:00, store text: `Owner, page item 853 (taken-836-b-one-wait), option a "Keep: the pick stands", saved 11:57:48 CST Nov 15: the coordinator's pick of item 836 option b (the Stop …` — store own-853-a-keep-836-b-one-wait, step ci-wait-stop-needs-checkin
+- 2026-11-14T20:20:00-06:00, store text: `COORDINATOR'S pick, not the owner's, taken 20:20 CST Nov 14 under the owner's 20:18 CST Nov 14 words ("Nothing can't be undone don't wait on me", relayed by the…` — store coord-836-b-one-wait-per-ready-pr, step ci-wait-stop-needs-checkin — newer ruling: own-853-a-keep-836-b-one-wait
+- 2026-11-14T20:20:00-06:00, store text: `COORDINATOR'S pick, not the owner's, taken 20:20 CST Nov 14 under the owner's 20:18 CST Nov 14 words ("Nothing can't be undone don't wait on me", relayed by the…` — store coord-837-d-send-later-session-waits, step ci-wait-stop-needs-checkin
+- 2026-11-13T22:25:52-06:00, store text: `Owner, saved on the waiting page 22:24 CST Nov 13, item 804, pick a: ship the CI-wait warning (PR #3346, step ci-wait-subscribes-first) now and measure its fals…` — store own-cry-wolf-gate-waived, step ci-wait-subscribes-first
+- 2026-11-13T21:39:00-06:00, store text: `Owner 21:39 CST Nov 13, in runner 10's chat, relayed by runner 10 and the consultant (triage did not see it): a session should set a watcher or poll to be woken…` — store own-ci-wait-subscribe-guard, step ci-wait-subscribes-first
+- 2026-11-13T14:37:00-06:00, store text: `Owner 14:37 CST Nov 13, relayed by the retrospective, on its 14:36 reframe: "i agree ensure that triage marks that".` — store own-agent-owned-processes, step agent-owned-processes
+- 2026-11-13T14:09:00-06:00, store text: `Owner 14:09 CST Nov 13, relayed by the retrospective, on its 14:08 options: "B".` — store own-stall-beat-and-cpu-b, step merge-tool-beats-every-phase
+- 2026-11-12T14:17:00-06:00, store text: `R57, 14:17 CST (plan 79eb441): doorbell route a, a background mail-wait; the retrospective builds it ("q2: ya C").` — store ow-30-q-max-past-rates-a, step mail-doorbell-wait
+- 2026-11-12T14:14:00-06:00, store text: `**R57.` — store r57, step mail-doorbell-wait
+- 2026-11-12T11:51:00-06:00, store text: `Owner 11:51 CST Nov 12, page item 557 a (hung-job-twice): a second hang turns all-jobs-passed red, labelled "hung".` — store hung-job-twice, step time-limits-end-hangs-only
+- 2026-11-11T13:22:00-06:00, store text: `Rule outcomes-mechanize-rules keeps its reason and drops the blanket "never on a timer": a timer is allowed when its record shows it costs less than it saves.` — store timer-allowed-when-cheaper, step timer-rule-reason-only
+- 2026-11-11T10:57:00-06:00, store text: `**R32.` — store r32, step token-spend-sources
+- 2026-11-10T14:09:00-06:00, store text: `**R3.** Owner 14:09 CST Nov 10:…` — store r3, step time-limits-end-hangs-only
+- 2026-11-08T06:09:00-06:00, store text: `Owner, page item 405 (stall-log-kept), pick a at 06:09 CST Nov 8: on a stall the watcher writes a marker beside the log; at job end the log stays if the marker …` — store stall-log-kept-405a, step stall-watch-quiet-lint
+- 2026-11-06T12:19:00-06:00, store text: `Owner, page item 180 (stall-watch-timer-rule), pick a, saved 18:19 UTC Nov 6 (12:19 CST), routed to the coordinator 12:36 CST: run only inside a hook already st…` — store stall-watch-exceptions-180a, step watchers-plan-lanes
 - record, 2026-10-18: A stalled background command is reported, never stopped, ruling text: `The session learns within minutes that a background command stalled, and diagnoses the cause.` — stall-watch, no step
 - record, 2026-10-13: A background server or watcher needs an end condition at start, ruling text: `Owner, 2026-10-13 23:41 CDT: "End condition at start."` — background-needs-end-note, no step
 - record, 2026-11-16: A long foreground command waits in the background while the session's agents and background commands run, ruling text: `Owner, 2026-11-16 13:47 CST:…` — fg-bash-while-bg, no step

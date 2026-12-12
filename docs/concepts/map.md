@@ -14,11 +14,11 @@ Map covers the plain-English code map in docs/map. Each member is a ruling or re
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
+Built from store commit aa62ce2f10f944b09a891dbf10ae270a8e48c346
 
 Built from records commit 1ced3835a4a8e18054eb6354a7a90d73dd6c4663
 
-- owner, 2026-11-11T11:35:00-06:00: `"i more or less don't understand what i've built and how well built it is as i care about how it acts in the front end but there's a fuckton of backend; yes i think build it -- let me know if that should be part of the standing artifact or no; unknown; it's not very pretty and i cant tell if its exhaustive, but for a temporal table i think it's fine as is for now"` — store r34, step owner-health-tab
+- 2026-11-11T11:35:00-06:00, store text: `**R34.` — store r34, step owner-health-tab
 - record, 2026-10-30: Map facts are checked, ruling text: `Owner, 2026-10-30 16:09 CDT.` — map-facts-are-checked, no step
 - record, no date: "Names." — map-lists-record-named, no step
 - record, no date: "Records." — map-lists-record-named, no step

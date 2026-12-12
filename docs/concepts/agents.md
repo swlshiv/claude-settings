@@ -60,41 +60,41 @@ Agents covers a spawned agent's role, brief, standing rules, tools and model. Th
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 805523276f318f2c89458519ee518e191044de57
+Built from store commit aa62ce2f10f944b09a891dbf10ae270a8e48c346
 
-Built from records commit b07e945997d90a8678a551657b04c9e2eed0d5af
+Built from records commit 1bcbbdca136fda567a23207971fe27a4ae98e964
 
-- owner, 2026-11-18T19:03:00-06:00: `"if i say haiku it should work, there shouldnt be any guards on a FLOOR"` — store owner-haiku-word-no-floor, step owner-model-word-no-floor-guard
-- owner, 2026-11-16T00:04:00-06:00: `"B"` — store own-round3-builder-sonnet, step roles-third-round-builder-sonnet
-- owner, 2026-11-15T18:18:00-06:00: `"im 10000% sure a pr already exists that rors that. u need to (abd all standing sessions frankly)) eed to first see if what they dpawn hasnt already been built somewhere before just starting it again | this guidance itself needs to be mechanized via a hook thats prob alrdy been built and if not u build it w subagents and see it thru main"` — store own-search-before-spawn, step spawn-searches-existing-builds — newer ruling: own-spawn-check-exempt-list
-- owner, 2026-11-15T13:30:00-06:00: `"yeah i lean towards wanting both as both is kinda vlaid"` — store own-ids-by-harness-roster, step session-roster-at-start
-- owner, 2026-11-15T01:21:43-06:00: `"refuse a guard-marked round 1 reviewer spawn on haiku; unmarked briefs stay allowed"` — store own-spawn-model-below-role-pick, step spawn-model-below-role
-- owner, 2026-11-14T00:21:40-06:00: `"B: A brief names a slug or role only; the lane looks the id up in the roster (R22 point 3 as written)"` — store own-819-b-slug-or-role, step brief-ids-from-roster
-- owner, 2026-11-13T20:39:00-06:00: `"one lane builds the 6 ready brief checks plus the timeout guard (lane-lint-bg-timeout), as one combined PR. Gain: the known repeats stop within one merge."` — store own-brief-checks-lane-a, step lane-lint-bg-timeout
-- owner, 2026-11-13T18:24:00-06:00: `"a"` — store own-776-a-design-reviewer-lines, step model-layout-to-table
-- owner, 2026-11-13T14:24:00-06:00: `"758 b"` — store own-758-b-third-try-builder-row, step model-layout-to-table
-- owner, 2026-11-13T14:21:00-06:00: `"agreed (on option d, 14:21 CST) | too generous ... too tight ... optimal middle ground (14:18 CST)"` — store own-761-d-task-scoped-opus, step opus-ask-grants-one-spawn
-- owner, 2026-11-13T14:05:00-06:00: `"i shuld never be prompted we shd change this -- no opus round 3 here just sonnnet high | case 2: that should be part of our brief fixes | 14:07 CST: i mean, it shouldn't even try, the prose shouldn't say it can have round 3 opus and get it confused.."` — store own-r3-reviewer-sonnet-high, step model-layout-to-table
-- owner, 2026-11-13T14:01:00-06:00: `"approved on ur builder suggestoins"` — store own-755-a-builder-by-kind, step model-layout-to-table
-- owner, 2026-11-13T14:01:00-06:00: `"for design reviewer move it to sonnet high"` — store own-756-design-reviewer-sonnet, step model-layout-to-table
-- owner, 2026-11-13T13:51:36-06:00: `"coordinator sonnet high, arbiter opus medium, consultant opus medium, triage sonnet high, lanes that change a guard or check: sonnet high, lanes that change product code or a design sonnet medium. docs lanes sonnet low, batch runner sonnet medium | 13:53 CST Nov 13: my answer on 747 are for the sessions and not the subagents that sessions can have; they follow the pre-existing rules"` — store own-747-role-layout, step role-gaps-from-ranking
-- owner, 2026-11-13T12:11:00-06:00: `"A: Keep #2886 (triage's pick)"` — store keep-2886-spawn-check, step brief-write-needs-writer
-- owner, 2026-11-12T21:59:00-06:00: `"q3 A"` — store explore-veto-override, step role-model-explore-veto-offer
-- owner, 2026-11-12T21:59:00-06:00: `"q4 A"` — store builder-test-comments, step builder-test-comment-edit
-- owner, 2026-11-12T09:18:00-06:00: `"Resume a finished agent by name, unless its worktree is gone."` — store resume-rule-wording, step record-after-each-round
-- owner, 2026-11-11T12:49:00-06:00: `"how much should our [agents] be allowed to just "type"; im assuming the brief kinda needs to have a line in terms of how much to talk ... keep verbiage to a minimum something like that? or it's mechanized? unsure i'm deferring to you"` — store r36, step agent-output-terse-line
-- owner, 2026-11-11T11:09:00-06:00: `"i do think these roles that have defaults need to have decided models and why -- similarly maybe an evaluation of what else can be a first try haiku vs what needs to go higher and at what effort levels; separate sessions; i'd say all three stay on opus for now until 3.7"` — store r33, step model-table-one-home
-- owner, 2026-11-11T11:02:00-06:00: `"as long as it's well defined and doesn't create loop holes builder plus check definitely seems ideal no?; yea that check should just protect it as the hand off happens usper often and it's for sure a point of contetnion"` — store r31, step merge-conflict-mixed-roles
-- owner, 2026-11-10T15:44:00-06:00: `"on #1 -- A seems best"` — store r8, step model-table-one-home
-- owner, 2026-11-09T13:09:33-06:00: `"a"` — store coordinator-spawns-refuter, step coordinator-refuter-spawn
-- owner, 2026-11-08T06:11:00-06:00: `"Resume a dead agent by name, never fresh. When a finished agent's worktree is gone, send a fresh agent of the same role the prior report instead."` — store resume-any-finished-409a, step resume-finished-reviewer-no-tree
-- owner, 2026-11-06T15:24:00-06:00: `"should we run a version of B but also improve the reviewer agent so that way erviewr agents already start building things the rigth way"` — store reviewer-brief-unread-299, step reviewer-brief-blind
-- owner, 2026-11-06T13:59:40-06:00: `"for now let's do sonnet for all"` — store refuters-all-sonnet-for-now, step challenger-page-against
-- owner, 2026-11-06T13:08:48-06:00: `"these are good, i feel like certain debators should be opus btw not all shuold be sonnet and that there are probably more areas this can be used"` — store challenger-page-case-against, step challenger-page-against
-- owner, 2026-11-06T13:08:48-06:00: `"b"` — store refuter-is-the-glossary-word, step debate-glossary-word
-- owner, 2026-11-06T13:08:00-06:00: `"these are good, i feel like certain debators should be opus btw not all shuold be sonnet and that there are probably more areas this can be used"` — store challenger-places-284, step check-line-reader
-- owner, 2026-11-06T12:43:00-06:00: `"a, b, d"` — store reviewer-brief-blind-279, step reviewer-brief-blind
-- waiting/answers/pick-check-briefs-too.json; outbox old line 950, 2026-11-12T15:22:18-06:00, store text: Owner page save, 15:22 CST Nov 12, item 644 (pick-check-briefs-too), pick b: the check that a pick acknowledges a past ruling also reads lane briefs and agent messages. The known limit of PR 2932 becomes work. The lane was told 15:24 CST. — store ack-check-reads-briefs, step pick-ack-past-ruling
+- 2026-11-18T19:03:00-06:00, store text: `Owner ruling, chat 19:03 CST Nov 18, relayed by the consultant at 21:12 CST (word for word; triage did not read the chat).` — store owner-haiku-word-no-floor, step owner-model-word-no-floor-guard
+- 2026-11-16T00:04:00-06:00, store text: `Owner, typed in the consultant's chat at 00:04 CST Nov 16, relayed by the consultant, answering page item 915: "B".` — store own-round3-builder-sonnet, step roles-third-round-builder-sonnet
+- 2026-11-15T18:18:00-06:00, store text: `Owner words, 18:18 CST Nov 15 (RELAYED, verbatim as the consultant relayed them, typos kept):…` — store own-search-before-spawn, step spawn-searches-existing-builds — newer ruling: own-spawn-check-exempt-list
+- 2026-11-15T13:30:00-06:00, store text: `Owner chat, verbatim 13:30 CST Nov 15, relayed by the consultant (RELAYED, not typed to triage; note the owner says "lean", so this is a lean, not a firm pick):…` — store own-ids-by-harness-roster, step session-roster-at-start
+- 2026-11-15T01:21:43-06:00, store text: `Coordinator's pick, not the owner's, undoable, relayed 01:21 CST Nov 15 (lane spawn-model-below-role).` — store own-spawn-model-below-role-pick, step spawn-model-below-role
+- 2026-11-14T00:21:40-06:00, store text: `Owner, saved on the waiting page 00:19 CST Nov 14 (06:19:47Z), item 819, pick b: a brief names a slug or role only; the lane looks the id up in the roster (R22 …` — store own-819-b-slug-or-role, step brief-ids-from-roster
+- 2026-11-13T20:39:00-06:00, store text: `Owner 20:39 CST Nov 13, relayed by the consultant (triage did not see it): option A to the consultant's 20:37 question.` — store own-brief-checks-lane-a, step lane-lint-bg-timeout
+- 2026-11-13T18:24:00-06:00, store text: `Owner 18:24 CST Nov 13, page item 776 a: edit CLAUDE.md lines 22-23 to say the design reviewer runs Sonnet high, with the model table (decision agent-model-cap)…` — store own-776-a-design-reviewer-lines, step model-layout-to-table
+- 2026-11-13T14:24:00-06:00, store text: `` Owner 14:24 CST, page item 758 b: run the builder's third try (after a round 2 FAIL, brief carries `Round 3 of 3`) on the builder's own row, Sonnet, not Opus. `` — store own-758-b-third-try-builder-row, step model-layout-to-table
+- 2026-11-13T14:21:00-06:00, store text: `Owner 14:21 CST Nov 13, relayed by the retrospective, on page item 761 option d: "agreed".` — store own-761-d-task-scoped-opus, step opus-ask-grants-one-spawn
+- 2026-11-13T14:05:00-06:00, store text: `Owner 14:05 CST Nov 13, relayed by the retrospective, on being prompted for Opus:…` — store own-r3-reviewer-sonnet-high, step model-layout-to-table
+- 2026-11-13T14:01:00-06:00, store text: `Owner 14:01 CST Nov 13, item 755 (pick-builder-effort), typed "approved on ur builder suggestoins" = option a as posted: builder effort follows the lane kind, h…` — store own-755-a-builder-by-kind, step model-layout-to-table
+- 2026-11-13T14:01:00-06:00, store text: `Owner 14:01 CST Nov 13, item 756 (pick-designer-reviewer-effort): "for design reviewer move it to sonnet high".` — store own-756-design-reviewer-sonnet, step model-layout-to-table
+- 2026-11-13T13:51:36-06:00, store text: `Owner 13:51 CST Nov 13, typed on the page as "none of these" on item 747 (pick-coordinator-triage-effort): coordinator sonnet high, arbiter opus medium, consult…` — store own-747-role-layout, step role-gaps-from-ranking
+- 2026-11-13T12:11:00-06:00, store text: `Owner 2026-11-13 12:11 CST, page item 712 (drain-2886-keep-or-close), pick a: keep #2886 and #2693.` — store keep-2886-spawn-check, step brief-write-needs-writer
+- 2026-11-12T21:59:00-06:00, store text: `Owner 21:59 CST Nov 12: An owner override lifts the Explore model veto for a spawn he names, matching rule roles-sonnet-is-the-ceiling.` — store explore-veto-override, step role-model-explore-veto-offer
+- 2026-11-12T21:59:00-06:00, store text: `Owner 21:59 CST Nov 12: A builder may change a test file when the diff changes comments only, proven by the language's own parser or tokenizer.` — store builder-test-comments, step builder-test-comment-edit
+- 2026-11-12T15:22:18-06:00, store text: `Owner page save, 15:22 CST Nov 12, item 644 (pick-check-briefs-too), pick b: the check that a pick acknowledges a past ruling also reads lane briefs and agent m…` — store ack-check-reads-briefs, step pick-ack-past-ruling
+- 2026-11-12T09:18:00-06:00, store text: `Coordinator, 09:18 CST Nov 12 (not an owner ruling): 409 a's own words first ("Resume a finished agent by name, unless its worktree is gone."), then the guard's…` — store resume-rule-wording, step record-after-each-round
+- 2026-11-11T12:49:00-06:00, store text: `**R36.` — store r36, step agent-output-terse-line
+- 2026-11-11T11:09:00-06:00, store text: `**R33.` — store r33, step model-table-one-home
+- 2026-11-11T11:02:00-06:00, store text: `**R31.` — store r31, step merge-conflict-mixed-roles
+- 2026-11-10T15:44:00-06:00, store text: `**R8.** Owner 15:44 CST Nov 10: "on #1 -- A seems best".` — store r8, step model-table-one-home
+- 2026-11-09T13:09:33-06:00, store text: `Owner 2026-11-09 13:09 CST, page item 460 (coordinator-refuter-spawn), pick a: add the refuter in #2123.` — store coordinator-spawns-refuter, step coordinator-refuter-spawn
+- 2026-11-08T06:11:00-06:00, store text: `Owner, page item 409 (resume-any-finished-agent), pick a at 06:11 CST Nov 8: rule roles-resume-by-name reads…` — store resume-any-finished-409a, step resume-finished-reviewer-no-tree
+- 2026-11-06T15:24:00-06:00, store text: `Owner, page item 299 (reviewer-brief-unread), no letter picked (choice none) at 15:24 CST Nov 6, note:…` — store reviewer-brief-unread-299, step reviewer-brief-blind
+- 2026-11-06T13:59:40-06:00, store text: `Owner page answer to item 289 (debate-model-tiers), 2026-11-06 13:59 CST, choice none with note: "for now let's do sonnet for all".` — store refuters-all-sonnet-for-now, step challenger-page-against
+- 2026-11-06T13:08:48-06:00, store text: `Owner page answer to item 284 (challenger-more-places), 2026-11-06 13:08 CST: picks a, b and c. (a) a blind Sonnet writes the best case against the pick on each…` — store challenger-page-case-against, step challenger-page-against
+- 2026-11-06T13:08:48-06:00, store text: `Owner page answer to item 282 (debate-glossary-word), 2026-11-06 13:08 CST: pick b, "refuter" (options were challenger, refuter, devil's advocate).` — store refuter-is-the-glossary-word, step debate-glossary-word
+- 2026-11-06T13:08:00-06:00, store text: `Owner, page item 284 (challenger-more-places), picks a, b and c at 13:08 CST Nov 6: a, best case against the pick; b, check ruling-based skips (a Sonnet confirm…` — store challenger-places-284, step check-line-reader
+- 2026-11-06T12:43:00-06:00, store text: `Owner, page item 279 (debate-adopt), picks a, b and d at 12:43 CST Nov 6: a, blind reviewer brief; b, replay cases for each judge; d, blind plan refuter (c, gua…` — store reviewer-brief-blind-279, step reviewer-brief-blind
 - record, 2026-10-26: Agent model cap, ruling text: `Each agent role runs the model and effort of its row in the table below.` — agent-model-cap, no step
 - record, 2026-10-12: Every spawned agent gets the standing rules at start, ruling text: `Owner, 2026-10-12: a SubagentStart hook injects the standing rules, so a brief need not retype them.` — agents-get-standing-rules, no step
 - record, no date: Which tools an agent may call, ruling text: `An agent never starts, messages, tags or archives a session.` — agent-no-remote-tools, no step

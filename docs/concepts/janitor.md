@@ -26,13 +26,13 @@ Janitor covers sweeps, reaping, and temp files. A rule belongs here when it says
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 888e6c8e1b9446a8c21ce3bb83e3affcad8fd4a4
+Built from store commit aa62ce2f10f944b09a891dbf10ae270a8e48c346
 
-Built from records commit 36117047c3fc8cc2e4700e0cc6d609ac1e5f2686
+Built from records commit ea72d8918d929bd9cdce2b7030f3010376650fc7
 
-- owner, 2026-11-14T19:57:58-06:00: `"a"` — store own-828-a-sessionend-this-repo-only, step watcher-builtin-hook-survey
-- owner, 2026-11-07T15:05:00-06:00: `"a live-form lock whose pid is dead keeps the tree unless the agent's stop row and idle proof exist (owner pick 15:05 CST Nov 7, confirmed 07:51 CST Nov 12)"` — store dead-host-lock-keeps-tree, step backlog-drain
-- owner, 2026-11-04T07:00:00-06:00: `"One repo at SessionEnd; machine-wide only in the daily job"` — store watchers-sessionend-250a, step watchers-plan-lanes
+- 2026-11-14T19:57:58-06:00, store text: `Owner, page item 828 (pick-sessionend-machine-wide), option a, saved 19:57:58 CST Nov 14:…` — store own-828-a-sessionend-this-repo-only, step watcher-builtin-hook-survey
+- 2026-11-07T15:05:00-06:00, store text: `Owner pick, 15:05 CST Nov 7, confirmed 07:51 CST Nov 12, as reported in the body of PR 2783 (the PR decision text calls it a coordinator pick).` — store dead-host-lock-keeps-tree, step backlog-drain
+- 2026-11-04T07:00:00-06:00, store text: `Owner, page item 250 (watchers-sessionend-sweep), pick a: one repo at SessionEnd, machine-wide only in the daily job.` — store watchers-sessionend-250a, step watchers-plan-lanes
 - record, no date: "One copy, in `janitor/`." — the-janitor-is-one-machine-wide-sweep, no step
 - record, no date: "Parent and child." — the-janitor-is-one-machine-wide-sweep, no step
 - record, no date: "Stale registrations are pruned by git's own word." — the-janitor-is-one-machine-wide-sweep, no step

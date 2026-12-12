@@ -872,14 +872,6 @@ def _first_line(text):
     return next(iter(_text_lines(text)), "")
 
 
-def _who(entry):
-    """The entry's source, whole: its first line, then ` (+N lines)` for the N lines after it. Nothing is cut."""
-    lines = _text_lines(entry.get("source") or "")
-    if not lines:
-        return "unknown source"
-    return lines[0] + (" (+%d lines)" % (len(lines) - 1) if len(lines) > 1 else "")
-
-
 def _code_span(text):
     """`text` as one inline code span, so the STE lint and the markdown reader leave its bytes alone. The fence is one
     backtick longer than the longest backtick run in the text, with a space pad when the text holds a backtick."""
@@ -890,9 +882,9 @@ def _code_span(text):
 
 def _concept_store_lines(ids, entries):
     """The lines of the `- ruling:` members found in `entries`, newest instant first (a tie keeps the member order), then
-    an `- unknown:` line for each id no entry carries. A line prints the entry's `ruling`, never its `quote` (decision
-    cull-rules: a tracked file states a ruling once, in plain words). A line ends at its
-    store id, with the step ids the entry names after it; it holds no built state, so it does not change with a step.
+    an `- unknown:` line for each id no entry carries. A line prints the entry's date and the first sentence of its `ruling`,
+    cut as a record's summary sentence is and set in a code span, never the entry's `quote` or source (decision
+    cull-rules: a tracked file states a ruling once, in plain words). A line ends at its store id, with the step ids the entry names after it; it holds no built state, so it does not change with a step.
     A line ends with ` — newer ruling: <id>` when ruled_store.superseder_of finds an open, checked, newer entry in
     `entries` that names the ruling. The pointer says where a newer ruling is; the page claims nothing about force,
     so a closed entry gets no mark."""
@@ -905,10 +897,11 @@ def _concept_store_lines(ids, entries):
     for entry in found:
         slugs = ruled_store.steps_of(entry)
         home = "store %s" % entry["id"] + (", %s %s" % ("step" if len(slugs) == 1 else "steps", ", ".join(slugs)) if slugs else "")
-        who, when = _who(entry), entry.get("at", "undated")
+        when = entry.get("at", "undated")
         newer = ruled_store.superseder_of(entry, entries)
         pointer = " %s newer ruling: %s" % (CONCEPT_DASH, newer.get("id", "?")) if newer else ""
-        lines.append("- %s, %s, store text: %s %s %s%s" % (who, when, _first_line(entry.get("ruling") or ""), CONCEPT_DASH, home, pointer))
+        text = _first_sentence(_text_lines(entry.get("ruling") or ""))
+        lines.append("- %s, store text: %s %s %s%s" % (when, _code_span(text) if text else "no text", CONCEPT_DASH, home, pointer))
     return lines + ["- unknown: ruling %s is not in the ruled store" % i for i in ids if i not in by_id]
 
 

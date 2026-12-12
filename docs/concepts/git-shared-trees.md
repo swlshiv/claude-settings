@@ -43,17 +43,17 @@ Git shared trees covers branches, worktrees, pushes, deletes and archive branche
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit a293a9bf3404c4fbd3a9539f48db53c8844ab3c5
+Built from store commit aa62ce2f10f944b09a891dbf10ae270a8e48c346
 
-Built from records commit 036f809ab975660cd6a9dbb6a1ca16c17b6167ee
+Built from records commit b53da8af563fccbae6d6628d52c6831c49546a73
 
-- owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
-- owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
-- owner, 2026-11-13T14:37:00-06:00: `"i agree ensure that triage marks that (14:37 CST) | if the excel lesson is specific to excel ... the takeaway ... is more broad (14:36 CST)"` — store own-agent-owned-processes, step agent-owned-processes
-- owner, 2026-11-12T21:59:00-06:00: `"Q6 B — but theres probs some nuance here ponder it!"` — store fast-forward-clean-start, step fast-forward-clean-start
-- owner, 2026-11-11T14:25:00-06:00: `"im good with either an actions workflow or a github token -- github token seems better? im very ambivalent to tokens being in all my cloud sessions its just a github token; Write access to this GitHub API path is not permitted through this proxy; i think my answer is G right -- the table view isn't too releveant if we have other ways around it right?; sure k is fine; . In the R44 child-repo sweep, a session on the owner's computer moves every repo's main to a ruleset that requires only all-jobs-passed and blocks deletion and force-push of main. Cause: a classic rule with many checks failed to"` — store r45, step merge-reads-ruleset
-- owner, 2026-11-09T13:38:00-06:00: `"The coordinator chose a refusal, not an ask."` — store push-batch-held-is-a-refusal, step lane-push-frozen-in-batch
-- owner, 2026-11-07T15:05:00-06:00: `"a live-form lock whose pid is dead keeps the tree unless the agent's stop row and idle proof exist (owner pick 15:05 CST Nov 7, confirmed 07:51 CST Nov 12)"` — store dead-host-lock-keeps-tree, step backlog-drain
+- 2026-11-18T21:17:51-06:00, store text: `Owner ruling, chat to triage, 21:17 CST Nov 18, on page item 986 (handed-in-push-strictness): he approved the blind agent's opinion, a fourth way. (1) A push wh…` — store handed-in-push-fourth-way, step handed-in-push-needs-record
+- 2026-11-16T13:36:41-06:00, store text: `Owner, page item 476, option c "Refuse only a cd into a missing folder (Recommended)", saved 13:36:41 CST Nov 16, no note.` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
+- 2026-11-13T14:37:00-06:00, store text: `Owner 14:37 CST Nov 13, relayed by the retrospective, on its 14:36 reframe: "i agree ensure that triage marks that".` — store own-agent-owned-processes, step agent-owned-processes
+- 2026-11-12T21:59:00-06:00, store text: `Owner 21:59 CST Nov 12: At session start, a session fast-forwards its own clean checkout to origin/main.` — store fast-forward-clean-start, step fast-forward-clean-start
+- 2026-11-11T14:25:00-06:00, store text: `**R45.` — store r45, step merge-reads-ruleset
+- 2026-11-09T13:38:00-06:00, store text: `Coordinator choice (time not given; time here is PR 2463's creation, 13:38 CST Nov 9; incident 05:12-05:25 CST Nov 9):…` — store push-batch-held-is-a-refusal, step lane-push-frozen-in-batch
+- 2026-11-07T15:05:00-06:00, store text: `Owner pick, 15:05 CST Nov 7, confirmed 07:51 CST Nov 12, as reported in the body of PR 2783 (the PR decision text calls it a coordinator pick).` — store dead-host-lock-keeps-tree, step backlog-drain
 - record, no date: A branch is redundant by patch, not by ancestry, ruling text: `` The sweep (`the-janitor-is-one-machine-wide-sweep`, the janitor is one machine-wide sweep) reaps a local branch when the branch is an ancestor of the base, or w… `` — a-branch-is-redundant-by-patch-not-by-ancestry, no step
 - record, 2026-10-10: A kill by pid needs a pid this session started, ruling text: `` Rule `shared-trees-no-machine-wide-kill` says to kill only your own processes. `kill` with a literal pid is refused under rule `machine-wide-kill` when the pid … `` — a-kill-by-pid-needs-an-owned-pid, no step
 - record, 2026-10-03: A discard or remove in a worktree, ruling text: `` Owner rulings: 2026-10-03 (the agent-owned worktree), 2026-10-11 ("Allow per-file", the untracked link), 2026-10-17 11:40 CDT (the per-file allow outside `.clau… `` — agent-worktree-discard-is-noted, no step

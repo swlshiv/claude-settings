@@ -25,18 +25,18 @@ Load and leases covers the caps on how much machine, usage or API budget a sessi
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit e494773e6488101a34fd1e2aa796016cec2ac655
+Built from store commit aa62ce2f10f944b09a891dbf10ae270a8e48c346
 
-Built from records commit ffe8cb5b7998acc2f00d357f05f7ce9e3c9c0f9b
+Built from records commit e202f0cbf46ae383034b9ad84788556ceba2dc1e
 
-- owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
-- owner, 2026-11-12T21:59:00-06:00: `"q1 d22 - there shud be as many sims there needs to be it shudnt be hard coded to a certain sim just load related brake"` — store sims-load-brake-only, step sim-lease-load-brake
-- owner, 2026-11-12T08:38:00-06:00: `"a lease expires only when its holder's pid is gone (coordinator design pick, 08:38 CST Nov 12)"` — store sim-lease-pid-expiry, step sim-lease-gaps
-- owner, 2026-11-07T19:18:00-06:00: `"The merge lock uses GhLock on the Mac. GitLock runs only when CLAUDE_CODE_REMOTE is true (decision merge-lock, Backends)."` — store merge-lock-gitlock-on-mac, step merge-lock-expired-delete-race
-- owner, 2026-11-07T16:13:00-06:00: `` "A run that reuses an already booted simulator takes no lease. `sim-test` takes a lease only on its own boot (decision `sim-lease-tool`, ruling 4)." `` — store sim-drive-needs-lease, step sim-lease-gaps
-- owner, 2026-11-07T12:31:00-06:00: `"a"` — store sim-reuse-lease-336a, step sim-lease-gaps
-- owner, 2026-11-06T15:45:00-06:00: `"a"` — store load-def-memory-disk-309a, step one-load-definition
-- owner, 2026-11-06T15:24:00-06:00: `"a"` — store load-def-shared-304a, step one-load-definition
+- 2026-11-15T01:43:00-06:00, store text: `Owner's word "a", 01:43 CST Nov 15, relayed by the consultant at 01:43 CST (relayed, not owner-typed here).` — store own-3381-a, step start-session-not-pretooluse
+- 2026-11-12T21:59:00-06:00, store text: `Owner 21:59 CST Nov 12: No hard-coded simulator limit or pairing.` — store sims-load-brake-only, step sim-lease-load-brake
+- 2026-11-12T08:38:00-06:00, store text: `Coordinator design pick, 08:38 CST Nov 12 (not an owner ruling): a lease expires only when its holder's pid is gone, so a live silent run never loses its phone.` — store sim-lease-pid-expiry, step sim-lease-gaps
+- 2026-11-07T19:18:00-06:00, store text: `Rewritten 2026-11-18 20:56 CST by triage to match main, on the consultant's ruling of 20:52 CST Nov 18 on page item 737 (option a, main's rules win; the consult…` — store merge-lock-gitlock-on-mac, step merge-lock-expired-delete-race
+- 2026-11-07T16:13:00-06:00, store text: `Rewritten 2026-11-18 20:56 CST by triage to match main, on the consultant's ruling of 20:52 CST Nov 18 on page item 737 (option a, main's rules win; the consult…` — store sim-drive-needs-lease, step sim-lease-gaps
+- 2026-11-07T12:31:00-06:00, store text: `Owner, page item 336 (sim-reuse-takes-lease), pick a at 12:31 CST Nov 7: rewrite ruling 4 of sim-lease-tool so a reuse takes the lease.` — store sim-reuse-lease-336a, step sim-lease-gaps
+- 2026-11-06T15:45:00-06:00, store text: `Owner, page item 309 (load-definition-which), pick a at 15:45 CST Nov 6: "Memory and disk only".` — store load-def-memory-disk-309a, step one-load-definition
+- 2026-11-06T15:24:00-06:00, store text: `Owner, page item 304 (watchers-load-definition), pick a at 15:24 CST Nov 6: "One shared definition" (the coordinator recommended b, keep two).` — store load-def-shared-304a, step one-load-definition
 - record, no date: "Readings." — machine-load-brake, no step
 - record, 2026-12-09: "The CPU limit (one home)." — machine-load-brake, no step
 - record, no date: "Modes" — machine-load-brake, no step

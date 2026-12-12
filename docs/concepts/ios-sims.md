@@ -25,16 +25,16 @@ iOS apps, phone simulators, and Xcode builds. A ruling or record belongs here wh
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 888e6c8e1b9446a8c21ce3bb83e3affcad8fd4a4
+Built from store commit aa62ce2f10f944b09a891dbf10ae270a8e48c346
 
-Built from records commit 7de7cfc22f5d268d5d90acbef1928c091a5c1c7d
+Built from records commit 03cafaa233a136063e540d011341e064eb98d98a
 
-- owner, 2026-11-12T21:59:00-06:00: `"q1 d22 - there shud be as many sims there needs to be it shudnt be hard coded to a certain sim just load related brake"` — store sims-load-brake-only, step sim-lease-load-brake
-- owner, 2026-11-12T21:59:00-06:00: `"Q5 A"` — store ios-27-2-duo, step sim-lease-gaps
-- owner, 2026-11-12T08:38:00-06:00: `"a lease expires only when its holder's pid is gone (coordinator design pick, 08:38 CST Nov 12)"` — store sim-lease-pid-expiry, step sim-lease-gaps
-- owner, 2026-11-07T16:13:00-06:00: `` "A run that reuses an already booted simulator takes no lease. `sim-test` takes a lease only on its own boot (decision `sim-lease-tool`, ruling 4)." `` — store sim-drive-needs-lease, step sim-lease-gaps
-- owner, 2026-11-07T12:31:00-06:00: `"a"` — store sim-reuse-lease-336a, step sim-lease-gaps
-- owner, 2026-11-06T15:45:00-06:00: `"a"` — store load-def-memory-disk-309a, step one-load-definition
+- 2026-11-12T21:59:00-06:00, store text: `Owner 21:59 CST Nov 12: No hard-coded simulator limit or pairing.` — store sims-load-brake-only, step sim-lease-load-brake
+- 2026-11-12T21:59:00-06:00, store text: `Owner 21:59 CST Nov 12: Install the iOS 27.2 simulator runtime on the owner's Mac and make a new Duo beside the old one.` — store ios-27-2-duo, step sim-lease-gaps
+- 2026-11-12T08:38:00-06:00, store text: `Coordinator design pick, 08:38 CST Nov 12 (not an owner ruling): a lease expires only when its holder's pid is gone, so a live silent run never loses its phone.` — store sim-lease-pid-expiry, step sim-lease-gaps
+- 2026-11-07T16:13:00-06:00, store text: `Rewritten 2026-11-18 20:56 CST by triage to match main, on the consultant's ruling of 20:52 CST Nov 18 on page item 737 (option a, main's rules win; the consult…` — store sim-drive-needs-lease, step sim-lease-gaps
+- 2026-11-07T12:31:00-06:00, store text: `Owner, page item 336 (sim-reuse-takes-lease), pick a at 12:31 CST Nov 7: rewrite ruling 4 of sim-lease-tool so a reuse takes the lease.` — store sim-reuse-lease-336a, step sim-lease-gaps
+- 2026-11-06T15:45:00-06:00, store text: `Owner, page item 309 (load-definition-which), pick a at 15:45 CST Nov 6: "Memory and disk only".` — store load-def-memory-disk-309a, step one-load-definition
 - record, 2026-10-25: One shared tool ships every iOS app, and the API key is documented here, ruling text: `` Owner, 2026-10-25: one tool, `bin/ios-ship`, builds and ships the owner's iOS apps from the Mac. `` — ios-ship-is-one-shared-tool, no step
 - record, 2026-11-08: Degen installs box-served first; the other apps install from the Mac first; TestFlight is the fallback, ruling text: `Owner, 2026-11-08 17:09 CST (Degen page item 157, pick b), confirmed 2026-11-09 03:35 CST (item 164, pick a): a Degen build reaches the phone by a box-served in…` — ios-mac-install-first, no step
 - record, no date: A simulator boot is verified, ruling text: `` The record hook of `sweep-shuts-down-idle-simulators` (ruling 1) checks each device that an MCP `launch` took from `Shutdown` to `Booted`, and each device that … `` — sim-boot-is-verified, no step
