@@ -4027,7 +4027,7 @@ test("triage group: a comment sent with no pick moves its card into Waiting on t
 // The rail's "N of M sent" figure, read from its rendered text with the spaces removed. A comment-only Send is not a sent answer (its card sits in
 // Waiting on triage), so it does not count; a Send with a pick does, and its receipt reads as it always has.
 const railSent = (page) => page.locator("#rail .ov-prog .big").textContent().then((s) => s.replace(/\s+/g, ""));
-test("comment receipt: a comment-only Send reads Comment sent. Waiting on triage., Undo puts the card back in its tier, and the rail's sent count stays", async (t) => {
+test("comment receipt: a comment-only Send reads Comment sent. Waiting on triage., carries no SENT stamp, Undo puts the card back in its tier, and the rail's sent count stays", async (t) => {
   const it = mk("cr-comment", 1, { added: at(5) }), other = mk("cr-comment-o", 2, { added: NEW_ADDED });
   const page = await open(t, { items: [it, other], clock: LOAD_AT }); if (!page) return;
   const sectionBefore = await sectionOf(page, it);
@@ -4037,6 +4037,8 @@ test("comment receipt: a comment-only Send reads Comment sent. Waiting on triage
   await page.waitForFunction((id) => !!window.__answers()[id], it.id);
   const receipt = (await page.locator("#sent").textContent()).replace(/\s+/g, " ").trim();
   assert.match(receipt, /Comment sent\. Waiting on triage\./, `the receipt of a comment-only Send reads "${receipt}", not "Comment sent. Waiting on triage."`);
+  // A comment is not a sent answer, so its receipt wears no SENT stamp. Its words above say what was sent.
+  assert.equal(await page.locator("#sent .stamp").count(), 0, "the receipt of a comment-only Send wears a SENT stamp, which only a real answer keeps");
   await need(page.locator("#undoBtn"), `the receipt of a comment-only Send has no Undo`);
   await page.locator("#undoBtn").click();
   await page.waitForFunction((id) => !(id in window.__answers()), it.id);
@@ -4044,7 +4046,7 @@ test("comment receipt: a comment-only Send reads Comment sent. Waiting on triage
   assert.equal(await railSent(page), "0of2sent", "Undo moved the rail's sent count");
 });
 
-test("comment receipt: a Send with a pick still counts toward the rail's sent figure and reads 1 answer sent, as today", async (t) => {
+test("comment receipt: a Send with a pick still counts toward the rail's sent figure, reads 1 answer sent, as today, and keeps its SENT stamp", async (t) => {
   const it = mk("cr-pick", 1), other = mk("cr-pick-o", 2, { added: NEW_ADDED });
   const page = await open(t, { items: [it, other] }); if (!page) return;
   assert.equal(await railSent(page), "0of2sent", "the rail counts a card nobody sent");
@@ -4053,6 +4055,7 @@ test("comment receipt: a Send with a pick still counts toward the rail's sent fi
   await page.waitForFunction((id) => !!window.__answers()[id], it.id);
   assert.equal(await railSent(page), "1of2sent", "a Send with a pick does not count toward the rail's sent figure");
   assert.match(await page.locator("#sent").textContent(), /1 answer sent\./, "the receipt of a Send with a pick no longer reads 1 answer sent.");
+  assert.equal(await page.locator("#sent .stamp").count(), 1, "the receipt of a Send with a pick lost its SENT stamp, which a real answer keeps");
 });
 
 // Item 11 of the strip polish design: a decision sent as None of these with a note waits on triage, so it does not count toward the rail's sent
@@ -4384,9 +4387,11 @@ for (const [w, h] of [[390, 844], [640, 300], [667, 280]]) {
 
 // The stamp settles once per receipt. A newer receipt must not run an older receipt's stamp again: the settle is a CSS animation, so a rebuilt stamp shows a running one.
 test("strip polish: stamp settles once: a newer receipt does not run the older receipt's stamp again", async (t) => {
-  const a = itemFor("a comment", 1), b = itemFor("a comment", 2);
+  // The older receipt is a real answer, the one that wears a stamp; the newer is a comment, sent from its card, which keeps its own receipt.
+  const a = itemFor("a pick", 1), b = itemFor("a comment", 2);
   const page = await open(t, { items: [a, b] }); if (!page) return;
-  await stackComments(page, [a]);
+  await takePick(page, a); await send(page);
+  await page.waitForFunction((id) => !!window.__answers()[id], a.id);
   // The first settle ends before the second Send, so any animation still running after it is a new run.
   await page.locator("#sent .sent-one .stamp").first().evaluate((e) => Promise.all(e.getAnimations().map((x) => x.finished.catch(() => {}))));
   await stackComments(page, [b]);
@@ -4937,11 +4942,11 @@ for (const scheme of ["light", "dark"]) for (const width of [390, 700, 1020, 110
   });
 }
 
-// A comment Send in the short box, side by side: the list lands on the newest receipt, so its headline and stamp lie in the list's visible area.
-// A receipt taller than the list lands 0 to 2 px below the list's top. A 16 px landing cuts the stamp, which hangs below the headline.
+// A comment Send in the short box, side by side: the list lands on the newest receipt, so its headline lies in the list's visible area.
+// A receipt taller than the list lands 0 to 2 px below the list's top. A comment wears no stamp, so the stamp's landing is pinned by the picks cases.
 for (const [w, h] of [[640, 300], [667, 280], [740, 340]]) {
   for (const scheme of ["light", "dark"]) {
-    test(`strip polish: earlier line: ${scheme}: ${w} by ${h} side by side, a comment Send: the newest receipt's headline and stamp lie in the list's visible area, and a receipt taller than the list lands 0 to 2 px below the list's top`, async (t) => {
+    test(`strip polish: earlier line: ${scheme}: ${w} by ${h} side by side, a comment Send: the newest receipt's headline lies in the list's visible area, and a receipt taller than the list lands 0 to 2 px below the list's top`, async (t) => {
       const page = await open(t, { items: EAR_THREE, viewport: { width: w, height: h }, hasTouch: true, scheme }); if (!page) return;
       await stackComments(page, EAR_THREE);
       await waitFrames(page);
@@ -4949,17 +4954,16 @@ for (const [w, h] of [[640, 300], [667, 280], [740, 340]]) {
       const m = await page.evaluate(() => {
         const sc = window.__scroller(), box = sc.getBoundingClientRect(), rows = [...document.querySelectorAll("#sentIn > .sent-one")], newest = rows[rows.length - 1];
         const rel = (e) => { const r = e.getBoundingClientRect(); return { top: r.top - box.top, bottom: r.bottom - box.top }; };
-        return { rows: rows.length, list: sc.clientHeight, rec: rel(newest), recH: newest.getBoundingClientRect().height, head: rel(newest.querySelector(".sent-line b")), stamp: rel(newest.querySelector(".stamp")) };
+        return { rows: rows.length, list: sc.clientHeight, rec: rel(newest), recH: newest.getBoundingClientRect().height, head: rel(newest.querySelector(".sent-line b")) };
       });
       assert.equal(m.rows, 3, `the box holds ${m.rows} receipts after three comment Sends, not 3`);
       const inList = (r) => r.top >= -0.5 && r.bottom <= m.list + 0.5;
       assert.equal(inList(m.head), true, `the newest receipt's headline is at ${Math.round(m.head.top)} to ${Math.round(m.head.bottom)} px, outside the list's ${m.list} px visible area at ${w} by ${h}`);
-      assert.equal(inList(m.stamp), true, `the newest receipt's stamp is at ${Math.round(m.stamp.top)} to ${Math.round(m.stamp.bottom)} px, outside the list's ${m.list} px visible area at ${w} by ${h}`);
       if (m.recH > m.list) assert.ok(m.rec.top >= -0.5 && m.rec.top <= 2.5, `the receipt's top edge lies ${m.rec.top.toFixed(1)} px below the list's top at ${w} by ${h}, not 0 to 2 px`);
     });
   }
 }
-// A Send that lands at the newest receipt's top edge leaves its headline and stamp in the list's visible area. The stamp hangs from the top of the head.
+// A Send that lands at the newest receipt's top edge leaves its headline in the list's visible area, and a pick's stamp too. The stamp hangs from the top of the head.
 // Three comments at the side-by-side sizes are the case above; this adds 5 and 14 there, and all three counts at 390 wide.
 const LAND_SIZES = [[640, 300], [667, 280], [740, 340], [390, 844], [390, 700], [390, 600]];
 // A bar Send of the picks, after the card Sends are on the page; waits until the box holds `receipts` receipts.
@@ -4973,7 +4977,7 @@ for (const [w, h] of LAND_SIZES) {
     for (const count of [3, 5, 14]) {
       if (w !== 390 && count === 3) continue;
       const kind = count === 14 ? "a bar Send of 14 picks" : `${count} comment receipts`;
-      test(`strip polish: earlier line: ${scheme}: ${w} by ${h}, ${kind}: after the Send lands at the newest receipt's top edge, its headline and stamp lie in the list's visible area`, async (t) => {
+      test(`strip polish: earlier line: ${scheme}: ${w} by ${h}, ${kind}: after the Send lands at the newest receipt's top edge, its headline lies in the list's visible area, and a pick's stamp does too`, async (t) => {
         const items = count === 14 ? DENSE_PICKS() : count === 5 ? STACK : EAR_THREE;
         const page = await open(t, { items, viewport: { width: w, height: h }, hasTouch: true, scheme }); if (!page) return;
         if (count === 14) await pickAndSend(page, items, 1); else await stackComments(page, items);
@@ -4982,13 +4986,14 @@ for (const [w, h] of LAND_SIZES) {
         const m = await page.evaluate(() => {
           const sc = window.__scroller(), box = sc.getBoundingClientRect(), rows = [...document.querySelectorAll("#sentIn > .sent-one")], newest = rows[rows.length - 1];
           const rel = (e) => { const r = e.getBoundingClientRect(); return { top: r.top - box.top, bottom: r.bottom - box.top }; };
-          return { rows: rows.length, list: sc.clientHeight, head: rel(newest.querySelector(".sent-line b")), stamp: rel(newest.querySelector(".stamp")) };
+          return { rows: rows.length, list: sc.clientHeight, head: rel(newest.querySelector(".sent-line b")), stamp: newest.querySelector(".stamp") ? rel(newest.querySelector(".stamp")) : null };
         });
         const want = count === 14 ? 1 : count;
         assert.equal(m.rows, want, `the box holds ${m.rows} receipts, not ${want}, at ${w} by ${h}, ${scheme}, ${kind}`);
         const inList = (r) => r.top >= -0.5 && r.bottom <= m.list + 0.5;
         assert.equal(inList(m.head), true, `the newest headline is at ${Math.round(m.head.top)} to ${Math.round(m.head.bottom)} px, outside the list's ${m.list} px at ${w} by ${h}, ${scheme}, ${kind}`);
-        assert.equal(inList(m.stamp), true, `the newest stamp is at ${Math.round(m.stamp.top)} to ${Math.round(m.stamp.bottom)} px, outside the list's ${m.list} px at ${w} by ${h}, ${scheme}, ${kind}`);
+        // Only a pick wears a stamp; a comment receipt has none to check.
+        if (count === 14) assert.equal(inList(m.stamp), true, `the newest stamp is at ${Math.round(m.stamp.top)} to ${Math.round(m.stamp.bottom)} px, outside the list's ${m.list} px at ${w} by ${h}, ${scheme}, ${kind}`);
       });
     }
   }
@@ -5092,7 +5097,7 @@ for (const [w, h] of ABOVE_SIZES) {
           const land = await page.evaluate(() => {
             const sc = window.__scroller(), box = sc.getBoundingClientRect(), newest = document.querySelector("#sentIn > .sent-one");
             const rel = (e) => { const r = e.getBoundingClientRect(); return { top: r.top - box.top, bottom: r.bottom - box.top }; };
-            return { list: sc.clientHeight, tall: newest.getBoundingClientRect().height > sc.clientHeight, top: rel(newest).top, head: rel(newest.querySelector(".sent-line b")), stamp: rel(newest.querySelector(".stamp")), short: sc.scrollHeight - sc.clientHeight - sc.scrollTop };
+            return { list: sc.clientHeight, tall: newest.getBoundingClientRect().height > sc.clientHeight, top: rel(newest).top, head: rel(newest.querySelector(".sent-line b")), stamp: newest.querySelector(".stamp") ? rel(newest.querySelector(".stamp")) : null, short: sc.scrollHeight - sc.clientHeight - sc.scrollTop };
           });
           const inList = (r) => r.top >= -0.5 && r.bottom <= land.list + 0.5;
           // The Send rule lands a receipt taller than the list at its top edge, and a shorter one at the list's bottom stop. The branch follows the receipt's
@@ -5100,7 +5105,8 @@ for (const [w, h] of ABOVE_SIZES) {
           const landed = land.tall ? land.top >= -0.5 && land.top <= 2.5 : land.short <= 1;
           assert.ok(landed, `after ${cause} at ${w} by ${h}, ${scheme}, the receipt left is ${land.tall ? "taller" : "shorter"} than the list, ${land.top.toFixed(1)} px below the list's top and ${land.short.toFixed(1)} px short of its bottom stop: not the Send-rule landing`);
           assert.equal(inList(land.head), true, `after ${cause} at ${w} by ${h}, ${scheme}, the landed headline is outside the list's visible area`);
-          assert.equal(inList(land.stamp), true, `after ${cause} at ${w} by ${h}, ${scheme}, the landed stamp is outside the list's visible area`);
+          // Only a pick wears a stamp; the comment kinds have none to check.
+          if (kind === "picks") assert.equal(inList(land.stamp), true, `after ${cause} at ${w} by ${h}, ${scheme}, the landed stamp is outside the list's visible area`);
         });
       }
     }
@@ -5196,10 +5202,10 @@ for (const [what, [w, h], kind, change, control] of LANDED_CASES) {
     assert.ok(after.gap <= 2 || after.drawn, `after ${what} at ${w} by ${h} the landed receipt lies ${after.gap.toFixed(1)} px below the list's top and draws no top rule of its own`);
   });
 }
-// Controls where the list fits: one and three comment receipts show whole, the row follows checkEarlier (none for one, 24 px and empty for three), and the newest headline and stamp lie inside its receipt.
+// Controls where the list fits: one and three comment receipts show whole, the row follows checkEarlier (none for one, 24 px and empty for three), and the newest headline lies inside its receipt.
 for (const w of [700, 1020, 1100]) {
   for (const count of [1, 3]) {
-    test(`strip polish: earlier line: ${count} comment receipt${count === 1 ? "" : "s"} at ${w} px: the list fits whole, and the newest headline and stamp lie inside the list's visible area (control)`, async (t) => {
+    test(`strip polish: earlier line: ${count} comment receipt${count === 1 ? "" : "s"} at ${w} px: the list fits whole, and the newest headline lies inside the list's visible area (control)`, async (t) => {
       const items = count === 1 ? EAR_ONE : EAR_THREE;
       const page = await open(t, { items, viewport: { width: w, height: 900 } }); if (!page) return;
       await stackComments(page, items);
@@ -5209,14 +5215,12 @@ for (const w of [700, 1020, 1100]) {
       await ensureScroller(page);
       const c = await page.evaluate(() => {
         const sc = window.__scroller(), box = sc.getBoundingClientRect(), newest = [...document.querySelectorAll("#sentIn > .sent-one")].pop();
-        // The stamp is turned -4 degrees, so its drawn box reaches a few px past its layout box: the test reads the drawn box, against the list.
         const inside = (e) => { const r = e.getBoundingClientRect(); return r.top >= box.top - 0.5 && r.bottom <= box.bottom + 0.5; };
-        return { fits: sc.scrollHeight <= sc.clientHeight + 1, head: inside(newest.querySelector(".sent-line b")), stamp: inside(newest.querySelector(".stamp")) };
+        return { fits: sc.scrollHeight <= sc.clientHeight + 1, head: inside(newest.querySelector(".sent-line b")) };
       });
       assert.equal(c.fits, true, `${count} receipt(s) at ${w} px scroll inside the box`);
       await checkEarlier(page, `${count} receipt(s) at ${w} px`);
       assert.equal(c.head, true, `the newest headline lies outside the list at ${w} px`);
-      assert.equal(c.stamp, true, `the newest stamp lies outside the list at ${w} px`);
     });
   }
 }
