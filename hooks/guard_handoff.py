@@ -480,7 +480,7 @@ def judge_handoff_write(tool, tool_input, target, cwd, transcript, result=False,
     gathers the drop proofs for Stop (reread_check.gather_proofs) and queues its warnings (HANDOFF_WARNINGS). `result` is
     the (before, after) pair of texts the write leaves, as handoff_sections_result gives it; False asks that function
     (a Write, Edit or MultiEdit), and a Bash write passes the pair it built (`handoff_shell_judge`). Cost: a path
-    compare for any other file; the stat of the handoff on disk only for a Write whose text is over the limit."""
+    compare for any other file; the stat of the handoff on disk only for a Write whose text is over the limit; a Write with a [ruling] premise reads the handoff on disk once (handoff-ruling-home)."""
     if result is False:
         result = handoff_sections_result(tool, tool_input, target, cwd)
     dropped = handoff_sections_hit(tool, tool_input, target, cwd, result)
