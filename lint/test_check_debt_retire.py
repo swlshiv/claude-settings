@@ -556,6 +556,28 @@ class Closes(Case):
         self.assertEqual(pairs(found), [("d-hang", "unknown")], "a whole-file span past its timeout did not read as unknown")
         self.assertRegex(found[0].text, r"tests/test_hang\.py::\S", "the timeout finding does not name the case form: %s" % found[0].text)
 
+    def test_n8_a_named_span_that_is_not_a_runnable_span_is_prose_and_runs_nothing(self):
+        debts = {
+            "d-slash": retire_naming("tests/test_named.py::Good/test_one"),
+            "d-double": retire_naming("tests/test_named.py::Good::test_one"),
+            "d-space": retire_naming("tests/test_named.py::Good.test one"),
+            "d-helper": retire_naming("tests/helper.py::Good.test_one"),
+            "d-gone": retire_naming("tests/test_gone.py::Good.test_one"),
+            "d-untracked": retire_naming("tests/test_untracked.py::Good.test_one"),
+        }
+        self.repo(debts=debts)
+        self.change(write={"tests/test_named.py": NAMED_SUITE, "tests/helper.py": NAMED_SUITE, "tests/test_gone.py": NAMED_SUITE})
+        self.base = self.head
+        self.change(rm=["docs/debts/%s.md" % slug for slug in debts] + ["tests/test_gone.py"])
+        put(os.path.join(self.dir, "tests/test_untracked.py"), NAMED_SUITE)  # on disk only, never committed
+        tracked = sh(self.dir, "git", "ls-files").splitlines()
+        self.assertIn("tests/test_named.py", tracked, "scope: the file the names point at is not tracked at head")
+        self.assertIn("tests/helper.py", tracked, "scope: the non-test file is not tracked at head")
+        self.assertNotIn("tests/test_untracked.py", tracked, "scope: the untracked file is tracked at head")
+        found = self.findings()
+        self.assertEqual(self.ran(), [], "a named span that is not a runnable span ran a file")
+        self.assertEqual(pairs(found), sorted((slug, "prose") for slug in debts), "a named span that is not a runnable span was not prose")
+
 
 class RetireRun(Case):
     """A debt closes with a `Retire-run: <slug> -- <run URL>` line in the PR body. The cited run must be green and on the PR
