@@ -76,6 +76,7 @@ SESSION_ENTRIES = 5  # entry lines after the header; with the header and the com
 RULING_CUT = 100
 REF_CUT = 80
 GIT_TIMEOUT = 30
+COMMAND_LINE_LIMIT = 32767  # the most characters one Windows command line holds, NUL included (CreateProcess)
 _fetched = False  # set once the process has run its one store fetch (_fetch_store_ref)
 # A git start must read REPO, never an outer repo that a hook or CI step points at through these.
 STRIPPED = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE")
@@ -256,26 +257,63 @@ def is_shallow(repo_dir):
     return {b"true": True, b"false": False}.get(out.strip())
 
 
+def _path_batches(repo_dir, args, paths):
+    """`paths` split into lists whose git start (`git -C repo_dir <args> <batch>`) stays under COMMAND_LINE_LIMIT. git
+    log and git status take no pathspec file, so a long list cannot ride on stdin. The count is the exact Windows
+    command line (subprocess.list2cmdline, the string Python hands CreateProcess) and the limit includes the
+    terminating NUL, so a line of at most COMMAND_LINE_LIMIT - 1 characters fits. A path too long to fit alone still
+    gets its own batch: git fails on it, as one call always did."""
+    used = len(subprocess.list2cmdline(["git", "-C", repo_dir] + list(args)))
+    batches, batch = [], []
+    for path in paths:
+        cost = 1 + len(subprocess.list2cmdline([path]))  # the space before the argument, then the argument
+        if batch and used + cost >= COMMAND_LINE_LIMIT:
+            batches.append(batch)
+            batch, used = [], len(subprocess.list2cmdline(["git", "-C", repo_dir] + list(args)))
+        batch.append(path)
+        used += cost
+    if batch:
+        batches.append(batch)
+    return batches
+
+
 def last_commit_touching(repo_dir, ref, paths):
     """(commit, state) for the newest commit reachable from `ref` that touched one of `paths` in repo_dir. The commit is
     the 40-hex sha, or None when no commit touched any of them. The state is "unreadable" when git cannot answer. Each
-    path is literal: a `*` in it is no glob. A path that was deleted counts: the deleting commit touched it."""
-    code, out = _git(repo_dir, ["--literal-pathspecs", "log", "-1", "--format=%H", ref, "--"] + list(paths))
-    if code != 0:
-        return None, "unreadable"
-    found = out.decode("utf-8", "replace").strip()
-    return (found if SHA.fullmatch(found) else None), "ok"
+    path is literal: a `*` in it is no glob. A path that was deleted counts: the deleting commit touched it. A long list
+    goes in batches (_path_batches); the answer is the newest of the batches' answers."""
+    args = ["--literal-pathspecs", "log", "-1", "--format=%H", ref, "--"]
+    found = []
+    for batch in _path_batches(repo_dir, args, list(paths)) or [[]]:
+        code, out = _git(repo_dir, args + batch)
+        if code != 0:
+            return None, "unreadable"
+        commit = out.decode("utf-8", "replace").strip()
+        if SHA.fullmatch(commit) and commit not in found:
+            found.append(commit)
+    if len(found) > 1:
+        # One call returns the first touching commit in git's newest-first order; sort the batches' answers the same way.
+        code, out = _git(repo_dir, ["rev-list", "--no-walk=sorted"] + found)
+        if code != 0:
+            return None, "unreadable"
+        found = [line for line in out.decode("utf-8", "replace").split() if SHA.fullmatch(line)] or found
+    return (found[0] if found else None), "ok"
 
 
 def uncommitted_paths(repo_dir, paths):
     """The paths git status lists as changed under `paths` in repo_dir (staged, unstaged or untracked, each file named),
-    [] when none, or None when git cannot answer. Each path is literal: a `*` in it is no glob."""
+    [] when none, or None when git cannot answer. Each path is literal: a `*` in it is no glob. A long list goes in
+    batches (_path_batches); a path two batches both report is named once."""
     if not paths:
         return []
-    code, out = _git(repo_dir, ["--literal-pathspecs", "status", "--porcelain", "--untracked-files=all", "--"] + list(paths))
-    if code != 0:
-        return None
-    return [line[3:] for line in out.decode("utf-8", "replace").splitlines() if line.strip()]
+    args = ["--literal-pathspecs", "status", "--porcelain", "--untracked-files=all", "--"]
+    changed = []
+    for batch in _path_batches(repo_dir, args, list(paths)):
+        code, out = _git(repo_dir, args + batch)
+        if code != 0:
+            return None
+        changed += [line[3:] for line in out.decode("utf-8", "replace").splitlines() if line.strip()]
+    return list(dict.fromkeys(changed))
 
 
 def _fetch_store_ref(repo_dir):
