@@ -2,6 +2,8 @@
 
 Status: the owner approved the one-day trial in ruling 20a (owner, 2026-11-28 23:31 CST). The trial rulings of Dec 11 to 12 are recorded in decision `merge-needs-current-base`. This plan is the trial day's runbook. It is process only. It grants nothing past the trial.
 
+Refuter: refuter opus, 2026-12-11, REVISE (read before the build; its changes are taken in the builds: the queue path drops today's lane-lint PASS shortcut so a PR may wait longer, cloud sessions enqueue through the MCP auto-merge tool, the queue wake is independent of the tool enqueue, and the baseline day counts lint-lifted merges as their own class).
+
 ## What was built
 
 Five merges are on main:
