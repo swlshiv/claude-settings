@@ -1,0 +1,392 @@
+#!/usr/bin/env python3
+"""Cases for the copied-list check, lint/check_copied_lists.py (rule building-one-home-per-capability: each thing has one
+home, and every other copy points at it). Run: `python3 lint/test_check_copied_lists.py`.
+
+Each case drives the check's CLI as a child process, never an import. Fixtures are git repos in this run's folder: a base
+commit, then a head commit that adds or changes files. Fixture lists are built from the stems `cpl-flag-`, `own-flag-` and
+`cpl-own-`, so no real repo list can match one.
+
+Pinned for the builder (the cases build to these):
+- Range: `python3 lint/check_copied_lists.py --root DIR --base REF` judges the lists the head of DIR adds or changes against
+  REF. Exit 0 passes. Exit 1 refuses, one line per copy. Exit 2 is unknown.
+- Tree: `python3 lint/check_copied_lists.py --root DIR --all` lists every copy on the tree, not only the range's. Exit 1 when
+  it lists one or more, else 0. Its last line is `copied-lists: total <n>`.
+- A copy is a list, a set, a tuple, a dict with string keys, or a JSON array whose strings are mostly held by a list in
+  another file. Refusal line, one per copy:
+  `<path>:<line>: copied-lists: <k> of <n> strings are held by <home>. Fix: import or read the home.`
+  `<line>` is the line of the list's opener in the head. `<home>` is `<home-path>:<home-line>`.
+- Stated copy: `# copy-of: <home-path>: <reason>` on the line above the list's opener. Refused, as `<path>:<line>:
+  copied-lists:` with `copy-of` and `reason` in the line, when the reason is empty. Refused with `copy-of`, the home path and
+  `no longer holds` in the line, when the named home no longer holds the list.
+- Unknown, exit 2, never a pass: `unknown: base <REF> not in this clone` for a ref the clone does not hold, and
+  `unknown: <path>` for an added file that is not UTF-8 text.
+- A string in a comment or a docstring is not a list. `#`, `//`, `/*` and a lone apostrophe inside a string, and a list that
+  spans lines, do not change the reading.
+- Test files: a test path obeys the same rule. A test that imports its home, or carries a stated copy, passes.
+
+Fixed numbers, and why none is pinned here:
+- A copy holds 12 of 12 of its home's strings; a pass holds 2 of 12 shared words; the home of the tree case holds 20. Those
+  sit far from any floor on the list size or any share, so no case pins a floor or the 80% share. The builder picks both and
+  says why in the check.
+- TIMEOUT is a hang guard. Each case runs in well under a second.
+"""
+import contextlib
+import os
+import shutil
+import subprocess
+import sys
+import unittest
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+REPO = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
+import _test_temp  # noqa: E402  the one home of the run folder and its sweep (lint/_test_temp.py)
+
+CHECK = os.path.join(REPO, "lint", "check_copied_lists.py")
+TIMEOUT = 120  # hang guard: each case runs in well under a second
+RUN = ""  # this run's folder: made in setUpModule, removed in tearDownModule
+ISOLATED = None  # CLAUDE_CONFIG_DIR points under RUN for the whole run, so no case reads the real ~/.claude
+
+HOME = "hooks/home_flags.py"
+TWELVE = ["cpl-flag-%02d" % n for n in range(1, 13)]  # the home's strings; a copy of them holds 12 of 12
+TWENTY = TWELVE + ["cpl-own-%02d" % n for n in range(1, 9)]  # a home with 8 strings of its own: TWELVE is 12 of its 20
+SHARED_HOME = ["--json", "--quiet"] + ["cpl-flag-%02d" % n for n in range(1, 11)]
+SHARED_OWN = ["--json", "--quiet"] + ["own-flag-%02d" % n for n in range(1, 11)]  # 2 of 12 shared with SHARED_HOME
+SPECIAL = ["cpl#01", "cpl//02", "cpl/*03", "cpl'04"]  # comment openers and a lone apostrophe, all inside strings
+SCAN = SPECIAL + ["cpl-flag-%02d" % n for n in range(5, 13)]  # 12 strings, the SPECIAL ones included
+MARK = "# copy-of: hooks/home_flags.py: the merge guard keeps this copy until the import lands\n"
+WORKFLOW_PATH = ".github/workflows/checks.yml"
+WORKFLOW = "name: checks\non: push\njobs:\n  checks:\n    runs-on: ubuntu-latest\n    steps:\n" + "".join(
+    "      - name: Suite %02d\n        run: python3 lint/test_suite_%02d.py\n" % (n, n) for n in range(1, 13))
+SUITE_NAMES = ["Suite %02d" % n for n in range(1, 13)]
+SUITE_RUNS = ["python3 lint/test_suite_%02d.py" % n for n in range(1, 13)]
+READ_AT_RUN = (
+    "import ast\n"
+    "\n"
+    "def read_home(path):\n"
+    "    tree = ast.parse(open(path, encoding='utf-8').read())\n"
+    "    return ast.literal_eval(tree.body[0].value)\n"
+    "\n"
+    "UV_FLAGS = read_home('hooks/home_flags.py')\n"
+)
+
+
+def setUpModule():
+    global RUN, ISOLATED
+    RUN = _test_temp.run_folder()
+    ISOLATED = contextlib.ExitStack()
+    ISOLATED.enter_context(_test_temp.isolated_config(RUN))
+
+
+def tearDownModule():
+    ISOLATED.close()
+    shutil.rmtree(RUN, ignore_errors=True)
+
+
+def git(cwd, *args):
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=cwd, check=True,
+                   capture_output=True, text=True, timeout=TIMEOUT)
+
+
+def head_sha(cwd):
+    return subprocess.run(["git", "rev-parse", "HEAD"], cwd=cwd, capture_output=True, text=True, check=True,
+                          timeout=TIMEOUT).stdout.strip()
+
+
+def put(root, files):
+    for name, body in files.items():
+        path = os.path.join(root, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        if isinstance(body, bytes):
+            with open(path, "wb") as fh:
+                fh.write(body)
+        else:
+            with open(path, "w", encoding="utf-8", newline="\n") as fh:
+                fh.write(body)
+
+
+def make_repo(name, base, head=None):
+    """A git repo in this run's folder. `base` is committed first. `head`, the files written or changed on top, is committed
+    second when given. Returns (root, base sha)."""
+    root = os.path.join(RUN, name)
+    os.makedirs(root)
+    git(root, "init", "-q", "-b", "main")
+    put(root, base)
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "--allow-empty", "-m", "base")
+    base_sha = head_sha(root)
+    if head:
+        put(root, head)
+        git(root, "add", "-A")
+        git(root, "commit", "-q", "-m", "head")
+    return root, base_sha
+
+
+def run_check(root, *args):
+    done = subprocess.run([sys.executable, CHECK, "--root", root, *args], cwd=root, capture_output=True, text=True,
+                          timeout=TIMEOUT)
+    return done.returncode, done.stdout + done.stderr
+
+
+def check_range(root, base):
+    return run_check(root, "--base", base)
+
+
+def last_line(out):
+    return out.strip().splitlines()[-1]
+
+
+def line_of(text, needle):
+    """1-based number of the first line of `text` that holds `needle`. A fixture that lacks it is a bug in this file."""
+    for number, line in enumerate(text.splitlines(), 1):
+        if needle in line:
+            return number
+    raise AssertionError("fixture has no line holding %r" % needle)
+
+
+def py_list(name, items, opener="[", closer="]"):
+    return "%s = %s%s%s\n" % (name, opener, ", ".join('"%s"' % item for item in items), closer)
+
+
+def py_dict(name, items):
+    return "%s = {%s}\n" % (name, ", ".join('"%s": 1' % item for item in items))
+
+
+def json_array(items):
+    return '{"uv_flags": [%s]}\n' % ", ".join('"%s"' % item for item in items)
+
+
+def expect_file(expected, lead=""):
+    return ("import unittest\n\n\nclass Expect(unittest.TestCase):\n    def test_flags(self):\n%s"
+            "        self.assertEqual(flags(), %s)\n" % (lead, expected))
+
+
+def expected_literal():
+    return "[%s]" % ", ".join('"%s"' % item for item in TWELVE)
+
+
+class RetypedCopies(unittest.TestCase):
+    """Behaviour 1 and 2: a range that adds a copy of a home's strings is refused, for each kind of list, and when the home is
+    a workflow's step names or run commands."""
+
+    def test_retyped_copy_is_refused_for_each_kind(self):
+        kinds = [
+            ("list", "hooks/copy_flags.py", py_list("UV_FLAGS", TWELVE)),
+            ("set", "hooks/copy_flags.py", py_list("UV_FLAGS", TWELVE, "{", "}")),
+            ("tuple", "hooks/copy_flags.py", py_list("UV_FLAGS", TWELVE, "(", ")")),
+            ("dict keys", "hooks/copy_flags.py", py_dict("UV_FLAGS", TWELVE)),
+            ("JSON array", "config/copy_flags.json", json_array(TWELVE)),
+        ]
+        for index, (kind, path, text) in enumerate(kinds):
+            with self.subTest(kind=kind):
+                root, base = make_repo("kind%d" % index, base={HOME: py_list("UV_FLAGS", TWELVE)}, head={path: text})
+                rc, out = check_range(root, base)
+                self.assertEqual(rc, 1, out)
+                self.assertIn("%s:1: copied-lists:" % path, out)
+                self.assertIn("held by %s:1" % HOME, out)
+                self.assertIn("import or read the home", out)
+
+    def test_copy_of_workflow_step_names_is_refused(self):
+        root, base = make_repo("names", base={WORKFLOW_PATH: WORKFLOW},
+                               head={"lint/test_windows_split.py": py_list("STEP_NAMES", SUITE_NAMES)})
+        rc, out = check_range(root, base)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("lint/test_windows_split.py:1: copied-lists:", out)
+        self.assertIn("held by %s" % WORKFLOW_PATH, out)
+        self.assertIn("import or read the home", out)
+
+    def test_copy_of_workflow_run_commands_is_refused(self):
+        root, base = make_repo("runs", base={WORKFLOW_PATH: WORKFLOW},
+                               head={"lint/test_windows_split.py": py_list("LINUX_SUITES", SUITE_RUNS)})
+        rc, out = check_range(root, base)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("lint/test_windows_split.py:1: copied-lists:", out)
+        self.assertIn("held by %s" % WORKFLOW_PATH, out)
+        self.assertIn("import or read the home", out)
+
+
+class PointingLists(unittest.TestCase):
+    """Behaviour 3: a list that points at its home passes. Each pass sits beside a retyped copy that is refused, so a checker
+    that reads nothing cannot pass the case."""
+
+    def test_import_passes_and_the_retyped_copy_beside_it_is_refused(self):
+        head = {
+            "hooks/copy_pointing.py": "from home_flags import UV_FLAGS\n",
+            "hooks/copy_flags.py": py_list("UV_FLAGS", TWELVE),
+        }
+        root, base = make_repo("import", base={HOME: py_list("UV_FLAGS", TWELVE)}, head=head)
+        rc, out = check_range(root, base)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("hooks/copy_flags.py:1: copied-lists:", out)
+        self.assertNotIn("hooks/copy_pointing.py", out)
+
+    def test_run_time_read_passes_and_the_retyped_copy_beside_it_is_refused(self):
+        head = {"hooks/copy_read.py": READ_AT_RUN, "hooks/copy_flags.py": py_list("UV_FLAGS", TWELVE)}
+        root, base = make_repo("read", base={HOME: py_list("UV_FLAGS", TWELVE)}, head=head)
+        rc, out = check_range(root, base)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("hooks/copy_flags.py:1: copied-lists:", out)
+        self.assertNotIn("hooks/copy_read.py", out)
+
+    def test_two_lists_sharing_a_few_words_pass_and_a_retyped_copy_is_refused(self):
+        head = {
+            "hooks/copy_own.py": py_list("OWN_FLAGS", SHARED_OWN),
+            "hooks/copy_retyped.py": py_list("UV_FLAGS", SHARED_HOME),
+        }
+        root, base = make_repo("shared", base={HOME: py_list("UV_FLAGS", SHARED_HOME)}, head=head)
+        rc, out = check_range(root, base)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("hooks/copy_retyped.py:1: copied-lists:", out)
+        self.assertNotIn("hooks/copy_own.py", out)
+
+
+class StatedCopies(unittest.TestCase):
+    """Behaviour 4: a copy marked `# copy-of: <home>: <reason>` passes. The marker is the only difference from a refused copy."""
+
+    def test_stated_copy_with_a_reason_passes_and_the_bare_copy_beside_it_is_refused(self):
+        head = {
+            "hooks/copy_marked.py": MARK + py_list("UV_FLAGS", TWELVE),
+            "hooks/copy_bare.py": py_list("UV_FLAGS", TWELVE),
+        }
+        root, base = make_repo("marked", base={HOME: py_list("UV_FLAGS", TWELVE)}, head=head)
+        rc, out = check_range(root, base)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("hooks/copy_bare.py:1: copied-lists:", out)
+        self.assertNotIn("hooks/copy_marked.py", out)
+
+    def test_marker_without_a_reason_is_refused(self):
+        head = {"hooks/copy_flags.py": "# copy-of: hooks/home_flags.py\n" + py_list("UV_FLAGS", TWELVE)}
+        root, base = make_repo("noreason", base={HOME: py_list("UV_FLAGS", TWELVE)}, head=head)
+        rc, out = check_range(root, base)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("hooks/copy_flags.py:2: copied-lists:", out)
+        self.assertIn("copy-of", out)
+        self.assertIn("reason", out)
+
+    def test_marker_whose_home_no_longer_holds_the_list_is_refused(self):
+        base = {HOME: py_list("UV_FLAGS", TWELVE)}
+        head = {
+            HOME: py_list("UV_FLAGS", ["renamed-%02d" % n for n in range(1, 13)]),
+            "hooks/copy_flags.py": MARK + py_list("UV_FLAGS", TWELVE),
+        }
+        root, base_sha = make_repo("gone", base=base, head=head)
+        rc, out = check_range(root, base_sha)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("hooks/copy_flags.py:2: copied-lists:", out)
+        self.assertIn("copy-of", out)
+        self.assertIn("no longer holds", out)
+        self.assertIn(HOME, out)
+
+
+class TestFiles(unittest.TestCase):
+    """Test files obey the same rule. An expected value that repeats a home is refused unless the test imports the home or
+    carries a stated copy."""
+
+    def test_test_file_copy_is_refused_and_the_import_and_stated_copy_beside_it_pass(self):
+        literal = expect_file(expected_literal())
+        head = {
+            "lint/test_expect_literal.py": literal,
+            "lint/test_expect_import.py": "from home_flags import UV_FLAGS\n" + expect_file("UV_FLAGS"),
+            "lint/test_expect_marked.py": expect_file(expected_literal(),
+                                                    lead="        # copy-of: hooks/home_flags.py: pins the flag order\n"),
+        }
+        root, base = make_repo("testfiles", base={HOME: py_list("UV_FLAGS", TWELVE)}, head=head)
+        rc, out = check_range(root, base)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("lint/test_expect_literal.py:%d: copied-lists:" % line_of(literal, "cpl-flag-01"), out)
+        self.assertNotIn("lint/test_expect_import.py", out)
+        self.assertNotIn("lint/test_expect_marked.py", out)
+
+
+class OnlyAdded(unittest.TestCase):
+    """Behaviour 6: only what the range adds or changes is judged. A copy the range leaves alone passes; a copy it changes is
+    judged; `--all` lists every copy on the tree and ends with the total."""
+
+    def test_untouched_copy_is_not_judged(self):
+        base = {HOME: py_list("UV_FLAGS", TWELVE), "hooks/copy_flags.py": py_list("UV_FLAGS", TWELVE)}
+        root, base_sha = make_repo("untouched", base=base, head={"lint/unrelated.py": "VALUE = 1\n"})
+        rc, out = check_range(root, base_sha)
+        self.assertEqual(rc, 0, out)
+
+    def test_changed_copy_is_judged(self):
+        base = {HOME: py_list("UV_FLAGS", TWELVE), "hooks/copy_flags.py": py_list("UV_FLAGS", TWELVE)}
+        head = {"hooks/copy_flags.py": py_list("UV_FLAGS", TWELVE + ["cpl-flag-13"])}
+        root, base_sha = make_repo("changed", base=base, head=head)
+        rc, out = check_range(root, base_sha)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("hooks/copy_flags.py:1: copied-lists:", out)
+
+    def test_all_lists_every_copy_and_ends_with_the_total(self):
+        # The home holds 20 strings and the copy 12, so only the copy is held by the other list: a symmetric pair would
+        # make the tree mode name both, and no reading would choose the copy.
+        base = {HOME: py_list("UV_FLAGS", TWENTY), "hooks/copy_flags.py": py_list("UV_FLAGS", TWELVE),
+                "lint/unrelated.py": "VALUE = 1\n"}
+        root, _ = make_repo("tree", base=base)
+        rc, out = run_check(root, "--all")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("hooks/copy_flags.py:1: copied-lists:", out)
+        self.assertNotIn("hooks/home_flags.py:1: copied-lists:", out)
+        self.assertEqual(last_line(out), "copied-lists: total 1", out)
+
+    def test_all_on_a_tree_without_copies_totals_zero(self):
+        root, _ = make_repo("clean", base={HOME: py_list("UV_FLAGS", TWENTY), "lint/unrelated.py": "VALUE = 1\n"})
+        rc, out = run_check(root, "--all")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(last_line(out), "copied-lists: total 0", out)
+
+
+class Scanning(unittest.TestCase):
+    """Behaviour 7: a string in a comment or a docstring is not a list; a comment opener, a lone apostrophe or a line break
+    inside a real list's string does not hide the copy."""
+
+    def test_strings_in_a_docstring_or_comment_are_not_lists_and_a_real_list_beside_them_is_refused(self):
+        doc = ('"""The flags, as the docs show them. Do not paste this list anywhere, don\'t.\n\n'
+               '    UV_FLAGS = [%s]\n"""\n'
+               '# UV_FLAGS = [%s]  # an example a reader pastes, not a list\n'
+               'VALUE = 1\n' % (", ".join('"%s"' % item for item in TWELVE),
+                                ", ".join('"%s"' % item for item in TWELVE)))
+        head = {"lint/doc_example.py": doc, "lint/copy_real.py": py_list("UV_FLAGS", TWELVE)}
+        root, base = make_repo("doc", base={HOME: py_list("UV_FLAGS", TWELVE)}, head=head)
+        rc, out = check_range(root, base)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("lint/copy_real.py:1: copied-lists:", out)
+        self.assertNotIn("lint/doc_example.py", out)
+
+    def test_comment_openers_and_a_lone_apostrophe_inside_strings_do_not_hide_a_copy(self):
+        head = {"lint/copy_special.py": "# don't edit by hand: the merge guard reads these\n" + py_list("UV_FLAGS", SCAN)}
+        root, base = make_repo("special", base={HOME: py_list("UV_FLAGS", SCAN)}, head=head)
+        rc, out = check_range(root, base)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("lint/copy_special.py:2: copied-lists:", out)
+        self.assertIn("held by %s:1" % HOME, out)
+
+    def test_a_copy_that_spans_lines_is_refused(self):
+        body = "UV_FLAGS = [\n" + "".join('    "%s",\n' % item for item in SCAN) + "]\n"
+        root, base = make_repo("multi", base={HOME: py_list("UV_FLAGS", SCAN)}, head={"lint/copy_multi.py": body})
+        rc, out = check_range(root, base)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("lint/copy_multi.py:1: copied-lists:", out)
+        self.assertIn("held by %s:1" % HOME, out)
+
+
+class Unknown(unittest.TestCase):
+    """Behaviour 8: a base the clone lacks, or an added file that is not text, is unknown (exit 2), never a pass."""
+
+    def test_missing_base_is_unknown(self):
+        root, _ = make_repo("nobase", base={HOME: py_list("UV_FLAGS", TWELVE)},
+                            head={"hooks/copy_flags.py": py_list("UV_FLAGS", TWELVE)})
+        rc, out = check_range(root, "no-such-base")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("unknown: base no-such-base not in this clone", out)
+
+    def test_undecodable_added_file_is_unknown(self):
+        root, base_sha = make_repo("bytes", base={HOME: py_list("UV_FLAGS", TWELVE)},
+                                   head={"lint/copy_bytes.py": b"X = '\xff'\n"})
+        rc, out = check_range(root, base_sha)
+        self.assertEqual(rc, 2, out)
+        self.assertIn("unknown: lint/copy_bytes.py", out)
+
+
+if __name__ == "__main__":
+    unittest.main()
