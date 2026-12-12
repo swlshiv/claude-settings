@@ -180,6 +180,21 @@ class GreenTests(unittest.TestCase):
 CUT = 'rows = []\nprint(", ".join(rows[:20]))\n'
 
 
+def walk(files, modes=None):
+    """Write each {path: source} under a new folder of this run, set the mode of each path in `modes`, and run the check
+    on that folder: (exit code, output, folder)."""
+    root = tempfile.mkdtemp(dir=FOLDER)
+    for rel, source in files.items():
+        path = os.path.join(root, *rel.split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(source)
+    for rel, mode in (modes or {}).items():
+        os.chmod(os.path.join(root, *rel.split("/")), mode)
+    proc = subprocess.run([sys.executable, CHECK, root], capture_output=True, text=True)
+    return proc.returncode, proc.stdout + proc.stderr, root
+
+
 class TreeTests(unittest.TestCase):
     """A folder walk reads each Python file and each extensionless python script, in every folder but tests/, and skips
     a test_ file. Each green row sits in a tree with a control file that the walk does flag, so a green row proves the
@@ -196,22 +211,10 @@ class TreeTests(unittest.TestCase):
         ("an extensionless shell script in bin/", "bin/run", "#!/bin/sh\n" + CUT),
     ]
 
-    def walk(self, files):
-        """Write each {path: source} under a new folder of this run and run the check on that folder: (exit code,
-        output, folder)."""
-        root = tempfile.mkdtemp(dir=FOLDER)
-        for rel, source in files.items():
-            path = os.path.join(root, *rel.split("/"))
-            os.makedirs(os.path.dirname(path), exist_ok=True)
-            with open(path, "w", encoding="utf-8") as handle:
-                handle.write(source)
-        proc = subprocess.run([sys.executable, CHECK, root], capture_output=True, text=True)
-        return proc.returncode, proc.stdout + proc.stderr, root
-
     def test_a_walk_flags_each_python_file_it_reads(self):
         for case, rel, source, line in self.FLAG_ROWS:
             with self.subTest(case=case):
-                rc, out, root = self.walk({rel: source})
+                rc, out, root = walk({rel: source})
                 flagged = os.path.normpath(os.path.join(root, *rel.split("/")))
                 self.assertEqual(rc, 1, "a walk does not flag a hand-cut list in %s: exit %d, output %r" % (rel, rc, out))
                 self.assertIn("%s:%d:" % (flagged, line), out, "the flag does not name %s line %d: %r" % (rel, line, out))
@@ -220,7 +223,7 @@ class TreeTests(unittest.TestCase):
         for case, rel, source in self.GREEN_ROWS:
             with self.subTest(case=case):
                 control = "testing/control.py"
-                rc, out, root = self.walk({rel: source, control: CUT})
+                rc, out, root = walk({rel: source, control: CUT})
                 control_path = os.path.normpath(os.path.join(root, *control.split("/")))
                 self.assertIn("%s:2:" % control_path, out,
                               "control: the walk did not flag %s, so the green row proves nothing: %r" % (control, out))
@@ -249,8 +252,19 @@ class ExemptTests(unittest.TestCase):
 
 class ReadTests(unittest.TestCase):
     def test_unreadable_file_exits_two(self):
+        """A file that cannot be read exits 2 and prints "cannot read": one that does not parse, and an extensionless
+        python script in a folder that cannot open it (a walk reads a file with no extension to see whether it is python)."""
         rc, out = check("def broken(:\n", "unreadable.py")
         self.assertEqual(rc, 2, "a file that does not parse does not exit 2: exit %d, output %r" % (rc, out))
+        self.assertIn("cannot read", out, "a file that does not parse prints no cannot read: %r" % out)
+        with self.subTest(case="an extensionless python script that cannot be opened"):
+            if os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0):
+                self.skipTest("chmod 0 does not stop a read on Windows or as root")
+            rc, out, _ = walk({"bin/tool": "#!/usr/bin/env python3\n" + CUT}, modes={"bin/tool": 0})
+            self.assertEqual(rc, 2, "an extensionless script that cannot be opened does not exit 2: exit %d, output %r"
+                             % (rc, out))
+            self.assertIn("cannot read", out, "an extensionless script that cannot be opened prints no cannot read: %r"
+                          % out)
 
 
 if __name__ == "__main__":
