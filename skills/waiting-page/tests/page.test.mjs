@@ -6917,7 +6917,7 @@ const AP_EARLY = { id: "ask-ap-early", text: "Was the one-line rule routed befor
 const AP_CLOSED = mk("ap-closed", 70, { status: "closed", closed: "2026-11-09T15:00:00Z", home: "step:ask-phase-out", reply: "Filed as step ask-phase-out. The record stays there." });
 // Closed before the ship time: no `closed` field, so it counts as read.
 const AP_CLOSED_OLD = mk("ap-closed-old", 71, { status: "closed", home: "step:ask-phase-out", reply: "Old answer, closed before the ship time." });
-// Closed and already marked read: it sits under Show read items.
+// Closed and already marked read: it leaves the page at load, with no Show read items fold.
 const AP_READ = mk("ap-read", 72, { status: "closed", closed: "2026-11-09T15:00:00Z", dismissed: "2026-11-09T16:00:00Z", home: "step:ask-phase-out", reply: "Read already. It is on the Status tab." });
 // An open item that carries the two new fields: the page must draw both, so no field warning shows on its card.
 const AP_FIELDS = mk("ap-fields", 73, { closed: "2026-11-09T15:00:00Z", dismissed: "2026-11-09T16:00:00Z" });
@@ -7025,25 +7025,12 @@ test("ask-phase-out: Mark read on a closed item's line writes dismissed with upd
   assert.equal(await page.locator("#tier-answered").getByRole("button", { name: new RegExp(`^Mark read: No\\. ${AP_CLOSED.n},`) }).count(), 0, `the line of No. ${AP_CLOSED.n} still has Mark read after the press`);
 });
 
-test("ask-phase-out: a closed line marked read leaves the Answered list on reload, and sits behind Show read items", async (t) => {
-  const page = await open(t, { items: [AP_OPEN, AP_CLOSED], keepItems: true }); if (!page) return;
-  // Setup: before Mark read, the line of No. 70 is in the Answered list.
-  await mustHave(page, `#tier-answered #line-${AP_CLOSED.n}`, `the line of No. ${AP_CLOSED.n} in the Answered section before Mark read`);
-  const press = await needButton(page.locator(`#tier-answered #line-${AP_CLOSED.n}`), new RegExp(`^Mark read: No\\. ${AP_CLOSED.n},`), `Mark read on the line of No. ${AP_CLOSED.n}`);
-  await press.click();
-  await apWaitUpdates(page, "items", 1);
-  const ups = await apWrites(page, "items");
-  assert.equal(ups.length, 1, `Mark read made ${ups.length} update writes on items, not one, so the reload below would not hold the mark`);
-  await page.reload();
-  await page.waitForFunction("state.items.length > 0");
-  await mustHave(page, `#item-${TASK.id}`, `the open task ${TASK.id} after the reload`);
-  // Scope first: the Answered section is drawn, with the read item behind its fold, so the absence below is real.
-  await mustHave(page, "#tier-answered", "the Answered section after the reload");
-  await mustHave(page, "#readItems", "the Show read items fold in the Answered section after the reload");
-  assert.equal(await page.locator(`#tier-answered #line-${AP_CLOSED.n}`).count(), 0, `the line of No. ${AP_CLOSED.n}, marked read, is in the Answered list after a reload`);
-  // Control: the line sits behind the fold, so it is moved, not lost.
-  await page.click("#readItems");
-  await mustHave(page, `#readItemList #line-${AP_CLOSED.n}`, `the line of No. ${AP_CLOSED.n} in the read items list after the reload`);
+test("ask-phase-out: a filed item read at load leaves the page, and no Show read items fold draws", async (t) => {
+  const page = await aprOpen(t, APR_ROUTED); if (!page) return;
+  // Scope first: the open task is drawn, so the absences below are real.
+  await mustHave(page, `#item-${TASK.id}`, `the open task ${TASK.id} on the page`);
+  assert.equal(await page.locator(`[id="line-${APR_ROUTED.n}"], [id="item-${APR_ROUTED.id}"]`).count(), 0, `No. ${APR_ROUTED.n}, a filed item read at load, is on the page`);
+  assert.equal(await page.locator("#readItems").count(), 0, `a Show read items fold draws for No. ${APR_ROUTED.n}, a filed item read at load`);
 });
 
 test("ask-phase-out: Mark read on a closed item's line leaves a Marked read. line in its place this visit, with Mark unread", async (t) => {
@@ -7064,7 +7051,7 @@ test("ask-phase-out: Mark read on a closed item's line leaves a Marked read. lin
   assert.equal(line.lineRole, "status", `the Marked read line's p.sline has role ${line.lineRole}, not status`);
 });
 
-test("ask-phase-out: Mark read on a closed item's line moves focus to its Marked read line, and the Answered sub-line says a marked line stays until the next load", async (t) => {
+test("ask-phase-out: Mark read on a closed item's line moves focus to its Marked read line, and the Sent sub-line says read items clear on their own at the next load", async (t) => {
   const page = await open(t, { items: [AP_OPEN, AP_CLOSED] }); if (!page) return;
   // Scope first: the press is the Mark read button of the line of No. 70, and no other element.
   const press = await needButton(page.locator(`#tier-answered #line-${AP_CLOSED.n}`), new RegExp(`^Mark read: No\\. ${AP_CLOSED.n},`), `Mark read on the line of No. ${AP_CLOSED.n}`);
@@ -7077,22 +7064,15 @@ test("ask-phase-out: Mark read on a closed item's line moves focus to its Marked
   // Scope first: the sub-line sits in the Answered section's header.
   await mustHave(page, "#tier-answered header .rsub", "the sub-line of the Answered section");
   const sub = ((await page.locator("#tier-answered header .rsub").textContent()) || "").replace(/\s+/g, " ").trim();
-  assert.ok(sub.includes("A line you mark read stays as Marked read until the next load."), `the Answered sub-line reads ${JSON.stringify(sub)}, not the line-stays sentence`);
+  assert.ok(sub.includes("Read items clear on their own at the next load."), `the Sent sub-line reads ${JSON.stringify(sub)}, not the clear-at-load sentence`);
 });
 
-test("ask-phase-out: a read item sits under Show read items, and Mark unread on it writes dismissed null with update", async (t) => {
+test("ask-phase-out: a read item at load is nowhere on the page, and no Show read items fold draws", async (t) => {
   const page = await open(t, { items: [AP_OPEN, AP_READ] }); if (!page) return;
-  const fold = page.getByRole("button", { name: /Show \d+ read items?/ });
-  assert.equal(await fold.count(), 1, `no Show read items fold: No. ${AP_READ.n}, a read item, is not behind one button`);
-  await fold.click();
-  await mustHave(page, "#readItemList", "read items list");
-  const press = await needButton(page.locator("#readItemList"), new RegExp(`^Mark unread: No\\. ${AP_READ.n},`), `Mark unread on No. ${AP_READ.n} in the read items list`);
-  await press.click();
-  await apWaitUpdates(page, "items", 1);
-  const ups = await apWrites(page, "items");
-  assert.equal(ups.length, 1, `Mark unread made ${ups.length} update writes on items, not one`);
-  assert.equal(ups[0].id, AP_READ.id, `Mark unread updated ${ups[0].id}, not ${AP_READ.id}`);
-  assert.deepEqual(ups[0].body, { dismissed: null }, `Mark unread wrote ${JSON.stringify(ups[0].body)}, not dismissed: null`);
+  // Scope first: the open task is drawn, so the absences below are real.
+  await mustHave(page, `#item-${TASK.id}`, `the open task ${TASK.id} on the page`);
+  assert.equal(await page.getByRole("button", { name: /Show \d+ read items?/ }).count(), 0, `a Show read items fold draws for No. ${AP_READ.n}, a read item`);
+  assert.equal(await page.locator(`[id="line-${AP_READ.n}"], [id="item-${AP_READ.id}"]`).count(), 0, `No. ${AP_READ.n}, a read item, is on the page`);
 });
 
 test("ask-phase-out: control: a closed item with no closed time counts as read, and it is nowhere on the page", async (t) => {
@@ -7100,7 +7080,7 @@ test("ask-phase-out: control: a closed item with no closed time counts as read, 
   assert.equal(await page.locator("#tier-answered").count(), 0, "the Answered section is drawn for a closed item with no closed time");
   assert.equal(await page.getByText("Old answer, closed before the ship time.").count(), 0, "the reply of a closed item with no closed time is on the page");
   assert.equal(await page.getByRole("button", { name: /^Mark read/ }).count(), 0, "a closed item with no closed time has a Mark read");
-  assert.equal(await page.getByRole("button", { name: /Show \d+ read items?/ }).count(), 0, "a closed item with no closed time is behind Show read items");
+  assert.equal(await page.getByRole("button", { name: /Show \d+ read items?/ }).count(), 0, "a closed item with no closed time draws a Show read items fold");
 });
 
 test("ask-phase-out: the itemFields block names closed and dismissed, so the page draws them and the guard accepts their write", () => {
@@ -7147,9 +7127,9 @@ test("ask-phase-out: control: no Mark all control is drawn with a routed ask and
 });
 
 // ---------------------------------------------------------------- ask-phase-out: a read item is counted where it is drawn (step ask-phase-out)
-// A routed item is answered and filed, with no lane and no waits, so it draws as one line. Read at load (`dismissed` on its record), it sits
-// behind Show read items. Taken to Change there, it draws as a card, and the Answered header and the rail count that card. A read item that a
-// session gives a lane or waits is a card from the load on, and it is counted where it is drawn too.
+// A routed item is answered and filed, with no lane and no waits, so it draws as one line. Read at load (`dismissed` on its record), it leaves
+// the page: a filed item he has read clears on its own at the next load, with no Show read items fold. A read item that a session gives a lane
+// or waits is a card from the load on, and it is counted where it is drawn too.
 const APR_FILED = { read: "2026-10-26T02:00:00Z", filed: "2026-10-26T03:00:00Z" };
 const APR_ROUTED = mk("apr-routed", 77, { added: at(7), dismissed: "2026-11-09T16:00:00Z" });
 const APR_LANE = mk("apr-lane", 78, { added: at(8), dismissed: "2026-11-09T16:00:00Z", lane: "ci-done-comment" });
@@ -7158,22 +7138,12 @@ const APR_UNREAD = mk("apr-unread", 80, { added: at(10) });
 // A page whose store holds one answered, filed item as `it`, with no read mark unless `it` carries one. The open TASK keeps open() waiting for a card.
 const aprOpen = (t, it) => open(t, { items: [AP_OPEN], rawItems: { [it.id]: it }, answers: answerOf(it), receipts: { [it.id]: APR_FILED } });
 const answeredHeader = async (page) => ((await page.locator("#tier-answered .rhead .ct").textContent()) || "").trim();
-// The owner's way to a read item's card: Show read items, Show answer on its line, then Change on the answer.
-async function changeReadItem(page, it) {
-  await mustHave(page, "#readItems", `the Show read items fold that holds No. ${it.n}`);
-  await page.click("#readItems");
-  await mustHave(page, `#readItemList #lrow-${it.id}`, `the line of No. ${it.n} in Show read items`);
-  await page.click(`#readItemList #lrow-${it.id}`);
-  await mustHave(page, `#readItemList #line-${it.n} button.changebtn`, `Change on the answer of No. ${it.n}`);
-  await page.click(`#readItemList #line-${it.n} button.changebtn`);
-  await mustHave(page, `#tier-answered #item-${it.id}`, `the card of No. ${it.n} in the Answered section after Change`);
-}
-
-test("ask-phase-out: control: a routed item read at load counts 0 in the Answered header while it sits behind Show read items", async (t) => {
+test("ask-phase-out: a routed item read at load is nowhere on the page, and draws no Sent section or rail row", async (t) => {
   const page = await aprOpen(t, APR_ROUTED); if (!page) return;
-  await mustHave(page, "#readItems", `the Show read items fold that holds No. ${APR_ROUTED.n}`);
-  const got = await answeredHeader(page);
-  assert.equal(got, "0", `the Answered header counts ${got} while No. ${APR_ROUTED.n} is behind Show read items`);
+  // Scope first: the open task is drawn, so the absences below are real.
+  await mustHave(page, `#item-${TASK.id}`, `the open task ${TASK.id} on the page`);
+  assert.equal(await page.locator("#tier-answered").count(), 0, `the Answered section is drawn for No. ${APR_ROUTED.n}, a filed item read at load`);
+  assert.equal(await page.locator('#rail a.ov-head[href="#tier-answered"]').count(), 0, `the rail has an Answered row for No. ${APR_ROUTED.n}, a filed item read at load`);
 });
 
 test("ask-phase-out: control: an unread routed item counts 1 in the Answered header before and after Change", async (t) => {
@@ -7188,22 +7158,6 @@ test("ask-phase-out: control: an unread routed item counts 1 in the Answered hea
   await mustHave(page, `#tier-answered #item-${APR_UNREAD.id}`, `the card of No. ${APR_UNREAD.n} after Change`);
   const after = await answeredHeader(page);
   assert.equal(after, "1", `the Answered header counts ${after} after Change, with No. ${APR_UNREAD.n} drawn as a card`);
-});
-
-test("ask-phase-out: a routed item read at load, taken to Change from Show read items, is counted in the Answered header", async (t) => {
-  const page = await aprOpen(t, APR_ROUTED); if (!page) return;
-  await changeReadItem(page, APR_ROUTED);
-  const got = await answeredHeader(page);
-  assert.equal(got, "1", `the Answered header counts ${got}, but No. ${APR_ROUTED.n} is drawn as a card in the section`);
-});
-
-test("ask-phase-out: the rail's Answered row counts the card of a read routed item taken to Change", async (t) => {
-  const page = await aprOpen(t, APR_ROUTED); if (!page) return;
-  await changeReadItem(page, APR_ROUTED);
-  const row = page.locator('#rail a.ov-head[href="#tier-answered"]');
-  await need(row, `the rail has no Answered row, but No. ${APR_ROUTED.n} is drawn as a card in the Answered section`);
-  const got = (await row.locator(".ct").textContent()).trim();
-  assert.equal(got, "1", `the rail's Answered row counts ${got}, but No. ${APR_ROUTED.n} is drawn as a card`);
 });
 
 test("ask-phase-out: a read item that a session gives a lane is counted in the Answered header where it is drawn", async (t) => {
@@ -7221,18 +7175,13 @@ test("ask-phase-out: a read item that a session gives waits is counted in the An
 });
 
 // ---------------------------------------------------------------- ask-phase-out: the line head, the read list's Mark unread, the rail's order
-test("ask-phase-out: Mark unread in the read asks list is quiet, as it is in the read items list", async (t) => {
+test("ask-phase-out: Mark unread in the read asks list is quiet, not the loud bordered press", async (t) => {
   const page = await open(t, { items: [AP_OPEN, AP_READ], dbExtra: { asks: { [DIS_KEEP.id]: DIS_KEEP, [DIS_HIDDEN.id]: DIS_HIDDEN } }, storage: RPL_NEW }); if (!page) return;
   await shownBox(page, DIS_KEEP.text, DIS_SHOWN);
   await mustHave(page, "#askDismissed", "Show read asks unfold");
   await page.click("#askDismissed");
   await mustHave(page, `ol#askDList #res-${DIS_HIDDEN.id}`, "Mark unread in the read asks list");
   const askCls = await page.locator(`ol#askDList #res-${DIS_HIDDEN.id}`).getAttribute("class");
-  await mustHave(page, "#readItems", "Show read items unfold");
-  await page.click("#readItems");
-  await mustHave(page, `#ires-${AP_READ.id}`, "Mark unread in the read items list");
-  const itemCls = await page.locator(`#ires-${AP_READ.id}`).getAttribute("class");
-  assert.match(itemCls, /\bquiet\b/, "the read items list does not draw Mark unread quiet, so it is no reference: " + itemCls);
   assert.doesNotMatch(askCls, /\balt\b/, "Mark unread in the read asks list is the loud bordered press: " + askCls);
   assert.match(askCls, /\bquiet\b/, "Mark unread in the read asks list is not quiet: " + askCls);
 });
