@@ -2787,8 +2787,8 @@ class Rebuild(RecordBranch):
         self.assertBatches(r, 1, 3)
 
     def test_a_rebuild_keeps_a_closed_item_whose_answered_line_is_unread_with_its_answer_and_receipt(self):
-        """Owner ruling, 17:25 CST Dec 12, 2026: a closed item whose answered line he has not read comes back on the page
-        with its answer and receipt, so a reply he never saw is not lost. Read items stay out (the case above)."""
+        """A closed item whose answered line is unread comes back on the page with its answer and receipt, so a reply
+        the owner has not seen is not lost. A read one stays out (the case above)."""
         batches = os.path.join(self.tmp.name, "batches")
         r = self.rebuild(self.old_copy_with_a_closed_item(), batches)
         self.assertEqual(r.returncode, 0, shown(r))

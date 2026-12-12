@@ -7048,7 +7048,7 @@ test("ask-phase-out: Mark read on a closed item's line writes dismissed with upd
   assert.equal(await page.locator("#tier-answered").getByRole("button", { name: new RegExp(`^Mark read: No\\. ${AP_CLOSED.n},`) }).count(), 0, `the line of No. ${AP_CLOSED.n} still has Mark read after the press`);
 });
 
-// Owner ruling, 17:25 CST Dec 12, 2026: lines he marked read stay reachable through Show N read items.
+// A line marked read stays reachable through Show N read items, so the page never loses it.
 test("lost replies: a filed item read at load sits under Show read items, and is not on the page before that fold opens", async (t) => {
   const page = await aprOpen(t, APR_ROUTED); if (!page) return;
   // Scope first: the open task is drawn, so the absences below are real.
