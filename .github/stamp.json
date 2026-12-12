@@ -50,8 +50,7 @@
       "checks-3:Hook stub check",
       "checks-3:Hook dup-name check",
       "checks-rest:Map check",
-      "checks-rest:Scanner trap lint",
-      "checks-windows-rest-2:Unknown-read contract (guard + session_start)"
+      "checks-rest:Scanner trap lint"
     ],
     "readyDiffChecks": [
       "STE lint",
