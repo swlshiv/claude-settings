@@ -3872,7 +3872,7 @@ test("reopen: a question answer with a newer reply, on an item that waits on a C
 // A filed answer is one line in the Answered section, and a reply newer than it does not move it, for a question with a note or a pick. A comment
 // alone is the exception: its filing and a newer reply return it to its tier (owner, 20:34 CST Dec 11, 2026: open items sat under the sent section
 // with only a comment). The pick and the None of these are the controls: the same filing and reply still sink them.
-test("reopen: a filed answer with a newer reply stays in the Answered section as its line, except a comment alone, which returns to its tier", async (t) => {
+test("reopen: a filed answer with a newer reply stays in the Answered section, except a comment alone, which returns to its tier", async (t) => {
   const FILED_AT = "2026-10-27T00:00:00Z";
   const shapes = [
     ["none", "a None of these with a note", "none", { note: "Which shade?" }, "tier-answered"],
