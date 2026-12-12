@@ -291,15 +291,20 @@ class Scaffold(TempDest):
         self.assertIn("starts triage and the batch runner together, as a trio, before any lane", flat)
         self.assertIn("checks whether that repo has an active coordinator", flat)
         self.assertIn("It does not wait for a reply.", flat)
-        self.assertIn("tags itself and each session it starts `cs-repo:<owner>/<name>` and `cs-build:<tier>`", flat)
-        self.assertIn("a live session tagged both `cs-repo:<other owner>/<other name>` and `cs-build:coordinator`", flat)
-        self.assertIn("filters the tags itself", flat)
+        self.assertIn("It sends triage the id of each standing session it starts (`triage`, `batch-runner`, `arbiter`), "
+                      "so the standing-sessions roster printed at session start lists it by role, title and id", flat)
+        self.assertIn("it reads the coordinator row of that repo's standing-sessions roster (on its record branch) "
+                      "and reads that session with `get_session`", flat)
+        self.assertNotRegex(flat, r"cs-(?:repo|build|step|topic):|set_session_tags",
+                            "the tiers section still names a retired session tag")
         coordinator = re.search(r"- \*\*Coordinator\.\*\*.*?(?=\n- \*\*)", tiers, re.S).group(0)
-        self.assertIn("`cs-step:<step id>`", " ".join(coordinator.split()))
+        self.assertIn("A lane is found by its `list_sessions` row: `name` or `branch` (its step), "
+                      "`originCwd`/`cwd` (the repo), `startedBy`/`parentSessionId` (the starter) and `prNumber`.",
+                      " ".join(coordinator.split()))
 
-    def test_brief_carries_repo_tag(self):
+    def test_brief_names_the_lane_by_its_list_row(self):
         flat = " ".join(tree(SKILL)["templates/brief.md"].split())
-        self.assertIn("tags `cs-repo:<owner>/<name>`, `cs-build:lane` and `cs-step:<step id>`", flat)
+        self.assertIn("The coordinator starts the lane, and its `list_sessions` row (`name`, `branch`) names the step.", flat)
 
     def brief_sentences(self):
         """The lane brief as sentences. The scope comes first: a wrong file fails here, once."""
