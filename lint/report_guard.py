@@ -1408,7 +1408,7 @@ _PR_MERGED_AT_RE = re.compile(
 # A wait on the owner's answer, ruling or decision is no wait on a PR or merge that the answer is about.
 _PERSON_WAIT_RE = re.compile(
     r"\b(?:owner|answers?|rulings?|decisions?|repl(?:y|ies)|verdicts?|approvals?|sign-?offs?|go-ahead|grants?"
-    r"|picks?|choices?|yes)\b", re.I)
+    r"|picks?|choices?|yes)\b|\byour\s+words?\b", re.I)
 _JOINS_RE = re.compile(r"\b(?:and|or|then|plus)\b|[&+]", re.I)
 _ABOUT_RE = re.compile(r"\b(?:on|about|regarding|over|whether|if|re|of|for)\b", re.I)
 
