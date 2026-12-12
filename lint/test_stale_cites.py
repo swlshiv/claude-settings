@@ -593,6 +593,20 @@ class IgnoredPathTests(StaleCase):
                 else:
                     self.assert_tree_passes(rng)
 
+    def test_tree_check_reads_the_ignore_file_at_its_revision_not_the_working_copy(self):
+        """The base's ignore file lists the page and the head commit drops that line. --tree at the base reads the base's
+        listing, and --tree at HEAD reads HEAD's, so an uncommitted edit to the working copy moves neither verdict."""
+        def change(repo):
+            write(repo, ".gitignore", "node_modules/\n")
+            commit(repo)
+        rng = self.make_range(base_files("# Notes\n\n- the index is in `docs/records.md`\n",
+                                         extra={".gitignore": "docs/records.md\n"}), change)
+        with self.subTest("--tree at the base reads the base's listing"):  # the working copy holds HEAD's text
+            self.assert_tree_passes(rng, rev=rng.base)
+        write(rng.repo, ".gitignore", "docs/records.md\n")  # uncommitted: lists the page, HEAD does not
+        with self.subTest("--tree at HEAD ignores an uncommitted listing"):
+            self.assert_tree_flags(rng, [(NOTES, 3, "STALE003")])
+
 
 class ScanTests(StaleCase):
     def test_comment_openers_in_strings_and_a_multi_line_block_do_not_hide_later_lines(self):
