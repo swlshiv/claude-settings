@@ -16,8 +16,9 @@ answer with a note and a `done` that is not `true`.
 - The return covers: an open item whose saved answer asked something back, and whose reply is newer than
   that answer.
 - Neither covers: a plain option pick, a park answer, a closed item, an arbiter ruling or an item with
-  `waits`. These stay in Answered. A filed item with a newer reply stays in Answered, unless its answer is a
-  comment with no pick (owner, 2026-12-11 20:31 and 20:34 CST). A filed "None of these" with a note still does.
+  `waits`. These stay in Answered. A filed item with a newer reply stays in Answered, unless its answer is marked
+  `commentOnly` (a comment with no pick; owner, 2026-12-11 20:31 and 20:34 CST). A filed "None of these" with a note
+  still does. An answer saved before the mark existed stays in Answered once filed (note `old-comment-reads-none`).
   So does an item on a lane whose `lastAnswer.at` equals the answer's `at`.
 
 The owner's words, with their times:
@@ -97,7 +98,7 @@ Layer 2, the page. `skills/waiting-page/page.html`:
 - `superseded()` is true when the item is open (status not `closed`), not a ruling, has reply text, has no `waits` (a malformed
   one counts as `waits`), is not on a lane (a lane counts only when its `lastAnswer.at` equals the saved
   answer's `at`),
-  has no filing receipt at or after the answer (not checked for a comment with no pick, `commentOnly`), its answer
+  has no filing receipt at or after the answer (not checked for an answer marked `commentOnly`), its answer
   asked something back, and `replied` is later than
   the answer's `at`. Both times must read.
 - A superseded answer is no saved answer. The card leaves the group and sorts into the open list in its place
@@ -105,8 +106,8 @@ Layer 2, the page. `skills/waiting-page/page.html`:
 - A plain option pick never returns on the page, and layer 1 never names one.
 - On load, an item that could supersede (open, reply newer than its answer, answer asks back) waits for its
   receipts before it sorts. Every other saved answer sorts at once. A filing receipt that arrives
-  keeps the item in Answered, unless the answer is a comment with no pick. Without one, the item stays in the open list. So a card can move when its
-  receipts arrive.
+  keeps the item in Answered, unless the answer is marked `commentOnly`. Without one, the item stays in the open
+  list. So a card can move when its receipts arrive.
 
 ## Departs from the old behaviour
 
@@ -125,6 +126,8 @@ Layer 2, the page. `skills/waiting-page/page.html`:
 
 - Layer 1 does not read the filing receipt that layer 2 reads. The remedy's delete can return a filed item to
   the open list. How often this happens is unmeasured.
+- An answer saved before the page wrote the `commentOnly` mark stays in Answered once filed, even when a newer reply
+  lands. Note `old-comment-reads-none` holds this limit.
 - A reply with no `replied` time: layer 1 names the item, because a reply with no time counts as newer. The
   page keeps the card in Answered until `replied` is written.
 - A return moves a card with no owner act. The house rule `ux-order-holds-still` (decision `ux-house-rules`)
