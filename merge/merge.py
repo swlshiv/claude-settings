@@ -74,7 +74,7 @@
                           A replacement PR with no log of its own starts the fix check from its source's newest log when the trees match, or the live tree is
                           a clean merge of main into the Head (see --reviewed).
                           The refusal of a restarting record offers, in order, carry by tree (this head holds the tree the earlier record reviewed: a new PR
-                          whose body says `Replaces #N`), a fix verifier on the delta (the trees differ and no fix check failed), then a new branch as the last resort.
+                          whose body says `Replaces #N`), a fix verifier on the delta (the trees differ and no fix check failed) or, after a failed fix check, the next full round, then a new branch as the last resort.
   merge --reviewed        one line per open PR, with its review state (bad when the newest record does not parse; no record when it has none),
                           its one next act, owner and age (`; next: ACT, owner OWNER, age Nh[, RED]`; ACT is batch, in #N (a done lane that open integration PR #N carries), lane round N, fix check,
                           fresh full review, waits on debt:SLUG|page:ID, batch run, blocked on #N, lane lint or none; RED when the act is batch or batch run over its limit
@@ -7958,7 +7958,7 @@ def restart_remedies(h, n, last, head):
     """-> the remedies the refusal of a restarting review record prints, in order. `last` is the newest earlier record on pull request `n`, parsed
     (None when it does not parse, as the fix check reads it) and `head` the head the new record reviews. Carry by tree comes first when the tree of that record's Head equals the tree
     of `head`: a new pull request whose body says `Replaces #n` takes the record by tree (carry_source) and the lane lint by equal tree (lint_carried). When the trees differ and
-    that record has no failed fix check, a fix verifier on the delta comes next. A new branch with a new PR is always the last resort. A tree read that
+    that record has no failed fix check, a fix verifier on the delta comes next; when it has one, the next full round does. A new branch with a new PR is always the last resort. A tree read that
     cannot run offers neither, and says so. Cost: two commit reads (same_tree) when a record exists."""
     steps, unknown = [], ""
     try:
@@ -7969,6 +7969,9 @@ def restart_remedies(h, n, last, head):
         steps.append(f"First, carry by tree: this head holds the tree the earlier record reviewed, so open a new PR for it whose body has the line `Replaces #{n}`; the record and the lane lint carry to it.")
     elif match is False and not (last["fix"] and last["fix"][3] != "PASS"):
         steps.append(f"First, a fix verifier on the delta: post the earlier rounds again, with --fix-check {last['head']}:reviewer:{review_round_model(REVIEW_FIX_ROW)}:PASS, after a reviewer has read only the diff since that head.")
+    elif match is False:  # the earlier fix check failed: the next full round follows it, never a new lane first
+        top = max((i for i, *_ in last["rounds"]), default=0)
+        steps.append(f"First, the next full round: after a fresh reviewer reads the whole diff of this head as round {min(top + 1, REVIEW_LAST_ROUND + bool(last.get('grant')))}, post the earlier rounds again with that round's line and no --fix-check.")
     return unknown + " ".join(steps + ["A new branch with a new PR is the last resort."])
 
 def ruling_cite_unproven(cwd, n, rid):
