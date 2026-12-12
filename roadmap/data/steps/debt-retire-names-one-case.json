@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-11T18:21:51-06:00",
+  "id": "debt-retire-names-one-case",
+  "title": "The debt-retire check can run one named test case, not only a whole test file",
+  "why": "Relayed 18:16 CST Dec 11 by the Coordinator from lane session-start (read at origin/main df80856629; triage read none): lint/check_debt_retire.py runs only a whole test file (spans lines 71-79, run_span lines 132-152). A debt whose Retire names merge/test_merge.py runs the whole suite, about 1960-1980 s, against the 1800 s cap (TIMEOUT line 40; decision ci-job-caps). The check reads unknown and the merge tool refuses --ready with no override (merge.py lines 808-826). It hit PR 4627 twice. His 18:08 CST ask, relayed: the cap and cite pair is 'frustrating'.",
+  "note": "Filed 18:2x CST Dec 11 by triage. Routes on page item 1159: a the checker runs a named case (lane's lean, cause fix); b move retire cases to a small test file; c lift the cap through step time-pinned-tests-go. Open debts naming merge/test_merge.py whole: confirm-preview-reads-carried, carried-head-red-case-unpinned; four earlier retires used the whole-file form (Nov 14-18). Escape that exists: a Retire-run line (slug and a green run URL) in the PR body's last paragraph clears an unknown, never a red; lane added one to 4627, acceptance unseen. Lane session-start can build it if he assigns it; the Coordinator starts no lane until he says.",
+  "source": "Coordinator message 18:16 CST Dec 11 relaying lane session-start and his 18:08 ask"
+}
