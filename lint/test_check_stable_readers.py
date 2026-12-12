@@ -104,9 +104,10 @@ def copy_code(root):
                 shutil.copy2(src, dst)
 
 
-def build_tree(root, config=None, patches=(), records=False):
+def build_tree(root, config=None, patches=(), records=False, workflows=None):
     """A fixture tree at `root`: this checkout's code (each patch applied once at its anchor), the config and the workflow, committed.
-    `records=True` adds the layout and one record, so the generator writes a records page."""
+    `records=True` adds the layout and one record, so the generator writes a records page. `workflows`: {file name: text} of more
+    workflow files beside checks.yml."""
     copy_code(root)
     for rel, old, new in patches:
         path = os.path.join(root, rel)
@@ -116,6 +117,8 @@ def build_tree(root, config=None, patches=(), records=False):
         put(path, text.replace(old, new))
     put(os.path.join(root, ".github", "stamp.json"), json.dumps(config or BASE_CONFIG, indent=1))
     put(os.path.join(root, ".github", "workflows", "checks.yml"), WORKFLOW)
+    for rel, text in (workflows or {}).items():
+        put(os.path.join(root, ".github", "workflows", rel), text)
     if records:
         for rel, text in RECORDS_FIXTURE.items():
             put(os.path.join(root, rel), text)
@@ -436,6 +439,37 @@ class RecordsPageUnderBase(unittest.TestCase):
         rc, out = run_step(stable, head, base)
         self.assertEqual(rc, 1, out)
         self.assertIn("page_is_generated", out, out)
+
+
+IGNORED_RUN = {"name": "pages", "reason": "the pages site is written by its own workflow"}  # merge.ignoreChecks: one run name
+
+
+def named_workflow(run_name):
+    """A workflow file whose runs are named `run_name`: WORKFLOW with its name line changed."""
+    return WORKFLOW.replace("name: checks", "name: " + run_name, 1)
+
+
+class IgnoredRunNames(unittest.TestCase):
+    def test_10_two_workflow_files_that_name_an_ignored_run_give_a_finding(self):
+        d = case_dir()
+        config = config_with(ignoreChecks=[IGNORED_RUN])
+        two = {"pages.yml": named_workflow("pages"), "links.yml": named_workflow("pages")}  # both trees hold them: only the head's reader is judged
+        stable = build_tree(os.path.join(d, "stable"), config=config, workflows=two)
+        head = build_tree(os.path.join(d, "head"), config=config, workflows=two)
+        rc, out = run_step(stable, head)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("ignore_clashes", out, out)
+        self.assertIn("pages is the run name of links.yml, pages.yml", out, out)
+
+    def test_10_control_one_workflow_file_that_names_the_ignored_run_gives_none(self):
+        d = case_dir()
+        config = config_with(ignoreChecks=[IGNORED_RUN])
+        one = {"pages.yml": named_workflow("pages")}
+        stable = build_tree(os.path.join(d, "stable"), config=config, workflows=one)
+        head = build_tree(os.path.join(d, "head"), config=config, workflows=one)
+        rc, out = run_step(stable, head)
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("ignore_clashes", out, out)
 
 
 if __name__ == "__main__":
