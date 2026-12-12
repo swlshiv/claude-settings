@@ -23,6 +23,8 @@ POSIX_SKIP = "the form runs through bash -c, and no Git Bash is installed on thi
 UV_WIN_SKIP = "uv on Windows runs the pytest.exe in the venv's Scripts folder, which this fixture cannot write"
 HANG_SKIP = "the hang stop reads CPU through a POSIX ps and stops a process group, which Windows does not have"
 HANG_CAP = 30  # the hang cases' guard: a stop takes about 2 N s, so 30 s sits well above a run of 1-2 s
+INT_CAP = 30  # the shell-child INT cases' guard: a trap takes milliseconds, so 30 s sits well above a run
+WIN_INT_SKIP = "Windows has no INT state that a child inherits as ignored, so there is no ignore for verdict to pass down"
 HANG_EARLY = "print('EARLY-HANG-MARK', flush=True)\nfor i in range(40): print(f'filler {i}', flush=True)\n"  # a line 40 lines before the stop
 PS_SCOPE = "import os, subprocess\nsubprocess.run(['ps', '-p', str(os.getpid())], capture_output=True)\n"  # the child's own ps start: proves the counting shim is on its PATH
 WALL_JUMP = ("import runpy, sys, time\n"  # the launcher: verdict runs in this process with its wall clock patched; the child is a separate process
@@ -270,21 +272,31 @@ class T(unittest.TestCase):
             with self.subTest(signal=sig.name):
                 self.assert_signal_ends_child_tree(sig)
 
-    def start_child_tree(self, d, preexec=None, env_extra=None, output=None, before_sleep=""):
+    def start_child_tree(self, d, preexec=None, env_extra=None, output=None, before_sleep="", trapped=None):
         """Starts verdict in its own group, running a child that starts a grandchild. -> (the verdict Popen, child pid, grandchild pid).
         The pids are read from a marker the child writes once both run. A red run's pids are killed at cleanup.
         env_extra sets verdict's environment. output (an open file) takes verdict's stdout and stderr; else both go to nowhere.
-        before_sleep is Python source the child runs after the marker, before it sleeps 300 s."""
+        before_sleep is Python source the child runs after the marker, before it sleeps 300 s.
+        trapped (a path) makes the child a bash script instead: it traps INT into that file and exits 7, and its pids are bash's and
+        its sleep's. A shell cannot trap an INT that was ignored at its start, so this child shows whether verdict passed an ignore down."""
         ready = os.path.join(d, "ready.txt")
-        script = os.path.join(d, "fx.py")
         # The child starts a grandchild, then writes both pids. The marker is renamed into place, so a reader sees it whole.
-        body = ("import os, subprocess, sys, time\n"
-                "grand = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(300)'])\n"
-                "tmp = READY + '.tmp'\n"
-                "open(tmp, 'w').write('%d %d' % (os.getpid(), grand.pid))\n"
-                "os.replace(tmp, READY)\n"
-                + before_sleep +
-                "time.sleep(300)\n").replace("READY", repr(ready))
+        if trapped is None:
+            script = os.path.join(d, "fx.py")
+            body = ("import os, subprocess, sys, time\n"
+                    "grand = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(300)'])\n"
+                    "tmp = READY + '.tmp'\n"
+                    "open(tmp, 'w').write('%d %d' % (os.getpid(), grand.pid))\n"
+                    "os.replace(tmp, READY)\n"
+                    + before_sleep +
+                    "time.sleep(300)\n").replace("READY", repr(ready))
+            program = [sys.executable]
+        else:
+            script = os.path.join(d, "fx.sh")
+            body = ("trap 'echo hit > \"$TRAPPED\"; exit 7' INT\n"
+                    "sleep 300 & echo \"$$ $!\" > \"$READY.tmp\" && mv \"$READY.tmp\" \"$READY\"\n"
+                    "wait $!\n")
+            program = [bash_program()]
         with open(script, "w", encoding="utf-8") as handle:
             handle.write(body)
         found = []
@@ -296,8 +308,9 @@ class T(unittest.TestCase):
         env.pop("VERDICT_FULL_LOG", None)
         env.update(env_extra or {})
         env["VERDICT_LOG"] = os.path.join(d, "v.log")
+        if trapped is not None: env.update(TRAPPED=trapped, READY=ready)  # the shell child's trap and marker paths, read by its body
         sink = output if output is not None else subprocess.DEVNULL
-        proc = subprocess.Popen([sys.executable, V, sys.executable, script], env=env, start_new_session=True,
+        proc = subprocess.Popen([sys.executable, V] + program + [script], env=env, start_new_session=True,
                                 stdout=sink, stderr=subprocess.STDOUT if output is not None else subprocess.DEVNULL, preexec_fn=preexec)
         self.addCleanup(stop_group, proc)
         self.assertTrue(wait_for(ready, 60, proc), "fixture: verdict's child never wrote its pids")
@@ -347,6 +360,36 @@ class T(unittest.TestCase):
                 self.fail("verdict did not exit within 60 s of INT")
             self.assertTrue(wait_gone(child, 30), "INT to verdict did not end its child %d, which runs after verdict returned" % child)
             self.assertTrue(wait_gone(grand, 30), "INT to verdict did not end the child's child %d, which runs after verdict returned" % grand)
+
+    @unittest.skipIf(os.name == "nt", WIN_INT_SKIP)
+    def test_child_trap_takes_int_when_verdict_starts_with_int_ignored(self):
+        """A caller that ignores INT starts verdict with it ignored. verdict's shell child traps INT, and an INT sent to that child must
+        reach the trap. A shell cannot trap an INT ignored at its start, so verdict must give its child the default INT action."""
+        # scope: a shell started with INT ignored must not trap it, or the ignore this case sets proves nothing
+        probe = subprocess.run([bash_program(), "-c", "trap 'echo TRAPPED' INT; kill -INT $$; echo after"], preexec_fn=ignore_sigint(),
+                               capture_output=True, text=True, timeout=INT_CAP)
+        self.assertNotIn("TRAPPED", probe.stdout, "scope: a shell started with INT ignored trapped it, so the ignore is not in place")
+        self.assert_int_reaches_child_trap(ignore_sigint())
+
+    @unittest.skipIf(os.name == "nt", WIN_INT_SKIP)
+    def test_child_trap_takes_int_when_verdict_starts_with_default(self):
+        """The green twin: verdict starts with the default INT action, and its shell child's trap takes an INT sent to it."""
+        self.assert_int_reaches_child_trap(default_sigint())
+
+    def assert_int_reaches_child_trap(self, preexec):
+        """Starts verdict with preexec over a shell child that traps INT into a file. An INT sent to that child, not to verdict, must
+        reach the trap: the child writes the file and exits, and verdict returns. A child that ignores the INT never writes the file,
+        and the wait fails at INT_CAP."""
+        with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
+            trapped = os.path.join(d, "trapped.txt")
+            proc, child, grand = self.start_child_tree(d, preexec=preexec, trapped=trapped)
+            self.assertTrue(alive(child) and alive(grand), "scope: the child and its child must run before INT")
+            os.kill(child, signal.SIGINT)
+            self.assertTrue(wait_for(trapped, INT_CAP, proc), "an INT sent to verdict's child did not reach its trap: the child ignored it")
+            try:
+                proc.wait(timeout=60)
+            except subprocess.TimeoutExpired:
+                self.fail("verdict did not return within 60 s after its child took the INT")
 
     def run_hang_case(self, d, seconds, before_sleep="", extra_env=None):
         """Runs verdict over a child tree with VERDICT_HANG_SECONDS set and waits for verdict to return. A verdict that does not return
@@ -1352,6 +1395,9 @@ def no_git_bash():  # True on Windows with no Git Bash: the one check every shel
 
 def bash_program():  # the bash a bash -c case starts: PATH's on POSIX; Git Bash on Windows, since System32 holds the WSL launcher
     return find_git_bash() if os.name == "nt" else "bash"
+
+def ignore_sigint():  # a preexec_fn that starts a child with INT ignored, as a caller that ignores Ctrl-C hands it down: default_sigint's twin
+    return lambda: signal.signal(signal.SIGINT, signal.SIG_IGN)
 
 class NoTestCount(unittest.TestCase):
     """A run with no test count is unknown, so it is never PASS (verification-report-unknown-reads).
