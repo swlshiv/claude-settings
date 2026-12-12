@@ -34,13 +34,14 @@ body { margin: 0; background: var(--h-bg); color: var(--h-ink); font: 15px/1.5 s
 <body>
 <div class="sample" id="sampleBanner">Sample. No item, number, name, repo, lane or time on this page is real.</div>
 <header class="tool">
-  <h1>Waiting page card: an earlier reply shows its first 3 lines behind Show more, the newest reply shows in full, and the card's own words are cut to the fewest</h1>
+  <h1>Waiting page card: options with no pictures are rows, an earlier reply shows its first 3 lines behind Show more, the newest reply shows in full, and the card's own words are cut to the fewest</h1>
   <div class="row" id="rowS"><span>State</span>
     <button data-s="closed">Shrunk, earlier reply folded</button>
     <button data-s="open">Shrunk, earlier reply opened</button>
     <button data-s="today">Today (build/page-cue), for comparison</button>
   </div>
   <div class="row" id="rowK"><span>Keep</span>
+    <button class="keep" data-keep="rows" data-name="option cards"></button>
     <button class="keep" data-keep="reply" data-name="reply clamp"></button>
     <button class="keep" data-keep="ready" data-name="ready line"></button>
     <button class="keep" data-keep="send" data-name="Send reason"></button>
@@ -58,7 +59,7 @@ body { margin: 0; background: var(--h-bg); color: var(--h-ink); font: 15px/1.5 s
     <button data-t="light">Light</button><button data-t="dark">Dark</button>
     <button id="labBtn">Labels on</button>
   </div>
-  <p>Each Keep button puts back today's words for one group, so one press culls one cut. Deep links: <code>#s=closed|open|today</code>, <code>&amp;w=all|390|1280</code>, <code>&amp;t=light|dark</code>, <code>&amp;lab=off</code>, <code>&amp;keep=reply,ready,send,box,due,hints,dest,pill,fold</code>. In the frames, press Show more on an earlier reply, Show 2 earlier, the age (waited N days), Details, the Answered card's fold, or a grey Send to see its reason. Drawn from skills/waiting-page/page.html at build/page-cue 11c573b8. Notes: card-shrink-notes.md.</p>
+  <p>Each Keep button puts back today's words for one group, so one press culls one cut. Deep links: <code>#s=closed|open|today</code>, <code>&amp;w=all|390|1280</code>, <code>&amp;t=light|dark</code>, <code>&amp;lab=off</code>, <code>&amp;keep=rows,reply,ready,send,box,due,hints,dest,pill,fold</code>. In the frames, press Show more on an earlier reply, Show 2 earlier, the age (waited N days), Details, the Answered card's fold, or a grey Send to see its reason. Drawn from skills/waiting-page/page.html at build/page-cue 11c573b8. Notes: card-shrink-notes.md.</p>
 </header>
 <main id="stage"></main>
 
@@ -1247,6 +1248,37 @@ html.nolab [data-new]::after, html.nolab [data-today]::after { display: none; }
 .age .agetip { position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 4; width: max-content; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); box-shadow: 0 4px 12px color-mix(in srgb, #000 20%, transparent); font-size: 13.5px; visibility: hidden; }
 .age:hover .agetip, .age:focus-visible .agetip, .age[aria-expanded="true"] .agetip { visibility: visible; }
 .age[data-new], .age[data-today] { position: relative; }
+
+/* Options with no pictures are rows: one list, thin dividers, one full-width row per option (owner, 14:24 CST Dec 11 and 15:25 CST Dec 12).
+   The list takes the frame of the thread under it (.thread.rows). Options with pictures (.opts.pics) keep today's side-by-side cards.
+   The row is still the <label> (or, ranked, the label stretched over the row), so a press anywhere on it picks it. */
+.opts.rows { container: opts / inline-size; grid-template-columns: minmax(0, 1fr); gap: 0; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); overflow: hidden; }
+.opts.rows > .opt { grid-row: auto; grid-template-rows: none; grid-template-columns: minmax(0, 1fr) 40px; grid-template-areas: "head pick" "how how" "links links" "tr tr" "rank rank"; gap: 4px 12px; padding: 12px 14px; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.opts.rows > .opt + .opt { border-top: 1px solid var(--line); }
+.opts.rows > .opt:hover { background: var(--chip); }
+/* Picked: the accent ground and a 4 px bar on the row's left edge, with the filled letter or tick. Not colour alone: the bar and the fill are shapes. */
+.opts.rows > .opt.sel { background: var(--acc-soft); box-shadow: inset 4px 0 0 var(--acc); }
+.opts.rows > .opt:has(input:focus-visible) { outline-offset: -3px; }
+.opts.rows .opt > .head { grid-area: head; align-items: center; }
+.opts.rows .opt > .how { grid-area: how; }
+.opts.rows .opt > .links, .opts.rows .opt > .nolinks { grid-area: links; }
+.opts.rows .opt > .tr { grid-area: tr; }
+.opts.rows .opt > .how, .opts.rows .opt > .tr { padding-left: 36px; }
+.opts.rows .opt > .pick, .opts.rows .opt > .nopick { grid-area: pick; align-self: start; justify-self: end; }
+.opts.rows .opt > .rank { grid-area: rank; }
+.opts.rows .opt.ranked > label.head::after { border-radius: 0; }
+.opts.rows .opt .tr > .widens { grid-column: 1 / -1; }
+/* A wide list: name on the left, how and the trade in the middle, the star (and Up and Down) on the right. Gain and lose sit side by side. */
+@container opts (min-width: 40rem) {
+  .opts.rows > .opt { grid-template-columns: minmax(10rem, 14rem) minmax(0, 1fr) 40px; grid-template-areas: "head how pick" "head links pick" "head tr pick"; column-gap: 20px; align-items: start; }
+  .opts.rows.ranked > .opt { grid-template-columns: minmax(10rem, 14rem) minmax(0, 1fr) 40px auto; grid-template-areas: "head how pick rank" "head links pick rank" "head tr pick rank"; }
+  .opts.rows .opt > .head { align-items: flex-start; }
+  .opts.rows .opt > .how, .opts.rows .opt > .tr { padding-left: 0; }
+  .opts.rows .opt > .tr { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 20px; }
+  .opts.rows .opt > .rank { align-self: center; }
+  /* Up and Down take the right edge of a ranked row, so its gain and lose stay one per line rather than wrap in two narrow columns. */
+  .opts.rows.ranked .opt > .tr { grid-template-columns: minmax(0, 1fr); }
+}
 </script>
 
 <script>
@@ -1259,7 +1291,7 @@ const STAR = SPARK.replace('aria-hidden="true">', 'aria-label="Recommended" titl
 
 /* ---------- Words: today's (build/page-cue) and the shrunk ones. A Keep press puts one group back to today's. ---------- */
 const STATES = ["closed", "open", "today"];
-const GROUPS = ["reply", "ready", "send", "box", "due", "hints", "dest", "pill", "fold"];
+const GROUPS = ["rows", "reply", "ready", "send", "box", "due", "hints", "dest", "pill", "fold"];
 const P = { s: "closed", w: "all", t: "", lab: "on", keep: [] };
 const isNew = (g) => P.s !== "today" && !P.keep.includes(g);
 const W = (g, today, nu) => (isNew(g) ? nu : today);
@@ -1312,6 +1344,8 @@ const D = {
 };
 
 /* ---------- Parts, as buildCard() in page.html builds them ---------- */
+// Options with no pictures draw as rows; with pictures (none in this sample) they keep the side-by-side cards.
+const rowsCls = () => (isNew("rows") ? " rows" : "");
 const key = (it, k) => String.fromCharCode(97 + it.options.findIndex((o) => o.key === k)).toUpperCase();
 function optCard(it, o, chosen, multi) {
   const sfx = it.n + "-" + o.key, sel = multi ? false : chosen === o.key, input = multi
@@ -1396,7 +1430,7 @@ function cardA() {
   const fits = it.options.map((o) => ["Ready to send: " + o.label + ", your choice.", "Ready: " + o.label + "."]).concat([["Ready to send: none of these.", "Ready: none of these."]]);
   return `<article class="card holds twoline" id="item-${it.n}" aria-labelledby="t-${it.n}">${topRow(it, { firstTurn: true, newReply: true })}<h3 class="title" id="t-${it.n}">${esc(it.title)}</h3>`
     + context(it) + rec
-    + `<div class="opts" role="radiogroup" aria-label="Options for No. ${it.n}">${it.options.map((o) => optCard(it, o, it.choice)).join("")}</div>`
+    + `<div class="opts${rowsCls()}" role="radiogroup" aria-label="Options for No. ${it.n}"${tag("rows", "options as rows")}>${it.options.map((o) => optCard(it, o, it.choice)).join("")}</div>`
     + thread(it, { has: true })
     + sendRow(it, { main: `<button class="btn dash nonebtn" type="button" id="b-none-${it.n}" aria-label="None of these on No. ${it.n}" aria-pressed="false">None of these</button>`,
       ready: { on: true, text: ["Ready to send: Keep a store per session, your choice.", "Ready: Keep a store per session."] }, fits })
@@ -1408,12 +1442,45 @@ function cardB() {
   return `<article class="card due twoline" id="item-${it.n}" aria-labelledby="t-${it.n}">${topRow(it, { firstTurn: false })}<h3 class="title" id="t-${it.n}">${esc(it.title)}</h3>`
     + context(it)
     + `<p class="multihint" id="mh-${it.n}"${tag("hints", "Tick any")}>${esc(W("hints", "Tick any that apply.", "Tick any."))}</p>`
-    + `<div class="opts" role="group" aria-label="Options for No. ${it.n}" aria-describedby="mh-${it.n}">${it.options.map((o) => optCard(it, o, null, true)).join("")}</div>`
+    + `<div class="opts${rowsCls()}" role="group" aria-label="Options for No. ${it.n}" aria-describedby="mh-${it.n}"${tag("rows", "multi options as rows")}>${it.options.map((o) => optCard(it, o, null, true)).join("")}</div>`
     + `<p class="difkey"><span class="ne" aria-hidden="true">≠</span><span${tag("hints", "what differs")}>${esc(W("hints", "marks what sets an option apart.", "what differs."))}</span></p>`
     + thread(it, { need: true })
     + sendRow(it, { main: `<button class="btn dash nonebtn" type="button" id="b-none-${it.n}" aria-label="None of these on No. ${it.n}" aria-pressed="true">None of these</button>`,
       // Shrunk, the ready line says nothing while None of these waits for its note: the box's own line says it once.
       ready: { on: false, text: ["Say what you want instead.", ""] }, fits, why: ["Nothing to send yet: None of these needs a note.", "Add a note first."] })
+    + dest(it) + `</article>`;
+}
+// A ranked item: two of three ticked, in order. Its rows keep Up and Down; the label stretches over the row, so a press anywhere ticks it.
+const E = {
+  n: 36, k: "calm", title: "In what order should the three page fixes land?", waited: "waited 1 day", added: "Dec 11, 14:05 CST", home: "docs/roadmap",
+  ctx: "Each fix is one small PR. The order sets which the owner sees first.",
+  options: [
+    { key: "a", label: "Fix the clock", how: "The page's times read the visitor's zone, not Central.", gain: "Every time on the page is right", lose: "Touches the most code" },
+    { key: "b", label: "Drop the stale cache", how: "A reload always reads fresh items.", gain: "No stale card after a Send", lose: "One more read per load" },
+    { key: "c", label: "Wrap long titles", how: "A long title wraps instead of running off the card.", gain: "Readable at 390", lose: "Cards grow a line taller" },
+  ],
+  order: ["a", "b"],
+};
+const ARROW = (d) => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="${d === "up" ? "M12 19V5M5 12l7-7 7 7" : "M12 5v14M5 12l7 7 7-7"}"/></svg>`;
+function rankedOpt(it, o) {
+  const sfx = it.n + "-" + o.key, at = it.order.indexOf(o.key), sel = at >= 0, n = it.order.length;
+  const mv = (dir) => { const off = dir === "up" ? at === 0 : at === n - 1, why = dir === "up" ? "Already first" : "Already last";
+    return `<button class="btn alt mv" type="button" aria-label="Move ${esc(o.label)} ${dir}"${off ? ` aria-disabled="true" data-why="${why}" title="${why}"` : ""}>${ARROW(dir)}${dir === "up" ? "Up" : "Down"}</button>`; };
+  return `<div class="opt ranked${sel ? " sel" : ""}"><input type="checkbox" id="o-${sfx}" value="${o.key}"${sel ? " checked" : ""} aria-labelledby="l-${sfx}" aria-describedby="r-${sfx} h-${sfx} t-${sfx}">`
+    + `<label class="head" for="o-${sfx}"><span class="tick" aria-hidden="true">${sel ? at + 1 : ""}</span><span class="key">${key(it, o.key)}</span><span class="lab" id="l-${sfx}">${esc(o.label)}</span></label>`
+    + `<p class="how" id="h-${sfx}">${esc(o.how)}</p><div class="tr" id="t-${sfx}"><div class="gain"><span class="s" aria-label="You gain">+</span><span>${esc(o.gain)}</span></div><div class="lose"><span class="s" aria-label="You lose">−</span><span>${esc(o.lose)}</span></div></div><span class="nopick"></span>`
+    + `<div class="rank${sel ? "" : " gone"}"><span class="sr" id="r-${sfx}">${sel ? ["First", "Second", "Third"][at] + " of " + n : "Not in your order"}</span>${mv("up")}${mv("down")}</div></div>`;
+}
+function cardE() {
+  const it = E, names = "Fix the clock, Drop the stale cache";
+  return `<article class="card calm twoline" id="item-${it.n}" aria-labelledby="t-${it.n}">${topRow(it, { firstTurn: false })}<h3 class="title" id="t-${it.n}">${esc(it.title)}</h3>`
+    + context(it)
+    + `<p class="multihint" id="mh-${it.n}"${tag("hints", "Tick any, best first")}>${esc(W("hints", "Tick any that apply, then order them, best first.", "Tick any, best first."))}</p>`
+    + `<div class="opts ranked${rowsCls()}" role="group" aria-label="Options for No. ${it.n}" aria-describedby="mh-${it.n}"${tag("rows", "ranked options as rows")}>${it.options.map((o) => rankedOpt(it, o)).join("")}</div>`
+    + thread(it, {})
+    + sendRow(it, { main: `<button class="btn dash nonebtn" type="button" id="b-none-${it.n}" aria-label="None of these on No. ${it.n}" aria-pressed="false">None of these</button>`,
+      ready: { on: true, text: ["Ready to send: " + names + ", your order.", "Ready: " + names + ", in order."] },
+      fits: [["Ready to send: Fix the clock, Drop the stale cache, Wrap long titles, your order.", "Ready: Fix the clock, Drop the stale cache, Wrap long titles, in order."], ["Ready to send: none of these, with your note.", "Ready: none of these, with your note."]] })
     + dest(it) + `</article>`;
 }
 function cardC() {
@@ -1436,16 +1503,16 @@ function cardD() {
     + `<div class="foldbody" id="fold-${it.n}" hidden><p class="rnote">${esc("Note: " + it.note)}</p><section class="thread rows" id="thread-${it.n}" aria-label="Comments with triage on No. ${it.n}">${replyRow(it, r, "rp-" + it.n, false)}</section></div></article>`;
 }
 function rail() {
-  return `<nav class="rail" id="rail" aria-label="Overview"><div class="ov-prog"><div class="big"><b>1</b>of 4 sent</div><div class="sub"><i class="sw"></i>1 ready to send</div><div class="track" aria-hidden="true"><i class="s" style="width:25%"></i><i class="r" style="width:25%"></i></div></div></nav>`;
+  return `<nav class="rail" id="rail" aria-label="Overview"><div class="ov-prog"><div class="big"><b>1</b>of 5 sent</div><div class="sub"><i class="sw"></i>2 ready to send</div><div class="track" aria-hidden="true"><i class="s" style="width:20%"></i><i class="r" style="width:40%"></i></div></div></nav>`;
 }
-const tierHead = (k, name, sub) => `<header><h2 id="th-${k}">${G(k)}${name}<span class="ct">1</span></h2><p class="tsub">${esc(sub)}</p></header>`;
+const tierHead = (k, name, sub, ct = 1) => `<header><h2 id="th-${k}">${G(k)}${name}<span class="ct">${ct}</span></h2><p class="tsub">${esc(sub)}</p></header>`;
 function screen() {
   return `<header class="hdr"><div class="in"><div class="mark" id="mark" aria-hidden="true"></div><div class="who"><h1 class="repo" id="repoName">Questions</h1></div></div></header>`
-    + `<nav class="in tabs" id="tabs" aria-label="Page"><div class="tl" role="tablist" aria-label="Page parts"><a href="#" role="tab" aria-selected="true">Questions <span class="cnt">3</span></a><a href="#" role="tab" aria-selected="false" tabindex="-1">Status</a></div></nav>`
+    + `<nav class="in tabs" id="tabs" aria-label="Page"><div class="tl" role="tablist" aria-label="Page parts"><a href="#" role="tab" aria-selected="true">Questions <span class="cnt">4</span></a><a href="#" role="tab" aria-selected="false" tabindex="-1">Status</a></div></nav>`
     + `<div class="in main" id="qView">${rail()}<div class="list" id="list">`
     + `<section class="tier" id="tier-holds" aria-labelledby="th-holds">${tierHead("holds", "Blocking", "Most stopped work first, then nearest deadline, then newest.")}${cardA()}</section>`
     + `<section class="tier" id="tier-due" aria-labelledby="th-due">${tierHead("due", "Upcoming", "Nearest deadline first, then newest.")}${cardB()}</section>`
-    + `<section class="tier" id="tier-calm" aria-labelledby="th-calm">${tierHead("calm", "Whenever", "Decisions first, then newest.")}${cardC()}</section>`
+    + `<section class="tier" id="tier-calm" aria-labelledby="th-calm">${tierHead("calm", "Whenever", "Decisions first, then newest.", 2)}${cardE()}${cardC()}</section>`
     + `<section class="tier sunk" id="tier-answered" aria-labelledby="th-answered"><header><h2 id="th-answered"><button class="rhead" type="button" aria-expanded="true" aria-controls="ab"><span class="chev" aria-hidden="true"></span>${G("done")}Answered<span class="ct">1</span></button></h2></header><div class="rlist" id="ab">${cardD()}</div></section>`
     + `</div></div>`;
 }

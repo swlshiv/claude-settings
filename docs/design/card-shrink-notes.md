@@ -10,7 +10,7 @@ Mockup: `docs/design/card-shrink.html`. It draws with page.html's own `<style>` 
 
 - States: `#s=closed` (earlier reply folded), `#s=open` (earlier reply opened), `#s=today` (page-cue words, for comparison).
 - Sizes: `&w=all|390|1280`. Themes: `&t=light|dark`. Labels: `&lab=off`.
-- Cull: `&keep=reply,ready,send,box,due,hints,dest,pill,fold` puts back today's words for each named group.
+- Cull: `&keep=rows,reply,ready,send,box,due,hints,dest,pill,fold` puts back today's words for each named group.
   Each Keep button in the toolbar does the same for one group.
 - Sizes: phone 390 and wide 1280, as the brief names. `layout.py devices` prints `unknown` for this repo.
 
@@ -46,6 +46,25 @@ Mockup: `docs/design/card-shrink.html`. It draws with page.html's own `<style>` 
    keyboard focus or a tap shows "Added Dec 9, 10:12 CST" over it, in the shape of the Send reason
    (`.csend-why`); a second tap hides it. `aria-describedby` names it for a screen reader. 44 px tall on touch.
    Gain: the age says it once, and a phone reaches the time by tap. Loss: the time needs one act. Pick: yes.
+
+7. **Options with no pictures are rows, not cards.** Owner, 14:24 CST Dec 11: "I've decided I want
+   question options as rows rather than the columns we run now"; 15:25 CST Dec 12: rows when there are
+   no mockups. What: `.opts` without `pics` gets class `rows`: one list in the thread's frame (1 px
+   `--line` border, `--surface` ground, `--r` radius), one full-width row per option, a 1 px divider
+   between rows, no box per option and no columns. At 390 a row stacks: letter and name with the star
+   at the right, then how, then gain and lose. From a 40rem list width a row reads across: letter and
+   name (10 to 14rem), then how over gain and lose side by side, then the star. Picked: `--acc-soft`
+   ground, a 4 px accent bar on the left edge and the filled letter or tick. The row stays the `<label>`
+   (ranked: the label stretched over the row, `.opt.ranked > label.head::after`), so a press anywhere
+   picks it. Multi rows (No. 38) and ranked rows (No. 36, Up and Down at the row's right; at 390 under
+   the trade) take the same form. Options with pictures keep today's side-by-side cards (`.opts.pics`,
+   not drawn: no sample has pictures). Builder: in `buildCard`, add `rows` to the `.opts` class when
+   `!hasPics(it)`; the CSS is the "Options with no pictures are rows" block in the mockup's `#newcss`.
+   Gain: one scan line per option, about 30% less height at 390 (no per-card padding and gaps), and the
+   list reads like the thread under it. Loss: at 1280 three options no longer sit side by side for a
+   glance across. An unticked ranked row keeps the room of its hidden Up and Down (`.rank.gone`), so a
+   tick moves nothing; at 390 that shows as a blank band under the row. Pick: yes.
+   Departs from: page.html `.opts` and `.opt` (side-by-side cards, lines 166 to 244 at 11c573b8).
 
 Kept as is, by choice: "Your turn" and "New reply" (owner rulings and ux-label-once), "Recommended:",
 "Why here:", "Details" and "Hide details", "Waiting on:", "Departs from:" (a ruled line), "Goes to:",
@@ -117,3 +136,4 @@ and the Ask box.
 
 - Choice 1 rewrites SKILL.md line 155 to the 14:40 CST Dec 11 ruling: newest reply in full, earlier replies fold after 3 lines. Owner grant: yes.
 - Choice 4, the pill rows marked "spec". Owner grant: yes.
+- Choice 7, options as rows, changes the waiting-page skill's option layout. Owner grant: yes (asked 14:24 CST Dec 11; the spec text still changes).
