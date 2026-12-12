@@ -3404,7 +3404,7 @@ test("a replied time with no comment moves no card, before or after the last Sen
   assert.equal(await seenOf(latePage, plain[0]), "true", "a replied time with no comment made its card new");
 });
 
-// Case 6: a writer's comment moves a card. Ruling page-newest-first (owner, 2026-12-11 13:35 CST) reverses main's pin "a replied time moves no card"
+// Case 6: a writer's comment moves a card. Ruling page-newest-first (owner, 13:35 CST Dec 11) reverses main's pin "a replied time moves no card"
 // for a comment: a reply with text after the last Send (ANSWERED_AT) moves its card, and it leads the new cards by its latest activity. The bare
 // replied in case 6a still moves nothing. The card sits above the "Asked before" divider that keeps the seen ones.
 test("a writer's reply after the last Send moves its card, and it leads the new cards", async (t) => {
