@@ -1134,5 +1134,36 @@ class CaseNewCaptureCase(unittest.TestCase):
                           "CASE_NEW matches a Case: extended line")
 
 
+class ShownListTests(unittest.TestCase):
+    """_shown joins the paths it names and ends with the list's total. The lists run 3 past MAX_PATHS: three paths
+    past the cut is enough for a cut and a total to both show."""
+
+    def setUp(self):
+        sys.path.insert(0, HERE)
+        import check_red_run  # noqa: E402  the module under test, loaded in process for one joined list
+        self.module = check_red_run
+
+    def paths(self):
+        return ["p%02d" % i for i in range(self.module.MAX_PATHS + 3)]
+
+    def test_cut_list_keeps_the_first_paths_in_order(self):
+        # Control: holds on main too, so a red of the total test is the total and nothing else.
+        paths = self.paths()
+        text = self.module._shown(paths)
+        for path in paths[:self.module.MAX_PATHS]:
+            self.assertIn(path, text, "scope: _shown drops a path it should show")
+        self.assertNotIn(paths[-1], text, "scope: _shown shows a path it should cut")
+
+    def test_cut_list_ends_with_the_total(self):
+        paths = self.paths()
+        text = self.module._shown(paths)
+        want = "showing %d of %d" % (self.module.MAX_PATHS, len(paths))
+        self.assertTrue(text.endswith(want), "the cut list does not end with its total: %r" % text[-40:])
+
+    def test_uncut_list_ends_with_the_total(self):
+        text = self.module._shown(["p00", "p01"])
+        self.assertTrue(text.endswith("total: 2"), "the uncut list does not end with its total: %r" % text[-40:])
+
+
 if __name__ == "__main__":
     unittest.main()
