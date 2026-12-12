@@ -3591,6 +3591,9 @@ test("an answered item sinks to the Answered section, after the open tiers and b
   const page = await open(t, { items: [ans, open1, ARBITER], answers: answerOf(ans, "a", { note: "Kept the red one." }) }); if (!page) return;
   assert.equal(await sectionOf(page, ans), "tier-answered", `No. ${ans.n} is not in the Answered section`);
   assert.deepEqual(await sectionIds(page), ["tier-calm", "tier-answered", "tier-ruled"], "the Answered section is not between the open tiers and Arbiter rulings");
+  // Ruling 1123 a: the section is headed Sent. Its id stays tier-answered. Scope first: the head is drawn, then read.
+  await need(page.locator("#th-answered"), `the Answered section of No. ${ans.n} has no head`);
+  assert.equal(((await page.locator("#th-answered").textContent()) || "").replace(/\d+$/, ""), "Sent", "the section that holds the answered item is not headed Sent");
   assert.deepEqual(await cardsIn(page, "#tier-calm"), [open1.id], "the open item left its tier, or the answered item stayed in it");
   const c = page.locator(`#tier-answered #item-${ans.id}`), fold = c.locator("button.unfold");
   assert.doesNotMatch(await c.getAttribute("class"), /\b(holds|due|calm|stands)\b/, "the answered card keeps its tier class");
@@ -3598,6 +3601,14 @@ test("an answered item sinks to the Answered section, after the open tiers and b
   assert.equal(await fold.getAttribute("aria-expanded"), "false", "the answered card is not folded on load");
   assert.equal(await c.locator(".rnote").isVisible(), false, "the note shows on the folded card");
   assert.match(await c.locator(".receipt").textContent(), /You chose A: Red/, "the answer line is missing from the folded card");
+});
+
+// Control for the Sent heading above: the Arbiter rulings head keeps its own name while an answered item sits above it.
+test("control: the Arbiter rulings head reads Arbiter rulings while an answered item sits above it", async (t) => {
+  const ans = mk("sink-ctl", 1, { added: at(5) }), open1 = mk("sink-ctl-open", 2, { added: NEW_ADDED });
+  const page = await open(t, { items: [ans, open1, ARBITER], answers: answerOf(ans) }); if (!page) return;
+  await need(page.locator("#th-ruled"), "the Arbiter rulings section has no head");
+  assert.equal(((await page.locator("#th-ruled").textContent()) || "").replace(/\d+$/, ""), "Arbiter rulings", "the Arbiter rulings head does not read Arbiter rulings");
 });
 
 test("an answered item already filed shows one line in the Answered section, with its home", async (t) => {
@@ -3676,6 +3687,7 @@ test("the rail gives the Answered section its own row, takes answered items out 
   assert.equal(home, "#tier-answered", `the chip for No. ${ans.n} sits in the rail row ${home}, not the Answered row`);
   const row = page.locator('#rail a.ov-head[href="#tier-answered"]');
   await need(row, "the rail has no Answered row");
+  assert.equal(((await row.textContent()) || "").replace(/\d+$/, ""), "Sent", "the rail row of the section is not headed Sent");
   const sectionCount = (await cardsIn(page, "#tier-answered")).length;
   assert.equal((await row.locator(".ct").textContent()).trim(), String(sectionCount), "the Answered row count is not the section's size");
   assert.equal((await page.locator('#rail a.ov-head[href="#tier-calm"] .ct').textContent()).trim(), "2", "the Whenever row does not count only the open items left in it");
