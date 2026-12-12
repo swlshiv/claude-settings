@@ -232,6 +232,7 @@ LINUX_SUITES = {
     "python3 lint/test_find_time_pinned.py": (NO_MD_SCOPE_CONDITION, None),
     "python3 lint/test_check_mod_versions.py": (None, None),
     "python3 lint/test_hook_catalog.py": (SCOPE_DOC_ANY, None),
+    "python3 lint/test_pages_script.py": (SCOPE_DOC_ANY, None),
     "python3 lint/test_layout.py": (None, None),
     "python3 lint/test_label_once.py": (NO_MD_SCOPE_CONDITION, None),
     "python3 lint/test_repo_colour.py": (NO_MD_SCOPE_CONDITION, None),
