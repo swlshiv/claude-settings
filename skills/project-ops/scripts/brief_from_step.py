@@ -31,6 +31,8 @@ blind designer brief is built from its own template (decision blind-briefs-use-a
 `--role refuter` reads no step. It prints the file of `--task-file` and the file of `--plan-file` word for word under
 `## Task brief` and `## Plan`, then the report-cap line and the verdict instruction, and nothing else (decision
 plan-refuter). A file that is missing, unreadable or empty exits 1 with the file's name on stderr and prints nothing.
+The printer does not judge a refuter brief with the guard; the guard passes the printed form. `--json` and the step
+flags fit no refuter run.
 `--task-file` and `--plan-file` fit no other role.
 
 Exit 0 with the brief on stdout; exit 1 when the step file is missing or unreadable; exit 2 on a bad argument; exit 3
@@ -151,6 +153,11 @@ def check_line(step):
     return line + " (%s)" % PROVED if step.get("ci_only") is True else line
 
 
+def cap_text(cap):
+    """The report-cap size words; no cap given: the brief names no size."""
+    return "" if cap is None else " (at most %d lines)" % cap
+
+
 def step_values(slug, step, repo, ref, topic, cap):
     """The template's placeholder values for one step."""
     text = lambda key: str(step.get(key) or "").strip()  # noqa: E731
@@ -158,7 +165,7 @@ def step_values(slug, step, repo, ref, topic, cap):
         "slug": slug, "topic": topic or text("topic") or TOPIC_MARKER, "title": text("title"), "why": text("why"),
         "source": text("source") or "unknown", "files": files_block(step), "rulings": rulings_block(slug, step, repo, ref),
         "check": check_line(step),
-        "cap": "" if cap is None else " (at most %d lines)" % cap,  # no cap given: the brief names no size
+        "cap": cap_text(cap),
     }
 
 
@@ -380,7 +387,7 @@ def refuter_brief(task_file, plan_file, cap=None):
     """The refuter's brief: the task brief and the plan word for word under two headings, the template's agent
     report-cap line and the verdict instruction. It reads no step."""
     task, plan = read_input(task_file, "task"), read_input(plan_file, "plan")
-    report = fill(template_sections()["Report cap"].split("\n\n")[0], {"cap": "" if cap is None else " (at most %d lines)" % cap}, {}, "agent")
+    report = fill(template_sections()["Report cap"].split("\n\n")[0], {"cap": cap_text(cap)}, {}, "agent")
     return "## Task brief\n\n%s\n\n## Plan\n\n%s\n\n%s\n%s\n" % (task, plan, report, REFUTER_VERDICT)
 
 
