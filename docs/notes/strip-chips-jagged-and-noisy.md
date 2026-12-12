@@ -1,0 +1,1 @@
+- strip-chips-jagged-and-noisy: on the page's overview strip, chips inside a dashed group frame sit about 8 px below their row, the chips are packed with too little padding, and a pen on all 27 chips marks "Your turn" while the Waiting on triage group already says whose turn it is. Seen: 2026-12-10 x1

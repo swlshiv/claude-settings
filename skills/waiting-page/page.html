@@ -33,10 +33,10 @@
   --acc: var(--r-ink-d, #9fb0c2); --on-acc: #11151b; --acc-soft: var(--r-soft-d, #222a35); color-scheme: dark }
 
 * { box-sizing: border-box; }
-/* The fixed send bar covers the bottom of the viewport, so a focused or scrolled-to element stops above it. */
-html { scroll-padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
+/* The fixed send bar covers the bottom of the viewport, so a focused or scrolled-to element stops above it. --bar-h is the bar's real height (set below), which grows with the receipts above its Send row. */
+html { scroll-padding-bottom: max(var(--bar-h, 0px), 96px + env(safe-area-inset-bottom, 0px)); }
 [hidden] { display: none !important; }
-body { margin: 0; background: var(--ground); color: var(--ink); font: 16px/1.55 var(--body); padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 16px/1.55 var(--body); padding-bottom: max(var(--bar-h, 0px), 96px + env(safe-area-inset-bottom, 0px)); }
 body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--hdr); }
 button, input, textarea { font: inherit; color: inherit; }
 a { color: var(--acc); }
@@ -84,29 +84,34 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 .ov-head { display: flex; align-items: center; gap: 7px; min-height: 32px; color: var(--ink); text-decoration: none; font: 700 16px var(--body); font-variant-numeric: tabular-nums; }
 .ov-head .ct { margin-left: auto; padding-left: 8px; color: var(--muted); font-weight: 600; }
 @media (pointer: coarse) { .ov-head { min-height: 44px; } }
-.chips-n { display: flex; flex-wrap: wrap; gap: 6px; }
-.nchip { width: 48px; height: 32px; padding: 0; border-radius: 8px; border: 1.5px solid var(--line); background: var(--surface); color: var(--ink); font: 600 13.5px var(--mono); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.chips-n { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 8px; }
+.nchip { width: 56px; height: 32px; padding: 0; border-radius: 8px; border: 1.5px solid var(--line); background: var(--surface); color: var(--ink); font: 600 13.5px var(--mono); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
 .nchip:hover { border-color: var(--acc); }
+/* Triage's turn: the chip is quiet (not in the owner's hands), and the disc names why, so the turn never rests on colour alone. A ready chip keeps its accent fill. */
+.nchip.tri { background: var(--chip); border-color: transparent; color: var(--muted); }
+.nchip.tri:hover { border-color: var(--acc); }
 .nchip.ready { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
 .nchip.sent { background: var(--good-soft); border-color: transparent; color: var(--good); }
 .nchip.sent::before { content: "\2713"; margin-right: 3px; }
-.nchip.sent:not(.filed)::before { content: "\25CB"; }
-.pairchips { display: inline-flex; flex-wrap: wrap; max-width: 100%; gap: 4px; padding: 4px; border: 1.5px dashed color-mix(in srgb, var(--acc) 60%, var(--line)); border-radius: 12px; }
-.pairchips .nchip { height: 32px; width: 48px; }
+.nchip.sent:not(.filed)::before { content: "\25CB"; margin-right: 0; }
+/* The frame keeps its padding and border, and centres its chips so a framed chip shares the row's centre line. */
+.pairchips { display: inline-flex; flex-wrap: wrap; align-items: center; max-width: 100%; gap: 8px; padding: 4px; border: 1.5px dashed color-mix(in srgb, var(--acc) 60%, var(--line)); border-radius: 12px; }
+.pairchips .nchip { height: 32px; width: 56px; }
 .nchip .nt { display: none; }
 .ov-tier, .chips-n, .pairchips { min-width: 0; }
 .nchip { min-width: 0; overflow: hidden; }
 @media (min-width: 961px) {
   .chips-n, .pairchips { flex-direction: column; flex-wrap: nowrap; align-items: stretch; }
   .chips-n { gap: 4px; }
-  .pairchips { display: flex; }
+  /* The frame sits in the rail's padding, so a framed number starts on the same edge as an unframed one. */
+  .pairchips { display: flex; gap: 4px; margin-inline: -5.5px; }
   .nchip.sent::before { flex: none; margin-right: 0; }
   .nchip, .pairchips .nchip { width: 100%; height: 32px; justify-content: flex-start; gap: 8px; padding-inline: 8px; }
   .nchip .no { flex: none; min-width: 2ch; text-align: end; font-variant-numeric: tabular-nums; }
   .nchip .nt { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 13px var(--body); }
 }
 @media (pointer: coarse) { .nchip, .pairchips .nchip { height: 44px; } }
-@media (max-width: 960px) { .main { grid-template-columns: minmax(0, 1fr); } .main > .rail { position: static; padding: 12px; gap: 10px; } .ov-tier { padding-top: 8px; } }
+@media (max-width: 960px) { .main { grid-template-columns: minmax(0, 1fr); } .main > .rail { position: static; padding: 16px; gap: 16px; } .ov-tier { padding-top: 12px; gap: 12px; } }
 
 .list { display: grid; gap: 30px; min-width: 0; grid-column: 2; }
 @media (max-width: 960px) { .list { grid-column: 1; } }
@@ -278,10 +283,12 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
    so the cell is always as tall as the longest line at the current width: the tail is never cut and the cards never move. */
 .readybox { display: grid; }
 .readybox > * { grid-area: 1 / 1; min-width: 0; }
+/* The live line keeps the cell's full height (its box is what the reserved room is read from) and centres its text in it, which beside the buttons is their centre line. */
+.readybox > .ready { display: flow-root; align-content: center; }
 .readyfit { visibility: hidden; margin: 0; font-size: 14.5px; font-weight: 600; }
 .ready.on::before, .readyfit::before { content: "\2713  "; }
 /* The row under the thread: the one-press answers (None of these on a decision, Mark done on a task, then Park), the ready line and the card's own Send. */
-.sendrow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; position: relative; container-type: inline-size; }
+.sendrow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; position: relative; container-type: inline-size; padding-bottom: 8px; }
 .alts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .sendrow > .ready, .sendrow > .readybox { flex: 1 1 0; min-width: 0; text-align: right; }
 .btn.csend { margin-left: auto; min-width: 88px; justify-content: center; }
@@ -474,23 +481,35 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
 .bar .st b { color: var(--ink); font-variant-numeric: tabular-nums; }
 .bar textarea { flex: 1 1 100%; font: 13px var(--mono); background: var(--ground); border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
 .btn.send { min-height: 48px; padding-inline: 18px; white-space: nowrap; }
-.sent { background: var(--surface); border-bottom: 1px solid var(--line); }
-.sent .in { padding-block: 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; font-size: 15px; }
-.sent-head { flex: 1 1 320px; min-width: 0; display: flex; gap: 16px; align-items: center; }
+/* Receipts stack above the Send row. The box is a column held to 40% of the screen: with two or more receipts the "N earlier" row is always in the flow above them, 24px high, empty when no receipt is above the list's top, and the list under it scrolls, so the row never lies over a receipt's words and its height never changes while the receipts stay two or more. One receipt has no row. */
+#sent { --earlier-h: 24px; --side-l: max(16px, env(safe-area-inset-left, 0px), calc((100% - 1160px) / 2 + 16px)); --side-r: max(16px, env(safe-area-inset-right, 0px), calc((100% - 1160px) / 2 + 16px)); display: flex; flex-direction: column; background: var(--surface); border-bottom: 1px solid var(--line); max-height: 40vh; max-height: 40dvh; }
+/* The list is the box's scrolling part, so it spans the screen like the box and takes the page's side padding. The browser's scroll anchoring is off: it holds the receipts still or lets them move by the frame a change lands in, so the page sets the scroll for each cause itself (renderSent for a receipt above that leaves, landSent for a Send, and a re-pin to the bottom stop for growth). */
+.sent .in { position: relative; flex: 1 1 auto; min-height: 0; max-width: none; margin: 0; padding: 16px var(--side-r) 16px var(--side-l); display: grid; gap: 17px; font-size: 15px; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none; }
+.sent .sent-earlier { flex: none; height: var(--earlier-h); padding: 4px var(--side-r) 3px var(--side-l); border-bottom: 1px solid var(--line); font: 500 12px/16px var(--mono); color: var(--muted); }
+/* One receipt per Send, oldest first, each with its own stamp, words and Undo. */
+.sent-one { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
+/* Every receipt has the same 16px at its top, a 1px rule and 15px of padding, so a close that leaves one first changes no height and the receipts below it move by the closed one's footprint alone.
+   The first receipt draws no rule, and its 16px lies over the list's own top padding. The list's gap is 17px, so a receipt's words keep the place the rule's own pixel gave them. A landing at a receipt's
+   top edge, within 3 px of it, puts its rule beside the row's rule, so that receipt draws none until the list moves it away (at-edge); its padding takes the pixel, so nothing shifts. */
+.sent-one { padding-top: 15px; border-top: 1px solid var(--line); }
+.sent-one:first-child { margin-top: -16px; }
+.sent-one:first-child, .sent-one.at-edge { padding-top: 16px; border-top-style: none; }
+/* The stamp hangs from the head's top, level with the headline, so a landing at the receipt's top edge keeps both in the list. */
+.sent-head { flex: 1 1 320px; min-width: 0; display: flex; gap: 16px; align-items: flex-start; }
 .sent-what { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .sent-line { margin: 0; }
 .stamp { flex: none; transform: rotate(-4deg); border: 2px solid var(--good); color: var(--good); border-radius: 8px; padding: 4px 8px; font: 700 18px/20px var(--body); letter-spacing: .06em; text-transform: uppercase; text-align: center; }
 .stamp small { display: block; font: 500 12px/16px var(--mono); letter-spacing: 0; text-transform: none; }
 @media (prefers-reduced-motion: no-preference) { .sent:not([hidden]) .stamp { animation: stamp-settle 200ms cubic-bezier(0.2, 0, 0, 1) both; } }
 @keyframes stamp-settle { from { transform: rotate(-4deg) scale(1.06); opacity: 0; } to { transform: rotate(-4deg) scale(1); opacity: 1; } }
-.sent-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; max-height: 22vh; overflow: auto; }
+.sent-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
 .sent-list li { max-width: 100%; display: inline-flex; gap: 8px; align-items: center; min-height: 28px; padding: 0 4px 0 12px; border-radius: 999px; background: var(--chip); font-size: 13.5px; }
 .sent-list .no { color: var(--acc); font: 600 12px var(--mono); }
 .sent-list li:not(:has(.dstate)) { padding-inline-end: 12px; }
 .dstate { padding: 0 8px; line-height: 20px; border-radius: 999px; background: var(--surface); color: var(--faint); font-size: 12.5px; }
 .dstate.on { background: var(--good-soft); color: var(--good); font-weight: 600; }
 .sent .row { display: flex; flex: none; flex-wrap: wrap; justify-content: flex-end; gap: 8px; min-width: 16rem; margin-inline-start: auto; } /* a fixed width, so the bar wraps the same with or without Undo */
-#undoBtn { font-variant-numeric: tabular-nums; }
+.sent .undo { font-variant-numeric: tabular-nums; }
 @media (max-width: 520px) { .bar .st { flex-basis: 0; font-size: 13.5px; } .btn.send { padding-inline: 12px; } }
 /* With Copy answers shown on a phone, two buttons leave the status too narrow to read, so it takes its own row. */
 @media (max-width: 520px) { .bar .brow:has(> #copy:not([hidden])) > .st { flex-basis: 100%; } }
@@ -896,14 +915,13 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 .turn.tri { background: var(--chip); color: var(--muted); }
 .turn .g.wait, .tn .g.wait, .tlegend .g.wait { width: 10px; height: 10px; border-width: 1.5px; }
 .turn.bare { padding: 0; background: none; box-shadow: none; }
-/* The shape on a rail chip, and the one place of the list that names both shapes. */
-.nchip .tn { display: inline-flex; flex: none; margin-left: 4px; color: var(--acc); }
+/* The disc on a rail chip whose question is Triage's turn, and the legend that names it. Your turn has no mark on a chip. */
+.nchip .tn { display: inline-flex; flex: none; color: var(--acc); }
 @media (min-width: 961px) { .nchip .tn { margin-left: auto; } }
 .nchip.ready .tn { color: var(--on-acc); }
 .nchip.ready .tn .g.wait { border-color: var(--on-acc); background: linear-gradient(90deg, var(--on-acc) 50%, transparent 50%); }
 .tlegend { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 0; font-size: 13px; color: var(--muted); }
 .tlegend > span { display: inline-flex; align-items: center; gap: 5px; }
-.tlegend svg { color: var(--acc); }
 /* Waiting on triage: one line per question. The line is one button; it opens the thread and the add box. */
 #tier-wait { gap: 8px; }
 .card.wl { padding: 0; gap: 0; }
@@ -1132,8 +1150,8 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 .subhead .rule { flex: 1 1 0; min-width: 24px; border-top: 1px solid var(--line); }
 .rmark { flex: none; width: 22px; height: 22px; border-radius: 6px; background: var(--chip); color: var(--ink); display: grid; place-items: center; font: 800 12px/1 var(--wm); }
 /* The rail: each repo's run of chips starts with the same tile and the name, and the run wraps as one so a phone row never ends on a lone tile. */
-.rrun { display: inline-flex; flex-wrap: wrap; gap: 6px; max-width: 100%; min-width: 0; }
-@media (min-width: 961px) { .rrun { display: flex; flex-direction: column; gap: 4px; } }
+.rrun { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 12px 8px; max-width: 100%; min-width: 0; }
+@media (min-width: 961px) { .rrun { display: flex; flex-direction: column; align-items: stretch; gap: 4px; } }
 .rrepo { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; min-height: 32px; color: var(--muted); font: 600 13px var(--body); }
 .rrepo .rmark { width: 20px; height: 20px; font-size: 11px; }
 /* The name shows at every size: two repos may share a first letter, so the tile alone never names a repo. */
@@ -1172,7 +1190,7 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 </section>
 
 <div class="bar" id="bar">
-  <div class="sent" id="sent" hidden><div class="in" id="sentIn"></div></div>
+  <div class="sent" id="sent" hidden><div class="sent-earlier" data-earlier hidden></div><div class="in" id="sentIn"></div></div>
   <div class="in">
     <div class="brow"><span class="st" id="barStatus"></span>
       <button class="btn quiet" type="button" id="copy" hidden>Copy answers</button>
@@ -1214,7 +1232,7 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 <!-- /roadmap:data -->
 
 <script>
-const state = { tab: "q", items: [], rulings: [], rulingsOpen: true, answeredOpen: true, sunk: null, known: null, answers: {}, meta: null, groups: {}, receipts: {}, draft: {}, add: {}, adding: {}, waitOpen: {}, changing: {}, details: {}, moreReply: {}, allMsgs: {}, unfold: {}, seen: null, sendAt: null, notice: {}, routed: {}, db: null, comments: null, loaded: false, sending: false, barNote: "", copyOffer: false, sentPanel: null, lines: [], lineOpen: {}, mark: {}, hidItems: null, showReadItems: false, filter: { step: null, repo: null }, cleared: false };
+const state = { tab: "q", items: [], rulings: [], rulingsOpen: true, answeredOpen: true, sunk: null, known: null, answers: {}, meta: null, groups: {}, receipts: {}, draft: {}, add: {}, adding: {}, waitOpen: {}, changing: {}, details: {}, moreReply: {}, allMsgs: {}, unfold: {}, seen: null, sendAt: null, notice: {}, routed: {}, db: null, comments: null, loaded: false, sending: false, barNote: "", copyOffer: false, sentPanels: [], lines: [], lineOpen: {}, mark: {}, hidItems: null, showReadItems: false, filter: { step: null, repo: null }, cleared: false };
 try { state.draft = JSON.parse(localStorage.getItem("waiting.draft") || "{}"); } catch (e) {}
 // What the owner types under a question that waits on triage. It lives apart from the answer drafts: it is added to the saved answer, never a new one.
 try { state.add = JSON.parse(localStorage.getItem("waiting.add") || "{}"); } catch (e) {}
@@ -1457,14 +1475,15 @@ function freezeSunk() {
 // unless the answer it would restore is older than the item's added: that one is stale, and the card opens.
 function releaseReopened() {
   const open = (it) => !isRuling(it) && !savedOf(it) && !answeredByWait(it);
-  const p = state.sentPanel;
-  const held = (it) => !!p && p.wrote.some((w) => w.withdrawn && w.it.id === it.id && w.prior && !staleAnswer(it, w.prior));
+  const held = (it) => state.sentPanels.some((p) => p.wrote.some((w) => w.withdrawn && w.it.id === it.id && w.prior && !staleAnswer(it, w.prior)));
   state.items.forEach((it) => { if (state.sunk.has(it.id) && open(it) && !held(it)) state.sunk.delete(it.id); });
-  if (!p || p.busy) return;
-  const left = p.wrote.filter((w) => !state.items.some((it) => it.id === w.it.id && open(it) && !held(it)));
-  if (left.length === p.wrote.length) return;
-  p.wrote = left;
-  if (!left.length) closeSent();
+  state.sentPanels.slice().forEach((p) => {
+    if (p.busy) return;
+    const left = p.wrote.filter((w) => !state.items.some((it) => it.id === w.it.id && open(it) && !held(it)));
+    if (left.length === p.wrote.length) return;
+    p.wrote = left;
+    if (!left.length) closeSent(p);
+  });
 }
 // A card sent on this visit joins the set under "sink", and the write records it, so Undo leaves a card that was already sunk where it is.
 function sinkSent(it) {
@@ -2309,8 +2328,9 @@ async function addToQuestion(it) {
   finally { delete state.adding[it.id]; render(); }
 }
 // The card a card's own Send just sent, while its Undo window is open.
-const soloOf = (it) => !!state.sentPanel && !!state.sentPanel.solo && state.sentPanel.solo.id === it.id;
-const movesText = (p) => "It moves to Answered in " + undoLeft(p) + " s.";
+const panelOf = (it) => state.sentPanels.find((p) => p.solo && p.solo.id === it.id);
+const soloOf = (it) => !!panelOf(it);
+const movesText = (p) => "No. " + p.solo.n + " moves to Answered in " + undoLeft(p) + " s.";
 // What the owner picked, in the receipt's words.
 function pickedWords(it) {
   const a = state.answers[it.id] || {};
@@ -2321,7 +2341,7 @@ function pickedWords(it) {
   return "You picked " + letterOf(it, a.choice) + ", " + String(((it.options || []).find((o) => o.key === a.choice) || {}).label || "") + ".";
 }
 function soloCard(it) {
-  const p = state.sentPanel;
+  const p = panelOf(it);
   return h("article", { class: "card just " + tierOf(it), id: "item-" + it.id, "aria-labelledby": "t-" + it.id },
     h("div", { class: "top" }, h("span", { class: "num" }, "No. " + it.n)),
     h("h3", { class: "title", id: "t-" + it.id }, it.title),
@@ -2329,7 +2349,7 @@ function soloCard(it) {
       h("p", {}, h("b", {}, "Sent alone. " + pickedWords(it))),
       h("p", { id: "left-" + it.id }, movesText(p)),
       h("p", { id: "told-" + it.id }, p.status),
-      h("button", { class: "btn alt", type: "button", id: "undo-" + it.id, onclick: undoSend }, "Undo"))));
+      h("button", { class: "btn alt", type: "button", id: "undo-" + it.id, onclick: () => undoSend(p) }, "Undo"))));
 }
 function buildCard(it) {
   if (soloOf(it)) return soloCard(it);
@@ -2963,16 +2983,17 @@ const shortOf = (it) => typeof it.short === "string" && it.short.trim() && it.sh
 function renderRail() {
   if (holdingForMeta()) { $("rail").hidden = true; $("rail").replaceChildren(); return; }
   const rail = $("rail"), by = sorted(), active = document.activeElement, focusId = active && rail.contains(active) ? active.id : "";
-  const total = state.items.length, sent = state.items.filter(isAnswered).length, ready = staged().filter((i) => !isRuling(i) && !i.park).length + pendingAdds().length;
+  // An answer that waits on triage is not sent yet: a comment-only Send or a None of these with a note stays out of the count until triage replies and the owner answers.
+  const total = state.items.length, sent = state.items.filter((i) => isAnswered(i) && !withTriage(i)).length, ready = staged().filter((i) => !isRuling(i) && !i.park).length + pendingAdds().length;
   rail.hidden = !total && !state.rulings.length;
   const kids = !total ? [] : [h("div", { class: "ov-prog" },
     h("div", { class: "big" }, h("b", {}, String(sent)), "of " + total + " sent"),
     h("div", { class: "sub" + (ready ? "" : " none") }, h("i", { class: "sw" }), ready + " ready to send"),
     h("div", { class: "track", "aria-hidden": "true" }, h("i", { class: "s", style: "width:" + (total ? (sent / total) * 100 : 0) + "%" }), h("i", { class: "r", style: "width:" + (total ? (ready / total) * 100 : 0) + "%" })))];
-  // Whose turn a chip's question is; none for an answered one.
+  // Whose turn a chip's question is; none for an answered one. A chip with no mark is the owner's turn.
   const turnOf = (it) => (it.status === "closed" ? "" : withTriage(it) ? "tri" : !isSunk(it) && !isAnswered(it) ? "you" : "");
   const unsent = new Set(pendingAdds().map((i) => i.id));
-  const chip = (it) => h("button", { type: "button", id: "c-" + it.id, class: "nchip" + (it.status === "closed" ? " sent filed" : withTriage(it) ? (unsent.has(it.id) ? " ready" : "") : isSaved(it) ? " sent" + (rcOf(it).filed ? " filed" : "") : isByWait(it) ? " sent" : draftReady(it) ? " ready" : ""), "aria-label": "No. " + it.n + ", " + it.title + (turnOf(it) ? ", " + TURN[turnOf(it)] : "") + (it.status === "closed" ? ", closed" : withTriage(it) ? (unsent.has(it.id) ? ", ready to send" : "") : isSaved(it) ? (rcOf(it).filed ? ", answered, filed" : ", answered, filing pending") : isByWait(it) ? ", answered, waits on " + waitWords(waitsOf(it)) : draftReady(it) ? ", ready to send" : ", open") + (repoKey(it) ? ", about " + repoLabel(repoKey(it)) : ""), title: it.title, onclick: () => { if (((isSunk(it) && !withTriage(it)) || it.status === "closed") && !state.answeredOpen) { state.answeredOpen = true; render(); } jump($("item-" + it.id) ? "item-" + it.id : "line-" + it.n); } }, h("span", { class: "no" }, String(it.n)), h("span", { class: "nt" }, shortOf(it)), turnOf(it) ? h("span", { class: "tn", "aria-hidden": "true" }, turnShape(turnOf(it))) : null);
+  const chip = (it) => h("button", { type: "button", id: "c-" + it.id, class: "nchip" + (turnOf(it) === "tri" ? " tri" : "") + (it.status === "closed" ? " sent filed" : withTriage(it) ? (unsent.has(it.id) ? " ready" : "") : isSaved(it) ? " sent" + (rcOf(it).filed ? " filed" : "") : isByWait(it) ? " sent" : draftReady(it) ? " ready" : ""), "aria-label": "No. " + it.n + ", " + it.title + (turnOf(it) ? ", " + TURN[turnOf(it)] : "") + (it.status === "closed" ? ", closed" : withTriage(it) ? (unsent.has(it.id) ? ", ready to send" : "") : isSaved(it) ? (rcOf(it).filed ? ", answered, filed" : ", answered, filing pending") : isByWait(it) ? ", answered, waits on " + waitWords(waitsOf(it)) : draftReady(it) ? ", ready to send" : ", open") + (repoKey(it) ? ", about " + repoLabel(repoKey(it)) : ""), title: it.title, onclick: () => { if (((isSunk(it) && !withTriage(it)) || it.status === "closed") && !state.answeredOpen) { state.answeredOpen = true; render(); } jump($("item-" + it.id) ? "item-" + it.id : "line-" + it.n); } }, h("span", { class: "no" }, String(it.n)), h("span", { class: "nt" }, shortOf(it)), turnOf(it) === "tri" ? h("span", { class: "tn", "aria-hidden": "true" }, turnShape("tri")) : null);
   // The chips of a tier or of the Answered section, a group's chips side by side.
   const chipsOf = (list, into) => {
     const seen = new Set();
@@ -2997,14 +3018,14 @@ function renderRail() {
     kids.push(h("div", { class: "ov-tier" }, h("a", { class: "ov-head", href: "#tier-" + T.k, "aria-label": open + " open, " + T.name, onclick: (e) => { e.preventDefault(); jump("tier-" + T.k); } }, glyph(T.k), T.name, h("span", { class: "ct" }, String(open))), row));
   });
   if (by.wait.length) kids.push(h("div", { class: "ov-tier" }, h("a", { class: "ov-head", href: "#tier-wait", "aria-label": by.wait.length + " " + WAIT.name.toLowerCase(), onclick: (e) => { e.preventDefault(); jump("tier-wait"); } }, glyph(WAIT.k), WAIT.name, h("span", { class: "ct" }, String(by.wait.length))), headsOn(WAIT.k, by.repos.wait) ? repoRuns(by.repos.wait) : chipRow(by.wait)));
-  // The legend names the two shapes once, on the list; the chips have no room for the words.
-  if (by.wait.length || TIERS.some((T) => by[T.k].some((x) => turnOf(x)))) kids.splice(1, 0, h("p", { class: "tlegend", "aria-hidden": "true" }, Object.keys(TURN).map((who) => h("span", {}, turnShape(who), TURN[who]))));
   // The Answered row: the section's chips. Its count is the section's size, and a press opens a folded section before it jumps.
   const ans = answeredOrder([...by.answered, ...shownLines()]).filter((it) => !itemDropped(it)), ansPlan = answeredPlan(ans);
   if (ans.length) kids.push(h("div", { class: "ov-tier" }, h("a", { class: "ov-head", href: "#tier-answered", "aria-label": ans.length + " answered", onclick: (e) => { e.preventDefault(); state.answeredOpen = true; render(); jump("tier-answered"); } }, glyph("done"), "Answered", h("span", { class: "ct" }, String(ans.length))), headsOn("answered", ansPlan) ? repoRuns(ansPlan) : chipRow(ans)));
   // One row for the rulings: no chips, so a ruling never counts as open or sent.
   if (state.rulings.length) kids.push(h("div", { class: "ov-tier" }, h("a", { class: "ov-head", href: "#tier-ruled", "aria-label": state.rulings.length + (state.rulings.length === 1 ? " ruling" : " rulings") + ", Arbiter rulings", onclick: (e) => { e.preventDefault(); state.rulingsOpen = true; render(); jump("tier-ruled"); } }, glyph("ruled"), "Arbiter rulings", h("span", { class: "ct" }, String(state.rulings.length)))));
   kids.push(askRailRow());
+  // The legend names the disc, and only while a disc is on the rail; the chips have no room for the words.
+  if (kids.some((k) => k.querySelector(".tn"))) kids.splice(1, 0, h("p", { class: "tlegend", "aria-hidden": "true" }, h("span", {}, turnShape("tri"), TURN.tri)));
   rail.replaceChildren(...kids);
   if (focusId && $(focusId)) $(focusId).focus({ preventScroll: true });
 }
@@ -3102,7 +3123,7 @@ async function sendAll(list, solo) {
   if (!st.length && !adds.length && !off.length) return;
   state.sending = true; edited(); renderBar();
   const gone = off.length ? await withdrawAll(off) : [];
-  if (!st.length && !adds.length) { if (gone.length) openSent(gone, new Date().toISOString()); render(); state.sending = false; renderBar(); return; }
+  if (!st.length && !adds.length) { if (gone.length) openSent(gone, new Date().toISOString(), null, !solo); render(); state.sending = false; renderBar(); return; }
   const wrote = [...gone], entries = [], typed = new Map(adds.map((it) => [it.id, typedAdd(it)]));
   adds.forEach((it) => { state.adding[it.id] = true; delete state.notice[it.id]; });
   const idle = () => adds.forEach((it) => { delete state.adding[it.id]; });
@@ -3115,7 +3136,7 @@ async function sendAll(list, solo) {
       try { await state.db.collection("answers").doc(it.id).set(body); }
       catch (e) { state.barNote = "Not saved (" + (e && e.code || "error") + ")" + (wrote.length ? " from " + nList([it.n]) : "") + ". Copy the answers and paste them in chat."; state.copyOffer = true; refused = true; break; }
       const folds = !!solo && it.id === solo.id && !it.park && !("waits" in it) && !asksBack(it, body);
-      wrote.push({ it, prior, draft: state.draft[it.id] || null, changing: !!state.changing[it.id], act: body.act, folds, sank: !folds && sinkSent(it) });
+      wrote.push({ it, prior, draft: state.draft[it.id] || null, changing: !!state.changing[it.id], act: body.act, wait: !it.park && asksBack(it, body) ? (body.commentOnly === true ? "comment" : "note") : "", folds, sank: !folds && sinkSent(it) });
       state.answers[it.id] = body; delete state.draft[it.id]; delete state.changing[it.id]; delete state.notice[it.id];
       entries.push(it.park ? { n: it.n, choice: body.act, owner: it.owner } : { n: it.n, act: body.act, choice: body.choice, commentOnly: body.commentOnly, done: body.done, note: body.note, owner: it.owner });
     }
@@ -3125,13 +3146,13 @@ async function sendAll(list, solo) {
       try { done = await writeAdd(it, text); }
       catch (e) { state.notice[it.id] = notAdded(e); state.barNote = "Not added (" + (e && e.code || "error") + ") to " + nList([it.n]) + ". Your text is still in the box."; break; }
       if (!done) { state.barNote = "Not added to " + nList([it.n]) + ". That question changed: reload."; continue; }
-      wrote.push({ it, prior: done.prior, added: text });
+      wrote.push({ it, prior: done.prior, added: text, wait: "added" });
       entries.push(addedEntry(it, text));
     }
     idle();
     saveDraft();
     const folded = wrote.find((w) => w.folds);
-    if (wrote.length) openSent(wrote, at, folded && folded.it);
+    const panel = wrote.length ? openSent(wrote, at, folded && folded.it, !solo) : null;
     // A line that took added text stays where it is, and so does a folded card, so no hold follows either.
     const moved = wrote.filter((w) => !w.added && !w.folds);
     sentNow = moved.filter((w) => !w.withdrawn).map((w) => w.it.id);
@@ -3142,67 +3163,183 @@ async function sendAll(list, solo) {
     if (folded) { const u = $("undo-" + folded.it.id); if (u) u.focus(); }
     if (entries.length) {
       const told = await notifyClaude(noticeText(entries, "Saved on the waiting page."), can);
-      setSentStatus(told === true ? TOLD : ANSWER_NOT_TOLD(told));
+      setSentStatus(panel, told === true ? TOLD : ANSWER_NOT_TOLD(told));
     }
   } finally { idle(); state.sending = false; renderBar(); }
 }
 
 /* The panel above the bar: stamp, who was told, and 8 seconds to take it back. */
-let undoTimer, closeTimer;
+// state.sentPanels holds one panel per Send, oldest first, each with its own window, timers and Undo. A card's own Send folds in its slot (`solo`), and the
+// receipts of two such Sends stay side by side. The page's Send fills the one panel above the bar, which a newer such Send replaces.
 // The window is read from the clock, so a throttled tab cannot stretch it past what a session waits.
 const undoLeft = (p) => Math.max(0, Math.ceil((Date.parse(p.at) + UNDO_S * 1000 - Date.now()) / 1000));
-// A folded card moves to Answered: when its Undo window ends, or when another Send takes the window.
-function settleSolo() {
-  const p = state.sentPanel; if (!p || !p.solo) return;
+// A folded card moves to Answered when its Undo window ends, or when its panel closes.
+function settleSolo(p) {
+  if (!p.solo) return;
   const it = p.solo, w = p.wrote.find((x) => x.it.id === it.id);
   p.solo = null;
   const hold = holdView([it.id]);
   if (w) w.sank = sinkSent(it);
   render(); hold();
 }
-function openSent(wrote, at, solo) {
-  settleSolo();
-  clearInterval(undoTimer); clearTimeout(closeTimer);
-  state.sentPanel = { wrote, at, solo: solo || null, status: wrote.some((w) => !w.withdrawn) ? "Telling Claude…" : "" };
+function dropPanel(p) { settleSolo(p); clearInterval(p.undoTimer); clearTimeout(p.closeTimer); state.sentPanels = state.sentPanels.filter((x) => x !== p); }
+// `page` marks a Send from the bar: a newer one replaces the earlier bar panel only, never the receipt of a card's own Send.
+function openSent(wrote, at, solo, page) {
+  if (page) state.sentPanels.filter((x) => x.page).forEach(dropPanel);
+  const p = { wrote, at, solo: solo || null, page: !!page, status: wrote.some((w) => !w.withdrawn) ? "Telling Claude…" : "" };
+  state.sentPanels.push(p);
   renderSent();
-  undoTimer = setInterval(() => {
-    const p = state.sentPanel; if (!p) return clearInterval(undoTimer);
+  p.undoTimer = setInterval(() => {
+    if (!state.sentPanels.includes(p)) return clearInterval(p.undoTimer);
     if (undoLeft(p) <= 0) {
-      clearInterval(undoTimer);
+      clearInterval(p.undoTimer);
       // A folded card whose session was told needs no panel after it. One that was not told keeps the panel, which says so.
-      if (p.solo && !p.busy) { const told = p.status === TOLD; settleSolo(); if (told) return closeSent(); }
+      if (p.solo && !p.busy) { const told = p.status === TOLD; settleSolo(p); if (told) return closeSent(p); }
     }
     renderSent();
   }, 1000);
-  closeTimer = setTimeout(closeSent, 20000);
+  p.closeTimer = setTimeout(() => closeSent(p), 20000);
+  return p;
 }
-function setSentStatus(s) { if (state.sentPanel) { state.sentPanel.status = s; renderSent(); } }
-function closeSent() { settleSolo(); clearInterval(undoTimer); clearTimeout(closeTimer); state.sentPanel = null; renderSent(); }
+function setSentStatus(p, s) { if (p && state.sentPanels.includes(p)) { p.status = s; renderSent(); } }
+function closeSent(p) { dropPanel(p); renderSent(); }
+let sentSig = "", earlierSeen = -1, sentPinned = true, sentCount = 0;
 function renderSent() {
-  const p = state.sentPanel, box = $("sent");
   // A folded card carries its own count, status and Undo, so the panel stays away while it is folded.
-  if (p && p.solo) {
-    const left = $("left-" + p.solo.id), told = $("told-" + p.solo.id);
-    if (left) left.textContent = movesText(p);
-    if (told) told.textContent = p.status;
+  state.sentPanels.filter((q) => q.solo).forEach((q) => {
+    const left = $("left-" + q.solo.id), told = $("told-" + q.solo.id);
+    if (left) left.textContent = movesText(q);
+    if (told) told.textContent = q.status;
+  });
+  // Every Send that did not fold into its card has a receipt here, oldest first. The first keeps the plain element ids; each later one adds its place.
+  const shown = state.sentPanels.filter((q) => !q.solo), box = $("sent"), blocks = shown.map(sentBlock);
+  box.hidden = !shown.length;
+  // Existing receipts stay in the DOM, so an older stamp's settle animation is not restarted by a newer receipt.
+  const wrap = $("sentIn"), want = new Set(blocks), grew = blocks.some((e) => e.parentNode !== wrap);
+  const gone = [...wrap.children].filter((e) => !want.has(e));
+  // Receipts wholly above the list's top leave its content: the list's scroll takes their footprint, so the receipts in view stay put. A Send sets its own scroll below.
+  const hold = gone.length && !grew && !box.hidden ? anchorBelow(wrap, gone) : null;
+  // The row is in the flow with two or more receipts and has no box with fewer, so its height changes only when the count crosses 1 and 2. It changes after the anchor is read, so a receipt in view keeps its place through it.
+  box.querySelector("[data-earlier]").hidden = blocks.length < 2;
+  gone.forEach((e) => { sentWatch.unobserve && sentWatch.unobserve(e); e.remove(); });
+  blocks.forEach((e, i) => { if (wrap.children[i] !== e) wrap.insertBefore(e, wrap.children[i] || null); });
+  if (hold && !sentPinned) {
+    const r = hold.e.getClientRects()[0];
+    if (r) { wrap.scrollTop += r.top - hold.top; earlierSeen = wrap.scrollTop; }
   }
-  box.hidden = !p || !!p.solo;
-  if (!p || p.solo) { $("sentIn").replaceChildren(); return; }
-  const n = p.wrote.filter((w) => !w.withdrawn).length, wd = p.wrote.length - n, blk = p.wrote.filter((w) => w.it.holds && !w.withdrawn && !w.added).length;
-  const said = [n ? n + (n === 1 ? " answer sent." : " answers sent.") : "", wd ? wd + (wd === 1 ? " answer withdrawn." : " answers withdrawn.") : ""].filter(Boolean).join(" ") + " ";
+  // The once-a-second refresh changes only the Undo count, which has a fixed width, so it moves nothing and reads no layout.
+  const sig = blocks.map((e) => e.textContent.replace(/\(\d+\)/g, "()")).join("\n") + "|" + box.hidden;
+  if (!grew && sig === sentSig) return;
+  sentSig = sig;
+  const toOne = blocks.length === 1 && sentCount > 1;
+  sentCount = blocks.length;
+  blocks.forEach(watchReceipt);
+  // A close that leaves one receipt lands it by the Send rule, since the row leaves with it.
+  if (grew) landSent(blocks[blocks.length - 1]);
+  else if (toOne) landSent(blocks[0]);
+  // A list at its bottom stop stays there when the content grows, whatever grew it.
+  else if (sentPinned) repin(wrap);
+  updateEarlier(grew);
+  sentPinned = atBottom(wrap);
+  syncBarH();
+}
+const atBottom = (sc) => sc.scrollHeight - sc.clientHeight - sc.scrollTop <= 1;
+const repin = (sc) => { if (!atBottom(sc)) sc.scrollTop = sc.scrollHeight; };
+// The first receipt in view after the receipts in `gone` leave, with its top; null when one of them is in view, which moves the receipts below it by its footprint.
+function anchorBelow(sc, gone) {
+  const rect = (e) => e.getClientRects()[0], top = rect(sc);
+  if (!top) return null;
+  const edge = top.top + 0.5;
+  if (gone.some((e) => { const r = rect(e); return !r || r.bottom > edge; })) return null;
+  for (const e of sc.children) {
+    if (gone.includes(e)) continue;
+    const r = rect(e);
+    if (r && r.bottom > edge) return { e, top: r.top };
+  }
+  return null;
+}
+// A new receipt scrolls into view inside the list. One that fits lands at the bottom stop, which shows its headline, stamp, Undo and Close whole. A taller one lands at its own
+// top edge, so its headline and stamp are in view and Undo and Close are reached by scrolling. The row is shown or hidden before this runs, so the list is measured at its final height.
+function landSent(newest) {
+  const sc = $("sentIn");
+  const tall = newest.offsetHeight + 16 > sc.clientHeight;
+  // The floor keeps the list's top at or above the receipt's top, so a fractional top never cuts the receipt's first pixel.
+  sc.scrollTop = tall ? Math.floor(newest.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop) : sc.scrollHeight;
+  clearAtEdge(sc);
+}
+const clearAtEdge = (sc) => sc.querySelectorAll(".at-edge").forEach((e) => e.classList.remove("at-edge"));
+// How many receipts lie at or above the list's top edge, read from the geometry, since the list scrolls and Close, Undo and expiry change what is above.
+function updateEarlier(landed) {
+  const box = $("sent"), sc = $("sentIn"), line = box.querySelector("[data-earlier]");
+  const rect = (e) => e.getClientRects()[0];
+  // Receipts stack in order, so the count stops at the first one that reaches below the edge. A list with no layout box, such as one under a hidden bar, has no edge and counts none.
+  // The first receipt that reaches below the edge is the only one that can lie at it, so the count's reads also say where the edge's rule goes.
+  let lead = null;
+  const count = () => {
+    lead = null;
+    const top = box.hidden ? null : rect(sc);
+    if (!top) return 0;
+    const edge = top.top + 0.5;
+    let n = 0;
+    for (const e of sc.children) {
+      const r = rect(e);
+      if (!r) break;
+      if (r.bottom > edge) { lead = { e, gap: r.top - top.top }; break; }
+      n++;
+    }
+    return n;
+  };
+  const n = count();
+  // The row keeps its height whatever it reads, so a scroll, a close or an Undo moves nothing but the number.
+  const text = n ? n + " earlier" : "";
+  if (line.textContent !== text) line.textContent = text;
+  // A receipt within 3 px of the list's top edge draws no rule beside the row's. A landing sets that; a layout change takes it away when the receipt is no longer there.
+  const atEdge = lead && n && lead.gap <= 3 && lead.gap >= -3;
+  sc.querySelectorAll(".at-edge").forEach((e) => { if (!atEdge || e !== lead.e) e.classList.remove("at-edge"); });
+  if (landed && atEdge) lead.e.classList.add("at-edge");
+  earlierSeen = sc.scrollTop;
+}
+// A scroll the render made was counted by the render. The user's scroll takes the landed receipt's rule back.
+$("sentIn").addEventListener("scroll", () => { const sc = $("sentIn"); if (sc.scrollTop !== earlierSeen) { sentPinned = atBottom(sc); clearAtEdge(sc); updateEarlier(); } }, { passive: true });
+addEventListener("resize", () => updateEarlier());
+// The bar's height is written at once after the receipts change, so a scroll to the page's end right after a Send already clears the bar; the observer covers every other change.
+const syncBarH = () => document.documentElement.style.setProperty("--bar-h", $("bar").offsetHeight + "px");
+if (window.ResizeObserver) new ResizeObserver(syncBarH).observe($("bar"));
+// The list and each receipt are watched, so a resize or a receipt that grows (a status that wraps) leaves a list that was at its bottom stop at it. At rest nothing changes size, so nothing reads.
+const sentWatch = window.ResizeObserver ? new ResizeObserver(() => {
+  const sc = $("sentIn");
+  const lost = sentPinned && !atBottom(sc);
+  if (lost) repin(sc);
+  // A landed receipt that a size change moved off the list's top edge takes its rule back.
+  if (lost || sc.querySelector(".at-edge")) updateEarlier();
+}) : {};
+const watched = new WeakSet();
+function watchReceipt(e) { if (sentWatch.observe && !watched.has(e)) { watched.add(e); sentWatch.observe(e); } }
+if (sentWatch.observe) sentWatch.observe($("sentIn"));
+// What a Send did, in the receipt's words. A Send that lands in Waiting on triage says so and is no answer; a pick, a done task and a park read as answers.
+const WAIT_SENT = { comment: ["Comment sent.", " comments sent."], note: ["Note sent.", " notes sent."], added: ["Message added.", " messages added."] };
+function sentBlock(p, i) {
+  const live = p.wrote.filter((w) => !w.withdrawn), n = live.length, wd = p.wrote.length - n;
+  const waiting = Object.keys(WAIT_SENT).map((k) => [k, live.filter((w) => w.wait === k).length]).filter((x) => x[1]), an = live.filter((w) => !w.wait).length;
+  // Only an answer can move a blocking item; one that waits on triage cannot.
+  const blk = live.filter((w) => w.it.holds && !w.wait).length;
+  const said = [an ? an + (an === 1 ? " answer sent." : " answers sent.") : "", ...waiting.map(([k, c]) => (c === 1 ? WAIT_SENT[k][0] : c + WAIT_SENT[k][1])), waiting.length ? "Waiting on triage." : "", wd ? wd + (wd === 1 ? " answer withdrawn." : " answers withdrawn.") : ""].filter(Boolean).join(" ") + " ";
+  const sfx = i ? "-" + (i + 1) : "";
   const what = h("div", { class: "sent-what" },
-    h("p", { class: "sent-line" }, h("b", {}, said), h("span", { id: "sentStatus" }, p.status),
+    h("p", { class: "sent-line" }, h("b", {}, said), h("span", { id: "sentStatus" + sfx }, p.status),
       blk ? h("span", {}, " " + blk + " blocking " + (blk === 1 ? "item" : "items") + " can move again once read.") : null),
     h("ul", { class: "sent-list" }, p.wrote.map((w) => { const rc = rcOf(w.it); if (w.it.park) return h("li", { title: "Goes to " + w.it.owner }, h("span", { class: "no" }, ACT_NAME[w.act] || "Parked"), h("span", { class: "pkref" }, w.it.park.ref)); return h("li", { title: "Goes to " + w.it.owner }, h("span", { class: "no" }, "No. " + w.it.n), rc.read || rc.filed ? h("span", { class: "dstate on" }, rc.filed ? "Filed" : "Read") : null); })));
-  const row = h("div", { class: "row" }, undoLeft(p) > 0 ? h("button", { class: "btn alt", type: "button", id: "undoBtn", onclick: undoSend }, (n ? "Undo send (" : "Undo withdraw (") + undoLeft(p) + ")") : null, h("button", { class: "btn quiet", type: "button", id: "sentClose", onclick: closeSent }, "Close"));
-  const old = $("sentIn").querySelector(".sent-head"), key = p.at + "|" + n;
-  if (old && old.dataset.k === key) { old.lastElementChild.replaceWith(what); $("sentIn").lastElementChild.replaceWith(row); return; } // the stamp is not rebuilt, so it does not settle again each second
+  const row = h("div", { class: "row" }, undoLeft(p) > 0 ? h("button", { class: "btn alt undo", type: "button", id: "undoBtn" + sfx, onclick: () => undoSend(p) }, (n ? "Undo send (" : "Undo withdraw (") + undoLeft(p) + ")") : null, h("button", { class: "btn quiet", type: "button", id: "sentClose" + sfx, onclick: () => closeSent(p) }, "Close"));
+  const key = p.at + "|" + n;
+  // The stamp is not rebuilt while the key holds, so it does not settle again each second.
+  if (p.el && p.el.firstElementChild.dataset.k === key) { p.el.firstElementChild.lastElementChild.replaceWith(what); p.el.lastElementChild.replaceWith(row); return p.el; }
   const head = h("div", { class: "sent-head", "data-k": key }, h("span", { class: "stamp" }, n ? "Sent" : "Withdrawn", h("small", {}, fmt(p.at, false))), what);
-  $("sentIn").replaceChildren(head, row);
+  p.el = h("div", { class: "sent-one" }, head, row);
+  return p.el;
 }
 // Undo puts back what each write replaced: the earlier answer, or nothing. The owner's picks come back as drafts.
-async function undoSend() {
-  const p = state.sentPanel; if (!p || p.busy || undoLeft(p) <= 0) return;
+async function undoSend(p) {
+  if (!state.sentPanels.includes(p) || p.busy || undoLeft(p) <= 0) return;
   p.busy = true;
   const undone = [], late = [], failed = [];
   // Deletes come first and each one checks the clock, so none runs after the window a session waits out.
@@ -3225,7 +3362,7 @@ async function undoSend() {
   undone.forEach(unsinkSent);
   if (p.solo && undone.some((w) => w.it.id === p.solo.id)) p.solo = null;
   const hold = holdView(undone.map((w) => w.it.id), new Map(undone.filter((w) => w.top != null).map((w) => [w.it.id, w.top])));
-  saveDraft(); saveAdd(); closeSent(); render();
+  saveDraft(); saveAdd(); closeSent(p); render();
   hold();
   const told = undone.filter((w) => !w.withdrawn); // a withdraw told no session, so its undo tells none
   if (told.length) {
@@ -3255,6 +3392,8 @@ function answerLine() {
       else if ((tnote || "").trim()) parts.push(it.n + " note, not done (" + tnote + ")");
     }
   });
+  // Text typed under a waiting question and not yet sent is a line too, in the words noticeText gives an add.
+  pendingAdds().sort((a, b) => a.n - b.n).forEach((it) => parts.push(it.n + " added (" + plain(typedAdd(it)).slice(0, MAX_NOTE) + ")"));
   // A staged park act is a line to the writer: the act, then the line's text in quotes, since the text may hold commas.
   parkItems().filter((it) => !isSaved(it) && draftReady(it)).forEach((it) => parts.push(ACT_NAME[state.draft[it.id].act] + ' "' + plain(it.park.ref) + '"'));
   return parts.join(", ");
