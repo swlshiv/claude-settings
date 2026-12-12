@@ -804,7 +804,7 @@
         "test": "lint/test_report_guard.py::MistakeNamesGuardTests.test_mg_red_inbox_admission_blocks"
       }
     },
-    "building-guard-needs-incident": {
+    "building-guard-needs-mistake-or-grant": {
       "mechanism": {
         "kind": "judgment",
         "reason": "Whether a record names a mistake Claude has made or is likely to make in normal work, and the harm the guard stops, is a human read of the record. Whether a guard's false alarms cost more than that harm at a cull is a human read too (owner, 2026-10-21)."

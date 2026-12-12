@@ -283,7 +283,7 @@ it's how the limit batches that's the problem". How many lanes start is left to 
   lanes if it turns out to be problematic". One cull lane fixes or deletes each guard or check with a
   recorded wrong refusal (60 "false alarm" lines in docs/debts/notes.md). It fixes each one, and
   deletes it only when its wrong refusals cost more than the harm it stops (rule
-  building-guard-needs-incident stays; owner 15:23 CST: "b ... this is fine"). The list also covers the
+  building-guard-needs-mistake-or-grant stays; owner 15:23 CST: "b ... this is fine"). The list also covers the
   lane pick guard's wrong fires and the Departs-from separator and Recovered-line fires (owner 15:18
   CST: "A is fine -- but the coordinator probably has way more data on how hooks have been acting than
   your small sample size does"); the coordinator sends triage its record of hook fires for the same
