@@ -4541,10 +4541,11 @@ for (const w of [700, 1020, 1100]) {
 // The line covers the top of the box, so no receipt's words may lie under it, and the line's count follows the scroll and any change in the layout.
 const STACK6 = [1, 2, 3, 4, 5, 6].map((n) => itemFor("a comment", n));
 // The newest receipt's Undo and Close, and whether each lies in the scrolling part's visible area; the line must not push either out of reach at the bottom stop.
+// The newest receipt's Undo and Close, read from the receipt, not from one row of it: where they sit in the receipt is the layout's.
 const newestButtons = (page) => page.evaluate(() => {
-  const box = window.__scroller().getBoundingClientRect(), row = document.querySelector("#sentIn > .sent-one:last-child .row");
+  const box = window.__scroller().getBoundingClientRect(), rec = document.querySelector("#sentIn > .sent-one:last-child");
   const one = (el) => { const r = el ? el.getBoundingClientRect() : null; return r ? { top: r.top, bottom: r.bottom, h: r.height, inBox: r.top >= box.top - 0.5 && r.bottom <= box.bottom + 0.5 } : null; };
-  return { undo: one(row && row.querySelector(".btn.undo")), close: one(row && row.querySelector(".btn.quiet")) };
+  return { undo: one(rec && rec.querySelector(".btn.undo")), close: one(rec && rec.querySelector(".btn.quiet")) };
 });
 // The line sits in its own row above the scrolling part, so no receipt's words can lie under it at any scroll stop. The newest receipt has three
 // shapes: three or five comment receipts, or three with the newest a screen tall, so the scrolling part scrolls past it.
@@ -4878,10 +4879,10 @@ for (const w of [700, 1020, 1100]) {
 }
 
 // A bar Send of 14 picks, two of them blocking. Its receipt is one block. Where it is taller than the scrolling part, the part lands at the
-// receipt's top after the Send, so the headline and the stamp are in view, and scrolling down reaches Undo and Close, 44 px tall.
+// receipt's top after the Send, so the headline, the stamp, Undo and Close are in view when it lands, and Undo and Close are 44 px tall.
 const DENSE_PICKS = () => Array.from({ length: 14 }, (_, i) => mk("q" + i, i + 1, { added: NEW_ADDED, ...(i < 2 ? { holds: "A lane waits." } : {}) }));
 for (const h of [844, 700, 600]) {
-  test(`strip polish: earlier line: 390 by ${h}, a bar Send of 14 picks with 2 blocking items: after the Send the headline and stamp are in view, and scrolling down reaches Undo and Close, 44 px tall`, async (t) => {
+  test(`strip polish: earlier line: 390 by ${h}, a bar Send of 14 picks with 2 blocking items: after the Send the headline, stamp, Undo and Close are in view, and Undo and Close are 44 px tall`, async (t) => {
     const items = DENSE_PICKS();
     const page = await open(t, { items, viewport: { width: 390, height: h }, hasTouch: true }); if (!page) return;
     for (const it of items) await choose(page, it, "a");
@@ -4898,6 +4899,10 @@ for (const h of [844, 700, 600]) {
     assert.equal(after.stamp, true, `after the Send the stamp is out of the scrolling part's visible area at 390 by ${h}`);
     // A taller receipt lands 0 to 2 px above its top edge; a half pixel either way is the rounding of the box's fractional top.
     if (after.taller) assert.ok(after.recTop >= -0.5 && after.recTop <= 2.5, `the receipt's top edge lies ${after.recTop.toFixed(1)} px below the scrolling part's top at 390 by ${h}, not 0 to 2 px: the part does not land at the receipt's top edge`);
+    // Undo and Close stay in the receipt's head row at 390 px, so they are in view when it lands, before any scroll: an 8 s Undo must not run out unseen.
+    const landed = await newestButtons(page);
+    assert.ok(landed.undo && landed.close, "the newest receipt has no Undo or no Close button");
+    assert.equal(landed.undo.inBox && landed.close.inBox, true, `when the Send lands at 390 by ${h}, Undo (${Math.round(landed.undo.top)} to ${Math.round(landed.undo.bottom)} px) or Close is outside the scrolling part's visible area`);
     await scrollReceipts(page, "bottom");
     const b = await newestButtons(page);
     assert.ok(b.undo && b.close, "the newest receipt has no Undo or no Close button");
@@ -4905,6 +4910,20 @@ for (const h of [844, 700, 600]) {
     assert.ok(b.undo.h >= 43.5 && b.close.h >= 43.5, `Undo is ${Math.round(b.undo.h)} px tall and Close ${Math.round(b.close.h)} px, under 44 px at 390 by ${h}`);
   });
 }
+
+// The wide layout already keeps Undo and Close in the receipt's head row, so they are in view when a tall receipt lands. The control for the 390 case above.
+test("strip polish: earlier line: 1280 by 260, a bar Send of 14 picks with 2 blocking items: after the Send Undo and Close are in view when it lands (control)", async (t) => {
+  const items = DENSE_PICKS();
+  const page = await open(t, { items, viewport: { width: 1280, height: 260 } }); if (!page) return;
+  for (const it of items) await choose(page, it, "a");
+  await send(page);
+  await page.locator("#sent .stamp").first().waitFor();
+  await waitFrames(page);
+  await ensureScroller(page);
+  const landed = await newestButtons(page);
+  assert.ok(landed.undo && landed.close, "the newest receipt has no Undo or no Close button at 1280 by 260");
+  assert.equal(landed.undo.inBox && landed.close.inBox, true, `at 1280 by 260 Undo (${Math.round(landed.undo.top)} to ${Math.round(landed.undo.bottom)} px) or Close is outside the scrolling part's visible area when the Send lands`);
+});
 
 // A bar Send of 14 picks puts 14 sent chips in the rail. Each sent chip keeps its row layout: the display its container gives an inline-flex
 // chip, and flex-direction row. Where a chip's title shows, the number and the title sit on one line and the title lies inside the chip.
