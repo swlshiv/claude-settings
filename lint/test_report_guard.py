@@ -2411,12 +2411,18 @@ class UnstartedItemsTests(unittest.TestCase):
 
     def test_un_red_pr_wait_worded_must_first_or_before_blocks(self):
         # Catches: a wait on a PR worded "must merge first", "must land first" or "must land before it starts" names
-        # no file or symbol, and the turn passes.
+        # no file or symbol, and the turn passes. A "before" after a negation is a waiting word too.
         self.assert_refused_for_shared_file([
             (self.DONE + "> **Next** Unstarted: lint-stub, PR #3916 must merge first", "PR #3916 must merge first"),
             (self.DONE + "> **Next** Unstarted: lint-stub, (PR #3916 must land first)", "(PR #3916 must land first)"),
             (self.DONE + "> **Next** Unstarted: lint-stub, PR #3916 must land before it starts",
              "PR #3916 must land before it starts"),
+            # Catches: "not before" waits on the PR after it, and names no file, so the turn passes.
+            (self.DONE + "> **Next** Unstarted: lint-stub, red not before PR #809 merges",
+             "a negated before waits on the PR after it"),
+            # Catches: "not exist before" waits on the merge after it, and names no file, so the turn passes.
+            (self.DONE + "> **Next** Unstarted: lint-stub must not exist before merge",
+             "a negated before waits on the merge after it"),
         ])
 
     def test_un_red_pr_wait_worded_blocks_or_blocker_or_batch_first_blocks(self):
@@ -2438,7 +2444,7 @@ class UnstartedItemsTests(unittest.TestCase):
 
     def test_un_control_pr_context_owner_brake_and_file_waits_stay_green(self):
         # Control: a PR named for context, a wait on the owner or the load brake, or a wait that names a file, stays
-        # green.
+        # green. A "before" with no negation waits on nothing, so the PR or merge after it is context too.
         self.assert_passes_unstarted([
             (self.DONE + "> **Next** Unstarted: lint-stub, not briefed yet", "control: not briefed yet"),
             (self.DONE + "> **Next** Unstarted: lint-stub, waits for the owner's answer",
@@ -2448,6 +2454,12 @@ class UnstartedItemsTests(unittest.TestCase):
             (self.DONE + "> **Next** Unstarted: lint-stub, PR #3916 awaits review", "control: PR #3916 awaits review"),
             (self.DONE + "> **Next** Unstarted: lint-stub, builds on the delete rule in docs/decisions/x.md, "
              "which PR 3916 rewrites", "control: a named file, with PR 3916 for context"),
+            # Catches: "before" with no negation orders nothing, so the PR after it is named for context, not waited on.
+            (self.DONE + "> **Next** Unstarted: lint-stub, red since before PR #809",
+             "a PR after before, with no negation"),
+            # Catches: "before" with no negation orders nothing, so the merge after it is named for context, not waited on.
+            (self.DONE + "> **Next** Unstarted: lint-stub must exist before merge",
+             "a merge after before, with no negation"),
         ])
 
     def test_un_false_alarm_wait_on_merge_tool_or_owner_ruling_passes(self):
