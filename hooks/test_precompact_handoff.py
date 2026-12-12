@@ -432,7 +432,7 @@ def case_precompact_writes_digest_and_state():
 
 def case_repeated_precompact_keeps_dropped():
     """A repeated compaction on the same text keeps the dropped list: the line a rewrite cut stays reported while the
-    handoff reads the same. Red on main: no dropped list is written."""
+    handoff reads the same. Without a stored list, no line is reported."""
     c = Case("repeat")
     try:
         tpath = dropped_transcript(c)
@@ -468,7 +468,7 @@ def case_first_compaction_writes_no_dropped():
 
 def case_whitespace_only_change_is_not_dropped():
     """A line that changes only in its spacing is the same line: it is not reported dropped, while a line the rewrite
-    cut is. Red on main: no dropped list is written."""
+    cut is. Without a stored list, no line is reported."""
     c = Case("space")
     try:
         tpath = dropped_transcript(c)
@@ -491,7 +491,7 @@ INCIDENT_SECOND = section_text(["- `lane:card-wording-shrink` (approved 14:00 CS
 
 
 def case_incident_trimmed_ask_is_dropped():
-    """The incident, trimmed to the ask line and the lane line that replaced it. Red on main: no dropped list."""
+    """The incident, trimmed to the ask line and the lane line that replaced it. Without a stored list, no line is reported."""
     c = Case("incident")
     try:
         tpath = dropped_transcript(c)
@@ -550,7 +550,7 @@ def restamp_premises(text):
 
 def case_restamped_premise_is_not_dropped():
     """A premise whose only change is its Checked stamp is not dropped, and a premise the rewrite removes is. The stamp
-    is cut before the diff (strip_premise_checks). Red on main: no dropped list is written."""
+    is cut before the diff (strip_premise_checks). Without a stored list, no line is reported."""
     c = Case("restamp")
     try:
         tpath = dropped_transcript(c)
