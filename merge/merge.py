@@ -7372,7 +7372,7 @@ def confirm_merged(root, cfg, n, host, lock, info, session=""):
         for ref in (f"+refs/heads/{base}:refs/remotes/origin/{base}", f"+refs/pull/{n}/head:refs/remotes/origin/pull/{n}"):  # the head is on the base through the merge commit; the pull ref covers a squash
             c, out = git(root, "fetch", "-q", "origin", ref)
             if c and ref.startswith("+refs/heads/"):
-                raise Stop(f"git fetch origin {base} failed, so the after-merge steps cannot read the merge: {out}")
+                raise Stop(f"git fetch origin {base} failed, so the after-merge steps cannot read the merge: {out} {UNKNOWN_CITE}")
         c, parent = git(root, "rev-parse", "--verify", "-q", commit + "^1")  # the base tip before the merge: the range the judges read
         plan_base = parent.strip() if c == 0 and parent.strip() else None
         names, c = "", 1
