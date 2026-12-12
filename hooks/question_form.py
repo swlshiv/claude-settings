@@ -1195,11 +1195,11 @@ def _page_sentence_miss(op, data) -> str:
 
 def _told_by_another_check(line) -> bool:
     """A box line with no form label that another check tells the box to carry: the past-ruling check's `Unvetted:` line,
-    and a Sheet check claim, which the search-claim check then judges. Each is read by its reader's own pattern."""
+    and a `Sheet check:` line, which the search-claim check reads. Each is read by its reader's own pattern."""
     if UNVETTED_LINE.match(line):
         return True
     search_claims = _claims()
-    return bool(search_claims and search_claims.sheet_check_claim(line))
+    return bool(search_claims and search_claims.SHEET_LINE_RE.match(line))
 
 
 def _chat_sentence_miss(text, options) -> str:
