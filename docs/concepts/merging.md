@@ -107,11 +107,11 @@ Merging covers how a pull request reaches main: who may merge, the merge tool's 
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 109c47ce19cf77db0dd940affffbd4345fcc84fc
+Built from store commit cd95d90ca5d7abe308ed4304a61e904f9e29f7a6
 
-Built from records commit c40c0b811a41bfcb5954ef22970fb78360edcca8
+Built from records commit 9ab1a6bb3c79956b6894bbadb7812758d551ee37
 
-- owner, 2026-12-07T23:40:54-06:00: `""yes, skip main-in on every clean merge""` — store own-1072-skip-main-in-clean-merge, step remerge-only-on-overlap
+- owner, 2026-12-07T23:40:54-06:00: `"yes, skip main-in on every clean merge"` — store own-1072-skip-main-in-clean-merge, step remerge-only-on-overlap
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T14:57:50-06:00: `"yes this overrides that order. you'd be merging them yourself since it was your work that coordinator spawned for you, now ofc if coordinator merges it or someone else does that's fine, but you are also being held responsible to seeing it through to main (And should attempt the merge yourslef)"` — store own-triage-merges-page-prs, step page-recommend-and-waiting-on
 - owner, 2026-11-16T14:34:28-06:00: `"whatever is faster -- ask consultant to decide off that outcome"` — store own-926-a-merge-writes-records-page, step records-page-before-ready
