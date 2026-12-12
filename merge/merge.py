@@ -2970,7 +2970,9 @@ def rebuild_pages(wt, base=None):
         write(("--concepts",), "the concept pages")
         ran.append(_CONCEPT_GENERATOR)
         dropped = [f for f in concept_pages if held[f] - page_lines(wt, f)]
-    if RECORDS_PAGE not in dropped_by_base:
+    if RECORDS_PAGE in dropped_by_base:
+        git(wt, "checkout", "HEAD", "--", RECORDS_PAGE)  # the catalog's plain run writes the records page too: a page the base dropped stays as the head has it
+    else:
         rebuild_records(wt)  # the records step is rebuild_records's own, so its call is still the one the draft step made
     after = tree()
     if after == before:
@@ -6711,15 +6713,18 @@ def closes_a_debt(wt, base, info):
         return False
 
 READY_WAITING_REMEDY = "Fix it on the branch and push; nothing was changed by this run."
+READY_WAITING_PASS_FMT = "merge: the ready checks pass on {sha}, and the draft run is not finished: not a ready pass."  # no parenthesis: READY_PASS_FMT and READY_PASS_SKIPPED_FMT both need `(checks)`, so no pattern of the ready-mark guard matches it
 
 def ready_checks_while_waiting(root, checks, n, info, base, default):
     """The ready checks of `checks` (all of merge.readyChecks) on the head of pull request `n` as it stands, run while its draft run is not finished, so a failure shows now and not after the wait. They read no page
     the step would push and make no push, no ready mark and no lock. The verdict lines print as the ready pass prints them. -> [] when they pass, else the lines of the refusal they raised, for the caller to put before its own:
     a failing check never hides the unfinished run, and the unfinished run never hides a failing check. Another base reads the dry merge of the head into it (open_merge_worktree), as the ready pass does.
+    A pass says READY_WAITING_PASS_FMT, never READY_PASS_FMT: the ready-mark guard reads that line as a ready pass for the head (guard_merge `_ready_stood_shas`), and a head whose draft run is not finished has none.
     Cost: the ready pass's ready checks once (one ci-job run per job, one worktree), with no open-PR clash read and no debt-close lint."""
     tmp, wt = open_worktree(root, info, base) if default else open_merge_worktree(root, info, base)
     try:
-        run_ready_checks(wt, n, base, checks, remedy=READY_WAITING_REMEDY, body=info.get("body"))
+        run_ready_checks(wt, n, base, checks, remedy=READY_WAITING_REMEDY, body=info.get("body"), part="checks")  # `part` keeps the pass line unsaid; with no `pre` it changes nothing else
+        say(READY_WAITING_PASS_FMT.format(sha=git(wt, "rev-parse", "--short=9", "HEAD")[1]))
     except Stop as e:
         return [str(e)]
     finally:
@@ -6842,7 +6847,7 @@ READY_PAGE_CLEANUP_SECONDS = 10  # the worktree's removal gets its own budget: a
 def ready_page_state(root, n, host):
     """The records page on the head of pull request `n`, read before the pull request is marked ready (decision records-index-at-merge).
     -> "current": the generator changes nothing on the head. "stale": it would. "skip": the rule does not judge this head: the base is not
-    the default branch, the head holds a Record-claim, or the head lacks the base tip (every lack, as draft_step reads one).
+    the default branch, the head holds a Record-claim, the head lacks the base tip (every lack, as draft_step reads one), or the base dropped the page after the lane was cut (untracked_on_base, the read the ready pass makes).
     A read that cannot run raises Stop, an unknown ancestry too. Pushes nothing, claims nothing, takes no lock and prints nothing: a caller inside a hook reads only the return."""
     info = host.pr(n)
     base = info["base"]
@@ -6858,6 +6863,8 @@ def ready_page_state(root, n, host):
         if holds is None:  # git could not tell (a shallow clone, a timeout): unread, never off the rule
             raise Stop(f"cannot tell whether the head of #{n} holds the tip of {base}: the ancestry read failed (decision guard-hooks-fail-closed, a read that cannot run refuses)")
         if holds is False:
+            return "skip"
+        if RECORDS_PAGE in untracked_on_base(wt, base):  # the base dropped the page: none is owed, as the ready pass reads it
             return "skip"
         return "stale" if rebuild_records(wt) else "current"
     finally:
