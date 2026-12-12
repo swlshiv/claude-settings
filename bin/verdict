@@ -186,6 +186,11 @@ def hang_sample(proc):  # (the child's process-table rows, {pid: CPU seconds} fo
         if total is None: return None
         cpu[str(proc.pid)] = total
     return table[0], cpu
+def has_terminal():  # True when the process has a controlling terminal: /dev/tty opens only then
+    try: os.close(os.open("/dev/tty", os.O_RDONLY | os.O_NOCTTY)); return True
+    except OSError: return False
+
+
 def exited(proc):  # True when the child has exited, reaped or not: a peek that leaves the zombie for the wait loop to reap, so Popen still reads the real rc. On Windows (no zombie) Popen's own poll is the peek: it keeps the rc for the wait loop. False where os.waitid is missing (macOS before Python 3.13, where hang_check reads the Z state in its ps sample instead) or the pid is not our child
     try: return proc.poll() is not None if os.name == "nt" else os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
     except (OSError, AttributeError): return False
@@ -275,8 +280,8 @@ def main(argv):
         if beat < 1: beat = 120
         hang = hang_seconds()
         if hang: _nowindow.warm_job_api()  # Windows: the one-time ctypes setup runs before the child starts, so a child cannot start in its window and fall outside the job
-        if os.name != "nt" and signal.getsignal(signal.SIGINT) == signal.SIG_IGN:
-            # Claude Code starts a background command with INT ignored, and a child inherits that. A shell cannot trap an INT ignored at its start, so verdict's own Ctrl-C handling returns first; exec resets a Python handler, so the child starts with the default. Windows has no such inherited state.
+        if os.name != "nt" and signal.getsignal(signal.SIGINT) == signal.SIG_IGN and not has_terminal():
+            # Claude Code starts a background command with INT ignored and no terminal, and a child inherits the ignore. A shell cannot trap an INT ignored at its start, so verdict takes INT itself; exec resets a Python handler, so the child starts with the default. With a terminal, `verdict x &` in a script ignores INT on purpose, so the ignore stays. Windows has no such inherited state.
             signal.signal(signal.SIGINT, signal.default_int_handler)
         try: proc = _nowindow.Popen(argv, stdout=f, stderr=subprocess.STDOUT)  # the caller's group, so a KILL to it reaches the child; a TERM or HUP to verdict alone is forwarded down the tree
         except OSError as e: proc = None; f.write(f"verdict: cannot run {argv[0]}: {e}\n".encode()); rc = 127
