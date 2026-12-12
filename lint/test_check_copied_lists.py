@@ -2,7 +2,8 @@
 """Cases for the copied-list check, lint/check_copied_lists.py (rule building-one-home-per-capability: each thing has one
 home, and every other copy points at it). Run: `python3 lint/test_check_copied_lists.py`.
 
-Each case drives the check's CLI as a child process, never an import. Fixtures are git repos in this run's folder: a base
+Each case drives the check's CLI as a child process. A case that needs another JSON_KEPT table runs the same file in a child
+that loads it and sets the table first (PATCHED_CHECK), so no case reads the real row. Fixtures are git repos in this run's folder: a base
 commit, then a head commit that adds or changes files. Fixture lists are built from the stems `cpl-flag-`, `own-flag-` and
 `cpl-own-`, so no real repo list can match one.
 
@@ -31,6 +32,7 @@ Fixed numbers, and why none is pinned here:
 - TIMEOUT is a hang guard. Each case runs in well under a second.
 """
 import contextlib
+import json
 import os
 import shutil
 import subprocess
@@ -123,14 +125,18 @@ def make_repo(name, base, head=None):
     return root, base_sha
 
 
-def run_check(root, *args):
-    done = subprocess.run([sys.executable, CHECK, "--root", root, *args], cwd=root, capture_output=True, text=True,
-                          timeout=TIMEOUT)
+def run_check(root, *args, kept=None):
+    """(exit code, output) of one run of the check in `root`. `kept` replaces JSON_KEPT with that table for this run only."""
+    if kept is None:
+        cmd = [sys.executable, CHECK, "--root", root, *args]
+    else:
+        cmd = [sys.executable, "-c", PATCHED_CHECK, CHECK, json.dumps(kept), "--root", root, *args]
+    done = subprocess.run(cmd, cwd=root, capture_output=True, text=True, timeout=TIMEOUT)
     return done.returncode, done.stdout + done.stderr
 
 
-def check_range(root, base):
-    return run_check(root, "--base", base)
+def check_range(root, base, kept=None):
+    return run_check(root, "--base", base, kept=kept)
 
 
 def last_line(out):
@@ -164,6 +170,33 @@ def expect_file(expected, lead=""):
 
 def expected_literal():
     return "[%s]" % ", ".join('"%s"' % item for item in TWELVE)
+
+
+# Runs the check in a child whose JSON_KEPT is argv[2], so a case sets its own row and the real one is never read.
+PATCHED_CHECK = (
+    "import importlib.util, json, sys\n"
+    "spec = importlib.util.spec_from_file_location('check_copied_lists_patched', sys.argv[1])\n"
+    "mod = importlib.util.module_from_spec(spec)\n"
+    "spec.loader.exec_module(mod)\n"
+    "mod.JSON_KEPT.clear()\n"
+    "mod.JSON_KEPT.update(json.loads(sys.argv[2]))\n"
+    "sys.exit(mod.main(sys.argv[3:]))\n"
+)
+KEPT_FILE = "config/kept.json"  # a JSON file that holds one array under `uv_flags`, the copy a JSON_KEPT row excuses
+KEPT_TEST = "lint/test_kept.py"  # the row's test file: class Keep, with test_other and (when present) test_equal
+KEPT_TABLE = {KEPT_FILE + "#uv_flags": KEPT_TEST + "::Keep.test_equal"}
+
+
+def kept_test(with_equal=True):
+    lines = ["import unittest", "", "", "class Keep(unittest.TestCase):", "    def test_other(self):", "        self.assertTrue(True)"]
+    if with_equal:
+        lines += ["", "    def test_equal(self):", "        self.assertTrue(True)"]
+    return "\n".join(lines) + "\n"
+
+
+def json_block(key, items):
+    """A JSON object holding one array under `key`: the array opens on line 2, and each item sits on its own line."""
+    return '{\n  "%s": [\n%s\n  ]\n}\n' % (key, ",\n".join('    "%s"' % item for item in items))
 
 
 class RetypedCopies(unittest.TestCase):
@@ -386,6 +419,25 @@ class Unknown(unittest.TestCase):
         rc, out = check_range(root, base_sha)
         self.assertEqual(rc, 2, out)
         self.assertIn("unknown: lint/copy_bytes.py", out)
+
+
+class JsonKeptRow(unittest.TestCase):
+    """Behaviour 1: a JSON_KEPT row whose case exists excuses its array. The same array under any other key is judged."""
+
+    def test_row_whose_case_exists_passes(self):
+        head = {KEPT_FILE: json_block("uv_flags", TWELVE), KEPT_TEST: kept_test()}
+        root, base = make_repo("kept-pass", base={HOME: py_list("UV_FLAGS", TWELVE)}, head=head)
+        rc, out = check_range(root, base, kept=KEPT_TABLE)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("none copied", out)
+
+    def test_same_array_under_another_key_is_refused(self):
+        head = {KEPT_FILE: json_block("other_flags", TWELVE), KEPT_TEST: kept_test()}
+        root, base = make_repo("kept-other", base={HOME: py_list("UV_FLAGS", TWELVE)}, head=head)
+        rc, out = check_range(root, base, kept=KEPT_TABLE)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("%s:2: copied-lists:" % KEPT_FILE, out)
+        self.assertIn("held by %s:1" % HOME, out)
 
 
 if __name__ == "__main__":
