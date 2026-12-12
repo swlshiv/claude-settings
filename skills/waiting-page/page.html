@@ -3483,7 +3483,8 @@ const askLatest = (t) => askMembers(t).filter((a) => askReply(a)).reduce((best, 
 const ASK_SEEN = readStamp("waiting.askSeen");
 const ASK_LOADED = Date.now();
 const askFresh = (a) => { const t = Date.parse(a.answered) || Date.parse(a.at); return ASK_SEEN !== null ? t > ASK_SEEN : ASK_LOADED - t < ASK_NEW_MS; };
-const askIsOpen = (t) => (t.id in askState.open ? askState.open[t.id] : askFresh(askLatest(t) || t));
+// A new answer is drawn open. A thread with an answer and a reply still waiting is a row until pressed.
+const askIsOpen = (t) => (t.id in askState.open ? askState.open[t.id] : askFresh(askLatest(t) || t) && !(askReply(t) && askWaitsIn(t)));
 // The stamp moves only while the answer list (#askList, below the form) is on screen and every new answer in it has been in view: an answer that lands on a hidden tab or below the fold has not been seen.
 // A new answer is a row marked New answer, or the notice of a fresh reply answer under a folded thread. Each carries data-new, the id of the row and the time of its answer.
 // One that was in view since it was drawn counts as seen, though the owner has scrolled past it. A newer answer to the same row carries a new data-new, so it is unseen.
@@ -3568,7 +3569,7 @@ function replyForm(k) {
 function openReply(k) {
   const s = askState, a = s.sent, rp = repOf(k);
   if (!(a && (undoLeft(a) > 0 || a.busy))) { if (a && a.where !== "box") s.sent = null; if (s.line && s.line.where !== "box") s.line = null; }
-  rp.open = true; rp.err = ""; rp.note = "";
+  rp.open = true; rp.err = ""; rp.note = ""; s.open[k] = true;
   renderAskList();
   const ta = $("rt-" + k); if (ta) ta.focus({ preventScroll: true });
 }
@@ -3883,16 +3884,37 @@ function askItem(t) {
   return h("li", { class: "askc", id: "row-" + k, "data-new": fresh ? k + "@" + latest.answered : null }, head, t.orphan ? h("p", { class: "reline" }, "Re: an ask not on this page") : null, h("p", { class: "atext" }, t.text),
     answered ? null : h("p", { class: "astate" }, ...askWaitWords(t)), body.length ? h("div", { class: "thread" }, body) : null, latest ? askReplyEnd(t) : null);
 }
-function renderAsks() { renderAskForm(); renderStack(); renderAskList(); renderRail(); paintFab(); }
+function renderAsks() { renderAskForm(); renderStack(); renderAskList(); renderRail(); }
 
 /* ---------- The standing Ask button and its sheet ---------- */
-// The item whose card shows the most between the header and the bar, or null. A tie goes to the card nearest the middle.
+// The cards in view, as the observer last saw them: [visible px, px from the middle]. It reads no layout, so a render or a scroll costs none.
+const shownCards = new Map();
+const cardWatch = window.IntersectionObserver ? new IntersectionObserver((es) => {
+  es.forEach((e) => {
+    const r = e.intersectionRect, root = e.rootBounds;
+    if (e.isIntersecting) shownCards.set(e.target, [r.height, Math.abs((r.top + r.bottom) / 2 - (root ? (root.top + root.bottom) / 2 : innerHeight / 2))]);
+    else shownCards.delete(e.target);
+  });
+  paintFab();
+}, { rootMargin: "-48px 0px -72px 0px", threshold: Array.from({ length: 21 }, (_, i) => i / 20) }) : null;
+// The first cards are read once from the layout, so the button names one before the observer's first report.
+let cardsSeeded = false;
+function watchCards() {
+  const cards = [...$("list").querySelectorAll("article.card[id^=item-]")];
+  if (!cards.length) return;
+  if (!cardsSeeded) {
+    cardsSeeded = true;
+    cards.forEach((c) => { const r = c.getBoundingClientRect(), px = Math.min(r.bottom, innerHeight - 72) - Math.max(r.top, 48); if (px > 0) shownCards.set(c, [px, Math.abs((r.top + r.bottom) / 2 - innerHeight / 2)]); });
+    paintFab();
+  }
+  if (cardWatch) cards.forEach((c) => cardWatch.observe(c));
+}
+// The item whose card shows the most, or null. A tie goes to the card nearest the middle.
 function cardInView() {
-  const top = document.querySelector(".hdr").getBoundingClientRect().bottom, bot = $("bar").getBoundingClientRect().top, mid = (top + bot) / 2;
   let best = null, seen = 0, off = Infinity;
-  $("list").querySelectorAll("article.card[id^=item-]").forEach((card) => {
-    const r = card.getBoundingClientRect(), shown = Math.min(r.bottom, bot) - Math.max(r.top, top), d = Math.abs((r.top + r.bottom) / 2 - mid), it = byId(card.id.slice(5));
-    if (it && shown > 0 && (shown > seen + 1 || (shown > seen - 1 && d < off))) { best = it; seen = shown; off = d; }
+  shownCards.forEach(([px, d], card) => {
+    const it = card.isConnected && byId(card.id.slice(5));
+    if (it && (px > seen + 1 || (px > seen - 1 && d < off))) { best = it; seen = px; off = d; }
   });
   return best;
 }
@@ -3905,8 +3927,6 @@ function paintFab() {
   if (w.textContent !== owed) w.replaceChildren(...(owed ? [glyph("wait"), owed] : []));
   w.hidden = !owed;
 }
-addEventListener("scroll", paintFab, { passive: true });
-addEventListener("resize", paintFab);
 function showSheet() { $("askSheet").hidden = false; $("askFab").setAttribute("aria-expanded", "true"); }
 function openSheet() {
   const it = cardInView();
@@ -4237,7 +4257,7 @@ document.addEventListener("keydown", (e) => {
 
 function render() {
   renderList(); renderRail(); renderBar(); renderSent(); releaseSent();
-  paintAskLines(); paintFab();
+  paintAskLines(); watchCards();
   FITS = FITS.filter((x) => x.f.isConnected); // frames of rebuilt cards are gone from the page
   const nd = allDesigns().length;
   $("dCount").textContent = nd || ""; $("tabD").hidden = !state.items.some((i) => designsOf(i).length);
