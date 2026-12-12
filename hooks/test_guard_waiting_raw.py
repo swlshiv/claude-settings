@@ -28,6 +28,7 @@ import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py
 import _test_temp  # noqa: E402  test-temp-standard: every temp path comes from this run's folder
 import cost_probe  # noqa: E402  the one home of a guard run's child starts (testing/cost_probe.py)
 import tracked_tree  # noqa: E402  rm_tree also clears the read-only files git writes (testing/tracked_tree.py)
+import guard_waiting_raw  # noqa: E402  the rule's own module, whose STORE names the store folder (hooks/guard_waiting_raw.py)
 
 RUN_FOLDER = _test_temp.run_folder()  # test-temp-standard: one run folder per test run, removed at teardown
 RULE = "waiting-raw-commit"
@@ -195,6 +196,18 @@ class WaitingRawCost(unittest.TestCase):
     def test_a_git_add_of_a_waiting_path_in_a_checkout_with_no_store_runs_no_git_status(self):
         repo = self.plain("plain")
         self.judged("git add of waiting/, no store", shell_body("git add waiting/items/new.json", repo), "allow", 0)
+
+
+class StoreFolderName(unittest.TestCase):
+    """The rule's store folder name is the path lint/layout.json gives the waiting-data folder. A layout move that the rule
+    does not follow would leave the rule judging a folder the store no longer uses, and its cases would still pass."""
+
+    def test_the_rule_store_name_is_the_layout_waiting_data_path(self):
+        with open(os.path.join(HERE, "..", "lint", "layout.json"), encoding="utf-8") as handle:
+            layout_path = json.load(handle)["kinds"]["waiting-data"]["path"]
+        self.assertEqual(guard_waiting_raw.STORE, layout_path,
+                         "guard_waiting_raw.STORE is %r, not the lint/layout.json waiting-data path %r"
+                         % (guard_waiting_raw.STORE, layout_path))
 
 
 if __name__ == "__main__":
