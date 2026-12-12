@@ -197,9 +197,14 @@ EOF
     # drops. The listing succeeded, so a hat missing from it is gone; a failed ls-remote never reaches here and keeps the refs.
     bf_tracked=$(cd "$bf_dir" 2>/dev/null && git for-each-ref --format='%(refname)' refs/remotes/origin/lease/ 2>/dev/null)
     for bf_ref in $bf_tracked; do
-      case " $bf_leases " in
-        *" ${bf_ref#refs/remotes/origin/lease/} "*) ;;
-        *) (cd "$bf_dir" 2>/dev/null && git update-ref -d "$bf_ref" >/dev/null 2>&1) ;;
+      # Only a hat's ref goes (the same four names as the ls-remote above, hooks/lease.py HATS): another lease's tracking ref,
+      # such as a compile cell's, is not this block's to delete.
+      case "${bf_ref#refs/remotes/origin/lease/}" in
+        coordinator|triage|consultant|batch-runner)
+          case " $bf_leases " in
+            *" ${bf_ref#refs/remotes/origin/lease/} "*) ;;
+            *) (cd "$bf_dir" 2>/dev/null && git update-ref -d "$bf_ref" >/dev/null 2>&1) ;;
+          esac ;;
       esac
     done
   fi
@@ -321,7 +326,7 @@ fi
 # roster. Its memo makes the later calls (the grants step and the freshness checks) cost nothing more. Not in $( ): the memo
 # and fetch_target would be lost with the subshell.
 if (cd "$toplevel" 2>/dev/null && git remote 2>/dev/null | grep -qx origin); then
-  bounded_fetch "$toplevel"
+  bounded_fetch "$toplevel" "$top_store"
 fi
 if command -v python3 >/dev/null 2>&1; then
   ro_script="$(cd "$(dirname "$0")" 2>/dev/null && pwd)/own_session.py"
