@@ -99,6 +99,24 @@ def fg_launched(*job_ids):
     return records
 
 
+# The harness's worktree refusals, as its records hold them: the text names the worktree and the command's form.
+FG_TOO_COMPLEX = ("This agent is isolated in the worktree /work/agent-tree, but this command is too complex to verify "
+                  "that it stays inside the worktree. Refusing to run it; a worktree-isolated agent's git operations "
+                  "must target its own worktree.")
+FG_NAMES_GIT = ("This agent is isolated in the worktree /work/agent-tree, but this command names git in a form too "
+                "complex to verify that it stays inside the worktree. Refusing to run it; a worktree-isolated agent's "
+                "git operations must target its own worktree.")
+
+
+def fg_refusal(call_id, command, text):
+    """A background Bash call the harness refused before it ran: its result is an error that holds the refusal, and no
+    job starts. The toolUseResult is the error string, as the transcript holds it."""
+    return [fg_bash(call_id, command, background=True),
+            {"type": "user", "timestamp": FG_LATER, "message": {"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": call_id, "content": text, "is_error": True}]},
+             "toolUseResult": "Error: " + text}]
+
+
 def fg_queue(content):
     """A queued notice as the transcript holds it: a queue-operation enqueue record whose content is the text."""
     return {"type": "queue-operation", "operation": "enqueue", "timestamp": FG_LATER,
@@ -151,6 +169,15 @@ FG_LINES = {
     "queue-done": fg_launched("bgqd1") + [fg_task_queue("bgqd1", "completed")],
     "queue-running": fg_launched("bgqr1") + [fg_task_queue("bgqr1", "running")],
     "restart-running": fg_launched("bgrr1") + [fg_restart_queue(["bgrr1"], status="running")],
+    # A background command runs, and a background retry of the same text was refused by the harness before it ran.
+    "bg-refused": fg_launched("bgrf1") + fg_refusal("refuse-npm", "npm test", FG_TOO_COMPLEX),
+    "bg-refused-git": fg_launched("bgrg1") + fg_refusal("refuse-git", "git log --oneline -1 && npm test", FG_NAMES_GIT),
+    # The same text ran in the background, with no refusal before it.
+    "bg-ran-same": fg_launched("bgsm1") + [fg_bash("same-ran", "npm test", background=True),
+                                          fg_launch("same-ran", "samejob1")],
+    # The text was refused, then a later background call of the same text ran: the refusal is no longer the latest.
+    "bg-refused-then-ran": fg_launched("bgrt1") + fg_refusal("refuse-then", "npm test", FG_TOO_COMPLEX)
+                           + [fg_bash("then-ran", "npm test", background=True), fg_launch("then-ran", "thenjob1")],
 }
 
 
@@ -420,6 +447,21 @@ fg_allow("fg-bash-while-bg: a foreground npm test is allowed when its transcript
          "npm test", fg_path("missing"))
 fg_allow("fg-bash-while-bg: a foreground npm test is allowed when the payload names no transcript",
          "npm test", None)
+
+# A REFUSED BACKGROUND RETRY. The harness refuses a background Bash call as too complex to verify its worktree, and no job
+# starts. A foreground call of the exact same text then passes, since the harness already refused that text in the
+# background. Only the most recent background call of that text decides: a refusal that a later background run of the
+# text supersedes, a run with no refusal, and a different text all stay refused. The transcript is the source.
+fg_allow("fg-bash-while-bg: a foreground npm test is allowed after a background npm test was refused as too complex to verify the worktree",
+         "npm test", fg_path("bg-refused"))
+fg_refuse("fg-bash-while-bg: a foreground npm test is refused after a background npm test ran with no refusal before it",
+          "npm test", fg_path("bg-ran-same"))
+fg_refuse("fg-bash-while-bg: a foreground pytest is refused after a background npm test was refused as too complex",
+          "pytest hooks/test_stall_watch.py", fg_path("bg-refused"))
+fg_refuse("fg-bash-while-bg: a foreground npm test is refused after a later background npm test ran past its refusal",
+          "npm test", fg_path("bg-refused-then-ran"))
+fg_allow("fg-bash-while-bg: a foreground git log and npm test chain is allowed after the same chain was refused as naming git in a form too complex",
+         "git log --oneline -1 && npm test", fg_path("bg-refused-git"))
 
 # POWERSHELL PINS. The PowerShell tool is judged the same as Bash: a long form with no background flag is refused
 # while background work runs, and the same form with run_in_background is allowed.
