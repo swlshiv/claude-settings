@@ -64,9 +64,9 @@ CI covers the CI jobs themselves: which jobs exist and where they run, what scop
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 888e6c8e1b9446a8c21ce3bb83e3affcad8fd4a4
+Built from store commit aa62ce2f10f944b09a891dbf10ae270a8e48c346
 
-Built from records commit 34d400cd22465e7e0e1ec54116ee409753e249a9
+Built from records commit cc7328964cc0f93926ebdd56c9a150ac56e69fd8
 
 - owner, 2026-11-16T11:20:00-06:00: `"was billing working for a bit and then it stopped? im convinced billing is just bugged ongithub. literally just drop any and all private runner jobs that could cost money and merge without it - see that change through to the end and land it. mandatory."` — store billing-drop-private-jobs, step github-billing-blocks-ci
 - owner, 2026-11-15T11:57:48-06:00: `"note that while both can run in parallel is what immapproving im not saying to do these runs that often anywyas remember how i say tjese checks need to ofcur more effectively its aprt of our larger ci plans"` — store own-724-a-qmax-test-beside-checks, step tci-11-qmax-shards
@@ -112,7 +112,7 @@ Built from records commit 34d400cd22465e7e0e1ec54116ee409753e249a9
 - record, 2026-11-23: A push to main skips its checks when a passing PR run already covered its tree, ruling text: `` Which Windows tests a ready pull request runs is decided in decision `windows-prs-run-marked-tests`, not here. `` — push-skip-on-proven-tree, no step
 - record, no date: The macOS leg may run on the owner's self-hosted Mac, as a try, ruling text: `Owner, 13:18 CST Nov 25 2026, typed in the consultant's chat.` — mac-runner-try, no step
 - record, 2026-10-26: One shared action installs Playwright, with no apt step for Chromium, ruling text: `Roadmap step c78 (one shared browser-test setup), 2026-10-26: one composite action installs the browser-test setup for every repo, so a CI fix lands once.` — one-browser-setup-no-apt, no step
-- record, 2026-08-29: Opt-in CI templates are composite actions, ruling text: `` Eight templates any repo can adopt live in one home and one shape: a composite action under `actions/<name>/`, or a plain file where the template is no CI step. `` — opt-in-ci-templates-composite, no step
+- record, 2026-08-29: Opt-in CI templates are composite actions, ruling text: `` Nine templates any repo can adopt live in one home and one shape: a composite action under `actions/<name>/`, or a plain file where the template is no CI step. `` — opt-in-ci-templates-composite, no step
 - record, 2026-12-03: How CI works in a private (paid) repo, ruling text: `This record says how CI works in a private (paid) repo, under the owner's 2026-12-03 ruling, which replaces the Nov 16 and Nov 28 rulings on hosted CI.` — private-repos-no-ci, no step
 - record, no date: Tests prove outcomes, run where their subject lives, and never fail on runner speed, ruling text: `A test must not fail on runner speed.` — test-strategy-reset, no step
 - record, 2026-10-10: Every PR opens as a draft, and CI skips drafts, except the touched tests, ruling text: `Owner, 2026-10-10 and 2026-10-13: every PR opens as a draft, and CI skips draft PRs.` — draft-until-reviewed, no step

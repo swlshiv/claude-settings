@@ -1,0 +1,22 @@
+name: Hidden starts
+description: >
+  Fails when a PowerShell, VBA or Python-string start in the caller's tracked files would show a console window
+  (Start-Process, Invoke-CimMethod or Invoke-WmiMethod of Win32_Process Create, cmd /c start, VBA Shell, and PowerShell
+  text a Python file hands to powershell). A start that must show says so in a comment: `nowindow: <reason>`. Runs
+  lint/no_window_scan.py from this repo, scope child, against the caller's checkout. Needs only actions/checkout. The
+  step sets CI=true, so a tracked file the scan cannot read also fails it: a repo not fully read is not clean.
+inputs:
+  root:
+    description: >
+      The folder to scan, relative to the caller's workspace. Empty, the default: the workspace itself.
+      It must be a git checkout.
+    required: false
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: Check no start shows a window
+      shell: bash
+      env:
+        ROOT_INPUT: ${{ inputs.root }}
+      run: bash "${{ github.action_path }}/check.sh"
