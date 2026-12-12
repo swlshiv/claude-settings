@@ -709,7 +709,9 @@ class CheckCase(Fixture):
         self.base()
         rel = self.new_test_path()
         found = self.pending_judge("add widget tests\n", rel)
-        self.assertEqual(found, [["new", "add widget tests", rel]], "a pending plain test commit is not one gap row")
+        # The path list ends with its total: one path, uncut, so the line says total: 1 (cut_list.joined).
+        self.assertEqual(found, [["new", "add widget tests", rel + "; total: 1"]],
+                         "a pending plain test commit is not one gap row")
 
     def judge_shas(self, base, remotes=""):
         """judge() on base..HEAD, with `remotes` as its remotes option when set (the guard's --remotes forms). Returns
