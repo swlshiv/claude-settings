@@ -1799,6 +1799,8 @@ class UnstartedItemsTests(unittest.TestCase):
 
     BUILDER = {"subagent_type": "builder", "prompt": "build it"}
     DONE = "> **Done** BUILT the guard, PR #5 (builder sonnet)\n"
+    # The owner was asked: an Input Needed item that is not none (decision guard-remedy-not-to-owner, "Owner check").
+    ASKED = "> **Input Needed** Lint-stub batch slot, for your pick.\n"
 
     def test_un_red_builder_turn_without_line_blocks(self):
         rows = [
@@ -1863,6 +1865,18 @@ class UnstartedItemsTests(unittest.TestCase):
                     self.assertIn("Unstarted guard", out["reason"], "%s in %s: %r" % (cause, label, out))
                     self.assertIn("shared file", out["reason"].lower(), "%s in %s: %r" % (cause, label, out))
 
+    def assert_refused_for_owner(self, rows, turns=(BUILDER_TURN,)):
+        """Each (reply, cause) row must block on the owner check's reason (UNSTARTED_OWNER_REASON), in each (label, spawns,
+        done) turn. A row's own Done line is the builder's, and each turn swaps in its own."""
+        for reply, cause in rows:
+            for label, spawns, done in turns:
+                turn = reply.replace(self.DONE, done, 1)
+                with self.subTest(cause=cause, turn=label):
+                    out = self.verdict(turn, spawns)
+                    self.assertIsNotNone(out, "%s in %s: the turn passed" % (cause, label))
+                    self.assertEqual(out["decision"], "block", "%s in %s: %r" % (cause, label, out))
+                    self.assertIn(RG.UNSTARTED_OWNER_REASON, out["reason"], "%s in %s: %r" % (cause, label, out))
+
     def test_un_red_wait_on_merge_without_shared_file_blocks(self):
         self.assert_refused_for_shared_file([
             # Catches: an item that waits on a PR, and names no file, passes the turn. A reviewer, a test-author or no
@@ -1914,12 +1928,12 @@ class UnstartedItemsTests(unittest.TestCase):
             self.DONE + "> **Next** Unstarted: none",
             # Catches: a wait on the load brake names no merge or PR, so it needs no file.
             self.DONE + "> **Next** Unstarted: lint-stub, waits on the load brake",
-            # Catches: a wait on the owner names no merge or PR, so it needs no file.
-            self.DONE + "> **Next** Unstarted: lint-stub, waits on the owner's ruling",
+            # Catches: a wait on the owner names no merge or PR, so it needs no file. The owner is asked in Input Needed.
+            self.DONE + self.ASKED + "> **Next** Unstarted: lint-stub, waits on the owner's ruling",
             # Catches: a lane not yet briefed names no merge or PR, so it needs no file.
             self.DONE + "> **Next** Unstarted: lint-stub, not briefed yet",
-            # Catches: a test only the owner can run names no merge or PR, so it needs no file.
-            self.DONE + "> **Next** Unstarted: lint-stub, waits on a test only the owner can run",
+            # Catches: a test only the owner can run names no merge or PR, so it needs no file. He is asked in Input Needed.
+            self.DONE + self.ASKED + "> **Next** Unstarted: lint-stub, waits on a test only the owner can run",
             # Catches: "the main part" is the lane's own earlier part, not another lane's landing, so it needs no file.
             self.DONE + "> **Next** Unstarted: lint-stub waits until the main part lands",
         ]
@@ -2242,7 +2256,8 @@ class UnstartedItemsTests(unittest.TestCase):
     def test_un_green_brake_owner_and_qag_waits_pass(self):
         self.assert_passes_unstarted([
             (self.DONE + "> **Next** Unstarted: lint-stub waits for the load brake", "a wait on the load brake"),
-            (self.DONE + "> **Next** Unstarted: lint-stub waits on your ruling on QAG", "a wait on the owner's ruling on QAG"),
+            (self.DONE + self.ASKED + "> **Next** Unstarted: lint-stub waits on your ruling on QAG",
+             "a wait on the owner's ruling on QAG, with the owner asked"),
         ])
 
     def test_un_green_sub_bullet_code_need_belongs_to_its_wait_item(self):
@@ -2347,7 +2362,7 @@ class UnstartedItemsTests(unittest.TestCase):
     def test_un_green_debt_merge_tool_refactor_line_passes(self):
         # Catches: "merge" in the lane name, beside "needs", makes an owner wait on a file a PR wait.
         line = "merge-tool-refactor: needs the owner's pick (see bin/merge)"
-        out = self.verdict(self.DONE + "> **Next** Unstarted: " + line, [self.BUILDER])
+        out = self.verdict(self.DONE + self.ASKED + "> **Next** Unstarted: " + line, [self.BUILDER])
         self.assertIsNone(out, "the merge-tool-refactor line is refused: %r" % (out,))
 
     def test_un_green_debt_pr_reader_line_passes(self):
@@ -2463,8 +2478,8 @@ class UnstartedItemsTests(unittest.TestCase):
         # sentence.
         self.assert_passes_unstarted([
             (self.DONE + "> **Next** Unstarted: lint-stub, not briefed yet", "control: not briefed yet"),
-            (self.DONE + "> **Next** Unstarted: lint-stub, waits for the owner's answer",
-             "control: waits for the owner's answer"),
+            (self.DONE + self.ASKED + "> **Next** Unstarted: lint-stub, waits for the owner's answer",
+             "control: waits for the owner's answer, with the owner asked"),
             (self.DONE + "> **Next** Unstarted: lint-stub, waits on the load brake; PR #3916 merged",
              "control: a brake wait with PR #3916 merged for context"),
             (self.DONE + "> **Next** Unstarted: lint-stub, PR #3916 awaits review", "control: PR #3916 awaits review"),
@@ -2489,27 +2504,31 @@ class UnstartedItemsTests(unittest.TestCase):
 
     def test_un_false_alarm_wait_on_merge_tool_or_owner_ruling_passes(self):
         # Catches: "merge" in a wait on the merge tool's ruling, or on a decision about the merge rule, reads as
-        # a merge wait with no file, so the turn is refused.
+        # a merge wait with no file, so the turn is refused. Each wait on the owner has him asked in Input Needed.
         self.assert_passes_unstarted([
             (self.DONE + "> **Next** Unstarted: lint-stub, waits for the merge tool's ruling",
              "a wait on the merge tool's ruling"),
-            (self.DONE + "> **Next** Unstarted: lint-stub, waits on the owner's ruling about the merge rule",
+            (self.DONE + self.ASKED + "> **Next** Unstarted: lint-stub, waits on the owner's ruling about the merge rule",
              "a wait on the owner's ruling about the merge rule"),
             # Catches: "every merge" names no merge, so a wait until it is no wait on a merge, and the turn passes.
-            (self.DONE + "> **Next** Unstarted: lint-stub waits on your word until every merge used a full run",
+            (self.DONE + self.ASKED + "> **Next** Unstarted: lint-stub waits on your word until every merge used a full run",
              "a wait until every merge used a full run, on your word"),
             # Catches: "your word" is the owner's answer, so a wait until the merge on it is a wait on that answer, and
             # the turn passes.
-            (self.DONE + "> **Next** Unstarted: lint-stub waits on your word until the merge used a full run",
+            (self.DONE + self.ASKED + "> **Next** Unstarted: lint-stub waits on your word until the merge used a full run",
              "a wait until the merge, on your word"),
             # Catches: a wait on the owner's yes or sign-off, with a merge after it, is a wait on that answer, so the turn
-            # passes. A bare wait on the owner's word names no merge and passes too.
-            (self.DONE + "> **Next** Unstarted: lint-stub waits on your yes until the merge used a full run",
+            # passes.
+            (self.DONE + self.ASKED + "> **Next** Unstarted: lint-stub waits on your yes until the merge used a full run",
              "a wait until the merge, on your yes"),
-            (self.DONE + "> **Next** Unstarted: lint-stub waits on your sign-off until the merge used a full run",
+            (self.DONE + self.ASKED + "> **Next** Unstarted: lint-stub waits on your sign-off until the merge used a full run",
              "a wait until the merge, on your sign-off"),
+        ])
+        # Catches: a bare wait on the owner's word, with no Input Needed, is refused. It names no merge, but it does not
+        # show that he was asked, so the owner check refuses it.
+        self.assert_refused_for_owner([
             (self.DONE + "> **Next** Unstarted: lint-stub waits on your word",
-             "a bare wait on your word names no merge"),
+             "a bare wait on your word, with no Input Needed"),
         ])
 
     def test_un_false_alarm_code_need_named_by_symbol_without_code_word_passes(self):
@@ -2523,8 +2542,8 @@ class UnstartedItemsTests(unittest.TestCase):
     def test_un_false_alarm_owner_answer_on_a_pr_scope_passes(self):
         # Catches: a wait for the owner's answer on a PR's scope reads as a wait on the PR, so the turn is refused.
         self.assert_passes_unstarted([
-            (self.DONE + "> **Next** Unstarted: lint-stub waits for the owner's answer on PR #3916's scope",
-             "a wait for the owner's answer on a PR's scope"),
+            (self.DONE + self.ASKED + "> **Next** Unstarted: lint-stub waits for the owner's answer on PR #3916's scope",
+             "a wait for the owner's answer on a PR's scope, with the owner asked"),
         ])
 
     def test_un_remedy_names_the_code_need_and_conflict_forms_and_no_real_pr_or_file(self):
@@ -2583,9 +2602,10 @@ class UnstartedItemsTests(unittest.TestCase):
             (self.DONE + "> **Next** Unstarted: the `pr-reader` check runs on the report; ready now",
              "control: pr-reader as a tool name with no wait word"),
             (self.DONE + "> **Next** Unstarted: PRs merged today: none", "control: none after the PR word"),
-            (self.DONE + "> **Next** Unstarted: waits on the owner's answer to QAO",
-             "control: waits on the owner's answer to QAO"),
-            (self.DONE + "> **Next** Unstarted: waits on the owner's ruling", "control: waits on the owner's ruling"),
+            (self.DONE + self.ASKED + "> **Next** Unstarted: waits on the owner's answer to QAO",
+             "control: waits on the owner's answer to QAO, with the owner asked"),
+            (self.DONE + self.ASKED + "> **Next** Unstarted: waits on the owner's ruling",
+             "control: waits on the owner's ruling, with the owner asked"),
         ])
 
     def test_un_green_pr_forecast_brake_and_symbol_need_pass(self):
