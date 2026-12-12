@@ -64,7 +64,7 @@ These are the consultant session's picks. No owner ruling covers them.
 
 ## Cost
 
-Cost, for all four numbers: one python start per command run, on demand, at report time, once per merge (numbers two and three: `pace_numbers.py`; number four: `guard_log_report.py`). Number one starts no reader. Reads: git, GitHub, guard.log and the session transcript, once per merge. No file is written. It adds no log, watcher or timer. Measured Nov 25 2026 for numbers two and three: 0.31 s wall, one run through `verdict`, on a session transcript of 16,061 records (`wc -l`) (not pinned: no test holds the figure). The named reader for numbers two and three is the session's merge report. No test proves the cost of numbers one, two and three yet (not pinned). Number four's cloud case has a test (`CLOUD_NA`).
+Cost, for all four numbers: a python start per command run, on demand, at report time, once per merge (numbers two and three: `pace_numbers.py`, pinned by `lint/test_pace_numbers.py`; number four: `guard_log_report.py`, pinned by `lint/test_guard_log_report.py`). Number one has no reader. Reads: git, GitHub, guard.log and the session transcript, once per merge. No file is written. It adds no log, watcher or timer. Measured Nov 25 2026 for numbers two and three: 0.31 s wall, one run through `verdict`, on a session transcript of 16,061 records (`wc -l`) (not pinned: no test holds the figure). The named reader for numbers two and three is the session's merge report. No test proves the cost of numbers one, two and three yet (not pinned). Number four's cloud case has a test (`CLOUD_NA`).
 
 ## Checks
 
