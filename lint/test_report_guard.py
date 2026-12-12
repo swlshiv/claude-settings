@@ -1879,6 +1879,9 @@ class UnstartedItemsTests(unittest.TestCase):
             # Catches: the word "file" alone names no file, so the turn passes.
             (self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3679, which touches the report file",
              "the word file names no file"),
+            # Catches: a wait until the merge names a merge, and "your word" is no person, so the turn is refused.
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on your word until the merge used a full run",
+             "a wait until the merge, on your word"),
             # Catches: a wait with no parenthesis around the PR after it reaches that PR, so a paren-free wait is refused.
             (self.DONE + "> **Next** Unstarted: lint-stub undo after stop saving and PR #3679 held for weekly usage",
              "a wait with no parenthesis reaches the PR after it"),
@@ -1920,6 +1923,8 @@ class UnstartedItemsTests(unittest.TestCase):
             self.DONE + "> **Next** Unstarted: lint-stub, not briefed yet",
             # Catches: a test only the owner can run names no merge or PR, so it needs no file.
             self.DONE + "> **Next** Unstarted: lint-stub, waits on a test only the owner can run",
+            # Catches: "the main part" is the lane's own earlier part, not another lane's landing, so it needs no file.
+            self.DONE + "> **Next** Unstarted: lint-stub waits until the main part lands",
         ]
         for reply in rows:
             for label, spawns, done in ALL_TURNS:
@@ -2095,6 +2100,9 @@ class UnstartedItemsTests(unittest.TestCase):
             # Catches: a wait once a lane has landed, named with "landed", passes the turn.
             (self.DONE + "> **Next** Unstarted: lint-stub waits once lane X has landed",
              "a wait once lane X has landed names no file"),
+            # Catches: "part 2" is another lane's part, not the lane's own, so a wait until it lands names no file.
+            (self.DONE + "> **Next** Unstarted: lint-stub waits until part 2 lands",
+             "a wait until part 2 of another lane lands"),
         ])
 
     def test_un_red_backticked_file_name_is_not_a_symbol(self):
@@ -2490,6 +2498,9 @@ class UnstartedItemsTests(unittest.TestCase):
              "a wait on the merge tool's ruling"),
             (self.DONE + "> **Next** Unstarted: lint-stub, waits on the owner's ruling about the merge rule",
              "a wait on the owner's ruling about the merge rule"),
+            # Catches: "every merge" names no merge, so a wait until it is no wait on a merge, and the turn passes.
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on your word until every merge used a full run",
+             "a wait until every merge used a full run, on your word"),
         ])
 
     def test_un_false_alarm_code_need_named_by_symbol_without_code_word_passes(self):
