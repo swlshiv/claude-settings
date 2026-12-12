@@ -1,14 +1,19 @@
 {
   "added": "2026-12-11T15:27:19-06:00",
   "context": "Goal: every check that reads a ruling uses one reader for record ids.\nProblem (rule): the three reads (prior work, a ruling with a home, the concept index) need one id reader; two exist today (hooks/ruling_home.py and past_rulings in question_form).\nBased on (notes): lane even-mechanization; the decision shared-savings-every-surface Open section; I did not read it.\nDeparts from: main \u2014 two readers exist; one is made the home and the other calls it.\nWaiting on: nothing; the lane keeps working; none blocks a merged PR.",
-  "earlier": [],
+  "earlier": [
+    {
+      "replied": "2026-12-11T19:39:00-06:00",
+      "reply": "past_rulings is the name of one function in the check that tests a question before it reaches you (the question-form check). Its job: given a question, look up your earlier rulings and the store of your past answers, so a judge can tell whether you already settled it. Example from this repo: if you already ruled \"start all four lanes\", past_rulings is the thing that finds that ruling when a lane tries to ask you the same question again. It is one of two lookup tools in this item. The other is hooks/ruling_home.py, which, per the item, already turns a statement into the record that backs it. Option a keeps ruling_home.py as the one tool and makes past_rulings call it. Option b keeps past_rulings as the one tool and makes the handoff checks call it. I took this from the item and the lane's plan text; I did not read the code. The card stays open."
+    }
+  ],
   "home": "step shared-savings-routes",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-11T23:05:39.343Z",
+    "at": "2026-12-12T02:51:56.607Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "\" past_rulings in question_form).\" what's this?"
+    "note": "i dont understand why there's two homes there should just be one? also, it doesnt seem like these eere checking the roadmap branch btu that's kinda important no arent a lot of rulings over there now"
   },
   "n": 1129,
   "options": [
@@ -35,8 +40,8 @@
   "rankWhy": "Nothing is stopped; the lane keeps working.",
   "recommended": "a",
   "ref": "decision shared-savings-every-surface (lane even-mechanization)",
-  "replied": "2026-12-11T19:39:00-06:00",
-  "reply": "past_rulings is the name of one function in the check that tests a question before it reaches you (the question-form check). Its job: given a question, look up your earlier rulings and the store of your past answers, so a judge can tell whether you already settled it. Example from this repo: if you already ruled \"start all four lanes\", past_rulings is the thing that finds that ruling when a lane tries to ask you the same question again. It is one of two lookup tools in this item. The other is hooks/ruling_home.py, which, per the item, already turns a statement into the record that backs it. Option a keeps ruling_home.py as the one tool and makes past_rulings call it. Option b keeps past_rulings as the one tool and makes the handoff checks call it. I took this from the item and the lane's plan text; I did not read the code. The card stays open.",
+  "replied": "2026-12-11T20:58:30-06:00",
+  "reply": "You asked why two homes, and whether the readers check the roadmap branch. Checked at 20:57 CST Dec 11 (a read-only subagent read main 404712052b1a and the roadmap branch 583a633ff9). One home is the aim, and this card asks which of the two candidates becomes it. The two readers do different jobs: hooks/ruling_home.py is a check that each 'home:' line in a memory file points at a tracked file, and it never lists rulings; past_rulings (in the check that tests a question before it reaches you) lists your rulings. On your second point: past_rulings already reads the roadmap branch's rulings folder (662 ruling files there), but only the open ones that share words with the question, at most 8, and from the local copy of that branch, which it never fetches, so the copy can be out of date; a ruling already closed or landed on main is hidden. ruling_home does not read that folder by design. So the reader that matters for rulings already looks at the roadmap branch, and that points toward option B (past_rulings) as the one home; I left the lane's recommendation (A) unchanged and flag it here. The card stays open for your pick.",
   "repo": "swlshiv/claude-settings",
   "short": "Read B id reader",
   "shown": [

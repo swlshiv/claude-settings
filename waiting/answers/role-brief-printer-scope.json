@@ -1,9 +1,9 @@
 {
-  "at": "2026-12-11T23:05:39.343Z",
-  "choice": "none",
-  "commentOnly": true,
+  "at": "2026-12-12T02:57:28.469Z",
+  "choice": "b",
   "item": "role-brief-printer-scope",
-  "label": "comment",
+  "label": "B: Also print a refuter brief and amend the plan-refuter decision",
   "n": 1117,
-  "note": "what does printer mean"
+  "note": "",
+  "optionId": "also-print-a"
 }

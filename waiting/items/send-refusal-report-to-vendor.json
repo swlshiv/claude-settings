@@ -1,14 +1,20 @@
 {
   "added": "2026-12-11T15:27:19-06:00",
+  "closed": "2026-12-11T20:56:14-06:00",
   "context": "Goal: the too-complex refusal gets fixed at its source, since it comes from the program and not our hooks.\nProblem (cannot undo): the report would go outside the repo to the vendor.\nBased on (notes): the lane's measured split (8 sessions refused every background call, 38 never) and identical-text pairs; I did not read the notes file.\nDeparts from: main \u2014 adds a report sent outside the repo to the vendor; today the study stays in the repo.\nWaiting on: nothing; the lane keeps the report in its notes meanwhile.",
-  "earlier": [],
+  "earlier": [
+    {
+      "replied": "2026-12-11T19:39:00-06:00",
+      "reply": "Understood. Nothing is sent. You do not want to be asked about filing a refusal or an issue with Claude online, now or later. The item said the lane keeps the report in its notes meanwhile, so the report stays in the repo.\n\nI read the item text only. I cannot make a standing rule from a card. Triage gets your line as a flag, so it can be filed as a rule that every lane reads and not asked again. The card stays open."
+    }
+  ],
   "home": "step too-complex-refusal-study",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-11T23:05:39.343Z",
+    "at": "2026-12-12T02:51:56.607Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "so often u ask if i want to file a refusal/issue with claude online please stop asking me those for good "
+    "note": "yes file it as a ruling "
   },
   "n": 1126,
   "options": [
@@ -35,8 +41,8 @@
   "rankWhy": "Nothing stops on it.",
   "recommended": "b",
   "ref": "step too-complex-refusal-study (lane too-complex-refusal)",
-  "replied": "2026-12-11T19:39:00-06:00",
-  "reply": "Understood. Nothing is sent. You do not want to be asked about filing a refusal or an issue with Claude online, now or later. The item said the lane keeps the report in its notes meanwhile, so the report stays in the repo.\n\nI read the item text only. I cannot make a standing rule from a card. Triage gets your line as a flag, so it can be filed as a rule that every lane reads and not asked again. The card stays open.",
+  "replied": "2026-12-11T20:56:14-06:00",
+  "reply": "You said to file it as a ruling. It is filed: the standing ruling that you are never asked about sending refusal or issue reports to the Claude vendor (filed 19:39 CST Dec 11, ruling own-1126-no-vendor-report-questions), so the answer to this card is no: the lane keeps its report in the repo and nothing is sent. Closed.",
   "repo": "swlshiv/claude-settings",
   "short": "Send report to vendor",
   "shown": [
@@ -51,7 +57,7 @@
       "label": "No, keep it in the repo"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "May the lane send its refusal report to the Claude Code vendor?",
   "why": "Triage's pick, the lane gave none: a message that cannot be recalled waits for you to read the report first."
 }

@@ -1,9 +1,9 @@
 {
-  "at": "2026-12-11T23:05:39.343Z",
-  "choice": "none",
-  "commentOnly": true,
+  "at": "2026-12-12T02:55:27.642Z",
+  "choice": "a",
   "item": "dropped-and-owner-steps",
-  "label": "comment",
+  "label": "A: Read the eight dropped steps now and pick close or keep for each",
   "n": 1119,
-  "note": "whats this mean/about"
+  "note": "why not the further 82 btw?",
+  "optionId": "read-the-eight"
 }

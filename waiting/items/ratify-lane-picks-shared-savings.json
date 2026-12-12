@@ -1,14 +1,20 @@
 {
   "added": "2026-12-11T15:27:19-06:00",
+  "closed": "2026-12-11T20:56:14-06:00",
   "context": "Goal: no pick of the lane stands unless you agree.\nProblem (rule): the lane took four picks without asking: (1) a prior-work line that finds nothing may say just the one word none; (2) the lint of the lane's first slice, which checks concept pages, stays opt-in, so a repo with no concept pages is not subject, pinned by a test; (3) the record saying the keep-going Stop check is one concept goes on the concept page docs/concepts/reports.md (guards.md as an optional second); (4) three decisions go on the concept page docs/concepts/owner-questions.md, and the record on moving the page off Claude artifacts to its own host is the loosest fit there.\nBased on (notes): lane even-mechanization's list; I did not read the records.\nDeparts from: main \u2014 adds four lane picks; nothing changes until you ratify or name changes.\nWaiting on: nothing; none blocks a merged PR.",
-  "earlier": [],
+  "earlier": [
+    {
+      "replied": "2026-12-11T19:39:00-06:00",
+      "reply": "Mostly yes, with one gap. Prior work is a defined term: the shared glossary says it means what already exists for a job (a test, record, debt, note, step, skill, guard or capability), and the rule is to find it with one search and remold it before making something new. There is also a mechanical check for agents. A session that starts an agent must put a Prior work line in the brief, and the check refuses it unless a run of the search tool (bin/item-search --prior-work) backs the line in that session. The gap: I found nothing that makes the bare words \"prior-work\", typed alone in a plain message, run that search. Whether a session then does the right thing on its own I did not test, so I call that unknown. The first of the four picks on this card is about this line: a search that finds nothing may say just the one word none. The card stays open."
+    }
+  ],
   "home": "step shared-savings-routes",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-11T23:05:39.343Z",
-    "choice": "none",
+    "at": "2026-12-12T02:51:56.607Z",
+    "choice": "a",
     "commentOnly": true,
-    "note": "is prior work a universally defined concept in this repo that if i just say prior-work is knows exactly what to do ?"
+    "note": ""
   },
   "n": 1132,
   "options": [
@@ -35,8 +41,8 @@
   "rankWhy": "Nothing is stopped; none blocks a merged PR.",
   "recommended": "a",
   "ref": "decision shared-savings-every-surface (lane even-mechanization)",
-  "replied": "2026-12-11T19:39:00-06:00",
-  "reply": "Mostly yes, with one gap. Prior work is a defined term: the shared glossary says it means what already exists for a job (a test, record, debt, note, step, skill, guard or capability), and the rule is to find it with one search and remold it before making something new. There is also a mechanical check for agents. A session that starts an agent must put a Prior work line in the brief, and the check refuses it unless a run of the search tool (bin/item-search --prior-work) backs the line in that session. The gap: I found nothing that makes the bare words \"prior-work\", typed alone in a plain message, run that search. Whether a session then does the right thing on its own I did not test, so I call that unknown. The first of the four picks on this card is about this line: a search that finds nothing may say just the one word none. The card stays open.",
+  "replied": "2026-12-11T20:56:14-06:00",
+  "reply": "You picked A: all four of the lane's unasked picks stand as your rulings. The shared-savings lane carries on with them. Closed on your pick.",
   "repo": "swlshiv/claude-settings",
   "short": "Ratify lane picks",
   "shown": [
@@ -51,7 +57,7 @@
       "label": "Name which to move"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Ratify the picks the lane took without asking?",
   "why": "Triage's pick, the lane gave none: every pick is small and reversible."
 }

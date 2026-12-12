@@ -1,9 +1,9 @@
 {
-  "at": "2026-12-11T23:05:39.343Z",
-  "choice": "none",
-  "commentOnly": true,
+  "at": "2026-12-12T02:55:27.642Z",
+  "choice": "b",
   "item": "foreground-retry-after-background-refusal",
-  "label": "comment",
+  "label": "B: Let a foreground retry through when the program just refused the same text in the background",
   "n": 1125,
-  "note": "\" then refuses that background call as too complex. The lane has seen this twice (lanes waiting-page and compaction-settings\" how the fuck are calls ok in the foreground getting banned in the background? and this is from my guards/code or this is a gap in claude code? If it's a gap in claude code (verify first) then B is correct, if it's a gap in what I've setup/built, then we need. aplan+refute round "
+  "note": "i wonder if it could be bad briefs ",
+  "optionId": "let-a-foreground"
 }

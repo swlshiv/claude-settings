@@ -1,14 +1,20 @@
 {
   "added": "2026-12-11T15:27:19-06:00",
+  "closed": "2026-12-11T20:56:14-06:00",
   "context": "Goal: your words lead the concept page.\nProblem (rule): the sentence \"Every check surface calls the same three reads at its own moment: prior work by depth, a ruling with a home record, and the concept index\" is the lane's design, not your ruling, yet it leads the concept page and reads as your words.\nBased on (notes): lane even-mechanization; the line is at docs/decisions/shared-savings-every-surface.md line 19, which I did not read.\nDeparts from: main \u2014 the line shows as your words; option a marks it lane design.\nWaiting on: nothing; none blocks a merged PR.",
-  "earlier": [],
+  "earlier": [
+    {
+      "replied": "2026-12-11T19:39:00-06:00",
+      "reply": "Plain version. Each decision record has a section called Ruling that should hold what you decided. The very first sentence in it for this record was written by the lane (the helper session), not by you. It says every check calls the same three lookups: has this job been done before, did the owner already rule on it, and which topic page does it belong to. It sits first, so a reader thinks it is your words. Option a leaves the sentence and adds a small label saying \"this is the lane's design\". It is the cheapest and keeps things honest. Option b is you writing that first line yourself, so your words lead. It costs one more pull request. Triage's pick is a. I read the item text and the top of that record, where the sentence does lead the Ruling section. The card stays open."
+    }
+  ],
   "home": "step shared-savings-routes",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-11T23:05:39.343Z",
-    "choice": "none",
+    "at": "2026-12-12T02:51:56.607Z",
+    "choice": "a",
     "commentOnly": true,
-    "note": "eli5?"
+    "note": ""
   },
   "n": 1131,
   "options": [
@@ -35,8 +41,8 @@
   "rankWhy": "Nothing is stopped; none blocks a merged PR.",
   "recommended": "a",
   "ref": "decision shared-savings-every-surface (lane even-mechanization)",
-  "replied": "2026-12-11T19:39:00-06:00",
-  "reply": "Plain version. Each decision record has a section called Ruling that should hold what you decided. The very first sentence in it for this record was written by the lane (the helper session), not by you. It says every check calls the same three lookups: has this job been done before, did the owner already rule on it, and which topic page does it belong to. It sits first, so a reader thinks it is your words. Option a leaves the sentence and adds a small label saying \"this is the lane's design\". It is the cheapest and keeps things honest. Option b is you writing that first line yourself, so your words lead. It costs one more pull request. Triage's pick is a. I read the item text and the top of that record, where the sentence does lead the Ruling section. The card stays open.",
+  "replied": "2026-12-11T20:56:14-06:00",
+  "reply": "You picked A: the lane's first sentence under Ruling stays and gets a label saying it is the lane's design, not your words. The shared-savings lane adds the label. Closed on your pick.",
   "repo": "swlshiv/claude-settings",
   "short": "First sentence under Rul",
   "shown": [
@@ -51,7 +57,7 @@
       "label": "You reword it"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Keep the lane's first sentence under Ruling in shared-savings-every-surface, or reword it yourself?",
   "why": "Triage's pick, the lane gave none: it is cheapest and the mark keeps it honest."
 }

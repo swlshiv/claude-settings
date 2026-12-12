@@ -1,9 +1,9 @@
 {
-  "at": "2026-12-11T23:05:39.343Z",
-  "choice": "none",
-  "commentOnly": true,
+  "at": "2026-12-12T02:55:27.642Z",
+  "choice": "c",
   "item": "chat-box-lines-on-page",
-  "label": "comment",
+  "label": "C: Shorten both forms, keep one guard",
   "n": 1122,
-  "note": "why would page items also not get smaller? why split? they should stay looking the same in my view unless if im misunderstanding the aks here "
+  "note": "",
+  "optionId": "shorten-both-forms"
 }
