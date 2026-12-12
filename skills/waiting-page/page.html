@@ -3060,11 +3060,13 @@ function fitRail() {
   rail.classList.toggle("scroll", rail.scrollHeight > rail.clientHeight);
   picEdges(rail);
 }
-addEventListener("scroll", fitRail, { passive: true });
-addEventListener("resize", fitRail);
+// One fit a frame for what moves or resizes the rail: a fit reads the layout, and one in the watcher's own call would resize the box it watches.
+let railFitDue = 0;
+const queueFitRail = () => { railFitDue = railFitDue || requestAnimationFrame(() => { railFitDue = 0; fitRail(); }); };
+addEventListener("scroll", queueFitRail, { passive: true });
+addEventListener("resize", queueFitRail);
 $("rail").addEventListener("scroll", () => picEdges($("rail")), { passive: true });
-// A frame later, since the fit can resize the rail that is watched.
-if (window.ResizeObserver) { const ro = new ResizeObserver(() => requestAnimationFrame(fitRail)); ro.observe($("rail")); ro.observe($("list")); ro.observe($("bar")); }
+if (window.ResizeObserver) { const ro = new ResizeObserver(queueFitRail); ro.observe($("rail")); ro.observe($("list")); ro.observe($("bar")); }
 
 /* ---------- Bar and Send ---------- */
 function renderBar() {
