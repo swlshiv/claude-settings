@@ -26,6 +26,12 @@ An agent file's `effort:` must equal the first word of its role's Effort cell in
 and a note after it, as the lane row does. A role with no row is not compared. A file with no effort value fails where its
 row names one, and so does a file whose effort is only a comment, a decoy line or a null. The failure names the file, the
 row's effort and the file's effort. The cases go through main(), so a red case fails on its exit-code assert.
+A Python call to invoke_model names its row with a literal `row=` key (the row's first cell without its note) and types no
+model or effort. A typed model that reaches the call is red. The reader's fallback, JUDGE_FALLBACK_MODEL in
+hooks/guard_agent_spawn.py, is the one exception. Calls are found by ast, bin/ scripts with no .py extension included. A
+non-literal row or model is unknown (exit 2). A red wins the exit code over an unknown. A mod's model, an agent file and
+settings.json env are compared with the row that names them. Test files, testing/, and text in a comment, a docstring
+or a template literal are no call.
 """
 import contextlib, io, os, re, shutil, sys, tempfile, time, unittest, uuid
 from unittest import mock
@@ -1161,6 +1167,296 @@ class McpTools(unittest.TestCase):
                 code, out = verdict("agents/%s.md" % role, text=text.replace(entry, "", 1))
                 self.assertEqual(code, 1, "agents/%s.md with no remote server withheld passes the lint: %r" % (role, out))
                 self.assertTrue(names(out, "%s.md" % role), "no line names %s.md: %r" % (role, out))
+
+
+# THE JUDGE CALLS (decision agent-model-cap; the owner's ruling of 2026-12-12 14:43 CST: "All should be in one spot only").
+# A Python call to invoke_model names its row with a literal `row=` key: the row's first cell, lowercased, without its note.
+# It types no model and no effort; the reader takes both from the row at run time. A typed model that reaches a call, in the
+# call or in a constant the call uses, is red. The one exception is the reader's fallback, JUDGE_FALLBACK_MODEL in
+# hooks/guard_agent_spawn.py, read only when the table cannot be read. A mod, an agent file and settings.json env cannot read the
+# table, so the check compares their copy with the row that names them. A row names its file in backticks in its first cell.
+JUDGE_ROW = "| %s (`%s`, judge) | %s, through `decision_watch.invoke_model` | %s |"
+JUDGE_FALLBACK_HOME = os.path.join("hooks", "guard_agent_spawn.py")
+# The four calls with no row, in the three files that make them: merge/merge.py holds the prose and where-else judges.
+FOUR_UNROWED = ("merge/merge.py", "lint/prove_route_judge.py", "bin/hook-cap-test")
+CALL = "import decision_watch\n\n\ndef judge(prompt):\n    return decision_watch.invoke_model(prompt, shape={'ok': (True, False)}%s)\n"
+PROSE_FILE = "hooks/prose_judge.py"
+
+
+def judge_row(key, path, model="haiku", effort="xhigh"):
+    return JUDGE_ROW % (key, path, model, effort)
+
+
+def write_files(root, files):
+    for rel, text in files.items():
+        path = os.path.join(root, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+
+
+def judge_root(files, rows=()):
+    """A repository folder: the record with `rows` in its lane table, an agents folder, and `files` (path: text). The role
+    lists are the guard's, patched out by run_root, so only the call and row rules can fail the check."""
+    root = tempfile.mkdtemp(dir=RUN_FOLDER)
+    os.makedirs(os.path.join(root, "agents"))
+    record = os.path.join(root, RECORD_RELPATH)
+    os.makedirs(os.path.dirname(record))
+    with open(record, "w", encoding="utf-8") as handle:
+        handle.write(RoundRowDrift.ROLE_ROWS + "\n" + RoundRowDrift.ROUND_HEAD + "| reviewer | 2 | sonnet | high |\n\n"
+                     + LANE_RECORD % "high" + "".join(row + "\n" for row in rows)
+                     + "\n" + RoundRowDrift.POLICY_HEAD + RoundRowDrift.POLICY_ROW_OK + "\n")
+    write_files(root, files)
+    return root
+
+
+def run_root(root):
+    """main() over a folder from judge_root, with the guard's role_list_drift patched to nothing: (code, stdout)."""
+    out = io.StringIO()
+    with mock.patch.object(C, "ROOT", root), contextlib.redirect_stdout(out), \
+            mock.patch.object(C._guard, "role_list_drift", lambda pointer_root: [], create=True):
+        code = C.main([])
+    return code, out.getvalue()
+
+
+class JudgeCalls(unittest.TestCase):
+    """A Python call to invoke_model names a row, types no model or effort, and is found by ast (so a model word in a comment,
+    a docstring or a test file is no call). Every case here names its file:line through main()'s output."""
+    PROSE_ROW = judge_row("prose judge", PROSE_FILE)
+
+    def root(self, text, path="hooks/judge.py", rows=(PROSE_ROW,), extra=None):
+        files = {PROSE_FILE: "x = 1\n", path: text}
+        files.update(extra or {})
+        return judge_root(files, rows)
+
+    def assert_red_at(self, code, out, path, text, needle):
+        self.assertEqual(code, 1, "the check passes a call it should flag: %r" % out)
+        self.assertTrue(names_line(out, path, line_of(text, needle)), "the check does not name %s:%s: %r" % (path, needle, out))
+
+    def test_call_naming_no_row_is_red(self):
+        text = CALL % ""
+        code, out = run_root(self.root(text))
+        self.assert_red_at(code, out, "hooks/judge.py", text, "invoke_model(")
+
+    def test_call_naming_an_absent_row_is_red(self):
+        text = CALL % ", row='no such judge'"
+        code, out = run_root(self.root(text))
+        self.assert_red_at(code, out, "hooks/judge.py", text, "invoke_model(")
+
+    def test_call_naming_its_row_passes(self):
+        # A control: the row exists, its file exists, and the call types nothing.
+        code, out = run_root(self.root(CALL % ", row='prose judge'"))
+        self.assertEqual((code, out), (0, ""), "a call that names its row fails the check: %r" % out)
+
+    def test_typed_model_keyword_is_red(self):
+        text = CALL % ", model='haiku', row='prose judge'"
+        code, out = run_root(self.root(text))
+        self.assert_red_at(code, out, "hooks/judge.py", text, "invoke_model(")
+
+    def test_model_held_in_a_module_constant_is_red(self):
+        text = ("import decision_watch\n\nSPAWN = 'claude-sonnet-5-5'\n\n\ndef judge(prompt):\n"
+                "    return decision_watch.invoke_model(prompt, model=SPAWN, row='prose judge')\n")
+        code, out = run_root(self.root(text))
+        self.assert_red_at(code, out, "hooks/judge.py", text, "invoke_model(")
+
+    def test_model_held_in_another_modules_constant_is_resolved_and_red(self):
+        text = CALL % ", model=decision_watch.MODEL, row='prose judge'"
+        code, out = run_root(self.root(text, extra={"hooks/decision_watch.py": "MODEL = 'haiku'\n"}))
+        self.assert_red_at(code, out, "hooks/judge.py", text, "invoke_model(")
+
+    def test_typed_effort_keyword_is_red(self):
+        # The effort comes from the row too: a typed effort is a copy of it, as a typed model is.
+        text = CALL % ", effort='low', row='prose judge'"
+        code, out = run_root(self.root(text))
+        self.assert_red_at(code, out, "hooks/judge.py", text, "invoke_model(")
+
+    def test_typed_default_in_the_model_caller_is_red(self):
+        text = "MODEL = 'haiku'\n\n\ndef invoke_model(prompt, model='haiku', effort='xhigh'):\n    return None\n"
+        code, out = run_root(judge_root({PROSE_FILE: "x = 1\n", "hooks/decision_watch.py": text}, (self.PROSE_ROW,)))
+        self.assert_red_at(code, out, "hooks/decision_watch.py", text, "def invoke_model(")
+
+    def test_fallback_constant_in_the_reader_home_passes(self):
+        # A control: the one exception. The reader's fallback sits in its home and no call uses it.
+        code, out = run_root(judge_root({JUDGE_FALLBACK_HOME: "JUDGE_FALLBACK_MODEL = 'haiku'\n"}))
+        self.assertEqual((code, out), (0, ""), "the reader's fallback is flagged: %r" % out)
+
+    def test_fallback_constant_used_by_a_call_is_red(self):
+        # The fallback is for a table that cannot be read. A call that uses it directly is a copy.
+        text = CALL % ", model=JUDGE_FALLBACK_MODEL, row='prose judge'"
+        code, out = run_root(self.root(text, extra={JUDGE_FALLBACK_HOME: "JUDGE_FALLBACK_MODEL = 'haiku'\n"}))
+        self.assert_red_at(code, out, "hooks/judge.py", text, "invoke_model(")
+
+    def test_non_literal_row_key_is_unknown(self):
+        text = ("import decision_watch\n\n\ndef judge(prompt, key):\n"
+                "    return decision_watch.invoke_model(prompt, row=key)\n")
+        code, out = run_root(self.root(text))
+        self.assertEqual(code, 2, "a call whose row cannot be worked out is not unknown: %r" % out)
+        self.assertTrue(names_line(out, "hooks/judge.py", line_of(text, "invoke_model(")), "the unknown call is not named file:line: %r" % out)
+
+    def test_non_literal_model_is_unknown(self):
+        text = ("import decision_watch\n\n\ndef judge(prompt, model):\n"
+                "    return decision_watch.invoke_model(prompt, model=model, row='prose judge')\n")
+        code, out = run_root(self.root(text))
+        self.assertEqual(code, 2, "a call whose model cannot be worked out is not unknown: %r" % out)
+        self.assertTrue(names_line(out, "hooks/judge.py", line_of(text, "invoke_model(")), "the unknown call is not named file:line: %r" % out)
+
+    def test_red_and_unknown_in_one_run_exit_1_and_name_both(self):
+        # Precedence: a red wins the exit code, and both lines print.
+        red = CALL % ""
+        unknown = ("import decision_watch\n\n\ndef judge(prompt, key):\n"
+                   "    return decision_watch.invoke_model(prompt, row=key)\n")
+        code, out = run_root(self.root(red, extra={"hooks/other.py": unknown}))
+        self.assertEqual(code, 1, "a red with an unknown does not exit 1: %r" % out)
+        self.assertTrue(names_line(out, "hooks/judge.py", line_of(red, "invoke_model(")), "the red call is not named: %r" % out)
+        self.assertTrue(names_line(out, "hooks/other.py", line_of(unknown, "invoke_model(")), "the unknown call is not named: %r" % out)
+
+    def test_model_word_in_a_comment_docstring_test_file_or_testing_folder_is_no_call(self):
+        # A control: text that looks like a call is no call. Only the ast call counts, and test files are not scanned.
+        text = ('"""Docstring: decision_watch.invoke_model(prompt, model="haiku")."""\n'
+                "import decision_watch\n\n"
+                "# decision_watch.invoke_model(prompt, model='sonnet')\n")
+        real = CALL % ", model='haiku'"
+        code, out = run_root(judge_root({"hooks/notes.py": text, "lint/test_judge.py": real, "testing/probe.py": real}))
+        self.assertEqual((code, out), (0, ""), "a model word that is no call fails the check: %r" % out)
+
+    def test_a_definition_of_invoke_model_is_not_a_call(self):
+        # A control: a forwarding wrapper defines invoke_model; the calls that reach it are judged where they are made.
+        text = "from decision_watch import invoke_model as home\n\n\ndef invoke_model(*args, **kwargs):\n    return home(*args, **kwargs)\n"
+        code, out = run_root(judge_root({"hooks/wrap.py": text}))
+        self.assertEqual((code, out), (0, ""), "a wrapper's definition is counted as a call: %r" % out)
+
+    def test_model_caller_passing_its_argv_model_is_no_call(self):
+        # A control: the one model caller hands its own `model` argument to the subprocess; callers are judged, not it.
+        text = ("def invoke_model(prompt, model=None, effort=None):\n    return None\n\n\n"
+                "def _run(prompt, model):\n    return ['claude', '-p', '--model', model]\n")
+        code, out = run_root(judge_root({"hooks/decision_watch.py": text}, (self.PROSE_ROW,)))
+        self.assertEqual((code, out), (0, ""), "the model caller's own argv is flagged: %r" % out)
+
+    def test_bin_script_without_an_extension_is_scanned_for_its_argv_model(self):
+        # bin/hook-cap-test runs `claude -p --model MODEL` with no invoke_model. It has no .py extension, so it is found by shebang.
+        text = "#!/usr/bin/env python3\nMODEL = 'haiku'\ncmd = ['claude', '-p', '--model', MODEL]\n"
+        code, out = run_root(self.root(text="x = 1\n", path="lint/other.py", extra={"bin/hook-cap-test": text}))
+        self.assert_red_at(code, out, "bin/hook-cap-test", text, "--model")
+
+
+class ModCopies(unittest.TestCase):
+    """A mod cannot read the table, so the check compares its copy of the model with the row that names its file. The scanner
+    reads the mod's source text, so it must respect strings, template literals and comments (building-scanner-respects-strings)."""
+    MOD = "mods/plain-diff/hooks/register.mjs"
+    ROW = "| plain-diff mod note (`%s`, one call per file) | haiku, set in the call | none set: the call passes no effort field |" % MOD
+
+    def mod(self, model="'haiku'", lines=()):
+        return ("export default function register($) {\n" + "".join(line + "\n" for line in lines)
+                + "  return $.model.complete({ model: %s, prompt: 'p', maxTokens: 20 });\n}\n" % model)
+
+    def run_mod(self, text, rows=(ROW,)):
+        return run_root(judge_root({self.MOD: text}, rows))
+
+    def test_mod_copy_that_differs_from_its_row_is_red(self):
+        text = self.mod("'sonnet'")
+        code, out = self.run_mod(text)
+        self.assertEqual(code, 1, "a mod copy that differs from its row passes: %r" % out)
+        self.assertTrue(names_line(out, self.MOD, line_of(text, "$.model.complete(")), "the mod call is not named: %r" % out)
+
+    def test_mod_copy_equal_to_its_row_passes(self):
+        # A control: the copy matches the row.
+        self.assertEqual(self.run_mod(self.mod("'haiku'")), (0, ""))
+
+    def test_mod_call_naming_no_row_is_red(self):
+        text = self.mod("'haiku'")
+        code, out = self.run_mod(text, rows=())
+        self.assertEqual(code, 1, "a mod call with no row passes: %r" % out)
+        self.assertTrue(names_line(out, self.MOD, line_of(text, "$.model.complete(")), "the mod call is not named: %r" % out)
+
+    def test_comment_opener_inside_a_string_does_not_hide_the_mod_call(self):
+        text = self.mod("'sonnet'", lines=('  const url = "http://example.test";',))
+        code, out = self.run_mod(text)
+        self.assertEqual(code, 1, "a `//` inside a string hides the mod call: %r" % out)
+        self.assertTrue(names_line(out, self.MOD, line_of(text, "$.model.complete(")), "the mod call is not named: %r" % out)
+
+    def test_lone_quote_in_a_comment_does_not_hide_the_mod_call(self):
+        text = self.mod("'sonnet'", lines=("  // don't send this text",))
+        code, out = self.run_mod(text)
+        self.assertEqual(code, 1, "a lone quote in a comment hides the mod call: %r" % out)
+        self.assertTrue(names_line(out, self.MOD, line_of(text, "$.model.complete(")), "the mod call is not named: %r" % out)
+
+    def test_model_call_text_in_a_multi_line_template_literal_is_no_call(self):
+        # A control: the call's text inside a template literal is data, not a call.
+        text = ("export default function register($) {\n  const doc = `\n  $.model.complete({ model: 'sonnet' })\n`;\n"
+                "  return doc;\n}\n")
+        self.assertEqual(self.run_mod(text, rows=()), (0, ""))
+
+    def test_mod_model_from_a_variable_is_unknown(self):
+        text = self.mod("out.model")
+        code, out = self.run_mod(text)
+        self.assertEqual(code, 2, "a mod model that is a variable is not unknown: %r" % out)
+        self.assertTrue(names_line(out, self.MOD, line_of(text, "$.model.complete(")), "the unknown mod call is not named: %r" % out)
+
+
+class SettingsCopies(unittest.TestCase):
+    """settings.json env cannot be read by a judge; its copy of the sub-agent model is compared with its row."""
+    ROW = "| `CLAUDE_CODE_SUBAGENT_MODEL` | sonnet | n/a |"
+
+    def run_env(self, model):
+        return run_root(judge_root({"settings.json": '{"env": {"CLAUDE_CODE_SUBAGENT_MODEL": "%s"}}\n' % model}, (self.ROW,)))
+
+    def test_settings_env_that_differs_from_its_row_is_red(self):
+        code, out = self.run_env("haiku")
+        self.assertEqual(code, 1, "a settings env that differs from its row passes: %r" % out)
+        self.assertTrue(names(out, "settings.json"), "the settings env is not named: %r" % out)
+
+    def test_settings_env_equal_to_its_row_passes(self):
+        # A control: the copy matches the row.
+        self.assertEqual(self.run_env("sonnet"), (0, ""))
+
+
+class JudgeRowFiles(unittest.TestCase):
+    def test_judge_row_whose_file_is_gone_is_red(self):
+        root = judge_root({PROSE_FILE: "x = 1\n"}, (judge_row("gone judge", "hooks/gone_judge.py"),))
+        code, out = run_root(root)
+        self.assertEqual(code, 1, "a judge row whose file is gone passes: %r" % out)
+        self.assertTrue(names(out, "agent-model-cap.md", "hooks/gone_judge.py"), "the gone row is not named: %r" % out)
+
+
+def overlay_without_rows(paths):
+    """This repository with its model record's rows for `paths` taken out. Every other folder and file is a symlink to the real
+    one, so the check reads the real tree. The scanner must follow symlinked folders. A row for one of `paths` is what a
+    builder adds, so the case stays red-capable after the builder lands the rows."""
+    root = tempfile.mkdtemp(dir=RUN_FOLDER)
+    real_docs = os.path.join(ROOT, "docs")
+    for entry in os.listdir(ROOT):
+        if not entry.startswith(".") and entry != "docs":
+            os.symlink(os.path.join(ROOT, entry), os.path.join(root, entry))
+    os.makedirs(os.path.join(root, "docs"))
+    for entry in os.listdir(real_docs):
+        if entry != "decisions":
+            os.symlink(os.path.join(real_docs, entry), os.path.join(root, "docs", entry))
+    decisions = os.path.join(root, "docs", "decisions")
+    os.makedirs(decisions)
+    real_decisions = os.path.join(real_docs, "decisions")
+    for entry in os.listdir(real_decisions):
+        if entry != "agent-model-cap.md":
+            os.symlink(os.path.join(real_decisions, entry), os.path.join(decisions, entry))
+    with open(os.path.join(ROOT, RECORD_RELPATH), encoding="utf-8") as handle:
+        kept = [line for line in handle.read().splitlines(keepends=True)
+                if not any("`%s`" % path in line for path in paths)]
+    with open(os.path.join(decisions, "agent-model-cap.md"), "w", encoding="utf-8") as handle:
+        handle.write("".join(kept))
+    return root
+
+
+class FourWithNoRow(unittest.TestCase):
+    """The four calls with no row are red today, by name, on the real tree (the coordinator's ruling: they stay red until their
+    rows exist). Only the record is changed, so the case reads the real code."""
+
+    def test_real_tree_names_each_call_that_has_no_row(self):
+        code, out = run_root(overlay_without_rows(FOUR_UNROWED))
+        self.assertEqual(code, 1, "the real tree with no rows for the four passes or is unknown: %r" % out)
+        for path in FOUR_UNROWED:
+            with open(os.path.join(ROOT, path), encoding="utf-8") as handle:
+                text = handle.read()
+            needle = "--model" if path.startswith("bin/") else "invoke_model("
+            self.assertTrue(names_line(out, path, line_of(text, needle)), "the real call in %s is not named: %r" % (path, out))
 
 
 def tearDownModule():
