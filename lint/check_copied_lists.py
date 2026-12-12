@@ -105,7 +105,7 @@ SHARE = 80
 FLOOR = 6
 # JSON has no comment, so a JSON list that must repeat its home has no marker. It has a row here instead: the key is
 # `<file>#<json path>` (object keys joined by dots, an array position as `[n]`), and the value is `<test file>::<case>`, the test
-# that keeps the list equal to its home. `<case>` is a function, or `Class.method`, of that file. A row whose case is gone is refused
+# that keeps the list equal to its home. `<case>` is a function, or `Class.method`, of that file, matched exactly. A row whose case is gone is refused
 # (kept_rows), so an excuse does not outlive its test. A Python or workflow list never has a row: it has the copy-of marker.
 JSON_KEPT = {
     # the ready list names steps of .github/workflows/checks.yml; the case reads both files, so a renamed step fails it
@@ -406,6 +406,9 @@ def stated_copy(lst, marker, usable):
     if not reason:
         return [(lst.path, lst.line, "%s:%d: copied-lists: the copy-of marker on line %d gives no reason. Fix: write it as "
                  "`# copy-of: <home-path>: <reason>`, or import the home." % (lst.path, lst.line, lst.line - 1))]
+    if home_path == lst.path:
+        return [(lst.path, lst.line, "%s:%d: copied-lists: copy-of names its own file, which is no home. Fix: name the file that holds "
+                 "the list, or import the home." % (lst.path, lst.line))]
     best = max((len(lst.strings & other.strings) for other in usable if other.path == home_path), default=0)
     if best < len(lst.strings):
         return [(lst.path, lst.line, "%s:%d: copied-lists: copy-of names %s, which no longer holds all of this list (%d of %d strings). "
@@ -420,7 +423,7 @@ def by_place(row):
 
 
 def case_exists(root, test_file, case):
-    """True when `test_file` holds the function (or `Class.method`) `case`; False when the file or the case is gone. Raises Unread
+    """True when `test_file` holds the function `case`, named as `name`, `Class.name` or `Outer.Inner.name` and exactly so; False when the file or the case is gone. Raises Unread
     when the file is there and cannot be read."""
     if not os.path.exists(os.path.join(root, test_file)):
         return False
@@ -431,9 +434,14 @@ def case_exists(root, test_file, case):
             tree = ast.parse(text)
     except (SyntaxError, ValueError, RecursionError) as e:
         raise Unread("%s: does not parse: %s" % (test_file, e))
-    owner, _, name = case.rpartition(".")
-    scopes = [n for n in ast.walk(tree) if isinstance(n, ast.ClassDef) and n.name == owner] if owner else [tree]
-    return any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == name for scope in scopes for n in ast.walk(scope))
+    scope = tree
+    for name in case.split("."):  # exact: each name is a direct child of the last, a class on the way and a function at the end
+        found = [n for n in scope.body if getattr(n, "name", None) == name
+                 and isinstance(n, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))]
+        if not found:
+            return False
+        scope = found[0]
+    return isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef))
 
 
 def kept_rows(root, touched_paths=None):
@@ -445,8 +453,6 @@ def kept_rows(root, touched_paths=None):
         test_file, _, case = value.partition("::")
         if touched_paths is not None and path not in touched_paths and test_file not in touched_paths:
             continue
-        if not os.path.exists(os.path.join(root, path)):
-            continue  # the JSON file is gone, and its list with it
         try:
             if not case_exists(root, test_file, case):
                 out.append("%s:1: copied-lists: the JSON_KEPT row %s names %s, which does not exist. Fix: restore the test, or "
