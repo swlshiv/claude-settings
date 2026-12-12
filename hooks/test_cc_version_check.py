@@ -21,6 +21,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -551,6 +552,19 @@ class TwoPathTests(ScratchCase):
         for path in (path_a, path_b):
             self.assertLessEqual(len(reads[path]), 1,
                                  "%s was read %d times" % (os.path.basename(path), len(reads[path])))
+
+
+class CutLineTests(ScratchCase):
+    def test_a_line_that_cuts_its_changes_ends_with_showing_k_of_n_before_the_tail(self):
+        cc_line = self.need("_cc_line")
+        tail = precompact_handoff.CC_TAIL
+        changes = ["fact%02d 0.%d -> 0.%d" % (i, i, i + 1) for i in range(12)]
+        line = cc_line("Claude Code 2.1.316 -> 2.1.317 changed compaction facts: ", changes)
+        self.assertLessEqual(len(line), precompact_handoff.CC_MAX_LINE, "over the line cap: %r" % line)
+        self.assertTrue(line.endswith(tail), "the tail is cut or missing: %r" % line[-160:])
+        cut = re.search(r"; showing (\d+) of 12%s$" % re.escape(tail), line)
+        self.assertIsNotNone(cut, "the cut line does not end with `showing K of 12` before the tail: %r" % line)
+        self.assertLess(int(cut.group(1)), 12, "the cut line shows all 12 changes: %r" % line)
 
 
 def tearDownModule():
