@@ -1857,5 +1857,43 @@ class MutateVerdictCache(unittest.TestCase):
                                  % (job, with_.get("path"), folder))
 
 
+class MergeGroupBases(unittest.TestCase):
+    """A step that runs on a merge group run and takes its base from the event takes the merge group's base too. A merge group run
+    has no pull request, so github.event.pull_request.base.sha, github.event.before and github.base_ref are empty there, and such a
+    step skips its check or diffs nothing: the Code check step read success with no base to diff against. The scan reads every job
+    of the workflow, so a base taken in any job is judged, not only the checks job's."""
+
+    BASE_FROM_EVENT = ("github.event.pull_request.base.sha", "github.event.before", "github.base_ref")
+    MERGE_GROUP_BASE = "github.event.merge_group.base"
+
+    def test_each_step_on_a_merge_group_run_that_takes_an_event_base_takes_the_merge_group_base_too(self):
+        text = read_repo(WORKFLOW)
+        places = []
+        for job, info in all_jobs(text).items():
+            for st in ws.step_blocks(ws.job_block(text, job)):
+                code = "\n".join(ln for ln in st.splitlines() if not ln.lstrip().startswith("#"))
+                if not any(src in code for src in self.BASE_FROM_EVENT):
+                    continue
+                if not (runs_on_merge_group(info["if"]) and runs_on_merge_group(if_of(st))):
+                    continue
+                places.append((job, identity(st)))
+                with self.subTest(job=job, step=identity(st)):
+                    self.assertIn(self.MERGE_GROUP_BASE, code, "step %r of job %r runs on a merge group run and takes its base from the "
+                                  "event, but not from %s: the base is empty there, so the check skips with no base to diff against"
+                                  % (identity(st), job, self.MERGE_GROUP_BASE))
+        self.assertIn(("checks", "Code check"), places, "the scan does not reach the Code check step, so it proves nothing about it")
+
+
+def runs_on_merge_group(expr):
+    """True when an `if:` (a job's or a step's, None for none) can hold on a merge group run, with each scope output true or false.
+    A needs read of another job's result is taken as success, and every other job's output reads as the scope output (eval_if
+    sets them all alike)."""
+    if expr is None:
+        return True
+    e = re.sub(r"needs\.[\w-]+\.result", "'success'", expr)
+    e = re.sub(r"needs\.[\w-]+\.outputs\.(\w+)", r"needs.scope.outputs.\1", e)
+    return any(eval_if(e, "merge_group", flag) for flag in ("true", "false"))
+
+
 if __name__ == "__main__":
     unittest.main()
