@@ -84,7 +84,7 @@ import agent_brief  # noqa: E402  the one home of the split line (COMMON in hook
 # and the set and copy cases below then fail by name instead of crashing.
 SPLIT_RULE = getattr(agent_brief, "SPLIT_RULE", None)
 SPLIT_LINE = SPLIT_RULE if SPLIT_RULE is not None else "- (agent_brief has no SPLIT_RULE constant)"  # no brief holds it
-SPLIT_COPY_KEY = "into plain, separate commands"  # a stable fragment of the one-sentence copy each agent file carries
+SPLIT_COPY_KEY = "When worktree isolation refuses a shell call"  # the opening of the split sentence an agent file would copy
 # The measured shapes the constant must carry: avoid a loop, heredoc, $(...), backticks, subshell or $VAR in git arguments,
 # prefer one plain command per call with literal absolute paths, and python3 -I -c. Each is a stable fragment.
 SPLIT_SHAPES = ("loop", "heredoc", "$(", "backtick", "subshell", "$VAR", "absolute path", "python3 -I -c", "hide git")
