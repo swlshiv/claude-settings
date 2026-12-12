@@ -9963,7 +9963,7 @@ class DebtRetire(Env):
     def cli_verdict(self):
         """The CLI on the feat head of `co`, run as CI runs it with no event file and no CI variable: (exit code, its output)."""
         lint = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lint", "check_debt_retire.py")
-        child = {k: v for k, v in os.environ.items() if k not in ("GITHUB_EVENT_PATH", "CI")}
+        child = {k: v for k, v in os.environ.items() if k not in ("GITHUB_EVENT_PATH", "CI", "GH_REPO", "GH_TOKEN", "GITHUB_TOKEN")}
         r = subprocess.run([sys.executable, lint, "--upstream", "origin/main", "--head", "origin/feat"], cwd=self.co, capture_output=True, text=True, env=child)
         return r.returncode, r.stdout + r.stderr
 

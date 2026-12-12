@@ -513,12 +513,14 @@ class Closes(Case):
         self.change(write={"tests/test_named.py": NAMED_SUITE}, rm=["docs/debts/d-nomethod.md"])
         found = self.findings()
         self.assertEqual(pairs(found), [("d-nomethod", "red")], "a named method that does not exist did not read as red")
+        self.assertIn("Bad.test_nope", found[0].text, "the finding does not name the missing method: %s" % found[0].text)
 
     def test_n3c_a_named_class_that_does_not_exist_is_red_not_unknown(self):
         self.repo(debts={"d-noclass": retire_naming("tests/test_named.py::Nope.test_one")})
         self.change(write={"tests/test_named.py": NAMED_SUITE}, rm=["docs/debts/d-noclass.md"])
         found = self.findings()
         self.assertEqual(pairs(found), [("d-noclass", "red")], "a named class that does not exist did not read as red")
+        self.assertIn("Nope.test_one", found[0].text, "the finding does not name the missing class: %s" % found[0].text)
 
     def test_n4_two_named_cases_of_one_file_run_in_their_own_processes_and_one_red_is_red(self):
         self.repo(debts={"d-two": retire_naming("tests/test_named.py::Good.test_one", "tests/test_named.py::Bad.test_fail")})
@@ -541,6 +543,7 @@ class Closes(Case):
         self.change(write={"tests/test_named.py": NAMED_SUITE}, rm=["docs/debts/d-skip.md"])
         found = self.findings()
         self.assertEqual(pairs(found), [("d-skip", "unknown")], "a named case that only skipped did not read as unknown: %s" % [f.text for f in found])
+        self.assertIn("Skip.test_skipped", found[0].text, "the finding does not name the skipped case: %s" % found[0].text)
 
     def test_n7_a_named_span_in_a_file_with_no_unittest_main_is_red_and_says_it_cannot_run_one_case(self):
         self.repo(debts={"d-nomain": retire_naming("tests/test_nomain.py::Good.test_one")})
@@ -548,6 +551,23 @@ class Closes(Case):
         found = self.findings()
         self.assertEqual(pairs(found), [("d-nomain", "red")], "a named span in a file with no unittest.main( did not read as red")
         self.assertRegex(found[0].text, r"cannot run (?:one|a single) case", "the finding does not say the file cannot run one case: %s" % found[0].text)
+
+    def named_in_fake_main(self, slug, suite):
+        """The finding for a named span on `suite`, a file whose `unittest.main(` text is not a call."""
+        self.repo(debts={slug: retire_naming("tests/test_fake.py::Good.test_one")})
+        self.change(write={"tests/test_fake.py": suite}, rm=["docs/debts/%s.md" % slug])
+        found = self.findings()
+        self.assertEqual(pairs(found), [(slug, "red")], "a named span on a file whose main call is only text did not read as red")
+        self.assertRegex(found[0].text, r"ran no case", "the finding does not say that no case ran: %s" % found[0].text)
+
+    def test_n7b_the_main_call_only_in_a_comment_is_red_ran_no_case(self):
+        self.named_in_fake_main("d-comment", NOMAIN_SUITE + "# unittest.main()\n")
+
+    def test_n7c_the_main_call_only_in_a_docstring_is_red_ran_no_case(self):
+        self.named_in_fake_main("d-docstring", NOMAIN_SUITE + '"""Run it with unittest.main( from a shell."""\n')
+
+    def test_n7d_the_main_call_only_in_a_string_is_red_ran_no_case(self):
+        self.named_in_fake_main("d-string", NOMAIN_SUITE + "HINT = 'unittest.main('\n")
 
     def test_n9_a_whole_file_span_that_times_out_is_unknown_and_names_the_case_form(self):
         self.repo(debts={"d-hang": retire_naming("tests/test_hang.py")})
@@ -564,9 +584,12 @@ class Closes(Case):
             "d-helper": retire_naming("tests/helper.py::Good.test_one"),
             "d-gone": retire_naming("tests/test_gone.py::Good.test_one"),
             "d-untracked": retire_naming("tests/test_untracked.py::Good.test_one"),
+            "d-sh": retire_naming("tests/test_named.sh::Good.test_one"),
+            "d-mjs": retire_naming("tests/test_named.mjs::Good.test_one"),
         }
         self.repo(debts=debts)
-        self.change(write={"tests/test_named.py": NAMED_SUITE, "tests/helper.py": NAMED_SUITE, "tests/test_gone.py": NAMED_SUITE})
+        self.change(write={"tests/test_named.py": NAMED_SUITE, "tests/helper.py": NAMED_SUITE, "tests/test_gone.py": NAMED_SUITE,
+                           "tests/test_named.sh": NAMED_SUITE, "tests/test_named.mjs": NAMED_SUITE})
         self.base = self.head
         self.change(rm=["docs/debts/%s.md" % slug for slug in debts] + ["tests/test_gone.py"])
         put(os.path.join(self.dir, "tests/test_untracked.py"), NAMED_SUITE)  # on disk only, never committed
