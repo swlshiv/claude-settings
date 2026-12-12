@@ -33,7 +33,10 @@ run that shows late (debt ci-wake-lists-runs-once). It never loops on a red run.
 schedule, plus one job-log read per watch, made only for a red wake (the first failed job's log).
 
 Merge watch. `merge <N> --confirm` (the one recogniser is stall_watch `ci_events`) starts a watch of the merge's own push
-run. It reads the PR once, by REST: a PR that is not MERGED, or has no merge commit, starts no watch and makes no run read.
+run. It reads the PR once, by REST, and the base's rules once. A base with a merge_queue rule is watched on the PR's
+merge_group runs (`watch_queue`: one PR read and one run list per `pauses` gap; wakes on merged, on a red group run with its
+failed jobs (ejected, when the PR is closed unmerged), and `still queued` at the deadline; ends silent when no group run
+shows in QUEUE_WINDOW). Otherwise a PR that is not MERGED, or has no merge commit, starts no watch and makes no run read.
 A checkout with no workflow file starts none either (a local read). The merge commit's sha holds one per-sha lock, so a
 second watcher on it exits at once. It lists that commit's runs with the ready watch's poll schedule and deadline, and
 ends when every push run of the commit has completed (a failed job in a run that goes on ends nothing: the merge tool
@@ -90,6 +93,7 @@ MAX_DETAIL = 12           # failing lines after a red line
 DETAIL_WIDTH = 200        # characters of one failing line
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 RUN_FIELDS = "databaseId,name,status,conclusion,workflowName,headSha,event"
+QUEUE_WINDOW = 120        # seconds a queued PR's merge_group run may take to show before the watch gives up
 GOOD = ("success", "skipped", "neutral")
 REPO_FLAGS = ("-R", "--repo")
 PR_URL = re.compile(r"^https?://([^/]+)/([^/]+/[^/]+)/pull/(\d+)")
@@ -619,6 +623,7 @@ def pr_fields(p, merge=False):
            "headRefOid": p["head"]["sha"], "url": p["html_url"], "state": pr_state(p)}
     if merge:
         out["mergeCommitSha"] = p.get("merge_commit_sha")
+        out["baseRefName"] = (p.get("base") or {}).get("ref") or "main"
     return out
 
 
@@ -708,17 +713,75 @@ def merge_calls(command, tool_name, cwd):
     return list(dict.fromkeys(found))
 
 
+def queues(pr, repo, cwd):
+    """True when the PR's base branch has a merge_queue rule: one REST read of the base's rules."""
+    slug, tail = repo_route(repo)
+    try:
+        rules = gh_json(["api", "repos/%s/rules/branches/%s" % (slug, pr["baseRefName"]), *tail], cwd)
+    except Unknown:
+        return False   # a refused read leaves the watch as it was before queues: an open PR is silent, a merged one watches its push run
+    return isinstance(rules, list) and any(isinstance(r, dict) and r.get("type") == "merge_queue" for r in rules)
+
+
+def queue_runs(number, repo, cwd):
+    """-> the merge_group runs of PR `number`, newest first. The queue names each run's branch
+    gh-readonly-queue/<base>/pr-<n>-<sha>; the `-` after the number keeps pr-43990- out of pr-4399-."""
+    listed = gh_json(["run", "list", "--event", "merge_group", "--limit", "100", *(["-R", repo] if repo else []),
+                      "--json", RUN_FIELDS + ",headBranch"], cwd)
+    mine = re.compile(r"^gh-readonly-queue/[^/]+/pr-%s-" % re.escape(number))
+    return [r for r in listed if mine.match(r.get("headBranch") or "")]
+
+
+def watch_queue(pr, number, repo, cwd, deadline, lock_dir):
+    """-> the one wake line of a PR on a base with a merge queue, or None when no watch starts. Each poll, on the `pauses`
+    schedule, lists the PR's merge_group runs once, then reads the PR again. A merged PR wakes `merged as <sha>`. A group run
+    that completed red wakes red with its failed jobs, and says ejected when the PR is closed unmerged. A closed PR with no red
+    run, or an open one with no group run inside QUEUE_WINDOW, ends silent. The deadline wakes `still queued`."""
+    gaps = pauses()
+    window = time.monotonic() + QUEUE_WINDOW
+    locked = False
+    while True:
+        sha = pr.get("mergeCommitSha")
+        if pr["state"] == "MERGED" and isinstance(sha, str) and sha:
+            return "PR %s merged as %s: run merge %s --confirm" % (number, sha[:9], number)
+        if not locked and not lock_key("queue-%s-%s" % (repo or pr["url"], number), lock_dir):
+            return None
+        locked = True
+        runs = queue_runs(number, repo, cwd)
+        red = max(runs, key=lambda r: r["databaseId"], default=None)   # the newest run only: an older ejection's red run is stale
+        if red is not None and red["status"] == "completed" and red["conclusion"] not in GOOD + ("cancelled",):
+            viewed = [gh_json(["run", "view", str(red["databaseId"]), *(["-R", repo] if repo else []), "--json",
+                               "databaseId,name,status,conclusion,jobs"], cwd)]
+            line = verdict(red["headSha"], viewed)
+            if line.startswith("CI red "):
+                line = ("PR %s ejected from the merge queue: %s" % (number, line) if pr["state"] == "CLOSED"
+                        else "%s (merge queue, PR %s)" % (line, number))
+                return "\n".join([line, *detail_lines(viewed, cwd, repo)])
+        left = deadline - time.monotonic()
+        if pr["state"] == "CLOSED" or (not runs and window - time.monotonic() <= 0):
+            return None   # closed with no red group run, or never queued
+        if left <= 0:
+            return "PR %s still queued at the deadline: run merge %s --confirm again" % (number, number)
+        time.sleep(min(next(gaps), left))
+        pr = read_pr(number, repo, cwd, merge=True)
+
+
 def watch_merge(number, repo, cwd, deadline, lock_dir):
     """-> the one output line of a merge watch, or None when it starts no watch or the verdict needs no person. The PR is
     read once by REST: only a MERGED PR with a merge commit sha is watched (a refused or unlanded confirm reads open)."""
     ident = "PR" + number
     try:
         pr = read_pr(number, repo, cwd, merge=True)
-        sha =pr.get("mergeCommitSha")
-        if pr["state"] != "MERGED" or not isinstance(sha, str) or not sha:
+        sha = pr.get("mergeCommitSha")
+        merged = pr["state"] == "MERGED" and isinstance(sha, str) and bool(sha)
+        if pr["state"] == "MERGED" and not merged:
+            return None
+        repo = repo_of_url(pr.get("url")) or repo
+        if queues(pr, repo, cwd):
+            return watch_queue(pr, number, repo, cwd, deadline, lock_dir)
+        if not merged:
             return None
         ident = sha[:9]
-        repo = repo_of_url(pr.get("url")) or repo
         from guard_merge import has_workflows, merge_module
         if not has_workflows(checkout_root(cwd)):
             return None   # no CI in this checkout: no push run to wait for
