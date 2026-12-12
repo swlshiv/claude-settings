@@ -39,9 +39,10 @@ Spec: docs/decisions/precompact-handoff.md, items 9 and 16. Four flag files per 
       audit_clear does); the guard's main() calls it when judge() returns, or when a later rule crashes after the spawn
       was marked. audit_held(payload) is the hold: while the flag reads `sent` it reads the transcript once and either
       opens (audit_clear drops the flag and sets the rewrite flag, <sid>.rewrite), re-owes a denied spawn, or holds the
-      call until the agent's report or its own end notice, and pauses (the flag reads `paused`) when the agent is silent for
-      AUDIT_SILENCE_SECONDS, is stopped, is lost to a restart or the transcript cannot be read. Only the owner's override ends
-      a pause. A Stop while it holds prints nothing; while paused it prints a systemMessage.
+      call until the agent's report or its `completed` notice. It pauses (the flag reads `paused`) when the agent is silent
+      for AUDIT_SILENCE_SECONDS, a TaskStop of it is in the transcript, its notice ends failed, killed or stopped with no
+      report, or the transcript cannot be read. Only the owner's override ends a pause. A Stop while it holds prints
+      nothing; while paused it prints a systemMessage.
   --stop (Stop), with the audit flag cleared and the rewrite flag set: judges the rewritten handoff (rewrite_check).
       Required: each `#N`, `fb-`, `step:` and `lane:` id the handoff held at PreCompact (the baseline in the state file),
       each token the audit's MISSING list names, and each job or agent that still runs (stall_watch.scan_jobs). A token
@@ -366,15 +367,10 @@ def audit_spawn(payload, spawn_tools):
 
 
 def audit_clear(payload):
-    """Drop the session's audit flag and its check-in mark, and set its rewrite flag: the next Stop judges the rewritten
-    handoff. Never raises."""
+    """Drop the session's audit flag and set its rewrite flag: the next Stop judges the rewritten handoff. Never raises."""
     try:
         os.remove(ph.audit_flag_path(payload["session_id"]))
     except Exception:
-        pass
-    try:
-        _remove(ph.checkin_flag_path(payload["session_id"]))
-    except Exception:   # a payload with no session id
         pass
     try:
         flag = ph.rewrite_flag_path(payload["session_id"])
@@ -396,7 +392,6 @@ def audit_mark_sent(payload):
             return
         with open(ph.audit_flag_path(payload["session_id"]), "w", encoding="utf-8") as f:
             f.write(AUDIT_SENT)
-        _remove(ph.checkin_flag_path(payload["session_id"]))   # a new agent is owed its own check-in
     except Exception:
         pass
 
@@ -423,13 +418,14 @@ def audit_silent(payload, spawned, agent):
 def audit_held(payload):
     """(state, handoff path, audit agent id) for the main session's call while its audit flag reads `sent` or `paused`.
     A paused flag reads no transcript. A sent one reads it once (audit_state) and acts on the outcome:
-      reported or gone (a reply, the agent's own end notice, or no spawn after the last compact_boundary): audit_clear,
-        and ("", "", None);
+      reported or gone (a reply, the agent's `completed` notice, or no spawn after the last compact_boundary):
+        audit_clear, and ("", "", None);
       denied (the spawn's own result is an error): the flag is written back as owed, and ("owed", path, None);
       running: ("held", path, agent) while the agent has written within AUDIT_SILENCE_SECONDS (audit_silent), else the
         flag is written `paused` and the state is ("paused", path, agent);
-      unreadable transcript, or any failure here: paused (decision precompact-handoff, item 21). The hold has no release by
-        time: only a report, an end notice or the owner's word ends it.
+      lost (stopped, or ended with no report), unreadable transcript, or any failure here: paused (decision
+        precompact-handoff, item 21). The hold has no release by time: only a report, a `completed` notice or the owner's
+        word ends it.
     An agent's call, a bad payload and any other flag text give ("", "", None) before any transcript open. Never raises."""
     none = ("", "", None)
     sid = None
@@ -450,7 +446,7 @@ def audit_held(payload):
             return ("owed", ph.handoff_path(sid), None)
         if outcome == "running" and not audit_silent(payload, spawned, agent):
             return ("held", ph.handoff_path(sid), agent)
-        if outcome in ("running", "unreadable"):
+        if outcome in ("running", "lost", "unreadable"):
             audit_pause(sid)
             return ("paused", ph.handoff_path(sid), agent)
         audit_clear(payload)
@@ -469,47 +465,6 @@ def audit_agent(payload):
         return audit_state(path)[2] if isinstance(path, str) and path else None
     except Exception:
         return None
-
-
-def audit_checkin_hit(payload, tool, tool_input, agent):
-    """True for the one check-in the held hold passes: CronCreate with recurring false, or ScheduleWakeup, whose input
-    names the audit agent as a whole token (stall_watch.checked_in, the one reader of a check-in's text), when none
-    passed before for this agent (the check-in mark, ph.checkin_flag_path). Never raises."""
-    try:
-        if not agent or not isinstance(tool_input, dict) or os.path.isfile(ph.checkin_flag_path(payload["session_id"])):
-            return False
-        short = shared_names.checkin_tool(tool)
-        if short not in shared_names.DESKTOP_CHECKIN_TOOLS or (short == "CronCreate" and tool_input.get("recurring") is not False):
-            return False
-        import local_time
-        now = local_time.clock().timestamp()
-        return importlib.import_module("stall_watch").checked_in(agent, now, [(now, json.dumps(tool_input))])
-    except Exception:
-        return False
-
-
-def audit_checkin_mark(sid):
-    """Record that the hold passed its one check-in. Never raises."""
-    try:
-        with open(ph.checkin_flag_path(sid), "w", encoding="utf-8") as f:
-            f.write("1")
-    except Exception:
-        pass
-
-
-def audit_restart(payload):
-    """A restart (SessionStart, source `resume`) while the audit flag reads `sent`: the audit agent ran in the old process,
-    so unless its transcript already shows an end the hold pauses (decision precompact-handoff, item 21). Never raises."""
-    try:
-        sid = payload.get("session_id")
-        if not sid or not isinstance(sid, str) or audit_flag_state(sid) != AUDIT_SENT:
-            return
-        path = payload.get("transcript_path")
-        outcome = audit_state(path)[0] if isinstance(path, str) and path else "unreadable"
-        if outcome in ("running", "unreadable"):
-            audit_pause(sid)
-    except Exception:
-        pass
 
 
 def _esc(text):
@@ -614,7 +569,7 @@ def parse_audit(text):
 
 def _new_scan(tu=None, spawned=None):
     return {"tu": tu, "agent": None, "texts": [], "spawned": spawned, "error": False, "answered": False,
-            "noticed": False}
+            "noticed": False, "lost": False, "stops": set(), "stopped": False}
 
 
 def _parse_time(value):
@@ -628,11 +583,13 @@ def _parse_time(value):
 
 def _scan_audit(transcript, by_path):
     """One pass over `transcript`: the facts about the session's newest audit spawn after the last compact_boundary.
-    {tu, agent, texts, spawned, error, answered, noticed}: the spawn's tool_use id, the background agent's id (None
-    for a foreground spawn), the reply texts, the spawn record's time, whether its own result is an error, whether a
-    result arrived, and whether the agent's own terminal notice arrived (stall_watch.closed_by_notice, loaded by name
-    only once a line names the agent). `by_path` keeps audit_spawn's path test; off, the marker alone finds the spawn.
-    None when the transcript cannot be read. Never raises."""
+    {tu, agent, texts, spawned, error, answered, noticed, lost, stops, stopped}: the spawn's tool_use id, the background
+    agent's id (None for a foreground spawn), the reply texts, the spawn record's time, whether its own result is an
+    error, whether a result arrived, whether the agent's own first terminal notice reads `completed` (noticed) or not
+    (lost; stall_watch.closed_by_notice), the session's TaskStop call ids since the spawn, and whether one of them
+    stopped the agent (stall_watch.stopped_ids). stall_watch is loaded by name, only once a line names the agent.
+    `by_path` keeps audit_spawn's path test; off, the marker alone finds the spawn. None when the transcript cannot be
+    read. Never raises."""
     seen = _new_scan()
     stall = None
     try:
@@ -660,6 +617,13 @@ def _scan_audit(transcript, by_path):
                             {"tool_name": b.get("name"), "tool_input": b.get("input"),
                              "transcript_path": transcript if by_path else None}, SPAWN_NAMES):
                         seen = _new_scan(b.get("id"), _parse_time(rec.get("timestamp")))
+                    elif seen["agent"] and b.get("type") == "tool_use" and b.get("name") == "TaskStop":
+                        seen["stops"].add(b.get("id"))
+                    elif seen["agent"] and b.get("type") == "tool_result" and b.get("tool_use_id") in seen["stops"]:
+                        # Only the result says the stop worked. By name, as below.
+                        stall = stall or importlib.import_module("stall_watch")
+                        if seen["agent"] in stall.stopped_ids(b.get("content")):
+                            seen["stopped"] = True
                     elif seen["tu"] and b.get("type") == "tool_result" and b.get("tool_use_id") == seen["tu"]:
                         answered = True
                         seen["answered"] = True
@@ -674,12 +638,13 @@ def _scan_audit(transcript, by_path):
                     note = rec.get("attachment")
                     text = _text(content) or (note.get("prompt") if isinstance(note, dict) else "")
                     seen["texts"].append(text)
-                    if isinstance(text, str) and text and not seen["noticed"]:
+                    if isinstance(text, str) and text and not (seen["noticed"] or seen["lost"]):
                         try:
                             # By name, not an import statement (see rewrite_check): the guard that imports this file
                             # never runs stall_watch.
                             stall = stall or importlib.import_module("stall_watch")
-                            seen["noticed"] = agent in stall.closed_by_notice(text)
+                            seen["noticed"] = agent in stall.closed_by_notice(text, ends=("completed",))
+                            seen["lost"] = not seen["noticed"] and agent in stall.closed_by_notice(text)
                         except Exception:
                             pass
         return seen
@@ -706,9 +671,11 @@ def audit_state(transcript):
     """(outcome, spawn time, agent id) for the hold, from one read of `transcript`: its newest `Audit:` spawn after the
     last compact_boundary, found by the marker alone. Outcomes:
       denied     the spawn's own result is an error;
+      lost       a TaskStop stopped the agent, whatever follows it; or its end notice reads failed, killed or stopped
+                 and no reply parses;
       reported   the reply parses;
-      gone       the agent's own end notice arrived, a foreground spawn ended with no report, or no spawn follows the
-                 boundary;
+      gone       the agent's `completed` notice arrived, a foreground spawn ended with no report, or no spawn follows
+                 the boundary;
       unreadable the transcript cannot be read;
       running    none of those. A background agent's launch result (`isAsync`) is not an end: only its own notice is.
     The spawn time is a timezone-aware datetime, None when the record has no usable timestamp. The agent id is the
@@ -720,8 +687,12 @@ def audit_state(transcript):
         return "gone", None, None
     if seen["error"]:
         return "denied", seen["spawned"], seen["agent"]
+    if seen["stopped"]:
+        return "lost", seen["spawned"], seen["agent"]
     if _parsed_reply(seen["texts"]):
         return "reported", seen["spawned"], seen["agent"]
+    if seen["lost"]:
+        return "lost", seen["spawned"], seen["agent"]
     if seen["noticed"] or (seen["answered"] and not seen["agent"]):
         return "gone", seen["spawned"], seen["agent"]
     return "running", seen["spawned"], seen["agent"]

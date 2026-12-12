@@ -1109,26 +1109,26 @@ def says_waiting(note):
     return summary is not None and summary.rstrip().endswith(AGENT_WAITING_TEXT)
 
 
-def closed_by_notice(text, keep_waiting=False):
+def closed_by_notice(text, keep_waiting=False, ends=TERMINAL):
     """The ids that text closes. A <task-notification> block with a terminal status closes its <task-id>.
     A terminal block with no <task-id> is a restart notice: it closes each '(task <id>)' it names. A
     reminder that says the background tasks 'are now stopped' closes each '(task <id>)' after that text.
     A non-terminal status closes nothing. With keep_waiting, a terminal notice whose summary ends with the waiting text
     (AGENT_WAITING_TEXT) closes nothing: the agent ended its turn but its own background work runs. Each test is a substring check before any regex, because the
-    scan runs on every tool call."""
+    scan runs on every tool call. ends names the statuses that count: a restart's stop is `stopped`."""
     ids = []
-    if RESTART_REMINDER in text:
+    if "stopped" in ends and RESTART_REMINDER in text:
         ids += RESTART_TASK.findall(text[text.index(RESTART_REMINDER):])
     if not TASK_NOTIFICATION_TAG:
         return ids
     for note in text.split(TASK_NOTIFICATION_TAG)[1:]:
         tid, st = TASK_ID.search(note), TASK_STATUS.search(note)
-        if st and st.group(1).strip().lower() in TERMINAL:
+        if st and st.group(1).strip().lower() in ends:
             if keep_waiting and says_waiting(note):
                 continue
             if tid:
                 ids.append(tid.group(1).strip())
-            else:
+            elif "stopped" in ends:
                 ids += RESTART_TASK.findall(note)
     return ids
 
@@ -1979,8 +1979,8 @@ def checked_in(agent, crossed, sent):
 
 def audit_hold_agent(call):
     """The audit agent's id while the compaction-audit hold (flag `sent` or `paused`) holds the session, else None. The hold
-    is the only block while it holds: it passes one check-in and nothing else, so a long-agent block that demands another
-    would never clear (decision precompact-handoff, item 21). Loaded by name and read only for an agent that has run past
+    is the only block while it holds, so a long-agent block does not ask for a second check-in on the audit agent
+    (decision precompact-handoff, item 21). Loaded by name and read only for an agent that has run past
     AGENT_LONG, so an ordinary Stop starts no read. Never raises."""
     try:
         import reread_check
