@@ -75,6 +75,7 @@ RETIRED = {
     "RUNNING_LANE_TOOLS": "RUNNING_AGENT_TOOLS",
     "LANE_TOOLS": "START_TOOLS",
     "Lane kind:": "Designer kind:",
+    "building-guard-needs-incident": "building-guard-needs-mistake-or-grant",
 }
 
 # old name -> the tracked file that may keep it, on each line whose comment holds the opt-out marker. The one home of
