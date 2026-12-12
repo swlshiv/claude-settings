@@ -61,9 +61,12 @@ JOB = "checks"
 # The old checks job split into the lint family and the two suite jobs. The lint family is read from merge.lintJobs, so a job
 # that moves into it is covered here too.
 SPLIT_JOBS = (*LINT_FAMILY, "checks-hooks", "checks-rest")
-PR_ONLY_IF = "${{ github.event_name == 'pull_request' }}"
+# A pull-request step also runs on a merge queue run (merge_group, the one-day merge queue trial). The stripped if: keeps the
+# `||` pair with no parentheses when no flag follows it, and keeps the parentheses when a lint flag follows.
+PR_ONLY_IF = "${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}"
 # The same if, narrowed by one lint flag that ci-scope.sh sets (step ci-skip-untouched-steps slice 1).
-PR_ONLY_LINT_IF = re.compile(r"^\$\{\{ github\.event_name == 'pull_request' && needs\.scope\.outputs\.lint_\w+ == 'true' \}\}$")
+PR_ONLY_LINT_IF = re.compile(r"^\$\{\{ \(github\.event_name == 'pull_request' \|\| github\.event_name == 'merge_group'\) "
+                             r"&& needs\.scope\.outputs\.lint_\w+ == 'true' \}\}$")
 STE_LINT = "STE lint"
 DOC = "docs/decisions/x.md"
 # The Linux jobs whose steps a push run reads: the checks job and its split, and the guard and shoot jobs. The mutate-guard jobs and
@@ -933,7 +936,7 @@ class UnscopedAndPrOnlySteps(ChecksStepBase):
             with self.subTest(step=name):
                 got = if_of(self.named(steps, name))
                 self.assertTrue(got == PR_ONLY_IF or PR_ONLY_LINT_IF.match(got or ""),
-                                "step %r: if is %r, want its pull-request if, with at most one lint_* flag" % (name, got))
+                                "step %r: if is %r, want its pull-request-or-merge_group if, with at most one lint_* flag" % (name, got))
 
 
 class StepNames(ChecksStepBase):
