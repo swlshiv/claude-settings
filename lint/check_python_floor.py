@@ -38,12 +38,12 @@ applies to the install. Env FLOOR_VERMIN_CMD (split like a shell line) replaces 
 
 Cost: first use is four process starts (venv create, its ensurepip child, pip install, the `import vermin` probe), about
 15 MB under the user's cache folder, and network. It also removes this check's own stage and `.old-` folders that a
-killed run left in the cache's parent folder (its own name pattern, older than four install timeouts, the longest one
-install runs): one folder listing per install. Later runs reuse the cache: each starts one probe (`import vermin`) and
-writes nothing. A cache whose probe fails is rebuilt. In the default cache folder, one that holds only what a venv makes
-(`bin`, `include`, `lib`, `lib64`, `Scripts`, `.gitignore`, `pyvenv.cfg`) and no `.ok` is what is left of an old venv:
-it is rebuilt. A folder named in FLOOR_VENV_DIR is rebuilt only when it holds a `pyvenv.cfg` or `.ok`. Any other folder
-that holds other files is refused, and nothing in it is deleted.
+killed run left in the default cache's parent folder (never beside a FLOOR_VENV_DIR folder; its own name pattern, older
+than four install timeouts, the longest one install runs): one folder listing per install. Later runs reuse the cache:
+each starts one probe (`import vermin`) and writes nothing. A cache whose probe fails is rebuilt. In the default cache
+folder, one that holds only what a venv makes (`bin`, `include`, `lib`, `lib64`, `Scripts`, `.gitignore`, `pyvenv.cfg`)
+and no `.ok` is what is left of an old venv: it is rebuilt. A folder named in FLOOR_VENV_DIR is rebuilt only when it
+holds a `pyvenv.cfg` or `.ok`. Any other folder that holds other files is refused, and nothing in it is deleted.
 
 Exits 0 and prints nothing when clean. Exits 1 and prints one line per offending file for vermin (file and
 feature) and one line per union type (file:line). Exits 2, naming the cause, when vermin cannot run or be
@@ -135,6 +135,11 @@ def user_cache_folder():
     return xdg if os.path.isabs(xdg) else os.path.join(home, ".cache")  # the XDG standard ignores a relative path
 
 
+def uses_default_cache():
+    """True when no FLOOR_VENV_DIR names the folder: the cache is then the check's own, in the user's cache folder."""
+    return not os.environ.get("FLOOR_VENV_DIR")
+
+
 def cache_dir():
     override = os.environ.get("FLOOR_VENV_DIR")
     if override:
@@ -185,7 +190,7 @@ def refuse_foreign_folder(cache):
         raise Unreadable("cannot install vermin==%s: cannot read the cache folder %s: %s" % (VERMIN_PIN, cache, err))
     # Only the default folder is the check's own: a FLOOR_VENV_DIR folder may be anyone's, so only a marker or a
     # pyvenv.cfg shows it is a venv there.
-    own = not os.environ.get("FLOOR_VENV_DIR")
+    own = uses_default_cache()
     if names and OK_MARKER not in names and "pyvenv.cfg" not in names \
             and (not own or any(name.lower() not in VENV_PARTS for name in names)):
         raise Unreadable("cannot install vermin==%s: the cache folder %s holds other files and is neither a vermin "
@@ -229,7 +234,8 @@ def build_cache(cache):
     marker = os.path.join(cache, OK_MARKER)
     try:
         os.makedirs(parent, exist_ok=True)
-        clear_stale_work_folders(cache)
+        if uses_default_cache():  # a named folder's parent is the user's: a look-alike there is not ours to remove
+            clear_stale_work_folders(cache)
         stage = tempfile.mkdtemp(prefix=os.path.basename(cache) + ".tmp-", dir=parent)
     except OSError as err:
         raise Unreadable("cannot install vermin==%s: no folder for the cache %s: %s" % (VERMIN_PIN, cache, err))
