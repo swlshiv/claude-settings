@@ -1,0 +1,61 @@
+{
+  "added": "2026-12-11T18:13:13-06:00",
+  "context": "Goal: work reaches the lane that owns it.\nProblem (rule): each lane carries a topic label and a step label, and a message that opens a lane's brief is already refused when it goes to a lane with different labels, but other work messages to a lane (a relay, a handoff, a question) are only checked that the lane exists, so they can reach the wrong lane.\nBased on (notes): the lane route-reads-lane-scopes's own read of the shared names file and the merge guard on main; I did not read that code.\nDeparts from: main \u2014 only a message that opens a lane's brief is checked against the lane's labels; option a adds the same check for any message whose first line names a step or topic, option b requires such a line on every message to a lane.\nWaiting on: nothing stopped; the lane route-reads-lane-scopes builds on your pick and nothing else waits on it.",
+  "home": "step route-reads-lane-scopes",
+  "kind": "decision",
+  "n": 1158,
+  "options": [
+    {
+      "gain": "Small change that reuses the labels lanes already carry.",
+      "how": "Any message to a lane whose first line says Step or Topic must go to a lane with the matching label; otherwise it is refused and names the right lane.",
+      "id": "check-any-message",
+      "key": "a",
+      "label": "Check any message whose first line names a step or topic",
+      "lose": "A message with no such first line stays unchecked."
+    },
+    {
+      "gain": "Every message to a lane is covered.",
+      "how": "Every message to a lane must start with a Step or Topic line, and is checked against the lane's labels.",
+      "id": "also-require-that",
+      "key": "b",
+      "label": "Also require that first line on every message to a lane",
+      "lose": "Friction on every chat message, and wider than this step."
+    },
+    {
+      "gain": "Nothing to build.",
+      "how": "The step is closed as met by the existing check on messages that open a brief.",
+      "id": "drop-the-step",
+      "key": "c",
+      "label": "Drop the step: the brief check already covers it",
+      "lose": "Relays, handoffs and questions can still reach the wrong lane."
+    }
+  ],
+  "owner": "local_12ce42be-f511-4857-942f-6cc01fa2bbd9",
+  "port": false,
+  "rank": 88,
+  "rankWhy": "Nothing waits on it.",
+  "recommended": "a",
+  "ref": "step route-reads-lane-scopes (lane scope check on non-brief messages)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Lane scope on messages",
+  "shown": [
+    {
+      "id": "check-any-message",
+      "key": "a",
+      "label": "Check any message whose first line names a step or topic"
+    },
+    {
+      "id": "also-require-that",
+      "key": "b",
+      "label": "Also require that first line on every message to a lane"
+    },
+    {
+      "id": "drop-the-step",
+      "key": "c",
+      "label": "Drop the step: the brief check already covers it"
+    }
+  ],
+  "status": "open",
+  "title": "Should a message that names a step or topic be refused if it goes to a lane that owns a different one?",
+  "why": "The lane's pick: it closes most of the gap with the labels that already exist."
+}
