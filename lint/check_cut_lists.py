@@ -11,6 +11,8 @@ goes through hooks/cut_list.py, whose last line is the list's total. This check 
   newline, or ""), or of map(), list(), sorted() and the like on the way there; the iterable of a for whose body prints; a
   comprehension in such an argument; or a name the slice was assigned to, used in one of those places;
 - a string literal, not a docstring, that holds a hand-written "and N more", "... N more" or "+N more" (N a number or a placeholder).
+  Prose of that shape ("needs +1 more reviewer") is flagged too and takes the marker.
+A name is followed inside one function (or the module) only: a nested function or lambda is another scope.
 A slice that feeds logic, or cuts one string inside an f-string or a `%` format, is not flagged. Nor is a join that
 builds a path, an argv, a slug or a key (os.path.join, shlex.join, "-".join, ",".join): its separator is no text separator.
 A line with a real comment `# cut-ok: <reason>` is not flagged: the reason says why the reader is not misled. A marker
@@ -107,12 +109,32 @@ def loop_prints(loop):
                for stmt in loop.body for n in ast.walk(stmt))
 
 
+def feeds_printing_loop(node, parents):
+    """True when the node is the iterable of a for whose body prints, directly or through PASS_CALLS
+    (`for i, r in enumerate(rows[:5])`, `for r in sorted(shown)`)."""
+    child, parent = node, parents.get(id(node))
+    while isinstance(parent, ast.Call) and isinstance(parent.func, ast.Name) and parent.func.id in PASS_CALLS \
+            and child in parent.args:
+        child, parent = parent, parents.get(id(parent))
+    return isinstance(parent, ast.For) and parent.iter is child and loop_prints(parent)
+
+
 def scope_of(node, parents):
     """The function (or module) a node sits in."""
     parent = parents.get(id(node))
     while parent is not None and not isinstance(parent, SCOPES):
         parent = parents.get(id(parent))
     return parent
+
+
+def scope_nodes(scope):
+    """Each node of one scope: the walk stops at a nested function or lambda, whose names are its own."""
+    stack = list(ast.iter_child_nodes(scope))
+    while stack:
+        node = stack.pop()
+        yield node
+        if not isinstance(node, SCOPES):
+            stack.extend(ast.iter_child_nodes(node))
 
 
 def assigned_to(cut, parents):
@@ -135,10 +157,9 @@ def kept_cuts(tree, parents):
             continue
         targets = node.targets if isinstance(node, ast.Assign) else [node.target]
         names = {t.id for t in targets if isinstance(t, ast.Name)}
-        for use in ast.walk(scope_of(node, parents)):
+        for use in scope_nodes(scope_of(node, parents)):
             if isinstance(use, ast.Name) and use.id in names and isinstance(use.ctx, ast.Load):
-                loop = parents.get(id(use))
-                if feeds_text(use, parents) or (isinstance(loop, ast.For) and loop.iter is use and loop_prints(loop)):
+                if feeds_text(use, parents) or feeds_printing_loop(use, parents):
                     kept[id(cut)] = cut
     return kept
 
@@ -183,8 +204,8 @@ def flags_in(source):
         cause = None
         if is_cut(node) and (feeds_text(node, parents) or id(node) in kept):
             cause = "a list cut by hand for print or join; use cut_list.render, whose last line is the total"
-        elif isinstance(node, ast.For) and is_cut(node.iter) and loop_prints(node):
-            node, cause = node.iter, "a for over a list cut by hand prints it; use cut_list.render, whose last line is the total"
+        elif is_cut(node) and feeds_printing_loop(node, parents):
+            cause = "a for over a list cut by hand prints it; use cut_list.render, whose last line is the total"
         elif id(node) not in docs and not isinstance(parents.get(id(node)), ast.JoinedStr):
             text = literal_text(node)
             if text is not None and AND_MORE.search(text):
@@ -206,7 +227,8 @@ def flags_in(source):
 
 
 def is_python(path, name):
-    """True for a .py file, or a file with no extension whose first line is a python shebang (the scripts in bin/)."""
+    """True for a .py file, or a file with no extension whose first line is a python shebang (the scripts in bin/).
+    A file with no extension that cannot be opened counts: main then reports "cannot read", as for a .py file."""
     if name.endswith(".py"):
         return True
     if "." in name:
@@ -215,7 +237,7 @@ def is_python(path, name):
         with open(path, "rb") as handle:
             first = handle.readline(200)
     except OSError:
-        return False
+        return True
     return first.startswith(b"#!") and b"python" in first
 
 
