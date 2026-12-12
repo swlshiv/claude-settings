@@ -42,6 +42,10 @@ KIND_EVIDENCE = {
     "outside-code": ((APP_VERSION, "a dotted app version such as 2.1.334"),),
     "outside-measured": ((SAMPLE_COUNT, "a sample count written n = N"), (ISO_DATE, "a date written YYYY-MM-DD")),
 }
+# The win32 CPU rows hold a busy share of CPU time, so each is refused at add time unless it is in (0, 1] with this unit
+# (hooks/guard_load_brake.py reads them as that share).
+WIN_BUSY_SHARE_ROWS = ("load-per-cpu-win32", "load-per-cpu-full-win32")
+WIN_BUSY_SHARE_UNIT = "busy share, 0 to 1"
 ID_FORM = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 DATE_FORM = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -102,6 +106,9 @@ def _check_row(row, index):
         if NAMES_SELF_PICK.search(row[field]):
             raise LimitsError("%s: field '%s' names a lane, a session or a self-pick as the picker, so no outsider or "
                               "owner stands behind the number" % (where, field))
+    if row["id"] in WIN_BUSY_SHARE_ROWS and (not 0 < value <= 1 or row["unit"] != WIN_BUSY_SHARE_UNIT):
+        raise LimitsError("%s: the win32 CPU reading is a %s, so the value must be above 0 and at most 1 and field 'unit' "
+                          "must be exactly %r" % (where, WIN_BUSY_SHARE_UNIT, WIN_BUSY_SHARE_UNIT))
     platform = row.get("platform")
     if platform is not None and (not isinstance(platform, str) or not platform):
         raise LimitsError("%s: field 'platform' is not a platform name" % where)

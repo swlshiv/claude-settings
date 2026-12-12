@@ -889,7 +889,7 @@ def wait_for_cpu(wait_s):
     except Exception:  # the brake's rule: a fault in the brake judges the CPU ok
         return wait_s
     stand_in = os.environ.get("COMPILE_QUEUE_LOAD_PER_CPU")
-    read = (lambda: float(stand_in)) if stand_in else guard_load_brake.read_load_per_cpu
+    read = (lambda: float(stand_in)) if stand_in else None  # None: the brake reads this platform's own CPU (_cpu_reader)
     try:
         guard_load_brake.wait_for_cpu("compile-queue", read=read, platform=os.environ.get("COMPILE_QUEUE_PLATFORM") or None,
                                       poll=GIT_POLL_S, limit_s=wait_s)
