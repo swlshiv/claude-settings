@@ -3417,6 +3417,14 @@ def state_json(c, sid):
         return f.read()
 
 
+def state_tokens(c, sid):
+    """The parsed "tokens" list of the session's state/handoff/<sid>.json, or None when the file or the list is missing.
+    The raw text also holds the handoff itself, so a token check reads this list, not the file's text."""
+    state = json_or_none(state_json(c, sid))
+    tokens = state.get("tokens") if isinstance(state, dict) else None
+    return tokens if isinstance(tokens, list) else None
+
+
 def rewrite_flow(c, sid, tokens, mode="sync", probe_log=None, reply=None, baseline=BASELINE, chained=False,
                  full=False, baseline_text=None, rewrite_text=None, before_stop=None):
     """One compaction, one audit and one rewrite. The handoff holds `baseline` at PreCompact. The audit's result is
@@ -3634,7 +3642,7 @@ def case_audit_spawn_sets_rewrite_flag():
 
 
 def case_precompact_state_holds_tokens():
-    """PreCompact stores the handoff's #N and fb- ids (the baseline) in state.json."""
+    """PreCompact stores the handoff's #N and fb- ids (the baseline) in the state.json "tokens" list."""
     c = Case("state-tokens")
     try:
         put(c.handoff(SID), handoff_with(BASELINE))
@@ -3646,9 +3654,10 @@ def case_precompact_state_holds_tokens():
         if not step("state.json records a good digest run (ok true)",
                     "" if (json_or_none(raw) or {}).get("ok") is True else "state.json: %r" % tail(raw, 120)):
             return
+        tokens = state_tokens(c, SID)
         for token in (BASE_PR_OPEN, BASE_FB_OPEN):
-            step("state.json holds the baseline token %s" % token,
-                 "" if token in raw else "state.json does not hold %s" % token)
+            step("state.json tokens hold the baseline token %s" % token,
+                 "" if tokens is not None and token in tokens else "state.json tokens %r lack %s" % (tokens, token))
     finally:
         c.cleanup()
 
@@ -4600,8 +4609,10 @@ def case_precompact_state_holds_step_and_lane_ids():
         if not step("state.json records a good digest run (ok true)",
                     "" if (json_or_none(raw) or {}).get("ok") is True else "state.json: %r" % tail(raw, 120)):
             return
+        tokens = state_tokens(c, SID)
         for token in ("step:foo-bar", "lane:lane-one", PLAN_POINTER):
-            step("state.json holds the baseline id %s" % token, "" if token in raw else "state.json lacks %s" % token)
+            step("state.json tokens hold the baseline id %s" % token,
+                 "" if tokens is not None and token in tokens else "state.json tokens %r lack %s" % (tokens, token))
     finally:
         c.cleanup()
 
