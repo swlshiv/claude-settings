@@ -2483,7 +2483,7 @@ STOPWORDS = frozenset(("that", "this", "with", "from", "have", "will", "should",
                        "the", "and", "for", "may", "its", "are", "not", "can", "was", "has", "had", "but", "you",
                        "any", "all", "out", "who", "how", "why", "our", "did", "yet", "nor", "per", "via"))
 # The folder part of a candidate id `<folder>/<slug>` (records, notes, todo items, ledger gripes): its slug words count.
-RECORD_FOLDERS = ("decisions", "debts", "notes", "todo", "gripes")
+RECORD_FOLDERS = ("decisions", "debts", "notes", "todo", "gripes", "claude-md")
 # An id a refusal may cite: `<folder>/<slug>` of a RECORD_FOLDERS folder.
 RECORD_REF = re.compile(r"(?<![\w/-])(?:%s)/[\w.-]*\w" % "|".join(RECORD_FOLDERS))
 # The folders whose records rank before a note, a todo item or a gripe line in _best_first.
@@ -2790,6 +2790,44 @@ def _note_lines(root, unknown):
     return lines
 
 
+CLAUDE_MD_FILES = ("CLAUDE.md", ".claude/CLAUDE.md")
+RULE_MARK = re.compile(r"<!--\s*rule:([\w-]+)\s*-->")
+GRANT_CAP = 2500  # a Standing grants bullet is kept whole: its later clauses are the grant, so INDEX_CAP would cut them  # time-pinned-ok: only sets how much of a grant a person reads
+GRANT_BULLET = re.compile(r"^- \*\*([^*]+)\*\*")
+
+
+def _claude_md_lines(root, unknown):
+    """Candidate lines `claude-md/<id>: <text>` from root's CLAUDE.md and .claude/CLAUDE.md: each rule sentence (the
+    text before a `<!-- rule:<id> -->` marker, back to the last marker) as `claude-md/rule-<id>` (a prefix, so a rule id never equals a decision slug), and each bullet under
+    `## Standing grants` (its bold name, then its lines to the next bullet) as `claude-md/grant-<name slug>`. So a
+    question about a grant the file already gives is found. An absent file adds nothing; one that cannot be read adds an
+    unreadable source."""
+    lines = []
+    for rel in CLAUDE_MD_FILES:
+        path = os.path.join(root, *rel.split("/"))
+        if not os.path.isfile(path):
+            continue
+        try:
+            with open(path, encoding="utf-8") as handle:
+                body = handle.read()
+        except (OSError, UnicodeDecodeError):
+            unknown.append("claude-md (%s: %s)" % (UNREADABLE, rel))
+            continue
+        start = 0
+        for mark in RULE_MARK.finditer(body):
+            text = body[start:mark.start()]
+            start = mark.end()
+            if text.strip():
+                lines.append("claude-md/rule-%s: %s" % (mark.group(1), _store_text(text)))
+        grants = re.search(r"^##[ \t]+Standing grants[ \t]*$(.*?)(?=^##[ \t]|\Z)", body, re.M | re.S)
+        for bullet in re.split(r"^(?=- )", grants.group(1), flags=re.M) if grants else []:
+            named = GRANT_BULLET.match(bullet)
+            if named:
+                slug = re.sub(r"[^a-z0-9]+", "-", named.group(1).lower()).strip("-")
+                lines.append("claude-md/grant-%s: %s" % (slug, " ".join(bullet[2:].split())[:GRANT_CAP]))
+    return lines
+
+
 def _todo_lines(root, unknown):
     """Candidate lines `todo/<line number>: <text>` for each `- ` item of root's todo store (search_claims.TODO_STORE). No file adds
     "todo list (absent)"; one that cannot be read adds an unreadable source. An empty file is no source failure."""
@@ -2958,7 +2996,8 @@ def past_rulings(question_text, repo_root):
             records += lines
         if not found:
             unknown.append("%s (absent)" % label)
-    records += _note_lines(repo_root, unknown) + _todo_lines(repo_root, unknown) + _gripe_lines(unknown)
+    records += (_note_lines(repo_root, unknown) + _todo_lines(repo_root, unknown) + _gripe_lines(unknown)
+                + _claude_md_lines(repo_root, unknown))
     named = set(cited_rulings(question_text, [line.split(": ", 1)[0] for line in records]))
     weights = _word_weights(_words(question_text, plurals=True), records)
     candidates += _records_to_send(records, weights, named)
