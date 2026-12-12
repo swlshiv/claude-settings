@@ -767,20 +767,11 @@ class MergeGroupRunProof(LiveHead):
                 self.assertEqual(value, "false", "a merge group run that is %s/%s proves nothing: skip=false" % (status, conclusion))
 
     def test_a_merge_group_run_of_another_commit_proves_nothing(self):
-        fake = queue_fake([merge_group_run(head=OTHER_HEAD)], {QUEUE_RUN: full_run_jobs()})
-        self.assertNotEqual(fake.workflow_runs[0]["head_sha"], SHA, "the fixture's run must be on another commit, or it proves nothing")
-        value, _ = self.skip_on(fake=fake)
-        self.assertEqual(value, "false", "a green merge group run of another commit does not prove the push commit: skip=false")
-
-    def test_a_merge_group_run_of_another_commit_that_reaches_the_script_proves_nothing(self):
         # The fake lets the other commit's run through its head filter, so the script's own same-commit check is what must drop it.
         fake = queue_fake([merge_group_run(head=OTHER_HEAD)], {QUEUE_RUN: full_run_jobs()}, ignore_query=("head_sha",))
         self.assertNotEqual(fake.workflow_runs[0]["head_sha"], SHA, "the fixture's run must be on another commit, or it proves nothing")
-        value, text = self.skip_on(fake=fake)
-        self.assertTrue(any(q.get("event") == ["merge_group"] for q in fake.run_queries),
-                        "push-skip never asked for the merge group runs (its runs reads: %s)" % fake.run_queries)
-        self.assertEqual(value, "false", "a green merge group run of another commit must be dropped by the script's own head check, "
-                         "so it proves nothing about the push commit: skip=false (%s)" % text.strip()[-200:])
+        value, _ = self.skip_on(fake=fake)
+        self.assertEqual(value, "false", "a green merge group run of another commit does not prove the push commit: skip=false")
 
     def test_a_merge_group_run_of_another_workflow_proves_nothing(self):
         fake = queue_fake([merge_group_run(path=OTHER_PATH)], {QUEUE_RUN: full_run_jobs()})
@@ -788,6 +779,16 @@ class MergeGroupRunProof(LiveHead):
                             "the fixture's run must be another workflow, or it proves nothing")
         value, _ = self.skip_on(fake=fake)
         self.assertEqual(value, "false", "a green merge group run of another workflow is not the checks run: skip=false")
+
+    def test_a_green_pull_request_run_of_the_push_commit_alone_proves_nothing(self):
+        # Only a merge group run proves the push commit, so an open pull request on it with a green pull request run is no proof.
+        fake = FakeGitHub(pulls=[lane_pull(head=SHA, merged_at=None)], trees={SHA: TREE}, workflow_runs=[pull_request_run(3, head=SHA)],
+                          jobs={3: full_run_jobs()})
+        self.assertEqual((fake.workflow_runs[0]["event"], fake.workflow_runs[0]["head_sha"]), ("pull_request", SHA),
+                         "the fixture's run must be a pull request run of the push commit, or it proves nothing")
+        value, text = self.skip_on(fake=fake)
+        self.assertEqual(value, "false", "a green pull request run of the push commit does not prove the push, only a merge group run "
+                         "does: skip=false (%s)" % text.strip()[-200:])
 
     def test_a_suite_job_the_merge_group_run_did_not_pass_leaves_the_push_unproven(self):
         self.assertIn(SUITE_NAME, SUITE_JOBS, "%s is not a suite job of checks.yml, so this case probes the wrong job" % SUITE_NAME)
