@@ -1,0 +1,11 @@
+{
+  "id": "own-1122-c-shorten-both-forms-one-guard",
+  "at": "2026-12-11T20:59:46-06:00",
+  "title": "Shorten both the chat question box and the page item, and keep one guard for them (his page pick c)",
+  "ruling": "Owner, page item 1122 (chat-box-lines-on-page), option c, saved 20:55 CST Dec 11: \"Shorten both forms, keep one guard\". That makes true that the chat question box and the page item are both shortened and one guard checks them.",
+  "quote": "Shorten both forms, keep one guard",
+  "source": "Owner page save 20:55 CST Dec 11 (02:55Z Dec 12), waiting/answers/chat-box-lines-on-page.json; filed by triage at 20:59 CST Dec 11. Owner.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "page-moves-off-artifacts"
+}

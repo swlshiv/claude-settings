@@ -1,0 +1,11 @@
+{
+  "id": "own-1125-b-foreground-retry-passes",
+  "at": "2026-12-11T20:59:46-06:00",
+  "title": "A foreground retry may pass when the program just refused the same text in the background (his page pick b)",
+  "ruling": "Owner, page item 1125 (foreground-retry-after-background-refusal), option b, saved 20:55 CST Dec 11: \"Let a foreground retry through when the program just refused the same text in the background\"; his note: \"i wonder if it could be bad briefs\". That makes true that a foreground retry passes after a background refusal of the same text. His note is a hypothesis for the study: the too-complex refusals may come from badly written agent briefs; the lane checks it.",
+  "quote": "Let a foreground retry through when the program just refused the same text in the background; i wonder if it could be bad briefs",
+  "source": "Owner page save 20:55 CST Dec 11 (02:55Z Dec 12), waiting/answers/foreground-retry-after-background-refusal.json; filed by triage at 20:59 CST Dec 11. Owner.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "too-complex-refusal-study"
+}
