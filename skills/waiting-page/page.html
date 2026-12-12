@@ -1120,6 +1120,51 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 /* Mark read keeps the box of its widest label (.fixw), so "Marking…" moves nothing. */
 .rline > .btn.dismiss { white-space: nowrap; }
 /* The opened line: the open ask card's shape, with its home and number in the head. */
+.frow .fpick { grid-column: 2; grid-row: 2; min-width: 0; font-size: 15px; color: var(--muted); overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.frow .fpick ~ .freply { grid-row: 3; }
+.askc.folded.withd.rline .frow .fpick ~ .fgo { grid-row: 1 / span 3; }
+/* The replies strip, above the rail and the tiers. Outlined in the green of the New reply mark: the strip is that mark, at page scale. */
+.replies { grid-column: 1 / -1; min-width: 0; }
+.replies:empty { display: none; }
+.rstrip { background: var(--surface); border: 1.5px solid color-mix(in srgb, var(--good) 70%, var(--line)); border-radius: 12px; display: grid; min-width: 0; scroll-margin-top: calc(env(safe-area-inset-top, 0px) + 60px); }
+.rs-h { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; padding: 12px 16px 2px 14px; }
+.rs-h h2 { font: 700 17px/1.25 var(--body); display: flex; align-items: center; gap: 10px; }
+.rs-h .ct { font: 600 13px var(--mono); background: var(--good-soft); color: var(--good); border-radius: 999px; padding: 0 8px; }
+.rs-h p { margin: 0; font-size: 14px; color: var(--muted); }
+.rs-list { list-style: none; margin: 0; padding: 4px 0 6px; display: grid; }
+.rs-row { display: grid; min-width: 0; }
+.rs-row + .rs-row { border-top: 1px solid var(--line); }
+.rs-btn { width: 100%; min-height: 56px; display: grid; grid-template-columns: 34px minmax(0, 1fr) auto 14px; align-items: center; gap: 2px 12px; padding: 8px 16px 8px 12px; background: none; border: 0; text-align: left; cursor: pointer; color: var(--ink); }
+.rs-btn:hover { background: var(--acc-soft); }
+.rs-what, .rs-t, .rs-lead { display: block; min-width: 0; }
+.rs-t, .rs-lead { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rs-t { font-weight: 700; }
+.rs-no { font: 600 14px var(--mono); color: var(--acc); margin-inline-end: 8px; }
+.rs-lead { font-size: 15px; }
+.rs-lead .by, .rs-when, .rs-chev { color: var(--muted); }
+.rs-when { font-size: 14px; white-space: nowrap; }
+.rs-chev { font-size: 13px; }
+.rs-chev::before { content: "\25B8"; }
+[aria-expanded="true"] > .rs-chev::before { content: "\25BE"; }
+.rs-row.read .newmark { color: var(--faint); }
+.rs-row.read .newmark::before { background: transparent; box-shadow: inset 0 0 0 1.5px currentColor; }
+.rs-body { display: grid; gap: 12px; padding: 4px 16px 16px 58px; max-width: calc(70ch + 74px); }
+.rs-you, .rs-reply { margin: 0; display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.rs-you { padding: 8px 12px; border-radius: 8px; background: var(--acc-soft); }
+.rs-reply { white-space: pre-line; }
+.rs-who { font-size: 13.5px; color: var(--muted); white-space: normal; }
+.rs-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.rs-acts .rs-where { margin-inline-end: auto; font-size: 14px; color: var(--muted); }
+.rs-body .sline { grid-template-columns: auto minmax(0, 1fr); }
+.nudge { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--ink); }
+@media (max-width: 520px) {
+  .rs-btn { grid-template-columns: 34px minmax(0, 1fr) 14px; align-items: start; padding-block: 10px; }
+  .rs-t { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .rs-when { grid-column: 2; grid-row: 2; }
+  .rs-chev { grid-column: 3; grid-row: 1; }
+  .rs-body { padding-inline-start: 16px; }
+}
+@media (forced-colors: active) { .rstrip { border-color: CanvasText; } }
 .askc.rline.ropen .ahead .fno { font: 600 13.5px var(--mono); color: var(--acc); }
 .askc.rline.ropen .rtitle { margin: 0; font: 600 16px/1.4 var(--body); max-width: 70ch; }
 .askc.rline.ropen .thread { display: grid; gap: 6px; padding: 10px 12px; border-radius: 8px; background: var(--ground); min-width: 0; }
@@ -1165,6 +1210,7 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 
 <nav class="in tabs" id="tabs" aria-label="Page"><div class="tl" role="tablist" aria-label="Page parts"><a href="#" id="tabQ" role="tab" aria-selected="true" aria-controls="qView">Questions <span class="cnt" id="qCount"></span></a><a href="#" id="tabStatus" role="tab" aria-selected="false" aria-controls="sPanel" tabindex="-1">Status</a></div><a href="#" id="tabD" role="button" hidden>Designs <span class="cnt" id="dCount"></span></a></nav>
 <div class="in main" id="qView" role="tabpanel" aria-labelledby="tabQ">
+  <div class="replies" id="replies"></div>
   <nav class="rail" id="rail" aria-label="Overview"></nav>
   <div class="list" id="list"><div class="empty">Loading the items waiting on you…</div></div>
 </div>
@@ -2338,6 +2384,16 @@ function pickedWords(it) {
   if (Array.isArray(a.choice)) return "You picked " + a.choice.map((k) => letterOf(it, k)).join(it.ranked === true ? ", then " : " and ") + ".";
   return "You picked " + letterOf(it, a.choice) + ", " + String(((it.options || []).find((o) => o.key === a.choice) || {}).label || "") + ".";
 }
+// What he picked, in the options' words, for a Sent line and a strip row. "" when no record holds a pick.
+function pickLine(it) {
+  const sv = savedOf(it) || supersededOf(it) || lastOf(it);
+  if (!sv) return "";
+  if (sv.act === "park") return "You parked it.";
+  if (it.kind === "task") return sv.done ? "You marked it done." : "";
+  if (sv.choice === NONE) return sv.commentOnly === true ? "" : "You picked: none of these";
+  const names = (Array.isArray(sv.choice) ? sv.choice : [sv.choice]).map((k) => { const o = (it.options || []).find((x) => x.key === k); return o ? String(o.label || "").trim() || letterOf(it, k) : ""; }).filter(Boolean);
+  return names.length ? "You picked: " + names.join(it.ranked === true ? ", then " : " and ") : "";
+}
 function soloCard(it) {
   const p = panelOf(it);
   return h("article", { class: "card just " + tierOf(it), id: "item-" + it.id, "aria-labelledby": "t-" + it.id },
@@ -2677,7 +2733,7 @@ function rulingsEl() {
     toggle: () => { state.rulingsOpen = !state.rulingsOpen; render(); },
     sub: "Each stands unless you overturn it." + (on || !ruledAt(list[0]) ? "" : " Newest " + fmt(list[0].ruled) + ".") });
 }
-/* ---------- Lines: a routed answer shows as one line, and the owner's Mark read takes it off the list ---------- */
+/* ---------- Lines: a routed answer shows as one line, and the owner's read mark takes it off the list ---------- */
 // The first sentence of a reply, cut at 120 characters. "No." before a number does not end it.
 const shortReply = (t) => { const s0 = String(t || "").split("\n")[0], m = /^(.+?(?<!\bNo)[.!?])(\s|$)/.exec(s0), f = m ? m[1] : s0; return f.length > 120 ? f.slice(0, 119) + "…" : f; };
 // The home of a line: a neutral pill, its word "Home:" for a screen reader only. A line with no home says so.
@@ -2698,7 +2754,7 @@ const itemAway = (it) => isLine(it) && !!state.hidItems && state.hidItems.has(it
 // Out of the section's count and the rail: a line drawn as "Marked read." A read item drawn as a card (on a lane, or with waits) counts where it is drawn.
 const itemDropped = (it) => isLine(it) && markView(state.mark[it.id], isRead(it), false).dropped;
 const itemName = (it) => "No. " + it.n + ", " + shortOf(it);
-const markItem = (it, to) => writeRead("items", it.id, to, state.mark, { read: (x) => "idis-" + x, undo: (x) => "ires-" + x, row: () => "line-" + it.n }, () => {}, render);
+const markItem = (it, to) => writeRead("items", it.id, to, state.mark, { read: (x) => (replyOf(it) ? "lrow-" + x : "idis-" + x), undo: (x) => "ires-" + x, row: () => "line-" + it.n }, () => {}, render);
 const itemPress = (it, undo) => {
   const g = state.mark[it.id], busy = !!g && g.state === "busy" && g.kind === (undo ? "restore" : "dismiss");
   return undo ? markPress("alt restore", "ires-" + it.id, itemName(it), "Mark unread", busy, "Unmarking…", () => markItem(it, null))
@@ -2722,12 +2778,13 @@ function lineEl(it) {
   const k = it.id, n = it.n, g = state.mark[k], mv = markView(g, isRead(it), false);
   if (mv.dropped) return h("article", { class: "askc dropped", id: "line-" + n, tabindex: "-1" },
     h("p", { class: "sline", role: "status" }, glyph("done"), h("span", {}, h("b", {}, "Marked read."), " ", h("span", { class: "dt" }, itemName(it))), itemPress(it, true)), markRowLine(g));
-  const open = state.lineOpen[k] === true, side = itemPress(it, false), mark = newReply(it) ? h("span", { class: "newmark" }, "New reply") : null;
+  // A line with a reply has no Mark read: opening its row in the replies strip marks it. With no reply the strip has no row, so the press stays.
+  const open = state.lineOpen[k] === true, side = replyOf(it) ? null : itemPress(it, false), mark = newReply(it) ? h("span", { class: "newmark" }, "New reply") : null, pick = pickLine(it);
   const toggle = () => { state.lineOpen[k] = !open; render(); const f = $("lrow-" + k) || $("lfold-" + k); if (f) f.focus({ preventScroll: true }); };
   if (!open) return h("article", { class: "askc folded withd rline", id: "line-" + n, "aria-labelledby": "lt-" + n },
     h("button", { class: "frow", type: "button", id: "lrow-" + k, "aria-expanded": "false", onclick: toggle }, glyph("done"),
       h("span", { class: "fhead" }, h("span", { class: "fno" }, "No. " + n), h("span", { class: "ftext", id: "lt-" + n }, shortOf(it)), mark, homeTag(it.home)),
-      h("span", { class: "freply" }, lineReply(it)), h("span", { class: "fgo" }, "Show answer", h("span", { class: "sr" }, " for No. " + n))),
+      pick ? h("span", { class: "fpick" }, pick) : null, h("span", { class: "freply" }, lineReply(it)), h("span", { class: "fgo" }, "Show answer", h("span", { class: "sr" }, " for No. " + n))),
     side, markRowLine(g));
   // Opened in place, as an open ask: the answer, the reply and where it went. An open item keeps Change on its answer line.
   const rp = replyOf(it), answer = it.status === "closed" ? (lastOf(it) ? lastAnswerEl(it) : null) : receipt(it, false);
@@ -2736,7 +2793,7 @@ function lineEl(it) {
       h("button", { class: "morebtn", type: "button", id: "lfold-" + k, "aria-expanded": "true", onclick: toggle }, "Fold")),
     h("h3", { class: "rtitle", id: "lt-" + n }, it.title),
     h("div", { class: "thread" }, answer, rp ? h("p", { class: "lhead" }, "Reply from " + it.owner) : null, rp ? h("p", { class: "reply" }, rp) : null, h("p", { class: "filed" }, lineWhere(it))),
-    h("div", { class: "replyend" }, h("div", { class: "endrow" }, side)), markRowLine(g));
+    side ? h("div", { class: "replyend" }, h("div", { class: "endrow" }, side)) : null, markRowLine(g));
 }
 // An open answered item draws as its line when routed, else as its card. A closed line draws as its line.
 const entryFor = (it) => (isLine(it) ? lineEl(it) : cardFor(it));
@@ -2963,6 +3020,69 @@ const routedWatch = new IntersectionObserver((es) => es.forEach((e) => {
   if (above) window.scrollBy(0, document.documentElement.scrollHeight - before);
 }));
 
+/* ---------- Replies strip: each reply he has not read, one row, above the tiers ---------- */
+// kept: rows opened this visit, each drawn until Close. open: rows shown open. gone: the strip's own writes by record id, apart from the line's and the ask's presses.
+// known: the replies already drawn, so one that lands out of view nudges once. nudge: that reply, until its row is read.
+const strip = { kept: {}, open: {}, gone: { items: {}, asks: {} }, known: new Set(), nudge: null };
+const stripEl = h("section", { class: "rstrip", id: "rstrip", "aria-labelledby": "rsH", tabindex: "-1" });
+// An ask reply is unread until a `dismissed` at or after its answer. One answered before READ_FROM with no `dismissed` field counts as read, so no old answer fills the strip.
+const askUnread = (t, l) => { const d = Date.parse(t.dismissed), a = Date.parse(l.answered); return isNaN(d) ? !(a < READ_FROM && !("dismissed" in t)) : a > d; };
+function replyRows() {
+  const items = holdingForMeta() ? [] : [...state.items, ...state.lines].filter(replyOf).map((it) => ({ key: "i-" + it.id, coll: "items", id: it.id, it, unread: !isRead(it), at: Date.parse(it.replied) || 0 }));
+  const asks = askKnown() ? askThreads().flatMap((t) => { const l = askLatest(t); return l ? [{ key: "a-" + t.id, coll: "asks", id: t.id, t, l, unread: askUnread(t, l), at: Date.parse(l.answered) || 0 }] : []; }) : [];
+  return [...items, ...asks].filter((r) => r.unread || strip.kept[r.key]).sort((a, b) => b.at - a.at);
+}
+const replyFrom = (r) => (r.it ? r.it.owner || askWriter() : askOwner(r.l));
+function stripMark(r, to) {
+  const head = () => "rsb-" + r.key;
+  return writeRead(r.coll, r.id, to, strip.gone[r.coll], { read: head, undo: () => "rsu-" + r.key, row: head },
+    () => { const m = askState.map; if (r.coll === "asks" && m && m[r.id]) m[r.id] = { ...m[r.id], dismissed: to }; }, () => { render(); renderAskList(); });
+}
+function replyRow(r) {
+  const { key, it, t, l } = r, open = !!strip.open[key], by = replyFrom(r), reply = it ? replyOf(it) : askReply(l), g = strip.gone[r.coll][r.id];
+  const pick = it ? pickLine(it) : "", home = it && typeof it.home === "string" && it.home.trim() ? it.home : "";
+  const toggle = () => {
+    if (open) delete strip.open[key]; else strip.open[key] = strip.kept[key] = true;
+    if (strip.nudge && strip.nudge.key === key) strip.nudge = null;
+    render();
+    if (!open && r.unread) stripMark(r, new Date().toISOString());
+  };
+  const unread = () => { delete strip.open[key]; strip.kept[key] = true; render(); stripMark(r, null); const b = $("rsb-" + key); if (b) b.focus({ preventScroll: true }); };
+  const close = () => { delete strip.open[key]; delete strip.kept[key]; render(); const b = stripEl.querySelector(".rs-btn"); if (b) b.focus({ preventScroll: true }); };
+  return h("li", { class: "rs-row" + (r.unread ? "" : " read") },
+    h("button", { class: "rs-btn", type: "button", id: "rsb-" + key, "aria-expanded": String(open), onclick: toggle },
+      h("span", { class: "newmark dot", role: "img", "aria-label": r.unread ? "New reply" : "Read" }),
+      h("span", { class: "rs-what" }, h("span", { class: "rs-t" }, h("span", { class: "rs-no" }, it ? "No. " + it.n : "Your ask"), it ? it.title : t.text),
+        h("span", { class: "rs-lead" }, h("span", { class: "by" }, by + ": "), shortReply(reply))),
+      h("span", { class: "rs-when" }, r.at ? span(Date.now() - r.at) + " ago" : ""), h("span", { class: "rs-chev", "aria-hidden": "true" })),
+    open ? h("div", { class: "rs-body" },
+      it ? (pick ? h("p", { class: "rs-you" }, pick) : null)
+        : h("p", { class: "rs-you" }, h("span", { class: "rs-who" }, "You asked" + (fmt(l.at) ? ", " + fmt(l.at) : "")), l.text),
+      h("p", { class: "rs-reply" }, h("span", { class: "rs-who" }, by + (r.at ? ", " + fmt(it ? it.replied : l.answered) : "")), reply),
+      h("div", { class: "rs-acts" }, home ? h("span", { class: "rs-where" }, "Filed in ", homeTag(home)) : null,
+        h("button", { class: "btn alt", type: "button", id: "rsu-" + key, onclick: unread }, "Mark unread"),
+        h("button", { class: "btn", type: "button", onclick: close }, "Close")),
+      g && g.state === "fail" ? markRowLine(g) : null) : null);
+}
+// The strip is out of view while its foot is above the header's, or its tab is hidden.
+const stripOut = () => stripEl.getBoundingClientRect().bottom <= document.querySelector(".hdr").getBoundingClientRect().bottom;
+function renderStrip() {
+  const rows = replyRows(), fresh = rows.filter((r) => r.unread && !strip.known.has(r.key + "@" + r.at));
+  fresh.forEach((r) => strip.known.add(r.key + "@" + r.at));
+  if (strip.nudge && !rows.some((r) => r.unread && r.key === strip.nudge.key)) strip.nudge = null;
+  if (!rows.length) { stripEl.remove(); return; }
+  const a0 = document.activeElement, focusId = a0 && a0.id && stripEl.contains(a0) ? a0.id : "";
+  stripEl.replaceChildren(h("div", { class: "rs-h" }, h("h2", { id: "rsH" }, "New replies ", h("span", { class: "ct" }, String(rows.length))), h("p", {}, "Open one to read it. It leaves once you close it.")),
+    h("ul", { class: "rs-list" }, rows.map(replyRow)));
+  if (!stripEl.isConnected) $("replies").append(stripEl);
+  if (focusId && $(focusId)) $(focusId).focus({ preventScroll: true });
+  if (fresh.length && stripOut()) strip.nudge = { key: fresh[0].key, by: replyFrom(fresh[0]) };
+}
+function readReplies() {
+  if (state.tab !== "q") $("tabQ").click();
+  jump("rstrip"); stripEl.focus({ preventScroll: true });
+}
+
 /* ---------- Overview ---------- */
 function jump(id) { const el = $(id); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }
 // The wide rail chip shows `short` when it is a text of 24 characters or fewer, else the title (cut with an ellipsis by the chip).
@@ -3023,6 +3143,8 @@ function renderBar() {
   const over = st.filter(isRuling).length, pks = st.filter((i) => i.park).length, toPark = st.filter((i) => !i.park && (eff(i) || {}).act === "park").length, left = open.length - (st.length - over - pks);
   const parts = [];
   if (state.barNote) parts.push(state.barNote);
+  else if (strip.nudge) parts.push(h("span", { class: "nudge" }, h("span", { class: "newmark dot", "aria-hidden": "true" }), "A reply came from " + strip.nudge.by,
+    h("button", { class: "morebtn", type: "button", onclick: readReplies }, "Read it")));
   else {
     const needs = answerable().filter((i) => !isAnswered(i) && needsNote(i));
     if (ready) { parts.push(h("b", {}, String(ready)), " ready"); const hid = [...st, ...adds].filter((i) => !isRuling(i) && !i.park && !passesFilter(i)).length; if (hid) parts.push(", ", h("b", {}, String(hid)), " of them hidden by your filters"); const why = [toPark && toPark + " to park", over && over + " overturn", pks && pks + " on " + (pks === 1 ? "a parked line" : "parked lines")].filter(Boolean); if (why.length) parts.push(" (" + why.join(", ") + ")"); parts.push(". "); }
@@ -3787,7 +3909,7 @@ function writeDismissed(k, to) {
   const s = askState;
   if (to) { const t = threadOf(k); if (!t || askWaitsIn(t)) return; }
   return writeRead("asks", k, to, s.gone, { read: (x) => "dis-" + x, undo: (x) => "res-" + x, row: (x) => "row-" + x },
-    () => { if (s.map && s.map[k]) s.map[k] = { ...s.map[k], dismissed: to }; }, renderAskList);
+    () => { if (s.map && s.map[k]) s.map[k] = { ...s.map[k], dismissed: to }; }, () => { renderAskList(); renderStrip(); renderBar(); });
 }
 const dismissAsk = (k) => writeDismissed(k, new Date().toISOString());
 const restoreAsk = (k) => writeDismissed(k, null);
@@ -3832,7 +3954,7 @@ function askItem(t, dl) {
   return h("li", { class: "askc", id: "row-" + k, "data-new": fresh ? k + "@" + latest.answered : null }, head, t.orphan ? h("p", { class: "reline" }, "Re: an ask not on this page") : null, h("p", { class: "atext" }, t.text),
     answered ? null : h("p", { class: "astate" }, ...askWaitWords(t)), body.length ? h("div", { class: "thread" }, body) : null, latest ? askReplyEnd(t, dl) : null);
 }
-function renderAsks() { renderAskForm(); renderStack(); renderAskList(); renderRail(); }
+function renderAsks() { renderAskForm(); renderStack(); renderAskList(); renderStrip(); renderRail(); renderBar(); }
 
 // Typing, Add to list and Send clear the last result: a note, a result line that is not a count, a count that has ended, the words to select.
 // A reply's result line is not the Ask box's: it stays until Send ask or the next Reply press.
@@ -4134,7 +4256,7 @@ document.addEventListener("keydown", (e) => {
 });
 
 function render() {
-  renderList(); renderRail(); renderBar(); renderSent(); releaseSent();
+  renderList(); renderStrip(); renderRail(); renderBar(); renderSent(); releaseSent();
   FITS = FITS.filter((x) => x.f.isConnected); // frames of rebuilt cards are gone from the page
   const nd = allDesigns().length;
   $("dCount").textContent = nd || ""; $("tabD").hidden = !state.items.some((i) => designsOf(i).length);
