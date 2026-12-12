@@ -491,5 +491,19 @@ class JsonKeptScope(unittest.TestCase):
         self.assertNotIn("JSON_KEPT", out)
 
 
+class JsonKeptTree(unittest.TestCase):
+    """Behaviour 4: --all lists a row whose case is gone as one refusal line, and the total counts it."""
+
+    def test_all_lists_a_missing_case_row_and_counts_it(self):
+        base = {KEPT_FILE: json_block("uv_flags", TWELVE), KEPT_TEST: kept_test(with_equal=False)}
+        root, _ = make_repo("tree-kept", base=base)
+        rc, out = run_check(root, "--all", kept=KEPT_TABLE)
+        self.assertEqual(rc, 1, out)
+        lines = [line for line in out.splitlines() if "JSON_KEPT" in line]
+        self.assertEqual(len(lines), 1, out)
+        self.assertIn("%s#uv_flags" % KEPT_FILE, lines[0])
+        self.assertEqual(last_line(out), "copied-lists: total 1", out)
+
+
 if __name__ == "__main__":
     unittest.main()
