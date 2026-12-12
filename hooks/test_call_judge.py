@@ -111,6 +111,7 @@ AGENT_MODEL, QUESTION_MODEL = "claude-sonnet-5-5", "claude-opus-5-5"
 PAGE_URL = "https://claude.ai/artifact/waitpage"
 PAGE_REPO = os.path.join(ROOT, "page-repo")
 PAGE_ITEMS = "items"
+PAGE_ASKS = "asks"  # the ask collection (skills/waiting-page/SKILL.md, asks): a session's reply to an ask is written here
 os.makedirs(os.path.join(PAGE_REPO, ".git"))
 os.makedirs(os.path.join(PAGE_REPO, ".claude"))
 with open(os.path.join(PAGE_REPO, ".claude", "layout-extras.json"), "w", encoding="utf-8") as _f:
@@ -1528,6 +1529,52 @@ def case_reply_miss_beside_a_question_is_refused_as_the_reply():
           and r.reason().startswith(REPLY_RULE + ": ") and "runs past what the comment asked for" in r.reason(), detail(r))
 
 
+# ------------------------------------------------------------------ an ask's reply (asks/<id>, waiting-page SKILL)
+#
+# A session answers an ask by writing its `reply` to asks/<id>. The owner's words on an ask are its `text`; an item keeps
+# his words in lastAnswer. So the judge reads `text` as the owner's comment. The same rule and the same one call judge it.
+def ask_update(reply, text):
+    """The data a session writes to an ask it answers: the reply, the owner's words in `text`, and the time of the reply."""
+    return {"reply": reply, "text": text, "answered": ANSWERED_AT}
+
+
+def case_ask_reply_refusal_names_the_rule():
+    # An ask's reply by update makes one model call, whose prompt holds the reply and the ask's `text`. The one model call
+    # refuses it, and the deny names page-reply-in-proportion.
+    reply = reply_pair("P13")["reply"]
+    r = run_hook(page_input("update", ask_update(reply, "whats this mean/about"), collection=PAGE_ASKS, doc_id="ask-p13"),
+                 answer=REPLY_FLAG, hook=reply_hook())
+    prompt = r.calls[0]["prompt"] if r.calls else ""
+    check("ask reply refusal: one model call, whose prompt holds the reply and the owner's ask text",
+          len(r.calls) == 1 and reply_marker(reply) in prompt and "whats this mean/about" in prompt, detail(r))
+    check("ask reply refusal: the deny is rule page-reply-in-proportion",
+          r.code == 0 and (r.deny() or {}).get("permissionDecision") == "deny" and r.reason().startswith(REPLY_RULE + ": "),
+          detail(r))
+
+
+def case_ask_reply_in_a_batch_is_judged():
+    # The same ask reply in a batch. The batch gate reads each write's collection, so an asks write counts as one.
+    reply = reply_pair("P13")["reply"]
+    writes = [{"op": "update", "collection": PAGE_ASKS, "doc_id": "ask-p13",
+               "data": ask_update(reply, "whats this mean/about")}]
+    r = run_hook(page_batch_input(writes), answer=REPLY_FLAG, hook=reply_hook())
+    prompt = r.calls[0]["prompt"] if r.calls else ""
+    check("ask reply batch: one model call, whose prompt holds the reply and the owner's ask text",
+          len(r.calls) == 1 and reply_marker(reply) in prompt and "whats this mean/about" in prompt, detail(r))
+    check("ask reply batch: the deny is rule page-reply-in-proportion",
+          r.code == 0 and (r.deny() or {}).get("permissionDecision") == "deny" and r.reason().startswith(REPLY_RULE + ": "),
+          detail(r))
+
+
+def case_ask_write_without_a_reply_makes_no_call():
+    # Control: an ask write with no reply, the session's read mark, has no reply to judge. It makes no model call and is
+    # allowed. This holds on the old code and the new one, so the gate reads the reply, not every write to asks.
+    r = run_hook(page_input("update", {"read": ANSWERED_AT}, collection=PAGE_ASKS, doc_id="ask-p13"),
+                 answer=REPLY_FLAG, hook=reply_hook())
+    check("ask control: an ask write with no reply makes no model call and is allowed",
+          r.calls == [] and r.code == 0 and r.out == "" and "\tdeny\t" not in r.log, detail(r))
+
+
 def case_reask_reply_renamed_anchor_fails_open():
     # The fixture style file holds no anchor the judge reads, so the judge reads no rule. It makes no call, allows the
     # write, and writes one stderr line that names the anchor. That line is its only effect.
@@ -2913,6 +2960,8 @@ def main():
                  case_reask_reply_prompt_holds_the_style_sentence, case_reask_reply_close_batch_is_judged,
                  case_reask_reply_str_replace_is_judged, case_reask_reply_with_a_question_is_one_call,
                  case_reply_miss_beside_a_question_is_refused_as_the_reply,
+                 case_ask_reply_refusal_names_the_rule, case_ask_reply_in_a_batch_is_judged,
+                 case_ask_write_without_a_reply_makes_no_call,
                  case_reask_reply_renamed_anchor_fails_open, case_reply_anchor_is_in_the_real_style_file,
                  case_picked_choice_with_note_lacks_rule, case_none_choice_with_note_holds_rule_once,
                  case_done_answer_is_not_reask,
