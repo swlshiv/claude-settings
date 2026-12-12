@@ -37,20 +37,20 @@ Building covers four principles: one home per capability, a port keeps behaviour
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit aa62ce2f10f944b09a891dbf10ae270a8e48c346
+Built from store commit 91a0185390b33f9b4e825dd0ccb71c9a6618c963
 
-Built from records commit 406f214b0bb1cc879ddf56fcb8de877adbf4b45b
+Built from records commit d2afad2b333b5e1bc2ba6071b28ff4db49b47ebe
 
-- 2026-11-15T18:18:00-06:00, store text: `Owner words, 18:18 CST Nov 15 (RELAYED, verbatim as the consultant relayed them, typos kept):…` — store own-search-before-spawn, step spawn-searches-existing-builds — newer ruling: own-spawn-check-exempt-list
-- 2026-11-14T20:17:00-06:00, store text: `Owner, chat 20:17 CST Nov 14, relayed by the consultant at 20:18 CST: the standing goal for every session, in his words.` — store own-goal-max-efficiency-accurate-fast
-- 2026-11-13T23:27:00-06:00, store text: `Owner 23:26 CST Nov 13 (relayed by the consultant, 23:27; triage did not see it): his earlier suggestion (claim-at-merge for records) was applied narrowly; it a…` — store own-shared-savings-widened, step shared-job-finder
-- 2026-11-13T22:13:32-06:00, store text: `Owner 22:13 CST Nov 13, relayed by the consultant at 22:13 (triage did not see it), answering the coordinator's 22:09 degen question (option b, degen alone to p…` — store own-degen-home-switch-now, step merge-flow-after-anthropic
-- 2026-11-12T09:42:00-06:00, store text: `Q1, 09:42 CST: option a.` — store ow-01-r42-part-2-the-mer
-- 2026-11-11T14:05:00-06:00, store text: `**R44.` — store r44, step child-repo-gap
-- 2026-11-11T10:22:00-06:00, store text: `**R29.` — store r29, step shared-job-finder
-- 2026-11-11T10:19:00-06:00, store text: `**R28.` — store r28, step page-data-one-store
-- 2026-11-06T15:24:00-06:00, store text: `Owner, page item 304 (watchers-load-definition), pick a at 15:24 CST Nov 6: "One shared definition" (the coordinator recommended b, keep two).` — store load-def-shared-304a, step one-load-definition
-- 2026-11-06T12:41:00-06:00, store text: `Owner, page item 278 (auto-mode-allow-lines), picks c and d (cancel a CI run of your own; delete a check-in of your own), with the note:…` — store widening-guideline-278, step widening-rule-guideline
+- owner, 2026-11-15T18:18:00-06:00: `"im 10000% sure a pr already exists that rors that. u need to (abd all standing sessions frankly)) eed to first see if what they dpawn hasnt already been built somewhere before just starting it again | this guidance itself needs to be mechanized via a hook thats prob alrdy been built and if not u build it w subagents and see it thru main"` — store own-search-before-spawn, step spawn-searches-existing-builds — newer ruling: own-spawn-check-exempt-list
+- owner, 2026-11-14T20:17:00-06:00: `"I want max efficiency with no waste and remaining accurate at the fastest outcome possible that’s it."` — store own-goal-max-efficiency-accurate-fast
+- owner, 2026-11-13T23:27:00-06:00: `"A yes"` — store own-shared-savings-widened, step shared-job-finder
+- owner, 2026-11-13T22:13:32-06:00: `"ya switch degen now (and home repo too)"` — store own-degen-home-switch-now, step merge-flow-after-anthropic
+- owner, 2026-11-11T14:05:00-06:00: `"on r44 yea agreed A build all 3; i don't want it to be that the repoos like Q_max have adopted a ton of old rules and they just stick in them and claude-settings comes and is unable to bring that lift immediately; audits feel more like one-timey than they are mechanical ... i'd allow for example one quick scan of a part of q_max"` — store r44, step child-repo-gap
+- owner, 2026-11-11T10:22:00-06:00: `"it would be optimal if something identified shared savings opportunities like this in a sense across my repos retroactively and proactively;  (file it after R28's deeper audit). Today lint/find_copies.py finds only word-for-word copies of this repo's files, and only in the compliance check; the plan refuter reads only its own repo. 1. Looking back: at each compliance check, a meaning match finds the same job built twice across repos. Each find goes to this repo's triage as a candidate for one shared home. 2. Looking ahead: the plan refuter asks"` — store r29, step shared-job-finder
+- owner, 2026-11-11T10:19:00-06:00: `"everything that marks prose should share the same ;  mechanism ... it should be more uniform, standardized, and shared as much as possible to avoid stale duplication and to ensure shared best practrices; i agree the fix is in r28; still true?; is the live page being used correctly then if the data in there needs to be manually copied in and out? i figured it's just temporally same as with git? it feels weird that it's partitioned steps; ya if anything the actual page gets its database disableed if that's possible and then it's never an issue ... remember ij just care about the outcomes not the"` — store r28, step page-data-one-store
+- owner, 2026-11-06T15:24:00-06:00: `"a"` — store load-def-shared-304a, step one-load-definition
+- owner, 2026-11-06T12:41:00-06:00: `"the word "never" does too much firm heavy lifting, it should be moreso guindeliney-- a repo should change to fit the shared tool than the other way around etc"` — store widening-guideline-278, step widening-rule-guideline
+- plans/owner-rulings-2026-11-12.md@roadmap, bullet 1, 2026-11-12T09:42:00-06:00, store text: Q1, 09:42 CST: option a. All repos, the child repos too, switch to per-lane merge together; each child repo — store ow-01-r42-part-2-the-mer
 - record, no date: Shared savings: the owner's mandate in his words, ruling text: `The owner approved recording this mandate.` — shared-savings-mandate, no step
 - record, no date: Every check surface uses the same three savings reads, ruling text: `Every check surface calls the same three reads at its own moment: prior work by depth, a ruling with a home record, and the concept index.` — shared-savings-every-surface, no step
 - record, no date: Prior work: find what exists and remold it, ruling text: `The owner's words, 18:16 and 18:17 CST, Dec 5, 2026, on notes and feedback:…` — check-before-add, no step

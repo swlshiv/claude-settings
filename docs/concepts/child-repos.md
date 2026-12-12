@@ -40,26 +40,26 @@ Child repos covers what child repos inherit from claude-settings and how they sy
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit aa62ce2f10f944b09a891dbf10ae270a8e48c346
+Built from store commit 91a0185390b33f9b4e825dd0ccb71c9a6618c963
 
-Built from records commit 406f214b0bb1cc879ddf56fcb8de877adbf4b45b
+Built from records commit 0dd2630c71f65380281ce64dbec880397c2d1caf
 
-- 2026-11-16T11:20:00-06:00, store text: `Owner ruling, 11:20 CST Nov 16, relayed by the consultant (not read by triage): drop any and all private runner jobs that could cost money and merge without it.` — store billing-drop-private-jobs, step github-billing-blocks-ci
-- 2026-11-16T00:13:00-06:00, store text: `Coordinator pick a, 00:13 CST Nov 16, answering triage 8's flag: drop the mailaudit and q_max pin-by-SHA follow-ups.` — store coordinator-drop-pin-by-sha-followups, step push-skip-text-says-stable
-- 2026-11-15T19:23:00-06:00, store text: `Owner words, verbatim as relayed (RELAYED, not read by triage as typed; typos kept):…` — store own-web-merge-3564-child-repos, step merge-on-lint-pass-child-repos
-- 2026-11-15T11:03:00-06:00, store text: `Owner's ruling, verbatim "yes 172", 11:03 CST Nov 15, relayed by the consultant (ruling own-consultant-speaks-for-owner).` — store own-ios-adblock-no-red-main-exemption, step child-repos-decision-claude-md-gap
-- 2026-11-14T02:36:00-06:00, store text: `Owner 02:36 CST Nov 14, answering item 821 (pick-qmax-batch-of-one) in chat; it did not land on the page (answers store held no doc for it), so triage read it f…` — store own-821-a, step tci-11-qmax-shards
-- 2026-11-14T00:21:40-06:00, store text: `Owner, saved on the waiting page 00:19 CST Nov 14 (06:19:47Z), item 820, pick c: extend the 22:13 CST exception (ruling own-degen-home-switch-now) to all five r…` — store own-820-c-five-repos, step mutation-report-child-adoption
-- 2026-11-13T22:13:32-06:00, store text: `Owner 22:13 CST Nov 13, relayed by the consultant at 22:13 (triage did not see it), answering the coordinator's 22:09 degen question (option b, degen alone to p…` — store own-degen-home-switch-now, step merge-flow-after-anthropic
-- 2026-11-13T18:24:00-06:00, store text: `Owner 18:24 CST Nov 13, page item 720 b: not yet. q_max decisions D-499 (child guard) and D-833 (pinned-lint lock) stay until the stable branch exists (R44).` — store own-720-b-d499-d833-stay, step child-repo-gap
-- 2026-11-13T16:10:28-06:00, store text: `Owner 16:09 CST Nov 13, chat with the consultant, relayed 16:10 CST:…` — store own-act6-draft-prs-when-green, step merge-flow-after-anthropic
-- 2026-11-13T11:53:55-06:00, store text: `Owner 2026-11-13 11:53 CST, item 714 b: lane lint follows the pinned trees, and child repos change too.` — store lane-lint-follows-pins, step lane-lint-runs-local-tools
-- 2026-11-12T16:01:00-06:00, store text: `**R64.` — store r64, step ci-hygiene-once-per-batch
-- 2026-11-12T09:42:00-06:00, store text: `Q1, 09:42 CST: option a.` — store ow-01-r42-part-2-the-mer
-- 2026-11-11T14:05:00-06:00, store text: `**R44.` — store r44, step child-repo-gap
-- 2026-11-11T14:05:00-06:00, store text: `R44 (child repos follow claude-settings; ruling r44): child fix lanes run in every child repo except degen and home.` — store r44-child-fix-lanes-scope, step child-repo-gap
-- 2026-11-11T10:22:00-06:00, store text: `**R29.` — store r29, step shared-job-finder
-- 2026-11-10T16:25:00-06:00, store text: `**R17.` — store r17, step no-ci-starter
+- owner, 2026-11-16T11:20:00-06:00: `"was billing working for a bit and then it stopped? im convinced billing is just bugged ongithub. literally just drop any and all private runner jobs that could cost money and merge without it - see that change through to the end and land it. mandatory."` — store billing-drop-private-jobs, step github-billing-blocks-ci
+- owner, 2026-11-15T19:23:00-06:00: `"ok ill do that press. and then this means things land faster yea? have the child repos batch runner implement it for them too then too"` — store own-web-merge-3564-child-repos, step merge-on-lint-pass-child-repos
+- owner, 2026-11-15T11:03:00-06:00: `` "ios-adblock red-main exemption: none, so `git-red-main-reverts` holds." `` — store own-ios-adblock-no-red-main-exemption, step child-repos-decision-claude-md-gap
+- owner, 2026-11-14T02:36:00-06:00: `"A is fine"` — store own-821-a, step tci-11-qmax-shards
+- owner, 2026-11-14T00:21:40-06:00: `"C: Extend it to all five repos now (recommended by the consultant)"` — store own-820-c-five-repos, step mutation-report-child-adoption
+- owner, 2026-11-13T22:13:32-06:00: `"ya switch degen now (and home repo too)"` — store own-degen-home-switch-now, step merge-flow-after-anthropic
+- owner, 2026-11-13T18:24:00-06:00: `"b"` — store own-720-b-d499-d833-stay, step child-repo-gap
+- owner, 2026-11-13T16:10:28-06:00: `"if main gets green then it can already open the draft pr"` — store own-act6-draft-prs-when-green, step merge-flow-after-anthropic
+- owner, 2026-11-13T11:53:55-06:00: `"change child repos too"` — store lane-lint-follows-pins, step lane-lint-runs-local-tools
+- owner, 2026-11-12T16:01:00-06:00: `"just update the ci-hygiene skill for now, ill bring other repos in compliance only if there's free time on the runners"` — store r64, step ci-hygiene-once-per-batch
+- owner, 2026-11-11T14:05:00-06:00: `"on r44 yea agreed A build all 3; i don't want it to be that the repoos like Q_max have adopted a ton of old rules and they just stick in them and claude-settings comes and is unable to bring that lift immediately; audits feel more like one-timey than they are mechanical ... i'd allow for example one quick scan of a part of q_max"` — store r44, step child-repo-gap
+- owner, 2026-11-11T14:05:00-06:00: `"not recorded (coordinator relay)"` — store r44-child-fix-lanes-scope, step child-repo-gap
+- owner, 2026-11-11T10:22:00-06:00: `"it would be optimal if something identified shared savings opportunities like this in a sense across my repos retroactively and proactively;  (file it after R28's deeper audit). Today lint/find_copies.py finds only word-for-word copies of this repo's files, and only in the compliance check; the plan refuter reads only its own repo. 1. Looking back: at each compliance check, a meaning match finds the same job built twice across repos. Each find goes to this repo's triage as a candidate for one shared home. 2. Looking ahead: the plan refuter asks"` — store r29, step shared-job-finder
+- owner, 2026-11-10T16:25:00-06:00: `"repos that have no CI need to get an easy exemption so that they can still call claude-settings but basically things that need CI don't pertain to them -- how can that become a thing?; this is approved and sounds better than allowing no ci"` — store r17, step no-ci-starter
+- Coordinator message to triage 8, 00:13 CST Nov 16; filed by triage 8, 2026-11-16T00:13:00-06:00, store text: Coordinator pick a, 00:13 CST Nov 16, answering triage 8's flag: drop the mailaudit and q_max pin-by-SHA follow-ups. Step child-ci-actions-follow-stable cites the owner's R44 A (14:05 CST Nov 11, "yea agreed A build all 3"): @stable is the ruled form for child repos, and the line in decision push-skip-on-proven-tree that says child repos pin by SHA is the stale text that step push-skip-text-says-stable fixes. mailaudit's @stable pins and its tests 3a and 3c match the ruling. Not owner-typed; undoable. — store coordinator-drop-pin-by-sha-followups, step push-skip-text-says-stable
+- plans/owner-rulings-2026-11-12.md@roadmap, bullet 1, 2026-11-12T09:42:00-06:00, store text: Q1, 09:42 CST: option a. All repos, the child repos too, switch to per-lane merge together; each child repo — store ow-01-r42-part-2-the-mer
 - record, 2026-11-02: A child repo names a claude-settings record and never copies it, ruling text: `Owner, 2026-11-02 10:41 CST, ruling fb-1041-2 ("Stop rule churn and drift in the other repos"):` — child-cites-not-copies, no step
 - record, 2026-10-31: A claude-settings rule wins over a child repo's text, ruling text: `Owner, 2026-10-31 15:04 CDT, waiting-page item 104: a claude-settings rule wins over a child repo's text on the same question, unless that text names the rule a…` — compliance-defined, no step
 - record, no date: The child list is one file, read only through its reader, and holds names only, ruling text: `` Owner ruling, 14:27 CST, Nov 25, 2026, typed "yes" in the consultant's chat to this statement, relayed by the coordinator: `private repo names and ids may appea… `` — child-list, no step
