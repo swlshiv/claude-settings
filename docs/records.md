@@ -186,6 +186,8 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `draft-until-reviewed` | Owner, 2026-10-10 and 2026-10-13: every PR opens as a draft, and CI skips draft PRs. | [`docs/decisions/draft-until-reviewed.md`](../docs/decisions/draft-until-reviewed.md) |
 | `duo-fold-tool` | bin/duo-fold is the one fold for the iPhone Duo simulator | [`docs/decisions/duo-fold-tool.md`](../docs/decisions/duo-fold-tool.md) |
 | `env-file-stays-unread` | No session reads, writes or commits the contents of an environment file. | [`docs/decisions/env-file-stays-unread.md`](../docs/decisions/env-file-stays-unread.md) |
+| `excel-on-windows` | Owner rulings of the Excel master plan, 2026-12-04 to 2026-12-10, US Central. | [`docs/decisions/excel-on-windows.md`](../docs/decisions/excel-on-windows.md) |
+| `excel-view-zoom` | Owner rulings, US Central, as the Excel master plan records them (excel-ui-kit repo, `docs/decisions/_excel-windows-master-plan.md`, rulings 11 and 13). | [`docs/decisions/excel-view-zoom.md`](../docs/decisions/excel-view-zoom.md) |
 | `express-batch` | Express lanes that are ready at the same time go to main in one express batch, ahead of every other lane (ruling R65). | [`docs/decisions/express-batch.md`](../docs/decisions/express-batch.md) |
 | `facts-line-checks-state` | Owner, 2026-11-15 11:27 CST, option b, on the consultant's design question. | [`docs/decisions/facts-line-checks-state.md`](../docs/decisions/facts-line-checks-state.md) |
 | `feel-fix-waits-device-check` | A feel-fix is a change to how a screen feels: its motion, touch, timing or scroll. | [`docs/decisions/feel-fix-waits-device-check.md`](../docs/decisions/feel-fix-waits-device-check.md) |
