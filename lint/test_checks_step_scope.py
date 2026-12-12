@@ -1997,7 +1997,8 @@ class ReadyListMatchesCi(unittest.TestCase):
 
 
 # A made-up workflow: a quick check, a suite, a check that runs a test file, a step whose name says neither, a `#` inside quotes in a
-# name and in a run line, and a step of a second job (named by `<job>:<step>`).
+# name and in a run line, an install followed by a check in one step, a test-file step named `test` (not `suite`), a lone quote in a
+# name and in a run line, and a step of a second job (named by `<job>:<step>`) with the same name as a step of job checks.
 MADE_UP_WORKFLOW = """jobs:
   checks:
     runs-on: ubuntu-latest
@@ -2017,11 +2018,23 @@ MADE_UP_WORKFLOW = """jobs:
         run: python3 lint/test_made_up_step.py
       - name: "Quick # check with a hash"
         run: python3 lint/check_hash.py --note "# not a comment"
+      - name: Made-up web setup and check
+        run: |
+          npm ci --prefix web
+          npx tsc --noEmit
+      - name: Made-up ruff install and check
+        run: pip install ruff && ruff check .
+      - name: Made-up hook wiring test
+        run: python3 lint/test_made_up_wiring.py
+      - name: Hook's lint
+        run: echo "it's"
   checks-2:
     runs-on: ubuntu-latest
     steps:
       - name: Made-up second-job check
         run: python3 lint/check_second.py
+      - name: Made-up quick check
+        run: python3 lint/check_second_same.py
 """
 MADE_UP_JOBS = ("checks", "checks-2")
 MADE_UP_NAMES = ["Quick # check with a hash", "checks-2:Made-up second-job check"]
@@ -2033,31 +2046,39 @@ class ReadyListRulesOnAMadeUpWorkflow(unittest.TestCase):
         self.assertIn(("checks", "Made-up quick check", "missing"), problems, problems)
         self.assertIn(("checks", "Made-up test-file check", "missing"), problems, problems)
         self.assertIn(("checks", "Made-up step", "unclear"), problems, problems)
+        self.assertIn(("checks", "Made-up hook wiring test", "unclear"), problems, problems)
         message = problem_message("checks", "Made-up quick check", "missing")
         self.assertIn("'Made-up quick check'", message, message)
         self.assertIn('"Made-up quick check" to merge.readyChecks', message, message)
 
-    def test_an_install_step_is_no_quick_check(self):
-        self.assertNotIn(("checks", "Made-up tools", "missing"), ready_problems(MADE_UP_WORKFLOW, [], {}, MADE_UP_JOBS))
+    def test_only_a_step_whose_every_command_installs_is_no_quick_check(self):
+        problems = ready_problems(MADE_UP_WORKFLOW, [], {}, MADE_UP_JOBS)
+        self.assertNotIn(("checks", "Made-up tools", "missing"), problems, problems)
+        self.assertIn(("checks", "Made-up web setup and check", "missing"), problems, problems)
+        self.assertIn(("checks", "Made-up ruff install and check", "missing"), problems, problems)
 
     def test_a_test_suite_step_fails_nothing(self):
         suite_only = "jobs:\n  checks:\n    steps:\n      - name: Made-up fixture suite\n        run: python3 lint/test_made_up.py\n"
         self.assertEqual(ready_problems(suite_only, [], {}, MADE_UP_JOBS), [])
 
-    def test_a_hash_in_quotes_reads_whole_in_the_name(self):
-        self.assertIn(("checks", "Quick # check with a hash", "missing"), ready_problems(MADE_UP_WORKFLOW, [], {}, MADE_UP_JOBS))
+    def test_quoted_names_read_whole_a_hash_and_a_lone_quote(self):
+        found = ready_problems(MADE_UP_WORKFLOW, [], {}, MADE_UP_JOBS)
+        self.assertIn(("checks", "Quick # check with a hash", "missing"), found, found)
+        self.assertIn(("checks", "Hook's lint", "missing"), found, found)
         self.assertNotIn(("checks", "Quick # check with a hash", "missing"), ready_problems(MADE_UP_WORKFLOW, MADE_UP_NAMES, {}, MADE_UP_JOBS))
 
     def test_a_bare_name_does_not_name_a_second_job_step(self):
         problems = ready_problems(MADE_UP_WORKFLOW, ["Made-up second-job check"], {}, MADE_UP_JOBS)
         self.assertIn(("checks-2", "Made-up second-job check", "missing"), problems, problems)
 
-    def test_listed_names_and_a_skip_clear_every_problem(self):
-        names = MADE_UP_NAMES + ["Made-up quick check", "Made-up test-file check", "Made-up step"]
+    def test_listed_names_clear_every_problem_and_a_skip_only_its_own_job(self):
+        names = MADE_UP_NAMES + ["Made-up quick check", "Made-up test-file check", "Made-up step", "Made-up web setup and check",
+                                 "Made-up ruff install and check", "Made-up hook wiring test", "Hook's lint",
+                                 "checks-2:Made-up quick check"]
         self.assertEqual(ready_problems(MADE_UP_WORKFLOW, names, {}, MADE_UP_JOBS), [])
-        self.assertEqual(ready_problems(MADE_UP_WORKFLOW, MADE_UP_NAMES[:1], {"Made-up quick check": "a reason"}, MADE_UP_JOBS),
-                         [("checks", "Made-up test-file check", "missing"), ("checks", "Made-up step", "unclear"),
-                          ("checks-2", "Made-up second-job check", "missing")])
+        found = ready_problems(MADE_UP_WORKFLOW, MADE_UP_NAMES[:1], {("checks", "Made-up quick check"): "a reason"}, MADE_UP_JOBS)
+        self.assertNotIn(("checks", "Made-up quick check", "missing"), found, found)
+        self.assertIn(("checks-2", "Made-up quick check", "missing"), found, found)
 
 
 if __name__ == "__main__":
