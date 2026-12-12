@@ -178,6 +178,12 @@ raw_refuse("git commit -a with a folder above the store as its pathspec is refus
 # ALLOWED. The same commit in a clean store commits no store change.
 raw_allow("git commit -a with a folder above the store as its pathspec is allowed in a clean store",
           'git commit -a -m "tidy" -- .')
+# ALLOWED, a commit with -a whose pathspec names only a clean file, in the store with a tracked change: git commits that file
+# alone, so the status read is over the pathspec and not over the store. REFUSED, the same commit with the dirty item named.
+raw_allow("git commit -a with a pathspec naming only a clean file is allowed while the store holds a change",
+          'git commit -a -m "tidy" -- docs/plain.md', cwd=RAW_DIRTY)
+raw_refuse("git commit -a with a pathspec naming the dirty store item is refused",
+           'git commit -a -m "tidy" -- %s' % RAW_ITEM, cwd=RAW_DIRTY)
 
 # REFUSED, a store path named from another folder, after a cd, or by `git add .` from inside the store.
 raw_refuse("git -C into the store checkout, fed from another folder, is refused",
