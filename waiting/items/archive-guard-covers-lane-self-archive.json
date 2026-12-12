@@ -1,6 +1,7 @@
 {
   "added": "2026-12-11T17:33:47-06:00",
   "context": "Goal: a finished lane is archived only after its work and its report are safe.\nProblem (rule): the archive guard names only the archive tool the coordinator uses, so a lane that archives itself with the desktop app's own tool meets none of its checks, and nobody has measured whether the parent still gets the lane's final report after that.\nBased on (notes): the coordinator role lane's audit, read from main and past transcripts: of 8 past self-archive calls, 4 ended the conversation, 3 were refused, and in 1 the turn was cut with no text; I did not re-run it. The lane's later audit of origin/main 516c04b1bc adds: the archive guard names only the coordinator's tool (hooks/guard_merge.py:3426), nothing bars a lane archiving itself, and a self-archived lane skips the idle-lanes hold check; I did not re-read the code.\nBased on (ruling): decisions/session-tiers, Archive section, your Nov 12 ruling that whoever starts a session answers for archiving it, may be stale: it assumed the guard covered the tool a lane calls, and the audit found it does not.\nDeparts from: main \u2014 the guard covers only the coordinator's archive tool; option a adds the desktop app's tool to the guard, option c adds one throwaway test lane before choosing.\nWaiting on: nothing stopped; the coordinator role lane builds nothing and runs no throwaway lane until you pick.",
+  "earlier": [],
   "home": "step lane-no-pr-archiver",
   "kind": "decision",
   "n": 1154,
@@ -36,6 +37,8 @@
   "rankWhy": "Nothing waits on it; finished lanes only pile up.",
   "recommended": "c",
   "ref": "step lane-no-pr-archiver (replaces the earlier 'who archives a lane with no pull request' card, closed as moot at your word)",
+  "replied": "2026-12-11T18:22:47-06:00",
+  "reply": "Probe result, lane coordinator-role's relay at 18:17 CST Dec 11 (I did not run it): one throwaway Haiku lane called SendMessage to its parent then archive_session on itself in one turn. It wrote no closing text; its transcript ends 'Request interrupted by user'. The app archived it. The parent got no message from it and no finished-a-turn note, only 'archived before it finished; it will not report'. So a lane that archives itself in its last turn does not deliver its report; whether its SendMessage arrives is unmeasured. One run. The lane also relays that you typed yes to the experiment at 18:14 CST; your words name no option letter, so this item stays open until you pick a, b or c.",
   "repo": "swlshiv/claude-settings",
   "short": "Guard lane self-archive",
   "shown": [
