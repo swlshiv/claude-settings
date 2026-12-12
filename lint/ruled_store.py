@@ -58,9 +58,11 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 # module adds hooks/ last, and only when _nowindow is not importable yet, as a script run from lint/ needs.
 try:
     import _nowindow  # the one home of a no-window child start (hooks/_nowindow.py)
+    import limits  # the one home of the outsiders' numbers (hooks/limits.json)
 except ImportError:
     sys.path.append(os.path.join(HERE, "..", "hooks"))
     import _nowindow  # noqa: E402
+    import limits  # noqa: E402
 
 ENTRIES_LIFT_GUARDS = True  # an open entry governs the guard rules it names
 STORE_REF = "origin/roadmap"
@@ -76,7 +78,9 @@ SESSION_ENTRIES = 5  # entry lines after the header; with the header and the com
 RULING_CUT = 100
 REF_CUT = 80
 GIT_TIMEOUT = 30
-COMMAND_LINE_LIMIT = 32767  # the most characters one Windows command line holds, NUL included (CreateProcess)
+# The row for the most characters one Windows command line holds, NUL included. Read when a batch is cut, not at import:
+# a fixture tree whose limits file holds one row (testing/capped_tree.py) imports this module and never cuts a batch.
+COMMAND_LINE_LIMIT_ROW = "windows-cmdline-chars"
 _fetched = False  # set once the process has run its one store fetch (_fetch_store_ref)
 # A git start must read REPO, never an outer repo that a hook or CI step points at through these.
 STRIPPED = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE")
@@ -258,16 +262,17 @@ def is_shallow(repo_dir):
 
 
 def _path_batches(repo_dir, args, paths):
-    """`paths` split into lists whose git start (`git -C repo_dir <args> <batch>`) stays under COMMAND_LINE_LIMIT. git
-    status takes no pathspec file, so a long list cannot ride on stdin. The count is the exact Windows
-    command line (subprocess.list2cmdline, the string Python hands CreateProcess) and the limit includes the
-    terminating NUL, so a line of at most COMMAND_LINE_LIMIT - 1 characters fits. A path too long to fit alone still
+    """`paths` split into lists whose git start (`git -C repo_dir <args> <batch>`) stays under the command-line limit
+    (row COMMAND_LINE_LIMIT_ROW). git status takes no pathspec file, so a long list cannot ride on stdin. The count is
+    the exact Windows command line (subprocess.list2cmdline, the string Python hands CreateProcess) and the limit
+    includes the terminating NUL, so a line of at most limit - 1 characters fits. A path too long to fit alone still
     gets its own batch: git fails on it, as one call always did."""
+    limit = limits.limit(COMMAND_LINE_LIMIT_ROW)
     used = len(subprocess.list2cmdline(["git", "-C", repo_dir] + list(args)))
     batches, batch = [], []
     for path in paths:
         cost = 1 + len(subprocess.list2cmdline([path]))  # the space before the argument, then the argument
-        if batch and used + cost >= COMMAND_LINE_LIMIT:
+        if batch and used + cost >= limit:
             batches.append(batch)
             batch, used = [], len(subprocess.list2cmdline(["git", "-C", repo_dir] + list(args)))
         batch.append(path)
