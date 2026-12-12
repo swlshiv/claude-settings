@@ -14,6 +14,7 @@ Owner grants covers the permissions the owner gives, the owner's typed overrides
 - record: session-tiers
 - record: owner-feedback-inbox
 - record: browser-prompts-are-the-apps
+- record: fact-fix-needs-no-grant
 - ruling: explore-veto-override
 - ruling: lane-draft-pr-grant-owner
 - ruling: merge-3097-as-is
