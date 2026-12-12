@@ -3553,12 +3553,21 @@ def skip_sentences(rules):
     return [s for s in dropped_rule_sentences(rules) if re.search(r"\bskip", s, re.I)]
 
 
+def open_work_left(sentence):
+    """True when a sentence says other open work on the line keeps a skip from holding: other, else or another, with
+    open, remain, pending, unfinished or left. Any wording with those words passes."""
+    return bool(re.search(r"\b(?:other|else|another)\b", sentence, re.I)
+                and re.search(r"\b(?:open|remains?|remaining|pending|unfinished|left)\b", sentence, re.I))
+
+
 def case_audit_brief_names_paths():
     """The helper's brief names the session's transcript path and its state file, and its first line passes
     audit_spawn. A first compaction stores no dropped line, and the brief says so. After a cut, the brief asks for the
-    dropped line as MISSING, does not paste the line, and skips a line that an earlier audit reply listed DONE or
-    STALE, or whose PR is merged or closed. DONE is a skip reason only, never a mark. An unchanged compaction carries
-    the list, and the brief does not call that list since the compaction before."""
+    dropped line as MISSING, with 3 to 6 words of the lost line and never an id the handoff still holds, and does not
+    paste the line. It skips a line that an earlier audit reply listed DONE or STALE, or whose PR is merged or closed,
+    only when no other open work remains on that line, and it names the read `gh pr view N --json state` for a PR's
+    state. DONE is a skip reason only, never a mark. An unchanged compaction carries the list, and the brief does not
+    call that list since the compaction before."""
     c = Case("brief")
     try:
         proc = c.run(PRECOMPACT, "--audit-brief", {"session_id": SID, "hook_event_name": "PreCompact",
@@ -3597,6 +3606,15 @@ def case_audit_brief_names_paths():
         rules = dropped_rule_lines(proc.stdout)
         step("after a cut, the brief asks for a dropped line as MISSING",
              "" if any("MISSING" in line for line in rules) else "the dropped-line rule names no MISSING: %r" % rules)
+        sentences = dropped_rule_sentences(rules)
+        step("after a cut, the MISSING rule asks for 3 to 6 words of the lost line",
+             "" if any(re.search(r"\b(?:3|three)\s*(?:to|-)\s*(?:6|six)\s+(?:of\s+)?(?:its\s+|the\s+|that\s+)?words?\b", s, re.I)
+                       and re.search(r"\b(?:lost|missing|dropped|gone|cut|removed)\b", s, re.I) for s in sentences)
+             else "the dropped-line rule names no 3 to 6 words of the lost line: %r" % rules)
+        step("after a cut, the MISSING rule never takes an id the handoff still holds",
+             "" if any(re.search(r"\b(?:never|not|no)\b", s, re.I) and re.search(r"\bids?\b", s, re.I)
+                       and re.search(r"\b(?:still|holds|keeps)\b", s, re.I) for s in sentences)
+             else "no dropped-line sentence bars an id the handoff still holds: %r" % rules)
         skips = skip_sentences(rules)
         step("the dropped-line rule skips a line an earlier audit reply listed DONE or STALE",
              "" if any(re.search(r"(earlier|previous|prior)\b.*\baudit|audit\b.*(earlier|previous|prior)", s, re.I)
@@ -3605,8 +3623,15 @@ def case_audit_brief_names_paths():
         step("the dropped-line rule skips a line whose PR GitHub shows merged or closed",
              "" if any("merged" in s.lower() and "closed" in s.lower() for s in skips)
              else "no skip clause names a merged or closed PR: %r" % rules)
-        step("the dropped-line rule offers no DONE mark: DONE appears only in a skip clause",
-             "" if not any("DONE" in s and not re.search(r"\bskip", s, re.I) for s in dropped_rule_sentences(rules))
+        step("a skip for an earlier DONE or STALE line, or a merged or closed PR, holds only when no other open work remains on that line",
+             "" if any(open_work_left(s) and re.search(r"\bDONE\b|\bSTALE\b|\bmerged\b|\bclosed\b|\bskip", s, re.I)
+                       for s in sentences)
+             else "no dropped-line sentence limits the skip to when no other open work remains: %r" % rules)
+        step("after a cut, the brief names the read gh pr view N --json state for a PR's state",
+             "" if re.search(r"gh pr view\s+\S+\s+--json\s+[\w,]*\bstate\b", proc.stdout)
+             else "the brief names no gh pr view read of a PR's state: %r" % tail(proc.stdout, 160))
+        step("the dropped-line rule offers no DONE mark: DONE appears only in a skip or open-work clause",
+             "" if not any("DONE" in s and not re.search(r"\bskip", s, re.I) and not open_work_left(s) for s in sentences)
              else "the dropped-line rule offers DONE outside a skip clause: %r" % rules)
         step("the brief does not paste the dropped line's text",
              "" if ASK_PHRASE not in proc.stdout else "the brief pastes the dropped line: %r" % tail(proc.stdout, 160))
