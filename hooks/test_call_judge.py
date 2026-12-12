@@ -880,6 +880,44 @@ def case_question_box_incident_none_naming_the_sheet_is_refused():
           sc_box_refused(r), detail(r))
 
 
+# The route check (call_judge _box_route_refusal) in the hook. Its transcripts: one turn with no send to the page writer,
+# and the same turn with a delivered send to the writer.
+ROUTE_RULE_TEXT = "Pick guard: a question to the owner was not sent to the page writer"
+ROUTE_NO_SEND = transcript_file("route-no-send", [ask_record()])
+ROUTE_SENT = transcript_file("route-sent", [ask_record(), *writer_sent_records()])
+
+
+def case_box_route_refuses_a_main_box_with_no_send_to_the_writer():
+    # Catches: a main-session box in a repo with a waiting page, asked in a turn with no send to the page writer, that
+    # runs. The route check refuses it in code, before any model call.
+    r = run_hook(question_input(transcript=ROUTE_NO_SEND), answer=ALLOW)
+    d = r.deny() or {}
+    check("question box: a main-session box with no send to the page writer is denied on the Pick guard",
+          d.get("permissionDecision") == "deny" and ROUTE_RULE_TEXT in r.reason(), detail(r))
+
+
+def case_box_route_sent_box_reaches_the_model_judge():
+    # Control: the same box with a delivered send to the page writer in its turn passes the route check and reaches the
+    # model judge once, as it did before the route check.
+    r = run_hook(question_input(transcript=ROUTE_SENT), answer=ALLOW)
+    check("question box: a main-session box with a delivered send to the page writer reaches the model judge",
+          r.code == 0 and not r.deny() and len(r.calls) == 1, detail(r))
+
+
+def case_box_route_skips_a_subagent_box():
+    # Control: a subagent's box (agent_id set) is not this session's question, so the route check does not run on it.
+    r = run_hook(question_input(agent="agent_route1", transcript=ROUTE_NO_SEND), answer=ALLOW)
+    check("question box: a subagent's box with no send to the page writer is not refused by the route check",
+          r.code == 0 and not r.deny(), detail(r))
+
+
+def case_box_route_skips_a_box_with_no_transcript():
+    # Control: a payload with no transcript_path gives the route check nothing to read, so it passes the box on.
+    r = run_hook(question_input(transcript=None), answer=ALLOW)
+    check("question box: a box with no transcript_path is not refused by the route check",
+          r.code == 0 and not r.deny(), detail(r))
+
+
 def case_question_departs():
     # Rule question-departs (hooks/question_form.py, chat_hit): a box with no Departs from line, or one that
     # restates main, is refused in code before any model call, and the refusal names the line.
@@ -2754,6 +2792,8 @@ def main():
                  case_question_box_sheet_check_none_with_no_search_is_refused, case_question_box_grep_exit_1_backs_no_none,
                  case_question_box_prose_none_beside_a_backed_sheet_check_none_is_refused,
                  case_question_box_three_hits_back_no_none, case_question_box_incident_none_naming_the_sheet_is_refused,
+                 case_box_route_refuses_a_main_box_with_no_send_to_the_writer, case_box_route_sent_box_reaches_the_model_judge,
+                 case_box_route_skips_a_subagent_box, case_box_route_skips_a_box_with_no_transcript,
                  case_page_fixture_passes_the_form, case_page_reject_and_accept,
                  case_page_no_model_call, case_page_batch_one_call, case_page_override,
                  case_page_model_failure_fails_open, case_page_str_replace_judged,
