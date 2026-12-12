@@ -399,6 +399,24 @@ test("one Send writes every ready answer in the old record shape, leaves the res
   assert.equal(await page.evaluate(() => window.__sent.length), 1, "one notice for the batch");
 });
 
+// Owner pick (Dec 12, 2026 CST, card-shrink notes choice 5): a None of these card with no note has a blank ready line. Its box line says
+// Needs a note. once, and its box has What instead? as its placeholder.
+test("a None of these card with no note has a blank ready line, and its box says Needs a note. once, with What instead? as its placeholder", async (t) => {
+  const d = mk("need-note", 1);
+  const page = await open(t, { items: [d, TASK] }); if (!page) return;
+  const c = card(page, d);
+  const none = c.getByRole("button", { name: `None of these on No. ${d.n}`, exact: true });
+  await need(none, `No. ${d.n} has no None of these button`);
+  await none.click();
+  await need(c.locator(`#n-${d.id}`), `No. ${d.n} has no note box after None of these`);
+  assert.equal(await c.locator(`#n-${d.id}`).getAttribute("placeholder"), "What instead?", `the note box of No. ${d.n} has the wrong placeholder`);
+  await need(c.locator(".ready"), `No. ${d.n} has no ready line`);
+  assert.equal(flat(await c.locator(".ready").textContent()), "", `the ready line of No. ${d.n} with None of these and no note is not blank`);
+  await need(c.locator(`#nm-${d.id}`), `No. ${d.n} draws no Needs a note line`);
+  assert.equal(flat(await c.locator(`#nm-${d.id}`).textContent()), "Needs a note.", `the note line of No. ${d.n} is not "Needs a note."`);
+  assert.equal(flat(await c.innerText()).split("Needs a note.").length - 1, 1, `No. ${d.n}'s card says Needs a note. more than once`);
+});
+
 // Ruling 4 (Dec 9, 2026 CST; answer 4 at 23:22 CST): each card has its own Send, which sends that card alone. The page's bar then counts the other ready card.
 // Notes design choice 7 (Dec 9, 2026 CST, answer 7): a card sent alone folds in its own slot to a receipt, with Undo and the count, and then
 // moves to Answered. The page's bar keeps counting the other ready cards.
@@ -541,7 +559,7 @@ test("a card's own Send is always drawn, and with nothing to send it is disabled
   assert.equal(await own.getAttribute("aria-disabled"), "true", `No. ${d.n}'s own Send is not disabled with nothing picked`);
   const ref = await own.getAttribute("aria-describedby");
   assert.ok(ref, `No. ${d.n}'s own Send names no reason`);
-  assert.match(await page.locator(`[id="${ref}"]`).textContent(), /^Nothing to send yet: /, `the reason ${ref} does not say why nothing can be sent`);
+  assert.equal(flat(await page.locator(`[id="${ref}"]`).textContent()), "Pick or comment first.", `the reason ${ref} does not say why nothing can be sent`);
   await choose(page, d, "a");
   assert.notEqual(await own.getAttribute("aria-disabled"), "true", `No. ${d.n}'s own Send is still disabled after a pick`);
 });
@@ -752,7 +770,7 @@ test("an answered card without a filing shows Filing pending with its send time,
   const c = card(page, DECISION);
   const ans = (await c.locator(".ans").textContent()).trim();
   // In the Answered section the pill drops "Answered," (answered-sink notes, pick 2): the head says it.
-  assert.match(ans, /^Filing pending, sent Oct \d+, \d\d:\d\d C[DS]T$/);
+  assert.match(ans, /^Sent Oct \d+, \d\d:\d\d C[DS]T$/);
   assert.doesNotMatch(await c.locator(".top").textContent(), /waited|Added/i);
   assert.equal(await c.locator(".ans.filed").count(), 0);
   assert.match(await page.locator("#c-" + DECISION.id).getAttribute("aria-label"), /answered, filing pending$/);
@@ -770,14 +788,14 @@ test("a read but unfiled answer shows Read by the owner beside Change", async (t
   const page = await open(t, { answers: SAVED_A, receipts: { [DECISION.id]: { read: "2026-10-26T02:00:00Z" } } }); if (!page) return;
   const c = card(page, DECISION);
   assert.match(await c.locator(".receipt .read").textContent(), /^Read by test thread /);
-  assert.match((await c.locator(".ans").textContent()).trim(), /^Filing pending, sent /);
+  assert.match((await c.locator(".ans").textContent()).trim(), /^Sent /);
 });
 
 test("a receipt older than the answer is ignored: a changed answer reads filing pending", async (t) => {
   const later = { [DECISION.id]: { ...SAVED_A[DECISION.id], at: "2026-10-26T04:00:00Z" } };
   const page = await open(t, { answers: later, receipts: { [DECISION.id]: { read: "2026-10-26T02:00:00Z", filed: "2026-10-26T03:00:00Z" } } }); if (!page) return;
   const c = card(page, DECISION);
-  assert.match((await c.locator(".ans").textContent()).trim(), /^Filing pending, sent /);
+  assert.match((await c.locator(".ans").textContent()).trim(), /^Sent /);
   assert.equal(await c.locator(".ans.filed").count(), 0);
   assert.equal(await c.locator(".receipt .read").count(), 0);
   assert.doesNotMatch(await page.locator("#c-" + DECISION.id).getAttribute("class"), /filed/);
@@ -789,8 +807,54 @@ test("times are 24-hour Chicago time with the zone named", async (t) => {
   const f = await page.evaluate(() => [fmt("2026-10-26T20:00:00-05:00"), fmt("2026-12-01T06:05:00Z"), fmt("2026-10-27T05:07:00Z", false)]);
   assert.deepEqual(f, ["Oct 26, 20:00 CDT", "Dec 1, 00:05 CST", "00:07 CDT"]);
   const text = await card(page, { id: "timed" }).textContent();
-  assert.match(text, /Added Oct 25, 19:00 CDT/);
-  assert.match(text, /Answer by Oct 27, 09:45 CDT/);
+  assert.doesNotMatch(text, /Added /, "the add date shows on the card at rest, not behind the age");
+  assert.match(text, /Due Oct 27, 09:45 CDT/);
+});
+
+// Owner pick (Dec 12, 2026 CST, sent by the coordinator): the add date leaves the Lands in line. The card's age shows, and the date shows behind
+// it on hover, on focus and on a tap, as the nothing-to-send reason does. It takes no row of its own, and it is not on the card at rest.
+const shownNow = (loc) => loc.evaluate((e) => { const cs = getComputedStyle(e), r = e.getBoundingClientRect(); return cs.display !== "none" && cs.visibility !== "hidden" && parseFloat(cs.opacity) > 0.5 && r.height > 0; });
+test("the add date is behind the card's age: not on the card at rest, shown on hover and on focus, and it takes no row", async (t) => {
+  const d = mk("age-date", 1);
+  const page = await open(t, { items: [d] }); if (!page) return;
+  const c = card(page, d);
+  await need(c.locator(".dest"), `No. ${d.n} draws no Lands in line`);
+  assert.equal(flat(await c.locator(".dest").innerText()), "Lands in c1.", `the Lands in line of No. ${d.n} still carries the add date`);
+  assert.doesNotMatch(flat(await c.innerText()), /Added /, `No. ${d.n} shows its add date on the card at rest`);
+  const age = c.getByText(/^waited /);
+  await need(age, `No. ${d.n} shows no age, "waited <age>", in its top row`);
+  const ref = await age.getAttribute("aria-describedby");
+  assert.ok(ref, `the age of No. ${d.n} names no add date`);
+  const when = page.locator(`[id="${ref}"]`);
+  await need(when, `the add date ${ref} of No. ${d.n} is not in the page`);
+  assert.match(flat(await when.textContent()), /Added Oct 25, 19:00 CDT/, `the add date of No. ${d.n} reads "${flat(await when.textContent())}"`);
+  const rest = await c.evaluate((x) => x.getBoundingClientRect().height);
+  assert.equal(await shownNow(when), false, `the add date of No. ${d.n} shows at rest, before any hover or focus`);
+  // At rest the date holds no row: taken out of the flow, the card is the same height.
+  const without = await when.evaluate((e) => { const was = e.style.display; e.style.display = "none"; const h = e.closest(".card").getBoundingClientRect().height; e.style.display = was; return h; });
+  assert.ok(Math.abs(rest - without) <= 1, `the add date holds a row at rest: No. ${d.n} is ${rest} px at rest and ${without} px without it`);
+  await age.hover();
+  assert.equal(await shownNow(when), true, `the add date of No. ${d.n} does not show on hover`);
+  assert.ok(Math.abs((await c.evaluate((x) => x.getBoundingClientRect().height)) - rest) <= 1, `the add date takes a row on hover: No. ${d.n} changes height`);
+  await page.mouse.move(0, 0);
+  assert.notEqual(await age.evaluate((e) => e.tabIndex), -1, `the age of No. ${d.n} is not focusable, so a keyboard reader gets no add date`);
+  await age.focus();
+  assert.equal(await shownNow(when), true, `the add date of No. ${d.n} does not show on focus`);
+  assert.ok(Math.abs((await c.evaluate((x) => x.getBoundingClientRect().height)) - rest) <= 1, `the add date takes a row on focus: No. ${d.n} changes height`);
+});
+
+test("the add date shows behind the card's age on a tap, on a touch screen", async (t) => {
+  const d = mk("age-tap", 1);
+  const page = await open(t, { items: [d], viewport: { width: 390, height: 844 }, hasTouch: true }); if (!page) return;
+  const age = card(page, d).getByText(/^waited /);
+  await need(age, `No. ${d.n} shows no age, "waited <age>", in its top row, on a touch screen`);
+  const ref = await age.getAttribute("aria-describedby");
+  assert.ok(ref, `the age of No. ${d.n} names no add date, on a touch screen`);
+  const when = page.locator(`[id="${ref}"]`);
+  await need(when, `the add date ${ref} of No. ${d.n} is not in the page, on a touch screen`);
+  assert.equal(await shownNow(when), false, `the add date of No. ${d.n} shows at rest on a touch screen`);
+  await age.tap();
+  assert.equal(await shownNow(when), true, `the add date of No. ${d.n} does not show on a tap`);
 });
 
 // The required form (decision question-form) keeps its Goal and Problem lines in sight. One Details control after them opens the Based on
@@ -1742,6 +1806,72 @@ test("no Clear button renders, on a fresh card, a drafted pick, a note, a task o
   assert.equal(await page.locator(".clearbtn").count(), 0);
 });
 
+// The option rows of one card in page pixels: the list's box, then each option's box in order.
+const optRows = (page, it) => page.evaluate((id) => {
+  const list = document.querySelector(`#item-${id} .opts`), lb = list.getBoundingClientRect();
+  return { list: { left: lb.left, right: lb.right, width: lb.width }, rows: [...list.querySelectorAll(":scope > .opt")].map((o) => { const b = o.getBoundingClientRect(); return { left: b.left, right: b.right, top: b.top, bottom: b.bottom, cy: (b.top + b.bottom) / 2 }; }) };
+}, it.id);
+// A real press at the far right of option i's row, level with its middle. The row is scrolled into view first, since a press takes viewport coordinates.
+const pressFar = async (page, it, i) => {
+  await page.locator(`#item-${it.id} .opts > .opt`).nth(i).scrollIntoViewIfNeeded();
+  const m = await optRows(page, it);
+  await page.mouse.click(m.list.right - 24, m.rows[i].cy);
+};
+// Why three options are not one full-width list of rows stacked one under another; null when they are.
+const rowsProblem = (m) => {
+  if (m.rows.length !== 3) return `${m.rows.length} option rows, not 3`;
+  for (let i = 0; i < 3; i++) {
+    const r = m.rows[i];
+    if (Math.abs(r.left - m.list.left) > 1 || Math.abs(r.right - m.list.right) > 1) return `option ${i + 1} is ${Math.round(r.right - r.left)} px wide in a ${Math.round(m.list.width)} px list`;
+    if (i && r.top < m.rows[i - 1].bottom - 1) return `option ${i + 1} sits beside option ${i}, not under it`;
+  }
+  return null;
+};
+// The three items of the no-picture layout cases: a one-choice, a multi and a ranked item, each with three options and nothing ticked.
+const noPicRows = () => [mk("rows-one", 70, { options: COLOURS.slice(0, 3) }), multi("rows-multi", 71, { pick: [] }), ranked("rows-rank", 72, { pick: [], options: COLOURS.slice(0, 3) })];
+
+test("with no option pictured, at 1280 wide, one-choice, multi and ranked options draw as one full-width list of rows, not columns", async (t) => {
+  const its = noPicRows();
+  const page = await open(t, { items: its, viewport: { width: 1280, height: 900 } }); if (!page) return;
+  const bad = [];
+  for (const it of its) { const p = rowsProblem(await optRows(page, it)); if (p) bad.push(`${it.id}: ${p}`); }
+  assert.deepEqual(bad, [], "the options are not one full-width list of rows at 1280 wide");
+});
+
+test("with no option pictured, at 390 wide, the options stay one full-width list of rows, and a press on a row's far right picks that row", async (t) => {
+  const its = noPicRows();
+  const page = await open(t, { items: its, viewport: { width: 390, height: 844 }, hasTouch: true }); if (!page) return;
+  const bad = [];
+  for (const it of its) { const p = rowsProblem(await optRows(page, it)); if (p) bad.push(`${it.id}: ${p}`); }
+  assert.deepEqual(bad, [], "the options are not one full-width list of rows at 390 wide");
+  for (const it of its) {
+    await pressFar(page, it, 0);
+    assert.deepEqual(await ticked(page, it), ["a"], `${it.id}: a press on the far right of option a's row at 390 wide did not pick a`);
+    await pressFar(page, it, 0);
+    assert.deepEqual(await ticked(page, it), [], `${it.id}: a second press on that row did not clear a`);
+  }
+});
+
+test("with no option pictured, at 1280 wide, a press on the far right of an option's row picks that row, for one-choice, multi and ranked items", async (t) => {
+  const its = noPicRows();
+  const page = await open(t, { items: its, viewport: { width: 1280, height: 900 } }); if (!page) return;
+  for (const it of its) {
+    await pressFar(page, it, 0);
+    assert.deepEqual(await ticked(page, it), ["a"], `${it.id}: a press on the far right of option a's row at 1280 wide did not pick a`);
+    await pressFar(page, it, 0);
+    assert.deepEqual(await ticked(page, it), [], `${it.id}: a second press on that row did not clear a`);
+  }
+});
+
+test("with pictures, at 1280 wide, the options stay side by side in a row of cards and are not drawn as one list", async (t) => {
+  const it = picItem("rows-pics", 74);
+  const page = await open(t, { items: [it], designData: PICS, viewport: { width: 1280, height: 900 } }); if (!page) return;
+  const m = await optRows(page, it);
+  assert.equal(m.rows.length, 3, `${m.rows.length} option cards, not 3`);
+  assert.ok(m.rows.every((r) => Math.abs(r.top - m.rows[0].top) <= 1), "the option cards with pictures no longer sit in one row");
+  assert.ok(m.rows.every((r) => r.right - r.left < m.list.width - 1), "an option card with a picture spans the whole list");
+});
+
 test("a second click on the selected option unselects it, with no write", async (t) => {
   const page = await open(t); if (!page) return;
   await choose(page, DECISION, "a");
@@ -1874,7 +2004,7 @@ test("a task note with no Mark done makes the card ready, live as the owner type
   const page = await open(t); if (!page) return;
   assert.equal(await page.locator("#send").isDisabled(), true, "Send is open with nothing answered");
   await addNote(page, TASK, "Which cable?");
-  assert.equal(await card(page, TASK).locator(".ready").textContent(), "Ready to send: note, not done.");
+  assert.equal(await card(page, TASK).locator(".ready").textContent(), "Ready: note, not done.");
   assert.equal(await page.locator("#send").textContent(), "Send 1");
   await page.fill(`#n-${TASK.id}`, "   ");
   assert.equal(await card(page, TASK).locator(".ready").textContent(), "");
@@ -2367,9 +2497,9 @@ test("a pick is named by the option's title in the ready line, shortened with an
   await takePick(page, it);
   const ready = await card(page, it).locator(".ready").textContent();
   assert.doesNotMatch(ready, /VALUE|value\)/, "the ready line shows the raw key: " + ready);
-  assert.match(ready, /^Ready to send: Value for the card.*…, your choice\.$/, ready);
+  assert.match(ready, /^Ready: Value for the card.*…\.$/, ready);
   await choose(page, it, "watch");
-  assert.equal(await card(page, it).locator(".ready").textContent(), "Ready to send: Watch, your choice.");
+  assert.equal(await card(page, it).locator(".ready").textContent(), "Ready: Watch.");
 });
 
 test("the count digit matches the rest of its line", async (t) => {
@@ -2898,7 +3028,7 @@ test("a sunk decision with one option, taken to Change, labels its fold Show the
   await card(page, it).getByRole("button", { name: "Change" }).click();
   const fold = card(page, it).locator("button.unfold");
   await need(fold, `No. ${it.n} has no fold control after Change`);
-  assert.equal((await fold.locator(".uf-show").textContent()).trim(), "Show the 1 option", `the fold label of No. ${it.n} is not "Show the 1 option"`);
+  assert.equal((await fold.locator(".uf-show").textContent()).trim(), "Show 1 option", `the fold label of No. ${it.n} is not "Show 1 option"`);
 });
 
 // A sunk task with one step labels its fold in the singular.
@@ -2909,7 +3039,7 @@ test("a sunk task with one step, taken to Change, labels its fold Show the 1 ste
   await card(page, it).getByRole("button", { name: "Change" }).click();
   const fold = card(page, it).locator("button.unfold");
   await need(fold, `No. ${it.n} has no fold control after Change`);
-  assert.equal((await fold.locator(".uf-show").textContent()).trim(), "Show the 1 step", `the fold label of No. ${it.n} is not "Show the 1 step"`);
+  assert.equal((await fold.locator(".uf-show").textContent()).trim(), "Show 1 step", `the fold label of No. ${it.n} is not "Show 1 step"`);
 });
 
 // A sunk task with no steps and no command has no count to show, so its fold names its own parts and no zero count.
@@ -3565,7 +3695,7 @@ test("answered-sink: a saved card with a lane sinks at load, folded, with its Fi
   const c = card(page, it), fold = c.locator("button.unfold");
   await need(fold, `No. ${it.n} has no fold control`);
   assert.equal(await fold.getAttribute("aria-expanded"), "false", `No. ${it.n} is not folded at load`);
-  assert.match(flat(await c.locator(".top").innerText()), /Filing pending, sent .*waits on lane ci-done-comment$/, `No. ${it.n}'s top row is not Filing pending, sent, then the lane`);
+  assert.match(flat(await c.locator(".top").innerText()), /Sent .*waits on lane ci-done-comment$/, `No. ${it.n}'s top row is not Sent, then the lane`);
   const said = (await c.textContent()).split("waits on lane").length - 1;
   assert.equal(said, 1, `No. ${it.n} says "waits on lane" ${said} times`);
 });
@@ -3639,7 +3769,7 @@ test("in the Answered section, a receipt that arrives after load moves no card, 
   const ro = page.locator(`#tier-answered #item-${reads.id}`);
   await need(ro.locator(".ans"), `No. ${reads.n} in the Answered section has no answer pill`);
   assert.equal(await ro.locator(".ans.filed").count(), 0, `a read-only receipt marks No. ${reads.n} filed`);
-  assert.match((await ro.locator(".ans").textContent()).trim(), /^Filing pending, sent /, `No. ${reads.n} does not read filing pending`);
+  assert.match((await ro.locator(".ans").textContent()).trim(), /^Sent /, `No. ${reads.n} does not read filing pending`);
   assert.match(await ro.locator(".receipt .read").textContent(), /^Read by test thread /, "the read line is missing");
   assert.equal(await page.evaluate((id) => document.getElementById("c-" + id).classList.contains("filed"), reads.id), false, `the rail chip for No. ${reads.n} is marked filed`);
 });
@@ -3698,7 +3828,7 @@ test("unfold in the Answered section shows what the fold holds, and a card with 
   assert.equal(await c.locator(".rnote").isVisible(), false, "the note shows before unfold");
   assert.equal(await c.locator(`#rp-${withNote.id}`).isVisible(), false, "the reply shows before unfold");
   const show = (await fold.locator(".uf-show").textContent()).trim();
-  assert.match(show, /^Show your note\b.*\bthe reply$/, `the fold label reads "${show}"`);
+  assert.match(show, /^Show note and reply$/, `the fold label reads "${show}"`);
   await fold.click();
   assert.equal(await fold.getAttribute("aria-expanded"), "true", "unfold did not open the fold");
   assert.equal(await c.locator(".rnote").isVisible(), true, "unfold did not show the note");
@@ -7123,7 +7253,7 @@ test("ask-phase-out: control: a filing-pending answer keeps today's card, with C
   const page = await open(t, { items: [AP_OPEN, AP_PENDING], answers: answerOf(AP_PENDING) }); if (!page) return;
   await mustHave(page, `#tier-answered #item-${AP_PENDING.id}`, `card of No. ${AP_PENDING.n}, filing pending, in the Answered section`);
   const c = card(page, AP_PENDING);
-  assert.match(((await c.locator(".ans").textContent()) || "").trim(), /^Filing pending/, `card of No. ${AP_PENDING.n} does not read Filing pending`);
+  assert.match(((await c.locator(".ans").textContent()) || "").trim(), /^Sent /, `card of No. ${AP_PENDING.n} does not read Sent`);
   await needButton(c, /^Change$/, `Change on the card of No. ${AP_PENDING.n}`);
   assert.equal(await page.getByRole("button", { name: /^Mark read/ }).count(), 0, "a filing-pending answer has a Mark read");
   assert.ok((await railChipsIn(page, "answered")).includes(AP_PENDING.id), `the rail Answered row has no chip for No. ${AP_PENDING.n}`);
@@ -8202,7 +8332,7 @@ test("a blocked card says it cannot be sent, disables its controls, and Copy ans
   assert.match(await warn(page, "odd-opts").textContent(), /not a list/);
   await page.evaluate(() => { setDraft(byId("dup-keys"), { choice: "a", auto: true }); render(); });
   const c = card(page, { id: "dup-keys" });
-  assert.equal(await c.locator(".ready").textContent(), "This item cannot be sent.");
+  assert.equal(await c.locator(".ready").textContent(), "Cannot be sent.");
   assert.equal(await c.locator(".nonebtn").isDisabled(), true);
   assert.equal(await c.locator(".opts input").first().isDisabled(), true);
   assert.equal(await page.locator("#n-dup-keys").isDisabled(), true, "the note box of a blocked card is open");
@@ -8302,7 +8432,7 @@ test("a named field gets a bar class, a not-equal sign and screen-reader words; 
   assert.equal(await a.locator(".how.dif, .lose.dif").count(), 0, "an unnamed field is marked");
   assert.equal(await b.locator(".dif, .ne").count(), 0, "an option with no differs is marked");
   assert.equal(await card(page, it).locator(".difkey").count(), 1, "the legend is not shown once");
-  assert.match(await card(page, it).locator(".difkey").innerText(), /≠\s*marks what sets an option apart\./);
+  assert.match(await card(page, it).locator(".difkey").innerText(), /≠\s*what differs\./);
 });
 
 test("the page drops a named text field whose text equals every other option's, and ignores an unknown name", async (t) => {
@@ -9243,7 +9373,7 @@ test("an option that widens a shared tool says it goes against the uniform rulin
   const page = await open(t, { items: [it] }); if (!page) return;
   const a = card(page, it).locator('label.opt[for="o-wide-q-a"]'), b = card(page, it).locator('label.opt[for="o-wide-q-b"]');
   assert.equal(await a.locator(".widens").count(), 1, "the widening option carries no label");
-  assert.equal((await a.locator(".widens").innerText()).trim(), "Goes against your ruling: a repo changes to fit a shared tool, never the tool to fit a repo");
+  assert.equal((await a.locator(".widens").innerText()).trim(), "Against your ruling: change the repo, not the shared tool");
   assert.equal(await b.locator(".widens").count(), 0, "an option that does not widen is labelled");
 });
 
@@ -9566,7 +9696,7 @@ const titleOf = async (page, want) => { await page.waitForFunction((w) => docume
 test("saved answers survive a rebuild and republish", async (t) => {
   const page = await open(t, { pageHtml: mergedPage(), items: [DECISION], answers: SAVED_A, dbExtra: LEAK }); if (!page) return;
   assert.match(await card(page, DECISION).locator(".receipt").textContent(), /You chose A: Red/);
-  assert.match((await card(page, DECISION).locator(".ans").textContent()).trim(), /^Filing pending, sent /);
+  assert.match((await card(page, DECISION).locator(".ans").textContent()).trim(), /^Sent /);
   const usesBefore = await page.evaluate(() => window.__uses.length);
   const panel = await openStatus(page);
   assert.match(await panel.textContent(), /Baked roadmap step zebra/, "the status panel does not show the baked roadmap");
@@ -10772,7 +10902,7 @@ test("a tap on the stars of a multi item and a ranked item writes each whole pic
   assert.deepEqual(await ticked(page, m), ["a", "c"]);
   assert.deepEqual(await ticked(page, r), ["a", "c", "d"]);
   for (const [k, n] of [["c", "1st"], ["a", "2nd"], ["d", "3rd"]]) assert.match(await rankText(page, r, k), rank(n, 3), `rank of ${k}`);
-  assert.match(await card(page, m).locator(".ready").textContent(), /^Ready to send: .+, your choice\.$/);
+  assert.match(await card(page, m).locator(".ready").textContent(), /^Ready: .+\.$/);
   assert.equal(await page.locator("#send").textContent(), "Send all 2");
   await send(page);
   await page.waitForFunction(() => Object.keys(window.__answers()).length === 2);
@@ -10850,13 +10980,13 @@ test("the ready line names the picks by title, shortened, never by letter, and a
   const ready = (it) => card(page, it).locator(".ready").textContent();
   assert.equal(await ready(m), "", "a ready line shows before a tick");
   await tick(page, m, "value"); await tick(page, m, "watch");
-  assert.match(await ready(m), /^Ready to send: Value for the card.*… and Watch, your choice\.$/);
+  assert.match(await ready(m), /^Ready: Value for the card.*… and Watch\.$/);
   await tick(page, m, "nothing");
   const three = await ready(m);
-  assert.ok(three.indexOf("Value for the card") < three.indexOf("Watch") && three.indexOf("Watch") < three.indexOf("Nothing") && /^Ready to send: /.test(three) && / and /.test(three), "three picks are not named in a list: " + three);
+  assert.ok(three.indexOf("Value for the card") < three.indexOf("Watch") && three.indexOf("Watch") < three.indexOf("Nothing") && /^Ready: /.test(three) && / and /.test(three), "three picks are not named in a list: " + three);
   // Picks ticked in the order value, then nothing: the ranked line gives that order, not the pick's.
   await tick(page, r, "value"); await tick(page, r, "nothing");
-  assert.match(await ready(r), /^Ready to send: Value for the card.*…, Nothing, your order\.$/);
+  assert.match(await ready(r), /^Ready: Value for the card.*…, Nothing, in order\.$/);
 });
 
 // An unranked multi item has no order to keep: its ticks stay in option order, whatever order they were ticked in (ruling of 15:55 CDT, c135 round 3).
@@ -10867,7 +10997,7 @@ test("an unranked multi item keeps its ticks in option order: C then A equals my
   await tick(page, it, "c");
   await tick(page, it, "a");
   assert.deepEqual(await ticked(page, it), ["a", "c"]);
-  assert.match(await card(page, it).locator(".ready").textContent(), /^Ready to send: Red and Green, your choice\.$/, "the ready line does not name the ticks in option order");
+  assert.match(await card(page, it).locator(".ready").textContent(), /^Ready: Red and Green\.$/, "the ready line does not name the ticks in option order");
   await send(page);
   await told(page, "A wake was sent");
   const a = (await answers(page))[it.id];
@@ -10943,7 +11073,7 @@ for (const viewport of [{ width: 390, height: 800 }, { width: 1280, height: 900 
     const base = await geo(page), none = await readyFit(page, it);
     for (const k of ["a", "b", "c"]) await tick(page, it, k);
     const all = await readyFit(page, it);
-    assert.equal(all.text, "Ready to send: Red, Blue and Green, your choice.");
+    assert.equal(all.text, "Ready: Red, Blue and Green.");
     assert.ok(Math.abs(all.box - none.box) <= 1, `the ready line is ${none.box}px with nothing ticked and ${all.box}px with all ticked`);
     assert.ok(Math.abs(all.box - all.need) <= 1, `the ready line is ${all.box}px, and its longest text needs ${all.need}px`);
     assert.deepEqual(await geo(page), base, "a card moved between nothing ticked and all ticked");
@@ -10958,14 +11088,14 @@ for (const viewport of [{ width: 390, height: 800 }, { width: 1280, height: 900 
     const base = await geo(page), none = await readyFit(page, it);
     for (const o of six) await tick(page, it, o.key);
     const all = await readyFit(page, it);
-    assert.match(all.text, /^Ready to send: .+, your choice\.$/);
+    assert.match(all.text, /^Ready: .+\.$/);
     assert.ok(all.clip <= 0, `the ready line cuts its text: its content is ${all.clip}px taller than its box`);
     assert.ok(all.need <= all.box + 1, `the ready line is ${all.box}px, and its text needs ${all.need}px, so its tail is cut`);
     assert.ok(Math.abs(all.box - none.box) <= 1 && Math.abs(all.box - all.need) <= 1, `the ready line is ${none.box}px with nothing ticked, ${all.box}px with all ticked, and needs ${all.need}px`);
     assert.deepEqual(await geo(page), base, "a card moved between nothing ticked and all ticked");
     await tick(page, it, "f"); await takePick(page, it);
     const mine = await readyFit(page, it);
-    assert.match(mine.text, /^Ready to send: .+, your choice\.$/);
+    assert.match(mine.text, /^Ready: .+\.$/);
     assert.ok(mine.clip <= 0 && mine.need <= mine.box + 1, `the ready line cuts its tail (box ${mine.box}px, text needs ${mine.need}px)`);
     assert.deepEqual(await geo(page), base, "a card moved on a tap on the star");
   });
@@ -10980,7 +11110,7 @@ test("a multi item's ready line is never clamped: ten 28-character titles show t
   const base = await geo(page);
   for (const o of ten) await tick(page, it, o.key);
   const all = await readyFit(page, it);
-  assert.match(all.text, /^Ready to send: .+, your choice\.$/);
+  assert.match(all.text, /^Ready: .+\.$/);
   assert.ok(all.line > 0 && all.need >= 7 * all.line - 1, `the line needs ${all.need}px, under 7 lines of ${all.line}px, so it cannot show a clamp of 6`);
   assert.ok(all.clip <= 0 && all.need <= all.box + 1, `the ready line is ${all.box}px and cuts its text, which needs ${all.need}px`);
   assert.ok(Math.abs(all.box - all.need) <= 1, `the ready line is ${all.box}px, and its text needs ${all.need}px`);
@@ -11038,7 +11168,7 @@ test("a pick that is not a valid list shows no star; a valid list does", async (
 test("a tap on the star readies each card, and no card draws a Take my pick button", async (t) => {
   const single = mk("nb-single", 70), multiPick = digest(), rk = ranked("nb-rank", 71), stood = mk("nb-stood", 72, { stands: true });
   const page = await open(t, { items: [single, multiPick, rk, stood] }); if (!page) return;
-  const endings = [[single, /^Ready to send: .+, your choice\.$/], [multiPick, /^Ready to send: .+, your choice\.$/], [rk, /^Ready to send: .+, your order\.$/], [stood, /^Ready to send: .+, your choice\.$/]];
+  const endings = [[single, /^Ready: .+\.$/], [multiPick, /^Ready: .+\.$/], [rk, /^Ready: .+, in order\.$/], [stood, /^Ready: .+\.$/]];
   for (const [it, ending] of endings) {
     await takePick(page, it);
     assert.match(await card(page, it).locator(".ready").textContent(), ending, `${it.id}: a tap on the star did not ready the card`);
@@ -11397,61 +11527,129 @@ test("the reply shows as a Triage row, alone or after the last answer's You row"
   assert.doesNotMatch(o, /\bYou\b/, "the reply alone draws a You row: " + o);
 });
 
-test("a reply over 220 characters folds to three lines with More of the reply, and Less folds it again", async (t) => {
+// Only an earlier reply in a thread folds, to three measured lines, behind one Show more button. The newest reply never folds and has no
+// Show more button, so a long one shows whole. A reply that fits in three lines has no button. The earlier reply's button is found in its thread.
+const TWO_HUNDRED = "Triage's reply, about two hundred characters, runs past three lines on a phone and folds. ".repeat(2).trim();
+const earlierBtn = (page, it) => laPanel(page, it).getByRole("button", { name: /^Show (more|less)\b/ });
+// The button's words, flattened. A name read only by a screen reader is not in innerText, so a case reads the words the owner sees.
+const btnWords = async (loc) => flat(await loc.innerText());
+// The lines of text an element shows now: its box height over the height of one line in the same element.
+const linesOf = (loc) => loc.evaluate((e) => {
+  const probe = e.cloneNode(false); probe.removeAttribute("id"); probe.textContent = "x";
+  e.parentNode.insertBefore(probe, e); const one = probe.getBoundingClientRect().height; probe.remove();
+  return e.getBoundingClientRect().height / one;
+});
+const earlierReply = (it, text) => ({ ...it, earlier: [{ replied: "2026-10-27T10:00:00Z", reply: text }], lastAnswer: { choice: "b", at: LA_AT } });
+const earlierText = (page, it, start) => laPanel(page, it).locator("p.msgtext", { hasText: start });
+
+// The newest reply is never folded: a long one shows whole, and no button draws. Red on the old page, which folds any reply over 220 characters.
+test("the comment thread draws its newest message first, above the older ones", async (t) => {
+  // Three messages, so the thread does not fold: an earlier reply, the owner's answer, then the newest reply.
+  const it = mk("order-q", 80, { earlier: [{ replied: "2026-10-27T10:00:00Z", reply: "Earlier triage reply, first." }], lastAnswer: { choice: "b", at: LA_AT }, reply: "Newest triage reply.", replied: "2026-10-29T10:00:00Z" });
+  const page = await open(t, { items: [it] }); if (!page) return;
+  const txt = await laText(page, it);
+  const newest = txt.indexOf("Newest triage reply."), first = txt.indexOf("Earlier triage reply, first.");
+  assert.ok(newest >= 0 && first >= 0, `the thread does not hold both replies: ${txt.slice(0, 240)}`);
+  assert.ok(newest < first, `the newest reply sits at ${newest}, after the earlier reply at ${first}: the thread draws oldest first`);
+});
+
+test("on a phone, the first question draws before any run of number chips", async (t) => {
+  const page = await open(t, { viewport: { width: 390, height: 844 }, hasTouch: true }); if (!page) return;
+  const m = await page.evaluate(() => {
+    const chip = document.querySelector(".chips-n .nchip"), card = document.querySelector('[id^="item-"]');
+    return { chips: document.querySelectorAll(".chips-n .nchip").length, chip: chip ? chip.getBoundingClientRect().top + scrollY : null, card: card ? card.getBoundingClientRect().top + scrollY : null };
+  });
+  assert.ok(m.chips > 0, "no number chips drew at 390 wide, so the order cannot be read");
+  assert.ok(m.card !== null, "no question card drew at 390 wide");
+  assert.ok(m.chip > m.card, `the number chips (top ${Math.round(m.chip)} px) come before the first question (top ${Math.round(m.card)} px) at 390 wide`);
+});
+
+test("the newest reply never folds: a long current reply shows whole, with no Show more button", async (t) => {
   const it = mk("rp-long", 1, { reply: LA_LONG });
   const page = await open(t, { items: [it] }); if (!page) return;
-  const more = card(page, it).getByRole("button", { name: "More of the reply", exact: true });
-  await need(more, "no More of the reply button on a long reply");
-  const folded = await laReplyLines(page, it);
-  assert.ok(folded > 2.9 && folded < 3.1, `a folded reply shows ${folded} lines, not 3`);
-  assert.equal(await more.getAttribute("aria-expanded"), "false");
-  await more.click();
-  const less = card(page, it).getByRole("button", { name: "Less", exact: true });
-  await need(less, "More of the reply did not become Less");
-  assert.equal(await less.getAttribute("aria-expanded"), "true");
-  const unfolded = await laReplyLines(page, it);
-  assert.ok(unfolded > 3.5, `an opened reply shows ${unfolded} lines, not all of it`);
-  assert.ok(flat(await card(page, it).textContent()).includes(LA_LONG), "the opened reply is cut");
-  await less.click();
-  assert.ok((await laReplyLines(page, it)) < 3.1, "Less did not fold the reply");
-  await need(card(page, it).getByRole("button", { name: "More of the reply", exact: true }), "Less did not become More of the reply");
+  const lines = await laReplyLines(page, it);
+  assert.ok(lines > 3.5, `the newest reply of No. ${it.n} shows ${lines} lines, not all of it: the newest reply folds`);
+  assert.equal(await laPanel(page, it).getByRole("button", { name: /^(Show|More)\b/ }).count(), 0, `the newest reply of No. ${it.n} draws a Show more button`);
 });
 
-test("a reply of 220 characters has no More of the reply button, and one of 221 has it", async (t) => {
-  const word = "ab ".repeat(100);
-  const at220 = mk("rp-220", 1, { reply: word.slice(0, 220) }), at221 = mk("rp-221", 2, { reply: word.slice(0, 221) });
-  const page = await open(t, { items: [at220, at221] }); if (!page) return;
-  assert.equal(await laPanel(page, at220).count(), 1, "a reply of 220 characters draws no panel");
-  assert.equal(await card(page, at220).getByRole("button", { name: "More of the reply" }).count(), 0, "a reply of 220 characters is folded");
-  assert.equal(await card(page, at221).getByRole("button", { name: "More of the reply", exact: true }).count(), 1, "a reply of 221 characters is not folded");
+// The fold is measured at phone width too: a 180-character newest reply, five lines, shows whole.
+test("at 390 wide the newest reply of about 180 characters, five lines, shows whole with no Show more button", async (t) => {
+  const it = mk("rp-five", 1, { reply: TWO_HUNDRED });
+  const page = await open(t, { items: [it], viewport: { width: 390, height: 844 } }); if (!page) return;
+  const lines = await linesOf(card(page, it).locator(`#rp-${it.id}`));
+  assert.ok(lines > 3.5, `the newest reply of No. ${it.n} is ${lines} lines at 390 wide, not more than three: the fixture does not test the fold`);
+  assert.equal(await laPanel(page, it).getByRole("button", { name: /^(Show|More)\b/ }).count(), 0, `the newest reply of No. ${it.n} draws a Show more button at 390 wide`);
 });
 
-test("an opened reply stays open while the owner picks an option, and does not open the context", async (t) => {
-  const it = mk("rp-keep", 1, { context: CTX_TWO, reply: LA_LONG });
+test("an earlier reply folds to three measured lines behind its own Show more, and Show less unfolds it", async (t) => {
+  const it = mk("rp-earlier", 1, { earlier: [{ replied: "2026-10-27T10:00:00Z", reply: LA_LONG }], lastAnswer: { choice: "b", at: LA_AT } });
   const page = await open(t, { items: [it] }); if (!page) return;
-  await need(card(page, it).getByRole("button", { name: "More of the reply", exact: true }), "no More of the reply button");
-  await card(page, it).getByRole("button", { name: "More of the reply", exact: true }).click();
-  assert.equal(await card(page, it).getByText(REST_PARA).isVisible(), false, "More of the reply opened the context's rest");
-  await need(card(page, it).getByRole("button", { name: "Details", exact: true }), "More of the reply changed the context's Details control");
-  assert.equal(await card(page, it).getByRole("button", { name: "Details", exact: true }).getAttribute("aria-expanded"), "false", "More of the reply opened Details");
+  await laText(page, it);
+  await need(earlierBtn(page, it), `the earlier reply of No. ${it.n} has no Show more button`);
+  const more = earlierBtn(page, it);
+  assert.match(await btnWords(more), /^Show more\b/, `the earlier reply's button reads "${await btnWords(more)}", not Show more`);
+  const folded = await linesOf(earlierText(page, it, "A long reply that runs past"));
+  assert.ok(folded > 2.9 && folded < 3.1, `a folded earlier reply shows ${folded} lines, not 3`);
+  await more.click();
+  assert.match(await btnWords(earlierBtn(page, it)), /^Show less\b/, `Show more did not become Show less: "${await btnWords(earlierBtn(page, it))}"`);
+  const unfolded = await linesOf(earlierText(page, it, "A long reply that runs past"));
+  assert.ok(unfolded > 3.5, `an opened earlier reply shows ${unfolded} lines, not all of it`);
+  await earlierBtn(page, it).click();
+  assert.match(await btnWords(earlierBtn(page, it)), /^Show more\b/, "Show less did not become Show more");
+  const again = await linesOf(earlierText(page, it, "A long reply that runs past"));
+  assert.ok(again < 3.1, `Show less did not fold the earlier reply: ${again} lines`);
+});
+
+test("at 390 wide an earlier reply of about 180 characters folds, and an earlier one-line reply has no Show more", async (t) => {
+  const five = earlierReply(mk("rp-five-earlier", 1), TWO_HUNDRED);
+  const short = earlierReply(mk("rp-short-earlier", 2), "Pick again.");
+  const page = await open(t, { items: [five, short], viewport: { width: 390, height: 844 } }); if (!page) return;
+  assert.equal(await earlierBtn(page, short).count(), 0, `an earlier one-line reply of No. ${short.n} draws a Show more button`);
+  const before = await linesOf(earlierText(page, five, "Triage's reply, about two hundred"));
+  assert.ok(before > 3.5, `the earlier reply of No. ${five.n} is ${before} lines at 390 wide: the fixture does not test the fold`);
+  await need(earlierBtn(page, five), `the earlier reply of No. ${five.n}, ${before} lines at 390 wide, has no Show more`);
+  const folded = await linesOf(earlierText(page, five, "Triage's reply, about two hundred"));
+  assert.ok(folded < 3.1, `the earlier reply of No. ${five.n} shows ${folded} lines at 390 wide, not three`);
+});
+
+test("Show more on an earlier reply is 44 px tall on a touch screen", async (t) => {
+  const it = mk("rp-touch", 1, { earlier: [{ replied: "2026-10-27T10:00:00Z", reply: LA_LONG }], lastAnswer: { choice: "b", at: LA_AT } });
+  const page = await open(t, { items: [it], viewport: { width: 390, height: 844 }, hasTouch: true }); if (!page) return;
+  const btn = earlierBtn(page, it);
+  await need(btn, `the earlier reply of No. ${it.n} has no Show more button, on a touch screen`);
+  const box = await btn.boundingBox();
+  assert.ok(box && box.height >= 44, `Show more is ${box ? Math.round(box.height) : "unknown"} px tall on a touch screen, not 44`);
+});
+
+test("an opened earlier reply stays open while the owner picks an option, and does not open the context", async (t) => {
+  const it = mk("rp-keep", 1, { context: CTX_TWO, earlier: [{ replied: "2026-10-27T10:00:00Z", reply: LA_LONG }], lastAnswer: { choice: "b", at: LA_AT } });
+  const page = await open(t, { items: [it] }); if (!page) return;
+  await need(earlierBtn(page, it), `No. ${it.n} has no Show more button on its earlier reply`);
+  await earlierBtn(page, it).click();
+  assert.equal(await card(page, it).getByText(REST_PARA).isVisible(), false, "Show more opened the context's rest");
+  await need(card(page, it).getByRole("button", { name: "Details", exact: true }), "Show more changed the context's Details control");
+  assert.equal(await card(page, it).getByRole("button", { name: "Details", exact: true }).getAttribute("aria-expanded"), "false", "Show more opened Details");
   await choose(page, it, "b"); // a pick repaints the card
-  await need(card(page, it).getByRole("button", { name: "Less", exact: true }), "the reply folded when the card repainted");
-  assert.ok((await laReplyLines(page, it)) > 3.5, "the reply folded when the card repainted");
+  assert.match(await btnWords(earlierBtn(page, it)), /^Show less\b/, "the earlier reply folded when the card repainted");
+  assert.ok((await linesOf(earlierText(page, it, "A long reply that runs past"))) > 3.5, "the earlier reply folded when the card repainted");
   assert.equal(await card(page, it).getByText(REST_PARA).isVisible(), false, "the card repaint opened the context's rest");
 });
 
-// Enter on the reply's button keeps keyboard focus on it through the repaint that the press causes.
-test("Enter on More of the reply keeps focus on that button, which then reads Less", async (t) => {
-  const it = mk("rp-focus", 1, { reply: LA_LONG });
+// Enter on the earlier reply's button keeps keyboard focus on it through the repaint that the press causes.
+test("Enter on an earlier reply's Show more keeps focus on that button, which then reads Show less", async (t) => {
+  const it = mk("rp-focus", 1, { earlier: [{ replied: "2026-10-27T10:00:00Z", reply: LA_LONG }], lastAnswer: { choice: "b", at: LA_AT } });
   const page = await open(t, { items: [it] }); if (!page) return;
-  const more = card(page, it).getByRole("button", { name: "More of the reply", exact: true });
-  await need(more, "no More of the reply button on a long reply");
+  const more = earlierBtn(page, it);
+  await need(more, `No. ${it.n} has no Show more button on its earlier reply`);
+  assert.match(await btnWords(more), /^Show more\b/, `the earlier reply's button reads "${await btnWords(more)}" before Enter`);
   await more.focus();
   await page.keyboard.press("Enter");
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => r())));
-  await need(card(page, it).getByRole("button", { name: "Less", exact: true }), "More of the reply did not become Less");
-  const at = await page.evaluate(() => ({ tag: document.activeElement.tagName, text: document.activeElement.textContent.trim(), controls: document.activeElement.getAttribute("aria-controls") }));
-  assert.deepEqual(at, { tag: "BUTTON", text: "Less", controls: "rp-" + it.id }, "focus did not stay on the reply's button after Enter");
+  assert.match(await btnWords(earlierBtn(page, it)), /^Show less\b/, "Enter did not make the earlier reply's button read Show less");
+  const at = await page.evaluate(() => ({ tag: document.activeElement.tagName, text: document.activeElement.textContent.trim(), inThread: !!document.activeElement.closest(".thread") }));
+  assert.equal(at.tag, "BUTTON", "focus left the earlier reply's button after Enter");
+  assert.equal(at.inThread, true, "focus left the thread after Enter");
+  assert.match(flat(at.text), /^Show less\b/, `focus is on a button that reads "${at.text}"`);
 });
 
 // The one Details control keeps keyboard focus through the repaint its press causes, as the reply's button does (item 5).
@@ -11596,7 +11794,7 @@ test("a card with a saved answer keeps its receipt where it lands today, holds t
   assert.ok(th.top >= r.bottom - 1, `the thread starts at ${th.top}, above the receipt's end at ${r.bottom}`);
   const rp = await laBox(card(page, plain).locator(".receipt:has(.changebtn)")), at = (e, b) => b.top - e.top;
   assert.ok(Math.abs(at(await laBox(c), r) - at(await laBox(card(page, plain)), rp)) <= 1, "the thread moved the receipt from where it lands today");
-  assert.match((await c.locator(".top").innerText()).replace(/\s+/g, " "), /Filing pending, sent .*waits on lane ci-done-comment$/, "the lane is not in the top row after the pill");
+  assert.match((await c.locator(".top").innerText()).replace(/\s+/g, " "), /Sent .*waits on lane ci-done-comment$/, "the lane is not in the top row after the pill");
   assert.equal(await laPanel(page, plain).count(), 0, "a saved card with no thread fields drew a panel");
   assert.deepEqual(await card(page, plain).evaluate((e) => [...e.children].map((k) => k.tagName + "." + k.className)), ["DIV.top", "H3.title", "DIV.receipt"], "a saved card with no thread fields is not drawn as today");
 });
@@ -12287,7 +12485,7 @@ test("a Park press on a decision card stages with no write, and Send writes one 
   await parkPress(page, DECISION).click();
   assert.equal(await pressedOf(parkPress(page, DECISION)), "true", "a Park press did not press Park");
   assert.deepEqual(await page.evaluate(() => window.__log), [], "a Park press wrote before Send");
-  assert.equal(await card(page, DECISION).locator(".ready").textContent(), "Ready to send: park.", "the ready line does not name the staged Park");
+  assert.equal(await card(page, DECISION).locator(".ready").textContent(), "Ready: park.", "the ready line does not name the staged Park");
   assert.equal(await page.locator("#send").textContent(), "Send 1", "the Send bar does not count the staged Park");
   await send(page);
   const rec = await recordOf(page, DECISION.id);
@@ -12304,7 +12502,7 @@ test("a Park press on a task card stages with no write, and Send writes one park
   await parkPress(page, TASK).click();
   assert.equal(await pressedOf(parkPress(page, TASK)), "true", "a Park press did not press Park on the task");
   assert.deepEqual(await page.evaluate(() => window.__log), [], "a Park press wrote before Send");
-  assert.equal(await card(page, TASK).locator(".ready").textContent(), "Ready to send: park.", "the ready line does not name the staged Park on the task");
+  assert.equal(await card(page, TASK).locator(".ready").textContent(), "Ready: park.", "the ready line does not name the staged Park on the task");
   await send(page);
   const rec = await recordOf(page, TASK.id);
   assert.deepEqual(Object.keys(rec).sort(), PARK_RECORD_KEYS, "the task park record has the wrong fields: " + Object.keys(rec).join(", "));
@@ -12317,7 +12515,7 @@ test("a staged Park with a typed note is ready, and Send writes the note in the 
   await need(parkPress(page, DECISION), "the decision card has no Park button");
   await parkPress(page, DECISION).click();
   await addNote(page, DECISION, "Wait for the mutation job.");
-  assert.equal(await card(page, DECISION).locator(".ready").textContent(), "Ready to send: park.", "a typed note changes the staged Park's ready line");
+  assert.equal(await card(page, DECISION).locator(".ready").textContent(), "Ready: park.", "a typed note changes the staged Park's ready line");
   assert.equal(await page.locator("#send").isDisabled(), false, "Send is shut on a staged Park with a note");
   await send(page);
   const rec = await recordOf(page, DECISION.id);
@@ -12435,7 +12633,7 @@ test("control: a blocked decision card's Park press is off, a press on it stages
   const page = await open(t, { items: [], rawItems }); if (!page) return;
   const blocked = { ...DECISION, id: "dup-keys" }, good = { ...DECISION, id: "good" };
   await need(parkPress(page, blocked), "the blocked decision card has no Park button");
-  assert.equal(await card(page, blocked).locator(".ready").textContent(), "This item cannot be sent.", "the card is not blocked");
+  assert.equal(await card(page, blocked).locator(".ready").textContent(), "Cannot be sent.", "the card is not blocked");
   assert.equal(await parkOff(parkPress(page, blocked)), true, "the blocked card's Park press is on");
   await parkPress(page, blocked).click({ force: true }); // a real press on the disabled button: it changes nothing
   assert.equal(await pressedOf(parkPress(page, blocked)), "false", "a press on the blocked card's Park staged it");
@@ -12605,7 +12803,7 @@ test("a pick of an option with no label names its letter on the ready line", asy
   const page = await open(t, { items: [it] }); if (!page) return;
   await page.locator('label[for="o-no-label-pick-b"]').click();
   const ready = (await card(page, it).locator(".ready").textContent()).trim();
-  assert.equal(ready, "Ready to send: B, your choice.", "the ready line does not name the option by its letter: " + JSON.stringify(ready));
+  assert.equal(ready, "Ready: B.", "the ready line does not name the option by its letter: " + JSON.stringify(ready));
 });
 
 test("a pick of an option with a blank label names its letter on the ready line", async (t) => {
@@ -12613,7 +12811,7 @@ test("a pick of an option with a blank label names its letter on the ready line"
   const page = await open(t, { items: [it] }); if (!page) return;
   await page.locator('label[for="o-blank-label-pick-b"]').click();
   const ready = (await card(page, it).locator(".ready").textContent()).trim();
-  assert.equal(ready, "Ready to send: B, your choice.", "the ready line does not name the option by its letter: " + JSON.stringify(ready));
+  assert.equal(ready, "Ready: B.", "the ready line does not name the option by its letter: " + JSON.stringify(ready));
 });
 
 test("a two-pick with an option that has no label names that option by its letter on the ready line", async (t) => {
@@ -12623,7 +12821,7 @@ test("a two-pick with an option that has no label names that option by its lette
   await page.locator('label[for="o-no-label-two-a"]').click();
   await page.locator('label[for="o-no-label-two-b"]').click();
   const ready = (await card(page, it).locator(".ready").textContent()).trim();
-  assert.equal(ready, "Ready to send: Red and B, your choice.", "the two-pick ready line does not name the unlabelled option by its letter: " + JSON.stringify(ready));
+  assert.equal(ready, "Ready: Red and B.", "the two-pick ready line does not name the unlabelled option by its letter: " + JSON.stringify(ready));
 });
 
 // ---------------------------------------------------------------- pins: a failed withdraw and a view with no store say "in chat"
@@ -13587,7 +13785,7 @@ test("page-filter-bar: the Step select lists each step an open item holds with i
   assert.deepEqual(causes, [], `the Step select does not list the open items' steps, one line per cause:\n${causes.join("\n")}`);
 });
 
-// A group never splits under a filter: a member that matches keeps its group whole, and the other member is marked Outside your filter by its step.
+// A group never splits under a filter: a member that matches keeps its group whole, and the other member is marked Outside filter by its step.
 test("page-filter-bar: a filter narrows the list, and a group with one matching member shows whole, marked Outside your filter by its step", async (t) => {
   const G1 = mk("flt-g1", 103, { home: "c1", group: "g-release", repo: "acme/alpha" });
   const G2 = mk("flt-g2", 104, { home: "c2", group: "g-release", repo: "acme/alpha" });
@@ -13598,11 +13796,11 @@ test("page-filter-bar: a filter narrows the list, and a group with one matching 
   assert.equal(await gone(page, SOLO), true, `No. ${SOLO.n}, at step c2, is still drawn under a step c1 filter`);
   await need(card(page, G1), `No. ${G1.n}, which matches, is not drawn`);
   await need(card(page, G2), `No. ${G2.n} is split from its group, which has a match under the filter`);
-  assert.match(await card(page, G2).innerText(), /Outside your filter/, `No. ${G2.n} is not marked Outside your filter`);
-  assert.doesNotMatch(await card(page, G1).innerText(), /Outside your filter/, `No. ${G1.n} matches the filter and is marked Outside it`);
+  assert.match(await card(page, G2).innerText(), /Outside filter/, `No. ${G2.n} is not marked Outside filter`);
+  assert.doesNotMatch(await card(page, G1).innerText(), /Outside filter/, `No. ${G1.n} matches the filter and is marked Outside it`);
   // The tag names the step that excluded the card, which is its own step, c2.
   const tag = await card(page, G2).locator(".outtag").innerText();
-  assert.match(tag, /\bstep c2\b/, `the Outside your filter tag on No. ${G2.n} does not name its step, step c2: "${tag}"`);
+  assert.match(tag, /\bstep c2\b/, `the Outside filter tag on No. ${G2.n} does not name its step, step c2: "${tag}"`);
   // Scope first: the count bar says Showing 1 of 3. Every count below follows that matches-only number, so none counts No. 104, the group mate the filter draws as outside.
   assert.match(flat(await page.locator("p.fcount").innerText()), /Showing 1 of 3\./, "the count bar does not say Showing 1 of 3 under a step c1 filter");
   const heads = await subheads(page);
