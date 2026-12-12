@@ -4608,6 +4608,30 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
                          assistant_text(self.reply(["The Windows lane is green; nothing is needed from you."]))])
         self.assertIsNone(out)
 
+    def test_rq_red_marked_up_quote_of_a_peer_question_blocks_with_no_send(self):
+        # Catches: a quote wrapped in bold markup never matched its peer sentence, so a relayed question passed with no send.
+        out = self.stop([human("decide"), peer_msg(self.RELAY_MAIL),
+                         assistant_text(self.reply(['The lane asks "**Should we merge it?**"']))])
+        self.assert_blocked(out, "Pick guard")
+
+    def test_rq_red_labelled_quote_of_a_peer_question_blocks_with_no_send(self):
+        # Catches: a quote with a label before the peer's sentence ("Q: ...") failed to match it, so the relay passed with no send.
+        out = self.stop([human("decide"), peer_msg(self.RELAY_MAIL),
+                         assistant_text(self.reply(['"Q: Should we merge it?"']))])
+        self.assert_blocked(out, "Pick guard")
+
+    def test_rq_green_short_quote_inside_a_longer_peer_question_passes(self):
+        # Catches: a one-word quote ("ok?") matched inside a longer peer question by substring, which blocked a reply that relays nothing.
+        out = self.stop([human("decide"), peer_msg("Lane 3 is ok? Yes."),
+                         assistant_text(self.reply(['Reply "ok?" to approve']))])
+        self.assertIsNone(out)
+
+    def test_rq_green_short_quote_inside_a_peer_word_passes(self):
+        # Catches: a quote ("Ready?") that is the end of a peer word ("Already?") matched by substring, which blocked a reply that relays nothing.
+        out = self.stop([human("decide"), peer_msg("Already? yes"),
+                         assistant_text(self.reply(['The lane asks "Ready?"']))])
+        self.assertIsNone(out)
+
     # Owner-facing turn with no meta/page read: the layout's "page-writer" key is the writer.
 
     def test_qm_layout_writer_green_send_to_the_key_id_passes(self):
