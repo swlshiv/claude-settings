@@ -514,6 +514,14 @@ class Scope(FlagAsserts, unittest.TestCase):
                 got = run([p], existing=[p])
                 self.assertEqual(got["checks_windows_merge"], "true", f"{p} sets checks_windows_merge {got['checks_windows_merge']}")
 
+    # .github/workflows/full-run-alarm.yml: the alarm's own workflow. The checks job runs actions/ci-alarm/test_action.sh under `code`,
+    # so the file sets `code` through the alarm's arm in ci-scope.sh, beside events.json. Named failure: the file falls to the
+    # fail-safe arm, which sets every flag, so an edit to the alarm's wiring reruns every suite and not the one it needs.
+    def test_a_full_run_alarm_workflow_edit_turns_on_the_alarm_suite_not_every_suite(self):
+        p = ".github/workflows/full-run-alarm.yml"
+        got = run([p], existing=[p])
+        self.assertFlags(got, want_true=["code"], want_false=["checks_windows", "shoot", "sweep"])
+
     def test_a_merge_change_leaves_a_job_that_never_runs_merge_suites_off(self):
         got = run(["merge/merge.py"])
         self.assertFlags(got, want_false=["pointer_windows", "shell_macos"])
