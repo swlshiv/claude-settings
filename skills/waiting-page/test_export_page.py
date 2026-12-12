@@ -2766,23 +2766,37 @@ class Rebuild(RecordBranch):
         batches = os.path.join(self.tmp.name, "batches")
         r = self.rebuild(copy, batches)
         self.assertBatches(r, 1, 5)
-    def old_copy_with_a_closed_item(self, name="old"):
-        """A copy an older export wrote: open item 1, closed item 2 with its answer and receipt, and a park receipt."""
-        return self.copy_of({"items": {"item-001": item(1), "item-002": dict(item(2), status="closed")},
+    def old_copy_with_a_closed_item(self, name="old", read=False):
+        """A copy an older export wrote: open item 1, closed item 2 with its answer and receipt, and a park receipt. With
+        `read`, the owner has marked item 2 read (`dismissed`, no reply since)."""
+        closed = dict(item(2), status="closed", **({"dismissed": "2026-12-10T16:00:00Z"} if read else {}))
+        return self.copy_of({"items": {"item-001": item(1), "item-002": closed},
                              "answers": {"ans-2": {"item": "item-002", "pick": "a"}},
                              "receipts": {"ans-2": receipt(2), "park.colour-pick": receipt(3)}, "meta": {"page": META}},
                             name=name)
 
-    def test_a_rebuild_loads_only_open_items_and_skips_a_closed_items_answer_and_receipt(self):
-        """Decision waiting-data-in-repo: no session restores a deleted item to a page. An older copy may still hold
-        a closed item; the rebuild leaves it, its answer and its receipt out."""
+    def test_a_rebuild_skips_a_closed_item_marked_read_with_its_answer_and_receipt(self):
+        """Decision waiting-data-in-repo: no session restores a deleted item to a page. A closed item the owner marked
+        read leaves the copy with its answer and its receipt (control: green on the old code)."""
         batches = os.path.join(self.tmp.name, "batches")
-        r = self.rebuild(self.old_copy_with_a_closed_item(), batches)
+        r = self.rebuild(self.old_copy_with_a_closed_item(read=True), batches)
         self.assertEqual(r.returncode, 0, shown(r))
         _, entries, _ = self.batch_entries(batches)
         got = {(e["collection"], e["doc_id"]) for e in entries}
         self.assertEqual(got, {("items", "item-001"), ("receipts", "park.colour-pick"), ("meta", "page")}, shown(r))
         self.assertBatches(r, 1, 3)
+
+    def test_a_rebuild_keeps_a_closed_item_whose_answered_line_is_unread_with_its_answer_and_receipt(self):
+        """Owner ruling, 17:25 CST Dec 12, 2026: a closed item whose answered line he has not read comes back on the page
+        with its answer and receipt, so a reply he never saw is not lost. Read items stay out (the case above)."""
+        batches = os.path.join(self.tmp.name, "batches")
+        r = self.rebuild(self.old_copy_with_a_closed_item(), batches)
+        self.assertEqual(r.returncode, 0, shown(r))
+        _, entries, _ = self.batch_entries(batches)
+        got = {(e["collection"], e["doc_id"]) for e in entries}
+        self.assertEqual(got, {("items", "item-001"), ("items", "item-002"), ("answers", "ans-2"), ("receipts", "ans-2"),
+                               ("receipts", "park.colour-pick"), ("meta", "page")}, shown(r))
+        self.assertBatches(r, 1, 6)
 
     def test_a_merge_writes_no_closed_item_and_no_answer_or_receipt_of_one(self):
         copy = self.old_copy_with_a_closed_item(name="old-merge")
