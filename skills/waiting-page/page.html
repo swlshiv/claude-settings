@@ -36,7 +36,7 @@
 /* The fixed send bar covers the bottom of the viewport, so a focused or scrolled-to element stops above it. --bar-h is the bar's real height (set below), which grows with the receipts above its Send row. */
 html { scroll-padding-bottom: max(var(--bar-h, 0px), 96px + env(safe-area-inset-bottom, 0px)); }
 [hidden] { display: none !important; }
-body { margin: 0; background: var(--ground); color: var(--ink); font: 16px/1.55 var(--body); padding-bottom: max(var(--bar-h, 0px), 96px + env(safe-area-inset-bottom, 0px)); }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 16px/1.55 var(--body); padding-bottom: calc(max(var(--bar-h, 0px), 96px + env(safe-area-inset-bottom, 0px)) + 72px); } /* 72px: the last line clears the Ask button */
 body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--hdr); }
 button, input, textarea { font: inherit; color: inherit; }
 a { color: var(--acc); }
@@ -479,7 +479,7 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
 .bar .brow { flex: 1 1 100%; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; } /* the status and its buttons; the read-only copy box sits below the row */
 .bar .st { flex: 1 1 0; font-size: 14.5px; color: var(--muted); min-width: 0; }
 .bar .st b { color: var(--ink); font-variant-numeric: tabular-nums; }
-.bar textarea { flex: 1 1 100%; font: 13px var(--mono); background: var(--ground); border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
+#copyBox { flex: 1 1 100%; font: 13px var(--mono); background: var(--ground); border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
 .btn.send { min-height: 48px; padding-inline: 18px; white-space: nowrap; }
 /* Receipts stack above the Send row. The box is a column held to 40% of the screen: with two or more receipts the "N earlier" row is always in the flow above them, 24px high, empty when no receipt is above the list's top, and the list under it scrolls, so the row never lies over a receipt's words and its height never changes while the receipts stay two or more. One receipt has no row. */
 #sent { --earlier-h: 24px; --side-l: max(16px, env(safe-area-inset-left, 0px), calc((100% - 1160px) / 2 + 16px)); --side-r: max(16px, env(safe-area-inset-right, 0px), calc((100% - 1160px) / 2 + 16px)); display: flex; flex-direction: column; background: var(--surface); border-bottom: 1px solid var(--line); max-height: 40vh; max-height: 40dvh; }
@@ -901,7 +901,7 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
    columns: the heading in the rail's column, the box and the asks in the list's. Not .ask: the Status tab already uses that class. */
 .asks { border-top: 1px solid var(--line); padding-block: 24px 40px; display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 28px; align-items: start; scroll-margin-top: 64px; }
 @media (max-width: 960px) { .asks { grid-template-columns: minmax(0, 1fr); gap: 12px; } }
-.asks-head { display: grid; gap: 4px; align-content: start; }
+.asks-head { display: grid; gap: 4px; align-content: start; justify-items: start; }
 .asks-head h2 { font: 700 19px/1.25 var(--body); display: flex; align-items: center; gap: 12px; }
 .asks-head h2 .ct { font: 600 13px var(--mono); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; }
 .asks-head p { margin: 0; font-size: 14.5px; color: var(--muted); max-width: 44ch; }
@@ -979,7 +979,35 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
   .askrow .btn.askgo { grid-column: 2; grid-row: 2; }
   .askrow .slot { grid-column: 1 / -1; grid-row: 3; justify-self: start; }
 }
-/* The tray under the row: the line that answers Send or Undo, then the asks not sent yet. */
+/* The standing Ask button and its sheet hang above the bar, so they cover no part of it. */
+.fab { position: absolute; right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(100% + 12px); max-width: calc(100% - 32px); min-height: 48px; padding: 0 18px 0 14px; border-radius: 999px; border: 1.5px solid var(--acc); background: var(--surface); color: var(--acc); font-weight: 700; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; box-shadow: 0 6px 18px -6px color-mix(in srgb, var(--ink) 40%, transparent); }
+.fab:hover { background: var(--acc-soft); }
+.fab svg { flex: none; }
+.fab .fab-t { font-weight: 600; color: var(--ink); }
+.fab .fab-w { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; color: var(--muted); font-size: 14px; padding-inline-start: 8px; border-inline-start: 1px solid var(--line); white-space: nowrap; }
+.asksheet { position: absolute; right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(100% + 12px); width: min(440px, calc(100% - 32px)); max-height: calc(100dvh - var(--bar-h, 0px) - 80px); overflow: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; display: grid; gap: 12px; box-shadow: 0 16px 40px -12px color-mix(in srgb, var(--ink) 45%, transparent); }
+.sh-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sh-h h2 { font: 700 19px/1.25 var(--body); }
+.asksheet .askform { background: none; border: 0; padding: 0; }
+.asksheet textarea { max-height: 40dvh; }
+.askabout { margin: 0; padding: 0; border: 0; display: grid; gap: 2px; min-width: 0; }
+.askabout legend { padding: 0; font-weight: 600; }
+.askabout label { display: flex; align-items: center; gap: 8px; min-height: 36px; min-width: 0; overflow-wrap: anywhere; }
+@media (pointer: coarse) { .askabout label { min-height: 44px; } }
+.askrcpt { border-bottom: 1px solid var(--line); }
+.askrcpt .in > .sline { flex: 1 1 100%; }
+.askrcpt .in { padding-block: 8px; max-height: 35dvh; overflow: auto; }
+@media (max-width: 520px) { .asksheet { left: 0; right: 0; width: auto; bottom: 100%; border-radius: 16px 16px 0 0; border-bottom: 0; } }
+@media (forced-colors: active) { .fab, .asksheet { border-color: CanvasText; } }
+/* A line on a card for an ask about it. */
+.asklines { display: grid; gap: 6px; min-width: 0; }
+.askline { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--line); font-size: 14.5px; min-width: 0; }
+.askline .what { flex: 1 1 12rem; min-width: 0; }
+.askline q { font-weight: 600; overflow-wrap: anywhere; }
+.askline .morebtn { min-height: 44px; }
+.askg { margin: 8px 0 0; font: 600 14px var(--body); color: var(--muted); }
+.g.read { border: 2px solid var(--muted); border-radius: 50%; }
+/* The tray under the row: the asks not sent yet. */
 .tray { display: grid; gap: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
 .tray[hidden], .tray > div:empty { display: none; }
 .tray > div { display: grid; gap: 8px; }
@@ -1067,12 +1095,10 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 .askc.folded .fwait .ftext { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .askc.folded .fwait .astate { grid-column: 2; }
 @media (max-width: 520px) { .askc.folded .fwait .ftext { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; } }
-/* Mark read: it shares the thread's end with Reply, Reply first. It is the quieter act, kept 44 px. Off while a reply waits: a dashed edge, with the reason beside it. */
+/* The thread's end: Reply, then Mark unread on a read ask. */
 .replyend .endrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
 .replyend .endrow > .btn { min-height: 44px; }
 .btn.dismiss, .btn.restore { min-height: 44px; }
-.btn.dismiss[aria-disabled="true"] { border: 1.5px dashed var(--faint); color: var(--muted); cursor: default; }
-.endrow .dwhy { font-size: 14px; color: var(--muted); min-width: 0; }
 /* A folded row with a side press: the row button and Mark read (or Mark unread) are siblings, never one inside the other. */
 .askc.folded.withd { grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 4px; padding-inline-end: 8px; }
 .askc.folded.withd > .fwait { grid-column: 1 / -1; }
@@ -1083,7 +1109,6 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 .askc.dropped .sline { min-height: 44px; }
 .askc.dropped .sline > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .askc.dropped .sline .dt { color: var(--muted); }
-.asklist.dlist .askc.folded { background: transparent; border-style: dashed; border-color: var(--faint); }
 @media (max-width: 520px) {
   /* With a side press, the row has no room for "Show answer" on a phone: the words stay in the row button's name, and the row is the press. */
   .askc.folded.withd .frow { grid-template-columns: auto minmax(0, 1fr); padding-inline-end: 4px; }
@@ -1099,7 +1124,7 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 .ov-tier.zero .ov-head { color: var(--muted); }
 /* The routed line extends the ask's folded row with a side press (.askc.folded.withd), so an ask and an item share one shape.
    The row button holds two text lines: what it was with its home, then the short reply. Mark read is the side press. */
-.askc.folded.withd.rline .frow { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: auto auto; align-items: start; row-gap: 2px; padding-block: 8px; }
+.askc.folded.rline .frow { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: auto auto; align-items: start; row-gap: 2px; padding-block: 8px; }
 .askc.rline .frow > .g { margin-top: 7px; }
 .frow .fhead { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
 .frow .fhead .ftext { flex: 0 1 auto; }
@@ -1112,7 +1137,7 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 }
 .frow .fno { font: 600 13.5px var(--mono); color: var(--acc); white-space: nowrap; }
 .frow .freply { grid-column: 2; grid-row: 2; min-width: 0; font-size: 14.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.askc.folded.withd.rline .frow .fgo { grid-column: 3; grid-row: 1 / span 2; align-self: center; }
+.askc.folded.rline .frow .fgo { grid-column: 3; grid-row: 1 / span 2; align-self: center; }
 /* The home: a neutral pill, its word "Home:" in a .sr span. A line with no home says so on a dashed edge. */
 .hometag { display: inline-flex; align-items: center; min-height: 22px; max-width: 100%; padding: 0 8px; border-radius: 999px; border: 1px solid var(--line); background: var(--chip); color: var(--ink); font-size: 13px; font-weight: 600; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hometag.none { background: transparent; border-style: dashed; border-color: var(--faint); color: var(--muted); }
@@ -1129,8 +1154,8 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 .rlist > .older { margin-top: 2px; }
 @media (max-width: 520px) {
   .askc.folded.withd.rline .frow { grid-template-columns: auto minmax(0, 1fr); }
-  .askc.folded.withd.rline .frow .freply { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-  .askc.folded.withd.rline .frow .fhead .ftext { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .askc.folded.rline .frow .freply { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .askc.folded.rline .frow .fhead .ftext { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 }
 /* The tier's order, said once under its head. Wide, it sits beside the head; on a phone it wraps under it. */
 .tier > header { flex-wrap: wrap; gap: 2px 14px; }
@@ -1173,21 +1198,28 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 
 <section class="in asks" id="asks" aria-labelledby="asksH">
   <div class="asks-head"><h2 id="asksH"><span class="g wait" aria-hidden="true"></span>Ask<span class="ct" id="askCount" hidden></span></h2>
-    <p>A question, feedback, anything. A session answers under your ask, so you need not watch the chat.</p></div>
-  <div class="asks-body">
+    <p>A question, feedback, anything. A session answers under your ask, so you need not watch the chat.</p>
+    <button class="btn alt" type="button" id="askNew">New ask</button></div>
+  <div class="asks-body"><div id="askList"></div></div>
+</section>
+
+<div class="bar" id="bar">
+  <button class="fab" type="button" id="askFab" aria-expanded="false" aria-controls="askSheet"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4.5A1.5 1.5 0 0 1 4.5 3h11A1.5 1.5 0 0 1 17 4.5v8a1.5 1.5 0 0 1-1.5 1.5H8l-4 3v-3h0.5A1.5 1.5 0 0 1 3 12.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg><span>Ask <span class="fab-t" id="askFabAbout"></span></span><span class="fab-w" id="askFabWait" hidden></span></button>
+  <div class="asksheet" id="askSheet" role="dialog" aria-label="Ask" hidden>
+    <div class="sh-h"><h2>Ask</h2><button class="btn quiet" type="button" id="askClose">Close</button></div>
     <form class="askform" id="askForm" onsubmit="return false">
+      <fieldset class="askabout" id="askAbout" hidden><legend>About</legend>
+        <label><input type="radio" name="askabout" id="askAboutItem"><span id="askAboutLbl"></span></label>
+        <label><input type="radio" name="askabout" id="askAboutNone">Nothing in particular</label></fieldset>
       <label for="askText">Your ask</label>
       <textarea id="askText" rows="3" aria-describedby="askHint"></textarea>
       <div class="askrow"><p class="askhint" id="askHint" aria-live="polite"></p><span class="slot" id="askSlot"></span>
         <button class="btn alt askadd" type="button" id="askAdd" disabled>Add to list</button>
         <button class="btn askgo fixw" type="button" id="askSend" disabled><span id="askSendLbl">Send ask</span><span class="sz" aria-hidden="true">Send 99 asks</span></button></div>
-      <div class="tray" id="askTray" hidden><div id="askLine" role="status"></div><div id="askStack"></div></div>
+      <div class="tray" id="askTray" hidden><div id="askStack"></div></div>
     </form>
-    <div id="askList"></div>
   </div>
-</section>
-
-<div class="bar" id="bar">
+  <div class="askrcpt" id="askRcpt" hidden><div class="in" id="askLine" role="status"></div></div>
   <div class="sent" id="sent" hidden><div class="sent-earlier" data-earlier hidden></div><div class="in" id="sentIn"></div></div>
   <div class="in">
     <div class="brow"><span class="st" id="barStatus"></span>
@@ -2328,7 +2360,7 @@ async function addToQuestion(it) {
 // The card a card's own Send just sent, while its Undo window is open.
 const panelOf = (it) => state.sentPanels.find((p) => p.solo && p.solo.id === it.id);
 const soloOf = (it) => !!panelOf(it);
-const movesText = (p) => "No. " + p.solo.n + " moves to Answered in " + undoLeft(p) + " s.";
+const movesText = (p) => "No. " + p.solo.n + " moves to Sent in " + undoLeft(p) + " s.";
 // What the owner picked, in the receipt's words.
 function pickedWords(it) {
   const a = state.answers[it.id] || {};
@@ -2642,7 +2674,7 @@ function subEl(k, g, count) {
   return e;
 }
 // The writer's title for a group, else the default words: a group that sank is answered, so it is not asked to be answered.
-const groupTitle = (slug, sunk) => (state.groups[slug] || {}).title || (sunk ? "Answered together" : "Answer these together");
+const groupTitle = (slug, sunk) => (state.groups[slug] || {}).title || (sunk ? "Sent together" : "Answer these together");
 // stops: the group's list, shown only in Blocking (a group in Answered or in another tier passes none).
 function bundleEl(slug, sunk, stops) {
   if (!bundleEls[slug]) bundleEls[slug] = { el: h("section", { class: "bundle", id: "group-" + slug }), head: h("header", {}) };
@@ -2696,7 +2728,7 @@ const isLine = (it) => (it.status === "closed" ? isClosedLine(it) : routedOpen(i
 // Off the page: a line read at load (state.hidItems, read once like the asks'). A mark made on a line this visit leaves it in place until the next load.
 const itemAway = (it) => isLine(it) && !!state.hidItems && state.hidItems.has(it.id) && isRead(it) && !state.mark[it.id];
 // Out of the section's count and the rail: a line drawn as "Marked read." A read item drawn as a card (on a lane, or with waits) counts where it is drawn.
-const itemDropped = (it) => isLine(it) && markView(state.mark[it.id], isRead(it), false).dropped;
+const itemDropped = (it) => isLine(it) && markView(state.mark[it.id], isRead(it)).dropped;
 const itemName = (it) => "No. " + it.n + ", " + shortOf(it);
 const markItem = (it, to) => writeRead("items", it.id, to, state.mark, { read: (x) => "idis-" + x, undo: (x) => "ires-" + x, row: () => "line-" + it.n }, () => {}, render);
 const itemPress = (it, undo) => {
@@ -2719,7 +2751,7 @@ function lineWhere(it) {
   return "Filed in " + (home || "its home") + (rc.filed ? ", " + fmt(rc.filed) : "") + ".";
 }
 function lineEl(it) {
-  const k = it.id, n = it.n, g = state.mark[k], mv = markView(g, isRead(it), false);
+  const k = it.id, n = it.n, g = state.mark[k], mv = markView(g, isRead(it));
   if (mv.dropped) return h("article", { class: "askc dropped", id: "line-" + n, tabindex: "-1" },
     h("p", { class: "sline", role: "status" }, glyph("done"), h("span", {}, h("b", {}, "Marked read."), " ", h("span", { class: "dt" }, itemName(it))), itemPress(it, true)), markRowLine(g));
   const open = state.lineOpen[k] === true, side = itemPress(it, false), mark = newReply(it) ? h("span", { class: "newmark" }, "New reply") : null;
@@ -3396,15 +3428,15 @@ $("copy").addEventListener("click", async () => {
 $("send").addEventListener("click", () => sendAll());
 
 /* ---------- Ask box: the owner's free text; a session answers under it (asks/<id>). Never mixed with Send answers. ---------- */
-// The page writes id, text and at once, at Send, and `re` with them when the ask is a reply to an answer. Later, at the owner's press, it writes `dismissed` on a thread's root ask with update (Mark read: an ISO time; Mark unread: null). Sessions write only owner, read, reply, answered, home, filed (SKILL.md, "The database").
-const ASK_MAX = 4000, ASK_NOTICE = 500, ASK_SHOWN = 3, ASK_NEW_MS = 864e5;
+// The page writes id, text and at once, at Send, and `re` with them when the ask is a reply to an answer. `about`, the item number, goes with an ask about an item. Later, when the owner opens an answered ask, it writes `dismissed` on the thread's root ask with update (an ISO time; Mark unread: null). Sessions write only owner, read, reply, answered, home, filed (SKILL.md, "The database").
+const ASK_MAX = 4000, ASK_NOTICE = 500, ASK_NEW_MS = 864e5;
 // sent: the batch the Undo covers. line: what the line under the buttons says in place of it (undone, allfail, undofail).
 // Each has `where`: "box" for the Ask box, or the id of the thread's root ask when a reply was sent from there. busyAt is the same for a send under way.
 // stack: the asks not sent yet, each { k, text, edit?, editErr?, gone?, state?, err? }. copyBox: words a refused clipboard leaves to select.
 // rep: the reply box of each thread by its root ask id, { open, text, err, note }.
-// gone: this visit's Mark read or Mark unread by root ask id, { kind: "dismiss"|"restore", state: "busy"|"done"|"fail", code, back }. back: Mark read pressed on a restored row.
-// hid: the root ids read at load, read once. They sit under "Show N read asks"; showGone opens that list.
-const askState = { map: null, bad: false, sent: null, line: null, note: "", copyBox: "", keepFail: false, busy: false, busyN: 0, busyAt: "box", stack: [], focus: null, open: {}, older: false, rep: {}, gone: {}, hid: null, showGone: false };
+// gone: this visit's read mark or Mark unread by root ask id, { kind: "dismiss"|"restore", state: "busy"|"done"|"fail", code, back }.
+// hid: the root ids read at load, read once. They are off the page. about: the item number the sheet offers, or null.
+const askState = { map: null, bad: false, sent: null, line: null, note: "", copyBox: "", keepFail: false, busy: false, busyN: 0, busyAt: "box", stack: [], focus: null, open: {}, rep: {}, gone: {}, hid: null, about: null };
 let askTimer, askStamp = 0, askRowN = 0;
 // Ids made in one batch rise in the order made: askAll breaks the tie of a shared `at` by id, so the last-typed ask sorts on top.
 const askId = () => { askStamp = Math.max(Date.now(), askStamp + 1); return "ask-" + askStamp.toString(36) + Math.random().toString(36).slice(2, 4).padEnd(2, "0"); };
@@ -3435,16 +3467,15 @@ const askMembers = (t) => [t, ...t.reps];
 const askWaitsIn = (t) => askMembers(t).some((a) => !askReply(a));
 // A thread is dismissed when its root has a valid ISO `dismissed`, no record in it waits, and no answer in it is later than the dismiss. So an answer never lands hidden.
 const askDismissed = (t) => { const d = typeof t.dismissed === "string" ? Date.parse(t.dismissed) : NaN; return !isNaN(d) && !askWaitsIn(t) && !askMembers(t).some((a) => (Date.parse(a.answered) || -Infinity) > d); };
-// Pick 480 a: Mark read shows only on an ask that has a home. An ask with no home has none, whatever else its thread holds.
 const askHasHome = (t) => typeof t.home === "string" && !!t.home.trim();
-// An ask is routed when a session answered it, wrote its home, and no record in the thread waits. A routed ask shows as one line (its home and the short reply) until the owner marks it read.
+// An ask is routed when a session answered it, wrote its home, and no record in the thread waits. A routed ask shows as one line (its home and the short reply) until the owner opens it.
 // An ask with no home is not routed: it shows as it always did, in full when its answer is new and as a fold when seen.
 const askRouted = (t) => !!askReply(t) && askHasHome(t) && !askWaitsIn(t);
 // A routed ask answered before READ_FROM, the time this change shipped, counts as read, so no old answer comes back as a line. A thread with a `dismissed` field, set or null, is the owner's own mark: Mark unread keeps it out of this rule.
 const READ_FROM = Date.parse("2026-11-10T18:00:00Z");
 const askTimeRead = (t) => { const l = askLatest(t), a = l ? Date.parse(l.answered) : NaN; return askRouted(t) && !("dismissed" in t) && !isNaN(a) && a < READ_FROM; };
 const askRead = (t) => askDismissed(t) || askTimeRead(t);
-const ASK_DIS_OFF = "your reply waits: no Mark read until it has its answer", ASK_EMPTY_DIS = "No ask on the list. Type above, and a session answers here.";
+const ASK_EMPTY = "No ask is open. A new ask and its reply show here.";
 const askShort = (x) => (x.length > 60 ? x.slice(0, 59) + "…" : x);
 // The newest answered record of a thread: a reply follows its answer, and its time says whether the thread has a new answer. A tie goes to the later record.
 const askLatest = (t) => askMembers(t).filter((a) => askReply(a)).reduce((best, a) => (!best || (Date.parse(a.answered) || -Infinity) >= (Date.parse(best.answered) || -Infinity) ? a : best), null);
@@ -3477,7 +3508,7 @@ try { $("askText").value = localStorage.getItem("waiting.askDraft") || ""; } cat
 // A browser that refuses the write sets keepFail while the list has rows, and the hint says so: the list would not come back after a reload.
 // An empty list has nothing to lose, so keepFail clears with it.
 const saveAskStack = () => {
-  const t = askState.stack.filter((r) => !r.gone && r.state !== "saved").map((r) => (r.edit != null ? { text: r.text, edit: r.edit } : r.text));
+  const t = askState.stack.filter((r) => !r.gone && r.state !== "saved").map((r) => (r.edit != null || r.about ? { text: r.text, ...(r.edit != null ? { edit: r.edit } : {}), ...(r.about ? { about: r.about } : {}) } : r.text));
   try {
     if (t.length) localStorage.setItem("waiting.askStack", JSON.stringify(t)); else localStorage.removeItem("waiting.askStack");
     askState.keepFail = false;
@@ -3485,8 +3516,8 @@ const saveAskStack = () => {
 };
 try {
   const t = JSON.parse(localStorage.getItem("waiting.askStack") || "[]");
-  if (Array.isArray(t)) askState.stack = t.map((x) => (typeof x === "string" ? { text: x } : x && typeof x.text === "string" ? { text: x.text, edit: typeof x.edit === "string" ? x.edit : null } : null))
-    .filter((x) => x && x.text.trim()).map((x) => { const r = { k: ++askRowN, text: x.text }; if (x.edit != null) r.edit = x.edit; return r; });
+  if (Array.isArray(t)) askState.stack = t.map((x) => (typeof x === "string" ? { text: x } : x && typeof x.text === "string" ? { text: x.text, edit: typeof x.edit === "string" ? x.edit : null, about: Number.isFinite(x.about) ? x.about : null } : null))
+    .filter((x) => x && x.text.trim()).map((x) => { const r = { k: ++askRowN, text: x.text }; if (x.edit != null) r.edit = x.edit; if (x.about) r.about = x.about; return r; });
 } catch (e) {}
 
 function askRailRow() {
@@ -3570,7 +3601,7 @@ function renderAskForm() {
   else if (failed) kids = words("Send ask tries " + (failed === 1 ? "the one" : "the " + failed) + " not saved again.");
   else if (rows.length && typed) kids = words("Send takes the " + rows.length + " in the list and the one in the box.");
   else if (rows.length) kids = words(rows.length === 1 ? "Add more, or send it." : "Add more, or send them together.");
-  else kids = words((typed ? "" : "Add to list and Send ask turn on once you type. ") + "Asks go to " + askWriter() + ", which answers here or passes them on.");
+  else kids = [...(typed ? [] : [h("span", {}, "Type your ask first."), " "]), ...words("Asks go to " + askWriter() + ", which answers here or passes them on.")];
   // The hint is rewritten only when its words change, so the live region announces once and not at each tick of the Undo count.
   const sig = cls + "|" + live + "|" + kids.map((k) => (k && k.nodeType ? k.textContent : k)).join("");
   if (hint.dataset.sig !== sig) { hint.dataset.sig = sig; hint.className = cls; hint.setAttribute("aria-live", live); hint.replaceChildren(...kids); }
@@ -3593,17 +3624,22 @@ function lineSpec() {
   if (a && a.busy) return { where: a.where, g: "wait", cls: "", undo: true, words: ["Taking back " + what(a.where, a.ids.length) + "…"] };
   if (ln && ln.kind === "late" && a) return { where: a.where, g: "due", cls: "bad", undo: false, words: ["Too late to undo " + what(a.where, ln.n) + ". " + (ln.n === 1 ? "It stays" : "They stay") + " sent."] };
   if (ln && ln.kind === "undofail" && a) return { where: a.where, g: "due", cls: "bad", undo: true, words: ["Undo failed (" + ln.code + "). " + (reply(a.where) ? "Your reply stays sent." : asksN(a.ids.length) + (a.ids.length === 1 ? " stays" : " stay") + " sent.")] };
-  if (a) return { where: a.where, g: "done", cls: "", undo: true, words: [h("b", {}, reply(a.where) ? "Sent " + fmt(a.at, false) + "." : a.total > a.texts.length ? a.texts.length + " of " + a.total + " sent " + fmt(a.at, false) + "." : "Sent " + fmt(a.at, false) + ". " + asksN(a.texts.length) + "."), " " + a.told] };
+  if (a) return { where: a.where, g: "done", cls: "", undo: true, words: reply(a.where) ? [h("b", {}, "Sent " + fmt(a.at, false) + "."), " " + a.told] : [h("b", {}, "Sent."), " " + sentWords(a) + " " + a.told] };
   return null;
 }
-// Paints the line in its holder: #askLine or a thread's .replyend, where it comes first. The holder keeps its last words, so a repaint with the same words changes nothing.
+// The box's receipt: who has the asks, what they are about when all share one item, and where the reply shows.
+function sentWords(a) {
+  const n = a.texts.length, one = n === 1, about = a.abouts[0] && a.abouts.every((x) => x === a.abouts[0]) ? " about No. " + a.abouts[0] : "";
+  return (a.total > n ? n + " of " + a.total + " sent. " : "") + askWriter() + " has your " + (one ? "ask" : n + " asks") + about + ". The " + (one ? "reply shows" : "replies show") + " at the top of the page.";
+}
+// Paints the line in its holder: the bar's #askLine or a thread's .replyend, where it comes first. The holder keeps its last words, so a repaint with the same words changes nothing.
 function paintLine(box, sp, reply) {
   const sig = sp ? sp.g + "|" + sp.cls + "|" + sp.undo + "|" + sp.words.map((k) => (k && k.nodeType ? k.textContent : k)).join("") : "";
   if (box.dataset.sig === sig) return;
   const fa = document.activeElement, hadUndo = fa && fa.id === "askUndo";
   box.dataset.sig = sig;
   const old = box.querySelector(":scope > .sline:not(.dline)"); if (old) old.remove();
-  if (sp) box.prepend(h("p", { class: "sline", ...(reply ? { role: "status" } : {}) }, glyph(sp.g), h("span", { class: sp.cls }, ...sp.words), sp.undo ? h("button", { class: "btn alt", type: "button", id: "askUndo", onclick: undoAsk }, "") : null));
+  if (sp) box.prepend(h("p", { class: "sline", ...(reply ? { role: "status" } : {}) }, glyph(sp.g), h("span", { class: sp.cls }, ...sp.words), sp.undo ? h("button", { class: "btn alt", type: "button", id: "askUndo", onclick: undoAsk }, h("span", {}, reply ? "Undo send" : "Undo"), h("span", reply ? {} : { "aria-hidden": "true" })) : null));
   if (hadUndo && $("askUndo")) $("askUndo").focus({ preventScroll: true });
 }
 function renderLine() {
@@ -3611,21 +3647,26 @@ function renderLine() {
   paintLine($("askLine"), sp && sp.where === "box" ? sp : null, false);
   document.querySelectorAll(".replyend").forEach((end) => paintLine(end, sp && sp.where === end.dataset.end ? sp : null, true));
   syncUndo();
-  showTray();
 }
 // The count and the hidden state are set in place each second, so the button under the pointer is never rebuilt.
 function syncUndo() {
-  const b = $("askUndo"), a = askState.sent; if (!b) return;
-  const left = a ? undoLeft(a) : 0;
+  const b = $("askUndo"), a = askState.sent; if (!b) { showTray(); return; }
+  const left = a ? undoLeft(a) : 0, count = b.lastElementChild;
   // While Undo's deletes run, the button is spent as after the count, so a second press cannot start.
-  if (left > 0 && !a.busy) { b.textContent = "Undo send (" + left + ")"; b.classList.remove("spent"); b.removeAttribute("aria-hidden"); b.removeAttribute("tabindex"); }
+  if (left > 0 && !a.busy) { count.textContent = " (" + left + ")"; b.classList.remove("spent"); b.removeAttribute("aria-hidden"); b.removeAttribute("tabindex"); }
   else if (!b.classList.contains("spent")) {
     // Read focus before .spent hides the button: hiding it can drop focus to the body first.
-    if (document.activeElement === b) (a && a.where !== "box" && ($("rt-" + a.where) || $("reply-" + a.where)) || $("askText")).focus({ preventScroll: true });
-    b.classList.add("spent"); b.tabIndex = -1; b.setAttribute("aria-hidden", "true"); b.textContent = "Undo send";
+    if (document.activeElement === b) (a && a.where !== "box" && ($("rt-" + a.where) || $("reply-" + a.where)) || $($("askSheet").hidden ? "askFab" : "askText")).focus({ preventScroll: true });
+    b.classList.add("spent"); b.tabIndex = -1; b.setAttribute("aria-hidden", "true"); count.textContent = "";
   }
+  showTray();
 }
-const showTray = () => { $("askTray").hidden = !$("askLine").firstChild && !$("askStack").firstChild; };
+// The receipt row leaves the bar when the Undo count of a plain, told send ends. A failure, or a send no session was told of, stays.
+const showTray = () => {
+  const s = askState, a = s.sent;
+  $("askTray").hidden = !$("askStack").firstChild;
+  $("askRcpt").hidden = !$("askLine").firstChild || (!!a && a.where === "box" && !s.line && !s.busy && !a.busy && a.told === TOLD && undoLeft(a) <= 0);
+};
 // One ask not sent yet: idle, in edit, removed, in flight, saved, or not saved.
 function stackRow(r, i) {
   const n = i + 1, k = String(r.k), s = askState;
@@ -3681,8 +3722,14 @@ function stackAct(r, act) {
   else if (act === "rm") { r.gone = true; delete r.edit; delete r.editErr; s.focus = { k: String(r.k), act: "undo" }; }
   else if (act === "undo") { delete r.gone; s.focus = { k: String(r.k), act: "edit" }; }
   else if (act === "copy") { copyAsk(r.text); return; }
-  saveAskStack(); renderAskForm(); renderStack();
+  saveAskStack(); renderAskForm(); renderStack(); paintFab();
 }
+// The Ask area's groups, each status word once, in this order. A group is set by the data, not by a press, so a row stays put when opened.
+const ASK_GROUPS = [["new", "New reply"], ["wait", "Waiting"], ["read", "Read"]];
+const askGroup = (t) => { const l = askLatest(t); return l && askFresh(l) ? "new" : askWaitsIn(t) ? "wait" : "read"; };
+// A row's mark is the shape of its group's word. An opened reply turns hollow.
+const askShape = (t) => (askRead(t) || askGroup(t) === "read" ? glyph("read")
+  : askGroup(t) === "wait" ? glyph("wait") : h("span", { class: "newmark dot", role: "img", "aria-label": "New reply" }));
 function renderAskList() {
   const root = $("askList"), s = askState, fa = document.activeElement, keep = fa && root.contains(fa) ? fa.id || fa.dataset.ask : "";
   const caret = keep && fa.tagName === "TEXTAREA" ? [fa.selectionStart, fa.selectionEnd] : null;
@@ -3690,28 +3737,47 @@ function renderAskList() {
   else if (!askKnown()) root.replaceChildren(h("p", { class: "empty" }, "Loading your asks…"));
   else {
     const threads = askThreads();
-    // The read threads are worked out once per load. A mark this visit keeps its row as a Marked read line, so no row comes up from behind "Show N older asks".
+    // The read threads are worked out once per load, and those are off the page. A thread with a waiting reply shows again.
     if (s.hid === null) s.hid = new Set(threads.filter(askRead).map((t) => t.id));
-    const away = (t) => s.hid.has(t.id) && (askRead(t) || (!!s.gone[t.id] && !askWaitsIn(t))), all = threads.filter((t) => !away(t)), set = threads.filter(away);
-    if (!threads.length) root.replaceChildren(h("p", { class: "empty" }, "Nothing asked yet. Type above, and a session answers here."));
-    else {
-      // Each thread with a waiting ask or reply, each new answer and each routed ask (one line) shows whatever its age. Of the other answers already seen, the newest ASK_SHOWN show. The rest wait behind one button. A reply never moves a row.
-      let seen = 0;
-      const shown = all.filter((t) => askWaitsIn(t) || s.older || askRouted(t) || askFresh(askLatest(t)) || ++seen <= ASK_SHOWN), hidden = all.length - shown.length;
-      root.replaceChildren(...[all.length ? h("ol", { class: "asklist", "aria-label": "Your asks, newest first" }, shown.map((t) => askItem(t))) : h("p", { class: "empty" }, ASK_EMPTY_DIS),
-        hidden ? h("button", { class: "unfold older", type: "button", id: "askOlder", "aria-expanded": "false", onclick: () => { s.older = true; renderAskList(); const n = $("askList").querySelector("li:last-child [data-ask]"); if (n) n.focus({ preventScroll: true }); } }, h("span", { class: "chev", "aria-hidden": "true" }), h("span", { class: "uf-labels" }, h("span", { class: "uf-show" }, "Show " + hidden + " older " + (hidden === 1 ? "ask" : "asks")))) : null,
-        set.length ? h("button", { class: "unfold older", type: "button", id: "askDismissed", "aria-expanded": String(s.showGone), onclick: () => { s.showGone = !s.showGone; renderAskList(); } }, h("span", { class: "chev", "aria-hidden": "true" }), h("span", { class: "uf-labels" }, h("span", { class: "uf-show" }, "Show " + set.length + " read " + (set.length === 1 ? "ask" : "asks")), h("span", { class: "uf-hide" }, "Hide read asks"))) : null,
-        set.length && s.showGone ? h("ol", { class: "asklist dlist", id: "askDList", "aria-label": "Read asks, newest first" }, set.map((t) => askItem(t, true))) : null].filter(Boolean));
-    }
+    const shown = threads.filter((t) => !(s.hid.has(t.id) && (askRead(t) || (!!s.gone[t.id] && !askWaitsIn(t)))));
+    const groups = ASK_GROUPS.flatMap(([g, word]) => {
+      const rows = shown.filter((t) => askGroup(t) === g);
+      return rows.length ? [h("h3", { class: "askg", id: "askg-" + g }, word), h("ol", { class: "asklist", "aria-labelledby": "askg-" + g }, rows.map(askItem))] : [];
+    });
+    root.replaceChildren(...(groups.length ? groups : [h("p", { class: "empty" }, ASK_EMPTY)]));
   }
   const n = askWaiting(), ct = $("askCount");
   ct.hidden = !n; ct.textContent = n ? String(n) : ""; ct.setAttribute("aria-label", n + (n === 1 ? " ask waiting" : " asks waiting") + " for an answer");
   // The cards were rebuilt, so each thread's forms and result line are set again before focus returns.
-  syncReplyForms(); renderLine(); watchNewAsks();
+  syncReplyForms(); renderLine(); watchNewAsks(); paintAskLines(); paintFab();
   if (keep) {
     const f = root.querySelector('[data-ask="' + CSS.escape(keep) + '"]') || $(keep);
     if (f) { f.focus({ preventScroll: true }); if (caret && f.tagName === "TEXTAREA") f.setSelectionRange(caret[0], caret[1]); }
   }
+}
+// A side ask about an item shows one line on that item's card, until it is read.
+function paintAskLines() {
+  const by = new Map();
+  if (askKnown()) askThreads().filter((t) => Number.isFinite(t.about) && !askRead(t)).forEach((t) => by.set(t.about, [...(by.get(t.about) || []), t]));
+  $("list").querySelectorAll("article.card[id^=item-]").forEach((card) => {
+    const it = byId(card.id.slice(5)), rows = (it && by.get(it.n)) || [], old = card.querySelector(":scope > .asklines");
+    const sig = rows.map((t) => t.id + (askWaitsIn(t) ? " waits " + askWriter() : " answered")).join("|");
+    if ((old ? old.dataset.sig : "") === sig) return;
+    const nu = rows.length ? h("div", { class: "asklines", "data-sig": sig }, rows.map((t) => h("p", { class: "askline" },
+      askWaitsIn(t) ? glyph("wait") : h("span", { class: "newmark dot", role: "img", "aria-label": "New reply" }),
+      h("span", { class: "what" }, "Your ask: ", h("q", {}, t.text)),
+      askWaitsIn(t) ? h("span", {}, "Waiting for " + askWriter()) : h("button", { class: "morebtn", type: "button", onclick: () => openAsk(t.id) }, "Read it")))) : null;
+    if (old) old.remove();
+    if (nu) card.append(nu);
+  });
+}
+// Opening an answered ask reads it: the same `dismissed` write on the root. A thread with a reply waiting is not read.
+function markAskRead(k) { const t = threadOf(k); if (t && askLatest(t) && !askDismissed(t)) writeDismissed(k, new Date().toISOString()); }
+function openAsk(k) {
+  askState.open[k] = true; delete askState.gone[k]; renderAskList();
+  const li = $("row-" + k); if (li) li.scrollIntoView({ block: "center" });
+  const b = $("askList").querySelector('[data-ask="' + CSS.escape(k) + '"]'); if (b) b.focus({ preventScroll: true });
+  markAskRead(k);
 }
 // What a record that waits says: not read yet, or read by the session that holds it.
 const askWaitWords = (a) => (typeof a.owner === "string" && a.owner.trim() && validT(a.read)
@@ -3737,35 +3803,26 @@ function askFoldedMine(r) {
   return h("p", { class: "fwait", "data-new": answered ? r.id + "@" + r.answered : null }, glyph(answered ? "done" : "wait"), h("span", { class: "ftext" }, "Your reply: " + r.text),
     h("span", { class: "astate" }, ...(answered ? ["Answer from " + askOwner(r) + (fmt(r.answered) ? ", " + fmt(r.answered) : "") + ". Show answer to read it."] : askWaitWords(r))));
 }
-/* Mark read and Mark unread: one write of `dismissed` on the thread's root ask, with update. It never sets, deletes or touches the text or a reply (SKILL.md, "The database"). */
+/* The read mark and Mark unread: one write of `dismissed`, on the thread's root ask or on an item, with update. It never sets, deletes or touches the text or a reply (SKILL.md, "The database"). */
 // The label of a press that waits for its write sits in the box of the widest label, so the button does not move.
-// One press for Mark read and Mark unread, on an ask or on an item: label is the name of the thing it acts on.
+// One press for Mark read and Mark unread: label is the name of the thing it acts on.
 const markPress = (cls, id, label, verb, busy, busyWord, onclick, extra) => h("button", { class: "btn " + cls + " fixw", type: "button", id, "aria-label": verb + ": " + label, onclick, ...extra },
   h("span", {}, busy ? busyWord : verb), h("span", { class: "sz", "aria-hidden": "true" }, busyWord));
-const askPress = (cls, id, k, t, verb, busy, busyWord, onclick) => markPress(cls, id + k, askShort(t.text), verb, busy, busyWord, onclick, { "data-ask": k });
 const gonePress = (k, kind) => { const g = askState.gone[k]; return !!g && g.kind === kind && g.state === "busy"; };
-// quiet: the row is in the read list, where Mark unread draws quiet. On a Marked read line it is the loud press.
-const restoreBtn = (t, quiet) => { const k = t.id; return askPress(quiet ? "quiet restore" : "alt restore", "res-", k, t, "Mark unread", gonePress(k, "restore"), "Unmarking…", () => restoreAsk(k)); };
-// Off while a record in the thread waits: a read thread would hide the answer the owner waits for. Off, not absent, so the reason sits beside it.
-function dismissBtns(t) {
-  if (!askHasHome(t)) return [];
-  const k = t.id, off = askWaitsIn(t), b = askPress("quiet dismiss", "dis-", k, t, "Mark read", gonePress(k, "dismiss"), "Marking…", () => dismissAsk(k));
-  if (off) { b.setAttribute("aria-disabled", "true"); b.setAttribute("aria-describedby", "dw-" + k); b.removeAttribute("data-ask"); }
-  return off ? [b, h("span", { class: "dwhy", id: "dw-" + k }, ASK_DIS_OFF)] : [b];
-}
+const restoreBtn = (t) => markPress("quiet restore", "res-" + t.id, askShort(t.text), "Mark unread", gonePress(t.id, "restore"), "Unmarking…", () => restoreAsk(t.id), { "data-ask": t.id });
 // The answer to a press on a row of an ask or an item: where it failed, or that a Mark unread is done. It sits in the row, outside the row button.
-function markRowLine(g) {
+function markRowLine(g, back = "It joins the list at the next load.") {
   if (!g || (g.state !== "fail" && !(g.kind === "restore" && g.state === "done"))) return null;
   const bad = g.state === "fail";
   return h("p", { class: "sline dline", role: "status" }, glyph(bad ? "due" : "done"), h("span", { class: bad ? "bad" : "" },
-    ...(bad ? [g.kind === "dismiss" ? "Not marked read (" + g.code + "). It stays on the list." : "Not marked unread (" + g.code + "). It stays read."] : [h("b", {}, "Marked unread."), " It joins the list at the next load."])));
+    ...(bad ? [g.kind === "dismiss" ? "Not marked read (" + g.code + "). It stays on the list." : "Not marked unread (" + g.code + "). It stays read."] : [h("b", {}, "Marked unread."), " " + back])));
 }
-const askRowLine = (t) => markRowLine(askState.gone[t.id]);
-// Where a read mark leaves a row of an ask or an item. restored: the row keeps its place with Mark read again, until the next load.
-// dropped: the row is a Marked read line in its place. dl: the row is in a read list, where neither holds. isReadNow: the record is read with no press this visit.
-function markView(g, isReadNow, dl) {
-  const restored = !dl && !!g && ((g.kind === "restore" && g.state === "done") || (g.kind === "dismiss" && g.state !== "done" && g.back));
-  return { restored, dropped: !dl && !restored && (g ? g.kind === "restore" || g.state === "done" : isReadNow) };
+const askRowLine = (t) => markRowLine(askState.gone[t.id], "It stays on the list.");
+// Where a read mark leaves an item's row. restored: the row keeps its place with Mark read again, until the next load.
+// dropped: the row is a Marked read line in its place. isReadNow: the record is read with no press this visit.
+function markView(g, isReadNow) {
+  const restored = !!g && ((g.kind === "restore" && g.state === "done") || (g.kind === "dismiss" && g.state !== "done" && g.back));
+  return { restored, dropped: !restored && (g ? g.kind === "restore" || g.state === "done" : isReadNow) };
 }
 // One write for the read mark of an ask or an item: `dismissed` on its record, with update, never set or delete. gone: the visit's marks by id.
 // ids: the DOM ids to focus, { read, undo, row }; each is a function of the record id. patch runs when the write lands.
@@ -3786,53 +3843,92 @@ async function writeRead(coll, k, to, gone, ids, patch, redraw) {
 function writeDismissed(k, to) {
   const s = askState;
   if (to) { const t = threadOf(k); if (!t || askWaitsIn(t)) return; }
-  return writeRead("asks", k, to, s.gone, { read: (x) => "dis-" + x, undo: (x) => "res-" + x, row: (x) => "row-" + x },
+  return writeRead("asks", k, to, s.gone, { read: (x) => "reply-" + x, undo: (x) => "res-" + x, row: (x) => "row-" + x },
     () => { if (s.map && s.map[k]) s.map[k] = { ...s.map[k], dismissed: to }; }, renderAskList);
 }
-const dismissAsk = (k) => writeDismissed(k, new Date().toISOString());
 const restoreAsk = (k) => writeDismissed(k, null);
-// The thread's end: Reply and Mark read in one row, or the reply box. It shows where the line of Send reply and Undo goes.
-// dl: the thread is in the read list, where Mark unread stands in place of Mark read.
-function askReplyEnd(t, dl) {
+// The thread's end: Reply, and Mark unread on a read ask, or the reply box. It shows where the line of Send reply and Undo goes.
+function askReplyEnd(t) {
   const k = t.id;
   return h("div", { class: "replyend", "data-end": k }, askRowLine(t), repOf(k).open ? replyForm(k)
     : h("div", { class: "endrow" }, h("button", { class: "btn alt replybtn", type: "button", id: "reply-" + k, "aria-expanded": "false", "aria-controls": "rf-" + k, "data-ask": k, onclick: () => openReply(k) }, "Reply"),
-      ...(dl && askRead(t) ? [restoreBtn(t, true)] : dismissBtns(t))));
+      askRead(t) ? restoreBtn(t) : null));
 }
-// dl: the row is drawn in the read list. It stays folded until pressed, and its side press is Mark unread.
-function askItem(t, dl) {
-  const s = askState, k = t.id, g = s.gone[k], routed = askRouted(t), isOpen = () => (dl || routed ? s.open[k] === true : askIsOpen(t));
-  // A restored row keeps its place until the next load, and Show answer on it opens the thread as an ordinary row.
-  const mv = markView(g, askRead(t), dl), restored = mv.restored;
-  const dropped = mv.dropped && !askWaitsIn(t);
-  const press = () => { const op = restored || !isOpen(); if (restored) delete s.gone[k]; s.open[k] = op; renderAskList(); const c = $("askList").querySelector('[data-ask="' + CSS.escape(k) + '"]'); if (c) c.focus({ preventScroll: true }); };
+function askItem(t) {
+  const s = askState, k = t.id, routed = askRouted(t), isOpen = () => (routed ? s.open[k] === true : askIsOpen(t));
+  const press = () => {
+    const op = !isOpen(); if (op) delete s.gone[k];
+    s.open[k] = op; renderAskList();
+    const c = $("askList").querySelector('[data-ask="' + CSS.escape(k) + '"]'); if (c) c.focus({ preventScroll: true });
+    if (op) markAskRead(k);
+  };
   const answered = askReply(t), when = fmt(t.answered) || "", latest = askLatest(t);
-  if (dropped) return h("li", { class: "askc dropped", id: "row-" + k, tabindex: "-1" },
-    h("p", { class: "sline", role: "status" }, glyph("done"), h("span", {}, h("b", {}, "Marked read."), " ", h("span", { class: "dt" }, t.text)), restoreBtn(t)), askRowLine(t));
-  if (answered && (restored || !isOpen())) {
+  if (answered && !isOpen()) {
     // A fold changes only at a load or a press, so a thread with replies keeps the fold it first drew, and a new answer to a reply does not unfold it.
-    if (t.reps.length && !(k in s.open) && !dl) s.open[k] = false;
-    // A row with a waiting reply has no Mark read: it has no room for the reason, and Show answer leads to it.
-    const side = dl ? (askRead(t) ? restoreBtn(t, true) : dismissBtns(t)[0] || null) : askWaitsIn(t) ? null : dismissBtns(t)[0] || null;
-    // A routed ask is one line: its text, its home, a new-answer mark, and the short reply. The row is the press, and Mark read sits beside it.
+    if (t.reps.length && !(k in s.open)) s.open[k] = false;
+    // A routed ask is one line: its text, its home, and the short reply. The row is the press.
     const row = routed
-      ? h("button", { class: "frow", type: "button", "aria-expanded": "false", "data-ask": k, onclick: press }, glyph("done"),
-        h("span", { class: "fhead" }, h("span", { class: "ftext" }, t.text), latest && askFresh(latest) ? h("span", { class: "newmark" }, "New answer") : null, homeTag(t.home)),
+      ? h("button", { class: "frow", type: "button", "aria-expanded": "false", "data-ask": k, onclick: press }, askShape(t),
+        h("span", { class: "fhead" }, h("span", { class: "ftext" }, t.text), homeTag(t.home)),
         h("span", { class: "freply" }, shortReply(answered)), h("span", { class: "fgo" }, "Show answer"))
       : h("button", { class: "frow", type: "button", "aria-expanded": "false", "data-ask": k, onclick: press },
-        glyph("done"), h("span", { class: "ftext" }, t.text), h("span", { class: "fwhen" }, "Answered" + (when ? " " + when : "")), h("span", { class: "fgo" }, "Show answer"));
-    return h("li", { class: "askc folded" + (side ? " withd" : "") + (routed ? " rline" : ""), id: "row-" + k }, row, side, ...t.reps.map(askFoldedMine), askRowLine(t));
+        askShape(t), h("span", { class: "ftext" }, t.text), h("span", { class: "fwhen" }, "Answered" + (when ? " " + when : "")), h("span", { class: "fgo" }, "Show answer"));
+    return h("li", { class: "askc folded" + (routed ? " rline" : ""), id: "row-" + k }, row, ...t.reps.map(askFoldedMine), askRowLine(t));
   }
-  const head = h("div", { class: "ahead" }, glyph(askWaitsIn(t) ? "wait" : "done"), h("span", { class: "aby" }, "You asked" + (fmt(t.at) ? ", " + fmt(t.at) : "")),
+  const head = h("div", { class: "ahead" }, askShape(t), h("span", { class: "aby" }, "You asked" + (fmt(t.at) ? ", " + fmt(t.at) : "")),
     answered ? null : (validT(t.at) ? h("span", {}, waited(t.at)) : null),
-    latest && askFresh(latest) ? h("span", { class: "newmark" }, "New answer") : null,
     answered ? h("button", { class: "morebtn", type: "button", "aria-expanded": "true", "data-ask": t.id, onclick: press }, "Fold") : null);
   const body = [...(answered ? askAnswer(t) : []), ...t.reps.flatMap(askMine)];
   const fresh = latest && askFresh(latest);
   return h("li", { class: "askc", id: "row-" + k, "data-new": fresh ? k + "@" + latest.answered : null }, head, t.orphan ? h("p", { class: "reline" }, "Re: an ask not on this page") : null, h("p", { class: "atext" }, t.text),
-    answered ? null : h("p", { class: "astate" }, ...askWaitWords(t)), body.length ? h("div", { class: "thread" }, body) : null, latest ? askReplyEnd(t, dl) : null);
+    answered ? null : h("p", { class: "astate" }, ...askWaitWords(t)), body.length ? h("div", { class: "thread" }, body) : null, latest ? askReplyEnd(t) : null);
 }
-function renderAsks() { renderAskForm(); renderStack(); renderAskList(); renderRail(); }
+function renderAsks() { renderAskForm(); renderStack(); renderAskList(); renderRail(); paintFab(); }
+
+/* ---------- The standing Ask button and its sheet ---------- */
+// The item whose card shows the most between the header and the bar, or null. A tie goes to the card nearest the middle.
+function cardInView() {
+  const top = document.querySelector(".hdr").getBoundingClientRect().bottom, bot = $("bar").getBoundingClientRect().top, mid = (top + bot) / 2;
+  let best = null, seen = 0, off = Infinity;
+  $("list").querySelectorAll("article.card[id^=item-]").forEach((card) => {
+    const r = card.getBoundingClientRect(), shown = Math.min(r.bottom, bot) - Math.max(r.top, top), d = Math.abs((r.top + r.bottom) / 2 - mid), it = byId(card.id.slice(5));
+    if (it && shown > 0 && (shown > seen + 1 || (shown > seen - 1 && d < off))) { best = it; seen = shown; off = d; }
+  });
+  return best;
+}
+// The button names the card in view, and counts what waits for a reply and what is typed but not sent.
+function paintFab() {
+  const it = cardInView(), about = it ? "about No. " + it.n : "", waits = askWaiting(), unsent = stackLive().length;
+  const owed = [waits ? waits + " waiting" : "", unsent ? unsent + " not sent" : ""].filter(Boolean).join(", ");
+  if ($("askFabAbout").textContent !== about) $("askFabAbout").textContent = about;
+  const w = $("askFabWait");
+  if (w.textContent !== owed) w.replaceChildren(...(owed ? [glyph("wait"), owed] : []));
+  w.hidden = !owed;
+}
+addEventListener("scroll", paintFab, { passive: true });
+addEventListener("resize", paintFab);
+function showSheet() { $("askSheet").hidden = false; $("askFab").setAttribute("aria-expanded", "true"); }
+function openSheet() {
+  const it = cardInView();
+  askState.about = it ? it.n : null;
+  $("askAbout").hidden = !it;
+  if (it) $("askAboutLbl").textContent = "No. " + it.n + ", " + shortOf(it);
+  $("askAboutItem").checked = !!it; $("askAboutNone").checked = !it;
+  clearAskNotes(); showSheet(); renderAskForm(); renderStack(); renderLine();
+  $("askText").focus({ preventScroll: true });
+}
+function closeSheet() {
+  const s = askState, held = $("askSheet").contains(document.activeElement);
+  $("askSheet").hidden = true; $("askFab").setAttribute("aria-expanded", "false");
+  if (s.line && (s.line.kind === "undone" || s.line.kind === "late")) s.line = null;
+  renderLine(); paintFab();
+  if (held || document.activeElement === document.body) $("askFab").focus({ preventScroll: true });
+}
+// The item the next ask is about, or null.
+const askAbout = () => (!$("askAbout").hidden && $("askAboutItem").checked ? askState.about : null);
+$("askFab").addEventListener("click", openSheet);
+$("askNew").addEventListener("click", openSheet);
+$("askClose").addEventListener("click", closeSheet);
 
 // Typing, Add to list and Send clear the last result: a note, a result line that is not a count, a count that has ended, the words to select.
 // A reply's result line is not the Ask box's: it stays until Send ask or the next Reply press.
@@ -3848,7 +3944,7 @@ function addAsk() {
   if (!text || text.length > ASK_MAX) return;
   clearAskNotes();
   s.stack = s.stack.filter((r) => !r.gone);
-  s.stack.push({ k: ++askRowN, text });
+  s.stack.push({ k: ++askRowN, text, about: askAbout() });
   box.value = ""; saveAskDraft(); saveAskStack(); renderAsks(); box.focus({ preventScroll: true });
 }
 // Send writes every ask in the list, and the typed box as the last one, with one `at`, in order. Each is tried: one that fails stays in the list.
@@ -3867,7 +3963,7 @@ async function sendAsk(rk) {
     const text = box.value.trim();
     if (text.length > ASK_MAX) { renderAskForm(); return; } // the hint says why; the words stay in the box
     s.stack = s.stack.filter((r) => !r.gone);
-    if (text) { s.stack.push({ k: ++askRowN, text }); box.value = ""; saveAskDraft(); }
+    if (text) { s.stack.push({ k: ++askRowN, text, about: askAbout() }); box.value = ""; saveAskDraft(); }
     batch = s.stack.filter((r) => !r.state && r.edit == null);
     if (!batch.length) { renderAsks(); return; }
     clearAskNotes();
@@ -3881,14 +3977,15 @@ async function sendAsk(rk) {
   for (const r of batch) {
     const id = askId(), body = { id, text: r.text, at };
     if (r.re) body.re = r.re;
+    if (r.about) body.about = r.about;
     try { await state.db.collection("asks").doc(id).set(body); }
     catch (e) { delete r.state; r.err = (e && e.code) || "error"; renderStack(); continue; }
     (s.map = s.map || {})[id] = body;
-    r.state = "saved"; wrote.push({ id, text: r.text, re: r.re, by: r.by }); saveAskStack(); renderStack(); // kept at once, so a reload now does not write this ask again
+    r.state = "saved"; wrote.push({ id, text: r.text, re: r.re, by: r.by, about: r.about || null }); saveAskStack(); renderStack(); // kept at once, so a reload now does not write this ask again
   }
   s.stack = s.stack.filter((r) => r.state !== "saved");
   s.busy = false; s.busyN = 0; saveAskStack(); clearInterval(askTimer);
-  const sent = wrote.length ? { ids: wrote.map((w) => w.id), texts: wrote.map((w) => w.text), at, total: batch.length, told: "Telling Claude…", where } : null;
+  const sent = wrote.length ? { ids: wrote.map((w) => w.id), texts: wrote.map((w) => w.text), abouts: wrote.map((w) => w.about), at, total: batch.length, told: "Telling Claude…", where } : null;
   if (sent) {
     s.sent = sent;
     askTimer = setInterval(() => { if (!s.sent || undoLeft(s.sent) <= 0) clearInterval(askTimer); renderAskForm(); syncUndo(); }, 1000);
@@ -3897,6 +3994,8 @@ async function sendAsk(rk) {
   // Only the words that were sent leave the box: words typed while the write ran stay as the draft.
   if (rp && sent) { const cur = rp.text.trim(), was = batch[0].text; rp.open = false; rp.text = cur === was ? "" : cur.startsWith(was) ? cur.slice(was.length).trim() : rp.text; rp.err = ""; rp.note = ""; saveReplyDraft(rk); }
   renderAsks();
+  // A send that saved every ask closes the sheet, so the receipt in the bar covers no card. Words typed during the write keep it open.
+  if (!rp && sent && wrote.length === batch.length && !box.value.trim() && !s.stack.length) closeSheet();
   // The form was rebuilt under the focus (closed on success, its Send off while it saved on failure): focus goes to Reply or the box, unless the owner has moved on.
   if (rp && (!document.activeElement || document.activeElement === document.body)) { const b = $(sent ? "reply-" + rk : "rt-" + rk); if (b) b.focus({ preventScroll: true }); }
   if (!sent) return;
@@ -3914,12 +4013,13 @@ async function sendAsk(rk) {
 async function undoAsk() {
   const s = askState, a = s.sent; if (!a || a.busy || undoLeft(a) <= 0) return;
   const rk = a.where === "box" ? null : a.where;
+  if (!rk) showSheet();
   a.busy = true; renderAskForm(); renderLine();
-  const ids = a.ids.slice(), texts = a.texts.slice(), gone = [], mine = [];
+  const ids = a.ids.slice(), texts = a.texts.slice(), abouts = rk ? [] : a.abouts.slice(), gone = [], mine = [];
   let code = "", late = false;
   for (let i = 0; i < ids.length; i++) {
     if (undoLeft(a) <= 0) { late = true; break; }
-    const row = rk ? null : { k: ++askRowN, text: texts[i], state: "undoing" };
+    const row = rk ? null : { k: ++askRowN, text: texts[i], about: abouts[i], state: "undoing" };
     if (row) { s.stack.splice(mine.length ? s.stack.indexOf(mine[mine.length - 1]) + 1 : 0, 0, row); mine.push(row); saveAskStack(); renderStack(); }
     try { await state.db.collection("asks").doc(ids[i]).delete(); }
     catch (e) { code = (e && e.code) || "error"; if (row) { s.stack = s.stack.filter((r) => r !== row); saveAskStack(); } break; }
@@ -3929,7 +4029,7 @@ async function undoAsk() {
     saveAskStack();
   }
   a.busy = false;
-  a.ids = a.ids.slice(gone.length); a.texts = a.texts.slice(gone.length);
+  a.ids = a.ids.slice(gone.length); a.texts = a.texts.slice(gone.length); if (!rk) a.abouts = a.abouts.slice(gone.length);
   if (!rk) { s.note = ""; s.copyBox = ""; }
   if (a.ids.length) { s.line = late ? { kind: "late", n: a.ids.length, where: a.where } : { kind: "undofail", code: code || "error", where: a.where }; if (late && !rk) $("askText").focus({ preventScroll: true }); }
   else if (s.sent === a) {
@@ -4123,7 +4223,9 @@ let hoverItem = null;
 document.addEventListener("mouseover", (e) => { const c = e.target.closest && e.target.closest(".card"); if (c) hoverItem = c.id.replace("item-", ""); });
 document.addEventListener("keydown", (e) => {
   if (!$("dsheet").hidden) { if (e.key === "Escape") closeDesign(); else if (e.key === "ArrowLeft") showDesign(dAt - 1); else if (e.key === "ArrowRight") showDesign(dAt + 1); return; }
-  if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); const rf = e.target.closest && e.target.closest(".replyform"); if (rf) sendAsk(rf.id.slice(3)); else if (e.target.closest && e.target.closest("#asks")) sendAsk(); else sendAll(); return; }
+  if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); const rf = e.target.closest && e.target.closest(".replyform"); if (rf) sendAsk(rf.id.slice(3)); else if (e.target.closest && e.target.closest("#askSheet")) sendAsk(); else sendAll(); return; }
+  if (e.key === "Escape" && !$("askSheet").hidden) { closeSheet(); return; }
+  if (e.target.closest && e.target.closest("#askSheet")) return;
   if (e.target.closest && e.target.closest("textarea,input[type=text]")) return;
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const fc = document.activeElement && document.activeElement.closest && document.activeElement.closest(".card");
@@ -4135,6 +4237,7 @@ document.addEventListener("keydown", (e) => {
 
 function render() {
   renderList(); renderRail(); renderBar(); renderSent(); releaseSent();
+  paintAskLines(); paintFab();
   FITS = FITS.filter((x) => x.f.isConnected); // frames of rebuilt cards are gone from the page
   const nd = allDesigns().length;
   $("dCount").textContent = nd || ""; $("tabD").hidden = !state.items.some((i) => designsOf(i).length);
