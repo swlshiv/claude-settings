@@ -404,11 +404,11 @@ def put_whole_retry_case():
                            "_put_whole raised %r" % (len(renames), raised))
         if raised is not None:
             return False, "_put_whole raised %r after the third try landed, want no error" % raised
-        if len(waits) != 2 or max(waits) > 1.0:
-            return False, "the retries waited %r between tries, want two waits of at most 1 second" % (waits,)
+        if waits != [0.5, 0.5]:
+            return False, "the retries waited %r between tries, want two waits of 0.5 seconds" % (waits,)
         if after != "new\n":
             return False, "after the third try the file holds %r, want the new text" % after
-        return True, "two refused renames, then the third try landed the whole text, with two short waits"
+        return True, "two refused renames, then the third try landed the whole text, with two 0.5 second waits"
     return check
 
 
@@ -420,6 +420,10 @@ def put_whole_last_error_case():
             lambda n: PermissionError("denied %d" % n), "new\n")
         if len(renames) != 5:
             return False, "os.replace was tried %d time(s), want 5 before the error is raised" % len(renames)
+        if len(waits) != 4:
+            return False, "recorded %d waits between the five tries, want 4 (tries minus one)" % len(waits)
+        if any(wait != 0.5 for wait in waits):
+            return False, "the waits between tries were %r, want four waits of 0.5 seconds" % (waits,)
         if raised is None:
             return False, "_put_whole returned with every rename refused, want the PermissionError raised"
         if str(raised) != "denied 5":
