@@ -1,9 +1,24 @@
 {
-  "at": "2026-12-11T23:05:39.343Z",
-  "choice": "none",
-  "commentOnly": true,
+  "at": "2026-12-12T02:51:56.607Z",
+  "choice": [
+    "a",
+    "b",
+    "c",
+    "d"
+  ],
   "item": "too-complex-which-steps-build",
-  "label": "comment",
+  "label": [
+    "A: Compare the 8 always-refused sessions with the 38 never-refused",
+    "B: One shape-line constant in hooks/agent_brief.py",
+    "C: Print it from hooks/session_start.sh in worktree sessions",
+    "D: Remeasure on version 2.1.337"
+  ],
   "n": 1128,
-  "note": "A and D for sure, can you explain B and C?"
+  "note": "",
+  "optionId": [
+    "compare-the-8",
+    "one-shape-line",
+    "print-it-from",
+    "remeasure-on-version"
+  ]
 }

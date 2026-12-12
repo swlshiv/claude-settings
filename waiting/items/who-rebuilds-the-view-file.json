@@ -1,14 +1,19 @@
 {
   "added": "2026-12-11T15:31:57-06:00",
   "context": "Goal: the file is fresh when you open the page, at no standing cost.\nProblem (rule): a CI job on every record commit is a new watcher; the page writer already runs each turn.\nBased on (ruling): CLAUDE.md: tracking that we build reads on demand inside a process already running.\nDeparts from: main \u2014 adds a rebuild of the phone page's view file, by the page writer in option a or by a new CI job in option b.\nWaiting on: nothing; the lane builds slice 2 on your pick.",
-  "earlier": [],
+  "earlier": [
+    {
+      "replied": "2026-12-11T19:39:00-06:00",
+      "reply": "I found no record that option A, the page writer rebuilding the file in its own turn, was ever tried and dropped for load. The view file is new in slice 2 of the phone page; the permission to build slice 2 lists it as new work. I searched the rulings, the step notes and the page items on the record branch. I did not search old session transcripts or the code, so an earlier try that left no record would not show. The item's own comparison is about cost, not a past failure: option A adds no new running process and the file may lag until the writer's next turn; option B adds a new job on many commits a day, with a race when two commits land together. Whether rebuilding the file would slow the page writer is unmeasured. The card stays open."
+    }
+  ],
   "home": "step page-moves-off-artifacts",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-11T23:05:39.343Z",
+    "at": "2026-12-12T02:47:43.784Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "I wonder if A ever occured and then was dropped because it was too much load for the page writer"
+    "note": "checked closed/open/draft prs (all of them)"
   },
   "n": 1144,
   "options": [
@@ -35,8 +40,8 @@
   "rankWhy": "Nothing is stopped; the lane builds slice 2 on your pick.",
   "recommended": "a",
   "ref": "step page-moves-off-artifacts (lane off-artifacts, slice 2)",
-  "replied": "2026-12-11T19:39:00-06:00",
-  "reply": "I found no record that option A, the page writer rebuilding the file in its own turn, was ever tried and dropped for load. The view file is new in slice 2 of the phone page; the permission to build slice 2 lists it as new work. I searched the rulings, the step notes and the page items on the record branch. I did not search old session transcripts or the code, so an earlier try that left no record would not show. The item's own comparison is about cost, not a past failure: option A adds no new running process and the file may lag until the writer's next turn; option B adds a new job on many commits a day, with a race when two commits land together. Whether rebuilding the file would slow the page writer is unmeasured. The card stays open.",
+  "replied": "2026-12-11T20:51:29-06:00",
+  "reply": "You asked me to check closed, open and draft pull requests, all of them. Done at 20:51 CST Dec 11 (a read-only scan by a subagent; GitHub read): 210 pull requests across ten searches, 116 merged, 70 closed without merging, 24 open (142 of the 210 are drafts). Result: no earlier try of option A (the page writer rebuilds the view file in its own turn) was dropped, and nothing in the history proposes a CI job for the view file. Option A is the work in progress: draft pull request 4668 (made about 01:52 UTC Dec 12) builds the view file in the same commit as the page-copy export, with no new CI job beyond 4 lines that run its test. Pull request 4598 (merged) already wrote the same plan into the decision about moving the page off Claude artifacts: the store writer writes the view file in the same commit as the write it reflects. So option A matches what the lane is already building, and option B has no support in the history. One part I did not read: which code calls the export (inferred from two older pull requests that the page writer runs it). The card stays open for your pick.",
   "repo": "swlshiv/claude-settings",
   "short": "Who rebuilds the view fi",
   "shown": [

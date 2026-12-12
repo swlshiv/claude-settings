@@ -5,6 +5,10 @@
     {
       "replied": "2026-12-11T19:39:00-06:00",
       "reply": "\"Held model\" is the lane's wording, not yours, and I could not confirm the claim behind it. Everyday meaning: a held model is a stronger, costlier model (for example Opus) that you name for one task, so sessions may use it while that hold lasts. The item says 2 hours \"matches a held model's default\", meaning the hold lasts about as long. Example from this item: a yes you typed at 9 am would stop counting at 11 am. What I read: your ruling from 23:10 CST Dec 5 says a held model's hold ends when its flow ends, not after a time window, and a later ruling from 14:18 CST Dec 11 kept an end-at-report. Neither names 2 hours, so the item's reason looks unsupported. I read those records only; I did not read the lane's walkthrough. The choice still stands on its own merits: 30 minutes asks you to retype often, 2 hours covers a work session, 24 hours lets an old yes run an act you forgot. The relayed-words lane answered at 19:42 CST (its words, not checked by me): a held model is a model you name in your own typed words, which stays on for that task. It says it read a 2-hour limit on it in the agent-model rule on Nov 28, that a Dec 11 commit reworded that text, and that it has not re-read the current figure; so the 2 hours may come from an older text that no longer says that. The card stays open."
+    },
+    {
+      "replied": "2026-12-11T20:49:07-06:00",
+      "reply": "Noted: you dislike tying a relayed yes to time. I asked the lane for two or three other ideas for how a relayed yes should stop counting (for example one use per yes, or only for the topic it was given on), each with what it would stop and what it would let through, and I put them on this card for your pick. Nothing is built from the 2-hour, 30-minute or 24-hour options meanwhile. The card stays open."
     }
   ],
   "home": "step relayed-owner-words-count",
@@ -40,16 +44,40 @@
       "key": "c",
       "label": "24 hours",
       "lose": "A stale yes can run an act you have since forgotten."
+    },
+    {
+      "gain": "A stale yes can do nothing but the single thing you named, and a replay of it does nothing.",
+      "how": "A relayed yes is used up the first time an act runs on it, and covers only the one act in your words on the one target (pull request, branch, file or session); it ends when that act is done or the target changes. No clock.",
+      "id": "one-use-named-act",
+      "key": "d",
+      "label": "One use, only for the act and target he named",
+      "lose": "A yes you never used still fires once, later, however old it is."
+    },
+    {
+      "gain": "A yes that names a whole task keeps working for that task and stops when the task is finished.",
+      "how": "The yes is written on a roadmap step and ends when that step closes or its pull request merges or closes. No clock.",
+      "id": "until-the-step-closes",
+      "key": "e",
+      "label": "Until the step it was given for closes",
+      "lose": "Any number of uses of the named kind while the step stays open, so a long-open step keeps a yes alive for a long time."
+    },
+    {
+      "gain": "The same yes can never cover a second act, and a replay does nothing.",
+      "how": "A relayed yes is used up the first time any act runs on it, tracked by its quote and time. No clock.",
+      "id": "one-use-only",
+      "key": "f",
+      "label": "One use per yes, for any act",
+      "lose": "A yes you forgot about can still fire once at any later time, and for any act the words allow."
     }
   ],
   "owner": "local_9b636969-6aa4-4ad8-86b7-f68b1c10ec5a",
   "port": false,
   "rank": 91,
   "rankWhy": "Nothing is stopped; the lane builds nothing meanwhile.",
-  "recommended": "a",
+  "recommended": "d",
   "ref": "step relayed-owner-words-count (relayed-owner-words lane, 15:16 CST Dec 11)",
-  "replied": "2026-12-11T20:49:07-06:00",
-  "reply": "Noted: you dislike tying a relayed yes to time. I asked the lane for two or three other ideas for how a relayed yes should stop counting (for example one use per yes, or only for the topic it was given on), each with what it would stop and what it would let through, and I put them on this card for your pick. Nothing is built from the 2-hour, 30-minute or 24-hour options meanwhile. The card stays open.",
+  "replied": "2026-12-11T20:51:45-06:00",
+  "reply": "You dislike tying a relayed yes to time, and asked for a better idea. The relayed-words lane sent three that use no clock (design only, nothing built; each has a precedent on main: the typed one-act override is used up by one use, the relayed merge yes is tied to one pull request and its head, and the step grant ends with its step). I added them as options D, E and F. The lane's lean is D (one use, only for the act and target you named), with E as the end for a yes that names a whole task. One more idea the lane noted: the yes ends when you later contradict it in the same chat; it needs a read of your chat, so Mac only, not in the cloud. The gap that D leaves: a yes never used still fires once, later. Pick one; the 2-hour, 30-minute and 24-hour options stay on the card but nothing is built from them.",
   "repo": "swlshiv/claude-settings",
   "short": "Relayed yes age limit",
   "shown": [
@@ -67,9 +95,24 @@
       "id": "24-hours",
       "key": "c",
       "label": "24 hours"
+    },
+    {
+      "id": "one-use-named-act",
+      "key": "d",
+      "label": "One use, only for the act and target he named"
+    },
+    {
+      "id": "until-the-step-closes",
+      "key": "e",
+      "label": "Until the step it was given for closes"
+    },
+    {
+      "id": "one-use-only",
+      "key": "f",
+      "label": "One use per yes, for any act"
     }
   ],
   "status": "open",
   "title": "How old may a relayed yes be and still count?",
-  "why": "The lane's pick."
+  "why": "One use on the named act and target stops a stale yes from doing anything but the single thing you named, with no clock."
 }

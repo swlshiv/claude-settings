@@ -1,9 +1,9 @@
 {
-  "at": "2026-12-11T23:05:39.343Z",
-  "choice": "none",
-  "commentOnly": true,
+  "at": "2026-12-12T02:51:56.607Z",
+  "choice": "a",
   "item": "ratify-lane-picks-shared-savings",
-  "label": "comment",
+  "label": "A: Ratify all four",
   "n": 1132,
-  "note": "is prior work a universally defined concept in this repo that if i just say prior-work is knows exactly what to do ?"
+  "note": "",
+  "optionId": "ratify-all-four"
 }
