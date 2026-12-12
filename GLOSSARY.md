@@ -120,7 +120,7 @@ The owner may use any word for a thing (`speak-one-name-per-thing`); the glossar
 
 ## Retired names
 
-A name in the first column may not appear in any tracked file or path. `lint/check_retired_names.py` reads this table and no other list; the third column names the files that may keep an old name, on a line marked `glossary-ok`.
+A name in the first column may not appear in any tracked file or path. `lint/check_retired_names.py` reads the names from this table only. A name is a whole word in a file; a name written `(inside words)` is a hit inside a longer word too, and in any path. The third column names the files that may keep an old name, on a line marked `glossary-ok`. The check holds two short exception lists in code, which name no word to find: `PLATFORM` (Claude Code's own names, such as the hook events) and `STAYS` (one old spelling that one file keeps, in a file type a marker cannot reach).
 
 | Old name | New name | Old name may stay in |
 |---|---|---|
@@ -156,13 +156,13 @@ A name in the first column may not appear in any tracked file or path. `lint/che
 | `RUNNING_LANE_TOOLS` | `RUNNING_AGENT_TOOLS` | — |
 | `LANE_TOOLS` | `START_TOOLS` | — |
 | `Lane kind:` | `Designer kind:` | `hooks/test_blind_brief.py` |
-| `mutation harness` | `mutation test` | — |
-| `AUTHOR_HARNESS` | `AUTHOR_MUTATION_TESTS` | — |
-| `ask-steps-run-alone` | `ask-commands-run-alone` | — |
-| `roles-one-role-per-worker` | `roles-one-role-per-agent` | — |
-| `output-never-echo-worker-report` | `output-never-echo-agent-report` | — |
-| `worker_transcript` | `agent_transcript` | — |
-| `WORKER_FOLDED_KEYS` | `AGENT_FOLDED_KEYS` | — |
+| `mutation harness` (inside words) | `mutation test` | — |
+| `AUTHOR_HARNESS` (inside words) | `AUTHOR_MUTATION_TESTS` | — |
+| `ask-steps-run-alone` (inside words) | `ask-commands-run-alone` | — |
+| `roles-one-role-per-worker` (inside words) | `roles-one-role-per-agent` | — |
+| `output-never-echo-worker-report` (inside words) | `output-never-echo-agent-report` | — |
+| `worker_transcript` (inside words) | `agent_transcript` | — |
+| `WORKER_FOLDED_KEYS` (inside words) | `AGENT_FOLDED_KEYS` | — |
 | `ask_step` | `ask_command` | — |
 | `ask_steps` | `ask_commands` | — |
 | `count_step` | `count_command` | — |
@@ -177,3 +177,10 @@ A name in the first column may not appear in any tracked file or path. `lint/che
 | `harmless steps` | `harmless commands` | — |
 | `chained step` | `chained command` | — |
 | `chained steps` | `chained commands` | — |
+| `subagent` (inside words) | `agent` | — |
+| `sub-agent` (inside words) | `agent` | — |
+| `harness scope` (inside words) | `ci scope` | — |
+| `harness-scope` (inside words) | `ci-scope` | — |
+| `HARNESS_SCOPE` (inside words) | `CI_SCOPE` | — |
+| `red proof` (inside words) | `red run` | — |
+| `red-proof` (inside words) | `red run` | — |

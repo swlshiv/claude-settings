@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Fails when a GLOSSARY.md row has no home, or a change adds a path or a code name that uses a "not" name.
 
-GLOSSARY.md holds one table under the `## Terms` heading: term, meaning, home, not. Three tests:
+GLOSSARY.md holds two tables. This check reads the one under the `## Terms` heading: term, meaning, home, not. The one under
+`## Retired names` is read by lint/check_retired_names.py. Three tests:
 
 - Each row's home is an existing file, or `rule:<id>` that names a rule marker in RULE_FILES, and
   each tagged "not" name uses the one tag, `(this sense)`.

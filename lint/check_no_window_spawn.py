@@ -343,13 +343,17 @@ def scan_repo(root=ROOT):
             return f.read(200)
     listed = _nowindow.run(["git", "ls-files", "-z"], cwd=root, capture_output=True, check=True).stdout
     scanned, found, unknown = [], {}, []
-    for rel in listed.decode("utf-8").split("\0"):
-        kind = product_kind(rel, head) if rel else None
-        if kind is None:
+    for rel in listed.decode("utf-8", errors="replace").split("\0"):
+        try:  # a read that fails is that file's unknown, named as such, not a failure of the git listing
+            kind = product_kind(rel, head) if rel else None
+            if kind is None:
+                continue
+            with open(os.path.join(root, rel), "rb") as f:
+                src = f.read()
+        except OSError as e:
+            unknown.append("UNKNOWN %s: %s" % (rel, e))
             continue
         scanned.append(rel)
-        with open(os.path.join(root, rel), "rb") as f:
-            src = f.read()
         hits, err = (py_scan if kind == "py" else js_scan)(rel, src)
         if err:
             unknown.append(err)
