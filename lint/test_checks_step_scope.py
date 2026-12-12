@@ -31,6 +31,7 @@ stated limit. Item 6 follows imports
 and read calls (open, run, join and the like), so a read one or two files down is seen. A comment names nothing in Python.
 """
 import ast
+import itertools
 import json
 import os
 import posixpath
@@ -50,12 +51,11 @@ from test_windows_split import (  # noqa: E402  the one home of the `if:` evalua
     NO_MD_SCOPE_CONDITION, SCOPE_DOC_AGENTS, SCOPE_DOC_ANY, SCOPE_DOC_DECISIONS, SCOPE_DOC_DECISIONS_MAP_OTHER, SCOPE_DOC_DECISIONS_OTHER,
     SCOPE_DOC_DECISIONS_RULES, SCOPE_DOC_DECISIONS_RULES_OTHER, SCOPE_DOC_RULES, SCOPE_DOC_SKILLS, SCOPE_DOC_SKILLS_AGENTS,
     SCOPE_DOC_SKILLS_DECISIONS, SCOPE_DOC_SKILLS_OTHER, doc_scope_condition, drop_condition, eval_if, job_if_without_records, keep_running_off,
-    run_lines, suite_names, unwrap, LINUX_SUITES, RECORDS_ONLY_CONDITION)
+    run_lines, suite_names, unwrap, LINUX_SUITES, RECORDS_ONLY_CONDITION, eval_value)
 from test_windows_split import PUSH_RULING, top_level_conjuncts, top_level_disjuncts, yaml_scalar  # noqa: E402  the one home of the splitters, the scalar reader and the ruling
 from test_windows_split import INSTALL_CMD, INSTALL_SHARD_VAR, MACOS_GUARD, MACOS_SLICE_ENV, VERDICT_FULL_LOG_VAR, VERDICT_RUN, all_jobs, windows_jobs  # noqa: E402  the six steps' commands and env, the verdict prefix, the job readers
 from test_windows_split import MUTATE_JOBS  # noqa: E402  the three mutation shard jobs, in shard order (shard i/3 runs in job i)
 from test_windows_split import LINT_FAMILY  # noqa: E402  the lint family: merge.lintJobs of .github/stamp.json (checks, checks-2, checks-3)
-from test_ci_scope import runs_suite  # noqa: E402  the one home of the test-suite step reader (SUITE_CMD: a step that runs a test_*.py file)
 
 ROOT = os.path.normpath(os.path.join(HERE, ".."))
 sys.path.insert(0, os.path.join(ROOT, "merge"))
@@ -1877,13 +1877,43 @@ class MutateVerdictCache(unittest.TestCase):
 READY_LIST_SKIPS = {
     ("checks", "Python 3.9 floor check"): "macOS deletes old files from its cache in the temp folder, and the check then exits 2 on every "
                                           "ready run (debt floor-cache-purged-on-mac)",
+    ("scope", "Detect which jobs and suites this change needs"): "CI's scope step: its flags come from the run's own base and green-head "
+                                                                 "context (EVENT, BASE_SHA, GREEN_HEAD), and the ready pass runs ci-scope.sh itself",
+    ("checks-debt-retire", "Compare the merge commit's tree with the PR head's"): "reads the merge commit CI builds for the pull request "
+                                                                                  "run (HEAD^{tree}) and writes CI's job output",
+    ("checks-debt-retire", "Debt retire check"): "needs the guard shards' results from the CI run (DEBT_RETIRE_SHARD_PROVEN) and the "
+                                                 "pull request's base and head from its event",
+    ("checks-rest", "PowerShell syntax check, install.ps1"): "needs pwsh, which this Mac does not have",
+    ("checks-rest", "Pointer encoding test, install.test.ps1"): "a PowerShell test that needs pwsh, which this Mac does not have",
+    ("checks-windows", "Report the Windows environment"): "prints the Windows runner's own environment (its ps and python); no Mac lane "
+                                                          "reproduces it",
+    ("pointer-windows", "Pointer encoding test, Windows PowerShell 5.1"): "a PowerShell 5.1 test on the Windows runner; this Mac lacks "
+                                                                          "Windows PowerShell 5.1",
+    ("pointer-windows", "Install no-gap test, Windows PowerShell 5.1"): "a PowerShell 5.1 test on the Windows runner; this Mac lacks "
+                                                                       "Windows PowerShell 5.1",
+    ("pointer-windows", "Install set test, Windows PowerShell 5.1"): "a PowerShell 5.1 test on the Windows runner; this Mac lacks "
+                                                                    "Windows PowerShell 5.1",
+    ("pointer-windows", "Memory monitor test, Windows PowerShell 5.1"): "a PowerShell 5.1 test on the Windows runner; this Mac lacks "
+                                                                       "Windows PowerShell 5.1",
+    ("pointer-windows", "Install bin eol test, Windows PowerShell 5.1"): "a PowerShell 5.1 test on the Windows runner; this Mac lacks "
+                                                                        "Windows PowerShell 5.1",
+    ("all-jobs-passed", None): "reads the results of the other jobs in CI (needs:), so a lane has none to read",
+    ("ci-done", "Comment when a job ended red"): "posts a PR comment from the CI run's job results",
+    ("checks", "Code-check action suite"): "installs the pinned tools into this Mac's pipx on each run, which changes the owner's "
+                                           "machine; CI runs it on its own runner",
 }
-SETUP_USES = ("actions/checkout", "actions/setup-")
+SETUP_USES = ("actions/checkout", "actions/setup-", "actions/cache/")  # setup, and the CI cache steps that keep state between runs
 INSTALL_PART = re.compile(r"(?:npm|pnpm|yarn)\s+(?:ci|install)\b|(?:pip3?|pipx)\s+install\b")  # matched at the start of one command
 PATH_ECHO = re.compile(r"echo\b.*>>\s*\"?\$\{?GITHUB_PATH\b")  # puts an installed tool on PATH: setup beside an install, not a check
 AFTER_FAILURE_IF = re.compile(r"(?<![!\w])failure\(\)")  # failure() as a call; !failure() is not after a failure
 SUITE_LAST = ("suite", "suites")  # the last word of a suite's name
 CHECK_LAST = ("check", "checks", "lint", "lints", "audit", "bump", "census")  # the last word of a check's name
+TEST_FILE_CMD = re.compile(r"(?:^|[\s/])(?:test_[\w.-]*|[\w.-]+\.test)\.(?:py|mjs|sh|js|ps1)(?=\s|$)")  # a command that runs a test file
+SETUP_LOCAL = re.compile(r"\$/actions/[\w.-]*-setup$")  # a local setup action, such as $/actions/playwright-setup
+OUTPUT_ECHO = re.compile(r"echo\b.*>>\s*\"?\$\{?GITHUB_OUTPUT\b")  # writes a job output for the merge: no check runs
+MKDIR_ONLY = re.compile(r"mkdir\b")  # makes a folder: setup, no check
+ECHO_ONLY = re.compile(r"echo\b")  # prints a line: a marker, no check
+VERSION_LINE = re.compile(r"(?:python3?|git|node|npm)\s+--version\b")  # prints a tool's version: neither a check nor a test
 
 
 def ready_entries():
@@ -1931,39 +1961,101 @@ def is_install(st):
     return any(INSTALL_PART.match(c) for c in cmds) and all(INSTALL_PART.match(c) or PATH_ECHO.match(c) for c in cmds)
 
 
+def pr_can_start(expr):
+    """True when a job's if: (unwrapped) can be true on a pull request: some setting of the scope flags it names (each "true" or
+    "false") makes it true, with event pull_request. An if: this reader cannot read counts as started."""
+    flags = sorted(set(re.findall(r"needs\.scope\.outputs\.(\w+)", expr)))
+    for combo in itertools.product(("true", "false"), repeat=len(flags)):
+        try:
+            if eval_value(expr, "pull_request", "true", results={}, values=dict(zip(flags, combo))):
+                return True
+        except (KeyError, ValueError, TypeError):
+            return True
+    return False
+
+
+def pr_job_names(text):
+    """The jobs of the workflow that a pull request run can start, in workflow order: a job with no own if: starts, and a job whose
+    if: can be true on a pull request does too (pr_can_start). The on: triggers are no jobs."""
+    m = re.search(r"^jobs:[ \t]*$", text, re.M)
+    names = []
+    for job in re.findall(r"^  ([A-Za-z0-9_-]+):[ \t]*$", text[m.end():] if m else "", re.M):
+        block = ws.job_block(text, job)
+        if block is None:
+            continue
+        cond = re.search(r"^    if:[ \t]*(.*?)[ \t]*$", block, re.M)
+        if cond is None or pr_can_start(unwrap(cond.group(1))):
+            names.append(job)
+    return names
+
+
+def pr_job_steps(text, jobs=None):
+    """(job, step) for each step of each job that a pull request run can start (pr_job_names), or of `jobs` when given, job by job.
+    A job's steps are read from its steps: key to the end of the job, so a needs: list is no step."""
+    pairs = []
+    for job in (pr_job_names(text) if jobs is None else jobs):
+        block = ws.job_block(text, job)
+        i = block.find("\n    steps:\n") if block else -1
+        if i < 0:
+            continue
+        body = block[i:]
+        if any(re.match(r"^    \S", line) for line in body.split("\n")[2:]):
+            raise ValueError("job %s: steps: is not its last key, so its steps cannot be read to the end" % job)
+        pairs += [(job, st) for st in ws.step_blocks(body)]
+    return pairs
+
+
 def step_kind(st):
-    """What a lint-family step is: 'setup', 'install', 'mutation', 'after-failure' or 'suite', or None for a quick check, or 'unclear'
-    for a test-file step whose name says neither suite nor check. Setup, install, mutation and after-failure come from the step's own
-    uses:, run: and if:; a test-file step takes its kind from its name."""
-    if (value(st, "uses") or "").startswith(SETUP_USES):
+    """What a step of a checked job is: 'setup', 'install', 'output', 'marker', 'mutation', 'after-failure', 'off-pr' (its if: cannot be
+    true on a pull request) or 'suite', or None for a quick check, or 'unclear' for a test-file step whose name says neither suite nor
+    check. A setup, install, output, marker, mutation or after-failure step is named by what its uses:, run: and if: do, and checks
+    nothing. A step that runs a test file is a suite only when its name ends in suite or suites AND every command it runs is a test
+    file (a version print aside); a suite-named step that also runs anything else is a quick check."""
+    cmds = commands(st)
+    uses = value(st, "uses") or ""
+    if uses.startswith(SETUP_USES) or SETUP_LOCAL.search(uses):
         return "setup"
     if is_install(st):
         return "install"
-    if any(os.path.basename(e).startswith("mutate") for e in entries(st)):
+    if cmds and all(MKDIR_ONLY.match(c) for c in cmds):
+        return "setup"
+    if cmds and all(OUTPUT_ECHO.match(c) for c in cmds):
+        return "output"
+    if cmds and all(ECHO_ONLY.match(c) for c in cmds):
+        return "marker"
+    if os.path.basename(uses).startswith("mutation") or any(os.path.basename(e).startswith(("mutate", "test_mutate")) for e in entries(st)):
         return "mutation"
     if AFTER_FAILURE_IF.search(value(st, "if") or ""):
         return "after-failure"
-    if not runs_suite(st):
+    if value(st, "if") is not None and not pr_can_start(unwrap(value(st, "if"))):
+        return "off-pr"
+    if not any(TEST_FILE_CMD.search(c) for c in cmds):
         return None
     kind = name_kind(step_name(st))
-    return "suite" if kind == "suite" else None if kind == "check" else "unclear"
+    if kind == "check":
+        return None
+    if kind == "suite":
+        return "suite" if all(TEST_FILE_CMD.search(c) for c in cmds if not VERSION_LINE.match(c)) else None
+    return "unclear"
 
 
-def family_kinds(text, jobs=LINT_FAMILY):
-    """(job, step name, kind) for each step of `jobs`, job by job: kind is step_kind's, and the name is None for an unnamed step."""
-    return [(job, step_name(st), step_kind(st)) for job, st in family_job_steps(text, jobs)]
+def family_kinds(text, jobs=None):
+    """(job, step name, kind) for each step of `jobs` (default: the jobs a pull request run can start), job by job: kind is step_kind's,
+    and the name is None for an unnamed step."""
+    return [(job, step_name(st), step_kind(st)) for job, st in pr_job_steps(text, jobs)]
 
 
-def ready_problems(text, names, skips, jobs=LINT_FAMILY):
-    """The steps of `jobs` that the ready list gets wrong, as (job, step name, cause). 'missing': a quick check named neither in `names`
-    (readyChecks) nor in `skips` (READY_LIST_SKIPS, keyed by (job, step name)). 'unclear': a test-file step whose name says neither suite
-    nor check, and that `names` does not name either (a name that is listed is run by the ready pass already)."""
+def ready_problems(text, names, skips, jobs=None):
+    """The steps of `jobs` (default: the jobs a pull request run can start) that the ready list gets wrong, as (job, step name, cause).
+    'missing': a quick check named neither in `names` (readyChecks) nor in `skips` (READY_LIST_SKIPS, keyed by (job, step name)).
+    'unclear': a test-file step whose name says neither suite nor check, and that neither `names` nor `skips` covers (a name that is
+    listed is run by the ready pass already; a skip is for a step that cannot run on a lane, such as a PowerShell test)."""
     named = set(ready_pairs(names))
     problems = []
     for job, name, kind in family_kinds(text, jobs):
         if kind is None and (job, name) not in named and (job, name) not in skips:
             problems.append((job, name, "missing"))
-        elif kind == "unclear" and (job, name) not in named:
+        elif kind == "unclear" and (job, name) not in named and (job, name) not in skips:
             problems.append((job, name, "unclear"))
     return problems
 
@@ -1981,10 +2073,10 @@ def problem_message(job, name, cause):
 
 
 class ReadyListMatchesCi(unittest.TestCase):
-    """The ready pass's list (merge.readyChecks, .github/stamp.json) against the lint family's steps in checks.yml. Each case reads the
-    real files."""
+    """The ready pass's list (merge.readyChecks, .github/stamp.json) against the steps of every job a pull request run starts, in
+    checks.yml. Each case reads the real files."""
 
-    def test_each_quick_check_of_the_lint_family_is_named_or_skipped(self):
+    def test_each_quick_check_of_every_pr_job_is_named_or_skipped(self):
         for job, name, cause in ready_problems(read_repo(WORKFLOW), ready_entries(), READY_LIST_SKIPS):
             with self.subTest(job=job, step=name, cause=cause):
                 self.fail(problem_message(job, name, cause))
@@ -2001,13 +2093,13 @@ class ReadyListMatchesCi(unittest.TestCase):
 
     def test_each_skip_is_a_quick_check_with_a_reason_and_no_ready_entry(self):
         text = read_repo(WORKFLOW)
-        kinds = family_kinds(text)
+        kinds = {(job, name): kind for job, name, kind in family_kinds(text)}
         named = set(ready_pairs(ready_entries()))
         for (job, name), reason in READY_LIST_SKIPS.items():
             with self.subTest(job=job, step=name):
                 self.assertTrue(reason.strip(), "READY_LIST_SKIPS[%r] has no reason" % ((job, name),))
-                self.assertIn((job, name, None), kinds, "READY_LIST_SKIPS names step %r of job %s, which is no quick check of that job"
-                              % (name, job))
+                self.assertIn(kinds.get((job, name)), (None, "unclear"), "READY_LIST_SKIPS names step %r of job %s, which is neither a quick "
+                              "check nor a test-file step of that job" % (name, job))
                 self.assertNotIn((job, name), named, "%r of job %s is in merge.readyChecks too: drop its READY_LIST_SKIPS entry"
                                  % (name, job))
 
@@ -2043,7 +2135,7 @@ MADE_UP_WORKFLOW = """jobs:
       - name: Made-up hook wiring test
         run: python3 lint/test_made_up_wiring.py
       - name: Hook's lint
-        run: echo "it's"
+        run: python3 lint/check_quote.py "it's"
   checks-2:
     runs-on: ubuntu-latest
     steps:
@@ -2058,6 +2150,9 @@ MADE_UP_NAMES = ["Quick # check with a hash", "checks-2:Made-up second-job check
 
 class ReadyListRulesOnAMadeUpWorkflow(unittest.TestCase):
     def test_a_quick_check_not_listed_fails_by_name_with_the_string_to_add(self):
+        rest = ("jobs:\n  checks-rest:\n    needs: scope\n    if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.pr_full != 'false' }}\n"
+                "    steps:\n      - name: Made-up rest check\n        run: python3 lint/check_rest.py\n")
+        self.assertIn(("checks-rest", "Made-up rest check", "missing"), ready_problems(rest, [], {}), "a job the default scope leaves out")
         problems = ready_problems(MADE_UP_WORKFLOW, MADE_UP_NAMES, {}, MADE_UP_JOBS)
         self.assertIn(("checks", "Made-up quick check", "missing"), problems, problems)
         self.assertIn(("checks", "Made-up test-file check", "missing"), problems, problems)
@@ -2073,9 +2168,34 @@ class ReadyListRulesOnAMadeUpWorkflow(unittest.TestCase):
         self.assertIn(("checks", "Made-up web setup and check", "missing"), problems, problems)
         self.assertIn(("checks", "Made-up ruff install and check", "missing"), problems, problems)
 
-    def test_a_test_suite_step_fails_nothing(self):
+    def test_a_suite_step_of_test_files_fails_nothing_and_a_suite_that_also_checks_fails(self):
         suite_only = "jobs:\n  checks:\n    steps:\n      - name: Made-up fixture suite\n        run: python3 lint/test_made_up.py\n"
-        self.assertEqual(ready_problems(suite_only, [], {}, MADE_UP_JOBS), [])
+        self.assertEqual(ready_problems(suite_only, [], {}, MADE_UP_JOBS), [], "a suite of test files")
+        sh_suite = "jobs:\n  checks:\n    steps:\n      - name: Made-up sh suite\n        run: sh lint/test_made_up.sh\n"
+        self.assertEqual(ready_problems(sh_suite, [], {}, MADE_UP_JOBS), [], "a sh test file is a test file")
+        mixed = ("jobs:\n  checks:\n    steps:\n      - name: Made-up mixed suite\n        run: |\n"
+                 "          python3 lint/test_made_up_suite.py\n          python3 lint/check_made_up_suite.py\n")
+        self.assertIn(("checks", "Made-up mixed suite", "missing"), ready_problems(mixed, [], {}, MADE_UP_JOBS),
+                      "a suite-named step that also runs a check")
+
+    def test_a_step_that_only_makes_a_folder_or_echoes_is_no_quick_check(self):
+        plumbing = ("jobs:\n  checks:\n    steps:\n      - name: Made-up folder\n        run: mkdir -p \"$DIR\"\n"
+                    "      - name: Made-up marker\n        run: echo \"head is queued\"\n")
+        self.assertEqual(ready_problems(plumbing, [], {}, MADE_UP_JOBS), [])
+
+    def test_a_mutation_test_file_is_no_quick_check(self):
+        mutation = "jobs:\n  checks:\n    steps:\n      - name: Made-up mutation check\n        run: python3 hooks/test_mutate_made_up.py\n"
+        self.assertEqual(ready_problems(mutation, [], {}, MADE_UP_JOBS), [])
+
+    def test_a_skip_covers_an_unclear_test_file_step_that_cannot_run_here(self):
+        powershell = "jobs:\n  checks:\n    steps:\n      - name: Made-up PowerShell test\n        run: pwsh -File lint/test_made_up.ps1\n"
+        self.assertEqual(ready_problems(powershell, [], {("checks", "Made-up PowerShell test"): "pwsh is not on this Mac"}, MADE_UP_JOBS), [])
+        self.assertIn(("checks", "Made-up PowerShell test", "unclear"), ready_problems(powershell, [], {}, MADE_UP_JOBS))
+
+    def test_a_version_print_beside_a_suite_is_no_check(self):
+        page = ("jobs:\n  checks:\n    steps:\n      - name: Made-up page suite\n        run: |\n"
+                "          python3 --version && git --version\n          node --test lint/test_made_up_page.mjs\n")
+        self.assertEqual(ready_problems(page, [], {}, MADE_UP_JOBS), [])
 
     def test_quoted_names_read_whole_a_hash_and_a_lone_quote(self):
         found = ready_problems(MADE_UP_WORKFLOW, [], {}, MADE_UP_JOBS)
