@@ -1112,19 +1112,20 @@ def task_str_replace_hit(entry):
 # Details. "One" is the owner's own count; no word or character limit exists. A `set` of an item added before the
 # cutoff is not judged, so `export_page.py --rebuild` of old items passes.
 SENTENCE_FROM = "2026-12-11T20:55:00-06:00"
-# The labelled lines the sentence check judges, and the labels a chat question line may carry. Meanwhile and Page item
-# lines are allowed in the box but not judged.
-_LABEL_PREFIX = r"^[ \t]*(?:[-*+][ \t]+)?(?:\*\*)?"
-JUDGED_LINE = re.compile(_LABEL_PREFIX + r"(Goal|Problem(?:[ \t]*\([^()\n]*\))?|Based on[ \t]*\([^()\n]*\)|Departs from"
-                         r"|Waiting on)(?:\*\*)?:(?:\*\*)?[ \t]*(\S[^\n]*)", re.I | re.M)
-LABELLED_LINE = re.compile(_LABEL_PREFIX + r"(?:Goal|Problem|Based on|Departs from|Waiting on|Meanwhile|Page item)"
-                           r"(?:\*\*)?[ \t]*(?:\([^()\n]*\))?(?:\*\*)?[ \t]*:", re.I)
+# The labelled lines: the sentence check judges each, and a chat question line carries one of these labels. Meanwhile and
+# Page item lines are never required, only held to one sentence.
+_LABEL = (r"^[ \t]*(?:[-*+][ \t]+)?(?:\*\*)?(Goal|Problem|Based on|Departs from|Waiting on|Meanwhile|Page item)"
+          r"(?:\*\*)?[ \t]*(?:\([^()\n]*\))?(?:\*\*)?[ \t]*:")
+LABELLED_LINE = re.compile(_LABEL, re.I)
+JUDGED_LINE = re.compile(_LABEL + r"(?:\*\*)?[ \t]*(\S[^\n]*)", re.I | re.M)
 # Text a sentence break must not be read in. Only a "." "!" or "?" followed by white space splits (SENTENCE_SPLIT), so a
 # path, a URL or a dotted number, which hold no white space, never split and need no mask.
 _QUOTED = re.compile(r'"[^"\n]*"|“[^”\n]*”|‘[^’\n]*’')
 _ELLIPSIS = re.compile(r"\.{2,}")
+# etc., Inc., Co. and U.S. can end a sentence, so each hides a break only before a lower-case word, a digit or "(,;". The
+# (?-i:) keeps that test case-sensitive inside the case-blind pattern.
 _ABBREVIATION = re.compile(r"\b(?:e\.g|i\.e|vs|cf|a\.m|p\.m|Mr|Mrs|Ms|Dr|St|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\.|"
-                           r"\betc\.(?=\s+[a-z0-9(,;])|\b(?:No|v)\.(?=\s*\d)", re.I)
+                           r"\b(?:etc|Inc|Co|U\.S)\.(?=\s+(?-i:[a-z0-9(,;]))|\b(?:No|v)\.(?=\s*\d)", re.I)
 
 
 def _masked(text) -> str:
@@ -1140,9 +1141,13 @@ def _masked(text) -> str:
     return text
 
 
+def _sentences(text) -> int:
+    """The number of sentences in `text`: the parts SENTENCE_SPLIT gives over the text with its masked spans."""
+    return len([p for p in SENTENCE_SPLIT.split(_masked(str(text)).strip()) if p.strip()])
+
+
 def one_sentence(text) -> bool:
-    """True when `text` is at most one sentence: SENTENCE_SPLIT, read over the text with its masked spans, gives one part."""
-    return len([p for p in SENTENCE_SPLIT.split(_masked(str(text)).strip()) if p.strip()]) <= 1
+    return _sentences(text) <= 1
 
 
 def _sentence_miss(what, text) -> str:
@@ -1159,6 +1164,16 @@ def _line_sentence_miss(context, skip=()) -> str:
         if miss:
             return miss
     return ""
+
+
+def _adds_midline_sentence(old, new) -> bool:
+    """True when an edit adds a sentence to a line it starts in the middle of. The first line of each string can continue
+    a stored line the guard cannot see, so with no label on either it is judged by its sentence count. An edit that starts
+    with the newline before its line has empty first lines, and is judged by its labelled lines alone."""
+    first_old, first_new = old.split("\n")[0], new.split("\n")[0]
+    if any(LABELLED_LINE.match(line) or WHY_YOURS_LINE.search(line) for line in (first_old, first_new)):
+        return False
+    return _sentences(first_new) > max(1, _sentences(first_old))
 
 
 def _effects_sentence_miss(parts) -> str:
@@ -1231,7 +1246,7 @@ def _chat_sentence_miss(text, options) -> str:
 def decision_form_hit(op: str, data):
     """(rule, matched) when this write of a waiting-page decision breaks the form. A closed item and a
     record that is not a decision pass. An update is judged for the fields it carries, and only with kind
-    decision: the guard cannot see the stored kind."""
+    decision: the guard cannot see the stored kind. A kindless update's `why` is still held to one sentence."""
     if not isinstance(data, dict) or data.get("status") == "closed":
         return PASS
     if op == "set":
@@ -1243,7 +1258,9 @@ def decision_form_hit(op: str, data):
         # its context carries the decision form's Goal line; a context with no Goal line is a task's, and passes.
         context = str(data.get("context") or "")
         if WHY_YOURS_LINE.search(context) or not GOAL_LINE.search(context):
-            return PASS
+            why = data.get("why")  # `why` is one sentence on every update that carries it, the form or not
+            miss = _sentence_miss("why", why) if isinstance(why, str) else ""
+            return (FORM_RULE, miss) if miss else PASS
     elif data.get("kind") != "decision":
         return PASS
     judged_context = op == "set" or "context" in data
@@ -1369,7 +1386,12 @@ def form_str_replace_hit(entry):
     if waiting_filled(old) and not waiting_filled(new):
         return FORM_RULE, "context edit that removes the Waiting on line, or leaves it with no text"
     miss = _line_sentence_miss(new, skip=tuple(line.strip() for line in old.split("\n")))
-    return (FORM_RULE, "context edit that leaves a line: " + miss) if miss else PASS
+    if miss:
+        return FORM_RULE, "context edit that leaves a line: " + miss
+    if _adds_midline_sentence(old, new):
+        return FORM_RULE, ("context edit that adds a sentence inside a line: each form line is one plain sentence; to "
+                           "edit an evidence line, start old_str and new_str with the newline before it")
+    return PASS
 
 
 def item_hit(op, entry, cwd="", session_id=None):
